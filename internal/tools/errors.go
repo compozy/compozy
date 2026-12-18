@@ -109,7 +109,8 @@ const (
 	ErrorCodeSubagentLaterFollowsParent ErrorCode = "subagent_later_follows_parent"
 	// ErrorCodeSessionLaterStopFailed reports a Move to Later whose stop failed,
 	// leaving the session out of Later.
-	ErrorCodeSessionLaterStopFailed ErrorCode = "session_later_stop_failed"
+	ErrorCodeSessionLaterStopFailed   ErrorCode = "session_later_stop_failed"
+	ErrorCodeSessionLaterInstanceMain ErrorCode = "session_later_instance_main"
 	// ErrorCodeAttentionRequiresAction reports a Needs you that waits on an answer,
 	// a sign-in, or a stop and cannot be marked as seen.
 	ErrorCodeAttentionRequiresAction ErrorCode = "attention_requires_action"

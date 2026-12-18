@@ -84,6 +84,10 @@ export {
 export { useSessionLabelCatalogRecovery } from "./use-session-label-catalog";
 export { useSessionTopbarSlot } from "./use-session-topbar-slot";
 export {
+  useSessionCompanionState,
+  type UseSessionCompanionStateResult,
+} from "./use-session-companion-state";
+export {
   useSessionInspectorState,
   type UseSessionInspectorStateResult,
 } from "./use-session-inspector-state";

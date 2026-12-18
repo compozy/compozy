@@ -74,6 +74,8 @@ export interface AutomationView {
   /** Jobs: `scheduler.next_run_at ?? next_run`. */
   nextRunAt?: string;
   lastRun?: AutomationLastRun;
+  /** Durable per-job verification status for scheduled `agent_instance` jobs. */
+  lastReadStatus?: AutomationJob["last_read_status"];
   /** Webhooks only: the public link is published and reachable. */
   publicLinkLive?: boolean;
   /** The published public link, only while it is live: what Copy link hands out. */
@@ -170,6 +172,9 @@ export function toAutomationView(
     profileName: entity.profile_name,
     ...(nextRunAt ? { nextRunAt } : {}),
     ...(lastRun ? { lastRun } : {}),
+    ...(!isAutomationTrigger(entity) && entity.last_read_status
+      ? { lastReadStatus: entity.last_read_status }
+      : {}),
     ...(isAutomationTrigger(entity) && entity.event === "webhook"
       ? { publicLinkLive: ingress?.reachability === "live" }
       : {}),

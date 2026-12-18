@@ -114,6 +114,7 @@ func ValidWakeReason(reason WakeReason) bool {
 		WakeReasonTriageInterrupted,
 		WakeReasonTriageConfigUnavailable,
 		WakeReasonTriageFailed,
+		WakeReasonIncompleteRead, WakeReasonScheduledBriefing, WakeReasonOutsideActiveDays,
 		WakeReasonSourcePollInFlight, WakeReasonSent,
 		WakeReasonHeartbeatDisabled,
 		WakeReasonHeartbeatInvalid,

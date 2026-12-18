@@ -35,7 +35,11 @@ function startValid(draft: AutomationFormDraft, ctx: AutomationFormReadinessCont
       ctx.savedAtTime !== undefined &&
       draft.schedule.time === ctx.savedAtTime;
     return (
-      keptPastAt || scheduleReadout(draft.schedule, ctx.now, { daysCleared: ctx.daysCleared }).valid
+      keptPastAt ||
+      scheduleReadout(draft.schedule, ctx.now, {
+        daysCleared: ctx.daysCleared,
+        timeZone: draft.schedule.timezone?.trim() || undefined,
+      }).valid
     );
   }
   if (draft.start === "webhook") {
@@ -74,6 +78,24 @@ export function incompleteConditionRows(
   return problems;
 }
 
+function requiredReadsValid(draft: AutomationFormDraft): boolean {
+  if (draft.start !== "schedule" || !draft.required_reads || draft.required_reads.length === 0) {
+    return true;
+  }
+  return draft.required_reads.every(read => read.id.trim() !== "" && read.tool.trim() !== "");
+}
+
+function expiresAtValid(draft: AutomationFormDraft): boolean {
+  if (draft.start !== "schedule" || !draft.expires_at) return true;
+  const expires = new Date(draft.expires_at);
+  if (Number.isNaN(expires.getTime())) return false;
+  if (draft.schedule.mode === "at" && draft.schedule.time) {
+    const at = new Date(draft.schedule.time);
+    if (!Number.isNaN(at.getTime()) && expires.getTime() <= at.getTime()) return false;
+  }
+  return true;
+}
+
 function targetValid(draft: AutomationFormDraft, ctx: AutomationFormReadinessContext): boolean {
   const does = automationFormDoes(draft);
   if (does === "loop") {
@@ -85,7 +107,15 @@ function targetValid(draft: AutomationFormDraft, ctx: AutomationFormReadinessCon
         loopWorkspaceId === (draft.workspace_id ?? ""));
     return Boolean(draft.loop_target?.loop_name.trim()) && ctx.loopCompatible && loopWorkspaceValid;
   }
-  return draft.agent_name.trim() !== "" && draft.prompt.trim() !== "";
+  if (does === "always-on") {
+    return (
+      draft.agent_name.trim() !== "" &&
+      (draft.start === "schedule" || (draft.prompt ?? "").trim() !== "") &&
+      requiredReadsValid(draft) &&
+      expiresAtValid(draft)
+    );
+  }
+  return draft.agent_name.trim() !== "" && (draft.prompt ?? "").trim() !== "";
 }
 
 /** True when the draft can be saved as written. */

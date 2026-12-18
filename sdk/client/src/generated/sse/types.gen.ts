@@ -79,6 +79,7 @@ export type AgentInstancePayload = {
   skill_auto_approve: boolean;
   sources: Array<HeartbeatSourceStatus>;
   state: string;
+  triage_remediation?: TriageRemediation | null;
   unattended_turn_limit: number;
   unattended_turns: number;
   updated_at: string;
@@ -1452,6 +1453,12 @@ export type TranscriptblockNode = {
   id?: string;
   props: unknown;
   type: string;
+};
+
+export type TriageRemediation = {
+  code: "triage_unsupported" | "triage_config_unavailable";
+  current_provider: string;
+  suggested_providers: Array<string>;
 };
 
 export type UIMessage = {

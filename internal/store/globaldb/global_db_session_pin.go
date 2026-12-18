@@ -60,10 +60,13 @@ func (g *SessionRepo) setSessionPinned(
 		if e := guardSessionReplacement(ctx, q, sessionID, false); e != nil {
 			return e
 		}
+		if e := checkSessionSuperseded(ctx, q, sessionID); e != nil {
+			return e
+		}
+		if current.Lineage != nil && current.Lineage.SpawnRole == store.SubagentSpawnRole {
+			return store.ErrSubagentPinFollowsParent
+		}
 		if pinned {
-			if e := guardSessionPinnable(ctx, q, &current); e != nil {
-				return e
-			}
 			rows, e = q.PinSession(ctx, sqlcgen.PinSessionParams{
 				PinnedAt:    sql.NullString{String: store.FormatTimestamp(g.now()), Valid: true},
 				WorkspaceID: workspaceID,
@@ -147,21 +150,6 @@ func (g *SessionRepo) ReorderPinnedSessions(
 		}
 		return nil
 	})
-}
-
-// guardSessionPinnable refuses sessions the session list never shows as their
-// own row: subagents live in their parent's roster, mains in their agent's avatar.
-func guardSessionPinnable(ctx context.Context, q *sqlcgen.Queries, info *store.SessionInfo) error {
-	if info.Lineage != nil && info.Lineage.SpawnRole == store.SubagentSpawnRole {
-		return store.ErrSubagentPinFollowsParent
-	}
-	if err := guardInstanceMainArchive(ctx, q, info.ID); err != nil {
-		if errors.Is(err, store.ErrSessionIsInstanceMain) {
-			return store.ErrSessionPinInstanceMain
-		}
-		return err
-	}
-	return nil
 }
 
 // SessionPinnedAt reads the pin time of each listed session that is pinned.

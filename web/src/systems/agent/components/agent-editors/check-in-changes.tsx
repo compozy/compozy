@@ -1,7 +1,7 @@
 /** S6: what a check-in may change on its own, and the actions a proposal can run as. */
 import { Plus, Trash2, Wrench, Zap } from "@compozy/ui/icons";
 
-import { Button, Field, FieldLabel, Input, Textarea } from "@compozy/ui";
+import { Button, Disclosure, Field, FieldLabel, Input, Textarea } from "@compozy/ui";
 
 import type { CheckInsEditorModel } from "../../hooks/use-check-ins-editor";
 import {
@@ -48,13 +48,11 @@ export function CheckInWrites({
     patch({ writes: on ? [...writes, id] : writes.filter(item => item !== id) });
   return (
     <SettingRow
+      help="Check-ins run unattended. Only these tools can change things, and only if the agent could run them without asking."
+      helpLabel="About what it can change"
       title="What it can change"
       value={writes.length === 0 ? "Nothing, reads only" : undefined}
     >
-      <p className="text-small-body text-muted-foreground">
-        Check-ins run unattended. Only these tools can change things, and only if the agent could
-        run them without asking.
-      </p>
       {rows.length === 0 ? (
         <p className="text-small-body text-subtle">
           {toolsState === "loading"
@@ -123,18 +121,15 @@ function ActionEditor({
           value={action.instructions}
         />
       </Field>
-      <div className="flex flex-col gap-0.5">
-        <ToggleRow
-          checked={action.autoAccept}
-          disabled={disabled}
-          icon={Zap}
-          label="Do it without asking me"
-          onChange={autoAccept => onChange({ ...action, autoAccept })}
-        />
-        <p className="text-small-body text-subtle">
-          Runs in the agent's main session with its own permissions.
-        </p>
-      </div>
+      <ToggleRow
+        checked={action.autoAccept}
+        disabled={disabled}
+        help="Runs in the agent's main session with its own permissions."
+        helpLabel="About running without asking"
+        icon={Zap}
+        label="Do it without asking me"
+        onChange={autoAccept => onChange({ ...action, autoAccept })}
+      />
       <Button
         className="self-start"
         disabled={disabled}
@@ -162,10 +157,11 @@ export function CheckInActions({
   const ids = actions.map(action => action.id);
   const problem = checkInActionsProblem(actions);
   return (
-    <SettingRow title="Actions">
-      <p className="text-small-body text-muted-foreground">
-        What a check-in can propose doing. You pick it, unless it runs without asking.
-      </p>
+    <SettingRow
+      help="What a check-in can propose doing. You pick it, unless it runs without asking."
+      helpLabel="About check-in actions"
+      title="Actions"
+    >
       {actions.map((action, index) => (
         <ActionEditor
           action={action}
@@ -201,5 +197,34 @@ export function CheckInActions({
         Add action
       </Button>
     </SettingRow>
+  );
+}
+
+/**
+ * Collapsible container for check-in write boundaries and auto-accept actions.
+ * Collapsed by default for everyday agents with no custom writes or actions configured.
+ */
+export function CheckInAdvancedPermissions({
+  model,
+  disabled,
+  defaultOpen,
+}: {
+  model: CheckInsEditorModel;
+  disabled: boolean;
+  defaultOpen?: boolean;
+}) {
+  const { writes, actions } = model.settings.authority;
+  const hasConfigured = writes.length > 0 || actions.length > 0;
+  return (
+    <Disclosure
+      contentProps={{ className: "flex flex-col gap-6 p-4" }}
+      data-testid="check-in-advanced-permissions"
+      defaultOpen={defaultOpen ?? hasConfigured}
+      label="Advanced permissions"
+      variant="framed"
+    >
+      <CheckInWrites disabled={disabled} model={model} />
+      <CheckInActions disabled={disabled} model={model} />
+    </Disclosure>
   );
 }

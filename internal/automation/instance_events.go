@@ -7,4 +7,6 @@ type InstanceEvent = modelpkg.InstanceEvent
 type InstanceEventDelivery = modelpkg.InstanceEventDelivery
 type InstanceEventSink = modelpkg.InstanceEventSink
 
+var ErrInstanceEventQueueFull = modelpkg.ErrInstanceEventQueueFull
+
 var ErrTriggerTargetInstanceNotFound = modelpkg.ErrTriggerTargetInstanceNotFound

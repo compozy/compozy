@@ -1,8 +1,8 @@
 /** The editors' rich controls, composed on `@compozy/ui` and token utilities. */
 import type { LucideIcon } from "@compozy/ui/icons";
-import type { CSSProperties, ReactNode } from "react";
+import { useId, type CSSProperties, type ReactNode } from "react";
 
-import { Slider, Switch, cn } from "@compozy/ui";
+import { FieldHeader, HelpTip, Slider, Switch, cn } from "@compozy/ui";
 
 import type { DayCell } from "../../lib/agent-check-in-activity";
 import { formatClock } from "../../lib/agent-check-in-form";
@@ -248,17 +248,26 @@ export function DayStripKey({ cell, children }: { cell: DayCell; children: React
 
 export function SettingRow({
   title,
+  help,
+  helpLabel,
   value,
   children,
 }: {
   title: string;
+  help?: ReactNode;
+  helpLabel?: string;
   value?: ReactNode;
   children?: ReactNode;
 }) {
   return (
     <section className="flex flex-col gap-3">
       <div className="flex items-baseline justify-between gap-3">
-        <h3 className="text-item-title font-medium text-fg">{title}</h3>
+        <FieldHeader>
+          <h3 className="text-item-title font-medium text-fg">{title}</h3>
+          {help ? (
+            <HelpTip label={helpLabel ?? `About ${title.toLowerCase()}`}>{help}</HelpTip>
+          ) : null}
+        </FieldHeader>
         {value ? (
           <span className="text-small-body text-muted-foreground tabular-nums">{value}</span>
         ) : null}
@@ -271,16 +280,50 @@ export function SettingRow({
 export function ToggleRow({
   icon: Icon,
   label,
+  help,
+  helpLabel,
   checked,
   disabled = false,
   onChange,
 }: {
   icon: LucideIcon;
   label: string;
+  help?: ReactNode;
+  helpLabel?: string;
   checked: boolean;
   disabled?: boolean;
   onChange: (next: boolean) => void;
 }) {
+  const id = useId();
+  const labelId = `${id}-label`;
+  if (help) {
+    return (
+      <div className={cn("flex min-h-10 items-center gap-3 py-1.5", disabled && "opacity-50")}>
+        <Icon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+        <FieldHeader className="min-w-0 flex-1">
+          <label
+            className={cn(
+              "min-w-0 truncate text-small-body",
+              checked ? "text-fg" : "text-muted-foreground",
+              !disabled && "cursor-pointer"
+            )}
+            htmlFor={id}
+            id={labelId}
+          >
+            {label}
+          </label>
+          <HelpTip label={helpLabel ?? `About ${label.toLowerCase()}`}>{help}</HelpTip>
+        </FieldHeader>
+        <Switch
+          aria-labelledby={labelId}
+          checked={checked}
+          disabled={disabled}
+          id={id}
+          onCheckedChange={onChange}
+        />
+      </div>
+    );
+  }
   return (
     <label
       className={cn(

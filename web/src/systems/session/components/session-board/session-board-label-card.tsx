@@ -18,6 +18,7 @@ import type { ComputerId } from "@/lib/computer-scope";
 import { SessionLabelGroupsContext } from "../../contexts/session-label-groups-context-value";
 import { SessionLabelPickerContext } from "../../contexts/session-label-picker-context-value";
 import type { SessionLifecycleActionHandlers } from "../../hooks/use-session-lifecycle-actions";
+import { isAlwaysOnSession } from "../../lib/always-on-session-view";
 import { SESSION_BOARD_COLUMNS, type SessionBoardPayload } from "../../lib/session-board-contract";
 import { sessionBoardCardRollup, sessionBoardCardWaiting } from "../../lib/session-board-card";
 import type {
@@ -72,6 +73,7 @@ function formatMoveOptionLabel(option: BoardLabelMoveOption) {
 }
 
 function resolveCardMetaStatusColumn(root: SessionBoardPayload) {
+  if (isAlwaysOnSession(root)) return null;
   const statusCol = SESSION_BOARD_COLUMNS.find(c => c.id === root.board_column);
   if (!statusCol || statusCol.id === "needs_you" || sessionBoardCardWaiting(root)) {
     return null;

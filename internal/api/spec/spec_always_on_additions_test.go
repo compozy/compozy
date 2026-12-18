@@ -17,6 +17,61 @@ var alwaysOnHardeningAdditions = []struct {
 	pathPrefix string
 	keys       []string
 }{
+	// Scheduled jobs, read audits, and heartbeat preferences.
+	{"#/components/schemas/AgentInstancePayload", []string{"triage_remediation"}},
+	{"#/components/schemas/AgentInstanceCheckInPayload", []string{
+		"read_evidence",
+		"read_status",
+		"unsatisfied_reads",
+	}},
+	{"#/components/schemas/AgentInstanceCheckRequest", []string{"mode", "instruction", "required_reads"}},
+	{"#/components/schemas/AgentInstanceCheckResponse", []string{"preview", "state"}},
+	{"#/components/schemas/AgentInstanceOccurrenceResponse", []string{
+		"preview",
+		"preview_proposals",
+		"preview_summary",
+		"read_evidence",
+		"read_status",
+		"tool_calls",
+		"unsatisfied_reads",
+	}},
+	{"#/components/schemas/AgentInstanceReportPayload", []string{
+		"dispositions",
+		"read_evidence",
+		"read_status",
+		"summary",
+		"unsatisfied_reads",
+	}},
+	{"#/components/schemas/CheckInProposalSummary", []string{"dispositions"}},
+	{"#/components/schemas/CheckInToolCall", []string{"matched_read_ids"}},
+	{"#/components/schemas/CheckInToolSummary", []string{"errors"}},
+	{"#/components/schemas/HeartbeatPreferencesPayload", []string{"active_days", "timezone"}},
+	{"#/components/schemas/HeartbeatFrontmatterPreferencesPayload", []string{"active_days", "timezone"}},
+	{"#/components/schemas/HeartbeatTimeWindowPayload", []string{"days"}},
+	{"#/components/schemas/ScheduleSpec", []string{"timezone"}},
+	{"#/components/schemas/CreateJobRequest", []string{
+		"delivery_mode",
+		"expires_at",
+		"required_reads",
+		"respect_quiet_window",
+		"target_instance_scope",
+	}},
+	{"#/components/schemas/JobPayload", []string{
+		"delivery_mode",
+		"expires_at",
+		"required_reads",
+		"respect_quiet_window",
+		"target_instance_scope",
+		"last_read_status",
+	}},
+	{"#/components/schemas/UpdateJobRequest", []string{
+		"delivery_mode",
+		"expires_at",
+		"required_reads",
+		"respect_quiet_window",
+		"target_instance_scope",
+		"clear_expires_at",
+	}},
 	// Managed harness controls are optional additions to these exact public contracts.
 	{"#/components/schemas/AgentEffectiveRuntimePayload", []string{"auto_compact_window", "lean_environment"}},
 	{"#/components/schemas/AgentPayload", []string{"auto_compact_window", "lean_environment"}},
@@ -85,6 +140,8 @@ var alwaysOnHardeningAdditions = []struct {
 	{"#/paths/~1api~1settings~1automation", []string{"inherited_timezone", "timezone_inherited"}},
 	{"#/components/schemas/SettingsAutomationRuntimePayload", []string{"inherited_timezone"}},
 	{"#/components/schemas/SettingsAutomationConfigPayload", []string{"timezone_inherited"}},
+	// Session catalog pages can include an authorized main session summary.
+	{"#/components/schemas/SessionPayload", []string{"instance_summary"}},
 	// #2192: source replacement and profile provider detail are optional additions.
 	{"#/components/schemas/ContinueSessionRequest", []string{"replace_source"}},
 	{"#/components/schemas/SessionDerivationPayload", []string{"replace_source"}},
@@ -121,7 +178,9 @@ func addAlwaysOnHardeningSchemas(t *testing.T, baseline map[string]any) {
 			t.Fatal("approved agent instance tool errors: no historical tool error enums found")
 		}
 	}
-	relaxTriggerCreatePrompt(t, baseline)
+	relaxAutomationCreatePrompt(t, baseline, "/api/automation/triggers")
+	relaxAutomationCreatePrompt(t, baseline, "/api/automation/jobs")
+	addScheduledJobFilters(t, baseline)
 	components := current["components"].(map[string]any)["schemas"].(map[string]any)
 	walker := approvedAdditionWalker{
 		oldComponents: baseline["components"].(map[string]any)["schemas"].(map[string]any),
@@ -243,6 +302,7 @@ var alwaysOnHardeningEnumValues = map[string][]string{
 		"triage_config_unavailable",
 		"triage_failed",
 	},
+	"#/paths/~1api~1automation~1jobs/get/parameters/schema":               {"agent_instance"},
 	"#/paths/~1api~1automation~1triggers/get/parameters/schema":           {"agent_instance"},
 	"#/components/schemas/HeartbeatWakeDecisionPayload/properties/source": {"timer", "instance_check"},
 	"#/components/schemas/HeartbeatWakeByPathRequest/properties/source":   {"timer", "instance_check"},
@@ -427,24 +487,38 @@ func escapePointerToken(token string) string {
 	return strings.ReplaceAll(strings.ReplaceAll(token, "~", "~0"), "/", "~1")
 }
 
-// relaxTriggerCreatePrompt records the one approved loosening: an agent_instance trigger may omit
-// its prompt, so the create request no longer lists it as required. Agent targets still need one,
-// which the automation model enforces.
-func relaxTriggerCreatePrompt(t *testing.T, baseline map[string]any) {
+func addScheduledJobFilters(t *testing.T, baseline map[string]any) {
+	t.Helper()
+	paths := baseline["paths"].(map[string]any)
+	get := paths["/api/automation/jobs"].(map[string]any)["get"].(map[string]any)
+	params := get["parameters"].([]any)
+	for i, param := range params {
+		if param.(map[string]any)["name"] == "target" {
+			get["parameters"] = slices.Insert(params, i+1, any(map[string]any{
+				"name": "agent_name", "in": "query", "schema": map[string]any{"type": "string"},
+			}))
+			return
+		}
+	}
+	t.Fatal("missing historical target filter")
+}
+
+// The automation model requires a prompt for ordinary agent targets.
+func relaxAutomationCreatePrompt(t *testing.T, baseline map[string]any, path string) {
 	t.Helper()
 	node := baseline
 	for _, key := range []string{
-		"paths", "/api/automation/triggers", "post", "requestBody", "content", "application/json", "schema",
+		"paths", path, "post", "requestBody", "content", "application/json", "schema",
 	} {
 		next, ok := node[key].(map[string]any)
 		if !ok {
-			t.Fatalf("approved trigger prompt relaxation: missing object %q", key)
+			t.Fatalf("approved automation prompt relaxation: missing object %q", key)
 		}
 		node = next
 	}
 	required, ok := node["required"].([]any)
 	if !ok || !slices.Contains(required, any("prompt")) {
-		t.Fatal("approved trigger prompt relaxation: historical create request does not require prompt")
+		t.Fatal("approved automation prompt relaxation: historical create request does not require prompt")
 	}
 	node["required"] = slices.DeleteFunc(slices.Clone(required), func(value any) bool { return value == "prompt" })
 }

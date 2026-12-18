@@ -1698,7 +1698,7 @@ func TestPageSessionsVisibilityExclusion(t *testing.T) {
 		}
 	})
 
-	t.Run("Should refuse pins on subagent sessions and always-on agent mains", func(t *testing.T) {
+	t.Run("Should pin and reorder a live instance main but keep subagents with their parent", func(t *testing.T) {
 		t.Parallel()
 
 		db, workspace, parent, now := subagentFixture(t)
@@ -1714,10 +1714,35 @@ func TestPageSessionsVisibilityExclusion(t *testing.T) {
 			t.Fatalf("PinSession(subagent) error = %v, want ErrSubagentPinFollowsParent", err)
 		}
 		makeInstanceMainForCleanupTest(t, db, workspace, parent, now)
-		if _, err := db.PinSession(t.Context(), workspace, parent); !errors.Is(err, store.ErrSessionPinInstanceMain) {
-			t.Fatalf("PinSession(instance main) error = %v, want ErrSessionPinInstanceMain", err)
+		ctx := t.Context()
+		registerSubagentSession(t, db, workspace, "other-main", "", "", now)
+		if _, err := db.DB().ExecContext(ctx, "UPDATE sessions SET state='active' WHERE id=?", parent); err != nil {
+			t.Fatal(err)
 		}
-		if pins, err := db.SessionPinnedAt(t.Context(), []string{"child", parent}); err != nil || len(pins) != 0 {
+		for _, id := range []string{parent, "other-main"} {
+			if info, err := db.PinSession(ctx, workspace, id); err != nil || info.PinnedAt == nil {
+				t.Fatalf("pin %s: %+v, %v", id, info, err)
+			}
+		}
+		scope := store.SessionLayoutScope{ProfileID: store.DefaultProfileID, WorkspaceID: workspace}
+		ids := []string{parent, "other-main"}
+		if err := db.ReorderPinnedSessions(ctx, scope, ids); err != nil {
+			t.Fatal(err)
+		}
+		var top string
+		if err := db.DB().QueryRowContext(ctx,
+			"SELECT id FROM sessions WHERE pinned_at IS NOT NULL ORDER BY pin_position LIMIT 1",
+		).Scan(&top); err != nil || top != parent {
+			t.Fatalf("first pin = %q, %v, want %s", top, err, parent)
+		}
+		park := store.SessionLaterPark{WorkspaceID: workspace, SessionID: parent}
+		if _, err := db.ParkSession(ctx, park); !errors.Is(err, store.ErrSessionLaterInstanceMain) {
+			t.Fatalf("ParkSession(main) = %v", err)
+		}
+		if _, changed, err := db.UnpinSession(ctx, workspace, parent); err != nil || !changed {
+			t.Fatalf("unpin main: %v, %v", changed, err)
+		}
+		if pins, err := db.SessionPinnedAt(ctx, []string{"child", parent}); err != nil || len(pins) != 0 {
 			t.Fatalf("SessionPinnedAt() = %#v, %v, want no pins", pins, err)
 		}
 	})
@@ -2482,7 +2507,7 @@ func TestPageSessionsStableKeyset(t *testing.T) {
 			if err != nil || len(page.Sessions) != 1 || page.Sessions[0].ID != "working-a" {
 				t.Fatalf("created tie cursor page=%#v error=%v", page, err)
 			}
-			order, err := sessionCatalogOrderClause(sessionCatalogSortNavigator)
+			order, err := sessionCatalogOrderClause(store.SessionCatalogPageQuery{Sort: sessionCatalogSortNavigator})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -2576,7 +2601,7 @@ func TestPageSessionsStableKeyset(t *testing.T) {
 			t.Fatalf("overlay-excluded facets=%#v error=%v", facets, err)
 		}
 
-		order, err := sessionCatalogOrderClause(query.Sort)
+		order, err := sessionCatalogOrderClause(query)
 		if err != nil {
 			t.Fatal(err)
 		}

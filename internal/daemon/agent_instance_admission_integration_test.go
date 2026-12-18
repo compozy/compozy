@@ -2520,3 +2520,88 @@ func TestAgentKindAliasBootIntegration(t *testing.T) {
 		}
 	})
 }
+
+// IT-004 uses both daemon listeners and the same persisted report.
+func TestInstanceProposalTransportIntegration(t *testing.T) {
+	t.Parallel()
+	t.Run("Should enforce operator decisions on HTTP and UDS", func(t *testing.T) {
+		t.Parallel()
+		d, manager, workspace := newSubagentDaemonWithSetup(t, nil, "", func(d *Daemon) {
+			configureInstancePermissionFixture(t, d, "approve-all", "", func(*acpmock.AgentFixture) {})
+		})
+		ctx := t.Context()
+		main, err := manager.Create(ctx, &session.CreateOpts{AgentName: "subagent-test", Workspace: workspace})
+		if err != nil {
+			t.Fatal(err)
+		}
+		db := d.registry.(*globaldb.GlobalDB)
+		instance, err := db.Instances().
+			Adopt(ctx, agentinstance.Instance{ProfileID: main.ProfileID, AgentName: main.AgentName, WorkspaceID: workspace, PermissionCeiling: string(mustWorkLogCeiling(t, main.Info().Workspace)), CreatedByKind: "human"}, main.ID, 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		uds := daemonIntegrationUDSClient(d.homePaths.DaemonSocket)
+		t.Cleanup(uds.CloseIdleConnections)
+		for _, transport := range []struct {
+			name, base string
+			client     *http.Client
+		}{
+			{"http", fmt.Sprintf("http://127.0.0.1:%d", d.info.Port), http.DefaultClient},
+			{"uds", "http://unix", uds},
+		} {
+			report, err := db.InstanceReports().AppendReport(ctx, instance.ID, agentinstance.ReportInput{
+				SourceKey: "occ:" + transport.name,
+				Kind:      "proposal",
+				Payload: []byte(
+					`{"proposals":[{"title":"Review","body":"Inspect changes"},{"title":"Check","body":"Inspect tests"}]}`,
+				),
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			endpoint := transport.base + "/api/agent-instances/" + instance.ID + "/reports/" + report.ID + "/"
+			post := func(verb, body string, agent bool, status int, expected string) {
+				t.Helper()
+				req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint+verb, strings.NewReader(body))
+				if err != nil {
+					t.Fatal(err)
+				}
+				req.Header.Set("Content-Type", "application/json")
+				if agent {
+					req.Header.Set(agentidentity.HeaderSessionID, main.ID)
+					req.Header.Set(agentidentity.HeaderAgent, main.AgentName)
+				}
+				response, err := transport.client.Do(req)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer response.Body.Close()
+				data, err := io.ReadAll(response.Body)
+				if err != nil || response.StatusCode != status || !bytes.Contains(data, []byte(expected)) {
+					t.Fatalf(
+						"%s %s: got %d %s err=%v, want %d %s",
+						transport.name,
+						verb,
+						response.StatusCode,
+						data,
+						err,
+						status,
+						expected,
+					)
+				}
+			}
+			const first = `{"proposal":0}`
+			snooze := fmt.Sprintf(`{"proposal":0,"until":%q}`, time.Now().Add(time.Hour).UTC().Format(time.RFC3339))
+			for _, verb := range []string{"dismiss", "snooze", "unsnooze"} {
+				post(verb, first, true, 403, "proposal_disposition_operator_only")
+			}
+			post("pick", first, true, 403, "proposal_pick_operator_only")
+			post("snooze", snooze, false, 200, `"state":"snoozed"`)
+			post("unsnooze", first, false, 200, `"cleared":true`)
+			post("dismiss", `{"proposal":1}`, false, 200, `"state":"dismissed"`)
+			post("pick", `{"proposal":1}`, false, 409, "proposal_already_dismissed")
+			post("pick", first, false, 200, `"queue_entry_id"`)
+			post("dismiss", first, false, 409, "proposal_already_picked")
+		}
+	})
+}

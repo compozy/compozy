@@ -2,7 +2,69 @@
 
 package client
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"time"
+)
+
+// OverviewAttentionItemPayload is a daemon API value.
+type OverviewAttentionItemPayload struct {
+	NotificationID string    `json:"notification_id,omitempty"`
+	Kind           string    `json:"kind"`
+	Title          string    `json:"title"`
+	Detail         string    `json:"detail,omitempty"`
+	LoopRunID      string    `json:"loop_run_id,omitempty"`
+	ExecutionID    string    `json:"execution_id,omitempty"`
+	SessionID      string    `json:"session_id,omitempty"`
+	WorkspaceID    string    `json:"workspace_id"`
+	OccurredAt     time.Time `json:"occurred_at"`
+	Actions        []string  `json:"actions"`
+}
+
+// OverviewAttentionPayload is a daemon API value.
+type OverviewAttentionPayload struct {
+	Snapshot string                         `json:"snapshot,omitempty"`
+	Total    int                            `json:"total"`
+	ByKind   map[string]int                 `json:"by_kind"`
+	Items    []OverviewAttentionItemPayload `json:"items"`
+}
+
+// OverviewFreshnessPayload is a daemon API value.
+type OverviewFreshnessPayload struct {
+	ObservedAt       time.Time `json:"observed_at"`
+	LatestActivityAt time.Time `json:"latest_activity_at"`
+	AgeMilli         int64     `json:"age_ms"`
+	StaleAfterMilli  int64     `json:"stale_after_ms"`
+	HasLiveWork      bool      `json:"has_live_work"`
+	Status           string    `json:"status"`
+	Stale            bool      `json:"stale"`
+}
+
+// OverviewLongestSessionPayload is a daemon API value.
+type OverviewLongestSessionPayload struct {
+	SessionID       string `json:"session_id"`
+	AgentName       string `json:"agent_name"`
+	DurationSeconds int64  `json:"duration_seconds"`
+	Date            string `json:"date"`
+}
+
+// OverviewOutcomeDayPayload is a daemon API value.
+type OverviewOutcomeDayPayload struct {
+	Date      string `json:"date"`
+	Completed int    `json:"completed"`
+	Failed    int    `json:"failed"`
+	Canceled  int    `json:"canceled"`
+}
+
+// OverviewOutcomesPayload is a daemon API value.
+type OverviewOutcomesPayload struct {
+	WindowDays int                         `json:"window_days"`
+	Days       []OverviewOutcomeDayPayload `json:"days"`
+	Completed  int                         `json:"completed"`
+	Failed     int                         `json:"failed"`
+	Canceled   int                         `json:"canceled"`
+	SuccessPct float64                     `json:"success_pct"`
+}
 
 // OverviewProfileUsagePayload is a daemon API value.
 type OverviewProfileUsagePayload struct {
@@ -383,66 +445,4 @@ type PanelLink struct {
 // PanelListResponse is a daemon API value.
 type PanelListResponse struct {
 	Panels []PanelDescriptor `json:"panels"`
-}
-
-// PanelLogEntry is a daemon API value.
-type PanelLogEntry struct {
-	ID        string   `json:"id"`
-	Action    string   `json:"action"`
-	Actor     string   `json:"actor,omitempty"`
-	Subject   string   `json:"subject,omitempty"`
-	After     string   `json:"after,omitempty"`
-	Quote     string   `json:"quote,omitempty"`
-	At        *int64   `json:"at,omitempty"`
-	TimeLabel string   `json:"time_label,omitempty"`
-	Status    string   `json:"status,omitempty"`
-	Group     string   `json:"group,omitempty"`
-	Thread    string   `json:"thread,omitempty"`
-	Merges    []string `json:"merges,omitempty"`
-	Detail    string   `json:"detail,omitempty"`
-}
-
-// PanelLoop is a daemon API value.
-type PanelLoop struct {
-	ID      string   `json:"id"`
-	From    string   `json:"from"`
-	To      string   `json:"to"`
-	Count   int      `json:"count"`
-	Label   string   `json:"label,omitempty"`
-	Reasons []string `json:"reasons,omitempty"`
-	Failed  bool     `json:"failed,omitzero"`
-}
-
-// PanelMark is a daemon API value.
-type PanelMark struct {
-	Lane  string `json:"lane"`
-	At    int64  `json:"at"`
-	Ref   string `json:"ref"`
-	ID    string `json:"id,omitempty"`
-	Label string `json:"label,omitempty"`
-	Tone  string `json:"tone,omitempty"`
-}
-
-// PanelMedia is a daemon API value.
-type PanelMedia struct {
-	Asset   string `json:"asset"`
-	Caption string `json:"caption,omitempty"`
-	Meta    string `json:"meta,omitempty"`
-	Ref     string `json:"ref,omitempty"`
-	Time    string `json:"time,omitempty"`
-}
-
-// PanelMediaSeries is a daemon API value.
-type PanelMediaSeries struct {
-	ID        string       `json:"id"`
-	Title     string       `json:"title"`
-	Items     []PanelMedia `json:"items"`
-	Originals []string     `json:"originals,omitempty"`
-}
-
-// PanelMetric is a daemon API value.
-type PanelMetric struct {
-	Label string          `json:"label"`
-	Value json.RawMessage `json:"value"`
-	Hint  string          `json:"hint,omitempty"`
 }

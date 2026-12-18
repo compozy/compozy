@@ -25,6 +25,8 @@ import (
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/api/core"
 	apitest "github.com/compozy/compozy/internal/api/testutil"
+	"github.com/compozy/compozy/internal/api/udsapi"
+	automationpkg "github.com/compozy/compozy/internal/automation"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/heartbeat"
 	"github.com/compozy/compozy/internal/heartbeat/source"
@@ -62,6 +64,8 @@ func TestTimerPolicyRuntimeGateIntegration(t *testing.T) {
 		}
 	})
 }
+
+const fixtureEvidence = `[{"read_id":"thread","tool_id":"mcp__fixture__read","call_seq":1,"resource_ref":"thread:A","summary":"Last message from A","complete":true}]`
 
 // heartbeatSourceRuntime exercises the real script runner, SQLite transactions,
 // policy loader, check service and triage dispatcher. Only the provider is the
@@ -103,6 +107,16 @@ func newHeartbeatSourceRuntime(
 			},
 			Turns: []acpmock.TurnFixture{
 				{
+					Name:  "scheduled-briefing",
+					Match: acpmock.TurnMatch{RawUserTextContains: `Return a JSON object with "summary"`},
+					Steps: []acpmock.Step{
+						{
+							Kind: acpmock.StepKindAssistant,
+							Text: `{"summary":{"title":"Calendar","body":"No meetings overlap today."}}`,
+						},
+					},
+				},
+				{
 					Name:  "source-check",
 					Match: acpmock.TurnMatch{RawUserTextContains: "Perform a proactive check."},
 					Steps: []acpmock.Step{
@@ -115,12 +129,30 @@ func newHeartbeatSourceRuntime(
 			},
 		},
 	}}
+	fixture.Agents[0].Turns = append(fixture.Agents[0].Turns,
+		acpmock.TurnFixture{
+			Name:  "read-preview",
+			Match: acpmock.TurnMatch{RawUserTextContains: "Perform a read-only preview."},
+			Steps: []acpmock.Step{
+				{Kind: acpmock.StepKindAssistant, Text: `{"quiet":true,"read_evidence":` + fixtureEvidence + `}`},
+			},
+		},
+		acpmock.TurnFixture{
+			Name:  "verified-job",
+			Match: acpmock.TurnMatch{RawUserTextContains: "Perform a scheduled check. Return exactly"},
+			Steps: []acpmock.Step{
+				{
+					Kind: acpmock.StepKindAssistant,
+					Text: `{"proposals":[{"title":"Follow up","body":"No reply","item_keys":[]}],"read_evidence":` + fixtureEvidence + `}`,
+				},
+			},
+		})
 	fixture.Agents[0].Turns = append(fixture.Agents[0].Turns, acpmock.TurnFixture{
 		Name: "child-settle-wake", Match: acpmock.TurnMatch{TurnSource: acp.PromptTurnSourceSynthetic},
 		Steps: []acpmock.Step{{Kind: acpmock.StepKindAssistant, Text: "Reviewed the child final report."}},
 	})
 	if blocked {
-		fixture.Agents[0].Turns[0].Steps = []acpmock.Step{
+		fixture.Agents[0].Turns[1].Steps = []acpmock.Step{
 			{
 				Kind:          acpmock.StepKindDriverControl,
 				DriverControl: &acpmock.DriverControlStep{Action: acpmock.DriverControlBlockUntilCancel},
@@ -1333,7 +1365,7 @@ func TestHeartbeatSourceRecovery(t *testing.T) {
 			}); err != nil || !admitted {
 				t.Fatalf("admit=%v error=%v", admitted, err)
 			}
-			if result, err := repo.Finish(t.Context(), heartbeat.FinishRequest{
+			if result, err := repo.Finish(t.Context(), &heartbeat.FinishRequest{
 				InstanceID: h.instance.ID, OccurrenceID: "config-rejected", Source: "timer",
 				Result: "failed", Reason: heartbeat.ReasonTriageConfigUnavailable,
 				Interval: time.Hour, MaxInterval: 24 * time.Hour, Now: now, ExpiresAt: now.Add(48 * time.Hour),
@@ -1888,6 +1920,7 @@ func TestCheckInToolsDisabled(t *testing.T) {
 }
 
 type checkInGatewayFixture struct {
+	mode  string
 	inner heartbeat.TriageDispatcher
 	call  func(context.Context, *heartbeat.CheckTarget, string) error
 }
@@ -1904,12 +1937,23 @@ func (f checkInGatewayFixture) Dispatch(
 	digest heartbeat.CheckDigest,
 	bind func(string) error,
 ) (heartbeat.TriageOutcome, error) {
-	return f.inner.Dispatch(ctx, target, digest, func(id string) error {
+	out, err := f.inner.Dispatch(ctx, target, digest, func(id string) error {
 		if err := bind(id); err != nil {
 			return err
 		}
 		return f.call(ctx, target, id)
 	})
+	if err == nil {
+		switch f.mode {
+		case "partial":
+			if len(out.ReadEvidence) > 0 {
+				out.ReadEvidence[0].Complete = false
+			}
+		case "diagnostic":
+			return heartbeat.ConfigUnavailableTriage("Rejected test model"), nil
+		}
+	}
+	return out, err
 }
 func TestCheckInToolAuthorityIntegration(t *testing.T) {
 	t.Run("Should retry an authority notice after publication fails without skipping the check", func(t *testing.T) {
@@ -1938,8 +1982,16 @@ func TestCheckInToolAuthorityIntegration(t *testing.T) {
 		}
 	})
 
-	for _, mode := range []string{"approved", "narrowed", "no-main", "semantic-error", "override-unapproved", "override-invalid", "override-malformed"} {
+	for _, mode := range []string{
+		"approved", "scheduled", "scheduled-read-error", "narrowed", "no-main", "semantic-error",
+		"override-unapproved", "override-invalid", "override-malformed",
+		"read-preview", "verified", "wrong-thread", "partial", "read-error", "write-only", "omitted", "diagnostic"} {
 		t.Run("Should enforce current main authority and project MCP audit for "+mode+" [IT-006]", func(t *testing.T) {
+			scheduled := mode == "scheduled" || mode == "scheduled-read-error"
+			verified := mode == "verified" || mode == "wrong-thread" || mode == "partial" || mode == "read-error" ||
+				mode == "write-only" ||
+				mode == "omitted" ||
+				mode == "diagnostic"
 			permission := compozyconfig.PermissionModeApproveAll
 			if mode == "narrowed" {
 				permission = compozyconfig.PermissionModeApproveReads
@@ -1950,8 +2002,16 @@ func TestCheckInToolAuthorityIntegration(t *testing.T) {
 			}
 			remoteFixture := mcpfixture.MustNew(mcpfixture.ProfileModern2026)
 			remoteFixture.Server().
-				AddTool(&sdkmcp.Tool{Name: "read", InputSchema: map[string]any{"type": "object"}, Annotations: &sdkmcp.ToolAnnotations{ReadOnlyHint: true}}, func(context.Context, *sdkmcp.CallToolRequest) (*sdkmcp.CallToolResult, error) {
+				AddTool(&sdkmcp.Tool{
+					Name: "read",
+					InputSchema: map[string]any{
+						"type":       "object",
+						"properties": map[string]any{"threadId": map[string]any{"type": "string"}},
+					},
+					Annotations: &sdkmcp.ToolAnnotations{ReadOnlyHint: true},
+				}, func(context.Context, *sdkmcp.CallToolRequest) (*sdkmcp.CallToolResult, error) {
 					return &sdkmcp.CallToolResult{
+						IsError: mode == "read-error" || mode == "scheduled-read-error",
 						Content: []sdkmcp.Content{&sdkmcp.TextContent{Text: "read fixture"}},
 					}, nil
 				})
@@ -2222,6 +2282,7 @@ func TestCheckInToolAuthorityIntegration(t *testing.T) {
 				return
 			}
 			fixture := checkInGatewayFixture{
+				mode: mode,
 				inner: &session.TriageDispatcher{
 					Manager:      h.manager,
 					Reports:      h.db.InstanceReports(),
@@ -2229,18 +2290,42 @@ func TestCheckInToolAuthorityIntegration(t *testing.T) {
 					StopTimeout:  time.Second,
 				},
 				call: func(ctx context.Context, target *heartbeat.CheckTarget, id string) error {
+					if scheduled &&
+						(target.Scheduled == nil || target.Instance.GrantCeiling != "" || target.Scope.Unrestricted) {
+						return errors.New("scheduled check exceeded the author grant")
+					}
 					scope := tools.Scope{
 						SessionID:   id,
 						ProfileID:   target.Instance.ProfileID,
 						WorkspaceID: target.Instance.WorkspaceID,
 						AgentName:   target.Instance.AgentName,
 					}
-					if _, err := registry.Call(
-						ctx,
-						scope,
-						tools.CallRequest{ToolID: "mcp__fixture__read", Input: []byte(`{}`)},
-					); (err == nil) != (mode != "no-main") {
-						return fmt.Errorf("fixture read: %w", err)
+					input := `{}`
+					if verified || mode == "read-preview" {
+						instance, occurrence, boundMode, err := h.db.Instances().CheckInSessionBinding(ctx, id)
+						wantMode := heartbeat.CheckModeScheduledJob
+						if target.Preview {
+							wantMode = heartbeat.CheckModeReadPreview
+						}
+						if err != nil || instance != h.instance.ID || occurrence == "" || boundMode != wantMode {
+							return fmt.Errorf("binding %q %q %q: %v", instance, occurrence, boundMode, err)
+						}
+						if mode == "omitted" || mode == "diagnostic" {
+							return nil
+						}
+						input = `{"threadId":"A"}`
+						if mode == "wrong-thread" {
+							input = `{"threadId":"B"}`
+						}
+					}
+					if mode != "write-only" {
+						if _, err := registry.Call(
+							ctx,
+							scope,
+							tools.CallRequest{ToolID: "mcp__fixture__read", Input: []byte(input)},
+						); (err == nil) != (mode != "no-main") {
+							return fmt.Errorf("fixture read: %w", err)
+						}
 					}
 					if _, err := registry.Call(
 						ctx,
@@ -2280,7 +2365,38 @@ func TestCheckInToolAuthorityIntegration(t *testing.T) {
 				t,
 				source.Result{Items: []source.Item{{Key: "1", Title: "Tool fixture"}}, State: []byte(`{"cursor":1}`)},
 			)
+			if mode == "read-preview" {
+				h.assertReadPreview(t)
+				return
+			}
+			if verified {
+				h.assertScheduledReads(t, mode)
+				return
+			}
+			var briefing automationpkg.Job
+			if scheduled {
+				if _, err := h.db.DB().
+					ExecContext(t.Context(), "UPDATE agent_instances SET grant_ceiling='unrestricted' WHERE id=?", h.instance.ID); err != nil {
+					t.Fatal(err)
+				}
+				briefing = h.dispatchScheduledBriefing(t)
+			}
 			h.tick(t, 1)
+			if scheduled {
+				jobs := []automationpkg.Job{briefing}
+				if err := h.db.HydrateJobReadStatuses(t.Context(), jobs); err != nil {
+					t.Fatal(err)
+				}
+				status := jobs[0].LastReadStatus
+				if mode == "scheduled-read-error" {
+					if status == nil || status.ReadStatus != "failed" || status.ErrorCode != "tool_error" ||
+						status.VerifiedAt != nil {
+						t.Fatalf("failed optional read: %+v", status)
+					}
+				} else if status == nil || status.ReadStatus != "briefing" || status.VerifiedAt == nil {
+					t.Fatalf("successful optional read: %+v", status)
+				}
+			}
 			checksRows, err := h.db.Instances().ListCheckIns(t.Context(), h.instance.ID, "", 10)
 			if err != nil || len(checksRows) != 1 || len(checksRows[0].ToolCalls) != 3 {
 				t.Fatalf("checks=%+v err=%v", checksRows, err)
@@ -2303,21 +2419,29 @@ func TestCheckInToolAuthorityIntegration(t *testing.T) {
 			if mode == "semantic-error" && (calls[2].Outcome != "error" || calls[2].Effect != "maybe") {
 				t.Fatalf("semantic MCP failure=%+v", calls[2])
 			}
-			if mode == "override-unapproved" && calls[2].DenyReason != "check_in_write_not_allowed" {
+			if (mode == "override-unapproved" || scheduled) &&
+				calls[2].DenyReason != "check_in_write_not_allowed" {
 				t.Fatalf("unapproved override widened writes: %+v", calls[2])
 			}
 
-			if mode == "no-main" {
+			switch mode {
+			case "no-main":
 				if calls[0].DenyReason != "check_in_no_main_session" {
 					t.Fatalf("read=%+v", calls[0])
 				}
-			} else if calls[0].Outcome != "ok" || calls[0].Access != "read" {
-				t.Fatalf("read=%+v", calls[0])
+			case "scheduled-read-error":
+				if calls[0].Outcome != "error" || calls[0].Decision != "allowed" || calls[0].Access != "read" {
+					t.Fatalf("read=%+v", calls[0])
+				}
+			default:
+				if calls[0].Outcome != "ok" || calls[0].Access != "read" {
+					t.Fatalf("read=%+v", calls[0])
+				}
 			}
 			if calls[1].Decision != "denied" || calls[1].Access != "write" || calls[1].Effect != "none" {
 				t.Fatalf("unannotated=%+v", calls[1])
 			}
-			if mode != "approved" && mode != "semantic-error" && mode != "override-unapproved" &&
+			if mode != "approved" && !scheduled && mode != "semantic-error" && mode != "override-unapproved" &&
 				(calls[2].Decision != "denied" || calls[2].DenyReason != map[bool]string{true: "check_in_no_main_session", false: "check_in_write_needs_approval"}[mode == "no-main"]) {
 				t.Fatalf("denied write=%+v", calls[2])
 			}
@@ -2423,7 +2547,7 @@ func TestAutoPickQueueDelivery(t *testing.T) {
 					QueueCap:            10,
 					UnattendedTurnLimit: 300,
 				}
-				result, err := h.db.Instances().Finish(t.Context(), req)
+				result, err := h.db.Instances().Finish(t.Context(), &req)
 				if err != nil || len(result.Picks) != 1 {
 					t.Fatalf("result=%+v err=%v", result, err)
 				}
@@ -2485,11 +2609,639 @@ func TestAutoPickQueueDelivery(t *testing.T) {
 				if err != nil || state.UnattendedTurns != 0 {
 					t.Fatalf("operator state=%+v err=%v", state, err)
 				}
-				repeated, err := h.db.Instances().Finish(t.Context(), req)
+				repeated, err := h.db.Instances().Finish(t.Context(), &req)
 				if err != nil || len(repeated.Picks) != 0 {
 					t.Fatalf("repeated=%+v err=%v", repeated, err)
 				}
 			},
 		)
 	}
+}
+
+// IT-004 checks the daemon owner of catalog invalidation at boot and on heartbeat ticks.
+func TestProposalSnoozeRecovery(t *testing.T) {
+	t.Parallel()
+	t.Run("Should publish both scoped catalog events once per expired batch", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		h := newHeartbeatSourceRuntime(t, true, false)
+		if _, err := h.checks.SetChecks(ctx, h.instance.ID, false); err != nil {
+			t.Fatal(err)
+		}
+		if err := h.checks.Shutdown(ctx); err != nil {
+			t.Fatal(err)
+		}
+		repo := h.db.Instances()
+		report, err := h.db.InstanceReports().AppendReport(ctx, h.instance.ID, agentinstance.ReportInput{
+			SourceKey: "occ:wake-snooze",
+			Kind:      "proposal",
+			Payload:   []byte(`{"proposals":[{"title":"First","body":"One"},{"title":"Second","body":"Two"}]}`),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		first := time.Now().UTC().Add(time.Hour)
+		second := first.Add(time.Hour)
+		for index, until := range []time.Time{first, second} {
+			if _, err := repo.SetProposalDisposition(ctx, agentinstance.ProposalDispositionRequest{
+				InstanceID:    h.instance.ID,
+				ReportID:      report.ID,
+				ProposalIndex: index,
+				State:         agentinstance.ProposalDispositionSnoozed,
+				Actor:         "operator",
+				SnoozedUntil:  &until,
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		events, cancel, err := h.manager.SubscribeSessionCatalogEvents(
+			ctx,
+			session.CatalogScope{
+				ReadScope:   store.ReadScope{ProfileID: h.instance.ProfileID},
+				WorkspaceID: h.instance.WorkspaceID,
+			},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer cancel()
+		expect := func(want, remaining int) {
+			t.Helper()
+			// Replay the manager's committed events through the public catalog stream.
+			batch := make(chan session.CatalogEvent, len(events))
+			for range cap(batch) {
+				batch <- <-events
+			}
+			close(batch)
+			handlers := core.BaseHandlers{
+				Sessions: &apitest.StubSessionManager{
+					SubscribeCatalogFn: func(context.Context, session.CatalogScope) (<-chan session.CatalogEvent, func(), error) {
+						return batch, func() {}, nil
+					},
+				},
+				AgentInstances: &core.AgentInstanceAPI{Store: repo},
+			}
+			router := gin.New()
+			router.GET("/sessions/catalog-stream", handlers.StreamSessionCatalog)
+			recorder := httptest.NewRecorder()
+			router.ServeHTTP(
+				recorder,
+				httptest.NewRequestWithContext(ctx, "GET", "/sessions/catalog-stream?all_workspaces=true", nil),
+			)
+			body := recorder.Body.String()
+			if recorder.Code != 200 || strings.Count(body, "event: agent_instance.updated\n") != want ||
+				strings.Count(body, "event: session_catalog_changed\n") != want ||
+				(want > 0 && (!strings.Contains(body, h.instance.ID) || !strings.Contains(body, h.instance.MainSessionID))) {
+				t.Fatalf("expected %d updates per catalog, got %d %s", want, recorder.Code, body)
+			}
+			rows, err := repo.ListProposalDispositions(ctx, report.ID)
+			if err != nil || len(rows) != remaining {
+				t.Fatalf("remaining=%+v err=%v", rows, err)
+			}
+		}
+		h.clock.Store(first.UnixNano())
+		h.config.WakeSnoozes = proposalWakeSweep(repo, h.manager)
+		h.startChecks(t)
+		expect(1, 1)
+		for i, at := range []time.Time{second.Add(-time.Nanosecond), second, second} {
+			h.clock.Store(at.UnixNano())
+			if err := h.checks.Tick(ctx); err != nil {
+				t.Fatal(err)
+			}
+			switch i {
+			case 0:
+				expect(0, 1)
+			case 1:
+				expect(1, 0)
+			case 2:
+				expect(0, 0)
+			}
+		}
+	})
+}
+
+func (h *heartbeatSourceRuntime) dispatchScheduledBriefing(t *testing.T) automationpkg.Job {
+	t.Helper()
+	return h.dispatchScheduledJob(t, "sunday-calendar", nil)
+}
+
+func (h *heartbeatSourceRuntime) dispatchScheduledJob(
+	t *testing.T,
+	name string,
+	reads []heartbeat.RequiredReadSpec,
+) automationpkg.Job {
+	t.Helper()
+	ctx := t.Context()
+	delivery := "report_always"
+	if len(reads) > 0 {
+		delivery = "check"
+	}
+	h.clock.Store(time.Date(2030, 1, 6, 12, 0, 0, 0, time.UTC).UnixNano())
+	job, err := h.db.CreateJob(ctx, automationpkg.Job{
+		ProfileID:     h.instance.ProfileID,
+		Scope:         automationpkg.AutomationScopeWorkspace,
+		WorkspaceID:   h.instance.WorkspaceID,
+		Name:          name,
+		RequiredReads: reads,
+		TargetKind:    automationpkg.TargetKindAgentInstance,
+		AgentName:     h.instance.AgentName,
+		Prompt:        "Report calendar conflicts.",
+		Schedule: &automationpkg.ScheduleSpec{
+			Mode:     automationpkg.ScheduleModeCron,
+			Expr:     "0 7 * * 0",
+			Timezone: "America/New_York",
+		},
+		ExpiresAt:          new(h.now().Add(time.Hour)),
+		DeliveryMode:       delivery,
+		RespectQuietWindow: new(false),
+		Enabled:            true,
+		Retry:              automationpkg.DefaultRetryConfig(),
+		FireLimit:          automationpkg.DefaultFireLimitConfig(),
+		Source:             automationpkg.JobSourceDynamic,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dispatcher, err := automationpkg.NewDispatcher(
+		h.manager,
+		h.db,
+		automationpkg.WithDispatcherNow(h.now),
+		automationpkg.WithDispatcherInstanceEvents(h.db.InstanceEvents(time.Minute)),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	run, err := dispatcher.Dispatch(
+		ctx,
+		automationpkg.DispatchRequest{Job: &job, Kind: automationpkg.DispatchKindSchedule, ScheduledAt: new(h.now())},
+	)
+	if err != nil || run.Status != automationpkg.RunCompleted || run.SessionID != "" {
+		t.Fatalf("dispatch: %+v %v", run, err)
+	}
+	return job
+}
+
+func TestScheduledInstanceBriefingIntegration(t *testing.T) {
+	t.Run(
+		"Should run an isolated Sunday briefing despite an unchanged digest and inactive weekday",
+		func(t *testing.T) {
+			h := newHeartbeatSourceRuntime(t, true, false)
+			ctx := t.Context()
+			path := filepath.Join(h.dir, "HEARTBEAT.md")
+			body, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			body = bytes.Replace(
+				body,
+				[]byte("preferences:"),
+				[]byte("preferences:\n  timezone: UTC\n  active_days: [mon]"),
+				1,
+			)
+			if err := os.WriteFile(path, body, 0600); err != nil {
+				t.Fatal(err)
+			}
+			job := h.dispatchScheduledBriefing(t)
+			preview, err := h.checks.Check(ctx, h.instance.ID, true)
+			if err != nil || preview.Gate != "would_run" || preview.Digest == nil ||
+				len(preview.Digest.EventIDs) != 1 ||
+				len(preview.Digest.Items) != 1 {
+				t.Fatalf("preview: %+v %v", preview, err)
+			}
+			ambientAt := store.FormatTimestamp(h.now().Add(-time.Minute))
+			if _, err := h.db.DB().ExecContext(ctx,
+				"UPDATE agent_instance_wake_state SET last_digest=?, last_digest_at=? WHERE instance_id=?",
+				preview.Digest.Fingerprint, ambientAt, h.instance.ID,
+			); err != nil {
+				t.Fatal(err)
+			}
+			h.tick(t, 1)
+			if got := h.inputs(t); len(got) != 0 {
+				t.Fatalf("ambient source requests: %+v", got)
+			}
+			reports, err := h.db.InstanceReports().
+				ListReports(ctx, agentinstance.ReportQuery{InstanceID: h.instance.ID, Limit: 10})
+			if err != nil || len(reports) != 1 || reports[0].Kind != "activity" ||
+				!bytes.Contains(reports[0].Payload, []byte("scheduled_briefing")) ||
+				!bytes.Contains(reports[0].Payload, []byte("No meetings overlap today.")) {
+				t.Fatalf("reports: %+v %v", reports, err)
+			}
+			jobs := []automationpkg.Job{job}
+			if err := h.db.HydrateJobReadStatuses(
+				ctx,
+				jobs,
+			); err != nil || jobs[0].LastReadStatus == nil || jobs[0].LastReadStatus.ReadStatus != "briefing" ||
+				jobs[0].LastReadStatus.VerifiedAt != nil {
+				t.Fatalf("status: %+v %v", jobs[0].LastReadStatus, err)
+			}
+			state, err := h.db.Instances().WakeState(ctx, h.instance.ID)
+			if err != nil || state.LastDigest != preview.Digest.Fingerprint || state.LastDigestAt != ambientAt {
+				t.Fatalf("ambient state: %+v %v", state, err)
+			}
+			after, err := h.checks.Check(ctx, h.instance.ID, true)
+			if err != nil || after.Gate != "outside_active_days" {
+				t.Fatalf("ambient gate: %+v %v", after, err)
+			}
+		},
+	)
+}
+
+func (h *heartbeatSourceRuntime) assertScheduledReads(t *testing.T, mode string) {
+	t.Helper()
+	ctx := t.Context()
+	read := func(thread string) []heartbeat.RequiredReadSpec {
+		return []heartbeat.RequiredReadSpec{
+			{ID: "thread", Tool: "mcp__fixture__*", ExpectedArgs: map[string]string{"threadId": thread}},
+		}
+	}
+	job := h.dispatchScheduledJob(t, "thread-a", read("A"))
+	h.tick(t, 1)
+	jobs := []automationpkg.Job{job}
+	if err := h.db.HydrateJobReadStatuses(ctx, jobs); err != nil || jobs[0].LastReadStatus == nil {
+		t.Fatalf("job status %v: %v", jobs, err)
+	}
+	status := jobs[0].LastReadStatus
+	row, err := h.db.Instances().Occurrence(ctx, h.instance.ID, status.OccurrenceID)
+	if err != nil || row.State != "finished" || row.Preview || row.ReportID == "" {
+		t.Fatalf("occurrence %+v: %v", row, err)
+	}
+	reports, err := h.db.InstanceReports().
+		ListReports(ctx, agentinstance.ReportQuery{InstanceID: h.instance.ID, Limit: 10})
+	if err != nil || len(reports) != 1 {
+		t.Fatalf("reports %+v: %v", reports, err)
+	}
+	report := reports[0]
+	if mode == "diagnostic" {
+		state, err := h.db.Instances().WakeState(ctx, h.instance.ID)
+		if err != nil || state.FailureStreak != 0 || row.Reason != heartbeat.ReasonTriageConfigUnavailable ||
+			row.ReadStatus != "failed" ||
+			status.ErrorCode != row.Reason {
+			t.Fatalf("diagnostic %+v %+v: %v", state, row, err)
+		}
+		api := core.AgentInstanceAPI{Store: h.db.Instances(), WakeState: h.db.Instances().WakeState, Checks: h.checks}
+		payload, err := api.Payload(ctx, h.instance)
+		if err != nil || payload.TriageRemediation == nil || payload.TriageRemediation.Code != row.Reason ||
+			len(payload.TriageRemediation.SuggestedProviders) == 0 {
+			t.Fatalf("remediation %+v: %v", payload.TriageRemediation, err)
+		}
+		return
+	}
+	if len(row.ReadEvidence) != 1 || row.ReadEvidence[0].Complete == (mode == "partial") {
+		t.Fatalf("coverage %+v", row)
+	}
+	calls := row.ToolCalls
+	if mode != "omitted" && (len(calls) == 0 || calls[len(calls)-1].DenyReason != "check_in_write_not_allowed") {
+		t.Fatalf("write approval leaked %+v", calls)
+	}
+	if mode == "verified" {
+		if status.ReadStatus != "ok" || status.VerifiedAt == nil || row.ReadStatus != "ok" ||
+			report.Kind != "proposal" ||
+			len(calls) != 3 ||
+			len(calls[0].MatchedReadIDs) != 1 ||
+			calls[0].MatchedReadIDs[0] != "thread" ||
+			calls[0].Outcome != "ok" {
+			t.Fatalf("verified %+v %+v", row, status)
+		}
+		jobs = append(jobs, h.dispatchScheduledJob(t, "thread-b", read("B")))
+		result, err := h.checks.Check(ctx, h.instance.ID, false)
+		if err != nil || result.OccurrenceID == "" {
+			t.Fatalf("second job %+v: %v", result, err)
+		}
+		h.waitIdle(t, 2)
+		if err := h.db.HydrateJobReadStatuses(
+			ctx,
+			jobs,
+		); err != nil || jobs[0].LastReadStatus.OccurrenceID != status.OccurrenceID ||
+			jobs[0].LastReadStatus.ReadStatus != "ok" || jobs[1].LastReadStatus == nil ||
+			jobs[1].LastReadStatus.ReadStatus != "incomplete_read" {
+			t.Fatalf("independent job statuses %+v %+v: %v", jobs[0].LastReadStatus, jobs[1].LastReadStatus, err)
+		}
+		return
+	}
+	if row.Reason != "incomplete_read" || row.Result != "failed" || row.ReadStatus != row.Reason ||
+		len(row.UnsatisfiedReads) != 1 ||
+		status.ReadStatus != row.Reason ||
+		status.VerifiedAt != nil ||
+		len(status.UnsatisfiedReads) != 1 ||
+		report.Kind != "failure" ||
+		bytes.Contains(report.Payload, []byte("No reply")) {
+		t.Fatalf("unverified occurrence=%+v badge=%+v report=%s", row, status, report.Payload)
+	}
+	if mode == "read-error" &&
+		(calls[0].Outcome != "error" || calls[0].ErrorCode == "" || !bytes.Contains(report.Payload, []byte(`"errors":1`))) {
+		t.Fatalf("tool error %+v %s", calls, report.Payload)
+	}
+	if mode == "wrong-thread" && len(calls[0].MatchedReadIDs) > 0 {
+		t.Fatalf("wrong thread matched %+v", calls)
+	}
+}
+
+func (h *heartbeatSourceRuntime) assertReadPreview(t *testing.T) {
+	t.Helper()
+	ctx := t.Context()
+	repo := h.db.Instances()
+	api := &core.AgentInstanceAPI{Store: repo, Checks: h.checks}
+	handlers := &core.BaseHandlers{AgentInstances: api}
+	router := gin.New()
+	router.POST("/api/agent-instances/:id/check", handlers.CheckAgentInstance)
+	router.GET("/api/agent-instances/:id/occurrences/:occurrence", handlers.GetAgentInstanceOccurrence)
+	base := "/api/agent-instances/" + h.instance.ID
+	snapshot := func() (heartbeat.InstanceWakeState, [4]int) {
+		state, err := repo.WakeState(ctx, h.instance.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var counts [4]int
+		if err := h.db.DB().QueryRowContext(ctx, `SELECT (SELECT count(*) FROM agent_instance_events),
+			(SELECT count(*) FROM agent_heartbeat_wake_events),(SELECT count(*) FROM agent_instance_reports),
+			(SELECT count(*) FROM session_input_queue)`).Scan(&counts[0], &counts[1], &counts[2], &counts[3]); err != nil {
+			t.Fatal(err)
+		}
+		return state, counts
+	}
+	uds := gin.New()
+	udsHandlers := core.NewBaseHandlers(nil)
+	udsHandlers.AgentInstances = api
+	udsapi.RegisterRoutes(uds, &udsapi.Handlers{BaseHandlers: udsHandlers})
+	before, counts := snapshot()
+	request := httptest.NewRequestWithContext(
+		ctx,
+		http.MethodPost,
+		base+"/check",
+		strings.NewReader(
+			`{"mode":"read_preview","instruction":"Verify A","required_reads":[{"id":"thread","tool":"mcp__fixture__read","expected_args":{"threadId":"A"}}]}`,
+		),
+	)
+	request.Header.Set("Content-Type", "application/json")
+	response := httptest.NewRecorder()
+	router.ServeHTTP(response, request)
+	var start contract.AgentInstanceCheckResponse
+	if err := json.Unmarshal(
+		response.Body.Bytes(),
+		&start,
+	); err != nil || response.Code != 202 || start.State != "running" || !start.Preview ||
+		start.OccurrenceID == "" {
+		t.Fatalf("preview %d %s %v", response.Code, response.Body, err)
+	}
+	var row contract.AgentInstanceOccurrenceResponse
+	waitForConditionWithin(t, "preview completion", 15*time.Second, func() bool {
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(
+			rec,
+			httptest.NewRequestWithContext(ctx, http.MethodGet, base+"/occurrences/"+start.OccurrenceID, nil),
+		)
+		row = contract.AgentInstanceOccurrenceResponse{}
+		if err := json.Unmarshal(rec.Body.Bytes(), &row); err != nil || rec.Code != 200 {
+			t.Fatalf("poll %d %s %v", rec.Code, rec.Body, err)
+		}
+		return row.State == "finished"
+	})
+	if !row.Preview || row.Result != "quiet" || row.ReadStatus != "ok" || len(row.ReadEvidence) != 1 ||
+		!row.ReadEvidence[0].Complete ||
+		len(row.ToolCalls) != 3 ||
+		len(row.ToolCalls[0].MatchedReadIDs) != 1 ||
+		row.ToolCalls[2].DenyReason != "check_in_write_not_allowed" {
+		t.Fatalf("preview audit %+v", row)
+	}
+	udsResponse := httptest.NewRecorder()
+	uds.ServeHTTP(
+		udsResponse,
+		httptest.NewRequestWithContext(ctx, http.MethodGet, base+"/occurrences/"+start.OccurrenceID, nil),
+	)
+	var udsRow contract.AgentInstanceOccurrenceResponse
+	if err := json.Unmarshal(
+		udsResponse.Body.Bytes(),
+		&udsRow,
+	); err != nil || udsResponse.Code != 200 || udsRow.ReadStatus != row.ReadStatus ||
+		!udsRow.Preview || len(udsRow.ToolCalls) != 3 ||
+		len(udsRow.ReadEvidence) != 1 {
+		t.Fatalf("UDS occurrence %d %s: %v", udsResponse.Code, udsResponse.Body, err)
+	}
+	native := &daemonNativeTools{
+		deps: &daemonNativeToolsDeps{AgentInstances: func() *core.AgentInstanceAPI { return api }},
+	}
+	result, err := native.agentInstanceCall(
+		ctx,
+		tools.Scope{Operator: true, ProfileID: h.instance.ProfileID},
+		tools.CallRequest{
+			ToolID: tools.ToolIDAgentInstanceOccurrence,
+			Input:  fmt.Appendf(nil, `{"id":%q,"occurrence_id":%q}`, h.instance.ID, start.OccurrenceID),
+		},
+	)
+	var polled contract.AgentInstanceOccurrenceResponse
+	if err != nil || json.Unmarshal(result.Structured, &polled) != nil || polled.State != "finished" ||
+		!polled.Preview ||
+		len(polled.ToolCalls) != 3 ||
+		len(polled.ReadEvidence) != 1 {
+		t.Fatalf("native %s: %v", result.Structured, err)
+	}
+	after, latest := snapshot()
+	if before != after || counts != latest {
+		t.Fatalf("preview changed live state %+v %v -> %+v %v", before, counts, after, latest)
+	}
+}
+
+func TestReadPreviewLifecycleIntegration(t *testing.T) {
+	t.Run("Should enforce budget holds and preserve manual pause [UT-009, IT-003]", func(t *testing.T) {
+		h := newHeartbeatSourceRuntime(t, true, false)
+		ctx := t.Context()
+		req := heartbeat.CheckRequest{InstanceID: h.instance.ID, CallerIsOp: true, Mode: heartbeat.CheckModeReadPreview}
+		expectGate := func(want string) {
+			t.Helper()
+			result, err := h.checks.CheckWithOptions(ctx, req)
+			if err != nil || result.Gate != want || result.OccurrenceID != "" {
+				t.Fatalf("gate %+v: %v", result, err)
+			}
+		}
+		for _, pause := range []string{"daily_budget", "daily_budget_recovery", "manual"} {
+			if _, err := h.db.DB().
+				ExecContext(ctx, `UPDATE agent_instances SET state='paused',pause_reason=? WHERE id=?`, pause, h.instance.ID); err != nil {
+				t.Fatal(err)
+			}
+			if pause != "manual" {
+				expectGate("daily_budget_paused")
+			}
+		}
+		if _, err := h.db.DB().
+			ExecContext(ctx, `INSERT INTO agent_instance_daily_budget_recovery(instance_id,generation,pending,latched)
+			VALUES(?,1,0,1) ON CONFLICT(instance_id) DO UPDATE SET latched=1`, h.instance.ID); err != nil {
+			t.Fatal(err)
+		}
+		expectGate("daily_budget_paused")
+		uds := gin.New()
+		handlers := core.NewBaseHandlers(nil)
+		handlers.AgentInstances = &core.AgentInstanceAPI{Store: h.db.Instances(), Checks: h.checks}
+		udsapi.RegisterRoutes(uds, &udsapi.Handlers{BaseHandlers: handlers})
+		request := httptest.NewRequestWithContext(ctx, http.MethodPost, "/api/agent-instances/"+h.instance.ID+"/check",
+			strings.NewReader(`{"mode":"read_preview"}`))
+		request.Header.Set("Content-Type", "application/json")
+		response := httptest.NewRecorder()
+		uds.ServeHTTP(response, request)
+		var gate contract.AgentInstanceCheckResponse
+		if err := json.Unmarshal(response.Body.Bytes(), &gate); err != nil || response.Code != http.StatusOK ||
+			gate.Gate != "daily_budget_paused" || gate.OccurrenceID != "" {
+			t.Fatalf("budget gate %d %s: %v", response.Code, response.Body, err)
+		}
+		if _, err := h.db.DB().
+			ExecContext(ctx, "UPDATE agent_instance_daily_budget_recovery SET latched=0 WHERE instance_id=?", h.instance.ID); err != nil {
+			t.Fatal(err)
+		}
+		req.CallerIsOp = false
+		expectGate("instance_paused")
+		req.CallerIsOp = true
+		start, err := h.checks.CheckWithOptions(ctx, req)
+		if err != nil || !start.Preview || start.State != "running" {
+			t.Fatalf("operator preview %+v: %v", start, err)
+		}
+		waitForConditionWithin(t, "paused preview", 15*time.Second, func() bool {
+			row, err := h.db.Instances().Occurrence(ctx, h.instance.ID, start.OccurrenceID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if row.State != "finished" {
+				return false
+			}
+			if row.Result != "quiet" || row.ReadStatus != "" || len(row.ToolCalls) != 0 {
+				t.Fatalf("paused preview %+v", row)
+			}
+			return true
+		})
+		repo := h.db.Instances()
+		if err := repo.SweepExpiredCheckPreviews(ctx, h.now().Add(23*time.Hour), 1); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := repo.Occurrence(ctx, h.instance.ID, start.OccurrenceID); err != nil {
+			t.Fatalf("premature preview expiry: %v", err)
+		}
+		if err := repo.SweepExpiredCheckPreviews(ctx, h.now().Add(24*time.Hour), 1); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := repo.Occurrence(
+			ctx,
+			h.instance.ID,
+			start.OccurrenceID,
+		); !errors.Is(
+			err,
+			agentinstance.ErrNotFound,
+		) {
+			t.Fatalf("preview expiry: %v", err)
+		}
+		instance, err := repo.Get(ctx, h.instance.ID)
+		if err != nil || instance.State != "paused" || instance.PauseReason != "manual" {
+			t.Fatalf("pause changed %+v: %v", instance, err)
+		}
+	})
+	t.Run("Should retain preview proposals and briefings only on their owning occurrence [IT-003]", func(t *testing.T) {
+		h := newHeartbeatSourceRuntime(t, true, false)
+		ctx := t.Context()
+		repo := h.db.Instances()
+		digest := heartbeat.CheckDigest{ReadPreview: true, Items: []heartbeat.DigestItem{{Key: "preview"}}}
+		for _, tc := range []struct{ result, reply string }{
+			{"proposal", `{"proposals":[{"title":"Reply","body":"Ana replied.","item_keys":["preview"]}]}`},
+			{"activity", `{"summary":{"title":"Inbox","body":"No new messages.","item_keys":["preview"]}}`},
+		} {
+			preview := heartbeat.CheckPreviewRecord{
+				InstanceID:   h.instance.ID,
+				OccurrenceID: "read_preview-" + tc.result,
+				CreatedAt:    h.now(),
+				ExpiresAt:    h.now().Add(time.Hour),
+				CallerIsOp:   true,
+			}
+			if gate, err := repo.AdmitCheckPreview(ctx, preview, 1); err != nil || gate != "" {
+				t.Fatalf("gate %s: %v", gate, err)
+			}
+			outcome := heartbeat.TriageReplyOutcome(tc.reply, digest, 1)
+			if outcome.Result != "reported" {
+				t.Fatalf("invalid reply %+v", outcome)
+			}
+			err := repo.CompleteCheckPreview(
+				ctx,
+				&heartbeat.FinishRequest{InstanceID: h.instance.ID, OccurrenceID: preview.OccurrenceID,
+					Preview: true, Result: outcome.Result, Reason: outcome.Reason, Report: outcome.Report, Now: h.now(),
+					ReadStatus: "ok"},
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			row, err := repo.Occurrence(ctx, h.instance.ID, preview.OccurrenceID)
+			if err != nil || !row.Preview || row.ReportID != "" || row.State != "finished" || row.Result != tc.result {
+				t.Fatalf("draft %+v: %v", row, err)
+			}
+			if tc.result == "proposal" {
+				if row.PreviewSummary != nil || len(row.PreviewProposals) != 1 ||
+					row.PreviewProposals[0].Title != "Reply" {
+					t.Fatalf("proposal %+v", row)
+				}
+			} else if row.PreviewSummary == nil || row.PreviewSummary.Body != "No new messages." || len(row.PreviewProposals) != 0 {
+				t.Fatalf("summary %+v", row)
+			}
+			if _, err := repo.Occurrence(
+				ctx,
+				"another-instance",
+				preview.OccurrenceID,
+			); !errors.Is(
+				err,
+				agentinstance.ErrNotFound,
+			) {
+				t.Fatalf("cross-instance read: %v", err)
+			}
+		}
+	})
+	t.Run("Should share slots across both admission paths and recover an orphan [UT-009]", func(t *testing.T) {
+		h := newHeartbeatSourceRuntime(t, true, false)
+		ctx := t.Context()
+		repo := h.db.Instances()
+		if err := h.checks.Shutdown(ctx); err != nil {
+			t.Fatal(err)
+		}
+		preview := heartbeat.CheckPreviewRecord{
+			InstanceID:   h.instance.ID,
+			OccurrenceID: "read_preview-orphan",
+			CreatedAt:    h.now(),
+			ExpiresAt:    h.now().Add(time.Hour),
+			CallerIsOp:   true,
+		}
+		if gate, err := repo.AdmitCheckPreview(ctx, preview, 1); err != nil || gate != "" {
+			t.Fatalf("admit %s: %v", gate, err)
+		}
+		if bound, err := repo.BindCheckPreviewSession(
+			ctx,
+			h.instance.ID,
+			preview.OccurrenceID,
+			"sess-orphan",
+		); err != nil ||
+			!bound {
+			t.Fatalf("bind %v: %v", bound, err)
+		}
+		wake := heartbeat.AdmitRequest{
+			InstanceID:    h.instance.ID,
+			OccurrenceID:  "instance_check-live",
+			Now:           h.now(),
+			NextWakeAt:    h.now().Add(time.Hour),
+			ManualCheck:   true,
+			MaxConcurrent: 1,
+		}
+		if admitted, err := repo.Admit(ctx, wake); err != nil || admitted {
+			t.Fatalf("concurrent wake %v: %v", admitted, err)
+		}
+		if gate, err := repo.AdmitCheckPreview(ctx, preview, 1); err != nil || gate != "no_slot" {
+			t.Fatalf("concurrent preview %s: %v", gate, err)
+		}
+		h.startChecks(t)
+		row, err := repo.Occurrence(ctx, h.instance.ID, preview.OccurrenceID)
+		if err != nil || row.State != "finished" || row.Result != "failed" || row.Reason != "triage_interrupted" ||
+			row.ReadStatus != "failed" {
+			t.Fatalf("recovery %+v: %v", row, err)
+		}
+		if admitted, err := repo.Admit(ctx, wake); err != nil || !admitted {
+			t.Fatalf("slot not released %v: %v", admitted, err)
+		}
+		result, err := h.checks.CheckWithOptions(
+			ctx,
+			heartbeat.CheckRequest{InstanceID: h.instance.ID, Mode: heartbeat.CheckModeReadPreview, CallerIsOp: true},
+		)
+		if err != nil || result.Gate != "no_slot" {
+			t.Fatalf("busy preview %+v: %v", result, err)
+		}
+	})
 }

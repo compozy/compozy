@@ -75,6 +75,16 @@ const agentInstanceCompactRecordSchema = `{
   "needs_attention":{"type":"boolean"},
   "attention_dismissible":{"type":"boolean"},
   "authority_status":{"type":"string"},
+  "triage_remediation":{
+   "type":"object",
+   "required":["code","current_provider","suggested_providers"],
+   "properties":{
+    "code":{"type":"string"},
+    "current_provider":{"type":"string"},
+    "suggested_providers":{"type":"array","items":{"type":"string"}}
+   },
+   "additionalProperties":false
+  },
   "checks_enabled":{"type":"boolean"},
   "skill_auto_approve":{"type":"boolean"},
   "daily_budget":{

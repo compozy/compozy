@@ -15,6 +15,7 @@ const (
 	clientMessageKey = "message"
 	clientResultKey  = "result"
 	cliOutcomeKey    = "outcome"
+	cliStatusFailed  = "failed"
 )
 
 const (

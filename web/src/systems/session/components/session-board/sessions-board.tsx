@@ -17,7 +17,7 @@ import {
   SessionWritableComputersContext,
 } from "../../lib/session-list-computer";
 import type { SessionListTarget } from "../../types";
-import { AlwaysOnListTop } from "../always-on/always-on-list-top";
+import { AlwaysOnArchiveDialog } from "../always-on/always-on-archive-dialog";
 import { SessionCatalogMetadataProvider } from "../session-catalog-metadata-provider";
 import { SessionBoardCard } from "./session-board-card";
 import { SessionBoardCardSlot } from "./session-board-card-slot";
@@ -286,27 +286,14 @@ export function SessionsBoard(props: SessionsBoardProps) {
                   onColumnCollapsedChange={folds.setCollapsed}
                   header={
                     banded ? null : (
-                      <>
-                        {props.board.hideAlwaysOnTop ? null : (
-                          <AlwaysOnListTop
-                            computerId={props.board.scopedComputerId}
-                            currentSessionId={props.currentSessionId}
-                            groupBy={props.board.groupBy}
-                            onOpenSession={openTarget}
-                            surface="ring-canvas"
-                            workspaceId={props.board.focusedWorkspaceId}
-                          />
-                        )}
-                        <ScopedComputerBoardFailureStrip
-                          failures={props.board.failedComputers ?? []}
-                        />
-                      </>
+                      <ScopedComputerBoardFailureStrip
+                        failures={props.board.failedComputers ?? []}
+                      />
                     )
                   }
                   renderBand={(band, row, rank) => (
                     <SessionsBoardComputerBandView
                       band={band}
-                      focusedWorkspaceId={props.board.focusedWorkspaceId}
                       key={band.source.key}
                       rank={rank}
                       row={row}
@@ -316,6 +303,7 @@ export function SessionsBoard(props: SessionsBoardProps) {
                     <SessionsBoardSwimlane {...row} key={lane.group.key} lane={lane} />
                   )}
                 />
+                <AlwaysOnArchiveDialog />
               </SessionCatalogMetadataProvider>
             </SessionBoardCardSlot>
           </SessionMenuOpenContext>

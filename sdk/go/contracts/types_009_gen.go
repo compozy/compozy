@@ -57,6 +57,8 @@ type HeartbeatFrontmatterPayload struct {
 }
 
 type HeartbeatFrontmatterPreferencesPayload struct {
+	ActiveDays   []Weekday                    `json:"active_days,omitempty"`
+	Timezone     string                       `json:"timezone,omitempty"`
 	MinInterval  string                       `json:"min_interval,omitempty"`
 	ActiveHours  []HeartbeatTimeWindowPayload `json:"active_hours,omitempty"`
 	QuietWindows []HeartbeatTimeWindowPayload `json:"quiet_windows,omitempty"`
@@ -105,6 +107,8 @@ type HeartbeatPolicyPayload struct {
 }
 
 type HeartbeatPreferencesPayload struct {
+	ActiveDays   []Weekday                         `json:"active_days,omitempty"`
+	Timezone     string                            `json:"timezone,omitempty"`
 	MinInterval  string                            `json:"min_interval"`
 	ActiveHours  []HeartbeatTimeWindowPayload      `json:"active_hours,omitempty"`
 	QuietWindows []HeartbeatTimeWindowPayload      `json:"quiet_windows,omitempty"`
@@ -194,9 +198,10 @@ type HeartbeatStatusResponse struct {
 }
 
 type HeartbeatTimeWindowPayload struct {
-	Timezone string `json:"timezone"`
-	Start    string `json:"start"`
-	End      string `json:"end"`
+	Days     []Weekday `json:"days,omitempty"`
+	Timezone string    `json:"timezone"`
+	Start    string    `json:"start"`
+	End      string    `json:"end"`
 }
 
 type HeartbeatValidateRequest struct {

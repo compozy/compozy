@@ -8,6 +8,7 @@ SELECT * FROM agent_instance_wake_state WHERE instance_id = ?;
 SELECT w.* FROM agent_instance_wake_state w JOIN agent_instances i ON i.id=w.instance_id
 WHERE i.state='active' AND i.archived_at IS NULL AND i.checks_enabled=1
 AND w.occurrence_id='' AND w.next_wake_at<=sqlc.arg(now)
+AND NOT EXISTS (SELECT 1 FROM agent_instance_check_previews p WHERE p.instance_id=w.instance_id AND p.state='running')
 ORDER BY w.next_wake_at,w.instance_id LIMIT sqlc.arg(page_limit);
 
 -- name: ListInflightInstanceWakes :many
@@ -19,7 +20,9 @@ SET occurrence_id=sqlc.arg(occurrence_id), occurrence_started_at=sqlc.arg(now),
 triage_session_id='', occurrence_cancelled=0,
 next_wake_at=CASE WHEN sqlc.arg(manual_check)=1 THEN next_wake_at ELSE sqlc.arg(next_wake_at) END
 WHERE agent_instance_wake_state.instance_id=sqlc.arg(instance_id) AND occurrence_id=''
-AND (SELECT count(*) FROM agent_instance_wake_state AS inflight WHERE inflight.occurrence_id<>'') < CAST(sqlc.arg(max_concurrent) AS INTEGER)
+AND NOT EXISTS (SELECT 1 FROM agent_instance_check_previews p WHERE p.instance_id=agent_instance_wake_state.instance_id AND p.state='running')
+AND (SELECT count(*) FROM agent_instance_wake_state AS inflight WHERE inflight.occurrence_id<>'')
+ + (SELECT count(*) FROM agent_instance_check_previews WHERE state='running') < CAST(sqlc.arg(max_concurrent) AS INTEGER)
 AND EXISTS (SELECT 1 FROM agent_instances i WHERE i.id=agent_instance_wake_state.instance_id AND i.state='active'
 AND i.archived_at IS NULL AND i.checks_enabled=1)
 AND (sqlc.arg(manual_check)=1 OR next_wake_at<=sqlc.arg(now) OR (sqlc.arg(expected_due)<>'' AND next_wake_at=sqlc.arg(expected_due)));
@@ -27,9 +30,15 @@ AND (sqlc.arg(manual_check)=1 OR next_wake_at<=sqlc.arg(now) OR (sqlc.arg(expect
 -- name: SkipInstanceWake :execrows
 UPDATE agent_instance_wake_state SET next_wake_at=CASE
 WHEN next_wake_at<>'' AND next_wake_at<sqlc.arg(next_wake_at)
-AND EXISTS (SELECT 1 FROM agent_instance_events e WHERE e.instance_id=agent_instance_wake_state.instance_id AND e.consumed_at IS NULL)
+AND EXISTS (
+  SELECT 1 FROM agent_instance_events e
+  WHERE e.instance_id=agent_instance_wake_state.instance_id
+    AND e.consumed_at IS NULL
+    AND (e.source_kind <> 'job' OR e.respect_quiet_window = 0 OR next_wake_at > sqlc.arg(now))
+)
 THEN next_wake_at ELSE sqlc.arg(next_wake_at) END
 WHERE agent_instance_wake_state.instance_id=sqlc.arg(instance_id) AND agent_instance_wake_state.occurrence_id='' AND next_wake_at=sqlc.arg(expected_due)
+AND NOT EXISTS (SELECT 1 FROM agent_instance_check_previews p WHERE p.instance_id=agent_instance_wake_state.instance_id AND p.state='running')
 AND (next_wake_at<=sqlc.arg(now) OR sqlc.arg(deferred)=1);
 
 -- name: BindInstanceTriage :execrows
@@ -55,9 +64,9 @@ WHERE agent_instance_wake_state.instance_id=sqlc.arg(instance_id) AND agent_inst
 
 -- name: InsertInstanceWakeEvent :exec
 INSERT INTO agent_heartbeat_wake_events
-(id,workspace_id,agent_name,source,result,reason,detail,denied_calls,occurrence_id,instance_id,created_at,expires_at,tools_status)
+(id,workspace_id,agent_name,source,result,reason,detail,denied_calls,occurrence_id,instance_id,created_at,expires_at,tools_status,read_status,unsatisfied_reads,read_evidence)
 SELECT sqlc.arg(id),workspace_id,agent_name,sqlc.arg(source),sqlc.arg(result),sqlc.arg(reason),
-sqlc.arg(detail),sqlc.arg(denied_calls),sqlc.arg(occurrence_id),sqlc.arg(instance_id),sqlc.arg(created_at),sqlc.arg(expires_at),sqlc.arg(tools_status)
+sqlc.arg(detail),sqlc.arg(denied_calls),sqlc.arg(occurrence_id),sqlc.arg(instance_id),sqlc.arg(created_at),sqlc.arg(expires_at),sqlc.arg(tools_status),sqlc.arg(read_status),sqlc.arg(unsatisfied_reads),sqlc.arg(read_evidence)
 FROM agent_instances WHERE agent_instances.id=sqlc.arg(instance_id);
 
 -- name: SetInstanceChecks :execrows
@@ -69,17 +78,17 @@ UPDATE agent_instance_wake_state SET next_wake_at=sqlc.arg(next_wake_at)
 WHERE instance_id=sqlc.arg(instance_id);
 
 -- name: GetInstanceOccurrence :one
-SELECT 'running' AS state, '' AS result, '' AS reason, '' AS report_id
+SELECT 'running' AS state, '' AS result, '' AS reason, '' AS report_id, '' AS read_status, '[]' AS unsatisfied_reads, '[]' AS read_evidence
 FROM agent_instance_wake_state w WHERE w.instance_id=sqlc.arg(instance_id) AND w.occurrence_id=sqlc.arg(occurrence_id) AND w.occurrence_id<>''
 UNION ALL
-SELECT 'finished' AS state, e.result, e.reason, coalesce(r.id, '') AS report_id
+SELECT 'finished' AS state, e.result, e.reason, coalesce(r.id, '') AS report_id,e.read_status,e.unsatisfied_reads,e.read_evidence
 FROM agent_heartbeat_wake_events e
 LEFT JOIN agent_instance_reports r ON r.instance_id=e.instance_id AND r.source_key='occ:' || e.occurrence_id
 WHERE e.instance_id=sqlc.arg(instance_id) AND e.occurrence_id=sqlc.arg(occurrence_id) AND e.occurrence_id<>''
 LIMIT 1;
 
 -- name: ListInstanceCheckIns :many
-SELECT e.id, e.result, e.reason, e.detail, e.created_at, e.occurrence_id, e.tools_status FROM agent_heartbeat_wake_events e
+SELECT e.id, e.result, e.reason, e.detail, e.created_at, e.occurrence_id, e.tools_status, e.read_status, e.unsatisfied_reads, e.read_evidence FROM agent_heartbeat_wake_events e
 WHERE e.instance_id=sqlc.arg(instance_id)
 AND (sqlc.arg(cursor)='' OR (e.created_at, e.id) <
  (SELECT c.created_at, c.id FROM agent_heartbeat_wake_events c WHERE c.instance_id=sqlc.arg(instance_id) AND c.id=sqlc.arg(cursor)))

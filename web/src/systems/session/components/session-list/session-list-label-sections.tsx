@@ -8,6 +8,7 @@ import { LOCAL_COMPUTER_ID, normalizeComputerId, type ComputerId } from "@/lib/c
 import { useProfileReadScope, type ProfileScopeParams } from "@/systems/profiles";
 import { useActiveWorkspace, type DataScope } from "@/systems/workspace";
 
+import { SessionListExcludedLabelGroupContext } from "../../contexts/session-list-excluded-label-group-context";
 import { useLabeledCatalogGateStore } from "../../hooks/use-labeled-catalog-gate";
 import { useAcceptValidatedLabeledHeads } from "../../hooks/use-labeled-head-acceptance";
 import { useSessionCatalog } from "../../hooks/use-session-catalog";
@@ -34,7 +35,7 @@ import {
   sessionListLabelFold,
 } from "../../lib/session-list-label-sections-helpers";
 import { labelSectionOccurrenceKey } from "../../lib/session-list-label-occurrence";
-import { sessionListHasPinnedRows } from "../../lib/session-list-pinned";
+import { sessionListHasPriorityRows } from "../../lib/session-list-needs-you";
 import { sessionListSortParam } from "../../lib/session-list-preferences";
 import type { SessionListFilters } from "../../types";
 import type { SessionListSingleBodyProps } from "./session-list-body";
@@ -199,7 +200,7 @@ function SingleProfileLabelSectionsOnlineResult(input: SingleProfileOnlineResult
     >
       {pinnedSection}
       {buckets.length === 0 ? (
-        sessionListHasPinnedRows(view) ? null : (
+        sessionListHasPriorityRows(view) ? null : (
           <p className="px-3 py-8 text-center text-small-body text-muted-foreground">
             No matching sessions in {groupTitle}.
           </p>
@@ -411,34 +412,44 @@ export function SessionListLabelSectionsBody(props: SessionListSingleBodyProps) 
     groupRef,
   });
   const facet = findFacetByGroupRef(labelSources.facets, groupRef);
+  const excludedGroupIds = new Set<string>([groupRef.id]);
+  if (facet) {
+    for (const sourceFacet of facet.bySource.values()) {
+      if (sourceFacet.group?.id) excludedGroupIds.add(sourceFacet.group.id);
+    }
+  }
   const containerClass = embedded
     ? "flex flex-col gap-1"
     : "flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto scroll-pt-10 px-2";
 
   if (isMultiProfile) {
     return (
-      <MultiProfileLabelSectionsBody
+      <SessionListExcludedLabelGroupContext value={excludedGroupIds}>
+        <MultiProfileLabelSectionsBody
+          props={props}
+          dataScope={dataScope}
+          computerId={computerId}
+          groupRef={groupRef}
+          labelSources={labelSources}
+          facet={facet}
+          containerClass={containerClass}
+        />
+      </SessionListExcludedLabelGroupContext>
+    );
+  }
+
+  return (
+    <SessionListExcludedLabelGroupContext value={excludedGroupIds}>
+      <SingleProfileLabelSectionsBody
         props={props}
         dataScope={dataScope}
         computerId={computerId}
+        profileId={resolvedProfileId}
         groupRef={groupRef}
         labelSources={labelSources}
         facet={facet}
         containerClass={containerClass}
       />
-    );
-  }
-
-  return (
-    <SingleProfileLabelSectionsBody
-      props={props}
-      dataScope={dataScope}
-      computerId={computerId}
-      profileId={resolvedProfileId}
-      groupRef={groupRef}
-      labelSources={labelSources}
-      facet={facet}
-      containerClass={containerClass}
-    />
+    </SessionListExcludedLabelGroupContext>
   );
 }

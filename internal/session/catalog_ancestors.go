@@ -22,7 +22,7 @@ func (m *Manager) decorateCatalogPage(
 ) error {
 	m.decorateMCPAuthorities(ctx, page.Sessions, nil)
 	if err := m.populateCatalogRelations(
-		ctx, filter, page.Sessions, activeByID, query.RepositoryKeys, query.DefaultBranches, true,
+		ctx, &filter, page.Sessions, activeByID, query.RepositoryKeys, query.DefaultBranches, true,
 	); err != nil {
 		return err
 	}
@@ -78,6 +78,7 @@ func (m *Manager) addCatalogAncestors(
 		if err != nil {
 			return fmt.Errorf("session: read catalog ancestors: %w", err)
 		}
+		applyCatalogInstances(durable, query.InstanceSignals)
 		rows := slices.DeleteFunc(durable, func(row store.SessionInfo) bool {
 			_, live := activeByID[row.ID]
 			return live
@@ -94,7 +95,7 @@ func (m *Manager) addCatalogAncestors(
 		frontier := m.projectSessionCatalogPage(rows, activeByID)
 		m.decorateMCPAuthorities(ctx, frontier, nil)
 		if err := m.populateCatalogRelations(
-			ctx, filter, frontier, activeByID, query.RepositoryKeys, query.DefaultBranches, true,
+			ctx, &filter, frontier, activeByID, query.RepositoryKeys, query.DefaultBranches, true,
 		); err != nil {
 			return err
 		}
@@ -110,12 +111,13 @@ func (m *Manager) addCatalogAncestors(
 }
 
 func threadAncestorVisible(info *Info, scope *ListQuery) bool {
-	return catalogRelationVisible(info, *scope) && scope.MatchesWorkspaceFacet(info.WorkspaceID) &&
+	return catalogRelationVisible(info, scope) && scope.MatchesWorkspaceFacet(info.WorkspaceID) &&
 		!isInternalVerificationSession(info)
 }
 
 func (query *ListQuery) threadAncestorQuery() ListQuery {
 	scope := ListQuery{
+		InstanceSignals:     query.InstanceSignals,
 		ReadScope:           query.ReadScope,
 		WorkspaceID:         query.WorkspaceID,
 		WorkspaceIDs:        query.CatalogWorkspaceIDs(),

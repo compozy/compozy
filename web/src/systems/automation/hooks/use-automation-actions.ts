@@ -28,6 +28,7 @@ interface AutomationIdParams {
 
 export type CreateAutomationJobVariables = CreateAutomationJobRequest & {
   computerId?: ComputerId;
+  profile?: string;
 };
 
 interface UpdateAutomationJobParams extends AutomationIdParams {
@@ -88,10 +89,12 @@ export function useCreateAutomationJob() {
   const profile = useAutomationCreationProfile();
 
   return useMutation({
-    mutationFn: ({ computerId, ...data }: CreateAutomationJobVariables) =>
-      computerId
-        ? createAutomationJob(data, profile.destination, undefined, computerId)
-        : createAutomationJob(data, profile.destination),
+    mutationFn: ({ computerId, profile: targetProfile, ...data }: CreateAutomationJobVariables) => {
+      const effectiveProfile = targetProfile || profile.destination;
+      return computerId
+        ? createAutomationJob(data, effectiveProfile, undefined, computerId)
+        : createAutomationJob(data, effectiveProfile);
+    },
     onSuccess: job => profile.notifyCreated(job.profile_name),
     onSettled: (_result, _error, variables) =>
       invalidateJobQueries(queryClient, undefined, variables.computerId),

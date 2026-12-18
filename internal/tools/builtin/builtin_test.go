@@ -1504,6 +1504,7 @@ func nativeDescriptorExpectations() []nativeDescriptorExpectation {
 		{id: toolspkg.ToolIDAgentDraftInstructions, risk: toolspkg.RiskMutating},
 		{id: toolspkg.ToolIDSessionPendingInteractions, risk: toolspkg.RiskRead, readOnly: true},
 		{id: toolspkg.ToolIDAgentInstanceArchive, risk: toolspkg.RiskMutating, destructive: true},
+		{id: toolspkg.ToolIDAgentInstanceUnarchive, risk: toolspkg.RiskMutating},
 		{id: toolspkg.ToolIDAgentInstanceCheck, risk: toolspkg.RiskMutating},
 		{id: toolspkg.ToolIDAgentInstanceChecks, risk: toolspkg.RiskMutating},
 		{id: toolspkg.ToolIDAgentInstanceSkillAutoApprove, risk: toolspkg.RiskMutating},
@@ -1520,6 +1521,10 @@ func nativeDescriptorExpectations() []nativeDescriptorExpectation {
 		{id: toolspkg.ToolIDAgentInstanceGet, risk: toolspkg.RiskRead, readOnly: true},
 		{id: toolspkg.ToolIDAgentInstanceAway, risk: toolspkg.RiskRead, readOnly: true},
 		{id: toolspkg.ToolIDAgentInstanceCheckIns, risk: toolspkg.RiskRead, readOnly: true},
+		{id: toolspkg.ToolIDAgentInstanceProposalDismiss, risk: toolspkg.RiskMutating},
+		{id: toolspkg.ToolIDAgentInstanceProposalPick, risk: toolspkg.RiskMutating},
+		{id: toolspkg.ToolIDAgentInstanceProposalSnooze, risk: toolspkg.RiskMutating},
+		{id: toolspkg.ToolIDAgentInstanceProposalUnsnooze, risk: toolspkg.RiskMutating},
 		{id: toolspkg.ToolIDAgentInstanceSeen, risk: toolspkg.RiskMutating},
 		{id: toolspkg.ToolIDAgentInstanceResume, risk: toolspkg.RiskMutating},
 
@@ -1939,6 +1944,8 @@ func nativeDescriptorExpectations() []nativeDescriptorExpectation {
 			readOnly: false, destructive: false, openWorld: false},
 		{id: "compozy__session_mark_seen", risk: toolspkg.RiskMutating,
 			readOnly: false, destructive: false, openWorld: false},
+		{id: toolspkg.ToolIDSessionPin, risk: toolspkg.RiskMutating},
+		{id: toolspkg.ToolIDSessionUnpin, risk: toolspkg.RiskMutating},
 		{id: "compozy__session_wait", risk: toolspkg.RiskRead,
 			readOnly: true, destructive: false, openWorld: false},
 		{id: "compozy__skill_list", risk: toolspkg.RiskRead,
@@ -3614,6 +3621,8 @@ func TestBuiltinToolsetCatalog(t *testing.T) {
 		if !slices.Contains(sessions, toolspkg.ToolIDSessionList) ||
 			!slices.Contains(sessions, toolspkg.ToolIDSessionArchive) ||
 			!slices.Contains(sessions, toolspkg.ToolIDSessionUnarchive) ||
+			!slices.Contains(sessions, toolspkg.ToolIDSessionPin) ||
+			!slices.Contains(sessions, toolspkg.ToolIDSessionUnpin) ||
 			!slices.Contains(sessions, toolspkg.ToolIDSessionRename) ||
 			!slices.Contains(sessions, toolspkg.ToolIDSessionReparent) ||
 			!slices.Contains(sessions, toolspkg.ToolIDSessionCreate) ||
@@ -3640,6 +3649,11 @@ func TestBuiltinToolsetCatalog(t *testing.T) {
 			t.Fatalf("sessions toolset expansion = %#v, want session read and mutation tools", sessions)
 		}
 
+		agents, err := catalog.Expand(toolspkg.ToolsetIDAgents, universe)
+		if err != nil || !slices.Contains(agents, toolspkg.ToolIDAgentInstanceUnarchive) {
+			t.Fatalf("agents expansion = %v, %v", agents, err)
+		}
+
 		authoredContext, err := catalog.Expand(toolspkg.ToolsetIDAuthoredContext, universe)
 		if err != nil {
 			t.Fatalf("Expand(authored_context) error = %v", err)
@@ -3662,9 +3676,14 @@ func TestBuiltinToolsetCatalog(t *testing.T) {
 			toolspkg.ToolIDAgentInstanceSeen,
 			toolspkg.ToolIDAgentInstanceOccurrence,
 			toolspkg.ToolIDAgentInstancePause,
+			toolspkg.ToolIDAgentInstanceProposalDismiss,
+			toolspkg.ToolIDAgentInstanceProposalPick,
+			toolspkg.ToolIDAgentInstanceProposalSnooze,
+			toolspkg.ToolIDAgentInstanceProposalUnsnooze,
 			toolspkg.ToolIDAgentInstanceReports,
 			toolspkg.ToolIDAgentInstanceResume,
 			toolspkg.ToolIDAgentInstanceSkillAutoApprove,
+			toolspkg.ToolIDAgentInstanceUnarchive,
 			toolspkg.ToolIDSessionHealth,
 		}; !slices.Equal(authoredContext, want) {
 			t.Fatalf("authored context expansion = %#v, want %#v", authoredContext, want)
@@ -4037,6 +4056,7 @@ func TestBuiltinEditLevelAutoApprovals(t *testing.T) {
 			"compozy__session_link",
 			"compozy__session_mark_seen",
 			"compozy__session_move",
+			"compozy__session_pin",
 			"compozy__session_prompt",
 			"compozy__session_prompt_cancel",
 			"compozy__session_rename",
@@ -4048,6 +4068,7 @@ func TestBuiltinEditLevelAutoApprovals(t *testing.T) {
 			"compozy__session_spawn",
 			"compozy__session_unarchive",
 			"compozy__session_unlink",
+			"compozy__session_unpin",
 			"compozy__session_worktree_bind",
 			"compozy__session_worktree_unbind",
 			"compozy__subagent_cancel",
@@ -4181,6 +4202,7 @@ func TestCheckInWritableInventory(t *testing.T) {
 			"compozy__agent_draft_instructions":               false,
 			"compozy__agent_heartbeat_wake":                   false,
 			"compozy__agent_instance_archive":                 false,
+			"compozy__agent_instance_unarchive":               false,
 			"compozy__agent_instance_check":                   false,
 			"compozy__agent_instance_skill_auto_approve":      false,
 			"compozy__agent_instance_checks":                  false,
@@ -4188,6 +4210,10 @@ func TestCheckInWritableInventory(t *testing.T) {
 			"compozy__agent_instance_create":                  false,
 			"compozy__agent_instance_ensure_main":             false,
 			"compozy__agent_instance_mark_seen":               false,
+			"compozy__agent_instance_proposal_dismiss":        false,
+			"compozy__agent_instance_proposal_pick":           false,
+			"compozy__agent_instance_proposal_snooze":         false,
+			"compozy__agent_instance_proposal_unsnooze":       false,
 			"compozy__agent_instance_pause":                   false,
 			"compozy__agent_instance_resume":                  false,
 			"compozy__agent_memory_add":                       false,
@@ -4302,6 +4328,7 @@ func TestCheckInWritableInventory(t *testing.T) {
 			"compozy__session_link":                           false,
 			"compozy__session_mark_seen":                      false,
 			"compozy__session_move":                           false,
+			"compozy__session_pin":                            false,
 			"compozy__session_move_to_profile":                false,
 			"compozy__session_processes_terminate":            false,
 			"compozy__session_prompt":                         false,
@@ -4318,6 +4345,7 @@ func TestCheckInWritableInventory(t *testing.T) {
 			toolspkg.ToolIDSessionToolGrantRevoke:             false,
 			"compozy__session_unarchive":                      false,
 			"compozy__session_unlink":                         false,
+			"compozy__session_unpin":                          false,
 			"compozy__session_worktree_bind":                  false,
 			"compozy__session_worktree_unbind":                false,
 			"compozy__subagent_cancel":                        false,

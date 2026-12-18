@@ -13,6 +13,8 @@ export interface SessionApiErrorDetail {
   code?: string;
   /** The turn the daemon reports as active when a strict fence is refused. */
   currentTurnId?: string;
+  /** The successor main session id reported on `409 session_superseded`. */
+  currentMainSessionId?: string;
   /** The queue cap named by a `queue_full` refusal. */
   queueCap?: number;
   work?: string;
@@ -21,6 +23,7 @@ export interface SessionApiErrorDetail {
 export class SessionApiError extends Error {
   readonly code: string | null;
   readonly currentTurnId: string | null;
+  readonly currentMainSessionId: string | null;
   readonly queueCap: number | null;
   readonly work: string | null;
 
@@ -34,6 +37,7 @@ export class SessionApiError extends Error {
     this.name = "SessionApiError";
     this.code = detail.code ?? null;
     this.currentTurnId = detail.currentTurnId ?? null;
+    this.currentMainSessionId = detail.currentMainSessionId ?? null;
     this.queueCap = detail.queueCap ?? null;
     this.work = detail.work ?? null;
   }
@@ -72,6 +76,7 @@ export function throwSessionRequestError(
   if (response.status === 404 && sessionId) {
     throw new SessionNotFoundError(sessionId);
   }
+  const details = apiErrorDetails(error);
   throw new SessionApiError(
     defaultApiErrorMessage(fallback, response, error),
     response.status,
@@ -79,8 +84,9 @@ export function throwSessionRequestError(
     {
       code: apiErrorCode(error),
       currentTurnId: apiErrorCurrentTurnId(error),
+      currentMainSessionId: details?.current_main_session_id,
       queueCap: apiErrorQueueCap(error),
-      work: apiErrorDetails(error)?.work,
+      work: details?.work,
     }
   );
 }

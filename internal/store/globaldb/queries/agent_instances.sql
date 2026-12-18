@@ -65,8 +65,21 @@ ON CONFLICT(instance_id, day) DO NOTHING;
 UPDATE agent_instances SET state = 'active', pause_reason = '', updated_at = ?
 WHERE id = ? AND state = 'paused' AND archived_at IS NULL;
 
--- name: ArchiveAgentInstance :execrows
-UPDATE agent_instances SET archived_at = ?, updated_at = ? WHERE id = ? AND archived_at IS NULL;
+-- name: ArchiveAgentInstance :one
+UPDATE agent_instances SET archived_at = ?, updated_at = ? WHERE id = ? AND archived_at IS NULL
+RETURNING main_session_id;
+
+-- name: ArchiveInstanceMain :execrows
+UPDATE sessions SET archived_at = COALESCE(archived_at, sqlc.arg(now)), pinned_at = NULL, pin_position = NULL
+WHERE id = sqlc.arg(session_id) AND state = 'stopped';
+
+-- name: UnarchiveAgentInstance :exec
+UPDATE agent_instances SET archived_at = NULL, state = 'active', pause_reason = '', updated_at = ?
+WHERE id = ? AND archived_at IS NOT NULL;
+
+-- name: UnarchiveInstanceMain :exec
+UPDATE sessions SET archived_at = NULL
+WHERE sessions.id = (SELECT i.main_session_id FROM agent_instances AS i WHERE i.id = sqlc.arg(instance_id));
 
 -- name: ArchiveWorkspaceAgentInstances :exec
 UPDATE agent_instances SET archived_at = sqlc.arg(archived_at), updated_at = sqlc.arg(updated_at)
@@ -80,8 +93,9 @@ AND NOT EXISTS (SELECT 1 FROM sessions WHERE instance_id = agent_instances.id);
 SELECT * FROM agent_instances WHERE (sqlc.arg(all_profiles) = 1 OR profile_id = sqlc.arg(profile_id))
 AND (sqlc.arg(all_workspaces) = 1 OR workspace_id = sqlc.arg(workspace_id))
 AND (sqlc.arg(agent_name) = '' OR agent_name = sqlc.arg(agent_name))
-AND (sqlc.arg(state) = '' OR state = sqlc.arg(state))
-AND (sqlc.arg(include_archived) = 1 OR archived_at IS NULL)
+AND ((sqlc.arg(state) = 'archived' AND sqlc.arg(include_archived) = 1 AND archived_at IS NOT NULL)
+ OR ((sqlc.arg(state) = '' OR state = sqlc.arg(state))
+ AND (sqlc.arg(include_archived) = 1 OR archived_at IS NULL)))
 AND id > sqlc.arg(after_id) ORDER BY id LIMIT sqlc.arg(page_limit);
 
 -- name: IsInstanceMainSession :one
@@ -134,23 +148,6 @@ SELECT EXISTS (
  SELECT 1 FROM sessions s JOIN agent_instances i ON i.id=s.instance_id
  WHERE s.id=sqlc.arg(session_id) AND i.main_session_id IS NOT NULL
  AND i.main_session_id<>s.id
-);
-
--- name: InstanceNeedsAttention :one
-WITH RECURSIVE instance_sessions(id, profile_id) AS (
- SELECT s.id, s.profile_id FROM sessions s JOIN agent_instances i ON s.instance_id = i.id
- WHERE i.id = sqlc.arg(instance_id) AND s.profile_id = i.profile_id
- UNION
- SELECT s.id, s.profile_id FROM sessions s JOIN instance_sessions parent ON s.parent_session_id = parent.id
- WHERE s.profile_id = parent.profile_id
-)
-SELECT EXISTS (
- SELECT 1 FROM session_pending_interactions p JOIN instance_sessions s ON p.session_id = s.id
- WHERE p.status IN ('pending', 'orphaned')
-) OR EXISTS (
- SELECT 1 FROM agent_instance_reports r WHERE r.instance_id = sqlc.arg(instance_id) AND r.state = 'pending' AND r.kind = 'failure'
- AND r.created_at > COALESCE((SELECT last_seen_at FROM agent_instance_seen
- WHERE instance_id = r.instance_id AND operator_id = 'local-operator'), '')
 );
 
 -- name: ListInstanceQueuedSessions :many
@@ -379,7 +376,7 @@ WHERE q.status = 'queued' AND (
 GROUP BY hold.id, hold.pause_reason, hold.budget ORDER BY hold.budget DESC LIMIT 1;
 
 -- name: CountCheckInProposalStates :one
-SELECT
+SELECT CAST(COALESCE(MAX(r.id), '') AS TEXT) AS report_id,
  CAST(COALESCE(SUM(CASE WHEN p.actor = 'auto_accept' THEN 1 ELSE 0 END),0) AS INTEGER) AS auto_accepted,
  CAST(COALESCE(SUM(CASE WHEN p.report_id IS NULL THEN 1 ELSE 0 END),0) AS INTEGER) AS waiting
 FROM agent_instance_reports r, json_each(r.payload, '$.proposals') proposal

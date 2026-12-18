@@ -11,6 +11,7 @@ import type { useSessionGroupFolds } from "../hooks/use-session-group-folds";
 import type { useSessionListContainerCatalog } from "../hooks/use-session-list-group-catalog";
 import type { SessionListTotals, useSessionListGroups } from "../hooks/use-session-list-groups";
 import type { useSessionListLabelRead } from "../hooks/use-session-list-label-read";
+import type { SessionListNeedsYouRead } from "../hooks/use-session-list-needs-you-read";
 import type { SessionListPinnedRead } from "../hooks/use-session-list-pinned-read";
 import type { useSessionSidebarState } from "../hooks/use-session-sidebar-state";
 import type { useSessionWindowOrder } from "../hooks/use-session-window-order";
@@ -66,6 +67,7 @@ export function buildSessionListViewModel(input: {
   listFilters: SessionListFilterState;
   grouping: ReturnType<typeof useSessionListGroups>;
   pinned: SessionListPinnedRead | undefined;
+  needsYou: SessionListNeedsYouRead | undefined;
   arranged: ReturnType<typeof useProjectFolderGroups>;
   folders: ReturnType<typeof useSessionFolders>;
   awaiting: ReturnType<typeof awaitingReads<NonNullable<SessionListViewModel["catalog"]>>>;
@@ -98,6 +100,7 @@ export function buildSessionListViewModel(input: {
     listFilters,
     grouping,
     pinned,
+    needsYou,
     arranged,
     folders,
     awaiting,
@@ -197,6 +200,7 @@ export function buildSessionListViewModel(input: {
     selectionKey,
     totals,
     pinned,
+    needsYou,
     labelView: labels.labelState.view,
     setLabelView: labels.labelState.setView,
     clearLabelFilters: labels.labelState.clearFilters,

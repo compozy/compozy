@@ -56,7 +56,7 @@ export function StartsSection({ draft, form, mode }: StartsSectionProps) {
     !locked
       ? choice
       : choice.value === draft.start
-        ? { ...choice, description: startSummary(draft, form.timeZone) }
+        ? { ...choice, description: startSummary(draft, form.effectiveTimeZone) }
         : { ...choice, lockedReason: "Locked" }
   );
 

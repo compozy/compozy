@@ -156,6 +156,7 @@ func (r *InstanceReportRepo) UnpublishedReports(
 	for _, row := range rows {
 		report, err := instanceReport(
 			sqlcgen.AgentInstanceReport{
+				PicksTracked:      row.PicksTracked,
 				ID:                row.ID,
 				InstanceID:        row.InstanceID,
 				SourceKey:         row.SourceKey,
@@ -182,7 +183,7 @@ func (r *InstanceReportRepo) UnpublishedReports(
 				Total:       summary.Total,
 				WritesDone:  summary.WritesDone,
 				WritesMaybe: summary.WritesMaybe,
-				Denied:      summary.Denied,
+				Denied:      summary.Denied, Errors: summary.Errors,
 			}
 		}
 		result = append(
@@ -226,6 +227,7 @@ func instanceReport(row sqlcgen.AgentInstanceReport) (agentinstance.Report, erro
 		delivered = &value
 	}
 	return agentinstance.Report{
+		PicksTracked:      row.PicksTracked == 1,
 		ID:                row.ID,
 		InstanceID:        row.InstanceID,
 		SourceKey:         row.SourceKey,
@@ -262,8 +264,10 @@ func (r *InstanceReportRepo) SweepTerminalReports(
 			return queries.SweepTerminalInstanceReports(
 				ctx,
 				sqlcgen.SweepTerminalInstanceReportsParams{
-					Cutoff:     sql.NullString{String: store.FormatTimestamp(now.Add(-retention)), Valid: true},
-					BatchLimit: int64(limit),
+					DismissalCutoff: store.FormatTimestamp(now.Add(-agentinstance.ProposalDismissalWindow)),
+					Now:             sql.NullString{String: store.FormatTimestamp(now), Valid: true},
+					Cutoff:          sql.NullString{String: store.FormatTimestamp(now.Add(-retention)), Valid: true},
+					BatchLimit:      int64(limit),
 				},
 			)
 		},

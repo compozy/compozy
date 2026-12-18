@@ -3,6 +3,7 @@ package globaldb
 import (
 	"context"
 	"database/sql"
+	"encoding/json/v2"
 	"errors"
 	"time"
 
@@ -51,6 +52,10 @@ func (r *InstanceRepo) Begin(
 			if a.Backend == toolspkg.BackendMCP {
 				backend = "mcp"
 			}
+			matched, err := json.Marshal(a.MatchedReadIDs)
+			if err != nil {
+				return err
+			}
 			now := store.FormatTimestamp(r.now())
 			return q.InsertCheckInToolCall(
 				ctx,
@@ -66,9 +71,9 @@ func (r *InstanceRepo) Begin(
 					DenyReason:   sourceText(decision.Reason),
 					Outcome:      outcome,
 					Effect:       effect,
-					ArgsPreview:  sourceText(a.ArgsPreview),
-					CreatedAt:    now,
-					UpdatedAt:    now,
+					ArgsPreview:  sourceText(a.ArgsPreview), MatchedReadIds: string(matched),
+					CreatedAt: now,
+					UpdatedAt: now,
 				},
 			)
 		},
@@ -172,10 +177,14 @@ func (r *InstanceRepo) CheckInToolCalls(
 	}
 	result := make([]agentinstance.CheckInToolCall, 0, len(rows))
 	for _, row := range rows {
+		var ids []string
+		if err := json.Unmarshal([]byte(row.MatchedReadIds), &ids); err != nil {
+			return nil, err
+		}
 		result = append(
 			result,
 			agentinstance.CheckInToolCall{
-				Seq:         row.Seq,
+				MatchedReadIDs: ids, Seq: row.Seq,
 				ToolID:      row.ToolID,
 				Backend:     row.Backend,
 				MCPServer:   row.McpServer.String,
@@ -213,6 +222,10 @@ func (r *InstanceRepo) CheckInOccurrence(
 	if err != nil {
 		return agentinstance.CheckIn{}, err
 	}
+	audit, err := decodeReadAudit(row.ReadStatus, row.UnsatisfiedReads, row.ReadEvidence)
+	if err != nil {
+		return agentinstance.CheckIn{}, err
+	}
 	at, err := store.ParseTimestamp(row.CreatedAt)
 	if err != nil {
 		return agentinstance.CheckIn{}, err
@@ -226,7 +239,7 @@ func (r *InstanceRepo) CheckInOccurrence(
 		return agentinstance.CheckIn{}, err
 	}
 	return agentinstance.CheckIn{
-		ID:           row.ID,
+		ReadAudit: audit, ID: row.ID,
 		Proposals:    proposals,
 		OccurrenceID: row.OccurrenceID,
 		Result:       row.Result,
@@ -259,12 +272,15 @@ func (r *InstanceRepo) MarkAuthorityNotice(ctx context.Context, profile, dir, di
 	return rows == 1, err
 }
 
-func (r *InstanceRepo) CheckInSessionBinding(ctx context.Context, id string) (string, string, error) {
+func (r *InstanceRepo) CheckInSessionBinding(ctx context.Context, id string) (string, string, string, error) {
+	if id == "" {
+		return "", "", "", nil
+	}
 	row, err := r.mcpProjectionQueries(ctx).GetCheckInSessionBinding(ctx, id)
 	if errors.Is(err, sql.ErrNoRows) {
-		return "", "", nil
+		return "", "", "", nil
 	}
-	return row.InstanceID, row.OccurrenceID, err
+	return row.InstanceID, row.OccurrenceID, row.Mode, err
 }
 
 func (r *InstanceRepo) AuthorityNoticeSent(ctx context.Context, profile, dir, digest string) (bool, error) {

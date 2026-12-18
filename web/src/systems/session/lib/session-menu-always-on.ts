@@ -1,0 +1,231 @@
+import {
+  Archive,
+  ArchiveRestore,
+  ArrowDown,
+  ArrowUp,
+  Eye,
+  Folder,
+  FolderInput,
+  FolderOutput,
+  MessageSquarePlus,
+  Pause,
+  Play,
+  RefreshCw,
+  Settings,
+} from "@compozy/ui/icons";
+
+import { tidyMenuTree, type MenuTreeNode } from "@compozy/ui";
+
+import { isArchivedAlwaysOnSession } from "./always-on-session-view";
+import { isSessionLabelOwner } from "./session-labels-model";
+import type { SessionMenuInput, SessionRowLayoutMenu } from "./session-menu-tree";
+
+/** Always-on instance verbs supplied by the host for an always-on main session row or card. */
+export interface SessionMenuAlwaysOn {
+  paused: boolean;
+  archived: boolean;
+  resumeBlocked?: boolean;
+  onCheckNow?: () => void;
+  onPreviewRead?: () => void;
+  onTogglePause?: () => void;
+  onNewSideChat?: () => void;
+  onOpenSettings?: () => void;
+  onArchiveAgent?: () => void;
+  onRestoreAgent?: () => void;
+}
+
+const sep = (id: string): MenuTreeNode => ({ kind: "separator", id });
+
+/** The Folder group: the current folder is checked, not hidden. */
+export function sessionMenuFolderNodes(
+  input: Pick<SessionMenuInput, "session" | "testIdPrefix">,
+  layout: SessionRowLayoutMenu
+): MenuTreeNode[] {
+  const { id } = input.session;
+  const prefix = input.testIdPrefix;
+  return [
+    {
+      kind: "group",
+      id: "folder",
+      label: "Folder",
+      children: [
+        ...layout.folders.map<MenuTreeNode>(folder => {
+          const current = folder.id === layout.folderId;
+          return {
+            kind: "item",
+            id: `folder-${folder.id}`,
+            label: folder.name,
+            icon: Folder,
+            checked: current,
+            disabled: current,
+            testId: `${prefix}-move-${id}-${folder.id}`,
+            onSelect: () => layout.onMove(folder.id),
+          };
+        }),
+        ...(layout.folderId !== null
+          ? [
+              {
+                kind: "item",
+                id: "unfolder",
+                label: "Remove from folder",
+                icon: FolderOutput,
+                testId: `${prefix}-unfolder-${id}`,
+                onSelect: () => layout.onMove(null),
+              } as const,
+            ]
+          : []),
+      ],
+    },
+  ];
+}
+
+export function sessionMenuOrderNodes(
+  input: Pick<SessionMenuInput, "session" | "testIdPrefix">,
+  layout: SessionRowLayoutMenu
+): MenuTreeNode[] {
+  const { onMoveUp, onMoveDown } = layout;
+  if (onMoveUp === undefined && onMoveDown === undefined) return [];
+  const { id } = input.session;
+  const prefix = input.testIdPrefix;
+  return [
+    {
+      kind: "item",
+      id: "move-up",
+      label: "Move up",
+      icon: ArrowUp,
+      disabled: onMoveUp === undefined,
+      testId: `${prefix}-up-${id}`,
+      ...(onMoveUp ? { onSelect: onMoveUp } : {}),
+    },
+    {
+      kind: "item",
+      id: "move-down",
+      label: "Move down",
+      icon: ArrowDown,
+      disabled: onMoveDown === undefined,
+      testId: `${prefix}-down-${id}`,
+      ...(onMoveDown ? { onSelect: onMoveDown } : {}),
+    },
+  ];
+}
+
+export interface AlwaysOnMenuSharedNodes {
+  testIdOf: (id: string) => string;
+  labelsNode: () => MenuTreeNode[];
+  pinNodes: () => MenuTreeNode[];
+  clearNode: () => MenuTreeNode[];
+}
+
+/**
+ * Instance-safe menu for always-on main sessions (`US-001` AC-1.7, `_uiux.md` S1).
+ * Exposes Check now, Preview read, Pause/Resume, Labels, Pin, Move (folders + order), New side
+ * chat, Open agent settings, Clear conversation (when open), and Archive agent… (or Restore agent
+ * when archived) — never raw Stop, Fork, Move to Later, Archive session, or Delete session.
+ */
+export function alwaysOnSessionMenuTree(
+  input: SessionMenuInput,
+  shared: AlwaysOnMenuSharedNodes
+): MenuTreeNode[] {
+  const { session, actions, layout, alwaysOn } = input;
+  const busy = actions.pendingAction !== null;
+  const archived = alwaysOn?.archived ?? isArchivedAlwaysOnSession(session);
+  const paused = alwaysOn?.paused ?? session.instance_summary?.state === "paused";
+  const item = (
+    id: string,
+    label: string,
+    icon: typeof RefreshCw,
+    onSelect: () => void,
+    extra: Partial<Extract<MenuTreeNode, { kind: "item" }>> = {}
+  ): MenuTreeNode => ({
+    kind: "item",
+    id,
+    label,
+    icon,
+    testId: shared.testIdOf(id),
+    disabled: busy,
+    onSelect,
+    ...extra,
+  });
+
+  if (archived) {
+    return tidyMenuTree([
+      ...(alwaysOn?.onRestoreAgent
+        ? [item("restore-agent", "Restore agent", ArchiveRestore, alwaysOn.onRestoreAgent)]
+        : []),
+      ...(alwaysOn?.onOpenSettings
+        ? [
+            item("open-agent-settings", "Open agent settings", Settings, alwaysOn.onOpenSettings, {
+              disabled: false,
+            }),
+          ]
+        : []),
+    ]);
+  }
+
+  const moveChildren = layout
+    ? [
+        ...sessionMenuFolderNodes(input, layout),
+        sep("move-order"),
+        ...sessionMenuOrderNodes(input, layout),
+      ]
+    : [];
+  return tidyMenuTree([
+    ...(alwaysOn?.onCheckNow
+      ? [item("check-now", "Check now", RefreshCw, alwaysOn.onCheckNow)]
+      : []),
+    ...(alwaysOn?.onPreviewRead
+      ? [
+          item("preview-read", "Preview read", Eye, alwaysOn.onPreviewRead, {
+            disabled: false,
+          }),
+        ]
+      : []),
+    ...(alwaysOn?.onTogglePause
+      ? [
+          item(
+            paused ? "resume-agent" : "pause-agent",
+            paused ? "Resume" : "Pause",
+            paused ? Play : Pause,
+            alwaysOn.onTogglePause,
+            { disabled: busy || (paused && alwaysOn.resumeBlocked === true) }
+          ),
+        ]
+      : []),
+    sep("organize"),
+    ...(input.onLabels && isSessionLabelOwner(session) ? shared.labelsNode() : []),
+    ...shared.pinNodes(),
+    ...(moveChildren.length > 0
+      ? [
+          {
+            kind: "sub" as const,
+            id: "move",
+            label: "Move",
+            icon: FolderInput,
+            disabled: busy,
+            testId: shared.testIdOf("move"),
+            children: moveChildren,
+          },
+        ]
+      : []),
+    sep("agent"),
+    ...(alwaysOn?.onNewSideChat
+      ? [item("new-side-chat", "New side chat", MessageSquarePlus, alwaysOn.onNewSideChat)]
+      : []),
+    ...(alwaysOn?.onOpenSettings
+      ? [
+          item("open-agent-settings", "Open agent settings", Settings, alwaysOn.onOpenSettings, {
+            disabled: false,
+          }),
+        ]
+      : []),
+    sep("danger"),
+    ...shared.clearNode(),
+    ...(alwaysOn?.onArchiveAgent
+      ? [
+          item("archive-agent", "Archive agent…", Archive, alwaysOn.onArchiveAgent, {
+            destructive: true,
+          }),
+        ]
+      : []),
+  ]);
+}

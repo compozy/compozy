@@ -105,6 +105,14 @@ vi.mock("@/systems/session", () => ({
   }),
   useSessionInspectorState: () => ({ open: mocks.inspectorOpen, toggle: vi.fn() }),
   useSessionReviewPanelState: () => ({ open: false, toggle: vi.fn() }),
+  useSessionCompanionState: () => ({
+    open: false,
+    size: "22rem",
+    openPanel: vi.fn(),
+    close: vi.fn(),
+    toggle: vi.fn(),
+    setSize: vi.fn(),
+  }),
   useSessionPromptRuntimeContext: () => mocks.promptRuntimeStore,
   useSessionTopbarSlot: (...args: unknown[]) => mocks.sessionTopbar(...args),
   useSessionWorktreeBinding: (...args: unknown[]) => {

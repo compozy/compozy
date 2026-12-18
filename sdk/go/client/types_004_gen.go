@@ -4,6 +4,47 @@ package client
 
 import "time"
 
+// AgentSpawnRequest is a daemon API value.
+type AgentSpawnRequest struct {
+	AgentName          string                        `json:"agent_name"`
+	Provider           string                        `json:"provider,omitempty"`
+	Model              string                        `json:"model,omitempty"`
+	ReasoningEffort    Effort                        `json:"reasoning_effort,omitempty"`
+	Speed              Speed                         `json:"speed,omitempty"`
+	ACPOptions         []AgentACPOptionSelection     `json:"acp_options,omitempty"`
+	Name               string                        `json:"name,omitempty"`
+	Workspace          string                        `json:"workspace,omitempty"`
+	PromptOverlay      string                        `json:"prompt_overlay,omitempty"`
+	SpawnRole          string                        `json:"spawn_role"`
+	TTLSeconds         int64                         `json:"ttl_seconds"`
+	AutoStopOnParent   bool                          `json:"auto_stop_on_parent"`
+	NotifyCreator      *bool                         `json:"notify_creator,omitzero"`
+	Permissions        SpawnPermissionRequestPayload `json:"permissions"`
+	InheritPermissions bool                          `json:"inherit_permissions,omitempty"`
+	Toolsets           []string                      `json:"toolsets,omitempty"`
+	Worktree           string                        `json:"worktree,omitempty"`
+	NewWorktree        *SpawnNewWorktreeRequest      `json:"new_worktree,omitzero"`
+	Prompt             string                        `json:"prompt,omitempty"`
+	IdempotencyKey     string                        `json:"idempotency_key,omitempty"`
+}
+
+// AgentSpawnResponse is a daemon API value.
+type AgentSpawnResponse struct {
+	Spawn AgentSpawnPayload `json:"spawn"`
+}
+
+// AgentWorkspacePayload is a daemon API value.
+type AgentWorkspacePayload struct {
+	ID      string `json:"id,omitempty"`
+	Name    string `json:"name,omitempty"`
+	RootDir string `json:"root_dir,omitempty"`
+}
+
+// AgentsResponse is a daemon API value.
+type AgentsResponse struct {
+	Agents []AgentPayload `json:"agents"`
+}
+
 // AppTokenIssuedResponse is a daemon API value.
 type AppTokenIssuedResponse struct {
 	AppToken AppTokenPayload `json:"app_token"`
@@ -404,44 +445,4 @@ type BrowserStatus struct {
 // BrowserStreamTicketRequest is a daemon API value.
 type BrowserStreamTicketRequest struct {
 	Path string `json:"path"`
-}
-
-// BrowserStreamTicketResponse is a daemon API value.
-type BrowserStreamTicketResponse struct {
-	Ticket    string    `json:"ticket"`
-	ExpiresAt time.Time `json:"expires_at"`
-}
-
-// Budget is a daemon API value.
-type Budget struct {
-	Tokens       int32          `json:"tokens"`
-	WallClockSec int32          `json:"wall_clock_sec"`
-	OnExceeded   BudgetExceeded `json:"on_exceeded,omitempty"`
-}
-
-// BudgetExceeded is a daemon API value.
-type BudgetExceeded string
-
-// BusyInputState is a daemon API value.
-type BusyInputState struct {
-	DefaultMode     string            `json:"default_mode"`
-	SteerCapability SteerCapability   `json:"steer_capability"`
-	SteerDelivery   SteerDeliveryMode `json:"steer_delivery,omitempty"`
-}
-
-// CancelComputerMoveResponse is a daemon API value.
-type CancelComputerMoveResponse struct {
-	Phase string `json:"phase"`
-}
-
-// CancelWorktreeExitActionRequest is a daemon API value.
-type CancelWorktreeExitActionRequest struct {
-	OperationID string `json:"op_id"`
-}
-
-// CatalogMeta is a daemon API value.
-type CatalogMeta struct {
-	UseWhen  string   `json:"use_when,omitempty"`
-	Keywords []string `json:"keywords,omitempty"`
-	Category string   `json:"category,omitempty"`
 }

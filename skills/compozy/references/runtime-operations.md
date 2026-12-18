@@ -2154,12 +2154,20 @@ workspaces, independent of list filters and pagination. `fatigue_limit` reflects
 `agents.always_on.max_active_instances`. Clients should use these values for capacity
 and fatigue messaging instead of assuming the defaults.
 
-Authenticated agent create/archive requests over HTTP or UDS require effective
-`approve-all`. Other modes receive `403 tool_approval_required`; use
-`compozy__agent_instance_create` or `compozy__agent_instance_archive` to obtain
-operator approval. Operator requests keep their normal authority. Native create,
-archive and real check accept either an approval receipt or effective approve-all;
-instance ownership, lineage and reach restrictions still apply.
+Agent requests to create, archive, or restore an instance over HTTP or UDS require effective `approve-all`.
+Other modes receive `403 tool_approval_required`.
+Use `compozy__agent_instance_create`, `compozy__agent_instance_archive`, or `compozy__agent_instance_unarchive` to request approval.
+These native tools and real checks accept an approval receipt or effective `approve-all`.
+Instance ownership, lineage, profile, and workspace restrictions still apply.
+
+Archive stops the main session, moves it to Archive, and clears its pin.
+Use `compozy__agent_instance_unarchive` with `id` or `agent` and the target `workspace` (`@user` for User scope).
+Use the instance ID if multiple archives match.
+The CLI accepts `compozy agent instance unarchive <agent-or-id> [--workspace <ws> | --global] [--json]`.
+HTTP and UDS accept `POST /api/agent-instances/{id}/unarchive` and return `200` with `instance`.
+Restore activates the instance and restores its main without the pin. Use `ensure-main` if the main is absent.
+A repeat request leaves an unarchived instance unchanged.
+Another live instance in that profile, agent name, and workspace causes `409 agent_instance_conflict`.
 
 Instance create responses include `instance.created`: true when this request
 created the instance, false for an idempotent existing instance. HTTP/UDS use 201

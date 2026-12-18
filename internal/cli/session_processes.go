@@ -108,7 +108,7 @@ func newSessionProcessesStopCommand(deps commandDeps) *cobra.Command {
 				"Process termination",
 				[]string{"PID", "OUTCOME", "ERROR"},
 				"results",
-				[]string{"pid", cliOutcomeKey, "error"},
+				[]string{"pid", cliOutcomeKey, automationErrorKey},
 				func(r contract.SessionProcessResult) []string {
 					return []string{strconv.Itoa(r.PID), string(r.Outcome), r.Error}
 				},

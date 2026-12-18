@@ -1,0 +1,113 @@
+package daemon
+
+import (
+	"context"
+	"errors"
+	"testing"
+
+	"github.com/compozy/compozy/internal/agentinstance"
+	"github.com/compozy/compozy/internal/api/core"
+	compozyconfig "github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/heartbeat"
+	"github.com/compozy/compozy/internal/session"
+	"github.com/compozy/compozy/internal/tools"
+	"github.com/compozy/compozy/internal/workspaceaccess"
+)
+
+func TestCheckInSessionPolicy(t *testing.T) {
+	t.Parallel()
+	t.Run("Should disable all tools for unbound triage [UT-009]", func(t *testing.T) {
+		t.Parallel()
+		inputs := tools.PolicyInputs{ApprovalAvailable: true}
+		resolver := &nativeToolPolicyResolver{}
+		err := resolver.resolveCheckInPolicy(
+			t.Context(),
+			&inputs,
+			&session.Info{ID: "unbound"},
+			tools.Scope{},
+			nil,
+			&compozyconfig.Config{},
+		)
+		if err != nil || inputs.ApprovalAvailable || inputs.CheckIn == nil || !inputs.CheckIn.Disabled ||
+			!inputs.CheckIn.Unbound {
+			t.Fatalf("unbound policy %+v: %v", inputs.CheckIn, err)
+		}
+	})
+}
+
+type nativeCheckProbe struct{ request heartbeat.CheckRequest }
+
+var _ core.AgentInstanceChecker = (*nativeCheckProbe)(nil)
+
+func (p *nativeCheckProbe) CheckWithOptions(
+	_ context.Context,
+	request heartbeat.CheckRequest,
+) (heartbeat.CheckResult, error) {
+	p.request = request
+	return heartbeat.CheckResult{Gate: "no_slot"}, nil
+}
+
+func TestNativeCheckAuthority(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, body, mode string
+		approve, deny    bool
+		want             error
+	}{
+		{"implicit approved run", `{"id":"own"}`, "run", true, false, nil},
+		{"explicit approved run", `{"id":"own","mode":"run"}`, "run", true, false, nil},
+		{"unapproved run", `{"id":"own","mode":"run"}`, "run", false, false, tools.ErrToolApprovalRequired},
+		{"legacy dry run", `{"id":"own","dry_run":true}`, "dry_run", false, false, nil},
+		{"explicit dry run", `{"id":"own","mode":"dry_run"}`, "dry_run", false, false, nil},
+		{"verified preview", `{"id":"own","mode":"read_preview","instruction":"Verify A","required_reads":[{"id":"a","tool":"mcp__fixture__read"}]}`, "read_preview", false, false, nil},
+		{"unreachable preview", `{"id":"own","mode":"read_preview"}`, "read_preview", false, true, agentinstance.ErrWorkspaceAccessDenied},
+	} {
+		t.Run("Should enforce native approval for "+tc.name+" [IT-003]", func(t *testing.T) {
+			t.Parallel()
+			checks := &nativeCheckProbe{}
+			target := agentinstance.Instance{ID: "own", AgentName: "coder", ProfileID: "profile", WorkspaceID: "target"}
+			api := &core.AgentInstanceAPI{
+				Store:  nativeInstanceTargetStore{target: target},
+				Checks: checks,
+				Authority: agentinstance.Authority{
+					Callers: &instanceAdmissionInputs{
+						caller: agentinstance.Caller{InstanceID: "own", AgentName: "coder", ProfileID: "profile"},
+					},
+				},
+			}
+			policy := &recordingNativeWorkspaceAccessPolicy{decision: workspaceaccess.Decision{Allowed: !tc.deny}}
+			native := &daemonNativeTools{
+				deps: &daemonNativeToolsDeps{
+					AgentInstances:  func() *core.AgentInstanceAPI { return api },
+					WorkspaceAccess: policy,
+				},
+			}
+			_, err := native.agentInstanceCall(
+				t.Context(),
+				tools.Scope{SessionID: "caller", AgentName: "coder", ProfileID: "profile"},
+				tools.CallRequest{
+					ToolID:          tools.ToolIDAgentInstanceCheck,
+					Input:           []byte(tc.body),
+					ApprovalGranted: tc.approve,
+				},
+			)
+			if !errors.Is(err, tc.want) {
+				t.Fatalf("authority %v", err)
+			}
+			if tc.want != nil {
+				if checks.request.InstanceID != "" {
+					t.Fatal("unauthorized check executed")
+				}
+				return
+			}
+			if checks.request.Mode != tc.mode || checks.request.CallerIsOp || policy.calls != 1 ||
+				policy.last.ReadOnly != (tc.mode != "run") {
+				t.Fatalf("check %+v access %+v", checks.request, policy.last)
+			}
+			if tc.mode == "read_preview" &&
+				(len(checks.request.RequiredReads) != 1 || checks.request.Instruction != "Verify A") {
+				t.Fatalf("preview %+v", checks.request)
+			}
+		})
+	}
+}

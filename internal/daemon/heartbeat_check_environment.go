@@ -66,6 +66,9 @@ func (e *instanceCheckEnvironment) BeforeCheck(
 	if err != nil || reason != "" {
 		return reason, err
 	}
+	if target.Preview {
+		return "", nil
+	}
 	if err := e.notifyCheckInAuthority(ctx, target); err != nil {
 		slog.WarnContext(ctx, "heartbeat.authority.notice_failed", "instance_id", target.Instance.ID, "error", err)
 	}

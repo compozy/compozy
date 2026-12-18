@@ -2215,6 +2215,67 @@ func TestDaemonNativeTools(t *testing.T) {
 		requireToolReason(t, err, toolspkg.ErrToolDenied, toolspkg.ReasonSelfTargetDenied)
 	})
 
+	t.Run("Should pin and unpin only the selected session in its profile and workspace", func(t *testing.T) {
+		t.Parallel()
+		manager := &nativeLaterSessionManager{StubSessionManager: *nativeTestSessionManager("ws-native")}
+		deps := &daemonNativeToolsDeps{Sessions: manager, Workspaces: nativeTestWorkspaceService(t)}
+		registry := newDaemonNativeRegistry(t, deps, nativeApproveAllPolicyInputs())
+		scope := toolspkg.Scope{
+			SessionID:   "caller",
+			WorkspaceID: "ws-native",
+			ProfileID:   store.DefaultProfileID,
+			AgentName:   "coder",
+		}
+		req := toolspkg.CallRequest{Input: json.RawMessage(`{"session_id":"main"}`)}
+		for _, id := range []toolspkg.ToolID{toolspkg.ToolIDSessionPin, toolspkg.ToolIDSessionUnpin} {
+			req.ToolID = id
+			if _, err := registry.Call(t.Context(), scope, req); err != nil {
+				t.Fatalf("%s: %v", id, err)
+			}
+		}
+		if !slices.Equal(manager.pins, []string{"pin ws-native/main", "unpin ws-native/main"}) {
+			t.Fatalf("pin operations = %v", manager.pins)
+		}
+		manager.err = &store.SessionSupersededError{CurrentMainSessionID: "next"}
+		_, err := registry.Call(t.Context(), scope, req)
+		if stale, ok := errors.AsType[*toolspkg.ToolError](err); !ok || stale.Code != "session_superseded" ||
+			string(stale.RemoteDetails["current_main_session_id"]) != `"next"` {
+			t.Fatalf("stale pin = %#v", err)
+		}
+		manager.err = nil
+		native := &daemonNativeTools{deps: deps}
+		for _, wrong := range []toolspkg.Scope{
+			{WorkspaceID: "other", ProfileID: store.DefaultProfileID},
+			{WorkspaceID: "ws-native", ProfileID: "other"},
+		} {
+			if _, err := native.sessionPin(t.Context(), wrong, req); err == nil || len(manager.pins) != 2 {
+				t.Fatalf("pin escaped scope %+v: %v", wrong, err)
+			}
+		}
+	})
+	t.Run("Should resolve a User pin in the selected profile", func(t *testing.T) {
+		t.Parallel()
+		manager := &nativeLaterSessionManager{StubSessionManager: *nativeTestSessionManager("")}
+		workspaces := nativeTestWorkspaceService(t)
+		workspaces.ResolveUserFn = func(_ context.Context, profile string) (workspacepkg.ResolvedWorkspace, error) {
+			if profile != store.DefaultProfileID {
+				t.Fatalf("User profile = %q", profile)
+			}
+			return workspacepkg.ResolvedWorkspace{Scope: workspacepkg.ScopeUser}, nil
+		}
+		native := &daemonNativeTools{deps: &daemonNativeToolsDeps{Sessions: manager, Workspaces: workspaces}}
+		_, err := native.sessionPin(
+			t.Context(),
+			toolspkg.Scope{ProfileID: store.DefaultProfileID},
+			toolspkg.CallRequest{
+				ToolID: toolspkg.ToolIDSessionPin, Input: json.RawMessage(`{"workspace":"@user","session_id":"main"}`),
+			},
+		)
+		if err != nil || !slices.Equal(manager.pins, []string{"pin /main"}) {
+			t.Fatalf("User pin = %v, %v", manager.pins, err)
+		}
+	})
+
 	t.Run("Should park through session_later and deny parking the caller's own tree", func(t *testing.T) {
 		t.Parallel()
 
@@ -2253,6 +2314,21 @@ func TestDaemonNativeTools(t *testing.T) {
 			}); err != nil {
 				t.Fatalf("session_later of the source from %s = %v, want allowed", caller, err)
 			}
+		}
+		later.err = store.ErrSessionLaterInstanceMain
+		_, err = registry.Call(
+			t.Context(),
+			toolspkg.Scope{WorkspaceID: "ws-native", SessionID: "sess-other"},
+			toolspkg.CallRequest{
+				ToolID: toolspkg.ToolIDSessionLater,
+				Input:  json.RawMessage(`{"session_id":"sess-parent"}`),
+			},
+		)
+		if refusal, ok := errors.AsType[*toolspkg.ToolError](
+			err,
+		); !ok ||
+			refusal.Code != "session_later_instance_main" {
+			t.Fatalf("Later(main) = %v", err)
 		}
 		later.err = fmt.Errorf(
 			"%w: sess-parent: %w",
@@ -16074,9 +16150,26 @@ func (s *nativeProcessPolicyService) Terminate(
 // nativeLaterSessionManager records Move to Later requests on top of the shared session stub.
 type nativeLaterSessionManager struct {
 	apitest.StubSessionManager
+	pins   []string
 	parked []session.LaterRequest
 	seen   []string
 	err    error
+}
+
+func (m *nativeLaterSessionManager) Pin(ctx context.Context, workspace, id string) (*session.Info, error) {
+	if m.err != nil {
+		return nil, m.err
+	}
+	m.pins = append(m.pins, "pin "+workspace+"/"+id)
+	return m.Status(ctx, id)
+}
+
+func (m *nativeLaterSessionManager) Unpin(ctx context.Context, workspace, id string) (*session.Info, error) {
+	if m.err != nil {
+		return nil, m.err
+	}
+	m.pins = append(m.pins, "unpin "+workspace+"/"+id)
+	return m.Status(ctx, id)
 }
 
 func (m *nativeLaterSessionManager) MarkAttentionSeen(_ context.Context, id string) (*session.Info, error) {

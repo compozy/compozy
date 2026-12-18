@@ -271,7 +271,6 @@ function makeBoardModel(overrides: Partial<SessionsBoardModel> = {}): SessionsBo
     later: emptyBoardShelf(),
     workspaceNameOf: () => null,
     focusedWorkspaceId: null,
-    hideAlwaysOnTop: true,
     selectionKey: "head-offline-denial-board",
     hasRemoteComputers: true,
     writableComputers: new Set([LOCAL_COMPUTER_ID, PEER_ID]),

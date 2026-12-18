@@ -14,11 +14,14 @@ compozy agent instance check <agent-or-instance-id> [flags]
 ### Options
 
 ```
-      --dry-run            Inspect gates without running a check
-      --global             Use the global scope
-  -h, --help               help for check
-      --no-wait            Return the occurrence ID without waiting
-      --workspace string   Workspace ID, name, or path
+      --dry-run                    Inspect gates without running a check
+      --global                     Use the global scope
+  -h, --help                       help for check
+      --instruction string         Give the preview an instruction
+      --no-wait                    Return the occurrence ID without waiting
+      --read-preview               Run a read-only preview without publishing a report
+      --require-read stringArray   Require id=<id>,tool=<selector>[,arg:<key>=<value>][,complete=true|false]. Repeat for each read.
+      --workspace string           Workspace ID, name, or path
 ```
 
 ### Options inherited from parent commands

@@ -49,7 +49,7 @@ INSERT INTO session_label_state(session_id,profile_id,workspace_id,revision)
 SELECT id,profile_id,workspace_id,1 FROM sessions WHERE id=?
 ON CONFLICT(session_id) DO UPDATE SET revision=revision+1;
 
--- name: TransferRootSelection :exec
+-- name: TransferRootSelection :execrows
 UPDATE session_label_state SET session_id=sqlc.arg(child_id),revision=revision+1 WHERE session_id=sqlc.arg(source_id);
 
 -- name: SuspendRootSelection :exec

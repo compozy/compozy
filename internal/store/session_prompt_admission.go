@@ -41,6 +41,19 @@ var (
 	)
 )
 
+// SessionSupersededError identifies the current main after a rotation.
+type SessionSupersededError struct {
+	CurrentMainSessionID string
+}
+
+var _ error = (*SessionSupersededError)(nil)
+
+func (e *SessionSupersededError) Error() string {
+	return fmt.Sprintf("%s: current main session %s", ErrSessionSuperseded, e.CurrentMainSessionID)
+}
+
+func (*SessionSupersededError) Unwrap() error { return ErrSessionSuperseded }
+
 // SessionPromptAdmissionResult is the durable non-streaming result replayed for one admitted command.
 type SessionPromptAdmissionResult struct {
 	Status                string            `json:"status"`

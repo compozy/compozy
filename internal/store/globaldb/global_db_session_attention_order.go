@@ -72,17 +72,15 @@ var (
 	sessionCatalogQualifiedBadgeExpression = sessionCatalogBadgeSQL("sessions.")
 )
 
-const sessionCatalogAttentionOrderClause = " ORDER BY " + sessionCatalogAttentionRankExpression +
-	" ASC, COALESCE(attention_changed_at, updated_at) DESC, updated_at DESC, created_at DESC, id DESC"
-
 func sessionCatalogAttentionCursorClause(
+	rankExpr string,
 	position store.SessionCatalogPosition,
 	primary string,
 	secondary string,
 	created string,
 ) (string, []any) {
-	clause := `(` + sessionCatalogAttentionRankExpression + ` > ? OR
-		(` + sessionCatalogAttentionRankExpression + ` = ? AND
+	clause := `(` + rankExpr + ` > ? OR
+		(` + rankExpr + ` = ? AND
 			(COALESCE(attention_changed_at, updated_at) < ? OR
 			(COALESCE(attention_changed_at, updated_at) = ? AND updated_at < ?) OR
 			(COALESCE(attention_changed_at, updated_at) = ? AND updated_at = ? AND created_at < ?) OR

@@ -3,6 +3,7 @@ package globaldb
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
 
 	"github.com/compozy/compozy/internal/store"
 )
@@ -164,7 +165,46 @@ func hasAnyDefaultBranches(defaultBranches map[string][]string) bool {
 
 func sessionCatalogPageSource(query store.SessionCatalogPageQuery) (string, []any, error) {
 	if len(query.Columns) == 0 {
-		return "sessions", nil, nil
+		return catalogInstanceSource(query, "sessions", nil)
 	}
-	return sessionCatalogBoardSource(query.RepositoryKeys, query.DefaultBranches)
+	return catalogBoardPageSource(query)
+}
+
+func catalogBoardPageSource(query store.SessionCatalogPageQuery) (string, []any, error) {
+	source, args, err := sessionCatalogBoardSource(query.RepositoryKeys, query.DefaultBranches)
+	if err != nil {
+		return "", nil, err
+	}
+	return catalogInstanceSource(query, source, args)
+}
+
+func appendSessionCatalogBadgeAndColumnFilters(
+	where []string, args []any, query store.SessionCatalogPageQuery,
+) ([]string, []any) {
+	if query.AttentionOnly {
+		where = append(
+			where,
+			catalogPageBadge(query)+" IN ('needs-attention', 'waiting-for-auth', 'waiting-for-input', 'failed')",
+		)
+	}
+	if len(query.Badges) > 0 {
+		placeholders := make([]string, len(query.Badges))
+		for index, badge := range query.Badges {
+			placeholders[index] = "?"
+			args = append(args, badge)
+		}
+		where = append(where, catalogPageBadge(query)+" IN ("+strings.Join(placeholders, ",")+")")
+	}
+	if query.HideChildren {
+		where = append(where, "NOT "+sessionCatalogHierarchyChildExpression)
+	}
+	if len(query.Columns) > 0 {
+		placeholders := make([]string, len(query.Columns))
+		for index, column := range query.Columns {
+			placeholders[index] = "?"
+			args = append(args, column)
+		}
+		where = append(where, catalogPageColumn(query)+" IN ("+strings.Join(placeholders, ",")+")")
+	}
+	return where, args
 }

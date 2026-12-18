@@ -112,6 +112,7 @@ func nativeAllowsMissingWorkspace(id toolspkg.ToolID) bool {
 		toolspkg.ToolIDSessionCleanup,
 		toolspkg.ToolIDSessionLater,
 		toolspkg.ToolIDSessionResumeLater,
+		toolspkg.ToolIDSessionPin, toolspkg.ToolIDSessionUnpin,
 		toolspkg.ToolIDSessionMarkSeen:
 		return true
 	default:

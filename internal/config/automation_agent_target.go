@@ -25,7 +25,8 @@ func (j AutomationJob) validateAgentTarget(path string) error {
 			return err
 		}
 	}
-	if j.Task == nil && strings.TrimSpace(j.Prompt) == "" {
+	if j.TargetKind.Normalize() != automationpkg.TargetKindAgentInstance && j.Task == nil &&
+		strings.TrimSpace(j.Prompt) == "" {
 		return errors.New(path + ".prompt is required")
 	}
 	return nil

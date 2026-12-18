@@ -1,5 +1,6 @@
 import type { ProfileScopeParams } from "@/systems/profiles";
-import { breadthQuery, sessionCatalogBreadthParams, type DataScope } from "@/systems/workspace";
+import { breadthQuery, sessionCatalogBreadthParams } from "@/systems/workspace/lib/breadth-query";
+import type { DataScope } from "@/systems/workspace/lib/destination";
 
 import type { SessionListFilters } from "../types";
 

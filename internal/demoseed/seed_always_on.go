@@ -351,7 +351,7 @@ func finishCheck(
 	if reason == "" {
 		reason = beat.Result
 	}
-	result, err := db.Instances().Finish(ctx, heartbeat.FinishRequest{
+	result, err := db.Instances().Finish(ctx, &heartbeat.FinishRequest{
 		Actions: run.story.Actions, AuthorityDigest: run.authority, DefinitionDir: run.dir,
 		AutoAcceptPerDay: autoAcceptPerDay, QueueCap: pickQueueCap, ToolsStatus: "unavailable",
 		HasSources: run.hasSources, FatigueLimit: 10,

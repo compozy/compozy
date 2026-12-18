@@ -1464,7 +1464,10 @@ func TestSessionPinCommandsReturnUpdatedSession(t *testing.T) {
 				states = append(states, query.State)
 				return SessionListPage{}, nil
 			},
-			setSessionPinnedFn: func(_ context.Context, id string, pinned bool) (SessionRecord, error) {
+			setSessionPinnedFn: func(_ context.Context, workspace, id string, pinned bool) (SessionRecord, error) {
+				if (pinned && workspace != "@user") || (!pinned && workspace != "") {
+					t.Fatalf("pin=%v, workspace=%q", pinned, workspace)
+				}
 				calls = append(calls, pinned)
 				record := SessionRecord{
 					ID: id, AgentName: "coder", WorkspaceID: "ws-1", State: session.StateStopped,
@@ -1476,7 +1479,7 @@ func TestSessionPinCommandsReturnUpdatedSession(t *testing.T) {
 				return record, nil
 			},
 		})
-		output, _, err := executeRootCommand(t, deps, "session", "pin", "sess-1", "-o", "json")
+		output, _, err := executeRootCommand(t, deps, "session", "pin", "sess-1", "--workspace", "@user", "--json")
 		if err != nil {
 			t.Fatalf("executeRootCommand(session pin) error = %v", err)
 		}

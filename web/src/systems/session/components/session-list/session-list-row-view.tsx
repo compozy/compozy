@@ -15,6 +15,7 @@ import type { SessionRowSelection } from "../../hooks/use-session-selection";
 import { sessionBadgeSignal } from "../../lib/session-badge";
 import { useSessionDisplayTitle } from "../../hooks/use-session-display-title";
 import { useSessionRowPlace } from "../../hooks/use-session-row-place";
+import { isAlwaysOnSession, isArchivedAlwaysOnSession } from "../../lib/always-on-session-view";
 import { annotatedGroupSummary } from "../../lib/session-annotated-fold";
 import {
   resolveSessionRowModelView,
@@ -34,9 +35,11 @@ import { sessionComputerOf, withSessionComputer } from "../../lib/session-row-re
 import type { SessionPayload } from "../../types";
 import { SessionLaterDetails } from "../session-later-details";
 import { SessionListAgentMark } from "./session-list-agent-mark";
+import { SessionListAlwaysOnRowBody } from "./session-list-always-on-row";
 import { SessionListProviderMark } from "./session-list-provider-mark";
 import { SessionRowDragFrame } from "./session-list-row-drag-frame";
 import {
+  SESSION_ROW_ALWAYS_ON_FRAME,
   SESSION_ROW_FRAME,
   SESSION_ROW_LATER_FRAME,
   SESSION_ROW_MARK_TOOLTIP_DELAY,
@@ -98,6 +101,8 @@ export interface SessionListRowProps {
   descendantsEscalation?: SessionDescendantsEscalation | null;
   /** Optional control in the space left after the identity and runtime text (e.g. labels or parent link). */
   modelAccessory?: ReactNode;
+  /** Inline Restore handler for archived always-on agents on the Archive shelf. */
+  onRestoreAgent?: () => void;
 }
 
 export interface SessionListRowViewProps extends SessionListRowProps {
@@ -231,15 +236,17 @@ function sessionRowFrame(
   const selected = selection?.selectedIds.has(rowKey) ?? false;
   const offline = computer?.offline === true;
   const canAct = showActions && !offline && computer?.canOperate !== false;
+  const alwaysOn = isAlwaysOnSession(props.session);
+  const archivedAlwaysOn = isArchivedAlwaysOnSession(props.session);
   return {
     selected,
     offline,
     canAct,
     className: cn(
-      SESSION_ROW_FRAME,
+      alwaysOn ? SESSION_ROW_ALWAYS_ON_FRAME : SESSION_ROW_FRAME,
       "group/session-row transition-colors hover:bg-surface-2 has-[[data-slot=session-row-target]:focus-visible]:shadow-focus-ring",
       (selected || props.current) && "bg-selected hover:bg-selected",
-      (offline || props.contextRow) && "opacity-70"
+      (offline || props.contextRow || archivedAlwaysOn) && "opacity-70"
     ),
     onContextMenu: () => {
       if (canAct && selection?.mode && !selected) selection.selectOnly(rowKey);
@@ -277,6 +284,7 @@ function SessionListRowBody({
   rowActions,
   descendantsRunning,
   descendantsEscalation,
+  onRestoreAgent,
 }: SessionListRowBodyProps) {
   const title = useSessionDisplayTitle(session);
   const signal = sessionBadgeSignal(session.badge, sessionWaitingOn(session));
@@ -290,6 +298,38 @@ function SessionListRowBody({
     workspace: session.workspace_id,
     profile: session.profile_name,
   });
+  const location = useSessionRowPlace(session, inheritsProject);
+  const activate = (event: React.MouseEvent<HTMLElement>) =>
+    activateSessionRow(event, rowKey, selection, onSelect);
+  if (isAlwaysOnSession(session)) {
+    return (
+      <SessionListAlwaysOnRowBody
+        actionsVisible={actionsVisible}
+        activity={activity}
+        agent={agent}
+        canAct={showActions}
+        computer={computer}
+        current={current}
+        focusHandlers={focusHandlers}
+        location={location}
+        modelAccessory={modelAccessory}
+        onActivate={activate}
+        onRestoreAgent={onRestoreAgent}
+        owner={owner}
+        preloadHandlers={preloadHandlers}
+        rowActions={rowActions}
+        rowKey={rowKey}
+        runtime={runtime}
+        selected={selected}
+        selection={selection}
+        session={session}
+        summary={session.instance_summary}
+        testIdPrefix={testIdPrefix}
+        title={title}
+        trailing={trailing}
+      />
+    );
+  }
   const meta = rowMeta({
     session,
     agentLabel: session.agent_name ? agent.label : "",
@@ -298,9 +338,6 @@ function SessionListRowBody({
     orphanedSubagent,
     archiveShelf,
   });
-  const location = useSessionRowPlace(session, inheritsProject);
-  const activate = (event: React.MouseEvent<HTMLElement>) =>
-    activateSessionRow(event, rowKey, selection, onSelect);
   return (
     <>
       <SessionRowTarget

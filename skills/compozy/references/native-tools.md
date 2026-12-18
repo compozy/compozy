@@ -61,6 +61,9 @@ authoritative. The error envelope is unchanged; messages can include a bounded, 
 | `session_in_later`                             | The session is parked in Later. Bring it back with `compozy__session_resume_later`, or let the operator prompt it.                         |
 | `subagent_later_follows_parent`                | A subagent moves to Later with its parent. Park the parent instead.                                                                        |
 | `session_later_stop_failed`                    | Later could not stop the session tree or its processes; nothing was parked. Inspect the session and retry.                                 |
+| `session_later_instance_main`                  | Later cannot park a live instance main. Pause the instance. Its sessions and monitors stay active.                                         |
+| `session_superseded`                           | The main rotated. Retry pin or unpin with `current_main_session_id`.                                                                       |
+| `agent_instance_conflict`                      | Another live instance occupies that profile, agent name, and workspace. Inspect both instances before you retry.                           |
 | `attention_requires_action`                    | Mark as seen was refused: the session still waits on an answer, a sign-in, a stop, or a work signal. Resolve that instead.                 |
 | `worktree_name_taken`                          | Inspect the existing worktree or choose another name.                                                                                      |
 | `worktree_session_active`                      | Inspect and release the session binding before removing the worktree.                                                                      |
@@ -146,7 +149,7 @@ Session tools: `compozy__session_list`, `compozy__session_create`, `compozy__ses
 `compozy__session_compact`, `compozy__session_status`, `compozy__session_history`,
 `compozy__session_events`, `compozy__session_describe`, `compozy__session_health`, `compozy__session_runtime_set`,
 `compozy__session_runtime_clear`, `compozy__session_archive`,
-`compozy__session_unarchive`, `compozy__session_archive_stopped`, `compozy__session_cleanup`, `compozy__session_later`, `compozy__session_resume_later`, `compozy__session_mark_seen`, `compozy__session_rename`, `compozy__session_reparent`, `compozy__session_move_to_profile`, `compozy__session_wait`,
+`compozy__session_unarchive`, `compozy__session_archive_stopped`, `compozy__session_cleanup`, `compozy__session_later`, `compozy__session_resume_later`, `compozy__session_pin`, `compozy__session_unpin`, `compozy__session_mark_seen`, `compozy__session_rename`, `compozy__session_reparent`, `compozy__session_move_to_profile`, `compozy__session_wait`,
 `compozy__session_computer_move_propose`, `compozy__session_computer_move_start`,
 `compozy__session_computer_move_status`, `compozy__session_computer_move_confirm`,
 `compozy__session_computer_move_cancel`, `compozy__session_computer_move_release_checkout`,
@@ -693,10 +696,12 @@ effective `provider/model`, and `provider/*` matches any model of that provider.
 even when filters hide them. Read `ancestors` alongside `sessions`. The total and cursor refer to
 the filtered session page.
 
-Rows report `pinned_at` only for the pinned session itself. Pinning has no native tool: use
-`compozy session pin <id>` and `compozy session unpin <id>`; subagent sessions and always-on mains
-are refused. `compozy__session_reorder` with `pinned: true` orders the Pinned section: the listed
-pins trade the Pinned slots they hold, and other pins keep theirs.
+Rows report `pinned_at` only for the pinned session itself.
+Use `compozy__session_pin` or `compozy__session_unpin` with `session_id` and an optional `workspace`.
+Use `@user` for User scope. The CLI commands are `compozy session pin <id>` and `compozy session unpin <id>`.
+Pin the parent of a subagent. You can pin an always-on main.
+Rotation transfers its pin, order, labels, and folder to the new main.
+Use `compozy__session_reorder` with `pinned: true` to reorder only the specified pins.
 Use `type: "user"` when a workflow needs operator-created sessions without
 daemon-managed system or spawned sessions. `compozy__session_archive` archives a
 stopped session; a live session is refused unless the input sets `stop: true`, which stops it
@@ -1175,7 +1180,13 @@ and `github` sources only and is not `compozy__marketplace_search`. Resolve live
 install sources, consent, authoring, workspace binding, generation handles, commit boundaries,
 batch-update outcomes, kit lifecycle, and cleanup warnings live in `references/extensions.md`.
 
-The `compozy__automation_jobs_create` and `compozy__automation_jobs_update` descriptors expose the complete recurring schedule shape, including `catch_up_policy` and `misfire_grace_seconds`. Resolve the live descriptor instead of guessing the enum or sending catch-up fields to a one-time `at` schedule.
+Use `compozy__automation_jobs_create` with `target_kind: "agent_instance"` and `agent_name` for a scheduled read-only check.
+Match the profile and workspace of the instance. Omit `target_instance_scope` to inherit the job scope.
+Use `schedule.timezone` for an IANA zone and `expires_at` for an RFC3339 deadline.
+`compozy__automation_jobs_update` accepts `delivery_mode` (`check` or `report_always`) and `respect_quiet_window` (default true).
+Use `catch_up_policy` and `misfire_grace_seconds` only for recurring schedules.
+Filter `compozy__automation_jobs_list` by `target: "agent_instance"` and exact `agent_name`.
+Read `last_read_status` for the check outcome. A completed automation run confirms event delivery only.
 
 `compozy__automation_jobs_create` and `compozy__automation_jobs_update` reject Agent prompts and Task descriptions containing command-shaped CompozyOS daemon restart, stop, or kill instructions before persistence, including resource-applied definitions. The tool error names `compozy_daemon`, `process_signal`, or `service_manager`; remove the lifecycle command before retrying. There is no bypass.
 
@@ -1463,8 +1474,8 @@ reaching it replaces the definition pause with `unattended` and holds the lineag
 `session_inputs_list` exposes the same fields with `held: true`. Session status adds
 an attention `held_input` work signal carrying those fields and the instance reference.
 An explicit manual pause replaces a definition pause and holds the whole lineage;
-other safety pauses retain their reason. An archived hold reports `instance_archived`
-because that instance cannot be resumed. Archive overrides the definition-pause
+other safety pauses retain their reason. An archived hold reports `instance_archived`.
+Use `compozy__agent_instance_unarchive` to restore the instance. Archive overrides the definition-pause
 exception for descendants; human input remains runnable. An idle-released child whose definition
 disappeared can reload its accepted runtime for queued work on the same route; new
 sessions and runtime switches still require a live definition. A prepared Goal does not hold normal descendant input during a definition pause;
@@ -1487,6 +1498,26 @@ the session's own `compozy__monitor_cancel` (even of a fired wake still being de
 does not produce a lost-wake report; stopping the main session still reports its waits.
 
 ### Instance proactive checks
+
+For `compozy__agent_instance_check`, select `mode` from `run` (default), `dry_run`, or
+`read_preview`. Legacy `dry_run: true` selects `dry_run`. An agent needs approval for a
+live run. Dry runs and previews require instance ownership and workspace read access.
+
+Only `read_preview` accepts `instruction` and `required_reads` on a check. The preview uses
+a model turn and shares the live check slot. It blocks all writes and publishes no report.
+A budget hold returns `gate: "daily_budget_paused"`. A busy slot returns `no_slot`.
+
+Poll `compozy__agent_instance_occurrence` until `state` changes from `running` to `finished`.
+Inspect `result`, `reason`, `read_status`, `unsatisfied_reads`, `read_evidence`, and `tool_calls`.
+A preview returns `preview: true`, `preview_proposals`, and an optional `preview_summary`.
+
+For previews and scheduled `agent_instance` jobs, use a rule such as
+`{"id":"thread","tool":"mcp__mail__get_thread","expected_args":{"threadId":"A"},"require_complete":true}`
+in `required_reads`. Each ID must be unique. A rule requires a successful, allowed read.
+Match `call_seq` to the call with the same tool and `matched_read_ids`. Complete coverage
+is the default. Never infer absence from `incomplete_read`. Inspect `triage_remediation`
+on the instance for a provider rejection. Use `compozy__automation_jobs_create` or
+`compozy__automation_jobs_update` to set the rules. Send an empty array to remove them.
 
 - `compozy__agent_instance_check` accepts `id` or `agent` plus `workspace`, and optional
   `dry_run`. Dry runs admit nothing; real checks return `occurrence_id` or a stopping `gate`.
@@ -1584,18 +1615,41 @@ session, every check-in call is denied `check_in_no_main_session`. Only the oper
 check-in authority through the heartbeat authority CLI or HTTP/UDS routes; there is
 no authority-approve native tool.
 
-### Proposal picks
+### Proposal picks and dispositions
 
-Manual picks are operator-only: `compozy agent instance pick <agent-or-instance>
-<report-id> <n>` uses a 1-based index; HTTP/UDS
-`POST /api/agent-instances/{id}/reports/{report_id}/pick` uses `{"proposal":0}`.
-Agent credentials fail `proposal_pick_operator_only`. There is no native pick tool.
+Only an operator can use these tools. Each tool requires `id`, `report_id`, and a zero-based `proposal` index.
+
+- `compozy__agent_instance_proposal_pick` queues one main session prompt and clears any snooze in the same transaction.
+- `compozy__agent_instance_proposal_dismiss` permanently dismisses the proposal.
+- `compozy__agent_instance_proposal_snooze` also requires `until`, a future RFC3339 time at most 90 days ahead.
+- `compozy__agent_instance_proposal_unsnooze` returns `cleared`. A value of `false` means no snooze existed.
+
+Agent sessions receive `proposal_pick_operator_only` for picks and `proposal_disposition_operator_only` for the other operations.
+Approval does not grant operator authority. Use the instance's own profile and workspace.
+Only action proposals with `picks_tracked: true` qualify. Use the skill review workflow for `skill_review:*` reports.
+
+The operator CLI uses `compozy agent instance <verb> <agent-or-instance> <report-id> <n>` with a one-based index.
+For `snooze`, add `--until <RFC3339>`. HTTP and UDS use `POST /api/agent-instances/{id}/reports/{report_id}/{verb}`
+with `{"proposal":0}` for the first proposal. Add `until` for `snooze`.
+Reports and the away digest include `dispositions`. Match each entry by `proposal_index`.
+An active snooze ends at `snoozed_until`. A dismissal prevents subsequent picks and snoozes with `proposal_already_dismissed`.
+
 Report reads include `picks`, proposal `action`, and `auto_accept_status`
 (`picked`, `limit`, `queue_full`, `unapproved`, `no_main`, `inactive`, `none`). `picked` means
 an auto-accept pick; skip values are the decision recorded at publication and are
 never recomputed; operator picks never project as `picked`. Each proposal is picked
 once; `proposal_already_picked` reports a repeat. The observe-only
 `agent.instance.proposal.picked` hook includes actor, action id and report id.
+
+### Always-on sessions in the catalog
+
+Use `compozy__session_list` with `result_view: "full"` to read `instance_summary` on an authorized main session.
+Operators see instances in scope. An agent sees only its own instance in the same profile and workspace.
+The catalog omits other summaries and excludes their instance signals from rank, filters and counts.
+
+`instance_summary` includes `instance_id`, `state`, `pause_reason`, `checks_enabled`, `next_wake_at`, `last_check_status`, `last_check_at` and `daily_budget_exceeded`.
+Use `active_schedules_count`, `pending_proposals_count`, `pending_skill_reviews_count` and `unread_failures_count` for totals.
+A quiet check preserves the last activity time.
 
 ### Instance attention acknowledgement
 

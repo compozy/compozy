@@ -54,6 +54,7 @@ import type {
   AutomationFireLimit,
   AutomationRetry,
   AutomationScheduleMode,
+  CreateAutomationJobRequest,
 } from "../types";
 import {
   type LoopAutomationStartKind,
@@ -161,6 +162,7 @@ export function useAutomationForm({
 
   const computerId = normalizeComputerId(draft.computerId);
   const timeZone = useAutomationTimeZone(computerId);
+  const effectiveTimeZone = draft.schedule.timezone?.trim() || timeZone;
   const identityOf = useAgentIdentityResolverView({
     workspace: draft.workspace_id || null,
     profile,
@@ -174,7 +176,7 @@ export function useAutomationForm({
   );
 
   const sentence = describeAutomation(automationFormSentenceDraft(draft, { daysCleared }), {
-    timeZone,
+    timeZone: effectiveTimeZone,
     workspaceName,
     agentLabel: name => identityOf(name).label,
   });
@@ -189,7 +191,7 @@ export function useAutomationForm({
     });
   const readout =
     draft.start === "schedule"
-      ? scheduleReadout(draft.schedule, now, { daysCleared, timeZone })
+      ? scheduleReadout(draft.schedule, now, { daysCleared, timeZone: effectiveTimeZone })
       : null;
   const eventDef = editorEventDef(automationFormEvent(draft));
   const selection = parseEventSelection(draft.event);
@@ -245,8 +247,10 @@ export function useAutomationForm({
 
   return {
     now,
-    /** The global automation time zone every phrase in the editor reads in. */
+    /** The global automation time zone for the target computer. */
     timeZone,
+    /** Effective schedule timezone (job override if set, else global automation time zone). */
+    effectiveTimeZone,
     does,
     isWebhook,
     effectiveScope,
@@ -285,6 +289,14 @@ export function useAutomationForm({
     onTime: handleTime,
     onEveryInterval: (interval: string) => patchSchedule({ mode: "every", interval }),
     onAtTime: (time: string) => patchSchedule({ mode: "at", time }),
+    onScheduleTimezone: (timezone: string | undefined) =>
+      patchSchedule({ timezone: timezone?.trim() || undefined }),
+    onExpiresAt: (expiresAt: string | null) => patch({ expires_at: expiresAt }),
+    onDeliveryMode: (deliveryMode: "check" | "report_always") =>
+      patch({ delivery_mode: deliveryMode }),
+    onRespectQuietWindow: (respect: boolean) => patch({ respect_quiet_window: respect }),
+    onRequiredReadsChange: (reads: NonNullable<CreateAutomationJobRequest["required_reads"]>) =>
+      patch({ required_reads: reads }),
 
     onEventCard: handleEventCard,
     onHookName: (hookName: string) =>

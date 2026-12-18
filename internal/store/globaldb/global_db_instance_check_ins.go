@@ -25,6 +25,10 @@ func (r *InstanceRepo) ListCheckIns(
 	}
 	result := make([]agentinstance.CheckIn, 0, len(rows))
 	for _, row := range rows {
+		audit, err := decodeReadAudit(row.ReadStatus, row.UnsatisfiedReads, row.ReadEvidence)
+		if err != nil {
+			return nil, err
+		}
 		at, err := store.ParseTimestamp(row.CreatedAt)
 		if err != nil {
 			return nil, err
@@ -40,7 +44,7 @@ func (r *InstanceRepo) ListCheckIns(
 		result = append(
 			result,
 			agentinstance.CheckIn{
-				ID:           row.ID,
+				ReadAudit: audit, ID: row.ID,
 				Proposals:    proposals,
 				OccurrenceID: row.OccurrenceID,
 				ToolsStatus:  row.ToolsStatus,
@@ -77,8 +81,16 @@ func (r *InstanceRepo) checkInProposals(
 	if err != nil {
 		return agentinstance.CheckInProposalSummary{}, err
 	}
+	var dispositions []agentinstance.ProposalDisposition
+	if proposals.ReportID != "" {
+		dispositions, err = r.ListProposalDispositions(ctx, proposals.ReportID)
+		if err != nil {
+			return agentinstance.CheckInProposalSummary{}, err
+		}
+	}
 	return agentinstance.CheckInProposalSummary{
+		Dispositions: dispositions,
 		AutoAccepted: proposals.AutoAccepted,
-		Waiting:      proposals.Waiting,
+		Waiting:      proposals.Waiting - int64(len(dispositions)),
 	}, nil
 }

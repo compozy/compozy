@@ -86,6 +86,10 @@ func sameJobDefinition(left Job, right Job) bool {
 		left.WorkspaceID == right.WorkspaceID &&
 		left.Prompt == right.Prompt &&
 		sameSchedule(left.Schedule, right.Schedule) &&
+		left.TargetInstanceScope == right.TargetInstanceScope &&
+		left.EffectiveDeliveryMode() == right.EffectiveDeliveryMode() &&
+		left.RespectsQuietWindow() == right.RespectsQuietWindow() && left.SameExpiry(right) &&
+		slices.EqualFunc(left.RequiredReads, right.RequiredReads, sameRequiredRead) &&
 		sameJobTaskConfig(left.Task, right.Task) &&
 		left.RetiredTarget == right.RetiredTarget &&
 		sameLoopTarget(left.LoopTarget, right.LoopTarget) &&
@@ -93,6 +97,16 @@ func sameJobDefinition(left Job, right Job) bool {
 		left.Retry == right.Retry &&
 		left.FireLimit == right.FireLimit &&
 		left.Source == right.Source
+}
+
+func sameRequiredRead(a, b RequiredReadSpec) bool {
+	if a.ID != b.ID || a.Tool != b.Tool || !maps.Equal(a.ExpectedArgs, b.ExpectedArgs) {
+		return false
+	}
+	if a.RequireComplete == nil || b.RequireComplete == nil {
+		return a.RequireComplete == b.RequireComplete
+	}
+	return *a.RequireComplete == *b.RequireComplete
 }
 
 func sameTriggerDefinition(left Trigger, right Trigger) bool {
@@ -162,6 +176,19 @@ func sortTriggers(triggers []Trigger) {
 // CloneJob returns a deep copy of a canonical automation job.
 func CloneJob(job Job) Job {
 	cloned := job
+	cloned.RequiredReads = slices.Clone(job.RequiredReads)
+	for i, rule := range cloned.RequiredReads {
+		cloned.RequiredReads[i].ExpectedArgs = maps.Clone(rule.ExpectedArgs)
+		if rule.RequireComplete != nil {
+			cloned.RequiredReads[i].RequireComplete = new(*rule.RequireComplete)
+		}
+	}
+	if job.ExpiresAt != nil {
+		cloned.ExpiresAt = new(*job.ExpiresAt)
+	}
+	if job.RespectQuietWindow != nil {
+		cloned.RespectQuietWindow = new(*job.RespectQuietWindow)
+	}
 	if job.Schedule != nil {
 		cloned.Schedule = new(*job.Schedule)
 	}

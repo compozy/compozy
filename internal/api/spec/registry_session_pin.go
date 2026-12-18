@@ -32,8 +32,8 @@ func pinSessionOperationSpec(pin bool) OperationSpec {
 			{Status: 404, Description: specSessionNotFoundDescription, Body: contract.ErrorPayload{}},
 			{
 				Status: 409,
-				Description: "Subagent sessions follow their parent and an always-on agent's main session " +
-					"lives in its avatar, so neither can be pinned",
+				Description: "Subagents follow their parent (subagent_pin_follows_parent). " +
+					"A rotated session returns session_superseded with details.current_main_session_id.",
 				Body: contract.ErrorPayload{},
 			},
 			{

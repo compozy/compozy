@@ -2009,6 +2009,12 @@ func TestSessionMCPReadModel(t *testing.T) {
 		assertApproval(0, false)
 		assertApproval(1, false)
 		assertApproval(2, true)
+		// Persist the stop while the observer still holds the original hosted bindings.
+		if err := fixture.db.UpdateSessionState(t.Context(), store.SessionStateUpdate{
+			ID: root, State: string(session.StateStopped),
+		}); err != nil {
+			t.Fatal(err)
+		}
 		wake(false)
 		if _, err := fixture.db.Instances().Archive(t.Context(), adopted.ID); err != nil {
 			t.Fatal(err)

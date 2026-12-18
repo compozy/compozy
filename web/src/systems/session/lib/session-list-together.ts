@@ -107,7 +107,7 @@ export function buildTogetherProjectGroups(
   groups.sort((left, right) => {
     const leftUser = left.group.scope.kind === "user";
     const rightUser = right.group.scope.kind === "user";
-    if (leftUser !== rightUser) return leftUser ? 1 : -1;
+    if (leftUser !== rightUser) return leftUser ? -1 : 1;
     const leftName = (left.group.badge?.name ?? "").toLocaleLowerCase();
     const rightName = (right.group.badge?.name ?? "").toLocaleLowerCase();
     if (leftName !== rightName) return leftName.localeCompare(rightName);

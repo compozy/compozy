@@ -103,7 +103,7 @@ describe("AgentPicker", () => {
 
 describe("AgentScopePicker", () => {
   const scopes = [
-    { id: "@user", name: "Global" },
+    { id: "@user", name: "User" },
     { id: "ws-a", name: "alpha" },
   ];
 
@@ -117,10 +117,12 @@ describe("AgentScopePicker", () => {
     return onPick;
   }
 
-  it("Should list only the valid scopes and pick one", async () => {
+  it("Should list only the valid scopes, label @user as User, and pick one", async () => {
     const user = userEvent.setup();
     const onPick = renderScopes();
 
+    expect(screen.getByText("User")).toBeInTheDocument();
+    expect(screen.queryByText("Global")).toBeNull();
     await user.click(screen.getByText("alpha"));
 
     expect(onPick).toHaveBeenCalledWith("ws-a");

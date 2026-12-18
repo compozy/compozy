@@ -103,6 +103,10 @@ func automationJobCatalogWhere(query automation.JobListQuery) (string, []any) {
 		clauses = append(clauses, "c.workspace_id = ?")
 		args = append(args, query.WorkspaceID)
 	}
+	if query.AgentName != "" {
+		clauses = append(clauses, "j.agent_name = ?")
+		args = append(args, query.AgentName)
+	}
 	if query.Target != "" {
 		clauses = append(clauses, "c.target = ?")
 		args = append(args, query.Target)

@@ -18,7 +18,7 @@ func newSessionLaterCommand(deps commandDeps) *cobra.Command {
 		Long: "Move a session to Later. Its active turn and runtime stop, its monitors and pending wakes are " +
 			"canceled, its processes and terminals are terminated, and its child sessions are parked with it. " +
 			"History, transcript, and worktree stay. With --return-at the session comes back into Needs you " +
-			"with a notification at that time.",
+			"with a notification at that time. For an always-on main session, use compozy agent instance pause.",
 		Example: `  # Park a session with a note
   compozy session later sess-123 --reason "revisit after the billing spec"
 

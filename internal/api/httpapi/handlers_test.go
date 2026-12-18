@@ -224,6 +224,9 @@ func assertRegisteredRouteContract(t *testing.T) {
 		"POST /api/agents/:name/heartbeat/authority/approve",
 		"DELETE /api/agents/:name/heartbeat/authority/approve",
 		"POST /api/agent-instances/:id/reports/:report_id/pick",
+		"POST /api/agent-instances/:id/reports/:report_id/dismiss",
+		"POST /api/agent-instances/:id/reports/:report_id/snooze",
+		"POST /api/agent-instances/:id/reports/:report_id/unsnooze",
 		"POST /api/agents/:name/heartbeat/scripts/:script/approve",
 		"DELETE /api/agents/:name/heartbeat/scripts/:script/approve",
 		"GET /api/agents/:name/activity",
@@ -322,6 +325,7 @@ func assertRegisteredRouteContract(t *testing.T) {
 		"POST /api/agent-instances/:id/ensure-main",
 		"POST /api/agent-instances/:id/pause",
 		"POST /api/agent-instances/:id/resume",
+		"POST /api/agent-instances/:id/unarchive",
 		"POST /api/agent-instances/adopt",
 
 		"GET /api/openai/v1/models",

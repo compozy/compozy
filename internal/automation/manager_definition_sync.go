@@ -7,6 +7,7 @@ import (
 
 	"strings"
 
+	modelpkg "github.com/compozy/compozy/internal/automation/model"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	storepkg "github.com/compozy/compozy/internal/store"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
@@ -227,21 +228,36 @@ func (m *Manager) resolveConfigJob(ctx context.Context, raw compozyconfig.Automa
 	}
 
 	job := Job{
-		ID:          configJobID(raw.Scope, workspaceID, raw.Name),
-		ProfileID:   storepkg.DefaultProfileID,
-		Scope:       raw.Scope,
-		Name:        strings.TrimSpace(raw.Name),
-		AgentName:   strings.TrimSpace(raw.AgentName),
-		WorkspaceID: workspaceID,
-		Prompt:      strings.TrimSpace(raw.Prompt),
-		Schedule:    new(raw.Schedule),
-		Task:        cloneJobTaskConfig(raw.Task),
-		TargetKind:  raw.TargetKind,
-		LoopTarget:  cloneLoopTarget(raw.LoopTarget),
-		Enabled:     raw.Enabled,
-		Retry:       retry,
-		FireLimit:   fireLimit,
-		Source:      JobSourceConfig,
+		TargetInstanceScope: strings.TrimSpace(
+			raw.TargetInstanceScope,
+		),
+		DeliveryMode:       raw.DeliveryMode,
+		RequiredReads:      raw.RequiredReads,
+		RespectQuietWindow: raw.RespectQuietWindow,
+		ID:                 configJobID(raw.Scope, workspaceID, raw.Name),
+		ProfileID:          storepkg.DefaultProfileID,
+		Scope:              raw.Scope,
+		Name:               strings.TrimSpace(raw.Name),
+		AgentName:          strings.TrimSpace(raw.AgentName),
+		WorkspaceID:        workspaceID,
+		Prompt:             strings.TrimSpace(raw.Prompt),
+		Schedule:           new(raw.Schedule),
+		Task:               cloneJobTaskConfig(raw.Task),
+		TargetKind:         raw.TargetKind,
+		LoopTarget:         cloneLoopTarget(raw.LoopTarget),
+		Enabled:            raw.Enabled,
+		Retry:              retry,
+		FireLimit:          fireLimit,
+		Source:             JobSourceConfig,
+	}
+	if raw.Scope == AutomationScopeWorkspace && job.TargetInstanceScope == strings.TrimSpace(raw.Workspace) {
+		job.TargetInstanceScope = workspaceID
+	}
+	if raw.ExpiresAt != "" {
+		job.ExpiresAt, err = modelpkg.ParseJobExpiry(raw.ExpiresAt)
+		if err != nil {
+			return Job{}, err
+		}
 	}
 	if job.IsRetiredTaskTarget() {
 		job.MarkRetiredTaskTarget("config:" + job.Name)

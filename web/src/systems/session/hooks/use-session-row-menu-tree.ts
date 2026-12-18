@@ -26,6 +26,7 @@ import {
 import { sessionComputerOf } from "../lib/session-row-ref";
 import type { SessionListTarget, SessionPayload } from "../types";
 import type { SessionLifecycleActionHandlers } from "./session-lifecycle-types";
+import { useAlwaysOnSessionMenu } from "./use-always-on-session-menu";
 import { useSessionAgentLabelOf } from "./use-session-display-title";
 import { requestSessionLinkDialog } from "./use-session-link-dialog";
 import { requestSessionParentPicker } from "./use-session-parent-picker";
@@ -159,6 +160,7 @@ export function useSessionRowMenuTree(
   const computerId = sessionComputerOf(session);
   const remote = isRemoteComputerId(computerId);
   const localActions = useLocalRowMenuActions(session.id, actions, remote);
+  const alwaysOn = useAlwaysOnSessionMenu(session, options.onOpen, openSession);
   const agentLabelOf = useSessionAgentLabelOf({
     workspace: remote ? (session.workspace_id ?? null) : session.workspace_id,
     profile: session.profile_name,
@@ -169,6 +171,7 @@ export function useSessionRowMenuTree(
     agentLabelOf,
     actions,
     testIdPrefix: options.testIdPrefix,
+    alwaysOn,
     ...localActions,
     ...(moveToComputer ? { onMoveToComputer: moveToComputer } : {}),
     ...(openLabelPicker

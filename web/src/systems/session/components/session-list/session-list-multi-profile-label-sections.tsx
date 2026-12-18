@@ -35,7 +35,7 @@ import {
   type MultiProfileHeadSpec,
 } from "../../lib/session-list-label-sections-helpers";
 import { labelSectionOccurrenceKey } from "../../lib/session-list-label-occurrence";
-import { sessionListHasPinnedRows } from "../../lib/session-list-pinned";
+import { sessionListHasPriorityRows } from "../../lib/session-list-needs-you";
 import { readCachedOfflineLabelMatchesForComputer } from "../../lib/session-offline-catalog";
 import type { SessionCatalogPageResponse } from "../../types";
 import type { SessionListSingleBodyProps } from "./session-list-body";
@@ -379,7 +379,7 @@ export function MultiProfileLabelSectionsBody({
     failedHeadProfiles: evaluated.failedHeadProfiles,
     deniedHeadProfiles: evaluated.deniedHeadProfiles,
     bucketsCount: buckets.length,
-    hasPinnedRows: sessionListHasPinnedRows(view),
+    hasPinnedRows: sessionListHasPriorityRows(view),
   });
 
   if (bodyState.showSkeleton) {

@@ -2071,9 +2071,15 @@ func TestInstanceCallApproval(t *testing.T) {
 		{"hook turns skill auto-approve on", ToolIDAgentInstanceSkillAutoApprove, `{"enabled":false}`,
 			`{"enabled":true}`, PermissionModeApproveReads, false, false},
 		{"dry run", ToolIDAgentInstanceCheck, `{"dry_run":true}`, "", PermissionModeApproveReads, false, true},
+		{"explicit dry run", ToolIDAgentInstanceCheck, `{"mode":"dry_run"}`, "", PermissionModeApproveReads, false, true},
+		{"read preview", ToolIDAgentInstanceCheck, `{"mode":"read_preview"}`, "", PermissionModeApproveReads, false, true},
+		{"hook escalates preview", ToolIDAgentInstanceCheck, `{"mode":"read_preview"}`, `{"mode":"run"}`, PermissionModeApproveReads, false, false},
+		{"explicit run", ToolIDAgentInstanceCheck, `{"mode":"run"}`, "", PermissionModeApproveReads, false, false},
+		{"default run", ToolIDAgentInstanceCheck, `{}`, "", PermissionModeApproveReads, false, false},
 		{"real check", ToolIDAgentInstanceCheck, `{"dry_run":false}`, "", PermissionModeApproveReads, false, false},
 		{"create", ToolIDAgentInstanceCreate, `{}`, "", PermissionModeApproveReads, false, false},
 		{"archive", ToolIDAgentInstanceArchive, `{}`, "", PermissionModeApproveReads, false, false},
+		{"unarchive", ToolIDAgentInstanceUnarchive, `{}`, "", PermissionModeApproveEdits, false, false},
 		{"hook escalates dry run", ToolIDAgentInstanceCheck, `{"dry_run":true}`, `{"dry_run":false}`, PermissionModeApproveReads, false, false},
 		{"hook enables checks", ToolIDAgentInstanceChecks, `{"enabled":false}`, `{"enabled":true}`, PermissionModeApproveReads, false, false},
 		{"deny all", ToolIDAgentInstancePause, `{}`, "", PermissionModeDenyAll, false, false},
@@ -2120,6 +2126,7 @@ func TestInstanceCallApproval(t *testing.T) {
 			}
 			d.InputSchema = json.RawMessage(
 				`{"type":"object","properties":{"enabled":{"type":"boolean"},"dry_run":{"type":"boolean"},` +
+					`"mode":{"type":"string","enum":["run","dry_run","read_preview"]},` +
 					`"action":{"type":"string"},"name":{"type":"string"},"inputs":{"type":"object"},` +
 					`"force":{"type":"boolean"}},` +
 					`"additionalProperties":false}`,

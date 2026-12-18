@@ -20,9 +20,10 @@ type ReportInput struct {
 const ReportKindProposal = "proposal"
 
 type Report struct {
-	ToolCalls  CheckInToolSummary
-	ID         string
-	InstanceID string
+	PicksTracked bool `json:"-"`
+	ToolCalls    CheckInToolSummary
+	ID           string
+	InstanceID   string
 	ReportInput
 	State             string
 	PromptAdmissionID string

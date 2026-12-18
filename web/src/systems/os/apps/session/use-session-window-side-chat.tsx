@@ -16,6 +16,7 @@ import {
   SIDE_CHAT_PANEL_TOGGLE,
   sessionWindowDrawerLogic,
   sideMainStatus,
+  subscribeSessionNewSideChat,
   subscribeSessionSideToggle,
   useOpenSideChat,
   useSessionSides,
@@ -79,6 +80,14 @@ export function useSessionWindowSideChat({
 
   const onShortcut = useEffectEvent(toggle);
   useEffect(() => subscribeSessionSideToggle(windowId, () => onShortcut()), [windowId]);
+
+  const onNewSideChatRequest = useEffectEvent(() => {
+    if (supported) show({ kind: "new" });
+  });
+  useEffect(
+    () => subscribeSessionNewSideChat(session.id, () => onNewSideChatRequest()),
+    [session.id]
+  );
 
   // Each successful list read is the server's word on which side chats are open: it settles a
   // pending default and moves off a side chat closed or deleted in another window (US-008.EC-1).

@@ -48,16 +48,14 @@ func (h *BaseHandlers) ListSessions(c *gin.Context) {
 	if query.Labels.Enabled() && !h.requireLabelListGrant(c) {
 		return
 	}
-	if query.ExcludeInstanceMain {
-		instances, err := h.instanceFacets(c, query, false)
-		if err != nil {
+	if _, err := h.instanceFacets(c, &query, false); err != nil {
+		if !c.Writer.Written() {
 			h.instanceError(c, err)
-			return
 		}
-		query.InstanceMainIDs = instances.mainIDs
+		return
 	}
 	query.Folder = strings.TrimSpace(c.Query("folder"))
-	page, err := pager.ListPage(c.Request.Context(), query)
+	page, err := h.AgentInstances.CatalogPage(c.Request.Context(), pager, &query)
 	if err != nil {
 		if _, ok := errors.AsType[*store.LabelError](err); ok {
 			respondLabelError(c, err)

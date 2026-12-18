@@ -5,6 +5,7 @@
 // `systems/session` at runtime, so those imports never form a module cycle.
 
 export {
+  COMPANION_PANEL_DEFAULT_SIZE,
   EMPTY_RIGHT_REGION,
   percentSize,
   RIGHT_REGION_DEFAULT_SIZE,

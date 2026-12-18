@@ -132,6 +132,26 @@ export function checkInsModelFixture(
       ],
     },
     tryCheck: { state: { phase: "idle" }, tryIt: fn(), runForReal: fn(), reset: fn() },
+    readPreview: { state: { phase: "idle" }, run: async () => undefined, reset: fn() },
+    schedules: {
+      jobs: [],
+      isLoading: false,
+      isError: false,
+      hasNextPage: false,
+      isFetchingNextPage: false,
+      loadMore: fn(),
+      refetch: fn(),
+      saving: false,
+      deleting: false,
+      togglingId: null,
+      create: async () => null,
+      update: async () => null,
+      toggleEnabled: async () => undefined,
+      remove: async () => undefined,
+    },
+    saveDailyBudget: async () => null,
+    savingDailyBudget: false,
+    openRuntimeSettings: fn(),
     catalog: null,
     sources: {
       catalogState: "loading",
@@ -145,6 +165,7 @@ export function checkInsModelFixture(
     },
     authority: {
       current: { digest: "", status: "none", check_ins: {}, actions: [] },
+      readTools: [],
       writeTools: [
         {
           tool_id: "compozy__notify",

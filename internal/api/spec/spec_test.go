@@ -1436,7 +1436,14 @@ func TestDocumentTracksRequiredFieldsAndEnums(t *testing.T) {
 
 				createJob := operationFor(t, doc, "/api/automation/jobs", "POST")
 				createJobSchema := jsonRequestSchema(t, createJob)
-				assertRequired(t, createJobSchema, "scope", "name", "agent_name", "prompt", "schedule")
+				assertRequired(t, createJobSchema, "scope", "name", "agent_name", "schedule")
+				assertNotRequired(t, createJobSchema, "prompt", "required_reads", "target_kind")
+				propertySchema(t, createJobSchema, "prompt")
+				propertySchema(t, createJobSchema, "required_reads")
+				jobs := operationFor(t, doc, "/api/automation/jobs", "GET")
+				assertParameter(t, jobs, "agent_name", openapi3.ParameterInQuery, false)
+				assertEnumValues(t, parameterSchema(t, jobs, "target", openapi3.ParameterInQuery),
+					"agent", "loop", "task", "agent_instance")
 				assertNotRequired(t, createJobSchema, "workspace_id", "enabled", "retry", "fire_limit")
 				assertEnumValues(
 					t,
