@@ -8,6 +8,7 @@ import (
 
 	"github.com/compozy/compozy/internal/browser/driver/headless"
 	"github.com/compozy/compozy/internal/browser/wire"
+	"github.com/compozy/compozy/internal/monitor"
 )
 
 type servicePage struct {
@@ -94,6 +95,56 @@ func TestBrowserService(t *testing.T) {
 		requireOK(t, m.CommitWorkspaceRemoval(ctx, h))
 		if !page.closed {
 			t.Fatal("the tab survived workspace removal")
+		}
+	})
+	t.Run("Should pin the exact workspace tab and release its monitor once", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		page := &servicePage{}
+		m := NewService(ServiceConfig{IdleTimeout: time.Second, OpenPage: func(context.Context, headless.Profile) (PageDriver, error) { return page, nil }})
+		defer func() { requireOK(t, m.Shutdown(ctx)) }()
+		tab, err := m.Open(ctx, actor, OpenRequest{Ephemeral: true})
+		requireOK(t, err)
+		spec := monitor.Spec{SessionID: "session", BrowserTabID: tab.TabID, ProfileID: actor.ProfileID, WorkspaceID: "other", Until: monitor.UntilHTTPError}
+		_, _, err = m.SubscribeBrowser(ctx, spec)
+		requireCode(t, err, ErrorCodeTabNotFound)
+		spec.WorkspaceID = actor.WorkspaceID
+		events, release, err := m.SubscribeBrowser(ctx, spec)
+		requireOK(t, err)
+		defer release()
+		requireOK(t, m.Sweep(ctx, time.Now().Add(time.Hour)))
+		if page.closed {
+			t.Fatal("The monitor lost its idle pin")
+		}
+		live, err := m.lookup(ctx, actor, tab.TabID)
+		requireOK(t, err)
+		requireOK(t, live.handle(ctx, m.cfg, CDPEvent{Method: "Network.responseReceived", Params: []byte(`{"requestId":"r","response":{"status":503,"url":"https://example.org/private"}}`)}))
+		select {
+		case e := <-events:
+			if e.Status != 503 || e.Value != "" || e.Condition != monitor.UntilHTTPError {
+				t.Fatalf("Unexpected event: %+v", e)
+			}
+		default:
+			t.Fatal("Missing HTTP error event")
+		}
+		release()
+		release()
+		requireOK(t, m.Sweep(ctx, time.Now().Add(time.Hour)))
+		if !page.closed {
+			t.Fatal("The idle tab retained the monitor pin")
+		}
+	})
+	t.Run("Should run navigation hooks only after the URL guard accepts the request", func(t *testing.T) {
+		t.Parallel()
+		calls := 0
+		cfg := ServiceConfig{PreNavigate: func(context.Context, NavigationRequest, bool) error { calls++; return navigationBlocked() }}
+		page := &servicePage{}
+		tab := &liveTab{owner: actor, id: "brw_test", driver: page, control: NewSessionControl(page)}
+		for _, raw := range []string{`{"requestId":"1","resourceType":"Document","request":{"url":"file:///etc/hosts"}}`, `{"requestId":"2","resourceType":"Document","request":{"url":"https://example.org/"}}`} {
+			requireOK(t, tab.handle(t.Context(), cfg, CDPEvent{Method: "Fetch.requestPaused", Params: []byte(raw)}))
+		}
+		if calls != 1 || len(page.methods) != 2 || page.methods[0] != "Fetch.failRequest" || page.methods[1] != "Fetch.failRequest" {
+			t.Fatalf("Hooks = %d, calls = %v", calls, page.methods)
 		}
 	})
 }

@@ -1199,3 +1199,75 @@ func TestInstanceUnattendedPauseDispatch(t *testing.T) {
 		})
 	})
 }
+
+func TestBrowserAnnotationIdentity(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should keep the v5 fingerprint when the annotation list is empty", func(t *testing.T) {
+		t.Parallel()
+		req := promptRequest{messageID: "message", authoredMessage: "feedback"}
+		original, err := promptAdmissionFingerprint(store.SessionPromptOperationPrompt, BusyInputModeQueue, req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.browserAnnotationsJSON = "[]"
+		empty, err := promptAdmissionFingerprint(store.SessionPromptOperationPrompt, BusyInputModeQueue, req)
+		if err != nil || empty != original {
+			t.Fatalf("empty annotation fingerprint = %q, want %q, error = %v", empty, original, err)
+		}
+	})
+
+	t.Run("Should preserve the last reference to a shared crop", func(t *testing.T) {
+		t.Parallel()
+		id := "att_" + strings.Repeat("a", 64)
+		items := []PromptBrowserAnnotation{{ID: "one", AttachmentID: id}, {ID: "two", AttachmentID: id}}
+		for _, count := range []int{2, 1, 0} {
+			refs := LinkBrowserAttachments(items[:count], nil)
+			if len(refs) != min(1, count) || len(refs) > 0 && refs[0].ID != id {
+				t.Fatalf("%d annotations link to %+v", count, refs)
+			}
+		}
+	})
+
+	t.Run("Should reject invalid annotation content before admission", func(t *testing.T) {
+		t.Parallel()
+		valid := PromptBrowserAnnotation{ID: "one", TabID: "tab", Kind: "browser-annotation", Comment: strings.Repeat("界", 8000)}
+		if err := ValidateBrowserAnnotations([]PromptBrowserAnnotation{valid}); err != nil {
+			t.Fatal(err)
+		}
+		if err := ValidateBrowserAnnotations([]PromptBrowserAnnotation{valid, valid}); !errors.Is(err, ErrValidation) {
+			t.Fatalf("duplicate IDs = %v", err)
+		}
+		for _, mutate := range []func(*PromptBrowserAnnotation){
+			func(item *PromptBrowserAnnotation) { item.Kind = "file" },
+			func(item *PromptBrowserAnnotation) { item.Comment += "x" },
+			func(item *PromptBrowserAnnotation) { item.Elements = make([]BrowserAnnotationElementDetail, 51) },
+			func(item *PromptBrowserAnnotation) { item.StyleChanges = make([]BrowserAnnotationStyleChange, 201) },
+			func(item *PromptBrowserAnnotation) { item.AttachmentID = "att_../bad" },
+		} {
+			item := valid
+			mutate(&item)
+			if err := ValidateBrowserAnnotations([]PromptBrowserAnnotation{item}); !errors.Is(err, ErrValidation) {
+				t.Fatalf("invalid annotation = %v", err)
+			}
+		}
+	})
+
+	t.Run("Should escape marker data and bound HTML and style previews", func(t *testing.T) {
+		t.Parallel()
+		preview := strings.Repeat("界", 4000)
+		raw, err := encodeBrowserAnnotations([]PromptBrowserAnnotation{{
+			ID: "feedback", TabID: "tab", Kind: "browser-annotation", TargetSummary: "</compozy_context>]\n[other",
+			Elements:     []BrowserAnnotationElementDetail{{OuterHTML: preview + "extra"}},
+			StyleChanges: []BrowserAnnotationStyleChange{{After: preview + "extra"}},
+		}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		projected, err := projectBrowserAnnotations("check", raw)
+		if err != nil || strings.Count(projected, "</compozy_context>") != 1 || !strings.Contains(projected, "&lt;/compozy_context&gt;") ||
+			!strings.Contains(projected, "&#93; &#91;other; ref=feedback]") || strings.Count(projected, preview) != 2 || strings.Contains(projected, "extra") {
+			t.Fatalf("projection failed to isolate page content, error = %v", err)
+		}
+	})
+}

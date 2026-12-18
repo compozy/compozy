@@ -1,0 +1,103 @@
+package spec
+
+import (
+	"maps"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/compozy/compozy/internal/browser"
+	extension "github.com/compozy/compozy/internal/extension/contract"
+	"github.com/compozy/compozy/internal/remoteproto"
+	"github.com/compozy/compozy/internal/tools/builtin"
+)
+
+// UT-042 owns the exact browser surface matrix, including intentional exclusions.
+func TestCrossSurfaceParityAudit(t *testing.T) {
+	t.Parallel()
+	t.Run("Should bind every native browser tool to its remote scope", func(t *testing.T) {
+		t.Parallel()
+		want := map[string]remoteproto.Scope{}
+		for _, key := range strings.Fields("status list get snapshot wait logs journal profiles") {
+			want[key] = remoteproto.ScopeBrowserR
+		}
+		for _, key := range strings.Fields("open close navigate control save_screenshot act evaluate request_login") {
+			want[key] = remoteproto.ScopeBrowserW
+		}
+		got := map[string]remoteproto.Scope{}
+		for _, d := range builtin.NativeDescriptors() {
+			id := d.ID.String()
+			name, ok := strings.CutPrefix(id, "compozy__browser_")
+			if !ok {
+				continue
+			}
+			scope, ok := builtin.RemoteToolScope(id)
+			if _, duplicate := got[name]; duplicate || !ok {
+				t.Fatalf("Invalid tool registration for %s", name)
+			}
+			got[name] = scope
+		}
+		if !maps.Equal(want, got) {
+			t.Fatalf("Browser tools = %v, want %v", got, want)
+		}
+	})
+	t.Run("Should expose only consented browser methods to extensions", func(t *testing.T) {
+		t.Parallel()
+		want := map[string]string{}
+		for _, key := range strings.Fields("list get snapshot logs wait profiles/list journal/list journal/export") {
+			want[key] = "browser.read"
+		}
+		for _, key := range strings.Fields("open close navigate save_screenshot act request_login") {
+			want[key] = "browser.write"
+		}
+		got := map[string]string{}
+		for _, c := range extension.PermissionContracts() {
+			if k, ok := strings.CutPrefix(c.Method, "browser/"); ok {
+				if _, duplicate := got[k]; duplicate {
+					t.Fatal(k)
+				}
+				got[k] = c.Capability
+			}
+		}
+		if !maps.Equal(want, got) {
+			t.Fatalf("Browser methods = %v, want %v", got, want)
+		}
+	})
+	t.Run("Should restrict desktop relay to the local socket and match app permissions", func(t *testing.T) {
+		t.Parallel()
+		allowed := strings.Fields("Status Open List Get Close Navigate AttachTicket Stream Snapshot SaveScreenshot Artifact Act Wait Logs Profiles Servers Uploads Download Pdf JournalList JournalExport")
+		denied := strings.Fields("Install Evaluate Control RelayTicket DesktopRelay Runtime ProfileCreate ProfileClear ProfileDelete ImportSources ProfileImport CookieBatch AnnotationStart Pick StylePreview AnnotationCommit AnnotationCancel RequestLogin LoginGet LoginResolve LoginAck VaultPolicies VaultPut VaultDelete")
+		seen := map[string]bool{}
+		for _, op := range browserOperations() {
+			id := strings.TrimPrefix(op.OperationID, "browser")
+			if seen[id] {
+				t.Fatalf("Duplicate operation %s", id)
+			}
+			seen[id] = true
+			want := AppAccessDenied
+			if slices.Contains(allowed, id) {
+				want = AppAccessAllowed
+			} else if !slices.Contains(denied, id) {
+				t.Fatalf("Unexpected browser operation %s", id)
+			}
+			if op.AppAccess != want {
+				t.Errorf("App access for %s = %s, want %s", id, op.AppAccess, want)
+			}
+			if id == "RelayTicket" || id == "DesktopRelay" {
+				if !slices.Equal(op.Transports, []Transport{TransportUDS}) || op.Auth[TransportUDS] != OperationAuthLocalSocket {
+					t.Errorf("Unsafe transport for %s", id)
+				}
+			} else if !slices.Contains(op.Transports, TransportHTTP) || !slices.Contains(op.Transports, TransportUDS) {
+				t.Errorf("Missing transport for %s", id)
+			}
+		}
+		if len(seen) != len(allowed)+len(denied) {
+			t.Fatalf("Found %d browser operations", len(seen))
+		}
+		for _, op := range strings.Fields("control evaluate runtime request-login login-resolve vault-put vault-policies profile-create profile-delete cookie-batch import-sources relay-ticket desktop-relay annotation-start") {
+			if browser.AllowsApp(op) {
+				t.Errorf("App can call %s", op)
+			}
+		}
+	})
+}

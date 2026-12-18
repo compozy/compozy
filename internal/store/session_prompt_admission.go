@@ -90,7 +90,8 @@ type SessionPromptAdmission struct {
 	Runtime          SessionInputRuntime
 	SkillInvocations []commandpkg.Invocation
 	// MentionsJSON is the JSON array of resolved composer mentions; blank persists as [].
-	MentionsJSON string
+	MentionsJSON           string
+	BrowserAnnotationsJSON string
 	// HumanIngress records that the human operator authored this input; unknown or agent authorship is false.
 	HumanIngress        bool
 	AppIngress          bool
@@ -131,7 +132,8 @@ type SessionPromptAdmissionRequest struct {
 	Runtime                  SessionInputRuntime
 	SkillInvocations         []commandpkg.Invocation
 	// MentionsJSON is the JSON array of resolved composer mentions; blank persists as [].
-	MentionsJSON string
+	MentionsJSON           string
+	BrowserAnnotationsJSON string
 	// HumanIngress records that the human operator authored this input; unknown or agent authorship is false.
 	HumanIngress bool
 	AppIngress   bool
@@ -163,6 +165,7 @@ func (r SessionPromptAdmissionRequest) Normalize() SessionPromptAdmissionRequest
 	normalized.Runtime = normalized.Runtime.Normalize()
 	normalized.SkillInvocations = append([]commandpkg.Invocation(nil), normalized.SkillInvocations...)
 	normalized.MentionsJSON = NormalizeMentionsJSON(normalized.MentionsJSON)
+	normalized.BrowserAnnotationsJSON = NormalizeBrowserAnnotationsJSON(normalized.BrowserAnnotationsJSON)
 	normalized.Origin = append(json.RawMessage(nil), normalized.Origin...)
 	normalized.Attachments = cloneSessionInputAttachments(normalized.Attachments)
 	normalized.TurnID = strings.TrimSpace(normalized.TurnID)
@@ -179,6 +182,9 @@ func (r SessionPromptAdmissionRequest) Normalize() SessionPromptAdmissionRequest
 func (r SessionPromptAdmissionRequest) Validate() error {
 	normalized := r.Normalize()
 	if err := validateSessionPromptOrigin(normalized.Origin); err != nil {
+		return err
+	}
+	if err := validateBrowserAnnotationsJSON(normalized.BrowserAnnotationsJSON); err != nil {
 		return err
 	}
 	if err := ValidateMentionsJSON(normalized.MentionsJSON); err != nil {
@@ -202,7 +208,7 @@ func (r SessionPromptAdmissionRequest) Validate() error {
 		return errors.New("store: session prompt admission request fingerprint is required")
 	case normalized.AuthoredText == "" &&
 		(normalized.Operation != SessionPromptOperationPrompt || normalized.Mode != SessionInputQueueModeInterrupt) &&
-		len(normalized.Attachments) == 0:
+		len(normalized.Attachments) == 0 && normalized.BrowserAnnotationsJSON == "":
 		return errors.New("store: session prompt admission authored text is required")
 	case normalized.TurnID == "":
 		return errors.New("store: session prompt admission turn id is required")
@@ -286,6 +292,26 @@ func ValidateMentionsJSON(raw string) error {
 	normalized := NormalizeMentionsJSON(raw)
 	if normalized[0] != '[' || !json.Valid([]byte(normalized)) {
 		return errors.New("store: mentions json must be a JSON array")
+	}
+	return nil
+}
+
+// An empty array has no fingerprint contribution and no event metadata.
+func NormalizeBrowserAnnotationsJSON(raw string) string {
+	raw = strings.TrimSpace(raw)
+	if raw == "[]" {
+		return ""
+	}
+	return raw
+}
+
+func validateBrowserAnnotationsJSON(raw string) error {
+	if raw == "" {
+		return nil
+	}
+	var items []json.RawMessage
+	if err := json.Unmarshal([]byte(raw), &items); err != nil || len(items) == 0 {
+		return errors.New("store: browser annotations require a nonempty JSON array")
 	}
 	return nil
 }

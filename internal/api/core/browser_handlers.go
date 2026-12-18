@@ -23,6 +23,10 @@ type BrowserService interface {
 
 func browserError(c *gin.Context, err error) {
 	if e, ok := errors.AsType[*browser.Error](err); ok {
+		if e.Code == browser.ErrorCodeWorkspaceAccessDenied {
+			c.JSON(http.StatusForbidden, e)
+			return
+		}
 		if e.Code == browser.ErrorCodeHostSetupRequired {
 			c.JSON(http.StatusServiceUnavailable, gin.H{"code": e.Code, "message": e.Message, "remediation_command": "compozy browser setup"})
 			return
@@ -34,14 +38,14 @@ func browserError(c *gin.Context, err error) {
 }
 
 func browserInput(c *gin.Context) ([]byte, error) {
-	if c.Request.Method == http.MethodPost {
+	if c.Request.Method == http.MethodPost || c.Request.Method == http.MethodPut {
 		if c.Request.Body == nil {
 			return nil, nil
 		}
 		return io.ReadAll(http.MaxBytesReader(c.Writer, c.Request.Body, 4<<20))
 	}
 	fields := map[string]any{}
-	for _, key := range []string{"kind", "level", "cursor", "failed_only", "limit", "after_seq"} {
+	for _, key := range []string{"kind", "level", "cursor", "failed_only", "limit", "after_seq", "tab_id", "session_id", "since", "until", "format"} {
 		value, ok := c.GetQuery(key)
 		if !ok {
 			continue
@@ -75,6 +79,12 @@ func (h *BaseHandlers) BrowserOperation(op string) gin.HandlerFunc {
 		}
 		ctx := c.Request.Context()
 		id := c.Param("tab_id")
+		if id == "" {
+			id = c.Param("id")
+		}
+		if op == "vault-delete" {
+			id = c.Query("ref")
+		}
 		if op == "artifact" {
 			artifact, err := h.Browser.GetArtifact(ctx, actor, c.Param("id"))
 			if err != nil {
@@ -90,6 +100,9 @@ func (h *BaseHandlers) BrowserOperation(op string) gin.HandlerFunc {
 			return
 		}
 		raw, err := browserInput(c)
+		if err == nil {
+			raw, err = browserPathInput(c, raw)
+		}
 		if err != nil {
 			browserError(c, browserDenied(browser.ErrorCodeInvalidRequest))
 			return
@@ -117,6 +130,33 @@ func (h *BaseHandlers) BrowserOperation(op string) gin.HandlerFunc {
 			browserError(c, err)
 			return
 		}
+		if archive, ok := value.(browser.JournalExport); ok {
+			c.Header("Content-Disposition", `attachment; filename="journal.zip"`)
+			c.Header("Cache-Control", "no-store")
+			c.Data(http.StatusOK, "application/zip", archive.Content)
+			return
+		}
 		c.JSON(http.StatusOK, value)
 	}
+}
+func browserPathInput(c *gin.Context, raw []byte) ([]byte, error) {
+	for param, key := range map[string]string{"sid": "annotation_session_id", "req_id": "request_id"} {
+		id := c.Param(param)
+		if id == "" {
+			continue
+		}
+		fields := map[string]json.RawMessage{}
+		if len(raw) > 0 {
+			if err := json.Unmarshal(raw, &fields); err != nil || fields == nil {
+				return nil, browserDenied(browser.ErrorCodeInvalidRequest)
+			}
+		}
+		value, err := json.Marshal(id)
+		if err != nil {
+			return nil, err
+		}
+		fields[key] = value
+		return json.Marshal(fields)
+	}
+	return raw, nil
 }

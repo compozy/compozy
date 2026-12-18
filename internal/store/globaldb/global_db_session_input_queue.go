@@ -357,6 +357,7 @@ func insertSessionInputQueueEntry(
 		SyntheticPromptJson:    syntheticJSON,
 		SkillInvocationsJson:   string(skillInvocationsJSON),
 		MentionsJson:           store.NormalizeMentionsJSON(normalized.MentionsJSON),
+		BrowserAnnotationsJson: sql.NullString{String: normalized.BrowserAnnotationsJSON, Valid: normalized.BrowserAnnotationsJSON != ""},
 		HumanIngress:           boolToInt64(normalized.HumanIngress),
 		AppIngress:             boolToInt64(normalized.AppIngress),
 		OriginJson:             sql.NullString{String: string(normalized.Origin), Valid: len(normalized.Origin) > 0},

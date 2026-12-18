@@ -1,0 +1,278 @@
+package browser
+
+import (
+	"context"
+	"crypto/aes"
+	"crypto/cipher"
+	"errors"
+	"io"
+	"net"
+	"testing"
+
+	"github.com/compozy/compozy/internal/browser/driver/headless"
+	"github.com/compozy/compozy/internal/browser/importer"
+	"github.com/compozy/compozy/internal/store/workspacedb"
+)
+
+type runtimeTestPage struct {
+	servicePage
+	cookies []Cookie
+	reject  bool
+	runtime RuntimeKind
+}
+
+func (p *runtimeTestPage) Runtime() RuntimeKind                            { return p.runtime }
+func (p *runtimeTestPage) ExportCookies(context.Context) ([]Cookie, error) { return p.cookies, nil }
+func (p *runtimeTestPage) ImportCookies(_ context.Context, c []Cookie) (CookieImportReport, error) {
+	if p.reject {
+		return CookieImportReport{}, errors.New("Cannot import cookies.")
+	}
+	p.cookies = c
+	return CookieImportReport{ImportedCount: len(c)}, nil
+}
+
+type runtimeTestDesktop struct {
+	reject bool
+	pages  []*runtimeTestPage
+	relay  DesktopConnection
+}
+
+func (d *runtimeTestDesktop) Connected(_, client string) bool {
+	return client == "" || client == "desktop"
+}
+func (d *runtimeTestDesktop) Open(_ context.Context, _ DesktopTab) (PageDriver, error) {
+	p := &runtimeTestPage{reject: d.reject, runtime: RuntimeDesktop}
+	d.pages = append(d.pages, p)
+	return p, nil
+}
+func (d *runtimeTestDesktop) Purge(context.Context, []PartitionPurge) error { return nil }
+func (d *runtimeTestDesktop) RefreshPolicy(context.Context) error           { return nil }
+func (d *runtimeTestDesktop) Close() error                                  { return nil }
+func (d *runtimeTestDesktop) Serve(_ context.Context, c DesktopConnection, _ io.ReadWriteCloser) error {
+	d.relay = c
+	return nil
+}
+
+func runtimeService(t *testing.T) (*Manager, Actor, *runtimeTestDesktop, *profileFixture) {
+	t.Helper()
+	ctx := t.Context()
+	a := Actor{Kind: ActorHuman, ID: "operator", ProfileID: "alpha", WorkspaceID: "ws-runtime", IsOperator: true}
+	db, err := workspacedb.Open(ctx, workspacedb.Options{HomeDir: t.TempDir(), WorkspaceID: a.WorkspaceID, WorkspaceRoot: t.TempDir()})
+	requireOK(t, err)
+	t.Cleanup(func() {
+		if err := db.Close(context.WithoutCancel(ctx)); err != nil {
+			t.Error(err)
+		}
+	})
+	block, err := aes.NewCipher(make([]byte, 32))
+	requireOK(t, err)
+	seal, err := cipher.NewGCMWithRandomNonce(block)
+	requireOK(t, err)
+	desktop := &runtimeTestDesktop{}
+	purges := &profileFixture{}
+	m := NewService(ServiceConfig{
+		Runtime:  RuntimeConfig{Purges: purges, Desktop: desktop, Cipher: testCipher{seal}, ProfileIDs: func(context.Context) ([]string, error) { return []string{"alpha", "beta"}, nil }},
+		Database: func(context.Context, string) (*workspacedb.DB, error) { return db, nil },
+		OpenPage: func(context.Context, headless.Profile) (PageDriver, error) {
+			return &runtimeTestPage{runtime: RuntimeHeadless, cookies: []Cookie{{Name: "fixture", Session: true}}}, nil
+		},
+	})
+	t.Cleanup(func() {
+		if err := m.Shutdown(context.WithoutCancel(ctx)); err != nil {
+			t.Error(err)
+		}
+	})
+	return m, a, desktop, purges
+}
+
+func TestServiceRuntime(t *testing.T) {
+	t.Parallel()
+	t.Run("Should retain both source tabs on a failed import and switch them together on retry", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, a, desktop, _ := runtimeService(t)
+		first, err := m.Open(ctx, a, OpenRequest{})
+		requireOK(t, err)
+		second, err := m.Open(ctx, a, OpenRequest{})
+		requireOK(t, err)
+		_, err = m.Open(ctx, a, OpenRequest{Runtime: RuntimeDesktop})
+		requireCode(t, err, ErrorCodeProfileRuntimeConflict)
+		req := SwitchRuntimeRequest{Runtime: RuntimeDesktop}
+		_, err = m.SwitchRuntime(ctx, a, first.TabID, req)
+		requireCode(t, err, ErrorCodeProfileRuntimeConflict)
+		req.Scope = "profile"
+		desktop.reject = true
+		_, err = m.SwitchRuntime(ctx, a, first.TabID, req)
+		if err == nil || len(desktop.pages) != 2 || !desktop.pages[0].closed || !desktop.pages[1].closed {
+			t.Fatalf("Partial target remains after the failed import. Error = %v", err)
+		}
+		for _, id := range []string{first.TabID, second.TabID} {
+			tab, err := m.Get(ctx, a, id)
+			requireOK(t, err)
+			if tab.Runtime != RuntimeHeadless || tab.Control.Draining {
+				t.Fatal("The source tab did not resume.")
+			}
+		}
+		desktop.reject = false
+		result, err := m.SwitchRuntime(ctx, a, first.TabID, req)
+		requireOK(t, err)
+		if len(result.MigratedTabs) != 2 || len(desktop.pages[2].cookies) != 1 {
+			t.Fatal("The switch did not migrate both tabs with the shared jar.")
+		}
+		joined, err := m.Open(ctx, a, OpenRequest{Runtime: RuntimeAuto})
+		requireOK(t, err)
+		if joined.Runtime != RuntimeDesktop {
+			t.Fatal("An automatic tab did not join the active desktop lease.")
+		}
+		key := ProcessKey{ProfileID: a.ProfileID, WorkspaceID: a.WorkspaceID, BrowserProfile: "default"}
+		row, err := m.cfg.Runtime.state.store.checkpoint(ctx, key)
+		requireOK(t, err)
+		if row.ProfileGen != 2 {
+			t.Fatalf("Generation = %d", row.ProfileGen)
+		}
+		cookies, err := m.cfg.Runtime.state.cookies.Open(key, 2, row.CookieSyncBlob)
+		requireOK(t, err)
+		if len(cookies) != 1 || cookies[0].Name != "fixture" {
+			t.Fatal("The committed checkpoint lacks the source cookie.")
+		}
+	})
+	t.Run("Should keep the original driver when a modal blocks the switch", func(t *testing.T) {
+		t.Parallel()
+		m, a, desktop, _ := runtimeService(t)
+		ctx := t.Context()
+		tab, err := m.Open(ctx, a, OpenRequest{})
+		requireOK(t, err)
+		source, err := m.lookup(ctx, a, tab.TabID)
+		requireOK(t, err)
+		source.mu.Lock()
+		source.info.PendingDialog = &Dialog{Type: "alert"}
+		source.mu.Unlock()
+		_, err = m.SwitchRuntime(ctx, a, tab.TabID, SwitchRuntimeRequest{Runtime: RuntimeDesktop})
+		requireCode(t, err, ErrorCodeProfileRuntimeConflict)
+		got, err := m.Get(ctx, a, tab.TabID)
+		requireOK(t, err)
+		if got.PendingDialog == nil || got.Control.Draining || len(desktop.pages) > 0 {
+			t.Fatal("The runtime switch lost the dialog or started the new driver.")
+		}
+	})
+	t.Run("Should release every desktop sibling before a profile falls back to headless", func(t *testing.T) {
+		t.Parallel()
+		m, a, _, _ := runtimeService(t)
+		ctx := t.Context()
+		first, err := m.Open(ctx, a, OpenRequest{Runtime: RuntimeDesktop})
+		requireOK(t, err)
+		second, err := m.Open(ctx, a, OpenRequest{})
+		requireOK(t, err)
+		source, err := m.lookup(ctx, a, first.TabID)
+		requireOK(t, err)
+		requireOK(t, m.desktopDetached(ctx, source, true))
+		for _, id := range []string{first.TabID, second.TabID} {
+			tab, err := m.lookup(ctx, a, id)
+			requireOK(t, err)
+			if tab.snapshot().Runtime != RuntimeHeadless {
+				t.Fatal("The profile retained a desktop tab.")
+			}
+		}
+	})
+	t.Run("Should scope profile deletion and stage workspace purges without dispatch before commit", func(t *testing.T) {
+		t.Parallel()
+		m, a, _, purges := runtimeService(t)
+		ctx := t.Context()
+		b := a
+		b.ProfileID = "beta"
+		for _, actor := range []Actor{a, b} {
+			_, err := m.CreateProfile(ctx, actor, CreateProfileRequest{ID: "qa", Name: "QA"})
+			requireOK(t, err)
+		}
+		requireOK(t, m.DeleteProfile(ctx, a, "qa"))
+		list, err := m.ListProfiles(ctx, b)
+		requireOK(t, err)
+		if len(list) != 3 || len(purges.pending) != 1 || purges.pending[0].ProfileID != a.ProfileID {
+			t.Fatal("A deletion affected another operator profile.")
+		}
+		requireOK(t, purges.Acknowledge(ctx, purges.pending[0].ID))
+		h, err := m.PrepareWorkspaceRemoval(ctx, a.WorkspaceID)
+		requireOK(t, err)
+		if len(purges.pending) != 0 || len(purges.staged[a.WorkspaceID]) != 3 {
+			t.Fatal("The preparation did not stage exactly the remaining profiles.")
+		}
+		requireOK(t, m.RollbackWorkspaceRemoval(ctx, h))
+		if len(purges.pending) != 0 || len(purges.staged) != 0 {
+			t.Fatal("The rollback retained a purge.")
+		}
+		h, err = m.PrepareWorkspaceRemoval(ctx, a.WorkspaceID)
+		requireOK(t, err)
+		requireOK(t, m.CommitWorkspaceRemoval(ctx, h))
+		if len(purges.pending) != 3 {
+			t.Fatal("The commit did not promote the staged rows.")
+		}
+	})
+	t.Run("Should bind a single use relay ticket to the operator profile and product window", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		desktop := &runtimeTestDesktop{}
+		m := NewService(ServiceConfig{Runtime: RuntimeConfig{Desktop: desktop, Purges: &profileFixture{}}})
+		a := Actor{Kind: ActorHuman, ID: "operator", ProfileID: "alpha", IsOperator: true}
+		raw := []byte(`{"desktop_client_id":"client","product_wc_id":42}`)
+		v, err := m.executeRuntime(ctx, a, "relay-ticket", "", raw)
+		requireOK(t, err)
+		token := v.(RelayTicketResult).Ticket
+		client, server := net.Pipe()
+		t.Cleanup(func() {
+			if err := errors.Join(client.Close(), server.Close(), m.Shutdown(context.WithoutCancel(ctx))); err != nil {
+				t.Error(err)
+			}
+		})
+		requireOK(t, m.ServeDesktopRelay(ctx, a, token, server))
+		if desktop.relay.ClientID != "client" || desktop.relay.ProductWCID != 42 || desktop.relay.ProfileID != "alpha" {
+			t.Fatal("The relay lost its binding.")
+		}
+		requireCode(t, m.ServeDesktopRelay(ctx, a, token, server), ErrorCodePermissionDenied)
+		v, err = m.executeRuntime(ctx, a, "relay-ticket", "", raw)
+		requireOK(t, err)
+		a.ProfileID = "beta"
+		requireCode(t, m.ServeDesktopRelay(ctx, a, v.(RelayTicketResult).Ticket, server), ErrorCodePermissionDenied)
+	})
+}
+
+type runtimeTestExport struct{ accepted int }
+
+func (e *runtimeTestExport) ListSources(context.Context) ([]importer.Source, error) {
+	return []importer.Source{{ID: "sample", Status: importer.Ready, Profiles: []importer.SourceProfile{{ID: "one"}}}}, nil
+}
+func (e *runtimeTestExport) Entries(context.Context, string, string) ([]importer.Entry, error) {
+	return []importer.Entry{{ID: "a", Host: "example.org"}}, nil
+}
+func (e *runtimeTestExport) AcceptSelection(_ context.Context, _ importer.Destination, entries []importer.Entry) error {
+	e.accepted += len(entries)
+	return nil
+}
+
+func TestRuntimeImportSelection(t *testing.T) {
+	t.Parallel()
+	t.Run("Should require admin authority and explicit consent for a single metadata batch", func(t *testing.T) {
+		t.Parallel()
+		m, a, _, _ := runtimeService(t)
+		ctx := t.Context()
+		export := &runtimeTestExport{}
+		m.cfg.Runtime.Importer = importer.New(export, export, func() bool { return true })
+		m.cfg.Runtime.Remote = func(context.Context) bool { return true }
+		a.IsOperator = false
+		raw := []byte(`{"source":"sample","source_profile":"one","confirm":true}`)
+		_, err := m.executeRuntime(ctx, a, "profile-import", "default", raw)
+		requireCode(t, err, ErrorCodeRemoteScopeDenied)
+		a.IsOperator = true
+		_, err = m.executeRuntime(ctx, a, "cookie-batch", "default", raw)
+		requireCode(t, err, ErrorCodeInvalidRequest)
+		consent, err := m.executeRuntime(ctx, a, "profile-import", "default", raw)
+		requireOK(t, err)
+		batch := []byte(`{"source":"sample","source_profile":"one","import_consent_id":"` + consent.(map[string]string)["import_consent_id"] + `"}`)
+		_, err = m.executeRuntime(ctx, a, "cookie-batch", "default", batch)
+		requireOK(t, err)
+		_, err = m.executeRuntime(ctx, a, "cookie-batch", "default", batch)
+		requireCode(t, err, ErrorCodeInvalidRequest)
+		if export.accepted != 1 {
+			t.Fatal("The export adapter did not accept exactly one entry.")
+		}
+	})
+}

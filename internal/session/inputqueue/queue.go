@@ -34,15 +34,16 @@ type Config struct {
 
 // InputRequest carries the common fields for a non-admitted busy input.
 type InputRequest struct {
-	MessageID        string
-	Priority         int
-	SessionID        string
-	Text             string
-	TargetTurnID     string
-	Generation       int64
-	Runtime          store.SessionInputRuntime
-	SkillInvocations []commandpkg.Invocation
-	Mentions         []mention.Mention
+	MessageID              string
+	Priority               int
+	SessionID              string
+	Text                   string
+	TargetTurnID           string
+	Generation             int64
+	Runtime                store.SessionInputRuntime
+	SkillInvocations       []commandpkg.Invocation
+	Mentions               []mention.Mention
+	BrowserAnnotationsJSON string
 	// HumanIngress records human operator authorship; it selects the session-references form at dispatch.
 	HumanIngress bool
 	AppIngress   bool
@@ -74,10 +75,11 @@ type insertSpec struct {
 	skillInvocations []commandpkg.Invocation
 	mentions         []mention.Mention
 	// mentionsJSON carries an admission's persisted mentions verbatim; it wins over mentions.
-	mentionsJSON string
-	humanIngress bool
-	appIngress   bool
-	attachments  []store.SessionInputAttachment
+	mentionsJSON           string
+	browserAnnotationsJSON string
+	humanIngress           bool
+	appIngress             bool
+	attachments            []store.SessionInputAttachment
 }
 
 // Option customizes a Service.
@@ -154,18 +156,19 @@ func (s *Service) Enqueue(
 // PrepareQueue validates queued input and allocates its durable insert without persisting it.
 func (s *Service) PrepareQueue(req InputRequest) (store.SessionInputQueueInsert, error) {
 	insert, err := s.newInsert(insertSpec{
-		sessionID:        req.SessionID,
-		targetTurnID:     req.TargetTurnID,
-		text:             req.Text,
-		mode:             store.SessionInputQueueModeQueue,
-		delivery:         store.SessionInputDeliveryAfterTurn,
-		generation:       req.Generation,
-		runtime:          req.Runtime,
-		skillInvocations: append([]commandpkg.Invocation(nil), req.SkillInvocations...),
-		mentions:         cloneMentions(req.Mentions),
-		humanIngress:     req.HumanIngress,
-		appIngress:       req.AppIngress,
-		attachments:      append([]store.SessionInputAttachment(nil), req.Attachments...),
+		sessionID:              req.SessionID,
+		targetTurnID:           req.TargetTurnID,
+		text:                   req.Text,
+		mode:                   store.SessionInputQueueModeQueue,
+		delivery:               store.SessionInputDeliveryAfterTurn,
+		generation:             req.Generation,
+		runtime:                req.Runtime,
+		skillInvocations:       append([]commandpkg.Invocation(nil), req.SkillInvocations...),
+		mentions:               cloneMentions(req.Mentions),
+		browserAnnotationsJSON: req.BrowserAnnotationsJSON,
+		humanIngress:           req.HumanIngress,
+		appIngress:             req.AppIngress,
+		attachments:            append([]store.SessionInputAttachment(nil), req.Attachments...),
 	})
 	insert.MessageID = req.MessageID
 	insert.Priority = req.Priority
@@ -213,17 +216,18 @@ func (s *Service) EnqueueInterrupt(
 	req InputRequest,
 ) (store.SessionInputQueueEntry, int, error) {
 	insert, err := s.newInsert(insertSpec{
-		sessionID:        req.SessionID,
-		text:             req.Text,
-		mode:             store.SessionInputQueueModeInterrupt,
-		delivery:         store.SessionInputDeliveryInterruptThenPrompt,
-		targetTurnID:     req.TargetTurnID,
-		runtime:          req.Runtime,
-		skillInvocations: append([]commandpkg.Invocation(nil), req.SkillInvocations...),
-		mentions:         cloneMentions(req.Mentions),
-		humanIngress:     req.HumanIngress,
-		appIngress:       req.AppIngress,
-		attachments:      append([]store.SessionInputAttachment(nil), req.Attachments...),
+		sessionID:              req.SessionID,
+		text:                   req.Text,
+		mode:                   store.SessionInputQueueModeInterrupt,
+		delivery:               store.SessionInputDeliveryInterruptThenPrompt,
+		targetTurnID:           req.TargetTurnID,
+		runtime:                req.Runtime,
+		skillInvocations:       append([]commandpkg.Invocation(nil), req.SkillInvocations...),
+		mentions:               cloneMentions(req.Mentions),
+		browserAnnotationsJSON: req.BrowserAnnotationsJSON,
+		humanIngress:           req.HumanIngress,
+		appIngress:             req.AppIngress,
+		attachments:            append([]store.SessionInputAttachment(nil), req.Attachments...),
 	})
 	if err != nil {
 		return store.SessionInputQueueEntry{}, 0, err
@@ -255,18 +259,19 @@ func (s *Service) StageSteer(
 	req InputRequest,
 ) (store.SessionInputQueueEntry, error) {
 	insert, err := s.newInsert(insertSpec{
-		sessionID:        req.SessionID,
-		text:             req.Text,
-		mode:             store.SessionInputQueueModeSteer,
-		delivery:         store.SessionInputDeliveryInterruptThenPrompt,
-		targetTurnID:     req.TargetTurnID,
-		generation:       req.Generation,
-		runtime:          req.Runtime,
-		skillInvocations: append([]commandpkg.Invocation(nil), req.SkillInvocations...),
-		mentions:         cloneMentions(req.Mentions),
-		humanIngress:     req.HumanIngress,
-		appIngress:       req.AppIngress,
-		attachments:      append([]store.SessionInputAttachment(nil), req.Attachments...),
+		sessionID:              req.SessionID,
+		text:                   req.Text,
+		mode:                   store.SessionInputQueueModeSteer,
+		delivery:               store.SessionInputDeliveryInterruptThenPrompt,
+		targetTurnID:           req.TargetTurnID,
+		generation:             req.Generation,
+		runtime:                req.Runtime,
+		skillInvocations:       append([]commandpkg.Invocation(nil), req.SkillInvocations...),
+		mentions:               cloneMentions(req.Mentions),
+		browserAnnotationsJSON: req.BrowserAnnotationsJSON,
+		humanIngress:           req.HumanIngress,
+		appIngress:             req.AppIngress,
+		attachments:            append([]store.SessionInputAttachment(nil), req.Attachments...),
 	})
 	if err != nil {
 		return store.SessionInputQueueEntry{}, err
@@ -398,7 +403,7 @@ func (s *Service) newInsert(spec insertSpec) (store.SessionInputQueueInsert, err
 	if target == "" {
 		return store.SessionInputQueueInsert{}, errors.New("inputqueue: session id is required")
 	}
-	if strings.TrimSpace(message) == "" && len(spec.attachments) == 0 {
+	if strings.TrimSpace(message) == "" && len(spec.attachments) == 0 && spec.browserAnnotationsJSON == "" {
 		return store.SessionInputQueueInsert{}, ErrInputTextRequired
 	}
 	if len([]byte(message)) > s.cfg.MaxTextBytes {
@@ -424,22 +429,23 @@ func (s *Service) newInsert(spec insertSpec) (store.SessionInputQueueInsert, err
 		return store.SessionInputQueueInsert{}, errors.New("inputqueue: id generator returned empty id")
 	}
 	return store.SessionInputQueueInsert{
-		ID:                entryID,
-		Origin:            append(json.RawMessage(nil), spec.origin...),
-		SessionID:         target,
-		Mode:              spec.mode,
-		Delivery:          spec.delivery,
-		TargetTurnID:      strings.TrimSpace(spec.targetTurnID),
-		Text:              message,
-		Runtime:           spec.runtime,
-		SkillInvocations:  append([]commandpkg.Invocation(nil), spec.skillInvocations...),
-		MentionsJSON:      mentionsJSON,
-		HumanIngress:      spec.humanIngress,
-		AppIngress:        spec.appIngress,
-		Attachments:       append([]store.SessionInputAttachment(nil), spec.attachments...),
-		SessionGeneration: spec.generation,
-		QueueCap:          s.cfg.QueueCap,
-		Now:               s.now(),
+		ID:                     entryID,
+		Origin:                 append(json.RawMessage(nil), spec.origin...),
+		SessionID:              target,
+		Mode:                   spec.mode,
+		Delivery:               spec.delivery,
+		TargetTurnID:           strings.TrimSpace(spec.targetTurnID),
+		Text:                   message,
+		Runtime:                spec.runtime,
+		SkillInvocations:       append([]commandpkg.Invocation(nil), spec.skillInvocations...),
+		MentionsJSON:           mentionsJSON,
+		BrowserAnnotationsJSON: spec.browserAnnotationsJSON,
+		HumanIngress:           spec.humanIngress,
+		AppIngress:             spec.appIngress,
+		Attachments:            append([]store.SessionInputAttachment(nil), spec.attachments...),
+		SessionGeneration:      spec.generation,
+		QueueCap:               s.cfg.QueueCap,
+		Now:                    s.now(),
 	}, nil
 }
 

@@ -63,7 +63,7 @@ func (m *Manager) sidePromptIngress(ctx context.Context, id string, opts SendPro
 	if parseErr != nil {
 		return nil, parseErr
 	}
-	if len(opts.Attachments) != 0 {
+	if len(opts.Attachments) != 0 || len(opts.BrowserAnnotations) != 0 {
 		return nil, ErrSideAttachmentsUnsupported
 	}
 	if strings.TrimSpace(opts.MessageID) == "" || strings.TrimSpace(opts.IdempotencyKey) == "" {

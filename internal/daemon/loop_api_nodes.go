@@ -252,6 +252,11 @@ func (s *daemonLoopAPIService) mutateLoopRunCancellation(
 	if err != nil {
 		return contract.LoopMutationResponse{}, err
 	}
+	if s.browser != nil && s.browser() != nil {
+		if err := s.browser().CloseLoopRunTabs(ctx, string(normalizedRunID)); err != nil {
+			return contract.LoopMutationResponse{}, err
+		}
+	}
 	current, err := s.aggregate.Get(ctx, ws, normalizedRunID)
 	if err != nil {
 		return contract.LoopMutationResponse{}, err

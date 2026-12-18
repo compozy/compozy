@@ -1,0 +1,241 @@
+package browser
+
+import (
+	"context"
+	"errors"
+	"time"
+)
+
+type runtimeSwitch struct {
+	manager        *Manager
+	actor          Actor
+	profile        ProfileRecord
+	source, target []*liveTab
+	paused         []*liveTab
+}
+
+var _ RuntimeSwitch = (*runtimeSwitch)(nil)
+
+func (m *Manager) SwitchRuntime(ctx context.Context, a Actor, id string, r SwitchRuntimeRequest) (SwitchRuntimeResult, error) {
+	var empty SwitchRuntimeResult
+	if a.Kind != ActorHuman && a.Kind != ActorAgent {
+		return empty, denied()
+	}
+	if r.Scope != "" && r.Scope != "profile" && r.Scope != "tab" {
+		return empty, invalidAction()
+	}
+	s := m.cfg.Runtime.state
+	s.gate.RLock()
+	defer s.gate.RUnlock()
+	tab, err := m.lookup(ctx, a, id)
+	if err != nil {
+		return empty, err
+	}
+	if tab.lease == nil {
+		return empty, failure(ErrorCodeIncognitoPersistenceDenied, "Select a persistent profile before you change the runtime.")
+	}
+	if s.profiles.Purges == nil {
+		return empty, denied()
+	}
+	profile, err := s.profiles.OpenProfile(ctx, a, OpenRequest{BrowserProfile: tab.profile.BrowserProfile})
+	if err != nil {
+		return empty, err
+	}
+	op := &runtimeSwitch{manager: m, actor: a, profile: profile}
+	return tab.lease.SwitchRuntime(ctx, id, r, s.cookies, op)
+}
+
+func (op *runtimeSwitch) reserve(ids []string) error {
+	m := op.manager
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.closed || m.removing[op.actor.WorkspaceID] != "" {
+		return denied()
+	}
+	tabs := make([]*liveTab, 0, len(ids))
+	for _, id := range ids {
+		t := m.tabs[id]
+		if t == nil || !t.ready || !t.same(op.actor) || t.profile.BrowserProfile != op.profile.BrowserProfile {
+			return missingTab()
+		}
+		tabs = append(tabs, t)
+	}
+	for _, t := range tabs {
+		t.ready = false
+	}
+	op.source = tabs
+	return nil
+}
+
+func runtimeSwitchAllowed(t *liveTab) error {
+	if t.watches.pinned() {
+		return failure(ErrorCodeProfileRuntimeConflict, "Stop the monitor before you change the browser runtime.")
+	}
+	if t.loginPinned() {
+		return failure(ErrorCodeLoginRequestPending, "Complete the login before you change the browser runtime.")
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.info.PendingDialog != nil || len(t.info.PendingFileChoosers) > 0 || t.media.authRequest != "" || t.media.chooser != nil {
+		return failure(ErrorCodeProfileRuntimeConflict, "Close the dialog before you change the browser runtime.")
+	}
+	return nil
+}
+
+func (op *runtimeSwitch) Quiesce(ctx context.Context, ids []string) error {
+	if err := op.reserve(ids); err != nil {
+		return err
+	}
+	for _, t := range op.source {
+		if err := runtimeSwitchAllowed(t); err != nil {
+			return err
+		}
+		c := t.control
+		c.mu.Lock()
+		if c.state.Annotating {
+			c.mu.Unlock()
+			return failure(ErrorCodeAnnotating, "Complete the annotation before you change the browser runtime.")
+		}
+		if c.state.LoginReqID != "" || c.state.Draining || c.state.DevTools || len(c.queue) > 0 || c.state.Owner != Unclaimed && !c.owns(op.actor) {
+			c.mu.Unlock()
+			return controlLost()
+		}
+		c.stopIdle()
+		c.state.Draining = true
+		c.state.Epoch++
+		epoch := c.state.Epoch
+		c.refs.takeover(epoch)
+		c.mu.Unlock()
+		op.paused = append(op.paused, t)
+		if err := t.driver.FenceTakeover(ctx, epoch); err != nil {
+			c.mu.Lock()
+			c.invalid = true
+			c.mu.Unlock()
+			return err
+		}
+		if err := t.driver.Call(ctx, "", epoch, "Page.setWebLifecycleState", map[string]string{"state": "frozen"}, nil); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (op *runtimeSwitch) ExportCookies(ctx context.Context) ([]Cookie, error) {
+	return op.source[0].driver.ExportCookies(ctx)
+}
+
+func (op *runtimeSwitch) Launch(ctx context.Context, target RuntimeKind, _ []string) error {
+	m := op.manager
+	for _, old := range op.source {
+		info := old.snapshot()
+		info.PendingFileChoosers = []FileChooser{}
+		info.PendingDialog = nil
+		t := &liveTab{id: old.id, owner: old.owner, profile: old.profile, info: info, activity: time.Now(),
+			frames: map[string]string{"": ""}, requests: make(map[string]LogEntry)}
+		t.manager = m
+		t.media.manager = m
+		t.values, t.vault = old.values, old.vault
+		op.target = append(op.target, t)
+		if err := m.launchPage(ctx, t, op.profile, target); err != nil {
+			return driverError(err)
+		}
+		t.control = NewSessionControl(t.driver)
+		old.control.mu.Lock()
+		t.control.owner = old.control.owner
+		t.control.state.Owner = old.control.state.Owner
+		old.control.mu.Unlock()
+		t.hub = NewStreamHub(t.owner.ProfileID, t.owner.WorkspaceID, t.id, m.tickets, t.control)
+		t.logs = NewLogBuffers(t.id, t.values)
+		if target == RuntimeDesktop {
+			if err := t.reloadLogin(ctx); err != nil {
+				return err
+			}
+		}
+		if err := t.start(ctx, m.cfg); err != nil {
+			return err
+		}
+		if err := t.resize(ctx, 1, info.Viewport); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (op *runtimeSwitch) ClearTargetCookies(ctx context.Context) error {
+	// Both drivers clear the jar inside ImportCookies, under the driver's cookie lock.
+	return ctx.Err()
+}
+
+func (op *runtimeSwitch) ImportCookies(ctx context.Context, cookies []Cookie) (CookieImportReport, error) {
+	report, err := op.target[0].driver.ImportCookies(ctx, cookies)
+	if err != nil || report.SkippedCount != 0 {
+		return report, err
+	}
+	if report.ImportedCount != len(cookies) {
+		return report, failure(ErrorCodeProfileRuntimeConflict, "The browser did not import all cookies.")
+	}
+	for i, t := range op.target {
+		url := op.source[i].snapshot().URL
+		if url == "" || url == "about:blank" {
+			continue
+		}
+		result, err := t.navigate(ctx, 1, NavigateRequest{URL: url, Readiness: "none"}, op.manager.cfg.Guard)
+		if err != nil {
+			return report, err
+		}
+		if result.LoadError != "" {
+			return report, failure(ErrorCodeProfileRuntimeConflict, "The new browser could not load the page.")
+		}
+	}
+	for _, t := range op.target {
+		if err := runtimeSwitchAllowed(t); err != nil {
+			return report, err
+		}
+	}
+	return report, nil
+}
+
+func (op *runtimeSwitch) Finish(ctx context.Context, commit bool) error {
+	m := op.manager
+	var err error
+	if !commit {
+		for _, t := range op.target {
+			err = errors.Join(err, t.stop(ctx))
+		}
+		for _, t := range op.paused {
+			c := t.control
+			e := t.driver.Call(ctx, "", c.Observe().Epoch, "Page.setWebLifecycleState", map[string]string{"state": "active"}, nil)
+			err = errors.Join(err, e)
+			c.mu.Lock()
+			c.state.Draining = c.invalid || e != nil
+			if !c.state.Draining {
+				c.startIdle()
+			}
+			c.mu.Unlock()
+		}
+		m.mu.Lock()
+		for _, t := range op.source {
+			t.ready = true
+		}
+		m.mu.Unlock()
+		return err
+	}
+	m.mu.Lock()
+	for i, t := range op.target {
+		old := op.source[i]
+		m.tickets.InvalidateTab(old.owner.ProfileID, old.owner.WorkspaceID, old.id)
+		t.lease = old.lease
+		t.ready = true
+		m.tabs[t.id] = t
+		m.replaceLogin(t)
+		t.control.mu.Lock()
+		t.control.startIdle()
+		t.control.mu.Unlock()
+	}
+	m.mu.Unlock()
+	for _, old := range op.source {
+		// The lease remains with the replacement. The switch holds the lease lock.
+		err = errors.Join(err, old.stopDriver(ctx))
+	}
+	return err
+}

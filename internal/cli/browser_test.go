@@ -52,4 +52,27 @@ func TestBrowserCommands(t *testing.T) {
 		}
 		t.Fatal("missing open command")
 	})
+	t.Run("Should preserve journal filters and runtime scope", func(t *testing.T) {
+		t.Parallel()
+		for _, spec := range browserCommands {
+			switch spec.op {
+			case "journal-export":
+				cmd := newBrowserOperation(commandDeps{}, spec)
+				if err := cmd.ParseFlags([]string{"--tab", "brw_a", "--format", "markdown-zip"}); err != nil {
+					t.Fatal(err)
+				}
+				_, q, err := browserArguments(cmd, spec, nil)
+				if err != nil || q.Get("tab_id") != "brw_a" || q.Get("format") != "markdown-zip" {
+					t.Fatalf("Journal query = %v, error = %v", q, err)
+				}
+			case "runtime":
+				cmd := newBrowserOperation(commandDeps{}, spec)
+				body, _, err := browserArguments(cmd, spec, []string{"brw_a", "desktop"})
+				fields, ok := body.(map[string]any)
+				if err != nil || !ok || fields["scope"] != "profile" || fields["runtime"] != "desktop" {
+					t.Fatalf("Runtime = %v, error = %v", body, err)
+				}
+			}
+		}
+	})
 }

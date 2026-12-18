@@ -118,29 +118,30 @@ type SendPromptResultPayload struct {
 
 // SessionInputPayload is one durable input waiting for session dispatch.
 type SessionInputPayload struct {
-	HeldReason       string                          `json:"held_reason,omitempty"`
-	HeldInstanceID   string                          `json:"held_instance_id,omitempty"`
-	Held             bool                            `json:"held"`
-	Origin           *PromptOriginMeta               `json:"origin,omitzero"`
-	SyntheticKind    string                          `json:"synthetic_kind,omitempty"`
-	ID               string                          `json:"id"`
-	SessionID        string                          `json:"session_id"`
-	OwnerKind        string                          `json:"owner_kind,omitempty"`
-	OwnerID          string                          `json:"owner_id,omitempty"`
-	MessageID        string                          `json:"message_id,omitempty"`
-	IdempotencyKey   string                          `json:"idempotency_key,omitempty"`
-	TargetTurnID     string                          `json:"target_turn_id,omitempty"`
-	Status           SessionInputStatus              `json:"status"`
-	Mode             PromptMode                      `json:"mode"`
-	Delivery         PromptDelivery                  `json:"delivery"`
-	SteerDelivery    store.SteerDeliveryMode         `json:"steer_delivery,omitempty"`
-	Text             string                          `json:"text"`
-	QueueGeneration  int64                           `json:"queue_generation"`
-	EnqueuedAt       time.Time                       `json:"enqueued_at"`
-	Runtime          *PromptRuntimeSelectionPayload  `json:"runtime,omitzero"`
-	SkillInvocations []SessionSkillInvocationPayload `json:"skill_invocations,omitempty"`
-	Mentions         []SessionInputMentionPayload    `json:"mentions,omitempty"`
-	Attachments      []PromptAttachmentRef           `json:"attachments,omitempty"`
+	BrowserAnnotations []PromptBrowserAnnotation       `json:"browser_annotations,omitempty"`
+	HeldReason         string                          `json:"held_reason,omitempty"`
+	HeldInstanceID     string                          `json:"held_instance_id,omitempty"`
+	Held               bool                            `json:"held"`
+	Origin             *PromptOriginMeta               `json:"origin,omitzero"`
+	SyntheticKind      string                          `json:"synthetic_kind,omitempty"`
+	ID                 string                          `json:"id"`
+	SessionID          string                          `json:"session_id"`
+	OwnerKind          string                          `json:"owner_kind,omitempty"`
+	OwnerID            string                          `json:"owner_id,omitempty"`
+	MessageID          string                          `json:"message_id,omitempty"`
+	IdempotencyKey     string                          `json:"idempotency_key,omitempty"`
+	TargetTurnID       string                          `json:"target_turn_id,omitempty"`
+	Status             SessionInputStatus              `json:"status"`
+	Mode               PromptMode                      `json:"mode"`
+	Delivery           PromptDelivery                  `json:"delivery"`
+	SteerDelivery      store.SteerDeliveryMode         `json:"steer_delivery,omitempty"`
+	Text               string                          `json:"text"`
+	QueueGeneration    int64                           `json:"queue_generation"`
+	EnqueuedAt         time.Time                       `json:"enqueued_at"`
+	Runtime            *PromptRuntimeSelectionPayload  `json:"runtime,omitzero"`
+	SkillInvocations   []SessionSkillInvocationPayload `json:"skill_invocations,omitempty"`
+	Mentions           []SessionInputMentionPayload    `json:"mentions,omitempty"`
+	Attachments        []PromptAttachmentRef           `json:"attachments,omitempty"`
 	// CoalescedWakes counts the daemon wakes merged into this entry.
 	CoalescedWakes int `json:"coalesced_wakes,omitempty"`
 }
@@ -195,29 +196,6 @@ type PromptStreamChunk struct {
 	Type string `json:"type"`
 }
 
-type BrowserAnnotationStyleChange struct {
-	Selector string `json:"selector"`
-	Property string `json:"property"`
-	Before   string `json:"before"`
-	After    string `json:"after"`
-}
-type BrowserAnnotationElementDetail struct {
-	Selector  string `json:"selector"`
-	TagName   string `json:"tag_name"`
-	Text      string `json:"text,omitempty"`
-	OuterHTML string `json:"outer_html,omitempty"`
-}
-type PromptBrowserAnnotation struct {
-	ID            string                           `json:"id"`
-	Kind          string                           `json:"kind"` // must equal "browser-annotation"
-	TabID         string                           `json:"tab_id"`
-	PageURL       string                           `json:"page_url"`
-	PageTitle     string                           `json:"page_title"`
-	Comment       string                           `json:"comment"` // <= 8000 chars
-	TargetSummary string                           `json:"target_summary"`
-	StyleChanges  []BrowserAnnotationStyleChange   `json:"style_changes,omitempty"` // <= 200
-	Elements      []BrowserAnnotationElementDetail `json:"elements,omitempty"`      // <= 50
-	RegionCount   int                              `json:"region_count,omitempty"`
-	StrokeCount   int                              `json:"stroke_count,omitempty"`
-	AttachmentID  string                           `json:"attachment_id,omitempty"` // validated att_<64hex>
-}
+type BrowserAnnotationStyleChange = session.BrowserAnnotationStyleChange
+type BrowserAnnotationElementDetail = session.BrowserAnnotationElementDetail
+type PromptBrowserAnnotation = session.PromptBrowserAnnotation

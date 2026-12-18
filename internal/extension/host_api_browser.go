@@ -17,7 +17,7 @@ func WithHostAPIBrowser(get func() HostAPIBrowser) HostAPIOption {
 }
 
 func registerBrowserMethods(h *HostAPIHandler, handlers map[string]hostAPIMethodFunc) {
-	for _, op := range []string{"open", "list", "get", "close", "navigate", "snapshot", "save_screenshot", "act", "wait", "logs"} {
+	for _, op := range []string{"open", "list", "get", "close", "navigate", "snapshot", "save_screenshot", "act", "wait", "logs", "profiles/list", "request_login", "journal/list", "journal/export"} {
 		handlers["browser/"+op] = func(ctx context.Context, raw json.RawMessage) (any, error) {
 			if h.browser == nil || h.browser() == nil {
 				return nil, unavailableRPCError(errors.New("The browser service is disabled."))
@@ -33,7 +33,18 @@ func registerBrowserMethods(h *HostAPIHandler, handlers map[string]hostAPIMethod
 				}
 			}
 			a := browser.Actor{Kind: browser.ActorExtension, ID: hostAPIExtensionNameFromContext(ctx), WorkspaceID: ws, ProfileID: hostAPIProfileID(ctx)}
-			return h.browser().Execute(ctx, a, op, tab, body)
+			action := op
+			switch op {
+			case "profiles/list":
+				action = "profiles"
+			case "request_login":
+				action = "request-login"
+			case "journal/list":
+				action = "journal-list"
+			case "journal/export":
+				action = "journal-export"
+			}
+			return h.browser().Execute(ctx, a, action, tab, body)
 		}
 	}
 }

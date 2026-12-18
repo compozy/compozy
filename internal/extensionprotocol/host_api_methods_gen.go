@@ -63,6 +63,10 @@ const (
 	HostAPIMethodBrowserAct               HostAPIMethod = "browser/act"
 	HostAPIMethodBrowserWait              HostAPIMethod = "browser/wait"
 	HostAPIMethodBrowserLogs              HostAPIMethod = "browser/logs"
+	HostAPIMethodBrowserProfilesList      HostAPIMethod = "browser/profiles/list"
+	HostAPIMethodBrowserRequestLogin      HostAPIMethod = "browser/request_login"
+	HostAPIMethodBrowserJournalList       HostAPIMethod = "browser/journal/list"
+	HostAPIMethodBrowserJournalExport     HostAPIMethod = "browser/journal/export"
 	HostAPIMethodAutomationJobs           HostAPIMethod = "automation/jobs"
 	HostAPIMethodAutomationJobsGet        HostAPIMethod = "automation/jobs/get"
 	HostAPIMethodAutomationJobsCreate     HostAPIMethod = "automation/jobs/create"
@@ -148,6 +152,10 @@ var allHostAPIMethods = []HostAPIMethod{
 	HostAPIMethodBrowserAct,
 	HostAPIMethodBrowserWait,
 	HostAPIMethodBrowserLogs,
+	HostAPIMethodBrowserProfilesList,
+	HostAPIMethodBrowserRequestLogin,
+	HostAPIMethodBrowserJournalList,
+	HostAPIMethodBrowserJournalExport,
 	HostAPIMethodAutomationJobs,
 	HostAPIMethodAutomationJobsGet,
 	HostAPIMethodAutomationJobsCreate,

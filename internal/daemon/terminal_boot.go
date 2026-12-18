@@ -112,10 +112,10 @@ func terminalManagerOptions(
 			options,
 			terminalpkg.WithProfileNameResolver(state.profiles),
 			terminalpkg.WithProfileGuard(state.profiles),
-			terminalpkg.WithSettingsProvider(terminalSettingsProvider(state)),
+			terminalpkg.WithSettingsProvider(terminalSettingsProvider(state, d.homePaths.HomeDir)),
 		)
 	} else {
-		settings := terminalSettings(state.cfg.Terminal)
+		settings := browserTerminalSettings(state.cfg, d.homePaths.HomeDir)
 		options = append(options, terminalpkg.WithSettingsProvider(
 			func(context.Context, string, string) (terminalpkg.Settings, error) { return settings, nil },
 		))
@@ -123,7 +123,14 @@ func terminalManagerOptions(
 	return options
 }
 
-func terminalSettingsProvider(state *bootState) terminalpkg.SettingsProvider {
+func browserTerminalSettings(cfg compozyconfig.Config, home string) terminalpkg.Settings {
+	settings := terminalSettings(cfg.Terminal)
+	if cfg.Browser.Enabled && cfg.Browser.TerminalOpen {
+		settings.BrowserOpenHome = home
+	}
+	return settings
+}
+func terminalSettingsProvider(state *bootState, home string) terminalpkg.SettingsProvider {
 	return func(ctx context.Context, workspaceID, profileID string) (terminalpkg.Settings, error) {
 		if state == nil || state.workspaceResolver == nil || state.profiles == nil {
 			return terminalpkg.Settings{}, errors.New("daemon: terminal settings dependencies are unavailable")
@@ -133,7 +140,7 @@ func terminalSettingsProvider(state *bootState) terminalpkg.SettingsProvider {
 			if err != nil {
 				return terminalpkg.Settings{}, err
 			}
-			return terminalSettings(resolved.Config.Terminal), nil
+			return browserTerminalSettings(resolved.Config, home), nil
 		}
 		profileName, err := state.profiles.ProfileName(ctx, profileID)
 		if err != nil {
@@ -147,7 +154,7 @@ func terminalSettingsProvider(state *bootState) terminalpkg.SettingsProvider {
 				err,
 			)
 		}
-		return terminalSettings(resolved.Config.Terminal), nil
+		return browserTerminalSettings(resolved.Config, home), nil
 	}
 }
 

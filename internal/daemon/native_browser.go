@@ -12,6 +12,9 @@ import (
 func (n *daemonNativeTools) browserToolBindings() map[toolspkg.ToolID]nativeToolBinding {
 	availability := n.dependencyAvailability(func() bool { return n.deps.Browser != nil && n.deps.Browser() != nil })
 	return map[toolspkg.ToolID]nativeToolBinding{
+		toolspkg.ToolIDBrowserRequestLogin:   {call: n.browserCall, availability: availability},
+		toolspkg.ToolIDBrowserProfiles:       {call: n.browserCall, availability: availability},
+		toolspkg.ToolIDBrowserJournal:        {call: n.browserCall, availability: availability},
 		toolspkg.ToolIDBrowserStatus:         {call: n.browserCall, availability: availability},
 		toolspkg.ToolIDBrowserOpen:           {call: n.browserCall, availability: availability},
 		toolspkg.ToolIDBrowserList:           {call: n.browserCall, availability: availability},
@@ -49,6 +52,7 @@ func (n *daemonNativeTools) browserCall(ctx context.Context, scope toolspkg.Scop
 		if err != nil || run.SessionID != req.SessionID || run.ProfileID != scope.ProfileID || run.WorkspaceID != scope.WorkspaceID || run.RunID != req.RunID || run.Generation != req.Generation || scope.SessionID != "" && scope.SessionID != req.SessionID {
 			return empty, denied
 		}
+		a.LoopRunID = run.LoopRunID
 		a.Kind, a.ID, a.RunID, a.RunGeneration = browser.ActorAgent, run.SessionID, run.RunID, uint64(run.Generation)
 	default:
 		return empty, denied
@@ -61,6 +65,37 @@ func (n *daemonNativeTools) browserCall(ctx context.Context, scope toolspkg.Scop
 		return empty, denied
 	}
 	op := strings.TrimPrefix(req.ToolID.String(), "compozy__browser_")
+	if op == "request_login" {
+		op = "request-login"
+	}
+	if op == "journal" || op == "control" {
+		var params map[string]json.RawMessage
+		if err := json.Unmarshal(raw, &params); err != nil {
+			return empty, err
+		}
+		var action string
+		if err := json.Unmarshal(params["action"], &action); err != nil {
+			return empty, denied
+		}
+		switch {
+		case op == "control" && action == "switch_runtime":
+			op = "runtime"
+		case op == "control":
+		case action == "list":
+			op = "journal-list"
+		case action == "export":
+			op = "journal-export"
+		default:
+			return empty, denied
+		}
+		if op != "control" {
+			delete(params, "action")
+			raw, err = json.Marshal(params)
+			if err != nil {
+				return empty, err
+			}
+		}
+	}
 	value, err := n.deps.Browser().Execute(ctx, a, op, id, raw)
 	if err != nil {
 		return empty, err

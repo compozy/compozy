@@ -108,6 +108,7 @@ func canonicalPayloadFromAgentEvent(event acp.AgentEvent, authoredText string) c
 		SkillInvocations:         event.SkillInvocations(),
 		Mentions:                 event.Mentions(),
 		Attachments:              event.Attachments(),
+		BrowserAnnotations:       event.BrowserAnnotations(),
 		Delivery:                 event.DeliveryManifest(),
 		Usage:                    event.Usage,
 		CanonicalUsageProjection: event.HasCanonicalUsageProjection(),
@@ -224,6 +225,7 @@ func agentEventFromCanonicalPayload(decoded *canonicalEventPayload) acp.AgentEve
 		event = event.WithNativeTask(nativeTaskObservationFromPayload(decoded.NativeTask, event.ToolCallID))
 	}
 	event = event.WithAttachments(decoded.Attachments)
+	event = event.WithBrowserAnnotations(decoded.BrowserAnnotations)
 	event = event.WithSkillInvocations(decoded.SkillInvocations)
 	event = event.WithMentions(decoded.Mentions)
 	event = event.WithPromptRuntime(decoded.PromptRuntime)

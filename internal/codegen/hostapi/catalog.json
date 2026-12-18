@@ -791,6 +791,58 @@
         }
     },
     {
+        "constant": "HostAPIMethodBrowserProfilesList",
+        "wire": "browser/profiles/list",
+        "family": "core",
+        "params": {
+            "name": "BrowserProfilesListParams",
+            "value": "BrowserProfilesListParams{}"
+        },
+        "result": {
+            "name": "BrowserProfilesResult",
+            "value": "apicontract.BrowserProfilesResult{}"
+        }
+    },
+    {
+        "constant": "HostAPIMethodBrowserRequestLogin",
+        "wire": "browser/request_login",
+        "family": "core",
+        "params": {
+            "name": "BrowserRequestLoginParams",
+            "value": "BrowserRequestLoginParams{}"
+        },
+        "result": {
+            "name": "BrowserLoginRequestRecord",
+            "value": "apicontract.BrowserLoginRequestRecord{}"
+        }
+    },
+    {
+        "constant": "HostAPIMethodBrowserJournalList",
+        "wire": "browser/journal/list",
+        "family": "core",
+        "params": {
+            "name": "BrowserJournalListParams",
+            "value": "BrowserJournalListParams{}"
+        },
+        "result": {
+            "name": "BrowserJournalPage",
+            "value": "apicontract.BrowserJournalPage{}"
+        }
+    },
+    {
+        "constant": "HostAPIMethodBrowserJournalExport",
+        "wire": "browser/journal/export",
+        "family": "core",
+        "params": {
+            "name": "BrowserJournalExportParams",
+            "value": "BrowserJournalExportParams{}"
+        },
+        "result": {
+            "name": "BrowserJournalExport",
+            "value": "apicontract.BrowserJournalExport{}"
+        }
+    },
+    {
         "constant": "HostAPIMethodAutomationJobs",
         "wire": "automation/jobs",
         "family": "automation",

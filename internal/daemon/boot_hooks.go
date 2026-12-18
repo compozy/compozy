@@ -24,6 +24,16 @@ func (d *Daemon) bootHooks(ctx context.Context, state *bootState, cleanup *bootC
 		hooks.Close()
 		return err
 	}
+	bindings := hookBindings
+	hookBindings = hookBindingPublisherFunc(func(ctx context.Context) error {
+		if err := bindings.Sync(ctx); err != nil {
+			return err
+		}
+		if state.browser != nil && state.hookDispatcher != nil {
+			return state.browser.RefreshDesktopPolicy(ctx)
+		}
+		return nil
+	})
 	if err := hookBindings.Sync(ctx); err != nil {
 		hooks.Close()
 		return fmt.Errorf("daemon: sync hook bindings: %w", err)

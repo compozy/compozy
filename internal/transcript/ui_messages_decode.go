@@ -102,18 +102,19 @@ func parsedEventFromCanonicalPayload(
 	redactedAgent acp.AgentEvent,
 ) event {
 	parsed := event{
-		ID:          strings.TrimSpace(storedEvent.ID),
-		TurnID:      strings.TrimSpace(storedEvent.TurnID),
-		Type:        firstNonEmpty(payload.Type, strings.TrimSpace(storedEvent.Type)),
-		Timestamp:   storedEvent.Timestamp.UTC(),
-		Text:        redactedAgent.Text,
-		Attachments: redactedAgent.Attachments(),
-		StopReason:  redactedAgent.StopReason,
-		Error:       redactDisplayString(payload.Error),
-		Runtime:     redactedAgent.Runtime,
-		ToolCallID:  redactStructuralString(payload.ToolCallID),
-		ToolName:    redactStructuralString(firstNonEmpty(payload.ToolName, payload.Title)),
-		ToolInput:   redactedAgent.ToolInput(),
+		ID:                 strings.TrimSpace(storedEvent.ID),
+		TurnID:             strings.TrimSpace(storedEvent.TurnID),
+		Type:               firstNonEmpty(payload.Type, strings.TrimSpace(storedEvent.Type)),
+		Timestamp:          storedEvent.Timestamp.UTC(),
+		Text:               redactedAgent.Text,
+		Attachments:        redactedAgent.Attachments(),
+		BrowserAnnotations: redactedAgent.BrowserAnnotations(),
+		StopReason:         redactedAgent.StopReason,
+		Error:              redactDisplayString(payload.Error),
+		Runtime:            redactedAgent.Runtime,
+		ToolCallID:         redactStructuralString(payload.ToolCallID),
+		ToolName:           redactStructuralString(firstNonEmpty(payload.ToolName, payload.Title)),
+		ToolInput:          redactedAgent.ToolInput(),
 	}
 	if payload.AuthoredText != "" {
 		parsed.Text = redactDisplayString(payload.AuthoredText)
