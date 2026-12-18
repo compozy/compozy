@@ -2,312 +2,187 @@
 
 package contracts
 
-import "time"
-
-type InputAttachmentMetadata struct {
-	ID    string `json:"id"`
-	Name  string `json:"name"`
-	MIME  string `json:"mime"`
-	Bytes int64  `json:"bytes"`
-	Kind  string `json:"kind"`
-}
-
-type InputMentionKind string
-
-const (
-	InputMentionKindFile    InputMentionKind = "file"
-	InputMentionKindFolder  InputMentionKind = "folder"
-	InputMentionKindSession InputMentionKind = "session"
+import (
+	"encoding/json"
+	"time"
 )
 
-type InputMentionMetadata struct {
-	Kind   InputMentionKind `json:"kind"`
-	Token  string           `json:"token"`
-	Target string           `json:"target"`
-	Label  string           `json:"label"`
-	Start  int              `json:"start"`
-	End    int              `json:"end"`
+type HeartbeatRevisionOperation string
+
+type HeartbeatRevisionPayload struct {
+	ID             string                     `json:"id"`
+	AgentName      string                     `json:"agent_name"`
+	SourcePath     string                     `json:"source_path"`
+	Operation      HeartbeatRevisionOperation `json:"operation"`
+	PreviousDigest string                     `json:"previous_digest,omitempty"`
+	NewDigest      string                     `json:"new_digest,omitempty"`
+	NewSnapshotID  string                     `json:"new_snapshot_id,omitempty"`
+	Actor          HeartbeatActorPayload      `json:"actor"`
+	CreatedAt      time.Time                  `json:"created_at"`
 }
 
-type InputPreSubmitPatch struct {
-	Deny          bool           `json:"deny,omitempty"`
-	DenyReason    string         `json:"deny_reason,omitempty"`
-	Message       *string        `json:"message,omitempty"`
-	ContextBlocks []ContextBlock `json:"context_blocks,omitempty"`
+type HeartbeatRollbackRequest struct {
+	WorkspaceID    string `json:"workspace_id,omitempty"`
+	AgentName      string `json:"agent_name"`
+	RevisionID     string `json:"revision_id,omitempty"`
+	TargetDigest   string `json:"target_digest,omitempty"`
+	ExpectedDigest string `json:"expected_digest"`
+	IdempotencyKey string `json:"idempotency_key,omitempty"`
 }
 
-type InputPreSubmitPayload struct {
-	Event           HookEvent                 `json:"event"`
-	Timestamp       time.Time                 `json:"timestamp"`
-	LineageKind     string                    `json:"lineage_kind,omitempty"`
-	ParentSessionID string                    `json:"parent_session_id,omitempty"`
-	ProfileID       string                    `json:"profile_id,omitempty"`
-	SessionID       string                    `json:"session_id,omitempty"`
-	SessionName     string                    `json:"session_name,omitempty"`
-	SessionType     string                    `json:"session_type,omitempty"`
-	AgentName       string                    `json:"agent_name,omitempty"`
-	WorkspaceID     string                    `json:"workspace_id,omitempty"`
-	Workspace       string                    `json:"workspace,omitempty"`
-	WorktreeID      string                    `json:"worktree_id,omitempty"`
-	ACPSessionID    string                    `json:"acp_session_id,omitempty"`
-	State           string                    `json:"state,omitempty"`
-	SoulSnapshotID  string                    `json:"soul_snapshot_id,omitempty"`
-	SoulDigest      string                    `json:"soul_digest,omitempty"`
-	CreatedAt       time.Time                 `json:"created_at"`
-	UpdatedAt       time.Time                 `json:"updated_at"`
-	TurnID          string                    `json:"turn_id,omitempty"`
-	InputClass      string                    `json:"input_class,omitempty"`
-	Message         string                    `json:"message,omitempty"`
-	ContextBlocks   []ContextBlock            `json:"context_blocks,omitempty"`
-	Attachments     []InputAttachmentMetadata `json:"attachments,omitempty"`
-	Mentions        []InputMentionMetadata    `json:"mentions,omitempty"`
+type HeartbeatSourceKind struct {
+	Kind         string          `json:"kind"`
+	Title        string          `json:"title"`
+	Description  string          `json:"description,omitempty"`
+	ParamsSchema json.RawMessage `json:"params_schema,omitempty"`
 }
 
-type IssueSeverity string
-
-const (
-	IssueSeverityError   IssueSeverity = "error"
-	IssueSeverityWarning IssueSeverity = "warning"
-	IssueSeverityWarn    IssueSeverity = "warn"
-	IssueSeverityInfo    IssueSeverity = "info"
-)
-
-type Job struct {
-	TargetInstanceScope string             `json:"target_instance_scope,omitempty"`
-	ExpiresAt           *time.Time         `json:"expires_at,omitempty"`
-	DeliveryMode        string             `json:"delivery_mode,omitempty"`
-	RequiredReads       []RequiredReadSpec `json:"required_reads,omitempty"`
-	RespectQuietWindow  *bool              `json:"respect_quiet_window,omitempty"`
-	GrantCeiling        string             `json:"grant_ceiling"`
-	ID                  string             `json:"id"`
-	ProfileID           string             `json:"profile_id"`
-	Scope               Scope              `json:"scope"`
-	Name                string             `json:"name"`
-	TargetKind          TargetKind         `json:"target_kind"`
-	AgentName           string             `json:"agent_name"`
-	WorkspaceID         string             `json:"workspace_id,omitempty"`
-	Prompt              string             `json:"prompt"`
-	Schedule            *ScheduleSpec      `json:"schedule,omitempty"`
-	Task                *JobTaskConfig     `json:"task,omitempty"`
-	RetiredTarget       bool               `json:"retired_target,omitempty"`
-	LoopTarget          *LoopTarget        `json:"loop_target,omitempty"`
-	Enabled             bool               `json:"enabled"`
-	Retry               RetryConfig        `json:"retry"`
-	FireLimit           FireLimitConfig    `json:"fire_limit"`
-	Source              JobSource          `json:"source"`
-	CreatedAt           time.Time          `json:"created_at"`
-	UpdatedAt           time.Time          `json:"updated_at"`
+type HeartbeatStatusRequest struct {
+	WorkspaceID             string `json:"workspace_id,omitempty"`
+	AgentName               string `json:"agent_name"`
+	SessionID               string `json:"session_id,omitempty"`
+	IncludeSessionHealth    bool   `json:"include_session_health,omitempty"`
+	IncludeRecentWakeEvents bool   `json:"include_recent_wake_events,omitempty"`
 }
 
-type JobSource string
-
-type JobTaskConfig struct {
-	Title       string            `json:"title,omitempty"`
-	Description string            `json:"description,omitempty"`
-	Owner       *JobTaskOwnership `json:"owner,omitempty"`
+type HeartbeatStatusResponse struct {
+	AgentName        string                             `json:"agent_name"`
+	SourcePath       string                             `json:"source_path,omitempty"`
+	Enabled          bool                               `json:"enabled"`
+	Present          bool                               `json:"present"`
+	Active           bool                               `json:"active"`
+	Valid            bool                               `json:"valid"`
+	ValidationStatus AuthoredValidationStatus           `json:"validation_status"`
+	Digest           string                             `json:"digest,omitempty"`
+	ConfigDigest     string                             `json:"config_digest,omitempty"`
+	SnapshotID       string                             `json:"snapshot_id,omitempty"`
+	Summary          string                             `json:"summary,omitempty"`
+	Preferences      HeartbeatPreferencesPayload        `json:"preferences"`
+	Diagnostics      []AuthoredContextDiagnosticPayload `json:"diagnostics,omitempty"`
+	WakeState        *HeartbeatWakeStatePayload         `json:"wake_state,omitempty"`
+	WakeEvents       []HeartbeatWakeEventPayload        `json:"wake_events,omitempty"`
+	SessionHealth    *SessionHealthPayload              `json:"session_health,omitempty"`
+	RevisionCursor   string                             `json:"revision_cursor,omitempty"`
 }
 
-type JobTaskOwnership struct {
-	Kind string `json:"kind,omitempty"`
-	Ref  string `json:"ref,omitempty"`
+type HeartbeatTimeWindowPayload struct {
+	Days     []Weekday `json:"days,omitempty"`
+	Timezone string    `json:"timezone"`
+	Start    string    `json:"start"`
+	End      string    `json:"end"`
 }
 
-type LineageKind string
-
-type ListLogsParams struct {
-	WorkspaceID   string    `json:"workspace_id"`
-	SessionID     string    `json:"session_id,omitempty"`
-	AgentName     string    `json:"agent_name,omitempty"`
-	Type          string    `json:"type,omitempty"`
-	RunID         string    `json:"run,omitempty"`
-	ActorKind     string    `json:"actor_kind,omitempty"`
-	ActorID       string    `json:"actor_id,omitempty"`
-	Provider      string    `json:"provider,omitempty"`
-	Outcome       string    `json:"outcome,omitempty"`
-	Component     string    `json:"component,omitempty"`
-	ErrorOnly     bool      `json:"error_only,omitempty"`
-	AfterSequence int64     `json:"after_seq,omitempty"`
-	Since         time.Time `json:"since,omitzero"`
-	Limit         int       `json:"limit,omitempty"`
-}
-
-type LoopContext struct {
-	ExecutionID     string `json:"execution_id,omitempty"`
-	ProfileID       string `json:"profile_id,omitempty"`
-	LoopRunID       string `json:"loop_run_id,omitempty"`
-	ParentLoopRunID string `json:"parent_loop_run_id,omitempty"`
-	WorkspaceID     string `json:"workspace_id,omitempty"`
-	LoopName        string `json:"loop_name,omitempty"`
-	Generation      int    `json:"generation,omitempty"`
-	TaskID          string `json:"task_id,omitempty"`
-	RunID           string `json:"run_id,omitempty"`
-	RunKind         string `json:"run_kind,omitempty"`
-	NodeID          string `json:"node_id,omitempty"`
-	WorkflowID      string `json:"workflow_id,omitempty"`
-	AgentName       string `json:"agent_name,omitempty"`
-	SessionID       string `json:"session_id,omitempty"`
-	ActorKind       string `json:"actor_kind,omitempty"`
-	ActorID         string `json:"actor_id,omitempty"`
-	OriginKind      string `json:"origin_kind,omitempty"`
-	OriginRef       string `json:"origin_ref,omitempty"`
-}
-
-type LoopControlPatch struct {
-	Deny       bool   `json:"deny,omitempty"`
-	DenyReason string `json:"deny_reason,omitempty"`
-}
-
-type LoopExecutionClaimContext struct {
-	ProfileID   string `json:"profile_id"`
-	WorkspaceID string `json:"workspace_id"`
-	ExecutionID string `json:"execution_id"`
-	LoopRunID   string `json:"loop_run_id"`
-	LoopName    string `json:"loop_name"`
-	NodeID      string `json:"node_id"`
-	Kind        string `json:"kind"`
-	Attempt     int64  `json:"attempt"`
-	SessionID   string `json:"session_id,omitempty"`
+type HeartbeatValidateRequest struct {
+	WorkspaceID string `json:"workspace_id,omitempty"`
 	AgentName   string `json:"agent_name,omitempty"`
-	ActorKind   string `json:"actor_kind"`
-	ActorID     string `json:"actor_id"`
-	OriginKind  string `json:"origin_kind"`
-	OriginRef   string `json:"origin_ref"`
+	Body        string `json:"body"`
 }
 
-type LoopExecutionClaimCriteria struct {
-	RequiredCapabilities []string `json:"required_capabilities,omitempty"`
-	PriorityMin          int      `json:"priority_min,omitzero"`
+type HeartbeatWakeDecisionPayload struct {
+	WakeEventID       string                             `json:"wake_event_id,omitempty"`
+	Result            HeartbeatWakeResult                `json:"result"`
+	Reason            HeartbeatWakeReason                `json:"reason"`
+	PolicySnapshotID  string                             `json:"policy_snapshot_id,omitempty"`
+	PolicyDigest      string                             `json:"policy_digest,omitempty"`
+	ConfigDigest      string                             `json:"config_digest,omitempty"`
+	SyntheticPromptID string                             `json:"synthetic_prompt_id,omitempty"`
+	Diagnostics       []AuthoredContextDiagnosticPayload `json:"diagnostics,omitempty"`
 }
 
-type LoopExecutionClaimedPayload struct {
-	Event       HookEvent `json:"event"`
-	Timestamp   time.Time `json:"timestamp"`
-	ProfileID   string    `json:"profile_id"`
-	WorkspaceID string    `json:"workspace_id"`
-	ExecutionID string    `json:"execution_id"`
-	LoopRunID   string    `json:"loop_run_id"`
-	LoopName    string    `json:"loop_name"`
-	NodeID      string    `json:"node_id"`
-	Kind        string    `json:"kind"`
-	Attempt     int64     `json:"attempt"`
-	SessionID   string    `json:"session_id,omitempty"`
-	AgentName   string    `json:"agent_name,omitempty"`
-	ActorKind   string    `json:"actor_kind"`
-	ActorID     string    `json:"actor_id"`
-	OriginKind  string    `json:"origin_kind"`
-	OriginRef   string    `json:"origin_ref"`
-	ClaimedAt   time.Time `json:"claimed_at"`
-	LeaseUntil  time.Time `json:"lease_until"`
+type HeartbeatWakeEventPayload struct {
+	ID                string              `json:"id"`
+	WorkspaceID       string              `json:"workspace_id,omitempty"`
+	AgentName         string              `json:"agent_name,omitempty"`
+	SessionID         string              `json:"session_id,omitempty"`
+	PolicySnapshotID  string              `json:"policy_snapshot_id,omitempty"`
+	Source            HeartbeatWakeSource `json:"source"`
+	Result            HeartbeatWakeResult `json:"result"`
+	Reason            HeartbeatWakeReason `json:"reason"`
+	Detail            string              `json:"detail,omitempty"`
+	SyntheticPromptID string              `json:"synthetic_prompt_id,omitempty"`
+	CreatedAt         time.Time           `json:"created_at"`
+	ExpiresAt         time.Time           `json:"expires_at"`
 }
 
-type LoopExecutionEnqueuedPayload struct {
-	Event          HookEvent `json:"event"`
-	Timestamp      time.Time `json:"timestamp"`
-	ProfileID      string    `json:"profile_id"`
-	WorkspaceID    string    `json:"workspace_id"`
-	ExecutionID    string    `json:"execution_id"`
-	LoopRunID      string    `json:"loop_run_id"`
-	LoopName       string    `json:"loop_name"`
-	NodeID         string    `json:"node_id"`
-	Kind           string    `json:"kind"`
-	Attempt        int64     `json:"attempt"`
-	SessionID      string    `json:"session_id,omitempty"`
-	AgentName      string    `json:"agent_name,omitempty"`
-	ActorKind      string    `json:"actor_kind"`
-	ActorID        string    `json:"actor_id"`
-	OriginKind     string    `json:"origin_kind"`
-	OriginRef      string    `json:"origin_ref"`
-	QueuedAt       time.Time `json:"queued_at"`
-	IdempotencyKey string    `json:"idempotency_key,omitempty"`
+type HeartbeatWakeReason string
+
+type HeartbeatWakeRequest struct {
+	WorkspaceID    string              `json:"workspace_id,omitempty"`
+	AgentName      string              `json:"agent_name"`
+	SessionID      string              `json:"session_id"`
+	Source         HeartbeatWakeSource `json:"source"`
+	DryRun         bool                `json:"dry_run,omitempty"`
+	IdempotencyKey string              `json:"idempotency_key,omitempty"`
 }
 
-type LoopExecutionHealth struct {
-	Status                 string                      `json:"status"`
-	QueueDepthTotal        int                         `json:"queue_depth_total"`
-	OldestQueuedAt         time.Time                   `json:"oldest_queued_at,omitzero"`
-	OldestQueueAgeMilli    int64                       `json:"oldest_queue_age_ms"`
-	ActiveExecutions       int                         `json:"active_executions"`
-	ActiveOrphanExecutions int                         `json:"active_orphan_executions"`
-	StuckExecutions        []StuckLoopExecution        `json:"stuck_executions,omitempty"`
-	ByStatus               map[LoopExecutionStatus]int `json:"by_status,omitempty"`
+type HeartbeatWakeResponse struct {
+	Decision HeartbeatWakeDecisionPayload `json:"decision"`
 }
 
-type LoopExecutionKind string
+type HeartbeatWakeResult string
 
-type LoopExecutionLeaseExpiredPayload struct {
-	Event              HookEvent `json:"event"`
-	Timestamp          time.Time `json:"timestamp"`
-	ProfileID          string    `json:"profile_id"`
-	WorkspaceID        string    `json:"workspace_id"`
-	ExecutionID        string    `json:"execution_id"`
-	LoopRunID          string    `json:"loop_run_id"`
-	LoopName           string    `json:"loop_name"`
-	NodeID             string    `json:"node_id"`
-	Kind               string    `json:"kind"`
-	Attempt            int64     `json:"attempt"`
-	SessionID          string    `json:"session_id,omitempty"`
-	AgentName          string    `json:"agent_name,omitempty"`
-	ActorKind          string    `json:"actor_kind"`
-	ActorID            string    `json:"actor_id"`
-	OriginKind         string    `json:"origin_kind"`
-	OriginRef          string    `json:"origin_ref"`
-	Status             string    `json:"status"`
-	PreviousStatus     string    `json:"previous_status"`
-	PreviousSessionID  string    `json:"previous_session_id,omitempty"`
-	PreviousLeaseUntil time.Time `json:"previous_lease_until"`
-	ExpiredAt          time.Time `json:"expired_at"`
-	RecoveryCount      int64     `json:"recovery_count"`
-	Reason             string    `json:"reason,omitempty"`
+type HeartbeatWakeSource string
+
+type HeartbeatWakeStatePayload struct {
+	WorkspaceID      string              `json:"workspace_id,omitempty"`
+	AgentName        string              `json:"agent_name,omitempty"`
+	SessionID        string              `json:"session_id"`
+	PolicySnapshotID string              `json:"policy_snapshot_id,omitempty"`
+	LastWakeAt       *time.Time          `json:"last_wake_at,omitempty"`
+	NextAllowedAt    *time.Time          `json:"next_allowed_at,omitempty"`
+	CoalescedCount   int                 `json:"coalesced_count"`
+	LastResult       HeartbeatWakeResult `json:"last_result"`
+	LastReason       HeartbeatWakeReason `json:"last_reason,omitempty"`
+	UpdatedAt        time.Time           `json:"updated_at"`
 }
 
-type LoopExecutionLeaseExtendedPayload struct {
-	Event       HookEvent `json:"event"`
-	Timestamp   time.Time `json:"timestamp"`
-	ProfileID   string    `json:"profile_id"`
-	WorkspaceID string    `json:"workspace_id"`
-	ExecutionID string    `json:"execution_id"`
-	LoopRunID   string    `json:"loop_run_id"`
-	LoopName    string    `json:"loop_name"`
-	NodeID      string    `json:"node_id"`
-	Kind        string    `json:"kind"`
-	Attempt     int64     `json:"attempt"`
-	SessionID   string    `json:"session_id"`
-	AgentName   string    `json:"agent_name,omitempty"`
-	Status      string    `json:"status"`
-	LeaseUntil  time.Time `json:"lease_until"`
-	TokensUsed  int64     `json:"tokens_used"`
+type HookDecl struct {
+	Name         string            `json:"name"`
+	ProfileID    string            `json:"profile_id,omitempty"`
+	Event        HookEvent         `json:"event"`
+	Mode         HookMode          `json:"mode,omitempty"`
+	Matcher      HookMatcher       `json:"matcher"`
+	ExecutorKind HookExecutorKind  `json:"executor_kind,omitempty"`
+	Command      string            `json:"command,omitempty"`
+	Args         []string          `json:"args,omitempty"`
+	Env          map[string]string `json:"env,omitempty"`
+	SecretEnv    map[string]string `json:"secret_env,omitempty"`
+	Metadata     map[string]string `json:"metadata,omitempty"`
+	Timeout      time.Duration     `json:"timeout,omitempty"`
+	Enabled      *bool             `json:"enabled,omitempty"`
+	Priority     int32             `json:"priority,omitempty"`
+	Source       HookSource        `json:"source"`
+	Required     bool              `json:"required,omitempty"`
 }
 
-type LoopExecutionLeaseRecoveredPayload struct {
-	Event              HookEvent `json:"event"`
-	Timestamp          time.Time `json:"timestamp"`
-	ProfileID          string    `json:"profile_id"`
-	WorkspaceID        string    `json:"workspace_id"`
-	ExecutionID        string    `json:"execution_id"`
-	LoopRunID          string    `json:"loop_run_id"`
-	LoopName           string    `json:"loop_name"`
-	NodeID             string    `json:"node_id"`
-	Kind               string    `json:"kind"`
-	Attempt            int64     `json:"attempt"`
-	SessionID          string    `json:"session_id,omitempty"`
-	AgentName          string    `json:"agent_name,omitempty"`
-	ActorKind          string    `json:"actor_kind"`
-	ActorID            string    `json:"actor_id"`
-	OriginKind         string    `json:"origin_kind"`
-	OriginRef          string    `json:"origin_ref"`
-	Status             string    `json:"status"`
-	PreviousStatus     string    `json:"previous_status"`
-	PreviousSessionID  string    `json:"previous_session_id,omitempty"`
-	PreviousLeaseUntil time.Time `json:"previous_lease_until"`
-	RecoveredAt        time.Time `json:"recovered_at"`
-	RecoveryAction     string    `json:"recovery_action,omitempty"`
-	RecoveryReason     string    `json:"recovery_reason,omitempty"`
-	RecoveryCount      int64     `json:"recovery_count"`
+type HookEventFamily string
+
+type HookExecutorKind string
+
+type HookMatcher struct {
+	AgentName        string           `json:"agent_name,omitempty"`
+	AgentType        string           `json:"agent_type,omitempty"`
+	WorkspaceID      string           `json:"workspace_id,omitempty"`
+	WorktreeID       string           `json:"worktree_id,omitempty"`
+	WorkspaceRoot    string           `json:"workspace_root,omitempty"`
+	SessionType      string           `json:"session_type,omitempty"`
+	InputClass       string           `json:"input_class,omitempty"`
+	ACPEventType     string           `json:"acp_event_type,omitempty"`
+	TurnID           string           `json:"turn_id,omitempty"`
+	ToolID           string           `json:"tool_id,omitempty"`
+	ToolName         string           `json:"tool_name,omitempty"`
+	ToolReadOnly     *bool            `json:"tool_read_only,omitempty"`
+	DecisionClass    string           `json:"decision_class,omitempty"`
+	MessageRole      string           `json:"message_role,omitempty"`
+	MessageDeltaType string           `json:"message_delta_type,omitempty"`
+	Trigger          string           `json:"compaction_trigger,omitempty"`
+	Autonomy         *AutonomyMatcher `json:"autonomy,omitempty"`
 }
 
-type LoopExecutionPage struct {
-	Total      int64  `json:"total"`
-	Limit      int    `json:"limit"`
-	HasMore    bool   `json:"has_more"`
-	NextCursor string `json:"next_cursor"`
-}
+type HookMode string
+
+type HookRunOutcome string
+
+type HookSkillSource uint8
+
+type HookSource uint8

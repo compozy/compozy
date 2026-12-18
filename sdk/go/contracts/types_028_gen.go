@@ -2,79 +2,242 @@
 
 package contracts
 
-import "time"
+import (
+	"encoding/json"
+	"time"
+)
 
-type WorktreeObservationPatch struct{}
-
-type WorktreeObservationPayload struct {
-	Event         HookEvent `json:"event"`
-	Timestamp     time.Time `json:"timestamp"`
-	ProfileID     string    `json:"profile_id,omitempty"`
-	WorktreeID    string    `json:"worktree_id"`
-	WorkspaceID   string    `json:"workspace_id"`
-	WorkspaceRoot string    `json:"workspace_root,omitempty"`
-	Name          string    `json:"name"`
-	Branch        string    `json:"branch"`
-	Path          string    `json:"path"`
-	Origin        string    `json:"origin"`
-	RunID         string    `json:"run_id,omitempty"`
+type TurnPatch struct {
+	Deny       bool              `json:"deny,omitempty"`
+	DenyReason string            `json:"deny_reason,omitempty"`
+	Labels     map[string]string `json:"labels,omitempty"`
 }
 
-type WorktreePreCreatePayload struct {
-	Event         HookEvent `json:"event"`
-	Timestamp     time.Time `json:"timestamp"`
-	ProfileID     string    `json:"profile_id,omitempty"`
-	WorktreeID    string    `json:"worktree_id"`
-	WorkspaceID   string    `json:"workspace_id"`
-	WorkspaceRoot string    `json:"workspace_root,omitempty"`
-	Name          string    `json:"name"`
-	Branch        string    `json:"branch"`
-	Path          string    `json:"path"`
-	Origin        string    `json:"origin"`
-	RunID         string    `json:"run_id,omitempty"`
-	Denied        bool      `json:"denied,omitempty"`
-	DenyReason    string    `json:"deny_reason,omitempty"`
+type TurnPayload struct {
+	Event           HookEvent `json:"event"`
+	Timestamp       time.Time `json:"timestamp"`
+	LineageKind     string    `json:"lineage_kind,omitempty"`
+	ParentSessionID string    `json:"parent_session_id,omitempty"`
+	ProfileID       string    `json:"profile_id,omitempty"`
+	SessionID       string    `json:"session_id,omitempty"`
+	SessionName     string    `json:"session_name,omitempty"`
+	SessionType     string    `json:"session_type,omitempty"`
+	AgentName       string    `json:"agent_name,omitempty"`
+	WorkspaceID     string    `json:"workspace_id,omitempty"`
+	Workspace       string    `json:"workspace,omitempty"`
+	WorktreeID      string    `json:"worktree_id,omitempty"`
+	ACPSessionID    string    `json:"acp_session_id,omitempty"`
+	State           string    `json:"state,omitempty"`
+	SoulSnapshotID  string    `json:"soul_snapshot_id,omitempty"`
+	SoulDigest      string    `json:"soul_digest,omitempty"`
+	CreatedAt       time.Time `json:"created_at"`
+	UpdatedAt       time.Time `json:"updated_at"`
+	TurnID          string    `json:"turn_id,omitempty"`
+	InputClass      string    `json:"input_class,omitempty"`
+	UserMessage     string    `json:"user_message,omitempty"`
 }
 
-type WorktreePreRemovePayload struct {
-	Event      HookEvent       `json:"event"`
-	Timestamp  time.Time       `json:"timestamp"`
-	Worktree   WorktreeContext `json:"worktree"`
-	Force      bool            `json:"force"`
-	Risk       WorktreeRisk    `json:"risk"`
-	Denied     bool            `json:"denied,omitempty"`
-	DenyReason string          `json:"deny_reason,omitempty"`
+type TurnStartPatch struct {
+	Deny       bool              `json:"deny,omitempty"`
+	DenyReason string            `json:"deny_reason,omitempty"`
+	Labels     map[string]string `json:"labels,omitempty"`
 }
 
-type WorktreeRisk struct {
-	ChangedFiles    int  `json:"changed_files"`
-	Insertions      int  `json:"insertions"`
-	Deletions       int  `json:"deletions"`
-	UnpushedCommits int  `json:"unpushed_commits"`
-	ExistsOnRemote  bool `json:"exists_on_remote"`
+type TurnStartPayload struct {
+	Event           HookEvent `json:"event"`
+	Timestamp       time.Time `json:"timestamp"`
+	LineageKind     string    `json:"lineage_kind,omitempty"`
+	ParentSessionID string    `json:"parent_session_id,omitempty"`
+	ProfileID       string    `json:"profile_id,omitempty"`
+	SessionID       string    `json:"session_id,omitempty"`
+	SessionName     string    `json:"session_name,omitempty"`
+	SessionType     string    `json:"session_type,omitempty"`
+	AgentName       string    `json:"agent_name,omitempty"`
+	WorkspaceID     string    `json:"workspace_id,omitempty"`
+	Workspace       string    `json:"workspace,omitempty"`
+	WorktreeID      string    `json:"worktree_id,omitempty"`
+	ACPSessionID    string    `json:"acp_session_id,omitempty"`
+	State           string    `json:"state,omitempty"`
+	SoulSnapshotID  string    `json:"soul_snapshot_id,omitempty"`
+	SoulDigest      string    `json:"soul_digest,omitempty"`
+	CreatedAt       time.Time `json:"created_at"`
+	UpdatedAt       time.Time `json:"updated_at"`
+	TurnID          string    `json:"turn_id,omitempty"`
+	InputClass      string    `json:"input_class,omitempty"`
+	UserMessage     string    `json:"user_message,omitempty"`
 }
 
-type WorktreesGetParams struct {
-	WorkspaceID string `json:"workspace_id"`
-	WorktreeID  string `json:"worktree_id"`
+type ValidationIssue struct {
+	Code     string        `json:"code,omitempty"`
+	Path     string        `json:"path"`
+	Scope    string        `json:"scope,omitempty"`
+	Line     int           `json:"line,omitempty"`
+	Column   int           `json:"column,omitempty"`
+	Field    string        `json:"field,omitempty"`
+	Message  string        `json:"message"`
+	Severity IssueSeverity `json:"severity"`
 }
 
-type WorktreesGetResult struct {
-	ID             string `json:"id"`
-	Path           string `json:"path"`
-	Branch         string `json:"branch"`
-	BaseCommit     string `json:"base_commit"`
-	Ahead          int    `json:"ahead"`
-	ChangedFiles   int    `json:"changed_files"`
-	ExistsOnRemote bool   `json:"exists_on_remote"`
+type ViewBadge struct {
+	Label string `json:"label"`
+	Tone  string `json:"tone"`
 }
 
-type WorktreesRemoveParams struct {
-	WorkspaceID string            `json:"workspace_id"`
-	WorktreeID  string            `json:"worktree_id"`
-	LandedIn    *WorktreeLandedIn `json:"landed_in,omitempty"`
+type ViewChrome struct {
+	IsLoading   bool        `json:"is_loading,omitempty"`
+	SearchText  *string     `json:"search_text,omitempty"`
+	EventCount  int64       `json:"event_count,omitempty"`
+	Placeholder string      `json:"search_placeholder,omitempty"`
+	ThrottleMs  int         `json:"throttle_ms,omitempty"`
+	Filtering   *bool       `json:"filtering,omitempty"`
+	Complete    bool        `json:"complete,omitempty"`
+	ActiveChip  string      `json:"active_chip,omitempty"`
+	Columns     int         `json:"columns,omitempty"`
+	Pagination  *Pagination `json:"pagination,omitempty"`
+	OnSearch    string      `json:"on_search,omitempty"`
+	OnChip      string      `json:"on_chip,omitempty"`
+	OnSelection string      `json:"on_selection,omitempty"`
+	OnLoadMore  string      `json:"on_load_more,omitempty"`
 }
 
-type WorktreesRemoveResult struct {
-	Removed bool `json:"removed"`
+type ViewCloseRequest struct {
+	ViewSession string      `json:"view_session"`
+	ProfileLens ProfileLens `json:"profile_lens"`
+	Reason      string      `json:"reason,omitempty"`
+}
+
+type ViewCollection struct {
+	From     string            `json:"from"`
+	Block    string            `json:"block"`
+	Op       ViewCollectionOp  `json:"op"`
+	Items    []json.RawMessage `json:"items"`
+	FirstSeq *int64            `json:"first_seq,omitempty"`
+	LastSeq  *int64            `json:"last_seq,omitempty"`
+}
+
+type ViewCollectionOp string
+
+type ViewEvent struct {
+	ViewSession  string        `json:"view_session"`
+	Handler      string        `json:"handler"`
+	Args         []any         `json:"args,omitempty"`
+	Revision     string        `json:"revision"`
+	Seq          int64         `json:"seq"`
+	Generation   uint64        `json:"generation"`
+	AckEffects   []string      `json:"ack_effects,omitempty"`
+	EffectResult *EffectResult `json:"effect_result,omitempty"`
+}
+
+type ViewFrame struct {
+	ViewSession string           `json:"view_session"`
+	Revision    string           `json:"revision"`
+	InReplyTo   int64            `json:"in_reply_to,omitempty"`
+	Generation  uint64           `json:"generation"`
+	Payload     *ViewPayload     `json:"payload,omitempty"`
+	Patch       *ViewPatch       `json:"patch,omitempty"`
+	Collection  *ViewCollection  `json:"collection,omitempty"`
+	Resync      bool             `json:"resync,omitempty"`
+	Effects     []Effect         `json:"effects,omitempty"`
+	Handlers    []string         `json:"handlers"`
+	Block       *TranscriptBlock `json:"block,omitempty"`
+}
+
+type ViewOpenRequest struct {
+	Session      *PanelSessionContext   `json:"session,omitempty"`
+	Host         *PanelHostCapabilities `json:"host,omitempty"`
+	ViewSession  string                 `json:"view_session"`
+	View         string                 `json:"view"`
+	ProfileLens  ProfileLens            `json:"profile_lens"`
+	Workspace    WorkspaceID            `json:"workspace"`
+	Client       ClientID               `json:"client"`
+	Args         map[string]any         `json:"args,omitempty"`
+	Capabilities []string               `json:"capabilities,omitempty"`
+	Surface      ViewSurface            `json:"surface,omitempty"`
+	Component    string                 `json:"component,omitempty"`
+	Props        json.RawMessage        `json:"props,omitempty"`
+	BlockID      string                 `json:"block_id,omitempty"`
+	SessionID    string                 `json:"session_id,omitempty"`
+}
+
+type ViewPatch struct {
+	ViewID string    `json:"view_id"`
+	From   string    `json:"from"`
+	To     string    `json:"to"`
+	Ops    []PatchOp `json:"ops"`
+}
+
+type ViewPayload struct {
+	Panel    *Panel      `json:"panel,omitempty"`
+	View     string      `json:"view"`
+	Chrome   *ViewChrome `json:"chrome,omitempty"`
+	Sections []Section   `json:"sections,omitempty"`
+	Chips    []Chip      `json:"chips,omitempty"`
+	Empty    *EmptyState `json:"empty,omitempty"`
+	Detail   *DetailBody `json:"detail,omitempty"`
+	Form     *FormBody   `json:"form,omitempty"`
+	Grid     *GridBody   `json:"grid,omitempty"`
+}
+
+type ViewSurface string
+
+type Viewport struct {
+	Mode     string `json:"mode"`
+	PresetID string `json:"preset_id,omitempty"`
+	Width    int    `json:"width"`
+	Height   int    `json:"height"`
+}
+
+type Visibility string
+
+type Weekday string
+
+type WindowManagerActor struct {
+	Kind string `json:"kind,omitempty"`
+	ID   string `json:"id,omitempty"`
+}
+
+type WindowManagerChanges struct {
+	TabIDs         []string `json:"tab_ids,omitempty"`
+	TabSplit       []string `json:"tab_split,omitempty"`
+	TabUnsplit     []string `json:"tab_unsplit,omitempty"`
+	DesktopIDs     []string `json:"desktop_ids,omitempty"`
+	WindowIDs      []string `json:"window_ids,omitempty"`
+	GroupIDs       []string `json:"group_ids,omitempty"`
+	NodeIDs        []string `json:"node_ids,omitempty"`
+	ClientIDs      []string `json:"client_ids,omitempty"`
+	StackGrouped   []string `json:"stack_grouped,omitempty"`
+	StackUngrouped []string `json:"stack_ungrouped,omitempty"`
+}
+
+type WindowManagerDesktopCreatedPayload struct {
+	Event       HookEvent            `json:"event"`
+	Timestamp   time.Time            `json:"timestamp"`
+	WorkspaceID string               `json:"workspace_id"`
+	Revision    uint64               `json:"revision"`
+	CommandID   string               `json:"command_id"`
+	Changes     WindowManagerChanges `json:"changes"`
+	Actor       WindowManagerActor   `json:"actor"`
+	Origin      string               `json:"origin,omitempty"`
+}
+
+type WindowManagerDesktopDeletedPayload struct {
+	Event       HookEvent            `json:"event"`
+	Timestamp   time.Time            `json:"timestamp"`
+	WorkspaceID string               `json:"workspace_id"`
+	Revision    uint64               `json:"revision"`
+	CommandID   string               `json:"command_id"`
+	Changes     WindowManagerChanges `json:"changes"`
+	Actor       WindowManagerActor   `json:"actor"`
+	Origin      string               `json:"origin,omitempty"`
+}
+
+type WindowManagerLayoutAppliedPayload struct {
+	Event       HookEvent            `json:"event"`
+	Timestamp   time.Time            `json:"timestamp"`
+	WorkspaceID string               `json:"workspace_id"`
+	Revision    uint64               `json:"revision"`
+	CommandID   string               `json:"command_id"`
+	Changes     WindowManagerChanges `json:"changes"`
+	Actor       WindowManagerActor   `json:"actor"`
+	Origin      string               `json:"origin,omitempty"`
 }

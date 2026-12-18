@@ -176,39 +176,43 @@ type BackendRef struct {
 
 type Badge string
 
-type CheckInsPolicy struct {
-	AllowWrites   []string `json:"allow_writes,omitempty"`
-	MaxToolCalls  *int     `json:"max_tool_calls,omitempty"`
-	MaxWriteCalls *int     `json:"max_write_calls,omitempty"`
+type BrowserActParams struct {
+	WorkspaceID string          `json:"workspace_id"`
+	TabID       string          `json:"tab_id"`
+	Action      string          `json:"action"`
+	Ref         string          `json:"ref,omitempty"`
+	Selector    string          `json:"selector,omitempty"`
+	X           *float64        `json:"x,omitempty"`
+	Y           *float64        `json:"y,omitempty"`
+	Text        *string         `json:"text,omitempty"`
+	Values      []string        `json:"values,omitempty"`
+	SourceRef   string          `json:"source_ref,omitempty"`
+	TargetRef   string          `json:"target_ref,omitempty"`
+	Key         string          `json:"key,omitempty"`
+	Modifiers   []string        `json:"modifiers,omitempty"`
+	DeltaX      *float64        `json:"delta_x,omitempty"`
+	DeltaY      *float64        `json:"delta_y,omitempty"`
+	Viewport    *Viewport       `json:"viewport,omitempty"`
+	ColorScheme string          `json:"color_scheme,omitempty"`
+	Dialog      *DialogResponse `json:"dialog,omitempty"`
+	TimeoutMS   int             `json:"timeout_ms,omitempty"`
 }
 
-type Chip struct {
-	ID       string            `json:"id"`
-	Label    string            `json:"label"`
-	Count    *int              `json:"count,omitempty"`
-	Requires map[string]string `json:"requires,omitempty"`
-	Fallback string            `json:"fallback,omitempty"`
+type BrowserActResult struct {
+	TabID  string `json:"tab_id"`
+	Action string `json:"action"`
+	URL    string `json:"url"`
+	Title  string `json:"title"`
+	OK     bool   `json:"ok"`
+	Epoch  uint64 `json:"epoch"`
 }
 
-type ClarifyAnswer struct {
-	Choice           *int                `json:"choice"`
-	ChoiceIndices    []int               `json:"choice_indices"`
-	Text             string              `json:"text"`
-	Fallback         bool                `json:"fallback"`
-	Answers          []ClarifyItemAnswer `json:"answers,omitempty"`
-	Canceled         bool                `json:"canceled,omitzero"`
-	Pending          bool                `json:"pending,omitzero"`
-	PendingRequestID string              `json:"pending_request_id,omitempty"`
+type BrowserCloseParams struct {
+	WorkspaceID string `json:"workspace_id"`
+	TabID       string `json:"tab_id"`
 }
 
-type ClarifyAskParams struct {
-	Description        string        `json:"description,omitempty"`
-	Recommended        *int          `json:"recommended,omitzero"`
-	ChoiceDescriptions []string      `json:"choice_descriptions,omitempty"`
-	Questions          []ClarifyItem `json:"questions,omitempty"`
-	ChoicesOnly        bool          `json:"choices_only,omitempty"`
-	InvocationID       string        `json:"invocation_id"`
-	Question           string        `json:"question,omitempty"`
-	Choices            []string      `json:"choices,omitempty"`
-	Multiple           bool          `json:"multiple,omitempty"`
+type BrowserCloseResult struct {
+	TabID  string `json:"tab_id"`
+	Closed bool   `json:"closed"`
 }

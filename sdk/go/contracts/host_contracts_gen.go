@@ -81,6 +81,20 @@ var HostAPIAgentsHeartbeatWakeContract = HostAPIMethodContract[AgentHeartbeatWak
 var HostAPIAssetsRegisterContract = HostAPIMethodContract[AssetsRegisterParams, AssetsRegisterResult]{Method: HostAPIMethodAssetsRegister}
 var HostAPIPanelsBadgeContract = HostAPIMethodContract[PanelsBadgeParams, EmptyResult]{Method: HostAPIMethodPanelsBadge}
 var HostAPIViewPatchContract = HostAPIMethodContract[ViewFrame, EmptyResult]{Method: HostAPIMethodViewPatch}
+var HostAPIBrowserOpenContract = HostAPIMethodContract[BrowserOpenParams, BrowserTabSnapshot]{Method: HostAPIMethodBrowserOpen}
+var HostAPIBrowserListContract = HostAPIMethodContract[BrowserListParams, BrowserTabPage]{Method: HostAPIMethodBrowserList}
+var HostAPIBrowserGetContract = HostAPIMethodContract[BrowserGetParams, BrowserTabSnapshot]{Method: HostAPIMethodBrowserGet}
+var HostAPIBrowserCloseContract = HostAPIMethodContract[BrowserCloseParams, BrowserCloseResult]{Method: HostAPIMethodBrowserClose}
+var HostAPIBrowserNavigateContract = HostAPIMethodContract[BrowserNavigateParams, BrowserNavigateResult]{Method: HostAPIMethodBrowserNavigate}
+var HostAPIBrowserSnapshotContract = HostAPIMethodContract[BrowserSnapshotParams, BrowserSnapshotResult]{Method: HostAPIMethodBrowserSnapshot}
+var HostAPIBrowserSaveScreenshotContract = HostAPIMethodContract[BrowserSaveScreenshotParams, BrowserSaveScreenshotResult]{Method: HostAPIMethodBrowserSaveScreenshot}
+var HostAPIBrowserActContract = HostAPIMethodContract[BrowserActParams, BrowserActResult]{Method: HostAPIMethodBrowserAct}
+var HostAPIBrowserWaitContract = HostAPIMethodContract[BrowserWaitParams, BrowserWaitResult]{Method: HostAPIMethodBrowserWait}
+var HostAPIBrowserLogsContract = HostAPIMethodContract[BrowserLogsParams, BrowserLogsResult]{Method: HostAPIMethodBrowserLogs}
+var HostAPIBrowserProfilesListContract = HostAPIMethodContract[BrowserProfilesListParams, BrowserProfilesResult]{Method: HostAPIMethodBrowserProfilesList}
+var HostAPIBrowserRequestLoginContract = HostAPIMethodContract[BrowserRequestLoginParams, BrowserLoginRequestRecord]{Method: HostAPIMethodBrowserRequestLogin}
+var HostAPIBrowserJournalListContract = HostAPIMethodContract[BrowserJournalListParams, BrowserJournalPage]{Method: HostAPIMethodBrowserJournalList}
+var HostAPIBrowserJournalExportContract = HostAPIMethodContract[BrowserJournalExportParams, BrowserJournalExport]{Method: HostAPIMethodBrowserJournalExport}
 var HostAPIAutomationJobsContract = HostAPIMethodContract[AutomationJobsParams, AutomationJobsResult]{
 	Method:         HostAPIMethodAutomationJobs,
 	OptionalParams: true,
