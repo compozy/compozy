@@ -148,7 +148,7 @@ The following runs overlap. Go totals include each test and its subtests.
 | SQLite workload tests in Go and Python | 23 / 0 / 0 |
 
 The ACP package skipped the opt-in registry test and a subprocess helper. The separate registry run used a clean npm cache.
-The account test simulated backend loss on macOS. It did not use a Linux login session.
+The first account test simulated backend loss on macOS. The Linux test below used a separate session.
 The image route refused app tokens without Origin, with the daemon origin and with an allowed app origin.
 The operator loaded a 512-pixel PNG from a public host without CORS headers.
 
@@ -157,6 +157,36 @@ The tests replace the sink during replay. The new prompt receives none of the ea
 A failed original turn keeps the advertised commands. A failed attachment publishes the released catalog state.
 Two new cases initially blocked during cleanup. The test now limits its admission hook to the resume attempt.
 The four browser journeys passed. Teardown logged hosted MCP release warnings after the binding had expired.
+
+### Session state and hosted tools
+
+The original code lost queued commands in two cases. Arrival of a new prompt and detachment during replay each left an outdated command list.
+A third test exposed a mode change that canceled only the previous triage prompt. All three tests failed before the fix.
+The corrected router chooses one destination while it holds the prompt lock. It applies remaining session state after it releases the lock.
+The process-wide triage check stops the prompt that owns the process when the check fails.
+
+The daemon test used an isolated home, the real CLI, a scripted ACP provider and the real hosted MCP server.
+The operator answered through the CLI. The adapter continued the live turn or sent a new turn before or after the original reply.
+The test checked persisted text, tool ownership, completion events and an independent follow-up message.
+
+A first run reproduced `hosted_mcp_run_required` during the transfer. A temporary Go overlay then delayed the original turn's cleanup by 400 ms.
+With this delay, three of seven terminal calls on the old binary failed in the paired run.
+The implementation now waits only after the adapter indicates a new turn. It verifies the run and generation before dispatch.
+The race tests also cover a revoked bind, request cancellation, failed attachment and a different successor.
+The production code has no added delay or retry.
+
+The final pair used commit `24eca1254`. Six journeys ran on the normal build and six ran with the same delay.
+All 60 terminal calls during resumption and all 24 ordinary calls succeeded. The server rejected all 12 probes before the first prompt.
+The two runs each passed 8 / 0 / 0, including parent tests.
+Repeated race checks passed 370 / 0 / 0. Focused daemon and session tests passed 236 / 0 / 0.
+The ACP, MCP and observer suites passed 1,816 / 0 / 2. They skipped the registry check and a subprocess helper.
+A separate registry run passed 2 / 0 / 0.
+
+### Linux credential storage
+
+A disposable Debian container used a D-Bus session and the GNOME Secret Service. The cloud exchange and the clock were test fixtures.
+The five stages passed 5 / 0 / 0. The client retained its login during the service outage and created no second credential file.
+After 18 simulated hours, the restored service returned the original rotation ID. A separate headless login retained its selected storage after restart.
 
 ### Adapter installation
 
@@ -301,6 +331,21 @@ With four concurrent process creators, the original check failed 11 of 16 times 
 The test now owns and reaps both group members. The first reconciliation after exit must still settle the session.
 The same check passed 50 of 50 times under Linux load and 10 of 10 times on macOS. No retry or timeout changed.
 
+The [third full run](https://github.com/compozy/compozy/actions/runs/50203252809/job/154829601066) needed a retry for the webhook.
+The first request overlapped two other hosted route tests and the live placement test. Each started daemons outside the shared slot.
+A local comparison used both suites with two Go processors, four test slots, race detection and a temporary timing probe.
+The table shows the median time to the first byte of the first webhook response.
+
+| Platform | Previous limit | All hosted routes | All hosted routes and placement | Passed / failed / skipped per configuration |
+| --- | ---: | ---: | ---: | ---: |
+| macOS, four runs | 69.519 ms | 34.194 ms | 26.902 ms | 24 / 0 / 0 |
+| Linux, three runs | 107.083 ms | 37.142 ms | 26.245 ms | 18 / 0 / 0 |
+
+The slot now covers all hosted routes and the live placement fixture. This reduces concurrency between tests that start multiple daemons.
+On macOS, the four runs took 213 seconds with the new limit and 118 seconds with the previous limit.
+No local request reached ten seconds. The comparison does not explain the full CI delay.
+Both suites then passed 6 / 0 / 0 without the timing probe, with race detection and PostgreSQL.
+
 The [December 16 census](https://github.com/compozy/compozy/actions/runs/49734963476/job/153209898109)
 and the [December 17 census](https://github.com/compozy/compozy/actions/runs/49992148236/job/154098302987)
 each recorded five samples without retries. Both medians were 0 ms against the 50 ms limits.
@@ -362,6 +407,11 @@ A transcript write covers more work than a core database commit. It cannot ident
 Both binaries also ran a cancellation check with two sessions. Each process received SIGTERM during a five-minute trial.
 Each stopped with an error, retained its trace and emitted no partial report. Both copies passed integrity checks and reopened.
 A repeat on each used copy hit duplicate IDs. Trials on fresh copies completed with zero failures.
+
+The [third GitHub run](https://github.com/compozy/compozy/actions/runs/50203277270) on `d69e8eaa6` preserved the same 830,020 rows and digest.
+The control had six operation failures and 80 warnings. All four transcript controls completed.
+The candidate reported no failures, warnings, invalid trials or throughput regressions. The maximum transcript write took 248.048 ms.
+Each retention sweep removed 43,169 rows. The traces do not support a byte comparison.
 
 The [original attempts](https://github.com/compozy/compozy/actions/runs/42710409599) lacked a simultaneous trace of the 1,030 ms core COMMIT.
 The [previous investigation](2026-11-03-sqlite-contention.md#current-main-acceptance-follow-up-for-1433-2026-11-21) located a later telemetry delay in `fsync`.

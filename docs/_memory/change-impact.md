@@ -7,7 +7,9 @@
   A command gate starts its last child before it publishes the exit code. Group cleanup can then reach the child.
   Session observers receive the released prompt state, including when a resumed sink cannot open.
   An accepted Codex answer can continue after the old prompt ends. Only the resumed turn receives buffered output and errors.
-  If the original turn fails, the daemon retains session commands without creating a replacement turn.
+  A terminal request waits for the exact successor after the adapter announces a new turn.
+  The daemon checks the same authenticated bind, run ID and generation before dispatch.
+  An interrupted transfer preserves session commands and configuration. Only the current prompt receives a process-wide triage failure.
 - **Extensions and configuration.** A binding change restarts only the affected subprocess.
   On Windows, Claude uses authenticated loopback HTTP for hosted tools unless the operator selects a transport.
   Direct Node entry points for supported adapters keep the bind requirement. No hook or configuration key changes.

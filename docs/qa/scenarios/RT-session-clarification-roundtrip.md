@@ -236,3 +236,9 @@ In a narrow pane, focus an expanded multi-line question, scroll its full text wi
 10. Fail the original prompt after the adapter advertises new commands. Check that the commands persist once without a new run.
 11. Fail the resumed sink before it opens. Confirm that the catalog reports the released session.
 12. Let an unused answer expire at the configured startup timeout. Late activity must not create a run.
+13. End the resumed turn while it reports commands and configuration. Verify that the session retains the latest values.
+14. Send text as the resumed turn takes control. Confirm that the transcript contains one copy with the correct turn ID.
+15. Let a new triage prompt start before the adapter reports an unsupported mode. Verify that the new prompt stops.
+16. Delay the original prompt's cleanup. Call `compozy__terminal_list` after the adapter reports a new active turn.
+17. Confirm that the call waits for the resumed run. Check that a live steering request keeps the original run.
+18. Repeat with a revoked bind, a canceled request and a replacement run. Verify that no terminal operation starts.
