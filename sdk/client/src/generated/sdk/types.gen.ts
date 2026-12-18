@@ -6991,9 +6991,12 @@ export type OpenSessionComponentLiveResponse = {
 };
 
 export type OpenSessionSideRequest = {
+  agent_name?: string;
+  attachments?: Array<string>;
   idempotency_key: string;
-  message: string;
+  message?: string;
   name?: string;
+  runtime?: SideRuntimeOverrideInput | null;
 };
 
 export type OpenURLEffect = {
@@ -10706,9 +10709,13 @@ export type SessionSideCommandResult = {
 };
 
 export type SessionSideItemPayload = {
+  agent_name: string;
   archived_at: string | null;
+  badge: string;
   created_at: string;
+  has_failure: boolean;
   id: string;
+  last_reply_revision: number;
   name: string;
   pending_clarify_count: number;
   pending_permission_count: number;
@@ -12630,6 +12637,14 @@ export type SettingsWindowManagerSnapPayload = {
   edge_band: number;
   exit_slack: number;
   repeat_ratios: Array<number>;
+};
+
+export type SideRuntimeOverrideInput = {
+  acp_options?: Array<AgentACPOptionSelection>;
+  model?: string;
+  provider?: string;
+  reasoning_effort?: string;
+  speed?: "normal" | "fast";
 };
 
 export type SignalSourceState = {
@@ -47790,7 +47805,7 @@ export type ListSessionSidesError = ListSessionSidesErrors[keyof ListSessionSide
 
 export type ListSessionSidesResponses = {
   /**
-   * Complete side chat list
+   * Side chats with agent, status, and completed reply revision
    */
   200: SessionSidesResponse;
 };
@@ -47823,7 +47838,7 @@ export type OpenSessionSideData = {
 
 export type OpenSessionSideErrors = {
   /**
-   * Invalid side chat question or identity
+   * Invalid side chat question, attachment, runtime, or identity
    */
   400: SessionDeriveErrorPayload;
   /**

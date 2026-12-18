@@ -110,6 +110,9 @@ func (m *Manager) deleteSession(ctx context.Context, id string, opts sessionDele
 		return err
 	}
 
+	if handled, err := m.deleteOwnedSideChain(ctx, info, opts); handled {
+		return err
+	}
 	return m.deletePreparedSession(ctx, target, info, opts)
 }
 
@@ -121,6 +124,7 @@ func (m *Manager) cleanSessionBeforeDelete(
 			return err
 		}
 	}
+	// The visible side list dispatches only independent tips. Each tip owns its hidden predecessors.
 	return m.deleteSideSessions(ctx, target)
 }
 
@@ -230,6 +234,9 @@ func (m *Manager) deleteMissingSession(
 	// Missing history still requires a stopped, eligible source before the cascade.
 	// Keep the cascade outside lifecycleMu, as in the live-history path.
 	if err := m.cleanSessionBeforeDelete(ctx, target, info, opts.beforeDelete); err != nil {
+		return true, finishSubagent, err
+	}
+	if handled, err := m.deleteOwnedSideChain(ctx, info, opts); handled {
 		return true, finishSubagent, err
 	}
 	if _, err := os.Lstat(store.SessionDBFile(filepath.Join(m.homePaths.SessionsDir, target))); err == nil {

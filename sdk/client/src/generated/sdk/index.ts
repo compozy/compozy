@@ -4162,6 +4162,7 @@ export type {
   SetToolApprovalGrantErrors,
   SetToolApprovalGrantResponse,
   SetToolApprovalGrantResponses,
+  SideRuntimeOverrideInput,
   SignalSourceState,
   SignalTerminalData,
   SignalTerminalError,

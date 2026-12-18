@@ -291,6 +291,12 @@ func (m *Manager) tryDeleteTree(
 	if err := m.guardInstanceMain(ctx, sessionID); err != nil {
 		return nil, false, err
 	}
+	if isSideLineage(root.Lineage) {
+		if err := deleteOne(ctx, sessionID); err != nil {
+			return nil, false, err
+		}
+		return []string{sessionID}, true, nil
+	}
 	stopAccepted, err := m.stopDeleteTree(ctx, treeStore, workspaceID, sessionID)
 	if err != nil {
 		return nil, stopAccepted, err
@@ -430,7 +436,7 @@ func readDeleteTreeDescendants(
 	if err != nil {
 		return nil, err
 	}
-	return descendants, ctx.Err()
+	return independentDeleteDescendants(descendants), ctx.Err()
 }
 
 func (m *Manager) sessionTreeStore() (store.SessionTreeStore, error) {

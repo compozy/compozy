@@ -211,6 +211,18 @@ FROM events
 WHERE archived = 0 AND transcript_entry_key = sqlc.arg(entry_key) AND sequence <= sqlc.arg(through_sequence)
 ORDER BY sequence ASC;
 
+-- name: LastReplyRevision :one
+SELECT e.sequence
+FROM events AS e
+JOIN transcript_entries AS t ON t.entry_key = e.transcript_entry_key
+WHERE e.archived = 0 AND e.type = 'agent_message'
+  AND t.kind = 'assistant' AND t.complete = 1 AND t.message_json IS NOT NULL
+  AND CASE WHEN json_valid(e.content) THEN
+    trim(COALESCE(json_extract(e.content, '$.text'), json_extract(e.content, '$.Text'), ''), sqlc.arg(whitespace)) <> ''
+    AND trim(COALESCE(json_extract(e.content, '$.parent_tool_call_id'), '')) = ''
+    ELSE trim(e.content, sqlc.arg(whitespace)) <> '' END
+ORDER BY e.sequence DESC LIMIT 1;
+
 -- name: CountTranscriptEntriesThrough :one
 SELECT COUNT(*)
 FROM transcript_entries

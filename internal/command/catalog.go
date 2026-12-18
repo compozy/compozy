@@ -92,6 +92,12 @@ func BuildCatalog(builtins []BuiltinSpec, agents []AgentSpec, skills []SkillSpec
 func DefaultBuiltins() []BuiltinSpec {
 	return []BuiltinSpec{
 		{
+			Name:        "btw",
+			Description: "Ask a side question without interrupting this session.",
+			InputHint:   "question",
+			Available:   true,
+		},
+		{
 			Name:        "side",
 			Description: "Ask a side question without interrupting this session.",
 			InputHint:   "question",

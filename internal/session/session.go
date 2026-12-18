@@ -54,6 +54,7 @@ const (
 
 // Info is the external read model returned by session list/get operations.
 type Info struct {
+	LastReplyRevision        int64                         `json:"-"`
 	CatalogInstance          *store.SessionInstanceSignal  `json:"-"`
 	InstanceSummary          *store.SessionInstanceSummary `json:"-"`
 	ComputerMove             *store.SessionMove            `json:"-"`

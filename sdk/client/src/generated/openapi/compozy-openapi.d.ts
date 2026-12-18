@@ -16347,9 +16347,12 @@ export interface components {
       view_session: string;
     };
     OpenSessionSideRequest: {
+      agent_name?: string;
+      attachments?: string[];
       idempotency_key: string;
-      message: string;
+      message?: string;
       name?: string;
+      runtime?: components["schemas"]["SideRuntimeOverrideInput"] | null;
     };
     OpenURLEffect: {
       url: string;
@@ -20101,11 +20104,16 @@ export interface components {
       source_turn_in_progress: boolean;
     };
     SessionSideItemPayload: {
+      agent_name: string;
       /** Format: date-time */
       archived_at: string | null;
+      badge: string;
       /** Format: date-time */
       created_at: string;
+      has_failure: boolean;
       id: string;
+      /** Format: int64 */
+      last_reply_revision: number;
       name: string;
       pending_clarify_count: number;
       pending_permission_count: number;
@@ -22047,6 +22055,14 @@ export interface components {
       edge_band: number;
       exit_slack: number;
       repeat_ratios: number[];
+    };
+    SideRuntimeOverrideInput: {
+      acp_options?: components["schemas"]["AgentACPOptionSelection"][];
+      model?: string;
+      provider?: string;
+      reasoning_effort?: string;
+      /** @enum {string} */
+      speed?: "normal" | "fast";
     };
     SignalSourceState: {
       error?: string;
@@ -68776,7 +68792,7 @@ export interface operations {
     };
     requestBody?: never;
     responses: {
-      /** @description Complete side chat list */
+      /** @description Side chats with agent, status, and completed reply revision */
       200: {
         headers: {
           [name: string]: unknown;
@@ -68863,7 +68879,7 @@ export interface operations {
           "application/json": components["schemas"]["SessionDeriveResponse"];
         };
       };
-      /** @description Invalid side chat question or identity */
+      /** @description Invalid side chat question, attachment, runtime, or identity */
       400: {
         headers: {
           [name: string]: unknown;

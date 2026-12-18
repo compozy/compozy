@@ -21,7 +21,7 @@ func openSessionSideOperationSpec() OperationSpec {
 			{Status: 200, Description: "Recorded side chat replayed", Body: contract.SessionDeriveResponse{}},
 			{
 				Status:      400,
-				Description: "Invalid side chat question or identity",
+				Description: "Invalid side chat question, attachment, runtime, or identity",
 				Body:        contract.SessionDeriveErrorPayload{},
 			},
 			{Status: 404, Description: specSessionNotFoundDescription, Body: contract.SessionDeriveErrorPayload{}},
@@ -53,7 +53,7 @@ func listSessionSidesOperationSpec() OperationSpec {
 			queryParam("archived", "Include closed side chats", false),
 		),
 		Responses: []ResponseSpec{
-			{Status: 200, Description: "Complete side chat list", Body: contract.SessionSidesResponse{}},
+			{Status: 200, Description: "Side chats with agent, status, and completed reply revision", Body: contract.SessionSidesResponse{}},
 			{Status: 400, Description: "Invalid archive filter", Body: contract.ErrorPayload{}},
 			{Status: 404, Description: specSessionNotFoundDescription, Body: contract.ErrorPayload{}},
 			{Status: 409, Description: "Side chats cannot list nested side chats", Body: contract.ErrorPayload{}},

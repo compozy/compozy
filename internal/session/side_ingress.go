@@ -29,7 +29,7 @@ func ParseSideCommand(message string) (string, bool, error) {
 	if index := strings.IndexFunc(message, unicode.IsSpace); index >= 0 {
 		token, rest = message[:index], message[index:]
 	}
-	if token != "/side" {
+	if token != "/side" && token != "/btw" {
 		return "", false, nil
 	}
 	question := strings.TrimSpace(rest)
@@ -60,11 +60,12 @@ func (m *Manager) sidePromptIngress(ctx context.Context, id string, opts SendPro
 	if isSideLineage(meta.Lineage) {
 		return nil, ErrSideNested
 	}
-	if parseErr != nil {
+	if parseErr != nil && len(opts.Attachments) == 0 {
 		return nil, parseErr
 	}
-	if len(opts.Attachments) != 0 {
-		return nil, ErrSideAttachmentsUnsupported
+	inputs := make([]SideAttachmentInput, 0, len(opts.Attachments))
+	for _, file := range opts.Attachments {
+		inputs = append(inputs, SideAttachmentInput{SourceAttachmentID: strings.TrimSpace(file.ID)})
 	}
 	if strings.TrimSpace(opts.MessageID) == "" || strings.TrimSpace(opts.IdempotencyKey) == "" {
 		return nil, fmt.Errorf("%w: message id and idempotency key are required", ErrValidation)
@@ -74,7 +75,7 @@ func (m *Manager) sidePromptIngress(ctx context.Context, id string, opts SendPro
 	}
 	derived, err := m.OpenSide(ctx, OpenSideOpts{
 		SourceSessionID: meta.ID, WorkspaceID: meta.WorkspaceID, ProfileID: meta.ProfileID,
-		Message: question, IdempotencyKey: "side:" + meta.ID + ":" + strings.TrimSpace(opts.IdempotencyKey),
+		Message: question, Attachments: inputs, IdempotencyKey: "side:" + meta.ID + ":" + strings.TrimSpace(opts.IdempotencyKey),
 	})
 	if err != nil {
 		if derived.ChildSessionID != "" {
@@ -120,6 +121,7 @@ func applySideCommandAvailability(catalog commandpkg.Catalog, info *Info) comman
 	if isSideLineage(info.Lineage) {
 		for _, item := range []struct{ name, reason string }{
 			{"side", SideErrorMessage(ErrSideNested)},
+			{"btw", SideErrorMessage(ErrSideNested)},
 			{managedInputOwnerGoal, SideErrorMessage(ErrSideGoalUnsupported)},
 			{"worktree", SideErrorMessage(ErrSideWorktreeFixed)},
 		} {
@@ -128,7 +130,7 @@ func applySideCommandAvailability(catalog commandpkg.Catalog, info *Info) comman
 		return catalog
 	}
 	if info.Type != SessionTypeUser || (info.Lineage != nil && info.Lineage.Kind == "spawn") {
-		return commandpkg.WithoutBuiltin(catalog, "side")
+		return commandpkg.WithoutBuiltin(commandpkg.WithoutBuiltin(catalog, "side"), "btw")
 	}
 	return catalog
 }

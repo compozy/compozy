@@ -7,7 +7,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/compozy/compozy/internal/acp"
 	compozyconfig "github.com/compozy/compozy/internal/config"
+	speedpkg "github.com/compozy/compozy/internal/speed"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/transcript"
 )
@@ -15,12 +17,12 @@ import (
 var (
 	ErrSideUnavailable            = errors.New("session: side chat store is unavailable")
 	ErrSideMessageRequired        = errors.New("write a question for the side chat")
-	ErrSideAttachmentsUnsupported = errors.New("side chat questions can't include files yet. Send the question alone")
+	ErrSideAttachmentsUnsupported = errors.New("the session attachment store is unavailable")
 	ErrSideSourceEmpty            = errors.New("send a message first, then open a side chat")
 	ErrSideNested                 = errors.New("side chats can't open side chats")
 	ErrSideUnsupported            = errors.New("side chats are available on your own sessions")
 	ErrSideParentArchived         = store.ErrSessionSideParentArchived
-	ErrSideNotDerivable           = errors.New("side chats can't be forked or continued. Use the main session")
+	ErrSideNotDerivable           = errors.New("side chats only support replacing the current agent")
 	ErrSideFixedParent            = errors.New("side chats stay with their session")
 	ErrSideWorktreeFixed          = errors.New("change worktrees in the main session")
 	ErrSideLaterUnsupported       = errors.New("side chats can't be parked. Park the main session instead")
@@ -39,7 +41,26 @@ Do not start subagents, Loops, Goals, monitors, or scheduled work, and do not ch
 Point the user to the main session for those.
 </compozy_side_chat>`
 
+type SideAttachmentInput struct {
+	SourceAttachmentID string
+	LocalFilePath      string
+	Bytes              []byte
+	ContentSHA256      string
+	DisplayName        string
+}
+
+type SideRuntimeOverride struct {
+	Provider        string
+	Model           string
+	ReasoningEffort string
+	Speed           speedpkg.Speed
+	ACPOptions      []acp.SessionConfigOptionSelection
+}
+
 type OpenSideOpts struct {
+	AgentName       string
+	Runtime         *SideRuntimeOverride
+	Attachments     []SideAttachmentInput
 	SourceSessionID string
 	WorkspaceID     string
 	ProfileID       string
@@ -52,10 +73,25 @@ func (m *Manager) OpenSide(ctx context.Context, opts OpenSideOpts) (DeriveResult
 	if ctx == nil || m == nil {
 		return DeriveResult{}, fmt.Errorf("%w: manager and context are required", ErrValidation)
 	}
-	if strings.TrimSpace(opts.Message) == "" {
+	if !hasFirstPromptContent(opts.Message, opts.Attachments) {
 		return DeriveResult{}, ErrSideMessageRequired
 	}
+	inputs, err := normalizeSideAttachments(opts.Attachments)
+	if err != nil {
+		return DeriveResult{}, err
+	}
+	var runtime *DeriveRuntime
+	if opts.Runtime != nil {
+		runtime = normalizeDeriveRuntime(new(DeriveRuntime(*opts.Runtime)))
+		if runtime != nil {
+			runtime.Speed, runtime.ACPOptions, err = normalizeCreateRuntimeOptions(&CreateOpts{Speed: runtime.Speed, ACPOptions: runtime.ACPOptions})
+			if err != nil {
+				return DeriveResult{}, err
+			}
+		}
+	}
 	return m.deriveSession(ctx, deriveSpec{
+		agentName: strings.TrimSpace(opts.AgentName), runtime: runtime, attachments: inputs,
 		kind: store.LineageKindSide, sourceID: strings.TrimSpace(opts.SourceSessionID),
 		workspaceID: strings.TrimSpace(opts.WorkspaceID), profileID: strings.TrimSpace(opts.ProfileID),
 		sourceProfileID: strings.TrimSpace(opts.ProfileID), message: strings.TrimSpace(opts.Message),
@@ -159,8 +195,28 @@ func (m *Manager) ListSides(ctx context.Context, workspaceID, sourceID string, i
 			infos[i] = live.Info()
 			infos[i].ArchivedAt = info.ArchivedAt
 		}
+		revision, err := m.lastReplyRevision(ctx, info.ID)
+		if err != nil {
+			return nil, err
+		}
+		infos[i].LastReplyRevision = revision
 	}
 	return infos, nil
+}
+
+func (m *Manager) lastReplyRevision(ctx context.Context, id string) (_ int64, err error) {
+	reader, cleanup, err := m.openQueryRecorder(ctx, id)
+	if err != nil {
+		return 0, err
+	}
+	defer func() { err = errors.Join(err, cleanup()) }()
+	counter, ok := reader.(interface {
+		LastReplyRevision(context.Context) (int64, error)
+	})
+	if !ok {
+		return 0, errors.New("session: transcript reader cannot read the last reply")
+	}
+	return counter.LastReplyRevision(ctx)
 }
 
 func (m *Manager) refuseSideOperation(ctx context.Context, id string, refusal error) error {
@@ -198,11 +254,11 @@ func SideErrorMessage(err error) string {
 		message string
 	}{
 		{ErrSideMessageRequired, "Write a question for the side chat."},
-		{ErrSideAttachmentsUnsupported, "Side chat questions can't include files yet. Send the question alone."},
+		{ErrSideAttachmentsUnsupported, "The session attachment store is unavailable."},
 		{ErrSideSourceEmpty, "Send a message first, then open a side chat."},
 		{ErrSideNested, "Side chats can't open side chats."},
 		{ErrSideUnsupported, "Side chats are available on your own sessions."},
-		{ErrSideNotDerivable, "Side chats can't be forked or continued. Use the main session."},
+		{ErrSideNotDerivable, "Side chats can't be forked. Promote this side chat to a session first."},
 		{ErrSideFixedParent, "Side chats stay with their session."},
 		{ErrSideWorktreeFixed, "Change worktrees in the main session."},
 		{ErrSideLaterUnsupported, "Side chats can't be parked. Park the main session instead."},

@@ -1,0 +1,148 @@
+package attachments
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"maps"
+	"os"
+	"path/filepath"
+	"slices"
+)
+
+// StagingStore protects both scopes until the session metadata owns the child references.
+type StagingStore interface {
+	Store
+	RegisterStagingPins(string, map[string][]string)
+	ReleaseStagingPins(string)
+	PutStagedBatch(context.Context, []PutRequest) ([]AttachmentRef, error)
+	DiscardStagedSession(string, string) error
+}
+
+var _ StagingStore = (*FilesystemAttachmentStore)(nil)
+
+func (s *FilesystemAttachmentStore) RegisterStagingPins(token string, scopes map[string][]string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.stagingPins == nil {
+		s.stagingPins = make(map[string]map[string][]string)
+	}
+	pins := make(map[string][]string, len(scopes))
+	for session, ids := range scopes {
+		pins[session] = slices.Clone(ids)
+	}
+	s.stagingPins[token] = pins
+}
+
+func (s *FilesystemAttachmentStore) ReleaseStagingPins(token string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.stagingPins, token)
+}
+
+func (s *FilesystemAttachmentStore) pinsLocked(ctx context.Context, session string) (map[string]struct{}, error) {
+	pins := make(map[string]struct{})
+	if s.retentionPins != nil {
+		durable, err := s.retentionPins.PinnedAttachmentIDs(ctx, session)
+		if err != nil {
+			return nil, err
+		}
+		maps.Copy(pins, durable)
+	}
+	for _, batch := range s.stagingPins {
+		for _, id := range batch[session] {
+			pins[id] = struct{}{}
+		}
+	}
+	return pins, nil
+}
+
+// Check all unique targets and pinned content under the same lock as publication.
+func (s *FilesystemAttachmentStore) PutStagedBatch(ctx context.Context, batch []PutRequest) ([]AttachmentRef, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	sizes := make(map[string]int64)
+	for _, req := range batch {
+		ws, id, _, _, _, _, err := s.validatePutRequest(ctx, req)
+		if err != nil {
+			return nil, err
+		}
+		if s.scopeDeleted(ws, id) {
+			return nil, ErrNotFound
+		}
+		sizes[s.contentPath(ws, id, attachmentID(req.Data))] = int64(len(req.Data))
+	}
+	items, err := s.listAttachments(ctx)
+	if err != nil {
+		return nil, err
+	}
+	bySession := make(map[string]map[string]struct{})
+	for _, item := range items {
+		pins, ok := bySession[item.sessionID]
+		if !ok {
+			pins, err = s.pinsLocked(ctx, item.sessionID)
+			if err != nil {
+				return nil, err
+			}
+			bySession[item.sessionID] = pins
+		}
+		if _, pinned := pins[item.id]; pinned {
+			sizes[item.contentPath] = item.bytes
+		}
+	}
+	remaining := s.retention.MaxBytes
+	for _, size := range sizes {
+		if len(sizes) > s.retention.MaxCount || size > remaining {
+			return nil, fmt.Errorf("%w: attachment batch exceeds retention capacity", ErrTooLarge)
+		}
+		remaining -= size
+	}
+	refs := make([]AttachmentRef, 0, len(batch))
+	for _, req := range batch {
+		ws, id, mime, kind, w, h, err := s.validatePutRequest(ctx, req)
+		if err != nil {
+			return nil, err
+		}
+		ref, err := s.putLocked(ctx, req, ws, id, mime, kind, w, h)
+		if err != nil {
+			return nil, err
+		}
+		refs = append(refs, ref)
+	}
+	return refs, nil
+}
+
+func (s *FilesystemAttachmentStore) DiscardStagedSession(workspaceID, sessionID string) error {
+	ws, id, err := sanitizeScopeIDs(workspaceID, sessionID)
+	if err != nil {
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.stagingPins[id][id]; !ok {
+		return ErrInvalidID
+	}
+	root, err := os.OpenRoot(s.root)
+	if err != nil {
+		return err
+	}
+	return errors.Join(root.RemoveAll(filepath.Join(ws, id)), root.Close())
+}
+
+// A single lease prevents a family delete from acquiring the store mutex twice.
+func (s *FilesystemAttachmentStore) AcquireScopeBatch(ctx context.Context, workspace string, ids []string) (ScopeLeaseGuard, error) {
+	keys := make([]string, 0, len(ids))
+	for _, id := range ids {
+		ws, session, err := sanitizeScopeIDs(workspace, id)
+		if err != nil {
+			return nil, err
+		}
+		keys = append(keys, attachmentScopeKey(ws, session))
+	}
+	s.mu.Lock()
+	if err := attachmentContextErr(ctx); err != nil {
+		s.mu.Unlock()
+		return nil, err
+	}
+	return &filesystemScopeLeaseGuard{store: s, keys: keys}, nil
+}

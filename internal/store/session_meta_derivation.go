@@ -66,10 +66,12 @@ type SessionPendingRoute struct {
 
 // SessionFirstPrompt records whether the derive admitted a first message.
 type SessionFirstPrompt struct {
-	State        string `json:"state"`
-	AdmissionKey string `json:"admission_key,omitempty"`
-	MessageID    string `json:"message_id,omitempty"`
-	Failed       bool   `json:"failed,omitzero"`
+	Message      string                   `json:"message,omitempty"`
+	Attachments  []SessionInputAttachment `json:"attachments,omitempty"`
+	State        string                   `json:"state"`
+	AdmissionKey string                   `json:"admission_key,omitempty"`
+	MessageID    string                   `json:"message_id,omitempty"`
+	Failed       bool                     `json:"failed,omitzero"`
 }
 
 // SessionImportedContext is the immutable carried context of a derived child: the
@@ -109,6 +111,9 @@ func CloneSessionDerivation(derivation *SessionDerivation) *SessionDerivation {
 		return nil
 	}
 	cloned := *derivation
+	if derivation.FirstPrompt.Attachments != nil {
+		cloned.FirstPrompt.Attachments = cloneSessionInputAttachments(derivation.FirstPrompt.Attachments)
+	}
 	if derivation.History != nil {
 		cloned.History = new(*derivation.History)
 		if derivation.History.CopyOmittedCount != nil {

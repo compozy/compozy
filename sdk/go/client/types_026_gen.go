@@ -316,6 +316,10 @@ type SessionSideCommandResult struct {
 
 // SessionSideItemPayload is a daemon API value.
 type SessionSideItemPayload struct {
+	AgentName              string     `json:"agent_name"`
+	Badge                  string     `json:"badge"`
+	HasFailure             bool       `json:"has_failure"`
+	LastReplyRevision      int64      `json:"last_reply_revision"`
 	ID                     string     `json:"id"`
 	Name                   string     `json:"name"`
 	State                  string     `json:"state"`

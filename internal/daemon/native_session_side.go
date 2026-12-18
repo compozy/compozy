@@ -3,21 +3,27 @@ package daemon
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 
+	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/api/core"
+	"github.com/compozy/compozy/internal/attachments"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 )
 
 type sessionSideInput struct {
-	Workspace       string `json:"workspace,omitempty"`
-	SessionID       string `json:"session_id"`
-	Message         string `json:"message,omitempty"`
-	Name            string `json:"name,omitempty"`
-	IdempotencyKey  string `json:"idempotency_key,omitempty"`
-	IncludeArchived bool   `json:"include_archived,omitempty"`
+	AgentName       string                             `json:"agent_name,omitempty"`
+	Runtime         *contract.SideRuntimeOverrideInput `json:"runtime,omitempty"`
+	Attachments     []string                           `json:"attachments,omitempty"`
+	Workspace       string                             `json:"workspace,omitempty"`
+	SessionID       string                             `json:"session_id"`
+	Message         string                             `json:"message,omitempty"`
+	Name            string                             `json:"name,omitempty"`
+	IdempotencyKey  string                             `json:"idempotency_key,omitempty"`
+	IncludeArchived bool                               `json:"include_archived,omitempty"`
 }
 
 func (n *daemonNativeTools) sessionSideOpen(
@@ -29,7 +35,11 @@ func (n *daemonNativeTools) sessionSideOpen(
 	if err := decodeNativeInput(req, &input); err != nil {
 		return toolspkg.ToolResult{}, err
 	}
-	_, workspaceID, err := n.nativeDeriveTarget(ctx, scope, req.ToolID, input.Workspace)
+	resolved, err := n.nativeResolvedWorkspace(ctx, req.ToolID, input.Workspace, scope)
+	if err != nil {
+		return toolspkg.ToolResult{}, err
+	}
+	workspaceID, err := nativeResolvedRegistryWorkspaceID(&resolved)
 	if err != nil {
 		return toolspkg.ToolResult{}, err
 	}
@@ -47,6 +57,13 @@ func (n *daemonNativeTools) sessionSideOpen(
 	if err != nil {
 		return toolspkg.ToolResult{}, nativeDeriveToolError(req.ToolID, err)
 	}
+	if owner.WorkspaceID != workspaceID || (scope.ProfileID != "" && owner.ProfileID != scope.ProfileID) {
+		return toolspkg.ToolResult{}, nativeDeriveToolError(req.ToolID, session.ErrSessionNotFound)
+	}
+	files, err := n.sideAttachmentInputs(ctx, nativeWorkspaceAttachmentRoots(&resolved), input.Attachments)
+	if err != nil {
+		return toolspkg.ToolResult{}, nativeInputError(req.ToolID, err)
+	}
 	result, err := manager.OpenSide(
 		ctx,
 		session.OpenSideOpts{
@@ -54,6 +71,9 @@ func (n *daemonNativeTools) sessionSideOpen(
 			WorkspaceID:     workspaceID,
 			ProfileID:       owner.ProfileID,
 			Message:         input.Message,
+			AgentName:       input.AgentName,
+			Runtime:         input.Runtime.SessionRuntime(),
+			Attachments:     files,
 			Name:            input.Name,
 			IdempotencyKey:  input.IdempotencyKey,
 		},
@@ -71,6 +91,30 @@ func (n *daemonNativeTools) sessionSideOpen(
 		SideSessionID: result.ChildSessionID, SourceSessionID: result.SourceSessionID, Seed: string(result.Seed),
 		SourceTurnInProgress: result.SourceTurnInProgress, Replayed: result.Replayed,
 	}, "Opened side chat "+result.ChildSessionID)
+}
+
+func (n *daemonNativeTools) sideAttachmentInputs(ctx context.Context, roots, values []string) ([]session.SideAttachmentInput, error) {
+	if len(values) == 0 {
+		return nil, nil
+	}
+	limits := n.deps.Config.Session.Attachments
+	if len(values) > limits.MaxFilesPerPrompt {
+		return nil, fmt.Errorf("attachments exceed max_files_per_prompt %d", limits.MaxFilesPerPrompt)
+	}
+	files := make([]session.SideAttachmentInput, 0, len(values))
+	for _, raw := range values {
+		value := strings.TrimSpace(raw)
+		if id, err := attachments.ParseAttachmentID(value); err == nil {
+			files = append(files, session.SideAttachmentInput{SourceAttachmentID: id})
+			continue
+		}
+		name, data, err := readNativeAttachmentPath(ctx, roots, value, limits.MaxFileBytes)
+		if err != nil {
+			return nil, err
+		}
+		files = append(files, session.SideAttachmentInput{LocalFilePath: value, Bytes: data, DisplayName: name})
+	}
+	return files, nil
 }
 
 func (n *daemonNativeTools) sessionSideList(

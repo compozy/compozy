@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/acp"
+	"github.com/compozy/compozy/internal/attachments"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/store"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
@@ -20,22 +21,24 @@ const deriveFingerprintVersion = "session-derive/v1"
 
 // deriveSpec is the normalized input shared by continue and fork.
 type deriveSpec struct {
-	kind            store.LineageKind
-	workspaceID     string
-	profileID       string
-	sourceProfileID string
-	sourceID        string
-	agentName       string
-	runtime         *DeriveRuntime
-	route           int
-	name            string
-	message         string
-	messageID       string
-	key             string
-	fingerprint     string
-	fences          DeriveFences
-	preview         bool
-	replaceSource   bool
+	kind             store.LineageKind
+	workspaceID      string
+	profileID        string
+	sourceProfileID  string
+	sourceID         string
+	agentName        string
+	runtime          *DeriveRuntime
+	route            int
+	name             string
+	message          string
+	attachments      []SideAttachmentInput
+	firstAttachments []store.SessionInputAttachment
+	messageID        string
+	key              string
+	fingerprint      string
+	fences           DeriveFences
+	preview          bool
+	replaceSource    bool
 	// relocation places the child in another profile and checkout; only the
 	// move-to-profile owner sets it, after archiving the source itself.
 	relocation *deriveRelocation
@@ -175,6 +178,27 @@ func (m *Manager) commitDerivedSession(
 	timing *deriveTiming,
 ) (_ DeriveResult, retErr error) {
 	var childCommitted bool
+	if len(spec.attachments) > 0 {
+		staging, ok := m.attachmentOpener.(attachments.StagingStore)
+		if !ok {
+			return DeriveResult{}, ErrSideAttachmentsUnsupported
+		}
+		childID := prepared.receipt.ChildSessionID
+		staging.RegisterStagingPins(childID, spec.stagingPins(childID))
+		defer staging.ReleaseStagingPins(childID)
+		defer func() {
+			if !childCommitted {
+				retErr = errors.Join(retErr, staging.DiscardStagedSession(spec.workspaceID, childID))
+			}
+		}()
+		refs, err := stageSideAttachments(ctx, staging, spec, childID)
+		if err != nil {
+			return DeriveResult{}, err
+		}
+		prepared.createOpts.Derivation.FirstPrompt.Attachments = refs
+		spec.firstAttachments = refs
+		spec.attachments = nil
+	}
 	if sealedMove != nil {
 		rollback, err := m.prepareMovedForkCheckout(ctx, sealedMove, prepared)
 		if err != nil {
@@ -222,7 +246,7 @@ func (m *Manager) finishDerivedChild(
 	result.Child = child
 	result.OriginAgentName = prepared.createOpts.Lineage.OriginAgentName
 	defer m.settleDerivedReplacement(ctx, spec, child.ID)
-	if spec.message != "" {
+	if hasFirstPromptContent(spec.message, spec.firstAttachments) {
 		if err := m.admitDeriveFirstMessage(ctx, spec, child.ID); err != nil {
 			return result, err
 		}
@@ -304,24 +328,25 @@ func normalizeDeriveRuntime(runtime *DeriveRuntime) *DeriveRuntime {
 // after the source moved still matches its recorded outcome.
 func deriveRequestFingerprint(spec deriveSpec) (string, error) {
 	canonical := struct {
-		Version       string         `json:"version"`
-		Operation     string         `json:"operation"`
-		Source        string         `json:"source_session_id"`
-		Workspace     string         `json:"workspace_id"`
-		Profile       string         `json:"profile_id"`
-		TargetProfile string         `json:"target_profile_id,omitempty"`
-		Agent         string         `json:"agent_name,omitempty"`
-		Runtime       *DeriveRuntime `json:"runtime,omitzero"`
-		Route         int            `json:"route,omitzero"`
-		Name          string         `json:"name,omitempty"`
-		Message       string         `json:"message,omitempty"`
-		MessageID     string         `json:"message_id,omitempty"`
-		ReplaceSource bool           `json:"replace_source,omitempty"`
+		Version       string                `json:"version"`
+		Operation     string                `json:"operation"`
+		Source        string                `json:"source_session_id"`
+		Workspace     string                `json:"workspace_id"`
+		Profile       string                `json:"profile_id"`
+		TargetProfile string                `json:"target_profile_id,omitempty"`
+		Agent         string                `json:"agent_name,omitempty"`
+		Runtime       *DeriveRuntime        `json:"runtime,omitzero"`
+		Route         int                   `json:"route,omitzero"`
+		Name          string                `json:"name,omitempty"`
+		Message       string                `json:"message,omitempty"`
+		MessageID     string                `json:"message_id,omitempty"`
+		ReplaceSource bool                  `json:"replace_source,omitempty"`
+		Attachments   []sideAttachmentToken `json:"attachments,omitempty"`
 	}{
 		Version: deriveFingerprintVersion, Operation: string(spec.kind), Source: spec.sourceID,
 		Workspace: spec.workspaceID, Profile: spec.profileID, Agent: spec.agentName, Runtime: spec.runtime,
 		Route: spec.route, Name: spec.name, Message: spec.message, MessageID: spec.messageID,
-		ReplaceSource: spec.replaceSource,
+		ReplaceSource: spec.replaceSource, Attachments: spec.attachmentTokens(),
 	}
 	if spec.relocation != nil {
 		canonical.TargetProfile = spec.relocation.profileID
@@ -361,7 +386,9 @@ func (m *Manager) validateDeriveSource(ctx context.Context, spec deriveSpec, sna
 		if spec.kind == store.LineageKindSide {
 			return ErrSideNested
 		}
-		return ErrSideNotDerivable
+		if spec.kind != store.LineageKindContinue || !spec.replaceSource {
+			return ErrSideNotDerivable
+		}
 	}
 	if normalizeSessionType(Type(meta.SessionType)) != SessionTypeUser ||
 		(lineage != nil && lineage.Kind == store.LineageKindSpawn) {

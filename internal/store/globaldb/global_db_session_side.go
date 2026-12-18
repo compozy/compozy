@@ -49,12 +49,23 @@ func (g *SessionRepo) SessionSideAncestry(
 
 func (g *SessionRepo) ListSessionSides(
 	ctx context.Context, workspaceID, sourceID string, archived bool,
-) (result []store.SessionInfo, err error) {
+) ([]store.SessionInfo, error) {
+	return g.listSessionSides(ctx, workspaceID, sourceID, archived, false)
+}
+
+func (g *SessionRepo) ListSessionSidesForLifecycle(ctx context.Context, workspaceID, sourceID string) ([]store.SessionInfo, error) {
+	return g.listSessionSides(ctx, workspaceID, sourceID, true, true)
+}
+
+func (g *SessionRepo) listSessionSides(ctx context.Context, workspaceID, sourceID string, archived, includeReplaced bool) (result []store.SessionInfo, err error) {
 	if err := g.checkReady(ctx, "list side chats"); err != nil {
 		return nil, err
 	}
 	// dynamic-sql: reuse the catalog's canonical row mapping with an optional archive filter.
 	query := sessionInfoSelectQuery + " WHERE workspace_id = ? AND parent_session_id = ? AND lineage_kind = 'side'"
+	if !includeReplaced {
+		query += " AND " + sessionNotReplaced
+	}
 	if !archived {
 		query += " AND archived_at IS NULL"
 	}
