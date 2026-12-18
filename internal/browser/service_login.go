@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"log/slog"
 	"sync"
 	"time"
 )
@@ -108,13 +107,7 @@ func (m *Manager) NotifyLogin(ctx context.Context, a Actor, r LoginRequestRecord
 	if t == nil {
 		return missingTab()
 	}
-	if observe := m.cfg.Observe; observe != nil {
-		info := t.snapshot()
-		req := NavigationRequest{Actor: a, TabID: t.id, URL: t.values.Scrub(info.URL), TopLevel: true}
-		if err := observe(ctx, req, info.VaultTainted, "login"); err != nil {
-			slog.WarnContext(ctx, "Cannot dispatch the browser login hook.", "request_id", r.ID)
-		}
-	}
+	t.observe("login", "", 0)
 	msg, err := json.Marshal(map[string]any{"type": "login_request", "request_id": r.ID, "tab_id": r.TabID, "reason": r.Reason, "deadline_at": r.DeadlineAt})
 	if err != nil {
 		return err
@@ -134,7 +127,8 @@ func (m *Manager) FinishLogin(ctx context.Context, r LoginReceipt) error {
 	var err error
 	if t := m.loginTab(r.Requester, r.TabID); t != nil && t.control.Observe().LoginReqID == r.ID {
 		if r.Status == "completed" && !t.profile.Ephemeral {
-			err = m.saveRuntime(clean, t, time.Time{})
+			scope := Actor{Kind: ActorSystem, ID: "daemon", ProfileID: r.Requester.ProfileID, WorkspaceID: r.Requester.WorkspaceID}
+			err = m.CheckpointTab(clean, scope, t.id)
 		}
 		err = errors.Join(err, t.control.finishLogin(clean, r.ID), t.hub.BroadcastControl())
 	}

@@ -1,21 +1,12 @@
 package browser
 
-import (
-	"context"
-	"time"
-)
+import "context"
 
 type LoginResult struct {
-	RequestID          string    `json:"request_id"`
-	TabID              string    `json:"tab_id"`
-	Status             string    `json:"status"`
-	Outcome            string    `json:"outcome,omitempty"`
-	URL                string    `json:"url"`
-	Title              string    `json:"title"`
-	Reason             string    `json:"reason"`
-	ExpectedURLPattern string    `json:"expected_url_pattern,omitempty"`
-	DeliveryState      string    `json:"delivery_state"`
-	DeadlineAt         time.Time `json:"deadline_at"`
+	LoginRequestRecord
+	Outcome string `json:"outcome,omitempty"`
+	URL     string `json:"url"`
+	Title   string `json:"title"`
 }
 
 func (m *Manager) executeLogin(ctx context.Context, a Actor, op, id string, raw []byte) (any, error) {
@@ -33,15 +24,11 @@ func (m *Manager) executeLogin(ctx context.Context, a Actor, op, id string, raw 
 	h := &m.cfg.Login.state.handoff
 	switch op {
 	case "request-login":
-		var in struct {
-			Reason             string `json:"reason"`
-			ExpectedURLPattern string `json:"expected_url_pattern"`
-			TimeoutSeconds     int    `json:"timeout_seconds"`
-		}
+		var in LoginRequest
 		if err = decodeInput(raw, &in); err != nil {
 			return nil, err
 		}
-		r, err = m.RequestLogin(ctx, a, id, LoginRequest{Reason: in.Reason, ExpectedURLPattern: in.ExpectedURLPattern, TimeoutSeconds: in.TimeoutSeconds})
+		r, err = m.RequestLogin(ctx, a, id, in)
 		if err == nil && a.Kind == ActorAgent {
 			r, err = m.waitLogin(ctx, a, r)
 		}
@@ -73,7 +60,7 @@ func (m *Manager) executeLogin(ctx context.Context, a Actor, op, id string, raw 
 	if err != nil {
 		return nil, err
 	}
-	out := LoginResult{RequestID: r.ID, TabID: r.TabID, Status: r.Status, Reason: r.Reason, ExpectedURLPattern: r.ExpectedURLPattern, DeliveryState: r.DeliveryState, DeadlineAt: r.DeadlineAt}
+	out := LoginResult{LoginRequestRecord: r}
 	if r.Status != "pending" {
 		out.Outcome = r.Status
 	}
@@ -87,17 +74,6 @@ func (m *Manager) executeLogin(ctx context.Context, a Actor, op, id string, raw 
 		return map[string]string{"request_id": r.ID, "outcome": r.Status, "url": out.URL, "title": out.Title}, nil
 	}
 	return out, nil
-}
-
-type vaultPolicyWire struct {
-	ProfileID      string   `json:"profile_id"`
-	WorkspaceID    string   `json:"workspace_id"`
-	Ref            string   `json:"ref"`
-	AllowedOrigins []string `json:"allowed_origins"`
-}
-
-func policyWire(p VaultBrowserPolicy) vaultPolicyWire {
-	return vaultPolicyWire{p.ProfileID, p.WorkspaceID, p.Ref, p.AllowedOrigins}
 }
 
 func (m *Manager) ListVaultPolicies(ctx context.Context, a Actor) ([]VaultBrowserPolicy, error) {
@@ -154,11 +130,7 @@ func (m *Manager) executeVault(ctx context.Context, a Actor, op, id string, raw 
 		if err != nil {
 			return nil, err
 		}
-		items := make([]vaultPolicyWire, 0, len(rows))
-		for _, p := range rows {
-			items = append(items, policyWire(p))
-		}
-		return map[string]any{"policies": items}, nil
+		return map[string]any{"policies": rows}, nil
 	}
 	var in struct {
 		ID             string   `json:"id"`
@@ -189,5 +161,5 @@ func (m *Manager) executeVault(ctx context.Context, a Actor, op, id string, raw 
 	if err != nil {
 		return nil, err
 	}
-	return policyWire(p), nil
+	return p, nil
 }
