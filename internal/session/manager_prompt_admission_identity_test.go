@@ -108,6 +108,45 @@ func TestPromptAdmissionFingerprintAttachments(t *testing.T) {
 // #760), and retain the v4 boundary.
 func TestPromptOriginAdmissionIdentity(t *testing.T) {
 	t.Parallel()
+	for _, tc := range []struct {
+		name   string
+		origin acp.PromptOriginMeta
+		class  string
+		sender string
+	}{
+		{
+			name: "a member message",
+			origin: acp.PromptOriginMeta{
+				Kind: acp.PromptOriginKindSession, SessionID: "member", WorkspaceID: "workspace",
+				Hop: 2, AfterTurnOnly: true,
+			},
+			class: store.SessionInputOriginClassAgent, sender: "member",
+		},
+		{
+			name: "an extension notice",
+			origin: acp.PromptOriginMeta{
+				Kind: acp.PromptOriginKindExtension, InvocationSessionID: "member", Provenance: "extension:swarm",
+				Hop: 2, AfterTurnOnly: true,
+			},
+			class: store.SessionInputOriginClassSynthetic, sender: "extension:swarm:session:member",
+		},
+	} {
+		t.Run("Should preserve the dispatch class and sender of "+tc.name+" with a replay binding", func(t *testing.T) {
+			t.Parallel()
+			raw, err := encodeAdmissionOrigin(&tc.origin, new("host-binding"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			class, sender := store.SessionInputOriginClassFor("", raw)
+			if class != tc.class || sender != tc.sender {
+				t.Fatalf("queue origin = %q %q, want %q %q", class, sender, tc.class, tc.sender)
+			}
+			req, err := bindPromptAdmissionRequest(promptRequest{}, store.SessionPromptAdmission{Origin: raw})
+			if err != nil || req.meta.Origin == nil || *req.meta.Origin != tc.origin {
+				t.Fatalf("dispatch origin = %+v, %v, want %+v", req.meta.Origin, err, tc.origin)
+			}
+		})
+	}
 	t.Run("Should freeze sender origin and scope replay to actor and notify", func(t *testing.T) {
 		t.Parallel()
 		database := openManagerInputQueueStore(t)

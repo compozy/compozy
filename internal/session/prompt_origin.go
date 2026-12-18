@@ -58,7 +58,7 @@ func encodePromptOrigin(origin *acp.PromptOriginMeta) (json.RawMessage, error) {
 // this private field, so it never becomes part of the provider's sender header.
 type extensionAdmissionOrigin struct {
 	Binding string         `json:"extension_replay_binding"`
-	Origin  jsontext.Value `json:",inline"`
+	Origin  jsontext.Value `json:",embed"`
 }
 
 func encodeAdmissionOrigin(origin *acp.PromptOriginMeta, binding *string) (json.RawMessage, error) {
