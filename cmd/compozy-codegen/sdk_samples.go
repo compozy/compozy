@@ -180,13 +180,12 @@ func sdkGoSample(operation spec.OperationSpec, kind, body string) string {
 			"  frame, err := stream.Next()\n  if errors.Is(err, io.EOF) { break }\n" +
 			"  if err != nil { return err }\n  fmt.Println(frame.Data)\n}"
 	}
-	// Mirror the client generator: any success body gives the method a result,
-	// even when a body-less success (such as 204) is declared first.
+	// A binary response can omit the DTO. A later success can also supply a body after a 204.
 	success, result := false, false
 	for _, response := range operation.Responses {
 		if response.Status >= 200 && response.Status < 300 {
 			success = true
-			result = result || len(response.BodyTypes()) > 0
+			result = result || sdkBinaryResponse(response.ContentType) || len(response.BodyTypes()) > 0
 		}
 	}
 	if success && !result {

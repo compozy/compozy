@@ -290,7 +290,7 @@
         },
         "browserArtifact": {
             "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.workspaces.browserArtifact({ path: { \"workspace_id\": \"workspace_id\", \"id\": \"id\" } });",
-            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nerr = c.BrowserArtifact(ctx, client.BrowserArtifactParams{WorkspaceID: \"workspace_id\", ID: \"id\"})\nif err != nil { return err }",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.BrowserArtifact(ctx, client.BrowserArtifactParams{WorkspaceID: \"workspace_id\", ID: \"id\"})\nif err != nil { return err }\nfmt.Println(result)",
             "kind": "json",
             "resource": "workspaces",
             "app_access": "allowed"
@@ -332,7 +332,7 @@
         },
         "browserDownload": {
             "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.workspaces.browserDownload({ path: { \"workspace_id\": \"workspace_id\", \"tab_id\": \"tab_id\", \"download_id\": \"download_id\" } });",
-            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nerr = c.BrowserDownload(ctx, client.BrowserDownloadParams{WorkspaceID: \"workspace_id\", TabID: \"tab_id\", DownloadID: \"download_id\"})\nif err != nil { return err }",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.BrowserDownload(ctx, client.BrowserDownloadParams{WorkspaceID: \"workspace_id\", TabID: \"tab_id\", DownloadID: \"download_id\"})\nif err != nil { return err }\nfmt.Println(result)",
             "kind": "json",
             "resource": "workspaces",
             "app_access": "allowed"
@@ -367,7 +367,7 @@
         },
         "browserJournalExport": {
             "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.workspaces.browserJournalExport({ path: { \"workspace_id\": \"workspace_id\" }, query: { \"format\": \"format\" } });",
-            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nerr = c.BrowserJournalExport(ctx, client.BrowserJournalExportParams{WorkspaceID: \"workspace_id\", Format: \"format\"})\nif err != nil { return err }",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.BrowserJournalExport(ctx, client.BrowserJournalExportParams{WorkspaceID: \"workspace_id\", Format: \"format\"})\nif err != nil { return err }\nfmt.Println(result)",
             "kind": "json",
             "resource": "workspaces",
             "app_access": "allowed"
@@ -430,7 +430,7 @@
         },
         "browserPdf": {
             "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.workspaces.browserPdf({ path: { \"workspace_id\": \"workspace_id\", \"tab_id\": \"tab_id\" }, query: { \"doc_id\": \"doc_id\" } });",
-            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nerr = c.BrowserPdf(ctx, client.BrowserPdfParams{WorkspaceID: \"workspace_id\", TabID: \"tab_id\", DocID: \"doc_id\"})\nif err != nil { return err }",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.BrowserPdf(ctx, client.BrowserPdfParams{WorkspaceID: \"workspace_id\", TabID: \"tab_id\", DocID: \"doc_id\"})\nif err != nil { return err }\nfmt.Println(result)",
             "kind": "json",
             "resource": "workspaces",
             "app_access": "allowed"
