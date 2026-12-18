@@ -1,5 +1,5 @@
 import { MessageSquare } from "@compozy/ui/icons";
-import { useEffect, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 
 import { StateGlyph, type TopbarSlotValue } from "@compozy/ui";
 
@@ -7,6 +7,7 @@ import { DraftShell } from "@/drafts/always-on-agents-shared/draft-shell";
 import { WorkspaceBadge } from "@/systems/workspace/components/workspace-badge";
 
 import { MAIN_PROJECT_NAME, MAIN_SESSION_TITLE } from "./fixtures";
+import { useSideChatHotkeys } from "./hooks/use-side-chat-hotkeys";
 import { MainSessionComposer } from "./main-session-composer";
 import { MainSessionTranscript } from "./main-session-transcript";
 import { SessionActionsMenuDraft } from "./session-actions-menu-draft";
@@ -63,30 +64,6 @@ function DrawerResizeHandle({
       tabIndex={0}
     />
   );
-}
-
-function useSideChatHotkeys(workspace: SideChatWorkspace) {
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if ((event.metaKey || event.ctrlKey) && event.altKey && event.key.toLowerCase() === "s") {
-        event.preventDefault();
-        workspace.setPanelOpen(prev => !prev);
-        return;
-      }
-      if (event.key !== "Escape") return;
-      const overlayOpen =
-        Boolean(workspace.deleteDialogSideId) ||
-        Boolean(workspace.closeConfirmSideId) ||
-        workspace.closedPopoverOpen ||
-        workspace.moreActionsOpen;
-      if (overlayOpen) return;
-      if (workspace.renamingSideId) workspace.setRenamingSideId(null);
-      else if (workspace.subagentDrillIn) workspace.setSubagentDrillIn(null);
-      else if (workspace.panelOpen) workspace.setPanelOpen(false);
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [workspace]);
 }
 
 export interface SideChatSessionWindowProps {
