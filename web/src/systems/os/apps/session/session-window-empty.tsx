@@ -1,21 +1,12 @@
 import { lazy, Suspense, use, type ReactNode } from "react";
 import { MessagesSquare, Plus } from "@compozy/ui/icons";
 
-import { Button, Empty, useTopbarSlot } from "@compozy/ui";
+import { Button, Empty } from "@compozy/ui";
 import { useDataScope } from "@/systems/workspace";
 
+import { useEmptySessionPane } from "./hooks/use-empty-session-pane";
 import { OsSessionsDeriveHost } from "../../components/os-sessions-derive-host";
-import { useOsAppLauncher } from "../../hooks/use-os-app-launcher";
-import { useSessionWindowSize } from "./hooks/use-session-window-size";
-import { useSessionWindowSidebar } from "./use-session-window-sidebar";
-import {
-  SessionDeriveContext,
-  SessionListHeadStart,
-  SessionSidebar,
-  SessionSidebarLayout,
-  useSessionSidebarState,
-  useSessionWindowViewState,
-} from "@/systems/session";
+import { SessionDeriveContext, SessionSidebar, SessionSidebarLayout } from "@/systems/session";
 
 const SessionProcessChoiceDialog = lazy(() =>
   import("@/systems/session").then(module => ({
@@ -50,33 +41,6 @@ export function SessionWindowEmpty({ windowId }: { windowId: string }) {
       <EmptySessionPane windowId={windowId} />
     </SessionWindowEmptyHost>
   );
-}
-
-function useEmptySessionPane(windowId: string) {
-  const launcher = useOsAppLauncher();
-  const sidebar = useSessionWindowSidebar({ windowId });
-  const view = useSessionWindowViewState();
-  const { width: savedRailWidth } = useSessionSidebarState();
-  const { setBody, width: bodyWidth, phone } = useSessionWindowSize();
-  const manageComputers = () => launcher.openSettingsSection("computers");
-  // The rail never takes more than half the window, so neither does the head's divider.
-  const railWidth = bodyWidth === null ? savedRailWidth : Math.min(savedRailWidth, bodyWidth / 2);
-
-  useTopbarSlot({
-    crumb: <span className="text-muted-foreground">Sessions</span>,
-    start: (
-      <SessionListHeadStart
-        onManageComputers={manageComputers}
-        onViewChange={view.setView}
-        phone={phone}
-        rail={{ open: sidebar.open, toggle: sidebar.toggle, width: railWidth }}
-        view={view.view}
-        windowId={windowId}
-      />
-    ),
-  });
-
-  return { setBody, sidebar, manageComputers };
 }
 
 function EmptySessionPane({ windowId }: { windowId: string }) {
