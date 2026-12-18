@@ -200,21 +200,28 @@ function advancedOptionsError(
     : null;
 }
 
-/** Resolve the displayed selection and validate the wire override against the same catalog. */
+/**
+ * Resolve the displayed selection and validate the wire override against the same catalog.
+ * `baseline` is the runtime the daemon fills omitted values from: the agent's by default. A value
+ * equal to the baseline stays daemon-owned, and a value that differs from it is sent explicitly.
+ */
 export function resolveSessionContinueRuntime({
   agent,
   override,
   models,
   providers,
   route,
+  baseline,
 }: {
   agent: AgentPayload | undefined;
   override: SessionContinueRuntimeOverride | null;
   models: readonly RuntimeModelOption[];
   providers: readonly RuntimeProviderOption[];
   route: number;
+  baseline?: RuntimeSelectorValue;
 }) {
   const agentRuntime = resolveAgentSessionRuntimeValue(agent);
+  const inherited = baseline ?? agentRuntime;
   const value = override?.value ?? agentRuntime;
   const speed =
     override?.speed ?? (normalizeRuntimeSpeed(agent?.effective_runtime?.speed) || "normal");
@@ -225,10 +232,10 @@ export function resolveSessionContinueRuntime({
     option => option.provider === value.provider && option.id === value.model
   );
   const normalized = normalizeRuntimeSelectorValue(value, model);
-  const effort = continuedRuntimeEffort(value, agentRuntime);
+  const effort = continuedRuntimeEffort(value, inherited);
   const provider = providers.find(option => option.id === value.provider);
   const options = model?.acp_options;
-  const { resets, unknown } = providerDefaultResets(value, agentRuntime, options);
+  const { resets, unknown } = providerDefaultResets(value, inherited, options);
   const error =
     runtimeCompatibilityError(
       model,
@@ -236,11 +243,11 @@ export function resolveSessionContinueRuntime({
       speed,
       provider?.runtime_provider ?? value.provider,
       normalized.acp_options
-    ) ?? advancedOptionsError(value, agentRuntime, options, unknown);
+    ) ?? advancedOptionsError(value, inherited, options, unknown);
   // Catalog refreshes cannot erase an explicit choice; ACP validates unknown support.
   const request = runtimeRequest(
     { value: { ...normalized, reasoning_effort: effort }, speed },
-    agentRuntime,
+    inherited,
     resets
   );
   return { value, speed, error, request };

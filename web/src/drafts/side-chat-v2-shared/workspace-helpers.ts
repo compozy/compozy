@@ -230,6 +230,7 @@ export function applyAgentSwitchToSide(
     state: "active",
     badge: "done",
     prompting: false,
+    has_failure: false,
     switched_from_agent: prevAgent,
     last_reply_revision: item.last_reply_revision + 1,
     messages: [
@@ -335,17 +336,29 @@ export function applySubagentPermissionToSide(
   const remainingAttention = nextSubagents.filter(
     rec => rec.pendingPermission || rec.pendingClarification?.answeredOptionId === null
   ).length;
+  return settleSideDecision(side, nextSubagents, remainingAttention, "waiting-for-input");
+}
+
+/**
+ * A side chat after a subagent decision: live counts come from the records, as in
+ * `stopSideSubagent`, and a settled side chat drops its busy switch refusal.
+ */
+function settleSideDecision(
+  side: SideChatV2Item,
+  subagents: SideChatSubagentRecord[],
+  attention: number,
+  waitingBadge: SideChatV2Item["badge"]
+): SideChatV2Item {
+  const counts = subagentCounts(subagents.map(record => record.view));
+  const settled = !side.prompting && counts.live === 0 && attention === 0;
   return {
     ...side,
-    badge: remainingAttention > 0 ? "waiting-for-input" : "done",
-    subagents: nextSubagents,
+    badge: attention > 0 ? waitingBadge : "done",
+    subagents,
     subagent_summary: side.subagent_summary
-      ? {
-          ...side.subagent_summary,
-          live: approved ? 0 : side.subagent_summary.live,
-          attention: remainingAttention,
-        }
+      ? { ...side.subagent_summary, ...counts, attention }
       : null,
+    busy_switch_refusal: settled ? null : side.busy_switch_refusal,
   };
 }
 
@@ -367,12 +380,5 @@ export function applySubagentClarificationToSide(
       rec.pendingPermission ||
       (rec.pendingClarification && !rec.pendingClarification.answeredOptionId)
   ).length;
-  return {
-    ...side,
-    badge: remainingAttention > 0 ? side.badge : "done",
-    subagents: nextSubagents,
-    subagent_summary: side.subagent_summary
-      ? { ...side.subagent_summary, attention: remainingAttention }
-      : null,
-  };
+  return settleSideDecision(side, nextSubagents, remainingAttention, side.badge);
 }

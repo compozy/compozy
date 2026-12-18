@@ -59,6 +59,8 @@ export interface HostSideChatDrawerProps {
 
 export function HostSideChatDrawer({ open, onHide }: HostSideChatDrawerProps) {
   const [currentId, setCurrentId] = useState<string | null>(HOST_SIDE_CHATS[0]!.id);
+  // New side chat opens a draft with its composer; empty is the state with neither.
+  const [drafting, setDrafting] = useState(false);
   const [wallNowMs] = useState(() => Date.now());
 
   if (!open) return null;
@@ -70,9 +72,36 @@ export function HostSideChatDrawer({ open, onHide }: HostSideChatDrawerProps) {
   }));
   const current = alignedSides.find(side => side.id === currentId) ?? null;
 
+  const showSide = (id: string | null) => {
+    setCurrentId(id);
+    setDrafting(false);
+  };
+  const startDraft = () => {
+    setCurrentId(null);
+    setDrafting(true);
+  };
+  const draftTab = { id: "host-draft", title: "Draft", agentName: HOST_SIDE_CHATS[0]!.agent_name };
+  const draftBody: SessionSidePanelBodyState = {
+    kind: "draft",
+    hero: {
+      agentName: draftTab.agentName,
+      agent: undefined,
+      provider: "claude",
+      modelLabel: "Opus 5.5",
+      quoted: false,
+    },
+    opening: null,
+    onRetry: () => undefined,
+    retrying: false,
+    readOnly: false,
+    composer: <HostComposer placeholder="Ask a side question…" />,
+  };
+
   const bodyState: SessionSidePanelBodyState =
     currentId === null
-      ? { kind: "empty", readOnly: false, onNew: () => setCurrentId(HOST_SIDE_CHATS[0]!.id) }
+      ? drafting
+        ? draftBody
+        : { kind: "empty", readOnly: false, onNew: startDraft }
       : {
           kind: "thread",
           thread: (
@@ -105,12 +134,19 @@ export function HostSideChatDrawer({ open, onHide }: HostSideChatDrawerProps) {
       <SessionSideHeader
         model={sideChatHeaderModelFixture({
           sides: alignedSides,
-          current: current ? { kind: "side", side: current } : null,
+          drafts: drafting ? [draftTab] : [],
+          current: current
+            ? { kind: "side", side: current }
+            : drafting
+              ? { kind: "draft", draft: draftTab }
+              : null,
           closed: [],
-          onClose: () => setCurrentId(null),
+          onClose: () => showSide(null),
+          onDiscardDraft: () => setDrafting(false),
           onHide,
-          onNew: () => setCurrentId(null),
-          onSelectSide: setCurrentId,
+          onNew: startDraft,
+          onSelectDraft: () => startDraft(),
+          onSelectSide: showSide,
         })}
       />
       <SessionSidePanelBody state={bodyState} />

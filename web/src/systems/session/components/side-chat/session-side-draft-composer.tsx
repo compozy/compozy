@@ -12,7 +12,7 @@ import {
   TooltipTrigger,
 } from "@compozy/ui";
 import { ArrowUp, Paperclip } from "@compozy/ui/icons";
-import { type ReactNode, useRef } from "react";
+import { type ReactNode, type RefObject, useEffect, useRef } from "react";
 
 import { SessionComposerDropRoot } from "@/components/assistant-ui/session-attachment-drop-overlay";
 import { SessionAttachmentTile } from "@/components/assistant-ui/session-attachment-tile";
@@ -42,11 +42,14 @@ function DraftVoiceScope({ children }: { children: ReactNode }) {
   return <AssistantRuntimeProvider runtime={runtime}>{children}</AssistantRuntimeProvider>;
 }
 
+/** The draft's staged files; a locked composer (viewer, or a send on its way) keeps them. */
 function DraftAttachments({
   draft,
+  locked,
   onRemove,
 }: {
   draft: SessionSideDraft;
+  locked: boolean;
   onRemove: (localId: string) => void;
 }) {
   if (draft.attachments.length === 0) return null;
@@ -68,7 +71,7 @@ function DraftAttachments({
             state: item.state,
             retryable: false,
           }}
-          onRemove={() => onRemove(item.localId)}
+          {...(locked ? {} : { onRemove: () => onRemove(item.localId) })}
         />
       ))}
     </ul>
@@ -162,6 +165,29 @@ export interface SessionSideDraftComposerProps {
   disabled: boolean;
 }
 
+/**
+ * A refused open gives the draft back to edit (`opening` ends with no request kept). Send took
+ * focus on the way, so focus returns to the question while it is still in this composer.
+ */
+function useRefocusOnRefusal(
+  draft: SessionSideDraft,
+  sending: boolean,
+  rootRef: RefObject<HTMLDivElement | null>,
+  questionRef: RefObject<HTMLTextAreaElement | null>
+) {
+  const wasSending = useRef(sending);
+  useEffect(() => {
+    const refused = wasSending.current && !sending && draft.opening === null;
+    wasSending.current = sending;
+    const root = rootRef.current;
+    if (!refused || !root) return;
+    const active = root.ownerDocument.activeElement;
+    if (active === null || active === root.ownerDocument.body || root.contains(active)) {
+      questionRef.current?.focus();
+    }
+  }, [draft.opening, sending, rootRef, questionRef]);
+}
+
 function DraftComposerSurface({
   draft,
   model,
@@ -172,11 +198,17 @@ function DraftComposerSurface({
 }: SessionSideDraftComposerProps) {
   const setText = useSideDraftTextSync(draft.text, model.onTextChange);
   const locked = disabled || model.opening;
+  const rootRef = useRef<HTMLDivElement>(null);
+  const questionRef = useRef<HTMLTextAreaElement>(null);
+  useRefocusOnRefusal(draft, model.opening, rootRef, questionRef);
   return (
+    // The session composer marker: dictation owns Enter here (to stop recording), not Send.
     <div
       className="flex min-w-0 shrink-0 flex-col gap-2 bg-canvas px-3 pt-2.5 pb-3"
       data-composer-mode="draft"
+      data-slot="session-composer"
       data-testid="side-chat-new-panel"
+      ref={rootRef}
     >
       {model.runtimeError ? (
         <p className="px-1 text-form-hint text-destructive" role="alert">
@@ -186,7 +218,7 @@ function DraftComposerSurface({
       <SessionComposerDropRoot disabled={locked} onFiles={model.onAttach}>
         <InputGroup variant="composer">
           <div className="flex min-w-0 flex-col gap-2">
-            <DraftAttachments draft={draft} onRemove={model.onRemoveAttachment} />
+            <DraftAttachments draft={draft} locked={locked} onRemove={model.onRemoveAttachment} />
             <InputGroupTextarea
               aria-label={SIDE_CHAT_COPY.questionLabel}
               autoFocus
@@ -202,6 +234,7 @@ function DraftComposerSurface({
                 model.onAttach(files);
               }}
               readOnly={model.opening}
+              ref={questionRef}
               onKeyDown={event => {
                 if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing)
                   return;

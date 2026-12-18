@@ -1,10 +1,12 @@
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import {
   isSubagentStoppable,
+  SUBAGENT_ROW_STOP_FAILED,
   subagentNavigationTarget,
   type SubagentNavigation,
   type SubagentView,
   useSessionSubagents,
+  useSubagentStop,
 } from "@/systems/session";
 
 export interface SessionSideSubagentViewProps {
@@ -23,7 +25,9 @@ export interface SessionSideSubagentViewProps {
 /**
  * A side chat's subagent inspected inside the side panel (`_uiux.md` S5): the opened subagent as
  * the side chat's live roster reads it, and what it allows. Only a delegated subagent with its own
- * session can be stopped (when not read-only) or opened in a full window.
+ * session can be stopped (when not read-only) or opened in a full window. A subagent the confirmed
+ * roster no longer lists keeps its last view but offers no control. A failed stop raises a toast,
+ * and Stop stays pending until the cancellation settles.
  */
 export function useSideSubagentDrillIn({
   sideId,
@@ -33,9 +37,17 @@ export function useSideSubagentDrillIn({
 }: SessionSideSubagentViewProps) {
   const computerId = useCurrentComputerId();
   const roster = useSessionSubagents(workspaceId, sideId);
-  const subagent = roster.subagents.find(row => row.id === opened.id) ?? opened;
+  const listed = roster.subagents.find(row => row.id === opened.id);
+  const subagent = listed ?? opened;
+  const removed = listed === undefined && roster.confirmed;
   const delegated = subagent.origin === "delegated" && Boolean(subagent.child_session_id);
-  const target = delegated ? subagentNavigationTarget(subagent, workspaceId, computerId) : null;
-  const stoppable = delegated && !readOnly && isSubagentStoppable(subagent);
-  return { roster, subagent, delegated, target, stoppable };
+  const controllable = delegated && !removed;
+  const target = controllable ? subagentNavigationTarget(subagent, workspaceId, computerId) : null;
+  const stoppable = controllable && !readOnly && isSubagentStoppable(subagent);
+  const stop = useSubagentStop(
+    stoppable ? () => roster.stop(subagent) : undefined,
+    SUBAGENT_ROW_STOP_FAILED,
+    [subagent]
+  );
+  return { subagent, delegated, controllable, target, stoppable, stop };
 }

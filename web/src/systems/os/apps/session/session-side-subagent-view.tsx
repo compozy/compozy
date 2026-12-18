@@ -35,7 +35,7 @@ function ReadOnlyMark() {
  */
 export function SessionSideSubagentHeader(props: SessionSideSubagentViewProps) {
   const { sideTitle, navigation, onBack, onHide } = props;
-  const { roster, subagent, delegated, target, stoppable } = useSideSubagentDrillIn(props);
+  const { subagent, delegated, target, stoppable, stop } = useSideSubagentDrillIn(props);
   return (
     <SessionSideHeaderRow onHide={onHide} testId="side-subagent-header">
       <SessionSideHeaderButton
@@ -48,8 +48,9 @@ export function SessionSideSubagentHeader(props: SessionSideSubagentViewProps) {
       <SessionSideSubagentTitle subagent={subagent} />
       {stoppable ? (
         <SessionSideHeaderButton
+          disabled={stop.pending}
           label={SIDE_CHAT_COPY.stopSubagent}
-          onClick={() => void roster.stop(subagent).catch(() => undefined)}
+          onClick={stop.stop}
           testId="side-subagent-stop"
         >
           <Square aria-hidden="true" className="size-3 fill-current" />
@@ -74,7 +75,7 @@ export function SessionSideSubagentHeader(props: SessionSideSubagentViewProps) {
  * pending permissions and questions; a provider-native one shows observed activity only.
  */
 export function SessionSideSubagentBody(props: SessionSideSubagentViewProps) {
-  const { subagent, delegated } = useSideSubagentDrillIn(props);
+  const { subagent, controllable } = useSideSubagentDrillIn(props);
   return (
     <div
       className="flex min-h-0 flex-1 flex-col overflow-hidden bg-canvas"
@@ -82,7 +83,7 @@ export function SessionSideSubagentBody(props: SessionSideSubagentViewProps) {
       data-testid="side-subagent-drill-in"
     >
       <SubagentContent
-        decisions={delegated && !props.readOnly}
+        decisions={controllable && !props.readOnly}
         navigation={props.navigation}
         subagent={subagent}
         workspaceId={props.workspaceId}

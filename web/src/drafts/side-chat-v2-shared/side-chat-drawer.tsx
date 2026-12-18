@@ -123,9 +123,11 @@ function SideDrawerActivePane({
         side={side}
         viewer={viewer}
       />
+      {/* Keyed per side chat: dictation and panel state never carry to another one. */}
       <SideChatComposer
         agentName={side.agent_name}
         agentSwitchRefusal={workspace.agentSwitchRefusal[side.id] ?? null}
+        key={side.id}
         attachments={workspace.sideDraftAttachments[side.id] ?? EMPTY_ATTACHMENTS}
         disabled={viewer}
         mcpData={side.mcp_data}

@@ -96,7 +96,8 @@ export function SideComposerAttachmentsRail({
   onRemove,
 }: {
   attachments: readonly SideChatStagedAttachment[];
-  onRemove: (localId: string) => void;
+  /** Absent while the composer is read-only: the files stay staged. */
+  onRemove?: (localId: string) => void;
 }) {
   if (attachments.length === 0) return null;
   return (
@@ -116,7 +117,7 @@ export function SideComposerAttachmentsRail({
             state: att.state,
             retryable: att.state === "error",
           }}
-          onRemove={() => onRemove(att.localId)}
+          {...(onRemove ? { onRemove: () => onRemove(att.localId) } : {})}
         />
       ))}
     </ul>
@@ -270,12 +271,15 @@ export function SideComposerTrailingAction({
   mode,
   prompting,
   canSend,
+  disabled = false,
   onSend,
   onStop,
 }: {
   mode: "draft" | "active";
   prompting: boolean;
   canSend: boolean;
+  /** A read-only composer still shows Stop for a running side chat, but disabled. */
+  disabled?: boolean;
   onSend: () => void;
   onStop?: () => void;
 }) {
@@ -288,6 +292,7 @@ export function SideComposerTrailingAction({
               aria-label="Stop side chat"
               className="shrink-0 text-muted-foreground hover:bg-destructive-tint hover:text-destructive"
               data-testid="side-composer-stop-button"
+              disabled={disabled}
               onClick={onStop}
               size="send"
               type="button"

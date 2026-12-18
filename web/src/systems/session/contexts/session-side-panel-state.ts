@@ -124,22 +124,27 @@ function updateDraft(
   };
 }
 
-/** Shows `view`; a side chat becomes the last viewed one and its reply counts as seen. */
+/**
+ * Shows `view`; a side chat becomes the last viewed one and its reply counts as seen. A drill-in
+ * kept for that side chat shows the subagent instead, so its reply stays unread until the
+ * operator goes back to the side chat.
+ */
 export function showSideView(
   state: SessionSidePanelState,
   view: SessionSideView,
   seenRevision?: number
 ): SessionSidePanelState {
   const side = view.kind === "side" ? view.id : null;
+  const drillIn = state.drillIn && state.drillIn.sideId === side ? state.drillIn : null;
   return {
     ...state,
     open: true,
     view,
     lastViewedId: side ?? state.lastViewedId,
-    drillIn: state.drillIn && state.drillIn.sideId === side ? state.drillIn : null,
+    drillIn,
     renamingId: null,
     seenReplyRevisionById:
-      side !== null && seenRevision !== undefined
+      side !== null && seenRevision !== undefined && drillIn === null
         ? markSeen(state.seenReplyRevisionById, side, seenRevision)
         : state.seenReplyRevisionById,
   };
@@ -313,7 +318,8 @@ export function failSideDraftOpen(
 /**
  * A successful list (open side chats, newest first) settles the view: a pending default picks the
  * last viewed or newest one, else a new draft; a side chat closed, deleted or promoted elsewhere
- * moves to the newest remaining one, a draft, or hides the panel (US-008.EC-1).
+ * moves to the newest remaining one, a draft, or hides the panel (US-008.EC-1). Settling never
+ * shows a panel the operator hid while the list loaded.
  */
 export function settleSideList(
   state: SessionSidePanelState,
@@ -327,7 +333,7 @@ export function settleSideList(
     const id = lastViewedId && ids.includes(lastViewedId) ? lastViewedId : ids[0];
     return id
       ? { ...kept, view: { kind: "side", id }, lastViewedId: id }
-      : openSideDraft({ ...kept, view: null }, newDraftId);
+      : { ...openSideDraft({ ...kept, view: null }, newDraftId), open: state.open };
   }
   if (view?.kind !== "side" || ids.includes(view.id)) return kept;
   return fallbackView(kept, ids);

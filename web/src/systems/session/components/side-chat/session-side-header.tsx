@@ -15,12 +15,14 @@ export function SessionSideHeaderButton({
   tooltip = label,
   testId,
   onClick,
+  disabled = false,
   children,
 }: {
   label: string;
   tooltip?: string;
   testId: string;
   onClick: () => void;
+  disabled?: boolean;
   children: ReactNode;
 }) {
   return (
@@ -37,6 +39,7 @@ export function SessionSideHeaderButton({
           <Button
             aria-label={label}
             data-testid={testId}
+            disabled={disabled}
             onClick={onClick}
             size="icon-sm"
             type="button"
@@ -134,6 +137,8 @@ export function SessionSideHeader({ model }: { model: SessionSideHeaderModel }) 
       {model.readOnly ? null : <DraftActions model={model} />}
       <SessionSideClosedPopover
         closed={model.closed}
+        onRetry={model.onClosedRetry}
+        status={model.closedStatus}
         onDelete={model.onDelete}
         onOpenChange={model.onClosedOpenChange}
         onReopen={model.onReopen}

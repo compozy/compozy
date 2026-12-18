@@ -52,6 +52,8 @@ const mocks = vi.hoisted(() => ({
   stopSession: vi.fn(),
   uploadSessionAttachment: vi.fn(),
   fetchSession: vi.fn(),
+  fetchSessionSubagents: vi.fn(),
+  cancelSubagent: vi.fn(),
   openSession: vi.fn(),
   toastError: vi.fn(),
   toastSuccess: vi.fn<(message: string, options?: ToastOptions) => void>(),
@@ -77,6 +79,11 @@ vi.mock("@/systems/session/adapters/session-lifecycle-api", async importOriginal
 vi.mock("@/systems/session/adapters/session-attachment-api", async importOriginal => ({
   ...(await importOriginal<typeof import("@/systems/session/adapters/session-attachment-api")>()),
   uploadSessionAttachment: mocks.uploadSessionAttachment,
+}));
+vi.mock("@/systems/session/adapters/subagent-api", async importOriginal => ({
+  ...(await importOriginal<typeof import("@/systems/session/adapters/subagent-api")>()),
+  fetchSessionSubagents: mocks.fetchSessionSubagents,
+  cancelSubagent: mocks.cancelSubagent,
 }));
 vi.mock("@/systems/session/adapters/session-api", async importOriginal => ({
   ...(await importOriginal<typeof import("@/systems/session/adapters/session-api")>()),
@@ -171,11 +178,16 @@ const server: {
 function MainPane({ value }: { value: SessionWindowSideChat }) {
   Object.assign(chat, value);
   return (
-    <textarea
-      aria-label="Session prompt"
-      data-focus-target="session-composer"
-      data-testid="composer-input"
-    />
+    <>
+      <div data-session-transcript="">
+        <p data-testid="main-transcript-line">The build failed on step three.</p>
+      </div>
+      <textarea
+        aria-label="Session prompt"
+        data-focus-target="session-composer"
+        data-testid="composer-input"
+      />
+    </>
   );
 }
 
@@ -308,6 +320,9 @@ beforeEach(() => {
   );
   mocks.fetchSessionSides.mockImplementation(answerSides);
   mocks.fetchSession.mockImplementation(async (_workspace: string, id: string) => sidePayload(id));
+  // The side chat's subagent roster can't be read unless a test answers it.
+  mocks.fetchSessionSubagents.mockRejectedValue(new Error("unavailable"));
+  mocks.cancelSubagent.mockResolvedValue({});
   mocks.archiveSession.mockImplementation(async (_workspace: string, id: string) =>
     sidePayload(id)
   );
@@ -340,6 +355,45 @@ describe("Side chat opening", () => {
     expect(chat.onCommandAction("/worktree")).toBe(false);
   });
 
+  it("Should ask about a main transcript selection from a toolbar kept on screen near its edge", async () => {
+    const user = userEvent.setup();
+    // jsdom lays out nothing: the viewport, the toolbar and the selection get their sizes here.
+    const viewport = vi.spyOn(Element.prototype, "clientWidth", "get").mockImplementation(function (
+      this: Element
+    ) {
+      return this === document.documentElement ? 1000 : 0;
+    });
+    const width = vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(160);
+    const rects = Range.prototype.getClientRects;
+    Range.prototype.getClientRects = () =>
+      [{ top: 300, left: 980, bottom: 316 }] as unknown as DOMRectList;
+    try {
+      renderWindow();
+      await sidesLoaded();
+
+      act(() => {
+        document.getSelection()?.selectAllChildren(screen.getByTestId("main-transcript-line"));
+        document.dispatchEvent(new Event("selectionchange"));
+      });
+
+      const toolbar = await screen.findByTestId("main-selection-ask-toolbar");
+      // Outside the desk's containment: its fixed offsets are viewport coordinates.
+      expect(toolbar.parentElement).toBe(document.body);
+      await waitFor(() => expect(toolbar.style.left).toBe(`${1000 - 160 - 8}px`));
+      expect(toolbar.style.top).toBe("260px");
+
+      await user.click(screen.getByTestId("ask-in-side-chat-button"));
+      expect(await screen.findByTestId("side-chat-new-panel")).toBeVisible();
+      expect(drafts()).toEqual([
+        expect.objectContaining({ text: "> The build failed on step three.\n\n" }),
+      ]);
+    } finally {
+      Range.prototype.getClientRects = rects;
+      viewport.mockRestore();
+      width.mockRestore();
+    }
+  });
+
   it("UT-087: Should open `/side <question>` through POST …/sides and show that side chat", async () => {
     mocks.openSessionSide.mockResolvedValue(deriveResult("sess-side-new"));
     renderWindow();
@@ -370,6 +424,27 @@ describe("Side chat opening", () => {
     expect(await screen.findByTestId("side-thread-stub")).toHaveAttribute(
       "data-session",
       "sess-side-new"
+    );
+  });
+
+  it("Should show a side chat just opened even when the list that names it fails to refresh", async () => {
+    mocks.openSessionSide.mockResolvedValue(deriveResult("sess-side-unlisted"));
+    renderWindow();
+    await sidesLoaded();
+    server.list = () => Promise.reject(new Error("offline"));
+
+    await act(async () => {
+      await chat.submitInterceptor.submit({
+        text: "/side what changed?",
+        attachmentCount: 0,
+        attachments: [],
+        attachmentBlocker: null,
+      });
+    });
+
+    expect(await screen.findByTestId("side-thread-stub")).toHaveAttribute(
+      "data-session",
+      "sess-side-unlisted"
     );
   });
 
@@ -778,7 +853,8 @@ describe("Side chat opening", () => {
   });
 
   // B-010: a question typed in the panel stays in the panel, editable, when the daemon refuses it.
-  it("Should keep a question refused in the panel in its draft, editable and focused", async () => {
+  // Focus after the refusal is the real composer's (session thread suite): this stub autofocuses.
+  it("Should keep a question refused in the panel in its draft and editable", async () => {
     mocks.openSessionSide.mockRejectedValue(
       refusal("Send a message first, then open a side chat.", "session_side_source_empty")
     );
@@ -795,7 +871,6 @@ describe("Side chat opening", () => {
     );
     await waitFor(() => expect(question).not.toHaveAttribute("readonly"));
     expect(question).toHaveValue("is this too early?");
-    expect(question).toHaveFocus();
     expect(chat.control?.open).toBe(true);
   });
 
@@ -1604,6 +1679,41 @@ describe("Side chat actions", () => {
     );
   });
 
+  // A side chat opened elsewhere while the delete ran is where the panel goes next.
+  it("Should move to a side chat listed while a delete ran instead of hiding", async () => {
+    const user = userEvent.setup();
+    const later = sideChatItemFixture({ id: "sess-later", name: "Opened elsewhere" });
+    let finishDelete: () => void = () => {};
+    mocks.deleteSessionSide.mockReturnValueOnce(
+      new Promise(resolve => {
+        finishDelete = () => {
+          server.sides = [later];
+          resolve({});
+        };
+      })
+    );
+    const { queryClient } = renderWindow({ sides: [sideChatIdleFixture] });
+    await waitFor(() => expect(chat.control?.count).toBe(1));
+    await showSide(sideChatIdleFixture.id);
+    await pickAction(user, "side-chat-delete");
+    await user.click(await screen.findByTestId("side-chat-delete-confirm"));
+    await waitFor(() => expect(mocks.deleteSessionSide).toHaveBeenCalledOnce());
+    server.sides = [sideChatIdleFixture, later];
+    await act(async () => {
+      await queryClient.invalidateQueries();
+    });
+    await waitFor(() => expect(chat.control?.count).toBe(2));
+
+    await act(async () => {
+      finishDelete();
+    });
+
+    await waitFor(() =>
+      expect(screen.getByTestId("side-thread-stub")).toHaveAttribute("data-session", later.id)
+    );
+    expect(chat.control?.open).toBe(true);
+  });
+
   it("Should list closed side chats and reopen one into the panel", async () => {
     const user = userEvent.setup();
     mocks.unarchiveSession.mockImplementation(async () => {
@@ -1634,6 +1744,33 @@ describe("Side chat actions", () => {
         sideChatArchivedFixture.id
       )
     );
+  });
+
+  it("Should show a failed closed list with Retry instead of an empty one, then reread it", async () => {
+    const user = userEvent.setup();
+    let failClosedRead = true;
+    mocks.fetchSessionSides.mockImplementation(
+      async (workspace: string, session: string, options: { archived?: boolean } = {}) => {
+        if (options.archived && failClosedRead) throw new Error("unavailable");
+        return answerSides(workspace, session, options);
+      }
+    );
+    renderWindow({ sides: [sideChatIdleFixture], closed: [sideChatArchivedFixture] });
+    await waitFor(() => expect(chat.control?.count).toBe(1));
+    await showSide(sideChatIdleFixture.id);
+
+    await user.click(screen.getByTestId("side-chat-closed-trigger"));
+    const popover = await screen.findByTestId("side-chat-closed-popover");
+    expect(await within(popover).findByRole("alert")).toHaveTextContent(
+      "Couldn't load side chats."
+    );
+    expect(within(popover).queryByText("No closed side chats yet.")).not.toBeInTheDocument();
+
+    failClosedRead = false;
+    await user.click(within(popover).getByRole("button", { name: "Retry" }));
+    expect(
+      await within(popover).findByTestId(`side-chat-closed-row-${sideChatArchivedFixture.id}`)
+    ).toBeInTheDocument();
   });
 
   it("Should let a viewer follow side chats without any action, draft or Send to main", async () => {
@@ -1723,6 +1860,71 @@ describe("Side chat subagent drill-in", () => {
     expect(screen.queryByTestId("side-subagent-open")).not.toBeInTheDocument();
   });
 
+  it("Should offer no control for a subagent the side chat's roster no longer lists", async () => {
+    mocks.fetchSessionSubagents.mockResolvedValue({ subagents: [], next_cursor: null });
+    const subagent = subagentFixture({ id: "sub-gone", child_session_id: "sess-child-gone" });
+    renderWindow({ sides: [sideChatIdleFixture] });
+    await waitFor(() => expect(chat.control?.count).toBe(1));
+    await showSide(sideChatIdleFixture.id);
+
+    act(() => chat.store.trigger.sideDrillInOpened({ sideId: sideChatIdleFixture.id, subagent }));
+
+    expect(await screen.findByTestId("side-subagent-drill-in")).toBeVisible();
+    await waitFor(() => expect(mocks.fetchSessionSubagents).toHaveBeenCalled());
+    await waitFor(() => expect(screen.queryByTestId("side-subagent-stop")).not.toBeInTheDocument());
+    expect(screen.queryByTestId("side-subagent-open")).not.toBeInTheDocument();
+    expect(screen.getByTestId("subagent-content-stub")).toHaveAttribute("data-decisions", "false");
+  });
+
+  it("Should keep Stop pending while a subagent stop runs, and report its failure", async () => {
+    const user = userEvent.setup();
+    let failStop: () => void = () => {};
+    mocks.cancelSubagent.mockReturnValueOnce(
+      new Promise((_resolve, reject) => {
+        failStop = () => reject(new Error("offline"));
+      })
+    );
+    const subagent = subagentFixture({ id: "sub-delegated", child_session_id: "sess-child-1" });
+    renderWindow({ sides: [sideChatIdleFixture] });
+    await waitFor(() => expect(chat.control?.count).toBe(1));
+    await showSide(sideChatIdleFixture.id);
+    act(() => chat.store.trigger.sideDrillInOpened({ sideId: sideChatIdleFixture.id, subagent }));
+    const stop = await screen.findByTestId("side-subagent-stop");
+
+    await user.click(stop);
+
+    await waitFor(() => expect(mocks.cancelSubagent).toHaveBeenCalledOnce());
+    expect(stop).toBeDisabled();
+    await act(async () => {
+      failStop();
+    });
+    await waitFor(() => expect(mocks.toastError).toHaveBeenCalledWith("Could not stop subagent"));
+    await waitFor(() => expect(screen.getByTestId("side-subagent-stop")).toBeEnabled());
+  });
+
+  it("Should keep a side chat reply unread while a reopened panel shows its drill-in", async () => {
+    const user = userEvent.setup();
+    const side = { ...sideChatIdleFixture, last_reply_revision: 1 };
+    const subagent = subagentFixture({ id: "sub-delegated", child_session_id: "sess-child-1" });
+    const { queryClient } = renderWindow({ sides: [side] });
+    await waitFor(() => expect(chat.control?.count).toBe(1));
+    await showSide(side.id);
+    act(() => chat.store.trigger.sideDrillInOpened({ sideId: side.id, subagent }));
+    act(() => chat.control?.onToggle());
+    server.sides = [{ ...side, last_reply_revision: 2 }];
+    await act(async () => {
+      await queryClient.invalidateQueries();
+    });
+    await waitFor(() => expect(chat.control?.unreadCount).toBe(1));
+
+    act(() => chat.control?.onToggle());
+
+    expect(await screen.findByTestId("side-subagent-drill-in")).toBeVisible();
+    expect(chat.control?.unreadCount).toBe(1);
+    await user.click(screen.getByTestId("side-subagent-back"));
+    await waitFor(() => expect(chat.control?.unreadCount).toBe(0));
+  });
+
   it("Should close the drill-in on Escape first, then hide the panel", async () => {
     const subagent = subagentFixture({ id: "sub-delegated", child_session_id: "sess-child-1" });
     renderWindow({ sides: [sideChatIdleFixture] });
@@ -1803,6 +2005,34 @@ describe("Side chat drawer store", () => {
         view: { kind: "draft", draftId: "draft-1" },
         drafts: [{ id: "draft-1", text: "a question", opening: null }],
       });
+    }
+  );
+
+  // The first empty list settles a pending panel to a new draft. It keeps the visibility the
+  // operator chose while the list loaded, so the window never shows both drawers.
+  it.each([
+    ["kept open", "side", true],
+    ["hidden", "none", false],
+    ["replaced by a subagent", "subagent", false],
+  ] as const)(
+    "Should settle a pending panel %s to a new draft without changing its visibility",
+    (label, kind, open) => {
+      const store = sessionWindowDrawerLogic.createStore();
+      store.trigger.sideShown({ view: { kind: "pending" } });
+      if (label === "hidden") store.trigger.sideHidden();
+      if (label === "replaced by a subagent") {
+        store.trigger.opened({
+          subagent: subagentFixture(),
+          workspaceId: WORKSPACE_ID,
+          trigger: null,
+        });
+      }
+
+      store.trigger.sidesListed({ ids: [], revisions: {}, draftId: "draft-1" });
+
+      const context = store.getSnapshot().context;
+      expect(sessionWindowDrawerKind(context)).toBe(kind);
+      expect(context.side).toMatchObject({ open, view: { kind: "draft", draftId: "draft-1" } });
     }
   );
 });

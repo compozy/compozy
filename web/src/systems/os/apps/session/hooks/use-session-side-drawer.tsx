@@ -170,6 +170,8 @@ export function useSessionSideDrawer({
     readOnly,
     renaming,
     closed: closedList.closed,
+    closedStatus: closedList.closedStatus,
+    onClosedRetry: closedList.refetchClosed,
     closedOpen,
     onClosedOpenChange: setClosedOpen,
     onSelectSide: id => chat.show({ kind: "side", id }),

@@ -42,11 +42,14 @@ export function SessionSideDrawer({
 }) {
   const drawer = useSessionSideDrawer({ chat, session, workspaceId, readOnly, openSession });
   const { currentSide, currentDraft, drillIn, header } = drawer;
+  const view = chat.panel.view;
+  // The selected side chat reads by its id, not its list row: a side chat just opened shows
+  // from its cached detail even while the list that will name it fails to refresh.
   const threadBody = useSideThreadBody({
     chat,
     parent: session,
     workspaceId,
-    sideId: currentSide?.id ?? null,
+    sideId: view?.kind === "side" ? view.id : null,
     readOnly,
   });
   const drill = drillIn
@@ -75,7 +78,6 @@ export function SessionSideDrawer({
         />
       );
     }
-    const view = chat.panel.view;
     if (view?.kind === "side") return <SessionSidePanelBody state={threadBody} />;
     // The restored default waits for the first list: loading, or Retry when it can't be read.
     if (view?.kind === "pending") {

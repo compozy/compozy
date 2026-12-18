@@ -29,8 +29,6 @@ interface AgentCommandInterceptorOptions {
 interface AgentCommandAdmission {
   messageId: string;
   idempotencyKey: string;
-  /** The command text this identity was minted for. */
-  command: string;
 }
 
 /** The identity key of one logical submission: its command name and verbatim arguments. */
@@ -55,8 +53,8 @@ function describeFailure(error: unknown): string {
   return "The agent command was refused.";
 }
 
-function newAdmission(command: string): AgentCommandAdmission {
-  return { messageId: createClientId(), idempotencyKey: createClientId(), command };
+function newAdmission(): AgentCommandAdmission {
+  return { messageId: createClientId(), idempotencyKey: createClientId() };
 }
 
 /**
@@ -67,14 +65,15 @@ function newAdmission(command: string): AgentCommandAdmission {
  * An uncertain attempt — one whose response never arrived — keeps its admission
  * identity: the operator's retry is the same logical submission, so the daemon
  * replays it instead of admitting a second turn. A genuinely new command text
- * takes a new identity.
+ * takes a new identity. Each unresolved command keeps its own identity, so the
+ * success of one never drops another's.
  */
 export function useAgentCommandInterceptor(
   options: AgentCommandInterceptorOptions
 ): SessionComposerSubmitInterceptor {
   const { workspaceId, sessionId, agentName } = options;
   const computerId = useCurrentComputerId(options.computerId);
-  const pendingAdmission = useRef<AgentCommandAdmission | null>(null);
+  const pendingAdmissions = useRef(new Map<string, AgentCommandAdmission>());
   const claims = useCallback((text: string) => parseAgentCommandMessage(text) !== null, []);
   const submit = useCallback(
     ({ text, attachmentCount }: { text: string; attachmentCount: number }) => {
@@ -90,10 +89,9 @@ export function useAgentCommandInterceptor(
         toast.error(attachmentsRefusedMessage());
         return false;
       }
-      const unresolved = pendingAdmission.current;
       const key = admissionKey(command);
-      const admission = unresolved && unresolved.command === key ? unresolved : newAdmission(key);
-      pendingAdmission.current = admission;
+      const admission = pendingAdmissions.current.get(key) ?? newAdmission();
+      pendingAdmissions.current.set(key, admission);
       return invokeSessionCommand(
         workspaceId,
         sessionId,
@@ -107,7 +105,7 @@ export function useAgentCommandInterceptor(
         computerId
       )
         .then(receipt => {
-          pendingAdmission.current = null;
+          pendingAdmissions.current.delete(key);
           toast.success(receiptMessage(receipt.advertised));
           return true;
         })

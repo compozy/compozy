@@ -248,19 +248,25 @@ export function SideChatComposer({
       data-composer-mode={mode}
       data-testid={`side-chat-composer-${mode}`}
     >
-      <SideComposerQueueStrip onRemove={onRemoveQueuedPrompt} prompts={queuedPrompts} />
+      <SideComposerQueueStrip
+        prompts={queuedPrompts}
+        {...(disabled ? {} : { onRemove: onRemoveQueuedPrompt })}
+      />
 
       {isSwitchingAgent ? (
         <SideAgentSwitchNotice
           effectiveAgent={effectiveAgent}
           agentSwitchRefusal={agentSwitchRefusal}
-          onCancelAgentSwitch={onCancelAgentSwitch}
+          {...(disabled ? {} : { onCancelAgentSwitch })}
         />
       ) : null}
 
       <InputGroup variant="composer">
         <div className="flex min-w-0 flex-col gap-2">
-          <SideComposerAttachmentsRail attachments={attachments} onRemove={onRemoveAttachment} />
+          <SideComposerAttachmentsRail
+            attachments={attachments}
+            {...(disabled ? {} : { onRemove: onRemoveAttachment })}
+          />
 
           <InputGroupTextarea
             aria-label={mode === "draft" ? "Side chat question" : "Side chat reply"}
@@ -299,6 +305,7 @@ export function SideChatComposer({
             action={
               <SideComposerTrailingAction
                 canSend={canSend}
+                disabled={disabled}
                 mode={mode}
                 onSend={onSend}
                 onStop={onStop}
@@ -310,7 +317,7 @@ export function SideChatComposer({
               <SideComposerSubagents
                 subagents={subagents}
                 onOpenSubagent={onOpenSubagent}
-                onStopSubagent={onStopSubagent}
+                {...(disabled ? {} : { onStopSubagent })}
               />
             ) : null}
 

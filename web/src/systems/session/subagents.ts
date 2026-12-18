@@ -13,4 +13,9 @@ export { SubagentRowTrail } from "./components/subagents/subagent-row-trail";
 export { useSessionSubagents } from "./hooks/use-session-subagents";
 export { subagentNavigationTarget, subagentRevealStore } from "./lib/subagent-navigation";
 export { SessionSubagentsProvider } from "./contexts/session-subagents-provider";
-export { isSubagentStoppable, subagentDisplay } from "./components/subagents/subagent-format";
+export {
+  isSubagentStoppable,
+  SUBAGENT_ROW_STOP_FAILED,
+  subagentDisplay,
+} from "./components/subagents/subagent-format";
+export { useSubagentStop } from "./components/subagents/use-subagent-stop";
