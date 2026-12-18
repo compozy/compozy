@@ -138,7 +138,10 @@ func TestFormatSnapshot(t *testing.T) {
 						`{"nodes":[{"nodeId":"1","role":{"value":"button"},"name":{"value":"Submit"},"backendDOMNodeId":42}]}`,
 					), result)
 				}
-				return json.Unmarshal([]byte(`{"nodes":[{"nodeId":"1","role":{"value":"main"},"backendDOMNodeId":11}]}`), result)
+				return json.Unmarshal(
+					[]byte(`{"nodes":[{"nodeId":"1","role":{"value":"main"},"backendDOMNodeId":11}]}`),
+					result,
+				)
 			},
 		}
 		source := &DriverSnapshotSource{
