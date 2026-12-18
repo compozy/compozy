@@ -1,3 +1,4 @@
+import { isMultipleLabelGrouping } from "../../lib/session-labels-model";
 import { Ban, ChevronDown, ChevronRight, TriangleAlert } from "@compozy/ui/icons";
 import { use } from "react";
 
@@ -8,6 +9,7 @@ import type { DataScope } from "@/systems/workspace";
 
 import { SessionListExcludedLabelGroupContext } from "../../contexts/session-list-excluded-label-group-context";
 import { SessionListGroupSelectionContext } from "../../contexts/session-list-group-selection-context-value";
+import { SessionListRowOccurrenceContext } from "../../contexts/session-list-row-occurrence-context-value";
 import type { ComputerSessionsSource } from "../../hooks/use-computer-sessions-sources";
 import type { SessionLifecycleActionHandlers } from "../../hooks/use-session-lifecycle-actions";
 import { usePublishSessionListGroupRows } from "../../hooks/use-session-list-group-rows";
@@ -18,13 +20,17 @@ import type { SessionListViewModel } from "../../hooks/use-session-list-view";
 import { useSessionListContextThreads } from "../../hooks/use-subagent-context-sessions";
 import { sourceCatalogKey, type SharedLabelFacet } from "../../lib/session-labels-model";
 import type { SessionLabelRef } from "../../lib/session-labels-types";
-import { sessionLabelFoldKey } from "../../lib/session-labels-view-state";
+import { sessionListLabelFold } from "../../lib/session-list-label-sections-helpers";
 import { SessionListComputerContext } from "../../lib/session-list-computer";
 import { computerWorkspaceBadgeIdentity } from "../../lib/session-list-computer-filter";
 import { sessionListGroupRank } from "../../lib/session-list-group-rows";
+import {
+  labelSectionOccurrenceKey,
+  sessionListOccurrenceSessions,
+  sessionListOccurrenceThreadOrder,
+} from "../../lib/session-list-label-occurrence";
 import { sessionListHasPriorityRows } from "../../lib/session-list-needs-you";
 import { SessionListBadgeContext } from "../../lib/session-list-row-badge";
-import { threadVisibleOrder } from "../../lib/session-list-threads";
 import { buildTogetherComputerMap } from "../../lib/session-list-together";
 import {
   formatTogetherBucketAriaLabel,
@@ -101,8 +107,7 @@ function SessionListTogetherLabelSection({
     sessionActions,
     testIdPrefix,
   } = props;
-  const foldKey = sessionLabelFoldKey("list", groupRef, bucket.foldBucketId);
-  const collapsed = view.labelView?.folds[foldKey] === true;
+  const { foldKey, collapsed } = sessionListLabelFold(view, groupRef, bucket.foldBucketId);
 
   const sectionView =
     failedSpecKeys.size > 0 && view.labelSources
@@ -157,10 +162,17 @@ function SessionListTogetherLabelSection({
   const { threads: selectionThreads } = useSessionListContextThreads(selectable, contextInput);
   const { threads } = useSessionListContextThreads(mergedSessions, contextInput);
   const groupSelection = use(SessionListGroupSelectionContext);
+  // A Multiple group shows a root in each of its labels: each copy selects on its own.
+  const occurrenceKey = labelSectionOccurrenceKey(
+    isMultipleLabelGrouping(groupRef, facet),
+    bucket.key
+  );
   usePublishSessionListGroupRows(groupSelection?.rows, `together-label:${bucket.key}`, {
     rank: sessionListGroupRank([sectionIndex]),
-    sessions: selectable,
-    visibleOrder: collapsed ? [] : threadVisibleOrder(selectionThreads, collapsedThreads),
+    sessions: sessionListOccurrenceSessions(selectable, occurrenceKey),
+    visibleOrder: collapsed
+      ? []
+      : sessionListOccurrenceThreadOrder(selectionThreads, collapsedThreads, occurrenceKey),
     pair: null,
   });
 
@@ -187,19 +199,21 @@ function SessionListTogetherLabelSection({
       <>
         <SessionListComputerContext value={computerMap}>
           <SessionListBadgeContext value={badgeOf}>
-            <SessionListThreadList
-              collapsedThreads={collapsedThreads}
-              currentSessionId={currentSessionId}
-              emptyMessage={null}
-              onSelectSession={onSelectSession}
-              onThreadBranchChange={onThreadBranchChange}
-              ownerOf={view.aggregate ? view.ownerOf : undefined}
-              selection={selection}
-              sessionActions={sessionActions}
-              subagentThreads={subagentThreads}
-              testIdPrefix={testIdPrefix}
-              threads={threads}
-            />
+            <SessionListRowOccurrenceContext value={occurrenceKey}>
+              <SessionListThreadList
+                collapsedThreads={collapsedThreads}
+                currentSessionId={currentSessionId}
+                emptyMessage={null}
+                onSelectSession={onSelectSession}
+                onThreadBranchChange={onThreadBranchChange}
+                ownerOf={view.aggregate ? view.ownerOf : undefined}
+                selection={selection}
+                sessionActions={sessionActions}
+                subagentThreads={subagentThreads}
+                testIdPrefix={testIdPrefix}
+                threads={threads}
+              />
+            </SessionListRowOccurrenceContext>
           </SessionListBadgeContext>
         </SessionListComputerContext>
         {denied.map(item => (
@@ -241,7 +255,7 @@ function SessionListTogetherLabelSection({
         type="button"
         aria-expanded={!collapsed}
         aria-label={ariaLabel}
-        onClick={() => view.toggleLabelFold?.(foldKey, false)}
+        onClick={() => view.toggleLabelFold?.(foldKey, view.foldAll === "collapsed")}
         className={cn(
           "flex min-h-7 w-full items-center gap-1.5 rounded-md px-2 text-left text-eyebrow font-medium text-fg-2",
           "hover:bg-hover focus-visible:shadow-focus-ring focus-visible:outline-none"
@@ -286,7 +300,7 @@ function shouldShowTogetherLabelEmpty(
 }
 
 /**
- * Together List grouped by a Single label group (`#78`, `_uiux.md` §E/H, UT-009):
+ * Together List grouped by a named label group (`#78`, `_uiux.md` §E/H, UT-009):
  * renders shared sections in local-first + remote-registry order, used archived buckets with
  * source identity, and one final `No {group}` section with exact summed totals, independent
  * per-section folds, and independent per-section pagination via `useSessionListTogetherFlatPages`.

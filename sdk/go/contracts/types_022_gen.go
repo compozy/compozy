@@ -205,19 +205,20 @@ type SessionsListParams struct {
 }
 
 type SessionsPromptParams struct {
-	ExtensionNotice   bool                           `json:"extension_notice,omitempty"`
-	WorkspaceID       string                         `json:"workspace_id"`
-	SessionID         string                         `json:"session_id"`
-	Message           string                         `json:"message"`
-	MessageID         string                         `json:"message_id"`
-	IdempotencyKey    string                         `json:"idempotency_key"`
-	Mode              PromptMode                     `json:"mode,omitempty"`
-	ExpectedTurnID    string                         `json:"expected_turn_id,omitempty"`
-	Runtime           *PromptRuntimeSelectionPayload `json:"runtime,omitempty"`
-	InvocationID      string                         `json:"invocation_id,omitempty"`
-	Wait              PromptWait                     `json:"wait,omitempty"`
-	RefuseIfStoppedBy []string                       `json:"refuse_if_stopped_by,omitempty"`
-	WhenBusy          PromptWhenBusy                 `json:"when_busy,omitempty"`
+	RequireSenderReservation bool                           `json:"require_sender_reservation,omitempty"`
+	ExtensionNotice          bool                           `json:"extension_notice,omitempty"`
+	WorkspaceID              string                         `json:"workspace_id"`
+	SessionID                string                         `json:"session_id"`
+	Message                  string                         `json:"message"`
+	MessageID                string                         `json:"message_id"`
+	IdempotencyKey           string                         `json:"idempotency_key"`
+	Mode                     PromptMode                     `json:"mode,omitempty"`
+	ExpectedTurnID           string                         `json:"expected_turn_id,omitempty"`
+	Runtime                  *PromptRuntimeSelectionPayload `json:"runtime,omitempty"`
+	InvocationID             string                         `json:"invocation_id,omitempty"`
+	Wait                     PromptWait                     `json:"wait,omitempty"`
+	RefuseIfStoppedBy        []string                       `json:"refuse_if_stopped_by,omitempty"`
+	WhenBusy                 PromptWhenBusy                 `json:"when_busy,omitempty"`
 }
 
 type SessionsUsageSummaryParams struct {

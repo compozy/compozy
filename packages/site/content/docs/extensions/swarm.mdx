@@ -188,7 +188,12 @@ compozy tool invoke ext__swarm__post --session <lead-id> --input '{"text":"@invo
 
 Status includes member activity, assignment counts, stalled state, outstanding
 and lost wakes, and kept working copies. The counts include earlier attempts,
-even after a member reports completion.
+even after a member reports completion. Retired members have no current activity.
+A group title omits an obsolete runtime suffix when it matches the member's original model and effort.
+
+`wakes.failed` counts admitted wakes whose turns failed. If a turn fails before the member reads
+the feed, Swarm sends the lead a notice with the feed number. Check the member's `rate_limit`
+for a provider limit on the latest turn. The notice includes the retry delay when the provider supplies one.
 
 A wake asks a participant to read the feed. Its message number points to the
 first unread entry from another author when Swarm reserves the wake. Several
@@ -203,10 +208,24 @@ means Swarm could not confirm delivery. A recipient in `woken` can still have
 a prompt waiting in the queue. Check the feed for a later report before
 sending a fresh mention.
 
+After a restart, Swarm can retry a reserved mention or report with its original key.
+The host restores the sender and hop count. It refuses a different extension instance, message, or stop policy.
+If the original request can still commit, Swarm waits for confirmation.
+If the host confirms there is no receipt for an interrupted session wake, Swarm marks the wake `lost`.
+Swarm releases the slot and notifies the lead. The message stays in the feed.
+When the lead resumes a paused swarm, its hop and rate limits apply to the notices it sends to members.
+If delivery stops, the host must recover that sender before it can retry the notice.
+An operator can resume delivery without a session reservation.
+After a restart, Swarm can also deliver an unsent system notice that has no session sender.
+
 Use the workspace and profile where the swarm started. Agents in that scope
 can also inspect a swarm they haven't joined by supplying `swarm_id`. Select a
-lead or member with `--session` to infer the ID. List returns the newest 50
-swarms by default. Pass `next_cursor` as `cursor` to continue. If an oversized
+lead or member with `--session` to infer the ID. List returns 50 swarms by default.
+Open swarms come first, then paused and finished swarms. Each group lists the newest first.
+Pass `next_cursor` as `cursor` with the same filters to continue.
+If the list rejects a cursor after an upgrade or a state change, restart without a cursor.
+
+If an oversized
 message returns `truncated: true`, supply its sequence number as `after` to
 continue reading the feed.
 
@@ -303,6 +322,24 @@ Finished history reports incomplete usage when participation dates or
 provider receipts are missing. Recovery retries incomplete samples and uses
 the receipts of turns that completed during the member's participation,
 before the swarm's finish time.
+
+## Recover after a Swarm upgrade
+
+Swarm upgrades each store to schema 17 the first time it opens that store for writing.
+A schema 16 binary cannot open the upgraded store. It does not reverse the migration.
+
+Before the upgrade, keep a schema 17 binary available for recovery.
+The [database backup commands](/docs/operations/database) omit Swarm data.
+To preserve a copy of the earlier state, follow these steps while the daemon is offline.
+
+1. Prevent automatic restarts until the copy is complete.
+2. Find each `$COMPOZY_HOME/extension-data/swarm@ws-<workspace-id>@pf-<profile-id>/` directory.
+3. Copy each directory into the same protected backup as the daemon databases. Preserve its name.
+4. Verify the copy includes `swarm.db`, any `swarm.db-wal` and `swarm.db-shm` files, and the `assets/` directory if present.
+
+If the upgrade fails after migration, open the current store with a binary that supports schema 17.
+This preserves later messages and pending wakes. The earlier backup lacks those writes.
+Before a daemon downgrade, also [check active session monitors](/docs/sessions/monitors#before-a-downgrade).
 
 ## Recover a read-only Swarm store
 

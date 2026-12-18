@@ -321,7 +321,7 @@ export function aggregateBoardColumnPaneSlots(input: {
       return;
     }
     const q = queries[index];
-    if (!q || !slot.enabled) return;
+    if (!q || (!slot.enabled && !slot.paused)) return;
     if (restartingKeys.has(slot.sk)) {
       isLoading = true;
       return;

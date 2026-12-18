@@ -1,3 +1,4 @@
+import { hasMultipleLabelSections } from "../../lib/session-list-label-occurrence";
 import { useSelector } from "@xstate/store-react";
 import { useState, type ReactNode } from "react";
 
@@ -275,6 +276,7 @@ function SessionListCore({
     selectionKey: view.selectionKey,
     shelf: view.shelf,
     grouped: grouped || isRemoteOrMulti,
+    labelGrouped: hasMultipleLabelSections(view),
     sessions: listed,
     visibleThreads: folders.visibleThreads,
     collapsedThreads,

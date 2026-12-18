@@ -10,6 +10,13 @@ import type { DataScope } from "@/systems/workspace";
 import type { ComputerSessionsSource } from "../../hooks/use-computer-sessions-sources";
 import type { SessionLabelSourcesModel } from "../../hooks/use-session-label-sources";
 import type { SessionLifecycleActionHandlers } from "../../hooks/use-session-lifecycle-actions";
+import {
+  statusLaneDropClassName,
+  statusLaneDropTarget,
+  useBoardStatusLaneLabelMoves,
+  useStatusLaneMoveFocus,
+  type BoardStatusLaneLabelMoves,
+} from "../../hooks/use-board-status-lane-label-moves";
 import { useSessionSidebarState } from "../../hooks/use-session-sidebar-state";
 import { useSessionsBoardStatusLabelLanes } from "../../hooks/use-sessions-board-status-label-lanes";
 import { useSessionsBoardStatusLane } from "../../hooks/use-together-board-columns";
@@ -20,6 +27,10 @@ import {
   formatStatusLaneSourceName,
   type BoardStatusLabelLane,
 } from "../../lib/session-board-status-label-lanes";
+import {
+  boardOccurrenceSectionKey,
+  withBoardSectionOccurrence,
+} from "../../lib/session-board-occurrence";
 import { sourceCatalogKey } from "../../lib/session-labels-model";
 import type { SessionLabelRef, SessionLabelViewState } from "../../lib/session-labels-types";
 import { sessionLabelFoldKey } from "../../lib/session-labels-view-state";
@@ -29,7 +40,7 @@ import {
   type SessionRowComputerInfo,
 } from "../../lib/session-list-computer";
 import type { SessionListSort } from "../../lib/session-list-preferences";
-import { sessionComputerOf, sessionRowKeyFor } from "../../lib/session-row-ref";
+import { sessionComputerOf, sessionOwnerKeyFor, sessionRowKeyFor } from "../../lib/session-row-ref";
 import type { SessionListFilters } from "../../types";
 import { SessionCatalogMetadataProvider } from "../session-catalog-metadata-provider";
 import {
@@ -46,6 +57,10 @@ import {
 import { SessionsBoardSelectAll } from "./sessions-board-select-all";
 import { SessionsBoardLanesSkeleton } from "./sessions-board-skeleton";
 import { SessionsBoardStatusLabelLaneNotices } from "./sessions-board-status-label-lane-notices";
+import {
+  StatusLaneDropHint,
+  StatusLaneMoveProvider,
+} from "./sessions-board-status-label-lane-moves";
 
 const EMPTY_FILTERS: SessionListFilters = {};
 
@@ -112,15 +127,14 @@ function computeStatusLaneShownIds({
     collapsedColumns[col.id] === true
       ? []
       : col.sessions.flatMap(session => {
-          const rowKey = sessionRowKeyFor(session);
           const cid = sessionComputerOf(session);
           if (
-            mergedComputerMap.get(rowKey)?.offline ||
+            mergedComputerMap.get(sessionOwnerKeyFor(session))?.offline ||
             (cid && isRemoteComputerId(cid) && writable?.has(cid) === false)
           ) {
             return [];
           }
-          return [rowKey];
+          return [sessionRowKeyFor(session)];
         })
   );
 }
@@ -184,6 +198,7 @@ function SessionsBoardStatusLabelLaneRow({
   actions,
   sourceNames,
   boardPartial,
+  moves,
 }: {
   lane: BoardStatusLabelLane;
   laneIndex: number;
@@ -205,6 +220,7 @@ function SessionsBoardStatusLabelLaneRow({
   actions?: SessionLifecycleActionHandlers;
   sourceNames: ReadonlyMap<string, string>;
   boardPartial: boolean;
+  moves: BoardStatusLaneLabelMoves;
 }) {
   const sidebar = useSessionSidebarState();
   const writable = use(SessionWritableComputersContext);
@@ -226,7 +242,12 @@ function SessionsBoardStatusLabelLaneRow({
   });
 
   const unavailableSpecs = new Set<string>([...failedSpecs, ...deniedSpecs]);
-  const activeColumns = columns ?? [];
+  const occurrenceKey = boardOccurrenceSectionKey(moves.multiple, "lane", bandComputerId, lane.key);
+  const activeColumns = (columns ?? []).map(col =>
+    occurrenceKey === null
+      ? col
+      : { ...col, sessions: withBoardSectionOccurrence(col.sessions, occurrenceKey) }
+  );
   const displayCount = boardStatusLaneEffectiveCount({
     lane,
     unavailableSpecKeys: unavailableSpecs,
@@ -245,13 +266,17 @@ function SessionsBoardStatusLabelLaneRow({
   });
   const deniedNames = [...deniedSpecs].map(sk => sourceNames.get(sk) ?? sk);
   const uncountedNames = [...unavailableSpecs].map(sk => sourceNames.get(sk) ?? sk);
+  const drop = statusLaneDropTarget(moves, lane.key);
+  const loading = activeColumns.some(column => column.loading || column.fetching);
+  const laneRef = useStatusLaneMoveFocus(moves, lane.key, loading);
 
   return (
     <section
+      {...drop.props}
       aria-label={lane.name}
-      className={SESSIONS_BOARD_LANE}
+      className={cn(SESSIONS_BOARD_LANE, statusLaneDropClassName(drop.hoverPlan))}
       data-collapsed={collapsed ? "true" : undefined}
-      data-label-lane-key={lane.key}
+      ref={laneRef}
       data-testid={testId}
     >
       <div className="group/board-select flex items-center gap-1">
@@ -290,6 +315,7 @@ function SessionsBoardStatusLabelLaneRow({
         </header>
       </div>
 
+      <StatusLaneDropHint hoverPlan={drop.hoverPlan} testId={testId} />
       {!collapsed ? (
         <>
           <StatusLabelLaneAlerts
@@ -300,22 +326,24 @@ function SessionsBoardStatusLabelLaneRow({
           />
           <SessionListComputerContext value={mergedComputerMap}>
             <SessionCatalogMetadataProvider sessions={allLaneSessions}>
-              <SessionsBoardColumnsRow
-                actions={actions}
-                collapsedColumns={collapsedColumns}
-                columns={activeColumns}
-                currentSessionId={currentSessionId}
-                layout="lane"
-                onColumnCollapsedChange={onColumnCollapsedChange}
-                onOpen={onOpen}
-                regionPrefix={lane.name}
-                selectionRow={{
-                  key: `label-lane:${bandComputerId ?? "all"}:${lane.key}`,
-                  rank: laneIndex,
-                }}
-                testIdPrefix={testId}
-                workspaceNameOf={workspaceNameOf}
-              />
+              <StatusLaneMoveProvider laneKey={lane.key} moves={moves}>
+                <SessionsBoardColumnsRow
+                  actions={actions}
+                  collapsedColumns={collapsedColumns}
+                  columns={activeColumns}
+                  currentSessionId={currentSessionId}
+                  layout="lane"
+                  onColumnCollapsedChange={onColumnCollapsedChange}
+                  onOpen={onOpen}
+                  regionPrefix={lane.name}
+                  selectionRow={{
+                    key: `label-lane:${bandComputerId ?? "all"}:${lane.key}`,
+                    rank: laneIndex,
+                  }}
+                  testIdPrefix={testId}
+                  workspaceNameOf={workspaceNameOf}
+                />
+              </StatusLaneMoveProvider>
             </SessionCatalogMetadataProvider>
           </SessionListComputerContext>
         </>
@@ -326,7 +354,7 @@ function SessionsBoardStatusLabelLaneRow({
 
 /**
  * Kanban Status label swimlanes (`_uiux.md` §F, `#238`): renders one horizontal swimlane per
- * authoritative bucket of the selected Single label group (active, used archived, `No {group}`),
+ * authoritative bucket of the selected label group (active, used archived, `No {group}`),
  * each holding the 5 runtime Status columns read through `useSessionsBoardStatusLane`.
  */
 export function SessionsBoardStatusLabelLanes({
@@ -369,10 +397,20 @@ export function SessionsBoardStatusLabelLanes({
     computerBySessionId: parentComputerMap,
     offline,
   });
+  const moves = useBoardStatusLaneLabelMoves({
+    groupRef: model.groupRef,
+    facet: model.facet,
+    lanes: model.lanes,
+    labelSources: model.laneLabelSources,
+    computerId,
+    bandComputerId,
+    writableComputers,
+    offline: offline || model.offline,
+  });
 
   if (!model.groupRef) return null;
 
-  const invalidation = labelSources.confirmedGroupInvalidation(model.groupRef, true);
+  const invalidation = labelSources.confirmedGroupInvalidation(model.groupRef);
   if (invalidation.invalid) {
     return (
       <div className="p-4">
@@ -444,6 +482,7 @@ export function SessionsBoardStatusLabelLanes({
             laneIndex={rankOffset + index}
             laneSources={model.laneSources}
             lens={lens}
+            moves={moves}
             onColumnCollapsedChange={onColumnCollapsedChange}
             onOpen={onOpen}
             onToggleFold={onToggleFold}

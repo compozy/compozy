@@ -36,6 +36,9 @@ WITH RECURSIVE budget_ancestry(id, instance_id, parent_session_id, lineage_kind,
 )
 SELECT queued.* FROM session_input_queue AS queued
 WHERE queued.session_id = sqlc.arg(session_id)
+  AND (queued.owner_kind IS NOT 'synthetic' OR queued.id NOT IN (
+    SELECT value FROM json_each(CAST(sqlc.arg(deferred_wake_ids) AS TEXT))
+  ))
   AND (queued.origin_class = 'human' OR NOT EXISTS (
     SELECT 1 FROM sessions AS target
     JOIN sessions AS root ON root.id = COALESCE(NULLIF(target.root_session_id, ''), target.id)
@@ -110,6 +113,9 @@ WITH RECURSIVE budget_ancestry(id, instance_id, parent_session_id, lineage_kind,
 )
 SELECT queued.* FROM session_input_queue AS queued
 WHERE queued.session_id = sqlc.arg(session_id)
+  AND (queued.owner_kind IS NOT 'synthetic' OR queued.id NOT IN (
+    SELECT value FROM json_each(CAST(sqlc.arg(deferred_wake_ids) AS TEXT))
+  ))
   AND (queued.origin_class = 'human' OR NOT EXISTS (
     SELECT 1 FROM sessions AS target
     JOIN sessions AS root ON root.id = COALESCE(NULLIF(target.root_session_id, ''), target.id)

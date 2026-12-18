@@ -27,14 +27,57 @@ The `always-on-unified` specification (`US-001`–`US-012`, `ADR-001`–`ADR-003
   - Reorders Heartbeat & Schedules editor (`ActiveDaysPicker`, `TimePicker`, `SchedulePicker`, `DateTimePicker`, Paired Daily Budget editor, `Preview read`, `triage_remediation` banner, `<HelpTip>`/`<Disclosure>` declutter), updates shared Automations form preserving `agent_instance` + timezone + responsibility fields across Trigger <-> Schedule switches, and adds everyday onboarding starters (`User` scope), 1:1 `AgentProfileHome`, and `AlwaysOnEmptyChat`.
   - Updates `docs/_memory/glossary.md`, `skills/compozy/references/{agent-definitions,native-tools,runtime-operations}.md`, `packages/site/content/docs/{agents/heartbeat,automations/schedules,cli/*}`, and QA scenarios `docs/qa/scenarios/{always-on-unified,MS-web-stays-on-placement,ET-web-session-list-pinned,MS-web-stays-on-reports,RT-always-on-daily-spend}.md`.
 
+## Session messaging and Swarm wakes — 2026-12-17
+
+- `compozy__session_prompt` preserves agent fallback inputs and groups replies by sender and consuming turn.
+  `compozy__session_inputs_list` shows the queued fallback. Replacement, cancellation and dispatch failure have distinct reply text.
+  Pending child inputs defer early-stop decisions and queued creator warnings until cancellation or dispatch.
+  An instance pause preserves the decision. Queue selection and claim skip the same blocked warnings for one dispatch attempt.
+  Other children can still notify the creator. The next selection checks each blocked warning again.
+  Cancellation preserves the original occurrence. A new child turn supersedes it. Successful Swarm completion reports suppress false warnings.
+  Optional session metadata preserves a deferred decision, its original restart binding and its alarm across restarts.
+  A command that fails during setup cannot change the warning's binding or trigger command replay.
+  The creator can resume independently. Admission, dismissal or new work retires the alarm.
+- `compozy__monitor_create` accepts `next-idle`. The native tool catalog includes the selector.
+  The private target scope stores each baseline in the existing JSON field. Current `idle` behavior remains available.
+  An active `next-idle` monitor requires a compatible reader. Before a downgrade, require a successful `compozy__monitor_cancel` for each registration.
+  A final status alone cannot confirm storage. The call preserves an existing final result.
+  Stop the daemon and verify zero object-encoded scopes across all profiles before installing an older reader.
+- Extension prompt delivery survives the caller's admission timeout. Swarm reconciles retries against the original key.
+  The Go and TypeScript SDKs expose optional `receipt_missing` and `reservation_retryable` flags on `sessions/prompt/status`.
+  The host checks for overlapping requests from the same extension instance, profile, and workspace scope. Only an identical request can reclaim an abandoned reservation before dispatch.
+  The host binds the request and extension instance to the original sender in the receipt.
+  A matching background retry retains the sender, reply target, and hop count. It cannot supply a sender ID.
+  The optional `require_sender_reservation` flag on `sessions/prompt` prevents a background retry from creating an unattributed admission.
+  Swarm uses this guard for interrupted session sends. A confirmed missing receipt releases the slot and triggers a lead notice.
+  A lead that resumes a held notice supplies the sender policy even when Swarm wrote the notice.
+  Recovery can deliver an unsent system pointer without coverage if no other session could have triggered it.
+  An unknown status alone cannot confirm that the host has no pending request.
+  `ext__swarm__status` adds optional `wakes.failed` and member `rate_limit`. Notices omit raw provider errors.
+  `ext__swarm__list` and panel history rank open swarms first. Versioned list cursors detect changes to workspace, filters and mutable state ranks.
+- Existing workspace and profile authorization, hook events, configuration, grants, HTTP and UDS shapes remain unchanged.
+  The daemon reuses the existing queue and reply watch tables.
+- Swarm migration 17 adds the nullable `rate_limit` column to `turn_spans` in each writable workspace and profile store.
+  Existing spans retain their values and have no inferred limit. Schema 16 readers cannot open an upgraded store.
+  Use a compatible Swarm binary to retain messages and pending wakes after the upgrade.
+  The database backup examples omit Swarm stores. The recovery guide identifies each workspace and profile directory, SQLite sidecars and assets.
+- Web renders the existing panel and reply payloads. Session tree folding remains unchanged.
+- Desktop navigation starts the browser client lock while workspace data loads. Speculative preloads skip the lock. Registration still requires a confirmed client ID.
+  This changes no daemon contract, workspace scope, or layout. See [desktop shell lifecycle](../qa/scenarios/ET-web-desktop-shell-lifecycle.md).
+  See the site guides for orchestration, monitors and Swarm, and the official native tool and Swarm references.
+  QA covers session message origin, replies, monitor wakes, spawn wakes and Swarm.
+
 ## Session labels — 2026-12-15
 
 The session-labels specification's impact table owns the design. Delivery adds the following
 cross-surface details.
 
 - HTTP and UDS share profile catalog and root assignment routes. The CLI, generated clients
-  and OpenAPI expose guarded revisions, thread paging and Single group buckets. Existing
-  session list calls retain their page unit and cursor fields.
+  and OpenAPI expose guarded revisions, thread paging and Single or Multiple group buckets.
+  On 2026-12-17, Q11 changed for Multiple groups. List sections, Kanban swimlanes and columns
+  count each root once per assigned value. Missing roots count only in the last bucket.
+  Thread totals and cursors still count each root once. Moves use the existing revision checks
+  to remove the source and add an unassigned target. The change needs no migration.
 - Label-aware lists sorted by last activity add optional `label_last_activity_at` to each
   ranked row or thread owner, including owners returned only as ancestors. SQLite and
   live sessions supply the exact timestamp used for the page cut. Web uses it to merge

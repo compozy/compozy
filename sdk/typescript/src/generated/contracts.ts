@@ -4958,6 +4958,8 @@ export type PromptAdmissionState =
   | "canceled";
 
 export interface SessionPromptStatusResult {
+  receipt_missing?: boolean;
+  reservation_retryable?: boolean;
   state: PromptAdmissionState;
   turn_id?: string;
   queue_entry_id?: string;
@@ -5407,6 +5409,7 @@ export type PromptWait = "turn" | "admission";
 export type PromptWhenBusy = "queue";
 
 export interface SessionsPromptParams {
+  require_sender_reservation?: boolean;
   extension_notice?: boolean;
   workspace_id: string;
   session_id: string;

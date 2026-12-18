@@ -22,6 +22,11 @@ export function useSessionListSelection(input: {
   selectionKey: string;
   shelf: SessionListShelf;
   grouped: boolean;
+  /**
+   * Label sections publish their rows like groups, so the selection follows section order and
+   * a Multiple group's copies. The list keeps its folder layout for bulk moves.
+   */
+  labelGrouped?: boolean;
   /** The flat list's sessions, visible threads, and folder layout. */
   sessions: readonly SessionPayload[];
   visibleThreads: readonly SessionThreadModel[];
@@ -34,11 +39,12 @@ export function useSessionListSelection(input: {
   const subagentRegistry = useStore(subagentSelectionRegistryLogic);
   const subagentActions = useSessionSubagentActions(subagentRegistry);
   const grouped = sessionListGroupedRows(useSelector(rows, snapshot => snapshot.context.groups));
+  const published = input.grouped || input.labelGrouped === true;
   const bulk = useSessionListBulkSelection({
     selectionKey: input.selectionKey,
     shelf: input.shelf,
-    sessions: input.grouped ? grouped.sessions : input.sessions,
-    visibleOrder: input.grouped
+    sessions: published ? grouped.sessions : input.sessions,
+    visibleOrder: published
       ? grouped.visibleOrder
       : threadVisibleOrder(input.visibleThreads, input.collapsedThreads),
     sessionActions: input.sessionActions,

@@ -167,3 +167,12 @@ for `oldest_queued_synthetic_age_ms` and the session correlation fields.
 
 Verification: covered by the owning session queue/promotion and spawn-wake regressions;
 execution is pending CI. Local tests and scenario labs are prohibited for this dispatch.
+
+## Preserve two messages from the same sender
+
+1. Keep B busy on a provider that cannot inject guidance.
+2. Send two watched messages from A to B. Omit `mode` and `supersede`.
+3. Verify both inputs survive. End the active turn and check the consuming turn for both message IDs.
+4. Repeat with a provider that rejects a pending injection after the second message arrives.
+5. Verify each message appears once. Repeat with `supersede: true` on the second message.
+6. Verify A receives a replacement reason for the first message. Other senders retain their messages.

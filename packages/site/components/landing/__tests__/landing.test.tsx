@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { useReducedMotionConfig } from "motion/react";
 import type { AnchorHTMLAttributes, ReactNode } from "react";
 import { hydrateRoot } from "react-dom/client";
 import { renderToString } from "react-dom/server";
@@ -8,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { DownloadHero } from "@/components/download/download-hero";
 import { AllDownloads } from "@/components/download/sections";
+import { ASSET } from "@/components/landing/assets";
 import {
   COMPARE_CHECKED_ON,
   COMPARE_COLUMNS,
@@ -25,6 +27,7 @@ import {
   FinalCta,
   Hero,
   Install,
+  SessionLabels,
 } from "@/components/landing";
 import { DESKTOP_TARGETS, type DesktopRelease } from "@/lib/release/desktop-downloads";
 import { siteConfig } from "@/lib/site-config";
@@ -115,7 +118,34 @@ function typedText(container: Element, text: string) {
   return reader.nextElementSibling?.textContent;
 }
 
+function MotionPreference() {
+  return <span>{useReducedMotionConfig() ? "reduced" : "standard"}</span>;
+}
+
 describe("Served motion", () => {
+  it("applies the visitor's motion preference to UI controls after hydration", async () => {
+    const page = (
+      <SiteMotionProvider>
+        <MotionPreference />
+      </SiteMotionProvider>
+    );
+    const container = served(page);
+    expect(container.textContent).toBe("standard");
+
+    const media = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const match = vi.spyOn(window, "matchMedia").mockReturnValue({ ...media, matches: true });
+    const onRecoverableError = vi.fn();
+    try {
+      const root = await act(async () => hydrateRoot(container, page, { onRecoverableError }));
+      const preference = container.textContent;
+      act(() => root.unmount());
+      expect(onRecoverableError).not.toHaveBeenCalled();
+      expect(preference).toBe("reduced");
+    } finally {
+      match.mockRestore();
+    }
+  });
+
   it("serves the hero visible: only decorative, textless frames start hidden", () => {
     const hero = served(<Hero />);
     const hidden = Array.from(hero.querySelectorAll("[style]")).filter(el =>
@@ -215,6 +245,32 @@ describe("Comparison", () => {
     for (const [name, href] of Object.entries(COMPARE_SOURCES)) {
       expect(screen.getByRole("link", { name }).getAttribute("href")).toBe(href);
     }
+  });
+});
+
+describe("Session labels", () => {
+  it("starts on Kanban and shows only the captures for the selected example", () => {
+    render(<SessionLabels />);
+
+    const captures = () =>
+      within(screen.getByRole("tabpanel"))
+        .getAllByRole("img")
+        .map(image => image.getAttribute("src"));
+
+    expect(screen.getByRole("tab", { selected: true }).textContent).toBe("Kanban");
+    expect(screen.getByRole("tabpanel").tabIndex).toBe(-1);
+    expect(screen.getByRole("region", { name: "Kanban by priority" }).tabIndex).toBe(0);
+    expect(captures()).toEqual([ASSET.labelsBoard]);
+
+    fireEvent.click(screen.getByRole("tab", { name: "List" }));
+    expect(screen.getByRole("tabpanel").tabIndex).toBe(0);
+    expect(captures()).toEqual([ASSET.labelsList, ASSET.labelsPicker]);
+
+    fireEvent.click(screen.getByRole("tab", { name: "Filter" }));
+    expect(captures()).toEqual([ASSET.labelsFilter]);
+
+    fireEvent.click(screen.getByRole("tab", { name: "Kanban" }));
+    expect(captures()).toEqual([ASSET.labelsBoard]);
   });
 });
 

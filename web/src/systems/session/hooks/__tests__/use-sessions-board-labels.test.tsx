@@ -1,9 +1,9 @@
-// Suite: Kanban board label gating, multi-profile/peer Status + Later/Archive reads, sort, Hide children split, and Single-group Status swimlanes
+// Suite: Kanban board label gating, multi-profile/peer Status + Later/Archive reads, sort, Hide children split, and label swimlanes
 // Invariant: Kanban Status + Later/Archive never fall back to unfiltered reads or cached ordinary cards when
 //            catalogs are loading/failed/denied/impossible; multi-profile local and isolated remote peers
 //            read per-profile without all_profiles or local-lens leakage; sort propagates on labelReadContext;
-//            Hide children suspends in Label Columns and restores in Status; Single-group Status swimlanes
-//            stay mutually exclusive with conventional grouping and reject Multiple groups.
+//            Hide children suspends in Label Columns and restores in Status; label swimlanes
+//            stay mutually exclusive with conventional grouping for both label modes.
 // Owning layer: hooks & lib (systems/session/hooks, systems/session/lib)
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
@@ -822,7 +822,7 @@ describe("Kanban board label gating, multi-profile/peer reads, sort, Hide childr
     qc.clear();
   });
 
-  it("Should propagate effective board sort on labelReadContext, suspend Hide children only in Label Columns, and enforce Single-only Status swimlane mutual exclusion", async () => {
+  it("Should propagate effective board sort on labelReadContext, suspend Hide children only in Label Columns, and suspend conventional grouping for both label modes", async () => {
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     setProfileView({ kind: "profile", profile: "default" });
 
@@ -871,7 +871,6 @@ describe("Kanban board label gating, multi-profile/peer reads, sort, Hide childr
       profileId: "default",
       id: "local-grp-area",
       fallbackName: "Area",
-      // Omit fallbackGroupMode intentionally to prove catalog facet mode check still rejects Multiple!
     };
 
     const { result, rerender } = renderHook(
@@ -972,14 +971,17 @@ describe("Kanban board label gating, multi-profile/peer reads, sort, Hide childr
     expect(result.current.labelReadContext?.baseFilters.children).toBe("exclude");
     expect(result.current.labelReadContext?.baseFilters.sort).toBe("name");
 
-    // 6. Multiple group (`Area`, even without fallbackGroupMode) is rejected for Status swimlanes: Project grouping stays active.
+    // 6. A saved Multiple group without a cached mode still overrides Project grouping.
     rerender({
       hideChildren: true,
       sort: "name",
       groupBy: "project",
       labelView: { ...DEFAULT_SESSION_LABEL_VIEW_STATE, groupBy: areaMultipleRef },
     });
-    expect(result.current.groupBy).toBe("project");
+    expect(result.current.groupBy).toBe("none");
+    expect(result.current.columns).toEqual([]);
+    expect(result.current.lanes).toBeNull();
+    expect(result.current.labelReadContext?.baseFilters.sort).toBe("name");
     expect(result.current.labelReadContext?.baseFilters.children).toBe("exclude");
 
     qc.clear();

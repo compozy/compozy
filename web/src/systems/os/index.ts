@@ -44,6 +44,7 @@ export type {
   OpenInEditorParams,
   OpenInEditorResult,
 } from "./lib/desktop-shell-bridge";
+export { preloadWindowManagerClientId } from "./lib/window-manager-client-identity";
 export { useWindowManagerDocumentClientId } from "./hooks/use-window-manager-document-client-id";
 
 // Bindings and aliases: one daemon-owned settings section, mutated through one

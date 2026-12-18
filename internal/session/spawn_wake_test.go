@@ -6,9 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -207,6 +209,47 @@ func TestManagerDispatchSpawnWake(t *testing.T) {
 			}
 		})
 	}
+	t.Run("Should deliver one shutdown wake after the worker resumes", func(t *testing.T) {
+		t.Parallel()
+		notifier := &recordingSpawnWakeNotifier{}
+		h := newHarness(t, WithSpawnWakeNotifier(notifier))
+		cleanupTestManager(t, h.manager)
+		parent := createSession(t, h)
+		t.Cleanup(func() { reportSessionStop(t, h, parent.ID) })
+		ctx := t.Context()
+		child, err := h.manager.Spawn(ctx, &SpawnOpts{
+			ParentSessionID: parent.ID, AgentName: "coder", TTL: time.Hour, NotifyCreator: true,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { reportSessionStop(t, h, child.ID) })
+		if err := h.manager.StopWithCause(ctx, child.ID, CauseShutdown, "daemon restart"); err != nil {
+			t.Fatal(err)
+		}
+		stopped, err := h.manager.Status(ctx, child.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		key, err := h.manager.spawnShutdownWakeID(ctx, child.ID)
+		if err != nil || key == "" {
+			t.Fatalf("shutdown key = %q, %v", key, err)
+		}
+		resumed, err := h.manager.Resume(ctx, child.ID)
+		if err != nil || resumed.Info().State != StateActive {
+			t.Fatalf("worker did not resume: %v", err)
+		}
+		for range 2 {
+			if err := h.manager.recoverSpawnShutdownWakes(ctx, []*Info{stopped}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		parents, wakes := notifier.calls()
+		if len(wakes) != 1 || parents[0] != parent.ID || wakes[0].WakeEventID != key ||
+			wakes[0].Reason != SpawnWakeReasonStopped {
+			t.Fatalf("shutdown wakes = %+v, want one for %q", wakes, key)
+		}
+	})
 	// Invariant: a shutdown wake is deferred and derived after manager replacement with a durable
 	// identity; boot never revives a deliberately stopped parent. Owner: spawn wake recovery.
 	for _, tc := range []struct {
@@ -1450,6 +1493,20 @@ func (s *flakyEarlyStopAttentionStore) calls() int {
 	return s.count
 }
 
+type earlyStopQueueStore struct {
+	*globaldb.GlobalDB
+	unavailable atomic.Bool
+}
+
+func (s *earlyStopQueueStore) SessionInputQueueSummary(
+	ctx context.Context, sessionID string,
+) (store.SessionInputQueueSummary, error) {
+	if s.unavailable.Load() {
+		return store.SessionInputQueueSummary{}, errors.New("queue unavailable")
+	}
+	return s.GlobalDB.SessionInputQueueSummary(ctx, sessionID)
+}
+
 func earlyStopWorkSources(open WorkSignalKind) []WorkSignalSource {
 	sources := make([]WorkSignalSource, 0, len(WorkSignalKindValues()))
 	for _, name := range WorkSignalKindValues() {
@@ -1464,7 +1521,11 @@ func earlyStopWorkSources(open WorkSignalKind) []WorkSignalSource {
 					return nil, nil
 				}
 				now := time.Now().UTC()
-				return []WorkSignal{{Kind: kind, Since: now, ValidUntil: now.Add(time.Hour), Ref: "open-work"}}, nil
+				signal := WorkSignal{Kind: kind, Since: now, ValidUntil: now.Add(time.Hour), Ref: "open-work"}
+				if kind == WorkSignalHeldInput {
+					signal.AttentionReason = "Input held by paused instance"
+				}
+				return []WorkSignal{signal}, nil
 			}),
 		})
 	}
@@ -1480,11 +1541,16 @@ func TestManagerEarlyStopSupervision(t *testing.T) {
 
 	newEarlyStopHarness := func(
 		t *testing.T, open WorkSignalKind, withParent bool, pullRequests *earlyStopPullRequests,
+		overrides ...func(*globaldb.GlobalDB) store.SessionInputQueueStore,
 	) (*harness, *globaldb.GlobalDB, *recordingSpawnWakeNotifier, *Session, *Session) {
 		t.Helper()
 		db := openManagerInputQueueStore(t)
+		var queue store.SessionInputQueueStore = db
+		if len(overrides) > 0 {
+			queue = overrides[0](db)
+		}
 		notifier := &recordingSpawnWakeNotifier{}
-		h := newHarness(t, WithSessionInputQueueStore(db), WithSessionCatalog(db), WithSpawnWakeNotifier(notifier))
+		h := newHarness(t, WithSessionInputQueueStore(queue), WithSessionCatalog(db), WithSpawnWakeNotifier(notifier))
 		registerManagerInputQueueWorkspace(t, db, h)
 		cleanupTestManager(t, h.manager)
 		h.manager.SetWorkSignalSources(earlyStopWorkSources(open)...)
@@ -1610,6 +1676,583 @@ func TestManagerEarlyStopSupervision(t *testing.T) {
 					entry, err := h.manager.inputQueue.Get(t.Context(), parent.ID, id)
 					return err == nil && entry.Status == want
 				})
+			}
+		})
+	}
+
+	t.Run("Should exclude only the consumed batch while sent receipts are pending", func(t *testing.T) {
+		t.Parallel()
+		failReceipts := func(db *globaldb.GlobalDB) store.SessionInputQueueStore {
+			return &queueSentFailureStore{GlobalDB: db}
+		}
+		h, db, notifier, parent, child := newEarlyStopHarness(t, "", true, nil, failReceipts)
+		origin, err := encodePromptOrigin(&acp.PromptOriginMeta{
+			Kind: acp.PromptOriginKindSession, SessionID: parent.ID, WorkspaceID: h.workspaceID, Hop: 1,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, id := range []string{"head", "follower"} {
+			if _, _, err := db.EnqueueSessionInput(t.Context(), store.SessionInputQueueInsert{
+				ID: id, SessionID: child.ID,
+				Origin: origin, Text: id, QueueCap: 8, Now: h.manager.now(),
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		h.driver.promptHook = func(_ *fakeProcess, req acp.PromptRequest) (<-chan acp.AgentEvent, error) {
+			out := make(chan acp.AgentEvent, 1)
+			out <- acp.AgentEvent{Type: acp.EventTypeDone, TurnID: req.TurnID, PromptStopReason: acp.PromptStopReasonEndTurn}
+			close(out)
+			return out, nil
+		}
+		h.manager.startNextQueuedInputPrompt(child.ID)
+		waitForCondition(t, "unanswered batch alarm", func() bool {
+			_, wakes := notifier.calls()
+			return len(wakes) > 0
+		})
+		if err := h.manager.WaitForPromptDrains(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if summary, err := db.SessionInputQueueSummary(
+			t.Context(),
+			child.ID,
+		); err != nil ||
+			summary.PendingLeased != 2 {
+			t.Fatalf("expected two delayed receipts, got %+v, %v", summary, err)
+		}
+		if _, wakes := notifier.calls(); len(wakes) != 1 || !wakes[0].EndedEarly || len(managerPromptCalls(h)) != 1 {
+			t.Fatalf("expected one alarm for one turn, got %+v", wakes)
+		}
+		ctx, now := t.Context(), h.manager.now()
+		steer, err := db.StageSessionSteer(ctx, store.SessionInputQueueInsert{
+			ID: "unconfirmed", SessionID: child.ID, TargetTurnID: child.Info().EndedEarlyTurnID,
+			Origin: origin, Text: "later approval", QueueCap: 8, Now: now,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, ok, err := db.ReserveSessionSteer(ctx, child.ID, steer.ID, now); err != nil || !ok {
+			t.Fatalf("reserve unconsumed steer = %v, %v", ok, err)
+		}
+		if err := h.manager.checkEarlyStopQueue(ctx, child.ID); !errors.Is(err, errSpawnWakeStale) {
+			t.Fatalf("unconsumed lease did not block an alarm: %v", err)
+		}
+		if _, err := db.ResolveSessionSteer(
+			ctx,
+			child.ID,
+			steer.ID,
+			store.SteerDeliveryPendingInjection,
+			now,
+		); err != nil {
+			t.Fatal(err)
+		}
+		if err := h.manager.checkEarlyStopQueue(ctx, child.ID); !errors.Is(err, errSpawnWakeStale) {
+			t.Fatalf("unconfirmed injection did not block an alarm: %v", err)
+		}
+	})
+
+	t.Run("Should retry failed writes of an unchanged early-stop decision and its removal", func(t *testing.T) {
+		t.Parallel()
+		queue := &earlyStopQueueStore{}
+		override := func(db *globaldb.GlobalDB) store.SessionInputQueueStore {
+			queue.GlobalDB = db
+			return queue
+		}
+		h, _, _, _, child := newEarlyStopHarness(t, "", true, nil, override)
+		queue.unavailable.Store(true)
+		ctx := t.Context()
+		path := child.MetaPath()
+		blocked := t.TempDir()
+		for _, turn := range []string{"unanswered", ""} {
+			before := readMeta(t, path).EarlyStopRetry
+			child.supervisionInspectMu.Lock()
+			child.mu.Lock()
+			child.metaPath = blocked
+			child.mu.Unlock()
+			h.manager.updateEarlyStopRetry(ctx, child, turn)
+			child.mu.Lock()
+			child.metaPath = path
+			child.mu.Unlock()
+			child.supervisionInspectMu.Unlock()
+			if got := readMeta(t, path).EarlyStopRetry; got != before || got.TurnID == turn {
+				t.Fatalf("failed write changed durable retry from %+v to %+v", before, got)
+			}
+			if err := h.manager.Supervise(ctx, h.manager.now()); err != nil {
+				t.Fatal(err)
+			}
+			child.mu.RLock()
+			dirty := child.earlyStopRetryDirty
+			child.mu.RUnlock()
+			if got := readMeta(t, path).EarlyStopRetry; got.TurnID != turn || dirty {
+				t.Fatalf("retry after supervision = %+v, dirty = %t, want saved turn %q", got, dirty, turn)
+			}
+		}
+	})
+
+	for _, outcome := range []string{
+		"recovery", "settled monitor", "restart", "restart with monitor", "queued input", "new turn",
+		"restart after clear", "restart with required parent", "restart twice",
+		"async answer", "restart after async answer", "restart then dismiss", "failed setup",
+		"restart after failed maintenance", "restart after failed agent command",
+	} {
+		t.Run("Should recheck an unanswered settlement after queue failure and "+outcome, func(t *testing.T) {
+			t.Parallel()
+			queue := &earlyStopQueueStore{}
+			override := func(db *globaldb.GlobalDB) store.SessionInputQueueStore {
+				queue.GlobalDB = db
+				return queue
+			}
+			h, db, notifier, parent, child := newEarlyStopHarness(t, "", true, nil, override)
+			restart := strings.HasPrefix(outcome, "restart")
+			if restart {
+				promptChild(t, h, parent)
+			}
+			if outcome == "restart with required parent" {
+				if err := h.manager.Stop(t.Context(), child.ID); err != nil {
+					t.Fatal(err)
+				}
+				worker, err := h.manager.Spawn(t.Context(), &SpawnOpts{
+					ParentSessionID: parent.ID, AgentName: "coder", TTL: time.Hour, AutoStopOnParent: true,
+					NotifyCreatorSet: true, NotifyCreator: false,
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() { reportSessionStop(t, h, worker.ID) })
+				child = worker
+			}
+			if outcome == "restart after clear" {
+				cleared, err := h.manager.ClearConversation(t.Context(), child.ID)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := waitForSessionStartRun(t.Context(), h.manager.sessionStartRun(cleared.ID)); err != nil {
+					t.Fatal(err)
+				}
+				if cleared.Info().TranscriptEpoch == 0 {
+					t.Fatal("clear did not advance the transcript epoch")
+				}
+				child = cleared
+			}
+			h.driver.promptHook = func(_ *fakeProcess, req acp.PromptRequest) (<-chan acp.AgentEvent, error) {
+				queue.unavailable.Store(true)
+				out := make(chan acp.AgentEvent, 1)
+				out <- acp.AgentEvent{Type: acp.EventTypeDone, TurnID: req.TurnID,
+					PromptStopReason: acp.PromptStopReasonEndTurn}
+				close(out)
+				return out, nil
+			}
+			promptChild(t, h, child)
+			dispatched := child.Meta().RestartBoundary
+			if dispatched == nil || dispatched.TurnID == "" {
+				t.Fatal("missing dispatch checkpoint")
+			}
+			turnID := dispatched.TurnID
+			if strings.HasSuffix(outcome, "async answer") {
+				events := make(chan acp.AgentEvent, 1)
+				starter := &resumeFakeStarter{events: events}
+				if err := h.manager.handleAsyncClarifyResume(t.Context(), child.ID, starter, "Proceed"); err != nil {
+					t.Fatal(err)
+				}
+				turnID = child.CurrentTurnID()
+				prior := child.Meta().EarlyStopRetry
+				events <- acp.AgentEvent{
+					Type: acp.EventTypeDone, SessionID: child.ID, TurnID: turnID, Timestamp: h.manager.now(),
+					StopReason: string(acp.PromptStopReasonEndTurn), PromptStopReason: acp.PromptStopReasonEndTurn,
+				}
+				starter.closeEvents()
+				drain, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+				defer cancel()
+				if err := h.manager.WaitForPromptDrains(drain); err != nil {
+					t.Fatal(err)
+				}
+				if turnID == "" || turnID == dispatched.TurnID || prior.TurnID != "" {
+					t.Fatalf("async turn %q retained the previous decision: %+v", turnID, prior)
+				}
+			}
+			supervise := func() {
+				t.Helper()
+				if err := h.manager.Supervise(t.Context(), h.manager.now()); err != nil {
+					t.Fatal(err)
+				}
+			}
+			supervise()
+			if _, wakes := notifier.calls(); len(wakes) != 0 || child.Info().EndedEarlyTurnID != "" {
+				t.Fatalf("premature alarm: %+v", wakes)
+			}
+			settled := child.Info()
+			if settled.LastSettledRevision == 0 {
+				t.Fatal("missing settled revision")
+			}
+			meta, err := h.manager.readMetaWithContext(t.Context(), child.ID)
+			if err != nil || meta.RestartBoundary == nil || meta.RestartBoundary.TurnID != dispatched.TurnID ||
+				meta.EarlyStopRetry.TurnID != turnID || meta.EarlyStopRetry.CreatorID != parent.ID {
+				t.Fatalf(
+					"dispatch = %+v, deferred classification = %+v, %v",
+					meta.RestartBoundary,
+					meta.EarlyStopRetry,
+					err,
+				)
+			}
+			queue.unavailable.Store(false)
+			restartManager := func(ids ...string) {
+				t.Helper()
+				calls := len(managerPromptCalls(h))
+				for _, id := range ids {
+					if err := h.manager.StopWithCause(t.Context(), id, CauseShutdown, "restart"); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if err := h.manager.Shutdown(t.Context()); err != nil {
+					t.Fatal(err)
+				}
+				h.driver.promptHook = nil
+				h.manager = newManagerWithHarness(t, h, WithSessionCatalog(db),
+					WithSessionInputQueueStore(queue), WithSpawnWakeNotifier(notifier))
+				cleanupTestManager(t, h.manager)
+				h.manager.SetWorkSignalSources(earlyStopWorkSources("")...)
+				if err := h.manager.ResumeInterruptedSessions(t.Context()); err != nil {
+					t.Fatal(err)
+				}
+				resumed, ok := h.manager.Get(child.ID)
+				_, creatorActive := h.manager.Get(parent.ID)
+				required := outcome == "restart with required parent"
+				if !ok || creatorActive != required || len(managerPromptCalls(h)) != calls {
+					t.Fatalf("child active = %t, creator active = %t, required = %t, prompt replay = %t",
+						ok, creatorActive, required, len(managerPromptCalls(h)) != calls)
+				}
+				child = resumed
+				if got := child.Info().TranscriptEpoch; got != settled.TranscriptEpoch {
+					t.Fatalf("restored transcript epoch = %d, want %d", got, settled.TranscriptEpoch)
+				}
+			}
+			if outcome == "failed setup" || strings.HasPrefix(outcome, "restart after failed") {
+				calls := len(managerPromptCalls(h))
+				recorder := child.recorderHandle()
+				readErr := errors.New("cannot open prompt delivery")
+				child.setRecorder(&promptDeliveryQueryRecorder{EventRecorder: recorder, maxReadError: readErr})
+				var delivery PromptDelivery
+				var setupErr error
+				switch outcome {
+				case "restart after failed maintenance":
+					delivery = PromptDeliveryMaintenance
+					_, setupErr = h.manager.PromptWithOpts(t.Context(), child.ID, PromptOpts{
+						Delivery: delivery, Message: "/compact",
+					})
+				case "restart after failed agent command":
+					delivery = PromptDeliveryAgentCommand
+					child.replaceAdvertisedCommands([]store.SessionAdvertisedCommand{{Name: "deploy"}}, h.manager.now())
+					_, setupErr = h.manager.RequestAgentCommand(t.Context(), child.ID, AgentCommandRequest{
+						Name: "deploy", Caller: PromptCaller{Kind: "human", ID: "operator", Source: "http"},
+					})
+				default:
+					_, setupErr = h.manager.Prompt(t.Context(), child.ID, "replacement")
+				}
+				child.setRecorder(recorder)
+				if !errors.Is(setupErr, readErr) || len(managerPromptCalls(h)) != calls {
+					t.Fatalf("expected delivery setup failure before provider dispatch, got %v", setupErr)
+				}
+				attempt := readMeta(t, child.MetaPath())
+				if attempt.RestartBoundary == nil || attempt.RestartBoundary.TurnID == dispatched.TurnID ||
+					attempt.RestartBoundary.Delivery != string(delivery) ||
+					!reflect.DeepEqual(attempt.EarlyStopRetry, meta.EarlyStopRetry) ||
+					!reflect.DeepEqual(attempt.EarlyStopRetry.Boundary, dispatched) {
+					t.Fatalf("replacement changed the pending warning: %+v", attempt.EarlyStopRetry)
+				}
+				dispatched = attempt.RestartBoundary
+			}
+			if restart {
+				restartManager(child.ID, parent.ID)
+			}
+			want := 0
+			switch outcome {
+			case "settled monitor", "restart with monitor":
+				h.manager.ConfigureSpawnWakeCoverage(func(creator string, info *Info, badge Badge) bool {
+					return creator == parent.ID && info.ID == settled.ID && badge == BadgeDone &&
+						info.TranscriptEpoch == settled.TranscriptEpoch &&
+						info.LastSettledRevision == settled.LastSettledRevision
+				})
+			case "recovery", "restart", "async answer", "restart after async answer",
+				"restart after clear", "restart with required parent", "restart twice", "failed setup",
+				"restart after failed maintenance", "restart after failed agent command":
+				want = 1
+			case "queued input":
+				if _, _, err := db.EnqueueSessionInput(t.Context(), store.SessionInputQueueInsert{
+					ID: "later", SessionID: child.ID, Text: "more work", QueueCap: 8, Now: h.manager.now(),
+				}); err != nil {
+					t.Fatal(err)
+				}
+				supervise()
+				if _, wakes := notifier.calls(); len(wakes) != 0 || child.Info().EndedEarlyTurnID != "" ||
+					readMeta(t, child.MetaPath()).EarlyStopRetry.TurnID != turnID {
+					t.Fatalf("pending input changed the deferred settlement: %+v", wakes)
+				}
+				h.manager.SetWorkSignalSources(earlyStopWorkSources(WorkSignalHeldInput)...)
+				supervise()
+				supervise()
+				if _, wakes := notifier.calls(); len(wakes) != 0 || child.Info().EndedEarlyTurnID != "" ||
+					readMeta(t, child.MetaPath()).EarlyStopRetry.TurnID != turnID {
+					t.Fatalf("held input changed the deferred settlement: %+v", wakes)
+				}
+				if _, err := h.manager.CancelQueuedPrompt(t.Context(), child.ID, "later"); err != nil {
+					t.Fatal(err)
+				}
+				h.manager.SetWorkSignalSources(earlyStopWorkSources("")...)
+				want = 1
+			case "new turn":
+				h.driver.promptHook = func(_ *fakeProcess, req acp.PromptRequest) (<-chan acp.AgentEvent, error) {
+					out := make(chan acp.AgentEvent, 1)
+					out <- acp.AgentEvent{Type: acp.EventTypeDone, TurnID: req.TurnID,
+						PromptStopReason: acp.PromptStopReasonCancelled}
+					close(out)
+					return out, nil
+				}
+				promptChild(t, h, child)
+			}
+			if restart && outcome != "restart with required parent" {
+				supervise()
+				if outcome == "restart then dismiss" {
+					if child.Info().EndedEarlyTurnID != turnID {
+						t.Fatal("missing alarm before dismissal")
+					}
+					if _, err := h.manager.MarkAttentionSeen(t.Context(), child.ID); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if outcome == "restart twice" {
+					if got := child.Info().EndedEarlyTurnID; got != turnID {
+						t.Fatalf("mark before second restart = %q, want %q", got, turnID)
+					}
+					retry := readMeta(t, child.MetaPath()).EarlyStopRetry
+					if !retry.AlarmPending || retry.TurnID != turnID || retry.CreatorID != parent.ID {
+						t.Fatalf("missing durable warning before second restart: %+v", retry)
+					}
+					restartManager(child.ID)
+					supervise()
+				}
+				if _, wakes := notifier.calls(); len(wakes) != 0 {
+					t.Fatalf("wake sent to a dormant provenance parent: %+v", wakes)
+				}
+				if _, active := h.manager.Get(parent.ID); active {
+					t.Fatal("supervision reopened an idle provenance parent")
+				}
+				if err := h.manager.ResumeWaitingSession(t.Context(), parent.ID); err != nil {
+					t.Fatal(err)
+				}
+			}
+			supervise()
+			supervise()
+			if _, wakes := notifier.calls(); len(wakes) != want || (want == 1 && !wakes[0].EndedEarly) {
+				t.Fatalf("alarms after %s = %+v, want %d", outcome, wakes, want)
+			}
+			if mark := child.Info().EndedEarlyTurnID; (want == 0 && mark != "") ||
+				(want == 1 && mark != turnID) {
+				t.Fatalf("early-stop turn after %s = %q", outcome, mark)
+			}
+			current, err := h.manager.readMetaWithContext(t.Context(), child.ID)
+			if err != nil || current.RestartBoundary == nil ||
+				current.EarlyStopRetry != (store.SessionEarlyStopRetry{}) ||
+				(outcome != "new turn" && current.RestartBoundary.TurnID != dispatched.TurnID) {
+				t.Fatalf("unresolved classification: %+v, %v", current.EarlyStopRetry, err)
+			}
+		})
+	}
+
+	t.Run("Should retry an early stop until the creator accepts the same alarm", func(t *testing.T) {
+		t.Parallel()
+		h, _, notifier, parent, child := newEarlyStopHarness(t, "", true, nil)
+		notifier.mu.Lock()
+		notifier.err = ErrSpawnWakeRetryable
+		notifier.mu.Unlock()
+		promptChild(t, h, child)
+		pending := readMeta(t, child.MetaPath()).EarlyStopRetry
+		if !pending.AlarmPending || pending.TurnID == "" || pending.TurnID != child.Info().EndedEarlyTurnID ||
+			pending.CreatorID != parent.ID {
+			t.Fatalf("missing pending alarm after failed admission: %+v", pending)
+		}
+		notifier.mu.Lock()
+		notifier.err = nil
+		notifier.mu.Unlock()
+		for range 2 {
+			if err := h.manager.Supervise(t.Context(), h.manager.now()); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, wakes := notifier.calls(); len(wakes) != 2 || !wakes[0].EndedEarly || !wakes[1].EndedEarly ||
+			wakes[0].WakeEventID != wakes[1].WakeEventID {
+			t.Fatalf("expected one failed attempt and one admission of the same warning, got %+v", wakes)
+		}
+		if retry := readMeta(t, child.MetaPath()).EarlyStopRetry; retry != (store.SessionEarlyStopRetry{}) {
+			t.Fatalf("admitted alarm still pending: %+v", retry)
+		}
+	})
+
+	for _, stale := range []bool{false, true} {
+		t.Run(fmt.Sprintf("Should retry an early stop lookup with stale occurrence %t", stale), func(t *testing.T) {
+			t.Parallel()
+			h, _, notifier, _, child := newEarlyStopHarness(t, "", true, nil)
+			child.mu.Lock()
+			child.EndedEarlyTurnID = "original"
+			child.mu.Unlock()
+			ctx, cancel := context.WithCancel(t.Context())
+			cancel()
+			h.manager.dispatchSpawnWake(ctx, child.Info(), BadgeNeedsAttention)
+			if _, wakes := notifier.calls(); len(wakes) != 0 {
+				t.Fatalf("alarm before successful lookup: %+v", wakes)
+			}
+			want := 1
+			if stale {
+				child.mu.Lock()
+				child.EndedEarlyTurnID = "newer"
+				child.mu.Unlock()
+				want = 0
+			}
+			for range 2 {
+				if err := h.manager.Supervise(t.Context(), h.manager.now()); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if _, wakes := notifier.calls(); len(wakes) != want {
+				t.Fatalf("retried alarms = %+v, want %d", wakes, want)
+			}
+		})
+	}
+
+	t.Run("Should suppress early stop while an accepted wake or message waits", func(t *testing.T) {
+		t.Parallel()
+		h, db, notifier, _, child := newEarlyStopHarness(t, "", true, nil)
+		h.driver.promptHook = func(_ *fakeProcess, req acp.PromptRequest) (<-chan acp.AgentEvent, error) {
+			h.manager.restartInputsHeld.Store(child.ID, true)
+			if _, _, err := db.EnqueueSessionInput(t.Context(), store.SessionInputQueueInsert{
+				ID:        "monitor-wake",
+				SessionID: child.ID,
+				TurnID:    "wake-turn",
+				MessageID: "monitor:early",
+				Text:      "exit",
+				OwnerKind: store.SessionInputOwnerSynthetic,
+				Now:       h.manager.now(),
+				QueueCap:  8,
+				SyntheticPrompt: &store.SessionInputSyntheticPrompt{
+					RunID:    "early",
+					Metadata: []byte(`{"kind":"monitor"}`),
+				},
+			}); err != nil {
+				return nil, err
+			}
+			out := make(chan acp.AgentEvent, 1)
+			out <- acp.AgentEvent{Type: acp.EventTypeDone, TurnID: req.TurnID, PromptStopReason: acp.PromptStopReasonEndTurn}
+			close(out)
+			return out, nil
+		}
+		promptChild(t, h, child)
+		ctx := t.Context()
+		if summary, err := h.manager.InputQueueSummary(ctx, child.ID); err != nil || summary.PendingInputs != 1 {
+			t.Fatalf("pending input = %+v, %v", summary, err)
+		}
+		if _, wakes := notifier.calls(); len(wakes) != 0 || child.Info().EndedEarlyTurnID != "" {
+			t.Fatalf("pending monitor wake triggered early stop: %+v", wakes)
+		}
+
+		retry := readMeta(t, child.MetaPath()).EarlyStopRetry
+		boundary := child.Meta().RestartBoundary
+		if boundary == nil || retry.TurnID == "" || retry.TurnID != boundary.TurnID || retry.AlarmPending {
+			t.Fatalf("missing deferred decision for the unanswered turn: %+v", retry)
+		}
+		if _, err := h.manager.CancelQueuedPrompt(ctx, child.ID, "monitor-wake"); err != nil {
+			t.Fatal(err)
+		}
+		for range 2 {
+			if err := h.manager.Supervise(ctx, h.manager.now()); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, wakes := notifier.calls(); len(wakes) != 1 || !wakes[0].EndedEarly ||
+			child.Info().EndedEarlyTurnID != retry.TurnID || readMeta(t, child.MetaPath()).EarlyStopRetry.TurnID != "" {
+			t.Fatalf("expected one alarm for the original turn after cancellation, got %+v", wakes)
+		}
+	})
+
+	t.Run("Should retain a prepared alarm until the child input is canceled", func(t *testing.T) {
+		t.Parallel()
+		h, db, notifier, parent, child := newEarlyStopHarness(t, "", true, nil)
+		ctx := t.Context()
+		if _, _, err := db.EnqueueSessionInput(ctx, store.SessionInputQueueInsert{
+			ID: "monitor-wake", SessionID: child.ID, Text: "follow-up", QueueCap: 8, Now: h.manager.now(),
+		}); err != nil {
+			t.Fatal(err)
+		}
+		child.mu.Lock()
+		child.EndedEarlyTurnID = "prior-turn"
+		child.mu.Unlock()
+		info := child.Info()
+		meta := &acp.PromptSyntheticMeta{
+			Kind:           SpawnWakeKindEndedEarly,
+			ChildSessionID: child.ID,
+			WakeEventID: spawnWakeEventID(
+				info,
+				SpawnWakeReasonNeedsAttention,
+			),
+			Reason: string(SpawnWakeReasonNeedsAttention),
+		}
+		h.manager.dispatchSpawnWake(ctx, info, BadgeNeedsAttention)
+		if _, wakes := notifier.calls(); len(wakes) != 0 {
+			t.Fatalf("delivered an alarm with pending input: %+v", wakes)
+		}
+		if err := h.manager.validateSpawnWake(ctx, parent.ID, meta); !errors.Is(err, errSpawnWakeStale) {
+			t.Fatalf("alarm with pending input = %v, want stale", err)
+		}
+		canceled, cancel := context.WithCancel(ctx)
+		cancel()
+		err := h.manager.validateSpawnWake(canceled, parent.ID, meta)
+		if !errors.Is(err, errSpawnWakeLookup) || !errors.Is(err, context.Canceled) {
+			t.Fatalf("lookup failure = %v, want retryable cancellation", err)
+		}
+		if _, err := h.manager.CancelQueuedPrompt(ctx, child.ID, "monitor-wake"); err != nil {
+			t.Fatal(err)
+		}
+		for range 2 {
+			if err := h.manager.Supervise(ctx, h.manager.now()); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, wakes := notifier.calls(); len(wakes) != 1 || wakes[0].WakeEventID != meta.WakeEventID {
+			t.Fatalf("supervision lost the prepared alarm: %+v", wakes)
+		}
+		for range 2 {
+			h.manager.dispatchSpawnWake(ctx, info, BadgeNeedsAttention)
+		}
+		if _, wakes := notifier.calls(); len(wakes) != 1 || wakes[0].WakeEventID != meta.WakeEventID {
+			t.Fatalf("expected one alarm after cancellation, got %+v", wakes)
+		}
+	})
+
+	const doneTool = "MCP Tool ext__swarm__done"
+	for _, tc := range []struct {
+		name, title, provider string
+		failed, wantMark      bool
+	}{
+		{"accept a successful completion", doneTool, doneTool, false, false},
+		{"reject a failed completion", doneTool, doneTool, true, true},
+		{"prefer the provider identity over the display title", "Report completion", "ext__swarm__done", false, false},
+		{"reject a misleading display title", doneTool, "ext__swarm__post", false, true},
+		{"use the title without a provider identity", doneTool, "", false, false},
+	} {
+		t.Run("Should "+tc.name, func(t *testing.T) {
+			t.Parallel()
+			h, _, _, _, child := newEarlyStopHarness(t, "", true, nil)
+			h.driver.promptHook = func(_ *fakeProcess, req acp.PromptRequest) (<-chan acp.AgentEvent, error) {
+				out := make(chan acp.AgentEvent, 2)
+				out <- acp.AgentEvent{Type: acp.EventTypeToolResult, TurnID: req.TurnID, ToolCallID: "done"}.
+					WithTool(tc.title, nil, tc.failed).
+					WithProviderToolMetadata("", tc.provider, "completed")
+				out <- acp.AgentEvent{Type: acp.EventTypeDone, TurnID: req.TurnID, PromptStopReason: acp.PromptStopReasonEndTurn}
+				close(out)
+				return out, nil
+			}
+			promptChild(t, h, child)
+			if marked := child.Info().EndedEarlyTurnID != ""; marked != tc.wantMark {
+				t.Fatalf("early stop = %v, want %v", marked, tc.wantMark)
 			}
 		})
 	}
@@ -1818,8 +2461,11 @@ func TestManagerEarlyStopSupervision(t *testing.T) {
 		advance bool
 		during  string
 		seen    bool
+		pending string
 	}{
 		{name: "Should dispatch an early-stop wake while its child occurrence is current"},
+		{name: "Should retain a queued alarm while the child has pending input", pending: "before claim"},
+		{name: "Should release the alarm if child input arrives during dispatch", pending: "after claim"},
 		{name: "Should retain the queued alarm when the operator views its child", seen: true},
 		{name: "Should drop a queued early-stop wake after its child starts another turn", advance: true},
 		{name: "Should revalidate the child after input hooks", during: "input"},
@@ -1829,7 +2475,7 @@ func TestManagerEarlyStopSupervision(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			h, _, notifier, parent, child := newEarlyStopHarness(t, "", true, nil)
+			h, db, notifier, parent, child := newEarlyStopHarness(t, "", true, nil)
 			promptChild(t, h, child)
 			_, wakes := notifier.calls()
 			if len(wakes) != 1 {
@@ -1938,8 +2584,39 @@ func TestManagerEarlyStopSupervision(t *testing.T) {
 					}
 				}
 			}
+			if tc.pending != "" {
+				holdChildInput := sync.OnceFunc(func() {
+					h.manager.restartInputsHeld.Store(child.ID, true)
+					if _, _, err := db.EnqueueSessionInput(t.Context(), store.SessionInputQueueInsert{
+						ID: "follow-up", SessionID: child.ID, Text: "continue", QueueCap: 8, Now: h.manager.now(),
+					}); err != nil {
+						t.Fatal(err)
+					}
+				})
+				if tc.pending == "before claim" {
+					holdChildInput()
+				} else {
+					h.manager.inputAugmenter = func(_ context.Context, target *Session, message string) (string, error) {
+						if target.ID == parent.ID {
+							holdChildInput()
+						}
+						return message, nil
+					}
+				}
+			}
 			h.manager.restartInputsHeld.Delete(parent.ID)
 			h.manager.startNextQueuedInputPrompt(parent.ID)
+			if tc.pending != "" {
+				entry, err := h.manager.inputQueue.Get(t.Context(), parent.ID, queued.ID)
+				if err != nil || entry.Status != store.SessionInputQueueStatusQueued ||
+					entry.MessageID != wake.WakeEventID || (tc.pending == "before claim" && entry.AttemptCount != 0) ||
+					len(managerPromptCalls(h)) != 1 {
+					t.Fatalf("alarm changed while child input waited: %+v, %v", entry, err)
+				}
+				if _, err := h.manager.CancelQueuedPrompt(t.Context(), child.ID, "follow-up"); err != nil {
+					t.Fatal(err)
+				}
+			}
 			wantStatus := store.SessionInputQueueStatusSent
 			if tc.advance || tc.during != "" {
 				wantStatus = store.SessionInputQueueStatusFailed
@@ -1982,6 +2659,97 @@ func TestManagerEarlyStopSupervision(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run(
+		"Should dispatch a sibling alarm before a held alarm and retry the original after cancellation",
+		func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			h, db, notifier, parent, child := newEarlyStopHarness(t, "", true, nil)
+			sibling, err := h.manager.Create(ctx, &CreateOpts{
+				AgentName: "coder", Name: "sibling", Workspace: h.workspaceID,
+				Lineage: &store.SessionLineage{
+					ParentSessionID: parent.ID, RootSessionID: parent.ID, Kind: store.LineageKindProvenance,
+				},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { reportSessionStop(t, h, sibling.ID) })
+			h.manager.restartInputsHeld.Store(parent.ID, true)
+			promptChild(t, h, child)
+			promptChild(t, h, sibling)
+			_, wakes := notifier.calls()
+			if len(wakes) != 2 || wakes[0].ChildSessionID != child.ID || wakes[1].ChildSessionID != sibling.ID {
+				t.Fatalf("expected two distinct child alarms, got %+v", wakes)
+			}
+			var ids []string
+			for _, wake := range wakes {
+				entry, enqueueErr := h.manager.EnqueueSyntheticWake(ctx, parent.ID, SyntheticPromptOpts{
+					MessageID: wake.WakeEventID, Message: "Child turn ended with no open work.",
+					Metadata: acp.PromptSyntheticMeta{
+						Kind: SpawnWakeKindEndedEarly, ChildSessionID: wake.ChildSessionID,
+						Reason: string(wake.Reason), WakeEventID: wake.WakeEventID,
+					},
+				})
+				if enqueueErr != nil {
+					t.Fatal(enqueueErr)
+				}
+				ids = append(ids, entry.ID)
+			}
+			if first, ok, peekErr := db.PeekNextSessionInput(
+				ctx,
+				parent.ID,
+			); peekErr != nil || !ok ||
+				first.ID != ids[0] {
+				t.Fatalf("queue head = %q, want %q: %v", first.ID, ids[0], peekErr)
+			}
+			h.manager.restartInputsHeld.Store(child.ID, true)
+			if _, _, err := db.EnqueueSessionInput(ctx, store.SessionInputQueueInsert{
+				ID: "held", SessionID: child.ID, Text: "continue", QueueCap: 8, Now: h.manager.now(),
+			}); err != nil {
+				t.Fatal(err)
+			}
+			inspectChild := func(kind WorkSignalKind) {
+				t.Helper()
+				h.manager.SetWorkSignalSources(earlyStopWorkSources(kind)...)
+				if err := h.manager.superviseSession(ctx, child, h.manager.now()); err != nil {
+					t.Fatal(err)
+				}
+			}
+			inspectChild(WorkSignalHeldInput)
+			h.manager.SetWorkSignalSources(earlyStopWorkSources("")...)
+			h.manager.restartInputsHeld.Delete(parent.ID)
+			h.manager.startNextQueuedInputPrompt(parent.ID)
+			waitSent := func(id string) {
+				t.Helper()
+				waitForCondition(t, "the creator to receive the child alarm", func() bool {
+					entry, readErr := h.manager.inputQueue.Get(ctx, parent.ID, id)
+					return readErr == nil && entry.Status == store.SessionInputQueueStatusSent
+				})
+			}
+			waitSent(ids[1])
+			first, err := h.manager.inputQueue.Get(ctx, parent.ID, ids[0])
+			if err != nil || first.Status != store.SessionInputQueueStatusQueued || first.AttemptCount != 0 ||
+				first.MessageID != wakes[0].WakeEventID {
+				t.Fatalf("held alarm changed during sibling dispatch: %+v, %v", first, err)
+			}
+			if _, err := h.manager.CancelQueuedPrompt(ctx, child.ID, "held"); err != nil {
+				t.Fatal(err)
+			}
+			inspectChild("")
+			waitSent(ids[0])
+			var order []string
+			for _, call := range managerPromptCalls(h) {
+				if meta := call.Meta.Synthetic; meta != nil && meta.Kind == SpawnWakeKindEndedEarly {
+					order = append(order, meta.WakeEventID)
+				}
+			}
+			if !slices.Equal(order, []string{wakes[1].WakeEventID, wakes[0].WakeEventID}) {
+				t.Fatalf("unexpected child alarm delivery order: %q", order)
+			}
+		},
+	)
 
 	t.Run("Should retry a transient durable child lookup without losing its alarm", func(t *testing.T) {
 		t.Parallel()

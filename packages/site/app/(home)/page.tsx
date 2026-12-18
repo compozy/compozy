@@ -13,6 +13,7 @@ import {
   Orchestrate,
   Problem,
   Providers,
+  SessionLabels,
   Supervise,
   UseCases,
 } from "@/components/landing";
@@ -48,6 +49,7 @@ export default async function HomePage() {
       <UseCases />
       <Community releases={releaseCount} />
       <Supervise />
+      <SessionLabels />
       <Orchestrate />
       <BuiltIn />
       <Loops />

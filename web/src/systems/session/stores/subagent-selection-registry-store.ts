@@ -1,6 +1,10 @@
 import { createStoreLogic } from "@xstate/store";
 
-import { subagentParentRowKey, type SubagentSelectionEntry } from "../lib/subagent-selection";
+import {
+  subagentParentRowKey,
+  subagentTarget,
+  type SubagentSelectionEntry,
+} from "../lib/subagent-selection";
 
 interface SubagentSelectionRegistryContext {
   /** The latest roster view of every selectable row a branch has shown, by selection key. */
@@ -83,13 +87,24 @@ export const subagentSelectionRegistryLogic = createStoreLogic({
       for (const entry of changed) next[entry.key] = entry;
       return { ...context, entries: next };
     },
-    /** A deleted or archived subagent leaves the rail; its entry goes with it. */
-    removed: (context, { keys }: { keys: readonly string[] }) => {
-      const gone = keys.filter(key => key in context.entries);
-      if (gone.length === 0) return context;
+    /** A successful action removes the child from every section of its parent. */
+    removed: (context, { targets }: { targets: readonly SubagentSelectionEntry[] }) => {
+      const removed = new Set(targets.map(entry => subagentTarget(entry).key));
+      if (removed.size === 0) return context;
+      const gone = new Set<string>();
+      for (const entry of Object.values(context.entries)) {
+        if (removed.has(subagentTarget(entry).key)) gone.add(entry.key);
+      }
+      if (gone.size === 0) return context;
       const entries = { ...context.entries };
       for (const key of gone) delete entries[key];
-      return { ...context, entries };
+      const branches = Object.fromEntries(
+        Object.entries(context.branches).map(([parent, keys]) => [
+          parent,
+          keys.filter(key => !gone.has(key)),
+        ])
+      );
+      return { entries, branches };
     },
   },
 });

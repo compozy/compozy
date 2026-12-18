@@ -59,7 +59,7 @@ func lookupSession(ctx context.Context, q rowQuery, sessionID string) (actor, er
 	}
 	err := q.QueryRowContext(ctx, `SELECT m.swarm_id, m.kind, m.name, m.state FROM members m
 		JOIN swarms s ON s.id = m.swarm_id WHERE m.session_id = ?
-		ORDER BY s.state = 'finished', s.created_at DESC, s.rowid DESC LIMIT 1`, sessionID).
+		ORDER BY s.state = 'open' DESC, s.state = 'paused' DESC, s.created_at DESC, s.rowid DESC LIMIT 1`, sessionID).
 		Scan(&result.swarmID, &result.role, &result.name, &result.memberState)
 	if errors.Is(err, sql.ErrNoRows) {
 		err = nil

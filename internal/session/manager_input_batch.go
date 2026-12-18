@@ -127,6 +127,22 @@ func (m *Manager) releaseQueuedInputBatch(session *Session, target string, batch
 	}
 }
 
+// rememberConsumedQueue records only inputs that reached the provider. The
+// persistence pump can settle before the dispatcher writes their sent receipts.
+func (session *Session) rememberConsumedQueue(head string, batch []batchedPromptInput) {
+	var ids []string
+	if head != "" {
+		ids = make([]string, 1, 1+len(batch))
+		ids[0] = head
+		for i := range batch {
+			ids = append(ids, batch[i].request.queueEntryID)
+		}
+	}
+	session.mu.Lock()
+	session.consumedQueueIDs = ids
+	session.mu.Unlock()
+}
+
 // batchedPromptInput is one queued message carried by a turn another entry started.
 type batchedPromptInput struct {
 	request promptRequest
@@ -221,7 +237,10 @@ func raiseBatchedPromptHops(session *Session, inputs []batchedPromptInput) {
 // a head that fails earlier releases its followers, and an event recorded under the failed turn would
 // collide with the follower's own dispatch later (event ids are deterministic per admission). The turn
 // already carries these messages, so a failed record is logged rather than failing the started turn.
-func (m *Manager) recordBatchedPromptInputs(ctx context.Context, session *Session, inputs []batchedPromptInput) {
+func (m *Manager) recordBatchedPromptInputs(
+	ctx context.Context, session *Session, head string, inputs []batchedPromptInput,
+) {
+	session.rememberConsumedQueue(head, inputs)
 	for index := range inputs {
 		follower := inputs[index].request
 		var err error

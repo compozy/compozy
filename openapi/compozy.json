@@ -88649,7 +88649,7 @@
             }
           },
           {
-            "description": "Count distinct roots by single group",
+            "description": "Count distinct roots per label in a Single or Multiple group",
             "in": "query",
             "name": "label_group_by",
             "schema": {
@@ -89544,7 +89544,7 @@
             }
           },
           {
-            "description": "Count distinct roots by single group",
+            "description": "Count distinct roots per label in a Single or Multiple group",
             "in": "query",
             "name": "label_group_by",
             "schema": {
@@ -110642,7 +110642,7 @@
             }
           },
           {
-            "description": "Count distinct roots by single group",
+            "description": "Count distinct roots per label in a Single or Multiple group",
             "in": "query",
             "name": "label_group_by",
             "schema": {

@@ -139,7 +139,12 @@ export {
 } from "./hooks/use-computer-providers";
 export { useComputerWorkspaces } from "./hooks/use-computer-workspaces";
 export { providerLoginCommand, toComputerProviderAuthView } from "./lib/provider-view";
-export { findComputerById, useComputer, useComputers } from "./hooks/use-computers";
+export {
+  findComputerById,
+  useComputer,
+  useComputers,
+  useComputersStream,
+} from "./hooks/use-computers";
 export { useComputersSettingsPage } from "./hooks/use-computers-settings-page";
 export {
   useHostedBrowserAccess,

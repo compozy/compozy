@@ -1,3 +1,4 @@
+import { isMultipleLabelGrouping } from "../../lib/session-labels-model";
 import { QueryClientContext, useQuery } from "@tanstack/react-query";
 import { Ban } from "@compozy/ui/icons";
 import { useContext } from "react";
@@ -22,7 +23,6 @@ import {
   type SharedLabelFacet,
 } from "../../lib/session-labels-model";
 import type { SessionLabelRef, SessionLabelSourceCatalog } from "../../lib/session-labels-types";
-import { sessionLabelFoldKey } from "../../lib/session-labels-view-state";
 import {
   missingGroupDisplayName,
   resolveSingleProfileLabelBuckets,
@@ -32,7 +32,9 @@ import {
   evaluateSingleProfileHeadState,
   resolveLabelSectionsProfileMode,
   resolveSingleProfileHeadPlan,
+  sessionListLabelFold,
 } from "../../lib/session-list-label-sections-helpers";
+import { labelSectionOccurrenceKey } from "../../lib/session-list-label-occurrence";
 import { sessionListHasPriorityRows } from "../../lib/session-list-needs-you";
 import { sessionListSortParam } from "../../lib/session-list-preferences";
 import type { SessionListFilters } from "../../types";
@@ -56,6 +58,8 @@ function labelSectionSort(view: SessionListSingleBodyProps["view"]): SessionList
 
 function SingleProfileLabelSection({
   bucket,
+  sectionIndex,
+  multiple,
   groupRef,
   sourceGroupId,
   dataScope,
@@ -64,6 +68,8 @@ function SingleProfileLabelSection({
   props,
 }: {
   bucket: LabelBucketSpec;
+  sectionIndex: number;
+  multiple: boolean;
   groupRef: SessionLabelRef;
   sourceGroupId: string | null;
   dataScope: DataScope | null;
@@ -72,8 +78,7 @@ function SingleProfileLabelSection({
   props: SessionListSingleBodyProps;
 }) {
   const { view } = props;
-  const foldKey = sessionLabelFoldKey("list", groupRef, bucket.foldBucketId);
-  const collapsed = view.labelView?.folds[foldKey] === true;
+  const { foldKey, collapsed } = sessionListLabelFold(view, groupRef, bucket.foldBucketId);
   const computerId = view.computerId ?? LOCAL_COMPUTER_ID;
 
   const sectionFilters: SessionListFilters = {
@@ -99,6 +104,8 @@ function SingleProfileLabelSection({
   return (
     <SessionListLabelSectionFrame
       bucket={bucket}
+      sectionIndex={sectionIndex}
+      occurrenceKey={labelSectionOccurrenceKey(multiple, bucket.key)}
       foldKey={foldKey}
       collapsed={collapsed}
       catalog={catalog}
@@ -175,6 +182,7 @@ function SingleProfileLabelSectionsOnlineResult(input: SingleProfileOnlineResult
       </div>
     );
   }
+  const multiple = isMultipleLabelGrouping(groupRef, facet);
   const buckets = resolveSingleProfileLabelBuckets({
     facet,
     groupRef,
@@ -198,10 +206,12 @@ function SingleProfileLabelSectionsOnlineResult(input: SingleProfileOnlineResult
           </p>
         )
       ) : (
-        buckets.map(bucket => (
+        buckets.map((bucket, index) => (
           <SingleProfileLabelSection
             key={bucket.key}
             bucket={bucket}
+            sectionIndex={index}
+            multiple={multiple}
             groupRef={groupRef}
             sourceGroupId={sourceGroupId}
             dataScope={dataScope}
@@ -369,7 +379,7 @@ function InvalidLabelGroupNotice({
 }
 
 /**
- * Label-grouped Session List body (`_uiux.md` §E): renders populated sections for one Single group
+ * Label-grouped Session List body (`_uiux.md` §E): renders populated sections for one named group
  * in catalog/shared order (hiding empty List sections, `No {group}` last), preserving Pinned above.
  */
 export function SessionListLabelSectionsBody(props: SessionListSingleBodyProps) {
@@ -380,7 +390,7 @@ export function SessionListLabelSectionsBody(props: SessionListSingleBodyProps) 
   const labelSources = view.labelSources;
   if (!groupRef || !labelSources) return null;
 
-  const invalidation = labelSources.confirmedGroupInvalidation(groupRef, true);
+  const invalidation = labelSources.confirmedGroupInvalidation(groupRef);
   if (invalidation.invalid) {
     return (
       <InvalidLabelGroupNotice

@@ -4,7 +4,8 @@
 //            buckets with source identity before `No {group}`, sums exact per-profile head counts
 //            including sources lacking the axis without sending `all_profiles`, preserves Pinned
 //            above and per-section folds, and surfaces non-ok label catalog states once per surface
-//            with exact per-source Retry.
+//            with exact per-source Retry. A Multiple group renders a root once per assigned
+//            label, and each copy selects on its own.
 // Owning layer: component (systems/session/components/session-list)
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
@@ -27,6 +28,7 @@ import { buildSharedLabelFacets, sourceCatalogKey } from "../../lib/session-labe
 import { sessionKeys } from "../../lib/query-keys";
 import { sessionCatalogPageQueryOptions } from "../../lib/session-catalog-options";
 import type {
+  SessionLabelRef,
   SessionLabelSourceCatalog,
   SessionLabelViewState,
 } from "../../lib/session-labels-types";
@@ -251,7 +253,7 @@ function renderMultiBody(options: {
   statefulFolds?: boolean;
   sort?: "created" | "last_activity";
   groupBy?: "none" | "project" | "profile";
-  labelGroupBy?: typeof GROUP_REF | null;
+  labelGroupBy?: SessionLabelRef | null;
   sortGroup?: typeof GROUP_REF | null;
   computersLayout?: "together" | "separate";
   pinnedSection?: React.ReactNode;
@@ -2269,5 +2271,86 @@ describe("SessionListTogetherLabelSectionsBody & SessionListMultiComputerBody (U
     // 403 denial took priority over stale invalid cached data: ZERO retry calls reached local.
     expect(localHeadCalls).toBe(localCallsBeforeRetry);
     expect(omarchyHeadCalls).toBeGreaterThan(omarchyCallsBeforeRetry);
+  });
+
+  it("Should render a Multiple Needs me root in each assigned label section and select each copy independently", async () => {
+    const user = userEvent.setup();
+    const needsRef: SessionLabelRef = {
+      computerId: LOCAL_COMPUTER_ID,
+      profileId: "default",
+      id: "lg-needs",
+      fallbackGroupName: "Needs me",
+      fallbackGroupNameKey: "needs me",
+      fallbackGroupMode: "multiple",
+    };
+    const label = (id: string, name: string, groupId: string, position: number) => ({
+      id,
+      name,
+      name_key: name.toLowerCase(),
+      color: "#3B82F6",
+      group_id: groupId,
+      position,
+      archived: false,
+    });
+    const needsCatalog: SessionLabelSourceCatalog = {
+      ...LOCAL_CATALOG,
+      groups: [
+        { id: "lg-needs", name: "Needs me", name_key: "needs me", mode: "multiple", position: 0 },
+        { id: "lg-flags", name: "Flags", name_key: "flags", mode: "multiple", position: 1 },
+      ],
+      labels: [
+        label("ll-approve", "Approve", "lg-needs", 0),
+        label("ll-decide", "Decide", "lg-needs", 1),
+        label("ll-feedback", "Feedback", "lg-needs", 2),
+        label("ll-test", "Test", "lg-needs", 3),
+        label("ll-reference", "Reference", "lg-flags", 0),
+        label("ll-focus", "Focus", "lg-flags", 1),
+      ],
+    };
+    const shared = makeSession("s-shared", "Shared Root");
+    // Overlapping buckets: the shared root counts in Approve and in Decide.
+    const buckets = [
+      { label_id: "ll-approve", total: 1 },
+      { label_id: "ll-decide", total: 1 },
+      { label_id: "ll-feedback", total: 0 },
+      { label_id: "ll-test", total: 0 },
+      { label_id: null, total: 0 },
+    ];
+    vi.mocked(fetchSessionCatalogPage).mockImplementation(async filters => {
+      const req = (filters ?? {}) as SessionListFilters;
+      const rows =
+        !req.label_bucket || req.label_bucket === "ll-approve" || req.label_bucket === "ll-decide"
+          ? [shared]
+          : [];
+      return makePage(rows, {
+        label_catalog_revision: "c3",
+        label_buckets: buckets,
+        page: { has_more: false, limit: req.limit ?? 50, total: 1, working: 0, needs_you: 0 },
+      });
+    });
+
+    renderMultiBody({
+      sources: [makeComputerSource({ key: LOCAL_COMPUTER_ID, name: "This computer" })],
+      labelSources: makeLabelSources([needsCatalog]),
+      labelGroupBy: needsRef,
+    });
+
+    const approve = await screen.findByTestId("session-sidebar-label-section-ll-approve");
+    const decide = screen.getByTestId("session-sidebar-label-section-ll-decide");
+    const approveCopy = await within(approve).findByRole("checkbox", {
+      name: "Select Shared Root",
+    });
+    const decideCopy = await within(decide).findByRole("checkbox", { name: "Select Shared Root" });
+    expect(
+      screen.queryByTestId("session-sidebar-label-section-ll-feedback")
+    ).not.toBeInTheDocument();
+
+    await user.click(approveCopy);
+    await waitFor(() => expect(approveCopy).toBeChecked());
+    expect(decideCopy).not.toBeChecked();
+
+    await user.click(decideCopy);
+    await waitFor(() => expect(decideCopy).toBeChecked());
+    expect(approveCopy).toBeChecked();
   });
 });

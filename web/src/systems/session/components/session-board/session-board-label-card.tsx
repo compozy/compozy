@@ -1,3 +1,4 @@
+import { sessionLabelPickerAnchors } from "../../lib/session-label-picker-helpers";
 import { use, useState } from "react";
 import { ArrowRightLeft, ChevronDown, ChevronRight, GripVertical } from "@compozy/ui/icons";
 
@@ -25,8 +26,16 @@ import type {
   SessionBoardLabelColumnIdentity,
 } from "../../lib/session-board-label-columns";
 import { getSessionDisplayTitle } from "../../lib/session-display-title";
+import {
+  collectBoardLabelMoveOptions,
+  type BoardLabelMoveOption,
+} from "../../lib/session-board-label-move-plan";
 import { isSessionLabelOwner } from "../../lib/session-labels-model";
-import { sessionComputerOf } from "../../lib/session-row-ref";
+import {
+  sessionSectionKey,
+  sessionComputerOf,
+  sessionOwnerKeyFor,
+} from "../../lib/session-row-ref";
 import type { SessionPayload } from "../../types";
 import { SessionLabelMarks } from "../session-labels/session-label-marks";
 import { buildBoardLabelDescendantTree } from "../../lib/session-board-label-tree";
@@ -53,27 +62,11 @@ export interface SessionBoardLabelCardProps {
   actions?: SessionLifecycleActionHandlers;
 }
 
-type BoardLabelMoveOption = {
-  column: SessionBoardLabelColumnIdentity;
-  plan: BoardLabelDropPlan;
-};
-
-function collectBoardLabelMoveOptions(
-  columns: readonly SessionBoardLabelColumnIdentity[],
-  planMoveToColumn: (column: SessionBoardLabelColumnIdentity) => BoardLabelDropPlan
-): BoardLabelMoveOption[] {
-  const moveOptions: BoardLabelMoveOption[] = [];
-  for (const column of columns) {
-    const plan = planMoveToColumn(column);
-    if (plan.kind !== "noop" && plan.kind !== "refuse") {
-      moveOptions.push({ column, plan });
-    }
-  }
-  return moveOptions;
-}
-
 function formatMoveOptionLabel(option: BoardLabelMoveOption) {
   const { plan, column } = option;
+  if ((plan.kind === "set" && plan.skipAdd) || (plan.kind === "clear" && plan.removeLabelIds)) {
+    return `${column.label} · ${plan.preview}`;
+  }
   return plan.kind === "clear" || plan.kind === "set" || plan.kind === "remote_create"
     ? plan.preview
     : column.label;
@@ -88,21 +81,24 @@ function resolveCardMetaStatusColumn(root: SessionBoardPayload) {
   return statusCol;
 }
 
-function BoardLabelCardMoveMenu({
+export function BoardLabelCardMoveMenu({
   root,
   pending,
   moveOptions,
   onMoveToColumn,
+  targetNoun = "column",
 }: {
   root: SessionBoardPayload;
   pending: boolean;
   moveOptions: readonly BoardLabelMoveOption[];
   onMoveToColumn: (column: SessionBoardLabelColumnIdentity) => void;
+  /** Kanban Status swimlanes move cards between lanes, not columns. */
+  targetNoun?: "column" | "lane";
 }) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
-        aria-label={`Move ${getSessionDisplayTitle(root)} to column`}
+        aria-label={`Move ${getSessionDisplayTitle(root)} to ${targetNoun}`}
         data-testid={`board-label-card-move-${root.id}`}
         render={
           <Button
@@ -160,20 +156,20 @@ function BoardLabelCardLabelsRow({
   const labelGroups = labelGroupsLookup?.(resolvedComputer, root.profile_name) ?? [];
   const onOpenPicker =
     !readOnly && openLabelPicker
-      ? () =>
+      ? (trigger: HTMLButtonElement) =>
           openLabelPicker({
             targets: [root],
             computerId: resolvedComputer,
             profileName: root.profile_name,
-            anchorElement: () => document.getElementById(`session-label-marks-${root.id}`),
-            fallbackAnchorElement: () =>
-              document.querySelector<HTMLElement>(`[data-testid="session-row-actions-${root.id}"]`),
+            ...sessionLabelPickerAnchors(trigger, root.id),
           })
       : undefined;
   return (
     <div className="flex min-w-0 items-center gap-1.5 px-3 pb-2.5">
       <div className="min-w-0 flex-1">
         <SessionLabelMarks
+          computerId={resolvedComputer}
+          sectionKey={sessionSectionKey(root)}
           sessionId={root.id}
           labels={labels}
           groups={labelGroups}
@@ -293,9 +289,11 @@ function deriveBoardLabelCardMeta({
   const draggable = !readOnly && !pending && owner;
   const statusCol = resolveCardMetaStatusColumn(root);
   const moveOptions = readOnly ? [] : collectBoardLabelMoveOptions(columns, planMoveToColumn);
-  const current = currentSessionId !== null && currentSessionId?.endsWith(root.id);
+  const ownerKey = sessionOwnerKeyFor(root, resolvedComputer);
+  const current = currentSessionId === ownerKey;
   return {
     resolvedComputer,
+    ownerKey,
     descendantTree,
     rollup,
     directChildCount,
@@ -351,6 +349,7 @@ export function SessionBoardLabelCard({
       }
       onDragEnd={() => onDragEndCard?.()}
       data-testid={`board-label-card-${root.id}`}
+      data-label-owner={meta.ownerKey}
       data-pending={pending ? "true" : undefined}
       aria-busy={pending || undefined}
       className={cn(

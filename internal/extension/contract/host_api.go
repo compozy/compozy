@@ -93,6 +93,8 @@ type SessionsVerdictParams struct {
 
 // SessionsPromptParams submits one prompt to an existing session.
 type SessionsPromptParams struct {
+	// RequireSenderReservation prevents a background retry from creating a new admission without the original sender.
+	RequireSenderReservation bool `json:"require_sender_reservation,omitempty"`
 	// ExtensionNotice attributes generated content to the host-bound extension even when a tool call triggered it.
 	ExtensionNotice   bool                                       `json:"extension_notice,omitempty"`
 	WorkspaceID       string                                     `json:"workspace_id"`
@@ -129,9 +131,13 @@ type SessionPromptStatusParams struct {
 
 // SessionPromptStatusResult reports the state of the prompt identified by the admission.
 type SessionPromptStatusResult struct {
-	State        session.PromptAdmissionState `json:"state"`
-	TurnID       string                       `json:"turn_id,omitempty"`
-	QueueEntryID string                       `json:"queue_entry_id,omitempty"`
+	// ReceiptMissing distinguishes an absent key from an admission that can still commit.
+	ReceiptMissing bool `json:"receipt_missing,omitempty"`
+	// ReservationRetryable permits the same request to reclaim a reservation before dispatch.
+	ReservationRetryable bool                         `json:"reservation_retryable,omitempty"`
+	State                session.PromptAdmissionState `json:"state"`
+	TurnID               string                       `json:"turn_id,omitempty"`
+	QueueEntryID         string                       `json:"queue_entry_id,omitempty"`
 }
 
 // SessionRuntimeSetParams durably selects the default runtime for future prompts.

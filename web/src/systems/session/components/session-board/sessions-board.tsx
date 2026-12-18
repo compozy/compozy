@@ -74,7 +74,7 @@ function SessionsBoardLabelColumnsHost({
         className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto pb-4"
         data-testid="sessions-board-label-computer-bands"
       >
-        {board.computerBands.map(band => (
+        {board.computerBands.map((band, bandIndex) => (
           <section
             key={band.source.key}
             className="flex flex-col gap-2"
@@ -89,6 +89,7 @@ function SessionsBoardLabelColumnsHost({
             <SessionsBoardLabelColumns
               actions={actions}
               bandComputerId={band.source.key}
+              bandIndex={bandIndex}
               baseFilters={board.labelReadContext?.baseFilters}
               boardSort={board.labelReadContext?.sort}
               canOperate={band.source.canOperate}

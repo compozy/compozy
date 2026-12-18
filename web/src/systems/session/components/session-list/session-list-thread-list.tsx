@@ -1,6 +1,6 @@
 import type { SessionThreadBranchChange } from "../../lib/session-thread-branch";
-import { use } from "react";
 import { MessagesSquare } from "@compozy/ui/icons";
+import { use } from "react";
 
 import { Empty } from "@compozy/ui";
 
@@ -21,7 +21,9 @@ import {
   rowDropEdge,
   rowDragged,
 } from "../../hooks/use-session-list-dnd";
+import { SessionListRowOccurrenceContext } from "../../contexts/session-list-row-occurrence-context-value";
 import { sessionHasOwnPlacement } from "../../lib/session-folders";
+import { sessionListSelectedOwnerKeys } from "../../lib/session-list-label-occurrence";
 import { sessionComputerOf, sessionRowKeyFor } from "../../lib/session-row-ref";
 import { SessionListThreadCatalog } from "./session-list-thread-catalog";
 import { SessionListThread } from "./session-list-thread";
@@ -69,6 +71,15 @@ export function SessionListThreadList({
   const roots = new Map(
     visibleThreads.map(thread => [sessionRowKeyFor(thread.session), thread.session])
   );
+  // Branches keep a selected child visible. A Multiple label section counts only its own copies.
+  const occurrenceKey = use(SessionListRowOccurrenceContext);
+  const selectedIds = sessionListSelectedOwnerKeys(
+    selection?.selectedIds,
+    occurrenceKey === null
+      ? []
+      : visibleThreads.flatMap(thread => [thread.session, ...thread.childSessions]),
+    occurrenceKey
+  );
   const rowLayout = (session: SessionPayload) => {
     const rowComputerId = sessionComputerOf(session);
     const rowKey = sessionRowKeyFor(session, rowComputerId);
@@ -90,7 +101,7 @@ export function SessionListThreadList({
       threads={visibleThreads}
       collapsedThreads={collapsedThreads}
       currentSessionId={currentSessionId}
-      selectedIds={selection?.selectedIds}
+      selectedIds={selectedIds}
     >
       {visibleThreads.map(thread => {
         const rowKey = sessionRowKeyFor(thread.session);

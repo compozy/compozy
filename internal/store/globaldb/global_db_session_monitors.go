@@ -4,7 +4,9 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json/v2"
+	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/compozy/compozy/internal/monitor"
@@ -39,7 +41,7 @@ func (g *SessionMonitorRepo) SaveMonitor(ctx context.Context, record monitor.Rec
 	if err != nil {
 		return err
 	}
-	targetScopes, err := json.Marshal(mon.TargetScopes)
+	targetScopes, err := encodeTargetScopes(mon)
 	if err != nil {
 		return fmt.Errorf("store: encode session monitor %s target scopes: %w", mon.ID, err)
 	}
@@ -195,6 +197,34 @@ func sessionMonitorRecord(row sqlcgen.SessionMonitor) (monitor.Record, error) {
 	}, nil
 }
 
+// Older readers decode only an array and would time out an active next-idle
+// registration. Require a compatible reader until the condition is settled.
+type nextIdleScopes struct {
+	Scopes []monitor.TargetScope `json:"next_idle"`
+}
+
+func encodeTargetScopes(mon monitor.Monitor) ([]byte, error) {
+	if mon.Status == monitor.StatusActive && slices.Contains(mon.States, monitor.TargetStateNextIdle) {
+		return json.Marshal(nextIdleScopes{Scopes: mon.TargetScopes})
+	}
+	return json.Marshal(mon.TargetScopes)
+}
+
+func decodeTargetScopes(data []byte, mon *monitor.Monitor) error {
+	if len(data) != 0 && data[0] == '{' {
+		var saved nextIdleScopes
+		if err := json.Unmarshal(data, &saved); err != nil {
+			return err
+		}
+		if len(saved.Scopes) == 0 || !slices.Contains(mon.States, monitor.TargetStateNextIdle) {
+			return errors.New("invalid next-idle target scopes")
+		}
+		mon.TargetScopes = saved.Scopes
+		return nil
+	}
+	return json.Unmarshal(data, &mon.TargetScopes)
+}
+
 // encodeMonitorTargets renders the session monitor columns; other kinds store empty arrays.
 func encodeMonitorTargets(mon monitor.Monitor) (targetSessionIDs, states, targets string, err error) {
 	values := []any{mon.TargetSessionIDs, mon.States, mon.Targets}
@@ -222,7 +252,7 @@ func decodeMonitorTargets(row sqlcgen.SessionMonitor, mon *monitor.Monitor) erro
 	if err := json.Unmarshal([]byte(row.Targets), &mon.Targets); err != nil {
 		return fmt.Errorf("store: parse session monitor %s targets: %w", row.ID, err)
 	}
-	if err := json.Unmarshal([]byte(row.TargetScopes), &mon.TargetScopes); err != nil {
+	if err := decodeTargetScopes([]byte(row.TargetScopes), mon); err != nil {
 		return fmt.Errorf("store: parse session monitor %s target_scopes: %w", row.ID, err)
 	}
 	if len(mon.TargetScopes) == 0 {

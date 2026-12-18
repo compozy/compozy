@@ -43,7 +43,7 @@ export interface SessionsBoardViewProps {
   ) => ReactNode;
   /** One computer band per enabled computer under Separate (`F13`). */
   renderBand?: (band: SessionsBoardComputerBand, row: SessionsBoardRow, rank: number) => ReactNode;
-  /** Dynamic label-column board replacing runtime status columns when `Columns` selects a Single group. */
+  /** Dynamic label-column board replacing runtime status columns when `Columns` selects a label group. */
   labelColumns?: ReactNode;
 }
 

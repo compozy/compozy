@@ -446,7 +446,9 @@ Forks, independent continuations and cross-profile or cross-computer copies star
 Use `--label-view threads` with repeated `--label` IDs for any value per group and all selected groups.
 `--without-label-group GROUP` includes roots with other labels. `--unlabeled` requires an empty selection.
 Use `--sort label --label-sort-group GROUP` to rank threads before paging and
-`--label-group-by GROUP` for Single group counts. Keep pin reads in their own page unit.
+`--label-group-by GROUP` for Single or Multiple groups. Each bucket counts a root once.
+A root can belong to several buckets. Use the thread page total for distinct roots.
+Keep pin reads in their own page unit.
 On label pages with `--sort last_activity`, use `label_last_activity_at` from each ranked
 row or thread owner, including owners returned only in `ancestors`. A rename can change
 `updated_at` after a turn has ended.

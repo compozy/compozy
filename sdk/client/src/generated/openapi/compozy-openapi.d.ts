@@ -48134,7 +48134,7 @@ export interface operations {
         label_catalog_revision?: string;
         /** @description Page rows or whole threads */
         label_view?: "rows" | "threads";
-        /** @description Count distinct roots by single group */
+        /** @description Count distinct roots per label in a Single or Multiple group */
         label_group_by?: string;
         /** @description Restrict to one value or none */
         label_bucket?: string;
@@ -48557,7 +48557,7 @@ export interface operations {
         label_catalog_revision?: string;
         /** @description Page rows or whole threads */
         label_view?: "rows" | "threads";
-        /** @description Count distinct roots by single group */
+        /** @description Count distinct roots per label in a Single or Multiple group */
         label_group_by?: string;
         /** @description Restrict to one value or none */
         label_bucket?: string;
@@ -62449,7 +62449,7 @@ export interface operations {
         label_catalog_revision?: string;
         /** @description Page rows or whole threads */
         label_view?: "rows" | "threads";
-        /** @description Count distinct roots by single group */
+        /** @description Count distinct roots per label in a Single or Multiple group */
         label_group_by?: string;
         /** @description Restrict to one value or none */
         label_bucket?: string;

@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   useInfiniteQuery,
   useMutation,
@@ -9,7 +9,8 @@ import {
   type UseQueryResult,
 } from "@tanstack/react-query";
 
-import { LOCAL_COMPUTER_ID, type ComputerId } from "@/lib/computer-scope";
+import { isRemoteComputerId, LOCAL_COMPUTER_ID, type ComputerId } from "@/lib/computer-scope";
+import type { ComputerChangePayload, ComputerPayload } from "@/systems/computers";
 
 import {
   editSessionLabelCatalog,
@@ -23,6 +24,8 @@ import { sessionKeys } from "../lib/query-keys";
 import {
   invalidateSessionLabelCatalog,
   invalidateSessionRootLabels,
+  isRemoteLabelCatalogKey,
+  isRemoteLabelCatalogPaused,
   sessionArchivedLabelsOptions,
   sessionLabelCatalogOptions,
   sessionRootLabelsOptions,
@@ -88,6 +91,94 @@ function deriveLabelCatalogView(
     unsupported,
     forbidden,
   };
+}
+
+type LabelCatalogComputer = Pick<
+  ComputerPayload,
+  "id" | "status" | "version" | "last_connected_at" | "route_in_use"
+>;
+
+function hasLabelCatalogRoute(computer: LabelCatalogComputer): boolean {
+  // An SSH service warning can leave the route open.
+  return (
+    isRemoteComputerId(computer.id) &&
+    (computer.status === "connected" ||
+      (computer.status === "needs_attention" && Boolean(computer.route_in_use)))
+  );
+}
+
+/** Treat stream changes as wake signals. The list remains authoritative after a stream reset. */
+export function useSessionLabelCatalogRecovery(computers: readonly LabelCatalogComputer[]) {
+  const queryClient = useQueryClient();
+  const reachable = useRef<Map<string, LabelCatalogComputer> | null>(null);
+  const resumeCatalogs = useCallback(
+    (id?: string) => {
+      const queryKey = id ? sessionKeys.forComputer(id).labelCatalogs() : undefined;
+      for (const query of queryClient.getQueryCache().findAll({ queryKey, type: "active" })) {
+        if (!id && !isRemoteLabelCatalogKey(query.queryKey)) continue;
+        const resume = (error: unknown) => {
+          if (!isRemoteLabelCatalogPaused(error) || (id && !reachable.current?.has(id))) return;
+          void queryClient.invalidateQueries(
+            {
+              queryKey: query.queryKey,
+              exact: true,
+              predicate: current => current === query && current.state.error === error,
+            },
+            { cancelRefetch: false }
+          );
+        };
+        // A read from the old connection can fail after the registry reports the upgrade.
+        if (query.promise) void query.promise.catch(resume);
+        else resume(query.state.error);
+      }
+    },
+    [queryClient]
+  );
+
+  const update = useCallback(
+    (computer: LabelCatalogComputer, before = reachable.current) => {
+      const known = reachable.current;
+      if (!known) return;
+      const { id } = computer;
+      if (!hasLabelCatalogRoute(computer)) {
+        known.delete(id);
+        return;
+      }
+      const last = before?.get(id);
+      known.set(id, computer);
+      if (!before) return;
+      if (
+        last &&
+        last.version === computer.version &&
+        last.last_connected_at === computer.last_connected_at
+      )
+        return;
+      resumeCatalogs(id);
+    },
+    [resumeCatalogs]
+  );
+
+  useEffect(() => {
+    const before = reachable.current;
+    reachable.current = new Map();
+    for (const computer of computers) update(computer, before);
+  }, [computers, update]);
+
+  const onComputerChanged = useCallback(
+    (change: ComputerChangePayload) => {
+      const { computer, computer_id: id, removed } = change;
+      if (removed && id) reachable.current?.delete(id);
+      else if (computer?.enabled) update(computer);
+      else if (computer) reachable.current?.delete(computer.id);
+    },
+    [update]
+  );
+  const onReset = useCallback(() => {
+    // A replay gap can hide a reconnect. Active remote reads can outlive the last known route.
+    resumeCatalogs();
+  }, [resumeCatalogs]);
+
+  return { onComputerChanged, onReset };
 }
 
 export function useSessionLabelCatalog({

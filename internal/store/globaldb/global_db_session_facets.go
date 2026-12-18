@@ -179,8 +179,8 @@ func labelFacetBuckets(q store.SessionCatalogPageQuery, now string) (string, []a
 	}
 	hits := store.AppendWhere("SELECT id FROM "+source, where)
 	return `, buckets AS (
- SELECT bucket,COUNT(DISTINCT owner) AS size FROM eligible_members
- WHERE member IN (` + hits + ` UNION ALL SELECT value FROM json_each(?)) GROUP BY bucket) `, append(append(args, params...), string(raw)), nil
+ SELECT owner_buckets.bucket,COUNT(DISTINCT owner) AS size FROM eligible_members JOIN owner_buckets USING(owner)
+ WHERE member IN (` + hits + ` UNION ALL SELECT value FROM json_each(?)) GROUP BY owner_buckets.bucket) `, append(append(args, params...), string(raw)), nil
 }
 
 func scanSessionFacetCounts(rows *sql.Rows, filter *labelFilter, result *store.SessionCatalogFacetResult) error {
@@ -287,7 +287,7 @@ func appendFacetMembership(
 		partition, folderArgs := labelFolderPartition(*q)
 		q.Folder = ""
 		statement.WriteString("WITH RECURSIVE " + relation + `, eligible_members AS MATERIALIZED (
- SELECT member,owner,bucket FROM (SELECT mid AS member,owner,bucket FROM membership)` + partition + ") ")
+ SELECT member,owner FROM (SELECT mid AS member,owner FROM membership)` + partition + ") ")
 		args = slices.Concat(bindings, folderArgs)
 		if q.Labels.GroupBy != "" {
 			buckets, params, err := labelFacetBuckets(*q, now)

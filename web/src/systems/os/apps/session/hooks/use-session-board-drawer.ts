@@ -1,7 +1,7 @@
-import { useEffect, useEffectEvent, useRef, type PointerEvent } from "react";
+import { useEffect, useEffectEvent, useRef, type PointerEvent, type RefObject } from "react";
 
 import { normalizeComputerId, type ComputerId } from "@/lib/computer-scope";
-import { sessionRowKeyFor } from "@/systems/session/lib/session-row-ref";
+import { sessionOwnerKeyFor, sessionRowKey } from "@/systems/session/lib/session-row-ref";
 import { notifyUser } from "@/lib/user-feedback";
 import {
   SESSION_BOARD_DRAWER_OPEN,
@@ -17,7 +17,6 @@ import {
 } from "../../../lib/session-window-identity";
 import { useOsShell } from "../../../hooks/use-os-shell";
 import type { SessionListRemoval } from "../../../hooks/use-session-list-lifecycle-actions";
-import { adjacentShortcutItem } from "../../../lib/adjacent-shortcut-item";
 import {
   claimSessionBoardDrawerCycle,
   type SessionBoardDrawerCycleDirection,
@@ -26,9 +25,17 @@ import type { SessionWindowSidebarTarget } from "../use-session-window-open-sess
 
 /** A card on screen, read from the board's DOM in visual order (columns, lanes, Archive). */
 interface BoardCard extends SessionWindowSidebarTarget {
+  /** The session's canonical key (computer + session). */
   id: string;
+  /**
+   * The card's own key. A Multiple label group shows a root once per label, so two cards can
+   * share `id` and differ here.
+   */
+  occurrence: string;
   element: HTMLElement;
 }
+
+type CardLocation = Pick<BoardCard, "id" | "occurrence">;
 
 const CARD_SELECTOR = "[data-session-id]";
 
@@ -52,9 +59,11 @@ function boardCards(board: HTMLElement | null, { visible = true } = {}): BoardCa
     const sessionId = element.dataset.sessionId ?? "";
     const computerId = element.dataset.computerId;
     if (!sessionId || (visible && element.closest(FOLDED_COLUMN_SELECTOR))) return [];
+    const id = sessionOwnerKeyFor({ id: sessionId, computerId });
     return [
       {
-        id: sessionRowKeyFor({ id: sessionId, computerId }),
+        id,
+        occurrence: element.dataset.sessionRowKey || id,
         sessionId,
         ...(computerId ? { computerId } : {}),
         agentName: element.dataset.agentName ?? "",
@@ -63,6 +72,18 @@ function boardCards(board: HTMLElement | null, { visible = true } = {}): BoardCa
       },
     ];
   });
+}
+
+/** The session's card: the copy it was opened from when that copy is still on the board. */
+function sessionCard<T extends BoardCard>(
+  cards: readonly T[],
+  sessionId: string | null,
+  occurrence: string | null
+): T | undefined {
+  return (
+    cards.find(card => card.id === sessionId && card.occurrence === occurrence) ??
+    cards.find(card => card.id === sessionId)
+  );
 }
 
 /**
@@ -74,13 +95,15 @@ function boardCards(board: HTMLElement | null, { visible = true } = {}): BoardCa
 function successorCandidates(
   board: HTMLElement | null,
   sessionId: string,
+  occurrence: string | null,
   leaving: ReadonlySet<string> = new Set()
-): string[] {
+): CardLocation[] {
   // The removed card may sit in a folded column: find it among every card, land on a visible one.
   const everyCard = boardCards(board, { visible: false });
-  const position = everyCard.findIndex(card => card.id === sessionId);
+  const removed = sessionCard(everyCard, sessionId, occurrence);
+  const position = removed ? everyCard.indexOf(removed) : -1;
   if (position < 0) return [];
-  const visibleIds = new Set(boardCards(board).map(card => card.id));
+  const visible = new Set(boardCards(board).map(card => card.occurrence));
   const column = everyCard[position]!.element.closest("section");
   const siblings = column ? everyCard.filter(card => column.contains(card.element)) : [];
   const inColumn = siblings.indexOf(everyCard[position]!);
@@ -89,43 +112,72 @@ function successorCandidates(
     ...siblings.slice(0, inColumn).reverse(),
     ...everyCard.slice(position + 1),
     ...everyCard.slice(0, position).reverse(),
-  ].flatMap(card => (card.id !== sessionId && visibleIds.has(card.id) ? [card.id] : []));
-  const unique = [...new Set(ordered)];
-  return [...unique.filter(id => !leaving.has(id)), ...unique.filter(id => leaving.has(id))];
+  ].filter(card => card.id !== sessionId && visible.has(card.occurrence));
+  const unique = [
+    ...new Map(ordered.map(({ id, occurrence }) => [occurrence, { id, occurrence }])).values(),
+  ];
+  return [
+    ...unique.filter(card => !leaving.has(card.id)),
+    ...unique.filter(card => leaving.has(card.id)),
+  ];
 }
 
-/** The first candidate still visible on the board. */
-function firstOnBoard(board: HTMLElement | null, candidates: readonly string[]): string | null {
-  const visibleIds = new Set(boardCards(board).map(card => card.id));
-  return candidates.find(id => visibleIds.has(id)) ?? null;
+/** Return to the same column even when a successor also appears in another column. */
+function firstOnBoard(
+  board: HTMLElement | null,
+  candidates: readonly CardLocation[]
+): CardLocation | null {
+  const visible = new Set(boardCards(board).map(card => card.occurrence));
+  return candidates.find(card => visible.has(card.occurrence)) ?? null;
+}
+
+function landFocus(board: RefObject<HTMLElement | null>, landing: RefObject<CardLocation | null>) {
+  const target = landing.current;
+  if (!target) return;
+  landing.current = null;
+  requestAnimationFrame(() =>
+    cardFocusTarget(board.current, target.id, target.occurrence)?.focus()
+  );
 }
 
 /**
  * Where keyboard focus can land for a session: its card, or — while the card sits in a folded
  * column — that column's expand toggle, the nearest control on screen.
  */
-function cardFocusTarget(board: HTMLElement | null, sessionId: string | null): HTMLElement | null {
+function cardFocusTarget(
+  board: HTMLElement | null,
+  sessionId: string | null,
+  occurrence: string | null
+): HTMLElement | null {
   if (sessionId === null) return null;
-  const card = boardCards(board, { visible: false }).find(item => item.id === sessionId)?.element;
+  const card = sessionCard(boardCards(board, { visible: false }), sessionId, occurrence)?.element;
   const folded = card?.closest(FOLDED_COLUMN_SELECTOR);
   if (!folded) return card ?? null;
   return folded.querySelector<HTMLElement>("button[aria-expanded]");
 }
 
 /**
- * The card Previous/Next lands on. A drawer session that is not on screen (a hidden child,
- * a folded column) starts from the board's ends, so no card is skipped.
+ * The card Previous/Next lands on, wrapping around. A drawer session that is not on screen
+ * (a hidden child, a folded column) starts from the board's ends, so no card is skipped.
+ * A step starts at the copy the session was opened from and passes the session's other copies,
+ * so each step shows another session.
  */
 function steppedCard(
   board: HTMLElement | null,
   sessionId: string | null,
+  occurrence: string | null,
   direction: SessionBoardDrawerCycleDirection
 ): BoardCard | null {
   const cards = boardCards(board);
-  if (cards.some(card => card.id === sessionId)) {
-    return adjacentShortcutItem(cards, sessionId, direction);
+  const current = sessionCard(cards, sessionId, occurrence);
+  if (!current) return (direction === "next" ? cards[0] : cards.at(-1)) ?? null;
+  const start = cards.indexOf(current);
+  const offset = direction === "next" ? 1 : -1;
+  for (let step = 1; step < cards.length; step += 1) {
+    const card = cards[(start + offset * step + cards.length) % cards.length]!;
+    if (card.id !== sessionId) return card;
   }
-  return (direction === "next" ? cards[0] : cards.at(-1)) ?? null;
+  return null;
 }
 
 /** A press on a scrollbar lands on the scroller itself, past its client box. */
@@ -156,29 +208,34 @@ export function useSessionBoardDrawer({
   windowId: string;
   sessionId: string | null;
   open: boolean;
-  openSession: (target: SessionWindowSidebarTarget) => void;
+  openSession: (target: SessionWindowSidebarTarget) => boolean;
 }) {
   const { coordinator, manager } = useOsShell();
   const routeComputer = manager.getState().windows[windowId]?.route?.search?.computer;
   const computerId = normalizeComputerId(
     typeof routeComputer === "string" ? routeComputer : undefined
   );
-  const sessionKey = sessionId === null ? null : sessionRowKeyFor({ id: sessionId, computerId });
+  const sessionKey = sessionId === null ? null : sessionOwnerKeyFor({ id: sessionId, computerId });
   const boardRef = useRef<HTMLDivElement | null>(null);
+  // A projected route can roll back. Keep each session's card until the next drawer visit
+  // so an optimistic switch never overwrites the previous session's origin.
+  const origins = useRef(new Map<string, string>());
+  const originFor = (key: string | null) =>
+    key === null ? null : (origins.current.get(key) ?? null);
   /** The card to land on after a lifecycle close; `null` lands on the drawer's own card. */
-  const landingRef = useRef<string | null>(null);
+  const landingRef = useRef<CardLocation | null>(null);
   const pressRef = useRef<{ target: EventTarget; x: number; y: number } | null>(null);
   /**
    * The landing chosen when an archive or delete was requested: by the time the daemon
    * confirms it, a delete has already taken the card off the board.
    */
-  const requestedLandingRef = useRef<{ sessionId: string; candidates: string[] } | null>(null);
+  const requestedLandingRef = useRef<{ sessionId: string; candidates: CardLocation[] } | null>(
+    null
+  );
   /** The session the drawer shows, kept after it closes: a delete closes it before it confirms. */
   const shownRef = useRef<string | null>(null);
   /** Whether the drawer is open now; a removal confirms asynchronously, after renders moved on. */
   const openRef = useRef(open);
-
-  const cardElement = (id: string | null) => cardFocusTarget(boardRef.current, id);
 
   const setOpen = (next: boolean) => {
     const win = manager.getState().windows[windowId];
@@ -200,15 +257,23 @@ export function useSessionBoardDrawer({
 
   const close = () => setOpen(false);
 
+  const openCard = (target: SessionWindowSidebarTarget, occurrence: string) => {
+    if (!openSession(target)) return;
+    const id = sessionRowKey(target);
+    if (!open) origins.current.clear();
+    if (occurrence === id) origins.current.delete(id);
+    else origins.current.set(id, occurrence);
+  };
+
   const step = (direction: SessionBoardDrawerCycleDirection) => {
-    const target = steppedCard(boardRef.current, sessionKey, direction);
+    const target = steppedCard(boardRef.current, sessionKey, originFor(sessionKey), direction);
     if (!target) {
       notifyUser({ message: "No other visible session.", tone: "info" });
       return;
     }
     target.element.scrollIntoView({ block: "nearest", inline: "nearest" });
     // Stepping the board is a walk like the session list's: the keyboard stays where it is.
-    withoutSessionComposerFocus(() => openSession(target));
+    withoutSessionComposerFocus(() => openCard(target, target.occurrence));
   };
 
   // While the drawer is open, the shell's Previous/Next session shortcut steps the board.
@@ -220,31 +285,33 @@ export function useSessionBoardDrawer({
 
   // A lifecycle close (archive, delete) can land after the session's own menus and dialogs
   // settle, so focus moves explicitly once the drawer is gone.
-  const landFocus = () => {
-    const landing = landingRef.current;
-    if (landing === null) return;
-    landingRef.current = null;
-    requestAnimationFrame(() => cardElement(landing)?.focus());
-  };
-  const landFocusOnClose = useEffectEvent(landFocus);
   useEffect(() => {
     openRef.current = open;
-    if (open) shownRef.current = sessionKey;
-    else landFocusOnClose();
+    if (open) {
+      shownRef.current = sessionKey;
+      return;
+    }
+    landFocus(boardRef, landingRef);
   }, [open, sessionKey]);
 
   return {
     boardRef,
     close,
     step,
+    openCard,
     /** Focus on close: the card a lifecycle close chose, else the card of the drawer's session. */
-    returnFocus: () => cardElement(landingRef.current ?? sessionKey),
+    returnFocus: () =>
+      cardFocusTarget(
+        boardRef.current,
+        landingRef.current?.id ?? sessionKey,
+        landingRef.current?.occurrence ?? originFor(sessionKey)
+      ),
     /** Archive, Later or delete of the drawer's session, from the drawer or a card: close and land below. */
     onSessionRemoved: (
       session: { id: string; computerId?: ComputerId },
       action: SessionListRemoval
     ) => {
-      const removedKey = sessionRowKeyFor(session);
+      const removedKey = sessionOwnerKeyFor(session);
       if (removedKey !== shownRef.current) return;
       const requested = requestedLandingRef.current;
       requestedLandingRef.current = null;
@@ -252,11 +319,11 @@ export function useSessionBoardDrawer({
         boardRef.current,
         requested?.sessionId === removedKey
           ? requested.candidates
-          : successorCandidates(boardRef.current, removedKey)
+          : successorCandidates(boardRef.current, removedKey, originFor(removedKey))
       );
       // Later closes the drawer here; an archive or delete retires this window's session, which
       // closes the drawer with it — possibly already, in which case focus moves now.
-      if (!openRef.current) landFocus();
+      if (!openRef.current) landFocus(boardRef, landingRef);
       else if (action === "later") close();
     },
     /** The card verbs, remembering where focus lands should they remove the drawer's session. */
@@ -265,7 +332,7 @@ export function useSessionBoardDrawer({
       const remember = (sessions: readonly { id: string; computerId?: ComputerId }[]) => {
         if (
           sessionKey === null ||
-          !sessions.some(session => sessionRowKeyFor(session) === sessionKey)
+          !sessions.some(session => sessionOwnerKeyFor(session) === sessionKey)
         )
           return;
         requestedLandingRef.current = {
@@ -273,7 +340,8 @@ export function useSessionBoardDrawer({
           candidates: successorCandidates(
             boardRef.current,
             sessionKey,
-            new Set(sessions.map(session => sessionRowKeyFor(session)))
+            originFor(sessionKey),
+            new Set(sessions.map(session => sessionOwnerKeyFor(session)))
           ),
         };
       };

@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from "react";
+import { useEffectEvent, useLayoutEffect } from "react";
 import { ChevronDown, ChevronRight } from "@compozy/ui/icons";
 
 import { Button, Pill, Spinner, cn } from "@compozy/ui";
@@ -8,6 +8,7 @@ import type { DataScope } from "@/systems/workspace";
 import type { SessionLifecycleActionHandlers } from "../../hooks/use-session-lifecycle-actions";
 import type { SessionLabelSourcesModel } from "../../hooks/use-session-label-sources";
 import { useBoardLabelColumnPaneData } from "../../hooks/use-sessions-board-label-column-pane";
+import { useSessionsBoardLabelColumnSelection } from "../../hooks/use-sessions-board-view-selection";
 import type { SessionBoardPayload } from "../../lib/session-board-contract";
 import type {
   BoardLabelDropPlan,
@@ -20,7 +21,14 @@ import type {
   SessionLabelViewState,
 } from "../../lib/session-labels-types";
 import type { SessionListSort } from "../../lib/session-list-preferences";
-import { sessionComputerOf, sessionRowKey } from "../../lib/session-row-ref";
+import { withBoardSectionOccurrence } from "../../lib/session-board-occurrence";
+import { sessionListGroupRank } from "../../lib/session-list-group-rows";
+import {
+  sessionComputerOf,
+  sessionRowKey,
+  sessionRowKeyFor,
+  withSessionComputer,
+} from "../../lib/session-row-ref";
 import type { SessionListFilters, SessionPayload } from "../../types";
 import { SessionBoardLabelCard } from "./session-board-label-card";
 import {
@@ -66,6 +74,9 @@ export interface BoardLabelColumnPaneProps {
   ) => BoardLabelDropPlan;
   onMoveCard: (card: SessionPayload, target: SessionBoardLabelColumnIdentity) => void;
   onDeniedSourcesChange?: (columnKey: string, deniedSks: readonly string[]) => void;
+  selectionRank: readonly number[];
+  /** A Multiple group stamps this key on every card, so copies of a root stay apart; else `null`. */
+  occurrenceKey: string | null;
 }
 
 function boardLabelColumnFrameClassName(collapsed: boolean, hoverPlan: BoardLabelDropPlan | null) {
@@ -183,16 +194,27 @@ function BoardLabelColumnDropHint({
 
 type BoardLabelPaneData = ReturnType<typeof useBoardLabelColumnPaneData>;
 
-function BoardLabelColumnCardsSection({
-  props,
+/** The column's cards as shown: owned by their computer, stamped with the column's occurrence. */
+function paneShownRoots(
+  roots: readonly SessionPayload[],
+  computerId: ComputerId,
+  occurrenceKey: string | null
+): SessionPayload[] {
+  return withBoardSectionOccurrence(
+    roots.map(root => withSessionComputer(root, sessionComputerOf(root, computerId))),
+    occurrenceKey
+  );
+}
+
+function EmptyLabelColumn({
+  column,
   pane,
 }: {
-  props: BoardLabelColumnPaneProps;
+  column: SessionBoardLabelColumnIdentity;
   pane: BoardLabelPaneData;
 }) {
-  const { column, columns, computerId, profileId, labelSources } = props;
   const bucketSuffix = column.bucketId ?? "none";
-  if (pane.isLoading && pane.roots.length === 0) {
+  if (pane.isLoading) {
     return (
       <div className="flex items-center gap-2 px-2 py-4 text-eyebrow text-subtle">
         <Spinner className="size-3.5" />
@@ -200,7 +222,7 @@ function BoardLabelColumnCardsSection({
       </div>
     );
   }
-  if (pane.isError && pane.roots.length === 0) {
+  if (pane.isError) {
     return (
       <div
         role="alert"
@@ -223,18 +245,31 @@ function BoardLabelColumnCardsSection({
       </div>
     );
   }
-  if (pane.roots.length === 0) {
-    return (
-      <p className="px-2 py-6 text-center text-eyebrow text-subtle">
-        {column.archived ? "No sessions." : `Drop a session here for ${column.label}.`}
-      </p>
-    );
-  }
+  return (
+    <p className="px-2 py-6 text-center text-eyebrow text-subtle">
+      {column.archived ? "No sessions." : `Drop a session here for ${column.label}.`}
+    </p>
+  );
+}
+
+function BoardLabelColumnCardsSection({
+  props,
+  pane,
+  shownRoots,
+}: {
+  props: BoardLabelColumnPaneProps;
+  pane: BoardLabelPaneData;
+  shownRoots: readonly SessionPayload[];
+}) {
+  const { column, columns, computerId, profileId, labelSources } = props;
+  if (pane.roots.length === 0) return <EmptyLabelColumn column={column} pane={pane} />;
   return (
     <>
-      {pane.roots.map(root => {
+      {pane.roots.map((root, index) => {
         const cardComputer = sessionComputerOf(root, computerId);
         const rootKey = sessionRowKey({ computerId: cardComputer, sessionId: root.id });
+        // The card shows this column's copy of the root; moves still act on the root itself.
+        const shown = shownRoots[index]!;
         const cardCatalog = labelSources.bySourceKey.get(
           sourceCatalogKey(cardComputer, root.profile_name || profileId)
         );
@@ -242,8 +277,8 @@ function BoardLabelColumnCardsSection({
           props.readOnly || cardCatalog?.status === "offline" || cardCatalog?.canManage === false;
         return (
           <SessionBoardLabelCard
-            key={rootKey}
-            root={root as SessionBoardPayload}
+            key={sessionRowKeyFor(shown)}
+            root={shown as SessionBoardPayload}
             descendants={pane.childrenByRoot.get(rootKey) ?? []}
             computerId={cardComputer}
             workspaceName={props.workspaceNameOf(root as SessionBoardPayload)}
@@ -351,21 +386,24 @@ export function BoardLabelColumnPane(props: BoardLabelColumnPaneProps) {
     together,
   });
 
-  const onDeniedSourcesChangeRef = useRef(onDeniedSourcesChange);
-  useLayoutEffect(() => {
-    onDeniedSourcesChangeRef.current = onDeniedSourcesChange;
+  const reportDenied = useEffectEvent((key: string, sources: readonly string[]) => {
+    onDeniedSourcesChange?.(key, sources);
   });
   const deniedSksKey = JSON.stringify([...new Set(pane.deniedSources.map(src => src.sk))].sort());
   useLayoutEffect(() => {
-    // react-doctor-disable-next-line react-doctor/no-prop-callback-in-effect -- syncs deduplicated per-column denied source keys to board drop-guard on change and unmount
-    onDeniedSourcesChangeRef.current?.(column.key, JSON.parse(deniedSksKey) as string[]);
+    reportDenied(column.key, JSON.parse(deniedSksKey) as string[]);
   }, [column.key, deniedSksKey]);
-  useLayoutEffect(
-    () => () => {
-      onDeniedSourcesChangeRef.current?.(column.key, []);
-    },
-    [column.key]
-  );
+  useLayoutEffect(() => () => reportDenied(column.key, []), [column.key]);
+
+  const shownRoots = paneShownRoots(pane.roots, props.computerId, props.occurrenceKey);
+  useSessionsBoardLabelColumnSelection({
+    key: props.occurrenceKey,
+    rank: sessionListGroupRank(props.selectionRank),
+    collapsed,
+    sessions: props.readOnly ? [] : shownRoots,
+    fetching: pane.isLoading || pane.isFetchingNextPage,
+    failed: pane.isError,
+  });
 
   const bucketSuffix = column.bucketId ?? "none";
 
@@ -395,7 +433,7 @@ export function BoardLabelColumnPane(props: BoardLabelColumnPaneProps) {
 
       {!collapsed ? (
         <div className={SESSIONS_BOARD_COLUMN_BODY}>
-          <BoardLabelColumnCardsSection pane={pane} props={props} />
+          <BoardLabelColumnCardsSection pane={pane} props={props} shownRoots={shownRoots} />
           <BoardLabelColumnFooterNotices bucketSuffix={bucketSuffix} pane={pane} />
         </div>
       ) : null}

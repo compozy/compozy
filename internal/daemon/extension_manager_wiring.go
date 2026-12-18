@@ -125,8 +125,5 @@ func buildExtensionManagerOptions(
 			),
 		)
 	}
-	for method, handler := range hostAPI.MethodHandlers() {
-		opts = append(opts, extensionpkg.WithHostMethodHandler(method, handler))
-	}
-	return opts
+	return append(opts, extensionpkg.WithHostAPIHandlers(hostAPI))
 }

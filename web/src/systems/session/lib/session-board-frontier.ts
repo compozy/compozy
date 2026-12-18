@@ -76,7 +76,7 @@ export interface BoardPagingSlotEntry {
 export function reconcileBoardCursorChains(options: {
   slots: readonly Pick<
     BoardPagingSlotEntry,
-    "key" | "cursor" | "filters" | "active" | "labelConstrained"
+    "key" | "cursor" | "filters" | "active" | "paused" | "labelConstrained"
   >[];
   queries: readonly ({ data?: SessionCatalogPageResponse; isError: boolean } | undefined)[];
   previousCursors: Readonly<Record<string, string[]>>;
@@ -89,9 +89,12 @@ export function reconcileBoardCursorChains(options: {
   const { slots, queries, previousCursors, activeFailed } = options;
   const pagesByKey = new Map<string, TogetherCursorChainPage[]>();
   const constrainedByKey = new Map<string, boolean>();
+  const paused = new Set<string>();
   for (let index = 0; index < slots.length; index++) {
     const slot = slots[index]!;
-    if (!slot.active || slot.key in activeFailed) continue;
+    // A folded column can still own a selection. Validate its cached pages without resuming paging.
+    if ((!slot.active && !slot.paused) || slot.key in activeFailed) continue;
+    if (slot.paused) paused.add(slot.key);
     if (slot.labelConstrained) constrainedByKey.set(slot.key, true);
     const query = queries[index];
     const page = query && (!query.isError || !slot.labelConstrained) ? query.data : undefined;
@@ -117,7 +120,7 @@ export function reconcileBoardCursorChains(options: {
     }
     const validation = validateTogetherCursorChain(pages);
     validCountByKey.set(key, validation.validPageCount);
-    if (pages.length <= 1 || !validation.mismatched) continue;
+    if (paused.has(key) || pages.length <= 1 || !validation.mismatched) continue;
     if (!nextCursors) nextCursors = { ...previousCursors };
     if (validation.nextCursors.length > 0) {
       nextCursors[key] = validation.nextCursors;

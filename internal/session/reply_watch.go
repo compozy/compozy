@@ -222,6 +222,18 @@ func (s *replyWatchService) reconcileUnconsumed(
 			return s.reconcileConsumedTurn(ctx, w, target, turn, w.QueueEntryID, pass)
 		}
 	}
+	if outcome == store.ReplyOutcomeDropped {
+		for i := range inputs {
+			switch {
+			case inputs[i].SupersededBy != "":
+				return s.fire(ctx, w, outcome, "A newer input replaced this message before dispatch.")
+			case inputs[i].Status == store.SessionInputQueueStatusFailed:
+				return s.fire(ctx, w, outcome, "The target could not dispatch this message.")
+			case inputs[i].Status == store.SessionInputQueueStatusCanceled:
+				return s.fire(ctx, w, outcome, "The target canceled this message before dispatch.")
+			}
+		}
+	}
 	return s.fire(ctx, w, outcome, "")
 }
 
@@ -307,7 +319,9 @@ func (s *replyWatchService) fire(ctx context.Context, w store.ReplyWatch, outcom
 func (s *replyWatchService) fireResult(ctx context.Context, w store.ReplyWatch, result store.ReplyWatchFire) error {
 	switch result.Outcome {
 	case store.ReplyOutcomeDropped:
-		result.Text = "The message was removed from the queue before it ran."
+		if result.Text == "" {
+			result.Text = "The target canceled admission before dispatch."
+		}
 	case store.ReplyOutcomeUnknown:
 		if result.Text == "" {
 			result.Text = "The message may not have been delivered; check the target session."

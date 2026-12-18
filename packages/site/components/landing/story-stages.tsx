@@ -2,14 +2,13 @@
 
 /** The scroll-pinned stages of the story: the pile of terminals becoming one board, and the always-on beats. */
 import { AgentAvatar, cn } from "@compozy/ui";
-import { MotionConfig, m, useMotionValueEvent, useTransform, type MotionValue } from "motion/react";
+import { m, useMotionValueEvent, useTransform, type MotionValue } from "motion/react";
 import { useState } from "react";
 
 import Image from "next/image";
 
 import { ASSET } from "@/components/landing/assets";
 import { useProblemStage } from "@/components/landing/hooks/use-problem-stage";
-import { useReducedMotionSafe } from "@/components/site/hooks/use-reduced-motion-safe";
 import { useStage } from "@/components/landing/hooks/use-stage";
 import {
   BEATS,
@@ -119,34 +118,30 @@ export function ProblemStage() {
   );
 }
 
-/** The avatars read reduced motion through MotionConfig, so it follows the hydration-safe preference. */
 export function Faces() {
-  const reduced = useReducedMotionSafe();
   return (
-    <MotionConfig reducedMotion={reduced ? "always" : "never"}>
-      <div className="flex flex-wrap gap-2.5">
-        {FACES.map((seed, index) => (
-          <m.span
-            key={seed}
-            // A flex box, so the site's taller body line-height adds no strut under the avatar.
-            className="flex"
-            data-site-reveal=""
-            initial={{ opacity: 0, y: 14, scale: 0.7 }}
-            whileInView={{ opacity: 1, y: 0, scale: 1 }}
-            viewport={{ once: true }}
-            transition={{ delay: index * 0.04, type: "spring", stiffness: 260, damping: 18 }}
-          >
-            <AgentAvatar
-              appearance={{ avatar: "generated", seed }}
-              label={seed}
-              size={52}
-              state={index % 5 === 4 ? "needs-you" : "working"}
-              surfaceClassName="ring-[#0a0a0a]"
-            />
-          </m.span>
-        ))}
-      </div>
-    </MotionConfig>
+    <div className="flex flex-wrap gap-2.5">
+      {FACES.map((seed, index) => (
+        <m.span
+          key={seed}
+          // A flex box, so the site's taller body line-height adds no strut under the avatar.
+          className="flex"
+          data-site-reveal=""
+          initial={{ opacity: 0, y: 14, scale: 0.7 }}
+          whileInView={{ opacity: 1, y: 0, scale: 1 }}
+          viewport={{ once: true }}
+          transition={{ delay: index * 0.04, type: "spring", stiffness: 260, damping: 18 }}
+        >
+          <AgentAvatar
+            appearance={{ avatar: "generated", seed }}
+            label={seed}
+            size={52}
+            state={index % 5 === 4 ? "needs-you" : "working"}
+            surfaceClassName="ring-[#0a0a0a]"
+          />
+        </m.span>
+      ))}
+    </div>
   );
 }
 
