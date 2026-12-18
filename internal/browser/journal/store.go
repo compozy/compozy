@@ -1,0 +1,192 @@
+// Package journal owns the scoped browser journal and offline exports.
+package journal
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"io"
+	"regexp"
+	"time"
+
+	"github.com/compozy/compozy/internal/browser"
+)
+
+type Entry struct {
+	ID         string            `json:"id"`
+	TabID      string            `json:"tab_id"`
+	ProfileID  string            `json:"profile_id"`
+	ActorKind  browser.ActorKind `json:"actor_kind"`
+	ActorID    string            `json:"actor_id"`
+	SessionID  string            `json:"session_id,omitempty"`
+	LoopRunID  string            `json:"loop_run_id,omitempty"`
+	Kind       string            `json:"kind"`
+	URL        string            `json:"url"`
+	Summary    string            `json:"summary"`
+	Detail     json.RawMessage   `json:"detail,omitempty"`
+	ArtifactID string            `json:"artifact_id,omitempty"`
+	DurationMS int64             `json:"duration_ms"`
+	CreatedAt  int64             `json:"created_at"`
+}
+
+type Scope struct{ ProfileID, WorkspaceID string }
+type Position struct {
+	CreatedAt int64
+	ID        string
+}
+type Page struct {
+	Entries    []Entry
+	NextCursor string
+}
+type Filter struct {
+	TabID, SessionID, Kind string
+	Since, Until           time.Time
+}
+
+func (f Filter) Matches(e Entry) bool {
+	return (f.TabID == "" || f.TabID == e.TabID) && (f.SessionID == "" || f.SessionID == e.SessionID) &&
+		(f.Kind == "" || f.Kind == e.Kind) && (f.Since.IsZero() || e.CreatedAt >= f.Since.UnixMilli()) &&
+		(f.Until.IsZero() || e.CreatedAt <= f.Until.UnixMilli())
+}
+
+// Repository uses the workspace database for scope. Scan returns filtered
+// rows strictly before the cursor in descending (created_at, id) order.
+// Insert checks the artifact foreign key and profile in the same transaction.
+type Repository interface {
+	Insert(context.Context, Scope, Entry) error
+	Scan(context.Context, Scope, Filter, Position, int) ([]Entry, error)
+	OpenPNG(context.Context, Scope, string) (io.ReadCloser, error)
+}
+
+type JournalStore struct {
+	Scope      Scope
+	Repository Repository
+	Values     *browser.RedactedValues
+}
+
+var artifactPattern = regexp.MustCompile(`^bart_[0-9A-Za-z]+$`)
+
+func invalid() error {
+	return &browser.Error{Code: browser.ErrorCodeInvalidRequest, Message: "The journal request is invalid."}
+}
+func persistent(profile string) error {
+	if profile == "incognito" {
+		return &browser.Error{Code: browser.ErrorCodeIncognitoPersistenceDenied, Message: "Incognito tabs have no persistent journal."}
+	}
+	return nil
+}
+
+func (s JournalStore) scrub(e Entry) (Entry, error) {
+	if e.ProfileID != s.Scope.ProfileID || e.ID == "" || e.TabID == "" || e.ArtifactID != "" && !artifactPattern.MatchString(e.ArtifactID) {
+		return Entry{}, invalid()
+	}
+	e.URL = s.Values.Scrub(e.URL)
+	e.Summary = s.Values.Scrub(e.Summary)
+	if len(e.Detail) > 0 {
+		raw, err := browser.ScrubEvaluateResult(e.Detail, s.Values)
+		if err != nil {
+			return Entry{}, err
+		}
+		e.Detail = raw
+	}
+	return e, nil
+}
+
+func (s JournalStore) Record(ctx context.Context, profile string, e Entry) error {
+	if err := persistent(profile); err != nil {
+		return err
+	}
+	if s.Scope.ProfileID == "" || profile == "" {
+		return invalid()
+	}
+	if e.ProfileID == "" {
+		e.ProfileID = s.Scope.ProfileID
+	}
+	e, err := s.scrub(e)
+	if err != nil {
+		return err
+	}
+	return s.Repository.Insert(ctx, s.Scope, e)
+}
+
+type cursor struct {
+	Position
+	Hash [sha256.Size]byte
+}
+
+func (s JournalStore) List(ctx context.Context, req browser.JournalListRequest) (Page, error) {
+	if req.Limit == 0 {
+		req.Limit = 50
+	}
+	if s.Scope.ProfileID == "" || req.Limit < 1 || req.Limit > 200 || len(req.Cursor) > 2048 || !req.Until.IsZero() && req.Since.After(req.Until) {
+		return Page{}, invalid()
+	}
+	filter := Filter{req.TabID, req.SessionID, req.Kind, req.Since.UTC(), req.Until.UTC()}
+	identity, err := json.Marshal([]any{s.Scope, filter})
+	if err != nil {
+		return Page{}, err
+	}
+	hash := sha256.Sum256(identity)
+	var c cursor
+	if req.Cursor != "" {
+		data, err := base64.RawURLEncoding.DecodeString(req.Cursor)
+		if err != nil || json.Unmarshal(data, &c) != nil || c.Hash != hash || c.ID == "" {
+			return Page{}, invalid()
+		}
+	}
+	entries, err := s.Repository.Scan(ctx, s.Scope, filter, c.Position, req.Limit+1)
+	if err != nil {
+		return Page{}, err
+	}
+	page := Page{Entries: make([]Entry, 0, req.Limit)}
+	for _, e := range entries {
+		if !filter.Matches(e) || e.ProfileID != s.Scope.ProfileID || c.ID != "" && (e.CreatedAt > c.CreatedAt || e.CreatedAt == c.CreatedAt && e.ID >= c.ID) {
+			return Page{}, errors.New("browser journal query returned an inconsistent row")
+		}
+		if len(page.Entries) == req.Limit {
+			data, err := json.Marshal(c)
+			if err != nil {
+				return Page{}, err
+			}
+			page.NextCursor = base64.RawURLEncoding.EncodeToString(data)
+			break
+		}
+		clean, err := s.scrub(e)
+		if err != nil {
+			return Page{}, err
+		}
+		page.Entries = append(page.Entries, clean)
+		c = cursor{Position{e.CreatedAt, e.ID}, hash}
+	}
+	return page, nil
+}
+
+// Retention uses one workspace transaction. DeleteUnreferenced must recheck
+// references before deleting the artifact row and scheduling file cleanup.
+type Retention interface {
+	PruneTransaction(ctx context.Context, scope Scope, run func(PruneTx) error) error
+}
+type PruneTx interface {
+	DeleteEntriesBefore(ctx context.Context, cutoffMS int64) error
+	DeleteUnreferencedBefore(ctx context.Context, cutoffMS int64) error
+}
+
+type JournalPruner struct {
+	Retention Retention
+	Days      int
+}
+
+func (p JournalPruner) Prune(ctx context.Context, scope Scope, now time.Time) error {
+	if p.Days < 1 || scope.ProfileID == "" {
+		return invalid()
+	}
+	cutoff := now.UTC().AddDate(0, 0, -p.Days).UnixMilli()
+	return p.Retention.PruneTransaction(ctx, scope, func(tx PruneTx) error {
+		if err := tx.DeleteEntriesBefore(ctx, cutoff); err != nil {
+			return err
+		}
+		return tx.DeleteUnreferencedBefore(ctx, cutoff)
+	})
+}

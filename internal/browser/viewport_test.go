@@ -1,0 +1,155 @@
+package browser
+
+import (
+	"context"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+)
+
+func TestViewport(t *testing.T) {
+	t.Parallel()
+	t.Run("Should validate the device catalog and boundary dimensions", func(t *testing.T) {
+		t.Parallel()
+		ids := map[string]bool{}
+		for _, v := range ViewportPresets() {
+			ids[v.PresetID] = true
+			got, err := ValidateViewport(Viewport{Mode: "preset", PresetID: v.PresetID})
+			requireOK(t, err)
+			if got != v {
+				t.Fatal(got)
+			}
+			v.Width, v.Height = v.Height, v.Width
+			_, err = ValidateViewport(v)
+			requireOK(t, err)
+		}
+		if len(ids) != 17 {
+			t.Fatal(ids)
+		}
+		for _, n := range []int{99, 100, 4096, 4097} {
+			_, err := ValidateViewport(Viewport{Mode: "freeform", Width: n, Height: n})
+			if n < 100 || n > 4096 {
+				requireCode(t, err, ErrorCodeInvalidRequest)
+			} else {
+				requireOK(t, err)
+			}
+		}
+	})
+	t.Run("Should serialize revisions for competing resizes", func(t *testing.T) {
+		t.Parallel()
+		var wg sync.WaitGroup
+		var s ViewportState
+		var applied uint64
+		for i := range 4 {
+			wg.Go(func() {
+				_, err := s.Resize(t.Context(), Viewport{Mode: "freeform", Width: 100 + i, Height: 200}, func(_ context.Context, _ Viewport, n uint64) error {
+					applied++
+					if applied != n {
+						t.Errorf("revision %d, want %d", n, applied)
+					}
+					return nil
+				})
+				if err != nil {
+					t.Error(err)
+				}
+			})
+		}
+		wg.Wait()
+		if _, rev := s.Current(); rev != 4 {
+			t.Fatal(rev)
+		}
+	})
+	t.Run("Should allow only HTTP auth dismissal for agents", func(t *testing.T) {
+		t.Parallel()
+		a := Actor{Kind: ActorAgent}
+		d := Dialog{Type: "http_auth"}
+		requireOK(t, HandleDialog(a, d, DialogAnswer{}))
+		requireCode(t, HandleDialog(a, d, DialogAnswer{Password: "pw"}), ErrorCodeOperatorOnly)
+		requireCode(t, HandleDialog(a, d, DialogAnswer{DialogResponse: DialogResponse{Accept: true}}), ErrorCodeOperatorOnly)
+	})
+}
+
+func TestUploadAndPDFGuards(t *testing.T) {
+	t.Parallel()
+	t.Run("Should confine files to authorized roots and consume a chooser once", func(t *testing.T) {
+		t.Parallel()
+		root, extra, outside := t.TempDir(), t.TempDir(), t.TempDir()
+		roots := []string{root, extra}
+		for _, dir := range []string{root, extra, outside} {
+			requireOK(t, os.WriteFile(filepath.Join(dir, "file"), []byte("body"), 0600))
+		}
+		var u UploadChooser
+		u.Set(FileChooser{ChooserID: "id", Multiple: true})
+		consume := func(_ context.Context, files []UploadFile) error {
+			if len(files) != 2 {
+				t.Fatal(files)
+			}
+			for _, f := range files {
+				body, err := io.ReadAll(f.Content)
+				requireOK(t, err)
+				if string(body) != "body" {
+					t.Fatal("invalid descriptor")
+				}
+			}
+			return nil
+		}
+		requireCode(t, u.WithFiles(t.Context(), "id", roots, []string{filepath.Join(outside, "file")}, consume), ErrorCodeWorkspaceAccessDenied)
+		requireCode(t, u.WithFiles(t.Context(), "id", roots, make([]string, 21), consume), ErrorCodeResultTooLarge)
+		requireOK(t, u.WithFiles(t.Context(), "id", roots, []string{"file", filepath.Join(extra, "file")}, consume))
+		requireCode(t, u.WithFiles(t.Context(), "id", roots, []string{"file"}, consume), ErrorCodeNoFileChooser)
+	})
+	t.Run("Should reject escaping symlinks before consuming a file", func(t *testing.T) {
+		t.Parallel()
+		root := t.TempDir()
+		outside := t.TempDir()
+		requireOK(t, os.WriteFile(filepath.Join(outside, "file"), []byte("private"), 0600))
+		if err := os.Symlink(outside, filepath.Join(root, "escape")); err != nil {
+			t.Skipf("symlink unavailable: %v", err)
+		}
+		var u UploadChooser
+		u.Set(FileChooser{ChooserID: "id"})
+		requireCode(t, u.WithFiles(t.Context(), "id", []string{root}, []string{filepath.Join("escape", "file")}, nil), ErrorCodeWorkspaceAccessDenied)
+	})
+	t.Run("Should enforce per file and aggregate ceilings with sparse files", func(t *testing.T) {
+		t.Parallel()
+		root := t.TempDir()
+		name := filepath.Join(root, "large")
+		requireOK(t, os.WriteFile(name, nil, 0600))
+		var u UploadChooser
+		u.Set(FileChooser{ChooserID: "id", Multiple: true})
+		requireOK(t, os.Truncate(name, MaxUploadBytes+1))
+		requireCode(t, u.WithFiles(t.Context(), "id", []string{root}, []string{name}, nil), ErrorCodeResultTooLarge)
+		requireOK(t, os.Truncate(name, MaxUploadBytes))
+		requireCode(t, u.WithFiles(t.Context(), "id", []string{root}, []string{name, name, name, name, name, name}, nil), ErrorCodeResultTooLarge)
+	})
+	t.Run("Should discard incognito downloads and serve only verified tab documents", func(t *testing.T) {
+		t.Parallel()
+		var v VolatileDownload
+		_, err := v.Write([]byte("download"))
+		requireOK(t, err)
+		requireOK(t, v.Close())
+		if _, err = v.WriteTo(io.Discard); err == nil {
+			t.Fatal("retained download")
+		}
+		var c PDFCache
+		_, err = c.Store("tab", "application/pdf", false, strings.NewReader("%PDF-1.7"))
+		requireCode(t, err, ErrorCodePermissionDenied)
+		id, err := c.Store("tab", "application/pdf", true, strings.NewReader("%PDF-1.7"))
+		requireOK(t, err)
+		doc, err := c.Get("tab", id)
+		requireOK(t, err)
+		if doc.ContentSecurityPolicy != "sandbox" {
+			t.Fatal(doc)
+		}
+		_, err = c.Get("other", id)
+		requireCode(t, err, ErrorCodePermissionDenied)
+		_, err = c.Get("tab", "https://example.org/x.pdf")
+		requireCode(t, err, ErrorCodePermissionDenied)
+		c.Invalidate()
+		_, err = c.Get("tab", id)
+		requireCode(t, err, ErrorCodePermissionDenied)
+	})
+}
