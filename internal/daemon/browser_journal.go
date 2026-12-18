@@ -124,9 +124,9 @@ func (j *browserJournal) Watch(a browser.Actor) {
 		j.scopes[s] = time.Time{}
 	}
 }
-func (j *browserJournal) store(a browser.Actor) journal.JournalStore {
+func (j *browserJournal) store(a browser.Actor) journal.Store {
 	j.Watch(a)
-	return journal.JournalStore{
+	return journal.Store{
 		Scope:      scopeOf(a),
 		Repository: journal.SQLite{Workspace: &journalWorkspace{pool: j.pool}},
 	}
@@ -237,7 +237,7 @@ func (j *browserJournal) Prune(ctx context.Context, now time.Time) error {
 
 func (j *browserJournal) prune(ctx context.Context, s journal.Scope, now time.Time) error {
 	w := &journalWorkspace{pool: j.pool}
-	p := journal.JournalPruner{Retention: journal.SQLite{Workspace: w}, Days: j.days}
+	p := journal.Pruner{Retention: journal.SQLite{Workspace: w}, Days: j.days}
 	if err := p.Prune(ctx, s, now); err != nil {
 		return err
 	}
