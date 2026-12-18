@@ -88,7 +88,7 @@ export function SideChatSessionWindow({
   extraOverlay,
 }: SideChatSessionWindowProps) {
   const [drawerWidth, setDrawerWidth] = useState(() => 460);
-  useSideChatHotkeys(workspace);
+  useSideChatHotkeys(workspace, viewer);
 
   const stats = summarizeSideChats(workspace);
   const mainWorking = workspace.mainStatusKind === "working";
@@ -143,12 +143,7 @@ export function SideChatSessionWindow({
           {workspace.panelOpen ? (
             <div className="relative flex h-full max-w-full shrink-0">
               <DrawerResizeHandle onResize={setDrawerWidth} width={drawerWidth} />
-              <SideChatDrawer
-                onMainStatusActivate={() => workspace.mainComposerRef.current?.focus()}
-                viewer={viewer}
-                widthPx={drawerWidth}
-                workspace={workspace}
-              />
+              <SideChatDrawer viewer={viewer} widthPx={drawerWidth} workspace={workspace} />
             </div>
           ) : null}
         </div>

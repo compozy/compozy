@@ -17,8 +17,6 @@ import {
 } from "@compozy/ui";
 
 import { PermissionDockView } from "@/systems/session/components/permission-dock-view";
-import { SessionSideMainStatus } from "@/systems/session/components/side-chat/session-side-main-status";
-import { sideMainStatusOf, type SideMainStatusKind } from "@/systems/session/lib/session-side";
 import {
   isSubagentStoppable,
   subagentDisplay,
@@ -27,7 +25,7 @@ import { SubagentRuntimeMeta } from "@/systems/session/components/subagents/suba
 
 import { agentDisplayLabel } from "./fixtures";
 import { HelpHint } from "./help-hint";
-import { SideChatHideButton } from "./side-tab-strip";
+import { SideChatHeaderRow } from "./side-chat-header";
 import type {
   SideChatClarificationRequest,
   SideChatMessage,
@@ -39,8 +37,6 @@ const EMPTY_OBSERVED_STEPS: NonNullable<SideChatSubagentRecord["observedSteps"]>
 interface SubagentHeaderProps {
   sideTitle: string;
   record: SideChatSubagentRecord;
-  mainStatusKind: SideMainStatusKind;
-  onMainStatusActivate?: () => void;
   onHide: () => void;
   onBack: () => void;
   onStop?: () => void;
@@ -49,8 +45,6 @@ interface SubagentHeaderProps {
 function SubagentDrillInHeader({
   sideTitle,
   record,
-  mainStatusKind,
-  onMainStatusActivate,
   onHide,
   onBack,
   onStop,
@@ -59,29 +53,25 @@ function SubagentDrillInHeader({
   const { view } = record;
   const { glyph, word } = subagentDisplay(view);
   return (
-    <header className="flex shrink-0 flex-col gap-1.5 border-b border-line-soft px-3 pt-2.5 pb-3">
-      <div className="flex min-h-7 items-center gap-1.5">
-        <Button
-          className="min-w-0 shrink justify-start"
-          data-testid="side-subagent-back"
-          onClick={onBack}
-          size="sm"
-          type="button"
-          variant="quiet"
-          title={sideTitle}
+    <SideChatHeaderRow onHide={onHide}>
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <Button
+              aria-label={`Back to ${sideTitle}`}
+              data-testid="side-subagent-back"
+              onClick={onBack}
+              size="icon-sm"
+              type="button"
+              variant="quiet"
+            />
+          }
         >
-          <ArrowLeft aria-hidden="true" data-icon="inline-start" />
-          <span className="truncate">Back to {sideTitle}</span>
-        </Button>
-        <div className="ml-auto flex shrink-0 items-center gap-1">
-          <SessionSideMainStatus
-            onActivate={onMainStatusActivate}
-            status={sideMainStatusOf(mainStatusKind)}
-          />
-          <SideChatHideButton onHide={onHide} />
-        </div>
-      </div>
-      <div className="flex min-h-8 items-center gap-2 pl-2">
+          <ArrowLeft aria-hidden="true" className="size-4" />
+        </TooltipTrigger>
+        <TooltipContent>Back to {sideTitle}</TooltipContent>
+      </Tooltip>
+      <div className="mx-2 flex min-w-0 flex-1 items-center gap-2">
         <StateGlyph size="sm" state={glyph} label={word} />
         <Tooltip>
           <TooltipTrigger
@@ -96,44 +86,55 @@ function SubagentDrillInHeader({
             <SubagentRuntimeMeta subagent={view} />
           </TooltipContent>
         </Tooltip>
-        <div className="ml-auto flex shrink-0 items-center gap-1">
-          {onStop ? (
-            <Button
-              data-testid="side-subagent-stop"
-              onClick={onStop}
-              size="sm"
-              type="button"
-              variant="secondary"
-            >
-              <Square aria-hidden="true" className="size-2.5 fill-current" />
-              Stop
-            </Button>
-          ) : null}
-          {isDelegated ? (
-            <Button
-              aria-label="Open subagent as session"
-              data-testid="side-subagent-open"
-              onClick={() => toast.message(`Opening “${view.title}”`)}
-              size="sm"
-              type="button"
-              variant="quiet"
-            >
-              Open
-              <ArrowUpRight aria-hidden="true" data-icon="inline-end" />
-            </Button>
-          ) : (
-            <span
-              className="inline-flex items-center gap-1.5 text-small-body text-muted-foreground"
-              data-testid="side-subagent-native-badge"
-            >
-              <Eye aria-hidden="true" className="size-3.5" />
-              Read-only
-              <HelpHint content="You can follow this subagent’s activity here. The agent that started it controls the work." />
-            </span>
-          )}
-        </div>
       </div>
-    </header>
+      {onStop ? (
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <Button
+                aria-label="Stop subagent"
+                data-testid="side-subagent-stop"
+                onClick={onStop}
+                size="icon-sm"
+                type="button"
+                variant="quiet"
+              />
+            }
+          >
+            <Square aria-hidden="true" className="size-3 fill-current" />
+          </TooltipTrigger>
+          <TooltipContent>Stop subagent</TooltipContent>
+        </Tooltip>
+      ) : null}
+      {isDelegated ? (
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <Button
+                aria-label="Open subagent as session"
+                data-testid="side-subagent-open"
+                onClick={() => toast.message(`Opening “${view.title}”`)}
+                size="icon-sm"
+                type="button"
+                variant="quiet"
+              />
+            }
+          >
+            <ArrowUpRight aria-hidden="true" className="size-4" />
+          </TooltipTrigger>
+          <TooltipContent>Open subagent as session</TooltipContent>
+        </Tooltip>
+      ) : (
+        <span
+          className="mr-1 inline-flex shrink-0 items-center gap-1.5 text-small-body text-muted-foreground"
+          data-testid="side-subagent-native-badge"
+        >
+          <Eye aria-hidden="true" className="size-3.5" />
+          Read-only
+          <HelpHint content="You can follow this subagent’s activity here. The agent that started it controls the work." />
+        </span>
+      )}
+    </SideChatHeaderRow>
   );
 }
 
@@ -306,7 +307,7 @@ export interface SideSubagentDrillInProps extends SubagentHeaderProps {
 /**
  * S5 Inline subagent drill-in inside the side panel (`_uiux.md` S5, `US-007`).
  *
- * - `origin === "delegated"` (with `child_session_id`): shows `← Back to {side title}`,
+ * - `origin === "delegated"` (with `child_session_id`): shows a Back action,
  *   status trail, Stop (when live), Open as session, read-only transcript (no prompt composer),
  *   and child-scoped permission & clarification decision controls targeting `child_session_id`.
  * - `origin === "provider_native"`: strictly omits Stop, Open, and decision controls;
@@ -316,8 +317,6 @@ export function SideSubagentDrillIn({
   sideTitle,
   record,
   viewer = false,
-  mainStatusKind,
-  onMainStatusActivate,
   onHide,
   onBack,
   onStop,
@@ -335,8 +334,6 @@ export function SideSubagentDrillIn({
       data-testid="side-subagent-drill-in"
     >
       <SubagentDrillInHeader
-        mainStatusKind={mainStatusKind}
-        onMainStatusActivate={onMainStatusActivate}
         onHide={onHide}
         isDelegated={isDelegated}
         onBack={onBack}

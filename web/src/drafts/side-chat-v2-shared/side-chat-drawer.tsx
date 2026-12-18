@@ -11,7 +11,7 @@ import { ActiveSideTranscript, SideDraftBody } from "./side-active-transcript";
 import { SideChatComposer } from "./side-composer";
 import { SideChatLifecycleDialogs } from "./side-lifecycle-dialogs";
 import { SideSubagentDrillIn } from "./side-subagent-drill-in";
-import { SideTabStrip } from "./side-tab-strip";
+import { SideChatHeader } from "./side-chat-header";
 import type { SideChatStagedAttachment, SideChatV2Item, SideDraftTab } from "./types";
 import type { SideChatWorkspace } from "./hooks/use-side-chat-workspace";
 
@@ -175,30 +175,27 @@ function SideDrawerActivePane({
 }
 
 function SideDrawerBody({ viewer, workspace }: { viewer: boolean; workspace: SideChatWorkspace }) {
-  const { selection } = workspace;
-
-  if (selection?.kind === "draft") {
-    const { draftId } = selection;
-    const activeDraft = workspace.draftTabs.find(item => item.id === draftId);
-    if (activeDraft) {
-      return <SideDrawerDraftPane draft={activeDraft} viewer={viewer} workspace={workspace} />;
-    }
+  const { activeDraft, activeSide } = workspace;
+  if (activeDraft) {
+    return <SideDrawerDraftPane draft={activeDraft} viewer={viewer} workspace={workspace} />;
   }
-
-  if (selection?.kind === "side") {
-    const { id: sideId } = selection;
-    const activeSide = workspace.openSides.find(item => item.id === sideId);
-    if (activeSide) {
-      return <SideDrawerActivePane side={activeSide} viewer={viewer} workspace={workspace} />;
-    }
+  if (activeSide) {
+    return <SideDrawerActivePane side={activeSide} viewer={viewer} workspace={workspace} />;
   }
 
   return (
     <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center">
       <p className="text-body font-medium text-fg-strong">No open side chats</p>
-      <Button onClick={() => workspace.openNewDraft()} size="sm" type="button" variant="secondary">
-        New side chat
-      </Button>
+      {!viewer ? (
+        <Button
+          onClick={() => workspace.openNewDraft()}
+          size="sm"
+          type="button"
+          variant="secondary"
+        >
+          New side chat
+        </Button>
+      ) : null}
     </div>
   );
 }
@@ -207,20 +204,14 @@ export interface SideChatDrawerProps {
   workspace: SideChatWorkspace;
   widthPx: number;
   viewer?: boolean;
-  onMainStatusActivate?: () => void;
 }
 
 /**
  * The docked Side Chat v2 drawer (`data-side-chat-pane`).
- * Hosts the S1 tab strip, S2 draft composer, S3 active side transcript & composer,
+ * Hosts the S1 side chat selector, S2 draft composer, S3 active side transcript & composer,
  * S4 lifecycle dialogs, and S5 inline subagent drill-in.
  */
-export function SideChatDrawer({
-  workspace,
-  widthPx,
-  viewer = false,
-  onMainStatusActivate,
-}: SideChatDrawerProps) {
+export function SideChatDrawer({ workspace, widthPx, viewer = false }: SideChatDrawerProps) {
   const { subagentDrillIn, openSides, closedSides, deleteDialogSideId, closeConfirmSideId } =
     workspace;
   const drillSide = openSides.find(item => item.id === subagentDrillIn?.sideId);
@@ -246,8 +237,6 @@ export function SideChatDrawer({
           onAnswerClarification={optionId =>
             workspace.answerSubagentClarification(drillSide.id, drillRecord.view.id, optionId)
           }
-          mainStatusKind={workspace.mainStatusKind}
-          onMainStatusActivate={onMainStatusActivate}
           onHide={() => workspace.setPanelOpen(false)}
           onBack={() => workspace.setSubagentDrillIn(null)}
           onDecidePermission={decision =>
@@ -260,32 +249,7 @@ export function SideChatDrawer({
         />
       ) : (
         <>
-          <SideTabStrip
-            closedPopoverOpen={workspace.closedPopoverOpen}
-            closedSides={workspace.closedSides}
-            draftTabs={workspace.draftTabs}
-            mainStatusKind={workspace.mainStatusKind}
-            onCancelRename={() => workspace.setRenamingSideId(null)}
-            onCloseSide={workspace.requestCloseSide}
-            onClosedPopoverOpenChange={workspace.setClosedPopoverOpen}
-            onCommitRename={workspace.renameSide}
-            onDeleteSide={workspace.requestDeleteSide}
-            onDiscardDraft={workspace.discardDraft}
-            onHide={() => workspace.setPanelOpen(false)}
-            onMainStatusActivate={onMainStatusActivate}
-            onNewDraft={() => workspace.openNewDraft()}
-            onPromoteSide={workspace.promoteSide}
-            onReopenClosedSide={workspace.reopenClosedSide}
-            onSelectDraft={workspace.selectDraft}
-            onSelectSide={workspace.selectSide}
-            onStartRename={workspace.setRenamingSideId}
-            onStopSide={workspace.stopSide}
-            openSides={workspace.openSides}
-            renamingSideId={workspace.renamingSideId}
-            seenRevisions={workspace.seenRevisions}
-            selection={workspace.selection}
-            viewer={viewer}
-          />
+          <SideChatHeader workspace={workspace} viewer={viewer} />
 
           {workspace.promotedBanner ? (
             <PromotedBannerBar

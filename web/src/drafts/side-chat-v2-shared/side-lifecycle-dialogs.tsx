@@ -64,7 +64,7 @@ function DeleteSummary({
           icon={Bot}
           label={count === 1 ? "Subagent" : "Subagents"}
           effect={`${count} deleted`}
-          hint="This includes archived subagents and those from earlier agents in this tab. Active subagents stop first."
+          hint="This includes archived subagents and those from earlier agents in this side chat. Active subagents stop first."
         />
       ) : null}
       {hasDraft ? (

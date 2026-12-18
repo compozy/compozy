@@ -12,7 +12,7 @@ import {
 } from "../side-chat-v2-shared/hooks/use-side-chat-workspace";
 
 export const meta = definePrototype({
-  title: "Tabs & lifecycle",
+  title: "Side chat switcher & lifecycle",
   spec: "side-chat-v2",
   surface: "S1",
   route: "/sessions/$id",
@@ -20,8 +20,8 @@ export const meta = definePrototype({
   states: [
     { id: "multi-parallel", label: "Side chats in progress" },
     { id: "empty-new", label: "Empty — new side chat draft" },
-    { id: "overflow-20", label: "Overflow strip (24 open side chats)" },
-    { id: "inline-rename", label: "Inline tab rename (F2 / double-click)" },
+    { id: "overflow-20", label: "Side chat switcher (24 open side chats)" },
+    { id: "inline-rename", label: "Inline rename (F2 / double-click)" },
     { id: "stopped", label: "Stopped side chat (resumes on send)" },
     { id: "closed-popover", label: "Closed popover (Reopen & Delete)" },
     { id: "delete-confirm", label: "Delete confirmation (loss summary)" },
@@ -45,6 +45,7 @@ function buildInitForState(state: string): SideChatWorkspaceInit {
     case "overflow-20": {
       const sides = createOverflowOpenSides();
       return {
+        initialSwitcherOpen: true,
         openSides: sides,
         selection: { kind: "side", id: sides[0]!.id },
         mainStatusKind: "working",
@@ -133,14 +134,14 @@ function buildInitForState(state: string): SideChatWorkspaceInit {
   }
 }
 
-function TabsLifecycleScreen({ state, viewer }: { state: string; viewer: boolean }) {
+function SideChatLifecycleScreen({ state, viewer }: { state: string; viewer: boolean }) {
   const workspace = useSideChatWorkspace(buildInitForState(state));
   return <SideChatSessionWindow viewer={viewer} workspace={workspace} />;
 }
 
 export default function SideChatV2TabsLifecyclePrototype({ state, role }: PrototypeProps) {
   return (
-    <TabsLifecycleScreen
+    <SideChatLifecycleScreen
       key={`${state}-${role ?? "operator"}`}
       state={state}
       viewer={role === "viewer"}

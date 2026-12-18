@@ -35,6 +35,7 @@ export interface SideChatWorkspaceInit {
   initialDeleteSideId?: string | null;
   initialDeleteConflict?: SideChatDeleteConflict | null;
   initialCloseConfirmSideId?: string | null;
+  initialSwitcherOpen?: boolean;
   initialClosedPopoverOpen?: boolean;
   initialMoreActionsOpen?: boolean;
   initialMcpPopoverOpen?: boolean;
@@ -97,6 +98,7 @@ export function useSideChatWorkspace(init: SideChatWorkspaceInit = {}) {
   const [closeConfirmSideId, setCloseConfirmSideId] = useState<string | null>(
     () => init.initialCloseConfirmSideId ?? null
   );
+  const [switcherOpen, setSwitcherOpen] = useState(() => init.initialSwitcherOpen ?? false);
   const [closedPopoverOpen, setClosedPopoverOpen] = useState(
     () => init.initialClosedPopoverOpen ?? false
   );
@@ -185,7 +187,14 @@ export function useSideChatWorkspace(init: SideChatWorkspaceInit = {}) {
     updateDraft: drafts.updateDraft,
   });
 
+  const sideId = selection?.kind === "side" ? selection.id : null;
+  const draftId = selection?.kind === "draft" ? selection.draftId : null;
+
   return {
+    activeSide: openSides.find(side => side.id === sideId),
+    activeDraft: draftTabs.find(draft => draft.id === draftId),
+    switcherOpen,
+    setSwitcherOpen,
     panelOpen,
     setPanelOpen,
     openSides,
