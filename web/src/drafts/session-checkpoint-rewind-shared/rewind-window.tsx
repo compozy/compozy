@@ -155,8 +155,10 @@ function RewindSidebar({
       </div>
 
       <SessionListToolbar
+        foldAll={null}
         groupBy="project"
         groupByOptions={["none", "project"]}
+        onFoldAllChange={() => undefined}
         onGroupByChange={() => undefined}
         onNewSession={() => undefined}
         onShelfChange={() => undefined}
@@ -165,6 +167,7 @@ function RewindSidebar({
         shelf="active"
         showEmptyProjects={false}
         sort="last_activity"
+        testIdPrefix="rewind-proto-sidebar"
       />
 
       <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-2 py-2">

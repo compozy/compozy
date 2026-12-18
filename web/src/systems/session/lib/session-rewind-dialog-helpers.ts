@@ -128,8 +128,9 @@ export function showRewindReceiptToast(
 
   const draftText = result.rewind.draft_text;
   const hasDraftText = draftText.trim().length > 0;
-  toast.success(message, {
-    ...(hasDraftText
+  toast.success(
+    message,
+    hasDraftText
       ? {
           action: {
             label: "Copy discarded prompt",
@@ -138,6 +139,6 @@ export function showRewindReceiptToast(
             },
           },
         }
-      : {}),
-  });
+      : {}
+  );
 }

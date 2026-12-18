@@ -50,14 +50,15 @@ export function withRewindCommandCatalog(
   }
   const sections: readonly SessionCommandMenuSection[] = catalog.standaloneSections;
   if (!eligible) {
-    const standaloneSections = sections
-      .map((section: SessionCommandMenuSection) => ({
-        ...section,
-        commands: section.commands.filter(
-          (command: SessionCommandMenuItem) => command.token !== "/rewind"
-        ),
-      }))
-      .filter((section: SessionCommandMenuSection) => section.commands.length > 0);
+    const standaloneSections: SessionCommandMenuSection[] = [];
+    for (const section of sections) {
+      const commands = section.commands.filter(
+        (command: SessionCommandMenuItem) => command.token !== "/rewind"
+      );
+      if (commands.length > 0) {
+        standaloneSections.push({ ...section, commands });
+      }
+    }
     return { ...catalog, standaloneSections };
   }
   const alreadyPresent = sections.some((section: SessionCommandMenuSection) =>
