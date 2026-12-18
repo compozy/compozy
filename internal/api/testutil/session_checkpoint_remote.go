@@ -136,7 +136,7 @@ func (tc remoteRewindCase) stubRestore(t *testing.T, manager *StubSessionManager
 			details := map[string]string{
 				checkpointPathKey:        checkpointPrivateFile,
 				"visible_conflict_count": "1", "has_hidden_conflicts": checkpointTrue,
-				"recovery_checkout_root": fixtureWorkspace,
+				recoveryCheckoutRootKey: fixtureWorkspace,
 			}
 			if *code == checkpointRecoveryIncomplete {
 				details["recovery_token"] = checkpointToken
@@ -172,13 +172,13 @@ func (tc remoteRewindCase) requireReadAccess(t *testing.T, request checkpointReq
 	if rec.Code != http.StatusOK || (blocked.RecoveryCheckoutRoot == "/private/checkout") != tc.read ||
 		(blocked.RecoveryToken == checkpointToken) != tc.read ||
 		strings.Contains(rec.Body.String(), "recovery_token") != tc.read ||
-		strings.Contains(rec.Body.String(), "recovery_checkout_root") != tc.read {
+		strings.Contains(rec.Body.String(), recoveryCheckoutRootKey) != tc.read {
 		t.Fatalf("recovery preview = %d %s", rec.Code, rec.Body)
 	}
 	rec = request(http.MethodPost, checkpointPreviewPath, `{"message_id":"sensitive"}`)
 	var sensitive contract.SessionRewindPreviewResponse
 	DecodeJSONResponse(t, rec, &sensitive)
-	if rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), "recovery_checkout_root") ||
+	if rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), recoveryCheckoutRootKey) ||
 		(sensitive.RecoveryToken == checkpointToken) != tc.read || (!tc.read && sensitive.RecoveryToken != "") {
 		t.Fatalf("redacted recovery preview = %d %s", rec.Code, rec.Body)
 	}
@@ -219,7 +219,7 @@ func (tc remoteRewindCase) requireRestore(t *testing.T, request checkpointReques
 func (tc remoteRewindCase) requireRestoreDetails(t *testing.T, failure string, details map[string]string) {
 	t.Helper()
 	if failure == checkpointRecoveryIncomplete &&
-		((details["recovery_checkout_root"] == fixtureWorkspace) != tc.read ||
+		((details[recoveryCheckoutRootKey] == fixtureWorkspace) != tc.read ||
 			(details["recovery_token"] == checkpointToken) != tc.read ||
 			(!tc.read && len(details) != 0)) {
 		t.Fatalf("recovery target for file read %t = %+v", tc.read, details)

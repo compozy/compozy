@@ -265,6 +265,12 @@ func darwinSetCommandFromArgs(p *ScannedProcess, argsBytes []byte, argc int) {
 	p.Command = builder.String()
 }
 
+// ProcessOwnedByOtherUser checks kernel credentials even when lsof omits the process.
+func ProcessOwnedByOtherUser(pid int) bool {
+	row, err := unix.SysctlKinfoProc("kern.proc.pid", pid)
+	return err == nil && int(row.Proc.P_pid) == pid && int(row.Eproc.Ucred.Uid) != os.Geteuid()
+}
+
 func scanProcessIdentity(pid int) (ScannedProcess, error) {
 	row, err := unix.SysctlKinfoProc("kern.proc.pid", pid)
 	if errors.Is(err, unix.ESRCH) || (err != nil && errors.Is(unix.Kill(pid, 0), unix.ESRCH)) ||

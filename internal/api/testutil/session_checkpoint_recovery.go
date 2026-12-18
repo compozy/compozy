@@ -120,7 +120,7 @@ func runStaleRecovery(t *testing.T, router checkpointRouter) {
 				}
 				return session.CheckoutRecoveryResult{}, &session.RewindError{
 					Code: checkpointPlanChanged, Details: map[string]string{
-						"recovery_checkout_root": root, "recovery_token": checkpointToken,
+						recoveryCheckoutRootKey: root, "recovery_token": checkpointToken,
 						checkpointPathKey: checkpointPrivateFile,
 					},
 				}
@@ -139,7 +139,7 @@ func runStaleRecovery(t *testing.T, router checkpointRouter) {
 			}
 			if failure.Details["refresh_preview"] != checkpointTrue ||
 				(failure.Details["recovery_token"] == checkpointToken) != tc.read ||
-				failure.Details["recovery_checkout_root"] != wantRoot ||
+				failure.Details[recoveryCheckoutRootKey] != wantRoot ||
 				(!tc.read && len(failure.Details) != 1) {
 				t.Fatalf("stale recovery details = %#v", failure.Details)
 			}

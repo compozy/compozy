@@ -265,6 +265,34 @@ func parseLinuxStatFields(rest string) (state, ppid, pgid, start string, ok bool
 	return "", "", "", "", false
 }
 
+// ProcessOwnedByOtherUser requires all process credentials to exclude the daemon user.
+// A non-dumpable process can have root-owned proc files even when its effective UID matches.
+func ProcessOwnedByOtherUser(pid int) bool {
+	status, err := os.ReadFile(filepath.Join(linuxProcRoot, strconv.Itoa(pid), "status"))
+	return err == nil && linuxOtherProcessUser(string(status), os.Geteuid())
+}
+
+func linuxOtherProcessUser(status string, uid int) bool {
+	for line := range strings.SplitSeq(status, "\n") {
+		value, ok := strings.CutPrefix(line, "Uid:")
+		if !ok {
+			continue
+		}
+		ids := strings.Fields(value)
+		if len(ids) != 4 {
+			return false
+		}
+		for _, id := range ids {
+			parsed, err := strconv.ParseUint(id, 10, 32)
+			if err != nil || int(parsed) == uid {
+				return false
+			}
+		}
+		return true
+	}
+	return false
+}
+
 func scanProcessIdentity(pid int) (ScannedProcess, error) {
 	clock, err := linuxProcessClock()
 	if err != nil {

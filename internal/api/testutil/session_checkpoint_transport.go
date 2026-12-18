@@ -15,6 +15,7 @@ import (
 )
 
 const (
+	recoveryCheckoutRootKey      = "recovery_checkout_root"
 	checkpointTrue               = "true"
 	checkpointMessageID          = "msg"
 	checkpointStaleValue         = "old"
@@ -267,7 +268,7 @@ func runRewindFailures(t *testing.T, router checkpointRouter) {
 		{"rewind_outcome_unknown", http.StatusServiceUnavailable, session.ErrRewindOutcomeUnknown},
 		{checkpointRecoveryIncomplete, http.StatusConflict, &session.RewindError{
 			Code: checkpointRecoveryIncomplete, Details: map[string]string{
-				"recovery_checkout_root": fixtureWorkspace, "recovery_token": checkpointToken,
+				recoveryCheckoutRootKey: fixtureWorkspace, "recovery_token": checkpointToken,
 				checkpointPathKey: checkpointPrivateFile,
 			},
 		}},
@@ -301,7 +302,7 @@ func runRewindFailures(t *testing.T, router checkpointRouter) {
 			rec := PerformRequest(t, router(t, manager, false), http.MethodPost, checkpointBase+"/rewind", []byte(body))
 			refusal := requireCheckpointError(t, rec, tc.status, tc.code)
 			if tc.code == checkpointRecoveryIncomplete &&
-				(len(refusal.Details) != 2 || refusal.Details["recovery_checkout_root"] != fixtureWorkspace ||
+				(len(refusal.Details) != 2 || refusal.Details[recoveryCheckoutRootKey] != fixtureWorkspace ||
 					refusal.Details["recovery_token"] != checkpointToken) {
 				t.Fatalf("recovery details = %#v", refusal.Details)
 			}

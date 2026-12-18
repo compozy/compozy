@@ -15,6 +15,14 @@ import (
 
 var ErrRestartContinuationSkipped = errors.New("session: restart continuation requires operator input")
 
+type checkpointResumeFilterKey struct{}
+
+// Shutdown wakes can reach ancestors outside the filtered restart plan.
+func (m *Manager) restartResumeBlocked(ctx context.Context, id string) bool {
+	filter, ok := ctx.Value(checkpointResumeFilterKey{}).(CheckpointResumeFilter)
+	return ok && filter.blocks(ctx, m, id)
+}
+
 // ResumeInterruptedSessions admits ordinary sessions through a bounded pool; delegated and task
 // sessions keep their owning recovery path.
 func (m *Manager) ResumeInterruptedSessions(ctx context.Context, blocked CheckpointResumeFilter) error {
@@ -25,6 +33,7 @@ func (m *Manager) ResumeInterruptedSessions(ctx context.Context, blocked Checkpo
 	infos = slices.DeleteFunc(infos, func(info *Info) bool {
 		return info != nil && blocked.blocks(ctx, m, info.ID)
 	})
+	ctx = context.WithValue(ctx, checkpointResumeFilterKey{}, blocked)
 	waiting := m.restartWaitingSessions(ctx, infos)
 	if err := runRestartResumes(ctx, planRestartResumes(infos), restartResumeConcurrency,
 		func(ctx context.Context, id string) {
@@ -53,6 +62,9 @@ func (m *Manager) ResumeInterruptedSessions(ctx context.Context, blocked Checkpo
 // Idle instance mains and required worker parents reopen their binding without replaying a
 // completed turn. Preserve a refused binding in the existing restart history as well as the log.
 func (m *Manager) resumeRestartWaitingSession(ctx context.Context, id string) error {
+	if m.restartResumeBlocked(ctx, id) {
+		return ErrRestartContinuationSkipped
+	}
 	ctx, releaseMove, err := m.guardMove(ctx, id, moveRestart)
 	if err != nil {
 		return err
