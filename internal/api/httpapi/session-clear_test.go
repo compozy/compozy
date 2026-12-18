@@ -108,7 +108,7 @@ func TestRewindSessionConversationHandler(t *testing.T) {
 		}
 		RegisterRoutes(router, newTestHandlers(t, manager, stubObserver{}, newTestHomePaths(t)))
 		headers := map[string]string{"Authorization": "Bearer cpz_app_rewind_test"}
-		const path = "/api/workspaces/ws-workspace/sessions/sess-123/rewind"
+		const path = "http://" + appTokenTestHost + "/api/workspaces/ws-workspace/sessions/sess-123/rewind"
 		fence := int64(1)
 		req := contract.SessionConversationRewindRequest{
 			MessageID: "msg-1", IdempotencyKey: "conversation", ExpectedEpoch: &fence,
@@ -1022,7 +1022,14 @@ func TestSessionCheckpointTransport(t *testing.T) {
 			if remote {
 				return newRemoteOperatorRouter(handlers, false)
 			}
-			return newTestRouter(t, handlers)
+			router := newTestRouter(t, handlers)
+			return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				// The shared HTTP and UDS suite sends relative targets without a listener address.
+				if r.URL.Host == "" {
+					r.Host = handlers.boundHost
+				}
+				router.ServeHTTP(w, r)
+			})
 		},
 	)
 }
