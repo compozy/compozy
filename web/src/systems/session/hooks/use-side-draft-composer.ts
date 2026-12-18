@@ -73,33 +73,49 @@ export function useSideDraftComposer({
   });
   const ready = draft.attachments.filter(item => item.state === "ready" && item.serverId);
   const uploading = draft.attachments.some(item => item.state === "uploading");
+  // A failed file blocks the send until the operator removes it: it never leaves silently.
+  const failed = draft.attachments.some(item => item.state === "error");
   const opening = draft.opening !== null && draft.opening.error === null;
   const canSend =
-    !opening && !uploading && (draft.text.trim() !== "" || ready.length > 0) && !selection.error;
+    !opening &&
+    !uploading &&
+    !failed &&
+    (draft.text.trim() !== "" || ready.length > 0) &&
+    !selection.error;
 
   const edit = (patch: Partial<Pick<SessionSideDraft, "text" | "agentName" | "runtime">>) =>
     store.trigger.sideDraftEdited({ draftId: draft.id, ...patch });
 
   const upload = (file: File) => {
+    const draftId = draft.id;
     const localId = `local-${createClientId()}`;
-    const base = { localId, name: file.name, mimeType: file.type, bytes: file.size };
-    const stage = (
-      patch: Pick<SessionSideDraft["attachments"][number], "serverId" | "state"> & {
-        error?: string;
-      }
-    ) =>
-      store.trigger.sideDraftAttachmentStaged({
-        draftId: draft.id,
-        attachment: { ...base, ...patch },
-      });
-    stage({ serverId: null, state: "uploading" });
+    store.trigger.sideDraftAttachmentStaged({
+      draftId,
+      attachment: {
+        localId,
+        name: file.name,
+        mimeType: file.type,
+        bytes: file.size,
+        serverId: null,
+        state: "uploading",
+      },
+    });
     uploadSessionAttachment(workspaceId, parent.id, file, undefined, computerId).then(
-      saved => stage({ serverId: saved.id, state: "ready" }),
+      saved =>
+        store.trigger.sideDraftAttachmentSettled({
+          draftId,
+          localId,
+          result: { serverId: saved.id, state: "ready" },
+        }),
       (error: unknown) =>
-        stage({
-          serverId: null,
-          state: "error",
-          error: error instanceof Error ? error.message : undefined,
+        store.trigger.sideDraftAttachmentSettled({
+          draftId,
+          localId,
+          result: {
+            serverId: null,
+            state: "error",
+            error: error instanceof Error ? error.message : undefined,
+          },
         })
     );
   };
@@ -132,8 +148,6 @@ export function useSideDraftComposer({
     /** Lossless discard: the draft lets go of the file; the daemon keeps nothing it was sent. */
     onRemoveAttachment: (localId: string) =>
       store.trigger.sideDraftAttachmentsReleased({ draftId: draft.id, localIds: [localId] }),
-    /** The open payload, for Send and for Retry with the same key. */
-    input,
     send: () => {
       if (canSend) void openDraft(draft.id, input());
     },

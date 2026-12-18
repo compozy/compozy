@@ -64,6 +64,13 @@ function sideSessionId(result: OpenSessionSideResult): string {
   return result.session?.id ?? result.derived.child_session_id;
 }
 
+/** The same question, files, agent and runtime, whatever the key. */
+function sameRequest(a: OpenSessionSideRequest, b: OpenSessionSideRequest): boolean {
+  return (
+    JSON.stringify({ ...a, idempotency_key: "" }) === JSON.stringify({ ...b, idempotency_key: "" })
+  );
+}
+
 function openRequest(input: SideChatOpenInput, key: string): OpenSessionSideRequest {
   const message = input.message.trim();
   return {
@@ -109,18 +116,30 @@ export function useOpenSideChat({
     },
   });
 
+  /** A refusal of a `/side` typed in the main composer: its stand-in draft leaves the panel. */
+  const dropMainStandIn = (key: string) => {
+    const side = store.getSnapshot().context.side;
+    const standIn = side.drafts.find(draft => draft.opening?.key === key);
+    if (!standIn) return;
+    // The panel hides only while it still shows the stand-in, never over a draft or side chat
+    // the operator chose since.
+    const showing = side.open && side.view?.kind === "draft" && side.view.draftId === standIn.id;
+    store.trigger.sideDraftDiscarded({ draftId: standIn.id, openIds: [] });
+    if (showing) store.trigger.sideHidden();
+  };
+
   const send = async (
     draftId: string,
-    input: SideChatOpenInput,
-    key: string,
+    request: OpenSessionSideRequest,
     fromMain: boolean
   ): Promise<SideChatOpenOutcome> => {
+    const key = request.idempotency_key;
     store.trigger.sideDraftRequested({
       draftId,
-      opening: { key, message: input.message.trim(), error: null },
+      opening: { key, message: request.message ?? "", request, error: null },
     });
     try {
-      const result = await mutation.mutateAsync(openRequest(input, key));
+      const result = await mutation.mutateAsync(request);
       store.trigger.sideDraftSettled({ key, id: sideSessionId(result) });
       return "opened";
     } catch (error) {
@@ -129,21 +148,25 @@ export function useOpenSideChat({
         return "failed";
       }
       onRefused(failureMessage(error));
-      // A question typed in the main composer stays there; its stand-in draft leaves the panel.
-      if (fromMain) {
-        store.trigger.sideDraftDiscarded({ draftId, openIds: [] });
-        store.trigger.sideHidden();
-      } else store.trigger.sideDraftFailed({ key, error: null });
+      // A question typed in the main composer stays there.
+      if (fromMain) dropMainStandIn(key);
+      else store.trigger.sideDraftFailed({ key, error: null });
       return "refused";
     }
   };
 
-  /** Sends draft `draftId` with `input`; a draft already on its way is that same request. */
+  /**
+   * Sends draft `draftId` with `input`; a draft already on its way is that same request. After a
+   * failure, the unchanged request keeps its key, and an edited one is a new request with a new key.
+   */
   const openDraft = (draftId: string, input: SideChatOpenInput): Promise<SideChatOpenOutcome> => {
     const draft = findSideDraft(store.getSnapshot().context.side, draftId);
     if (!draft) return Promise.resolve("refused");
     if (draft.opening && draft.opening.error === null) return Promise.resolve("opened");
-    return send(draftId, input, draft.opening?.key ?? newSideChatKey(), false);
+    const previous = draft.opening?.request;
+    const fresh = openRequest(input, newSideChatKey());
+    const request = previous && sameRequest(previous, fresh) ? previous : fresh;
+    return send(draftId, request, false);
   };
 
   /**
@@ -155,12 +178,11 @@ export function useOpenSideChat({
     files: readonly SideChatStagedFile[] = []
   ): Promise<SideChatOpenOutcome> => {
     const target = stageMainDraft(input.message, files);
-    return send(
-      target,
+    const request = openRequest(
       { ...input, attachments: files.map(file => file.serverId) },
-      newSideChatKey(),
-      true
+      newSideChatKey()
     );
+    return send(target, request, true);
   };
 
   /** Opens (or reuses) a draft holding `text` and the saved `files` from the main composer. */
@@ -187,18 +209,16 @@ export function useOpenSideChat({
     return target;
   };
 
-  /** Re-sends a failed draft with its original key and the same payload. */
-  const retry = (draftId: string, input: SideChatOpenInput) => {
+  /** Re-sends a failed draft's frozen request: the same key and the same payload. */
+  const retry = (draftId: string) => {
     const draft = findSideDraft(store.getSnapshot().context.side, draftId);
     if (!draft?.opening || draft.opening.error === null) return;
-    void send(draftId, input, draft.opening.key, false);
+    void send(draftId, draft.opening.request, false);
   };
 
   return {
     openDraft,
     openFromMain,
-    /** A bare `/side` with files: a draft that holds them, nothing sent yet. */
-    stageMainDraft,
     retry,
     pending: mutation.isPending,
   };

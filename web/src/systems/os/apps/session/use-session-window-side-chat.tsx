@@ -159,18 +159,16 @@ export function useSessionWindowSideChat({
         mimeType,
         bytes,
       }));
-      // A bare `/side` opens a new side chat draft and sends nothing (US-001.AC-4).
-      if (command.message === "") {
-        if (files.length === 0) {
-          openNewDraft();
-          return true;
-        }
-        opener.stageMainDraft("", files);
-        return { consumeAttachments: true };
+      // A bare `/side` without files opens a new side chat draft and sends nothing (US-001.AC-4).
+      if (command.message === "" && files.length === 0) {
+        openNewDraft();
+        return true;
       }
+      // With files, even a bare `/side` sends them alone. The composer lets go of its files only
+      // once the side chat received them; a failed open keeps them in the composer as well.
       const outcome = await opener.openFromMain({ message: command.message }, files);
-      if (outcome === "refused") return false;
-      return files.length > 0 ? { consumeAttachments: true } : true;
+      if (outcome === "opened") return files.length > 0 ? { consumeAttachments: true } : true;
+      return outcome === "failed" && files.length === 0;
     },
   };
 

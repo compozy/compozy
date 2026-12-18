@@ -19,6 +19,7 @@ import {
   type SessionSideView,
   seedSideReplies,
   seeSideReply,
+  settleSideDraftAttachment,
   settleSideDraftOpen,
   settleSideList,
   showSideView,
@@ -111,6 +112,19 @@ export const sessionWindowDrawerLogic = createStoreLogic({
       context,
       event: { draftId: string; attachment: SessionSideDraftAttachment }
     ) => withSide(context, stageSideDraftAttachment(context.side, event.draftId, event.attachment)),
+    /** An upload finished: it updates its pending file only, never one removed meanwhile. */
+    sideDraftAttachmentSettled: (
+      context,
+      event: {
+        draftId: string;
+        localId: string;
+        result: Pick<SessionSideDraftAttachment, "serverId" | "state" | "error">;
+      }
+    ) =>
+      withSide(
+        context,
+        settleSideDraftAttachment(context.side, event.draftId, event.localId, event.result)
+      ),
     sideDraftAttachmentsReleased: (
       context,
       event: { draftId: string; localIds: readonly string[] }

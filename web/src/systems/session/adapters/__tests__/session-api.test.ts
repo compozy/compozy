@@ -28,6 +28,7 @@ import {
   reorderSessions,
 } from "../session-folders-api";
 import { moveSessionToLater, resumeSessionFromLater } from "../session-later-api";
+import { deleteSessionSide, SessionSideDeletePartialError } from "../session-side-api";
 import { markSessionSeen } from "../session-mark-seen-api";
 import { setSessionPinned } from "../session-pin-api";
 import {
@@ -1052,6 +1053,41 @@ describe("createSession", () => {
       "Failed to create session: 500"
     );
   });
+});
+
+describe("deleteSessionSide", () => {
+  it.each([
+    ["post_commit_cleanup", ["sess-side", "sess-sub-1"], "sess-sub-2"],
+    ["rolled_back", [], "sess-side"],
+  ] as const)(
+    "decodes a %s `session_delete_partial` into its typed disposition",
+    async (phase, deletedIds, failedId) => {
+      mockJsonResponse(
+        {
+          code: "session_delete_partial",
+          message: "cleanup of sess-sub-2 failed",
+          phase,
+          deleted_ids: deletedIds,
+          failed_id: failedId,
+        },
+        { status: 500 }
+      );
+
+      const error = await deleteSessionSide(WORKSPACE_ID, "sess-main", "sess-side", {
+        expectedFamilyRevision: "family-1",
+      }).catch((caught: unknown) => caught);
+
+      expect(error).toBeInstanceOf(SessionSideDeletePartialError);
+      expect(error).toMatchObject({
+        status: 500,
+        code: "session_delete_partial",
+        message: "cleanup of sess-sub-2 failed",
+        phase,
+        deletedIds,
+        failedId,
+      });
+    }
+  );
 });
 
 describe("fetchSession", () => {

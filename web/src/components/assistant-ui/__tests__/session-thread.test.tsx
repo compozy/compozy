@@ -70,6 +70,9 @@ import {
 } from "@/systems/session";
 import { SessionChatRuntimeProvider } from "@/systems/session/components/session-chat-runtime-provider";
 import { primarySessionFixture, sessionTranscriptFixture } from "@/systems/session/mocks/fixtures";
+import { SessionSideDraftComposer } from "@/systems/session/components/side-chat/session-side-draft-composer";
+import { emptySideDraft } from "@/systems/session/contexts/session-side-panel-state";
+import type { SideDraftComposerModel } from "@/systems/session/hooks/use-side-draft-composer";
 import { SessionTranscriptThreadProvider } from "@/systems/session/lib/session-transcript-thread-context";
 import {
   getSessionDebugCounters,
@@ -9104,6 +9107,70 @@ describe("SessionThread composer attachments", () => {
     const tile = await screen.findByTestId("composer-attachment-tile");
     expect(tile).toHaveTextContent("dropped.png");
     await waitFor(() => expect(tile).toHaveAttribute("data-state", "ready"));
+  });
+
+  // A side chat draft stages its own files (`model.onAttach`) through the same drop handling.
+  it("Should stage dropped and pasted files on a side chat draft and keep a text paste", async () => {
+    const onAttach = vi.fn<(files: readonly File[]) => void>();
+    const model = {
+      agents: [],
+      agentsLoading: false,
+      agentsError: null,
+      agentName: primarySessionFixture.agent_name,
+      runtimeOptions: {
+        providers: [],
+        models: [],
+        loading: false,
+        refreshing: false,
+        refresh: vi.fn(),
+      } as unknown as SideDraftComposerModel["runtimeOptions"],
+      runtimeValue: { provider: "", model: "", reasoning_effort: "" },
+      runtimeSpeed: "normal",
+      runtimeError: null,
+      canSend: false,
+      opening: false,
+      onTextChange: vi.fn(),
+      onAgentChange: vi.fn(),
+      onRuntimeChange: vi.fn(),
+      onSpeedChange: vi.fn(),
+      onAttach,
+      onRemoveAttachment: vi.fn(),
+      send: vi.fn(),
+    } satisfies SideDraftComposerModel;
+    render(
+      <QueryClientProvider client={createQueryClient()}>
+        <SessionSideDraftComposer
+          commands={[]}
+          disabled={false}
+          draft={emptySideDraft("draft-1")}
+          model={model}
+          parent={primarySessionFixture}
+          workspaceId={fixtureWorkspaceId()}
+        />
+      </QueryClientProvider>
+    );
+    const input = await screen.findByTestId("side-chat-question-input");
+    const dropRoot = screen.getByTestId("composer-drop-overlay").parentElement;
+    if (!dropRoot) throw new Error("side draft drop root is not mounted");
+    const dropped = pngFile("dropped.png");
+
+    fireEvent.drop(dropRoot, {
+      dataTransfer: { dropEffect: "copy", files: [dropped], types: ["Files"] },
+    });
+    expect(onAttach).toHaveBeenLastCalledWith([dropped]);
+
+    const pasted = pngFile("pasted.png");
+    expect(fireEvent.paste(input, { clipboardData: { files: [pasted], types: ["Files"] } })).toBe(
+      false
+    );
+    expect(onAttach).toHaveBeenLastCalledWith([pasted]);
+    // Text paste stays a normal paste: nothing is staged and the default runs.
+    expect(
+      fireEvent.paste(input, {
+        clipboardData: { files: [], types: ["text/plain"], getData: () => "plain text" },
+      })
+    ).toBe(true);
+    expect(onAttach).toHaveBeenCalledTimes(2);
   });
 
   it("Should clear an active file drag when prompting becomes unavailable", async () => {

@@ -14,6 +14,7 @@ import {
 import { ArrowUp, Paperclip } from "@compozy/ui/icons";
 import { type ReactNode, useRef } from "react";
 
+import { SessionComposerDropRoot } from "@/components/assistant-ui/session-attachment-drop-overlay";
 import { SessionAttachmentTile } from "@/components/assistant-ui/session-attachment-tile";
 import type { SessionComposerCommand } from "@/components/assistant-ui/session-command-menu-model";
 import { SessionComposerToolbar } from "@/components/assistant-ui/session-composer-toolbar";
@@ -182,58 +183,68 @@ function DraftComposerSurface({
           {model.runtimeError}
         </p>
       ) : null}
-      <InputGroup variant="composer">
-        <div className="flex min-w-0 flex-col gap-2">
-          <DraftAttachments draft={draft} onRemove={model.onRemoveAttachment} />
-          <InputGroupTextarea
-            aria-label={SIDE_CHAT_COPY.questionLabel}
-            autoFocus
-            className="max-h-40 min-h-10 text-body leading-relaxed text-fg"
-            data-testid="side-chat-question-input"
-            disabled={disabled}
-            onChange={event => setText(event.target.value)}
-            readOnly={model.opening}
-            onKeyDown={event => {
-              if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
-              event.preventDefault();
-              model.send();
-            }}
-            placeholder={SIDE_CHAT_COPY.questionPlaceholder}
-            rows={2}
-            value={draft.text}
-          />
-          <SessionComposerToolbar
-            action={
-              <InputGroupButton
-                aria-label={SIDE_CHAT_COPY.askInSideChat}
-                className="shrink-0"
-                data-testid="side-chat-question-send"
-                disabled={disabled || !model.canSend}
-                onClick={model.send}
-                size="send"
-                type="button"
-              >
-                <ArrowUp aria-hidden="true" strokeWidth={2} />
-              </InputGroupButton>
-            }
-            selectors={<DraftSelectors disabled={locked} model={model} />}
-            testId="side-composer-action-row"
-          >
-            <AttachButton disabled={locked} onAttach={model.onAttach} />
-            <SessionVoiceButton disabled={locked} />
-            <SessionComposerMCP session={parent} />
-            <SessionSideComposerShortcuts
-              commands={commands}
-              disabled={locked}
-              onInsert={token =>
-                setText(draft.text.trim() ? `${draft.text.trimEnd()} ${token} ` : `${token} `)
-              }
-              sessionId={parent.id}
-              workspaceId={workspaceId}
+      <SessionComposerDropRoot disabled={locked} onFiles={model.onAttach}>
+        <InputGroup variant="composer">
+          <div className="flex min-w-0 flex-col gap-2">
+            <DraftAttachments draft={draft} onRemove={model.onRemoveAttachment} />
+            <InputGroupTextarea
+              aria-label={SIDE_CHAT_COPY.questionLabel}
+              autoFocus
+              className="max-h-40 min-h-10 text-body leading-relaxed text-fg"
+              data-testid="side-chat-question-input"
+              disabled={disabled}
+              onChange={event => setText(event.target.value)}
+              onPaste={event => {
+                // Pasted files stage like picked ones; pasted text stays a normal paste.
+                const files = Array.from(event.clipboardData.files);
+                if (files.length === 0 || locked) return;
+                event.preventDefault();
+                model.onAttach(files);
+              }}
+              readOnly={model.opening}
+              onKeyDown={event => {
+                if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing)
+                  return;
+                event.preventDefault();
+                model.send();
+              }}
+              placeholder={SIDE_CHAT_COPY.questionPlaceholder}
+              rows={2}
+              value={draft.text}
             />
-          </SessionComposerToolbar>
-        </div>
-      </InputGroup>
+            <SessionComposerToolbar
+              action={
+                <InputGroupButton
+                  aria-label={SIDE_CHAT_COPY.askInSideChat}
+                  className="shrink-0"
+                  data-testid="side-chat-question-send"
+                  disabled={disabled || !model.canSend}
+                  onClick={model.send}
+                  size="send"
+                  type="button"
+                >
+                  <ArrowUp aria-hidden="true" strokeWidth={2} />
+                </InputGroupButton>
+              }
+              selectors={<DraftSelectors disabled={locked} model={model} />}
+              testId="side-composer-action-row"
+            >
+              <AttachButton disabled={locked} onAttach={model.onAttach} />
+              <SessionVoiceButton disabled={locked} />
+              <SessionComposerMCP session={parent} />
+              <SessionSideComposerShortcuts
+                commands={commands}
+                disabled={locked}
+                onInsert={token =>
+                  setText(draft.text.trim() ? `${draft.text.trimEnd()} ${token} ` : `${token} `)
+                }
+                sessionId={parent.id}
+                workspaceId={workspaceId}
+              />
+            </SessionComposerToolbar>
+          </div>
+        </InputGroup>
+      </SessionComposerDropRoot>
     </div>
   );
 }

@@ -2,7 +2,7 @@ import type { ComputerId } from "@/lib/computer-scope";
 import { apiClientFor, apiRequestFailed, requireResponseData } from "@/lib/api-client";
 import type { OperationRequestBody, OperationResponse } from "@/lib/api-contract";
 
-import { throwSessionRequestError } from "./session-api-errors";
+import { SessionApiError, throwSessionRequestError } from "./session-api-errors";
 import { throwSessionDeriveError } from "./session-derive-api";
 import { sessionWorkspacePath } from "./session-workspace-path";
 
@@ -70,10 +70,54 @@ export type DeleteSessionSideResult = OperationResponse<"deleteSessionSide", 200
 export type PromoteSessionSideResult = OperationResponse<"promoteSessionSide", 200>;
 
 /**
+ * Where a failed side-only delete stopped (`500 session_delete_partial`): `rolled_back` deleted
+ * nothing and can retry; `post_commit_cleanup` deleted the family but left cleanup work behind.
+ */
+export type SessionSideDeletePhase = "rolled_back" | "post_commit_cleanup";
+
+/** `500 session_delete_partial`: the typed disposition of a failed side-only delete. */
+export class SessionSideDeletePartialError extends SessionApiError {
+  constructor(
+    message: string,
+    sideId: string,
+    readonly phase: SessionSideDeletePhase,
+    readonly deletedIds: readonly string[],
+    readonly failedId: string | null
+  ) {
+    super(message, 500, sideId, { code: "session_delete_partial" });
+    this.name = "SessionSideDeletePartialError";
+  }
+}
+
+function stringField(value: unknown, key: string): string | null {
+  if (value == null || typeof value !== "object") return null;
+  const field = Reflect.get(value, key);
+  return typeof field === "string" && field.trim() !== "" ? field.trim() : null;
+}
+
+/** Decodes the `session_delete_partial` body (`message`, `phase`, `deleted_ids`, `failed_id`). */
+function deletePartialError(error: unknown, sideId: string): SessionSideDeletePartialError | null {
+  if (stringField(error, "code") !== "session_delete_partial") return null;
+  const rawIds =
+    error != null && typeof error === "object" ? Reflect.get(error, "deleted_ids") : null;
+  const deletedIds = Array.isArray(rawIds)
+    ? rawIds.filter((id): id is string => typeof id === "string")
+    : [];
+  return new SessionSideDeletePartialError(
+    stringField(error, "message") ?? `Failed to delete side chat "${sideId}"`,
+    sideId,
+    stringField(error, "phase") === "post_commit_cleanup" ? "post_commit_cleanup" : "rolled_back",
+    deletedIds,
+    stringField(error, "failed_id")
+  );
+}
+
+/**
  * Deletes one side chat family through the side-only route, never the generic session delete.
  * `expectedFamilyRevision` is the list's `delete_family_revision`: a family that changed since
  * the list was read refuses with `409 session_side_family_changed`; a promoted side chat refuses
- * with `409 session_not_side`; a failed cleanup answers `500 session_delete_partial`.
+ * with `409 session_not_side`; a failed delete answers `500 session_delete_partial`, thrown as
+ * `SessionSideDeletePartialError`.
  */
 export async function deleteSessionSide(
   workspaceId: string,
@@ -101,8 +145,11 @@ export async function deleteSessionSide(
     }
   );
   const fallback = `Failed to delete side chat "${sideId}"`;
-  if (apiRequestFailed(response, error))
+  if (apiRequestFailed(response, error)) {
+    const partial = deletePartialError(error, sideId);
+    if (partial) throw partial;
     throwSessionRequestError(response, error, fallback, sideId);
+  }
   return requireResponseData(data, response, fallback);
 }
 

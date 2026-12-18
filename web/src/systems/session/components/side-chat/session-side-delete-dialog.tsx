@@ -57,12 +57,14 @@ function DeleteConflictNote({ added, count }: { added: number; count: number }) 
 }
 
 export interface SessionSideDeleteDialogProps {
-  /** The side chat to delete, as the latest list reads it; null closes the dialog. */
+  /** The side chat to delete, as the operator reviews it; null closes the dialog. */
   side: SessionSideItem | null;
   /** The subagent count the operator saw before a family change; null before any conflict. */
   confirmedSubagentCount: number | null;
   hasDraft: boolean;
   deleting: boolean;
+  /** The reviewed row can be confirmed; false while it rereads after a family change. */
+  previewReady?: boolean;
   onOpenChange: (open: boolean) => void;
   onConfirm: (side: SessionSideItem) => void;
 }
@@ -77,6 +79,7 @@ export function SessionSideDeleteDialog({
   confirmedSubagentCount,
   hasDraft,
   deleting,
+  previewReady = true,
   onOpenChange,
   onConfirm,
 }: SessionSideDeleteDialogProps) {
@@ -119,7 +122,7 @@ export function SessionSideDeleteDialog({
           </Button>
           <Button
             data-testid="side-chat-delete-confirm"
-            disabled={deleting}
+            disabled={deleting || !previewReady}
             onClick={() => onConfirm(side)}
             type="button"
             variant="destructive"

@@ -6,6 +6,8 @@ import {
   type SessionSideItem,
   SIDE_CHAT_COPY,
   sessionHasUnsentInput,
+  type SideChatDeleteOutcome,
+  sideChatStoppable,
   sideChatTitle,
   sideChatTitleError,
   type SubagentNavigation,
@@ -15,10 +17,61 @@ import {
 
 import type { SessionWindowSideChat } from "../use-session-window-side-chat";
 
-/** The side chat a delete confirmation is for, and the subagent count seen before a conflict. */
+/**
+ * The delete confirmation: the row the operator reviews, frozen when the dialog opens so a later
+ * list refresh never changes what Confirm authorizes; the subagent count seen before a family
+ * change; and whether the reviewed row may be confirmed (false while a delete or reread runs, or
+ * after a reread failed).
+ */
 interface DeleteTarget {
-  id: string;
+  side: SessionSideItem;
   confirmedSubagentCount: number | null;
+  ready: boolean;
+}
+
+/**
+ * The confirmation after a delete settled; null dismisses it. Only a family change replaces the
+ * reviewed row: the dialog names what grew and the operator confirms again against the reread row
+ * (`_uiux.md` S4). A failed reread stays unconfirmable. A rolled-back delete deleted nothing, so
+ * the same reviewed row can be confirmed again.
+ */
+function settledDeleteTarget(
+  outcome: SideChatDeleteOutcome,
+  side: SessionSideItem,
+  target: DeleteTarget
+): DeleteTarget | null {
+  switch (outcome.kind) {
+    case "changed":
+      return {
+        side: outcome.side ?? target.side,
+        confirmedSubagentCount: side.owned_subagent_count,
+        ready: outcome.side !== null,
+      };
+    case "failed":
+      return { ...target, ready: true };
+    default:
+      return null;
+  }
+}
+
+/** What a settled delete tells the operator; a committed delete with failed cleanup says so. */
+function reportDeleteOutcome(outcome: SideChatDeleteOutcome): void {
+  switch (outcome.kind) {
+    case "changed":
+      if (outcome.side === null) toast.error(SIDE_CHAT_COPY.deleteRereadFailed);
+      return;
+    case "gone":
+      toast.error(SIDE_CHAT_COPY.deleteGone);
+      return;
+    case "cleanup-failed":
+      toast.error(SIDE_CHAT_COPY.deleteCleanupFailed, { description: outcome.message });
+      return;
+    case "failed":
+      toast.error(outcome.message ?? SIDE_CHAT_COPY.deleteFailed);
+      return;
+    case "deleted":
+      return;
+  }
 }
 
 /**
@@ -53,7 +106,10 @@ export function useSideChatActions({
     list.sides.find(side => side.id === id) ?? closed.find(side => side.id === id) ?? null;
   // A confirmation whose side chat left the list (closed elsewhere) dismisses itself.
   const closeTarget = list.sides.find(side => side.id === closingId) ?? null;
-  const deleteSide = deleteTarget ? findSide(deleteTarget.id) : null;
+  const deleteSide = deleteTarget?.side ?? null;
+  /** Updates the confirmation only while it is still open for `id`. */
+  const updateDeleteTarget = (id: string, next: (target: DeleteTarget) => DeleteTarget | null) =>
+    setDeleteTarget(current => (current?.side.id === id ? next(current) : current));
 
   const closeSide = (id: string) => {
     close.mutate(
@@ -69,23 +125,13 @@ export function useSideChatActions({
   };
 
   const confirmDelete = async (side: SessionSideItem) => {
+    updateDeleteTarget(side.id, target => ({ ...target, ready: false }));
     const outcome = await lifecycle.deleteSide(side);
-    switch (outcome.kind) {
-      case "deleted":
-        setDeleteTarget(null);
-        store.trigger.sideLeft({ id: side.id, openIds: openIds() });
-        return;
-      case "changed":
-        // The list was reread: the dialog names what grew and asks again (`_uiux.md` S4).
-        setDeleteTarget({ id: side.id, confirmedSubagentCount: side.owned_subagent_count });
-        return;
-      case "gone":
-        setDeleteTarget(null);
-        toast.error(SIDE_CHAT_COPY.deleteGone);
-        return;
-      case "failed":
-        toast.error(outcome.message ?? SIDE_CHAT_COPY.deleteFailed);
+    updateDeleteTarget(side.id, target => settledDeleteTarget(outcome, side, target));
+    if (outcome.kind === "deleted" || outcome.kind === "cleanup-failed") {
+      store.trigger.sideLeft({ id: side.id, openIds: openIds() });
     }
+    reportDeleteOutcome(outcome);
   };
 
   const promote = (id: string) => {
@@ -142,12 +188,17 @@ export function useSideChatActions({
           { onError: () => toast.error(SIDE_CHAT_COPY.stopFailed) }
         ),
       onPromote: promote,
-      // Closing a side chat that is still answering stops it: confirm first (US-008.AC-2).
+      // Closing a side chat that answers or whose subagents still work stops them: confirm first
+      // (US-008.AC-2).
       onClose: (id: string) => {
-        if (findSide(id)?.prompting) setClosingId(id);
+        const side = findSide(id);
+        if (side && sideChatStoppable(side)) setClosingId(id);
         else closeSide(id);
       },
-      onDelete: (id: string) => setDeleteTarget({ id, confirmedSubagentCount: null }),
+      onDelete: (id: string) => {
+        const side = findSide(id);
+        if (side) setDeleteTarget({ side, confirmedSubagentCount: null, ready: true });
+      },
       onReopen: (id: string) =>
         lifecycle.reopen.mutate(
           { sideId: id },
@@ -175,6 +226,7 @@ export function useSideChatActions({
       confirmedSubagentCount: deleteTarget?.confirmedSubagentCount ?? null,
       hasDraft: deleteSide ? sessionHasUnsentInput(deleteSide.id, session.computerId) : false,
       deleting: lifecycle.deleting,
+      previewReady: deleteTarget?.ready ?? false,
       onOpenChange: (open: boolean) => {
         if (!open) setDeleteTarget(null);
       },
