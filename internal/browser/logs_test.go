@@ -1,0 +1,67 @@
+package browser
+
+import (
+	"strings"
+	"testing"
+	"unicode/utf8"
+)
+
+func TestLogBuffers(t *testing.T) {
+	t.Parallel()
+	t.Run("Should merge both rings in order and resume exclusively after wrap", func(t *testing.T) {
+		t.Parallel()
+		l := NewLogBuffers("tab", nil)
+		for range 205 {
+			requireOK(t, l.Append(LogEntry{Kind: "console", Level: "warn"}))
+			requireOK(t, l.Append(LogEntry{Kind: "network", Failed: true}))
+		}
+		req := LogsRequest{Limit: 43}
+		next := uint64(11)
+		for range 11 {
+			page, err := l.Read(req)
+			requireOK(t, err)
+			if page.DroppedBeforeSeq != 11 {
+				t.Fatal(page.DroppedBeforeSeq)
+			}
+			for _, e := range page.Entries {
+				if e.Seq != next {
+					t.Fatalf("seq = %d, want %d", e.Seq, next)
+				}
+				next++
+			}
+			req.AfterSeq = page.NextAfterSeq
+		}
+		if next != 411 || req.AfterSeq != 410 {
+			t.Fatal(next, req)
+		}
+		page, err := l.Read(LogsRequest{FailedOnly: true, Limit: 2, AfterSeq: 11})
+		requireOK(t, err)
+		if len(page.Entries) != 2 || page.NextAfterSeq != 14 {
+			t.Fatal(page)
+		}
+		page, err = l.Read(LogsRequest{Level: "error", AfterSeq: 14})
+		requireOK(t, err)
+		if len(page.Entries) != 0 || page.NextAfterSeq != 410 {
+			t.Fatal(page)
+		}
+	})
+	t.Run("Should redact URL and console credentials including late Vault registrations", func(t *testing.T) {
+		t.Parallel()
+		v := &RedactedValues{}
+		l := NewLogBuffers("tab", v)
+		requireOK(t, l.Append(LogEntry{Kind: "console", Text: "Bearer private top+secret password=pw " + strings.Repeat("界", 2200)}))
+		requireOK(t, l.Append(LogEntry{Kind: "network", URL: "https://me:pwd@example.org/?access_token=private&key=abcd", ErrorText: "data:text/plain,masked"}))
+		v.Register("top secret")
+		page, err := l.Read(LogsRequest{})
+		requireOK(t, err)
+		if len(page.Entries) != 2 || utf8.RuneCountInString(page.Entries[0].Text) != 2000 {
+			t.Fatal("console cap")
+		}
+		all := page.Entries[0].Text + page.Entries[1].URL + page.Entries[1].ErrorText
+		for _, s := range []string{"top+secret", "private", "pw", "abcd", "masked"} {
+			if strings.Contains(all, s) {
+				t.Fatal("unmasked value")
+			}
+		}
+	})
+}

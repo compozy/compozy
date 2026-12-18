@@ -1,0 +1,161 @@
+package browser
+
+import (
+	"context"
+	"testing"
+	"testing/synctest"
+	"time"
+)
+
+type fenceDriver struct {
+	generation uint64
+	fence      func(context.Context, uint64) error
+}
+
+func (d fenceDriver) DriverGeneration() uint64 { return d.generation }
+func (d fenceDriver) FenceTakeover(ctx context.Context, epoch uint64) error {
+	if d.fence != nil {
+		return d.fence(ctx, epoch)
+	}
+	return nil
+}
+
+func TestSessionControl(t *testing.T) {
+	t.Parallel()
+	agent := Actor{Kind: ActorAgent, ID: "a", RunID: "r", RunGeneration: 1}
+	human := Actor{Kind: ActorHuman, ID: "h"}
+	t.Run("Should prevent concurrent writers and reject observer release", func(t *testing.T) {
+		t.Parallel()
+		for _, owner := range []Actor{agent, human, {Kind: ActorExtension, ID: "a"}, {Kind: ActorApp, ID: "a", AppAllowed: true}, {Kind: ActorSystem, ID: "a"}} {
+			c := NewSessionControl(fenceDriver{})
+			requireOK(t, c.Take(t.Context(), owner))
+			other := Actor{Kind: ActorHuman, ID: "other"}
+			requireCode(t, c.Release(t.Context(), other), ErrorCodePermissionDenied)
+			if c.Observe().Owner != owner.OwnerKey() {
+				t.Fatal("owner changed")
+			}
+			want := ErrorCodeControlAgentConflict
+			if owner == human {
+				want = ErrorCodeControlHuman
+			}
+			requireCode(t, c.Take(t.Context(), Actor{Kind: ActorExtension, ID: "other"}), want)
+			requireOK(t, c.Release(t.Context(), owner))
+		}
+	})
+	t.Run("Should serialize the same owner and preserve order when a waiter cancels", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			c := NewSessionControl(fenceDriver{})
+			defer c.Close()
+			first := make(chan struct{})
+			done := make(chan error, 3)
+			var order []int
+			for i := range 3 {
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				go func() {
+					done <- c.Mutate(ctx, agent, func(context.Context, uint64) error {
+						order = append(order, i)
+						if i == 0 {
+							<-first
+						}
+						return nil
+					})
+				}()
+				synctest.Wait()
+				if i == 1 {
+					cancel()
+					synctest.Wait()
+				}
+			}
+			if len(order) != 1 || <-done != context.Canceled {
+				t.Fatal(order)
+			}
+			close(first)
+			requireOK(t, <-done)
+			requireOK(t, <-done)
+			if len(order) != 2 || order[1] != 2 {
+				t.Fatal(order)
+			}
+		})
+	})
+	t.Run("Should cancel queued and active writes while observers see the drain", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			resume := make(chan struct{})
+			c := NewSessionControl(fenceDriver{fence: func(context.Context, uint64) error { <-resume; return nil }})
+			writes := make(chan error, 2)
+			go func() {
+				writes <- c.Mutate(t.Context(), agent, func(ctx context.Context, _ uint64) error { <-ctx.Done(); return ctx.Err() })
+			}()
+			synctest.Wait()
+			go func() {
+				writes <- c.Mutate(t.Context(), agent, func(context.Context, uint64) error { t.Error("queued mutation executed"); return nil })
+			}()
+			synctest.Wait()
+			taken := make(chan error, 1)
+			go func() { taken <- c.Take(t.Context(), human) }()
+			synctest.Wait()
+			if s := c.Observe(); !s.Draining || s.Epoch != 2 || s.Owner != "human:h" {
+				t.Fatal(s)
+			}
+			requireCode(t, <-writes, ErrorCodeControlLost)
+			requireCode(t, <-writes, ErrorCodeControlLost)
+			close(resume)
+			requireOK(t, <-taken)
+			if c.Observe().Draining {
+				t.Fatal("gate still closed")
+			}
+		})
+	})
+	t.Run("Should retain the gate after timeout or disconnect until a clean generation arrives", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			for _, timeout := range []bool{true, false} {
+				d := fenceDriver{generation: 2, fence: func(ctx context.Context, _ uint64) error {
+					if timeout {
+						<-ctx.Done()
+						return ctx.Err()
+					}
+					return context.Canceled
+				}}
+				c := NewSessionControl(d)
+				start := time.Now()
+				requireCode(t, c.Take(t.Context(), human), ErrorCodeControlLost)
+				if !c.Observe().Draining || timeout && time.Since(start) != 250*time.Millisecond {
+					t.Fatal(c.Observe())
+				}
+				requireCode(t, c.Recover(t.Context(), d), ErrorCodeControlLost)
+				requireOK(t, c.Recover(t.Context(), fenceDriver{generation: 3}))
+			}
+		})
+	})
+	t.Run("Should release only the active agent run on settle stop or idle", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			c := NewSessionControl(fenceDriver{})
+			requireOK(t, c.Take(t.Context(), agent))
+			stale := agent
+			stale.RunGeneration++
+			requireOK(t, c.TurnSettled(t.Context(), stale))
+			if c.Observe().Owner != agent.OwnerKey() {
+				t.Fatal("stale release")
+			}
+			requireOK(t, c.TurnSettled(t.Context(), agent))
+			if c.Observe().Owner != Unclaimed {
+				t.Fatal(c.Observe())
+			}
+			requireOK(t, c.Take(t.Context(), agent))
+			requireOK(t, c.SessionStopped(t.Context(), agent.ID))
+			if c.Observe().Owner != Unclaimed {
+				t.Fatal(c.Observe())
+			}
+			requireOK(t, c.Take(t.Context(), agent))
+			time.Sleep(5 * time.Minute)
+			synctest.Wait()
+			if c.Observe().Owner != Unclaimed {
+				t.Fatal(c.Observe())
+			}
+		})
+	})
+}
