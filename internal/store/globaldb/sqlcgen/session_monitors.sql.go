@@ -11,7 +11,7 @@ import (
 )
 
 const listSessionMonitors = `-- name: ListSessionMonitors :many
-SELECT id, session_id, workspace_id, profile_id, kind, description, terminal_id, until, pattern, timeout_ms, status, created_at, deadline_at, fired_at, reason, exit_code, owner_binding, owner_check_failed_at, version, branch, repo_key, pr_cursor, fire_count, last_fired_at, target_session_ids, states, targets, target_scopes FROM session_monitors ORDER BY created_at, id
+SELECT id, session_id, workspace_id, profile_id, kind, description, terminal_id, until, pattern, timeout_ms, status, created_at, deadline_at, fired_at, reason, exit_code, owner_binding, owner_check_failed_at, version, branch, repo_key, pr_cursor, fire_count, last_fired_at, target_session_ids, states, targets, target_scopes, browser_tab_id, status_min FROM session_monitors ORDER BY created_at, id
 `
 
 func (q *Queries) ListSessionMonitors(ctx context.Context) ([]SessionMonitor, error) {
@@ -52,6 +52,8 @@ func (q *Queries) ListSessionMonitors(ctx context.Context) ([]SessionMonitor, er
 			&i.States,
 			&i.Targets,
 			&i.TargetScopes,
+			&i.BrowserTabID,
+			&i.StatusMin,
 		); err != nil {
 			return nil, err
 		}
@@ -80,8 +82,9 @@ const upsertSessionMonitor = `-- name: UpsertSessionMonitor :execrows
 INSERT INTO session_monitors (
   id, session_id, workspace_id, profile_id, kind, description, terminal_id, until, pattern, timeout_ms,
   status, created_at, deadline_at, fired_at, reason, exit_code, owner_binding, owner_check_failed_at, version,
-  branch, repo_key, pr_cursor, fire_count, last_fired_at, target_session_ids, states, targets, target_scopes
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  branch, repo_key, pr_cursor, fire_count, last_fired_at, target_session_ids, states, targets, target_scopes,
+  browser_tab_id, status_min
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT(id) DO UPDATE SET
   status = excluded.status,
   fired_at = excluded.fired_at,
@@ -127,6 +130,8 @@ type UpsertSessionMonitorParams struct {
 	States             string        `json:"states"`
 	Targets            string        `json:"targets"`
 	TargetScopes       string        `json:"target_scopes"`
+	BrowserTabID       string        `json:"browser_tab_id"`
+	StatusMin          int64         `json:"status_min"`
 }
 
 func (q *Queries) UpsertSessionMonitor(ctx context.Context, arg UpsertSessionMonitorParams) (int64, error) {
@@ -159,6 +164,8 @@ func (q *Queries) UpsertSessionMonitor(ctx context.Context, arg UpsertSessionMon
 		arg.States,
 		arg.Targets,
 		arg.TargetScopes,
+		arg.BrowserTabID,
+		arg.StatusMin,
 	)
 	if err != nil {
 		return 0, err
