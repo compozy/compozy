@@ -21,7 +21,22 @@ import (
 )
 
 type promptReceiptKey struct {
+	instance     InstanceKey
 	session, key string
+}
+
+func promptHostInstance(ctx context.Context) InstanceKey {
+	instance, _ := hostAPIInstanceKeyFromContext(ctx)
+	instance.Name = hostAPIExtensionNameFromContext(ctx)
+	instance.ProfileID = hostAPIProfileID(ctx)
+	return instance
+}
+
+func newPromptReceiptKey(instance InstanceKey, sessionID, key string) promptReceiptKey {
+	return promptReceiptKey{
+		instance: ProfileInstanceKey(instance.Name, instance.ProfileID, instance.WorkspaceID),
+		session:  strings.TrimSpace(sessionID), key: strings.TrimSpace(key),
+	}
 }
 
 type promptReceiptActivity struct {
@@ -30,16 +45,18 @@ type promptReceiptActivity struct {
 }
 
 // Register on the transport reader before the next frame can start a status lookup.
-// Validation and authorization still run in the handler.
-func (h *HostAPIHandler) trackInboundPrompt(method string, raw json.RawMessage) func() {
-	if method != string(extensioncontract.HostAPIMethodSessionsPrompt) {
-		return nil
+// The launcher supplies the instance, including its profile and workspace.
+func (h *HostAPIHandler) inboundPromptTracker(instance InstanceKey) subprocess.InboundTracker {
+	return func(method string, raw json.RawMessage) func() {
+		if method != string(extensioncontract.HostAPIMethodSessionsPrompt) {
+			return nil
+		}
+		var params extensioncontract.SessionPromptStatusParams
+		if err := json.Unmarshal(raw, &params); err != nil {
+			return nil
+		}
+		return h.trackPromptAdmission(instance, params.SessionID, params.IdempotencyKey)
 	}
-	var params extensioncontract.SessionPromptStatusParams
-	if err := json.Unmarshal(raw, &params); err != nil {
-		return nil
-	}
-	return h.trackPromptAdmission(params.SessionID, params.IdempotencyKey)
 }
 
 func (h *HostAPIHandler) promptActivityLocked(id promptReceiptKey) *promptReceiptActivity {
@@ -52,8 +69,8 @@ func (h *HostAPIHandler) promptActivityLocked(id promptReceiptKey) *promptReceip
 	return h.promptReceipts[id]
 }
 
-func (h *HostAPIHandler) trackPromptAdmission(sessionID, key string) func() {
-	id := promptReceiptKey{strings.TrimSpace(sessionID), strings.TrimSpace(key)}
+func (h *HostAPIHandler) trackPromptAdmission(instance InstanceKey, sessionID, key string) func() {
+	id := newPromptReceiptKey(instance, sessionID, key)
 	h.promptMu.Lock()
 	entry := h.promptActivityLocked(id)
 	entry.active++
@@ -98,7 +115,7 @@ func (h *HostAPIHandler) handleSessionsPrompt(ctx context.Context, raw json.RawM
 	}
 	if subprocess.InboundRequestID(ctx) == "" {
 		// In-process callers do not pass through the subprocess reader.
-		defer h.trackPromptAdmission(params.SessionID, params.IdempotencyKey)()
+		defer h.trackPromptAdmission(promptHostInstance(ctx), params.SessionID, params.IdempotencyKey)()
 	}
 	info, err := h.requireHostAPISessionWorkspace(ctx, params.WorkspaceID, params.SessionID)
 	if err != nil {
@@ -143,9 +160,7 @@ func hostAPIPromptReplayBinding(
 		params.WhenBusy != extensioncontract.PromptWhenBusyQueue {
 		return "", nil
 	}
-	instance, _ := hostAPIInstanceKeyFromContext(ctx)
-	instance.Name = hostAPIExtensionNameFromContext(ctx)
-	instance.ProfileID = hostAPIProfileID(ctx)
+	instance := promptHostInstance(ctx)
 	params.InvocationID, params.ExtensionNotice = "", false
 	payload, err := json.Marshal(struct {
 		Instance InstanceKey
@@ -316,7 +331,7 @@ func (h *HostAPIHandler) handleSessionsPromptStatus(ctx context.Context, raw jso
 	if !ok {
 		return nil, unavailableRPCError(ErrPromptAdmissionStatusUnsupported)
 	}
-	finish := h.observePromptAdmission(promptReceiptKey{info.ID, key})
+	finish := h.observePromptAdmission(newPromptReceiptKey(promptHostInstance(ctx), info.ID, key))
 	result, err := manager.PromptAdmissionStatus(ctx, info.WorkspaceID, info.ID, key)
 	overlapped := finish()
 	if errors.Is(err, ErrPromptAdmissionStatusUnsupported) {

@@ -776,14 +776,16 @@ func TestHostAPIIntegrationPromptAdmissionStatus(t *testing.T) {
 			t.Fatal(err)
 		}
 		manager := NewManager(nil, WithHostAPIHandlers(env.handler))
-		register := func() func() {
+		owner := GlobalInstanceKey(promptTestExtension)
+		registerFor := func(instance InstanceKey) func() {
 			t.Helper()
-			release := manager.trackInbound("sessions/prompt", raw)
+			release := manager.inboundTrackerFor(instance)("sessions/prompt", raw)
 			if release == nil {
 				t.Fatal("prompt was not registered")
 			}
 			return release
 		}
+		register := func() func() { return registerFor(owner) }
 		status := func(wantMissing, wantRetryable bool) {
 			t.Helper()
 			value, err := env.call(t, promptTestExtension, "sessions/prompt/status",
@@ -800,6 +802,17 @@ func TestHostAPIIntegrationPromptAdmissionStatus(t *testing.T) {
 				t.Fatalf("receipt = %+v, want missing %v, retryable %v", got, wantMissing, wantRetryable)
 			}
 		}
+		// An unrelated reader can send identical bytes before the handler
+		// denies its request. It must not suppress either recovery signal.
+		for _, foreign := range []InstanceKey{
+			GlobalInstanceKey("other"),
+			ProfileInstanceKey(promptTestExtension, "other-profile", ""),
+			ProfileInstanceKey(promptTestExtension, "", env.workspaceID),
+		} {
+			release := registerFor(foreign)
+			status(true, false)
+			release()
+		}
 		first, second := register(), register()
 		first()
 		status(false, false)
@@ -814,6 +827,12 @@ func TestHostAPIIntegrationPromptAdmissionStatus(t *testing.T) {
 		source.reserved = true
 		env.handler.sessions = source
 		status(false, false)
+		source.duringLookup = func() {
+			release := registerFor(GlobalInstanceKey("other"))
+			release()
+		}
+		env.handler.sessions = source
+		status(false, true)
 		source.duringLookup = func() {}
 		env.handler.sessions = source
 		release := register()
@@ -844,7 +863,9 @@ func TestHostAPIIntegrationPromptAdmissionStatus(t *testing.T) {
 		assertHostPromptState(t, env, queued, session.PromptAdmissionQueued, "", receipt.QueueEntryID)
 		missing := promptHostAPIParams(target.ID, env.workspaceID, "missing")
 		assertHostPromptState(t, env, missing, session.PromptAdmissionUnknown, "", "")
-		end := env.handler.trackPromptAdmission(missing.SessionID, missing.IdempotencyKey)
+		end := env.handler.trackPromptAdmission(
+			GlobalInstanceKey(promptTestExtension), missing.SessionID, missing.IdempotencyKey,
+		)
 		value, err := env.call(
 			t,
 			promptTestExtension,

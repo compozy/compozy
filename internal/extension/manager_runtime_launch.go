@@ -255,7 +255,6 @@ func (m *Manager) launchConfigFor(
 			ring:           ext.logRing,
 			generationHash: ext.generationHash,
 		},
-		TrackInbound:    m.trackInbound,
 		StderrTransform: diagnostics.Redact,
 		ShutdownTimeout: shutdownTimeout,
 		PostSignalGrace: m.subprocessSignalGrace,
@@ -266,6 +265,9 @@ func (m *Manager) launchConfigFor(
 				ExtensionName: ext.instanceKey().runtimeID(),
 			},
 		},
+	}
+	if m.inboundTrackerFor != nil {
+		launchCfg.TrackInbound = m.inboundTrackerFor(ext.instanceKey())
 	}
 	return launchCfg, runtime, healthInterval, cleanups, nil
 }

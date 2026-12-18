@@ -396,6 +396,7 @@ and Retire. Check themes, keyboard navigation and recovery in the live walk.
    Repeat with a member mention and a blocked report. Verify the original sender, hop count, and stop policy.
    Change the extension instance or remove the stop policy. Verify the host rejects both retries.
    Repeat with a live request and a committed dispatch. Verify neither permits a second delivery.
+   Send the same key from another extension instance during the lookup. Verify both retry flags retain their previous values.
 6. If a retry conflicts, check the original receipt. A confirmed queue entry must keep its identity.
 7. Fail the member turn before it reads the feed. Return a provider rate limit with a retry delay.
 8. Verify the lead notice includes the member, feed number, delay, and retry instructions without raw provider details.

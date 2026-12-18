@@ -134,7 +134,7 @@ func WithHostAPIHandlers(host *HostAPIHandler) Option {
 		for method, handler := range host.MethodHandlers() {
 			WithHostMethodHandler(method, handler)(manager)
 		}
-		manager.trackInbound = host.trackInboundPrompt
+		manager.inboundTrackerFor = host.inboundPromptTracker
 	}
 }
 

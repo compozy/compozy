@@ -79,7 +79,8 @@ func (m *Manager) restoreExtensionReservation(
 	ctx context.Context, req *promptRequest, admission *store.SessionPromptAdmission, profileID string,
 ) error {
 	if req.extensionReplayBinding == "" || !req.meta.Origin.IsExtension() || req.meta.Origin.InvocationSessionID != "" ||
-		admission.State != store.SessionPromptAdmissionReserved || admission.HumanIngress ||
+		admission.State != store.SessionPromptAdmissionReserved ||
+		admission.HumanIngress ||
 		admission.AppIngress ||
 		len(admission.Origin) == 0 {
 		return nil

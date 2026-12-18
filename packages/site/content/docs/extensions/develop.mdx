@@ -597,6 +597,7 @@ For `wait: "admission"` and `when_busy: "queue"`, the host records the extension
 After a restart, that instance can omit the expired `invocation_id` and `extension_notice`.
 The host restores the original sender and hop count only for a matching reservation, including the stop policy.
 Older reservations without this binding cannot authorize a background retry as a member.
+Activity from another extension instance cannot suppress these flags.
 If neither flag is true, keep the key and check again.
 An active request can still commit after a timeout.
 

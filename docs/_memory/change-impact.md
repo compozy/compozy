@@ -13,7 +13,7 @@
   Stop the daemon and verify zero object-encoded scopes across all profiles before installing an older reader.
 - Extension prompt delivery survives the caller's admission timeout. Swarm reconciles retries against the original key.
   The Go and TypeScript SDKs expose optional `receipt_missing` and `reservation_retryable` flags on `sessions/prompt/status`.
-  The host checks for overlapping requests. Only an identical request can reclaim an abandoned reservation before dispatch.
+  The host checks for overlapping requests from the same extension instance, profile, and workspace scope. Only an identical request can reclaim an abandoned reservation before dispatch.
   The host binds the request and extension instance to the original sender in the receipt.
   A matching background retry retains the sender, reply target, and hop count. It cannot supply a sender ID.
   An unknown status alone cannot confirm that the host has no pending request.
