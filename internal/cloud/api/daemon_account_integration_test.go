@@ -155,6 +155,7 @@ func TestDaemonCloudAccount(t *testing.T) {
 		"Should delete a Free account from the daemon while other installations revalidate (IT-098)",
 		func(t *testing.T) {
 			t.Parallel()
+			reserveDaemonLab(t)
 			// Safety Invariants 14, 26, 35 and 36. The daemon signs out while the cloud retries independently.
 			f, resend := newAccountEmailFixture(t, true)
 			const address = "free-delete@example.test"
@@ -616,7 +617,9 @@ func startConfiguredDaemonAccount(
 
 func runAccountDaemon(t *testing.T, daemonInstance *daemon.Daemon) func() {
 	t.Helper()
-	ctx, cancel := context.WithCancel(t.Context())
+	// The test context ends before Cleanup runs. Let each stop callback cancel
+	// its own daemon so sibling databases checkpoint in cleanup order.
+	ctx, cancel := context.WithCancel(context.WithoutCancel(t.Context()))
 	var runErr error
 	stopped := make(chan struct{})
 	go func() {

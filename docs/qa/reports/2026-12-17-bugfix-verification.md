@@ -457,6 +457,37 @@ The previous test failed on the read with `context deadline exceeded`. The corre
 The test now starts the telemetry context when it binds the fixture. It starts a normal read context after the database opens.
 The comparison used a temporary overlay. The shipped migration, assertions, timeouts and retry policy did not change.
 
+### Daemon shutdown after a session move
+
+The [Cloud integration test](https://github.com/compozy/compozy/actions/runs/50228429581/job/154912591841) on `2398806cd` verified the second move attempt.
+The test then failed when a daemon closed its global database. The retry passed.
+Two shutdowns in the event log lasted 5,265 ms and 6,766 ms.
+Their end times and durations place the start of the move and account deletion shutdowns about 8 ms apart.
+
+Go cancels the test context before it runs cleanup callbacks. All daemons in one fixture started shutdown together.
+Each callback now cancels its own daemon and waits for it. Explicit stops still work during a test.
+
+A temporary Go overlay measured the persistence phase of each daemon shutdown.
+Three runs per configuration used PostgreSQL, race detection, two Go processors and four parallel tests.
+The runs covered the move, account deletion, billing renewal and operator bridge.
+Each row includes 30 shutdowns.
+
+| Platform and fixture | Passed / failed / skipped | Shutdowns that overlapped a sibling | Median persistence | Maximum persistence |
+| --- | ---: | ---: | ---: | ---: |
+| macOS, original | 24 / 0 / 0 | 30 | 316 ms | 1,841 ms |
+| macOS, ordered cleanup | 24 / 0 / 0 | 0 | 92 ms | 1,085 ms |
+| Linux, original | 24 / 0 / 0 | 30 | 370 ms | 1,163 ms |
+| Linux, ordered cleanup | 24 / 0 / 0 | 0 | 103 ms | 2,341 ms |
+| Linux, ordered cleanup and shared slot for account deletion | 24 / 0 / 0 | 0 | 115 ms | 639 ms |
+| Linux, account deletion and billing share the move slot | 24 / 0 / 0 | 0 | 77 ms | 268 ms |
+
+Ordered cleanup removed the overlap within a test. The slowest Linux close took 2,341 ms in account deletion.
+This test now uses the existing slot for session moves. Its slowest close took 204 ms in the next three runs.
+The other tests can still run in parallel.
+A separate run also put billing in the same slot. This serialized an unrelated test. The submitted change leaves billing independent.
+No local run reached the four-second limit. The local timings cannot prove the exact cause of the delay on the runner.
+The production code, timeouts, test selection and retry limits did not change.
+
 ## Desktop restore and switching
 
 The [December 16 census](https://github.com/compozy/compozy/actions/runs/49734963476/job/153209898109)
