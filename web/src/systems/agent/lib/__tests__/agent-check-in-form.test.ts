@@ -277,7 +277,7 @@ describe("Scheduled responsibility draft helpers", () => {
     expect(patch.schedule).toEqual({
       mode: "every",
       interval: "1h",
-      catch_up_policy: "run_once",
+      catch_up_policy: "run_once_on_catchup",
       misfire_grace_seconds: 180,
     });
     expect(patch.schedule).not.toHaveProperty("timezone");

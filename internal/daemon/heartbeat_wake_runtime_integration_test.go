@@ -3158,7 +3158,7 @@ func TestReadPreviewLifecycleIntegration(t *testing.T) {
 				ctx,
 				&heartbeat.FinishRequest{InstanceID: h.instance.ID, OccurrenceID: preview.OccurrenceID,
 					Preview: true, Result: outcome.Result, Reason: outcome.Reason, Report: outcome.Report, Now: h.now(),
-					ReadAudit: agentinstance.ReadAudit{ReadStatus: "ok"}},
+					ReadStatus: "ok"},
 			)
 			if err != nil {
 				t.Fatal(err)

@@ -596,17 +596,22 @@ func (q *Queries) SetInstanceChecks(ctx context.Context, arg SetInstanceChecksPa
 
 const skipInstanceWake = `-- name: SkipInstanceWake :execrows
 UPDATE agent_instance_wake_state SET next_wake_at=CASE
-WHEN next_wake_at>?1 AND next_wake_at<?2
-AND EXISTS (SELECT 1 FROM agent_instance_events e WHERE e.instance_id=agent_instance_wake_state.instance_id AND e.consumed_at IS NULL)
-THEN next_wake_at ELSE ?2 END
+WHEN next_wake_at<>'' AND next_wake_at<?1
+AND EXISTS (
+  SELECT 1 FROM agent_instance_events e
+  WHERE e.instance_id=agent_instance_wake_state.instance_id
+    AND e.consumed_at IS NULL
+    AND (e.event_kind <> 'job' OR e.respect_quiet_window = 0 OR next_wake_at > ?2)
+)
+THEN next_wake_at ELSE ?1 END
 WHERE agent_instance_wake_state.instance_id=?3 AND agent_instance_wake_state.occurrence_id='' AND next_wake_at=?4
 AND NOT EXISTS (SELECT 1 FROM agent_instance_check_previews p WHERE p.instance_id=agent_instance_wake_state.instance_id AND p.state='running')
-AND (next_wake_at<=?1 OR ?5=1)
+AND (next_wake_at<=?2 OR ?5=1)
 `
 
 type SkipInstanceWakeParams struct {
-	Now         string `json:"now"`
 	NextWakeAt  string `json:"next_wake_at"`
+	Now         string `json:"now"`
 	InstanceID  string `json:"instance_id"`
 	ExpectedDue string `json:"expected_due"`
 	Deferred    any    `json:"deferred"`
@@ -614,8 +619,8 @@ type SkipInstanceWakeParams struct {
 
 func (q *Queries) SkipInstanceWake(ctx context.Context, arg SkipInstanceWakeParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, skipInstanceWake,
-		arg.Now,
 		arg.NextWakeAt,
+		arg.Now,
 		arg.InstanceID,
 		arg.ExpectedDue,
 		arg.Deferred,

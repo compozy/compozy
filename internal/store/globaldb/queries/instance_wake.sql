@@ -29,8 +29,13 @@ AND (sqlc.arg(manual_check)=1 OR next_wake_at<=sqlc.arg(now) OR (sqlc.arg(expect
 
 -- name: SkipInstanceWake :execrows
 UPDATE agent_instance_wake_state SET next_wake_at=CASE
-WHEN next_wake_at>sqlc.arg(now) AND next_wake_at<sqlc.arg(next_wake_at)
-AND EXISTS (SELECT 1 FROM agent_instance_events e WHERE e.instance_id=agent_instance_wake_state.instance_id AND e.consumed_at IS NULL)
+WHEN next_wake_at<>'' AND next_wake_at<sqlc.arg(next_wake_at)
+AND EXISTS (
+  SELECT 1 FROM agent_instance_events e
+  WHERE e.instance_id=agent_instance_wake_state.instance_id
+    AND e.consumed_at IS NULL
+    AND (e.event_kind <> 'job' OR e.respect_quiet_window = 0 OR next_wake_at > sqlc.arg(now))
+)
 THEN next_wake_at ELSE sqlc.arg(next_wake_at) END
 WHERE agent_instance_wake_state.instance_id=sqlc.arg(instance_id) AND agent_instance_wake_state.occurrence_id='' AND next_wake_at=sqlc.arg(expected_due)
 AND NOT EXISTS (SELECT 1 FROM agent_instance_check_previews p WHERE p.instance_id=agent_instance_wake_state.instance_id AND p.state='running')
