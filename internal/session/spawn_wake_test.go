@@ -1958,7 +1958,7 @@ func TestManagerEarlyStopSupervision(t *testing.T) {
 					WithSessionInputQueueStore(queue), WithSpawnWakeNotifier(notifier))
 				cleanupTestManager(t, h.manager)
 				h.manager.SetWorkSignalSources(earlyStopWorkSources("")...)
-				if err := h.manager.ResumeInterruptedSessions(t.Context()); err != nil {
+				if err := h.manager.ResumeInterruptedSessions(t.Context(), CheckpointResumeFilter{}); err != nil {
 					t.Fatal(err)
 				}
 				resumed, ok := h.manager.Get(child.ID)

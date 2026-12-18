@@ -516,6 +516,7 @@ func TestRewindRunningTurnBoundary(t *testing.T) {
 		h.manager.recordBatchedPromptInputs(
 			t.Context(),
 			s,
+			"",
 			[]batchedPromptInput{{request: input("follower"), message: "follower"}},
 		)
 		steer := input("steer")
