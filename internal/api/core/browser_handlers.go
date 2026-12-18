@@ -48,7 +48,10 @@ func browserInput(c *gin.Context) ([]byte, error) {
 		return io.ReadAll(http.MaxBytesReader(c.Writer, c.Request.Body, 4<<20))
 	}
 	fields := map[string]any{}
-	for _, key := range []string{"kind", "level", "cursor", "failed_only", "limit", "after_seq", "tab_id", "session_id", "since", "until", "format"} {
+	for _, key := range []string{
+		"kind", "level", "cursor", "failed_only", "limit", "after_seq",
+		"tab_id", "session_id", "since", "until", "format",
+	} {
 		value, ok := c.GetQuery(key)
 		if !ok {
 			continue
