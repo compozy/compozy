@@ -9,6 +9,24 @@ import (
 	"strings"
 )
 
+// ReadComponentImage Read a public HTTPS image for the local transcript Experimental: pin the exact SDK version.
+func (c *Client) ReadComponentImage(ctx context.Context, body ComponentImageRequest) (*[]byte, error) {
+	path := "/api/session-components/image"
+	var out []byte
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", "*/*"); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ReadExtensionAssetParams carries the path, query, and header parameters.
+type ReadExtensionAssetParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	Extension   string  `url:"extension"`
+	Asset       string  `url:"asset"`
+	Profile     *string `url:"profile"`
+}
+
 // ReadExtensionAsset Read a registered extension image Experimental: pin the exact SDK version.
 func (c *Client) ReadExtensionAsset(ctx context.Context, params ReadExtensionAssetParams) (*[]byte, error) {
 	path := "/api/workspaces/{workspace_id}/extensions/{extension}/assets/{asset}"
@@ -429,20 +447,4 @@ func (c *Client) ReconfirmPeerComputerMove(ctx context.Context, params Reconfirm
 type RecordCmdPaletteUsageParams struct {
 	Profile     *string `url:"profile"`
 	AllProfiles *bool   `url:"all_profiles"`
-}
-
-// RecordCmdPaletteUsage Record command palette usage
-func (c *Client) RecordCmdPaletteUsage(ctx context.Context, params RecordCmdPaletteUsageParams, body CmdPaletteUsageRequest) error {
-	path := "/api/cmd-palette/usage"
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if params.AllProfiles != nil {
-		query.Set("all_profiles", strconv.FormatBool(*params.AllProfiles))
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	return c.doContent(ctx, "POST", path, nil, body, nil, "", "")
 }

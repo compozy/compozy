@@ -48,6 +48,8 @@ var singleResultSession = map[toolspkg.ToolID]SingleResultReason{
 	toolspkg.ToolIDSessionReorder:                     SingleResultMinimal,
 	toolspkg.ToolIDSessionSearch:                      SingleResultContent,
 	toolspkg.ToolIDSessionSideOpen:                    SingleResultMinimal,
+	toolspkg.ToolIDSessionSidePromote:                 SingleResultContent,
+	toolspkg.ToolIDSessionSideDelete:                  SingleResultMinimal,
 	toolspkg.ToolIDSessionSideList:                    SingleResultContent,
 	toolspkg.ToolIDSessionStop:                        SingleResultMinimal,
 	toolspkg.ToolIDSessionUnlink:                      SingleResultMinimal,

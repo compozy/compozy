@@ -90,7 +90,12 @@ func (m *Manager) RequestStopWithCause(ctx context.Context, id string, cause Sto
 			return err
 		}
 		defer releaseMove()
-		ctx = moveCtx
+		var releaseFamily func()
+		ctx, releaseFamily, err = m.lockLifecycleFamilies(moveCtx, id, false)
+		if err != nil {
+			return err
+		}
+		defer releaseFamily()
 	}
 	_, err := m.requestSessionStop(ctx, id, cause, detail)
 	if err != nil {
@@ -118,7 +123,12 @@ func (m *Manager) StopWithCause(ctx context.Context, id string, cause StopCause,
 			return err
 		}
 		defer releaseMove()
-		ctx = moveCtx
+		var releaseFamily func()
+		ctx, releaseFamily, err = m.lockLifecycleFamilies(moveCtx, id, false)
+		if err != nil {
+			return err
+		}
+		defer releaseFamily()
 	}
 	_, err := m.stopWithCauseReceipt(ctx, id, cause, detail)
 	return err

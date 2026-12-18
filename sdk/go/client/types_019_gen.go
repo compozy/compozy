@@ -121,6 +121,12 @@ type PromoteSessionInputRequest struct {
 	ExpectedTurnID string `json:"expected_turn_id,omitempty"`
 }
 
+// PromoteSessionSideResponse is a daemon API value.
+type PromoteSessionSideResponse struct {
+	Session               SessionPayload `json:"session"`
+	FormerParentSessionID string         `json:"former_parent_session_id"`
+}
+
 // PromptAttachmentRef is a daemon API value.
 type PromptAttachmentRef struct {
 	ID       string `json:"id"`

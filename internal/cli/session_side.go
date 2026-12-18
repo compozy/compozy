@@ -22,8 +22,9 @@ type SessionSideClient interface {
 var _ SessionSideClient = (*daemonClient)(nil)
 
 func newSessionSideCommand(deps commandDeps) *cobra.Command {
-	cmd := &cobra.Command{Use: "side", Short: "Open and list side chats attached to a session"}
-	cmd.AddCommand(newSessionSideOpenCommand(deps), newSessionSideListCommand(deps))
+	cmd := &cobra.Command{Use: "side", Short: "Open, list, promote and delete side chats"}
+	cmd.AddCommand(newSessionSideOpenCommand(deps), newSessionSideListCommand(deps),
+		newSessionSideLifecycleCommand(deps, "promote"), newSessionSideLifecycleCommand(deps, "delete"))
 	return cmd
 }
 

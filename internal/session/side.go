@@ -130,7 +130,7 @@ func applySideCreate(opts *CreateOpts, meta *store.SessionMeta, name string) {
 	if opts.Permissions == "" && meta.CreationProfile != nil {
 		opts.Permissions = compozyconfig.PermissionMode(meta.CreationProfile.Permissions)
 	}
-	opts.PromptOverlay = sideBoundary
+	opts.PromptOverlay = sideBoundaryV2
 	lineage := store.NormalizeSessionLineage(meta.ID, meta.Lineage)
 	opts.Lineage.PermissionPolicy = store.NormalizeSessionPermissionPolicy(lineage.PermissionPolicy)
 }
@@ -166,7 +166,7 @@ func sideDispatchMessage(s *Session, req *promptRequest, replay, question string
 			return notice + closeNotice + "\n\n" + promptWithResumeReplay(replay, continuation)
 		}
 	}
-	return promptWithResumeReplay(replay, question)
+	return promotedPrompt(&meta, req, promptWithResumeReplay(replay, question))
 }
 
 func (m *Manager) ListSides(ctx context.Context, workspaceID, sourceID string, includeArchived bool) ([]*Info, error) {
@@ -194,6 +194,9 @@ func (m *Manager) ListSides(ctx context.Context, workspaceID, sourceID string, i
 	}
 	infos := sessionInfosFromCatalog(rows)
 	for i, info := range infos {
+		if info.ProfileID != source.ProfileID {
+			return nil, ErrSessionNotFound
+		}
 		if live, ok := m.Get(info.ID); ok {
 			infos[i] = live.Info()
 			infos[i].ArchivedAt = info.ArchivedAt
@@ -203,6 +206,9 @@ func (m *Manager) ListSides(ctx context.Context, workspaceID, sourceID string, i
 			return nil, err
 		}
 		infos[i].LastReplyRevision = revision
+	}
+	if err := m.projectSideFamilies(ctx, infos); err != nil {
+		return nil, err
 	}
 	return infos, nil
 }

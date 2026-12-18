@@ -130,6 +130,9 @@ func (n *daemonNativeTools) sessionSideList(
 	if err != nil {
 		return toolspkg.ToolResult{}, err
 	}
+	if _, err := n.nativeReparentTarget(ctx, scope, req.ToolID, workspaceID, strings.TrimSpace(input.SessionID)); err != nil {
+		return toolspkg.ToolResult{}, err
+	}
 	manager, ok := n.deps.Sessions.(core.SessionSideManager)
 	if !ok {
 		return toolspkg.ToolResult{}, errors.New("daemon: side chats are unavailable")
@@ -138,5 +141,75 @@ func (n *daemonNativeTools) sessionSideList(
 	if err != nil {
 		return toolspkg.ToolResult{}, nativeDeriveToolError(req.ToolID, err)
 	}
-	return structuredResult(core.SessionSidesPayload(sides), "Side chats")
+	return structuredResult(core.ProjectSideItems(sides), "Side chats")
+}
+
+func (n *daemonNativeTools) sessionSideMutation(ctx context.Context, scope toolspkg.Scope, req toolspkg.CallRequest) (toolspkg.ToolResult, error) {
+	var input sessionSideInput
+	if err := decodeNativeInput(req, &input); err != nil {
+		return toolspkg.ToolResult{}, err
+	}
+	resolved, err := n.nativeResolvedWorkspace(ctx, req.ToolID, input.Workspace, scope)
+	if err != nil {
+		return toolspkg.ToolResult{}, err
+	}
+	workspace, err := nativeResolvedRegistryWorkspaceID(&resolved)
+	if err != nil {
+		return toolspkg.ToolResult{}, nativeInputError(req.ToolID, err)
+	}
+	target, err := n.nativeReparentTarget(ctx, scope, req.ToolID, workspace, strings.TrimSpace(input.SessionID))
+	if err != nil {
+		return toolspkg.ToolResult{}, err
+	}
+	manager, ok := n.deps.Sessions.(core.SessionSideLifecycle)
+	if !ok {
+		return toolspkg.ToolResult{}, session.ErrSideUnavailable
+	}
+	if !scope.Operator {
+		if strings.TrimSpace(scope.SessionID) == "" {
+			return toolspkg.ToolResult{}, toolspkg.NewWorkspaceAccessDeniedError(req.ToolID, "A caller session is required.")
+		}
+		ctx = session.WithActingSession(ctx, scope.SessionID)
+	}
+	if req.ToolID == toolspkg.ToolIDSessionSidePromote {
+		result, err := manager.PromoteSide(ctx, workspace, target.ProfileID, target.ID)
+		if err != nil {
+			return toolspkg.ToolResult{}, nativeSideMutationError(req.ToolID, err)
+		}
+		return structuredResult(core.PromotedSidePayload(result), "Promoted side chat "+target.ID)
+	}
+	if target.ID == scope.SessionID {
+		return toolspkg.ToolResult{}, nativeInputError(req.ToolID, errors.New("you cannot delete your own session"))
+	}
+	if target.Lineage == nil || target.Lineage.Kind != store.LineageKindSide {
+		return toolspkg.ToolResult{}, nativeSideMutationError(req.ToolID, session.ErrNotSide)
+	}
+	result, err := manager.DeleteSideFamily(ctx, workspace, target.ProfileID, target.Lineage.ParentSessionID, target.ID, "")
+	if err != nil {
+		return toolspkg.ToolResult{}, nativeSideMutationError(req.ToolID, err)
+	}
+	return structuredResult(core.DeletedSidePayload(result), "Deleted side chat "+target.ID)
+}
+
+func nativeSideMutationError(id toolspkg.ToolID, err error) error {
+	code := core.DeriveErrorCode(err)
+	message := session.SideErrorMessage(err)
+	if errors.Is(err, session.ErrNotSide) && id == toolspkg.ToolIDSessionSideDelete {
+		message = "This side chat was already promoted or is not a side chat."
+	}
+	if errors.Is(err, session.ErrSessionArchived) {
+		code, message = "session_archived", "Reopen this side chat before promoting it."
+	}
+	if reparent := core.SessionReparentErrorCode(err); reparent != "" {
+		code, message = reparent, err.Error()
+	}
+	if code == "" {
+		return nativeHTTPStatusToolError(id, err, core.StatusForSessionError(err))
+	}
+	if message == "" {
+		message = "The side chat operation failed."
+	}
+	refusal := toolspkg.NewToolError(toolspkg.ErrorCode(code), id, message, err)
+	refusal.PublicMessage, refusal.HTTPStatus = message, core.StatusForSessionError(err)
+	return refusal
 }

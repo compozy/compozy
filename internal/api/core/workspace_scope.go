@@ -224,6 +224,9 @@ func (h *BaseHandlers) routeSessionInProfile(
 	c *gin.Context,
 	scopedWithoutSelection bool,
 ) (workspaceScope, string, *session.Info, bool) {
+	return h.routeSessionInProfileOrError(c, scopedWithoutSelection, errWorkspaceScopedResourceNotFound)
+}
+func (h *BaseHandlers) routeSessionInProfileOrError(c *gin.Context, scopedWithoutSelection bool, missing error) (workspaceScope, string, *session.Info, bool) {
 	scope, ok := h.resolveWorkspaceScope(c)
 	if !ok {
 		return workspaceScope{}, "", nil, false
@@ -245,7 +248,7 @@ func (h *BaseHandlers) routeSessionInProfile(
 		scope.Resolved.ProfileID = info.ProfileID
 	}
 	if scope.Resolved.Scope == workspacepkg.ScopeUser && info.ProfileID != scope.Resolved.ProfileID {
-		h.respondError(c, http.StatusNotFound, errWorkspaceScopedResourceNotFound)
+		h.respondError(c, http.StatusNotFound, missing)
 		return workspaceScope{}, "", nil, false
 	}
 	profile, err := h.sessionProfileScope(c, info.ProfileID, !scopedWithoutSelection)
@@ -253,7 +256,8 @@ func (h *BaseHandlers) routeSessionInProfile(
 		h.respondProfileReadScopeError(c, err)
 		return workspaceScope{}, "", nil, false
 	}
-	if !h.requireSessionInProfile(c, info, profile) {
+	if info == nil || info.Type == session.SessionTypeTriage || !profile.Matches(info.ProfileID) {
+		h.respondError(c, http.StatusNotFound, missing)
 		return workspaceScope{}, "", nil, false
 	}
 	scope.Profile = profile

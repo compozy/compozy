@@ -7826,6 +7826,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/workspaces/{workspace_id}/sessions/{session_id}/promote": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Promote a side chat to an independent session */
+    post: operations["promoteSessionSide"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/workspaces/{workspace_id}/sessions/{session_id}/prompt": {
     parameters: {
       query?: never;
@@ -8029,6 +8046,23 @@ export interface paths {
     /** Open a side chat without changing its source session */
     post: operations["openSessionSide"];
     delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/workspaces/{workspace_id}/sessions/{session_id}/sides/{side_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /** Delete a side chat, its replaced predecessors and their delegated subagents */
+    delete: operations["deleteSessionSide"];
     options?: never;
     head?: never;
     patch?: never;
@@ -12120,6 +12154,18 @@ export interface components {
     DeleteResourceRequest: {
       /** Format: int64 */
       expected_version: number;
+    };
+    DeleteSideFamilyPartialErrorPayload: {
+      code: string;
+      deleted_ids: string[];
+      failed_id: string;
+      message: string;
+      phase: string;
+    };
+    DeleteSideFamilyResponse: {
+      deleted_predecessor_ids: string[];
+      deleted_session_id: string;
+      deleted_subagent_ids: string[];
     };
     Deprecation: {
       code: string;
@@ -17198,6 +17244,10 @@ export interface components {
       message_id: string;
       text: string;
     };
+    PromoteSessionSideResponse: {
+      former_parent_session_id: string;
+      session: components["schemas"]["SessionPayload"];
+    };
     PromptAttachmentRef: {
       /** Format: int64 */
       bytes: number;
@@ -20110,15 +20160,18 @@ export interface components {
       badge: string;
       /** Format: date-time */
       created_at: string;
+      delete_family_revision: string;
       has_failure: boolean;
       id: string;
       /** Format: int64 */
       last_reply_revision: number;
       name: string;
+      owned_subagent_count: number;
       pending_clarify_count: number;
       pending_permission_count: number;
       prompting: boolean;
       state: string;
+      subagent_summary?: components["schemas"]["SubagentSummaryPayload"] | null;
       /** Format: date-time */
       updated_at: string;
     };
@@ -67789,6 +67842,61 @@ export interface operations {
       };
     };
   };
+  promoteSessionSide: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Workspace id */
+        workspace_id: string;
+        /** @description Side chat id */
+        session_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Promoted session */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PromoteSessionSideResponse"];
+        };
+      };
+      /** @description Session not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Promotion refused */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Internal server error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
   sendSessionPrompt: {
     parameters: {
       query?: {
@@ -68931,6 +69039,65 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["SessionDeriveErrorPayload"];
+        };
+      };
+    };
+  };
+  deleteSessionSide: {
+    parameters: {
+      query?: {
+        /** @description Family revision from the side chat list */
+        expected_family_revision?: string;
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Workspace id */
+        workspace_id: string;
+        /** @description Parent session id */
+        session_id: string;
+        /** @description Side chat id */
+        side_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Deleted side chat family */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DeleteSideFamilyResponse"];
+        };
+      };
+      /** @description Session not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Side chat deletion refused */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Catalog rollback or cleanup failure */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DeleteSideFamilyPartialErrorPayload"];
         };
       };
     };

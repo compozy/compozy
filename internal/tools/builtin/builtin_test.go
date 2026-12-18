@@ -1512,6 +1512,8 @@ func nativeDescriptorExpectations() []nativeDescriptorExpectation {
 		{id: toolspkg.ToolIDSessionPanelList, risk: toolspkg.RiskRead, readOnly: true},
 		{id: toolspkg.ToolIDSessionPanelRead, risk: toolspkg.RiskRead, readOnly: true},
 		{id: toolspkg.ToolIDSessionSideOpen, risk: toolspkg.RiskMutating},
+		{id: toolspkg.ToolIDSessionSidePromote, risk: toolspkg.RiskMutating},
+		{id: toolspkg.ToolIDSessionSideDelete, risk: toolspkg.RiskDestructive, destructive: true},
 		{id: toolspkg.ToolIDSessionSideList, risk: toolspkg.RiskRead, readOnly: true},
 		{id: toolspkg.ToolIDMCPList, risk: toolspkg.RiskRead, readOnly: true},
 		{id: toolspkg.ToolIDMCPImport, risk: toolspkg.RiskMutating},

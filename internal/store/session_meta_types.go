@@ -94,6 +94,7 @@ type SessionMeta struct {
 	RestartBoundary *SessionRestartCheckpoint `json:"restart_boundary,omitzero"`
 	EarlyStopRetry  SessionEarlyStopRetry     `json:"early_stop_retry,omitzero"`
 	// Derivation and ImportedContext describe sessions created by continue, fork, or move.
+	SidePromotion   *SessionSidePromotion   `json:"side_promotion,omitzero"`
 	Derivation      *SessionDerivation      `json:"derivation,omitzero"`
 	ImportedContext *SessionImportedContext `json:"imported_context,omitzero"`
 

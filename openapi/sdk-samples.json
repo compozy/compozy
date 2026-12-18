@@ -750,6 +750,13 @@
             "resource": "sessions",
             "app_access": "allowed"
         },
+        "deleteSessionSide": {
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.sessions.deleteSessionSide({ path: { \"workspace_id\": \"workspace_id\", \"session_id\": \"session_id\", \"side_id\": \"side_id\" } });",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.DeleteSessionSide(ctx, client.DeleteSessionSideParams{WorkspaceID: \"workspace_id\", SessionID: \"session_id\", SideID: \"side_id\"})\nif err != nil { return err }\nfmt.Println(result)",
+            "kind": "json",
+            "resource": "sessions",
+            "app_access": "allowed"
+        },
         "deleteSettingsHook": {
             "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.settings.deleteSettingsHook({ path: { \"name\": \"name\" } });",
             "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.DeleteSettingsHook(ctx, client.DeleteSettingsHookParams{Name: \"name\"})\nif err != nil { return err }\nfmt.Println(result)",
@@ -3147,6 +3154,13 @@
         "promoteSessionInput": {
             "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.sessions.promoteSessionInput({ path: { \"workspace_id\": \"workspace_id\", \"session_id\": \"session_id\", \"queue_entry_id\": \"queue_entry_id\" }, body: { /* request fields */ } });",
             "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.PromoteSessionInput(ctx, client.PromoteSessionInputParams{WorkspaceID: \"workspace_id\", SessionID: \"session_id\", QueueEntryID: \"queue_entry_id\"}, client.PromoteSessionInputRequest{ /* request fields */ })\nif err != nil { return err }\nfmt.Println(result)",
+            "kind": "json",
+            "resource": "sessions",
+            "app_access": "allowed"
+        },
+        "promoteSessionSide": {
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.sessions.promoteSessionSide({ path: { \"workspace_id\": \"workspace_id\", \"session_id\": \"session_id\" } });",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.PromoteSessionSide(ctx, client.PromoteSessionSideParams{WorkspaceID: \"workspace_id\", SessionID: \"session_id\"})\nif err != nil { return err }\nfmt.Println(result)",
             "kind": "json",
             "resource": "sessions",
             "app_access": "allowed"

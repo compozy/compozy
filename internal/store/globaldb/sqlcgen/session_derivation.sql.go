@@ -207,6 +207,43 @@ func (q *Queries) InsertSessionDerivation(ctx context.Context, arg InsertSession
 	return result.RowsAffected()
 }
 
+const listOwnedSideChildren = `-- name: ListOwnedSideChildren :many
+SELECT id FROM sessions
+WHERE workspace_id = ?1 AND profile_id = ?2
+  AND parent_session_id = ?3
+  AND lineage_kind = 'spawn' AND spawn_role = 'subagent'
+ORDER BY id
+`
+
+type ListOwnedSideChildrenParams struct {
+	WorkspaceID     string         `json:"workspace_id"`
+	ProfileID       string         `json:"profile_id"`
+	ParentSessionID sql.NullString `json:"parent_session_id"`
+}
+
+func (q *Queries) ListOwnedSideChildren(ctx context.Context, arg ListOwnedSideChildrenParams) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listOwnedSideChildren, arg.WorkspaceID, arg.ProfileID, arg.ParentSessionID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listPendingReplacementStops = `-- name: ListPendingReplacementStops :many
 SELECT replacement.source_session_id, replacement.child_session_id
 FROM session_replacements AS replacement

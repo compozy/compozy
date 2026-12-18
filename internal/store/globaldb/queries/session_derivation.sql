@@ -186,3 +186,10 @@ FROM session_derivations AS receipt
 JOIN sessions AS owner ON owner.id = receipt.child_session_id
 WHERE receipt.promoted_at IS NOT NULL AND receipt.child_deleted_at IS NULL
   AND (sqlc.arg(target_id) = '' OR receipt.child_session_id = sqlc.arg(target_id));
+
+-- name: ListOwnedSideChildren :many
+SELECT id FROM sessions
+WHERE workspace_id = sqlc.arg(workspace_id) AND profile_id = sqlc.arg(profile_id)
+  AND parent_session_id = sqlc.arg(parent_session_id)
+  AND lineage_kind = 'spawn' AND spawn_role = 'subagent'
+ORDER BY id;

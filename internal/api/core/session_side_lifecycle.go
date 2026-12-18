@@ -1,0 +1,82 @@
+package core
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"strings"
+
+	"github.com/compozy/compozy/internal/api/contract"
+	"github.com/compozy/compozy/internal/session"
+	"github.com/gin-gonic/gin"
+)
+
+type SessionSideLifecycle interface {
+	PromoteSide(ctx context.Context, workspace, profile, id string) (session.PromoteSideResult, error)
+	DeleteSideFamily(ctx context.Context, workspace, profile, parent, id, revision string) (session.DeleteSideFamilyResult, error)
+}
+
+var _ SessionSideLifecycle = (*session.Manager)(nil)
+
+func (h *BaseHandlers) PromoteSessionSide(c *gin.Context) {
+	scope, id, info, ok := h.routeSessionInProfileOrError(c, true, session.ErrSessionNotFound)
+	if !ok || !h.bindReparentActor(c) {
+		return
+	}
+	manager, ok := h.Sessions.(SessionSideLifecycle)
+	if !ok {
+		h.respondError(c, http.StatusServiceUnavailable, errDeriveUnavailable)
+		return
+	}
+	result, err := manager.PromoteSide(c.Request.Context(), scope.SessionWorkspaceID(), info.ProfileID, id)
+	if err != nil {
+		if errors.Is(err, session.ErrSessionArchived) {
+			c.JSON(http.StatusConflict, contract.ErrorPayload{Code: "session_archived", Error: "Reopen this side chat before promoting it."})
+			return
+		}
+		h.respondError(c, StatusForSessionError(err), err)
+		return
+	}
+	c.JSON(http.StatusOK, PromotedSidePayload(result))
+}
+
+func PromotedSidePayload(result session.PromoteSideResult) contract.PromoteSessionSideResponse {
+	return contract.PromoteSessionSideResponse{Session: SessionPayloadFromInfo(result.Session), FormerParentSessionID: result.FormerParentSessionID}
+}
+
+func DeletedSidePayload(result session.DeleteSideFamilyResult) contract.DeleteSideFamilyResponse {
+	return contract.DeleteSideFamilyResponse{DeletedSessionID: result.DeletedSessionID,
+		DeletedSubagentIDs: result.DeletedSubagentIDs, DeletedPredecessorIDs: result.DeletedPredecessorIDs}
+}
+
+func (h *BaseHandlers) DeleteSessionSide(c *gin.Context) {
+	scope, parent, info, ok := h.routeSessionInProfileOrError(c, true, session.ErrSessionNotFound)
+	if !ok || !h.bindReparentActor(c) {
+		return
+	}
+	manager, ok := h.Sessions.(SessionSideLifecycle)
+	if !ok {
+		h.respondError(c, http.StatusServiceUnavailable, errDeriveUnavailable)
+		return
+	}
+	id := strings.TrimSpace(c.Param("side_id"))
+	result, err := manager.DeleteSideFamily(c.Request.Context(), scope.SessionWorkspaceID(), info.ProfileID, parent, id, c.Query("expected_family_revision"))
+	if err == nil {
+		c.JSON(http.StatusOK, DeletedSidePayload(result))
+		return
+	}
+	if errors.Is(err, session.ErrNotSide) {
+		c.JSON(http.StatusConflict, contract.ErrorPayload{Code: "session_not_side", Error: "This side chat was already promoted or is not a side chat."})
+		return
+	}
+	if StatusForSessionError(err) == http.StatusInternalServerError || errors.Is(err, session.ErrSideDeletePartial) {
+		payload := contract.DeleteSideFamilyPartialErrorPayload{Code: "session_delete_partial", Message: "The side chat deletion failed.",
+			Phase: "rolled_back", DeletedIDs: []string{}, FailedID: id}
+		if partial, ok := errors.AsType[*session.SideDeletePartialError](err); ok {
+			payload.Message, payload.Phase, payload.DeletedIDs, payload.FailedID = partial.Error(), partial.Phase, partial.DeletedIDs, partial.FailedID
+		}
+		c.JSON(http.StatusInternalServerError, payload)
+		return
+	}
+	h.respondError(c, StatusForSessionError(err), err)
+}

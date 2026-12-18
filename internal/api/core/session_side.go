@@ -84,14 +84,16 @@ func (h *BaseHandlers) ListSessionSides(c *gin.Context) {
 		h.respondError(c, StatusForSessionError(err), err)
 		return
 	}
-	c.JSON(http.StatusOK, SessionSidesPayload(sides))
+	c.JSON(http.StatusOK, ProjectSideItems(sides))
 }
 
-func SessionSidesPayload(sides []*session.Info) contract.SessionSidesResponse {
+func ProjectSideItems(sides []*session.Info) contract.SessionSidesResponse {
 	result := contract.SessionSidesResponse{Sides: []contract.SessionSideItemPayload{}}
 	for _, side := range sides {
 		result.Sides = append(result.Sides, contract.SessionSideItemPayload{
-			AgentName: side.AgentName, Badge: string(session.BadgeForInfo(side)),
+			OwnedSubagentCount: side.OwnedSubagentCount, DeleteFamilyRevision: side.DeleteFamilyRevision,
+			SubagentSummary: contract.SubagentSummaryFromStore(side.SideSubagentSummary),
+			AgentName:       side.AgentName, Badge: string(session.BadgeForInfo(side)),
 			HasFailure: side.Failure != nil, LastReplyRevision: side.LastReplyRevision,
 			ID: side.ID, Name: side.Name, State: string(side.State), Prompting: side.Prompting,
 			PendingPermissionCount: side.PendingPermissionCount, PendingClarifyCount: side.PendingClarifyCount,

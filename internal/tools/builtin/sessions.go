@@ -64,6 +64,7 @@ var sessionTools = []toolspkg.Descriptor{
 	sessionForkDescriptor(),
 	sessionSideOpenDescriptor(),
 	sessionSideListDescriptor(),
+	sessionSidePromoteDescriptor(), sessionSideDeleteDescriptor(),
 	sessionRuntimeSetDescriptor(),
 	sessionWorktreeBindingDescriptor(true),
 	sessionWorktreeBindingDescriptor(false),

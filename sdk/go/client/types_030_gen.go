@@ -4,6 +4,14 @@ package client
 
 import "time"
 
+// SettingsUpdateCancelResponse is a daemon API value.
+type SettingsUpdateCancelResponse struct {
+	Status      SettingsUpdateStatusKind     `json:"status"`
+	OperationID string                       `json:"operation_id,omitempty"`
+	Message     string                       `json:"message"`
+	Holder      *SettingsUpdateHolderPayload `json:"holder,omitzero"`
+}
+
 // SettingsUpdateHolderPayload is a daemon API value.
 type SettingsUpdateHolderPayload struct {
 	PID                int                 `json:"pid"`
@@ -436,12 +444,4 @@ type SourceStatus struct {
 	Source string       `json:"source"`
 	Status SourceHealth `json:"status"`
 	Reason string       `json:"reason,omitempty"`
-}
-
-// SpawnBudgetPayload is a daemon API value.
-type SpawnBudgetPayload struct {
-	MaxChildren           int   `json:"max_children"`
-	MaxDepth              int   `json:"max_depth"`
-	TTLSeconds            int64 `json:"ttl_seconds"`
-	MaxActivePerWorkspace int   `json:"max_active_per_workspace,omitempty"`
 }

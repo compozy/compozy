@@ -324,6 +324,31 @@ func TestDaemonE2ESessionSide(t *testing.T) {
 			t.Fatalf("btw = %+v, %v", response, err)
 		}
 		waitSideDaemonPrompt(t, h, "side-web-agent", response.Prompt.Side.SessionID)
+		// IT-007 crosses HTTP and the real CLI's UDS transport.
+		tip := switched.Derived.ChildSessionID
+		stdout, stderr, err = h.CLI.RunInDir(ctx, h.WorkspaceRoot, "session", "side", "list", source.ID, "--json")
+		if err != nil || json.Unmarshal([]byte(stdout), &list) != nil || len(list.Sides) != 2 || list.Sides[0].DeleteFamilyRevision == "" {
+			t.Fatalf("side list = %s, %s, %v", stdout, stderr, err)
+		}
+		stdout, stderr, err = h.CLI.RunInDir(ctx, h.WorkspaceRoot, "session", "side", "promote", tip, "--json")
+		var promoted compozycontract.PromoteSessionSideResponse
+		if err != nil || json.Unmarshal([]byte(stdout), &promoted) != nil || promoted.Session.ID != tip || promoted.FormerParentSessionID != source.ID {
+			t.Fatalf("promote = %s, %s, %v", stdout, stderr, err)
+		}
+		stdout, stderr, err = h.CLI.RunInDir(ctx, h.WorkspaceRoot, "session", "side", "delete", tip, "--json")
+		if err == nil || !strings.Contains(stdout+stderr+err.Error(), "session_not_side") {
+			t.Fatalf("stale delete = %s, %s, %v", stdout, stderr, err)
+		}
+		second := response.Prompt.Side.SessionID
+		stdout, stderr, err = h.CLI.RunInDir(ctx, h.WorkspaceRoot, "session", "side", "delete", second, "--json")
+		var deleted compozycontract.DeleteSideFamilyResponse
+		if err != nil || json.Unmarshal([]byte(stdout), &deleted) != nil || deleted.DeletedSessionID != second {
+			t.Fatalf("delete = %s, %s, %v", stdout, stderr, err)
+		}
+		if err := h.HTTPJSON(ctx, http.MethodGet, sides, nil, &list); err != nil || len(list.Sides) != 0 {
+			t.Fatalf("remaining sides = %+v, %v", list, err)
+		}
+
 	})
 
 	t.Run("Should open a side during main work without writing to main", func(t *testing.T) {

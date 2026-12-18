@@ -1913,12 +1913,27 @@ Each item includes `id`, `name`, `agent_name`, `badge`, `has_failure`, `last_rep
 descending. The list excludes replaced side chats.
 `last_reply_revision` gives the sequence of the last visible assistant chunk in a completed reply.
 It stays zero until the first completed reply.
+The optional `subagent_summary` shows the current subagents and their attention count.
+`owned_subagent_count` includes archived subagents and subagents of replaced side chats.
+`delete_family_revision` identifies this set and its running state.
+
+Use `compozy__subagent_delegate` from an active side chat. Results return to that chat.
+Start governed workers, Loops and Goals from the main session.
+
+Use `compozy__session_side_promote` with `session_id` and optional `workspace` to make a side chat independent.
+The result contains `session` and `former_parent_session_id`. The session keeps its ID and history.
+
+Use `compozy__session_side_delete` with `session_id` and optional `workspace` to delete another side chat permanently.
+This operation requires approval. It deletes the side chat, its replaced predecessors and all their delegated subagents.
+The result contains `deleted_session_id`, `deleted_predecessor_ids` and `deleted_subagent_ids`.
+Both operations refuse a promoted session with `session_not_side`.
 
 Shared side codes are `side_message_required`, `side_attachments_unsupported`,
 `session_side_source_empty`, `session_side_nested`, `session_side_unsupported`,
 `session_side_parent_archived`, `session_side_not_derivable`, `session_side_fixed_parent`,
 `session_side_worktree_fixed`, `session_side_later_unsupported`, `session_side_goal_unsupported`,
-and `session_side_spawn_unsupported`. The first two are request errors (HTTP 400), and the remaining
-side refusals are conflicts (409). Existing derive errors still apply, including
+`session_side_spawn_unsupported`, `session_side_loop_unsupported`, and `session_side_family_changed`.
+An empty request returns HTTP 400. Unavailable attachment storage returns HTTP 503.
+The other refusals return HTTP 409. After `session_delete_partial`, read the side chat list again. Existing derive errors still apply, including
 `session_archived`, `session_not_found`, and `idempotency_conflict`. A failure after commit preserves
 `child_session_id` in the derive error. Set Goals, launch governed work, and change worktrees in main.

@@ -54,6 +54,9 @@ const (
 
 // Info is the external read model returned by session list/get operations.
 type Info struct {
+	OwnedSubagentCount       int                           `json:"-"`
+	DeleteFamilyRevision     string                        `json:"-"`
+	SideSubagentSummary      store.SubagentSummary         `json:"-"`
 	LastReplyRevision        int64                         `json:"-"`
 	CatalogInstance          *store.SessionInstanceSignal  `json:"-"`
 	InstanceSummary          *store.SessionInstanceSummary `json:"-"`
@@ -299,7 +302,8 @@ type Session struct {
 	restartBoundary        *store.SessionRestartCheckpoint
 	earlyStopRetry         store.SessionEarlyStopRetry
 	earlyStopRetryDirty    bool
-	// derivation and importedContext exist only on continued or forked children.
+	// Promotion preserves the original derivation and imported context.
+	sidePromotion       *store.SessionSidePromotion
 	derivation          *store.SessionDerivation
 	importedContext     *store.SessionImportedContext
 	pendingResumeReplay string

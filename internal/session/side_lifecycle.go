@@ -21,13 +21,16 @@ func (m *Manager) stopSideSessions(ctx context.Context, sourceID string, wait bo
 	if err != nil {
 		return err
 	}
-	rows, err := sides.ListSessionSides(ctx, info.WorkspaceID, sourceID, true)
+	rows, err := sides.ListSessionSidesForLifecycle(ctx, info.WorkspaceID, sourceID)
 	if err != nil {
 		return err
 	}
 	var failures error
 	for i := range rows {
 		row := &rows[i]
+		if !isSideLineage(row.Lineage) || row.Lineage.ParentSessionID != sourceID || row.ProfileID != info.ProfileID {
+			continue
+		}
 		var err error
 		if _, live := m.Get(row.ID); !live && !m.isPending(row.ID) {
 			// A crashed side can still own running delegates.
@@ -81,12 +84,10 @@ func (m *Manager) deleteSideSessions(ctx context.Context, sourceID string) error
 	}
 	for i := range rows {
 		row := &rows[i]
-		if _, err := m.DeleteWithChildren(
-			ctx,
-			info.WorkspaceID,
-			row.ID,
-		); err != nil &&
-			!errors.Is(err, ErrSessionNotFound) {
+		if !isSideLineage(row.Lineage) || row.Lineage.ParentSessionID != sourceID || row.ProfileID != info.ProfileID {
+			continue
+		}
+		if _, err := m.DeleteSideFamily(ctx, info.WorkspaceID, info.ProfileID, sourceID, row.ID, ""); err != nil && !errors.Is(err, ErrSessionNotFound) && !errors.Is(err, ErrNotSide) {
 			return err
 		}
 	}
