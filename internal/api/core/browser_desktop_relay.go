@@ -34,9 +34,7 @@ func (h *BaseHandlers) DesktopRelay(c *gin.Context) {
 		return
 	}
 	defer func() {
-		if err := ws.CloseNow(); err != nil {
-			_ = c.Error(err)
-		}
+		recordBrowserCloseError(c, ws.CloseNow())
 	}()
 	conn := websocket.NetConn(ctx, ws, websocket.MessageText)
 	ws.SetReadLimit(64 << 20)

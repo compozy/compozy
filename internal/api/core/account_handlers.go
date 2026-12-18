@@ -176,7 +176,7 @@ func (h *BaseHandlers) AccountBillingPortal(c *gin.Context) {
 }
 
 func (h *BaseHandlers) accountReady(c *gin.Context) bool {
-	c.Header("Cache-Control", "no-store")
+	c.Header(cacheControlHeader, cacheControlNoStore)
 	if h != nil && h.Account != nil {
 		return true
 	}

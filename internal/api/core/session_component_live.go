@@ -56,7 +56,7 @@ func (h *BaseHandlers) OpenSessionComponentLive(c *gin.Context) {
 		h.respondComponentLiveError(c, err)
 		return
 	}
-	c.Header("Cache-Control", "no-store")
+	c.Header(cacheControlHeader, cacheControlNoStore)
 	c.JSON(http.StatusOK, contract.OpenSessionComponentLiveResponse{
 		ViewSession: result.Token.ViewSession, StreamToken: result.Token.StreamToken,
 		LiveToken: result.Token.LiveToken, FirstFrame: service.LiveFrame(c.Request.Context(), info, result.FirstFrame),
