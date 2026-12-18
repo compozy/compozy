@@ -98,12 +98,12 @@ export function useSideChatLifecycle({
         undefined,
         computerId
       ),
+    onSuccess: (_data, { side }) => reread(side.id),
   });
 
   const deleteSide = async (side: SessionSideItem): Promise<SideChatDeleteOutcome> => {
     try {
       await remove.mutateAsync({ side });
-      reread(side.id);
       return { kind: "deleted" };
     } catch (error) {
       const outcome = deleteOutcome(error);

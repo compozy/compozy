@@ -2,7 +2,7 @@ import { isRemoteComputerId } from "@/lib/computer-scope";
 import { createClientId } from "@/lib/client-id";
 import type { RuntimeSpeed } from "@/lib/api-contract";
 import { useAgents } from "@/systems/agent";
-import type { RuntimeSelectorValue } from "@/systems/runtime";
+import { normalizeRuntimeACPSelections, type RuntimeSelectorValue } from "@/systems/runtime";
 
 import { uploadSessionAttachment } from "../adapters/session-attachment-api";
 import type { SessionSideDraft } from "../contexts/session-side-panel-state";
@@ -23,11 +23,12 @@ import { useSessionContinueRuntimeOptions } from "./use-session-continue-runtime
 function parentRuntime(parent: SessionPayload): SessionContinueRuntimeOverride | null {
   const selected = parent.runtime.selected ?? parent.runtime.requested;
   if (!selected?.provider) return null;
+  const acpOptions = normalizeRuntimeACPSelections(selected.acp_options);
   const value: RuntimeSelectorValue = {
     provider: selected.provider,
     model: selected.model ?? "",
     reasoning_effort: selected.reasoning_effort ?? "",
-    ...(selected.acp_options?.length ? { acp_options: selected.acp_options } : {}),
+    ...(acpOptions ? { acp_options: acpOptions } : {}),
   };
   return { value, speed: selected.speed ?? "normal" };
 }
