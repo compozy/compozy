@@ -6,9 +6,20 @@ import (
 	"crypto/sha256"
 	"errors"
 	"io"
+	"log/slog"
 	"strings"
 	"time"
 )
+
+type RelayTicketRequest struct {
+	DesktopClientID string `json:"desktop_client_id"`
+	ProductWCID     int64  `json:"product_wc_id"`
+}
+
+type RelayTicketResult struct {
+	Ticket           string   `json:"ticket"`
+	ProtectedOrigins []string `json:"protected_origins"`
+}
 
 type relayTicket struct {
 	client, profile string
@@ -34,14 +45,11 @@ func (m *Manager) relayTicket(ctx context.Context, a Actor, raw []byte) (any, er
 	if err := m.relayOperator(ctx, a); err != nil {
 		return nil, err
 	}
-	var req struct {
-		Client  string `json:"desktop_client_id"`
-		Product int64  `json:"product_wc_id"`
-	}
+	var req RelayTicketRequest
 	if err := decodeInput(raw, &req); err != nil {
 		return nil, err
 	}
-	if strings.TrimSpace(req.Client) == "" || len(req.Client) > 256 || req.Product <= 0 {
+	if strings.TrimSpace(req.DesktopClientID) == "" || len(req.DesktopClientID) > 256 || req.ProductWCID <= 0 {
 		return nil, invalidAction()
 	}
 	s := m.cfg.Runtime.state
@@ -57,8 +65,8 @@ func (m *Manager) relayTicket(ctx context.Context, a Actor, raw []byte) (any, er
 		return nil, denied()
 	}
 	token := "rtkt-" + rand.Text()
-	s.tickets[sha256.Sum256([]byte(token))] = relayTicket{client: req.Client, product: req.Product, profile: a.ProfileID, expires: now.Add(AttachTicketTTL)}
-	return map[string]any{"ticket": token, "protected_origins": m.cfg.Guard.Origins}, nil
+	s.tickets[sha256.Sum256([]byte(token))] = relayTicket{client: req.DesktopClientID, product: req.ProductWCID, profile: a.ProfileID, expires: now.Add(AttachTicketTTL)}
+	return RelayTicketResult{Ticket: token, ProtectedOrigins: m.cfg.Guard.Origins}, nil
 }
 
 func (m *Manager) ServeDesktopRelay(ctx context.Context, a Actor, ticket string, conn io.ReadWriteCloser) error {
@@ -116,8 +124,8 @@ func (m *Manager) desktopTab(t *liveTab, p ProfileRecord) DesktopTab {
 				if err := c.transfer(ctx, a); err != nil {
 					return err
 				}
-			case "detached":
-				return m.desktopDetached(ctx, t)
+			case "detached", "disconnected":
+				return m.desktopDetached(ctx, t, kind == "disconnected")
 			default:
 				return nil
 			}
@@ -125,25 +133,45 @@ func (m *Manager) desktopTab(t *liveTab, p ProfileRecord) DesktopTab {
 		}}
 }
 
-func (m *Manager) desktopDetached(ctx context.Context, t *liveTab) error {
-	info := t.snapshot()
-	if err := m.closeTab(ctx, t, false); err != nil {
-		return err
-	}
-	if t.profile.Ephemeral || info.VaultTainted {
-		return nil
-	}
-	req := OpenRequest{BrowserProfile: info.BrowserProfile, URL: info.URL, Viewport: info.Viewport, Runtime: RuntimeHeadless}
-	m.mu.Lock()
-	if m.closed || m.removing[t.owner.WorkspaceID] != "" {
+func (m *Manager) desktopDetached(ctx context.Context, t *liveTab, disconnected bool) error {
+	tabs := []*liveTab{t}
+	if disconnected && t.lease != nil {
+		m.mu.Lock()
+		for _, other := range m.tabs {
+			if other != t && other.ready && other.lease == t.lease && other.info.Runtime == RuntimeDesktop {
+				tabs = append(tabs, other)
+			}
+		}
 		m.mu.Unlock()
-		return nil
 	}
-	m.dormant[t.id] = dormantTab{profile: t.owner.ProfileID, workspace: t.owner.WorkspaceID, request: req}
-	m.mu.Unlock()
-	_, err := m.open(ctx, t.owner, t.id, req, true)
-	if errors.Is(err, &Error{Code: ErrorCodeProfileRuntimeConflict}) {
-		return nil
+	// Release every sibling before a headless driver claims the profile.
+	var result error
+	var restore []*liveTab
+	for _, old := range tabs {
+		if err := m.closeTab(ctx, old, false); err != nil {
+			result = errors.Join(result, err)
+			continue
+		}
+		if !old.profile.Ephemeral && !old.snapshot().VaultTainted {
+			restore = append(restore, old)
+		}
 	}
-	return err
+	for _, old := range restore {
+		info := old.snapshot()
+		req := OpenRequest{BrowserProfile: info.BrowserProfile, URL: info.URL, Viewport: info.Viewport, Runtime: RuntimeHeadless}
+		m.mu.Lock()
+		if m.closed || m.removing[old.owner.WorkspaceID] != "" {
+			m.mu.Unlock()
+			return result
+		}
+		m.dormant[old.id] = dormantTab{profile: old.owner.ProfileID, workspace: old.owner.WorkspaceID, request: req}
+		m.mu.Unlock()
+		_, err := m.open(ctx, old.owner, old.id, req, true)
+		if err == nil {
+			slog.WarnContext(ctx, "The browser changed to the headless runtime.", "tab_id", old.id, "storage_warning", "The browser cannot transfer localStorage or IndexedDB.")
+		} else if !errors.Is(err, &Error{Code: ErrorCodeProfileRuntimeConflict}) {
+			result = errors.Join(result, err)
+		}
+	}
+	return result
 }

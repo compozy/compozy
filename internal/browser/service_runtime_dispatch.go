@@ -7,12 +7,12 @@ import (
 	"github.com/compozy/compozy/internal/browser/importer"
 )
 
-type runtimeImportRequest struct {
-	Source        string `json:"source"`
-	SourceProfile string `json:"source_profile"`
-	HostFilter    string `json:"host_filter"`
-	Confirm       bool   `json:"confirm"`
-	Consent       string `json:"import_consent_id"`
+type RuntimeImportRequest struct {
+	Source          string `json:"source"`
+	SourceProfile   string `json:"source_profile"`
+	HostFilter      string `json:"host_filter"`
+	Confirm         bool   `json:"confirm"`
+	ImportConsentID string `json:"import_consent_id"`
 }
 
 func (m *Manager) executeRuntime(ctx context.Context, a Actor, op, id string, raw []byte) (any, error) {
@@ -64,11 +64,11 @@ func (m *Manager) executeRuntime(ctx context.Context, a Actor, op, id string, ra
 		sources, err := m.importSources(ctx, a)
 		return map[string]any{"sources": sources}, err
 	case "profile-import", "cookie-batch":
-		var r runtimeImportRequest
+		var r RuntimeImportRequest
 		if err := decodeInput(raw, &r); err != nil {
 			return nil, err
 		}
-		if op == "cookie-batch" && (r.Confirm || r.Consent == "") {
+		if op == "cookie-batch" && (r.Confirm || r.ImportConsentID == "") {
 			return nil, invalidAction()
 		}
 		return m.importSelection(ctx, a, id, r)
@@ -137,12 +137,12 @@ func (m *Manager) ListImportSources(ctx context.Context, a Actor) ([]CookieImpor
 	return out, nil
 }
 
-func (m *Manager) importSelection(ctx context.Context, a Actor, id string, r runtimeImportRequest) (any, error) {
+func (m *Manager) importSelection(ctx context.Context, a Actor, id string, r RuntimeImportRequest) (any, error) {
 	auth, err := m.importAuthority(ctx, a)
 	if err != nil {
 		return nil, err
 	}
-	if r.Confirm == (r.Consent != "") || id == "" {
+	if r.Confirm == (r.ImportConsentID != "") || id == "" {
 		return nil, invalidAction()
 	}
 	if id == "incognito" {
@@ -174,12 +174,12 @@ func (m *Manager) importSelection(ctx context.Context, a Actor, id string, r run
 		}
 		return map[string]string{"import_consent_id": token}, nil
 	}
-	result, err := cfg.Importer.Import(ctx, auth, selection, r.Consent)
+	result, err := cfg.Importer.Import(ctx, auth, selection, r.ImportConsentID)
 	return result, importError(err)
 }
 
 func (m *Manager) ImportProfileCookies(ctx context.Context, a Actor, id string, r ImportCookiesRequest) (CookieImportReport, error) {
-	value, err := m.importSelection(ctx, a, id, runtimeImportRequest{Source: r.Source.Browser, SourceProfile: r.Source.Profile, HostFilter: r.HostFilter, Consent: r.ImportConsentID})
+	value, err := m.importSelection(ctx, a, id, RuntimeImportRequest{Source: r.Source.Browser, SourceProfile: r.Source.Profile, HostFilter: r.HostFilter, ImportConsentID: r.ImportConsentID})
 	if err != nil {
 		return CookieImportReport{}, err
 	}

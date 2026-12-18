@@ -3,7 +3,6 @@ package browser
 import (
 	"context"
 	"errors"
-	"slices"
 	"time"
 )
 
@@ -68,14 +67,36 @@ func (op *runtimeSwitch) reserve(ids []string) error {
 	return nil
 }
 
+func runtimeSwitchAllowed(t *liveTab) error {
+	if t.watches.pinned() {
+		return failure(ErrorCodeProfileRuntimeConflict, "Stop the monitor before you change the browser runtime.")
+	}
+	if t.loginPinned() {
+		return failure(ErrorCodeLoginRequestPending, "Complete the login before you change the browser runtime.")
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.info.PendingDialog != nil || len(t.info.PendingFileChoosers) > 0 || t.media.authRequest != "" || t.media.chooser != nil {
+		return failure(ErrorCodeProfileRuntimeConflict, "Close the dialog before you change the browser runtime.")
+	}
+	return nil
+}
+
 func (op *runtimeSwitch) Quiesce(ctx context.Context, ids []string) error {
 	if err := op.reserve(ids); err != nil {
 		return err
 	}
 	for _, t := range op.source {
+		if err := runtimeSwitchAllowed(t); err != nil {
+			return err
+		}
 		c := t.control
 		c.mu.Lock()
-		if c.state.LoginReqID != "" || c.state.Draining || c.state.Annotating || c.state.DevTools || len(c.queue) > 0 || c.state.Owner != Unclaimed && !c.owns(op.actor) {
+		if c.state.Annotating {
+			c.mu.Unlock()
+			return failure(ErrorCodeAnnotating, "Complete the annotation before you change the browser runtime.")
+		}
+		if c.state.LoginReqID != "" || c.state.Draining || c.state.DevTools || len(c.queue) > 0 || c.state.Owner != Unclaimed && !c.owns(op.actor) {
 			c.mu.Unlock()
 			return controlLost()
 		}
@@ -111,6 +132,9 @@ func (op *runtimeSwitch) Launch(ctx context.Context, target RuntimeKind, _ []str
 		info.PendingDialog = nil
 		t := &liveTab{id: old.id, owner: old.owner, profile: old.profile, info: info, activity: time.Now(),
 			frames: map[string]string{"": ""}, requests: make(map[string]LogEntry)}
+		t.manager = m
+		t.media.manager = m
+		t.values, t.vault = old.values, old.vault
 		op.target = append(op.target, t)
 		if err := m.launchPage(ctx, t, op.profile, target); err != nil {
 			return driverError(err)
@@ -121,11 +145,12 @@ func (op *runtimeSwitch) Launch(ctx context.Context, target RuntimeKind, _ []str
 		t.control.state.Owner = old.control.state.Owner
 		old.control.mu.Unlock()
 		t.hub = NewStreamHub(t.owner.ProfileID, t.owner.WorkspaceID, t.id, m.tickets, t.control)
-		old.values.mu.RLock()
-		t.values.values = slices.Clone(old.values.values)
-		t.values.replacer = old.values.replacer
-		old.values.mu.RUnlock()
-		t.logs = NewLogBuffers(t.id, &t.values)
+		t.logs = NewLogBuffers(t.id, t.values)
+		if target == RuntimeDesktop {
+			if err := t.reloadLogin(ctx); err != nil {
+				return err
+			}
+		}
 		if err := t.start(ctx, m.cfg); err != nil {
 			return err
 		}
@@ -160,6 +185,11 @@ func (op *runtimeSwitch) ImportCookies(ctx context.Context, cookies []Cookie) (C
 		}
 		if result.LoadError != "" {
 			return report, failure(ErrorCodeProfileRuntimeConflict, "The new browser could not load the page.")
+		}
+	}
+	for _, t := range op.target {
+		if err := runtimeSwitchAllowed(t); err != nil {
+			return report, err
 		}
 	}
 	return report, nil
@@ -197,6 +227,7 @@ func (op *runtimeSwitch) Finish(ctx context.Context, commit bool) error {
 		t.lease = old.lease
 		t.ready = true
 		m.tabs[t.id] = t
+		m.replaceLogin(t)
 		t.control.mu.Lock()
 		t.control.startIdle()
 		t.control.mu.Unlock()

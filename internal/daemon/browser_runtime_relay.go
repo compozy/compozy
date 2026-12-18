@@ -269,7 +269,7 @@ func (s *browserRelaySession) detach(parent context.Context) {
 	tabs := slices.Collect(maps.Values(s.tabs))
 	s.mu.Unlock()
 	for _, b := range tabs {
-		if err := b.tab.Notify(ctx, "detached", false, 0, s.cfg.ClientID); err != nil {
+		if err := b.tab.Notify(ctx, "disconnected", false, 0, s.cfg.ClientID); err != nil {
 			slog.WarnContext(ctx, "Cannot restore the desktop tab.", "tab_id", b.tab.ID)
 		}
 	}
