@@ -1057,6 +1057,33 @@ describe("Side chat head toggle", () => {
     expect(chat.control?.unreadCount).toBe(1);
   });
 
+  // A cleared conversation restarts its event sequence: a reply below the seen revision is new.
+  it("Should mark a reply unread after its side chat's conversation was cleared", async () => {
+    const idle = { ...sideChatIdleFixture, last_reply_revision: 1000 };
+    const { queryClient } = renderWindow({ sides: [idle] });
+    await waitFor(() => expect(chat.control?.count).toBe(1));
+    expect(chat.control?.unreadCount).toBe(0);
+    const reread = async (revision: number) => {
+      server.sides = [{ ...idle, last_reply_revision: revision }];
+      await act(async () => {
+        await queryClient.invalidateQueries();
+      });
+    };
+
+    // Cleared, with no reply yet: nothing to read.
+    await reread(0);
+    expect(chat.control?.unreadCount).toBe(0);
+    await reread(3);
+    await waitFor(() => expect(chat.control?.unreadCount).toBe(1));
+
+    act(() => chat.show({ kind: "side", id: idle.id }));
+    await waitFor(() => expect(chat.control?.unreadCount).toBe(0));
+    act(() => chat.control?.onToggle());
+    await reread(5);
+
+    await waitFor(() => expect(chat.control?.unreadCount).toBe(1));
+  });
+
   it("Should offer no toggle on a session that can't hold side chats", async () => {
     renderWindow({ session: { ...sideChatMainSessionFixture, type: "spawned" } });
     expect(chat.control).toBeUndefined();

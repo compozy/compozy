@@ -61,7 +61,10 @@ export interface SessionSidePanelState {
   lastViewedId: string | null;
   drafts: SessionSideDraft[];
   drillIn: SessionSideDrillIn | null;
-  /** The last completed reply the operator saw, per side chat (`last_reply_revision`). */
+  /**
+   * The last completed reply the operator saw, per side chat (`last_reply_revision`). It names
+   * one reply, not a high-water mark: a cleared conversation restarts the sequence.
+   */
   seenReplyRevisionById: Record<string, number>;
   /** The first successful list seeded `seenReplyRevisionById`; later side chats start at zero. */
   repliesSeeded: boolean;
@@ -142,8 +145,12 @@ export function showSideView(
   };
 }
 
+/**
+ * Records the reply the operator saw. A revision lower than the recorded one replaces it: a
+ * cleared conversation restarts its event sequence, so the old revision no longer names a reply.
+ */
 function markSeen(seen: Record<string, number>, id: string, revision: number) {
-  return (seen[id] ?? 0) >= revision ? seen : { ...seen, [id]: revision };
+  return seen[id] === revision ? seen : { ...seen, [id]: revision };
 }
 
 /**

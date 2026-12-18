@@ -45,15 +45,19 @@ export function sideChatRunning(side: SignalFields): boolean {
 export const sideChatStoppable = sideChatRunning;
 
 /**
- * Unread: a completed visible reply landed after the last one the operator saw. The reply on
- * screen is never unread, so a reply read live never flashes the dot later (B-016, N-009).
+ * Unread: the latest completed visible reply is not the one the operator saw. The revision is an
+ * event sequence that restarts when the conversation is cleared, so a reply below the seen
+ * revision is new too. The reply on screen is never unread, so a reply read live never flashes
+ * the dot later (B-016, N-009).
  */
 export function sideChatUnread(
   side: Pick<SessionSideItem, "last_reply_revision">,
   seenRevision: number,
   activeVisible: boolean
 ): boolean {
-  return !activeVisible && side.last_reply_revision > seenRevision;
+  return (
+    !activeVisible && side.last_reply_revision > 0 && side.last_reply_revision !== seenRevision
+  );
 }
 
 /** The one mark a side chat shows: needs you > working > failed > unread > stopped > idle. */
