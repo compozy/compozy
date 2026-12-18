@@ -17,9 +17,15 @@ function site(raw: string): string | null {
   return url && ["http:", "https:"].includes(url.protocol) ? url.origin : null;
 }
 
-export function guestPermission(permission: string, requesting: string, embedding: string, main: boolean) {
+export function guestPermission(
+  permission: string,
+  requesting: string,
+  embedding: string,
+  main: boolean
+) {
   if (!main || !site(requesting) || site(requesting) !== site(embedding)) return "deny";
-  if (["clipboard-sanitized-write", "fullscreen", "pointerLock"].includes(permission)) return "allow";
+  if (["clipboard-sanitized-write", "fullscreen", "pointerLock"].includes(permission))
+    return "allow";
   if (["media", "geolocation", "clipboard-read"].includes(permission)) return "prompt";
   return "deny";
 }
@@ -73,14 +79,20 @@ export class PartitionGrants {
 
 export function tlsKey(url: string, fingerprint: string, error: string): string {
   const origin = site(url);
-  if (!origin?.startsWith("https://") || !fingerprint || !error) throw new Error("Invalid certificate exception.");
+  if (!origin?.startsWith("https://") || !fingerprint || !error)
+    throw new Error("Invalid certificate exception.");
   return JSON.stringify(["tls", origin, fingerprint, error]);
 }
 
 export interface GuestPolicy {
   window: BrowserWindow;
   guard: NavigationGuard;
-  check: (url: string, resource: string, top: boolean, policy: NavigationPolicy) => Promise<boolean>;
+  check: (
+    url: string,
+    resource: string,
+    top: boolean,
+    policy: NavigationPolicy
+  ) => Promise<boolean>;
   popup: (url: string) => void;
   prompt: (message: string) => Promise<boolean>;
 }
@@ -104,7 +116,13 @@ export class BrowserSession {
       if (details.embeddingOrigin && site(details.embeddingOrigin) !== site(top)) return false;
       if (details.securityOrigin && site(details.securityOrigin) !== site(origin)) return false;
       const decision = guestPermission(permission, origin, top, details.isMainFrame);
-      return decision === "allow" || (decision === "prompt" && !guest.window.isDestroyed() && guest.window.isVisible() && grants.permits(JSON.stringify([site(top), permission])));
+      return (
+        decision === "allow" ||
+        (decision === "prompt" &&
+          !guest.window.isDestroyed() &&
+          guest.window.isVisible() &&
+          grants.permits(JSON.stringify([site(top), permission])))
+      );
     });
     session.setPermissionRequestHandler((wc, permission, reply, details) => {
       const guest = this.#guests.get(wc.id);
@@ -114,8 +132,18 @@ export class BrowserSession {
       if (decision !== "prompt") return reply(decision === "allow");
       if (guest.window.isDestroyed() || !guest.window.isVisible()) return reply(false);
       const key = JSON.stringify([site(top), permission]);
-      void grants.request(key, () => guest.prompt("Allow " + permission + " for " + site(top) + "?"))
-        .then(ok => reply(ok && !wc.isDestroyed() && site(wc.getURL()) === site(top) && this.#guests.get(wc.id) === guest), () => reply(false));
+      void grants
+        .request(key, () => guest.prompt("Allow " + permission + " for " + site(top) + "?"))
+        .then(
+          ok =>
+            reply(
+              ok &&
+                !wc.isDestroyed() &&
+                site(wc.getURL()) === site(top) &&
+                this.#guests.get(wc.id) === guest
+            ),
+          () => reply(false)
+        );
     });
     session.webRequest.onBeforeRequest((details, reply) => {
       const id = details.webContentsId;
@@ -123,13 +151,20 @@ export class BrowserSession {
       const guest = this.#guests.get(id);
       if (!guest || this.#purging) return reply({ cancel: true });
       const top = details.resourceType === "mainFrame";
-      void guest.guard.allows(details.url, top, policy => guest.check(details.url, details.resourceType, top, policy))
-        .then(ok => reply({ cancel: !ok || this.#purging || this.#guests.get(id) !== guest }), () => reply({ cancel: true }));
+      void guest.guard
+        .allows(details.url, top, policy =>
+          guest.check(details.url, details.resourceType, top, policy)
+        )
+        .then(
+          ok => reply({ cancel: !ok || this.#purging || this.#guests.get(id) !== guest }),
+          () => reply({ cancel: true })
+        );
     });
   }
 
   attach(wc: WebContents, policy: GuestPolicy): void {
-    if (this.#purging || wc.session !== this.#session) throw new Error("Browser partition unavailable.");
+    if (this.#purging || wc.session !== this.#session)
+      throw new Error("Browser partition unavailable.");
     const id = wc.id;
     this.#guests.set(id, policy);
     wc.once("destroyed", () => this.#guests.delete(id));
@@ -142,12 +177,19 @@ export class BrowserSession {
     });
     wc.on("certificate-error", (event, url, error, cert, reply, main) => {
       event.preventDefault();
-      if (!main || this.#purging || policy.window.isDestroyed() || !policy.window.isVisible()) return reply(false);
+      if (!main || this.#purging || policy.window.isDestroyed() || !policy.window.isVisible())
+        return reply(false);
       try {
         const fingerprint = new X509Certificate(cert.data).fingerprint256;
         const key = tlsKey(url, fingerprint, error);
-        void this.#grants.request(key, () => policy.prompt("Trust " + site(url) + " for " + error + "?\nSHA-256 " + fingerprint))
-          .then(ok => reply(ok && this.#guests.get(id) === policy && !this.#purging), () => reply(false));
+        void this.#grants
+          .request(key, () =>
+            policy.prompt("Trust " + site(url) + " for " + error + "?\nSHA-256 " + fingerprint)
+          )
+          .then(
+            ok => reply(ok && this.#guests.get(id) === policy && !this.#purging),
+            () => reply(false)
+          );
       } catch {
         reply(false);
       }

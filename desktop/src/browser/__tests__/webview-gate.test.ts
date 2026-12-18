@@ -22,13 +22,21 @@ describe("validateWebviewAttach", () => {
     const entries = grants();
     const params = { src: attachURL(grant), partition: grant.partition, allowpopups: "true" };
     const prefs: WebPreferences = {
-      preload: "/untrusted.cjs", sandbox: false, nodeIntegration: true,
-      webSecurity: false, additionalArguments: ["unsafe"],
+      preload: "/untrusted.cjs",
+      sandbox: false,
+      nodeIntegration: true,
+      webSecurity: false,
+      additionalArguments: ["unsafe"],
     };
     expect(validateWebviewAttach(entries, 7, params, prefs, "/pick.cjs", 99)).toEqual(grant);
     expect(prefs).toMatchObject({
-      sandbox: true, preload: "/pick.cjs", contextIsolation: true, webSecurity: true,
-      nodeIntegration: false, nodeIntegrationInSubFrames: false, webviewTag: false,
+      sandbox: true,
+      preload: "/pick.cjs",
+      contextIsolation: true,
+      webSecurity: true,
+      nodeIntegration: false,
+      nodeIntegrationInSubFrames: false,
+      webviewTag: false,
     });
     expect(prefs.additionalArguments).toBeUndefined();
     expect(params).not.toHaveProperty("allowpopups");
@@ -36,12 +44,17 @@ describe("validateWebviewAttach", () => {
   });
 
   it.each([
-    { tab_id: "tab-2" }, { driver_gen: 5 }, { product_wc_id: 8 },
-    { partition: "persist:browser-00000000000000000000" }, { attach_nonce: "wrong" },
+    { tab_id: "tab-2" },
+    { driver_gen: 5 },
+    { product_wc_id: 8 },
+    { partition: "persist:browser-00000000000000000000" },
+    { attach_nonce: "wrong" },
   ])("rejects a substituted field %o", change => {
     const attempt = { ...grant, ...change };
     const params = { src: attachURL(attempt), partition: attempt.partition };
-    expect(validateWebviewAttach(grants(), attempt.product_wc_id, params, {}, "/pick.cjs", 1)).toBeNull();
+    expect(
+      validateWebviewAttach(grants(), attempt.product_wc_id, params, {}, "/pick.cjs", 1)
+    ).toBeNull();
   });
 
   it("expires the nonce at the deadline", () => {

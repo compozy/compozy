@@ -7,7 +7,10 @@ import { GuestDriver } from "../guest-driver";
 function makeGuest(sendCommand: (method: string, params: unknown) => Promise<unknown>) {
   const contents = Object.assign(new EventEmitter(), {
     debugger: Object.assign(new EventEmitter(), {
-      attach: vi.fn(), detach: vi.fn(), isAttached: () => true, sendCommand,
+      attach: vi.fn(),
+      detach: vi.fn(),
+      isAttached: () => true,
+      sendCommand,
     }),
     isDestroyed: () => false,
     isDevToolsOpened: () => false,
@@ -38,14 +41,22 @@ it("releases held keys before fence acknowledgement and rejects stale commands",
   expect(emit).toHaveBeenLastCalledWith("fence_drained", { epoch: 2 });
   await driver.call(command);
   expect(events).toEqual(["keyDown", "keyUp"]);
-  expect(emit).toHaveBeenLastCalledWith("cdp_reply", expect.objectContaining({ error: expect.any(String) }));
+  expect(emit).toHaveBeenLastCalledWith(
+    "cdp_reply",
+    expect.objectContaining({ error: expect.any(String) })
+  );
 });
 
 it("invalidates a stalled guest without acknowledging a timed out fence", async () => {
   vi.useFakeTimers();
   try {
     let release: () => void = () => {};
-    const { driver, contents, emit } = makeGuest(() => new Promise<void>(resolve => { release = resolve; }));
+    const { driver, contents, emit } = makeGuest(
+      () =>
+        new Promise<void>(resolve => {
+          release = resolve;
+        })
+    );
     const call = driver.call(command);
     const drain = driver.drain(2);
     await vi.advanceTimersByTimeAsync(250);

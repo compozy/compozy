@@ -1,5 +1,7 @@
 import { contextBridge, ipcRenderer } from "electron";
 
+import { createBrowserBridge } from "../browser/renderer-bridge";
+
 import {
   PRODUCT_IPC_CHANNEL,
   isProductEvent,
@@ -36,6 +38,7 @@ async function invoke<M extends ProductMethod>(
 
 contextBridge.exposeInMainWorld("compozyShell", {
   platform: process.platform,
+  browser: createBrowserBridge(ipcRenderer),
   on(event: string, listener: (value: unknown) => void): () => void {
     if (!isProductEvent(event)) {
       throw new Error("The product event is not supported.");

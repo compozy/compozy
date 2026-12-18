@@ -12,9 +12,15 @@ function host(url: URL): string {
 }
 
 function local(name: string): boolean {
-  return name === "localhost" || name.endsWith(".localhost") || name === "::1" ||
-    name === "::" || name === "0.0.0.0" || /^127\./u.test(name) ||
-    /^::ffff:(?:7f[\da-f]{2}:|127\.|0:0$)/iu.test(name);
+  return (
+    name === "localhost" ||
+    name.endsWith(".localhost") ||
+    name === "::1" ||
+    name === "::" ||
+    name === "0.0.0.0" ||
+    /^127\./u.test(name) ||
+    /^::ffff:(?:7f[\da-f]{2}:|127\.|0:0$)/iu.test(name)
+  );
 }
 
 function port(url: URL): string {
@@ -46,10 +52,15 @@ export class NavigationGuard {
   }
 
   update(policy: NavigationPolicy): void {
-    if (!Number.isSafeInteger(policy.policy_version) || policy.policy_version <= 0 ||
-        !Number.isSafeInteger(policy.chain_timeout_ms) || policy.chain_timeout_ms < 1 ||
-        policy.chain_timeout_ms > 30_000 || typeof policy.has_required_pre_navigate_hook !== "boolean" ||
-        (this.#policy && policy.policy_version <= this.#policy.policy_version)) {
+    if (
+      !Number.isSafeInteger(policy.policy_version) ||
+      policy.policy_version <= 0 ||
+      !Number.isSafeInteger(policy.chain_timeout_ms) ||
+      policy.chain_timeout_ms < 1 ||
+      policy.chain_timeout_ms > 30_000 ||
+      typeof policy.has_required_pre_navigate_hook !== "boolean" ||
+      (this.#policy && policy.policy_version <= this.#policy.policy_version)
+    ) {
       this.#stale = true;
       return;
     }
@@ -63,11 +74,18 @@ export class NavigationGuard {
     if (url.protocol === "about:") return ["blank", "srcdoc"].includes(url.pathname);
     if (url.protocol === "data:") return !top;
     if (!["http:", "https:", "ws:", "wss:"].includes(url.protocol) || !host(url)) return false;
-    return !this.#protected.some(origin => port(origin) === port(url) &&
-      (host(origin) === host(url) || (local(host(origin)) && local(host(url)))));
+    return !this.#protected.some(
+      origin =>
+        port(origin) === port(url) &&
+        (host(origin) === host(url) || (local(host(origin)) && local(host(url))))
+    );
   }
 
-  async allows(raw: string, top: boolean, check: (policy: NavigationPolicy) => Promise<boolean>): Promise<boolean> {
+  async allows(
+    raw: string,
+    top: boolean,
+    check: (policy: NavigationPolicy) => Promise<boolean>
+  ): Promise<boolean> {
     if (!this.staticAllowed(raw, top)) return false;
     const url = target(raw);
     if (!url) return false;

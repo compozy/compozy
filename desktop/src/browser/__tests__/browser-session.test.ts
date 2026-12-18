@@ -10,11 +10,14 @@ const a = "https://a.invalid";
 const b = "https://b.invalid";
 
 describe("partition decisions", () => {
-  it.each(["clipboard-sanitized-write", "fullscreen", "pointerLock"])("allows only same-origin main frame %s", permission => {
-    expect(guestPermission(permission, a, a, true)).toBe("allow");
-    expect(guestPermission(permission, a, b, true)).toBe("deny");
-    expect(guestPermission(permission, a, a, false)).toBe("deny");
-  });
+  it.each(["clipboard-sanitized-write", "fullscreen", "pointerLock"])(
+    "allows only same-origin main frame %s",
+    permission => {
+      expect(guestPermission(permission, a, a, true)).toBe("allow");
+      expect(guestPermission(permission, a, b, true)).toBe("deny");
+      expect(guestPermission(permission, a, a, false)).toBe("deny");
+    }
+  );
 
   it.each(["media", "geolocation", "clipboard-read"])("requires approval for %s", permission => {
     expect(guestPermission(permission, a, a, true)).toBe("prompt");
@@ -55,12 +58,24 @@ describe("partition decisions", () => {
 describe("guest navigation", () => {
   it("keeps static blocks and required policy on disconnect and rejects stale replies", async () => {
     const guard = new NavigationGuard(["http://localhost:4190", "https://hosted.invalid"]);
-    for (const url of ["javascript:void(0)", "data:text/plain,blocked", "file:///tmp",
-      "http://127.1:4190", "ws://[::1]:4190", "blob:https://hosted.invalid/id"]) {
+    for (const url of [
+      "javascript:void(0)",
+      "data:text/plain,blocked",
+      "file:///tmp",
+      "http://127.1:4190",
+      "ws://[::1]:4190",
+      "blob:https://hosted.invalid/id",
+    ]) {
       expect(guard.staticAllowed(url, true)).toBe(false);
     }
-    const policy = { policy_version: 1, chain_timeout_ms: 1000, has_required_pre_navigate_hook: true };
-    const disconnect = async () => { throw new Error("disconnected"); };
+    const policy = {
+      policy_version: 1,
+      chain_timeout_ms: 1000,
+      has_required_pre_navigate_hook: true,
+    };
+    const disconnect = async () => {
+      throw new Error("disconnected");
+    };
     const url = "http://127.0.0.1:3000";
     expect(await guard.allows(url, true, disconnect)).toBe(false);
     guard.update(policy);
