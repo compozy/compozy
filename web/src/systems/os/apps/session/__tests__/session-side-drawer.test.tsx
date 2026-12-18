@@ -365,8 +365,10 @@ describe("Side chat opening", () => {
     });
     const width = vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(160);
     const rects = Range.prototype.getClientRects;
+    // A DOMRectList answers `item()`, which the selection reader calls; a bare array does not.
+    const line = { top: 300, left: 980, bottom: 316 } as DOMRect;
     Range.prototype.getClientRects = () =>
-      [{ top: 300, left: 980, bottom: 316 }] as unknown as DOMRectList;
+      ({ length: 1, item: (index: number) => (index === 0 ? line : null) }) as DOMRectList;
     try {
       renderWindow();
       await sidesLoaded();
