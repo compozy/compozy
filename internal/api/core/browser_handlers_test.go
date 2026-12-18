@@ -30,11 +30,15 @@ func TestBrowserHandlers(t *testing.T) {
 		stub := new(browserHandlerStub)
 		h.Browser = stub
 		router := gin.New()
-		for _, op := range []string{"get", "control", "evaluate", "install", "vault-put", "login-resolve", "profile-import", "runtime", "annotation-start", "relay-ticket"} {
+		operations := []string{
+			"get", "control", "evaluate", "install", "vault-put", "login-resolve",
+			"profile-import", "runtime", "annotation-start", "relay-ticket",
+		}
+		for _, op := range operations {
 			router.POST("/workspaces/:workspace_id/browsers/:tab_id/"+op, h.BrowserOperation(op))
 		}
 		for _, origin := range []string{"", "https://client.example"} {
-			for _, op := range []string{"get", "control", "evaluate", "install", "vault-put", "login-resolve", "profile-import", "runtime", "annotation-start", "relay-ticket"} {
+			for _, op := range operations {
 				stub.actor = browser.Actor{}
 				ctx := ContextWithAppToken(t.Context(), apptoken.Token{ID: "app-1"})
 				req := httptest.NewRequestWithContext(ctx, "POST", "/workspaces/ws/browsers/tab/"+op, http.NoBody)
@@ -46,7 +50,8 @@ func TestBrowserHandlers(t *testing.T) {
 						stub.actor.IsOperator {
 						t.Fatalf("app get = %d %+v", rec.Code, stub.actor)
 					}
-				} else if rec.Code != 403 || stub.actor.ID != "" || op == "install" && !strings.Contains(rec.Body.String(), "browser_operator_only") {
+				} else if rec.Code != 403 || stub.actor.ID != "" ||
+					op == "install" && !strings.Contains(rec.Body.String(), "browser_operator_only") {
 					t.Fatalf("%s = %d %s", op, rec.Code, rec.Body)
 				}
 			}

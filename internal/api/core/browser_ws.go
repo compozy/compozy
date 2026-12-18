@@ -74,17 +74,7 @@ func (h *BaseHandlers) StreamBrowser(c *gin.Context) {
 	go func() {
 		defer close(done)
 		defer cancel()
-		for {
-			kind, data, err := conn.ReadMessage()
-			if err != nil || kind != websocket.TextMessage {
-				return
-			}
-			if err := stream.Handle(ctx, data); err != nil {
-				if !errors.Is(err, &browser.Error{Code: browser.ErrorCodePermissionDenied}) {
-					return
-				}
-			}
-		}
+		readBrowserInput(ctx, conn, stream)
 	}()
 	defer func() {
 		cancel()
@@ -93,7 +83,25 @@ func (h *BaseHandlers) StreamBrowser(c *gin.Context) {
 		}
 		<-done
 	}()
-	ticker := time.NewTicker(time.Second / time.Duration(limits.MaxFPS))
+	writeBrowserFrames(ctx, conn, stream, limits.MaxFPS)
+}
+
+func readBrowserInput(ctx context.Context, conn *websocket.Conn, stream *browser.Stream) {
+	for {
+		kind, data, err := conn.ReadMessage()
+		if err != nil || kind != websocket.TextMessage {
+			return
+		}
+		if err := stream.Handle(ctx, data); err != nil {
+			if !errors.Is(err, &browser.Error{Code: browser.ErrorCodePermissionDenied}) {
+				return
+			}
+		}
+	}
+}
+
+func writeBrowserFrames(ctx context.Context, conn *websocket.Conn, stream *browser.Stream, maxFPS int) {
+	ticker := time.NewTicker(time.Second / time.Duration(maxFPS))
 	defer ticker.Stop()
 	for {
 		select {
