@@ -3,6 +3,7 @@ import type { Duplex } from "node:stream";
 import type { BrowserWindow, WebContents, WebPreferences } from "electron";
 
 import { isProductMainFrame } from "../product/product-bridge-controller";
+import { openBrowserTransport } from "./uds-transport";
 import { validBrowserID } from "./renderer-bridge";
 import { CdpRelay } from "./cdp-relay";
 import { partitionHash } from "./browser-session";
@@ -95,6 +96,9 @@ export function bindBrowserRelay(
   const relay = new CdpRelay(stream, [product.mainFrame.origin, ...origins]);
   relays.get(product)?.close();
   relays.set(product, relay);
+  stream.once("close", () => {
+    if (relays.get(product) === relay) relays.delete(product);
+  });
   return relay;
 }
 
@@ -108,11 +112,48 @@ export function installWebviewGate(
   const pending = new Map<string, PendingAttach>();
   let attaching: { grant: AttachGrant; relay: CdpRelay } | undefined;
   let generation = 0;
+  const lifetime = new AbortController();
+  let connecting: Promise<CdpRelay> | undefined;
+  async function connect(): Promise<CdpRelay> {
+    const existing = relays.get(product);
+    if (existing) return existing;
+    if (connecting) return connecting;
+    connecting = openBrowserTransport(product.id, lifetime.signal)
+      .then(({ stream, origins }) => {
+        try {
+          if (
+            stream.destroyed ||
+            product.isDestroyed() ||
+            product.mainFrame.origin !== new URL(origin).origin
+          ) {
+            throw new Error("The product window is unavailable.");
+          }
+          return bindBrowserRelay(product, stream, origins);
+        } catch (error) {
+          stream.destroy();
+          throw error;
+        }
+      })
+      .finally(() => {
+        connecting = undefined;
+      });
+    return connecting;
+  }
+  // Connect on product load so pending purges do not require opening a tab.
+  // The browser may be disabled. An explicit open retries and reports failure.
+  product.on("did-finish-load", () => {
+    if (product.mainFrame.origin === new URL(origin).origin) {
+      void connect().catch(() => undefined);
+    }
+  });
   product.ipc.handle("browser:authorize", async (event, tab: unknown) => {
-    const relay = relays.get(product);
-    if (!relay || !isProductMainFrame(event, { window, origin }) || !validBrowserID(tab))
+    if (!isProductMainFrame(event, { window, origin }) || !validBrowserID(tab))
       throw new Error("Browser attach denied.");
     const start = generation;
+    const relay = await connect();
+    if (start !== generation || !isProductMainFrame(event, { window, origin })) {
+      throw new Error("Browser authorization expired.");
+    }
     const expires = Date.now() + 30_000;
     const grant = await relay.authorize(tab, product.id);
     if (
@@ -199,6 +240,7 @@ export function installWebviewGate(
     }
   });
   product.once("destroyed", () => {
+    lifetime.abort();
     for (const cancel of picks.values()) cancel();
     relays.get(product)?.close();
     relays.delete(product);
