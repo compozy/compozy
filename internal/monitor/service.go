@@ -41,6 +41,7 @@ type Owners interface {
 // terminal, and per daemon, and finished ones expire after finishedRetention.
 type Service struct {
 	terminals TerminalWatcher
+	browsers  BrowserSource
 	waker     Waker
 	logger    *slog.Logger
 	now       func() time.Time
@@ -161,7 +162,12 @@ func (s *Service) Create(ctx context.Context, spec Spec) (Monitor, error) {
 		}
 	}
 	var watch Watch
+	var release func()
 	switch normalized.Kind {
+	case KindBrowser:
+		if existing, ok := s.reuse(normalized); ok {
+			return existing, nil
+		}
 	case KindSession:
 		if s.targets == nil {
 			return Monitor{}, errors.New("monitor: session targets are unavailable")
@@ -193,6 +199,12 @@ func (s *Service) Create(ctx context.Context, spec Spec) (Monitor, error) {
 	if err != nil {
 		return Monitor{}, err
 	}
+	if normalized.Kind == KindBrowser {
+		watch, release, err = s.subscribeBrowser(ctx, normalized)
+		if err != nil {
+			return Monitor{}, err
+		}
+	}
 	now := s.now()
 	window := normalized.Timeout
 	if normalized.Kind == KindTimer {
@@ -201,6 +213,7 @@ func (s *Service) Create(ctx context.Context, spec Spec) (Monitor, error) {
 	item := &entry{
 		state: Monitor{
 			ID: id, SessionID: normalized.SessionID, Kind: normalized.Kind, Description: normalized.Description,
+			BrowserTabID: normalized.BrowserTabID, StatusMin: normalized.StatusMin,
 			TerminalID: normalized.TerminalID, Until: normalized.Until, Pattern: normalized.Pattern,
 			Branch: normalized.Branch, Status: StatusActive, CreatedAt: now, DeadlineAt: now.Add(window),
 			TargetSessionIDs: normalized.Targets, States: normalized.States, TargetScopes: normalized.TargetScopes,
@@ -217,6 +230,9 @@ func (s *Service) Create(ctx context.Context, spec Spec) (Monitor, error) {
 	s.mu.Lock()
 	created, err := s.startLocked(item, normalized, watch, now)
 	s.mu.Unlock()
+	if release != nil && (err != nil || created.Reused) {
+		release()
+	}
 	if err != nil {
 		return Monitor{}, err
 	}
@@ -231,8 +247,10 @@ func (s *Service) Create(ctx context.Context, spec Spec) (Monitor, error) {
 func (s *Service) reuse(spec Spec) (Monitor, bool) {
 	probe := &entry{
 		state: Monitor{
+			Kind: spec.Kind, BrowserTabID: spec.BrowserTabID, StatusMin: spec.StatusMin,
 			SessionID: spec.SessionID, Description: spec.Description, Until: spec.Until, Pattern: spec.Pattern,
 		},
+		workspaceID: spec.WorkspaceID, profileID: spec.ProfileID,
 		terminalKey: terminalKey(spec), timeout: spec.Timeout,
 	}
 	s.mu.Lock()
@@ -349,7 +367,7 @@ func (s *Service) admitLocked(item *entry) error {
 	if item.terminalKey != "" && s.perTerminal[item.terminalKey] >= MaxActivePerTerminal {
 		return fmt.Errorf("%w: at most %d per terminal", ErrLimit, MaxActivePerTerminal)
 	}
-	return nil
+	return s.admitBrowserLocked(item)
 }
 
 // identicalLocked finds an occupying monitor of the same session that already

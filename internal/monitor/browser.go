@@ -1,0 +1,159 @@
+package monitor
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"regexp"
+	"strings"
+	"time"
+)
+
+const (
+	KindBrowser              Kind = "browser"
+	UntilConsoleError             = "console_error"
+	UntilHTTPError                = "http_error"
+	UntilURLMatch                 = "url_match"
+	UntilTextMatch                = "text_match"
+	ReasonBrowserClosed           = "browser_closed"
+	ReasonBrowserUnavailable      = "browser_unavailable"
+	MaxActivePerBrowser           = 4
+)
+
+// BrowserEvent carries local match input. Page text and URLs never enter a wake or durable record.
+type BrowserEvent struct {
+	Condition string
+	Status    int
+	Value     string
+}
+
+// BrowserSource authorizes the owner, pins the scoped tab and subscribes before Create returns.
+// Release must unsubscribe and remove the idle pin. Close the channel on loss of the event source.
+type BrowserSource interface {
+	SubscribeBrowser(ctx context.Context, spec Spec) (events <-chan BrowserEvent, release func(), err error)
+}
+
+func WithBrowserSource(source BrowserSource) Option {
+	return func(s *Service) { s.browsers = source }
+}
+
+var browserID = regexp.MustCompile(`^brw_[0-9a-z]+$`)
+
+func normalizeBrowserSpec(spec Spec) (Spec, error) {
+	if spec.ProfileID == "" || !browserID.MatchString(spec.BrowserTabID) {
+		return Spec{}, invalid("browser monitors require tab_id and a profile")
+	}
+	if spec.TerminalID != "" || spec.Branch != "" || spec.Delay != 0 {
+		return Spec{}, invalid("browser monitors cannot use terminal_id, branch or delay_seconds")
+	}
+	if spec.StatusMin != 0 && spec.Until != UntilHTTPError {
+		return Spec{}, invalid("status_min requires http_error")
+	}
+	if spec.Pattern != "" && spec.Until != UntilURLMatch && spec.Until != UntilTextMatch {
+		return Spec{}, invalid("pattern requires url_match or text_match")
+	}
+	switch spec.Until {
+	case UntilHTTPError:
+		if spec.StatusMin == 0 {
+			spec.StatusMin = 400
+		}
+		if spec.StatusMin < 400 || spec.StatusMin > 599 {
+			return Spec{}, invalid("status_min must be between 400 and 599")
+		}
+	case UntilConsoleError:
+	case UntilURLMatch, UntilTextMatch:
+		if strings.TrimSpace(spec.Pattern) == "" || len([]rune(spec.Pattern)) > MaxPatternRunes {
+			return Spec{}, invalid("browser match requires a pattern of at most 512 characters")
+		}
+		if _, err := regexp.Compile(spec.Pattern); err != nil {
+			return Spec{}, invalid("pattern is not a valid regular expression")
+		}
+	default:
+		return Spec{}, invalid("unknown browser monitor condition")
+	}
+	if spec.Timeout == 0 {
+		spec.Timeout = DefaultTerminalTimeout
+	}
+	if spec.Timeout < time.Millisecond || spec.Timeout > MaxTerminalTimeout {
+		return Spec{}, invalid("browser timeout must be between 1 millisecond and 6 hours")
+	}
+	spec.Timeout = spec.Timeout.Truncate(time.Millisecond)
+	return spec, nil
+}
+
+func (s *Service) subscribeBrowser(ctx context.Context, spec Spec) (Watch, func(), error) {
+	if s.browsers == nil {
+		return nil, nil, errors.New("monitor: browser service is unavailable")
+	}
+	pattern, err := regexp.Compile(spec.Pattern)
+	if err != nil {
+		return nil, nil, err
+	}
+	events, release, err := s.browsers.SubscribeBrowser(ctx, spec)
+	if err != nil || events == nil || release == nil {
+		if release != nil {
+			release()
+		}
+		if err == nil {
+			err = errors.New("missing event channel or release function")
+		}
+		return nil, nil, fmt.Errorf("monitor: subscribe to browser events: %w", err)
+	}
+	return func(ctx context.Context) (Outcome, error) {
+		defer release()
+		timer := time.NewTimer(spec.Timeout)
+		defer timer.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return Outcome{}, ctx.Err()
+			case <-timer.C:
+				return Outcome{Reason: ReasonTimeout}, nil
+			case event, ok := <-events:
+				if !ok {
+					return Outcome{Reason: ReasonBrowserUnavailable}, nil
+				}
+				if event.Condition == ReasonBrowserClosed {
+					return Outcome{Reason: ReasonBrowserClosed}, nil
+				}
+				if event.Condition != spec.Until {
+					continue
+				}
+				switch spec.Until {
+				case UntilHTTPError:
+					if event.Status < spec.StatusMin || event.Status > 599 {
+						continue
+					}
+				case UntilURLMatch, UntilTextMatch:
+					if !pattern.MatchString(event.Value) {
+						continue
+					}
+				}
+				return Outcome{Reason: ReasonMatch}, nil
+			}
+		}
+	}, release, nil
+}
+
+func (e *entry) sameBrowser(other *entry) bool {
+	return e.state.Kind == KindBrowser && other.state.Kind == KindBrowser &&
+		e.workspaceID == other.workspaceID && e.profileID == other.profileID && e.state.BrowserTabID == other.state.BrowserTabID
+}
+
+func (s *Service) admitBrowserLocked(item *entry) error {
+	if item.state.Kind != KindBrowser {
+		return nil
+	}
+	n := 0
+	for _, session := range s.sessions {
+		for _, existing := range session {
+			if !existing.released && existing.occupies() && existing.sameBrowser(item) {
+				n++
+			}
+		}
+	}
+	if n >= MaxActivePerBrowser {
+		return fmt.Errorf("%w: at most %d per browser tab", ErrLimit, MaxActivePerBrowser)
+	}
+	return nil
+}
