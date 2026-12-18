@@ -53,6 +53,9 @@ func newSessionRewindCommand(deps commandDeps) *cobra.Command {
 }
 
 func (f *rewindFlags) validate(cmd *cobra.Command, deps commandDeps) error {
+	if err := validateCheckpointOutput(cmd); err != nil {
+		return err
+	}
 	r := &f.request
 	r.MessageID = strings.TrimSpace(r.MessageID)
 	r.IdempotencyKey = strings.TrimSpace(r.IdempotencyKey)
@@ -99,7 +102,8 @@ func (f *rewindFlags) requireConfirmation(cmd *cobra.Command, deps commandDeps) 
 		return withCommandExitCode(
 			65,
 			errors.New(
-				"cli: run --preview first. Supply --expected-epoch, --expected-generation, --expected-max-sequence, --restore-plan-digest and a stable --idempotency-key",
+				"cli: run --preview first. Supply --expected-epoch, --expected-generation, "+
+					"--expected-max-sequence, --restore-plan-digest and a stable --idempotency-key",
 			),
 		)
 	}
@@ -162,6 +166,10 @@ func sessionRewindBundle(record *SessionRewindRecord) outputBundle {
 	return outputBundle{
 		jsonValue: record,
 		human: func() (string, error) {
+			restored := strconv.Itoa(len(record.Rewind.RestoredFiles))
+			if record.Rewind.FilesRestored && record.Rewind.RestoredFiles == nil {
+				restored = "Yes (details unavailable)"
+			}
 			return renderHumanSection("Session Rewind", []keyValue{
 				{Label: sessionSessionValue, Value: stringOrDash(record.Session.ID)},
 				{Label: authoredContextMessageValue, Value: stringOrDash(record.Rewind.TargetMessageID)},
@@ -169,7 +177,7 @@ func sessionRewindBundle(record *SessionRewindRecord) outputBundle {
 				{Label: "Discarded turns", Value: strconv.FormatInt(record.Rewind.DiscardedTurns, 10)},
 				{Label: "Discarded messages", Value: strconv.FormatInt(record.Rewind.DiscardedMessages, 10)},
 				{Label: "Stopped active turn", Value: strconv.FormatBool(record.Rewind.StoppedActiveTurn)},
-				{Label: "Restored files", Value: strconv.Itoa(len(record.Rewind.RestoredFiles))},
+				{Label: "Restored files", Value: restored},
 				{Label: "Replayed", Value: strconv.FormatBool(record.Rewind.Replayed)},
 				{Label: "Draft", Value: stringOrDash(record.Rewind.DraftText)},
 			}), nil

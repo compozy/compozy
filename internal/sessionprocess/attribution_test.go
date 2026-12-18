@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"slices"
 	"strconv"
@@ -956,4 +957,113 @@ func (s *processDemandSource) ProcessActivity() (bool, bool) {
 func (s *processDemandSource) Owners(context.Context) ([]Owner, error) {
 	s.reads.Add(1)
 	return nil, errors.New("stop before OS scan")
+}
+
+func TestCheckoutSnapshot(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should include only the working directory of an external process in checkout scans", func(t *testing.T) {
+		t.Parallel()
+		if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
+			t.Skip("process inspection unsupported")
+		}
+		root, err := filepath.EvalSymlinks(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		child := exec.CommandContext(t.Context(), "/bin/sh", "-c", "read release || exit 0")
+		child.Dir = root
+		child.Env = []string{"PATH=/usr/bin:/bin"}
+		input, err := child.StdinPipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := child.Start(); err != nil {
+			t.Fatal(err)
+		}
+		defer func() {
+			if err := input.Close(); err != nil {
+				t.Errorf("close watcher input: %v", err)
+			}
+			if err := child.Wait(); err != nil {
+				t.Errorf("wait for watcher: %v", err)
+			}
+		}()
+		service := &Service{source: attributionSource{}, store: discardObservations{}}
+		snapshot, err := service.CheckoutSnapshot(t.Context())
+		if err != nil || !snapshot.Supported {
+			t.Fatalf("checkout scan supported = %t, error = %v", snapshot.Supported, err)
+		}
+		if !slices.ContainsFunc(snapshot.Processes, func(p Process) bool {
+			return p.CWD == root && p.Owner.SessionID == "" && p.PID == 0 && p.Command == "" && p.Argv0 == ""
+		}) {
+			t.Fatal("the checkout scan did not isolate the external working directory")
+		}
+		if len(service.snapshot.Processes) != 0 || len(service.observations) != 0 {
+			t.Fatal("the checkout scan published an external process")
+		}
+		public, err := service.Refresh(t.Context())
+		if err != nil || slices.ContainsFunc(public.Processes, func(p Process) bool {
+			return p.PID == child.Process.Pid || p.CWD == root
+		}) {
+			t.Fatalf("the process list did not exclude the external watcher: %v", err)
+		}
+	})
+
+	t.Run("Should identify the verified leader and attached tools in a protected group", func(t *testing.T) {
+		t.Parallel()
+		start := time.Unix(123, 0)
+		pid := os.Getpid() + 1
+		owner := Owner{SessionID: "session", LeaderPID: pid, LeaderStartedAt: start, Live: true}
+		root := t.TempDir()
+		raw := procutil.ProcessSnapshot{Supported: true, ScannedAt: start, Processes: []procutil.ScannedProcess{
+			{PID: pid, PGID: pid, StartedAt: start, CWD: root},
+			{PID: pid + 1, PGID: pid, PPID: pid, StartedAt: start, CWD: root},
+			{PID: pid + 2, PGID: pid, PPID: 1, StartedAt: start, CWD: root, Zombie: true},
+		}}
+		service := &Service{source: attributionSource{}}
+		scan, groups, err := service.attribute(t.Context(), raw, []Owner{owner}, nil, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rows := scan.checkoutProcesses(groups)
+		if len(rows) != 2 || !slices.ContainsFunc(rows, func(p Process) bool {
+			return p.PID == pid && p.Owner == owner
+		}) || !slices.ContainsFunc(rows, func(p Process) bool {
+			return p.PID == pid+1 && p.Owner == owner && p.Kind == kindTool
+		}) {
+			t.Fatalf("runtime checkout rows = %+v", rows)
+		}
+		if len(scan.processes(groups)) != 0 {
+			t.Fatal("the protected group reached the public inventory")
+		}
+	})
+
+	t.Run("Should reject a session marker as proof of a reused leader PID", func(t *testing.T) {
+		t.Parallel()
+		start := time.Unix(123, 0)
+		pid := os.Getpid() + 1
+		owner := Owner{SessionID: "session", LeaderPID: pid, LeaderKernelToken: "original", Live: true}
+		raw := procutil.ProcessSnapshot{Supported: true, ScannedAt: start, Processes: []procutil.ScannedProcess{{
+			PID: pid, PGID: pid, StartedAt: start, SessionID: owner.SessionID, KernelToken: "reused", CWD: t.TempDir(),
+		}}}
+		service := &Service{source: attributionSource{}}
+		scan, groups, err := service.attribute(t.Context(), raw, []Owner{owner}, nil, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rows := scan.checkoutProcesses(groups)
+		if len(rows) != 1 || rows[0].Owner.SessionID != owner.SessionID || rows[0].Owner.LeaderPID != 0 {
+			t.Fatalf("unverified runtime = %+v", rows)
+		}
+	})
+
+	t.Run("Should preserve spaces and newlines in working directories from lsof", func(t *testing.T) {
+		t.Parallel()
+		output := []byte("p12\x00\nn/work tree\x00\np34\x00\nn/a\nb\x00\n")
+		got := parseCheckoutDirectories(output)
+		if len(got) != 2 || got[12] != "/work tree" || got[34] != "/a\nb" {
+			t.Fatalf("working directories = %v", got)
+		}
+	})
 }

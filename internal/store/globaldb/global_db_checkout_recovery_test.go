@@ -87,6 +87,7 @@ func testCheckoutRecoveryAfterDelete(t *testing.T) {
 	r := store.CheckoutRecovery{
 		SessionID: "sess-checkout", WorkspaceID: workspaceID, Profile: store.DefaultProfileID,
 		RequestHash: "hash", IdempotencyKey: "key", CheckoutRoot: "/first", BaselineTreeOID: "base",
+		CheckoutIdentity: "original", SourceMessageID: "source", CreatedDirectoriesJSON: `["new"]`,
 		PreRestoreTreeOID: "safety", SafetyRef: "refs/recovery/key", Phase: "prepared",
 		PlannedPathsJSON: `["a","b"]`, AppliedPathsJSON: "[]", CreatedAt: at, UpdatedAt: at,
 	}
@@ -100,6 +101,17 @@ func testCheckoutRecoveryAfterDelete(t *testing.T) {
 		t.Fatal(err)
 	}
 	other := r
+	other.CheckoutIdentity = "replacement"
+	if err := journal.SaveCheckoutRecovery(
+		ctx,
+		other,
+	); !errors.Is(
+		err,
+		store.ErrConversationRewindIdempotencyConflict,
+	) {
+		t.Fatalf("replacement checkout overwrote the journal: %v", err)
+	}
+	other = r
 	other.SessionID = "different"
 	if err := journal.SaveCheckoutRecovery(
 		ctx,

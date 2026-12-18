@@ -4,6 +4,14 @@ package client
 
 import "time"
 
+// SettingsAttentionPayload is a daemon API value.
+type SettingsAttentionPayload struct {
+	Toasts          bool     `json:"toasts"`
+	Sound           bool     `json:"sound"`
+	System          bool     `json:"system"`
+	MutedWorkspaces []string `json:"muted_workspaces"`
+}
+
 // SettingsAttentionResponse is a daemon API value.
 type SettingsAttentionResponse struct {
 	Section         SettingsSectionName        `json:"section"`
@@ -436,11 +444,4 @@ type SettingsMCPAuthStatusPayload struct {
 	Diagnostic         string                                `json:"diagnostic,omitempty"`
 	LastRefreshFailure *SettingsMCPAuthRefreshFailurePayload `json:"last_refresh_failure,omitempty"`
 	Inherited          bool                                  `json:"inherited,omitempty"`
-}
-
-// SettingsMCPExtensionOverridePayload is a daemon API value.
-type SettingsMCPExtensionOverridePayload struct {
-	Env     map[string]string `json:"env,omitempty"`
-	Headers map[string]string `json:"headers,omitempty"`
-	URL     string            `json:"url,omitempty"`
 }

@@ -15,6 +15,25 @@ import (
 
 func TestRewindTranscriptCheckpoints(t *testing.T) {
 	t.Parallel()
+	t.Run("Should normalize final sigma before the checkpoint query and cursor binding", func(t *testing.T) {
+		t.Parallel()
+		h := newHarness(t)
+		s := createSession(t, h)
+		stopCheckpointHarness(t, h, s.ID)
+		checkpointPrompts(t, h, s.ID, "ΟΣ", "ος")
+		p, err := h.manager.ListCheckpoints(t.Context(), s.ID, ListCheckpointsOptions{Query: "ΟΣ", Limit: 1})
+		if err != nil || len(p.Checkpoints) != 1 || p.NextCursor == "" {
+			t.Fatalf("search = %+v, %v", p, err)
+		}
+		end, err := h.manager.ListCheckpoints(
+			t.Context(),
+			s.ID,
+			ListCheckpointsOptions{Query: "ος", Limit: 1, Cursor: p.NextCursor},
+		)
+		if err != nil || len(end.Checkpoints) != 1 || end.Checkpoints[0].PromptPreview != "ΟΣ" || end.NextCursor != "" {
+			t.Fatalf("search continuation = %+v, %v", end, err)
+		}
+	})
 	t.Run("Should search before pagination and archive only the selected suffix", func(t *testing.T) {
 		t.Parallel()
 		h := newHarness(t)
@@ -202,6 +221,37 @@ func TestRewindTranscriptCheckpoints(t *testing.T) {
 
 func TestRewindTurnFences(t *testing.T) {
 	t.Parallel()
+	t.Run("Should replay a finalized idle receipt without stopping a newer turn", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		h := newHarness(t)
+		s := createSession(t, h)
+		stopCheckpointHarness(t, h, s.ID)
+		checkpointPrompts(t, h, s.ID, "target")
+		id := checkpointPage(t, h.manager, s.ID, 1).Checkpoints[0].MessageID
+		req := checkpointRequest(checkpointPreviewFor(t, h.manager, s.ID, id), "idle")
+		req.StopIfRunning = true
+		first, err := h.manager.RewindConversation(ctx, s.ID, req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		stream := make(chan acp.AgentEvent, 2)
+		h.driver.promptHook = func(*fakeProcess, acp.PromptRequest) (<-chan acp.AgentEvent, error) { return stream, nil }
+		out, err := h.manager.Prompt(ctx, s.ID, "new")
+		if err != nil {
+			t.Fatal(err)
+		}
+		turn := first.Session.CurrentTurnID()
+		retry, err := h.manager.RewindConversation(ctx, s.ID, req)
+		active := first.Session.CurrentTurnID()
+		emitDonePromptEvents(stream, first.Session.Info().ACPSessionID, turn)
+		close(stream)
+		collectEvents(t, out)
+		if err != nil || !retry.Replayed || retry.Generation != first.Generation || active == "" || active != turn ||
+			h.driver.cancelCalls != 0 {
+			t.Fatalf("retry=%+v, err=%v, active turn=%q", retry, err, active)
+		}
+	})
 	for _, running := range []bool{false, true} {
 		t.Run(fmt.Sprintf("Should serialize two rewind attempts when running is %t", running), func(t *testing.T) {
 			t.Parallel()
@@ -545,7 +595,8 @@ func TestRewindReplayBudget(t *testing.T) {
 				t.Fatal(err)
 			}
 			msgs := resumeReplayMessagesFromPrompt(t, block)
-			if replayArrayBytes(msgs) > 8192 || !strings.Contains(block, "retain-0") ||
+			if replayArrayBytes(msgs) > 8192 || !importedContains(msgs, "retain-0") ||
+				!importedContains(msgs, "retain-5") || importedContains(msgs, "retain-1") ||
 				strings.Contains(block, "drop-") ||
 				strings.Contains(block, "compozy__session_history tool") != available {
 				t.Fatalf("replay = %s", block)

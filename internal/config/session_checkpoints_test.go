@@ -1,6 +1,7 @@
 package config
 
 import (
+	"strings"
 	"testing"
 	"time"
 )
@@ -36,34 +37,39 @@ func TestSessionCheckpointsConfig(t *testing.T) {
 		if cfg.Session.Checkpoints.Enabled || cfg.Session.Checkpoints.CaptureTimeout != 500*time.Millisecond {
 			t.Fatalf("effective = %+v", cfg.Session.Checkpoints)
 		}
+		const userOnly = "session.checkpoints must be set in user config"
 		editor := OverlayEditor{scope: WriteScopeWorkspace}
-		if err := editor.SetValue([]string{"session", "checkpoints", "enabled"}, true); err == nil {
-			t.Fatal("workspace override accepted")
+		if err := editor.SetValue([]string{"session", "checkpoints", "enabled"}, true); err == nil ||
+			!strings.Contains(err.Error(), userOnly) {
+			t.Fatalf("workspace checkpoint setting error = %v", err)
 		}
 		if err := editor.SetTable(
 			[]string{"session"},
 			map[string]any{"checkpoints": map[string]any{"enabled": true}},
-		); err == nil {
-			t.Fatal("workspace parent override accepted")
+		); err == nil || !strings.Contains(err.Error(), userOnly) {
+			t.Fatalf("workspace session table error = %v", err)
 		}
 	})
 	t.Run("Should enforce bounds even when capture is disabled", func(t *testing.T) {
 		t.Parallel()
-		for _, edit := range []func(*SessionCheckpointsConfig){
-			func(c *SessionCheckpointsConfig) { c.CaptureTimeout = 499 * time.Millisecond },
-			func(c *SessionCheckpointsConfig) { c.CaptureTimeout = 31 * time.Second },
-			func(c *SessionCheckpointsConfig) { c.Retention = 0 },
-			func(c *SessionCheckpointsConfig) { c.Retention = 2161 * time.Hour },
-			func(c *SessionCheckpointsConfig) { c.MaxUntrackedFileBytes = 65535 },
-			func(c *SessionCheckpointsConfig) { c.MaxUntrackedFileBytes = 65 << 20 },
-			func(c *SessionCheckpointsConfig) { c.MaxCheckpointsPerSession = 9 },
-			func(c *SessionCheckpointsConfig) { c.MaxCheckpointsPerSession = 1001 },
+		for _, tc := range []struct {
+			field string
+			edit  func(*SessionCheckpointsConfig)
+		}{
+			{"capture_timeout", func(c *SessionCheckpointsConfig) { c.CaptureTimeout = 499 * time.Millisecond }},
+			{"capture_timeout", func(c *SessionCheckpointsConfig) { c.CaptureTimeout = 31 * time.Second }},
+			{"retention", func(c *SessionCheckpointsConfig) { c.Retention = 0 }},
+			{"retention", func(c *SessionCheckpointsConfig) { c.Retention = 2161 * time.Hour }},
+			{"max_untracked_file_bytes", func(c *SessionCheckpointsConfig) { c.MaxUntrackedFileBytes = 65535 }},
+			{"max_untracked_file_bytes", func(c *SessionCheckpointsConfig) { c.MaxUntrackedFileBytes = 65 << 20 }},
+			{"max_checkpoints_per_session", func(c *SessionCheckpointsConfig) { c.MaxCheckpointsPerSession = 9 }},
+			{"max_checkpoints_per_session", func(c *SessionCheckpointsConfig) { c.MaxCheckpointsPerSession = 1001 }},
 		} {
 			cfg := defaultSessionConfig()
 			cfg.Checkpoints.Enabled = false
-			edit(&cfg.Checkpoints)
-			if err := cfg.Validate(); err == nil {
-				t.Fatalf("invalid bounds accepted: %+v", cfg.Checkpoints)
+			tc.edit(&cfg.Checkpoints)
+			if err := cfg.Validate(); err == nil || !strings.Contains(err.Error(), "session.checkpoints."+tc.field) {
+				t.Fatalf("bounds error for %s = %v", tc.field, err)
 			}
 		}
 	})

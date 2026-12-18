@@ -6,8 +6,6 @@ import (
 	"database/sql/driver"
 	"errors"
 	"fmt"
-
-	"modernc.org/sqlite"
 )
 
 // SQLiteReadInitializer configures connection-local attachments and views. The
@@ -44,10 +42,7 @@ func openInitializedSQLiteReadPool(
 	path string,
 	initializers []SQLiteReadInitializer,
 ) (*sql.DB, error) {
-	if err := sqliteUnicodeSearchRegistrationErr; err != nil {
-		return nil, err
-	}
-	connector, err := sqlite.NewConnector(sqliteReadPoolDSN(path, false))
+	connector, err := NewSQLiteConnector(sqliteReadPoolDSN(path, false))
 	if err != nil {
 		return nil, fmt.Errorf("store: initialize read connector: %w", err)
 	}

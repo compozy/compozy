@@ -42,11 +42,11 @@ Pass `next_cursor` as `--cursor` with the same query to read more checkpoints. T
 changes **during each turn**. The preview compares the selected snapshot with the **current files**.
 It includes later turns and changes made outside the session. Preview does not stop a turn or write files.
 
-| Preview action | Effect on the working tree |
-| --- | --- |
-| `modified` | Restore the earlier content or file mode. |
-| `deleted` | Remove a file created after the checkpoint. |
-| `created` | Recreate a file that was present at the checkpoint. |
+| Preview action | Effect on the working tree                          |
+| -------------- | --------------------------------------------------- |
+| `modified`     | Restore the earlier content or file mode.           |
+| `deleted`      | Remove a file created after the checkpoint.         |
+| `created`      | Recreate a file that was present at the checkpoint. |
 
 Check `total_files_to_restore`. Use `--files-limit` and pass `files_next_cursor` as `--files-cursor`
 on the next preview until the cursor is empty. The digest covers the complete plan across all pages.
@@ -123,14 +123,14 @@ turn or apply the files twice. Changing the request under the same key returns `
 
 After a definite refusal, follow the reason before confirming a new request with a new key.
 
-| Reason | What to do |
-| --- | --- |
-| `rewind_fence_conflict` | Refresh the conversation and preview again. A newer turn needs its own confirmation. |
-| `rewind_plan_changed` | Discard all pages. Preview the current files and confirm the new plan. The daemon checks again after stopping the turn. |
-| `rewind_pending_inputs` | Resolve queued messages, then preview again. |
-| `rewind_session_busy` or `rewind_stop_timeout` | Wait for the turn to settle or preview the active turn again. |
-| `rewind_shared_workspace`, `rewind_files_unavailable` or `rewind_skipped_path_conflict` | Review the reason and consider a conversation-only rewind. |
-| `rewind_checkout_mismatch` or `rewind_checkout_unavailable` | Inspect the original checkout. If it is missing, conversation rewind can leave the session stopped until the checkout is available. |
+| Reason                                                                                  | What to do                                                                                                                          |
+| --------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `rewind_fence_conflict`                                                                 | Refresh the conversation and preview again. A newer turn needs its own confirmation.                                                |
+| `rewind_plan_changed`                                                                   | Discard all pages. Preview the current files and confirm the new plan. The daemon checks again after stopping the turn.             |
+| `rewind_pending_inputs`                                                                 | Resolve queued messages, then preview again.                                                                                        |
+| `rewind_session_busy` or `rewind_stop_timeout`                                          | Wait for the turn to settle or preview the active turn again.                                                                       |
+| `rewind_shared_workspace`, `rewind_files_unavailable` or `rewind_skipped_path_conflict` | Review the reason and consider a conversation-only rewind.                                                                          |
+| `rewind_checkout_mismatch` or `rewind_checkout_unavailable`                             | Inspect the original checkout. If it is missing, conversation rewind can leave the session stopped until the checkout is available. |
 
 ## Recover an incomplete restore
 
@@ -145,17 +145,20 @@ prove failure. The daemon reconciles interrupted operations on startup.
 HTTP 409 with `rewind_recovery_incomplete` blocks overlapping file restores, even after a restart or session
 deletion. Only an operator can release this block.
 
-The preview can include `recovery_checkout_root`. A restore refusal can include `details.recovery_checkout_root`.
-The daemon returns the path only for an exact checkout in the current workspace and profile with an incomplete recovery record.
-If the path is absent, do not infer it from the session directory. A nested checkout or an unfinished operation can block restoration.
+The daemon checks the original checkout identity and writer history before it attempts a delayed rollback.
+If it cannot establish isolation, it keeps the safety snapshot for inspection.
+
+Use `recovery_checkout_root` and `recovery_token` from the same preview. A restore refusal can supply both fields in `details`.
+The token identifies the incomplete records for that checkout, workspace and profile. Remote preview requires `files:read` for both fields.
+If either field is absent, do not infer it from the session directory. A nested checkout or an unfinished operation can block restoration.
 
 1. Inspect the affected checkout and the pinned pre-restore snapshot. Preserve any edits you need.
 2. Reconcile the files and confirm their contents before releasing the snapshot.
-3. Acknowledge recovery once through the CLI, HTTP or UDS. Use the workspace ID and the absolute checkout path.
+3. Acknowledge only the records you inspected. Copy the absolute checkout path and the token from the preview.
 
 ```bash
 compozy session checkpoints recover --workspace ws-a1b2c3d4 \
-  --checkout-root /Users/dev/project --acknowledge -o json
+  --checkout-root /Users/dev/project --recovery-token "$RECOVERY_TOKEN" --acknowledge -o json
 ```
 
 The equivalent HTTP and UDS request uses the workspace route.
@@ -164,10 +167,15 @@ The equivalent HTTP and UDS request uses the workspace route.
 POST /api/workspaces/{workspace_id}/checkpoints/recover
 Content-Type: application/json
 
-{"checkout_root":"/Users/dev/project","acknowledge":true}
+{"checkout_root":"/Users/dev/project","recovery_token":"<token-from-preview>","acknowledge":true}
 ```
 
-Verify `recovered: true` and `checkout_root`. Acknowledgment releases the block. It does not repair files.
+An operator can also call `compozy__session_checkpoints_recover` with the same fields and the target `workspace`.
+
+If the records change, the daemon returns `409 rewind_plan_changed` and preserves the block.
+Inspect the new records before using the replacement `details.recovery_token`.
+
+Verify `recovered: true`, `checkout_root` and `acknowledged_recovery_ids`. Acknowledgment releases the block. It does not repair files.
 `acknowledged_records` counts the records you acknowledged. `unpinned_refs` counts only the safety refs Git removed.
 `pending_cleanup_refs` counts refs that still require cleanup. The daemon retries at startup and during checkpoint cleanup.
-Remote recovery requires `files:write`. App tokens and native session tools cannot acknowledge recovery.
+Remote recovery requires `files:write`. App tokens cannot acknowledge recovery.

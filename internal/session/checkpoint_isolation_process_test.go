@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/compozy/compozy/internal/procutil"
@@ -48,6 +49,48 @@ func TestCheckoutProcessIsolation(t *testing.T) {
 			t.Fatal(err)
 		}
 		assertHidden()
+	})
+
+	t.Run("Should refuse an external watcher without disclosing process details", func(t *testing.T) {
+		t.Parallel()
+		h := newIsolationHarness(t)
+		initIsolationCheckout(t, h.workspace)
+		target := createSession(t, h.harness)
+		ctx := testutil.Context(t)
+		watcher := sessionprocess.Process{PID: 7654321, CWD: t.TempDir(), Command: "private-watcher"}
+		h.manager.checkpoints.liveProcesses = func(context.Context) (sessionprocess.Snapshot, error) {
+			return sessionprocess.Snapshot{Supported: true, Processes: []sessionprocess.Process{watcher}}, nil
+		}
+		opts := checkoutRewindRequest(t, h.harness, target)
+		watcher.CWD = filepath.Join(target.CWD, "watcher")
+		if err := os.Mkdir(watcher.CWD, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		preview, err := h.manager.PreviewRewind(ctx, target.ID, PreviewRewindOptions{MessageID: opts.MessageID})
+		if err != nil || preview.FileRestoreEligible || preview.FileRestoreIneligibleReason != "shared_workspace" ||
+			!preview.HasHiddenConflicts || len(preview.ConflictingSessions) != 0 {
+			t.Fatalf("external watcher preview = %+v, error = %v", preview, err)
+		}
+		_, err = h.manager.RewindConversation(ctx, target.ID, opts)
+		refusal, ok := errors.AsType[*RewindError](err)
+		if !ok || refusal.Code != "rewind_shared_workspace" || refusal.Details["has_hidden_conflicts"] != "true" ||
+			refusal.Details["visible_conflict_count"] != "0" {
+			t.Fatalf("external watcher refusal = %#v", err)
+		}
+		for _, private := range []string{watcher.CWD, watcher.Command, "7654321"} {
+			if strings.Contains(err.Error(), private) {
+				t.Fatalf("restore error exposed %q", private)
+			}
+			for _, detail := range refusal.Details {
+				if strings.Contains(detail, private) {
+					t.Fatalf("restore details exposed %q", private)
+				}
+			}
+		}
+		if target.Info().State != StateActive {
+			t.Fatal("the refusal stopped the active session")
+		}
+		requireCheckpointFile(t, target.CWD, "after-checkpoint.txt", "new work")
 	})
 
 	t.Run("Should admit live ACP during preview and refuse its orphan before file writes", func(t *testing.T) {

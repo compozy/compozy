@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/compozy/compozy/internal/sessioncheckpoint"
 	"github.com/compozy/compozy/internal/store"
@@ -145,16 +146,18 @@ func (m *Manager) CheckpointGC(ctx context.Context) error {
 		}
 		return m.releaseCheckpointRefs(ctx, id, released)
 	})
-	// If any session could not report its owners, defer orphan removal.
+	// Include journal owners even after the source checkpoint or session is gone.
+	if err == nil {
+		err = m.keepRecoveryBaselines(ctx, owners)
+	}
 	if err == nil {
 		err = m.checkpoints.shadow.ReconcileRefs(ctx, owners)
 	}
-	return errors.Join(
-		err,
-		m.reconcileCheckoutWriters(ctx),
-		m.retryRecoveryPins(ctx),
-		m.checkpoints.shadow.Prune(ctx, cfg.Retention),
-	)
+	// Never prune Git objects after an incomplete owner or journal scan.
+	if err == nil {
+		err = m.checkpoints.shadow.Prune(ctx, cfg.Retention)
+	}
+	return errors.Join(err, m.reconcileCheckoutWriters(ctx), m.retryRecoveryPins(ctx))
 }
 
 func (m *Manager) checkpointRefs(ctx context.Context, id string) (refs []store.SessionCheckpoint, retErr error) {
@@ -176,13 +179,38 @@ func (m *Manager) checkpointRefs(ctx context.Context, id string) (refs []store.S
 	return repo.CheckpointRefs(ctx)
 }
 
+// The safety ref already pins PreRestoreTreeOID. Compensation also reads the
+// original baseline to verify each path before it restores the earlier contents.
+func (m *Manager) keepRecoveryBaselines(ctx context.Context, owners *sessioncheckpoint.RefOwners) error {
+	if m.checkpoints.recovery == nil {
+		return nil
+	}
+	pending, err := m.checkpoints.recovery.PendingCheckoutRecoveries(ctx)
+	if err != nil {
+		return err
+	}
+	for _, row := range pending {
+		owners.KeepRecoveryBaseline(row.CheckoutRoot, row.SessionID, row.BaselineTreeOID)
+	}
+	return nil
+}
+
 func (m *Manager) releaseCheckpointRefs(ctx context.Context, id string, rows []store.SessionCheckpoint) error {
+	if len(rows) == 0 {
+		return nil
+	}
+	// Read under the session operation lock. A restore may have started after GC began.
+	var owners sessioncheckpoint.RefOwners
+	if err := m.keepRecoveryBaselines(ctx, &owners); err != nil {
+		return err
+	}
 	pins := make(map[string][]string)
 	for _, row := range rows {
 		if row.CheckoutRoot == "" {
 			continue
 		}
-		if row.BaselineRef == sessioncheckpoint.BaselineRef(id, row.MessageID) {
+		if row.BaselineRef == sessioncheckpoint.BaselineRef(id, row.MessageID) &&
+			!owners.NeedsBaseline(row.CheckoutRoot, id, row.BaselineTreeOID) {
 			pins[row.CheckoutRoot] = append(pins[row.CheckoutRoot], row.BaselineRef)
 		}
 		if row.AfterRef == sessioncheckpoint.AfterRef(id, row.MessageID) {
@@ -237,8 +265,13 @@ func (m *Manager) releaseRecoveryPin(ctx context.Context, row *store.CheckoutRec
 	if err != nil {
 		return false, err
 	}
-	row.ReleasePending = false
-	return removed, m.persistRecovery(ctx, row)
+	released := *row
+	released.ReleasePending = false
+	if err := m.persistRecovery(ctx, &released); err != nil {
+		return removed, err
+	}
+	*row = released
+	return removed, nil
 }
 
 func (m *Manager) retryRecoveryPins(ctx context.Context) error {
@@ -261,7 +294,12 @@ func (m *Manager) retryRecoveryPins(ctx context.Context) error {
 
 func (m *Manager) retryRecoveryPin(ctx context.Context, previous store.CheckoutRecovery) error {
 	// A rolled-back key can already be in use by a new attempt.
-	release, err := m.checkpoints.reservations.ReserveExclusive(ctx, previous.CheckoutRoot)
+	admission, cancel := context.WithTimeout(ctx, 50*time.Millisecond)
+	release, err := m.checkpoints.reservations.ReserveExclusive(admission, previous.CheckoutRoot)
+	cancel()
+	if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
+		return nil
+	}
 	if err != nil {
 		return err
 	}

@@ -1,6 +1,10 @@
 package builtin
 
-import toolspkg "github.com/compozy/compozy/internal/tools"
+import (
+	"encoding/json"
+
+	toolspkg "github.com/compozy/compozy/internal/tools"
+)
 
 func sessionCheckpointsDescriptor() toolspkg.Descriptor {
 	d := nativeDescriptor(
@@ -14,11 +18,26 @@ func sessionCheckpointsDescriptor() toolspkg.Descriptor {
 	return withResultViews(d, sessionCheckpointsSchema, sessionCheckpointsSchema)
 }
 
+func sessionCheckpointsRecoverDescriptor() toolspkg.Descriptor {
+	d := nativeDescriptor(
+		toolspkg.ToolIDSessionCheckpointsRecover, "session_checkpoints_recover", "Acknowledge Checkout Recovery",
+		"Only the operator can acknowledge an incomplete restore. Inspect the checkout and its safety refs first. "+
+			"Pass the checkout root and recovery token from the preview. Set acknowledge to true. "+
+			"Remote calls require files:write. Check pending_cleanup_refs for refs that still need cleanup.",
+		sessionCheckpointsRecoverInputSchema, toolspkg.RiskDestructive, false, true, false,
+		[]toolspkg.ToolsetID{toolspkg.ToolsetIDSessions},
+		[]string{sessionsSessionsKey, "checkpoints"}, []string{"recover checkout", "acknowledge recovery"},
+	)
+	d.OutputSchema = json.RawMessage(sessionCheckpointsRecoverOutputSchema)
+	return d
+}
+
 func sessionRewindPreviewDescriptor() toolspkg.Descriptor {
 	d := nativeDescriptor(
 		toolspkg.ToolIDSessionRewindPreview, "session_rewind_preview", "Session Rewind Preview",
 		"Preview the conversation and files that a rewind affects. This call changes nothing. "+
-			"Remote file paths and the digest require files:read. Read all file pages before you confirm a restore.",
+			"Remote file paths, plan digests and recovery tokens require files:read. "+
+			"Read all file pages before you confirm a restore.",
 		sessionRewindPreviewInputSchema, toolspkg.RiskRead, true, false, false,
 		[]toolspkg.ToolsetID{toolspkg.ToolsetIDSessions},
 		[]string{sessionsSessionsKey, "rewind"}, []string{"preview rewind", "restore plan"},
@@ -95,6 +114,7 @@ const sessionRewindPreviewSchema = `{
 		"has_open_decision":{"type":"boolean"},"pending_inputs":{"type":"integer"},
 		"file_restore_eligible":{"type":"boolean"},"file_restore_ineligible_reason":{"type":"string"},
 		"has_hidden_conflicts":{"type":"boolean"},"conflicting_sessions":` + sessionCheckpointConflictsSchema + `,
+		"recovery_checkout_root":{"type":"string"},"recovery_token":{"type":"string"},
 		"head_moved":{"type":"boolean"},"checkpoint_head_sha":{"type":"string"},
 		"current_head_sha":{"type":"string"},"restore_plan_digest":{"type":"string"},
 		"files_to_restore":{"type":"array","items":{
@@ -103,5 +123,27 @@ const sessionRewindPreviewSchema = `{
 				"insertions":{"type":"integer"},"deletions":{"type":"integer"}}
 		}},
 		"files_next_cursor":{"type":"string"},"files_truncated":{"type":"boolean"},"total_files_to_restore":{"type":"integer"}
+	}
+}`
+
+const sessionCheckpointsRecoverInputSchema = `{
+	"type":"object","additionalProperties":false,
+	"required":["checkout_root","recovery_token","acknowledge"],
+	"properties":{
+		"workspace":{"type":"string"},
+		"checkout_root":{"type":"string","minLength":1},
+		"recovery_token":{"type":"string","minLength":1},
+		"acknowledge":{"type":"boolean","const":true}
+	}
+}`
+
+const sessionCheckpointsRecoverOutputSchema = `{
+	"type":"object","additionalProperties":false,
+	"required":["checkout_root","recovered","acknowledged_records","unpinned_refs","pending_cleanup_refs"],
+	"properties":{
+		"checkout_root":{"type":"string"},"recovered":{"type":"boolean"},
+		"acknowledged_records":{"type":"integer"},
+		"acknowledged_recovery_ids":{"type":"array","items":{"type":"string"}},
+		"unpinned_refs":{"type":"integer"},"pending_cleanup_refs":{"type":"integer"}
 	}
 }`

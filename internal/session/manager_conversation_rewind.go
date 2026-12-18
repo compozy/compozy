@@ -34,16 +34,17 @@ func (m *Manager) RewindConversation(
 	if err != nil {
 		return ConversationRewindResult{}, err
 	}
-	if opts.StopIfRunning && strings.TrimSpace(opts.ExpectedTurnID) == "" {
-		if active, ok := m.Get(request.sessionID); ok && active.CurrentTurnID() != "" {
-			return ConversationRewindResult{}, ErrRewindExpectedTurnRequired
-		}
-	}
 	ctx, releaseMove, err := m.guardMove(ctx, request.sessionID, moveWrite)
 	if err != nil {
 		return ConversationRewindResult{}, err
 	}
-	defer releaseMove()
+	reselect := false
+	defer func() {
+		releaseMove()
+		if reselect && err != nil {
+			m.startNextQueuedInputPrompt(request.sessionID)
+		}
+	}()
 
 	ctx, unlockConversation, err := m.lockConversationOperation(ctx, request.sessionID)
 	if err != nil {
@@ -60,7 +61,8 @@ func (m *Manager) RewindConversation(
 	if err != nil {
 		return ConversationRewindResult{}, err
 	}
-	return m.rewindConversationLocked(ctx, request)
+	result, err := m.rewindConversationLocked(ctx, request, &reselect)
+	return result, err
 }
 
 func normalizeConversationRewindRequest(
@@ -94,6 +96,7 @@ func normalizeConversationRewindRequest(
 func (m *Manager) rewindConversationLocked(
 	ctx context.Context,
 	request conversationRewindRequest,
+	reselect *bool,
 ) (ConversationRewindResult, error) {
 	id, opts := request.sessionID, request.options
 	if _, err := m.reconcilePendingRewind(ctx, id); err != nil {
@@ -127,6 +130,9 @@ func (m *Manager) rewindConversationLocked(
 		if err != nil {
 			return ConversationRewindResult{}, err
 		}
+		// A turn that finishes during the reservation can release a queued
+		// input without dispatching it. Retry only after both locks are free.
+		*reselect = turn != ""
 		defer active.releaseConversationRewind()
 	}
 	boundary.prefix, err = m.conversationActivePrefixDigest(ctx, id, boundary.start-1)
@@ -209,7 +215,7 @@ func (m *Manager) prepareRewindBoundary(
 		return rewindBoundary{}, ErrConversationRewindPendingInputs
 	}
 	if opts.RestoreFiles {
-		if err := m.preflightRestore(ctx, id, request.messageID, opts.Access); err != nil {
+		if err := m.preflightRestore(ctx, id, request.messageID, opts); err != nil {
 			return rewindBoundary{}, err
 		}
 		if err := sessioncheckpoint.ValidateRef(

@@ -89,6 +89,7 @@ and `client.SessionConversationRewindRequest`.
 Use the [preview coordinates and request fields](/docs/api#preview-and-confirm-a-session-rewind)
 from the same attempt. Page through all paths before requesting files. Persist the key and request
 for an identical retry if the connection fails. Only an operator can acknowledge incomplete recovery.
+Pass the inspected `recovery_token` with `checkout_root` and `acknowledge: true`. Retain `acknowledged_recovery_ids` from the receipt.
 
 ## Extension prompts
 

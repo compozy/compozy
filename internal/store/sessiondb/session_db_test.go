@@ -4290,6 +4290,7 @@ func TestSessionDBTranscriptProjection(t *testing.T) {
 	t.Run("Should rewind new prompts after an archived gap and retain earlier anchors", testRepeatedRewind)
 	t.Run("Should distinguish absent and invalid rewind targets", testRewindTargetErrors)
 	t.Run("Should rebuild a tool call split by a steer without its discarded output", testSteerRewind)
+	t.Run("Should keep the latest retained owner of a reused tool call", testRetainedToolOwner)
 	t.Run("Should search complete prompts before pagination and retain active indices", testCheckpointSearch)
 	t.Run("Should keep conversation targets across checkpoint pruning and clear all refs", testCheckpointLifecycle)
 	t.Run("Should preserve file receipts and isolate discarded checkpoint refs", testCheckpointRewind)

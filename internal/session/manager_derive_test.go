@@ -3526,6 +3526,10 @@ func TestForkSession(t *testing.T) {
 		if _, err := h.manager.RewindConversation(testutil.Context(t), source.ID, third); err != nil {
 			t.Fatalf("RewindConversation(after archived prefix) error = %v", err)
 		}
+		retained := checkpointPage(t, h.manager, source.ID, 1)
+		if retained.Checkpoints[0].PromptPreview != "Now run the tests" {
+			t.Fatalf("retained prompt after compaction and rewind = %+v", retained.Checkpoints)
+		}
 		h2 := newDeriveHarness(t)
 		rewound := h2.newDeriveSource(t)
 		rewind := h2.rewindOpts(t, rewound.ID, "Now run the tests", "idem_rewind_then_turns")

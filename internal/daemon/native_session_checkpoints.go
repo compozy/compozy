@@ -3,6 +3,7 @@ package daemon
 import (
 	"context"
 	"errors"
+	"net/http"
 	"strings"
 
 	"github.com/compozy/compozy/internal/api/contract"
@@ -46,7 +47,7 @@ func (n *daemonNativeTools) checkpointRoute(
 	}
 	owner, err := reader.SessionOwner(ctx, sessionID)
 	if err != nil {
-		return nativeCheckpointRoute{}, core.CheckpointError(err)
+		return nativeCheckpointRoute{}, core.CheckpointError(ctx, err)
 	}
 	if owner.SessionID != sessionID || owner.WorkspaceID != workspaceID || scope.AllProfiles ||
 		(owner.ProfileID != scope.ProfileID && !toolspkg.SessionTargetAuthorized(ctx, sessionID)) {
@@ -79,7 +80,7 @@ func (n *daemonNativeTools) sessionCheckpoints(
 		Query: input.Query, Cursor: input.Cursor, Limit: input.Limit, Access: route.access,
 	})
 	if err != nil {
-		return toolspkg.ToolResult{}, core.CheckpointError(err)
+		return toolspkg.ToolResult{}, core.CheckpointError(ctx, err)
 	}
 	return structuredResult(core.SessionCheckpointsPayload(result, route.access), route.sessionID)
 }
@@ -107,7 +108,7 @@ func (n *daemonNativeTools) sessionRewindPreview(
 		FilesCursor: input.FilesCursor, Access: route.access,
 	})
 	if err != nil {
-		return toolspkg.ToolResult{}, core.CheckpointError(err)
+		return toolspkg.ToolResult{}, core.CheckpointError(ctx, err)
 	}
 	return structuredResult(core.SessionRewindPreviewPayload(result, route.access), result.TargetMessageID)
 }
@@ -141,10 +142,60 @@ func (n *daemonNativeTools) sessionRewind(
 	opts.Access = route.access
 	result, err := n.deps.Sessions.RewindConversation(ctx, route.sessionID, opts)
 	if err != nil {
-		return toolspkg.ToolResult{}, core.CheckpointError(err)
+		return toolspkg.ToolResult{}, core.CheckpointError(ctx, err)
 	}
 	return sessionRewindViews.result(req.View, contract.SessionConversationRewindResponse{
 		Session: core.SessionPayloadFromInfo(result.Session.Info()),
 		Rewind:  core.SessionRewindPayload(result, route.access),
 	})
+}
+
+func checkpointRecoveryOperatorError(id toolspkg.ToolID) error {
+	return nativeComputerToolError(id, "operator_only",
+		"Only the operator can acknowledge checkout recovery.", http.StatusForbidden, nil)
+}
+
+func checkNativeRecoveryAccess(ctx context.Context, scope toolspkg.Scope, id toolspkg.ToolID) error {
+	if !releaseToolOperator(ctx, scope) {
+		return checkpointRecoveryOperatorError(id)
+	}
+	if scope.AllProfiles {
+		return nativeScopeMismatchError(id, "profile")
+	}
+	return core.CheckRewindFileWrite(ctx)
+}
+
+func (n *daemonNativeTools) sessionCheckpointsRecover(
+	ctx context.Context, scope toolspkg.Scope, req toolspkg.CallRequest,
+) (toolspkg.ToolResult, error) {
+	if err := checkNativeRecoveryAccess(ctx, scope, req.ToolID); err != nil {
+		return toolspkg.ToolResult{}, err
+	}
+	var input struct {
+		Workspace string `json:"workspace,omitempty"`
+		contract.CheckoutRewindRecoverRequest
+	}
+	if err := decodeNativeInput(req, &input); err != nil {
+		return toolspkg.ToolResult{}, err
+	}
+	if !core.ValidCheckoutRecovery(input.CheckoutRewindRecoverRequest) {
+		return toolspkg.ToolResult{}, nativeInputError(req.ToolID, errors.New(
+			"supply an absolute checkout_root and the recovery_token. Set acknowledge to true",
+		))
+	}
+	workspaceID, err := n.nativeWorkspaceID(ctx, req.ToolID, input.Workspace, scope)
+	if err != nil {
+		return toolspkg.ToolResult{}, err
+	}
+	recoverer, ok := n.deps.Sessions.(core.CheckoutRewindRecoverer)
+	if !ok {
+		return toolspkg.ToolResult{}, nativeUnavailableError(req.ToolID, "Checkout recovery is unavailable.")
+	}
+	result, err := recoverer.RecoverCheckoutRewind(
+		ctx, workspaceID, scope.ProfileID, input.CheckoutRoot, input.RecoveryToken, input.Acknowledge,
+	)
+	if err != nil {
+		return toolspkg.ToolResult{}, core.CheckpointError(ctx, err)
+	}
+	return structuredResult(core.CheckoutRecoveryPayload(input.CheckoutRoot, result), "Checkout recovery")
 }

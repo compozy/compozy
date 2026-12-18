@@ -168,10 +168,22 @@ func (s *Store) UnpinRecoveryRef(ctx context.Context, root, ref, expected string
 	if !strings.HasPrefix(ref, "refs/compozy/recovery/") || !validOID(expected) {
 		return false, errors.New("invalid checkpoint recovery ref")
 	}
+	if err := ValidateRef(ctx, ref); err != nil {
+		return false, err
+	}
 	g := s.shadow(root)
 	oid, err := g.value(ctx, "rev-parse", "--verify", "--quiet", ref)
 	if exited(err, 1) {
-		return false, nil
+		// A malformed loose ref can fail rev-parse with the same exit code as a missing ref.
+		if _, statErr := os.Lstat(filepath.Join(g.gitDir, filepath.FromSlash(ref))); statErr == nil {
+			return false, errors.New("checkpoint recovery ref is unreadable")
+		} else if !errors.Is(statErr, os.ErrNotExist) {
+			return false, statErr
+		}
+		// Confirm absence under the ref lock, including packed refs.
+		verify := strings.NewReader("verify " + ref + "\x00\x00")
+		_, err := g.input(ctx, verify, "update-ref", "--no-deref", "-z", "--stdin")
+		return false, err
 	}
 	if err != nil {
 		return false, err

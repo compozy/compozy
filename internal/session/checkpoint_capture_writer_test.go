@@ -20,7 +20,16 @@ import (
 
 type controlledCheckpointWriter struct {
 	*sessiondb.SessionDB
-	save func(context.Context, store.SessionCheckpoint) error
+	lookupDeadline time.Time
+	save           func(context.Context, store.SessionCheckpoint) error
+}
+
+func (w *controlledCheckpointWriter) CheckpointForTurn(
+	ctx context.Context,
+	turn string,
+) (store.SessionCheckpoint, bool, error) {
+	w.lookupDeadline, _ = ctx.Deadline()
+	return w.SessionDB.CheckpointForTurn(ctx, turn)
 }
 
 func (w *controlledCheckpointWriter) SaveCheckpoint(ctx context.Context, cp store.SessionCheckpoint) error {
@@ -55,8 +64,10 @@ func TestCheckpointWriterDeadline(t *testing.T) {
 			entered, release, dispatched := make(chan struct{}), make(chan struct{}), make(chan struct{})
 			unblock := sync.OnceFunc(func() { close(release) })
 			defer unblock()
+			var saveDeadline time.Time
 			writer.save = func(ctx context.Context, cp store.SessionCheckpoint) error {
 				if cp.FileState == checkpointFileReady && cp.AfterRef == "" {
+					saveDeadline, _ = ctx.Deadline()
 					ctx = store.ContextWithMutationCommitGuard(ctx, func(context.Context) (func(), error) {
 						close(entered)
 						select {
@@ -84,6 +95,9 @@ func TestCheckpointWriterDeadline(t *testing.T) {
 			}()
 			select {
 			case <-entered:
+				if writer.lookupDeadline.IsZero() || !saveDeadline.Equal(writer.lookupDeadline) {
+					t.Fatalf("checkpoint deadlines: lookup=%v save=%v", writer.lookupDeadline, saveDeadline)
+				}
 			case <-time.After(5 * time.Second):
 				t.Fatal("checkpoint did not reach the writer")
 			}

@@ -213,8 +213,8 @@ func testSteerRewind(t *testing.T) {
 	if _, err := db.ArchiveEvents(
 		ctx,
 		store.EventArchiveRequest{FromSequence: steer.Sequence, ToSequence: result.Sequence},
-	); err == nil {
-		t.Fatal("ordinary archive split a tool entry")
+	); err == nil || !strings.Contains(err.Error(), "archive range cuts an incomplete transcript entry") {
+		t.Fatalf("ordinary archive at a crossing tool entry = %v", err)
 	}
 	if _, err := db.RewindConversation(ctx, rewindRequest(t, db, "steer")); err != nil {
 		t.Fatal(err)
@@ -246,6 +246,34 @@ func testSteerRewind(t *testing.T) {
 	archived, err := reopened.Query(ctx, EventQuery{Archive: store.EventArchiveArchived})
 	if err != nil || len(archived) != 2 || !strings.Contains(archived[1].Content, "discarded-output") {
 		t.Fatalf("archived output = %+v, %v", archived, err)
+	}
+}
+
+func testRetainedToolOwner(t *testing.T) {
+	t.Parallel()
+	db := openTestSessionDB(t, "sess-reused-tool")
+	recordRewindPrompt(t, db, "a", "first", "first")
+	call := func(turn, key string) store.SessionEvent {
+		t.Helper()
+		return recordRewindEvent(t, db, acp.AgentEvent{
+			Type: acp.EventTypeToolCall, TurnID: turn, ToolCallID: key, Title: "Bash",
+		})
+	}
+	call("a", "reused")
+	call("a", "late")
+	recordRewindPrompt(t, db, "b", "second", "second")
+	newOwner := call("b", "reused")
+	recordRewindPrompt(t, db, "c", "cut", "cut")
+	recordRewindEvent(t, db, acp.AgentEvent{
+		Type: acp.EventTypeToolResult, TurnID: "a", ToolCallID: "late",
+		Raw: json.RawMessage(`{"status":"completed"}`),
+	})
+	if _, err := db.RewindConversation(t.Context(), rewindRequest(t, db, "cut")); err != nil {
+		t.Fatal(err)
+	}
+	route, found, err := (projectionSQLResolver{db: db.readDB}).ToolEntryIdentity(t.Context(), "reused")
+	if err != nil || !found || route.StartSequence != newOwner.Sequence {
+		t.Fatalf("retained tool owner = %+v, found=%t, err=%v", route, found, err)
 	}
 }
 
@@ -281,6 +309,19 @@ func testCheckpointSearch(t *testing.T) {
 	current, err := db.ListCheckpoints(ctx, "páth_100%", 0, 2)
 	if err != nil || len(current) != 1 || current[0].MessageID != "message-1" {
 		t.Fatalf("remaining = %+v, %v", current, err)
+	}
+	reader, err := OpenSessionDBReadOnly(ctx, db.owner, db.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := reader.Close(testutil.Context(t)); err != nil {
+			t.Error(err)
+		}
+	})
+	matches, err := reader.ListCheckpoints(ctx, "PáTh_100%", 0, 2)
+	if err != nil || len(matches) != 1 || matches[0].MessageID != "message-1" {
+		t.Fatalf("read-only Unicode search = %+v, %v", matches, err)
 	}
 }
 
@@ -328,8 +369,10 @@ func testCheckpointLifecycle(t *testing.T) {
 	third := saveTestCheckpoint(t, db, "three", at.Add(2*time.Hour))
 	recordRewindPrompt(t, db, third.TurnID, "steer", "steer")
 	current, found, err := repo.CheckpointForTurn(ctx, third.TurnID)
-	if err != nil || !found || current.MessageID != third.MessageID || current.BaselineIgnoreRulesJSON != third.BaselineIgnoreRulesJSON ||
-		current.SkippedPathsJSON != third.SkippedPathsJSON || current.ChangedFilesJSON != third.ChangedFilesJSON ||
+	if err != nil || !found || current.MessageID != third.MessageID ||
+		current.BaselineIgnoreRulesJSON != third.BaselineIgnoreRulesJSON ||
+		current.SkippedPathsJSON != third.SkippedPathsJSON ||
+		current.ChangedFilesJSON != third.ChangedFilesJSON ||
 		current.CreatedAt != third.CreatedAt ||
 		current.UpdatedAt != third.UpdatedAt ||
 		current.FilesChanged != 1 ||

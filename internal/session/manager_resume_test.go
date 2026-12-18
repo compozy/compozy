@@ -2372,33 +2372,28 @@ func TestResumeReplayFallback(t *testing.T) {
 		}
 		stopCallsBeforeResume := h.driver.stopCalls
 
+		var loadRejected atomic.Bool
 		h.driver.startHook = func(opts acp.StartOpts, sequence int) (*fakeProcess, error) {
 			if opts.ResumeSessionID != "" {
+				loadRejected.Store(true)
 				return nil, fmt.Errorf("%w: unsupported", acp.ErrAgentDoesNotSupportSession)
 			}
 			return newFakeProcess(opts.AgentName, opts.Command, opts.Cwd, fmt.Sprintf("acp-new-%d", sequence)), nil
 		}
-		openCalls := 0
 		var fallbackRecorder *markerFailingRecorder
-		h.manager = newManagerWithHarness(t, h, WithStore(func(
-			ctx context.Context,
-			owner store.SessionDBOwner,
-			path string,
-		) (EventRecorder, error) {
-			openCalls++
-			recorder, err := sessiondb.OpenSessionDB(ctx, owner, path)
-			if err != nil {
-				return nil, err
+		h.manager = newManagerWithHarness(t, h)
+		open := h.manager.openStore
+		h.manager.openStore = func(ctx context.Context, owner store.SessionDBOwner, path string) (EventRecorder, error) {
+			recorder, err := open(ctx, owner, path)
+			if err != nil || !loadRejected.Load() {
+				return recorder, err
 			}
-			if openCalls == 2 {
-				fallbackRecorder = &markerFailingRecorder{
-					EventRecorder: recorder,
-					failErr:       errors.New("marker write failed"),
-				}
-				return fallbackRecorder, nil
+			fallbackRecorder = &markerFailingRecorder{
+				EventRecorder: recorder,
+				failErr:       errors.New("marker write failed"),
 			}
-			return recorder, nil
-		}))
+			return fallbackRecorder, nil
+		}
 
 		if _, err := h.manager.Resume(testutil.Context(t), session.ID); err == nil ||
 			!strings.Contains(err.Error(), "marker write failed") {

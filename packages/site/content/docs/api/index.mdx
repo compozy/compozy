@@ -73,6 +73,12 @@ With current coordinates, an archived or missing target returns `404 rewind_targ
 A non-user or incomplete target returns `400 rewind_target_invalid`. See
 [session checkpoints](/docs/sessions/checkpoints) for file safety, retries and operator recovery.
 
+For `409 rewind_recovery_incomplete`, inspect the checkout and the pinned snapshot.
+Use `recovery_checkout_root` and `recovery_token` from the preview or refusal details.
+An operator can send `checkout_root`, `recovery_token` and `acknowledge: true` to
+`POST /api/workspaces/{workspace_id}/checkpoints/recover`. Inspect `acknowledged_recovery_ids` and `pending_cleanup_refs`.
+If the record set changed, `409 rewind_plan_changed` requires another inspection.
+
 ### Working with session labels
 
 Read `GET /api/session-labels` for the selected profile and send one edit with

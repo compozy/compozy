@@ -3,6 +3,10 @@ package spec
 import "github.com/compozy/compozy/internal/api/contract"
 
 func sessionCheckpointOperations() []OperationSpec {
+	profileOrRequestError := responseBodiesOf(
+		responseBodyOf[contract.ErrorPayload](),
+		responseBodyOf[contract.ProfileErrorPayload](),
+	)
 	return []OperationSpec{
 		{
 			Method:      httpMethodGet,
@@ -21,10 +25,10 @@ func sessionCheckpointOperations() []OperationSpec {
 			),
 			Responses: []ResponseSpec{
 				{Status: 200, Description: "OK", Body: contract.SessionCheckpointsResponse{}},
-				{Status: 400, Description: "Invalid checkpoint query", Body: contract.ErrorPayload{}},
+				{Status: 400, Description: "Invalid checkpoint query", Bodies: profileOrRequestError},
 				{Status: 403, Description: "The device lacks a required scope", Body: contract.ErrorPayload{}},
-				{Status: 404, Description: specSessionNotFoundDescription, Body: contract.ErrorPayload{}},
-				{Status: 409, Description: "The checkpoint cursor expired", Body: contract.ErrorPayload{}},
+				{Status: 404, Description: specSessionNotFoundDescription, Bodies: profileOrRequestError},
+				{Status: 409, Description: "The checkpoint cursor expired", Bodies: profileOrRequestError},
 				{Status: 500, Description: specInternalServerErrorDescription, Body: contract.ErrorPayload{}},
 			},
 		},
@@ -33,7 +37,7 @@ func sessionCheckpointOperations() []OperationSpec {
 			Path:        "/api/workspaces/{workspace_id}/sessions/{session_id}/rewind/preview",
 			AppAccess:   AppAccessAllowed,
 			OperationID: "previewSessionRewind",
-			Summary:     "Preview discarded messages and the file restore plan with files:read",
+			Summary:     "Preview discarded messages. Only the file plan and recovery details require files:read.",
 			Tags:        []string{specSessionsKey},
 			Transports:  []Transport{TransportHTTP, TransportUDS},
 			Parameters: withProfileSelector(
@@ -43,13 +47,13 @@ func sessionCheckpointOperations() []OperationSpec {
 			RequestBody: contract.SessionRewindPreviewRequest{},
 			Responses: []ResponseSpec{
 				{Status: 200, Description: "OK", Body: contract.SessionRewindPreviewResponse{}},
-				{Status: 400, Description: "Invalid rewind target or file page", Body: contract.ErrorPayload{}},
+				{Status: 400, Description: "Invalid rewind target or file page", Bodies: profileOrRequestError},
 				{Status: 403, Description: "The device lacks a required scope", Body: contract.ErrorPayload{}},
-				{Status: 404, Description: "Session or message not found", Body: contract.ErrorPayload{}},
+				{Status: 404, Description: "Session or message not found", Bodies: profileOrRequestError},
 				{
 					Status:      409,
 					Description: "The session is ineligible or the plan changed",
-					Body:        contract.ErrorPayload{},
+					Bodies:      profileOrRequestError,
 				},
 				{Status: 500, Description: specInternalServerErrorDescription, Body: contract.ErrorPayload{}},
 			},
@@ -59,24 +63,28 @@ func sessionCheckpointOperations() []OperationSpec {
 			Path:        "/api/workspaces/{workspace_id}/checkpoints/recover",
 			AppAccess:   AppAccessDenied,
 			OperationID: "recoverCheckoutRewind",
-			Summary:     "Acknowledge an incomplete restore after inspection and release its recovery refs",
+			Summary:     "Acknowledge inspected records with the recovery token and report refs pending cleanup",
 			Tags:        []string{specSessionsKey},
 			Transports:  []Transport{TransportHTTP, TransportUDS},
 			Parameters:  withProfileSelector(pathParam("workspace_id", "Workspace id")),
 			RequestBody: contract.CheckoutRewindRecoverRequest{},
 			Responses: []ResponseSpec{
 				{Status: 200, Description: "OK", Body: contract.CheckoutRewindRecoverResponse{}},
-				{Status: 400, Description: "Invalid checkout or acknowledgment", Body: contract.ErrorPayload{}},
+				{
+					Status:      400,
+					Description: "Invalid checkout, recovery token or acknowledgment",
+					Bodies:      profileOrRequestError,
+				},
 				{
 					Status:      403,
 					Description: "Only an operator with files:write can acknowledge recovery",
 					Body:        contract.ErrorPayload{},
 				},
-				{Status: 404, Description: "Workspace or recovery record not found", Body: contract.ErrorPayload{}},
+				{Status: 404, Description: "Workspace or recovery record not found", Bodies: profileOrRequestError},
 				{
 					Status:      409,
-					Description: "The checkout cannot release its recovery refs",
-					Body:        contract.ErrorPayload{},
+					Description: "The recovery records changed or recovery remains incomplete",
+					Bodies:      profileOrRequestError,
 				},
 				{Status: 500, Description: specInternalServerErrorDescription, Body: contract.ErrorPayload{}},
 			},

@@ -52,6 +52,7 @@ func (m *Manager) commitStagedSessionDelete(ctx context.Context, entry *stagedSe
 		}
 	}
 
+	commitErr = errors.Join(commitErr, m.protectPendingCheckout(ctx, entry.owner.SessionID))
 	m.publishCommittedSessionDelete(ctx, entry)
 	attachmentErr := m.commitStagedAttachmentDelete(ctx, entry.attachments)
 	commitErr = errors.Join(commitErr, attachmentErr)

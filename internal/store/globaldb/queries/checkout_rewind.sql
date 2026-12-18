@@ -1,15 +1,22 @@
 -- name: SaveCheckoutRecovery :execrows
 INSERT INTO checkout_rewind_recovery (
     idempotency_key, session_id, workspace_id, profile, request_hash, checkout_root,
+    checkout_identity, source_message_id, created_directories_json,
     baseline_tree_oid, pre_restore_tree_oid, safety_ref, planned_paths_json,
     applied_paths_json, pending_path, phase, last_error, release_pending, created_at, updated_at
 ) VALUES (
     sqlc.arg(idempotency_key), sqlc.arg(session_id), sqlc.arg(workspace_id), sqlc.arg(profile),
-    sqlc.arg(request_hash), sqlc.arg(checkout_root), sqlc.arg(baseline_tree_oid), sqlc.arg(pre_restore_tree_oid),
+    sqlc.arg(request_hash), sqlc.arg(checkout_root),
+    sqlc.arg(checkout_identity), sqlc.arg(source_message_id), sqlc.arg(created_directories_json),
+    sqlc.arg(baseline_tree_oid), sqlc.arg(pre_restore_tree_oid),
     sqlc.arg(safety_ref), sqlc.arg(planned_paths_json), sqlc.arg(applied_paths_json), sqlc.arg(pending_path),
     sqlc.arg(phase), sqlc.arg(last_error), sqlc.arg(release_pending), sqlc.arg(created_at), sqlc.arg(updated_at)
 )
 ON CONFLICT(idempotency_key) DO UPDATE SET
+    checkout_identity = excluded.checkout_identity,
+    source_message_id = excluded.source_message_id,
+    created_directories_json = excluded.created_directories_json,
+    created_at = excluded.created_at,
     pre_restore_tree_oid = excluded.pre_restore_tree_oid,
     planned_paths_json = excluded.planned_paths_json,
     applied_paths_json = excluded.applied_paths_json,
@@ -27,6 +34,9 @@ WHERE checkout_rewind_recovery.session_id = excluded.session_id
   AND checkout_rewind_recovery.safety_ref = excluded.safety_ref
   AND (checkout_rewind_recovery.phase = 'rolled_back' AND excluded.phase = 'prepared'
        OR (checkout_rewind_recovery.pre_restore_tree_oid = excluded.pre_restore_tree_oid
+           AND checkout_rewind_recovery.checkout_identity = excluded.checkout_identity
+           AND checkout_rewind_recovery.source_message_id = excluded.source_message_id
+           AND checkout_rewind_recovery.created_at = excluded.created_at
            AND checkout_rewind_recovery.planned_paths_json = excluded.planned_paths_json
            AND (checkout_rewind_recovery.phase NOT IN ('committed', 'rolled_back')
                 OR checkout_rewind_recovery.phase = excluded.phase)));

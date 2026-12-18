@@ -6005,11 +6005,15 @@
           },
           "checkout_root": {
             "type": "string"
+          },
+          "recovery_token": {
+            "type": "string"
           }
         },
         "required": [
           "acknowledge",
-          "checkout_root"
+          "checkout_root",
+          "recovery_token"
         ],
         "type": "object"
       },
@@ -6017,6 +6021,12 @@
         "properties": {
           "acknowledged_records": {
             "type": "integer"
+          },
+          "acknowledged_recovery_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           },
           "checkout_root": {
             "type": "string"
@@ -38726,6 +38736,9 @@
             "type": "integer"
           },
           "recovery_checkout_root": {
+            "type": "string"
+          },
+          "recovery_token": {
             "type": "string"
           },
           "restore_plan_digest": {
@@ -102052,11 +102065,18 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorPayload"
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorPayload"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProfileErrorPayload"
+                    }
+                  ]
                 }
               }
             },
-            "description": "Invalid checkout or acknowledgment"
+            "description": "Invalid checkout, recovery token or acknowledgment"
           },
           "403": {
             "content": {
@@ -102072,7 +102092,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorPayload"
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorPayload"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProfileErrorPayload"
+                    }
+                  ]
                 }
               }
             },
@@ -102082,11 +102109,18 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorPayload"
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorPayload"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProfileErrorPayload"
+                    }
+                  ]
                 }
               }
             },
-            "description": "The checkout cannot release its recovery refs"
+            "description": "The recovery records changed or recovery remains incomplete"
           },
           "500": {
             "content": {
@@ -102099,7 +102133,7 @@
             "description": "Internal server error"
           }
         },
-        "summary": "Acknowledge an incomplete restore after inspection and release its recovery refs",
+        "summary": "Acknowledge inspected records with the recovery token and report refs pending cleanup",
         "tags": [
           "sessions"
         ],
@@ -111856,7 +111890,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorPayload"
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorPayload"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProfileErrorPayload"
+                    }
+                  ]
                 }
               }
             },
@@ -111876,7 +111917,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorPayload"
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorPayload"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProfileErrorPayload"
+                    }
+                  ]
                 }
               }
             },
@@ -111886,7 +111934,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorPayload"
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorPayload"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProfileErrorPayload"
+                    }
+                  ]
                 }
               }
             },
@@ -118992,7 +119047,7 @@
             "description": "Admission unavailable or rewind outcome unknown. Retry the identical request with the same key."
           }
         },
-        "summary": "Rewind a conversation and optionally restore files with files:write",
+        "summary": "Rewind a conversation. File restore requires the preview digest and files:write.",
         "tags": [
           "sessions"
         ],
@@ -119060,7 +119115,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorPayload"
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorPayload"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProfileErrorPayload"
+                    }
+                  ]
                 }
               }
             },
@@ -119080,7 +119142,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorPayload"
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorPayload"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProfileErrorPayload"
+                    }
+                  ]
                 }
               }
             },
@@ -119090,7 +119159,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorPayload"
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorPayload"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProfileErrorPayload"
+                    }
+                  ]
                 }
               }
             },
@@ -119107,7 +119183,7 @@
             "description": "Internal server error"
           }
         },
-        "summary": "Preview discarded messages and the file restore plan with files:read",
+        "summary": "Preview discarded messages. Only the file plan and recovery details require files:read.",
         "tags": [
           "sessions"
         ],

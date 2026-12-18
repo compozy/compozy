@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"database/sql/driver"
 	"errors"
 	"fmt"
 	"os"
@@ -133,6 +134,15 @@ func openSQLiteDatabaseOnce(
 	return db, nil
 }
 
+// NewSQLiteConnector uses the registered driver so every pooled connection
+// has the same Unicode search function, including guarded session readers.
+func NewSQLiteConnector(dsn string) (driver.Connector, error) {
+	if err := sqliteUnicodeSearchRegistrationErr; err != nil {
+		return nil, fmt.Errorf("store: register SQLite Unicode search: %w", err)
+	}
+	return sqlite.NewConnector(dsn)
+}
+
 func openSQLiteHandle(ctx context.Context, path string, dsn string) (*sql.DB, error) {
 	return openSQLiteHandleWithStmtCache(ctx, path, dsn, 0)
 }
@@ -143,10 +153,7 @@ func openSQLiteHandleWithStmtCache(
 	dsn string,
 	stmtCacheLimit int,
 ) (*sql.DB, error) {
-	if err := sqliteUnicodeSearchRegistrationErr; err != nil {
-		return nil, fmt.Errorf("store: register SQLite Unicode search: %w", err)
-	}
-	connector, err := sqlite.NewConnector(dsn)
+	connector, err := NewSQLiteConnector(dsn)
 	if err != nil {
 		return nil, fmt.Errorf("store: open sqlite database %q: %w", path, err)
 	}

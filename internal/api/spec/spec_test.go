@@ -652,6 +652,35 @@ func TestDocumentTracksRequiredFieldsAndEnums(t *testing.T) {
 			},
 		},
 		{
+			name: "Should describe checkpoint profile errors and recovery evidence",
+			check: func(t *testing.T, doc *openapi3.T) {
+				t.Helper()
+				const workspace = "/api/workspaces/{workspace_id}"
+				const sessionPath = workspace + "/sessions/{session_id}"
+				list := operationFor(t, doc, sessionPath+"/checkpoints", http.MethodGet)
+				preview := operationFor(t, doc, sessionPath+"/rewind/preview", http.MethodPost)
+				recoverOp := operationFor(t, doc, workspace+"/checkpoints/recover", http.MethodPost)
+				for _, op := range []*openapi3.Operation{list, preview, recoverOp} {
+					for _, status := range []int{http.StatusBadRequest, http.StatusNotFound, http.StatusConflict} {
+						variants := jsonResponseSchema(t, op, status).OneOf
+						if len(variants) != 2 || variants[0].Ref != "#/components/schemas/ErrorPayload" ||
+							variants[1].Ref != "#/components/schemas/ProfileErrorPayload" {
+							t.Fatalf("%s HTTP %d error variants = %v", op.OperationID, status, variants)
+						}
+					}
+				}
+				plan := jsonResponseSchema(t, preview, http.StatusOK)
+				assertNotRequired(t, plan, "recovery_token")
+				assertSchemaIncludesType(t, propertySchema(t, plan, "recovery_token"), "string")
+				assertRequired(t, jsonRequestSchema(t, recoverOp), "checkout_root", "acknowledge", "recovery_token")
+				receipt := jsonResponseSchema(t, recoverOp, http.StatusOK)
+				assertNotRequired(t, receipt, "acknowledged_recovery_ids")
+				ids := propertySchema(t, receipt, "acknowledged_recovery_ids")
+				assertSchemaIncludesType(t, ids, "array")
+				assertSchemaIncludesType(t, ids.Items.Value, "string")
+			},
+		},
+		{
 			name: "ShouldDescribeBoundedLoopCatalogContract",
 			check: func(t *testing.T, doc *openapi3.T) {
 				t.Helper()
@@ -2926,6 +2955,7 @@ func TestDocumentPreservesSchemaSemantics(t *testing.T) {
 		addSessionCatalogListFacetParameters(t, baseline, current)
 		addSessionQuestionnaireFields(t, baseline, newComponents)
 		addSessionLabelFields(t, baseline, newComponents)
+		addSessionRewindFields(t, baseline)
 		compareDocumentSchemas(t, baseline["paths"], current["paths"], "#/paths", oldComponents, newComponents)
 		for name, oldSchema := range oldComponents {
 			compareSchemaContract(

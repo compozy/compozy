@@ -408,13 +408,13 @@ Set `[session.checkpoints]` in the user `config.toml` only. Workspace overrides 
 All five keys apply live. Use `compozy config get|set|unset` or the corresponding `compozy__config_*`
 tools. After a write, read the same key with `compozy__config_get` and confirm the active value.
 
-| Key | Default | Effect and bounds |
-| --- | --- | --- |
-| `enabled` | `true` | Enables shadow Git snapshots. Conversation checkpoints remain available when disabled. |
-| `capture_timeout` | `"5s"` | Allows `500ms` to `30s` for the checkout lock and baseline capture together. |
-| `max_untracked_file_bytes` | `2097152` | Skips larger untracked files. Accepts 64 KiB to 64 MiB in bytes. |
-| `max_checkpoints_per_session` | `100` | Retains 10 to 1000 file checkpoints per session. |
-| `retention` | `"336h"` | Allows `1h` to `2160h` before unpinned snapshots expire. |
+| Key                           | Default   | Effect and bounds                                                                      |
+| ----------------------------- | --------- | -------------------------------------------------------------------------------------- |
+| `enabled`                     | `true`    | Enables shadow Git snapshots. Conversation checkpoints remain available when disabled. |
+| `capture_timeout`             | `"5s"`    | Allows `500ms` to `30s` for the checkout lock and baseline capture together.           |
+| `max_untracked_file_bytes`    | `2097152` | Skips larger untracked files. Accepts 64 KiB to 64 MiB in bytes.                       |
+| `max_checkpoints_per_session` | `100`     | Retains 10 to 1000 file checkpoints per session.                                       |
+| `retention`                   | `"336h"`  | Allows `1h` to `2160h` before unpinned snapshots expire.                               |
 
 A timeout permits prompt dispatch and records `file_state: "failed"` with `capture_timeout`.
 A pruned snapshot leaves the user message available for conversation rewind. The daemon keeps

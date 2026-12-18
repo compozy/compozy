@@ -1025,6 +1025,16 @@ cancel and `66` for nothing in flight.
 
 If a CompozyOS-native session tool is visible, prefer the tool because it is policy-aware and easier for the daemon to audit. Use the CLI when the tool is denied, absent, or explicitly requested.
 
+### Confirm checkout recovery
+
+Only an operator can acknowledge recovery. Inspect the original checkout and its safety refs first.
+Use `recovery_checkout_root` and `recovery_token` from the same preview or refusal.
+
+    compozy session checkpoints recover --workspace <workspace> --checkout-root <path> --recovery-token <token> --acknowledge
+
+If the records change, the daemon returns `409 rewind_plan_changed`. Inspect the records again before you use the updated token.
+Check `acknowledged_recovery_ids` in the receipt. The daemon retries cleanup for `pending_cleanup_refs`.
+
 ## Background Roles
 
 CompozyOS routes daemon-owned background responsibilities through `[roles]`, currently `auto_title`

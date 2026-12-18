@@ -314,7 +314,9 @@ func TestConversationRewindRequestIdentity(t *testing.T) {
 			func(o *ConversationRewindOptions) { o.RestoreFiles = true },
 			func(o *ConversationRewindOptions) { o.StopIfRunning = true },
 			func(o *ConversationRewindOptions) { o.ExpectedRestorePlanDigest = "sha256:abc" },
+			func(o *ConversationRewindOptions) { o.ExpectedRestorePlanDigest = "sha256:def" },
 			func(o *ConversationRewindOptions) { o.ExpectedTurnID = "T" },
+			func(o *ConversationRewindOptions) { o.ExpectedTurnID = "U" },
 		} {
 			opts := base
 			set(&opts)

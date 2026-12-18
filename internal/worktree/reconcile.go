@@ -70,7 +70,15 @@ func (s *Service) RecoverCreations(ctx context.Context) error {
 func (s *Service) recoverRemoval(ctx context.Context, item Worktree) error {
 	releaseCheckout, err := s.enterCheckout(ctx, item.Path)
 	if err != nil {
-		return err
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return errors.Join(err, ctxErr)
+		}
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			return err
+		}
+		s.logger.ErrorContext(ctx, "cannot reserve the checkout for interrupted worktree removal",
+			"worktree_id", item.ID, logErrorKey, diagnostics.RedactAndBound(err.Error(), 2048))
+		return nil
 	}
 	defer releaseCheckout()
 	refusalResult, err := s.removeFenced(ctx, item, removalMode{

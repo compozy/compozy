@@ -6,23 +6,26 @@ import (
 )
 
 type CheckoutRecovery struct {
-	IdempotencyKey    string
-	RequestHash       string
-	SessionID         string
-	WorkspaceID       string
-	Profile           string
-	CheckoutRoot      string
-	BaselineTreeOID   string
-	PreRestoreTreeOID string
-	SafetyRef         string
-	PlannedPathsJSON  string
-	AppliedPathsJSON  string
-	PendingPath       string
-	Phase             string
-	LastError         string
-	ReleasePending    bool
-	CreatedAt         time.Time
-	UpdatedAt         time.Time
+	IdempotencyKey         string
+	RequestHash            string
+	SessionID              string
+	WorkspaceID            string
+	Profile                string
+	CheckoutRoot           string
+	CheckoutIdentity       string
+	SourceMessageID        string
+	CreatedDirectoriesJSON string
+	BaselineTreeOID        string
+	PreRestoreTreeOID      string
+	SafetyRef              string
+	PlannedPathsJSON       string
+	AppliedPathsJSON       string
+	PendingPath            string
+	Phase                  string
+	LastError              string
+	ReleasePending         bool
+	CreatedAt              time.Time
+	UpdatedAt              time.Time
 }
 
 type CheckoutRecoveryRepository interface {

@@ -8,6 +8,7 @@ import (
 )
 
 var _ core.SessionCheckpointReader = (*StubSessionManager)(nil)
+var _ core.CheckoutRewindRecoverer = (*StubSessionManager)(nil)
 
 func (s *StubSessionManager) ListCheckpoints(
 	ctx context.Context, id string, opts session.ListCheckpointsOptions,
@@ -28,10 +29,10 @@ func (s *StubSessionManager) PreviewRewind(
 }
 
 func (s *StubSessionManager) RecoverCheckoutRewind(
-	ctx context.Context, workspaceID, profileID, root string, acknowledge bool,
+	ctx context.Context, workspaceID, profileID, root, token string, acknowledge bool,
 ) (session.CheckoutRecoveryResult, error) {
 	if s.RecoverCheckoutRewindFn == nil {
 		return session.CheckoutRecoveryResult{}, session.ErrSessionNotFound
 	}
-	return s.RecoverCheckoutRewindFn(ctx, workspaceID, profileID, root, acknowledge)
+	return s.RecoverCheckoutRewindFn(ctx, workspaceID, profileID, root, token, acknowledge)
 }

@@ -62,6 +62,7 @@ type SessionRewindPreviewRequest struct {
 
 // SessionRewindPreviewResponse is a daemon API value.
 type SessionRewindPreviewResponse struct {
+	RecoveryToken               string                      `json:"recovery_token,omitempty"`
 	RecoveryCheckoutRoot        string                      `json:"recovery_checkout_root,omitempty"`
 	TargetMessageID             string                      `json:"target_message_id"`
 	TargetPromptPreview         string                      `json:"target_prompt_preview"`
@@ -440,11 +441,3 @@ type SettingsApplyResponse struct {
 
 // SettingsApplyTargetName is a daemon API value.
 type SettingsApplyTargetName string
-
-// SettingsAttentionPayload is a daemon API value.
-type SettingsAttentionPayload struct {
-	Toasts          bool     `json:"toasts"`
-	Sound           bool     `json:"sound"`
-	System          bool     `json:"system"`
-	MutedWorkspaces []string `json:"muted_workspaces"`
-}

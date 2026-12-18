@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/compozy/compozy/internal/acp"
@@ -24,13 +25,19 @@ func TestManagerRewindAcrossArchivedSpans(t *testing.T) {
 		s := createSession(t, h)
 		stopCheckpointHarness(t, h, s.ID)
 		checkpointPrompts(t, h, s.ID, "surviving request", "discard two", "discard three", "discard four")
+		latest := checkpointPage(t, h.manager, s.ID, 4).Checkpoints[0]
+		first := checkpointPreviewFor(t, h.manager, s.ID, latest.MessageID)
+		if _, err := h.manager.RewindConversation(t.Context(), s.ID, checkpointRequest(first, "first")); err != nil {
+			t.Fatal(err)
+		}
+		checkpointPrompts(t, h, s.ID, "discard after gap")
 		cp := checkpointPage(t, h.manager, s.ID, 4).Checkpoints[2]
 		p := checkpointPreviewFor(t, h.manager, s.ID, cp.MessageID)
 		if _, err := h.manager.RewindConversation(t.Context(), s.ID, checkpointRequest(p, "second")); err != nil {
 			t.Fatal(err)
 		}
 		checkpointPrompts(t, h, s.ID, "replacement")
-		got := h.driver.promptCalls[4].Message
+		got := h.driver.promptCalls[len(h.driver.promptCalls)-1].Message
 		if !strings.Contains(got, "surviving request") || strings.Contains(got, "discard ") {
 			t.Fatalf("provider replay = %q", got)
 		}
@@ -230,8 +237,65 @@ func (r expiredRewindBarrier) RewindBarrier(context.Context) error {
 	return context.DeadlineExceeded
 }
 
+type interruptedRewindFinalization struct {
+	*sessiondb.SessionDB
+	attempts *atomic.Int32
+	failure  error
+}
+
+func (r *interruptedRewindFinalization) FinalizeRewind(
+	ctx context.Context,
+	key string,
+	generation, sequence int64,
+) error {
+	if r.attempts.Add(1) == 1 {
+		return r.failure
+	}
+	return r.SessionDB.FinalizeRewind(ctx, key, generation, sequence)
+}
+
 func TestManagerCheckpointCommitRecovery(t *testing.T) {
 	t.Parallel()
+	t.Run("Should finalize the pending receipt when Resume reuses an active session", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		h := newHarness(t)
+		s := createSession(t, h)
+		stopCheckpointHarness(t, h, s.ID)
+		checkpointPrompts(t, h, s.ID, "target")
+		cp := checkpointPage(t, h.manager, s.ID, 1).Checkpoints[0]
+		req := checkpointRequest(checkpointPreviewFor(t, h.manager, s.ID, cp.MessageID), "retry-finalization")
+		open := h.manager.openStore
+		var attempts atomic.Int32
+		failure := errors.New("cannot finalize rewind")
+		h.manager.openStore = func(ctx context.Context, owner store.SessionDBOwner, path string) (EventRecorder, error) {
+			recorder, err := open(ctx, owner, path)
+			if db, ok := recorder.(*sessiondb.SessionDB); ok && err == nil {
+				return &interruptedRewindFinalization{db, &attempts, failure}, nil
+			}
+			return recorder, err
+		}
+		if _, err := h.manager.RewindConversation(ctx, s.ID, req); !errors.Is(err, failure) {
+			t.Fatalf("initial receipt error = %v", err)
+		}
+		live, ok := h.manager.Get(s.ID)
+		if !ok || live.Info().State != StateActive {
+			t.Fatal("replacement session was not active")
+		}
+		calls := len(h.driver.startCalls)
+		resumed, err := h.manager.Resume(ctx, s.ID)
+		if err != nil || resumed != live || attempts.Load() != 2 || len(h.driver.startCalls) != calls {
+			t.Fatalf(
+				"resume = %v, finalization attempts = %d, starts = %d",
+				err,
+				attempts.Load(),
+				len(h.driver.startCalls),
+			)
+		}
+		if _, pending, err := h.manager.pendingRewind(ctx, s.ID); err != nil || pending {
+			t.Fatalf("pending receipt after resume = %t, %v", pending, err)
+		}
+	})
 	t.Run("Should retain the exact retry after an unknown commit outcome", func(t *testing.T) {
 		t.Parallel()
 		h, s, root := newCheckpointHarness(t)

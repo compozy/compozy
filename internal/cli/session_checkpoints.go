@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/api/contract"
+	shellquote "github.com/kballard/go-shellquote"
 	"github.com/spf13/cobra"
 )
 
@@ -91,6 +92,17 @@ func checkpointClient(deps commandDeps) (sessionCheckpointClient, error) {
 	return checkpoints, nil
 }
 
+func validateCheckpointOutput(cmd *cobra.Command) error {
+	mode, err := resolveOutputFormat(cmd)
+	if err != nil {
+		return err
+	}
+	if mode == OutputJSONL {
+		return withCommandExitCode(65, errors.New("cli: use human, json or toon output for checkpoints and rewind"))
+	}
+	return nil
+}
+
 func newSessionCheckpointsCommand(deps commandDeps) *cobra.Command {
 	var query, cursor string
 	var limit int
@@ -98,10 +110,13 @@ func newSessionCheckpointsCommand(deps commandDeps) *cobra.Command {
 		Use:   "checkpoints <session-id>",
 		Short: "List user messages that can serve as rewind targets",
 		Args:  exactOneNonBlankArg(),
-		RunE: func(cmd *cobra.Command, args []string) error {
+		PreRunE: func(cmd *cobra.Command, _ []string) error {
 			if limit < 1 || limit > 200 {
 				return withCommandExitCode(65, errors.New("cli: --limit must be between 1 and 200"))
 			}
+			return validateCheckpointOutput(cmd)
+		},
+		RunE: func(cmd *cobra.Command, args []string) error {
 			client, err := checkpointClient(deps)
 			if err != nil {
 				return err
@@ -127,13 +142,19 @@ func newCheckpointRecoverCommand(deps commandDeps) *cobra.Command {
 		Use:   "recover",
 		Short: "Release the restore block after you inspect the checkout and the safety ref",
 		Args:  cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, _ []string) error {
-			if strings.TrimSpace(workspace) == "" || !filepath.IsAbs(req.CheckoutRoot) || !req.Acknowledge {
+		PreRunE: func(cmd *cobra.Command, _ []string) error {
+			if strings.TrimSpace(workspace) == "" || !filepath.IsAbs(req.CheckoutRoot) ||
+				!req.Acknowledge || strings.TrimSpace(req.RecoveryToken) == "" {
 				return withCommandExitCode(
 					65,
-					errors.New("cli: specify --workspace, an absolute --checkout-root and --acknowledge"),
+					errors.New(
+						"cli: specify --workspace, an absolute --checkout-root, --recovery-token and --acknowledge",
+					),
 				)
 			}
+			return validateCheckpointOutput(cmd)
+		},
+		RunE: func(cmd *cobra.Command, _ []string) error {
 			client, err := checkpointClient(deps)
 			if err != nil {
 				return err
@@ -148,6 +169,7 @@ func newCheckpointRecoverCommand(deps commandDeps) *cobra.Command {
 					[]keyValue{
 						{Label: "Checkout", Value: result.CheckoutRoot},
 						{Label: "Acknowledged records", Value: strconv.Itoa(result.AcknowledgedRecords)},
+						{Label: "Acknowledged recovery IDs", Value: strings.Join(result.AcknowledgedRecoveryIDs, ", ")},
 						{Label: "Released refs", Value: strconv.Itoa(result.UnpinnedRefs)},
 						{Label: "Refs pending cleanup", Value: strconv.Itoa(result.PendingCleanupRefs)},
 					},
@@ -160,6 +182,7 @@ func newCheckpointRecoverCommand(deps commandDeps) *cobra.Command {
 						"checkout_root",
 						"unpinned_refs",
 						"acknowledged_records",
+						"acknowledged_recovery_ids",
 						"pending_cleanup_refs",
 					},
 					[]string{
@@ -167,6 +190,7 @@ func newCheckpointRecoverCommand(deps commandDeps) *cobra.Command {
 						result.CheckoutRoot,
 						strconv.Itoa(result.UnpinnedRefs),
 						strconv.Itoa(result.AcknowledgedRecords),
+						strings.Join(result.AcknowledgedRecoveryIDs, ","),
 						strconv.Itoa(result.PendingCleanupRefs),
 					},
 				), nil
@@ -176,8 +200,28 @@ func newCheckpointRecoverCommand(deps commandDeps) *cobra.Command {
 	cmd.Flags().StringVar(&workspace, "workspace", "", "Workspace ID")
 	cmd.Flags().StringVar(&req.CheckoutRoot, "checkout-root", "", "Absolute path of the affected checkout")
 	cmd.Flags().
+		StringVar(&req.RecoveryToken, "recovery-token", "", "Recovery token from the inspected preview or error")
+	cmd.Flags().
 		BoolVar(&req.Acknowledge, "acknowledge", false, "Confirm that you inspected the checkout and the safety ref")
 	return cmd
+}
+
+func checkpointRecoveryHint(root, token string) string {
+	if root == "" || token == "" {
+		return ""
+	}
+	return "\nInspect the checkout and its safety refs. Use the same workspace and profile.\n" +
+		"compozy session checkpoints recover --workspace WORKSPACE_ID " +
+		shellquote.Join("--checkout-root", root, "--recovery-token", token, "--acknowledge")
+}
+
+func checkpointErrorHint(payload contract.ErrorPayload) string {
+	switch payload.Code {
+	case "rewind_recovery_incomplete", "rewind_plan_changed":
+		return checkpointRecoveryHint(payload.Details["recovery_checkout_root"], payload.Details["recovery_token"])
+	default:
+		return ""
+	}
 }
 
 func checkpointPrompt(text string, n int64) string {

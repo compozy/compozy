@@ -2,6 +2,8 @@ package session
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -76,8 +78,11 @@ func (m *Manager) markRecoveryIncomplete(ctx context.Context, row *store.Checkou
 func (m *Manager) compensateRewind(ctx context.Context, row *store.CheckoutRecovery) bool {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), defaultLifecycleTimeout)
 	defer cancel()
-	var paths []string
-	if row.PendingPath != "" || json.Unmarshal([]byte(row.AppliedPathsJSON), &paths) != nil {
+	identity, err := checkoutIdentity(row.CheckoutRoot)
+	var paths, directories []string
+	if err != nil || identity != row.CheckoutIdentity || row.PendingPath != "" ||
+		json.Unmarshal([]byte(row.AppliedPathsJSON), &paths) != nil ||
+		json.Unmarshal([]byte(row.CreatedDirectoriesJSON), &directories) != nil {
 		_ = m.markRecoveryIncomplete(ctx, row)
 		return false
 	}
@@ -94,7 +99,11 @@ func (m *Manager) compensateRewind(ctx context.Context, row *store.CheckoutRecov
 			return false
 		}
 	}
-	_, err := m.finishCheckoutRecovery(ctx, row, checkoutRecoveryRolledBack)
+	if err := sessioncheckpoint.RemoveCreatedDirectories(ctx, row.CheckoutRoot, directories); err != nil {
+		_ = m.markRecoveryIncomplete(ctx, row)
+		return false
+	}
+	_, err = m.finishCheckoutRecovery(ctx, row, checkoutRecoveryRolledBack)
 	return err == nil
 }
 
@@ -154,6 +163,10 @@ func (m *Manager) reconcileCheckoutLocked(ctx context.Context, row store.Checkou
 	}
 	row = current
 	_, committed, err := m.confirmRewindCommit(ctx, row)
+	if errors.Is(err, ErrSessionNotFound) {
+		// A committed deletion no longer has a receipt to prove the outcome.
+		return m.markRecoveryIncomplete(ctx, &row)
+	}
 	if err != nil {
 		return ErrRewindOutcomeUnknown
 	}
@@ -163,31 +176,68 @@ func (m *Manager) reconcileCheckoutLocked(ctx context.Context, row store.Checkou
 	}
 	releaseGit, err := m.checkpoints.shadow.AcquireCheckoutLock(ctx, row.CheckoutRoot)
 	if err != nil {
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			return err
+		}
 		_ = m.markRecoveryIncomplete(ctx, &row)
 		return ErrRewindRecoveryIncomplete
 	}
 	defer releaseGit()
+	if !m.canCompensateLater(ctx, row) {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		_ = m.markRecoveryIncomplete(ctx, &row)
+		return ErrRewindRecoveryIncomplete
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	if !m.compensateRewind(ctx, &row) {
 		return ErrRewindRecoveryIncomplete
 	}
 	return nil
 }
 
+// Bind an inspection to the exact journal records, independent of query order.
+func recoveryToken(rows []store.CheckoutRecovery) string {
+	rows = slices.Clone(rows)
+	slices.SortFunc(rows, func(a, b store.CheckoutRecovery) int {
+		return strings.Compare(a.IdempotencyKey, b.IdempotencyKey)
+	})
+	digest := sha256.New()
+	encoder := json.NewEncoder(digest)
+	for _, row := range rows {
+		// A string array has an unambiguous encoding even when IDs contain separators.
+		_ = encoder.Encode([]string{
+			row.WorkspaceID, row.Profile, row.CheckoutRoot, row.CheckoutIdentity, row.SessionID,
+			row.IdempotencyKey, row.RequestHash, row.PreRestoreTreeOID, row.BaselineTreeOID,
+			row.SafetyRef, row.PendingPath, row.AppliedPathsJSON, row.CreatedDirectoriesJSON,
+			store.FormatTimestamp(row.CreatedAt), store.FormatTimestamp(row.UpdatedAt),
+		})
+	}
+	return hex.EncodeToString(digest.Sum(nil))
+}
+
 type CheckoutRecoveryResult struct {
-	AcknowledgedRecords int
-	UnpinnedRefs        int
-	PendingCleanupRefs  int
+	AcknowledgedRecoveryIDs []string
+	AcknowledgedRecords     int
+	UnpinnedRefs            int
+	PendingCleanupRefs      int
 }
 
 // RecoverCheckoutRewind acknowledges an operator inspection. It never writes checkout files.
 func (m *Manager) RecoverCheckoutRewind(
 	ctx context.Context,
-	workspaceID, profile, checkoutRoot string,
+	workspaceID, profile, checkoutRoot, token string,
 	acknowledge bool,
 ) (CheckoutRecoveryResult, error) {
 	var result CheckoutRecoveryResult
 	if !acknowledge || !filepath.IsAbs(checkoutRoot) || strings.TrimSpace(workspaceID) == "" {
 		return result, fmt.Errorf("%w: specify the absolute checkout_root and set acknowledge to true", ErrValidation)
+	}
+	if strings.TrimSpace(token) == "" {
+		return result, fmt.Errorf("%w: specify the recovery_token from the current preview", ErrValidation)
 	}
 	if m.checkpoints == nil || m.checkpoints.recovery == nil {
 		return result, ErrRewindFilesUnavailable
@@ -205,6 +255,7 @@ func (m *Manager) RecoverCheckoutRewind(
 	if err != nil {
 		return result, ErrRewindRecoveryIncomplete
 	}
+	var inspected []store.CheckoutRecovery
 	for _, row := range rows {
 		if row.CheckoutRoot != root || row.Phase != checkoutRecoveryIncomplete || row.WorkspaceID != workspaceID ||
 			row.Profile != profile {
@@ -213,20 +264,32 @@ func (m *Manager) RecoverCheckoutRewind(
 		if row.SafetyRef != sessioncheckpoint.RecoveryRef(row.SessionID, row.IdempotencyKey) {
 			return result, ErrRewindRecoveryIncomplete
 		}
+		inspected = append(inspected, row)
+	}
+	if len(inspected) == 0 {
+		return result, ErrSessionNotFound
+	}
+	if current := recoveryToken(inspected); current != token {
+		refusal := *ErrRewindPlanChanged
+		refusal.Message = "The recovery records changed. Inspect the checkout again."
+		refusal.Details = map[string]string{
+			"refresh_preview": "true", recoveryRootDetail: root, recoveryTokenDetail: current,
+		}
+		return result, &refusal
+	}
+	for _, row := range inspected {
 		removed, err := m.finishCheckoutRecovery(ctx, &row, checkoutRecoveryRolledBack)
 		if err != nil {
 			return result, ErrRewindRecoveryIncomplete
 		}
 		result.AcknowledgedRecords++
+		result.AcknowledgedRecoveryIDs = append(result.AcknowledgedRecoveryIDs, row.IdempotencyKey)
 		if removed {
 			result.UnpinnedRefs++
 		}
 		if row.ReleasePending {
 			result.PendingCleanupRefs++
 		}
-	}
-	if result.AcknowledgedRecords == 0 {
-		return result, ErrSessionNotFound
 	}
 	return result, nil
 }

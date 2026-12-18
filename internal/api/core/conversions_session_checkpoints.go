@@ -92,8 +92,9 @@ func SessionRewindPreviewPayload(
 		response.FileRestoreIneligibleReason = "files_read_scope_required"
 		return response
 	}
-	if checkpointText(result.RecoveryCheckoutRoot) == result.RecoveryCheckoutRoot {
+	if visibleRecoveryEvidence(result.RecoveryCheckoutRoot, result.RecoveryToken) {
 		response.RecoveryCheckoutRoot = result.RecoveryCheckoutRoot
+		response.RecoveryToken = result.RecoveryToken
 	}
 	response.HeadMoved = result.HeadMoved
 	response.CheckpointHeadSHA, response.CurrentHeadSHA = result.CheckpointHeadSHA, result.CurrentHeadSHA
@@ -117,7 +118,9 @@ func SessionRewindPayload(
 		TranscriptEpoch: result.TranscriptEpoch, TargetMessageID: result.TargetMessageID,
 		ArchivedFrom: result.ArchivedFrom, ArchivedThrough: result.ArchivedThrough,
 		ArchivedEvents: result.ArchivedEvents, Generation: result.Generation,
-		MaxSequence: result.MaxSequence, DraftText: checkpointText(result.DraftText), Replayed: result.Replayed,
+		MaxSequence: result.MaxSequence, Replayed: result.Replayed,
+		// Keep reusable prompt content intact. Only previews use diagnostic heuristics.
+		DraftText:      diagnostics.RedactExact(result.DraftText),
 		DiscardedTurns: result.DiscardedTurns, DiscardedMessages: result.DiscardedMessages,
 		StoppedActiveTurn: result.StoppedActiveTurn, FilesRestored: result.FilesRestored,
 	}
@@ -130,4 +133,19 @@ func SessionRewindPayload(
 		}
 	}
 	return response
+}
+
+func visibleRecoveryEvidence(root, token string) bool {
+	return root != "" && token != "" && checkpointText(root) == root && checkpointText(token) == token
+}
+
+func CheckoutRecoveryPayload(
+	root string,
+	result session.CheckoutRecoveryResult,
+) contract.CheckoutRewindRecoverResponse {
+	return contract.CheckoutRewindRecoverResponse{
+		CheckoutRoot: root, Recovered: result.AcknowledgedRecords > 0, UnpinnedRefs: result.UnpinnedRefs,
+		AcknowledgedRecords: result.AcknowledgedRecords, PendingCleanupRefs: result.PendingCleanupRefs,
+		AcknowledgedRecoveryIDs: result.AcknowledgedRecoveryIDs,
+	}
 }

@@ -809,23 +809,26 @@ type AutomationWatchEvent struct {
 }
 
 type CheckoutRewindRecovery struct {
-	IdempotencyKey    string `json:"idempotency_key"`
-	SessionID         string `json:"session_id"`
-	WorkspaceID       string `json:"workspace_id"`
-	Profile           string `json:"profile"`
-	RequestHash       string `json:"request_hash"`
-	CheckoutRoot      string `json:"checkout_root"`
-	BaselineTreeOid   string `json:"baseline_tree_oid"`
-	PreRestoreTreeOid string `json:"pre_restore_tree_oid"`
-	SafetyRef         string `json:"safety_ref"`
-	PlannedPathsJson  string `json:"planned_paths_json"`
-	AppliedPathsJson  string `json:"applied_paths_json"`
-	PendingPath       string `json:"pending_path"`
-	Phase             string `json:"phase"`
-	LastError         string `json:"last_error"`
-	ReleasePending    int64  `json:"release_pending"`
-	CreatedAt         string `json:"created_at"`
-	UpdatedAt         string `json:"updated_at"`
+	IdempotencyKey         string `json:"idempotency_key"`
+	SessionID              string `json:"session_id"`
+	WorkspaceID            string `json:"workspace_id"`
+	Profile                string `json:"profile"`
+	RequestHash            string `json:"request_hash"`
+	CheckoutRoot           string `json:"checkout_root"`
+	CheckoutIdentity       string `json:"checkout_identity"`
+	SourceMessageID        string `json:"source_message_id"`
+	CreatedDirectoriesJson string `json:"created_directories_json"`
+	BaselineTreeOid        string `json:"baseline_tree_oid"`
+	PreRestoreTreeOid      string `json:"pre_restore_tree_oid"`
+	SafetyRef              string `json:"safety_ref"`
+	PlannedPathsJson       string `json:"planned_paths_json"`
+	AppliedPathsJson       string `json:"applied_paths_json"`
+	PendingPath            string `json:"pending_path"`
+	Phase                  string `json:"phase"`
+	LastError              string `json:"last_error"`
+	ReleasePending         int64  `json:"release_pending"`
+	CreatedAt              string `json:"created_at"`
+	UpdatedAt              string `json:"updated_at"`
 }
 
 type CmdPalettePin struct {
