@@ -7,6 +7,8 @@ import (
 	"github.com/compozy/compozy/internal/session"
 )
 
+const sideCodeDeletePartial = "session_delete_partial"
+
 func sideErrorCode(err error) string {
 	for _, item := range []struct {
 		err  error
@@ -26,7 +28,7 @@ func sideErrorCode(err error) string {
 		{session.ErrSideLoopUnsupported, "session_side_loop_unsupported"},
 		{session.ErrNotSide, "session_not_side"},
 		{session.ErrSideFamilyChanged, "session_side_family_changed"},
-		{session.ErrSideDeletePartial, "session_delete_partial"},
+		{session.ErrSideDeletePartial, sideCodeDeletePartial},
 		{session.ErrSideSpawnUnsupported, "session_side_spawn_unsupported"},
 	} {
 		if errors.Is(err, item.err) {
@@ -41,7 +43,7 @@ func statusForSideError(err error) (int, bool) {
 	if code == "" {
 		return 0, false
 	}
-	if code == "session_delete_partial" {
+	if code == sideCodeDeletePartial {
 		return http.StatusInternalServerError, true
 	}
 	if code == "side_attachments_unsupported" {

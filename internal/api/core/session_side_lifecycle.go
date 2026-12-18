@@ -36,7 +36,10 @@ func (h *BaseHandlers) PromoteSessionSide(c *gin.Context) {
 		if errors.Is(err, session.ErrSessionArchived) {
 			c.JSON(
 				http.StatusConflict,
-				contract.ErrorPayload{Code: "session_archived", Error: "Reopen this side chat before promoting it."},
+				contract.ErrorPayload{
+					Code:  deriveCodeSessionArchived,
+					Error: "Reopen this side chat before promoting it.",
+				},
 			)
 			return
 		}
@@ -93,7 +96,7 @@ func (h *BaseHandlers) DeleteSessionSide(c *gin.Context) {
 	}
 	if StatusForSessionError(err) == http.StatusInternalServerError || errors.Is(err, session.ErrSideDeletePartial) {
 		payload := contract.DeleteSideFamilyPartialErrorPayload{
-			Code:       "session_delete_partial",
+			Code:       sideCodeDeletePartial,
 			Message:    "The side chat deletion failed.",
 			Phase:      "rolled_back",
 			DeletedIDs: []string{},

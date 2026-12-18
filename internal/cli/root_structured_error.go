@@ -97,6 +97,10 @@ func marshalStructuredExecutionError(args []string, err error) ([]byte, bool) {
 	}](err); ok {
 		return marshalDaemonAPIExecutionError(args, apiErr.errorPayload())
 	}
+	return marshalLocalExecutionError(args, err)
+}
+
+func marshalLocalExecutionError(args []string, err error) ([]byte, bool) {
 	if terminalErr, ok := errors.AsType[*terminalpkg.Error](err); ok &&
 		contract.IsTerminalErrorCode(contract.TerminalErrorCode(terminalErr.Code)) {
 		return marshalTerminalExecutionError(args, terminalExecutionErrorPayload(terminalErr))

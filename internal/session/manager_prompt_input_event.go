@@ -14,7 +14,6 @@ import (
 )
 
 type promptRequest struct {
-	promotionGeneration      int64
 	extensionReplayBinding   *string
 	delivery                 PromptDelivery
 	turnID                   string

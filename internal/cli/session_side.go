@@ -101,16 +101,20 @@ func newSessionSideOpenCommand(deps commandDeps) *cobra.Command {
 			return writeCommandOutput(cmd, bundle)
 		},
 	}
+	bindSideRuntimeFlags(cmd, &flags)
+	cmd.Flags().StringArrayVar(&files, "attachment", nil, "Source attachment ID or local file path (repeatable)")
+	cmd.Flags().StringVar(&name, "name", "", "Title instead of the automatic title")
+	cmd.Flags().StringVar(&key, "idempotency-key", "", "Stable retry key (generated when omitted)")
+	return cmd
+}
+
+func bindSideRuntimeFlags(cmd *cobra.Command, flags *sessionContinueFlags) {
 	cmd.Flags().StringVar(&flags.agent, "agent", "", "Agent for the side chat")
 	cmd.Flags().StringVar(&flags.provider, "provider", "", "Provider for the side chat")
 	cmd.Flags().StringVar(&flags.model, "model", "", "Model for the side chat")
 	cmd.Flags().StringVar(&flags.reasoningEffort, "reasoning-effort", "", "Reasoning effort for the side chat")
 	cmd.Flags().StringVar(&flags.speed, agentSpeedField, "", "Speed for the side chat (normal|fast)")
 	cmd.Flags().StringArrayVar(&flags.acpOptions, "acp-option", nil, "ACP config option as id=value (repeatable)")
-	cmd.Flags().StringArrayVar(&files, "attachment", nil, "Source attachment ID or local file path (repeatable)")
-	cmd.Flags().StringVar(&name, "name", "", "Title instead of the automatic title")
-	cmd.Flags().StringVar(&key, "idempotency-key", "", "Stable retry key (generated when omitted)")
-	return cmd
 }
 
 func newSessionSideListCommand(deps commandDeps) *cobra.Command {

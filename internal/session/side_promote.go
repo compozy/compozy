@@ -91,7 +91,8 @@ func (m *Manager) commitSidePromotion(
 	for i := range record.Members {
 		m.pendingSidePromotions.Store(record.Members[i].ID, chain.OwnerID)
 	}
-	return record, m.applySidePromotion(changes, &record)
+	err = m.applySidePromotion(changes, &record)
+	return record, err
 }
 
 func (m *Manager) promotionNodes(
@@ -156,7 +157,8 @@ func syncPromotedMember(
 		previous.AutoStopOnParent != line.AutoStopOnParent
 	if p != nil {
 		changed = changed || meta.SidePromotion == nil || !meta.SidePromotion.PromotedAt.Equal(p.PromotedAt) ||
-			meta.SidePromotion.FormerParentSessionID != p.FormerParentSessionID || meta.SidePromotion.GenerationAtPromotion != p.GenerationAtPromotion
+			meta.SidePromotion.FormerParentSessionID != p.FormerParentSessionID ||
+			meta.SidePromotion.GenerationAtPromotion != p.GenerationAtPromotion
 		meta.SidePromotion = p
 	}
 	if !changed && node.active == nil {
@@ -269,7 +271,10 @@ func (m *Manager) repairPendingPromotion(ctx context.Context, id string) error {
 	if !ok {
 		return nil
 	}
-	owner := value.(string)
+	owner, ok := value.(string)
+	if !ok || owner == "" {
+		return fmt.Errorf("session: invalid pending promotion owner for %q", id)
+	}
 	locked, release, err := m.lockConversationOperations(ctx, []string{owner})
 	if err != nil {
 		return err
@@ -285,14 +290,13 @@ const promotionNotice = `<compozy_side_promoted>
 This conversation is now an independent session. The previous side chat instructions no longer apply.
 </compozy_side_promoted>`
 
-func promotedPrompt(meta *store.SessionMeta, req *promptRequest, message string) string {
+func promotedPrompt(meta *store.SessionMeta, delivery PromptDelivery, message string) (string, int64) {
 	p := meta.SidePromotion
-	if req.delivery != PromptDeliveryNormal || p == nil || meta.RuntimeGeneration == 0 ||
+	if delivery != PromptDeliveryNormal || p == nil || meta.RuntimeGeneration == 0 ||
 		meta.RuntimeGeneration != p.GenerationAtPromotion || p.NoticeDeliveredGeneration != 0 {
-		return message
+		return message, 0
 	}
-	req.promotionGeneration = meta.RuntimeGeneration
-	return promotionNotice + "\n\n" + message
+	return promotionNotice + "\n\n" + message, meta.RuntimeGeneration
 }
 
 func (m *Manager) consumePromotionNotice(s *Session, generation int64) {
