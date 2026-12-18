@@ -59,8 +59,9 @@ func newCredentials(home string, ring vault.Keyring) (*credentials, error) {
 		c.ring = systemKeyring{}
 		if runtime.GOOS == "linux" {
 			c.fallback = &sealedKeyring{dir: filepath.Join(canonical, "account")}
-			if _, err := os.Lstat(filepath.Join(c.fallback.dir, "keys.enc")); err == nil {
+			if _, err := os.Lstat(filepath.Join(c.fallback.dir, sealedCredentialsFile)); err == nil {
 				c.ring = c.fallback
+				c.fallback = nil
 			} else if !errors.Is(err, os.ErrNotExist) {
 				return nil, err
 			}
@@ -175,10 +176,17 @@ func (c *credentials) remove(kind, id string) error {
 }
 
 func (c *credentials) useFallback(err error) bool {
-	if c.fallback == nil || err == nil || c.ring == c.fallback || !noSecretService(err) {
+	// A credential backend owns all entries after the first successful access.
+	// Switching during a refresh could persist only the operation ID in keys.enc.
+	if err == nil {
+		c.fallback = nil
+		return false
+	}
+	if c.fallback == nil || !noSecretService(err) {
 		return false
 	}
 	c.ring = c.fallback
+	c.fallback = nil
 	return true
 }
 

@@ -9,6 +9,8 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -321,6 +323,62 @@ func TestAccountRefresh(t *testing.T) {
 			if _, err := s.credentials.read(entry, testAccountID); !errors.Is(err, keyring.ErrNotFound) {
 				t.Fatalf("entry %s survived sign-out: %v", entry, err)
 			}
+		}
+	})
+
+	t.Run("Should keep a pending operation on the original credential store during an outage", func(t *testing.T) {
+		t.Parallel()
+		system := &accountKeyringStub{}
+		file := &sealedKeyring{dir: filepath.Join(t.TempDir(), "account")}
+		c := &credentials{ring: system, fallback: file, scope: "session"}
+		if err := c.write(refreshEntry, testAccountID, "token"); err != nil {
+			t.Fatal(err)
+		}
+		first, err := c.refreshRotation(t.Context(), testAccountID, "token")
+		if err != nil || first == "" {
+			t.Fatalf("prepare rotation: %v", err)
+		}
+		system.readErr = os.ErrNotExist
+		if _, err := c.refreshRotation(t.Context(), testAccountID, "token"); !errors.Is(err, errKeyring) {
+			t.Fatalf("keyring outage returned %v", err)
+		}
+		system.readErr = nil
+		if retry, err := c.refreshRotation(t.Context(), testAccountID, "token"); err != nil || retry != first {
+			t.Fatalf("lost pending operation after recovery: %v", err)
+		}
+		system.writeErr = os.ErrNotExist
+		if _, err := c.refreshRotation(t.Context(), testAccountID, "next"); !errors.Is(err, errKeyring) {
+			t.Fatalf("rotation write outage returned %v", err)
+		}
+		if err := c.write(refreshEntry, testAccountID, "next"); !errors.Is(err, errKeyring) {
+			t.Fatalf("successor write outage returned %v", err)
+		}
+		if _, err := os.Stat(filepath.Join(file.dir, sealedCredentialsFile)); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("outage created a second credential file: %v", err)
+		}
+	})
+
+	t.Run("Should keep sealed storage available for first enrollment without Secret Service", func(t *testing.T) {
+		t.Parallel()
+		file := &sealedKeyring{dir: filepath.Join(t.TempDir(), "account")}
+		system := &accountKeyringStub{readErr: os.ErrNotExist}
+		c := &credentials{ring: system, fallback: file, scope: "fresh"}
+		if _, err := c.deviceKey(testAccountID, true); err != nil {
+			t.Fatal(err)
+		}
+		if err := c.write(refreshEntry, testAccountID, "token"); err != nil {
+			t.Fatal(err)
+		}
+		first, err := c.refreshRotation(t.Context(), testAccountID, "token")
+		if err != nil {
+			t.Fatal(err)
+		}
+		reopened := &credentials{ring: file, scope: c.scope}
+		if _, err := reopened.deviceKey(testAccountID, false); err != nil {
+			t.Fatal(err)
+		}
+		if retry, err := reopened.refreshRotation(t.Context(), testAccountID, "token"); err != nil || retry != first {
+			t.Fatalf("lost sealed operation after restart: %v", err)
 		}
 	})
 
@@ -715,11 +773,16 @@ func (s *accountStoreStub) SaveInstallationAccount(_ context.Context, _ int64, s
 }
 
 type accountKeyringStub struct {
-	entries sync.Map
-	locked  bool
+	entries  sync.Map
+	locked   bool
+	readErr  error
+	writeErr error
 }
 
 func (s *accountKeyringStub) Get(service, user string) (string, error) {
+	if s.readErr != nil {
+		return "", s.readErr
+	}
 	if s.locked {
 		return "", errors.New("fixture keyring locked")
 	}
@@ -731,6 +794,9 @@ func (s *accountKeyringStub) Get(service, user string) (string, error) {
 }
 
 func (s *accountKeyringStub) Set(service, user, value string) error {
+	if s.writeErr != nil {
+		return s.writeErr
+	}
 	s.entries.Store([2]string{service, user}, value)
 	return nil
 }

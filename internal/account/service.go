@@ -98,6 +98,10 @@ func New(ctx context.Context, store Store, cloud Cloud, home string, opts ...Opt
 		return nil, err
 	}
 	if installation.State == SignedIn {
+		// An enrolled session already has a credential backend, even on a cold start.
+		if installation.Source == SourceSession {
+			s.credentials.fallback = nil
+		}
 		// An in-memory event cursor from an earlier daemon cannot resume this ring.
 		installation.AuthGeneration++
 		if err := store.SaveInstallationAccount(ctx, installation.AuthGeneration-1, installation); err != nil {

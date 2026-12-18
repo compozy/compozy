@@ -35,3 +35,11 @@ Tab through Devices, New sign-ins and Account tokens. Check that long names wrap
 6. Repeat after another device changes the account security epoch. Recover the same successor for the active device.
 7. Repeat with a sign-out within two minutes of the lost reply. Verify one sign-out event and no reuse event.
 8. Test both rotation orders with a client that omits the ID. Only the original two-minute window applies to legacy retries.
+
+## Linux credential store outage
+
+1. Use a signed-in Linux installation with its credentials in Secret Service.
+2. Interrupt a refresh after the server commits it. Make Secret Service unavailable before the next attempt.
+3. Check that the daemon keeps the account and creates no new sealed credential file.
+4. Restore Secret Service. Check that the daemon recovers the same session and the original operation completes once.
+5. Enroll a new installation without Secret Service. Check that its sealed credentials survive a restart.
