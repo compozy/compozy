@@ -87,7 +87,15 @@ func (m *Manager) deleteSideSessions(ctx context.Context, sourceID string) error
 		if !isSideLineage(row.Lineage) || row.Lineage.ParentSessionID != sourceID || row.ProfileID != info.ProfileID {
 			continue
 		}
-		if _, err := m.DeleteSideFamily(ctx, info.WorkspaceID, info.ProfileID, sourceID, row.ID, ""); err != nil && !errors.Is(err, ErrSessionNotFound) && !errors.Is(err, ErrNotSide) {
+		if _, err := m.DeleteSideFamily(
+			ctx,
+			info.WorkspaceID,
+			info.ProfileID,
+			sourceID,
+			row.ID,
+			"",
+		); err != nil && !errors.Is(err, ErrSessionNotFound) &&
+			!errors.Is(err, ErrNotSide) {
 			return err
 		}
 	}

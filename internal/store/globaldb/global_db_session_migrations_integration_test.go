@@ -262,7 +262,8 @@ func TestSidePromotionMigration(t *testing.T) {
 		var at, parent sql.NullString
 		var generation sql.NullInt64
 		err = upgraded.db.QueryRowContext(ctx, `SELECT source_session_id,kind,promoted_at,promoted_from_parent_id,promoted_generation
- FROM session_derivations WHERE child_session_id='child'`).Scan(&source, &kind, &at, &parent, &generation)
+ FROM session_derivations WHERE child_session_id='child'`).
+			Scan(&source, &kind, &at, &parent, &generation)
 		if err != nil || source != "main" || kind != "side" || at.Valid || parent.Valid || generation.Valid {
 			t.Fatalf("upgraded receipt = %q %q %v %v %v, %v", source, kind, at, parent, generation, err)
 		}

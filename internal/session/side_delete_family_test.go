@@ -111,7 +111,9 @@ func TestDeleteSideFamily(t *testing.T) {
 			t.Fatalf("changed preview = %+v", after)
 		}
 		got, err := h.deleteSide(t, main, tip, after.DeleteFamilyRevision)
-		if err != nil || got.DeletedSessionID != tip.ID || !slices.Equal(got.DeletedPredecessorIDs, []string{first.ID}) || len(got.DeletedSubagentIDs) != 3 {
+		if err != nil || got.DeletedSessionID != tip.ID ||
+			!slices.Equal(got.DeletedPredecessorIDs, []string{first.ID}) ||
+			len(got.DeletedSubagentIDs) != 3 {
 			t.Fatalf("delete = %+v, %v", got, err)
 		}
 		for _, id := range []string{old.ID, live.ID, nested.ID} {
@@ -157,7 +159,8 @@ func TestDeleteSideFamily(t *testing.T) {
 		_, err = h.deleteSide(t, main, tip, "")
 		h.manager.checkpoints = nil
 		partial, ok = errors.AsType[*SideDeletePartialError](err)
-		if !ok || partial.Phase != "post_commit_cleanup" || !slices.Equal(partial.DeletedIDs, []string{tip.ID, first.ID}) {
+		if !ok || partial.Phase != "post_commit_cleanup" ||
+			!slices.Equal(partial.DeletedIDs, []string{tip.ID, first.ID}) {
 			t.Fatalf("cleanup = %+v, %v", partial, err)
 		}
 	})
@@ -201,7 +204,10 @@ func TestPromotedSideDeletion(t *testing.T) {
 					t.Fatal(err)
 				}
 				h.promptSource(t, tip.ID, "Continue as a root")
-				if messages := h.promptMessages(); strings.Contains(messages[len(messages)-1], "<compozy_side_promoted>") {
+				if messages := h.promptMessages(); strings.Contains(
+					messages[len(messages)-1],
+					"<compozy_side_promoted>",
+				) {
 					t.Fatal("stale generation replayed notice")
 				}
 			}
@@ -223,7 +229,10 @@ func TestPromotedSideDeletion(t *testing.T) {
 				t.Fatal(err)
 			}
 			h.restartManager(t)
-			page, err := h.manager.ListPage(ctx, ListQuery{ReadScope: store.ReadScope{AllProfiles: true}, WorkspaceID: h.workspaceID})
+			page, err := h.manager.ListPage(
+				ctx,
+				ListQuery{ReadScope: store.ReadScope{AllProfiles: true}, WorkspaceID: h.workspaceID},
+			)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -268,9 +277,17 @@ func TestSideDelegationLifecycle(t *testing.T) {
 			ID: "wt-side", Name: "isolated", Branch: "side", Path: root, BaseRef: "main", BaseSHA: "abcdef",
 		}}
 		if err := h.db.WorktreeStore().Insert(ctx, worktree.Worktree{
-			ID: "wt-side", WorkspaceID: h.workspaceID, ProfileID: side.ProfileID, Name: "isolated", Branch: "side", Path: root,
-			State: worktree.StateReady, Origin: worktree.OriginManual, SetupState: worktree.SetupNone,
-			CreatedAt: h.manager.now(), UpdatedAt: h.manager.now(),
+			ID:          "wt-side",
+			WorkspaceID: h.workspaceID,
+			ProfileID:   side.ProfileID,
+			Name:        "isolated",
+			Branch:      "side",
+			Path:        root,
+			State:       worktree.StateReady,
+			Origin:      worktree.OriginManual,
+			SetupState:  worktree.SetupNone,
+			CreatedAt:   h.manager.now(),
+			UpdatedAt:   h.manager.now(),
 		}); err != nil {
 			t.Fatal(err)
 		}
@@ -315,7 +332,13 @@ func TestSideDelegationLifecycle(t *testing.T) {
 		var delegated []turn
 		for _, isolation := range []string{subagentIsolationShared, SubagentIsolationWorktree} {
 			req := subagentTestRequest()
-			req.Caller = SubagentCaller{WorkspaceID: h.workspaceID, SessionID: side.ID, TurnID: side.CurrentTurnID(), ToolCallID: isolation, AgentName: "coder"}
+			req.Caller = SubagentCaller{
+				WorkspaceID: h.workspaceID,
+				SessionID:   side.ID,
+				TurnID:      side.CurrentTurnID(),
+				ToolCallID:  isolation,
+				AgentName:   "coder",
+			}
 			req.Target.Agent, req.Isolation = "coder", isolation
 			row, err := svc.Delegate(ctx, req)
 			if err != nil {
@@ -339,7 +362,13 @@ func TestSideDelegationLifecycle(t *testing.T) {
 			PromptStopReason: acp.PromptStopReasonEndTurn, StopReason: string(acp.PromptStopReasonEndTurn)}
 		release()
 		collectEvents(t, out)
-		if got := h.sidePreview(t, main, side, false); got.SideSubagentSummary.Live != 2 || got.OwnedSubagentCount != 2 {
+		if got := h.sidePreview(
+			t,
+			main,
+			side,
+			false,
+		); got.SideSubagentSummary.Live != 2 ||
+			got.OwnedSubagentCount != 2 {
 			t.Fatalf("live = %+v", got)
 		}
 		for _, child := range delegated {

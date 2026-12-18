@@ -33,7 +33,10 @@ func (e *SideDeletePartialError) Error() string {
 func (e *SideDeletePartialError) Unwrap() error        { return e.Cause }
 func (e *SideDeletePartialError) Is(target error) bool { return target == ErrSideDeletePartial }
 
-func (m *Manager) DeleteSideFamily(ctx context.Context, workspace, profile, parent, id, expected string) (DeleteSideFamilyResult, error) {
+func (m *Manager) DeleteSideFamily(
+	ctx context.Context,
+	workspace, profile, parent, id, expected string,
+) (DeleteSideFamilyResult, error) {
 	var result DeleteSideFamilyResult
 	if ctx == nil || m == nil {
 		return result, fmt.Errorf("%w: manager and context are required", ErrValidation)
@@ -96,7 +99,8 @@ func (m *Manager) projectSideFamilies(ctx context.Context, infos []*Info) error 
 		if err != nil {
 			return err
 		}
-		if chain.ProfileID != info.ProfileID || !isSideLineage(info.Lineage) || chain.ParentID != info.Lineage.ParentSessionID {
+		if chain.ProfileID != info.ProfileID || !isSideLineage(info.Lineage) ||
+			chain.ParentID != info.Lineage.ParentSessionID {
 			return ErrSideFamilyChanged
 		}
 		info.OwnedSubagentCount = len(chain.Subagents)

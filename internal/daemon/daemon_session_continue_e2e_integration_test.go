@@ -278,7 +278,16 @@ func TestDaemonE2ESessionSide(t *testing.T) {
 		if err := os.WriteFile(path, []byte("example"), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		stdout, stderr, err := h.CLI.RunInDir(ctx, h.WorkspaceRoot, "session", "attachments", "upload", source.ID, path, "--json")
+		stdout, stderr, err := h.CLI.RunInDir(
+			ctx,
+			h.WorkspaceRoot,
+			"session",
+			"attachments",
+			"upload",
+			source.ID,
+			path,
+			"--json",
+		)
 		if err != nil {
 			t.Fatalf("upload = %v, %s", err, stderr)
 		}
@@ -288,8 +297,11 @@ func TestDaemonE2ESessionSide(t *testing.T) {
 		}
 		sides := sideDaemonPath(h, source.ID)
 		req := compozycontract.OpenSessionSideRequest{
-			Message: "quick side question", AgentName: "side-native-agent", Runtime: &compozycontract.SideRuntimeOverrideInput{Provider: "claude"},
-			Attachments: []string{file.ID}, IdempotencyKey: "side-with-file",
+			Message:        "quick side question",
+			AgentName:      "side-native-agent",
+			Runtime:        &compozycontract.SideRuntimeOverrideInput{Provider: "claude"},
+			Attachments:    []string{file.ID},
+			IdempotencyKey: "side-with-file",
 		}
 		var opened compozycontract.SessionDeriveResponse
 		if err := h.HTTPJSON(ctx, http.MethodPost, sides, req, &opened); err != nil {
@@ -302,37 +314,76 @@ func TestDaemonE2ESessionSide(t *testing.T) {
 		waitSideDaemonPrompt(t, h, "side-native-agent", id)
 		testutil.Eventually(t, "completed side reply", 10*time.Second, func() bool {
 			var list compozycontract.SessionSidesResponse
-			return h.HTTPJSON(ctx, http.MethodGet, sides, nil, &list) == nil && len(list.Sides) == 1 && !list.Sides[0].Prompting && list.Sides[0].LastReplyRevision > 0
+			return h.HTTPJSON(ctx, http.MethodGet, sides, nil, &list) == nil && len(list.Sides) == 1 &&
+				!list.Sides[0].Prompting &&
+				list.Sides[0].LastReplyRevision > 0
 		})
 		var switched compozycontract.SessionDeriveResponse
-		switchReq := compozycontract.ContinueSessionRequest{AgentName: "side-web-agent", IdempotencyKey: "replace-side", ReplaceSource: true}
-		if err := h.HTTPJSON(ctx, http.MethodPost, strings.TrimSuffix(sideDaemonPath(h, id), "/sides")+"/continue", switchReq, &switched); err != nil {
+		switchReq := compozycontract.ContinueSessionRequest{
+			AgentName:      "side-web-agent",
+			IdempotencyKey: "replace-side",
+			ReplaceSource:  true,
+		}
+		if err := h.HTTPJSON(
+			ctx,
+			http.MethodPost,
+			strings.TrimSuffix(sideDaemonPath(h, id), "/sides")+"/continue",
+			switchReq,
+			&switched,
+		); err != nil {
 			t.Fatal(err)
 		}
 		var list compozycontract.SessionSidesResponse
-		if err := h.HTTPJSON(ctx, http.MethodGet, sides+"?archived=true", nil, &list); err != nil || len(list.Sides) != 1 || list.Sides[0].ID != switched.Derived.ChildSessionID || list.Sides[0].AgentName != "side-web-agent" {
+		if err := h.HTTPJSON(
+			ctx,
+			http.MethodGet,
+			sides+"?archived=true",
+			nil,
+			&list,
+		); err != nil || len(list.Sides) != 1 || list.Sides[0].ID != switched.Derived.ChildSessionID ||
+			list.Sides[0].AgentName != "side-web-agent" {
 			t.Fatalf("switch = %+v, %v", list, err)
 		}
 		var response struct {
 			Prompt compozycontract.SendPromptResultPayload `json:"prompt"`
 		}
 		prompt := compozycontract.SendPromptRequest{
-			Message: "/btw what now?", MessageID: "btw-message", IdempotencyKey: "btw-key",
-			Attachments: []compozycontract.PromptAttachmentRef{{ID: file.ID, Name: file.Name, MIMEType: file.MIMEType, Kind: file.Kind, Bytes: file.Bytes, SHA256: file.SHA256}},
+			Message:        "/btw what now?",
+			MessageID:      "btw-message",
+			IdempotencyKey: "btw-key",
+			Attachments: []compozycontract.PromptAttachmentRef{
+				{
+					ID:       file.ID,
+					Name:     file.Name,
+					MIMEType: file.MIMEType,
+					Kind:     file.Kind,
+					Bytes:    file.Bytes,
+					SHA256:   file.SHA256,
+				},
+			},
 		}
-		if err := h.HTTPJSON(ctx, http.MethodPost, strings.TrimSuffix(sides, "/sides")+"/prompt", prompt, &response); err != nil || response.Prompt.Side == nil {
+		if err := h.HTTPJSON(
+			ctx,
+			http.MethodPost,
+			strings.TrimSuffix(sides, "/sides")+"/prompt",
+			prompt,
+			&response,
+		); err != nil ||
+			response.Prompt.Side == nil {
 			t.Fatalf("btw = %+v, %v", response, err)
 		}
 		waitSideDaemonPrompt(t, h, "side-web-agent", response.Prompt.Side.SessionID)
 		// IT-007 crosses HTTP and the real CLI's UDS transport.
 		tip := switched.Derived.ChildSessionID
 		stdout, stderr, err = h.CLI.RunInDir(ctx, h.WorkspaceRoot, "session", "side", "list", source.ID, "--json")
-		if err != nil || json.Unmarshal([]byte(stdout), &list) != nil || len(list.Sides) != 2 || list.Sides[0].DeleteFamilyRevision == "" {
+		if err != nil || json.Unmarshal([]byte(stdout), &list) != nil || len(list.Sides) != 2 ||
+			list.Sides[0].DeleteFamilyRevision == "" {
 			t.Fatalf("side list = %s, %s, %v", stdout, stderr, err)
 		}
 		stdout, stderr, err = h.CLI.RunInDir(ctx, h.WorkspaceRoot, "session", "side", "promote", tip, "--json")
 		var promoted compozycontract.PromoteSessionSideResponse
-		if err != nil || json.Unmarshal([]byte(stdout), &promoted) != nil || promoted.Session.ID != tip || promoted.FormerParentSessionID != source.ID {
+		if err != nil || json.Unmarshal([]byte(stdout), &promoted) != nil || promoted.Session.ID != tip ||
+			promoted.FormerParentSessionID != source.ID {
 			t.Fatalf("promote = %s, %s, %v", stdout, stderr, err)
 		}
 		stdout, stderr, err = h.CLI.RunInDir(ctx, h.WorkspaceRoot, "session", "side", "delete", tip, "--json")

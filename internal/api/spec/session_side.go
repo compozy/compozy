@@ -53,7 +53,11 @@ func listSessionSidesOperationSpec() OperationSpec {
 			queryParam("archived", "Include closed side chats", false),
 		),
 		Responses: []ResponseSpec{
-			{Status: 200, Description: "Side chats with agent, status, and completed reply revision", Body: contract.SessionSidesResponse{}},
+			{
+				Status:      200,
+				Description: "Side chats with agent, status, and completed reply revision",
+				Body:        contract.SessionSidesResponse{},
+			},
 			{Status: 400, Description: "Invalid archive filter", Body: contract.ErrorPayload{}},
 			{Status: 404, Description: specSessionNotFoundDescription, Body: contract.ErrorPayload{}},
 			{Status: 409, Description: "Side chats cannot list nested side chats", Body: contract.ErrorPayload{}},
@@ -64,10 +68,17 @@ func listSessionSidesOperationSpec() OperationSpec {
 
 func promoteSessionSideOperationSpec() OperationSpec {
 	return OperationSpec{
-		Method: httpMethodPost, Path: "/api/workspaces/{workspace_id}/sessions/{session_id}/promote",
-		AppAccess: AppAccessAllowed, OperationID: "promoteSessionSide", Summary: "Promote a side chat to an independent session",
-		Tags: []string{specSessionsKey}, Transports: []Transport{TransportHTTP, TransportUDS},
-		Parameters: withProfileSelector(pathParam("workspace_id", "Workspace id"), pathParam("session_id", "Side chat id")),
+		Method:      httpMethodPost,
+		Path:        "/api/workspaces/{workspace_id}/sessions/{session_id}/promote",
+		AppAccess:   AppAccessAllowed,
+		OperationID: "promoteSessionSide",
+		Summary:     "Promote a side chat to an independent session",
+		Tags:        []string{specSessionsKey},
+		Transports:  []Transport{TransportHTTP, TransportUDS},
+		Parameters: withProfileSelector(
+			pathParam("workspace_id", "Workspace id"),
+			pathParam("session_id", "Side chat id"),
+		),
 		Responses: []ResponseSpec{
 			{Status: 200, Description: "Promoted session", Body: contract.PromoteSessionSideResponse{}},
 			{Status: 404, Description: specSessionNotFoundDescription, Body: contract.ErrorPayload{}},
@@ -79,16 +90,31 @@ func promoteSessionSideOperationSpec() OperationSpec {
 
 func deleteSessionSideOperationSpec() OperationSpec {
 	return OperationSpec{
-		Method: httpMethodDelete, Path: "/api/workspaces/{workspace_id}/sessions/{session_id}/sides/{side_id}",
-		AppAccess: AppAccessAllowed, OperationID: "deleteSessionSide", Summary: "Delete a side chat, its replaced predecessors and their delegated subagents",
-		Tags: []string{specSessionsKey}, Transports: []Transport{TransportHTTP, TransportUDS},
-		Parameters: withProfileSelector(pathParam("workspace_id", "Workspace id"), pathParam("session_id", "Parent session id"),
-			pathParam("side_id", "Side chat id"), queryParam("expected_family_revision", "Family revision from the side chat list", false)),
+		Method:      httpMethodDelete,
+		Path:        "/api/workspaces/{workspace_id}/sessions/{session_id}/sides/{side_id}",
+		AppAccess:   AppAccessAllowed,
+		OperationID: "deleteSessionSide",
+		Summary:     "Delete a side chat, its replaced predecessors and their delegated subagents",
+		Tags:        []string{specSessionsKey},
+		Transports:  []Transport{TransportHTTP, TransportUDS},
+		Parameters: withProfileSelector(
+			pathParam("workspace_id", "Workspace id"),
+			pathParam("session_id", "Parent session id"),
+			pathParam(
+				"side_id",
+				"Side chat id",
+			),
+			queryParam("expected_family_revision", "Family revision from the side chat list", false),
+		),
 		Responses: []ResponseSpec{
 			{Status: 200, Description: "Deleted side chat family", Body: contract.DeleteSideFamilyResponse{}},
 			{Status: 404, Description: specSessionNotFoundDescription, Body: contract.ErrorPayload{}},
 			{Status: 409, Description: "Side chat deletion refused", Body: contract.ErrorPayload{}},
-			{Status: 500, Description: "Catalog rollback or cleanup failure", Body: contract.DeleteSideFamilyPartialErrorPayload{}},
+			{
+				Status:      500,
+				Description: "Catalog rollback or cleanup failure",
+				Body:        contract.DeleteSideFamilyPartialErrorPayload{},
+			},
 		},
 	}
 }

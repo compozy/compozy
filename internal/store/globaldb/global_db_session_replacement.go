@@ -38,7 +38,8 @@ func replaceDerivedSource(ctx context.Context, exec globalSQLExecutor, receipt s
 			return err
 		}
 		if child.Lineage == nil || child.Lineage.Kind != store.LineageKindSide || child.Lineage.ParentSessionID != source.Lineage.ParentSessionID ||
-			child.ProfileID != source.ProfileID || child.SessionType != userSessionType || child.ArchivedAt != nil {
+			child.ProfileID != source.ProfileID || child.SessionType != userSessionType ||
+			child.ArchivedAt != nil {
 			return store.ErrSessionNotReplaceable
 		}
 		parent := receipt
@@ -221,11 +222,20 @@ func (g *SessionRepo) OwnedSideChain(ctx context.Context, workspaceID, ownerID s
 	return readOwnedSideChain(ctx, g.readDB, workspaceID, ownerID)
 }
 
-func readOwnedSideChain(ctx context.Context, exec globalSQLExecutor, workspaceID, ownerID string) (store.OwnedSideChain, error) {
+func readOwnedSideChain(
+	ctx context.Context,
+	exec globalSQLExecutor,
+	workspaceID, ownerID string,
+) (store.OwnedSideChain, error) {
 	return readSideFamily(ctx, exec, workspaceID, ownerID, false)
 }
 
-func readSideFamily(ctx context.Context, exec globalSQLExecutor, workspaceID, ownerID string, recovery bool) (store.OwnedSideChain, error) {
+func readSideFamily(
+	ctx context.Context,
+	exec globalSQLExecutor,
+	workspaceID, ownerID string,
+	recovery bool,
+) (store.OwnedSideChain, error) {
 	owner, err := sessionInWorkspace(ctx, exec, workspaceID, ownerID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return store.OwnedSideChain{}, store.ErrSessionNotFound
@@ -266,7 +276,8 @@ func readSideFamily(ctx context.Context, exec globalSQLExecutor, workspaceID, ow
 		if parent == "" {
 			parent = ownerID
 		}
-		if parent == "" || seen[id] || prev.ProfileID != owner.ProfileID || prev.Lineage.ParentSessionID != parent || prev.SessionType != userSessionType {
+		if parent == "" || seen[id] || prev.ProfileID != owner.ProfileID || prev.Lineage.ParentSessionID != parent ||
+			prev.SessionType != userSessionType {
 			return chain, store.ErrSessionNotReplaceable
 		}
 		seen[id] = true
@@ -280,7 +291,12 @@ func readSideFamily(ctx context.Context, exec globalSQLExecutor, workspaceID, ow
 }
 
 // A spawn can commit before the roster links the child. Lineage already proves ownership.
-func readSideDelegates(ctx context.Context, q *sqlcgen.Queries, chain store.OwnedSideChain, seen map[string]bool) (store.OwnedSideChain, error) {
+func readSideDelegates(
+	ctx context.Context,
+	q *sqlcgen.Queries,
+	chain store.OwnedSideChain,
+	seen map[string]bool,
+) (store.OwnedSideChain, error) {
 	pending := append([]string{chain.OwnerID}, chain.Predecessors...)
 	for len(pending) > 0 {
 		id := pending[0]
@@ -304,7 +320,11 @@ func readSideDelegates(ctx context.Context, q *sqlcgen.Queries, chain store.Owne
 }
 
 // Verify the whole ownership set again before any replacement edge can cascade.
-func (g *SessionRepo) DeleteOwnedSideChainTx(ctx context.Context, expected store.OwnedSideChain, archivedOnly bool) error {
+func (g *SessionRepo) DeleteOwnedSideChainTx(
+	ctx context.Context,
+	expected store.OwnedSideChain,
+	archivedOnly bool,
+) error {
 	if err := g.checkReady(ctx, "delete side chain"); err != nil {
 		return err
 	}

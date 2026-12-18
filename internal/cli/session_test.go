@@ -6612,24 +6612,38 @@ func TestSessionSideCommands(t *testing.T) {
 							if phase == "post_commit_cleanup" {
 								ids = `["side","old","child"]`
 							}
-							body = fmt.Sprintf(`{"code":"session_delete_partial","phase":%q,"message":"failed","failed_id":"side","deleted_ids":%s}`, phase, ids)
+							body = fmt.Sprintf(
+								`{"code":"session_delete_partial","phase":%q,"message":"failed","failed_id":"side","deleted_ids":%s}`,
+								phase,
+								ids,
+							)
 						}
 					case "POST /c/peer/api/workspaces/ws/sessions/side/promote":
 						body = `{"session":{"id":"side"},"former_parent_session_id":"main"}`
 					default:
 						t.Fatalf("unexpected request %s %s", r.Method, r.URL.Path)
 					}
-					return &http.Response{StatusCode: code, Status: http.StatusText(code), Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body))}, nil
+					return &http.Response{
+						StatusCode: code,
+						Status:     http.StatusText(code),
+						Header:     make(http.Header),
+						Body:       io.NopCloser(strings.NewReader(body)),
+					}, nil
 				}),
 			}}
 			result, err := c.DeleteSessionSide(t.Context(), "", "side")
 			switch phase {
 			case "root":
-				if api, ok := errors.AsType[*daemonAPIError](err); !ok || api.payload.Code != "session_not_side" || calls != 1 {
+				if api, ok := errors.AsType[*daemonAPIError](
+					err,
+				); !ok || api.payload.Code != "session_not_side" ||
+					calls != 1 {
 					t.Fatalf("root = %v, calls = %d", err, calls)
 				}
 			case "success":
-				if err != nil || result.DeletedSessionID != "side" || !slices.Equal(result.DeletedPredecessorIDs, []string{"old"}) || !slices.Equal(result.DeletedSubagentIDs, []string{"child"}) {
+				if err != nil || result.DeletedSessionID != "side" ||
+					!slices.Equal(result.DeletedPredecessorIDs, []string{"old"}) ||
+					!slices.Equal(result.DeletedSubagentIDs, []string{"child"}) {
 					t.Fatalf("delete = %+v, %v", result, err)
 				}
 				promoted, err := c.PromoteSessionSide(t.Context(), "", "side")
@@ -6638,10 +6652,14 @@ func TestSessionSideCommands(t *testing.T) {
 				}
 			default:
 				partial, ok := errors.AsType[*sideDeleteAPIError](err)
-				if !ok || partial.payload.Phase != phase || partial.payload.FailedID != "side" || (len(partial.payload.DeletedIDs) == 0) != (phase == "rolled_back") {
+				if !ok || partial.payload.Phase != phase || partial.payload.FailedID != "side" ||
+					(len(partial.payload.DeletedIDs) == 0) != (phase == "rolled_back") {
 					t.Fatalf("partial = %v", err)
 				}
-				data, ok := marshalStructuredExecutionError([]string{"session", "side", "delete", "side", "--json"}, err)
+				data, ok := marshalStructuredExecutionError(
+					[]string{"session", "side", "delete", "side", "--json"},
+					err,
+				)
 				var wire contract.DeleteSideFamilyPartialErrorPayload
 				if !ok || json.Unmarshal(data, &wire) != nil || !reflect.DeepEqual(wire, partial.payload) {
 					t.Fatalf("structured error = %s", data)
@@ -6670,9 +6688,38 @@ func TestSessionSideCommands(t *testing.T) {
 			},
 		})
 		id := "att_" + strings.Repeat("a", 64)
-		_, _, err := executeRootCommand(t, deps, "session", "side", "open", "source", "--agent", "b", "--provider", "codex", "--model", "gpt-6-astra", "--reasoning-effort", "high", "--speed", "fast", "--acp-option", "context=large", "--acp-option", "budget=expanded", "--attachment", id, "--attachment", "file.txt")
+		_, _, err := executeRootCommand(
+			t,
+			deps,
+			"session",
+			"side",
+			"open",
+			"source",
+			"--agent",
+			"b",
+			"--provider",
+			"codex",
+			"--model",
+			"gpt-6-astra",
+			"--reasoning-effort",
+			"high",
+			"--speed",
+			"fast",
+			"--acp-option",
+			"context=large",
+			"--acp-option",
+			"budget=expanded",
+			"--attachment",
+			id,
+			"--attachment",
+			"file.txt",
+		)
 		if err != nil || got.AgentName != "b" || got.Message != "" || got.Runtime == nil || got.Runtime.Provider != "codex" || got.Runtime.Model != "gpt-6-astra" || got.Runtime.ReasoningEffort != "high" || got.Runtime.Speed != "fast" ||
-			len(got.Runtime.ACPOptions) != 2 || got.Runtime.ACPOptions[0].ID != "context" || got.Runtime.ACPOptions[1].ValueID != "expanded" || len(got.Attachments) != 2 || got.Attachments[0] != id || got.Attachments[1] != "att-uploaded" {
+			len(got.Runtime.ACPOptions) != 2 || got.Runtime.ACPOptions[0].ID != "context" ||
+			got.Runtime.ACPOptions[1].ValueID != "expanded" ||
+			len(got.Attachments) != 2 ||
+			got.Attachments[0] != id ||
+			got.Attachments[1] != "att-uploaded" {
 			t.Fatalf("side request = %+v, %v", got, err)
 		}
 	})

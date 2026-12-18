@@ -74,8 +74,12 @@ func (m *Manager) sidePromptIngress(ctx context.Context, id string, opts SendPro
 		return nil, err
 	}
 	derived, err := m.OpenSide(ctx, OpenSideOpts{
-		SourceSessionID: meta.ID, WorkspaceID: meta.WorkspaceID, ProfileID: meta.ProfileID,
-		Message: question, Attachments: inputs, IdempotencyKey: "side:" + meta.ID + ":" + strings.TrimSpace(opts.IdempotencyKey),
+		SourceSessionID: meta.ID,
+		WorkspaceID:     meta.WorkspaceID,
+		ProfileID:       meta.ProfileID,
+		Message:         question,
+		Attachments:     inputs,
+		IdempotencyKey:  "side:" + meta.ID + ":" + strings.TrimSpace(opts.IdempotencyKey),
 	})
 	if err != nil {
 		if derived.ChildSessionID != "" {

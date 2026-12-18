@@ -159,9 +159,23 @@ func sessionSidesBundle(source string, response contract.SessionSidesResponse, n
 			}
 			rows := make([][]string, 0, len(response.Sides))
 			for _, side := range response.Sides {
-				rows = append(rows, []string{side.ID, side.Name, side.AgentName, side.State, side.Badge, formatAge(now, side.UpdatedAt)})
+				rows = append(
+					rows,
+					[]string{
+						side.ID,
+						side.Name,
+						side.AgentName,
+						side.State,
+						side.Badge,
+						formatAge(now, side.UpdatedAt),
+					},
+				)
 			}
-			return renderHumanTable("Side chats", []string{"ID", cliTitleHeader, "AGENT", "STATE", "BADGE", "UPDATED"}, rows), nil
+			return renderHumanTable(
+				"Side chats",
+				[]string{"ID", cliTitleHeader, "AGENT", "STATE", "BADGE", "UPDATED"},
+				rows,
+			), nil
 		},
 		toon: func() (string, error) {
 			rows := make([][]string, 0, len(response.Sides))

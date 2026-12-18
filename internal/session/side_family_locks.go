@@ -14,7 +14,10 @@ func sideMemberIDs(chain store.OwnedSideChain) []string {
 }
 
 // Discovery runs again after locking. A promotion can remove a whole subtree while a caller waits.
-func (m *Manager) lockStableFamily(ctx context.Context, discover func(context.Context) ([]string, error)) (context.Context, func(), error) {
+func (m *Manager) lockStableFamily(
+	ctx context.Context,
+	discover func(context.Context) ([]string, error),
+) (context.Context, func(), error) {
 	for range maxDeleteTreePasses {
 		keys, err := discover(ctx)
 		if err != nil {
@@ -39,7 +42,11 @@ func (m *Manager) lockStableFamily(ctx context.Context, discover func(context.Co
 	return nil, nil, ErrSideFamilyChanged
 }
 
-func (m *Manager) lockLifecycleFamilies(ctx context.Context, id string, deleting bool) (context.Context, func(), error) {
+func (m *Manager) lockLifecycleFamilies(
+	ctx context.Context,
+	id string,
+	deleting bool,
+) (context.Context, func(), error) {
 	id = strings.TrimSpace(id)
 	if m == nil || ctx == nil || id == "" {
 		// Preserve the stop operation's existing validation errors.
@@ -102,7 +109,10 @@ func (m *Manager) lifecycleFamilyIDs(ctx context.Context, roots []string) ([]str
 	return ids, nil
 }
 
-func (m *Manager) lockSideTarget(ctx context.Context, workspace, profile, parent, id string) (context.Context, func(), store.OwnedSideChain, error) {
+func (m *Manager) lockSideTarget(
+	ctx context.Context,
+	workspace, profile, parent, id string,
+) (context.Context, func(), store.OwnedSideChain, error) {
 	var chain store.OwnedSideChain
 	repo, ok := m.sessionCatalog.(store.OwnedSideChainStore)
 	if !ok {

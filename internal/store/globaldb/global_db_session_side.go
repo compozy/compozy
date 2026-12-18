@@ -53,11 +53,18 @@ func (g *SessionRepo) ListSessionSides(
 	return g.listSessionSides(ctx, workspaceID, sourceID, archived, false)
 }
 
-func (g *SessionRepo) ListSessionSidesForLifecycle(ctx context.Context, workspaceID, sourceID string) ([]store.SessionInfo, error) {
+func (g *SessionRepo) ListSessionSidesForLifecycle(
+	ctx context.Context,
+	workspaceID, sourceID string,
+) ([]store.SessionInfo, error) {
 	return g.listSessionSides(ctx, workspaceID, sourceID, true, true)
 }
 
-func (g *SessionRepo) listSessionSides(ctx context.Context, workspaceID, sourceID string, archived, includeReplaced bool) (result []store.SessionInfo, err error) {
+func (g *SessionRepo) listSessionSides(
+	ctx context.Context,
+	workspaceID, sourceID string,
+	archived, includeReplaced bool,
+) (result []store.SessionInfo, err error) {
 	if err := g.checkReady(ctx, "list side chats"); err != nil {
 		return nil, err
 	}

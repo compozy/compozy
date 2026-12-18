@@ -226,7 +226,12 @@ func (h *BaseHandlers) routeSessionInProfile(
 ) (workspaceScope, string, *session.Info, bool) {
 	return h.routeSessionInProfileOrError(c, scopedWithoutSelection, errWorkspaceScopedResourceNotFound)
 }
-func (h *BaseHandlers) routeSessionInProfileOrError(c *gin.Context, scopedWithoutSelection bool, missing error) (workspaceScope, string, *session.Info, bool) {
+
+func (h *BaseHandlers) routeSessionInProfileOrError(
+	c *gin.Context,
+	scopedWithoutSelection bool,
+	missing error,
+) (workspaceScope, string, *session.Info, bool) {
 	scope, ok := h.resolveWorkspaceScope(c)
 	if !ok {
 		return workspaceScope{}, "", nil, false

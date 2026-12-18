@@ -45,7 +45,11 @@ func (h *BaseHandlers) OpenSessionSide(c *gin.Context) {
 		limit = contract.DefaultPromptAttachmentLimit
 	}
 	if len(req.Attachments) > limit {
-		h.respondDeriveError(c, http.StatusBadRequest, invalidDeriveRequest(fmt.Errorf("attachments exceed max count %d", limit)))
+		h.respondDeriveError(
+			c,
+			http.StatusBadRequest,
+			invalidDeriveRequest(fmt.Errorf("attachments exceed max count %d", limit)),
+		)
 		return
 	}
 	inputs := make([]session.SideAttachmentInput, 0, len(req.Attachments))

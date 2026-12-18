@@ -130,7 +130,11 @@ func (s *FilesystemAttachmentStore) DiscardStagedSession(workspaceID, sessionID 
 }
 
 // A single lease prevents a family delete from acquiring the store mutex twice.
-func (s *FilesystemAttachmentStore) AcquireScopeBatch(ctx context.Context, workspace string, ids []string) (ScopeLeaseGuard, error) {
+func (s *FilesystemAttachmentStore) AcquireScopeBatch(
+	ctx context.Context,
+	workspace string,
+	ids []string,
+) (ScopeLeaseGuard, error) {
 	keys := make([]string, 0, len(ids))
 	for _, id := range ids {
 		ws, session, err := sanitizeScopeIDs(workspace, id)

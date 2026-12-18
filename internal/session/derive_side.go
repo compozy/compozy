@@ -141,10 +141,20 @@ func (spec deriveSpec) stagingPins(childID string) map[string][]string {
 	return pins
 }
 
-func stageSideAttachments(ctx context.Context, fs attachments.StagingStore, spec deriveSpec, childID string) ([]store.SessionInputAttachment, error) {
+func stageSideAttachments(
+	ctx context.Context,
+	fs attachments.StagingStore,
+	spec deriveSpec,
+	childID string,
+) ([]store.SessionInputAttachment, error) {
 	batch := make([]attachments.PutRequest, 0, len(spec.attachments))
 	for _, a := range spec.attachments {
-		req := attachments.PutRequest{WorkspaceID: spec.workspaceID, SessionID: childID, Name: a.DisplayName, Data: a.Bytes}
+		req := attachments.PutRequest{
+			WorkspaceID: spec.workspaceID,
+			SessionID:   childID,
+			Name:        a.DisplayName,
+			Data:        a.Bytes,
+		}
 		if a.SourceAttachmentID != "" {
 			file, ref, err := fs.Open(ctx, spec.workspaceID, spec.sourceID, a.SourceAttachmentID)
 			if err != nil {
@@ -173,12 +183,18 @@ func stageSideAttachments(ctx context.Context, fs attachments.StagingStore, spec
 	return storeAttachments(meta), nil
 }
 
-func (m *Manager) recoverSideFirstPrompt(ctx context.Context, derivations store.SessionDerivationStore, info *Info) error {
-	if info == nil || info.Derivation == nil || info.Derivation.Kind != store.LineageKindSide || info.ArchivedAt != nil {
+func (m *Manager) recoverSideFirstPrompt(
+	ctx context.Context,
+	derivations store.SessionDerivationStore,
+	info *Info,
+) error {
+	if info == nil || info.Derivation == nil || info.Derivation.Kind != store.LineageKindSide ||
+		info.ArchivedAt != nil {
 		return nil
 	}
 	fp := info.Derivation.FirstPrompt
-	if fp.Failed || fp.State != store.SessionDerivationFirstPromptStaged || !hasFirstPromptContent(fp.Message, fp.Attachments) {
+	if fp.Failed || fp.State != store.SessionDerivationFirstPromptStaged ||
+		!hasFirstPromptContent(fp.Message, fp.Attachments) {
 		return nil
 	}
 	key := info.Derivation.IdempotencyKey
@@ -186,7 +202,13 @@ func (m *Manager) recoverSideFirstPrompt(ctx context.Context, derivations store.
 	if err != nil || !found || receipt.ChildSessionID != info.ID || receipt.ChildDeletedAt != nil {
 		return err
 	}
-	spec := deriveSpec{kind: store.LineageKindSide, workspaceID: info.WorkspaceID, profileID: info.ProfileID, key: key, fingerprint: receipt.RequestFingerprint}
+	spec := deriveSpec{
+		kind:        store.LineageKindSide,
+		workspaceID: info.WorkspaceID,
+		profileID:   info.ProfileID,
+		key:         key,
+		fingerprint: receipt.RequestFingerprint,
+	}
 	_, _, err = m.replayDeriveReceipt(ctx, derivations, spec)
 	return err
 }

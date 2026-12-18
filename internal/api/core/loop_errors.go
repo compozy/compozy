@@ -53,7 +53,10 @@ func SideLoopErrorPayload(err error) (contract.ErrorPayload, bool) {
 	if !errors.Is(err, session.ErrSideLoopUnsupported) {
 		return contract.ErrorPayload{}, false
 	}
-	return contract.ErrorPayload{Code: "session_side_loop_unsupported", Error: "Start Loops from the main session."}, true
+	return contract.ErrorPayload{
+		Code:  "session_side_loop_unsupported",
+		Error: "Start Loops from the main session.",
+	}, true
 }
 
 // StatusForLoopError maps loop-domain failures to transport statuses.

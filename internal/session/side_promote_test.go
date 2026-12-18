@@ -67,7 +67,8 @@ func (h *deriveHarness) checkPromotedMember(t *testing.T, member *Session, root,
 		if line == nil || line.RootSessionID != root || line.ParentSessionID != parent || line.SpawnDepth != depth {
 			t.Fatalf("%s lineage = %+v, want root %q parent %q depth %d", member.ID, line, root, parent, depth)
 		}
-		if depth == 0 && (line.Kind != store.LineageKindRoot || line.AutoStopOnParent || line.OriginAgentName != "" || line.OriginMessageID != "") {
+		if depth == 0 &&
+			(line.Kind != store.LineageKindRoot || line.AutoStopOnParent || line.OriginAgentName != "" || line.OriginMessageID != "") {
 			t.Fatalf("promoted root = %+v", line)
 		}
 	}
@@ -233,7 +234,8 @@ func TestSidePromotion(t *testing.T) {
 			if event.Kind != CatalogEventUpserted {
 				continue
 			}
-			former = former || event.Name == CatalogEventNameSide && event.SessionID == main.ID && event.SideSessionID == side.ID
+			former = former ||
+				event.Name == CatalogEventNameSide && event.SessionID == main.ID && event.SideSessionID == side.ID
 			root = root || event.Name == CatalogEventNameChanged && event.SessionID == side.ID
 			delegate = delegate || event.Name == CatalogEventNameChanged && event.SessionID == child.ID
 		}
@@ -249,7 +251,11 @@ func TestSidePromotion(t *testing.T) {
 		if _, err := h.manager.Prompt(ctx, side.ID, "deny"); err == nil {
 			t.Fatal("hook did not refuse")
 		}
-		if notice := readMeta(t, side.MetaPath()).SidePromotion; notice == nil || notice.NoticeDeliveredGeneration != 0 {
+		if notice := readMeta(
+			t,
+			side.MetaPath(),
+		).SidePromotion; notice == nil ||
+			notice.NoticeDeliveredGeneration != 0 {
 			t.Fatalf("premature notice = %+v", notice)
 		}
 		h.promptSource(t, side.ID, "accept", "next")
@@ -298,7 +304,10 @@ func (b *sideDiscoveryBarrier) pause(ctx context.Context) error {
 	}
 }
 
-func (b *sideDiscoveryBarrier) ListSessionSidesForLifecycle(ctx context.Context, ws, id string) ([]store.SessionInfo, error) {
+func (b *sideDiscoveryBarrier) ListSessionSidesForLifecycle(
+	ctx context.Context,
+	ws, id string,
+) ([]store.SessionInfo, error) {
 	rows, err := b.GlobalDB.ListSessionSidesForLifecycle(ctx, ws, id)
 	if err == nil && !b.promotion {
 		err = b.pause(ctx)
@@ -322,7 +331,11 @@ func TestSidePromotionRaces(t *testing.T) {
 			t.Run(fmt.Sprintf("Should serialize %s reverse=%t", op, reverse), func(t *testing.T) {
 				ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 				defer cancel()
-				b := &sideDiscoveryBarrier{entered: make(chan struct{}), release: make(chan struct{}), promotion: strings.HasSuffix(op, "-first")}
+				b := &sideDiscoveryBarrier{
+					entered:   make(chan struct{}),
+					release:   make(chan struct{}),
+					promotion: strings.HasSuffix(op, "-first"),
+				}
 				var seq atomic.Int32
 				h := newDeriveHarness(t, func(db *globaldb.GlobalDB) Option {
 					b.GlobalDB = db

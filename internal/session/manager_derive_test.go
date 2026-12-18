@@ -5068,7 +5068,8 @@ func TestSideDerivation(t *testing.T) {
 			t.Fatal(err)
 		}
 		fp := h.childMeta(t, result.ChildSessionID).Derivation.FirstPrompt
-		if len(fp.Attachments) != 2 || fp.Attachments[0].SHA256 != fmt.Sprintf("%x", sha256.Sum256([]byte("original"))) {
+		if len(fp.Attachments) != 2 ||
+			fp.Attachments[0].SHA256 != fmt.Sprintf("%x", sha256.Sum256([]byte("original"))) {
 			t.Fatalf("snapshot = %+v", fp)
 		}
 		for _, change := range []string{"bytes", "name", "order"} {
@@ -5090,7 +5091,9 @@ func TestSideDerivation(t *testing.T) {
 
 	t.Run("Should preserve the original request fingerprint and native eligibility", func(t *testing.T) {
 		t.Parallel()
-		got, err := deriveRequestFingerprint(deriveSpec{kind: store.LineageKindSide, sourceID: "source", workspaceID: "ws", message: "why"})
+		got, err := deriveRequestFingerprint(
+			deriveSpec{kind: store.LineageKindSide, sourceID: "source", workspaceID: "ws", message: "why"},
+		)
 		if err != nil || got != "46ea3482efc382f247986caa786558b3770340f889ad6c0d5f97b9e349372602" {
 			t.Fatalf("fingerprint = %q, %v", got, err)
 		}
@@ -5113,7 +5116,8 @@ func TestSideDerivation(t *testing.T) {
 		opts := h.sideOpts(source, "different-agent")
 		opts.AgentName = " b "
 		opened, err := h.manager.OpenSide(t.Context(), opts)
-		if err != nil || opened.Seed != DeriveSeedReplay || opened.Child.AgentName != "b" || opened.Child.Provider != "codex" {
+		if err != nil || opened.Seed != DeriveSeedReplay || opened.Child.AgentName != "b" ||
+			opened.Child.Provider != "codex" {
 			t.Fatalf("different agent = %+v, %v", opened, err)
 		}
 		opts = h.sideOpts(source, "different-effort")
@@ -5141,7 +5145,12 @@ func TestSideDerivation(t *testing.T) {
 		if _, err := h.manager.OpenSide(t.Context(), opts); !errors.Is(err, ErrInvalidRuntimeOverride) {
 			t.Fatalf("invalid speed = %v", err)
 		}
-		if rows, err := h.db.ListSessionSidesForLifecycle(t.Context(), h.workspaceID, source.ID); err != nil || len(rows) != 0 {
+		if rows, err := h.db.ListSessionSidesForLifecycle(
+			t.Context(),
+			h.workspaceID,
+			source.ID,
+		); err != nil ||
+			len(rows) != 0 {
 			t.Fatalf("side rows = %+v, %v", rows, err)
 		}
 	})
@@ -5153,7 +5162,11 @@ func TestSideDerivation(t *testing.T) {
 			withFiles := func(*globaldb.GlobalDB) Option { return WithAttachmentOpener(fs) }
 			const key = "staged-side"
 			crash := &deriveAdmissionFault{failKey: deriveFirstAdmissionKey(key)}
-			h := newDeriveHarness(t, withFiles, func(db *globaldb.GlobalDB) Option { crash.GlobalDB = db; return WithSessionPromptAdmissionStore(crash) })
+			h := newDeriveHarness(
+				t,
+				withFiles,
+				func(db *globaldb.GlobalDB) Option { crash.GlobalDB = db; return WithSessionPromptAdmissionStore(crash) },
+			)
 			source := h.newDeriveSource(t)
 			file := h.sideUpload(t, fs, source, "example")
 			opts := h.sideOpts(source, key)
@@ -5192,7 +5205,9 @@ func TestSideDerivation(t *testing.T) {
 			}
 			waitForDeriveConsumption(t, h, id)
 			events := managerUserPromptEvents(t, h.harness, id)
-			if len(events) != 1 || len(events[0].Attachments()) != 1 || events[0].Attachments()[0].SHA256 != file.SHA256 || events[0].Text != message {
+			if len(events) != 1 || len(events[0].Attachments()) != 1 ||
+				events[0].Attachments()[0].SHA256 != file.SHA256 ||
+				events[0].Text != message {
 				t.Fatalf("user turns = %+v", events)
 			}
 			opts.Attachments = []SideAttachmentInput{{DisplayName: "new.txt", Bytes: []byte("changed")}}
@@ -5205,8 +5220,9 @@ func TestSideDerivation(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
 		fs, err := attachmentspkg.OpenFilesystemAttachmentStore(ctx, attachmentspkg.FilesystemStoreConfig{
-			Root: t.TempDir(), Retention: attachmentspkg.AttachmentRetention{MaxCount: 3, MaxBytes: 1 << 20, MaxAge: time.Hour},
-			Limits: attachmentspkg.StoreLimits{MaxFileBytes: 1 << 20, AllowedMIME: []string{"text/plain"}},
+			Root:      t.TempDir(),
+			Retention: attachmentspkg.AttachmentRetention{MaxCount: 3, MaxBytes: 1 << 20, MaxAge: time.Hour},
+			Limits:    attachmentspkg.StoreLimits{MaxFileBytes: 1 << 20, AllowedMIME: []string{"text/plain"}},
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -5240,10 +5256,12 @@ func TestSideDerivation(t *testing.T) {
 		t.Parallel()
 		fs := newMoveTestAttachmentStore(t)
 		var childID string
-		fault := &deriveFaultStore{before: func(info *store.SessionInfo, _ store.SessionCreationIdentity, _ store.SessionDerivationReceipt) error {
-			childID = info.ID
-			return errDeriveInjectedCrash
-		}}
+		fault := &deriveFaultStore{
+			before: func(info *store.SessionInfo, _ store.SessionCreationIdentity, _ store.SessionDerivationReceipt) error {
+				childID = info.ID
+				return errDeriveInjectedCrash
+			},
+		}
 		h := newDeriveHarness(t, fault.option, func(*globaldb.GlobalDB) Option { return WithAttachmentOpener(fs) })
 		source := h.newDeriveSource(t)
 		file := h.sideUpload(t, fs, source, "example")
@@ -5252,7 +5270,15 @@ func TestSideDerivation(t *testing.T) {
 		if _, err := h.manager.OpenSide(t.Context(), opts); !errors.Is(err, errDeriveInjectedCrash) || childID == "" {
 			t.Fatalf("registration = %s, %v", childID, err)
 		}
-		if file, _, err := fs.Open(t.Context(), h.workspaceID, childID, file.ID); !errors.Is(err, attachmentspkg.ErrNotFound) {
+		if file, _, err := fs.Open(
+			t.Context(),
+			h.workspaceID,
+			childID,
+			file.ID,
+		); !errors.Is(
+			err,
+			attachmentspkg.ErrNotFound,
+		) {
 			if file != nil {
 				if closeErr := file.Close(); closeErr != nil {
 					t.Error(closeErr)
@@ -5263,9 +5289,22 @@ func TestSideDerivation(t *testing.T) {
 	})
 }
 
-func (h *deriveHarness) sideUpload(t *testing.T, fs *attachmentspkg.FilesystemAttachmentStore, source *Session, text string) attachmentspkg.AttachmentRef {
+func (h *deriveHarness) sideUpload(
+	t *testing.T,
+	fs *attachmentspkg.FilesystemAttachmentStore,
+	source *Session,
+	text string,
+) attachmentspkg.AttachmentRef {
 	t.Helper()
-	ref, err := fs.Put(t.Context(), attachmentspkg.PutRequest{WorkspaceID: h.workspaceID, SessionID: source.ID, Name: text + ".txt", Data: []byte(text)})
+	ref, err := fs.Put(
+		t.Context(),
+		attachmentspkg.PutRequest{
+			WorkspaceID: h.workspaceID,
+			SessionID:   source.ID,
+			Name:        text + ".txt",
+			Data:        []byte(text),
+		},
+	)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -5296,24 +5335,63 @@ func TestSideAgentSwitch(t *testing.T) {
 			switch work {
 			case "monitors":
 				err = h.db.SaveMonitor(ctx, monitor.Record{
-					Monitor:   monitor.Monitor{ID: "mon-side", SessionID: side.ID, Kind: monitor.KindTimer, Description: "Side timer", Status: monitor.StatusActive, CreatedAt: now, DeadlineAt: now.Add(time.Hour)},
-					ProfileID: store.DefaultProfileID, WorkspaceID: h.workspaceID, Version: 1,
+					Monitor: monitor.Monitor{
+						ID:          "mon-side",
+						SessionID:   side.ID,
+						Kind:        monitor.KindTimer,
+						Description: "Side timer",
+						Status:      monitor.StatusActive,
+						CreatedAt:   now,
+						DeadlineAt:  now.Add(time.Hour),
+					},
+					ProfileID:   store.DefaultProfileID,
+					WorkspaceID: h.workspaceID,
+					Version:     1,
 				})
 			case "replies":
-				origin, marshalErr := json.Marshal(map[string]any{"kind": "session", "session_id": side.ID, "workspace_id": h.workspaceID, "hop": 1, "notify_on_complete": true})
+				origin, marshalErr := json.Marshal(
+					map[string]any{
+						"kind":               "session",
+						"session_id":         side.ID,
+						"workspace_id":       h.workspaceID,
+						"hop":                1,
+						"notify_on_complete": true,
+					},
+				)
 				if marshalErr != nil {
 					t.Fatal(marshalErr)
 				}
 				_, _, err = h.db.ClaimSessionPromptAdmission(ctx, store.SessionPromptAdmissionRequest{
-					ID: "side-admission", WorkspaceID: h.workspaceID, SessionID: source.ID, MessageID: "side-reply", IdempotencyKey: "reply-key",
-					Operation: store.SessionPromptOperationPrompt, FingerprintVersion: "session-prompt/v5", RequestFingerprint: "sha256:side",
-					Mode: store.SessionInputQueueModeQueue, AuthoredText: "reply", Origin: origin, TurnID: "reply-turn", EventID: "reply-event", Now: now,
+					ID:                 "side-admission",
+					WorkspaceID:        h.workspaceID,
+					SessionID:          source.ID,
+					MessageID:          "side-reply",
+					IdempotencyKey:     "reply-key",
+					Operation:          store.SessionPromptOperationPrompt,
+					FingerprintVersion: "session-prompt/v5",
+					RequestFingerprint: "sha256:side",
+					Mode:               store.SessionInputQueueModeQueue,
+					AuthoredText:       "reply",
+					Origin:             origin,
+					TurnID:             "reply-turn",
+					EventID:            "reply-event",
+					Now:                now,
 				})
 			case "children":
 				_, _, err = h.db.ReserveSubagent(ctx, &store.SessionSubagent{
-					ID: "subagent-side", WorkspaceID: h.workspaceID, ParentSessionID: side.ID, ParentTurnID: "turn",
-					Origin: store.SubagentOriginDelegated, IdempotencyKey: "delegation", RequestFingerprint: "fingerprint",
-					Title: "Child", Depth: 1, WakePolicy: store.SubagentWakePolicySettledOnly, PendingTask: new("inspect files"), CreatedAt: now, UpdatedAt: now,
+					ID:                 "subagent-side",
+					WorkspaceID:        h.workspaceID,
+					ParentSessionID:    side.ID,
+					ParentTurnID:       "turn",
+					Origin:             store.SubagentOriginDelegated,
+					IdempotencyKey:     "delegation",
+					RequestFingerprint: "fingerprint",
+					Title:              "Child",
+					Depth:              1,
+					WakePolicy:         store.SubagentWakePolicySettledOnly,
+					PendingTask:        new("inspect files"),
+					CreatedAt:          now,
+					UpdatedAt:          now,
 				})
 			}
 			if err != nil {
@@ -5363,7 +5441,10 @@ func TestSideAgentSwitch(t *testing.T) {
 				t.Fatalf("visible sides = %+v, %v", rows, err)
 			}
 		}
-		page, err := h.manager.ListPage(ctx, ListQuery{ReadScope: store.ReadScope{AllProfiles: true}, WorkspaceID: h.workspaceID})
+		page, err := h.manager.ListPage(
+			ctx,
+			ListQuery{ReadScope: store.ReadScope{AllProfiles: true}, WorkspaceID: h.workspaceID},
+		)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -5439,7 +5520,16 @@ func TestSideAgentSwitch(t *testing.T) {
 		if !errors.Is(err, ErrDeriveTurnInProgress) {
 			t.Fatalf("pending interaction = %v", err)
 		}
-		if _, _, err := h.db.EnqueueSessionInput(ctx, store.SessionInputQueueInsert{ID: "waiting", SessionID: side.ID, Text: "queued", QueueCap: 1, Now: h.manager.now()}); err != nil {
+		if _, _, err := h.db.EnqueueSessionInput(
+			ctx,
+			store.SessionInputQueueInsert{
+				ID:        "waiting",
+				SessionID: side.ID,
+				Text:      "queued",
+				QueueCap:  1,
+				Now:       h.manager.now(),
+			},
+		); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := h.manager.ContinueSession(ctx, opts); !errors.Is(err, ErrDeriveSourceBusy) {
@@ -5492,7 +5582,13 @@ func TestSideAgentSwitch(t *testing.T) {
 		if _, err := h.manager.ContinueSession(t.Context(), opts); err == nil {
 			t.Fatal("switch changed the main parent")
 		}
-		if _, ok, err := h.db.SessionDerivationReceipt(t.Context(), h.workspaceID, opts.IdempotencyKey, store.DefaultProfileID); err != nil || ok {
+		if _, ok, err := h.db.SessionDerivationReceipt(
+			t.Context(),
+			h.workspaceID,
+			opts.IdempotencyKey,
+			store.DefaultProfileID,
+		); err != nil ||
+			ok {
 			t.Fatalf("rolled back receipt = %t, %v", ok, err)
 		}
 	})
