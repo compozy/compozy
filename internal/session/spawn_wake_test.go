@@ -949,6 +949,17 @@ func TestAlwaysOnChildSettleWake(t *testing.T) {
 			h.manager = newManagerWithHarness(t, h, WithSessionCatalog(db),
 				WithSessionInputQueueStore(h.manager.inputQueueStore), WithSpawnWakeNotifier(next))
 			cleanupTestManager(t, h.manager)
+			if outcome == "undelivered" {
+				if err := h.manager.ResumeInterruptedSessions(
+					t.Context(),
+					*NewCheckpointResumeFilter(child.ID),
+				); err != nil {
+					t.Fatal(err)
+				}
+				if _, wakes := next.calls(); len(wakes) != 1 || wakes[0].ChildSessionID != child.ID {
+					t.Fatalf("expected one pending wake from the blocked child, got %+v", wakes)
+				}
+			}
 			for range 2 {
 				if err := h.manager.ResumeInterruptedSessions(t.Context(), CheckpointResumeFilter{}); err != nil {
 					t.Fatal(err)

@@ -41,7 +41,7 @@ func (t transition) publishFile(ctx context.Context, dir *fileutil.Directory, le
 	}
 	if t.before.mode == "" {
 		// The check runs after the staging sync, immediately before exclusive publication.
-		err = dir.AtomicCreateFileIf(leaf, t.data, mode, func() error {
+		err = dir.AtomicCreateFileIf(ctx, leaf, t.data, mode, func() error {
 			return t.verifyParent(ctx, dir)
 		})
 		if err == nil || errors.Is(err, fileutil.ErrPublishedNotDurable) {
