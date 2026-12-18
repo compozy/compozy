@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 
 import type { BrowserRuntime } from "../fixtures/runtime";
 import { openAppWindow, sessionWindow } from "../fixtures/os-navigation";
-import { sessionWindowSelectors } from "../fixtures/selectors";
+import { sessionWindowSelectors, type SessionWindowSelectors } from "../fixtures/selectors";
 import { expect, test } from "../fixtures/test";
 import { completeOnboardingIfPrompted } from "../fixtures/workspace";
 import { createWorktreeRepo, type WorktreeRepoFixture } from "../fixtures/worktree-repo";
@@ -641,6 +641,16 @@ async function pollForBoundSession(runtime: BrowserRuntime, workspaceId: string)
   return bound;
 }
 
+/** Session details holds the full worktree binding chip; `null` expects no binding. */
+async function expectDetailsBinding(ui: SessionWindowSelectors, name: string | null) {
+  const details = await ui.openSessionDetails();
+  const binding = details.locator('[data-slot="session-worktree-binding-chip"]');
+  if (name === null) await expect(binding).toHaveCount(0);
+  else await expect(binding).toContainText(name);
+  await details.page().keyboard.press("Escape");
+  await expect(details).toBeHidden();
+}
+
 // Invariant: changing execution environments preserves the session and its window.
 // Owner: daemon/browser integration; canonical worktree lifecycle suite.
 for (const bindingAgent of [worktreeSessionAgent, "browser-binding-replay"]) {
@@ -667,7 +677,6 @@ for (const bindingAgent of [worktreeSessionAgent, "browser-binding-replay"]) {
     const win = sessionWindow(appPage, session.id);
     const ui = sessionWindowSelectors(win, appPage);
     const chip = win.locator('[data-slot="session-environment-chip"]');
-    const headerBinding = win.locator('[data-slot="session-worktree-binding-chip"]');
     const headerBranch = win.locator(
       '[data-slot="session-pull-request-chip"] [data-slot="chip-branch"]'
     );
@@ -699,8 +708,8 @@ for (const bindingAgent of [worktreeSessionAgent, "browser-binding-replay"]) {
       await expect(dialog).toBeHidden();
       await expect(chip).toHaveAttribute("data-binding", "worktree");
       await expect(chip).toHaveAccessibleName(new RegExp(target.name));
-      // The header must converge with the composer before another turn or reload.
-      await expect(headerBinding).toContainText(target.name);
+      // The header and Session details must converge with the composer before another turn or reload.
+      await expectDetailsBinding(ui, target.name);
       await expect(headerBranch).toHaveText(target.branch);
       await ui.composerTextarea.fill("Check binding continuity");
       await ui.composerTextarea.press("Enter");
@@ -724,7 +733,7 @@ for (const bindingAgent of [worktreeSessionAgent, "browser-binding-replay"]) {
     await chip.click();
     await appPage.getByRole("menuitem", { name: "Use workspace root", exact: true }).click();
     await expect(chip).toHaveAttribute("data-binding", "root");
-    await expect(headerBinding).toHaveCount(0);
+    await expectDetailsBinding(ui, null);
     await expect(headerBranch.filter({ hasText: second.branch })).toHaveCount(0);
     await expect(win).toBeVisible();
     expect(appPage.url()).toBe(originalURL);
@@ -766,14 +775,14 @@ for (const bindingAgent of [worktreeSessionAgent, "browser-binding-replay"]) {
     });
     await expect(chip).toHaveAccessibleName(new RegExp(first.name));
     await expect(chip).toHaveAttribute("data-binding", "worktree");
-    await expect(headerBinding).toContainText(first.name);
+    await expectDetailsBinding(ui, first.name);
     await expect(headerBranch).toHaveText(first.branch);
     await runtime.requestJSON(
       `/api/workspaces/${workspace.id}/sessions/${session.id}/worktree?expected_worktree_id=${first.id}`,
       { method: "DELETE" }
     );
     await expect(chip).toHaveAttribute("data-binding", "root");
-    await expect(headerBinding).toHaveCount(0);
+    await expectDetailsBinding(ui, null);
     await expect(headerBranch.filter({ hasText: first.branch })).toHaveCount(0);
     await expect(win).toBeVisible();
     expect(appPage.url()).toBe(originalURL);

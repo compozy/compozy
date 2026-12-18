@@ -367,7 +367,7 @@ test("E2E-002 / E2E-001 / E2E-004: operator forks, continues, and recovers a rat
   });
 });
 
-// side-chat: E2E-001 (`/side` while the main turn runs), E2E-002 (the head toggle, then the
+// side-chat: E2E-001 (`/side` while the main turn runs), E2E-002 (the actions menu, then the
 // shortcut), E2E-003 (an idle `/side` adds nothing to the main thread). The acpmock fixture is the
 // backend slice's `browser_side_chat_fixture.json`: agent `side-web-agent` answers "hello side",
 // holds "keep working until stopped" open until the turn is cancelled, and answers side first
@@ -448,14 +448,17 @@ test.describe("side chat", () => {
       .toBe(0);
   });
 
-  // Invariant: the head toggle opens an empty side chat whose first question creates it, and the
-  // `session.side.toggle` shortcut brings the same side chat back after Escape in the panel hides it.
+  // Invariant: Side chats in the actions menu opens an empty side chat whose first question creates
+  // it, and the `session.side.toggle` shortcut brings the same side chat back after Escape in the
+  // panel hides it.
   test("E2E-002: operator opens a side chat from the head toggle and reopens it with the shortcut", async ({
     appPage,
     runtime,
   }) => {
     const { win } = await openSideSource(runtime, appPage);
-    await win.getByTestId("session-side-toggle").click();
+    await win.getByTestId("session-actions-trigger").click();
+    const actions = appPage.getByRole("menu", { name: "Session actions" });
+    await actions.getByRole("menuitem", { name: "Side chats" }).click();
     const question = appPage.getByTestId("side-chat-question-input");
     await expect(question).toBeFocused();
     await question.fill("quick side question");
@@ -463,7 +466,6 @@ test.describe("side chat", () => {
 
     const panel = appPage.getByTestId("side-chat-thread");
     await expect(panel).toContainText("side: quick answer");
-    await expect(win.getByTestId("session-side-toggle-count")).toHaveText("1");
 
     // The question settles into its thread and focus lands in the side composer, so Escape there
     // hides the non-modal panel; Escape from the main pane leaves it open.
@@ -475,6 +477,12 @@ test.describe("side chat", () => {
       process.platform === "darwin" ? "Meta+Alt+KeyS" : "Control+Alt+KeyS"
     );
     await expect(panel).toContainText("side: quick answer");
+
+    // The menu counts the side chat. It is checked last because the menu takes focus.
+    await win.getByTestId("session-actions-trigger").click();
+    await expect(actions.getByTestId("session-side-toggle-count")).toHaveText("1");
+    await appPage.keyboard.press("Escape");
+    await expect(actions).toBeHidden();
   });
 
   // Invariant: an idle `/side <question>` reaches the side chat only; the main transcript is unchanged.

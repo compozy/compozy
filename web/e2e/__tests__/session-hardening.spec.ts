@@ -374,8 +374,8 @@ test("operator cancels a running prompt, clears the transcript, and deletes the 
       response.request().method() === "POST" &&
       stopActionPaths.some(pathname => new URL(response.url()).pathname === pathname)
   );
-  await expect(ui.stopButton).toBeVisible();
-  await ui.stopButton.click();
+  await ui.expectStopAvailable(true);
+  await ui.stopSession();
   expect((await stopActionResponsePromise).ok()).toBe(true);
 
   await expect(ui.sessionRowActions(session.id)).toBeEnabled({ timeout: 60_000 });
@@ -601,7 +601,7 @@ test("operator repairs an interrupted session through HTTP, UDS, and CLI without
   await ui.composerTextarea.fill("trigger crash mid-stream");
   await ui.composerTextarea.press("Enter");
   await expect(ui.chatView).toContainText("partial before crash", { timeout: 15_000 });
-  await expect(ui.stopButton).not.toBeVisible({ timeout: 20_000 });
+  await ui.expectStopAvailable(false, { timeout: 20_000 });
   await expect
     .poll(async () => {
       const payload = await runtime.requestJSON<SessionEnvelope>(
@@ -640,7 +640,7 @@ test("operator repairs an interrupted session through HTTP, UDS, and CLI without
 
   await appPage.reload({ waitUntil: "domcontentloaded" });
   await expect(ui.chatView).toContainText("partial before crash");
-  await expect(ui.stopButton).not.toBeVisible();
+  await ui.expectStopAvailable(false);
 
   await runtime.artifactCollector.captureJSON("browser_api_snapshots", {
     after_repair: afterRepair,

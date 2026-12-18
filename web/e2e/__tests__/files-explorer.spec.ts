@@ -139,7 +139,12 @@ test("E2E-001: a transcript path opens the Files app as a tab at its line", asyn
   await showSessionTab(window);
   await window.page().getByTestId("composer-context-button").click();
   await expect(window.getByTestId("session-inspector")).toBeVisible();
-  await window.page().getByTestId("session-review-toggle").click();
+  await window.getByTestId("session-actions-trigger").click();
+  await window
+    .page()
+    .getByRole("menu", { name: "Session actions" })
+    .getByTestId("session-review-toggle")
+    .click();
   const panel = reviewPanel(window);
   await expect(panel).toBeVisible();
   await expect(panel.getByRole("tab")).toHaveCount(0);

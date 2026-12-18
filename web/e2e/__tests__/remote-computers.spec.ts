@@ -1514,7 +1514,9 @@ test.describe("Remote session terminal and files", () => {
     await expect(session.getByTestId(`session-computer-chip-${host.id}`)).toBeVisible();
     const sessionWindowId = await windowID(session);
 
-    await session.getByTestId("session-remote-terminal-action").click();
+    const sessionActions = page.getByRole("menu", { name: "Session actions" });
+    await session.getByTestId("session-actions-trigger").click();
+    await sessionActions.getByTestId("session-remote-terminal-action").click();
     const terminal = appWindow(page, "terminal");
     await expect(terminal).toBeVisible();
     const log = terminal.locator('[role="log"]:visible').last();
@@ -1531,7 +1533,8 @@ test.describe("Remote session terminal and files", () => {
       .click();
     await expect(session).toBeVisible();
 
-    await session.getByTestId("session-remote-files-action").click();
+    await session.getByTestId("session-actions-trigger").click();
+    await sessionActions.getByTestId("session-remote-files-action").click();
     const files = appWindow(page, "files");
     await expect(files).toBeVisible();
     const tree = files.getByTestId("files-tree");

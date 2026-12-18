@@ -318,8 +318,7 @@ test("operator can create a provider/model override session and attach without l
     overrideCommand,
     includeOverride: true,
   });
-
-  await expect(sessionUi.stopButton).toBeVisible();
+  await sessionUi.expectStopAvailable(true);
   await expect(
     sessionWin.getByTestId(`session-provider-mark-${createdSession.session.id}`)
   ).toHaveAttribute("data-kind", overrideProvider);
@@ -329,9 +328,8 @@ test("operator can create a provider/model override session and attach without l
     createdSession.session.id,
     overrideProvider
   );
-
-  await sessionUi.stopButton.click();
-  await expect(sessionUi.stopButton).not.toBeVisible();
+  await sessionUi.stopSession();
+  await sessionUi.expectStopAvailable(false);
 });
 
 test("operator selects an exact AGY catalog model and keeps agy session attribution", async ({
@@ -533,9 +531,12 @@ test("operator selects an exact AGY catalog model and keeps agy session attribut
     );
     await browserArtifacts.captureScreenshot("session-provider-agy-attribution", appPage);
 
+    await sessionUi.openSessionActions();
     if (await sessionUi.stopButton.isVisible().catch(() => false)) {
       await sessionUi.stopButton.click();
-      await expect(sessionUi.stopButton).not.toBeVisible();
+      await sessionUi.expectStopAvailable(false);
+    } else {
+      await sessionUi.closeSessionActions();
     }
   } finally {
     await cleanupBrowserSettingsFixtures(runtime, agySeed);
@@ -1035,8 +1036,8 @@ test("operator discovers, selects, and completes prompts on both native OpenCode
   await expect(
     sessionWin.getByText("opencode browser ready for stop", { exact: true })
   ).toBeVisible();
-  await expect(sessionUi.stopButton).toBeVisible({ timeout: 30_000 });
-  await sessionUi.stopButton.click();
+  await sessionUi.expectStopAvailable(true, { timeout: 30_000 });
+  await sessionUi.stopSession();
   await expect
     .poll(async () => {
       const record = await runtime.requestJSON<SessionEnvelope>(
@@ -1108,9 +1109,12 @@ test("operator discovers, selects, and completes prompts on both native OpenCode
     model: openCodeJourneyV2Model,
   });
 
+  await sessionUi.openSessionActions();
   if (await sessionUi.stopButton.isVisible()) {
     await sessionUi.stopButton.click();
-    await expect(sessionUi.stopButton).not.toBeVisible();
+    await sessionUi.expectStopAvailable(false);
+  } else {
+    await sessionUi.closeSessionActions();
   }
 });
 

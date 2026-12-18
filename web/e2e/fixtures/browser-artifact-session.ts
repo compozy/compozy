@@ -361,6 +361,9 @@ export async function captureRouteState(page: Pick<Page, "evaluate">): Promise<B
       processing_indicator_visible:
         document.querySelector('[data-testid="processing-indicator"]') !== null,
       session_name: readText("session-name"),
+      // Stop renders only while the `Session actions` menu is open; the trigger is always there.
+      session_actions_visible:
+        document.querySelector('[data-testid="session-actions-trigger"]') !== null,
       stop_button_visible: document.querySelector('[data-testid="stop-button"]') !== null,
       tool_card_count: countByPrefix("tool-call-card"),
     };

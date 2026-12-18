@@ -200,10 +200,9 @@ test("operator can onboard, create a session, submit work, approve a permission 
   );
   const workedFold = sessionWin.getByRole("button", { name: /^Worked/ });
   await expect(workedFold).toHaveCount(0);
-  await expect(sessionUi.stopButton).toBeVisible();
-
-  await sessionUi.stopButton.click();
-  await expect(sessionUi.stopButton).not.toBeVisible();
+  await sessionUi.expectStopAvailable(true);
+  await sessionUi.stopSession();
+  await sessionUi.expectStopAvailable(false);
 
   await browserArtifacts.captureScreenshot("session-onboarding-hydrated", appPage);
 });
