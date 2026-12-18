@@ -8,6 +8,11 @@ import (
 
 var ErrSessionSideParentArchived = errors.New("session: side chat parent is archived")
 
+var (
+	ErrSessionNotSide           = errors.New("session: target is not a side chat")
+	ErrSessionSideFamilyChanged = errors.New("session: side chat family changed")
+)
+
 type SessionSideStore interface {
 	ListSessionSidesForLifecycle(context.Context, string, string) ([]SessionInfo, error)
 	ListSessionSides(context.Context, string, string, bool) ([]SessionInfo, error)

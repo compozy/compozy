@@ -229,3 +229,42 @@ func assertSessionDeleteForeignKeysCascade(t *testing.T, db *sql.DB) {
 		}
 	}
 }
+
+func TestSidePromotionMigration(t *testing.T) {
+	t.Parallel()
+	t.Run("Should preserve v1 receipts and leave promotion metadata unset", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		path := filepath.Join(t.TempDir(), GlobalDatabaseName)
+		raw, err := openGlobalMigrationPrefixDatabase(t, path, globalMigrationPrefixBefore(t, "00261_schema.sql"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = raw.ExecContext(ctx, `INSERT INTO session_derivations
+ (workspace_id,idempotency_key,profile_id,request_fingerprint,source_session_id,child_session_id,kind,outcome_json,created_at)
+ VALUES ('ws','key','default','hash','main','child','side','{}','2026-12-18T00:00:00Z')`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := raw.Close(); err != nil {
+			t.Fatal(err)
+		}
+		upgraded, err := openGlobalMigrationUpgrade(t, path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := upgraded.Close(testutil.Context(t)); err != nil {
+				t.Error(err)
+			}
+		})
+		var source, kind string
+		var at, parent sql.NullString
+		var generation sql.NullInt64
+		err = upgraded.db.QueryRowContext(ctx, `SELECT source_session_id,kind,promoted_at,promoted_from_parent_id,promoted_generation
+ FROM session_derivations WHERE child_session_id='child'`).Scan(&source, &kind, &at, &parent, &generation)
+		if err != nil || source != "main" || kind != "side" || at.Valid || parent.Valid || generation.Valid {
+			t.Fatalf("upgraded receipt = %q %q %v %v %v, %v", source, kind, at, parent, generation, err)
+		}
+	})
+}
