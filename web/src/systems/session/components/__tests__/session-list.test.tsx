@@ -7444,7 +7444,9 @@ describe("Always-on unified session list (IT-006)", () => {
     expect(within(root).getByTestId("session-sidebar-thread-needs-parent")).toBeInTheDocument();
     expect(within(root).getByTestId("session-sidebar-session-quiet-child")).toBeInTheDocument();
     const leadThread = within(root).getByTestId("session-sidebar-thread-quiet-lead");
-    expect(within(leadThread).getByTestId("session-sidebar-session-quiet-lead")).toBeInTheDocument();
+    expect(
+      within(leadThread).getByTestId("session-sidebar-session-quiet-lead")
+    ).toBeInTheDocument();
     expect(screen.getAllByTestId("session-sidebar-session-asking-member")).toHaveLength(1);
     expect(
       within(screen.getByTestId("session-sidebar-needs-you")).getByTestId(

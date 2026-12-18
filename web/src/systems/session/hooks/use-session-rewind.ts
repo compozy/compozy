@@ -135,6 +135,12 @@ export function useSessionRewind(workspaceId: string) {
         queryClient.invalidateQueries({
           queryKey: keys.rewindPreviewRoot(workspaceId, sessionId),
         }),
+        // The rewind stops the turn and cancels its open clarification. The replaced transcript
+        // arrives without a live clarify frame, so reread the pending projection here.
+        queryClient.invalidateQueries({
+          queryKey: keys.clarifications(workspaceId, sessionId),
+          exact: true,
+        }),
         queryClient.fetchInfiniteQuery(
           sessionTranscriptOptions(workspaceId, sessionId, computerId)
         ),
