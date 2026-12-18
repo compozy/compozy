@@ -280,16 +280,16 @@ func (m *Manager) CommitAnnotation(
 	a Actor,
 	id, sid string,
 	r CommitAnnotationRequest,
-) (BrowserAnnotationRecord, error) {
+) (AnnotationRecord, error) {
 	t, err := m.lookup(ctx, a, id)
 	if err != nil {
-		return BrowserAnnotationRecord{}, err
+		return AnnotationRecord{}, err
 	}
 	s := &t.media.annotation
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err := s.verify(a, AnnotationIdentity{Session: sid}); err != nil {
-		return BrowserAnnotationRecord{}, err
+		return AnnotationRecord{}, err
 	}
 	request := MediaCommit{
 		Session:       sid,

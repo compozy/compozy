@@ -123,12 +123,12 @@ type Service interface {
 		actor Actor,
 		tabID, sessionID string,
 		req CommitAnnotationRequest,
-	) (BrowserAnnotationRecord, error)
+	) (AnnotationRecord, error)
 	CancelAnnotation(ctx context.Context, actor Actor, tabID, sessionID string) error
 	RequestLogin(ctx context.Context, actor Actor, tabID string, req LoginRequest) (LoginRequestRecord, error)
 	ResolveLogin(ctx context.Context, actor Actor, tabID, reqID string, res LoginResolution) (LoginRequestRecord, error)
-	ListProfiles(ctx context.Context, actor Actor) ([]BrowserProfileSummary, error)
-	CreateProfile(ctx context.Context, actor Actor, req CreateProfileRequest) (BrowserProfileSummary, error)
+	ListProfiles(ctx context.Context, actor Actor) ([]ProfileSummary, error)
+	CreateProfile(ctx context.Context, actor Actor, req CreateProfileRequest) (ProfileSummary, error)
 	ClearProfile(ctx context.Context, actor Actor, browserProfileID string) error
 	DeleteProfile(ctx context.Context, actor Actor, browserProfileID string) error
 	ListImportSources(ctx context.Context, actor Actor) ([]CookieImportSource, error)

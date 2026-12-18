@@ -29,7 +29,7 @@ func escape(s string) string {
 	return strings.NewReplacer("\\", "\\\\", "[", "\\[", "]", "\\]", "`", "\\`", "\n", " ", "\r", " ").Replace(s)
 }
 
-func (s JournalStore) asset(ctx context.Context, z *zip.Writer, id, path string) (err error) {
+func (s Store) asset(ctx context.Context, z *zip.Writer, id, path string) (err error) {
 	body, err := s.Repository.OpenPNG(ctx, s.Scope, id)
 	if err != nil {
 		return err
@@ -45,7 +45,7 @@ func (s JournalStore) asset(ctx context.Context, z *zip.Writer, id, path string)
 
 // Export follows every continuation and streams each distinct PNG once.
 // The caller publishes the output only after the archive closes successfully.
-func (s JournalStore) Export(
+func (s Store) Export(
 	ctx context.Context,
 	profile string,
 	req browser.JournalExportRequest,
@@ -126,7 +126,7 @@ func (s JournalStore) Export(
 	return err
 }
 
-func (s JournalStore) exportEntry(
+func (s Store) exportEntry(
 	ctx context.Context, z *zip.Writer, e Entry, seen map[string]bool,
 ) (exportedEntry, error) {
 	entry := exportedEntry{Entry: e}

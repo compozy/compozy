@@ -135,7 +135,7 @@ func (m *Manager) launchPage(ctx context.Context, t *liveTab, p ProfileRecord, k
 	return nil
 }
 
-func (m *Manager) ListProfiles(ctx context.Context, a Actor) ([]BrowserProfileSummary, error) {
+func (m *Manager) ListProfiles(ctx context.Context, a Actor) ([]ProfileSummary, error) {
 	s := m.cfg.Runtime.state
 	s.gate.RLock()
 	defer s.gate.RUnlock()
@@ -145,15 +145,15 @@ func (m *Manager) ListProfiles(ctx context.Context, a Actor) ([]BrowserProfileSu
 	return s.profiles.ListProfiles(ctx, a)
 }
 
-func (m *Manager) CreateProfile(ctx context.Context, a Actor, r CreateProfileRequest) (BrowserProfileSummary, error) {
+func (m *Manager) CreateProfile(ctx context.Context, a Actor, r CreateProfileRequest) (ProfileSummary, error) {
 	s := m.cfg.Runtime.state
 	s.gate.RLock()
 	defer s.gate.RUnlock()
 	if err := m.runtimeAccess(ctx, a); err != nil {
-		return BrowserProfileSummary{}, err
+		return ProfileSummary{}, err
 	}
 	if s.profiles.Purges == nil {
-		return BrowserProfileSummary{}, denied()
+		return ProfileSummary{}, denied()
 	}
 	return s.profiles.CreateProfile(ctx, a, r)
 }

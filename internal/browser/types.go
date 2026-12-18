@@ -287,7 +287,7 @@ type CommitAnnotationRequest struct {
 	Elements     []PickedTarget        `json:"elements"`
 	StyleChanges []StylePreviewRequest `json:"style_changes"`
 }
-type BrowserAnnotationRecord struct {
+type AnnotationRecord struct {
 	ID           string `json:"annotation_id"`
 	TabID        string `json:"tab_id"`
 	AttachmentID string `json:"attachment_id"`
@@ -313,7 +313,7 @@ type LoginRequestRecord struct {
 type LoginResolution struct {
 	Outcome string `json:"outcome"`
 }
-type BrowserProfileSummary struct {
+type ProfileSummary struct {
 	ID          string `json:"id"`
 	Name        string `json:"name"`
 	Kind        string `json:"kind"`

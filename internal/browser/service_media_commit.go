@@ -35,7 +35,7 @@ type MediaRecord struct {
 	StrokeCount      int                `json:"stroke_count,omitempty"`
 	AttachmentID     string             `json:"attachment_id,omitempty"`
 	ScreenshotFailed bool               `json:"screenshot_failed,omitempty"`
-	record           BrowserAnnotationRecord
+	record           AnnotationRecord
 }
 
 type MediaDetail struct {
@@ -134,7 +134,7 @@ func (m *Manager) commitMedia(ctx context.Context, t *liveTab, a Actor, r MediaC
 			}
 		}
 	}
-	out.record = BrowserAnnotationRecord{
+	out.record = AnnotationRecord{
 		ID:                      out.ID,
 		TabID:                   t.id,
 		PageURL:                 out.PageURL,

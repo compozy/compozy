@@ -129,7 +129,7 @@ func (m *ProfileManager) records(ctx context.Context, a Actor) ([]ProfileRecord,
 	return rows, nil
 }
 
-func (m *ProfileManager) ListProfiles(ctx context.Context, a Actor) ([]BrowserProfileSummary, error) {
+func (m *ProfileManager) ListProfiles(ctx context.Context, a Actor) ([]ProfileSummary, error) {
 	if !validActor(a) || a.ProfileID == "" {
 		return nil, denied()
 	}
@@ -139,19 +139,19 @@ func (m *ProfileManager) ListProfiles(ctx context.Context, a Actor) ([]BrowserPr
 	if err != nil {
 		return nil, err
 	}
-	out := make([]BrowserProfileSummary, 0, len(rows)+1)
+	out := make([]ProfileSummary, 0, len(rows)+1)
 	for _, row := range rows {
-		out = append(out, BrowserProfileSummary{ID: row.BrowserProfile, Name: row.Name, Kind: "persistent"})
+		out = append(out, ProfileSummary{ID: row.BrowserProfile, Name: row.Name, Kind: "persistent"})
 	}
-	return append(out, BrowserProfileSummary{ID: profileIncognito, Name: "Incognito", Kind: "ephemeral"}), nil
+	return append(out, ProfileSummary{ID: profileIncognito, Name: "Incognito", Kind: "ephemeral"}), nil
 }
 
 func (m *ProfileManager) CreateProfile(
 	ctx context.Context,
 	a Actor,
 	r CreateProfileRequest,
-) (BrowserProfileSummary, error) {
-	var empty BrowserProfileSummary
+) (ProfileSummary, error) {
+	var empty ProfileSummary
 	if err := profileOperator(a); err != nil {
 		return empty, err
 	}
@@ -181,7 +181,7 @@ func (m *ProfileManager) CreateProfile(
 	if err := m.Profiles.InsertProfile(ctx, p); err != nil {
 		return empty, err
 	}
-	return BrowserProfileSummary{ID: id, Name: name, Kind: "persistent"}, nil
+	return ProfileSummary{ID: id, Name: name, Kind: "persistent"}, nil
 }
 
 func (m *ProfileManager) OpenProfile(ctx context.Context, a Actor, r OpenRequest) (ProfileRecord, error) {
