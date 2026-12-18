@@ -36,8 +36,10 @@ const (
 )
 
 var (
-	errSpawnWakeStale  = errors.New("session: stale child wake")
-	errSpawnWakeLookup = errors.New("session: child wake lookup can be retried")
+	errSpawnWakeStale = errors.New("session: stale child wake")
+	// Pending input invalidates this dispatch attempt, but cancellation can make the same alarm eligible again.
+	errSpawnWakeInputPending = fmt.Errorf("%w: child has pending input", errSpawnWakeStale)
+	errSpawnWakeLookup       = errors.New("session: child wake lookup can be retried")
 	// ErrSpawnWakeValidation reports structurally invalid child wake input.
 	ErrSpawnWakeValidation = errors.New("session: spawn wake validation failed")
 	// ErrSpawnWakeSessionNotLive reports that the creator cannot accept a wake prompt.
@@ -186,13 +188,8 @@ func (m *Manager) dispatchSpawnWakeForTurn(ctx context.Context, info *Info, badg
 	// An early stop is a supervision alarm, not a lifecycle notification: it reaches
 	// the parent even when the parent opted out of completion wakes.
 	endedEarly := EndedEarlyAttention(info, badge)
-	if endedEarly {
-		if m.spawnWakeCovered(creatorSessionID, info, badge) {
-			m.logSpawnWakeSuppressed(ctx, creatorSessionID, event, "session_monitor_covers", nil)
-			return
-		}
-		event.EndedEarly = true
-		event.FinalAnswer = sanitizeSpawnWakeAnswer(m.endedEarlyAnswer(ctx, info))
+	if endedEarly && !m.prepareEarlyStopAlarm(ctx, creatorSessionID, info, &event) {
+		return
 	}
 	if !lineage.NotifyCreator && !endedEarly && !event.Automatic {
 		m.logSpawnWakeSuppressed(ctx, creatorSessionID, event, "wake_creator_disabled", nil)
@@ -220,8 +217,16 @@ func (m *Manager) dispatchSpawnWakeForTurn(ctx context.Context, info *Info, badg
 }
 
 func (m *Manager) deliverCreatorWake(ctx context.Context, creatorSessionID string, info *Info, event SpawnWakeEvent) {
-	if err := m.spawnWakeNotifier.WakeSpawnCreator(context.WithoutCancel(ctx), creatorSessionID, event); err != nil {
-		if spawnWakeCanRetry(err, info.StopReason == store.StopShutdown) || event.Automatic {
+	err := m.spawnWakeNotifier.WakeSpawnCreator(context.WithoutCancel(ctx), creatorSessionID, event)
+	retry := spawnWakeCanRetry(err, info.StopReason == store.StopShutdown) || event.Automatic
+	if event.EndedEarly {
+		// The bridge checks the durable admission ID before each attempt.
+		retry = err != nil && !errors.Is(err, ErrSpawnWakeValidation) &&
+			(!errors.Is(err, ErrSpawnWakeSessionNotLive) || m.earlyStopCreatorWaiting(ctx, creatorSessionID))
+		m.setEarlyStopAlarmPending(info, creatorSessionID, retry)
+	}
+	if err != nil {
+		if retry {
 			m.releaseSpawnWakeEvent(event.WakeEventID)
 		}
 		if errors.Is(err, ErrSpawnWakeSessionNotLive) {
@@ -305,6 +310,16 @@ func (m *Manager) validateSpawnWake(ctx context.Context, creatorID string, meta 
 			return fmt.Errorf("%w: %w", errSpawnWakeLookup, err)
 		}
 	}
+	return m.validateAttentionWake(ctx, creatorID, meta, info)
+}
+
+func (m *Manager) validateAttentionWake(
+	ctx context.Context, creatorID string, meta *acp.PromptSyntheticMeta, info *Info,
+) error {
+	var held bool
+	if meta.Kind == SpawnWakeKindEndedEarly {
+		info, held = earlyStopSnapshot(info)
+	}
 	badge := BadgeForInfo(info)
 	reason, attention := spawnWakeReasonForBadge(badge)
 	if !attention || reason != SpawnWakeReasonNeedsAttention ||
@@ -313,6 +328,39 @@ func (m *Manager) validateSpawnWake(ctx context.Context, creatorID string, meta 
 		spawnWakeEventID(info, SpawnWakeReasonNeedsAttention) != meta.WakeEventID ||
 		m.spawnWakeCovered(creatorID, info, badge) {
 		return fmt.Errorf("%w: child attention changed or a session monitor covers it", errSpawnWakeStale)
+	}
+	if held {
+		return errSpawnWakeInputPending
+	}
+	if meta.Kind == SpawnWakeKindEndedEarly {
+		return m.checkEarlyStopQueue(ctx, info.ID)
+	}
+	return nil
+}
+
+func (m *Manager) checkEarlyStopQueue(ctx context.Context, id string) error {
+	if m.inputQueueStore == nil {
+		return nil
+	}
+	queue, err := m.inputQueueStore.SessionInputQueueSummary(ctx, id)
+	if err != nil {
+		return fmt.Errorf("%w: %w", errSpawnWakeLookup, err)
+	}
+	if queue.PendingActive == 0 {
+		return nil
+	}
+	child, live := m.Get(id)
+	if !live || queue.PendingActive != len(queue.PendingLeaseIDs) {
+		return errSpawnWakeInputPending
+	}
+	child.mu.RLock()
+	consumed := child.consumedQueueIDs
+	child.mu.RUnlock()
+	// Only exclude leases that this turn consumed in the same queue snapshot.
+	for _, entryID := range queue.PendingLeaseIDs {
+		if !slices.Contains(consumed, entryID) {
+			return errSpawnWakeInputPending
+		}
 	}
 	return nil
 }

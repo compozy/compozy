@@ -81,7 +81,7 @@ or replace database ownership.
 
 ## Back up while the daemon is stopped
 
-Use this for scheduled maintenance windows and before upgrades:
+Use a cold backup before upgrades. Prevent automatic restarts until you finish the backup.
 
 ```bash
 export COMPOZY_HOME="${COMPOZY_HOME:-$HOME/.compozy}"
@@ -91,15 +91,21 @@ compozy daemon stop
 mkdir -p "$backup"
 cp -a "$COMPOZY_HOME"/compozy.db* "$backup"/
 cp -a "$COMPOZY_HOME/sessions" "$backup"/sessions
+```
+
+These commands copy the global and telemetry databases, their WAL sidecars, session event databases and session metadata.
+If you use Swarm, [copy each workspace and profile store](/docs/extensions/swarm#recover-after-a-swarm-upgrade)
+into `$backup/extension-data/` while the daemon is offline.
+
+After you verify the backup, restart the daemon.
+
+```bash
 compozy daemon start
 ```
 
-This captures the global and telemetry databases, their WAL sidecars, every per-session event database, and each
-session metadata file.
-
 ## Back up a live daemon with SQLite
 
-Use SQLite's backup command when you cannot stop the daemon:
+Use SQLite's backup command when you cannot stop the daemon. This procedure excludes Swarm stores and captures.
 
 ```bash
 export COMPOZY_HOME="${COMPOZY_HOME:-$HOME/.compozy}"

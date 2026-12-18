@@ -143,7 +143,7 @@ func enqueueAdmittedSessionInputInTransaction(
 	return nil
 }
 
-// StageAdmittedSessionSteer atomically binds a receipt and replaces the active staged steer.
+// StageAdmittedSessionSteer binds a receipt to a staged steer or its durable queue fallback.
 func (g *SessionRepo) StageAdmittedSessionSteer(
 	ctx context.Context,
 	admissionReq store.SessionPromptAdmissionRequest,
@@ -184,6 +184,28 @@ func stageAdmittedSessionSteerInTransaction(
 	queueReq store.SessionInputQueueInsert,
 	result *admittedSessionInputResult,
 ) error {
+	// Use the same durable sender for reservation and dispatch, even if the caller
+	// supplied no queue origin.
+	queueReq.OriginClass, queueReq.OriginSessionID = store.SessionInputOriginClassFor(
+		queueReq.OwnerKind,
+		admissionReq.Origin,
+	)
+	if queueReq.HumanSpawnOrigin {
+		queueReq.OriginClass, queueReq.OriginSessionID = store.SessionInputOriginClassHuman, ""
+	}
+	// A concurrent reservation still owns the sender's steer slot. Admit the new message behind it.
+	if queueReq.OriginClass == store.SessionInputOriginClassAgent && !queueReq.Supersede {
+		busy, err := sqlcgen.New(exec).HasQueuedAgentSteer(ctx, sqlcgen.HasQueuedAgentSteerParams{
+			SessionID: queueReq.SessionID, OriginSessionID: queueReq.OriginSessionID,
+		})
+		if err != nil {
+			return err
+		}
+		if busy {
+			queueReq.Mode, queueReq.Delivery = store.SessionInputQueueModeQueue, store.SessionInputDeliveryAfterTurn
+			return enqueueAdmittedSessionInputInTransaction(ctx, exec, admissionReq, queueReq, result)
+		}
+	}
 	claimed, replayed, err := claimOrReplayAdmittedSessionInput(ctx, exec, admissionReq, result)
 	if err != nil || replayed {
 		return err
@@ -203,6 +225,11 @@ func stageAdmittedSessionSteerInTransaction(
 		return err
 	}
 	superseded = append(superseded, canceledQueued...)
+	if bound.OriginClass == store.SessionInputOriginClassAgent {
+		if err := checkSessionInputQueueCap(ctx, exec, bound); err != nil {
+			return err
+		}
+	}
 	inserted, err := insertSessionInputQueueEntry(ctx, exec, bound)
 	if err != nil {
 		return err
@@ -311,6 +338,10 @@ func cancelPriorAdmittedSessionSteers(
 	ids, err := sqlcgen.New(exec).CancelPriorSessionSteers(
 		ctx,
 		sqlcgen.CancelPriorSessionSteersParams{
+			ReplacementID: sql.NullString{
+				String: queueReq.ID,
+				Valid:  queueReq.Supersede && queueReq.OriginClass == store.SessionInputOriginClassAgent,
+			},
 			CanceledStatus:  store.SessionInputQueueStatusCanceled,
 			CanceledAt:      nullableSessionTime(now),
 			UpdatedAt:       nowRaw,
@@ -342,6 +373,7 @@ func cancelSupersededAgentSessionInputs(
 	ids, err := sqlcgen.New(exec).CancelSupersededAgentSessionInputs(
 		ctx,
 		sqlcgen.CancelSupersededAgentSessionInputsParams{
+			ReplacementID:   sql.NullString{String: normalized.ID, Valid: true},
 			Now:             nullableSessionTime(now),
 			SessionID:       normalized.SessionID,
 			OriginSessionID: normalized.OriginSessionID,

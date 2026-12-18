@@ -21,7 +21,7 @@ import (
 )
 
 const (
-	schemaHead   = 16
+	schemaHead   = 17
 	databaseName = "swarm.db"
 )
 

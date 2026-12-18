@@ -89,6 +89,14 @@ export function windowManagerDocumentId(): string {
   return persistClientId(next);
 }
 
+// Start the document lock during route loading so the first shell render
+// can register the client. Browsers without Web Locks still use the mount-time handoff.
+export function preloadWindowManagerClientId(): void {
+  if (clientIdClaim === undefined && canClaimWindowManagerClientId()) {
+    void claimWindowManagerClientId();
+  }
+}
+
 /** A copied sessionStorage ID must not let two live pages rotate the same daemon token. */
 export function claimWindowManagerClientId(): Promise<string> {
   if (!canClaimWindowManagerClientId()) return Promise.resolve(windowManagerDocumentId());

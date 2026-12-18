@@ -61,11 +61,23 @@ func (m *Manager) resumeRestartWaitingSession(ctx context.Context, id string) er
 	if err := m.requireSettledRestartTurn(ctx, &meta); err != nil {
 		return err
 	}
-	var checkpoint store.SessionRestartCheckpoint
-	if meta.RestartBoundary != nil {
-		checkpoint = *meta.RestartBoundary
+	// A later command can persist a checkpoint and fail before activity starts.
+	// Its interruption checks still apply. Only the earlier alarm can use the settled binding.
+	boundary := meta.RestartBoundary
+	if retry := meta.EarlyStopRetry; retry.Boundary != nil {
+		info, err := m.StoredStatus(ctx, id)
+		if err != nil {
+			return err
+		}
+		if earlyStopRetryMatches(info, retry) {
+			boundary = retry.Boundary
+		}
 	}
-	err = m.reopenRestartWaitingSession(ctx, &meta)
+	var checkpoint store.SessionRestartCheckpoint
+	if boundary != nil {
+		checkpoint = *boundary
+	}
+	err = m.reopenRestartWaitingSession(ctx, &meta, boundary)
 	if err == nil {
 		m.logger.InfoContext(ctx, "session: waiting session reopened after restart", "session_id", id)
 		return nil
@@ -147,13 +159,15 @@ func (m *Manager) restartWaitingInstance(ctx context.Context, meta *store.Sessio
 	return instance, nil
 }
 
-func (m *Manager) reopenRestartWaitingSession(ctx context.Context, meta *store.SessionMeta) error {
+func (m *Manager) reopenRestartWaitingSession(
+	ctx context.Context, meta *store.SessionMeta, boundary *store.SessionRestartCheckpoint,
+) error {
 	instance, err := m.restartWaitingInstance(ctx, meta)
 	if err != nil {
 		return err
 	}
-	if meta.RestartBoundary != nil {
-		return m.ResumeWaitingSession(ctx, meta.ID)
+	if boundary != nil {
+		return m.resumeWaitingBinding(ctx, meta.ID, boundary)
 	}
 	if instance == nil || !instance.ActiveMain {
 		return &MonitorOwnerIneligibleError{Reason: restartBindingUnknownReason}

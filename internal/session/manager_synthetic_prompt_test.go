@@ -586,11 +586,13 @@ func completedSyntheticPromptEvents(turnID string) <-chan acp.AgentEvent {
 	return events
 }
 
-func enableSyntheticQueue(t *testing.T, h *harness, session *Session) {
+func enableSyntheticQueue(t *testing.T, h *harness, sessions ...*Session) {
 	t.Helper()
 	database := openManagerInputQueueStore(t)
 	registerManagerInputQueueWorkspace(t, database, h)
-	registerManagerInputQueueSession(t, database, h, session)
+	for _, session := range sessions {
+		registerManagerInputQueueSession(t, database, h, session)
+	}
 	WithSessionInputQueueStore(database)(h.manager)
 	if err := h.manager.applyInputQueueDefaults(); err != nil {
 		t.Fatal(err)

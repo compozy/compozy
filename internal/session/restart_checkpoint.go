@@ -36,6 +36,7 @@ func (m *Manager) recordRestartBoundary(active *Session, req promptRequest) erro
 	checkpoint := restartCheckpointFromMeta(&meta, req.turnID)
 	checkpoint.Delivery, checkpoint.PolicyDigest = string(req.delivery), digest
 	active.mu.Lock()
+	// Prompt setup can still fail. startPromptActivity retires the prior settlement.
 	active.restartBoundary = store.CloneSessionRestartCheckpoint(&checkpoint)
 	active.mu.Unlock()
 	return m.persistSessionMetadataOnly(active)

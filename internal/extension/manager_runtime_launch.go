@@ -266,6 +266,9 @@ func (m *Manager) launchConfigFor(
 			},
 		},
 	}
+	if m.inboundTrackerFor != nil {
+		launchCfg.TrackInbound = m.inboundTrackerFor(ext.instanceKey())
+	}
 	return launchCfg, runtime, healthInterval, cleanups, nil
 }
 

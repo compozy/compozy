@@ -453,7 +453,7 @@ func TestPromptRuntimeRecovery(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		enableSyntheticQueue(t, h, parent)
+		enableSyntheticQueue(t, h, parent, child)
 		t.Cleanup(func() { reportSessionStop(t, h, parent.ID); reportSessionStop(t, h, child.ID) })
 		child.mu.Lock()
 		child.EndedEarlyTurnID = "child-turn"

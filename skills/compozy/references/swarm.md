@@ -6,7 +6,8 @@ In an operator-created session, send `/swarm <objective>` or `/swarm:swarm <obje
 - `ext__swarm__plan` updates the title, objective line, and assignment groups.
 - `ext__swarm__add` creates an annotated child session, records the brief, and admits its first prompt. Choose `workspace: "own"` to work from the caller's current commit in a separate working copy, or `"shared"` to use the caller's checkout. Omit `runtime` to inherit the caller's runtime. Retry an interrupted call from the same session with its original request ID. The result includes `next` guidance (distinct for fresh adds vs live replays, and reminding helper parents that helper reports also wake the lead and need `@<parent>`).
 - `ext__swarm__status` reads the roster, usage, and limits. Check `usage.complete` and `usage.missing_members` before treating the token total as complete. Supply `swarm_id` if your session is outside the swarm. An operator can also select a participant with `compozy tool invoke ... --session <id>`.
-- `ext__swarm__list` lists swarms in the current workspace and profile, newest first. It returns 50 by default. Pass `cursor: next_cursor` to continue.
+- `ext__swarm__list` returns open, paused, then finished swarms in the current workspace and profile. Each group lists the newest first. It returns 50 by default. Pass `cursor: next_cursor` with the same filters to continue.
+- Check `wakes.failed` for admitted wakes whose turns failed. Check the member's `rate_limit` for a provider delay before you retry.
 - `ext__swarm__panel_read` returns the experimental panel tree for a lead or member `session_id`.
   Supply `swarm_id` to select an earlier swarm of that session. A finished swarm's tree is read-only.
   Activity shows stored turn spans and mention counts. Progress groups captures

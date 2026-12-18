@@ -4590,9 +4590,9 @@ type drainQueueClaimStore struct {
 }
 
 func (s *drainQueueClaimStore) ClaimSelectedSessionInput(
-	ctx context.Context, sessionID string, inputID string, now time.Time,
+	ctx context.Context, sessionID string, inputID string, now time.Time, deferredWakeIDs ...string,
 ) (store.SessionInputQueueEntry, bool, error) {
-	entry, claimed, err := s.GlobalDB.ClaimSelectedSessionInput(ctx, sessionID, inputID, now)
+	entry, claimed, err := s.GlobalDB.ClaimSelectedSessionInput(ctx, sessionID, inputID, now, deferredWakeIDs...)
 	if err == nil && claimed {
 		s.claimed <- struct{}{}
 		select {
@@ -4614,8 +4614,9 @@ type queuePeekDisagreementStore struct {
 func (s *queuePeekDisagreementStore) PeekNextSessionInput(
 	ctx context.Context,
 	sessionID string,
+	deferredWakeIDs ...string,
 ) (store.SessionInputQueueEntry, bool, error) {
-	entry, found, err := s.GlobalDB.PeekNextSessionInput(ctx, sessionID)
+	entry, found, err := s.GlobalDB.PeekNextSessionInput(ctx, sessionID, deferredWakeIDs...)
 	if err != nil || !found {
 		return entry, found, err
 	}
@@ -4681,8 +4682,9 @@ func (s *queuePersistenceRaceStore) EnqueueAdmittedSessionInput(
 func (s *queuePersistenceRaceStore) PeekNextSessionInput(
 	ctx context.Context,
 	sessionID string,
+	deferredWakeIDs ...string,
 ) (store.SessionInputQueueEntry, bool, error) {
-	entry, found, err := s.GlobalDB.PeekNextSessionInput(ctx, sessionID)
+	entry, found, err := s.GlobalDB.PeekNextSessionInput(ctx, sessionID, deferredWakeIDs...)
 	select {
 	case <-s.enqueueEntered:
 		if err == nil && !found {

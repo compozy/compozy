@@ -353,4 +353,5 @@ func (m *Manager) settlePromptAttention(
 	}
 	m.publishLifecycleAttentionTransitionWake(ctx, before, target.Info(),
 		!promptTurnWasCanceled(target, turnState), promptTurnID(turnState))
+	m.flushEarlyStopRetry(ctx, target)
 }

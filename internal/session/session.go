@@ -153,6 +153,7 @@ type Info struct {
 
 // Session is the in-memory runtime representation of one active or stopping session.
 type Session struct {
+	consumedQueueIDs   []string // Immutable IDs delivered to the latest turn, even before its sent receipts commit.
 	creatorSteerTurnID string
 	creatorSteerInputs map[string]creatorSteerInput
 
@@ -292,6 +293,8 @@ type Session struct {
 	providerRoute          compozyconfig.ResolvedAgent
 	acceptedRoute          *store.SessionAcceptedRoute
 	restartBoundary        *store.SessionRestartCheckpoint
+	earlyStopRetry         store.SessionEarlyStopRetry
+	earlyStopRetryDirty    bool
 	// derivation and importedContext exist only on continued or forked children.
 	derivation          *store.SessionDerivation
 	importedContext     *store.SessionImportedContext
