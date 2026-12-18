@@ -25,7 +25,7 @@ export interface SessionWindowViewControlsProps {
    * Fold the controls into one "Session view" menu that names the view and a narrowed
    * computer scope. The default shows the List | Kanban toggle and the scope picker inline.
    */
-  compact?: boolean;
+  compact?: boolean | "icon";
 }
 
 /**
@@ -84,7 +84,7 @@ function SessionWindowMultiComputerControls({
       : null;
 
   return (
-    <SessionViewControlsFrame compact={compact === true} scopeName={scopeName} value={value}>
+    <SessionViewControlsFrame compact={compact ?? false} scopeName={scopeName} value={value}>
       {close => (
         <>
           <SessionViewToggle
@@ -127,7 +127,7 @@ function SessionViewControlsFrame({
   scopeName,
   children,
 }: {
-  compact: boolean;
+  compact: boolean | "icon";
   value: SessionWindowViewMode;
   /** The narrowed computer scope, or `null` while every computer shows. */
   scopeName: string | null;
@@ -145,6 +145,7 @@ function SessionViewControlsFrame({
     );
   }
   const label = value === "list" ? "List" : "Kanban";
+  const iconOnly = compact === "icon";
   const ViewIcon = value === "list" ? List : SquareKanban;
   return (
     <Popover onOpenChange={setOpen} open={open}>
@@ -154,18 +155,25 @@ function SessionViewControlsFrame({
             aria-label={`Session view: ${label}${scopeName !== null ? ` · ${scopeName}` : ""}`}
             className="min-w-0 gap-1.5"
             data-testid="session-view-controls-trigger"
-            size="sm"
+            size={iconOnly ? "icon-sm" : "sm"}
             type="button"
             variant="quiet"
           />
         }
       >
-        <ViewIcon aria-hidden="true" />
-        {label}
-        {scopeName !== null ? (
-          <span className="max-w-32 truncate text-muted-foreground">· {scopeName}</span>
-        ) : null}
-        <ChevronDown aria-hidden="true" className="size-3" />
+        <ViewIcon
+          aria-hidden="true"
+          className={iconOnly && scopeName !== null ? "text-brand-strong" : undefined}
+        />
+        {!iconOnly && (
+          <>
+            {label}
+            {scopeName !== null ? (
+              <span className="max-w-32 truncate text-muted-foreground">· {scopeName}</span>
+            ) : null}
+            <ChevronDown aria-hidden="true" className="size-3" />
+          </>
+        )}
       </PopoverTrigger>
       <PopoverContent
         align="start"

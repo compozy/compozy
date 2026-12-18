@@ -86,7 +86,9 @@ export function SessionBoardWindow({
     openInDrawer,
     drawer,
   } = useSessionBoardWindow(windowId, sessionId, drawerOpen);
-  const { setBody, phone } = useSessionWindowSize();
+  const { setBody, phone, width } = useSessionWindowSize();
+  // Leave room for the board actions and both split-window controls.
+  const iconOnly = width !== null && width < 560;
 
   const labelColumnsActive = labelState.view.columnGroup !== null;
   const labelSwimlanesActive = !labelColumnsActive && labelState.view.groupBy !== null;
@@ -122,7 +124,7 @@ export function SessionBoardWindow({
   const topbar: TopbarSlotValue = {
     start: (
       <SessionWindowViewControls
-        compact={phone}
+        compact={iconOnly ? "icon" : phone}
         onManageComputers={() => launcher.openSettingsSection("computers")}
         onValueChange={setView}
         value={view.view}
@@ -170,6 +172,7 @@ export function SessionBoardWindow({
           testId="sessions-board"
         />
         <Button
+          aria-label="New session"
           data-testid="sessions-board-new-session"
           onClick={() =>
             openForAgent(
@@ -177,12 +180,12 @@ export function SessionBoardWindow({
               order.computerScope !== "all" ? { computerId: order.computerScope } : undefined
             )
           }
-          size="sm"
+          size={phone ? "icon-sm" : "sm"}
           type="button"
           variant="secondary"
         >
           <Plus aria-hidden="true" data-icon="inline-start" />
-          New session
+          {!phone && "New session"}
         </Button>
       </>
     ),

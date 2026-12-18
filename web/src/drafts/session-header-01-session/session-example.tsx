@@ -103,7 +103,7 @@ function Conversation({ options, messages }: { options: HeaderProps; messages: E
           <SessionSignals options={options} />
         </div>
       )}
-      <SessionAvailability options={options} />
+      <SessionAvailability options={options} disabled={disabled} />
       <TranscriptColumn className="max-w-4xl gap-5">
         {options.origin && (
           <SessionContinueDivider origin={options.origin} onOpenSource={options.select} />
@@ -251,7 +251,7 @@ function conversationState({ active, viewer, stopped }: HeaderProps) {
   return { closed, disabled, working, placeholder };
 }
 
-function SessionAvailability({ options }: { options: HeaderProps }) {
+function SessionAvailability({ options, disabled }: { options: HeaderProps; disabled: boolean }) {
   const { active, viewer, stopped, reconnect } = options;
   const offline = active.computerOffline;
   if (!offline && !viewer && !stopped) return null;
@@ -270,6 +270,10 @@ function SessionAvailability({ options }: { options: HeaderProps }) {
         </>
       ) : viewer ? (
         "Read-only session"
+      ) : active.stream ? (
+        "Session stopped. Reconnect in Session details to resume."
+      ) : disabled ? (
+        "Session stopped."
       ) : (
         "Session stopped. Send a message to resume."
       )}

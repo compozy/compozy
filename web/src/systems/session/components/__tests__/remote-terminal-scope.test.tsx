@@ -211,7 +211,10 @@ describe("Remote session terminal & files scope gating (UT-089)", () => {
     );
     const user = userEvent.setup();
     await user.click(screen.getByTestId("session-actions-trigger"));
-    expect(screen.getByTestId("session-remote-files-action")).toBeInTheDocument();
+    expect(await screen.findByRole("menuitem", { name: "Files" })).toHaveAttribute(
+      "data-testid",
+      "session-remote-files-action"
+    );
     // No Terminal control anywhere for a principal without `terminal:operate`.
     expect(screen.queryByTestId("session-remote-terminal-action")).toBeNull();
     expect(screen.queryByRole("button", { name: /open terminal|terminal on devbox/i })).toBeNull();

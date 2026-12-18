@@ -208,6 +208,20 @@ test("E2E-005: operator switches to Kanban, opens a card in the drawer over the 
   );
   await browserArtifacts.captureScreenshot("sessions-board-kanban", appPage);
 
+  // The complete head must fit before Playwright can scroll a clipped control into view.
+  const desktop = appPage.viewportSize()!;
+  await appPage.setViewportSize({ width: 390, height: 844 });
+  await expect(frame.getByTestId("session-view-controls-trigger")).toBeInViewport({ ratio: 1 });
+  const create = frame.getByTestId("sessions-board-new-session");
+  const closeWindow = frame.getByRole("button", { name: "Close window", exact: true });
+  await expect(create).toHaveAccessibleName("New session");
+  await expect(create).toBeInViewport({ ratio: 1 });
+  await expect(closeWindow).toBeInViewport({ ratio: 1 });
+  await create.click({ trial: true });
+  await closeWindow.click({ trial: true });
+  await appPage.setViewportSize(desktop);
+  await expect(kanban).toHaveAttribute("aria-pressed", "true");
+
   // The view belongs to the window: a reload keeps the board.
   await appPage.reload({ waitUntil: "domcontentloaded" });
   await expect(frame.getByTestId("sessions-board")).toBeVisible();

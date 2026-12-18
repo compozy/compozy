@@ -91,9 +91,9 @@ export function SessionSidebar({
               if (phone) setOpen(false);
               onSelectSession(target);
             }}
-            onNewSession={options => {
+            onNewSession={(...args) => {
               if (phone) setOpen(false);
-              onNewSession(options);
+              onNewSession(...args);
             }}
             sessionActions={sessionActions}
             testIdPrefix="session-sidebar"
