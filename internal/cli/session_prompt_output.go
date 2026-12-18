@@ -192,7 +192,8 @@ func sessionPromptRows(result SessionPromptResultRecord) []keyValue {
 
 func sessionPromptFields() []string {
 	return []string{
-		"disposition", "steer_delivery", sessionTurnIDKey, entryIDField, "message_id", "idempotency_key", "replayed",
+		"disposition", "steer_delivery", sessionTurnIDKey, entryIDField,
+		cliOutputMessageIDKey, "idempotency_key", cliReplayedKey,
 		sessionStatusKey,
 		cliOutputModeKey,
 		cliDeliveryKey,

@@ -73,7 +73,7 @@ func (h *BaseHandlers) ListWorkspaces(c *gin.Context) {
 	}
 
 	payload := make([]contract.WorkspacePayload, 0, len(workspaces))
-	includeRepository := c.Query("include_repository") == "true"
+	includeRepository := c.Query("include_repository") == trueValue
 	for _, workspace := range workspaces {
 		if (workspace.ArchivedAt != nil) != archived {
 			continue

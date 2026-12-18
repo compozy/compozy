@@ -169,7 +169,7 @@ func (c checkout) inventory(
 		return files, nil, nil, err
 	}
 	skipped, dirs, err := files.inspect(ctx, root, opts.MaxUntrackedFileBytes, verify, fileMode == "false")
-	if err = errors.Join(err, root.Close()); err != nil {
+	if err := errors.Join(err, root.Close()); err != nil {
 		return files, nil, nil, err
 	}
 	rules, err := c.ignoreRules(ctx, dirs)

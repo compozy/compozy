@@ -71,16 +71,8 @@ type SessionManagerDeps struct {
 func (d *Daemon) sessionManagerDeps(state *bootState) SessionManagerDeps {
 	reconciler := windowManagerSessionReconcilerDependency(state.windowManagers)
 	state.sessionWindowReconciler = reconciler
-	history, _ := state.registry.(store.CheckoutHistory)
-	recovery, _ := state.registry.(store.CheckoutRecoveryRepository)
 	return SessionManagerDeps{
-		Checkpoints: session.CheckpointDependencies{
-			Config:        state.cfg.Session.Checkpoints,
-			History:       history,
-			Recovery:      recovery,
-			Reservations:  state.checkoutReservations,
-			LiveProcesses: checkpointLiveProcesses(state),
-		},
+		Checkpoints:            sessionCheckpointDependencies(state),
 		HomePaths:              d.homePaths,
 		ComponentLifetimeID:    state.componentLifetimeID,
 		PermissionWaitResolver: instancePermissionWaitResolver(state),
@@ -147,6 +139,21 @@ func (d *Daemon) sessionManagerDeps(state *bootState) SessionManagerDeps {
 		AgentNiceness:           state.cfg.Daemon.Load.AgentNiceness,
 		ProviderTelemetryEnv:    state.ensureTelemetry().ProviderEnv,
 	}
+}
+
+func sessionCheckpointDependencies(state *bootState) session.CheckpointDependencies {
+	deps := session.CheckpointDependencies{
+		Config:        state.cfg.Session.Checkpoints,
+		Reservations:  state.checkoutReservations,
+		LiveProcesses: checkpointLiveProcesses(state),
+	}
+	if history, ok := state.registry.(store.CheckoutHistory); ok {
+		deps.History = history
+	}
+	if recovery, ok := state.registry.(store.CheckoutRecoveryRepository); ok {
+		deps.Recovery = recovery
+	}
+	return deps
 }
 
 func sessionOperatorNoticeOutboxDependency(value any) session.OperatorNoticeOutbox {

@@ -19,6 +19,12 @@ const checkoutRecoveryPath = "/api/workspaces/ws-workspace/checkpoints/recover"
 
 func runCheckoutRecovery(t *testing.T, router checkpointRouter) {
 	t.Helper()
+	runOperatorRecovery(t, router)
+	runStaleRecovery(t, router)
+}
+
+func runOperatorRecovery(t *testing.T, router checkpointRouter) {
+	t.Helper()
 	t.Run("Should require operator acknowledgement for checkout recovery", func(t *testing.T) {
 		t.Parallel()
 		const path = checkoutRecoveryPath
@@ -29,7 +35,8 @@ func runCheckoutRecovery(t *testing.T, router checkpointRouter) {
 			_ context.Context, workspaceID, profileID, root, token string, acknowledge bool,
 		) (session.CheckoutRecoveryResult, error) {
 			calls++
-			if workspaceID != "ws-workspace" || profileID != store.DefaultProfileID || root != "/workspace" ||
+			if workspaceID != "ws-workspace" || profileID != store.DefaultProfileID ||
+				root != fixtureWorkspace ||
 				token != checkpointToken || !acknowledge {
 				t.Fatalf("recovery = %q %q %q %t", workspaceID, profileID, root, acknowledge)
 			}
@@ -39,7 +46,7 @@ func runCheckoutRecovery(t *testing.T, router checkpointRouter) {
 		}
 		engine := router(t, manager, false)
 		input := contract.CheckoutRewindRecoverRequest{
-			CheckoutRoot: "/workspace", RecoveryToken: checkpointToken, Acknowledge: true,
+			CheckoutRoot: fixtureWorkspace, RecoveryToken: checkpointToken, Acknowledge: true,
 		}
 		body := MustJSONBody(t, input)
 		rec := PerformRequestWithHeaders(
@@ -48,7 +55,7 @@ func runCheckoutRecovery(t *testing.T, router checkpointRouter) {
 			http.MethodPost,
 			path,
 			body,
-			map[string]string{agentidentity.HeaderSessionID: "sess-123"},
+			map[string]string{agentidentity.HeaderSessionID: checkpointSessionID},
 		)
 		if rec.Code != http.StatusForbidden || calls != 0 {
 			t.Fatalf("agent recovery = %d %s, calls = %d", rec.Code, rec.Body, calls)
@@ -64,29 +71,30 @@ func runCheckoutRecovery(t *testing.T, router checkpointRouter) {
 		if rec.Code != http.StatusForbidden || calls != 0 {
 			t.Fatalf("app recovery = %d %s, calls = %d", rec.Code, rec.Body, calls)
 		}
-		for _, invalid := range []contract.CheckoutRewindRecoverRequest{
-			{CheckoutRoot: "/workspace", RecoveryToken: checkpointToken},
-			{CheckoutRoot: "/workspace", Acknowledge: true},
-			{CheckoutRoot: "/workspace", RecoveryToken: " ", Acknowledge: true},
-			{CheckoutRoot: "relative", RecoveryToken: checkpointToken, Acknowledge: true},
-		} {
-			rec = PerformRequest(t, engine, http.MethodPost, path, MustJSONBody(t, invalid))
-			requireCheckpointError(t, rec, http.StatusBadRequest, "invalid_request")
-			if calls != 0 {
-				t.Fatalf("invalid recovery reached the manager: %+v", invalid)
-			}
+		requireInvalidRecoveryRejected(t, engine)
+		if calls != 0 {
+			t.Fatalf("invalid recovery reached the manager %d times", calls)
 		}
 		rec = PerformRequest(t, engine, http.MethodPost, path, body)
-		var response contract.CheckoutRewindRecoverResponse
-		DecodeJSONResponse(t, rec, &response)
-		if rec.Code != http.StatusOK || !response.Recovered || response.UnpinnedRefs != 2 ||
-			response.AcknowledgedRecords != 3 || !slices.Equal(response.AcknowledgedRecoveryIDs, ids) ||
-			response.PendingCleanupRefs != 1 ||
-			response.CheckoutRoot != "/workspace" ||
-			calls != 1 {
-			t.Fatalf("recovery = %d %s, calls = %d", rec.Code, rec.Body, calls)
-		}
+		requireRecoveryReceipt(t, rec, ids, calls)
 	})
+}
+
+func requireInvalidRecoveryRejected(t *testing.T, engine http.Handler) {
+	t.Helper()
+	for _, invalid := range []contract.CheckoutRewindRecoverRequest{
+		{CheckoutRoot: fixtureWorkspace, RecoveryToken: checkpointToken},
+		{CheckoutRoot: fixtureWorkspace, Acknowledge: true},
+		{CheckoutRoot: fixtureWorkspace, RecoveryToken: " ", Acknowledge: true},
+		{CheckoutRoot: "relative", RecoveryToken: checkpointToken, Acknowledge: true},
+	} {
+		rec := PerformRequest(t, engine, http.MethodPost, checkoutRecoveryPath, MustJSONBody(t, invalid))
+		requireCheckpointError(t, rec, http.StatusBadRequest, "invalid_request")
+	}
+}
+
+func runStaleRecovery(t *testing.T, router checkpointRouter) {
+	t.Helper()
 	for _, tc := range []struct {
 		name string
 		read bool
@@ -105,29 +113,43 @@ func runCheckoutRecovery(t *testing.T, router checkpointRouter) {
 			manager.RecoverCheckoutRewindFn = func(
 				_ context.Context, _, _, root, token string, acknowledge bool,
 			) (session.CheckoutRecoveryResult, error) {
-				if token != "old" || !acknowledge || root != "/workspace" {
+				if token != checkpointStaleValue || !acknowledge || root != fixtureWorkspace {
 					t.Fatalf("recovery request = %q %q %t", root, token, acknowledge)
 				}
 				return session.CheckoutRecoveryResult{}, &session.RewindError{
-					Code: "rewind_plan_changed", Details: map[string]string{
-						"recovery_checkout_root": root, "recovery_token": checkpointToken, "path": "private/file.go",
+					Code: checkpointPlanChanged, Details: map[string]string{
+						"recovery_checkout_root": root, "recovery_token": checkpointToken,
+						checkpointPathKey: checkpointPrivateFile,
 					},
 				}
 			}
 			body := MustJSONBody(t, contract.CheckoutRewindRecoverRequest{
-				CheckoutRoot: "/workspace", RecoveryToken: "old", Acknowledge: true,
+				CheckoutRoot: fixtureWorkspace, RecoveryToken: checkpointStaleValue, Acknowledge: true,
 			})
 			req := httptest.NewRequestWithContext(ctx, http.MethodPost, checkoutRecoveryPath, bytes.NewReader(body))
 			req.Header.Set("Content-Type", "application/json")
 			rec := httptest.NewRecorder()
 			router(t, manager, true).ServeHTTP(rec, req)
-			failure := requireCheckpointError(t, rec, http.StatusConflict, "rewind_plan_changed")
-			if failure.Details["refresh_preview"] != "true" ||
+			failure := requireCheckpointError(t, rec, http.StatusConflict, checkpointPlanChanged)
+			if failure.Details["refresh_preview"] != checkpointTrue ||
 				(failure.Details["recovery_token"] == checkpointToken) != tc.read ||
-				(failure.Details["recovery_checkout_root"] == "/workspace") != tc.read ||
+				(failure.Details["recovery_checkout_root"] == fixtureWorkspace) != tc.read ||
 				(!tc.read && len(failure.Details) != 1) {
 				t.Fatalf("stale recovery details = %#v", failure.Details)
 			}
 		})
+	}
+}
+
+func requireRecoveryReceipt(t *testing.T, rec *httptest.ResponseRecorder, ids []string, calls int) {
+	t.Helper()
+	var response contract.CheckoutRewindRecoverResponse
+	DecodeJSONResponse(t, rec, &response)
+	if rec.Code != http.StatusOK || !response.Recovered || response.UnpinnedRefs != 2 ||
+		response.AcknowledgedRecords != 3 || !slices.Equal(response.AcknowledgedRecoveryIDs, ids) ||
+		response.PendingCleanupRefs != 1 ||
+		response.CheckoutRoot != fixtureWorkspace ||
+		calls != 1 {
+		t.Fatalf("recovery = %d %s, calls = %d", rec.Code, rec.Body, calls)
 	}
 }

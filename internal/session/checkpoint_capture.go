@@ -15,6 +15,7 @@ import (
 )
 
 const (
+	statusUnavailable          = "unavailable"
 	checkpointFileReady        = "ready"
 	checkpointFilesUnavailable = "files_unavailable"
 	checkpointCaptureDegraded  = "session.checkpoint.capture_degraded"
@@ -207,7 +208,7 @@ func (m *Manager) queueCheckpointTimeout(
 func (m *Manager) captureBaseline(capture context.Context, c *turnCheckpoint, row *store.SessionCheckpoint) {
 	s := c.session
 	meta := s.Meta()
-	row.FileState, row.UnavailableReason = "unavailable", ""
+	row.FileState, row.UnavailableReason = statusUnavailable, ""
 	row.SkippedPathsJSON, row.BaselineIgnoreRulesJSON, row.ChangedFilesJSON = "[]", "[]", "[]"
 	row.CreatedAt = m.now().UTC()
 	switch {

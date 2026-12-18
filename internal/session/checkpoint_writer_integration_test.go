@@ -258,7 +258,7 @@ func TestCheckpointAcknowledgment(t *testing.T) {
 			row.WorkspaceID,
 			row.Profile,
 			root,
-			recoveryToken([]store.CheckoutRecovery{row}),
+			mustRecoveryToken(t, row),
 			true,
 		)
 		if err != nil || result.AcknowledgedRecords != 1 || result.UnpinnedRefs != 0 ||

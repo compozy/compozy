@@ -104,7 +104,8 @@ const sessionRewindPreviewSchema = `{
 	"required":["target_message_id","target_prompt_preview","target_attachment_count","transcript_epoch",
 		"generation","max_sequence","discarded_turns","discarded_messages","active_turn_running","active_turn_id",
 		"has_open_decision","pending_inputs","file_restore_eligible","file_restore_ineligible_reason",
-		"has_hidden_conflicts","conflicting_sessions","head_moved","files_next_cursor","files_truncated","total_files_to_restore"],
+		"has_hidden_conflicts","conflicting_sessions","head_moved","files_next_cursor",
+		"files_truncated","total_files_to_restore"],
 	"properties":{
 		"target_message_id":{"type":"string"},"target_prompt_preview":{"type":"string"},
 		"target_attachment_count":{"type":"integer"},"transcript_epoch":{"type":"integer"},

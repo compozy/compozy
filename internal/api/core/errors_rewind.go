@@ -12,13 +12,15 @@ import (
 )
 
 const (
-	rewindOutcomeUnknown  = "rewind_outcome_unknown"
-	rewindRestoreFailed   = "rewind_file_restore_failed"
-	rewindPlanChanged     = "rewind_plan_changed"
-	rewindSharedWorkspace = "rewind_shared_workspace"
-	rewindScopeRequired   = "remote_scope_required"
-	rewindDigestRequired  = "rewind_plan_digest_required"
-	rewindTargetInvalid   = "rewind_target_invalid"
+	rewindSessionMoved       = "session_moved"
+	rewindRecoveryIncomplete = "rewind_recovery_incomplete"
+	rewindOutcomeUnknown     = "rewind_outcome_unknown"
+	rewindRestoreFailed      = "rewind_file_restore_failed"
+	rewindPlanChanged        = "rewind_plan_changed"
+	rewindSharedWorkspace    = "rewind_shared_workspace"
+	rewindScopeRequired      = "remote_scope_required"
+	rewindDigestRequired     = "rewind_plan_digest_required"
+	rewindTargetInvalid      = "rewind_target_invalid"
 )
 
 var rewindRefusals = map[string]struct {
@@ -43,7 +45,7 @@ var rewindRefusals = map[string]struct {
 	},
 	"rewind_managed_session": {http.StatusConflict, "Managed sessions cannot be rewound."},
 	"session_archived":       {http.StatusConflict, "Unarchive this session before rewinding."},
-	"session_moved":          {http.StatusConflict, "This session moved to another computer."},
+	rewindSessionMoved:       {http.StatusConflict, "This session moved to another computer."},
 	"rewind_session_busy": {
 		http.StatusConflict,
 		"This session is still working. Stop the current turn or retry with stop_if_running.",
@@ -66,7 +68,7 @@ var rewindRefusals = map[string]struct {
 		http.StatusServiceUnavailable,
 		"The daemon could not confirm the rewind. Retry the same request with the same idempotency key.",
 	},
-	"rewind_recovery_incomplete": {
+	rewindRecoveryIncomplete: {
 		http.StatusConflict,
 		"A previous file restore did not finish recovering. Inspect the checkout before restoring files again.",
 	},
@@ -105,7 +107,7 @@ func CheckpointError(ctx context.Context, err error) error {
 	if typed, ok := errors.AsType[*session.RewindError](err); ok {
 		if checkpointFileReadDenied(ctx) {
 			switch typed.Code {
-			case "rewind_recovery_incomplete":
+			case rewindRecoveryIncomplete:
 				return session.ErrRewindRecoveryIncomplete
 			case rewindPlanChanged:
 				return session.ErrRewindPlanChanged
@@ -118,8 +120,8 @@ func CheckpointError(ctx context.Context, err error) error {
 		return &session.RewindError{Code: "session_not_found"}
 	case errors.Is(err, session.ErrSessionArchived), errors.Is(err, store.ErrSessionArchived):
 		return &session.RewindError{Code: "session_archived"}
-	case session.MoveErrorCode(err) == "session_moved":
-		return &session.RewindError{Code: "session_moved"}
+	case session.MoveErrorCode(err) == rewindSessionMoved:
+		return &session.RewindError{Code: rewindSessionMoved}
 	default:
 		return err
 	}
@@ -161,7 +163,7 @@ func enrichConversationRewindError(payload *contract.ErrorPayload, err error) bo
 		details = typed.Details
 	}
 	switch code {
-	case "rewind_recovery_incomplete", rewindPlanChanged:
+	case rewindRecoveryIncomplete, rewindPlanChanged:
 		const rootKey, tokenKey = "recovery_checkout_root", "recovery_token"
 		root, token := details[rootKey], details[tokenKey]
 		if visibleRecoveryEvidence(root, token) {
@@ -173,7 +175,7 @@ func enrichConversationRewindError(payload *contract.ErrorPayload, err error) bo
 			} else {
 				payload.Error = "The recovery records changed. Inspect the checkout again before you acknowledge recovery."
 			}
-			payload.Details["refresh_preview"] = "true"
+			payload.Details["refresh_preview"] = trueValue
 		}
 	case rewindOutcomeUnknown:
 		payload.Retryable = true
@@ -187,7 +189,7 @@ func enrichConversationRewindError(payload *contract.ErrorPayload, err error) bo
 			"visible_conflict_count": strconv.FormatUint(count, 10),
 		}
 	case rewindRestoreFailed:
-		payload.Details = map[string]string{"rolled_back": strconv.FormatBool(details["rolled_back"] == "true")}
+		payload.Details = map[string]string{"rolled_back": strconv.FormatBool(details["rolled_back"] == trueValue)}
 	}
 	return true
 }

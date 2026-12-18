@@ -18,7 +18,7 @@ import (
 	"golang.org/x/sys/execabs"
 )
 
-var errNotRepository = errors.New("Git found no repository")
+var errNotRepository = errors.New("no Git repository found")
 
 type gitRepo struct {
 	dir, gitDir, workTree, index, excludes string
@@ -52,6 +52,7 @@ func (g gitRepo) stream(ctx context.Context, in io.Reader, out io.Writer, args .
 	if g.excludes != "" {
 		prefix = append(prefix, "-c", "core.excludesFile="+g.excludes)
 	}
+	// #nosec G204 -- The package selects Git subcommands. Paths use separate arguments or stdin. No shell runs.
 	cmd := execabs.CommandContext(ctx, "git", append(prefix, args...)...)
 	cmd.Dir, cmd.Stdin, cmd.Stdout = g.dir, in, out
 	cmd.Env = slices.DeleteFunc(procutil.FilteredDaemonEnv(nil), func(entry string) bool {

@@ -56,13 +56,13 @@ func (m *Manager) acceptSessionStart(
 			releaseCheckout()
 		}
 	}()
-	return m.acceptReservedSessionStart(acceptCtx, runBaseCtx, spec, runtime, releaseCheckout)
+	return m.acceptReservedSessionStart(acceptCtx, runBaseCtx, spec, &runtime, releaseCheckout)
 }
 
 func (m *Manager) acceptReservedSessionStart(
 	acceptCtx, runBaseCtx context.Context,
 	spec *sessionStartSpec,
-	runtime sessionStartRuntime,
+	runtime *sessionStartRuntime,
 	releaseCheckout func(),
 ) (_ *acceptedSessionStart, err error) {
 	releaseLifecycle, err := m.reserveStartLifecycle(acceptCtx, spec.sessionID, spec.workspace.ID)
@@ -80,7 +80,7 @@ func (m *Manager) acceptReservedSessionStart(
 		}
 	}()
 
-	if err := m.refreshAcceptedStartAuthority(acceptCtx, spec, &runtime); err != nil {
+	if err := m.refreshAcceptedStartAuthority(acceptCtx, spec, runtime); err != nil {
 		return nil, err
 	}
 
@@ -129,7 +129,7 @@ func (m *Manager) acceptReservedSessionStart(
 	m.recordInitialCheckout(acceptCtx, spec, session)
 	run.releaseCheckout = releaseCheckout
 	return &acceptedSessionStart{
-		spec: spec, runtime: runtime, session: session, storage: storage, run: run,
+		spec: spec, runtime: *runtime, session: session, storage: storage, run: run,
 		catalogRowCreated: createCatalogRow,
 	}, nil
 }

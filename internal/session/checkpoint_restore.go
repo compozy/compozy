@@ -111,8 +111,12 @@ func blockingCheckoutRecovery(rows []store.CheckoutRecovery, info *Info, root st
 	if len(blocked) == 0 {
 		return nil
 	}
+	token, err := recoveryToken(blocked)
+	if err != nil {
+		return ErrRewindRecoveryIncomplete
+	}
 	refusal := *ErrRewindRecoveryIncomplete
-	refusal.Details = map[string]string{recoveryRootDetail: root, recoveryTokenDetail: recoveryToken(blocked)}
+	refusal.Details = map[string]string{recoveryRootDetail: root, recoveryTokenDetail: token}
 	return &refusal
 }
 
@@ -301,7 +305,7 @@ func (m *Manager) applyRewindPlan(
 			return zero, ErrRewindOutcomeUnknown
 		}
 		if !committed {
-			return zero, restoreFailedError(m.compensateRewind(ctx, &row))
+			return zero, restoreFailedError(m.compensateRewind(ctx, &row) == nil)
 		}
 		stored = receipt
 	}
@@ -346,7 +350,7 @@ func (m *Manager) applyJournalPaths(
 		)
 		if err != nil {
 			row.PendingPath = ""
-			rolledBack := m.compensateRewind(ctx, row)
+			rolledBack := m.compensateRewind(ctx, row) == nil
 			m.logger.WarnContext(
 				ctx,
 				"session.rewind.file_restore_failed",
@@ -370,7 +374,7 @@ func (m *Manager) applyJournalPaths(
 	}
 	row.Phase = checkoutRecoveryRestored
 	if err := m.persistRecovery(ctx, row); err != nil {
-		return restoreFailedError(m.compensateRewind(ctx, row))
+		return restoreFailedError(m.compensateRewind(ctx, row) == nil)
 	}
 	return nil
 }

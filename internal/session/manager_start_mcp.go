@@ -20,7 +20,7 @@ func (m *Manager) sessionMCPServers(
 	agentDef compozyconfig.AgentDef,
 ) ([]compozyconfig.MCPServer, error) {
 	if spec.sessionType == SessionTypeTriage {
-		spec.checkInToolsStatus = "unavailable"
+		spec.checkInToolsStatus = statusUnavailable
 		if m.checkInToolsDisabled {
 			spec.checkInToolsStatus = "disabled"
 		}

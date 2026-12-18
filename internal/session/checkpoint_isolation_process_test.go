@@ -8,7 +8,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/compozy/compozy/internal/procutil"
 	"github.com/compozy/compozy/internal/sessionprocess"
 	"github.com/compozy/compozy/internal/testutil"
 )
@@ -102,8 +101,8 @@ func TestCheckoutProcessIsolation(t *testing.T) {
 		pid := target.Info().Liveness.SubprocessPID
 		owner := sessionprocess.Owner{SessionID: target.ID, Live: true, LeaderPID: pid}
 		snapshot := sessionprocess.Snapshot{Supported: true, Processes: []sessionprocess.Process{
-			{Owner: owner, ScannedProcess: procutil.ScannedProcess{PID: pid, CWD: target.CWD}},
-			{Owner: owner, Kind: "tool", ScannedProcess: procutil.ScannedProcess{PID: pid + 1, CWD: target.CWD}},
+			{Owner: owner, PID: pid, CWD: target.CWD},
+			{Owner: owner, Kind: "tool", PID: pid + 1, CWD: target.CWD},
 		}}
 		h.manager.checkpoints.liveProcesses = func(context.Context) (sessionprocess.Snapshot, error) {
 			return snapshot, nil

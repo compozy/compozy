@@ -49,7 +49,7 @@ func sessionConversationAdmissionOperations() []OperationSpec {
 			Responses: []ResponseSpec{
 				{Status: 200, Description: "OK", Body: contract.SessionConversationRewindResponse{}},
 				{Status: 400, Description: "Invalid rewind request", Body: contract.ErrorPayload{}},
-				{Status: 403, Description: "The device lacks a required scope", Body: contract.ErrorPayload{}},
+				{Status: 403, Description: specDeviceScopeRequired, Body: contract.ErrorPayload{}},
 				{Status: 404, Description: specSessionNotFoundDescription, Body: contract.ErrorPayload{}},
 				{Status: 409, Description: "Session conversation cannot be rewound", Body: contract.ErrorPayload{}},
 				{
@@ -134,7 +134,7 @@ func forkSessionOperationSpec() OperationSpec {
 			{Status: 201, Description: specCreatedDescription, Body: contract.SessionDeriveResponse{}},
 			{Status: 200, Description: "Recorded outcome replayed", Body: contract.SessionDeriveResponse{}},
 			{Status: 400, Description: "Invalid fork request", Body: contract.SessionDeriveErrorPayload{}},
-			{Status: 404, Description: "Session or message not found", Body: contract.SessionDeriveErrorPayload{}},
+			{Status: 404, Description: specSessionOrMessageNotFound, Body: contract.SessionDeriveErrorPayload{}},
 			{
 				Status:      409,
 				Description: "Session cannot be forked or the source is busy",
@@ -176,7 +176,7 @@ func previewSessionDeriveOperationSpec() OperationSpec {
 		Responses: []ResponseSpec{
 			{Status: 200, Description: "OK", Body: contract.SessionDerivePreviewResponse{}},
 			{Status: 400, Description: "Session cannot be continued or forked", Body: contract.ErrorPayload{}},
-			{Status: 404, Description: "Session or message not found", Body: contract.ErrorPayload{}},
+			{Status: 404, Description: specSessionOrMessageNotFound, Body: contract.ErrorPayload{}},
 			{Status: 409, Description: "Session is archived or the source is busy", Body: contract.ErrorPayload{}},
 			{Status: 500, Description: specInternalServerErrorDescription, Body: contract.ErrorPayload{}},
 		},

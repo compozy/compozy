@@ -220,7 +220,7 @@ func TestConditionalApply(t *testing.T) {
 			f := newFixture(t)
 			f.write("keep/new/private", "data")
 			f.write("keep/new/script", "run")
-			if err := os.Chmod(filepath.Join(f.root, "keep/new/script"), 0o700); err != nil {
+			if err := os.Chmod(filepath.Join(f.root, "keep", "new", "script"), 0o700); err != nil {
 				t.Fatal(err)
 			}
 			base := f.capture("")

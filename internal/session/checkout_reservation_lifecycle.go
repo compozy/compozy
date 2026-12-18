@@ -39,7 +39,8 @@ func (m *Manager) enterUnarchiveCheckouts(ctx context.Context, workspaceID, sid 
 			return nil, err
 		}
 		family := profileMoveArchiveFamily(sid, children)
-		for _, child := range children {
+		for i := range children {
+			child := &children[i]
 			if family[child.ID] && child.ArchivedAt != nil && child.ArchivedAt.Equal(*archivedAt) {
 				ids = append(ids, child.ID)
 			}

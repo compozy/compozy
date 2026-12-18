@@ -9,7 +9,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/compozy/compozy/internal/procutil"
 	"github.com/compozy/compozy/internal/sessionprocess"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/testutil"
@@ -142,8 +141,8 @@ func TestCheckpointIsolation(t *testing.T) {
 		requireCheckoutConflict(t, h.manager, parent.ID, parent.CWD, parent.CreatedAt, writer.ID)
 		h.manager.checkpoints.liveProcesses = func(context.Context) (sessionprocess.Snapshot, error) {
 			return sessionprocess.Snapshot{Supported: true, Processes: []sessionprocess.Process{{
-				Owner:          sessionprocess.Owner{SessionID: writer.ID},
-				ScannedProcess: procutil.ScannedProcess{CWD: parent.CWD},
+				Owner: sessionprocess.Owner{SessionID: writer.ID},
+				CWD:   parent.CWD,
 			}}}, nil
 		}
 		requireCheckoutConflict(t, h.manager, parent.ID, parent.CWD, later, writer.ID)
@@ -187,8 +186,8 @@ func TestCheckpointIsolation(t *testing.T) {
 			target := createSession(t, h.harness)
 			h.manager.checkpoints.liveProcesses = func(context.Context) (sessionprocess.Snapshot, error) {
 				return sessionprocess.Snapshot{Supported: true, Processes: []sessionprocess.Process{{
-					Owner:          sessionprocess.Owner{SessionID: "deleted"},
-					ScannedProcess: procutil.ScannedProcess{CWD: target.CWD},
+					Owner: sessionprocess.Owner{SessionID: "deleted"},
+					CWD:   target.CWD,
 				}}}, nil
 			}
 			got, hidden, err := h.manager.checkCheckoutIsolation(

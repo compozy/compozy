@@ -250,12 +250,12 @@ func (m *Manager) setCheckpointEligibility(ctx context.Context, info *Info, out 
 	case errors.Is(eligibility, ErrSessionArchived):
 		out.RewindIneligibleReason = "session_archived"
 	case errors.Is(eligibility, ErrSessionMoveInProgress):
-		out.RewindIneligibleReason = "session_moved"
+		out.RewindIneligibleReason = sessionMovedCode
 	case eligibility != nil:
 		if _, ok := errors.AsType[*ErrSessionMoved](eligibility); !ok {
 			return eligibility
 		}
-		out.RewindIneligibleReason = "session_moved"
+		out.RewindIneligibleReason = sessionMovedCode
 	}
 	out.RewindEligible = eligibility == nil
 

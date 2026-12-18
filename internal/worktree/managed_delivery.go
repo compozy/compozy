@@ -42,19 +42,9 @@ func (s *Service) SubmitManagedDelivery(
 	if err != nil {
 		return "", err
 	}
-	// The runtime fence also serializes duplicate intents for this checkout.
-	releaseCheckout, err := s.enterCheckout(ctx, item.Path)
+	releaseSessions, err := s.reserveManagedDelivery(ctx, workspaceID, item, sessionID)
 	if err != nil {
 		return "", err
-	}
-	releaseFence, err := s.deliverySessions.AcquireDeliveryFence(ctx, workspaceID, item.ID, sessionID)
-	if err != nil {
-		releaseCheckout()
-		return "", err
-	}
-	releaseSessions := func() {
-		releaseFence()
-		releaseCheckout()
 	}
 	accepted := false
 	defer func() {
@@ -103,6 +93,25 @@ func (s *Service) SubmitManagedDelivery(
 	accepted = true
 	go s.runManagedDelivery(executionCtx, cancel, control, releaseSessions, sessionID, path, journal, operation)
 	return operation.ID, nil
+}
+
+func (s *Service) reserveManagedDelivery(
+	ctx context.Context, workspaceID string, item *Worktree, sessionID string,
+) (func(), error) {
+	// The runtime fence also serializes duplicate intents for this checkout.
+	releaseCheckout, err := s.enterCheckout(ctx, item.Path)
+	if err != nil {
+		return nil, err
+	}
+	releaseFence, err := s.deliverySessions.AcquireDeliveryFence(ctx, workspaceID, item.ID, sessionID)
+	if err != nil {
+		releaseCheckout()
+		return nil, err
+	}
+	return func() {
+		releaseFence()
+		releaseCheckout()
+	}, nil
 }
 
 func (s *Service) executeManagedDelivery(
