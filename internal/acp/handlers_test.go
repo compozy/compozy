@@ -2720,6 +2720,28 @@ func TestCompactionAssembler(t *testing.T) {
 }
 
 func TestSessionUpdateDefensiveDiscriminator(t *testing.T) {
+	t.Run("Should stop the current triage prompt if its predecessor captured the mode change", func(t *testing.T) {
+		t.Parallel()
+		p := &AgentProcess{SessionID: "provider", executionPolicy: ExecutionPolicyTriage}
+		old := beginACPTestRun(t, p, "old")
+		raw := wireSessionNotification{
+			SessionID: "provider",
+			Update:    json.RawMessage(`{"sessionUpdate":"current_mode_update","currentModeId":"full-access"}`),
+		}
+		p.endPrompt(old)
+		canceled := false
+		active, err := p.beginPrompt(t.Context(), "new", 16, func() { canceled = true })
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = p.handleBoundSessionUpdate(old, mustMarshalJSON(raw), raw, sessionUpdateCurrentMode)
+		events := drainObservedPrompt(p, active)
+		if !errors.Is(err, ErrTriageUnsupported) || !canceled || len(events) != 1 || events[0].Type != EventTypeError ||
+			events[0].TurnID != "new" {
+			t.Fatalf("mode change error=%v, canceled=%v, events=%+v", err, canceled, events)
+		}
+	})
+
 	t.Run("Should classify chunk first as compaction and preserve unknown updates as system", func(t *testing.T) {
 		t.Parallel()
 		proc := newDirectProcess(t, compozyconfig.PermissionModeApproveAll)

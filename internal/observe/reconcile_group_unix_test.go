@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"syscall"
 	"testing"
 
 	"github.com/compozy/compozy/internal/procutil"
@@ -36,12 +37,22 @@ func startReconcileGroup(t *testing.T, env []string) (procutil.ScannedProcess, f
 		if err := cmd.Start(); err != nil {
 			t.Fatal(err)
 		}
-		t.Cleanup(func() {
-			if cmd.ProcessState == nil {
-				_ = cmd.Process.Kill()
-				_ = cmd.Wait()
+		stop := func() {
+			t.Helper()
+			if cmd.ProcessState != nil {
+				return
 			}
-		})
+			if err := cmd.Process.Kill(); err != nil && !errors.Is(err, os.ErrProcessDone) {
+				t.Errorf("kill group member %d: %v", cmd.Process.Pid, err)
+			}
+			if err := cmd.Wait(); err != nil {
+				exit, ok := errors.AsType[*exec.ExitError](err)
+				if !ok || !killedGroupMember(exit) {
+					t.Errorf("wait for group member %d: %v", cmd.Process.Pid, err)
+				}
+			}
+		}
+		t.Cleanup(stop)
 		var pid int
 		if _, err := fmt.Fscanln(stdout, &pid); err != nil || pid != cmd.Process.Pid {
 			t.Fatalf("group member readiness: got pid %d, want %d, error %v", pid, cmd.Process.Pid, err)
@@ -50,20 +61,15 @@ func startReconcileGroup(t *testing.T, env []string) (procutil.ScannedProcess, f
 		if err != nil || proc.Zombie || (pgid != 0 && proc.PGID != pgid) {
 			t.Fatalf("inspect fixture process: %+v, %v", proc, err)
 		}
-		return proc, func() {
-			t.Helper()
-			if err := cmd.Process.Kill(); err != nil {
-				t.Fatal(err)
-			}
-			if err := cmd.Wait(); err != nil {
-				if _, ok := errors.AsType[*exec.ExitError](err); !ok {
-					t.Fatal(err)
-				}
-			}
-		}
+		return proc, stop
 	}
 	launcher, stopLauncher := start(0)
 	_, stopChild := start(launcher.PID)
 	stopLauncher()
 	return launcher, stopChild
+}
+
+func killedGroupMember(exit *exec.ExitError) bool {
+	status, ok := exit.Sys().(syscall.WaitStatus)
+	return ok && status.Signaled() && status.Signal() == syscall.SIGKILL
 }

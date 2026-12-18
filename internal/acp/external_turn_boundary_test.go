@@ -947,6 +947,35 @@ func TestExternalTurnAsyncResumeHandoff(t *testing.T) {
 		}
 	})
 
+	t.Run("Should preserve queued commands if a new prompt wins admission", func(t *testing.T) {
+		t.Parallel()
+		proc := newElicitationTestProcess(t)
+		proc.bindSessionRoute("sess-boundary")
+		old := beginACPTestRun(t, proc, "old")
+		if !proc.WatchAsyncResume(old.turnID, "yes") {
+			t.Fatal("missing handoff")
+		}
+		proc.endPrompt(old)
+		for _, update := range []string{
+			`{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"old"}}`,
+			`{"sessionUpdate":"available_commands_update","availableCommands":[{"name":"new","description":"new"}]}`,
+		} {
+			if err := proc.handleSessionUpdate(
+				[]byte(`{"sessionId":"sess-boundary","update":` + update + `}`),
+			); err != nil {
+				t.Fatal(err)
+			}
+		}
+		current := beginACPTestRun(t, proc, "current")
+		commands, ok := proc.LatestAdvertisedCommands()
+		if !ok || len(commands) != 1 || commands[0].Name != "new" {
+			t.Errorf("new commands=%v", commands)
+		}
+		if got := drainObservedPrompt(proc, current); len(got) != 0 {
+			t.Fatalf("new prompt got retired events %v", got)
+		}
+	})
+
 	t.Run("Should expire a silent handoff with the configured startup window", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
@@ -985,10 +1014,20 @@ func TestExternalTurnAsyncResumeHandoff(t *testing.T) {
 				t.Fatal("missing resume registration")
 			}
 			proc.endPrompt(origin)
+			var snapshots []string
+			proc.SetSessionStateHandler(func(p *AgentProcess) {
+				commands, ok := p.LatestAdvertisedCommands()
+				if !ok || len(commands) != 1 {
+					t.Errorf("unexpected command snapshot %v", commands)
+					return
+				}
+				snapshots = append(snapshots, commands[0].Name)
+			})
 			for _, update := range []string{
 				`{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"first"}}`,
 				`{"sessionUpdate":"slow_update"}`,
 				`{"sessionUpdate":"tool_call","toolCallId":"old","title":"old","status":"in_progress"}`,
+				`{"sessionUpdate":"available_commands_update","availableCommands":[{"name":"new","description":"new"}]}`,
 			} {
 				if err := proc.handleSessionUpdate(
 					[]byte(`{"sessionId":"sess-boundary","update":` + update + `}`),
@@ -1025,12 +1064,19 @@ func TestExternalTurnAsyncResumeHandoff(t *testing.T) {
 			if first.TurnID != "resumed" || first.Text != "first" {
 				t.Fatalf("first event=%+v", first)
 			}
+			if err := proc.handleSessionUpdate([]byte(`{"sessionId":"sess-boundary","update":{
+                    "sessionUpdate":"available_commands_update","availableCommands":[{"name":"latest","description":"latest"}]}}`)); err != nil {
+				t.Fatal(err)
+			}
 			finish()
 			user := beginACPTestRun(t, proc, "user")
 			if err := reader.Close(); err != nil {
 				t.Fatal(err)
 			}
 			<-finished
+			if strings.Join(snapshots, ",") != "new,latest" {
+				t.Errorf("got retired command snapshots %v, want new then latest", snapshots)
+			}
 			proc.endPrompt(user)
 			if got := collectEvents(t, user.events); len(got) != 0 {
 				t.Fatalf("unexpected events after replacement: %+v", got)
