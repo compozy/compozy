@@ -12,11 +12,16 @@ import {
   Switch,
 } from "@compozy/ui";
 
-import { normalizeVaultRef, type VaultDraft, type VaultEditorState } from "../hooks/use-vault-page";
-import { ModalSettingsFieldRow, SettingsEditorDialog } from "@/systems/settings";
+import type { ReactNode } from "react";
+import type { VaultDraft, VaultEditorState } from "../hooks/vault-page-logic";
+import { normalizeVaultRef } from "../lib/normalize-vault-ref";
+import { ModalSettingsFieldRow } from "@/systems/settings/components/settings-field-row";
+import { SettingsEditorDialog } from "@/systems/settings/components/settings-editor-dialog";
 
 interface VaultEditorProps {
   editor: VaultEditorState;
+  nameHelp?: string;
+  policyNotice?: ReactNode;
   isSaving: boolean;
   canSave: boolean;
   error: string | null;
@@ -29,6 +34,8 @@ interface VaultEditorProps {
 
 export function VaultEditor({
   editor,
+  nameHelp,
+  policyNotice,
   isSaving,
   canSave,
   error,
@@ -71,7 +78,10 @@ export function VaultEditor({
               <RequiredMark />
             </>
           }
-          help="Start with providers/, profiles/, automation/, mcp/, hooks/, extensions/, sessions/, or observability/, followed by a path. For example: automation/editorial/notes-token. Keep the first path part lowercase."
+          help={
+            nameHelp ??
+            "Start with providers/, profiles/, automation/, mcp/, hooks/, extensions/, sessions/, or observability/, followed by a path. For example: automation/editorial/notes-token. Keep the first path part lowercase."
+          }
           helpLabel="About name"
           description={
             savedAs ? (
@@ -91,6 +101,7 @@ export function VaultEditor({
             />
           }
         />
+        {policyNotice}
         {refExists ? (
           <Alert variant="warning" data-testid="settings-vault-editor-overwrite">
             <AlertCircle className="size-4" />
