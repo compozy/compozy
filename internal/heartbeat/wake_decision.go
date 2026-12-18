@@ -82,7 +82,7 @@ func (s *ManagedWakeService) policySkipDecision(
 			snapshot.ConfigDigest,
 		), true
 	}
-	allowed, err := envelope.Preferences.AllowsAt(now)
+	allowed, reason, err := envelope.Preferences.AllowsAtDetailed(now)
 	if err != nil {
 		decision := s.newDecision(
 			WakeResultSkipped,
@@ -102,7 +102,7 @@ func (s *ManagedWakeService) policySkipDecision(
 	if !allowed {
 		return s.newDecision(
 			WakeResultSkipped,
-			WakeReasonQuietWindow,
+			WakeReason(reason),
 			snapshot.ID,
 			snapshot.Digest,
 			snapshot.ConfigDigest,

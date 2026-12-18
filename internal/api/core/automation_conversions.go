@@ -54,6 +54,8 @@ func JobPayloadFromJob(
 	schedulerState *contract.AutomationSchedulerStatePayload,
 ) contract.JobPayload {
 	payload := contract.JobPayload{
+		TargetInstanceScope: job.TargetInstanceScope, ExpiresAt: job.ExpiresAt,
+		DeliveryMode: job.DeliveryMode, RespectQuietWindow: job.RespectQuietWindow, LastReadStatus: job.LastReadStatus,
 		ID:          job.ID,
 		ProfileID:   job.ProfileID,
 		Scope:       job.Scope,
@@ -71,6 +73,10 @@ func JobPayloadFromJob(
 		UpdatedAt:   job.UpdatedAt,
 		NextRun:     nextRun,
 		Scheduler:   schedulerState,
+	}
+	if job.TargetKind == automationpkg.TargetKindAgentInstance {
+		payload.DeliveryMode = job.EffectiveDeliveryMode()
+		payload.RespectQuietWindow = new(job.RespectsQuietWindow())
 	}
 	if job.Schedule != nil {
 		schedule := *job.Schedule

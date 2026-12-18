@@ -11,8 +11,8 @@ import (
 	"github.com/compozy/compozy/internal/store/globaldb/sqlcgen"
 )
 
-const automationJobRichSelectSQL = `SELECT grant_ceiling,
-	id, scope, name, agent_name, workspace_id, prompt, schedule, task,
+const automationJobRichSelectSQL = `SELECT profile_id, target_instance_scope, expires_at,
+	delivery_mode, respect_quiet_window, grant_ceiling, id, scope, name, agent_name, workspace_id, prompt, schedule, task,
 	enabled, retry, fire_limit, source, target_kind, loop_workspace_id,
 	loop_name, loop_inputs, loop_input_mapping, loop_input_command, created_at, updated_at
 	FROM automation_jobs`

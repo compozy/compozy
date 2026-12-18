@@ -35,6 +35,8 @@ type HeartbeatPolicyPayload struct {
 
 // HeartbeatPreferencesPayload is a daemon API value.
 type HeartbeatPreferencesPayload struct {
+	ActiveDays   []Weekday                         `json:"active_days,omitempty"`
+	Timezone     string                            `json:"timezone,omitempty"`
 	MinInterval  string                            `json:"min_interval"`
 	ActiveHours  []HeartbeatTimeWindowPayload      `json:"active_hours,omitempty"`
 	QuietWindows []HeartbeatTimeWindowPayload      `json:"quiet_windows,omitempty"`
@@ -170,9 +172,10 @@ type HeartbeatStatusResponse struct {
 
 // HeartbeatTimeWindowPayload is a daemon API value.
 type HeartbeatTimeWindowPayload struct {
-	Timezone string `json:"timezone"`
-	Start    string `json:"start"`
-	End      string `json:"end"`
+	Days     []Weekday `json:"days,omitempty"`
+	Timezone string    `json:"timezone"`
+	Start    string    `json:"start"`
+	End      string    `json:"end"`
 }
 
 // HeartbeatValidateByPathRequest is a daemon API value.

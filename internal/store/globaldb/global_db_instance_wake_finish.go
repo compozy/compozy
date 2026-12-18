@@ -131,10 +131,10 @@ func nextInstanceWake(req *heartbeat.FinishRequest, quiet, failures int64) time.
 	}
 	// A rejected configuration fails the same way until the operator fixes it.
 	if req.Result == loopNodeOutputFailed && !countsAsCheckFailure(req) {
-		return heartbeat.NextCheckTime(req.Now, req.MaxInterval, req.InstanceID)
+		return heartbeat.NextAllowedCheckTime(req.Now, req.MaxInterval, req.InstanceID, req.Preferences)
 	}
 	if req.SourceMore && (req.Result == instanceWakeQuietResult || req.Result == instanceWakeReportedResult) {
-		return heartbeat.NextCheckTime(req.Now, req.MinInterval, req.InstanceID)
+		return heartbeat.NextAllowedCheckTime(req.Now, req.MinInterval, req.InstanceID, req.Preferences)
 	}
 	streak := int64(0)
 	if req.Result == instanceWakeQuietResult && !req.HasSources {
@@ -147,7 +147,12 @@ func nextInstanceWake(req *heartbeat.FinishRequest, quiet, failures int64) time.
 	if req.Result == instanceWakeQuietResult && req.QuietBackoffCap > 0 {
 		maximum = req.QuietBackoffCap
 	}
-	return heartbeat.NextCheckTime(req.Now, heartbeat.CheckBackoff(req.Interval, maximum, streak), req.InstanceID)
+	return heartbeat.NextAllowedCheckTime(
+		req.Now,
+		heartbeat.CheckBackoff(req.Interval, maximum, streak),
+		req.InstanceID,
+		req.Preferences,
+	)
 }
 
 func insertInstanceWakeReport(ctx context.Context, q *sqlcgen.Queries, req *heartbeat.FinishRequest) error {
@@ -345,6 +350,9 @@ func finishInstanceOccurrence(
 	completed int,
 	quiet, failures int64,
 ) (bool, error) {
+	if err := settleScheduledEvent(ctx, q, req, completed); err != nil {
+		return false, err
+	}
 	if err := insertInstanceWakeReport(ctx, q, req); err != nil {
 		return false, err
 	}

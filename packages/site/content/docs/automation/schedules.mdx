@@ -19,7 +19,7 @@ from their source, and only their enabled state can be overlaid at runtime. Dyna
 created, updated, and deleted through the automation API.
 
 <OperatorNote>
-  CompozyOS evaluates job schedules in `automation.timezone` when it is set, otherwise in your
+  Cron uses the IANA zone in `schedule.timezone` first. Otherwise, CompozyOS uses `automation.timezone` when set, then your
   CompozyOS time zone, `defaults.timezone`. New user configs record the host’s detected IANA zone in
   `defaults.timezone`, with `UTC` as a fallback. Existing configs without either key keep using
   `UTC`. The default global automation concurrency limit is `5` active jobs.
@@ -42,7 +42,7 @@ new cron cursor continues. Upgrading alone preserves existing cursors and catch-
 target kind, and text query filters before it cuts the page. The response keeps the rows under `jobs`
 and reports the exact `total`, applied `limit`, `has_more`, and `next_cursor` values under `page`.
 
-`--target agent|loop` filters by what the job does: ask an agent or start a Loop. The HTTP route
+`--target agent|agent_instance|loop` selects the target type. The HTTP route
 takes the same `target` query parameter, and `compozy__automation_jobs_list` takes it as an input.
 Pre-v0.9.0 `job.task` definitions stay listed as disabled (`retired_target`) and never fire; new
 `job.task` writes are rejected with `automation_target_retired`.
@@ -67,7 +67,7 @@ the job has never run. The human table shows it as the **Last Run** column, for 
   Manual["Manual trigger command"] --> Dispatch
   Dispatch --> FireLimit["Fire-limit and concurrency checks"]
   FireLimit --> Run["automation_runs row"]
-  Run --> Agent["Agent session or delegated Loop"]
+  Run --> Agent["Agent session, instance event or delegated Loop"]
   Agent --> Status["completed, failed, canceled, or delegated"]
   Status --> Retry{"retry.strategy == backoff and run failed?"}
   Retry -- yes --> Dispatch
@@ -82,14 +82,44 @@ the job has never run. The human table shows it as the **Last Run** column, for 
 | `name`                       | Yes                 | Human-readable job name.                                                                                                                                                                    |
 | `scope`                      | Yes                 | `global` or `workspace`.                                                                                                                                                                    |
 | `workspace` / `workspace_id` | Workspace jobs only | TOML uses `workspace`; API payloads and stored jobs use `workspace_id`. Global jobs must leave it empty.                                                                                    |
-| `target_kind`                | No                  | `agent` or `loop`. Omitted targets default to `agent` unless a `loop_target` is present.                                                                                                    |
+| `target_kind`                | No                  | `agent`, `agent_instance`, or `loop`. Omitted targets default to `agent` unless a `loop_target` is present.                                                                                                    |
 | `agent` / `agent_name`       | Agent targets       | TOML uses `agent`; API payloads use `agent_name`. For an Agent target, after trimming it must match `^[a-z][a-z0-9_-]{0,105}$` (maximum 106 characters). It must be empty for Loop targets. |
-| `prompt`                     | Agent targets       | Prompt submitted to the agent when the job fires. Must be empty for Loop targets.                                                                                                           |
+| `prompt`                     | Agent targets       | Required for `agent`, optional for `agent_instance`. Omit this field for a Loop.                                                                                                           |
 | `loop_target`                | Loop targets        | Selects `workspace_id`, `loop_name`, static `inputs`, and an optional fire-time `input_command`. Scheduled jobs reject `input_mapping`.                                                     |
 | `schedule`                   | Yes                 | One of `cron`, `every`, or `at`; recurring schedules may set catch-up policy and misfire grace.                                                                                             |
 | `enabled`                    | No                  | Defaults to `true` for parsed config definitions. Disabled jobs stay stored but are not registered with the scheduler.                                                                      |
 | `retry`                      | No                  | Defaults to `{ strategy = "none" }`.                                                                                                                                                        |
 | `fire_limit`                 | No                  | Defaults to `max = 12`, `window = "1h"` unless the automation default is changed.                                                                                                           |
+
+## Schedule a check for an always-on agent
+
+Use the same profile and scope as the instance. A global job targets the agent in User scope.
+A workspace job targets the agent in that project. If you specify `target_instance_scope`, match the job scope.
+Omit `loop_target`.
+
+```bash
+compozy automation jobs create --name morning-calendar --scope global \\
+  --target-kind agent_instance --agent assistant --schedule 'cron:0 8 * * 1-5' \\
+  --timezone America/Sao_Paulo --delivery-mode report_always \\
+  --prompt 'Summarize today’s meetings and flag conflicts.'
+compozy automation jobs list --target agent_instance --agent assistant --json
+```
+
+Each fire queues one read-only check. It runs separately from ambient sources and other events.
+The default `check` mode can stay quiet. Use `report_always` for an informational briefing even when no items match.
+The job respects [Heartbeat](/docs/agents/heartbeat) by default.
+Use `--ignore-quiet-window` only when the job must also run outside active days and hours.
+
+Use `--expires-at` with an RFC3339 timestamp after creation and any one-time fire.
+At the deadline, CompozyOS disables the job and skips pending events that have expired.
+A manual trigger then returns HTTP 409 with `automation_job_expired`.
+Use `jobs update <id> --clear-expires-at` to remove a dynamic job's deadline.
+Use `--clear-timezone` to inherit the shared zone again.
+
+A completed run confirms delivery. The list shows the check outcome under `last_read_status`.
+HTTP, UDS, and native tools apply `target=agent_instance` and the exact `agent_name` before pagination.
+Each instance accepts 100 pending scheduled checks. A full queue rejects the next event with `instance_event_queue_full`.
+After three unsuccessful attempts, CompozyOS consumes the event and records a failure.
 
 ## Target an Agent or a Loop
 

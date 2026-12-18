@@ -1906,3 +1906,103 @@ func TestAutomationRunsCancel(t *testing.T) {
 		}
 	})
 }
+
+func TestScheduledInstanceJobCommands(t *testing.T) {
+	t.Parallel()
+	t.Run("Should send scheduled instance fields and preserve schedule details on update", func(t *testing.T) {
+		t.Parallel()
+		var created AutomationJobCreateRequest
+		var updated AutomationJobUpdateRequest
+		var listed AutomationJobQuery
+		job := JobRecord{ID: "job-1", ProfileName: "default", Scope: automationpkg.AutomationScopeGlobal}
+		deps := newDefaultProfileTestDeps(t, &stubClient{
+			createAutomationJobFn: func(_ context.Context, req AutomationJobCreateRequest) (JobRecord, error) {
+				created = req
+				job.TargetKind, job.AgentName, job.Name = req.TargetKind, req.AgentName, req.Name
+				job.Schedule, job.ExpiresAt = &created.Schedule, req.ExpiresAt
+				job.DeliveryMode, job.RespectQuietWindow = req.DeliveryMode, req.RespectQuietWindow
+				return job, nil
+			},
+			getAutomationJobFn: func(context.Context, string) (JobRecord, error) {
+				return job, nil
+			},
+			updateAutomationJobFn: func(_ context.Context, _ string, req AutomationJobUpdateRequest) (JobRecord, error) {
+				updated = req
+				job.Schedule, job.ExpiresAt = req.Schedule, req.ExpiresAt
+				return job, nil
+			},
+			listAutomationJobsFn: func(_ context.Context, q AutomationJobQuery) (AutomationJobListRecord, error) {
+				listed = q
+				return AutomationJobListRecord{Jobs: []JobRecord{job}}, nil
+			},
+			triggerAutomationJobFn: func(_ context.Context, id string, _ ...time.Duration) (RunRecord, error) {
+				return RunRecord{ID: "run-1", JobID: id, Status: automationpkg.RunCompleted}, nil
+			},
+		})
+		run := func(args ...string) []byte {
+			t.Helper()
+			cmd := append([]string{"automation", "jobs"}, args...)
+			out, _, err := executeRootCommand(t, deps, append(cmd, "--json")...)
+			if err != nil || !json.Valid([]byte(out)) {
+				t.Fatalf("%v: %s %v", cmd, out, err)
+			}
+			return []byte(out)
+		}
+		run(
+			"create",
+			"--name",
+			"calendar",
+			"--scope",
+			"global",
+			"--agent",
+			"coder",
+			"--target-kind",
+			"agent_instance",
+			"--schedule",
+			"cron:0 8 * * *",
+			"--timezone",
+			"America/New_York",
+			"--expires-at",
+			"2031-01-01T00:00:00Z",
+			"--delivery-mode",
+			"report_always",
+			"--ignore-quiet-window",
+		)
+		if created.TargetKind != automationpkg.TargetKindAgentInstance || created.TargetInstanceScope != "global" ||
+			created.Prompt != "" ||
+			created.ExpiresAt == nil ||
+			created.DeliveryMode != "report_always" ||
+			created.RespectQuietWindow == nil ||
+			*created.RespectQuietWindow ||
+			created.Schedule.Timezone != "America/New_York" {
+			t.Fatalf("create: %+v", created)
+		}
+		run("list", "--target", "agent_instance", "--agent", "coder", "--limit", "1")
+		if listed.AgentName != "coder" || listed.Target != "agent_instance" || listed.Limit != 1 {
+			t.Fatalf("query: %+v", listed)
+		}
+		var receipt RunRecord
+		err := json.Unmarshal(run("trigger", job.ID, "--wait"), &receipt)
+		if err != nil || receipt.JobID != job.ID || receipt.Status != automationpkg.RunCompleted ||
+			receipt.SessionID != "" {
+			t.Fatalf("scheduled receipt: %+v %v", receipt, err)
+		}
+		run(
+			"update",
+			"job-1",
+			"--clear-timezone",
+			"--clear-expires-at",
+			"--respect-quiet-window",
+			"--delivery-mode",
+			"check",
+		)
+		if !updated.ClearExpiresAt || updated.Schedule == nil || updated.Schedule.Timezone != "" ||
+			updated.Schedule.Expr != "0 8 * * *" ||
+			updated.RespectQuietWindow == nil ||
+			!*updated.RespectQuietWindow ||
+			updated.DeliveryMode == nil ||
+			*updated.DeliveryMode != "check" {
+			t.Fatalf("update: %+v", updated)
+		}
+	})
+}

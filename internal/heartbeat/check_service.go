@@ -2,8 +2,6 @@ package heartbeat
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/binary"
 	"errors"
 	"fmt"
 	"strings"
@@ -17,6 +15,7 @@ import (
 )
 
 type CheckTarget struct {
+	Scheduled                   *ScheduledEvent
 	TriageProvider, TriageModel string
 	ReadOnlyTools               map[string][]string
 	DefinitionDir, RootDir      string
@@ -224,10 +223,10 @@ func (s *CheckService) checkTarget(
 				Reason:      reason,
 				Detail:      diagnostics.RedactAndBound(detail, 300),
 				Now:         now,
-				NextWakeAt: NextCheckTime(
+				NextWakeAt: NextAllowedCheckTime(
 					now,
 					s.checkBackoff(cadence, state, len(target.Policy.Preferences.Context.Sources) > 0),
-					state.InstanceID,
+					state.InstanceID, target.Policy.Preferences,
 				),
 				ExpiresAt: now.Add(s.config.Retention),
 			},
@@ -237,6 +236,16 @@ func (s *CheckService) checkTarget(
 	gate, err := s.checkGate(target, dryRun, now)
 	if err != nil {
 		return CheckResult{}, err
+	}
+	scheduled, err := s.pendingScheduled(ctx, state.InstanceID, gate, dryRun, now)
+	if err != nil {
+		return CheckResult{}, err
+	}
+	if scheduled != nil {
+		if target.MainPrompting {
+			return skip("session_prompt_active", "")
+		}
+		return s.checkScheduled(ctx, state, target, scheduled, manual, dryRun)
 	}
 	if gate != "" {
 		return skip(gate, "")
@@ -330,15 +339,11 @@ func (s *CheckService) collectTarget(
 	}
 	return s.admitCheck(ctx, target, digest, AdmitRequest{
 		ExpectedDue: state.NextWakeAt, Sources: batch.Sources, InstanceID: state.InstanceID, Now: now,
-		NextWakeAt:  NextCheckTime(now, cadence, state.InstanceID),
+		NextWakeAt:  NextAllowedCheckTime(now, cadence, state.InstanceID, target.Policy.Preferences),
 		ManualCheck: manual, MaxConcurrent: s.config.MaxConcurrent,
 	}, source)
 }
 
-func NextCheckTime(now time.Time, cadence time.Duration, id string) time.Time {
-	hash := sha256.Sum256([]byte(id))
-	return now.Add(cadence + time.Duration(binary.LittleEndian.Uint64(hash[:8])%1000)*(cadence/10000))
-}
 func (s *CheckService) flush(ctx context.Context) error {
 	s.mu.Lock()
 	pending := make([]FinishRequest, 0, len(s.pending))
@@ -384,31 +389,6 @@ func (s *CheckService) rescheduleCheckFailure(
 	return errors.Join(cause, err)
 }
 
-func (s *CheckService) checkGate(target *CheckTarget, dryRun bool, now time.Time) (string, error) {
-	if !s.config.Enabled {
-		return "heartbeat_disabled", nil
-	}
-	if (!dryRun && target.Instance.State != "active") || target.Instance.ArchivedAt != nil ||
-		!target.Instance.ChecksEnabled {
-		return "heartbeat_disabled", nil
-	}
-	if target.Gate != "" {
-		return target.Gate, nil
-	}
-	if !target.Policy.Enabled {
-		return "policy_disabled", nil
-	}
-	if allowed, err := target.Policy.Preferences.AllowsAt(now); err != nil {
-		return "", err
-	} else if !allowed {
-		return "quiet_window", nil
-	}
-	if target.MainPrompting {
-		return "session_prompt_active", nil
-	}
-	return "", nil
-}
-
 func (s *CheckService) checkDigestGate(
 	target *CheckTarget,
 	digest *CheckDigest,
@@ -439,6 +419,14 @@ func (s *CheckService) skipInitialCheck(
 		return false, nil
 	}
 	firstCheck := target.Instance.CreatedAt.Add(cadence)
+	if allowed, _ := target.Policy.Preferences.AllowsAt(firstCheck); !allowed {
+		firstCheck = NextAllowedCheckTime(
+			target.Instance.CreatedAt,
+			cadence,
+			state.InstanceID,
+			target.Policy.Preferences,
+		)
+	}
 	if !firstCheck.After(now) {
 		return false, nil
 	}
@@ -484,7 +472,7 @@ func (s *CheckService) skipCollectedTarget(
 			ExpectedDue: state.NextWakeAt,
 			Reason:      reason,
 			Now:         now,
-			NextWakeAt:  NextCheckTime(now, delay, state.InstanceID),
+			NextWakeAt:  NextAllowedCheckTime(now, delay, state.InstanceID, target.Policy.Preferences),
 			ExpiresAt:   now.Add(s.config.Retention),
 			Sources:     batch.Sources,
 		},

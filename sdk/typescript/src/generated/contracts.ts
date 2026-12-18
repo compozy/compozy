@@ -794,6 +794,7 @@ export type ScheduleMode = string;
 export type SchedulerCatchUpPolicy = string;
 
 export interface ScheduleSpec {
+  timezone?: string;
   mode: ScheduleMode;
   expr?: string;
   interval?: string;
@@ -835,12 +836,16 @@ export interface FireLimitConfig {
 }
 
 export interface AutomationJobCreateParams {
+  target_instance_scope?: string;
+  expires_at?: ISODateTime;
+  delivery_mode?: string;
+  respect_quiet_window?: boolean;
   scope: Scope;
   name: string;
   target_kind?: TargetKind;
   agent_name: string;
   workspace_id?: string;
-  prompt: string;
+  prompt?: string;
   schedule: ScheduleSpec;
   task?: JobTaskConfig;
   loop_target?: LoopTarget;
@@ -893,6 +898,11 @@ export interface AutomationJobTriggerParams {
 
 export interface AutomationJobUpdateParams {
   id: string;
+  target_instance_scope?: string;
+  expires_at?: ISODateTime;
+  clear_expires_at?: boolean;
+  delivery_mode?: string;
+  respect_quiet_window?: boolean;
   name?: string;
   prompt?: string;
   schedule?: ScheduleSpec;
@@ -916,6 +926,10 @@ export interface AutomationJobsParams {
 export type JobSource = string;
 
 export interface Job {
+  target_instance_scope?: string;
+  expires_at?: ISODateTime;
+  delivery_mode?: string;
+  respect_quiet_window?: boolean;
   grant_ceiling: string;
   id: string;
   profile_id: string;
@@ -2056,13 +2070,18 @@ export interface HeartbeatAuthorityPayload {
   check_ins: CheckInsPolicy;
 }
 
+export type Weekday = string;
+
 export interface HeartbeatTimeWindowPayload {
+  days?: Weekday[];
   timezone: string;
   start: string;
   end: string;
 }
 
 export interface HeartbeatFrontmatterPreferencesPayload {
+  active_days?: Weekday[];
+  timezone?: string;
   min_interval?: string;
   active_hours?: HeartbeatTimeWindowPayload[];
   quiet_windows?: HeartbeatTimeWindowPayload[];
@@ -2091,6 +2110,8 @@ export interface HeartbeatFrontmatterPayload {
 }
 
 export interface HeartbeatPreferencesPayload {
+  active_days?: Weekday[];
+  timezone?: string;
   min_interval: string;
   active_hours?: HeartbeatTimeWindowPayload[];
   quiet_windows?: HeartbeatTimeWindowPayload[];

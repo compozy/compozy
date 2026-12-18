@@ -11819,15 +11819,20 @@ export interface components {
     };
     CreateJobRequest: {
       agent_name: string;
+      delivery_mode?: string;
       enabled?: boolean | null;
+      /** Format: date-time */
+      expires_at?: string | null;
       fire_limit?: components["schemas"]["FireLimitConfig"] | null;
       loop_target?: components["schemas"]["LoopTarget"] | null;
       name: string;
-      prompt: string;
+      prompt?: string;
+      respect_quiet_window?: boolean | null;
       retry?: components["schemas"]["RetryConfig"] | null;
       schedule: components["schemas"]["ScheduleSpec"];
       /** @enum {string} */
       scope: "global" | "workspace" | "user" | "@user";
+      target_instance_scope?: string;
       target_kind?: string;
       task?: components["schemas"]["JobTaskConfig"] | null;
       workspace_id?: string;
@@ -13613,9 +13618,11 @@ export interface components {
       version: number;
     };
     HeartbeatFrontmatterPreferencesPayload: {
+      active_days?: string[];
       active_hours?: components["schemas"]["HeartbeatTimeWindowPayload"][];
       min_interval?: string;
       quiet_windows?: components["schemas"]["HeartbeatTimeWindowPayload"][];
+      timezone?: string;
     };
     HeartbeatHistoryResponse: {
       next_cursor?: string;
@@ -13652,10 +13659,12 @@ export interface components {
       validation_status: "missing" | "inactive" | "valid" | "invalid";
     };
     HeartbeatPreferencesPayload: {
+      active_days?: string[];
       active_hours?: components["schemas"]["HeartbeatTimeWindowPayload"][];
       context: components["schemas"]["HeartbeatContextProjectionPayload"];
       min_interval: string;
       quiet_windows?: components["schemas"]["HeartbeatTimeWindowPayload"][];
+      timezone?: string;
     };
     HeartbeatPromptContributionPayload: {
       active: boolean;
@@ -13769,6 +13778,7 @@ export interface components {
       wake_state?: components["schemas"]["HeartbeatWakeStatePayload"] | null;
     };
     HeartbeatTimeWindowPayload: {
+      days?: string[];
       end: string;
       start: string;
       timezone: string;
@@ -14154,9 +14164,13 @@ export interface components {
       agent_name: string;
       /** Format: date-time */
       created_at: string;
+      delivery_mode?: string;
       enabled: boolean;
+      /** Format: date-time */
+      expires_at?: string | null;
       fire_limit: components["schemas"]["FireLimitConfig"];
       id: string;
+      last_read_status?: components["schemas"]["JobReadStatus"] | null;
       last_run?: components["schemas"]["AutomationLastRunPayload"] | null;
       loop_target?: components["schemas"]["LoopTarget"] | null;
       name: string;
@@ -14167,6 +14181,7 @@ export interface components {
       profile_id: string;
       profile_name: string;
       prompt: string;
+      respect_quiet_window?: boolean | null;
       retry: components["schemas"]["RetryConfig"];
       schedule?: components["schemas"]["ScheduleSpec"] | null;
       scheduler?: components["schemas"]["AutomationSchedulerStatePayload"] | null;
@@ -14174,11 +14189,22 @@ export interface components {
       scope: "global" | "workspace";
       /** @enum {string} */
       source: "config" | "package" | "dynamic";
+      target_instance_scope?: string;
       target_kind: string;
       task?: components["schemas"]["JobTaskConfig"] | null;
       /** Format: date-time */
       updated_at: string;
       workspace_id?: string;
+    };
+    JobReadStatus: {
+      /** Format: date-time */
+      checked_at: string;
+      error_code?: string;
+      occurrence_id: string;
+      read_status: string;
+      unsatisfied_reads: string[];
+      /** Format: date-time */
+      verified_at?: string | null;
     };
     JobResponse: {
       job: components["schemas"]["JobPayload"];
@@ -18189,6 +18215,7 @@ export interface components {
       /** @enum {string} */
       mode: "cron" | "every" | "at";
       time?: string;
+      timezone?: string;
     };
     SchedulerCountersPayload: {
       capacity_waiting_runs: number;
@@ -23649,14 +23676,20 @@ export interface components {
       workspace_id?: string;
     };
     UpdateJobRequest: {
+      clear_expires_at?: boolean;
+      delivery_mode?: string | null;
       enabled?: boolean | null;
+      /** Format: date-time */
+      expires_at?: string | null;
       fire_limit?: components["schemas"]["FireLimitConfig"] | null;
       loop_input_command?: string | null;
       loop_target?: components["schemas"]["LoopTarget"] | null;
       name?: string | null;
       prompt?: string | null;
+      respect_quiet_window?: boolean | null;
       retry?: components["schemas"]["RetryConfig"] | null;
       schedule?: components["schemas"]["ScheduleSpec"] | null;
+      target_instance_scope?: string | null;
       task?: components["schemas"]["JobTaskConfig"] | null;
     };
     UpdateMarketplaceSourceRequest: {
@@ -33622,7 +33655,9 @@ export interface operations {
         /** @description Filter by job source */
         source?: "config" | "package" | "dynamic";
         /** @description Filter by target kind; task matches jobs with a task target */
-        target?: "agent" | "loop" | "task";
+        target?: "agent" | "loop" | "task" | "agent_instance";
+        /** @description Filter by exact agent name */
+        agent_name?: string;
         /** @description Filter by enabled state */
         enabled?: boolean;
         /** @description Search jobs by name, agent, prompt, scope, source, or schedule */
@@ -34075,7 +34110,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorPayload"];
         };
       };
-      /** @description Automation run conflict */
+      /** @description Automation run conflict or expired job (automation_job_expired) */
       409: {
         headers: {
           [name: string]: unknown;

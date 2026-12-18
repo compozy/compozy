@@ -16,8 +16,11 @@ compozy automation jobs create [flags]
 ```
       --agent string                Agent definition name; choose either --agent or --loop
       --catch-up-policy string      Catch-up policy for recurring schedules: default, skip_missed, coalesce, replay, or run_once_on_catchup
+      --delivery-mode string        Instance delivery mode (check or report_always)
       --enabled                     Create the job enabled or disabled
+      --expires-at string           Expiration time in RFC3339 format
   -h, --help                        help for create
+      --ignore-quiet-window         Run this job outside active days and hours
       --loop string                 Loop name; choose either --loop or --agent
       --loop-input stringArray      Static Loop input as key=value; repeat for multiple inputs
       --loop-input-command string   Resolve Loop inputs at each fire by running a shell command in the workspace
@@ -28,6 +31,8 @@ compozy automation jobs create [flags]
       --retry string                Retry policy: "none", "backoff", or "backoff:<max_retries>:<base_delay>"
       --schedule string             Schedule spec: <cron-expr>, every:<duration>, or at:<timestamp>
       --scope string                Job scope: user (aliases: @user, global) or workspace
+      --target-kind string          Target kind (agent, agent_instance or loop)
+      --timezone string             IANA time zone for the schedule
       --workspace string            Override workspace binding (ID, name, or path)
 ```
 

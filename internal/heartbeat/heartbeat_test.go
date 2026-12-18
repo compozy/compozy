@@ -1401,6 +1401,29 @@ func TestParseTriageReply(t *testing.T) {
 }
 
 func TestTriageReplyOutcome(t *testing.T) {
+	t.Run("Should require a bounded informational summary for a scheduled briefing", func(t *testing.T) {
+		t.Parallel()
+		digest := CheckDigest{DeliveryMode: "report_always", Items: []DigestItem{{Key: "calendar"}}}
+		for _, tc := range []struct{ reply, detail string }{
+			{triageQuietReply, "No items matched for this briefing."},
+			{`{"summary":{"title":"Calendar","body":"No conflicts.","item_keys":["calendar"]}}`, "No conflicts."},
+		} {
+			outcome := TriageReplyOutcome(tc.reply, digest, 1)
+			if outcome.Reason != "scheduled_briefing" || outcome.Report == nil || outcome.Report.Kind != "activity" ||
+				outcome.Detail != tc.detail {
+				t.Fatalf("briefing: %+v", outcome)
+			}
+			outcome.Report.SourceKey = "occ:briefing"
+			if err := outcome.Report.Validate(); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for _, reply := range []string{`{"summary":{"title":"","body":"Empty title."}}`, `{"summary":{"title":"Calendar","body":"Ok","item_keys":["other"]}}`, fmt.Sprintf(`{"summary":{"title":"Calendar","body":%q}}`, strings.Repeat("X", TriageBodyMaxRunes+1))} {
+			if outcome := TriageReplyOutcome(reply, digest, 1); outcome.Reason != "triage_output_invalid" {
+				t.Fatalf("invalid summary: %+v", outcome)
+			}
+		}
+	})
 	for _, tc := range []struct{ name, reply, validation string }{
 		{"Should classify an incomplete fence as framing", "```json\n{}", "framing"},
 		{"Should classify an empty reply as framing", "", "framing"},
@@ -2208,4 +2231,94 @@ func (finishedCheckStore) Finish(context.Context, FinishRequest) (FinishResult, 
 		Picks:  []agentinstance.Pick{{InstanceID: "instance"}},
 		Paused: &agentinstance.Instance{ID: "instance"},
 	}, nil
+}
+
+func TestHeartbeatActiveDays(t *testing.T) {
+	t.Parallel()
+	t.Run("Should attribute an overnight shift to the starting weekday", func(t *testing.T) {
+		t.Parallel()
+		root, path := heartbeatWorkspace(t)
+		raw := []byte(`---
+preferences:
+  active_days: [wed, Tue, wed]
+  timezone: America/New_York
+  active_hours:
+    - days: [wed, tue, tue]
+      timezone: America/New_York
+      start: "22:00"
+      end: "02:00"
+---
+Review pending work.
+`)
+		cfg := compozyconfig.DefaultHeartbeatConfig()
+		req := ParseRequest{SourcePath: path, WorkspaceRoot: root, Content: raw, Config: cfg}
+		policy, err := Parse(t.Context(), req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		p := policy.Preferences
+		if !slices.Equal(p.ActiveDays, []Weekday{"tue", "wed"}) || !slices.Equal(p.ActiveHours[0].Days, p.ActiveDays) {
+			t.Fatalf("weekdays: %+v", p)
+		}
+		for _, tc := range []struct {
+			day, hour int
+			allowed   bool
+		}{{6, 1, false}, {6, 23, true}, {7, 1, true}, {8, 1, true}, {8, 2, false}, {8, 23, false}} {
+			at := mustTime(t, p.Timezone, 2026, time.January, tc.day, tc.hour, 0)
+			if got, err := p.AllowsAt(at); err != nil || got != tc.allowed {
+				t.Fatalf("%s: %v, %v", at, got, err)
+			}
+		}
+		req.Config.AllowActiveHoursPreferences = false
+		disabled, err := Parse(t.Context(), req)
+		if err != nil || disabled.Preferences.ActiveDays != nil || disabled.Preferences.Timezone != "" ||
+			len(disabled.Preferences.ActiveHours) > 0 {
+			t.Fatalf("guard: %+v %v", disabled.Preferences, err)
+		}
+		assertDiagnostic(t, disabled.Diagnostics, "heartbeat_preference_ignored")
+	})
+	t.Run("Should advance from Saturday to the next active Tuesday morning", func(t *testing.T) {
+		t.Parallel()
+		p := Preferences{
+			ActiveDays:  []Weekday{"tue"},
+			Timezone:    "America/New_York",
+			ActiveHours: []TimeWindow{{Timezone: "America/New_York", Start: "08:00", End: "18:00"}},
+		}
+		saturday := mustTime(t, p.Timezone, 2026, time.March, 7, 12, 0)
+		if ok, reason, err := p.AllowsAtDetailed(saturday); ok || err != nil || reason != "outside_active_days" {
+			t.Fatalf("gate: %v %s %v", ok, reason, err)
+		}
+		start := mustTime(t, p.Timezone, 2026, time.March, 10, 8, 0)
+		next := NextAllowedCheckTime(saturday, time.Hour, "instance", p)
+		if next.Before(start) || !next.Before(start.Add(6*time.Minute)) {
+			t.Fatalf("next wake: %s", next)
+		}
+		if ok, err := (Preferences{}).AllowsAt(saturday); err != nil || !ok {
+			t.Fatalf("unrestricted: %v %v", ok, err)
+		}
+	})
+	for _, tc := range []struct{ field, code string }{
+		{"active_days: []", "invalid_active_days"},
+		{"active_days: [mon, someday]", "invalid_active_days"},
+		{"timezone: Mars/Olympus", "heartbeat_invalid_timezone"},
+		{"active_hours:\n    - days: []\n      start: \"08:00\"\n      end: \"10:00\"\n      timezone: UTC", "invalid_active_days"},
+	} {
+		t.Run("Should reject "+tc.field, func(t *testing.T) {
+			t.Parallel()
+			root, path := heartbeatWorkspace(t)
+			policy, err := Parse(
+				t.Context(),
+				ParseRequest{
+					SourcePath:    path,
+					WorkspaceRoot: root,
+					Content:       []byte("---\npreferences:\n  " + tc.field + "\n---\nCheck.\n"),
+					Config:        compozyconfig.DefaultHeartbeatConfig(),
+				},
+			)
+			if !errors.Is(err, ErrInvalid) {
+				t.Fatalf("invalid policy: %v", err)
+			}
+			assertDiagnostic(t, policy.Diagnostics, tc.code)
+		})
+	}
 }

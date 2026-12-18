@@ -263,6 +263,12 @@ snapshots belong to the selected profile and agent, including when the agent run
 other profiles cannot reuse its history, rollback targets, or snapshots. A missing HEARTBEAT.md
 reads as all day with all five context sources.
 
+In HEARTBEAT.md, omit `preferences.active_days` for every day. Otherwise use a nonempty list
+from `mon` through `sun`. Set `preferences.timezone` to an IANA name for weekday checks.
+Each active or quiet window can specify `days`. Overnight windows use the start day.
+`agents.heartbeat.allow_active_hours_preferences` controls these settings. A dry run reports
+`outside_active_days` on excluded weekdays unless a scheduled job overrides the window.
+
 Select the intended Profile for named-agent SOUL.md and HEARTBEAT.md operations. The CLI's global
 `--profile` selector is forwarded by its common transport; the corresponding HTTP read, validate,
 write, delete, history, rollback, status, and wake routes accept the optional `profile` query.

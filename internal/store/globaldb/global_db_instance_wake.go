@@ -85,6 +85,10 @@ func (r *InstanceRepo) Admit(ctx context.Context, req heartbeat.AdmitRequest) (b
 		"admit instance wake",
 		func(ctx context.Context, tx *store.WriteTx) error {
 			q := sqlcgen.New(tx)
+			valid, err := validateInstanceEventBatch(ctx, q, req)
+			if err != nil || !valid {
+				return err
+			}
 			count, err := q.AdmitInstanceWake(ctx, params)
 			if err != nil || count == 0 {
 				return err
@@ -100,12 +104,17 @@ func (r *InstanceRepo) Admit(ctx context.Context, req heartbeat.AdmitRequest) (b
 			); err != nil {
 				return err
 			}
-			if err := q.RecordInstanceEventBatch(ctx, sqlcgen.RecordInstanceEventBatchParams{
+			bound, err := q.RecordInstanceEventBatch(ctx, sqlcgen.RecordInstanceEventBatchParams{
 				InstanceID:   req.InstanceID,
 				OccurrenceID: sql.NullString{String: req.OccurrenceID, Valid: true},
 				EventIds:     string(ids),
-			}); err != nil {
+				Scheduled:    boolInt64(req.Scheduled),
+			})
+			if err != nil {
 				return err
+			}
+			if req.Scheduled && bound != 1 {
+				return errors.New("scheduled event admission lost its job")
 			}
 			admitted = true
 			return nil

@@ -9,26 +9,33 @@ import (
 )
 
 type compactJobRecord struct {
-	ID          string                             `json:"id"`
-	ProfileID   string                             `json:"profile_id"`
-	ProfileName string                             `json:"profile_name"`
-	Scope       automationpkg.Scope                `json:"scope"`
-	Name        string                             `json:"name"`
-	TargetKind  automationpkg.TargetKind           `json:"target_kind"`
-	AgentName   string                             `json:"agent_name"`
-	WorkspaceID string                             `json:"workspace_id,omitempty"`
-	Schedule    *automationpkg.ScheduleSpec        `json:"schedule,omitzero"`
-	Enabled     bool                               `json:"enabled"`
-	Source      automationpkg.JobSource            `json:"source"`
-	NextRun     *time.Time                         `json:"next_run,omitempty"`
-	LastRun     *contract.AutomationLastRunPayload `json:"last_run,omitzero"`
-	LoopTarget  *compactAutomationLoopTarget       `json:"loop_target,omitzero"`
-	Task        *compactJobTask                    `json:"task,omitzero"`
-	Scheduler   *compactJobScheduler               `json:"scheduler,omitzero"`
+	TargetInstanceScope string                             `json:"target_instance_scope,omitempty"`
+	ExpiresAt           *time.Time                         `json:"expires_at,omitempty"`
+	DeliveryMode        string                             `json:"delivery_mode,omitempty"`
+	RespectQuietWindow  *bool                              `json:"respect_quiet_window,omitempty"`
+	LastReadStatus      *automationpkg.JobReadStatus       `json:"last_read_status,omitempty"`
+	ID                  string                             `json:"id"`
+	ProfileID           string                             `json:"profile_id"`
+	ProfileName         string                             `json:"profile_name"`
+	Scope               automationpkg.Scope                `json:"scope"`
+	Name                string                             `json:"name"`
+	TargetKind          automationpkg.TargetKind           `json:"target_kind"`
+	AgentName           string                             `json:"agent_name"`
+	WorkspaceID         string                             `json:"workspace_id,omitempty"`
+	Schedule            *automationpkg.ScheduleSpec        `json:"schedule,omitzero"`
+	Enabled             bool                               `json:"enabled"`
+	Source              automationpkg.JobSource            `json:"source"`
+	NextRun             *time.Time                         `json:"next_run,omitempty"`
+	LastRun             *contract.AutomationLastRunPayload `json:"last_run,omitzero"`
+	LoopTarget          *compactAutomationLoopTarget       `json:"loop_target,omitzero"`
+	Task                *compactJobTask                    `json:"task,omitzero"`
+	Scheduler           *compactJobScheduler               `json:"scheduler,omitzero"`
 }
 
 func compactJob(p contract.JobPayload) compactJobRecord {
 	result := compactJobRecord{
+		TargetInstanceScope: p.TargetInstanceScope, ExpiresAt: p.ExpiresAt,
+		DeliveryMode: p.DeliveryMode, RespectQuietWindow: p.RespectQuietWindow, LastReadStatus: p.LastReadStatus,
 		ID:          p.ID,
 		ProfileID:   p.ProfileID,
 		ProfileName: p.ProfileName,

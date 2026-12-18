@@ -423,6 +423,8 @@ type HeartbeatFrontmatterPayload struct {
 
 // HeartbeatFrontmatterPreferencesPayload is a daemon API value.
 type HeartbeatFrontmatterPreferencesPayload struct {
+	ActiveDays   []Weekday                    `json:"active_days,omitempty"`
+	Timezone     string                       `json:"timezone,omitempty"`
 	MinInterval  string                       `json:"min_interval,omitempty"`
 	ActiveHours  []HeartbeatTimeWindowPayload `json:"active_hours,omitempty"`
 	QuietWindows []HeartbeatTimeWindowPayload `json:"quiet_windows,omitempty"`

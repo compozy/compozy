@@ -4,6 +4,52 @@ package client
 
 import "time"
 
+// RuntimeActivityPayload is a daemon API value.
+type RuntimeActivityPayload struct {
+	TurnID             string     `json:"turn_id,omitempty"`
+	TurnSource         string     `json:"turn_source,omitempty"`
+	TurnStartedAt      *time.Time `json:"turn_started_at,omitempty"`
+	DeadlineAt         *time.Time `json:"deadline_at,omitempty"`
+	LastActivityAt     *time.Time `json:"last_activity_at,omitempty"`
+	LastActivityKind   string     `json:"last_activity_kind,omitempty"`
+	LastActivityDetail string     `json:"last_activity_detail,omitempty"`
+	CurrentTool        string     `json:"current_tool,omitempty"`
+	ToolCallID         string     `json:"tool_call_id,omitempty"`
+	LastProgressAt     *time.Time `json:"last_progress_at,omitempty"`
+	IterationCurrent   int        `json:"iteration_current"`
+	IterationMax       int        `json:"iteration_max"`
+	IdleSeconds        int64      `json:"idle_seconds"`
+	ElapsedSeconds     int64      `json:"elapsed_seconds"`
+	ElapsedMS          int64      `json:"elapsed_ms"`
+}
+
+// RuntimeDefaults is a daemon API value.
+type RuntimeDefaults struct {
+	Worker RuntimeSpec `json:"worker,omitzero"`
+	Judge  RuntimeSpec `json:"judge,omitzero"`
+}
+
+// RuntimeIdentityPayload is a daemon API value.
+type RuntimeIdentityPayload struct {
+	SchemaVersion string                `json:"schema_version"`
+	Capabilities  []string              `json:"capabilities,omitempty"`
+	Daemon        DaemonIdentityPayload `json:"daemon"`
+}
+
+// RuntimeMCP is a daemon API value.
+type RuntimeMCP struct {
+	RuntimeMCP string          `json:"runtime_mcp"`
+	Servers    []RuntimeMCPRow `json:"servers"`
+}
+
+// RuntimeMCPImportRequest is a daemon API value.
+type RuntimeMCPImportRequest struct {
+	Scope       SettingsScopeKind `json:"scope,omitempty"`
+	WorkspaceID string            `json:"workspace_id,omitempty"`
+	Profile     string            `json:"profile,omitempty"`
+	Name        string            `json:"name,omitempty"`
+}
+
 // RuntimeMCPImportResponse is a daemon API value.
 type RuntimeMCPImportResponse struct {
 	MCPServer SettingsMCPServerItemPayload `json:"mcp_server"`
@@ -70,6 +116,7 @@ type ScheduleMode string
 
 // ScheduleSpec is a daemon API value.
 type ScheduleSpec struct {
+	Timezone            string                 `json:"timezone,omitempty"`
 	Mode                ScheduleMode           `json:"mode"`
 	Expr                string                 `json:"expr,omitempty"`
 	Interval            string                 `json:"interval,omitempty"`
@@ -398,48 +445,4 @@ type SessionAttentionSummaryPayload struct {
 	NeedsYou          int                                `json:"needs_you"`
 	Finished          int                                `json:"finished"`
 	ByWorkspace       []WorkspaceAttentionSummaryPayload `json:"by_workspace"`
-}
-
-// SessionBoardCountsPayload is a daemon API value.
-type SessionBoardCountsPayload struct {
-	NeedsYou int `json:"needs_you"`
-	Working  int `json:"working"`
-	Waiting  int `json:"waiting"`
-	InReview int `json:"in_review"`
-	Done     int `json:"done"`
-}
-
-// SessionCatalogEventPayload is a daemon API value.
-type SessionCatalogEventPayload struct {
-	Name                     string `json:"name,omitempty"`
-	NameChanged              bool   `json:"name_changed,omitzero"`
-	ExecutionLocationChanged bool   `json:"execution_location_changed,omitempty"`
-	Kind                     string `json:"kind"`
-	ProfileID                string `json:"profile_id"`
-	ProfileName              string `json:"profile_name"`
-	WorkspaceID              string `json:"workspace_id"`
-	SessionID                string `json:"session_id"`
-	SideSessionID            string `json:"side_session_id,omitempty"`
-}
-
-// SessionCatalogFacetsPayload is a daemon API value.
-type SessionCatalogFacetsPayload struct {
-	InstancesNeedingAttention int                       `json:"instances_needing_attention"`
-	Board                     SessionBoardCountsPayload `json:"board"`
-	All                       int                       `json:"all"`
-	NeedsYou                  int                       `json:"needs_you"`
-	Working                   int                       `json:"working"`
-	Finished                  int                       `json:"finished"`
-	Idle                      int                       `json:"idle"`
-	TerminalApprovals         int                       `json:"terminal_approvals"`
-}
-
-// SessionCatalogFacetsResponse is a daemon API value.
-type SessionCatalogFacetsResponse struct {
-	LabelBuckets         []SessionLabelBucket            `json:"label_buckets,omitempty"`
-	LabelCatalogRevision string                          `json:"label_catalog_revision,omitempty"`
-	ByProfile            []SessionProfileFacetsPayload   `json:"by_profile"`
-	Facets               SessionCatalogFacetsPayload     `json:"facets"`
-	ByWorkspace          []SessionWorkspaceFacetsPayload `json:"by_workspace"`
-	Later                int                             `json:"later,omitempty"`
 }

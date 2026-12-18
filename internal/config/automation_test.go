@@ -633,9 +633,48 @@ prompt = "Review {{ index .Data \"change\" }}"
 		if err := trigger.Validate("trigger"); err == nil {
 			t.Fatal("cross-scope target accepted")
 		}
-		job := AutomationJob{TargetKind: automationpkg.TargetKindAgentInstance}
-		if err := job.validateTarget("job"); err == nil {
-			t.Fatal("scheduled instance target accepted")
-		}
 	})
+	t.Run(
+		"Should load a scheduled instance without a prompt and reject invalid responsibility settings",
+		func(t *testing.T) {
+			workspaceRoot, homePaths := prepareAutomationConfigTestEnv(t)
+			writeFile(t, homePaths.ConfigFile, `
+[[automation.jobs]]
+scope = "workspace"
+workspace = "/repo"
+name = "briefing"
+target_kind = "agent_instance"
+agent = "reviewer"
+target_instance_scope = "/repo"
+expires_at = "2031-01-01T00:00:00Z"
+delivery_mode = "report_always"
+respect_quiet_window = false
+[automation.jobs.schedule]
+mode = "cron"
+expr = "0 9 * * *"
+timezone = "America/Sao_Paulo"
+`)
+			cfg, err := Load(WithWorkspaceRoot(workspaceRoot))
+			if err != nil {
+				t.Fatal(err)
+			}
+			job := cfg.Automation.Jobs[0]
+			if job.DeliveryMode != "report_always" || job.RespectQuietWindow == nil || *job.RespectQuietWindow ||
+				job.Schedule.Timezone != "America/Sao_Paulo" || job.ExpiresAt == "" || job.TargetInstanceScope != "/repo" {
+				t.Fatalf("scheduled job: %+v", job)
+			}
+			for _, change := range []func(*AutomationJob){
+				func(j *AutomationJob) { j.TargetInstanceScope = "other" },
+				func(j *AutomationJob) { j.Schedule.Timezone = "No/Such_Zone" },
+				func(j *AutomationJob) { j.DeliveryMode = "unknown" },
+				func(j *AutomationJob) { j.ExpiresAt = "yesterday" },
+			} {
+				invalid := job
+				change(&invalid)
+				if err := invalid.Validate("job"); err == nil {
+					t.Fatalf("accepted %+v", invalid)
+				}
+			}
+		},
+	)
 }

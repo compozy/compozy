@@ -7,6 +7,7 @@ import "time"
 type ScheduleMode string
 
 type ScheduleSpec struct {
+	Timezone            string                 `json:"timezone,omitempty"`
 	Mode                ScheduleMode           `json:"mode"`
 	Expr                string                 `json:"expr,omitempty"`
 	Interval            string                 `json:"interval,omitempty"`

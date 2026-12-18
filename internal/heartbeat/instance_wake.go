@@ -18,6 +18,7 @@ type InstanceWakeState struct {
 	Deferred                                                                       bool
 }
 type AdmitRequest struct {
+	Scheduled                bool
 	ExpectedDue              string
 	Sources                  []PolledSource
 	EventIDs                 []string
@@ -33,6 +34,8 @@ type FinishResult struct {
 }
 
 type FinishRequest struct {
+	Preferences                                              Preferences
+	Scheduled                                                bool
 	Actions                                                  []ActionDecl
 	AuthorityDigest, DefinitionDir                           string
 	AutoAcceptPerDay, QueueCap                               int

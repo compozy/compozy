@@ -86,6 +86,9 @@ func sameJobDefinition(left Job, right Job) bool {
 		left.WorkspaceID == right.WorkspaceID &&
 		left.Prompt == right.Prompt &&
 		sameSchedule(left.Schedule, right.Schedule) &&
+		left.TargetInstanceScope == right.TargetInstanceScope &&
+		left.EffectiveDeliveryMode() == right.EffectiveDeliveryMode() &&
+		left.RespectsQuietWindow() == right.RespectsQuietWindow() && left.SameExpiry(right) &&
 		sameJobTaskConfig(left.Task, right.Task) &&
 		left.RetiredTarget == right.RetiredTarget &&
 		sameLoopTarget(left.LoopTarget, right.LoopTarget) &&
@@ -162,6 +165,12 @@ func sortTriggers(triggers []Trigger) {
 // CloneJob returns a deep copy of a canonical automation job.
 func CloneJob(job Job) Job {
 	cloned := job
+	if job.ExpiresAt != nil {
+		cloned.ExpiresAt = new(*job.ExpiresAt)
+	}
+	if job.RespectQuietWindow != nil {
+		cloned.RespectQuietWindow = new(*job.RespectQuietWindow)
+	}
 	if job.Schedule != nil {
 		cloned.Schedule = new(*job.Schedule)
 	}

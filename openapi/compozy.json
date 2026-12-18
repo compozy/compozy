@@ -9910,9 +9910,17 @@
             "pattern": "^(?:|[a-z][a-z0-9_-]{0,105})$",
             "type": "string"
           },
+          "delivery_mode": {
+            "type": "string"
+          },
           "enabled": {
             "nullable": true,
             "type": "boolean"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
           },
           "fire_limit": {
             "oneOf": [
@@ -9946,6 +9954,10 @@
           "prompt": {
             "type": "string"
           },
+          "respect_quiet_window": {
+            "nullable": true,
+            "type": "boolean"
+          },
           "retry": {
             "oneOf": [
               {
@@ -9971,6 +9983,9 @@
             ],
             "type": "string"
           },
+          "target_instance_scope": {
+            "type": "string"
+          },
           "target_kind": {
             "type": "string"
           },
@@ -9994,7 +10009,6 @@
         "required": [
           "agent_name",
           "name",
-          "prompt",
           "schedule",
           "scope"
         ],
@@ -16223,6 +16237,12 @@
       },
       "HeartbeatFrontmatterPreferencesPayload": {
         "properties": {
+          "active_days": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "active_hours": {
             "items": {
               "$ref": "#/components/schemas/HeartbeatTimeWindowPayload"
@@ -16237,6 +16257,9 @@
               "$ref": "#/components/schemas/HeartbeatTimeWindowPayload"
             },
             "type": "array"
+          },
+          "timezone": {
+            "type": "string"
           }
         },
         "type": "object"
@@ -16375,6 +16398,12 @@
       },
       "HeartbeatPreferencesPayload": {
         "properties": {
+          "active_days": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "active_hours": {
             "items": {
               "$ref": "#/components/schemas/HeartbeatTimeWindowPayload"
@@ -16392,6 +16421,9 @@
               "$ref": "#/components/schemas/HeartbeatTimeWindowPayload"
             },
             "type": "array"
+          },
+          "timezone": {
+            "type": "string"
           }
         },
         "required": [
@@ -16826,6 +16858,12 @@
       },
       "HeartbeatTimeWindowPayload": {
         "properties": {
+          "days": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "end": {
             "type": "string"
           },
@@ -17835,14 +17873,35 @@
             "format": "date-time",
             "type": "string"
           },
+          "delivery_mode": {
+            "type": "string"
+          },
           "enabled": {
             "type": "boolean"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
           },
           "fire_limit": {
             "$ref": "#/components/schemas/FireLimitConfig"
           },
           "id": {
             "type": "string"
+          },
+          "last_read_status": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/JobReadStatus"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
           },
           "last_run": {
             "oneOf": [
@@ -17893,6 +17952,10 @@
           "prompt": {
             "type": "string"
           },
+          "respect_quiet_window": {
+            "nullable": true,
+            "type": "boolean"
+          },
           "retry": {
             "$ref": "#/components/schemas/RetryConfig"
           },
@@ -17937,6 +18000,9 @@
             ],
             "type": "string"
           },
+          "target_instance_scope": {
+            "type": "string"
+          },
           "target_kind": {
             "type": "string"
           },
@@ -17976,6 +18042,41 @@
           "source",
           "target_kind",
           "updated_at"
+        ],
+        "type": "object"
+      },
+      "JobReadStatus": {
+        "properties": {
+          "checked_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "error_code": {
+            "type": "string"
+          },
+          "occurrence_id": {
+            "type": "string"
+          },
+          "read_status": {
+            "type": "string"
+          },
+          "unsatisfied_reads": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "verified_at": {
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          }
+        },
+        "required": [
+          "checked_at",
+          "occurrence_id",
+          "read_status",
+          "unsatisfied_reads"
         ],
         "type": "object"
       },
@@ -32361,6 +32462,9 @@
             "type": "string"
           },
           "time": {
+            "type": "string"
+          },
+          "timezone": {
             "type": "string"
           }
         },
@@ -50367,9 +50471,21 @@
       },
       "UpdateJobRequest": {
         "properties": {
+          "clear_expires_at": {
+            "type": "boolean"
+          },
+          "delivery_mode": {
+            "nullable": true,
+            "type": "string"
+          },
           "enabled": {
             "nullable": true,
             "type": "boolean"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
           },
           "fire_limit": {
             "oneOf": [
@@ -50409,6 +50525,10 @@
             "nullable": true,
             "type": "string"
           },
+          "respect_quiet_window": {
+            "nullable": true,
+            "type": "boolean"
+          },
           "retry": {
             "oneOf": [
               {
@@ -50434,6 +50554,10 @@
                 "nullable": true
               }
             ]
+          },
+          "target_instance_scope": {
+            "nullable": true,
+            "type": "string"
           },
           "task": {
             "oneOf": [
@@ -67572,8 +67696,17 @@
               "enum": [
                 "agent",
                 "loop",
-                "task"
+                "task",
+                "agent_instance"
               ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter by exact agent name",
+            "in": "query",
+            "name": "agent_name",
+            "schema": {
               "type": "string"
             }
           },
@@ -68277,7 +68410,7 @@
                 }
               }
             },
-            "description": "Automation run conflict"
+            "description": "Automation run conflict or expired job (automation_job_expired)"
           },
           "500": {
             "content": {

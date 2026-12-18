@@ -61,3 +61,28 @@ func CheckBackoff(interval, maximum time.Duration, streak int64) time.Duration {
 	}
 	return delay
 }
+
+func (s *CheckService) checkGate(target *CheckTarget, dryRun bool, now time.Time) (string, error) {
+	if !s.config.Enabled {
+		return "heartbeat_disabled", nil
+	}
+	if (!dryRun && target.Instance.State != "active") || target.Instance.ArchivedAt != nil ||
+		!target.Instance.ChecksEnabled {
+		return "heartbeat_disabled", nil
+	}
+	if target.Gate != "" {
+		return target.Gate, nil
+	}
+	if !target.Policy.Enabled {
+		return "policy_disabled", nil
+	}
+	if allowed, reason, err := target.Policy.Preferences.AllowsAtDetailed(now); err != nil {
+		return "", err
+	} else if !allowed {
+		return reason, nil
+	}
+	if target.MainPrompting {
+		return "session_prompt_active", nil
+	}
+	return "", nil
+}

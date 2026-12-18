@@ -94,7 +94,7 @@ SELECT sqlc.arg(trigger_id), CAST(value AS TEXT) FROM json_each(sqlc.arg(terms_j
 WITH requested(job_id, ordinal) AS (
   SELECT CAST(value AS TEXT), CAST(key AS INTEGER) FROM json_each(sqlc.arg(ids_json))
 )
-SELECT j.grant_ceiling, j.profile_id, j.id, j.scope, j.name, j.agent_name, j.workspace_id, j.prompt, j.schedule, j.task,
+SELECT j.target_instance_scope, j.expires_at, j.delivery_mode, j.respect_quiet_window, j.grant_ceiling, j.profile_id, j.id, j.scope, j.name, j.agent_name, j.workspace_id, j.prompt, j.schedule, j.task,
   CASE WHEN j.source IN ('config', 'package') AND o.enabled_override IS NOT NULL
     THEN o.enabled_override ELSE j.enabled END AS enabled,
   j.retry, j.fire_limit, j.source, j.target_kind, j.loop_workspace_id,

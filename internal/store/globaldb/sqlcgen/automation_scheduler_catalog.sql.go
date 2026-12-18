@@ -78,7 +78,7 @@ const hydrateAutomationJobCatalog = `-- name: HydrateAutomationJobCatalog :many
 WITH requested(job_id, ordinal) AS (
   SELECT CAST(value AS TEXT), CAST(key AS INTEGER) FROM json_each(?1)
 )
-SELECT j.grant_ceiling, j.profile_id, j.id, j.scope, j.name, j.agent_name, j.workspace_id, j.prompt, j.schedule, j.task,
+SELECT j.target_instance_scope, j.expires_at, j.delivery_mode, j.respect_quiet_window, j.grant_ceiling, j.profile_id, j.id, j.scope, j.name, j.agent_name, j.workspace_id, j.prompt, j.schedule, j.task,
   CASE WHEN j.source IN ('config', 'package') AND o.enabled_override IS NOT NULL
     THEN o.enabled_override ELSE j.enabled END AS enabled,
   j.retry, j.fire_limit, j.source, j.target_kind, j.loop_workspace_id,
@@ -90,28 +90,32 @@ ORDER BY requested.ordinal
 `
 
 type HydrateAutomationJobCatalogRow struct {
-	GrantCeiling     string         `json:"grant_ceiling"`
-	ProfileID        string         `json:"profile_id"`
-	ID               string         `json:"id"`
-	Scope            string         `json:"scope"`
-	Name             string         `json:"name"`
-	AgentName        string         `json:"agent_name"`
-	WorkspaceID      sql.NullString `json:"workspace_id"`
-	Prompt           string         `json:"prompt"`
-	Schedule         sql.NullString `json:"schedule"`
-	Task             sql.NullString `json:"task"`
-	Enabled          any            `json:"enabled"`
-	Retry            string         `json:"retry"`
-	FireLimit        string         `json:"fire_limit"`
-	Source           string         `json:"source"`
-	TargetKind       string         `json:"target_kind"`
-	LoopWorkspaceID  sql.NullString `json:"loop_workspace_id"`
-	LoopName         sql.NullString `json:"loop_name"`
-	LoopInputs       sql.NullString `json:"loop_inputs"`
-	LoopInputMapping sql.NullString `json:"loop_input_mapping"`
-	LoopInputCommand sql.NullString `json:"loop_input_command"`
-	CreatedAt        string         `json:"created_at"`
-	UpdatedAt        string         `json:"updated_at"`
+	TargetInstanceScope string         `json:"target_instance_scope"`
+	ExpiresAt           sql.NullString `json:"expires_at"`
+	DeliveryMode        string         `json:"delivery_mode"`
+	RespectQuietWindow  int64          `json:"respect_quiet_window"`
+	GrantCeiling        string         `json:"grant_ceiling"`
+	ProfileID           string         `json:"profile_id"`
+	ID                  string         `json:"id"`
+	Scope               string         `json:"scope"`
+	Name                string         `json:"name"`
+	AgentName           string         `json:"agent_name"`
+	WorkspaceID         sql.NullString `json:"workspace_id"`
+	Prompt              string         `json:"prompt"`
+	Schedule            sql.NullString `json:"schedule"`
+	Task                sql.NullString `json:"task"`
+	Enabled             any            `json:"enabled"`
+	Retry               string         `json:"retry"`
+	FireLimit           string         `json:"fire_limit"`
+	Source              string         `json:"source"`
+	TargetKind          string         `json:"target_kind"`
+	LoopWorkspaceID     sql.NullString `json:"loop_workspace_id"`
+	LoopName            sql.NullString `json:"loop_name"`
+	LoopInputs          sql.NullString `json:"loop_inputs"`
+	LoopInputMapping    sql.NullString `json:"loop_input_mapping"`
+	LoopInputCommand    sql.NullString `json:"loop_input_command"`
+	CreatedAt           string         `json:"created_at"`
+	UpdatedAt           string         `json:"updated_at"`
 }
 
 func (q *Queries) HydrateAutomationJobCatalog(ctx context.Context, idsJson any) ([]HydrateAutomationJobCatalogRow, error) {
@@ -124,6 +128,10 @@ func (q *Queries) HydrateAutomationJobCatalog(ctx context.Context, idsJson any) 
 	for rows.Next() {
 		var i HydrateAutomationJobCatalogRow
 		if err := rows.Scan(
+			&i.TargetInstanceScope,
+			&i.ExpiresAt,
+			&i.DeliveryMode,
+			&i.RespectQuietWindow,
 			&i.GrantCeiling,
 			&i.ProfileID,
 			&i.ID,

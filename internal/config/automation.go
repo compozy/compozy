@@ -22,19 +22,23 @@ type AutomationConfig struct {
 
 // AutomationJob holds a config-defined scheduled job before workspace resolution.
 type AutomationJob struct {
-	Scope      automationpkg.Scope           `toml:"scope"`
-	Name       string                        `toml:"name"`
-	AgentName  string                        `toml:"agent"`
-	Workspace  string                        `toml:"workspace,omitempty"`
-	Prompt     string                        `toml:"prompt"`
-	Schedule   automationpkg.ScheduleSpec    `toml:"schedule"`
-	Task       *automationpkg.JobTaskConfig  `toml:"task,omitempty"`
-	TargetKind automationpkg.TargetKind      `toml:"target_kind,omitempty"`
-	LoopTarget *automationpkg.LoopTarget     `toml:"loop_target,omitempty"`
-	Enabled    bool                          `toml:"enabled"`
-	Retry      automationpkg.RetryConfig     `toml:"retry,omitempty"`
-	FireLimit  automationpkg.FireLimitConfig `toml:"fire_limit,omitempty"`
-	Source     automationpkg.JobSource       `toml:"-"`
+	TargetInstanceScope string                        `toml:"target_instance_scope,omitempty"`
+	ExpiresAt           string                        `toml:"expires_at,omitempty"`
+	DeliveryMode        string                        `toml:"delivery_mode,omitempty"`
+	RespectQuietWindow  *bool                         `toml:"respect_quiet_window,omitempty"`
+	Scope               automationpkg.Scope           `toml:"scope"`
+	Name                string                        `toml:"name"`
+	AgentName           string                        `toml:"agent"`
+	Workspace           string                        `toml:"workspace,omitempty"`
+	Prompt              string                        `toml:"prompt"`
+	Schedule            automationpkg.ScheduleSpec    `toml:"schedule"`
+	Task                *automationpkg.JobTaskConfig  `toml:"task,omitempty"`
+	TargetKind          automationpkg.TargetKind      `toml:"target_kind,omitempty"`
+	LoopTarget          *automationpkg.LoopTarget     `toml:"loop_target,omitempty"`
+	Enabled             bool                          `toml:"enabled"`
+	Retry               automationpkg.RetryConfig     `toml:"retry,omitempty"`
+	FireLimit           automationpkg.FireLimitConfig `toml:"fire_limit,omitempty"`
+	Source              automationpkg.JobSource       `toml:"-"`
 }
 
 // AutomationTrigger holds a config-defined trigger before workspace resolution.
@@ -68,18 +72,22 @@ type automationOverlay struct {
 }
 
 type parsedAutomationJob struct {
-	Scope      automationpkg.Scope            `toml:"scope"`
-	Name       string                         `toml:"name"`
-	AgentName  string                         `toml:"agent"`
-	Workspace  string                         `toml:"workspace"`
-	Prompt     string                         `toml:"prompt"`
-	Schedule   *automationpkg.ScheduleSpec    `toml:"schedule"`
-	Task       *automationpkg.JobTaskConfig   `toml:"task"`
-	TargetKind automationpkg.TargetKind       `toml:"target_kind"`
-	LoopTarget *automationpkg.LoopTarget      `toml:"loop_target"`
-	Enabled    *bool                          `toml:"enabled"`
-	Retry      *automationpkg.RetryConfig     `toml:"retry"`
-	FireLimit  *automationpkg.FireLimitConfig `toml:"fire_limit"`
+	TargetInstanceScope string                         `toml:"target_instance_scope,omitempty"`
+	ExpiresAt           string                         `toml:"expires_at,omitempty"`
+	DeliveryMode        string                         `toml:"delivery_mode,omitempty"`
+	RespectQuietWindow  *bool                          `toml:"respect_quiet_window,omitempty"`
+	Scope               automationpkg.Scope            `toml:"scope"`
+	Name                string                         `toml:"name"`
+	AgentName           string                         `toml:"agent"`
+	Workspace           string                         `toml:"workspace"`
+	Prompt              string                         `toml:"prompt"`
+	Schedule            *automationpkg.ScheduleSpec    `toml:"schedule"`
+	Task                *automationpkg.JobTaskConfig   `toml:"task"`
+	TargetKind          automationpkg.TargetKind       `toml:"target_kind"`
+	LoopTarget          *automationpkg.LoopTarget      `toml:"loop_target"`
+	Enabled             *bool                          `toml:"enabled"`
+	Retry               *automationpkg.RetryConfig     `toml:"retry"`
+	FireLimit           *automationpkg.FireLimitConfig `toml:"fire_limit"`
 }
 
 type parsedAutomationTrigger struct {
@@ -178,10 +186,29 @@ func (j AutomationJob) validateTarget(path string) error {
 	if err := targetKind.Validate(path + ".target_kind"); err != nil {
 		return err
 	}
-	if targetKind == automationpkg.TargetKindAgentInstance {
-		return errors.New(path + ".target_kind cannot target an agent instance from a scheduled job")
+	options := automationpkg.Job{
+		Scope:               j.Scope,
+		WorkspaceID:         strings.TrimSpace(j.Workspace),
+		TargetKind:          targetKind,
+		Schedule:            &j.Schedule,
+		TargetInstanceScope: j.TargetInstanceScope,
+		DeliveryMode:        j.DeliveryMode,
+		RespectQuietWindow:  j.RespectQuietWindow,
 	}
-	if targetKind == automationpkg.TargetKindAgent {
+	if j.ExpiresAt != "" {
+		expiry, err := automationpkg.ParseJobExpiry(j.ExpiresAt)
+		if err != nil {
+			return fmt.Errorf("%s.expires_at: %w", path, err)
+		}
+		options.ExpiresAt = expiry
+	}
+	if err := options.ValidateResponsibility(path); err != nil {
+		return err
+	}
+	if targetKind == automationpkg.TargetKindAgentInstance && j.Task != nil {
+		return errors.New(path + ".task conflicts with agent_instance")
+	}
+	if targetKind == automationpkg.TargetKindAgent || targetKind == automationpkg.TargetKindAgentInstance {
 		return j.validateAgentTarget(path)
 	}
 	return j.validateLoopTarget(path)
@@ -328,17 +355,21 @@ func (o automationOverlay) Apply(dst *AutomationConfig) error {
 
 func (j parsedAutomationJob) toAutomationJob(defaultFireLimit automationpkg.FireLimitConfig) AutomationJob {
 	job := AutomationJob{
-		Scope:      j.Scope,
-		Name:       j.Name,
-		AgentName:  j.AgentName,
-		Workspace:  j.Workspace,
-		Prompt:     j.Prompt,
-		TargetKind: j.TargetKind,
-		LoopTarget: cloneAutomationLoopTarget(j.LoopTarget),
-		Enabled:    true,
-		Retry:      automationpkg.DefaultRetryConfig(),
-		FireLimit:  defaultFireLimit,
-		Source:     automationpkg.JobSourceConfig,
+		TargetInstanceScope: j.TargetInstanceScope,
+		ExpiresAt:           j.ExpiresAt,
+		DeliveryMode:        j.DeliveryMode,
+		RespectQuietWindow:  j.RespectQuietWindow,
+		Scope:               j.Scope,
+		Name:                j.Name,
+		AgentName:           j.AgentName,
+		Workspace:           j.Workspace,
+		Prompt:              j.Prompt,
+		TargetKind:          j.TargetKind,
+		LoopTarget:          cloneAutomationLoopTarget(j.LoopTarget),
+		Enabled:             true,
+		Retry:               automationpkg.DefaultRetryConfig(),
+		FireLimit:           defaultFireLimit,
+		Source:              automationpkg.JobSourceConfig,
 	}
 	if j.Schedule != nil {
 		job.Schedule = *j.Schedule

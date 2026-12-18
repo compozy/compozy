@@ -259,12 +259,12 @@ func (r *InstanceRepo) MarkAuthorityNotice(ctx context.Context, profile, dir, di
 	return rows == 1, err
 }
 
-func (r *InstanceRepo) CheckInSessionBinding(ctx context.Context, id string) (string, string, error) {
+func (r *InstanceRepo) CheckInSessionBinding(ctx context.Context, id string) (string, string, string, error) {
 	row, err := r.mcpProjectionQueries(ctx).GetCheckInSessionBinding(ctx, id)
 	if errors.Is(err, sql.ErrNoRows) {
-		return "", "", nil
+		return "", "", "", nil
 	}
-	return row.InstanceID, row.OccurrenceID, err
+	return row.InstanceID, row.OccurrenceID, row.Mode, err
 }
 
 func (r *InstanceRepo) AuthorityNoticeSent(ctx context.Context, profile, dir, digest string) (bool, error) {

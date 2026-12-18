@@ -1176,7 +1176,13 @@ and `github` sources only and is not `compozy__marketplace_search`. Resolve live
 install sources, consent, authoring, workspace binding, generation handles, commit boundaries,
 batch-update outcomes, kit lifecycle, and cleanup warnings live in `references/extensions.md`.
 
-The `compozy__automation_jobs_create` and `compozy__automation_jobs_update` descriptors expose the complete recurring schedule shape, including `catch_up_policy` and `misfire_grace_seconds`. Resolve the live descriptor instead of guessing the enum or sending catch-up fields to a one-time `at` schedule.
+Use `compozy__automation_jobs_create` with `target_kind: "agent_instance"` and `agent_name` for a scheduled read-only check.
+Match the profile and workspace of the instance. Omit `target_instance_scope` to inherit the job scope.
+Use `schedule.timezone` for an IANA zone and `expires_at` for an RFC3339 deadline.
+`compozy__automation_jobs_update` accepts `delivery_mode` (`check` or `report_always`) and `respect_quiet_window` (default true).
+Use `catch_up_policy` and `misfire_grace_seconds` only for recurring schedules.
+Filter `compozy__automation_jobs_list` by `target: "agent_instance"` and exact `agent_name`.
+Read `last_read_status` for the check outcome. A completed automation run confirms event delivery only.
 
 `compozy__automation_jobs_create` and `compozy__automation_jobs_update` reject Agent prompts and Task descriptions containing command-shaped CompozyOS daemon restart, stop, or kill instructions before persistence, including resource-applied definitions. The tool error names `compozy_daemon`, `process_signal`, or `service_manager`; remove the lifecycle command before retrying. There is no bypass.
 

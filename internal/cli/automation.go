@@ -79,6 +79,7 @@ type automationTriggerCommandInput struct {
 }
 
 type automationJobUpdateInput struct {
+	responsibilityFlags
 	JobID               string
 	Name                string
 	Prompt              string
@@ -101,6 +102,8 @@ func newAutomationJobsCreateCommand(deps commandDeps) *cobra.Command {
 			return runAutomationJobsCreate(cmd, deps, input)
 		},
 	}
+	input.responsibilityFlags.bind(cmd, false)
+	cmd.Flags().StringVar(&input.TargetKind, "target-kind", "", "Target kind (agent, agent_instance or loop)")
 	cmd.Flags().StringVar(&input.Name, automationNameKey, "", "Job name")
 	cmd.Flags().
 		StringVar(&input.ScopeRaw, automationScopeKey, "", "Job scope: user (aliases: @user, global) or workspace")
@@ -148,6 +151,7 @@ func newAutomationJobsGetCommand(deps commandDeps) *cobra.Command {
 }
 
 func newAutomationJobsUpdateCommand(deps commandDeps) *cobra.Command {
+	var responsibility responsibilityFlags
 	var (
 		name                string
 		prompt              string
@@ -170,6 +174,7 @@ func newAutomationJobsUpdateCommand(deps commandDeps) *cobra.Command {
 			}
 
 			request, err := buildAutomationJobUpdateRequest(cmd, client, automationJobUpdateInput{
+				responsibilityFlags: responsibility,
 				JobID:               args[0],
 				Name:                name,
 				Prompt:              prompt,
@@ -194,6 +199,7 @@ func newAutomationJobsUpdateCommand(deps commandDeps) *cobra.Command {
 			return writeCommandOutput(cmd, automationJobBundle(updated))
 		},
 	}
+	responsibility.bind(cmd, true)
 	cmd.Flags().StringVar(&name, automationNameKey, "", "Update the job name")
 	cmd.Flags().StringVar(&prompt, automationPromptKey, "", "Update the prompt body")
 	cmd.Flags().StringVar(
@@ -261,6 +267,9 @@ func buildAutomationJobUpdateRequest(
 	); err != nil {
 		return AutomationJobUpdateRequest{}, err
 	}
+	if err := input.apply(cmd, &request, loadCurrent); err != nil {
+		return AutomationJobUpdateRequest{}, err
+	}
 	if cmd.Flags().Changed(automationRetryKey) {
 		retry, err := parseAutomationRetryFlag(input.RetryRaw)
 		if err != nil {
@@ -308,6 +317,7 @@ func applyAutomationScheduleUpdate(
 	if scheduleChanged &&
 		request.Schedule.Mode != automationpkg.ScheduleModeAt &&
 		currentSchedule != nil {
+		request.Schedule.Timezone = currentSchedule.Timezone
 		request.Schedule.CatchUpPolicy = currentSchedule.CatchUpPolicy
 		request.Schedule.MisfireGraceSeconds = currentSchedule.MisfireGraceSeconds
 	}

@@ -61,29 +61,44 @@ type InvokeStatus string
 
 // JobPayload is a daemon API value.
 type JobPayload struct {
-	ID           string                           `json:"id"`
-	ProfileID    string                           `json:"profile_id"`
-	ProfileName  string                           `json:"profile_name"`
-	ProfileColor string                           `json:"profile_color,omitempty"`
-	ProfileIcon  string                           `json:"profile_icon,omitempty"`
-	Scope        ModelScope                       `json:"scope"`
-	Name         string                           `json:"name"`
-	TargetKind   TargetKind                       `json:"target_kind"`
-	AgentName    string                           `json:"agent_name"`
-	WorkspaceID  string                           `json:"workspace_id,omitempty"`
-	Prompt       string                           `json:"prompt"`
-	Schedule     *ScheduleSpec                    `json:"schedule,omitzero"`
-	Task         *JobTaskConfig                   `json:"task,omitzero"`
-	LoopTarget   *LoopTarget                      `json:"loop_target,omitzero"`
-	Enabled      bool                             `json:"enabled"`
-	Retry        RetryConfig                      `json:"retry"`
-	FireLimit    FireLimitConfig                  `json:"fire_limit"`
-	Source       JobSource                        `json:"source"`
-	CreatedAt    time.Time                        `json:"created_at"`
-	UpdatedAt    time.Time                        `json:"updated_at"`
-	NextRun      *time.Time                       `json:"next_run,omitempty"`
-	Scheduler    *AutomationSchedulerStatePayload `json:"scheduler,omitzero"`
-	LastRun      *AutomationLastRunPayload        `json:"last_run,omitzero"`
+	TargetInstanceScope string                           `json:"target_instance_scope,omitempty"`
+	ExpiresAt           *time.Time                       `json:"expires_at,omitempty"`
+	DeliveryMode        string                           `json:"delivery_mode,omitempty"`
+	RespectQuietWindow  *bool                            `json:"respect_quiet_window,omitempty"`
+	LastReadStatus      *JobReadStatus                   `json:"last_read_status,omitempty"`
+	ID                  string                           `json:"id"`
+	ProfileID           string                           `json:"profile_id"`
+	ProfileName         string                           `json:"profile_name"`
+	ProfileColor        string                           `json:"profile_color,omitempty"`
+	ProfileIcon         string                           `json:"profile_icon,omitempty"`
+	Scope               ModelScope                       `json:"scope"`
+	Name                string                           `json:"name"`
+	TargetKind          TargetKind                       `json:"target_kind"`
+	AgentName           string                           `json:"agent_name"`
+	WorkspaceID         string                           `json:"workspace_id,omitempty"`
+	Prompt              string                           `json:"prompt"`
+	Schedule            *ScheduleSpec                    `json:"schedule,omitzero"`
+	Task                *JobTaskConfig                   `json:"task,omitzero"`
+	LoopTarget          *LoopTarget                      `json:"loop_target,omitzero"`
+	Enabled             bool                             `json:"enabled"`
+	Retry               RetryConfig                      `json:"retry"`
+	FireLimit           FireLimitConfig                  `json:"fire_limit"`
+	Source              JobSource                        `json:"source"`
+	CreatedAt           time.Time                        `json:"created_at"`
+	UpdatedAt           time.Time                        `json:"updated_at"`
+	NextRun             *time.Time                       `json:"next_run,omitempty"`
+	Scheduler           *AutomationSchedulerStatePayload `json:"scheduler,omitzero"`
+	LastRun             *AutomationLastRunPayload        `json:"last_run,omitzero"`
+}
+
+// JobReadStatus is a daemon API value.
+type JobReadStatus struct {
+	OccurrenceID     string     `json:"occurrence_id"`
+	CheckedAt        time.Time  `json:"checked_at"`
+	VerifiedAt       *time.Time `json:"verified_at,omitempty"`
+	ReadStatus       string     `json:"read_status"`
+	ErrorCode        string     `json:"error_code,omitempty"`
+	UnsatisfiedReads []string   `json:"unsatisfied_reads"`
 }
 
 // JobResponse is a daemon API value.
@@ -426,25 +441,4 @@ type LoopDiffInputRow struct {
 	Key     string        `json:"key"`
 	Base    LoopDiffValue `json:"base"`
 	Against LoopDiffValue `json:"against"`
-}
-
-// LoopDiffNodeRow is a daemon API value.
-type LoopDiffNodeRow struct {
-	NodeID    string        `json:"node_id"`
-	ItemIndex int           `json:"item_index,omitzero"`
-	Change    string        `json:"change"`
-	Base      LoopDiffValue `json:"base,omitzero"`
-	Against   LoopDiffValue `json:"against,omitzero"`
-	Cause     string        `json:"cause,omitempty"`
-}
-
-// LoopDiffResponse is a daemon API value.
-type LoopDiffResponse struct {
-	Kind                 string               `json:"kind"`
-	Base                 LoopDiffEndpoint     `json:"base"`
-	Against              LoopDiffEndpoint     `json:"against"`
-	Inputs               []LoopDiffInputRow   `json:"inputs"`
-	Nodes                []LoopDiffNodeRow    `json:"nodes"`
-	Terminal             *LoopDiffTerminalRow `json:"terminal,omitzero"`
-	DefinitionDivergence bool                 `json:"definition_divergence,omitzero"`
 }

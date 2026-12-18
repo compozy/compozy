@@ -7,6 +7,73 @@ import (
 	"time"
 )
 
+// ToolSourceRefPayload is a daemon API value.
+type ToolSourceRefPayload struct {
+	Kind            SourceKind `json:"kind"`
+	Owner           string     `json:"owner"`
+	RawServerName   string     `json:"raw_server_name,omitempty"`
+	RawToolName     string     `json:"raw_tool_name,omitempty"`
+	ResourceID      string     `json:"resource_id,omitempty"`
+	ResourceVersion string     `json:"resource_version,omitempty"`
+	WorkspaceID     string     `json:"workspace_id,omitempty"`
+	Scope           string     `json:"scope,omitempty"`
+}
+
+// ToolsResponse is a daemon API value.
+type ToolsResponse struct {
+	Tools      []ToolPayload `json:"tools"`
+	Offset     int           `json:"offset,omitzero"`
+	Count      int           `json:"count"`
+	Total      int           `json:"total"`
+	NextOffset int           `json:"next_offset,omitzero"`
+	HasMore    bool          `json:"has_more"`
+}
+
+// ToolsetID is a daemon API value.
+type ToolsetID string
+
+// ToolsetPayload is a daemon API value.
+type ToolsetPayload struct {
+	ID            ToolsetID    `json:"id"`
+	Tools         []string     `json:"tools,omitempty"`
+	Toolsets      []ToolsetID  `json:"toolsets,omitempty"`
+	ExpandedTools []ToolID     `json:"expanded_tools,omitempty"`
+	Status        string       `json:"status"`
+	ReasonCodes   []ReasonCode `json:"reason_codes,omitempty"`
+}
+
+// ToolsetResponse is a daemon API value.
+type ToolsetResponse struct {
+	Toolset ToolsetPayload `json:"toolset"`
+}
+
+// ToolsetsResponse is a daemon API value.
+type ToolsetsResponse struct {
+	Toolsets []ToolsetPayload `json:"toolsets"`
+}
+
+// TranscriptDeltaPayload is a daemon API value.
+type TranscriptDeltaPayload struct {
+	SessionID     string  `json:"session_id"`
+	WorkspaceID   string  `json:"workspace_id,omitempty"`
+	WorkspacePath string  `json:"workspace_path,omitempty"`
+	Epoch         int64   `json:"epoch"`
+	Generation    int64   `json:"generation"`
+	Entries       []Entry `json:"entries"`
+	Cursor        int64   `json:"cursor"`
+	MaxSequence   int64   `json:"max_sequence"`
+	HasMore       bool    `json:"has_more"`
+}
+
+// TranscriptMarkerPayload is a daemon API value.
+type TranscriptMarkerPayload struct {
+	Kind       string          `json:"kind"`
+	OccurredAt time.Time       `json:"occurred_at"`
+	Summary    string          `json:"summary"`
+	Evidence   map[string]any  `json:"evidence,omitempty"`
+	Diagnostic json.RawMessage `json:"diagnostic,omitempty"`
+}
+
 // TranscriptSnapshotPayload is a daemon API value.
 type TranscriptSnapshotPayload struct {
 	SessionID          string  `json:"session_id"`
@@ -147,15 +214,20 @@ type UpdateExtensionsRequest struct {
 
 // UpdateJobRequest is a daemon API value.
 type UpdateJobRequest struct {
-	Name             *string          `json:"name,omitempty"`
-	Prompt           *string          `json:"prompt,omitempty"`
-	Schedule         *ScheduleSpec    `json:"schedule,omitempty"`
-	Task             *JobTaskConfig   `json:"task,omitempty"`
-	LoopTarget       *LoopTarget      `json:"loop_target,omitempty"`
-	LoopInputCommand *string          `json:"loop_input_command,omitempty"`
-	Enabled          *bool            `json:"enabled,omitempty"`
-	Retry            *RetryConfig     `json:"retry,omitempty"`
-	FireLimit        *FireLimitConfig `json:"fire_limit,omitempty"`
+	TargetInstanceScope *string          `json:"target_instance_scope,omitempty"`
+	ExpiresAt           *time.Time       `json:"expires_at,omitempty"`
+	ClearExpiresAt      bool             `json:"clear_expires_at,omitempty"`
+	DeliveryMode        *string          `json:"delivery_mode,omitempty"`
+	RespectQuietWindow  *bool            `json:"respect_quiet_window,omitempty"`
+	Name                *string          `json:"name,omitempty"`
+	Prompt              *string          `json:"prompt,omitempty"`
+	Schedule            *ScheduleSpec    `json:"schedule,omitempty"`
+	Task                *JobTaskConfig   `json:"task,omitempty"`
+	LoopTarget          *LoopTarget      `json:"loop_target,omitempty"`
+	LoopInputCommand    *string          `json:"loop_input_command,omitempty"`
+	Enabled             *bool            `json:"enabled,omitempty"`
+	Retry               *RetryConfig     `json:"retry,omitempty"`
+	FireLimit           *FireLimitConfig `json:"fire_limit,omitempty"`
 }
 
 // UpdateMarketplaceSourceRequest is a daemon API value.
@@ -373,68 +445,3 @@ type ViewFrame struct {
 
 // ViewKind is a daemon API value.
 type ViewKind string
-
-// ViewPatch is a daemon API value.
-type ViewPatch struct {
-	ViewID string    `json:"view_id"`
-	From   string    `json:"from"`
-	To     string    `json:"to"`
-	Ops    []PatchOp `json:"ops"`
-}
-
-// ViewPayload is a daemon API value.
-type ViewPayload struct {
-	Panel    *Panel      `json:"panel,omitempty"`
-	View     string      `json:"view"`
-	Chrome   *ViewChrome `json:"chrome,omitempty"`
-	Sections []Section   `json:"sections,omitempty"`
-	Chips    []Chip      `json:"chips,omitempty"`
-	Empty    *EmptyState `json:"empty,omitempty"`
-	Detail   *DetailBody `json:"detail,omitempty"`
-	Form     *FormBody   `json:"form,omitempty"`
-	Grid     *GridBody   `json:"grid,omitempty"`
-}
-
-// Visibility is a daemon API value.
-type Visibility string
-
-// VoiceLocalModelResponse is a daemon API value.
-type VoiceLocalModelResponse struct {
-	State           string `json:"state"`
-	DownloadedBytes int64  `json:"downloaded_bytes"`
-	TotalBytes      int64  `json:"total_bytes"`
-	Error           string `json:"error,omitempty"`
-}
-
-// VoiceStatusResponse is a daemon API value.
-type VoiceStatusResponse struct {
-	Enabled  bool   `json:"enabled"`
-	MaxBytes int64  `json:"max_bytes"`
-	Language string `json:"language,omitempty"`
-}
-
-// VoiceTranscriptionResponse is a daemon API value.
-type VoiceTranscriptionResponse struct {
-	Text string `json:"text"`
-}
-
-// WaitExpiry is a daemon API value.
-type WaitExpiry struct {
-	After    string       `json:"after"`
-	Escalate []EffectSpec `json:"escalate,omitempty"`
-	Route    NodeID       `json:"route,omitempty"`
-}
-
-// WaitingOn is a daemon API value.
-type WaitingOn string
-
-// WebhookDeliveryPayload is a daemon API value.
-type WebhookDeliveryPayload struct {
-	Matched int          `json:"matched"`
-	Runs    []RunPayload `json:"runs,omitempty"`
-}
-
-// WebhookDeliveryResponse is a daemon API value.
-type WebhookDeliveryResponse struct {
-	Result WebhookDeliveryPayload `json:"result"`
-}

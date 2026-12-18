@@ -270,7 +270,8 @@ const automationJobsListInputSchema = `{
 		"workspace":{"type":"string"},
 		"source":{"type":"string","enum":["config","package","dynamic"]},
 		"enabled":{"type":"boolean"},
-		"target":{"type":"string","enum":["agent","loop","task"]},
+		"target":{"type":"string","enum":["agent","loop","task","agent_instance"]},
+ "agent_name":{"type":"string","description":"Match the exact agent name before pagination."},
 		"loop":{"type":"string"},
 		"q":{"type":"string"},
 		"cursor":{"type":"string"},
@@ -298,7 +299,7 @@ const automationJobHistoryInputSchema = `{
 
 var automationJobCreateInputSchema = `{
 	"type":"object",
-	"required":["scope","name","agent_name","prompt","schedule"],
+	"required":["scope","name","agent_name","schedule"],
 	"properties":` + automationJobProperties + `,
 	"additionalProperties":false
 }`
@@ -378,6 +379,11 @@ const automationRunIDInputSchema = `{
 }`
 
 var automationJobProperties = `{
+	"target_kind":{"type":"string","enum":["agent","agent_instance"]},
+	"target_instance_scope":{"type":"string"},
+	"expires_at":{"type":"string","format":"date-time"},
+	"delivery_mode":{"type":"string","enum":["check","report_always"]},
+	"respect_quiet_window":{"type":"boolean"},
 	"scope":{
 		"type":"string",
 		"description":"global, user, or @user select User; workspace selects a project. Responses use global or workspace."
@@ -394,6 +400,11 @@ var automationJobProperties = `{
 }`
 
 const automationJobPatchProperties = `{
+	"clear_expires_at":{"type":"boolean"},
+	"target_instance_scope":{"type":"string"},
+	"expires_at":{"type":"string","format":"date-time"},
+	"delivery_mode":{"type":"string","enum":["check","report_always"]},
+	"respect_quiet_window":{"type":"boolean"},
 	"job_id":{"type":"string"},
 	"workspace":{"type":"string"},
 	"name":{"type":"string"},

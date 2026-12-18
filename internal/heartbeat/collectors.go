@@ -54,6 +54,7 @@ type DigestItem struct {
 	Summary     string                 `json:"summary,omitempty"`
 }
 type CheckDigest struct {
+	DeliveryMode     string       `json:"-"`
 	SourceMore       bool         `json:"-"`
 	EventIDs         []string     `json:"event_ids,omitempty"`
 	Items            []DigestItem `json:"items"`

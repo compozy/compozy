@@ -33,10 +33,11 @@ func (r *InstanceEventRepo) Deliver(
 	if err := r.checkReady(ctx, "deliver instance event"); err != nil {
 		return automation.InstanceEventDelivery{}, err
 	}
-	if target.ProfileID == "" || target.AgentName == "" || event.RunID == "" || event.TriggerID == "" ||
+	if target.ProfileID == "" || target.AgentName == "" || event.RunID == "" ||
+		(event.TriggerID == "") == (event.JobID == "") ||
 		r.minInterval <= 0 {
 		return automation.InstanceEventDelivery{}, errors.New(
-			"instance event requires target, run, trigger and positive minimum interval",
+			"instance event requires a target, run, one source and a positive minimum interval",
 		)
 	}
 	created := false
@@ -69,7 +70,7 @@ func (r *InstanceEventRepo) Deliver(
 			receipt, err := q.GetInstanceEventReceipt(ctx, sqlcgen.GetInstanceEventReceiptParams{
 				ID:        event.RunID,
 				ProfileID: sql.NullString{String: target.ProfileID, Valid: true},
-				TriggerID: sql.NullString{String: event.TriggerID, Valid: true},
+				TriggerID: nullableAutomationString(event.TriggerID), JobID: nullableAutomationString(event.JobID),
 			})
 			if err != nil {
 				return err
@@ -86,15 +87,16 @@ func (r *InstanceEventRepo) Deliver(
 				result.EventID = recordedEventID
 				return nil
 			}
-			result.EventID, err = store.NewID("aie")
+			eventID, err := store.NewID("aie")
 			if err != nil {
 				return err
 			}
-			created = true
 			now := r.now()
-			if err := appendInstanceEvent(ctx, q, instance.ID, event, result.EventID, now); err != nil {
+			if err := appendInstanceEvent(ctx, q, instance.ID, event, eventID, now); err != nil {
 				return err
 			}
+			result.EventID = eventID
+			created = true
 			if !supported || instance.ChecksEnabled == 0 {
 				return nil
 			}
@@ -185,8 +187,26 @@ func appendInstanceEvent(
 	eventID string,
 	now time.Time,
 ) error {
+	source := "trigger"
+	if event.JobID != "" {
+		count, err := q.CountPendingScheduledEvents(ctx, instanceID)
+		if err != nil {
+			return err
+		}
+		if count >= 100 {
+			return automation.ErrInstanceEventQueueFull
+		}
+		source = "job"
+	} else {
+		event.RespectQuietWindow = true
+	}
+	if event.DeliveryMode == "" {
+		event.DeliveryMode = "check"
+	}
 	if err := q.InsertAgentInstanceEvent(ctx, sqlcgen.InsertAgentInstanceEventParams{
-		ID:         eventID,
+		ID: eventID, SourceKind: source, JobID: event.JobID,
+		ExpiresAt: nullableAutomationTime(event.ExpiresAt), AuthorGrantCeiling: event.AuthorGrantCeiling,
+		DeliveryMode: event.DeliveryMode, RespectQuietWindow: boolInt64(event.RespectQuietWindow),
 		InstanceID: instanceID,
 		TriggerID:  event.TriggerID,
 		RunID:      event.RunID,
@@ -200,8 +220,10 @@ func appendInstanceEvent(
 	if err := q.InsertInstanceWakeState(ctx, instanceID); err != nil {
 		return err
 	}
-	if err := trimInstanceEvents(ctx, q, instanceID); err != nil {
-		return err
+	if event.JobID == "" {
+		if err := trimInstanceEvents(ctx, q, instanceID); err != nil {
+			return err
+		}
 	}
 	return q.RecordInstanceEventReceipt(
 		ctx,

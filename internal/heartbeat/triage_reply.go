@@ -116,6 +116,11 @@ func parseTriageProposal(value jsontext.Value) (TriageProposal, error) {
 
 // TriageReplyOutcome converts provider output to a finalization that satisfies the report contract.
 func TriageReplyOutcome(reply string, digest CheckDigest, limit int, actions ...ActionDecl) TriageOutcome {
+	if digest.DeliveryMode == "report_always" {
+		if outcome, handled := briefingReply(reply, digest); handled {
+			return outcome
+		}
+	}
 	proposals, err := ParseTriageReply(reply, digest, limit, actions...)
 	if err != nil {
 		return invalidTriageReply(reply, err)

@@ -224,6 +224,12 @@ func heartbeatFrontmatterForRollback(front Frontmatter) map[string]any {
 		payload["summary"] = strings.TrimSpace(front.Summary)
 	}
 	preferences := map[string]any{}
+	if front.Preferences.Timezone != "" {
+		preferences["timezone"] = front.Preferences.Timezone
+	}
+	if front.Preferences.ActiveDays != nil {
+		preferences["active_days"] = front.Preferences.ActiveDays
+	}
 	if strings.TrimSpace(front.Preferences.MinInterval) != "" {
 		preferences["min_interval"] = strings.TrimSpace(front.Preferences.MinInterval)
 	}
@@ -242,14 +248,18 @@ func heartbeatFrontmatterForRollback(front Frontmatter) map[string]any {
 	return payload
 }
 
-func heartbeatWindowMaps(windows []TimeWindow) []map[string]string {
-	result := make([]map[string]string, 0, len(windows))
+func heartbeatWindowMaps(windows []TimeWindow) []map[string]any {
+	result := make([]map[string]any, 0, len(windows))
 	for _, window := range windows {
-		result = append(result, map[string]string{
+		entry := map[string]any{
 			"timezone": window.Timezone,
 			"start":    window.Start,
 			"end":      window.End,
-		})
+		}
+		if window.Days != nil {
+			entry["days"] = window.Days
+		}
+		result = append(result, entry)
 	}
 	return result
 }

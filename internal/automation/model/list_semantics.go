@@ -38,6 +38,7 @@ func SortTriggersForList(triggers []Trigger) {
 
 func normalizeJobListQuery(query JobListQuery) JobListQuery {
 	query.ReadScope.ProfileID = strings.TrimSpace(query.ReadScope.ProfileID)
+	query.AgentName = strings.TrimSpace(query.AgentName)
 	query.Scope = Scope(strings.TrimSpace(string(query.Scope)))
 	query.WorkspaceID = strings.TrimSpace(query.WorkspaceID)
 	query.Source = JobSource(strings.TrimSpace(string(query.Source)))
@@ -75,6 +76,9 @@ func jobMatchesListQuery(job Job, query JobListQuery) bool {
 		return false
 	}
 	if query.Source != "" && job.Source != query.Source {
+		return false
+	}
+	if query.AgentName != "" && job.AgentName != query.AgentName {
 		return false
 	}
 	if query.LoopName != "" && !jobMatchesLoopName(job, query.LoopName) {

@@ -7,6 +7,7 @@ import (
 )
 
 type automationJobCreateInput struct {
+	responsibilityFlags
 	automationCreateTargetInput
 	Name                string
 	ScopeRaw            string
@@ -41,6 +42,7 @@ func runAutomationJobsCreate(
 	if err != nil {
 		return err
 	}
+	schedule.Timezone = input.Timezone
 	if err := applyAutomationScheduleReliability(
 		cmd,
 		&schedule,
@@ -68,7 +70,12 @@ func runAutomationJobsCreate(
 		return err
 	}
 
+	expiry, err := input.expiry(cmd)
+	if err != nil {
+		return err
+	}
 	request := AutomationJobCreateRequest{
+		TargetInstanceScope: target.InstanceScope, DeliveryMode: input.DeliveryMode, ExpiresAt: expiry,
 		Scope:       scope,
 		Name:        strings.TrimSpace(input.Name),
 		TargetKind:  target.Kind,
@@ -77,6 +84,9 @@ func runAutomationJobsCreate(
 		Prompt:      target.Prompt,
 		Schedule:    schedule,
 		LoopTarget:  target.LoopTarget,
+	}
+	if cmd.Flags().Changed("ignore-quiet-window") {
+		request.RespectQuietWindow = new(!input.IgnoreQuietWindow)
 	}
 	if cmd.Flags().Changed(automationEnabledKey) {
 		request.Enabled = new(input.Enabled)

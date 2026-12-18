@@ -4,6 +4,76 @@ package client
 
 import "time"
 
+// WorkspaceProfileHintPayload is a daemon API value.
+type WorkspaceProfileHintPayload struct {
+	Name    string `json:"name"`
+	Path    string `json:"path"`
+	Message string `json:"message"`
+	Action  string `json:"action"`
+}
+
+// WorkspaceResponse is a daemon API value.
+type WorkspaceResponse struct {
+	Workspace WorkspacePayload `json:"workspace"`
+}
+
+// WorkspaceSkillPayload is a daemon API value.
+type WorkspaceSkillPayload struct {
+	Name   string `json:"name"`
+	Dir    string `json:"dir"`
+	Source string `json:"source"`
+}
+
+// WorkspacesResponse is a daemon API value.
+type WorkspacesResponse struct {
+	Workspaces []WorkspacePayload `json:"workspaces"`
+}
+
+// Worktree is a daemon API value.
+type Worktree struct {
+	ID                  string
+	ProfileID           string
+	ProfileName         string
+	ProfileColor        string
+	ProfileIcon         string
+	ProfileEmoji        string
+	ProfileArchived     bool
+	WorkspaceID         string
+	Name                string
+	Branch              string
+	Path                string
+	GitDir              string
+	State               WorktreeState
+	PendingPhase        PendingPhase
+	Origin              WorktreeOrigin
+	SetupState          SetupState
+	SetupError          string
+	CreateError         string
+	CreateRollbackError string
+	BaseRef             string
+	CreatedBranch       bool
+	RunNamespace        string
+	CreatedHead         string
+	RunID               string
+	ExtensionOwner      string
+	RemovalKeepsBranch  bool
+	RemovalGuarded      bool
+	RemovalLandedIn     string
+	CreatedAt           time.Time
+	UpdatedAt           time.Time
+}
+
+// WorktreeBindingAvailability is a daemon API value.
+type WorktreeBindingAvailability struct {
+	Available         bool   `json:"available"`
+	UnavailableReason string `json:"unavailable_reason,omitempty"`
+}
+
+// WorktreeBindingsPayload is a daemon API value.
+type WorktreeBindingsPayload struct {
+	AgentActivity string `json:"agent_activity"`
+}
+
 // WorktreeBranchOutcomePayload is a daemon API value.
 type WorktreeBranchOutcomePayload struct {
 	Name    string `json:"name"`

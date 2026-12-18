@@ -64,6 +64,45 @@ func (q *Queries) DeleteAutomationTriggerOverlay(ctx context.Context, triggerID 
 	return err
 }
 
+const deleteRemovedInstanceJobProjections = `-- name: DeleteRemovedInstanceJobProjections :exec
+DELETE FROM automation_jobs WHERE target_kind='agent_instance'
+ AND id IN (SELECT value FROM json_each(?1))
+ AND NOT EXISTS (SELECT 1 FROM resource_records r WHERE r.kind='automation.job' AND r.id=automation_jobs.id)
+`
+
+func (q *Queries) DeleteRemovedInstanceJobProjections(ctx context.Context, ids any) error {
+	_, err := q.db.ExecContext(ctx, deleteRemovedInstanceJobProjections, ids)
+	return err
+}
+
+const disableExpiredJobCatalog = `-- name: DisableExpiredJobCatalog :exec
+UPDATE automation_job_catalog_entries SET enabled=FALSE WHERE job_id=?
+`
+
+func (q *Queries) DisableExpiredJobCatalog(ctx context.Context, jobID string) error {
+	_, err := q.db.ExecContext(ctx, disableExpiredJobCatalog, jobID)
+	return err
+}
+
+const expireDynamicJob = `-- name: ExpireDynamicJob :execrows
+UPDATE automation_jobs SET enabled = FALSE, updated_at = ?1
+WHERE id=?2 AND source='dynamic' AND enabled=TRUE AND expires_at=?3
+`
+
+type ExpireDynamicJobParams struct {
+	UpdatedAt string         `json:"updated_at"`
+	ID        string         `json:"id"`
+	ExpiresAt sql.NullString `json:"expires_at"`
+}
+
+func (q *Queries) ExpireDynamicJob(ctx context.Context, arg ExpireDynamicJobParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, expireDynamicJob, arg.UpdatedAt, arg.ID, arg.ExpiresAt)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const getAutomationJob = `-- name: GetAutomationJob :one
 SELECT id, profile_id, scope, name, agent_name, workspace_id, prompt, schedule, task, enabled, retry, fire_limit, source, target_kind, loop_workspace_id, loop_name, loop_inputs, loop_input_mapping, loop_input_command, created_at, updated_at, grant_ceiling, target_instance_scope, expires_at, delivery_mode, respect_quiet_window, required_reads FROM automation_jobs WHERE id = ?1
 `
@@ -267,49 +306,59 @@ func (q *Queries) GetAutomationTriggerOverlay(ctx context.Context, triggerID str
 
 const insertAutomationJob = `-- name: InsertAutomationJob :exec
 INSERT INTO automation_jobs (
+ target_instance_scope, expires_at, delivery_mode, respect_quiet_window,
  grant_ceiling,
   profile_id,
   id, scope, name, agent_name, workspace_id, prompt, schedule, task,
   enabled, retry, fire_limit, source, target_kind, loop_workspace_id,
 	loop_name, loop_inputs, loop_input_mapping, loop_input_command, created_at, updated_at
 ) VALUES (
- ?1,
-  ?2,
-  ?3, ?4, ?5, ?6,
+ ?1, ?2, ?3, ?4,
+ ?5,
+  ?6,
   ?7, ?8, ?9, ?10,
   ?11, ?12, ?13, ?14,
-  ?15, ?16, ?17,
-	?18, ?19, ?20, ?21, ?22
+  ?15, ?16, ?17, ?18,
+  ?19, ?20, ?21,
+	?22, ?23, ?24, ?25, ?26
 )
 `
 
 type InsertAutomationJobParams struct {
-	GrantCeiling     string         `json:"grant_ceiling"`
-	ProfileID        string         `json:"profile_id"`
-	ID               string         `json:"id"`
-	Scope            string         `json:"scope"`
-	Name             string         `json:"name"`
-	AgentName        string         `json:"agent_name"`
-	WorkspaceID      sql.NullString `json:"workspace_id"`
-	Prompt           string         `json:"prompt"`
-	Schedule         sql.NullString `json:"schedule"`
-	Task             sql.NullString `json:"task"`
-	Enabled          bool           `json:"enabled"`
-	Retry            string         `json:"retry"`
-	FireLimit        string         `json:"fire_limit"`
-	Source           string         `json:"source"`
-	TargetKind       string         `json:"target_kind"`
-	LoopWorkspaceID  sql.NullString `json:"loop_workspace_id"`
-	LoopName         sql.NullString `json:"loop_name"`
-	LoopInputs       sql.NullString `json:"loop_inputs"`
-	LoopInputMapping sql.NullString `json:"loop_input_mapping"`
-	LoopInputCommand sql.NullString `json:"loop_input_command"`
-	CreatedAt        string         `json:"created_at"`
-	UpdatedAt        string         `json:"updated_at"`
+	TargetInstanceScope string         `json:"target_instance_scope"`
+	ExpiresAt           sql.NullString `json:"expires_at"`
+	DeliveryMode        string         `json:"delivery_mode"`
+	RespectQuietWindow  int64          `json:"respect_quiet_window"`
+	GrantCeiling        string         `json:"grant_ceiling"`
+	ProfileID           string         `json:"profile_id"`
+	ID                  string         `json:"id"`
+	Scope               string         `json:"scope"`
+	Name                string         `json:"name"`
+	AgentName           string         `json:"agent_name"`
+	WorkspaceID         sql.NullString `json:"workspace_id"`
+	Prompt              string         `json:"prompt"`
+	Schedule            sql.NullString `json:"schedule"`
+	Task                sql.NullString `json:"task"`
+	Enabled             bool           `json:"enabled"`
+	Retry               string         `json:"retry"`
+	FireLimit           string         `json:"fire_limit"`
+	Source              string         `json:"source"`
+	TargetKind          string         `json:"target_kind"`
+	LoopWorkspaceID     sql.NullString `json:"loop_workspace_id"`
+	LoopName            sql.NullString `json:"loop_name"`
+	LoopInputs          sql.NullString `json:"loop_inputs"`
+	LoopInputMapping    sql.NullString `json:"loop_input_mapping"`
+	LoopInputCommand    sql.NullString `json:"loop_input_command"`
+	CreatedAt           string         `json:"created_at"`
+	UpdatedAt           string         `json:"updated_at"`
 }
 
 func (q *Queries) InsertAutomationJob(ctx context.Context, arg InsertAutomationJobParams) error {
 	_, err := q.db.ExecContext(ctx, insertAutomationJob,
+		arg.TargetInstanceScope,
+		arg.ExpiresAt,
+		arg.DeliveryMode,
+		arg.RespectQuietWindow,
 		arg.GrantCeiling,
 		arg.ProfileID,
 		arg.ID,
@@ -581,44 +630,53 @@ func (q *Queries) SettleAutomationRun(ctx context.Context, arg SettleAutomationR
 
 const updateAutomationJob = `-- name: UpdateAutomationJob :execrows
 UPDATE automation_jobs SET
- grant_ceiling = CASE WHEN CAST(?1 AS BOOLEAN) THEN ?2 WHEN grant_ceiling = 'unrestricted' AND ?2 = 'unrestricted' THEN 'unrestricted' ELSE '' END,
-  scope = ?3, name = ?4, agent_name = ?5,
-  workspace_id = ?6, prompt = ?7,
-  schedule = ?8, task = ?9, enabled = ?10,
-  retry = ?11, fire_limit = ?12, source = ?13,
-  target_kind = ?14, loop_workspace_id = ?15,
-  loop_name = ?16, loop_inputs = ?17,
-	loop_input_mapping = ?18, loop_input_command = ?19,
-  updated_at = ?20
-WHERE id = ?21
+ target_instance_scope=?1, expires_at=?2, delivery_mode=?3, respect_quiet_window=?4,
+ grant_ceiling = CASE WHEN CAST(?5 AS BOOLEAN) THEN ?6 WHEN grant_ceiling = 'unrestricted' AND ?6 = 'unrestricted' THEN 'unrestricted' ELSE '' END,
+  scope = ?7, name = ?8, agent_name = ?9,
+  workspace_id = ?10, prompt = ?11,
+  schedule = ?12, task = ?13, enabled = ?14,
+  retry = ?15, fire_limit = ?16, source = ?17,
+  target_kind = ?18, loop_workspace_id = ?19,
+  loop_name = ?20, loop_inputs = ?21,
+	loop_input_mapping = ?22, loop_input_command = ?23,
+  updated_at = ?24
+WHERE id = ?25
 `
 
 type UpdateAutomationJobParams struct {
-	Operator         bool           `json:"operator"`
-	GrantCeiling     string         `json:"grant_ceiling"`
-	Scope            string         `json:"scope"`
-	Name             string         `json:"name"`
-	AgentName        string         `json:"agent_name"`
-	WorkspaceID      sql.NullString `json:"workspace_id"`
-	Prompt           string         `json:"prompt"`
-	Schedule         sql.NullString `json:"schedule"`
-	Task             sql.NullString `json:"task"`
-	Enabled          bool           `json:"enabled"`
-	Retry            string         `json:"retry"`
-	FireLimit        string         `json:"fire_limit"`
-	Source           string         `json:"source"`
-	TargetKind       string         `json:"target_kind"`
-	LoopWorkspaceID  sql.NullString `json:"loop_workspace_id"`
-	LoopName         sql.NullString `json:"loop_name"`
-	LoopInputs       sql.NullString `json:"loop_inputs"`
-	LoopInputMapping sql.NullString `json:"loop_input_mapping"`
-	LoopInputCommand sql.NullString `json:"loop_input_command"`
-	UpdatedAt        string         `json:"updated_at"`
-	ID               string         `json:"id"`
+	TargetInstanceScope string         `json:"target_instance_scope"`
+	ExpiresAt           sql.NullString `json:"expires_at"`
+	DeliveryMode        string         `json:"delivery_mode"`
+	RespectQuietWindow  int64          `json:"respect_quiet_window"`
+	Operator            bool           `json:"operator"`
+	GrantCeiling        string         `json:"grant_ceiling"`
+	Scope               string         `json:"scope"`
+	Name                string         `json:"name"`
+	AgentName           string         `json:"agent_name"`
+	WorkspaceID         sql.NullString `json:"workspace_id"`
+	Prompt              string         `json:"prompt"`
+	Schedule            sql.NullString `json:"schedule"`
+	Task                sql.NullString `json:"task"`
+	Enabled             bool           `json:"enabled"`
+	Retry               string         `json:"retry"`
+	FireLimit           string         `json:"fire_limit"`
+	Source              string         `json:"source"`
+	TargetKind          string         `json:"target_kind"`
+	LoopWorkspaceID     sql.NullString `json:"loop_workspace_id"`
+	LoopName            sql.NullString `json:"loop_name"`
+	LoopInputs          sql.NullString `json:"loop_inputs"`
+	LoopInputMapping    sql.NullString `json:"loop_input_mapping"`
+	LoopInputCommand    sql.NullString `json:"loop_input_command"`
+	UpdatedAt           string         `json:"updated_at"`
+	ID                  string         `json:"id"`
 }
 
 func (q *Queries) UpdateAutomationJob(ctx context.Context, arg UpdateAutomationJobParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, updateAutomationJob,
+		arg.TargetInstanceScope,
+		arg.ExpiresAt,
+		arg.DeliveryMode,
+		arg.RespectQuietWindow,
 		arg.Operator,
 		arg.GrantCeiling,
 		arg.Scope,

@@ -7,6 +7,42 @@ import (
 	"time"
 )
 
+// MCPServerStatusPayload is a daemon API value.
+type MCPServerStatusPayload struct {
+	Name          string `json:"name"`
+	Scope         string `json:"scope"`
+	WorkspaceID   string `json:"workspace_id,omitempty"`
+	AuthStatus    string `json:"auth_status,omitempty"`
+	Configured    bool   `json:"configured"`
+	Initialized   bool   `json:"initialized"`
+	State         string `json:"state"`
+	Probe         string `json:"probe,omitempty"`
+	ToolCount     int    `json:"tool_count,omitzero"`
+	Reason        string `json:"reason,omitempty"`
+	Diagnostic    string `json:"diagnostic,omitempty"`
+	Transport     string `json:"transport,omitempty"`
+	RuntimeStatus string `json:"runtime_status"`
+}
+
+// MCPSummary is a daemon API value.
+type MCPSummary struct {
+	Usable        int  `json:"usable"`
+	Attention     int  `json:"attention"`
+	PendingReload bool `json:"pending_reload"`
+}
+
+// ManagedExtensionRemovePayload is a daemon API value.
+type ManagedExtensionRemovePayload struct {
+	Name           string           `json:"name"`
+	Path           string           `json:"path"`
+	DataPath       string           `json:"data_path,omitempty"`
+	QuarantinePath string           `json:"quarantine_path,omitempty"`
+	Status         string           `json:"status"`
+	Warnings       []DiagnosticItem `json:"warnings,omitempty"`
+	Permanent      bool             `json:"permanent"`
+	TombstonedAt   string           `json:"tombstoned_at"`
+}
+
 // ManagedExtensionUpdatePayload is a daemon API value.
 type ManagedExtensionUpdatePayload struct {
 	Name           string           `json:"name"`
@@ -409,31 +445,4 @@ type MoveManifest struct {
 	ReleaseRetained    *MoveReleaseRetained `json:"release_retained,omitempty"`
 	SetupAllowanceMS   int64                `json:"setup_allowance_ms"`
 	PolicyDigest       string               `json:"policy_digest"`
-}
-
-// MoveMonitor is a daemon API value.
-type MoveMonitor struct {
-	Branch      string `json:"branch,omitempty"`
-	Undelivered bool   `json:"undelivered,omitempty"`
-	ID          string `json:"id,omitempty"`
-	Kind        string `json:"kind"`
-	Repository  string `json:"repository,omitempty"`
-	Number      int    `json:"number,omitempty"`
-	Summary     string `json:"summary,omitempty"`
-}
-
-// MovePart is a daemon API value.
-type MovePart struct {
-	Name         string `json:"name"`
-	Bytes        int64  `json:"bytes"`
-	SHA256       string `json:"sha256"`
-	Items        int    `json:"items,omitzero"`
-	OmittedCount int    `json:"omitted_count,omitzero"`
-	FileName     string `json:"file_name,omitempty"`
-}
-
-// MovePermissionWarning is a daemon API value.
-type MovePermissionWarning struct {
-	Code string `json:"code"`
-	Path string `json:"path"`
 }

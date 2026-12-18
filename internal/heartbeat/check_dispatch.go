@@ -52,6 +52,7 @@ func (s *CheckService) dispatch(
 		outcome = failedTriage("triage_failed")
 	}
 	req := FinishRequest{
+		Preferences: target.Policy.Preferences, Scheduled: target.Scheduled != nil,
 		Actions:             target.Policy.Frontmatter.Actions,
 		AuthorityDigest:     authorityDigest,
 		DefinitionDir:       target.DefinitionDir,
@@ -218,6 +219,7 @@ func (s *CheckService) admitCheck(
 	}
 	request.OccurrenceID = occurrence
 	request.EventIDs = digest.EventIDs
+	request.Scheduled = target.Scheduled != nil
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.closed {

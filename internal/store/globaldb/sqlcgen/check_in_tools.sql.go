@@ -101,12 +101,16 @@ func (q *Queries) FinishCheckInToolCall(ctx context.Context, arg FinishCheckInTo
 }
 
 const getCheckInSessionBinding = `-- name: GetCheckInSessionBinding :one
-SELECT w.instance_id, w.occurrence_id
+SELECT w.instance_id, w.occurrence_id, CAST(CASE WHEN EXISTS (
+ SELECT 1 FROM agent_instance_events e WHERE e.instance_id=w.instance_id AND e.occurrence_id=w.occurrence_id
+ AND e.source_kind='job' AND e.consumed_at IS NULL) THEN 'scheduled_job' ELSE 'run' END AS TEXT) AS mode
 FROM sessions AS s
 JOIN agent_instance_wake_state AS w ON w.instance_id = s.instance_id
 WHERE s.id = ?1 AND w.triage_session_id = s.id AND w.occurrence_id <> ''
 UNION ALL
-SELECT w.instance_id, w.occurrence_id
+SELECT w.instance_id, w.occurrence_id, CAST(CASE WHEN EXISTS (
+ SELECT 1 FROM agent_instance_events e WHERE e.instance_id=w.instance_id AND e.occurrence_id=w.occurrence_id
+ AND e.source_kind='job' AND e.consumed_at IS NULL) THEN 'scheduled_job' ELSE 'run' END AS TEXT) AS mode
 FROM agent_instance_wake_state AS w
 WHERE w.triage_session_id = ?1 AND w.occurrence_id <> ''
 LIMIT 1
@@ -115,12 +119,13 @@ LIMIT 1
 type GetCheckInSessionBindingRow struct {
 	InstanceID   string `json:"instance_id"`
 	OccurrenceID string `json:"occurrence_id"`
+	Mode         string `json:"mode"`
 }
 
 func (q *Queries) GetCheckInSessionBinding(ctx context.Context, sessionID string) (GetCheckInSessionBindingRow, error) {
 	row := q.db.QueryRowContext(ctx, getCheckInSessionBinding, sessionID)
 	var i GetCheckInSessionBindingRow
-	err := row.Scan(&i.InstanceID, &i.OccurrenceID)
+	err := row.Scan(&i.InstanceID, &i.OccurrenceID, &i.Mode)
 	return i, err
 }
 

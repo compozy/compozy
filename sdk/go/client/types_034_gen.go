@@ -7,6 +7,74 @@ import (
 	"time"
 )
 
+// ViewPatch is a daemon API value.
+type ViewPatch struct {
+	ViewID string    `json:"view_id"`
+	From   string    `json:"from"`
+	To     string    `json:"to"`
+	Ops    []PatchOp `json:"ops"`
+}
+
+// ViewPayload is a daemon API value.
+type ViewPayload struct {
+	Panel    *Panel      `json:"panel,omitempty"`
+	View     string      `json:"view"`
+	Chrome   *ViewChrome `json:"chrome,omitempty"`
+	Sections []Section   `json:"sections,omitempty"`
+	Chips    []Chip      `json:"chips,omitempty"`
+	Empty    *EmptyState `json:"empty,omitempty"`
+	Detail   *DetailBody `json:"detail,omitempty"`
+	Form     *FormBody   `json:"form,omitempty"`
+	Grid     *GridBody   `json:"grid,omitempty"`
+}
+
+// Visibility is a daemon API value.
+type Visibility string
+
+// VoiceLocalModelResponse is a daemon API value.
+type VoiceLocalModelResponse struct {
+	State           string `json:"state"`
+	DownloadedBytes int64  `json:"downloaded_bytes"`
+	TotalBytes      int64  `json:"total_bytes"`
+	Error           string `json:"error,omitempty"`
+}
+
+// VoiceStatusResponse is a daemon API value.
+type VoiceStatusResponse struct {
+	Enabled  bool   `json:"enabled"`
+	MaxBytes int64  `json:"max_bytes"`
+	Language string `json:"language,omitempty"`
+}
+
+// VoiceTranscriptionResponse is a daemon API value.
+type VoiceTranscriptionResponse struct {
+	Text string `json:"text"`
+}
+
+// WaitExpiry is a daemon API value.
+type WaitExpiry struct {
+	After    string       `json:"after"`
+	Escalate []EffectSpec `json:"escalate,omitempty"`
+	Route    NodeID       `json:"route,omitempty"`
+}
+
+// WaitingOn is a daemon API value.
+type WaitingOn string
+
+// WebhookDeliveryPayload is a daemon API value.
+type WebhookDeliveryPayload struct {
+	Matched int          `json:"matched"`
+	Runs    []RunPayload `json:"runs,omitempty"`
+}
+
+// WebhookDeliveryResponse is a daemon API value.
+type WebhookDeliveryResponse struct {
+	Result WebhookDeliveryPayload `json:"result"`
+}
+
+// Weekday is a daemon API value.
+type Weekday string
+
 // Weights is a daemon API value.
 type Weights struct {
 	Version                    int      `json:"version"`
@@ -374,74 +442,4 @@ type WorkspacePlacementPayload struct {
 	WorkspaceID string `json:"workspace_id"`
 	FolderID    string `json:"folder_id,omitempty"`
 	Position    int    `json:"position"`
-}
-
-// WorkspaceProfileHintPayload is a daemon API value.
-type WorkspaceProfileHintPayload struct {
-	Name    string `json:"name"`
-	Path    string `json:"path"`
-	Message string `json:"message"`
-	Action  string `json:"action"`
-}
-
-// WorkspaceResponse is a daemon API value.
-type WorkspaceResponse struct {
-	Workspace WorkspacePayload `json:"workspace"`
-}
-
-// WorkspaceSkillPayload is a daemon API value.
-type WorkspaceSkillPayload struct {
-	Name   string `json:"name"`
-	Dir    string `json:"dir"`
-	Source string `json:"source"`
-}
-
-// WorkspacesResponse is a daemon API value.
-type WorkspacesResponse struct {
-	Workspaces []WorkspacePayload `json:"workspaces"`
-}
-
-// Worktree is a daemon API value.
-type Worktree struct {
-	ID                  string
-	ProfileID           string
-	ProfileName         string
-	ProfileColor        string
-	ProfileIcon         string
-	ProfileEmoji        string
-	ProfileArchived     bool
-	WorkspaceID         string
-	Name                string
-	Branch              string
-	Path                string
-	GitDir              string
-	State               WorktreeState
-	PendingPhase        PendingPhase
-	Origin              WorktreeOrigin
-	SetupState          SetupState
-	SetupError          string
-	CreateError         string
-	CreateRollbackError string
-	BaseRef             string
-	CreatedBranch       bool
-	RunNamespace        string
-	CreatedHead         string
-	RunID               string
-	ExtensionOwner      string
-	RemovalKeepsBranch  bool
-	RemovalGuarded      bool
-	RemovalLandedIn     string
-	CreatedAt           time.Time
-	UpdatedAt           time.Time
-}
-
-// WorktreeBindingAvailability is a daemon API value.
-type WorktreeBindingAvailability struct {
-	Available         bool   `json:"available"`
-	UnavailableReason string `json:"unavailable_reason,omitempty"`
-}
-
-// WorktreeBindingsPayload is a daemon API value.
-type WorktreeBindingsPayload struct {
-	AgentActivity string `json:"agent_activity"`
 }

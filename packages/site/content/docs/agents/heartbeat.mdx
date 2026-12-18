@@ -71,6 +71,8 @@ If nothing needs action, return a concise no-op summary.
 | `enabled`                   | boolean      | optional | Local toggle; the runtime still consults `[agents.heartbeat].enabled` and config bounds. |
 | `summary`                   | string       | optional | Short reentry hint surfaced in status responses.                                         |
 | `preferences.min_interval`  | duration     | optional | Authored minimum interval; clamped to `[agents.heartbeat].min_interval`.                 |
+| `preferences.active_days` | array | optional | Weekdays from `mon` through `sun`. Omit for every day. |
+| `preferences.timezone` | string | optional | IANA zone for the weekday calculation. |
 | `preferences.active_hours`  | array        | optional | IANA timezone allow windows. Multi-window union, midnight crossing supported.            |
 | `preferences.quiet_windows` | array        | optional | IANA timezone deny windows; subtracted from `active_hours`.                              |
 | `context.include`           | string array | optional | Hints about what context the agent should re-read on wake.                               |
@@ -106,6 +108,30 @@ queue ownership. Use the linked surface instead:
 | Provider config, model selection, tool grants          | `AGENT.md` and `[providers]`              |
 | Capabilities, hooks, MCP servers, permissions          | `AGENT.md` and `config.toml`              |
 | Recurring model pings or persistent heartbeat sessions | Not supported in MVP                      |
+
+## Select active weekdays
+
+This shift starts on Tuesday and Wednesday. The Wednesday shift ends at 02:00 on Thursday.
+
+```yaml
+preferences:
+  active_days: [tue, wed]
+  timezone: America/Sao_Paulo
+  active_hours:
+    - timezone: America/Sao_Paulo
+      days: [tue, wed]
+      start: "22:00"
+      end: "02:00"
+```
+
+Each active or quiet window can specify `days`. Overnight hours belong to the weekday when the window starts.
+Without `preferences.timezone`, Heartbeat uses the first active window's zone, then the first quiet window's zone, then the daemon's local zone.
+Heartbeat removes duplicate days and orders them from Monday to Sunday. An empty list returns `invalid_active_days`.
+Use `enabled: false` to stop checks.
+
+An excluded day returns `outside_active_days`. Heartbeat schedules the next check in the next allowed window.
+The setting `agents.heartbeat.allow_active_hours_preferences` controls all time preferences.
+Only [scheduled jobs](/docs/automation/schedules) with `respect_quiet_window: false` can override both time gates.
 
 ## Snapshot digest and resolution
 

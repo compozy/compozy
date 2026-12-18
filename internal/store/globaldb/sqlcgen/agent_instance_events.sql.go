@@ -25,6 +25,27 @@ func (q *Queries) AddOmittedInstanceEvents(ctx context.Context, arg AddOmittedIn
 	return err
 }
 
+const consumeExpiredScheduledEvent = `-- name: ConsumeExpiredScheduledEvent :execrows
+UPDATE agent_instance_events SET consumed_at=?1
+WHERE agent_instance_events.id=?2 AND agent_instance_events.instance_id=?3 AND consumed_at IS NULL AND source_kind='job'
+AND NOT EXISTS (SELECT 1 FROM agent_instance_wake_state w WHERE w.instance_id=agent_instance_events.instance_id
+ AND w.occurrence_id<>'' AND w.occurrence_id=agent_instance_events.occurrence_id)
+`
+
+type ConsumeExpiredScheduledEventParams struct {
+	Now        sql.NullString `json:"now"`
+	ID         string         `json:"id"`
+	InstanceID string         `json:"instance_id"`
+}
+
+func (q *Queries) ConsumeExpiredScheduledEvent(ctx context.Context, arg ConsumeExpiredScheduledEventParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, consumeExpiredScheduledEvent, arg.Now, arg.ID, arg.InstanceID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const consumeInstanceEventBatch = `-- name: ConsumeInstanceEventBatch :exec
 UPDATE agent_instance_events SET consumed_at = ?1
 WHERE instance_id = ?2 AND occurrence_id = ?3 AND consumed_at IS NULL
@@ -44,7 +65,7 @@ func (q *Queries) ConsumeInstanceEventBatch(ctx context.Context, arg ConsumeInst
 const countOmittedInstanceEvents = `-- name: CountOmittedInstanceEvents :one
 SELECT count(*) FROM agent_instance_events
 WHERE agent_instance_events.instance_id = ?1 AND consumed_at IS NULL
-AND id NOT IN (SELECT retained.id FROM agent_instance_events AS retained WHERE retained.instance_id = ?1 ORDER BY retained.received_at DESC, retained.id DESC LIMIT 200)
+AND source_kind = 'trigger' AND id NOT IN (SELECT retained.id FROM agent_instance_events AS retained WHERE retained.source_kind = 'trigger' AND retained.instance_id = ?1 ORDER BY retained.received_at DESC, retained.id DESC LIMIT 200)
 `
 
 func (q *Queries) CountOmittedInstanceEvents(ctx context.Context, instanceID string) (int64, error) {
@@ -54,16 +75,28 @@ func (q *Queries) CountOmittedInstanceEvents(ctx context.Context, instanceID str
 	return count, err
 }
 
+const countPendingScheduledEvents = `-- name: CountPendingScheduledEvents :one
+SELECT count(*) FROM agent_instance_events WHERE instance_id=? AND source_kind='job' AND consumed_at IS NULL
+`
+
+func (q *Queries) CountPendingScheduledEvents(ctx context.Context, instanceID string) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countPendingScheduledEvents, instanceID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const getInstanceEventReceipt = `-- name: GetInstanceEventReceipt :one
 SELECT coalesce(CAST(json_extract(metadata_json, '$.instance_event_id') AS TEXT), '') AS event_id,
 coalesce(CAST(json_extract(metadata_json, '$.instance_event_instance_id') AS TEXT), '') AS instance_id
-FROM automation_runs WHERE id = ? AND profile_id = ? AND trigger_id = ?
+FROM automation_runs WHERE id = ? AND profile_id = ? AND (trigger_id = ? OR job_id = ?)
 `
 
 type GetInstanceEventReceiptParams struct {
 	ID        string         `json:"id"`
 	ProfileID sql.NullString `json:"profile_id"`
 	TriggerID sql.NullString `json:"trigger_id"`
+	JobID     sql.NullString `json:"job_id"`
 }
 
 type GetInstanceEventReceiptRow struct {
@@ -72,24 +105,102 @@ type GetInstanceEventReceiptRow struct {
 }
 
 func (q *Queries) GetInstanceEventReceipt(ctx context.Context, arg GetInstanceEventReceiptParams) (GetInstanceEventReceiptRow, error) {
-	row := q.db.QueryRowContext(ctx, getInstanceEventReceipt, arg.ID, arg.ProfileID, arg.TriggerID)
+	row := q.db.QueryRowContext(ctx, getInstanceEventReceipt,
+		arg.ID,
+		arg.ProfileID,
+		arg.TriggerID,
+		arg.JobID,
+	)
 	var i GetInstanceEventReceiptRow
 	err := row.Scan(&i.EventID, &i.InstanceID)
 	return i, err
 }
 
+const getScheduledEventForAdmission = `-- name: GetScheduledEventForAdmission :one
+SELECT id, instance_id, trigger_id, run_id, summary, received_at, consumed_at, occurrence_id, source_kind, job_id, expires_at, author_grant_ceiling, delivery_mode, respect_quiet_window, required_reads, attempt_count FROM agent_instance_events WHERE instance_id=? AND id=? AND source_kind='job' AND consumed_at IS NULL
+`
+
+type GetScheduledEventForAdmissionParams struct {
+	InstanceID string `json:"instance_id"`
+	ID         string `json:"id"`
+}
+
+func (q *Queries) GetScheduledEventForAdmission(ctx context.Context, arg GetScheduledEventForAdmissionParams) (AgentInstanceEvent, error) {
+	row := q.db.QueryRowContext(ctx, getScheduledEventForAdmission, arg.InstanceID, arg.ID)
+	var i AgentInstanceEvent
+	err := row.Scan(
+		&i.ID,
+		&i.InstanceID,
+		&i.TriggerID,
+		&i.RunID,
+		&i.Summary,
+		&i.ReceivedAt,
+		&i.ConsumedAt,
+		&i.OccurrenceID,
+		&i.SourceKind,
+		&i.JobID,
+		&i.ExpiresAt,
+		&i.AuthorGrantCeiling,
+		&i.DeliveryMode,
+		&i.RespectQuietWindow,
+		&i.RequiredReads,
+		&i.AttemptCount,
+	)
+	return i, err
+}
+
+const getScheduledOccurrenceEvent = `-- name: GetScheduledOccurrenceEvent :one
+SELECT id, instance_id, trigger_id, run_id, summary, received_at, consumed_at, occurrence_id, source_kind, job_id, expires_at, author_grant_ceiling, delivery_mode, respect_quiet_window, required_reads, attempt_count FROM agent_instance_events WHERE instance_id=? AND occurrence_id=? AND source_kind='job' AND consumed_at IS NULL LIMIT 1
+`
+
+type GetScheduledOccurrenceEventParams struct {
+	InstanceID   string         `json:"instance_id"`
+	OccurrenceID sql.NullString `json:"occurrence_id"`
+}
+
+func (q *Queries) GetScheduledOccurrenceEvent(ctx context.Context, arg GetScheduledOccurrenceEventParams) (AgentInstanceEvent, error) {
+	row := q.db.QueryRowContext(ctx, getScheduledOccurrenceEvent, arg.InstanceID, arg.OccurrenceID)
+	var i AgentInstanceEvent
+	err := row.Scan(
+		&i.ID,
+		&i.InstanceID,
+		&i.TriggerID,
+		&i.RunID,
+		&i.Summary,
+		&i.ReceivedAt,
+		&i.ConsumedAt,
+		&i.OccurrenceID,
+		&i.SourceKind,
+		&i.JobID,
+		&i.ExpiresAt,
+		&i.AuthorGrantCeiling,
+		&i.DeliveryMode,
+		&i.RespectQuietWindow,
+		&i.RequiredReads,
+		&i.AttemptCount,
+	)
+	return i, err
+}
+
 const insertAgentInstanceEvent = `-- name: InsertAgentInstanceEvent :exec
-INSERT INTO agent_instance_events (id, instance_id, trigger_id, run_id, summary, received_at)
-VALUES (?, ?, ?, ?, ?, ?)
+INSERT INTO agent_instance_events (id, instance_id, trigger_id, run_id, summary, received_at,
+ source_kind, job_id, expires_at, author_grant_ceiling, delivery_mode, respect_quiet_window)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 `
 
 type InsertAgentInstanceEventParams struct {
-	ID         string `json:"id"`
-	InstanceID string `json:"instance_id"`
-	TriggerID  string `json:"trigger_id"`
-	RunID      string `json:"run_id"`
-	Summary    string `json:"summary"`
-	ReceivedAt string `json:"received_at"`
+	ID                 string         `json:"id"`
+	InstanceID         string         `json:"instance_id"`
+	TriggerID          string         `json:"trigger_id"`
+	RunID              string         `json:"run_id"`
+	Summary            string         `json:"summary"`
+	ReceivedAt         string         `json:"received_at"`
+	SourceKind         string         `json:"source_kind"`
+	JobID              string         `json:"job_id"`
+	ExpiresAt          sql.NullString `json:"expires_at"`
+	AuthorGrantCeiling string         `json:"author_grant_ceiling"`
+	DeliveryMode       string         `json:"delivery_mode"`
+	RespectQuietWindow int64          `json:"respect_quiet_window"`
 }
 
 func (q *Queries) InsertAgentInstanceEvent(ctx context.Context, arg InsertAgentInstanceEventParams) error {
@@ -100,6 +211,12 @@ func (q *Queries) InsertAgentInstanceEvent(ctx context.Context, arg InsertAgentI
 		arg.RunID,
 		arg.Summary,
 		arg.ReceivedAt,
+		arg.SourceKind,
+		arg.JobID,
+		arg.ExpiresAt,
+		arg.AuthorGrantCeiling,
+		arg.DeliveryMode,
+		arg.RespectQuietWindow,
 	)
 	return err
 }
@@ -116,12 +233,53 @@ func (q *Queries) LatestInstanceEventCheckReason(ctx context.Context, instanceID
 	return reason, err
 }
 
+const listJobReadStatuses = `-- name: ListJobReadStatuses :many
+SELECT st.job_id, st.instance_id, st.last_occurrence_id, st.last_run_id, st.last_checked_at, st.last_verified_at, st.last_read_status, st.last_error_code, st.unsatisfied_reads, st.updated_at FROM agent_instance_job_read_status st
+JOIN automation_jobs j ON j.id=st.job_id
+JOIN agent_instances i ON i.id=st.instance_id AND i.profile_id=j.profile_id AND i.agent_name=j.agent_name AND i.workspace_id=coalesce(j.workspace_id,'')
+WHERE st.job_id IN (SELECT value FROM json_each(?1)) AND i.archived_at IS NULL
+`
+
+func (q *Queries) ListJobReadStatuses(ctx context.Context, jobIds any) ([]AgentInstanceJobReadStatus, error) {
+	rows, err := q.db.QueryContext(ctx, listJobReadStatuses, jobIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []AgentInstanceJobReadStatus{}
+	for rows.Next() {
+		var i AgentInstanceJobReadStatus
+		if err := rows.Scan(
+			&i.JobID,
+			&i.InstanceID,
+			&i.LastOccurrenceID,
+			&i.LastRunID,
+			&i.LastCheckedAt,
+			&i.LastVerifiedAt,
+			&i.LastReadStatus,
+			&i.LastErrorCode,
+			&i.UnsatisfiedReads,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listPendingAgentInstanceEvents = `-- name: ListPendingAgentInstanceEvents :many
 SELECT e.id, e.instance_id, e.trigger_id, e.run_id, e.summary, e.received_at, e.consumed_at, e.occurrence_id, e.source_kind, e.job_id, e.expires_at, e.author_grant_ceiling, e.delivery_mode, e.respect_quiet_window, e.required_reads, e.attempt_count, CAST(coalesce(json_extract(r.metadata_json, '$.instance_event_instruction'), t.prompt, '') AS TEXT) AS instruction,
 CAST(coalesce(json_extract(r.metadata_json, '$.instance_event_trigger_name'), t.name, '') AS TEXT) AS trigger_name, CAST(coalesce(json_extract(r.metadata_json, '$.instance_event_event'), t.event, '') AS TEXT) AS event
 FROM agent_instance_events e LEFT JOIN automation_triggers t ON t.id = e.trigger_id
 LEFT JOIN automation_runs r ON r.id = e.run_id
-WHERE e.instance_id = ? AND e.consumed_at IS NULL
+WHERE e.instance_id = ? AND e.consumed_at IS NULL AND e.source_kind = 'trigger'
 ORDER BY e.received_at, e.id LIMIT 20
 `
 
@@ -190,6 +348,154 @@ func (q *Queries) ListPendingAgentInstanceEvents(ctx context.Context, instanceID
 	return items, nil
 }
 
+const listPendingQuietOverrideEvents = `-- name: ListPendingQuietOverrideEvents :many
+SELECT e.id, e.instance_id, e.trigger_id, e.run_id, e.summary, e.received_at, e.consumed_at, e.occurrence_id, e.source_kind, e.job_id, e.expires_at, e.author_grant_ceiling, e.delivery_mode, e.respect_quiet_window, e.required_reads, e.attempt_count, CAST(coalesce(json_extract(r.metadata_json, '$.instance_event_instruction'), t.prompt, '') AS TEXT) AS instruction,
+CAST(coalesce(json_extract(r.metadata_json, '$.instance_event_trigger_name'), t.name, '') AS TEXT) AS trigger_name, CAST(coalesce(json_extract(r.metadata_json, '$.instance_event_event'), t.event, '') AS TEXT) AS event
+FROM agent_instance_events e LEFT JOIN automation_triggers t ON t.id = e.trigger_id
+LEFT JOIN automation_runs r ON r.id = e.run_id
+WHERE e.instance_id = ? AND e.consumed_at IS NULL AND e.respect_quiet_window = 0 AND e.source_kind = 'job' AND e.attempt_count < 3
+ORDER BY e.received_at, e.id LIMIT 1
+`
+
+type ListPendingQuietOverrideEventsRow struct {
+	ID                 string         `json:"id"`
+	InstanceID         string         `json:"instance_id"`
+	TriggerID          string         `json:"trigger_id"`
+	RunID              string         `json:"run_id"`
+	Summary            string         `json:"summary"`
+	ReceivedAt         string         `json:"received_at"`
+	ConsumedAt         sql.NullString `json:"consumed_at"`
+	OccurrenceID       sql.NullString `json:"occurrence_id"`
+	SourceKind         string         `json:"source_kind"`
+	JobID              string         `json:"job_id"`
+	ExpiresAt          sql.NullString `json:"expires_at"`
+	AuthorGrantCeiling string         `json:"author_grant_ceiling"`
+	DeliveryMode       string         `json:"delivery_mode"`
+	RespectQuietWindow int64          `json:"respect_quiet_window"`
+	RequiredReads      string         `json:"required_reads"`
+	AttemptCount       int64          `json:"attempt_count"`
+	Instruction        string         `json:"instruction"`
+	TriggerName        string         `json:"trigger_name"`
+	Event              string         `json:"event"`
+}
+
+func (q *Queries) ListPendingQuietOverrideEvents(ctx context.Context, instanceID string) ([]ListPendingQuietOverrideEventsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listPendingQuietOverrideEvents, instanceID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListPendingQuietOverrideEventsRow{}
+	for rows.Next() {
+		var i ListPendingQuietOverrideEventsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.InstanceID,
+			&i.TriggerID,
+			&i.RunID,
+			&i.Summary,
+			&i.ReceivedAt,
+			&i.ConsumedAt,
+			&i.OccurrenceID,
+			&i.SourceKind,
+			&i.JobID,
+			&i.ExpiresAt,
+			&i.AuthorGrantCeiling,
+			&i.DeliveryMode,
+			&i.RespectQuietWindow,
+			&i.RequiredReads,
+			&i.AttemptCount,
+			&i.Instruction,
+			&i.TriggerName,
+			&i.Event,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPendingScheduledEvent = `-- name: ListPendingScheduledEvent :many
+SELECT e.id, e.instance_id, e.trigger_id, e.run_id, e.summary, e.received_at, e.consumed_at, e.occurrence_id, e.source_kind, e.job_id, e.expires_at, e.author_grant_ceiling, e.delivery_mode, e.respect_quiet_window, e.required_reads, e.attempt_count, CAST(coalesce(json_extract(r.metadata_json, '$.instance_event_instruction'), t.prompt, '') AS TEXT) AS instruction,
+CAST(coalesce(json_extract(r.metadata_json, '$.instance_event_trigger_name'), t.name, '') AS TEXT) AS trigger_name, CAST(coalesce(json_extract(r.metadata_json, '$.instance_event_event'), t.event, '') AS TEXT) AS event
+FROM agent_instance_events e LEFT JOIN automation_triggers t ON t.id = e.trigger_id
+LEFT JOIN automation_runs r ON r.id = e.run_id
+WHERE e.instance_id = ? AND e.consumed_at IS NULL AND e.source_kind = 'job' AND e.attempt_count < 3
+ORDER BY e.received_at, e.id LIMIT 1
+`
+
+type ListPendingScheduledEventRow struct {
+	ID                 string         `json:"id"`
+	InstanceID         string         `json:"instance_id"`
+	TriggerID          string         `json:"trigger_id"`
+	RunID              string         `json:"run_id"`
+	Summary            string         `json:"summary"`
+	ReceivedAt         string         `json:"received_at"`
+	ConsumedAt         sql.NullString `json:"consumed_at"`
+	OccurrenceID       sql.NullString `json:"occurrence_id"`
+	SourceKind         string         `json:"source_kind"`
+	JobID              string         `json:"job_id"`
+	ExpiresAt          sql.NullString `json:"expires_at"`
+	AuthorGrantCeiling string         `json:"author_grant_ceiling"`
+	DeliveryMode       string         `json:"delivery_mode"`
+	RespectQuietWindow int64          `json:"respect_quiet_window"`
+	RequiredReads      string         `json:"required_reads"`
+	AttemptCount       int64          `json:"attempt_count"`
+	Instruction        string         `json:"instruction"`
+	TriggerName        string         `json:"trigger_name"`
+	Event              string         `json:"event"`
+}
+
+func (q *Queries) ListPendingScheduledEvent(ctx context.Context, instanceID string) ([]ListPendingScheduledEventRow, error) {
+	rows, err := q.db.QueryContext(ctx, listPendingScheduledEvent, instanceID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListPendingScheduledEventRow{}
+	for rows.Next() {
+		var i ListPendingScheduledEventRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.InstanceID,
+			&i.TriggerID,
+			&i.RunID,
+			&i.Summary,
+			&i.ReceivedAt,
+			&i.ConsumedAt,
+			&i.OccurrenceID,
+			&i.SourceKind,
+			&i.JobID,
+			&i.ExpiresAt,
+			&i.AuthorGrantCeiling,
+			&i.DeliveryMode,
+			&i.RespectQuietWindow,
+			&i.RequiredReads,
+			&i.AttemptCount,
+			&i.Instruction,
+			&i.TriggerName,
+			&i.Event,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const pullForwardInstanceEventWake = `-- name: PullForwardInstanceEventWake :exec
 UPDATE agent_instance_wake_state SET next_wake_at = ?1
 WHERE instance_id = ?2 AND (next_wake_at = '' OR next_wake_at > ?1)
@@ -205,21 +511,33 @@ func (q *Queries) PullForwardInstanceEventWake(ctx context.Context, arg PullForw
 	return err
 }
 
-const recordInstanceEventBatch = `-- name: RecordInstanceEventBatch :exec
-UPDATE agent_instance_events SET occurrence_id = ?1
+const recordInstanceEventBatch = `-- name: RecordInstanceEventBatch :execrows
+UPDATE agent_instance_events SET occurrence_id = ?1,
+ attempt_count = attempt_count + CASE WHEN source_kind = 'job' THEN 1 ELSE 0 END
 WHERE instance_id = ?2 AND consumed_at IS NULL
-AND id IN (SELECT value FROM json_each(?3))
+AND ((CAST(?3 AS INTEGER) = 0 AND source_kind = 'trigger') OR
+     (CAST(?3 AS INTEGER) = 1 AND source_kind = 'job' AND attempt_count < 3 AND json_array_length(?4) = 1))
+AND id IN (SELECT value FROM json_each(?4))
 `
 
 type RecordInstanceEventBatchParams struct {
 	OccurrenceID sql.NullString `json:"occurrence_id"`
 	InstanceID   string         `json:"instance_id"`
+	Scheduled    int64          `json:"scheduled"`
 	EventIds     any            `json:"event_ids"`
 }
 
-func (q *Queries) RecordInstanceEventBatch(ctx context.Context, arg RecordInstanceEventBatchParams) error {
-	_, err := q.db.ExecContext(ctx, recordInstanceEventBatch, arg.OccurrenceID, arg.InstanceID, arg.EventIds)
-	return err
+func (q *Queries) RecordInstanceEventBatch(ctx context.Context, arg RecordInstanceEventBatchParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, recordInstanceEventBatch,
+		arg.OccurrenceID,
+		arg.InstanceID,
+		arg.Scheduled,
+		arg.EventIds,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const recordInstanceEventReceipt = `-- name: RecordInstanceEventReceipt :exec
@@ -253,10 +571,52 @@ func (q *Queries) RecordInstanceEventReceipt(ctx context.Context, arg RecordInst
 
 const trimInstanceEvents = `-- name: TrimInstanceEvents :exec
 DELETE FROM agent_instance_events WHERE agent_instance_events.instance_id = ?1
-AND id NOT IN (SELECT retained.id FROM agent_instance_events AS retained WHERE retained.instance_id = ?1 ORDER BY retained.received_at DESC, retained.id DESC LIMIT 200)
+AND source_kind = 'trigger' AND id NOT IN (SELECT retained.id FROM agent_instance_events AS retained WHERE retained.source_kind = 'trigger' AND retained.instance_id = ?1 ORDER BY retained.received_at DESC, retained.id DESC LIMIT 200)
 `
 
 func (q *Queries) TrimInstanceEvents(ctx context.Context, instanceID string) error {
 	_, err := q.db.ExecContext(ctx, trimInstanceEvents, instanceID)
+	return err
+}
+
+const upsertJobReadStatus = `-- name: UpsertJobReadStatus :exec
+INSERT INTO agent_instance_job_read_status (job_id,instance_id,last_occurrence_id,last_run_id,last_checked_at,
+ last_verified_at,last_read_status,last_error_code,unsatisfied_reads,updated_at)
+SELECT ?1,?2,?3,?4,?5,
+ ?6,?7,?8,?9,?10
+FROM automation_jobs j JOIN agent_instances i ON i.id=?2
+WHERE j.id=?1 AND j.profile_id=i.profile_id AND j.agent_name=i.agent_name AND coalesce(j.workspace_id,'')=i.workspace_id
+ON CONFLICT(job_id) DO UPDATE SET instance_id=excluded.instance_id,last_occurrence_id=excluded.last_occurrence_id,
+ last_run_id=excluded.last_run_id,last_checked_at=excluded.last_checked_at,
+ last_verified_at=CASE WHEN excluded.last_verified_at='' AND agent_instance_job_read_status.instance_id=excluded.instance_id THEN agent_instance_job_read_status.last_verified_at ELSE excluded.last_verified_at END,
+ last_read_status=excluded.last_read_status,last_error_code=excluded.last_error_code,unsatisfied_reads=excluded.unsatisfied_reads,updated_at=excluded.updated_at
+`
+
+type UpsertJobReadStatusParams struct {
+	JobID            string `json:"job_id"`
+	InstanceID       string `json:"instance_id"`
+	LastOccurrenceID string `json:"last_occurrence_id"`
+	LastRunID        string `json:"last_run_id"`
+	LastCheckedAt    string `json:"last_checked_at"`
+	LastVerifiedAt   string `json:"last_verified_at"`
+	LastReadStatus   string `json:"last_read_status"`
+	LastErrorCode    string `json:"last_error_code"`
+	UnsatisfiedReads string `json:"unsatisfied_reads"`
+	UpdatedAt        string `json:"updated_at"`
+}
+
+func (q *Queries) UpsertJobReadStatus(ctx context.Context, arg UpsertJobReadStatusParams) error {
+	_, err := q.db.ExecContext(ctx, upsertJobReadStatus,
+		arg.JobID,
+		arg.InstanceID,
+		arg.LastOccurrenceID,
+		arg.LastRunID,
+		arg.LastCheckedAt,
+		arg.LastVerifiedAt,
+		arg.LastReadStatus,
+		arg.LastErrorCode,
+		arg.UnsatisfiedReads,
+		arg.UpdatedAt,
+	)
 	return err
 }

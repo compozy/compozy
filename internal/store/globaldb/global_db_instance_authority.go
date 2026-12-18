@@ -112,7 +112,7 @@ func (r *InstanceRepo) MCPProjectionState(
 		}
 	}
 	if sessionType == "triage" {
-		binding, occurrence, err := r.CheckInSessionBinding(ctx, sessionID)
+		binding, occurrence, _, err := r.CheckInSessionBinding(ctx, sessionID)
 		if err != nil {
 			return agentinstance.ProjectionState{}, fmt.Errorf("store: read MCP check-in binding: %w", err)
 		}

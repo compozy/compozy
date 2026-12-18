@@ -205,6 +205,7 @@ type ListAutomationJobsParams struct {
 	WorkspaceIds  *[]string `url:"workspace_ids"`
 	Source        *string   `url:"source"`
 	Target        *string   `url:"target"`
+	AgentName     *string   `url:"agent_name"`
 	Enabled       *bool     `url:"enabled"`
 	Q             *string   `url:"q"`
 	Cursor        *string   `url:"cursor"`
@@ -237,6 +238,9 @@ func (c *Client) ListAutomationJobs(ctx context.Context, params ListAutomationJo
 	}
 	if params.Target != nil {
 		query.Set("target", *params.Target)
+	}
+	if params.AgentName != nil {
+		query.Set("agent_name", *params.AgentName)
 	}
 	if params.Enabled != nil {
 		query.Set("enabled", strconv.FormatBool(*params.Enabled))

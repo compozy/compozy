@@ -12,10 +12,13 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/compozy/compozy/internal/agentinstance"
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/api/core"
 	"github.com/compozy/compozy/internal/store/globaldb"
@@ -491,6 +494,7 @@ func TestDaemonNativeAutomationToolsIntegrationLifecycleParity(t *testing.T) {
 func newNativeAutomationIntegrationManager(
 	t *testing.T,
 	ctx context.Context,
+	options ...automationpkg.Option,
 ) (*automationpkg.Manager, *globaldb.GlobalDB) {
 	t.Helper()
 
@@ -524,7 +528,8 @@ func newNativeAutomationIntegrationManager(
 		t.Fatalf("ResolveOrRegister(%q) error = %v", workspaceRoot, err)
 	}
 
-	manager, err := automationpkg.New(
+	manager, err := automationpkg.New(append([]automationpkg.Option{
+		automationpkg.WithDispatcherOptions(automationpkg.WithDispatcherInstanceEvents(db.InstanceEvents(time.Minute))),
 		automationpkg.WithStore(db),
 		automationpkg.WithSessions(newNativeAutomationSessionManager()),
 		automationpkg.WithWorkspaceResolver(resolver),
@@ -535,7 +540,7 @@ func newNativeAutomationIntegrationManager(
 			DefaultFireLimit:  automationpkg.DefaultFireLimitConfig(),
 		}),
 		automationpkg.WithLogger(discardLogger()),
-	)
+	}, options...)...)
 	if err != nil {
 		t.Fatalf("automation.New() error = %v", err)
 	}
@@ -686,4 +691,123 @@ func TestNativeAutomationUserAliasesIntegration(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestScheduledAutomationJobsParity(t *testing.T) {
+	t.Parallel()
+	t.Run("Should share exact filters and expiration across native tools and HTTP", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		var clock atomic.Int64
+		clock.Store(time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC).Unix())
+		manager, db := newNativeAutomationIntegrationManager(
+			t,
+			ctx,
+			automationpkg.WithManagerNow(func() time.Time { return time.Unix(clock.Load(), 0).UTC() }),
+		)
+		registry := newDaemonNativeRegistry(
+			t,
+			&daemonNativeToolsDeps{Automation: manager},
+			nativeApproveAllPolicyInputs(),
+		)
+		call := func(tool toolspkg.ToolID, input string) toolspkg.ToolResult {
+			t.Helper()
+			result, err := registry.Call(
+				ctx,
+				toolspkg.Scope{Operator: true},
+				toolspkg.CallRequest{ToolID: tool, Input: json.RawMessage(input)},
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return result
+		}
+		instance, _, err := db.Instances().
+			AdmitCreate(ctx, agentinstance.Instance{ProfileID: store.DefaultProfileID, AgentName: "coder", PermissionCeiling: "{}", CreatedByKind: "human"}, 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.DB().
+			ExecContext(ctx, "UPDATE agent_instances SET state='active' WHERE id=?", instance.ID); err != nil {
+			t.Fatal(err)
+		}
+		h := &core.BaseHandlers{Automation: manager}
+		router := gin.New()
+		router.GET("/jobs", h.ListAutomationJobs)
+		router.POST("/jobs", h.CreateAutomationJob)
+		router.PATCH("/jobs/:id", h.UpdateAutomationJob)
+		router.POST("/jobs/:id/trigger", h.TriggerAutomationJob)
+		request := func(method, path, body string, want int) []byte {
+			t.Helper()
+			req := httptest.NewRequestWithContext(ctx, method, path, strings.NewReader(body))
+			req.Header.Set("Content-Type", "application/json")
+			response := httptest.NewRecorder()
+			router.ServeHTTP(response, req)
+			if response.Code != want {
+				t.Fatalf("%s %s: %d %s", method, path, response.Code, response.Body.String())
+			}
+			return response.Body.Bytes()
+		}
+		const definition = `{"scope":"global","name":"daily","agent_name":"coder","target_kind":"agent_instance","schedule":{"mode":"cron","expr":"0 9 * * *","timezone":"America/New_York"},"expires_at":"2031-01-01T00:00:00Z"}`
+		request(
+			http.MethodPost,
+			"/jobs",
+			strings.Replace(definition, "America/New_York", "Bad/Location", 1),
+			http.StatusUnprocessableEntity,
+		)
+		request(
+			http.MethodPost,
+			"/jobs",
+			strings.NewReplacer("daily", "abc", "coder", "coder-extra").Replace(definition),
+			http.StatusCreated,
+		)
+		jobID := nativeAutomationResultResourceID(t, call(toolspkg.ToolIDAutomationJobsCreate, definition), "job")
+		call(toolspkg.ToolIDAutomationJobsUpdate, fmt.Sprintf(`{"job_id":%q,"delivery_mode":"report_always"}`, jobID))
+		path := "/jobs/" + jobID
+		request(http.MethodPatch, path, `{"respect_quiet_window":false}`, http.StatusOK)
+		native := call(toolspkg.ToolIDAutomationJobsList, `{"target":"agent_instance","agent_name":"coder","limit":1}`)
+		for _, data := range [][]byte{native.Structured, request(http.MethodGet, "/jobs?target=agent_instance&agent_name=coder&limit=1", "", http.StatusOK)} {
+			var page contract.JobsResponse
+			if err := json.Unmarshal(
+				data,
+				&page,
+			); err != nil || len(page.Jobs) != 1 || page.Page.Total != 1 ||
+				page.Page.HasMore {
+				t.Fatalf("page: %s %v", data, err)
+			}
+			job := page.Jobs[0]
+			if job.ID != jobID || job.DeliveryMode != "report_always" || job.Schedule == nil ||
+				job.Schedule.Timezone != "America/New_York" ||
+				job.RespectQuietWindow == nil ||
+				*job.RespectQuietWindow {
+				t.Fatalf("job: %+v", job)
+			}
+		}
+		call(toolspkg.ToolIDAutomationJobsTrigger, fmt.Sprintf(`{"job_id":%q,"wait":true}`, jobID))
+		request(http.MethodPost, path+"/trigger?wait=true", "", http.StatusOK)
+		var count int
+		if err := db.DB().
+			QueryRowContext(ctx, "SELECT count(*) FROM agent_instance_events WHERE instance_id=? AND job_id=?", instance.ID, jobID).
+			Scan(&count); err != nil ||
+			count != 2 {
+			t.Fatalf("deliveries: %d %v", count, err)
+		}
+		foreign, err := manager.ListJobs(
+			ctx,
+			automationpkg.JobListQuery{
+				ReadScope: store.ReadScope{ProfileID: "foreign"},
+				AgentName: "coder",
+				Target:    "agent_instance",
+			},
+		)
+		if err != nil || foreign.Total != 0 {
+			t.Fatalf("foreign page: %+v %v", foreign, err)
+		}
+		clock.Store(time.Date(2031, 1, 1, 0, 0, 0, 0, time.UTC).Unix())
+		data := request(http.MethodPost, path+"/trigger", "", http.StatusConflict)
+		var failure contract.ErrorPayload
+		if err := json.Unmarshal(data, &failure); err != nil || failure.Code != "automation_job_expired" {
+			t.Fatalf("expired: %s %v", data, err)
+		}
+	})
 }

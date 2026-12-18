@@ -77,12 +77,14 @@ DELETE FROM automation_trigger_overlays WHERE trigger_id = sqlc.arg(trigger_id);
 
 -- name: InsertAutomationJob :exec
 INSERT INTO automation_jobs (
+ target_instance_scope, expires_at, delivery_mode, respect_quiet_window,
  grant_ceiling,
   profile_id,
   id, scope, name, agent_name, workspace_id, prompt, schedule, task,
   enabled, retry, fire_limit, source, target_kind, loop_workspace_id,
 	loop_name, loop_inputs, loop_input_mapping, loop_input_command, created_at, updated_at
 ) VALUES (
+ sqlc.arg(target_instance_scope), sqlc.narg(expires_at), sqlc.arg(delivery_mode), sqlc.arg(respect_quiet_window),
  sqlc.arg(grant_ceiling),
   sqlc.arg(profile_id),
   sqlc.arg(id), sqlc.arg(scope), sqlc.arg(name), sqlc.arg(agent_name),
@@ -94,6 +96,7 @@ INSERT INTO automation_jobs (
 
 -- name: UpdateAutomationJob :execrows
 UPDATE automation_jobs SET
+ target_instance_scope=sqlc.arg(target_instance_scope), expires_at=sqlc.narg(expires_at), delivery_mode=sqlc.arg(delivery_mode), respect_quiet_window=sqlc.arg(respect_quiet_window),
  grant_ceiling = CASE WHEN CAST(sqlc.arg(operator) AS BOOLEAN) THEN sqlc.arg(grant_ceiling) WHEN grant_ceiling = 'unrestricted' AND sqlc.arg(grant_ceiling) = 'unrestricted' THEN 'unrestricted' ELSE '' END,
   scope = sqlc.arg(scope), name = sqlc.arg(name), agent_name = sqlc.arg(agent_name),
   workspace_id = sqlc.narg(workspace_id), prompt = sqlc.arg(prompt),
@@ -163,3 +166,15 @@ WHERE id = sqlc.arg(id) AND status = sqlc.arg(expected_status)
  AND COALESCE(task_id, '') = sqlc.arg(expected_task_id)
  AND COALESCE(task_run_id, '') = sqlc.arg(expected_task_run_id)
  AND COALESCE(loop_run_id, '') = sqlc.arg(expected_loop_run_id);
+
+-- name: ExpireDynamicJob :execrows
+UPDATE automation_jobs SET enabled = FALSE, updated_at = sqlc.arg(updated_at)
+WHERE id=sqlc.arg(id) AND source='dynamic' AND enabled=TRUE AND expires_at=sqlc.narg(expires_at);
+
+-- name: DisableExpiredJobCatalog :exec
+UPDATE automation_job_catalog_entries SET enabled=FALSE WHERE job_id=?;
+
+-- name: DeleteRemovedInstanceJobProjections :exec
+DELETE FROM automation_jobs WHERE target_kind='agent_instance'
+ AND id IN (SELECT value FROM json_each(sqlc.arg(ids)))
+ AND NOT EXISTS (SELECT 1 FROM resource_records r WHERE r.kind='automation.job' AND r.id=automation_jobs.id);

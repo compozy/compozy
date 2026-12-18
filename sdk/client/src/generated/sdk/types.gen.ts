@@ -2631,14 +2631,18 @@ export type CreateAppTokenRequest = {
 
 export type CreateJobRequest = {
   agent_name: string;
+  delivery_mode?: string;
   enabled?: boolean | null;
+  expires_at?: string | null;
   fire_limit?: FireLimitConfig | null;
   loop_target?: LoopTarget | null;
   name: string;
-  prompt: string;
+  prompt?: string;
+  respect_quiet_window?: boolean | null;
   retry?: RetryConfig | null;
   schedule: ScheduleSpec;
   scope: "global" | "workspace" | "user" | "@user";
+  target_instance_scope?: string;
   target_kind?: string;
   task?: JobTaskConfig | null;
   workspace_id?: string;
@@ -4427,9 +4431,11 @@ export type HeartbeatFrontmatterPayload = {
 };
 
 export type HeartbeatFrontmatterPreferencesPayload = {
+  active_days?: Array<string>;
   active_hours?: Array<HeartbeatTimeWindowPayload>;
   min_interval?: string;
   quiet_windows?: Array<HeartbeatTimeWindowPayload>;
+  timezone?: string;
 };
 
 export type HeartbeatHistoryResponse = {
@@ -4468,10 +4474,12 @@ export type HeartbeatPolicyPayload = {
 };
 
 export type HeartbeatPreferencesPayload = {
+  active_days?: Array<string>;
   active_hours?: Array<HeartbeatTimeWindowPayload>;
   context: HeartbeatContextProjectionPayload;
   min_interval: string;
   quiet_windows?: Array<HeartbeatTimeWindowPayload>;
+  timezone?: string;
 };
 
 export type HeartbeatPromptContributionPayload = {
@@ -4588,6 +4596,7 @@ export type HeartbeatStatusResponse = {
 };
 
 export type HeartbeatTimeWindowPayload = {
+  days?: Array<string>;
   end: string;
   start: string;
   timezone: string;
@@ -4979,9 +4988,12 @@ export type Inventory = {
 export type JobPayload = {
   agent_name: string;
   created_at: string;
+  delivery_mode?: string;
   enabled: boolean;
+  expires_at?: string | null;
   fire_limit: FireLimitConfig;
   id: string;
+  last_read_status?: JobReadStatus | null;
   last_run?: AutomationLastRunPayload | null;
   loop_target?: LoopTarget | null;
   name: string;
@@ -4991,15 +5003,26 @@ export type JobPayload = {
   profile_id: string;
   profile_name: string;
   prompt: string;
+  respect_quiet_window?: boolean | null;
   retry: RetryConfig;
   schedule?: ScheduleSpec | null;
   scheduler?: AutomationSchedulerStatePayload | null;
   scope: "global" | "workspace";
   source: "config" | "package" | "dynamic";
+  target_instance_scope?: string;
   target_kind: string;
   task?: JobTaskConfig | null;
   updated_at: string;
   workspace_id?: string;
+};
+
+export type JobReadStatus = {
+  checked_at: string;
+  error_code?: string;
+  occurrence_id: string;
+  read_status: string;
+  unsatisfied_reads: Array<string>;
+  verified_at?: string | null;
 };
 
 export type JobResponse = {
@@ -8938,6 +8961,7 @@ export type ScheduleSpec = {
   misfire_grace_seconds?: number;
   mode: "cron" | "every" | "at";
   time?: string;
+  timezone?: string;
 };
 
 export type SchedulerCountersPayload = {
@@ -14303,14 +14327,19 @@ export type UpdateExtensionsRequest = {
 };
 
 export type UpdateJobRequest = {
+  clear_expires_at?: boolean;
+  delivery_mode?: string | null;
   enabled?: boolean | null;
+  expires_at?: string | null;
   fire_limit?: FireLimitConfig | null;
   loop_input_command?: string | null;
   loop_target?: LoopTarget | null;
   name?: string | null;
   prompt?: string | null;
+  respect_quiet_window?: boolean | null;
   retry?: RetryConfig | null;
   schedule?: ScheduleSpec | null;
+  target_instance_scope?: string | null;
   task?: JobTaskConfig | null;
 };
 
@@ -21057,7 +21086,11 @@ export type ListAutomationJobsData = {
     /**
      * Filter by target kind; task matches jobs with a task target
      */
-    target?: "agent" | "loop" | "task";
+    target?: "agent" | "loop" | "task" | "agent_instance";
+    /**
+     * Filter by exact agent name
+     */
+    agent_name?: string;
     /**
      * Filter by enabled state
      */
@@ -21429,7 +21462,7 @@ export type TriggerAutomationJobErrors = {
    */
   404: ErrorPayload;
   /**
-   * Automation run conflict
+   * Automation run conflict or expired job (automation_job_expired)
    */
   409: ErrorPayload;
   /**

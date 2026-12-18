@@ -15,13 +15,14 @@ function appendStringList(lines: string[], key: string, values: readonly string[
 function appendHeartbeatWindows(
   lines: string[],
   key: string,
-  windows: readonly { timezone: string; start: string; end: string }[]
+  windows: readonly { timezone: string; start: string; end: string; days?: readonly string[] }[]
 ): void {
   if (windows.length === 0) return;
   lines.push(`  ${key}:`);
   for (const window of windows) {
     lines.push(`    - timezone: ${quoteYaml(window.timezone)}`);
     lines.push(`      start: ${quoteYaml(window.start)}`);
+    if (window.days) lines.push("      days: " + yamlValue(window.days));
     lines.push(`      end: ${quoteYaml(window.end)}`);
   }
 }
@@ -122,8 +123,16 @@ export function serializeAgentHeartbeatSource(
   const lines = ["---", `version: ${frontmatter.version}`, `enabled: ${frontmatter.enabled}`];
 
   if (frontmatter.summary) lines.push(`summary: ${quoteYaml(frontmatter.summary)}`);
-  if (preferences.min_interval || activeHours.length > 0 || quietWindows.length > 0) {
+  if (
+    preferences.active_days ||
+    preferences.timezone ||
+    preferences.min_interval ||
+    activeHours.length > 0 ||
+    quietWindows.length > 0
+  ) {
     lines.push("preferences:");
+    if (preferences.timezone) lines.push("  timezone: " + quoteYaml(preferences.timezone));
+    if (preferences.active_days) lines.push("  active_days: " + yamlValue(preferences.active_days));
     if (preferences.min_interval) {
       lines.push(`  min_interval: ${quoteYaml(preferences.min_interval)}`);
     }

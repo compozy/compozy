@@ -37,12 +37,16 @@ INSERT INTO heartbeat_authority_approvals(profile_id,definition_dir,sha256,appro
 ON CONFLICT(profile_id,definition_dir) DO UPDATE SET notified_sha256=excluded.notified_sha256 WHERE heartbeat_authority_approvals.notified_sha256<>excluded.notified_sha256;
 
 -- name: GetCheckInSessionBinding :one
-SELECT w.instance_id, w.occurrence_id
+SELECT w.instance_id, w.occurrence_id, CAST(CASE WHEN EXISTS (
+ SELECT 1 FROM agent_instance_events e WHERE e.instance_id=w.instance_id AND e.occurrence_id=w.occurrence_id
+ AND e.source_kind='job' AND e.consumed_at IS NULL) THEN 'scheduled_job' ELSE 'run' END AS TEXT) AS mode
 FROM sessions AS s
 JOIN agent_instance_wake_state AS w ON w.instance_id = s.instance_id
 WHERE s.id = sqlc.arg(session_id) AND w.triage_session_id = s.id AND w.occurrence_id <> ''
 UNION ALL
-SELECT w.instance_id, w.occurrence_id
+SELECT w.instance_id, w.occurrence_id, CAST(CASE WHEN EXISTS (
+ SELECT 1 FROM agent_instance_events e WHERE e.instance_id=w.instance_id AND e.occurrence_id=w.occurrence_id
+ AND e.source_kind='job' AND e.consumed_at IS NULL) THEN 'scheduled_job' ELSE 'run' END AS TEXT) AS mode
 FROM agent_instance_wake_state AS w
 WHERE w.triage_session_id = sqlc.arg(session_id) AND w.occurrence_id <> ''
 LIMIT 1;

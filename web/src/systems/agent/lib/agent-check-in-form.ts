@@ -41,6 +41,7 @@ const DEFAULT_STOP = 2;
 
 /** HEARTBEAT.md as the Heartbeat page shows it, with what the page must carry through a save. */
 export interface CheckInSettings {
+  activeDays?: readonly CheckInWeekday[];
   stop: number;
   hours: readonly [number, number];
   lunch: boolean;
@@ -59,6 +60,9 @@ export interface CheckInSettings {
     interval: { text: string | null; stop: number };
     /** The file lists `include`; otherwise every built-in stays implicit until one turns off. */
     listsIncludes: boolean;
+    dayTimezone?: string;
+    activeWindowDays?: CheckInWeekday[];
+    quietWindowDays?: CheckInWeekday[];
   };
 }
 
@@ -76,6 +80,7 @@ export function localTimezone() {
 export function blankCheckIns({ defaultStop, timezone }: CheckInDefaults): CheckInSettings {
   return {
     stop: defaultStop,
+    activeDays: CHECK_IN_WEEKDAYS,
     hours: ALL_DAY,
     lunch: false,
     looksAt: LOOK_AT_IDS,
@@ -131,7 +136,21 @@ function halfHour(text: FrontmatterValue | undefined) {
   return hour < 24 ? hour : null;
 }
 
+export const CHECK_IN_WEEKDAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"] as const;
+export type CheckInWeekday = (typeof CHECK_IN_WEEKDAYS)[number];
+
+function readDays(value: FrontmatterValue | undefined) {
+  if (value === undefined) return undefined;
+  if (!Array.isArray(value) || value.length === 0) return null;
+  const days = new Set(
+    (value as unknown[]).map(day => (typeof day === "string" ? day.trim().toLowerCase() : ""))
+  );
+  const normalized = CHECK_IN_WEEKDAYS.filter(day => days.has(day));
+  return normalized.length === days.size ? normalized : null;
+}
+
 interface Window {
+  days?: CheckInWeekday[];
   timezone: string;
   range: readonly [number, number];
 }
@@ -139,12 +158,15 @@ interface Window {
 function readWindow(value: FrontmatterValue): Window | null {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
   const window = value as FrontmatterMap;
+  if (!hasOnlyKeys(window, ["days", "start", "end", "timezone"])) return null;
+  const days = readDays(window.days);
+  if (days === null) return null;
   const start = halfHour(window.start);
   const end = halfHour(window.end);
   if (start === null || end === null || typeof window.timezone !== "string") return null;
-  // A window ending at midnight wraps on the server; any other wrap has no place on the slider.
+  // Keep the authored start day for a shift that crosses midnight.
   const close = end === 0 && start > 0 ? 24 : end;
-  return close > start ? { timezone: window.timezone, range: [start, close] } : null;
+  return close > start || days ? { timezone: window.timezone, days, range: [start, close] } : null;
 }
 
 /** One window at most, or `undefined` when the form can't draw what's there. */
@@ -195,8 +217,24 @@ function readSettings(
   const keys = ["version", "enabled", "summary", "preferences", "context", "check_ins", "actions"];
   if (!hasOnlyKeys(data, keys)) return null;
   const authority = readCheckInAuthority(data);
-  if (!hasOnlyKeys(preferences, ["min_interval", "active_hours", "quiet_windows"])) return null;
+  if (
+    !hasOnlyKeys(preferences, [
+      "min_interval",
+      "active_hours",
+      "quiet_windows",
+      "active_days",
+      "timezone",
+    ])
+  )
+    return null;
   if (!hasOnlyKeys(context, ["include", "sources"])) return null;
+  const activeDays = readDays(preferences.active_days);
+  const dayTimezone = preferences.timezone;
+  if (
+    activeDays === null ||
+    (dayTimezone !== undefined && (typeof dayTimezone !== "string" || !dayTimezone.trim()))
+  )
+    return null;
   const looksAt = readInclude(context);
   const sources = readCheckInSources(context.sources);
   const active = readWindows(preferences.active_hours);
@@ -211,14 +249,18 @@ function readSettings(
   if (stop < 0) return null;
   return {
     stop,
+    activeDays: activeDays ?? CHECK_IN_WEEKDAYS,
     hours: active?.range ?? ALL_DAY,
     lunch: quiet !== null,
     looksAt,
     sources,
     also: body,
-    timezone: active?.timezone ?? quiet?.timezone ?? defaults.timezone,
+    timezone: active?.timezone ?? quiet?.timezone ?? dayTimezone ?? defaults.timezone,
     authority,
     kept: {
+      dayTimezone,
+      activeWindowDays: active?.days,
+      quietWindowDays: quiet?.days,
       version: typeof data.version === "number" ? data.version : 1,
       enabled: data.enabled !== false,
       ...(typeof data.summary === "string" ? { summary: data.summary } : {}),
@@ -248,7 +290,9 @@ function clock(hour: number) {
 export function composeCheckInsFile(settings: CheckInSettings) {
   const { kept, hours, timezone } = settings;
   const allDay = hours[0] === ALL_DAY[0] && hours[1] === ALL_DAY[1];
-  const window = (range: readonly [number, number]) => ({
+  const days = settings.activeDays?.length === 7 ? undefined : settings.activeDays;
+  const window = (range: readonly [number, number], windowDays?: CheckInWeekday[]) => ({
+    days: windowDays,
     timezone,
     start: clock(range[0]),
     end: clock(range[1]),
@@ -264,8 +308,10 @@ export function composeCheckInsFile(settings: CheckInSettings) {
           settings.stop === kept.interval.stop
             ? (kept.interval.text ?? undefined)
             : `${HOW_OFTEN[settings.stop]!.minutes}m`,
-        active_hours: allDay ? [] : [window(hours)],
-        quiet_windows: settings.lunch ? [window(LUNCH)] : [],
+        active_days: days ? [...days] : undefined,
+        timezone: kept.dayTimezone ?? (days && allDay ? timezone : undefined),
+        active_hours: allDay ? [] : [window(hours, kept.activeWindowDays)],
+        quiet_windows: settings.lunch ? [window(LUNCH, kept.quietWindowDays)] : [],
       },
       context: {
         include:
@@ -300,6 +346,7 @@ export function countCheckInChanges(a: CheckInSettings, b: CheckInSettings) {
   return (
     [
       a.stop !== b.stop,
+      (a.activeDays ?? CHECK_IN_WEEKDAYS).join() !== (b.activeDays ?? CHECK_IN_WEEKDAYS).join(),
       a.hours.join() !== b.hours.join(),
       a.lunch !== b.lunch,
       a.looksAt.join() !== b.looksAt.join(),

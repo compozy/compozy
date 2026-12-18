@@ -25,6 +25,7 @@ import (
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/api/core"
 	apitest "github.com/compozy/compozy/internal/api/testutil"
+	automationpkg "github.com/compozy/compozy/internal/automation"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/heartbeat"
 	"github.com/compozy/compozy/internal/heartbeat/source"
@@ -103,6 +104,16 @@ func newHeartbeatSourceRuntime(
 			},
 			Turns: []acpmock.TurnFixture{
 				{
+					Name:  "scheduled-briefing",
+					Match: acpmock.TurnMatch{RawUserTextContains: `Return a JSON object with "summary"`},
+					Steps: []acpmock.Step{
+						{
+							Kind: acpmock.StepKindAssistant,
+							Text: `{"summary":{"title":"Calendar","body":"No meetings overlap today."}}`,
+						},
+					},
+				},
+				{
 					Name:  "source-check",
 					Match: acpmock.TurnMatch{RawUserTextContains: "Perform a proactive check."},
 					Steps: []acpmock.Step{
@@ -120,7 +131,7 @@ func newHeartbeatSourceRuntime(
 		Steps: []acpmock.Step{{Kind: acpmock.StepKindAssistant, Text: "Reviewed the child final report."}},
 	})
 	if blocked {
-		fixture.Agents[0].Turns[0].Steps = []acpmock.Step{
+		fixture.Agents[0].Turns[1].Steps = []acpmock.Step{
 			{
 				Kind:          acpmock.StepKindDriverControl,
 				DriverControl: &acpmock.DriverControlStep{Action: acpmock.DriverControlBlockUntilCancel},
@@ -1938,7 +1949,7 @@ func TestCheckInToolAuthorityIntegration(t *testing.T) {
 		}
 	})
 
-	for _, mode := range []string{"approved", "narrowed", "no-main", "semantic-error", "override-unapproved", "override-invalid", "override-malformed"} {
+	for _, mode := range []string{"approved", "scheduled", "narrowed", "no-main", "semantic-error", "override-unapproved", "override-invalid", "override-malformed"} {
 		t.Run("Should enforce current main authority and project MCP audit for "+mode+" [IT-006]", func(t *testing.T) {
 			permission := compozyconfig.PermissionModeApproveAll
 			if mode == "narrowed" {
@@ -2229,6 +2240,10 @@ func TestCheckInToolAuthorityIntegration(t *testing.T) {
 					StopTimeout:  time.Second,
 				},
 				call: func(ctx context.Context, target *heartbeat.CheckTarget, id string) error {
+					if mode == "scheduled" &&
+						(target.Scheduled == nil || target.Instance.GrantCeiling != "" || target.Scope.Unrestricted) {
+						return errors.New("scheduled check exceeded the author grant")
+					}
 					scope := tools.Scope{
 						SessionID:   id,
 						ProfileID:   target.Instance.ProfileID,
@@ -2280,6 +2295,13 @@ func TestCheckInToolAuthorityIntegration(t *testing.T) {
 				t,
 				source.Result{Items: []source.Item{{Key: "1", Title: "Tool fixture"}}, State: []byte(`{"cursor":1}`)},
 			)
+			if mode == "scheduled" {
+				if _, err := h.db.DB().
+					ExecContext(t.Context(), "UPDATE agent_instances SET grant_ceiling='unrestricted' WHERE id=?", h.instance.ID); err != nil {
+					t.Fatal(err)
+				}
+				h.dispatchScheduledBriefing(t)
+			}
 			h.tick(t, 1)
 			checksRows, err := h.db.Instances().ListCheckIns(t.Context(), h.instance.ID, "", 10)
 			if err != nil || len(checksRows) != 1 || len(checksRows[0].ToolCalls) != 3 {
@@ -2303,7 +2325,8 @@ func TestCheckInToolAuthorityIntegration(t *testing.T) {
 			if mode == "semantic-error" && (calls[2].Outcome != "error" || calls[2].Effect != "maybe") {
 				t.Fatalf("semantic MCP failure=%+v", calls[2])
 			}
-			if mode == "override-unapproved" && calls[2].DenyReason != "check_in_write_not_allowed" {
+			if (mode == "override-unapproved" || mode == "scheduled") &&
+				calls[2].DenyReason != "check_in_write_not_allowed" {
 				t.Fatalf("unapproved override widened writes: %+v", calls[2])
 			}
 
@@ -2317,7 +2340,7 @@ func TestCheckInToolAuthorityIntegration(t *testing.T) {
 			if calls[1].Decision != "denied" || calls[1].Access != "write" || calls[1].Effect != "none" {
 				t.Fatalf("unannotated=%+v", calls[1])
 			}
-			if mode != "approved" && mode != "semantic-error" && mode != "override-unapproved" &&
+			if mode != "approved" && mode != "scheduled" && mode != "semantic-error" && mode != "override-unapproved" &&
 				(calls[2].Decision != "denied" || calls[2].DenyReason != map[bool]string{true: "check_in_no_main_session", false: "check_in_write_needs_approval"}[mode == "no-main"]) {
 				t.Fatalf("denied write=%+v", calls[2])
 			}
@@ -2594,4 +2617,109 @@ func TestProposalSnoozeRecovery(t *testing.T) {
 			}
 		}
 	})
+}
+
+func (h *heartbeatSourceRuntime) dispatchScheduledBriefing(t *testing.T) automationpkg.Job {
+	t.Helper()
+	ctx := t.Context()
+	h.clock.Store(time.Date(2030, 1, 6, 12, 0, 0, 0, time.UTC).UnixNano())
+	job, err := h.db.CreateJob(ctx, automationpkg.Job{
+		ProfileID:   h.instance.ProfileID,
+		Scope:       automationpkg.AutomationScopeWorkspace,
+		WorkspaceID: h.instance.WorkspaceID,
+		Name:        "sunday-calendar",
+		TargetKind:  automationpkg.TargetKindAgentInstance,
+		AgentName:   h.instance.AgentName,
+		Prompt:      "Report calendar conflicts.",
+		Schedule: &automationpkg.ScheduleSpec{
+			Mode:     automationpkg.ScheduleModeCron,
+			Expr:     "0 7 * * 0",
+			Timezone: "America/New_York",
+		},
+		ExpiresAt:          new(h.now().Add(time.Hour)),
+		DeliveryMode:       "report_always",
+		RespectQuietWindow: new(false),
+		Enabled:            true,
+		Retry:              automationpkg.DefaultRetryConfig(),
+		FireLimit:          automationpkg.DefaultFireLimitConfig(),
+		Source:             automationpkg.JobSourceDynamic,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dispatcher, err := automationpkg.NewDispatcher(
+		h.manager,
+		h.db,
+		automationpkg.WithDispatcherNow(h.now),
+		automationpkg.WithDispatcherInstanceEvents(h.db.InstanceEvents(time.Minute)),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	run, err := dispatcher.Dispatch(
+		ctx,
+		automationpkg.DispatchRequest{Job: &job, Kind: automationpkg.DispatchKindSchedule, ScheduledAt: new(h.now())},
+	)
+	if err != nil || run.Status != automationpkg.RunCompleted || run.SessionID != "" {
+		t.Fatalf("dispatch: %+v %v", run, err)
+	}
+	return job
+}
+
+func TestScheduledInstanceBriefingIntegration(t *testing.T) {
+	t.Run(
+		"Should run an isolated Sunday briefing despite an unchanged digest and inactive weekday",
+		func(t *testing.T) {
+			h := newHeartbeatSourceRuntime(t, true, false)
+			ctx := t.Context()
+			path := filepath.Join(h.dir, "HEARTBEAT.md")
+			body, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			body = bytes.Replace(
+				body,
+				[]byte("preferences:"),
+				[]byte("preferences:\n  timezone: UTC\n  active_days: [mon]"),
+				1,
+			)
+			if err := os.WriteFile(path, body, 0600); err != nil {
+				t.Fatal(err)
+			}
+			job := h.dispatchScheduledBriefing(t)
+			preview, err := h.checks.Check(ctx, h.instance.ID, true)
+			if err != nil || preview.Gate != "would_run" || preview.Digest == nil ||
+				len(preview.Digest.EventIDs) != 1 ||
+				len(preview.Digest.Items) != 1 {
+				t.Fatalf("preview: %+v %v", preview, err)
+			}
+			if _, err := h.db.DB().
+				ExecContext(ctx, "UPDATE agent_instance_wake_state SET last_digest=?, last_digest_at=? WHERE instance_id=?", preview.Digest.Fingerprint, store.FormatTimestamp(h.now().Add(-time.Minute)), h.instance.ID); err != nil {
+				t.Fatal(err)
+			}
+			h.tick(t, 1)
+			if got := h.inputs(t); len(got) != 0 {
+				t.Fatalf("ambient source requests: %+v", got)
+			}
+			reports, err := h.db.InstanceReports().
+				ListReports(ctx, agentinstance.ReportQuery{InstanceID: h.instance.ID, Limit: 10})
+			if err != nil || len(reports) != 1 || reports[0].Kind != "activity" ||
+				!bytes.Contains(reports[0].Payload, []byte("scheduled_briefing")) ||
+				!bytes.Contains(reports[0].Payload, []byte("No meetings overlap today.")) {
+				t.Fatalf("reports: %+v %v", reports, err)
+			}
+			jobs := []automationpkg.Job{job}
+			if err := h.db.HydrateJobReadStatuses(
+				ctx,
+				jobs,
+			); err != nil || jobs[0].LastReadStatus == nil || jobs[0].LastReadStatus.ReadStatus != "briefing" ||
+				jobs[0].LastReadStatus.VerifiedAt == nil {
+				t.Fatalf("status: %+v %v", jobs[0].LastReadStatus, err)
+			}
+			after, err := h.checks.Check(ctx, h.instance.ID, true)
+			if err != nil || after.Gate != "outside_active_days" {
+				t.Fatalf("ambient gate: %+v %v", after, err)
+			}
+		},
+	)
 }
