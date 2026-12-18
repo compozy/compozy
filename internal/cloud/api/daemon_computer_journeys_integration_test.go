@@ -159,6 +159,7 @@ func TestDaemonComputerLiveResourcePlacement(t *testing.T) {
 	// the winning computer in the workspace that owns the project there.
 	t.Run("Should place a session using live resources and the matching repository", func(t *testing.T) {
 		t.Parallel()
+		reserveDaemonLab(t)
 		// This subtest owns both the project directories and the daemons that watch them.
 		// Register the directory cleanup before either daemon starts.
 		root := t.TempDir()
