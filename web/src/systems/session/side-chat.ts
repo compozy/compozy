@@ -58,6 +58,8 @@ export {
   type SessionFocusTarget,
 } from "./lib/session-focus-target";
 export {
+  requestSessionNewSideChat,
   requestSessionSideToggle,
+  subscribeSessionNewSideChat,
   subscribeSessionSideToggle,
 } from "./lib/session-side-toggle-request";

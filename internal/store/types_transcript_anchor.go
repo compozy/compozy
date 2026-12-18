@@ -12,9 +12,7 @@ var (
 	ErrTranscriptAnchorInvalid = errors.New("store: transcript anchor is not a complete user message")
 )
 
-// TranscriptUserAnchor is a durable user message resolved to its turn. The lookup sits
-// below rewind's destructive-eligibility rules: an archived prefix before the anchor
-// does not invalidate it.
+// TranscriptUserAnchor identifies an active user message across archived gaps.
 type TranscriptUserAnchor struct {
 	MessageID     string
 	TurnID        string

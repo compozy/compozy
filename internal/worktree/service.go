@@ -37,7 +37,13 @@ type BoundSessionGuard interface {
 	HasUnarchivedSession(context.Context, string, string) (bool, error)
 }
 
+// CheckoutReservations excludes file restoration during worktree mutations.
+type CheckoutReservations interface {
+	EnterShared(context.Context, string) (func(), error)
+}
+
 type Service struct {
+	checkouts           CheckoutReservations
 	pullRequests        *PullRequestService
 	store               Store
 	runner              GitRunner
@@ -95,6 +101,17 @@ func NewService(store Store, runner GitRunner, opts ...Option) *Service {
 
 func WithWorkspaceResolver(resolver WorkspaceResolver) Option {
 	return func(s *Service) { s.resolver = resolver }
+}
+
+func WithCheckoutReservations(registry CheckoutReservations) Option {
+	return func(s *Service) { s.checkouts = registry }
+}
+
+func (s *Service) enterCheckout(ctx context.Context, path string) (func(), error) {
+	if s.checkouts == nil {
+		return func() {}, nil
+	}
+	return s.checkouts.EnterShared(ctx, path)
 }
 
 func WithSessionGuard(guard SessionGuard) Option {

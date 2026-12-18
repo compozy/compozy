@@ -89,7 +89,9 @@ func (d *Daemon) signInToolAdmission(scope tools.Scope, id tools.ToolID) error {
 }
 
 func (s *bootState) admitBootWork(ctx context.Context, work func(context.Context) error) error {
-	if s.runtimeWorkers.account.AdmitNewWork() != nil {
+	// The deferred queue runs after the serial boot steps. Once work enters it,
+	// later steps must not overtake that work if sign-in completes during boot.
+	if len(s.signInDeferred) != 0 || s.runtimeWorkers.account.AdmitNewWork() != nil {
 		s.signInDeferred = append(s.signInDeferred, work)
 		return nil
 	}

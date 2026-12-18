@@ -19,6 +19,7 @@ import type { useSessionCatalog } from "./use-session-catalog";
 import type { SessionListLayout } from "./use-session-folders";
 import type { SessionLabelSourcesModel } from "./use-session-label-sources";
 import type { SessionListTotals } from "./use-session-list-groups";
+import type { SessionListNeedsYouRead } from "./use-session-list-needs-you-read";
 import type { SessionListPartitions } from "./use-session-list-partitions";
 import type { SessionListPinnedRead } from "./use-session-list-pinned-read";
 import type { SessionFoldAll, SessionFoldSet } from "./use-session-sidebar-state";
@@ -130,6 +131,8 @@ export interface SessionListViewModel {
   totals?: SessionListTotals;
   /** The Pinned section's read, above every group and folder; absent off the active shelf. */
   pinned?: SessionListPinnedRead;
+  /** The paginated `board_column=needs_you` read for the top `Needs you` tab (`US-003`). */
+  needsYou?: SessionListNeedsYouRead;
   /** Per-window label filter/sort/group state (`_spec.md` §Web state). */
   labelView?: SessionLabelViewState;
   setLabelView?: (next: SessionLabelViewState) => void;

@@ -65,6 +65,9 @@ type LaunchConfig struct {
 	// DisableTransport leaves stdout unread so callers like ACP can attach their own protocol layer.
 	DisableTransport bool
 
+	// TrackInbound registers a request before asynchronous dispatch. It must not block on I/O.
+	TrackInbound InboundTracker
+
 	// MaxMessageBytes bounds a single encoded JSON-RPC frame when transport is enabled.
 	MaxMessageBytes int
 
@@ -208,6 +211,7 @@ func Launch(ctx context.Context, cfg LaunchConfig) (*Process, error) {
 
 	if !cfg.DisableTransport {
 		process.transport = newTransport(process, runtime.maxMessageBytes)
+		process.transport.trackInbound = cfg.TrackInbound
 		process.transport.start()
 	}
 

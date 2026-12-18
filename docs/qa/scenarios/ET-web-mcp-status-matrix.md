@@ -140,3 +140,15 @@ See the [off-switch walk](../reports/2026-11-18-mcp-server-off-switch.md).
 ### Narrow Settings window on a wide desktop
 
 At 320px, 480px and 960px of window width, compare loading and loaded lists. Distinguish two identically named servers by owner, inspect a long status reason and select the intended row. Read its source and endpoint, reach Edit and the available recovery action by keyboard, then open a runtime group with a long config path. The mode switch, error and disclosure remain independently operable. Repeat with reduced motion and right-to-left reading order.
+
+### Recovery advice after a check
+
+1. Open the issue panel for a failed local command. Verify that it suggests checking the command.
+2. Retry with a valid credential and an invalid tool schema. The panel suggests checking the schema.
+3. Return an oversized tool list or a connection failure. The panel must omit key advice in both cases.
+4. Reject a static key and check again. Verify that the panel now suggests checking the key.
+5. Exceed the response limit on a reused connection. Make the replacement time out. Verify that the panel shows a timeout.
+6. Return five HTTP connection failures with a misleading sign-in message. Check the panel again while the daemon suppresses probes.
+7. Restart the daemon. Verify that both cached reads and suppressed probes retain network advice without a key prompt.
+8. Restore the endpoint and select **Check again**. Verify that the warning disappears.
+9. Mark a stdio command unavailable. Let an explicit retry expire. Check that both status reads still identify the command.

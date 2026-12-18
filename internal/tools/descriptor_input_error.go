@@ -13,6 +13,9 @@ func descriptorInputError(descriptor Descriptor, input json.RawMessage, err erro
 	if err == nil {
 		return nil
 	}
+	if proposalOperatorCode(descriptor.ID) != "" {
+		return proposalSchemaError(descriptor.ID, input, err)
+	}
 	if kindErr := agentCreateKindInputError(descriptor.ID, input); kindErr != nil {
 		return kindErr
 	}
@@ -58,6 +61,29 @@ func descriptorInputError(descriptor Descriptor, input json.RawMessage, err erro
 		}
 	}
 	return &cloned
+}
+
+// Schema validation runs before the shared proposal handler. Keep its field errors on the same wire contract.
+func proposalSchemaError(id ToolID, input json.RawMessage, fallback error) error {
+	var fields map[string]json.RawMessage
+	if err := jsonv2.Unmarshal(input, &fields); err != nil || fields == nil {
+		return fallback
+	}
+	var proposal *int
+	var until *string
+	var code ErrorCode
+	switch {
+	case jsonv2.Unmarshal(fields["proposal"], &proposal) != nil || proposal == nil:
+		code = "proposal_out_of_range"
+	case id == ToolIDAgentInstanceProposalSnooze && (jsonv2.Unmarshal(fields["until"], &until) != nil || until == nil):
+		code = "invalid_snooze_time"
+	default:
+		return fallback
+	}
+	failure := NewToolError(code, id, string(code), ErrToolInvalidInput, ReasonSchemaInvalid)
+	failure.HTTPStatus = 422
+	failure.PublicMessage = failure.Message
+	return failure
 }
 
 func agentCreateKindInputError(id ToolID, input json.RawMessage) error {

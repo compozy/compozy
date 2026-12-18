@@ -16,6 +16,13 @@ last_report: docs/qa/reports/2026-10-02-untested.md
 overlaps: ET-window-manager-public-parity; ET-window-manager-multi-client; ET-web-window-routing-lifecycle; ET-web-menubar-menu-set
 ---
 
+qa-impact: 2026-12-18 ([#1790](https://github.com/compozy/compozy/issues/1790), desktop performance census).
+On a browser with Web Locks, preload the desktop route without navigation. Verify that the browser requests no client lock.
+Navigate to the desktop. Verify that one lock request starts while workspace data loads.
+Delay the lock grant. The route can load, but the shell must wait for the grant before it registers the client.
+Reload the tab and verify that it retains its client ID. Open a copy and verify that it gets a different ID.
+Without Web Locks, verify that reload still uses the one-time handoff. Keep the eleven-tab restore limit below 500 ms.
+
 qa-impact: 2026-11-16 CI flakiness decisions relocate E2E-023 to the nightly performance
 census. Five independent, unretried eleven-tab runs retain every envelope; both the
 switch and peer median must be <=50 ms. The lane runs nightly or on explicit
@@ -28,6 +35,15 @@ this is not evidence of a production root cause or per-frame headroom. The ordin
 merge/release browser lanes exclude `@perf`; nightly and explicit `ci:full` PRs
 exercise the dedicated census. Validation receipts belong to the delivery PR; no local E2E
 walk is claimed under the overloaded-host restriction.
+
+### Initial desktop restoration (#1790)
+
+1. Reload a desktop with eleven tabs. Check all tab IDs and the active window.
+2. Run E2E-023 five times without retries. Each restore must take less than 500 ms after the snapshot response.
+3. Check the switch and peer medians. Each must stay at or below 50 ms.
+4. Delay the layout settings response. The shell waits up to 200 ms before it mounts controls without the layout.
+5. Release the response. Check the same desktop element and restored tabs. Repeat in both themes at 320 and 1,680 pixels.
+6. Verify that setup can display the desktop immediately. Switch projects and check that open editors retain unsaved changes.
 
 qa-impact: 2026-11-21 (#1790). On cold reload of the eleven-tab desktop, the
 registered client's layout configuration read starts as soon as registration

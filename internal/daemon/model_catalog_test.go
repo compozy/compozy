@@ -1707,6 +1707,42 @@ func TestDaemonModelCatalogWiring(t *testing.T) {
 		}
 	})
 
+	t.Run(
+		"Should serve fixture reads without automatic provider discovery and allow explicit refresh",
+		func(t *testing.T) {
+			t.Parallel()
+			service := newCatalogReadRefreshService()
+			ctx := testutil.Context(t)
+			runtime, err := newModelCatalogRuntime(ctx, service, discardLogger(), time.Now, 5*time.Second)
+			if err != nil {
+				t.Fatal(err)
+			}
+			source := catalogDynamicSource{id: "extension/acme"}
+			runtime.dynamicSources = map[string]modelcatalog.Source{source.ID(): source}
+			runtime.disableBackgroundRefresh = true
+			for _, force := range []bool{false, true} {
+				models, err := runtime.ListModels(ctx, modelcatalog.ListOptions{Refresh: force})
+				if err != nil || !containsCatalogModel(models, "codex", "persisted-model") {
+					t.Fatalf("list with refresh=%t: models=%v err=%v", force, models, err)
+				}
+				testutil.Eventually(t, "catalog sweep ends", time.Second, func() bool {
+					runtime.backgroundRefreshMu.Lock()
+					defer runtime.backgroundRefreshMu.Unlock()
+					return !runtime.backgroundRefreshRunning
+				})
+			}
+			if err := runtime.Shutdown(ctx); err != nil {
+				t.Fatal(err)
+			}
+			if count := len(service.refreshes); count != 1 {
+				t.Fatalf("got %d refreshes, want only the explicit refresh", count)
+			}
+			if refresh := <-service.refreshes; !refresh.Force {
+				t.Fatal("expected a forced refresh")
+			}
+		},
+	)
+
 	t.Run("Should coalesce catalog reads while a background refresh is active", func(t *testing.T) {
 		t.Parallel()
 

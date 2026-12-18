@@ -51,6 +51,13 @@ func (m *Manager) prepareWorktreeBindingDestination(
 	if err != nil {
 		return "", "", nil, err
 	}
+	for _, path := range []string{deriveSourceCWD(meta), cwd} {
+		release, err := m.enterCheckout(ctx, path)
+		if err != nil {
+			return "", "", nil, err
+		}
+		releases = append(releases, release)
+	}
 	releaseFence, err := m.reserveWorktreeBindingCheckouts(meta.WorkspaceID, meta.WorktreeIDValue(), worktreeID)
 	if err != nil {
 		return "", "", nil, err

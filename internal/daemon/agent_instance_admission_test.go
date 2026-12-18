@@ -248,6 +248,52 @@ func (s nativeInstanceTargetStore) List(
 }
 
 func TestNativeInstanceAuthority(t *testing.T) {
+	t.Run("Should restore the archived User instance by name and report a live replacement", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		repo := openDaemonTestGlobalDB(t).Instances()
+		input := agentinstance.Instance{ProfileID: store.DefaultProfileID, AgentName: "coder",
+			CreatedByKind: "human", PermissionCeiling: "{}"}
+		first, _, err := repo.AdmitCreate(ctx, input, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := repo.Archive(ctx, first.ID); err != nil {
+			t.Fatal(err)
+		}
+		admission := &instanceAdmission{definitions: &instanceAdmissionInputs{
+			definition: instanceDefinition{Kind: compozyconfig.AgentKindAlwaysOn},
+		}}
+		service, err := agentinstance.NewService(agentinstance.WithStore(repo), agentinstance.WithAdmission(admission),
+			agentinstance.WithActiveLimit(1), agentinstance.WithMainSessions(instanceMainSessions{}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		native := &daemonNativeTools{deps: &daemonNativeToolsDeps{
+			AgentInstances: func() *core.AgentInstanceAPI { return &core.AgentInstanceAPI{Store: repo, Service: service} },
+		}}
+		scope := toolspkg.Scope{Operator: true, ProfileID: store.DefaultProfileID}
+		request := toolspkg.CallRequest{ToolID: toolspkg.ToolIDAgentInstanceUnarchive,
+			Input: []byte(`{"agent":"coder","workspace":"@user"}`)}
+		for range 2 {
+			result, err := native.agentInstanceCall(ctx, scope, request)
+			if err != nil || !bytes.Contains(result.Structured, []byte(first.ID)) {
+				t.Fatalf("unarchive = %s, %v", result.Structured, err)
+			}
+		}
+		if _, err := repo.Archive(ctx, first.ID); err != nil {
+			t.Fatal(err)
+		}
+		if _, created, err := repo.AdmitCreate(ctx, input, 1); err != nil || !created {
+			t.Fatalf("replacement: created=%v, %v", created, err)
+		}
+		_, err = native.agentInstanceCall(ctx, scope, request)
+		if conflict, ok := errors.AsType[*toolspkg.ToolError](err); !ok ||
+			conflict.Code != "agent_instance_conflict" || conflict.HTTPStatus != 409 {
+			t.Fatalf("restore conflict = %v", err)
+		}
+	})
+
 	for _, tc := range []struct {
 		id    toolspkg.ToolID
 		input string
@@ -295,7 +341,7 @@ func TestNativeInstanceAuthority(t *testing.T) {
 			}
 		})
 	}
-	for _, id := range []toolspkg.ToolID{toolspkg.ToolIDAgentInstanceArchive, toolspkg.ToolIDAgentInstanceCheck} {
+	for _, id := range []toolspkg.ToolID{toolspkg.ToolIDAgentInstanceUnarchive, toolspkg.ToolIDAgentInstanceArchive, toolspkg.ToolIDAgentInstanceCheck} {
 		t.Run(
 			"Should admit approve-all without a receipt and still enforce ownership for "+id.String(),
 			func(t *testing.T) {
@@ -330,7 +376,7 @@ func TestNativeInstanceAuthority(t *testing.T) {
 		)
 	}
 
-	for _, id := range []toolspkg.ToolID{toolspkg.ToolIDAgentInstanceCreate, toolspkg.ToolIDAgentInstanceArchive} {
+	for _, id := range []toolspkg.ToolID{toolspkg.ToolIDAgentInstanceCreate, toolspkg.ToolIDAgentInstanceUnarchive, toolspkg.ToolIDAgentInstanceArchive} {
 		t.Run("Should require approval for "+id.String(), func(t *testing.T) {
 			t.Parallel()
 			native := &daemonNativeTools{
@@ -348,7 +394,7 @@ func TestNativeInstanceAuthority(t *testing.T) {
 			}
 		})
 	}
-	for _, id := range []toolspkg.ToolID{toolspkg.ToolIDAgentInstancePause, toolspkg.ToolIDAgentInstanceResume, toolspkg.ToolIDAgentInstanceArchive, toolspkg.ToolIDAgentInstanceEnsureMain, toolspkg.ToolIDAgentInstanceClearMain, toolspkg.ToolIDAgentInstanceReports, toolspkg.ToolIDAgentInstanceGet, toolspkg.ToolIDAgentInstanceAway, toolspkg.ToolIDAgentInstanceSeen, toolspkg.ToolIDAgentInstanceCheckIns} {
+	for _, id := range []toolspkg.ToolID{toolspkg.ToolIDAgentInstancePause, toolspkg.ToolIDAgentInstanceResume, toolspkg.ToolIDAgentInstanceUnarchive, toolspkg.ToolIDAgentInstanceArchive, toolspkg.ToolIDAgentInstanceEnsureMain, toolspkg.ToolIDAgentInstanceClearMain, toolspkg.ToolIDAgentInstanceReports, toolspkg.ToolIDAgentInstanceGet, toolspkg.ToolIDAgentInstanceAway, toolspkg.ToolIDAgentInstanceSeen, toolspkg.ToolIDAgentInstanceCheckIns} {
 		t.Run("Should deny another instance through "+id.String(), func(t *testing.T) {
 			t.Parallel()
 			api := &core.AgentInstanceAPI{
@@ -542,7 +588,7 @@ func TestNativeInstanceAggregateQuery(t *testing.T) {
 }
 
 func TestNativeInstanceWorkspaceAuthority(t *testing.T) {
-	for _, id := range []toolspkg.ToolID{toolspkg.ToolIDAgentInstancePause, toolspkg.ToolIDAgentInstanceResume, toolspkg.ToolIDAgentInstanceArchive, toolspkg.ToolIDAgentInstanceEnsureMain, toolspkg.ToolIDAgentInstanceReports, toolspkg.ToolIDAgentInstanceGet, toolspkg.ToolIDAgentInstanceCheckIns} {
+	for _, id := range []toolspkg.ToolID{toolspkg.ToolIDAgentInstancePause, toolspkg.ToolIDAgentInstanceResume, toolspkg.ToolIDAgentInstanceUnarchive, toolspkg.ToolIDAgentInstanceArchive, toolspkg.ToolIDAgentInstanceEnsureMain, toolspkg.ToolIDAgentInstanceReports, toolspkg.ToolIDAgentInstanceGet, toolspkg.ToolIDAgentInstanceCheckIns} {
 		t.Run("Should deny an unreachable owned instance through "+id.String(), func(t *testing.T) {
 			t.Parallel()
 			// This suite owns the workspace boundary. Use an agent-resumable
@@ -562,14 +608,24 @@ func TestNativeInstanceWorkspaceAuthority(t *testing.T) {
 			policy := &recordingNativeWorkspaceAccessPolicy{decision: workspaceaccess.Decision{Allowed: false}}
 			native := &daemonNativeTools{
 				deps: &daemonNativeToolsDeps{
-					AgentInstances:  func() *core.AgentInstanceAPI { return api },
-					WorkspaceAccess: policy,
+					AgentInstances:    func() *core.AgentInstanceAPI { return api },
+					WorkspaceAccess:   policy,
+					WorkspaceResolver: nativeTestWorkspaceService(t),
 				},
 			}
 			_, err := native.agentInstanceCall(
 				t.Context(),
-				toolspkg.Scope{SessionID: "caller", AgentName: "coder", ProfileID: "profile"},
-				toolspkg.CallRequest{ToolID: id, Input: []byte(`{"id":"own"}`), ApprovalGranted: true},
+				toolspkg.Scope{
+					SessionID:   "caller",
+					AgentName:   "coder",
+					ProfileID:   "profile",
+					WorkspaceID: "caller-workspace",
+				},
+				toolspkg.CallRequest{
+					ToolID:          id,
+					Input:           []byte(`{"id":"own","workspace":"target"}`),
+					ApprovalGranted: true,
+				},
 			)
 			if !errors.Is(err, agentinstance.ErrWorkspaceAccessDenied) {
 				t.Fatalf("workspace authority: %v", err)
@@ -767,6 +823,7 @@ type rotationFlowFixture struct {
 	agentinstance.ReportStore
 	startErr, publishErr, stopErr error
 	published                     bool
+	metadata                      []string
 	stopped                       []string
 	reports                       []agentinstance.ReportInput
 }
@@ -783,6 +840,11 @@ func (f *rotationFlowFixture) PublishRotation(context.Context, agentinstance.Rot
 }
 func (f *rotationFlowFixture) PublishInstanceRotation(_ context.Context, _ string, publish func() error) error {
 	return publish()
+}
+func (f *rotationFlowFixture) PublishRotationMetadata(_, _, oldID, nextID string) {
+	if f.published && len(f.stopped) == 0 {
+		f.metadata = append(f.metadata, oldID, nextID)
+	}
 }
 func (f *rotationFlowFixture) RetireSession(_ string, publish func() error) error { return publish() }
 func (f *rotationFlowFixture) Stop(_ context.Context, id string) error {
@@ -859,6 +921,10 @@ func TestInstanceRotationFlow(t *testing.T) {
 				t.Fatalf("rotation error = %v", err)
 			}
 			wantPublished := !tc.start && !tc.publish
+			if (wantPublished && !slices.Equal(f.metadata, []string{"main", "candidate"})) ||
+				(!wantPublished && len(f.metadata) != 0) {
+				t.Fatalf("metadata invalidations = %v, published=%v", f.metadata, wantPublished)
+			}
 			if wantPublished {
 				if len(changes) != 1 || changes[0].ID != "instance" || changes[0].MainSessionID != "candidate" {
 					t.Fatalf("catalog changes = %#v", changes)
@@ -1808,4 +1874,126 @@ func TestInstancePermissionIntent(t *testing.T) {
 			}
 		})
 	}
+}
+
+// Native proposal calls must preserve the operator boundary and the shared queue transaction.
+func TestNativeInstanceProposalMutations(t *testing.T) {
+	t.Parallel()
+	t.Run("Should reject agents and foreign targets and commit one operator pick", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db := openDaemonTestGlobalDB(t)
+		if err := db.RegisterSession(
+			ctx,
+			&store.SessionInfo{
+				ID:            "proposal-main",
+				ProfileID:     store.DefaultProfileID,
+				AgentName:     "coder",
+				Provider:      "codex",
+				State:         "active",
+				RuntimeStatus: store.SessionRuntimeUnbound,
+			},
+		); err != nil {
+			t.Fatal(err)
+		}
+		instance, err := db.Instances().
+			Adopt(ctx, agentinstance.Instance{AgentName: "coder", ProfileID: store.DefaultProfileID, PermissionCeiling: "{}", CreatedByKind: "human"}, "proposal-main", 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		report, err := db.InstanceReports().
+			AppendReport(ctx, instance.ID, agentinstance.ReportInput{SourceKey: "occ:native", Kind: "proposal", Payload: []byte(`{"proposals":[{"title":"Review","body":"Review change"},{"title":"Test","body":"Check tests"}]}`)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var picks []agentinstance.Pick
+		api := &core.AgentInstanceAPI{
+			Store:    db.Instances(),
+			Reports:  db.InstanceReports(),
+			QueueCap: 10,
+			AfterPicks: func(_ context.Context, _ string, rows []agentinstance.Pick) error {
+				picks = append(picks, rows...)
+				return nil
+			},
+		}
+		registry := newDaemonNativeRegistry(
+			t,
+			&daemonNativeToolsDeps{AgentInstances: func() *core.AgentInstanceAPI { return api }},
+			nativeApproveAllPolicyInputs(),
+		)
+		operator := toolspkg.Scope{ProfileID: instance.ProfileID, Operator: true}
+		invoke := func(scope toolspkg.Scope, id toolspkg.ToolID, index int, status int, want string) {
+			t.Helper()
+			input := map[string]any{"id": instance.ID, "report_id": report.ID, "proposal": index}
+			if id == toolspkg.ToolIDAgentInstanceProposalSnooze {
+				input["until"] = time.Now().Add(time.Hour).UTC().Format(time.RFC3339)
+			}
+			raw, err := json.Marshal(input)
+			if err != nil {
+				t.Fatal(err)
+			}
+			res, err := registry.Call(ctx, scope, toolspkg.CallRequest{ToolID: id, Input: raw})
+			if status == 200 {
+				if err != nil || !strings.Contains(string(res.Structured), want) {
+					t.Fatalf("%s: %s %v", id, res.Structured, err)
+				}
+				return
+			}
+			failure, ok := errors.AsType[*toolspkg.ToolError](err)
+			if !ok || failure.HTTPStatus != status || string(failure.Code) != want {
+				t.Fatalf("%s: got %+v, want %d %s", id, failure, status, want)
+			}
+		}
+		for _, id := range []toolspkg.ToolID{toolspkg.ToolIDAgentInstanceProposalPick, toolspkg.ToolIDAgentInstanceProposalDismiss, toolspkg.ToolIDAgentInstanceProposalSnooze, toolspkg.ToolIDAgentInstanceProposalUnsnooze} {
+			code := "proposal_disposition_operator_only"
+			if id == toolspkg.ToolIDAgentInstanceProposalPick {
+				code = "proposal_pick_operator_only"
+			}
+			invoke(
+				toolspkg.Scope{ProfileID: instance.ProfileID, SessionID: "agent", AgentName: "coder"},
+				id,
+				0,
+				403,
+				code,
+			)
+			invoke(toolspkg.Scope{ProfileID: "foreign", Operator: true}, id, 0, 404, "agent_instance_not_found")
+			invoke(
+				toolspkg.Scope{ProfileID: instance.ProfileID, WorkspaceID: "other", Operator: true},
+				id,
+				0,
+				404,
+				"agent_instance_not_found",
+			)
+		}
+		invoke(operator, toolspkg.ToolIDAgentInstanceProposalDismiss, 2, 422, "proposal_out_of_range")
+		missingTime, err := json.Marshal(map[string]any{"id": instance.ID, "report_id": report.ID, "proposal": 0})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = registry.Call(ctx, operator, toolspkg.CallRequest{
+			ToolID: toolspkg.ToolIDAgentInstanceProposalSnooze, Input: missingTime,
+		})
+		if failure, ok := errors.AsType[*toolspkg.ToolError](err); !ok || core.StatusForToolError(err) != 422 ||
+			failure.Code != "invalid_snooze_time" {
+			t.Fatalf("missing until: %v", err)
+		}
+		invoke(operator, toolspkg.ToolIDAgentInstanceProposalSnooze, 0, 200, `"state":"snoozed"`)
+		invoke(operator, toolspkg.ToolIDAgentInstanceProposalUnsnooze, 0, 200, `"cleared":true`)
+		invoke(operator, toolspkg.ToolIDAgentInstanceProposalDismiss, 1, 200, `"state":"dismissed"`)
+		invoke(operator, toolspkg.ToolIDAgentInstanceProposalPick, 1, 409, "proposal_already_dismissed")
+		invoke(operator, toolspkg.ToolIDAgentInstanceProposalSnooze, 0, 200, `"snoozed_until"`)
+		invoke(operator, toolspkg.ToolIDAgentInstanceProposalPick, 0, 200, `"queue_entry_id"`)
+		invoke(operator, toolspkg.ToolIDAgentInstanceProposalDismiss, 0, 409, "proposal_already_picked")
+		if len(picks) != 1 || picks[0].Actor != "operator" || picks[0].ProposalIndex != 0 {
+			t.Fatalf("pick effects=%+v", picks)
+		}
+		if row, err := db.GetSessionInputQueueEntry(
+			ctx,
+			instance.MainSessionID,
+			picks[0].QueueEntryID,
+		); err != nil ||
+			row.Status != "queued" {
+			t.Fatalf("queue=%+v err=%v", row, err)
+		}
+	})
 }

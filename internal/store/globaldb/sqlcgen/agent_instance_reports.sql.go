@@ -58,7 +58,7 @@ func (q *Queries) FailPromptReports(ctx context.Context, admissionID string) err
 }
 
 const getAgentInstanceReportBySource = `-- name: GetAgentInstanceReportBySource :one
-SELECT id, instance_id, source_key, kind, payload, fingerprint, state, prompt_admission_id, event_session_id, event_seq, created_at, delivered_at, recovery_noted FROM agent_instance_reports WHERE source_key = ? AND instance_id = ?
+SELECT id, instance_id, source_key, kind, payload, fingerprint, state, prompt_admission_id, event_session_id, event_seq, created_at, delivered_at, recovery_noted, picks_tracked FROM agent_instance_reports WHERE source_key = ? AND instance_id = ?
 `
 
 type GetAgentInstanceReportBySourceParams struct {
@@ -83,13 +83,16 @@ func (q *Queries) GetAgentInstanceReportBySource(ctx context.Context, arg GetAge
 		&i.CreatedAt,
 		&i.DeliveredAt,
 		&i.RecoveryNoted,
+		&i.PicksTracked,
 	)
 	return i, err
 }
 
 const insertAgentInstanceReport = `-- name: InsertAgentInstanceReport :exec
-INSERT INTO agent_instance_reports (id, instance_id, source_key, kind, payload, fingerprint, created_at)
-VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(source_key) DO NOTHING
+INSERT INTO agent_instance_reports (id, instance_id, source_key, kind, payload, fingerprint, created_at, picks_tracked)
+VALUES (?1, ?2, ?3, ?4, ?5,
+        ?6, ?7,
+        CASE WHEN ?4 = 'proposal' AND ?3 NOT LIKE 'skill_review:%' THEN 1 ELSE 0 END) ON CONFLICT(source_key) DO NOTHING
 `
 
 type InsertAgentInstanceReportParams struct {
@@ -148,7 +151,7 @@ func (q *Queries) InsertLostInstanceMonitorReport(ctx context.Context, arg Inser
 }
 
 const listAgentInstanceReports = `-- name: ListAgentInstanceReports :many
-SELECT id, instance_id, source_key, kind, payload, fingerprint, state, prompt_admission_id, event_session_id, event_seq, created_at, delivered_at, recovery_noted FROM agent_instance_reports
+SELECT id, instance_id, source_key, kind, payload, fingerprint, state, prompt_admission_id, event_session_id, event_seq, created_at, delivered_at, recovery_noted, picks_tracked FROM agent_instance_reports
 WHERE instance_id = ?1
 AND (?2 = '' OR state = ?2)
 AND (created_at > ?3 OR (created_at = ?3 AND id > ?4))
@@ -192,6 +195,7 @@ func (q *Queries) ListAgentInstanceReports(ctx context.Context, arg ListAgentIns
 			&i.CreatedAt,
 			&i.DeliveredAt,
 			&i.RecoveryNoted,
+			&i.PicksTracked,
 		); err != nil {
 			return nil, err
 		}
@@ -249,7 +253,7 @@ func (q *Queries) ListIndeterminatePromptReports(ctx context.Context, afterID st
 }
 
 const listPromptReports = `-- name: ListPromptReports :many
-SELECT id, instance_id, source_key, kind, payload, fingerprint, state, prompt_admission_id, event_session_id, event_seq, created_at, delivered_at, recovery_noted FROM agent_instance_reports WHERE prompt_admission_id = ?1
+SELECT id, instance_id, source_key, kind, payload, fingerprint, state, prompt_admission_id, event_session_id, event_seq, created_at, delivered_at, recovery_noted, picks_tracked FROM agent_instance_reports WHERE prompt_admission_id = ?1
 ORDER BY created_at, id
 `
 
@@ -276,6 +280,7 @@ func (q *Queries) ListPromptReports(ctx context.Context, admissionID string) ([]
 			&i.CreatedAt,
 			&i.DeliveredAt,
 			&i.RecoveryNoted,
+			&i.PicksTracked,
 		); err != nil {
 			return nil, err
 		}
@@ -291,7 +296,7 @@ func (q *Queries) ListPromptReports(ctx context.Context, admissionID string) ([]
 }
 
 const listRecentAgentInstanceReports = `-- name: ListRecentAgentInstanceReports :many
-SELECT id, instance_id, source_key, kind, payload, fingerprint, state, prompt_admission_id, event_session_id, event_seq, created_at, delivered_at, recovery_noted FROM agent_instance_reports
+SELECT id, instance_id, source_key, kind, payload, fingerprint, state, prompt_admission_id, event_session_id, event_seq, created_at, delivered_at, recovery_noted, picks_tracked FROM agent_instance_reports
 WHERE instance_id = ?1
 ORDER BY created_at DESC, id DESC LIMIT ?2
 `
@@ -324,6 +329,7 @@ func (q *Queries) ListRecentAgentInstanceReports(ctx context.Context, arg ListRe
 			&i.CreatedAt,
 			&i.DeliveredAt,
 			&i.RecoveryNoted,
+			&i.PicksTracked,
 		); err != nil {
 			return nil, err
 		}
@@ -339,7 +345,7 @@ func (q *Queries) ListRecentAgentInstanceReports(ctx context.Context, arg ListRe
 }
 
 const listUnpublishedAgentInstanceReports = `-- name: ListUnpublishedAgentInstanceReports :many
-SELECT r.id, r.instance_id, r.source_key, r.kind, r.payload, r.fingerprint, r.state, r.prompt_admission_id, r.event_session_id, r.event_seq, r.created_at, r.delivered_at, r.recovery_noted, i.main_session_id FROM agent_instance_reports r
+SELECT r.id, r.instance_id, r.source_key, r.kind, r.payload, r.fingerprint, r.state, r.prompt_admission_id, r.event_session_id, r.event_seq, r.created_at, r.delivered_at, r.recovery_noted, r.picks_tracked, i.main_session_id FROM agent_instance_reports r
 JOIN agent_instances i ON i.id = r.instance_id
 WHERE r.id > ?1 AND i.main_session_id IS NOT NULL
 AND (r.event_session_id = '' OR (r.state = 'pending' AND r.event_session_id <> i.main_session_id))
@@ -365,6 +371,7 @@ type ListUnpublishedAgentInstanceReportsRow struct {
 	CreatedAt         string         `json:"created_at"`
 	DeliveredAt       sql.NullString `json:"delivered_at"`
 	RecoveryNoted     int64          `json:"recovery_noted"`
+	PicksTracked      int64          `json:"picks_tracked"`
 	MainSessionID     sql.NullString `json:"main_session_id"`
 }
 
@@ -391,6 +398,7 @@ func (q *Queries) ListUnpublishedAgentInstanceReports(ctx context.Context, arg L
 			&i.CreatedAt,
 			&i.DeliveredAt,
 			&i.RecoveryNoted,
+			&i.PicksTracked,
 			&i.MainSessionID,
 		); err != nil {
 			return nil, err
@@ -502,17 +510,37 @@ DELETE FROM agent_instance_reports WHERE id IN (
  SELECT r.id FROM agent_instance_reports r
  WHERE r.state IN ('delivered', 'indeterminate')
  AND COALESCE(r.delivered_at, r.created_at) < ?1
- ORDER BY COALESCE(r.delivered_at, r.created_at), r.id LIMIT ?2
+ AND NOT (r.kind = 'proposal' AND (
+   EXISTS (
+     SELECT 1 FROM agent_instance_proposal_dispositions d WHERE d.report_id = r.id
+     AND ((d.state = 'dismissed' AND d.updated_at > ?2)
+       OR (d.state = 'snoozed' AND d.snoozed_until > ?3))
+   ) OR (r.picks_tracked = 1 AND r.source_key NOT LIKE 'skill_review:%' AND EXISTS (
+     SELECT 1 FROM json_each(r.payload, '$.proposals') proposal
+     LEFT JOIN agent_instance_proposal_picks p ON p.report_id = r.id AND p.proposal_index = CAST(proposal.key AS INTEGER)
+     LEFT JOIN agent_instance_proposal_dispositions d ON d.report_id = r.id
+       AND d.proposal_index = CAST(proposal.key AS INTEGER) AND d.state = 'dismissed'
+     WHERE p.report_id IS NULL AND d.report_id IS NULL
+   ))
+ ))
+ ORDER BY COALESCE(r.delivered_at, r.created_at), r.id LIMIT ?4
 )
 `
 
 type SweepTerminalInstanceReportsParams struct {
-	Cutoff     sql.NullString `json:"cutoff"`
-	BatchLimit int64          `json:"batch_limit"`
+	Cutoff          sql.NullString `json:"cutoff"`
+	DismissalCutoff string         `json:"dismissal_cutoff"`
+	Now             sql.NullString `json:"now"`
+	BatchLimit      int64          `json:"batch_limit"`
 }
 
 func (q *Queries) SweepTerminalInstanceReports(ctx context.Context, arg SweepTerminalInstanceReportsParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, sweepTerminalInstanceReports, arg.Cutoff, arg.BatchLimit)
+	result, err := q.db.ExecContext(ctx, sweepTerminalInstanceReports,
+		arg.Cutoff,
+		arg.DismissalCutoff,
+		arg.Now,
+		arg.BatchLimit,
+	)
 	if err != nil {
 		return 0, err
 	}

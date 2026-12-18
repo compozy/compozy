@@ -205,7 +205,7 @@ func sessionChangesTable(record sessionChangesRecord) string {
 	}
 	table.Flush()
 	if record.Truncated {
-		noun := "files"
+		noun := cliFilesKey
 		if len(record.Files) == 1 {
 			noun = "file"
 		}

@@ -249,7 +249,13 @@ export function useSessionRuntimeExtensions({
     sessionState: sessionData?.state,
     ...(controlPolling ? { refetchInterval: PROMPT_POST_CONTROL_POLL_MS } : {}),
   });
-  const { expiredInteractions, resolvedInteractions, rewindBlocked } = useSessionDecisionState({
+  const {
+    expiredInteractions,
+    hasOpenDecision,
+    hasPendingInputs,
+    resolvedInteractions,
+    rewindBlocked,
+  } = useSessionDecisionState({
     transcript,
     workspaceId,
     sessionId,
@@ -266,6 +272,8 @@ export function useSessionRuntimeExtensions({
 
   return {
     expiredInteractions,
+    hasOpenDecision,
+    hasPendingInputs,
     resolvedInteractions,
     resetRuntime,
     rewindBlocked,
@@ -326,14 +334,20 @@ function useSessionDecisionState({
   const hasOpenPermission = pendingPermissions.some(
     permission => !expiredInteractions.has(permissionOccurrenceKey(permission))
   );
-  const rewindBlocked =
+  const hasOpenDecision =
     hasOpenPermission ||
     clarifications.isPending ||
     clarifications.isError ||
-    (clarifications.data?.length ?? 0) > 0 ||
-    inputs.isPending ||
-    inputs.isError ||
-    (inputs.data?.inputs.length ?? 0) > 0;
+    (clarifications.data?.length ?? 0) > 0;
+  const hasPendingInputs =
+    inputs.isPending || inputs.isError || (inputs.data?.inputs.length ?? 0) > 0;
+  const rewindBlocked = hasOpenDecision || hasPendingInputs;
 
-  return { expiredInteractions, resolvedInteractions, rewindBlocked };
+  return {
+    expiredInteractions,
+    hasOpenDecision,
+    hasPendingInputs,
+    resolvedInteractions,
+    rewindBlocked,
+  };
 }

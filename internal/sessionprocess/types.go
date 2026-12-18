@@ -50,11 +50,16 @@ type Process struct {
 	TreeRole string
 }
 
+// IsTool reports an attached tool process in a session process snapshot.
+func (p *Process) IsTool() bool { return p.Kind == kindTool }
+
 type Snapshot struct {
-	Supported bool
-	ScannedAt time.Time
-	Duration  time.Duration
-	Processes []Process
+	// Incomplete prevents checkout safety decisions when a relevant live process cannot be verified.
+	Incomplete bool
+	Supported  bool
+	ScannedAt  time.Time
+	Duration   time.Duration
+	Processes  []Process
 }
 
 type Summary struct {

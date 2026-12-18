@@ -10,6 +10,9 @@ var ErrTargetIdentityImmutable = errors.New("automation: target identity is immu
 
 // ValidateImmutableJobTarget rejects changes to the execution target selected at creation.
 func ValidateImmutableJobTarget(current, next Job) error {
+	if strings.TrimSpace(current.TargetInstanceScope) != strings.TrimSpace(next.TargetInstanceScope) {
+		return ErrTargetIdentityImmutable
+	}
 	return validateImmutableTargetIdentity(
 		current.TargetKind,
 		current.AgentName,

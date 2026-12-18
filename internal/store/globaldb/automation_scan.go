@@ -7,82 +7,22 @@ import (
 
 	automation "github.com/compozy/compozy/internal/automation/model"
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/store/globaldb/sqlcgen"
 )
 
 func scanAutomationJob(scanner rowScanner) (automation.Job, error) {
-	var (
-		job         automation.Job
-		scope       string
-		workspaceID sql.NullString
-		scheduleRaw sql.NullString
-		taskRaw     sql.NullString
-		retryRaw    string
-		fireLimit   string
-		source      string
-		targetKind  string
-		loopTarget  automationLoopTargetRecord
-		createdAt   string
-		updatedAt   string
-	)
+	var row sqlcgen.AutomationJob
 	if err := scanner.Scan(
-		&job.GrantCeiling,
-		&job.ID,
-		&scope,
-		&job.Name,
-		&job.AgentName,
-		&workspaceID,
-		&job.Prompt,
-		&scheduleRaw,
-		&taskRaw,
-		&job.Enabled,
-		&retryRaw,
-		&fireLimit,
-		&source,
-		&targetKind,
-		&loopTarget.workspaceID,
-		&loopTarget.loopName,
-		&loopTarget.inputsRaw,
-		&loopTarget.inputMappingRaw,
-		&loopTarget.inputCommand,
-		&createdAt,
-		&updatedAt,
+		&row.ProfileID, &row.TargetInstanceScope, &row.ExpiresAt, &row.DeliveryMode,
+		&row.RespectQuietWindow, &row.RequiredReads, &row.GrantCeiling, &row.ID, &row.Scope, &row.Name,
+		&row.AgentName, &row.WorkspaceID, &row.Prompt, &row.Schedule, &row.Task,
+		&row.Enabled, &row.Retry, &row.FireLimit, &row.Source, &row.TargetKind,
+		&row.LoopWorkspaceID, &row.LoopName, &row.LoopInputs, &row.LoopInputMapping,
+		&row.LoopInputCommand, &row.CreatedAt, &row.UpdatedAt,
 	); err != nil {
 		return automation.Job{}, fmt.Errorf("store: scan automation job: %w", err)
 	}
-
-	job.Scope = automation.Scope(strings.TrimSpace(scope))
-	job.WorkspaceID = automationNullStringValue(workspaceID)
-	job.Source = automation.JobSource(strings.TrimSpace(source))
-	job.TargetKind = automation.TargetKind(strings.TrimSpace(targetKind))
-
-	if err := decodeAutomationSchedule(scheduleRaw, &job.Schedule); err != nil {
-		return automation.Job{}, err
-	}
-	if err := decodeAutomationTaskConfig(taskRaw, &job.Task); err != nil {
-		return automation.Job{}, err
-	}
-	if err := decodeAutomationJSON(retryRaw, &job.Retry, "job.retry"); err != nil {
-		return automation.Job{}, err
-	}
-	if err := decodeAutomationJSON(fireLimit, &job.FireLimit, "job.fire_limit"); err != nil {
-		return automation.Job{}, err
-	}
-	if err := decodeAutomationLoopTarget(loopTarget, job.TargetKind, &job.LoopTarget, "job.loop_target"); err != nil {
-		return automation.Job{}, err
-	}
-
-	parsedCreatedAt, err := store.ParseTimestamp(createdAt)
-	if err != nil {
-		return automation.Job{}, err
-	}
-	parsedUpdatedAt, err := store.ParseTimestamp(updatedAt)
-	if err != nil {
-		return automation.Job{}, err
-	}
-	job.CreatedAt = parsedCreatedAt
-	job.UpdatedAt = parsedUpdatedAt
-
-	return job, nil
+	return automationJobFromGenerated(row)
 }
 
 func scanAutomationTrigger(scanner rowScanner) (automation.Trigger, error) {

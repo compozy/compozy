@@ -4,6 +4,8 @@ import (
 	"context"
 	"strings"
 	"time"
+
+	"github.com/compozy/compozy/internal/store"
 )
 
 func (m *Manager) startNextQueuedInputPrompt(sessionID string) {
@@ -22,6 +24,28 @@ func (m *Manager) startNextQueuedInputPromptWithContext(ctx context.Context, ses
 	if m.selectNextQueuedInputPrompt(lifetime, sessionID) {
 		m.scheduleQueuedInputReselect(sessionID)
 	}
+}
+
+// Exclude only blocked alarms for this selection. A later kick starts at the
+// queue head again, so cancellation can release the original alarm unchanged.
+func (m *Manager) selectUnblockedInput(
+	ctx context.Context, session *Session, selected *store.SessionInputQueueEntry,
+) ([]string, bool) {
+	var deferred []string
+	for selected.OwnerKind == store.SessionInputOwnerSynthetic &&
+		m.earlyStopWakeBlocked(ctx, session.ID, selected.SyntheticPrompt) {
+		deferred = append(deferred, selected.ID)
+		next, found, err := m.inputQueue.PeekNext(ctx, session.ID, deferred...)
+		if err != nil {
+			m.sessionLogger(session).Warn("session: peek past deferred wake failed", "error", err)
+			return deferred, false
+		}
+		if !found {
+			return deferred, false
+		}
+		*selected = next
+	}
+	return deferred, true
 }
 
 // scheduleQueuedInputReselect re-kicks a queue whose selection stopped at its bound. It keeps retrying with

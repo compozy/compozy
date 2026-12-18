@@ -156,8 +156,9 @@ func isInstanceSelfServiceCall(d Descriptor, input json.RawMessage) bool {
 		return true
 	case ToolIDAgentInstanceChecks, ToolIDAgentInstanceCheck, ToolIDAgentInstanceSkillAutoApprove:
 		var options struct {
-			Enabled *bool `json:"enabled"`
-			DryRun  bool  `json:"dry_run"`
+			Enabled *bool  `json:"enabled"`
+			Mode    string `json:"mode"`
+			DryRun  bool   `json:"dry_run"`
 		}
 		if json.Unmarshal(input, &options) != nil {
 			return false
@@ -165,7 +166,8 @@ func isInstanceSelfServiceCall(d Descriptor, input json.RawMessage) bool {
 		if d.ID == ToolIDAgentInstanceChecks || d.ID == ToolIDAgentInstanceSkillAutoApprove {
 			return options.Enabled != nil && !*options.Enabled
 		}
-		return options.DryRun
+		return options.Mode == "dry_run" || options.Mode == "read_preview" && !options.DryRun ||
+			options.Mode == "" && options.DryRun
 	default:
 		return false
 	}

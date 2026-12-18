@@ -1,6 +1,8 @@
-import type { AgentInstanceCheckIn } from "../types";
+import type { PillTone } from "@compozy/ui";
 
-/** One audited tool call of a check-in, as `GET …/check-ins` returns it. */
+import type { AgentInstanceCheckIn, AgentInstanceReadStatus } from "../types";
+
+/** One audited tool call of a check-in, as `GET …/check-ins` or `GET …/occurrences/{id}` returns it. */
 export type CheckInToolCall = AgentInstanceCheckIn["tool_calls"][number];
 
 /** The projected per-report counts (`tool_calls` on a report read). */
@@ -9,6 +11,7 @@ export interface CheckInToolSummary {
   writes_done: number;
   writes_maybe: number;
   denied: number;
+  errors?: number;
 }
 
 /** Plain words for each closed deny code; anything else reads as blocked. */
@@ -19,8 +22,52 @@ const BLOCKED_REASON: Record<string, string> = {
   check_in_tool_budget_exhausted: "Tool limit reached",
 };
 
+const UNSATISFIED_READ_REASON: Record<string, string> = {
+  expected_args_mismatch: "Read did not match the expected arguments",
+  coverage_incomplete: "Read returned partial or incomplete results",
+  read_access_required: "Call was a change, not a read",
+  missing_call: "Required read tool was not called",
+  not_called: "Required read tool was not called",
+  tool_error: "Tool call returned an error",
+  call_failed: "Tool call returned an error",
+  call_denied: "Tool call was blocked by permissions",
+  permission_denied: "Tool call was blocked by permissions",
+};
+
+export type ReadStatusDisplayKind = AgentInstanceReadStatus | "briefing";
+
+const READ_STATUS_META: Record<ReadStatusDisplayKind, { label: string; tone: PillTone }> = {
+  ok: { label: "Verified clean", tone: "success" },
+  briefing: { label: "Briefing sent", tone: "info" },
+  incomplete_read: { label: "Incomplete read", tone: "warning" },
+  failed: { label: "Tool error", tone: "destructive" },
+  skipped: { label: "Skipped", tone: "neutral" },
+};
+
 export function blockedReason(code: string | undefined) {
   return BLOCKED_REASON[code ?? ""] ?? "Blocked";
+}
+
+export function readStatusMeta(
+  status: string | null | undefined
+): { label: string; tone: PillTone } | null {
+  if (!status) return null;
+  return Object.hasOwn(READ_STATUS_META, status)
+    ? READ_STATUS_META[status as ReadStatusDisplayKind]
+    : null;
+}
+
+export function unsatisfiedReadReasonLabel(reason: string | undefined): string {
+  const code = reason?.trim() ?? "";
+  if (!code) return "Read could not be verified";
+  if (Object.hasOwn(UNSATISFIED_READ_REASON, code)) {
+    return UNSATISFIED_READ_REASON[code]!;
+  }
+  return code.replace(/_/g, " ");
+}
+
+export function toolCallSummaryHasErrors(summary: CheckInToolSummary | null | undefined): boolean {
+  return (summary?.errors ?? 0) > 0;
 }
 
 function plural(count: number, one: string, many: string) {
@@ -28,15 +75,17 @@ function plural(count: number, one: string, many: string) {
 }
 
 /**
- * "Check-in used N tools · M changes · K blocked"; `null` when it used none, so the line hides.
+ * "Check-in used N tools · M changes · E failed · K blocked"; `null` when it used none, so the line hides.
  * Changes count writes that may have changed something too.
  */
 export function toolCallLine(summary: CheckInToolSummary | null | undefined) {
   if (!summary || summary.total <= 0) return null;
   const changes = summary.writes_done + summary.writes_maybe;
+  const errors = summary.errors ?? 0;
   return [
     `Check-in used ${plural(summary.total, "tool", "tools")}`,
     changes > 0 ? plural(changes, "change", "changes") : "",
+    errors > 0 ? `${errors} failed` : "",
     summary.denied > 0 ? `${summary.denied} blocked` : "",
   ]
     .filter(Boolean)
@@ -51,6 +100,7 @@ export function summarizeToolCalls(calls: readonly CheckInToolCall[]): CheckInTo
     writes_done: writes.filter(call => call.effect === "done").length,
     writes_maybe: writes.filter(call => call.effect === "maybe").length,
     denied: calls.filter(call => call.decision === "denied").length,
+    errors: calls.filter(call => call.decision === "allowed" && call.outcome === "error").length,
   };
 }
 
@@ -62,6 +112,14 @@ export interface ToolCallRowView {
   allowed: boolean;
   /** "Allowed", or the blocked reason in plain words. */
   decision: string;
+  /** Execution outcome returned by the tool gateway (`ok`, `error`, `denied`, ...). */
+  outcome: string;
+  /** True when an allowed call failed during execution. */
+  failed: boolean;
+  /** Machine error code when `failed` is true. */
+  errorCode?: string;
+  /** Required-read rule IDs satisfied by this call's raw arguments. */
+  matchedReadIds: readonly string[];
   /** Set when a change may or may not have landed. */
   effect?: string;
   duration?: string;
@@ -81,6 +139,8 @@ function durationLabel(ms: number) {
 export function toolCallRows(calls: readonly CheckInToolCall[]): ToolCallRowView[] {
   return calls.map(call => {
     const allowed = call.decision !== "denied";
+    const outcome = call.outcome || (allowed ? "ok" : "denied");
+    const failed = allowed && outcome === "error";
     return {
       key: String(call.seq),
       title: toolTitle(call.tool_id),
@@ -88,6 +148,10 @@ export function toolCallRows(calls: readonly CheckInToolCall[]): ToolCallRowView
       access: call.access === "write" ? "Change" : "Read",
       allowed,
       decision: allowed ? "Allowed" : blockedReason(call.deny_reason),
+      outcome,
+      failed,
+      errorCode: call.error_code?.trim() || undefined,
+      matchedReadIds: Array.isArray(call.matched_read_ids) ? call.matched_read_ids : [],
       effect: call.effect === "maybe" ? "May have changed" : undefined,
       duration: durationLabel(call.duration_ms),
     };

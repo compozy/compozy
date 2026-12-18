@@ -61,8 +61,29 @@ export {
   fetchSessionTranscript,
 } from "./session-transcript-api";
 export type { SessionStreamCursor } from "./session-transcript-api";
-export { rewindSession } from "./session-rewind-api";
-export type { SessionRewindRequest, SessionRewindResult } from "./session-rewind-api";
+export {
+  AUTHORITATIVE_REWIND_REFUSAL_CODES,
+  isAuthoritativeRewindRefusal,
+  listSessionCheckpoints,
+  previewSessionRewind,
+  recoverCheckoutRewind,
+  rewindSession,
+} from "./session-rewind-api";
+export type {
+  ListSessionCheckpointsParams,
+  RecoverCheckoutRewindRequest,
+  RecoverCheckoutRewindResponse,
+  SessionCheckpointFileState,
+  SessionCheckpointPayload,
+  SessionCheckpointsResponse,
+  SessionRewindConflictingSession,
+  SessionRewindFileAction,
+  SessionRewindPreviewRequest,
+  SessionRewindPreviewResponse,
+  SessionRewindRequest,
+  SessionRewindRestoredFile,
+  SessionRewindResult,
+} from "./session-rewind-api";
 export {
   SessionApiError,
   SessionGoalCommandError,

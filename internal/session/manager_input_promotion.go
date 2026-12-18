@@ -66,7 +66,7 @@ func (m *Manager) promoteLongTurnQueuedInputsOnce(ctx context.Context, session *
 	liveRuntime := storeRuntimeSelection(&live)
 	for index := range entries {
 		entry := &entries[index]
-		if !promotableQueuedInput(entry) {
+		if !promotableQueuedInput(entry) || m.earlyStopWakeBlocked(ctx, session.ID, entry.SyntheticPrompt) {
 			continue
 		}
 		// Runtime-less wakes use the live binding, including provider-applied defaults.
@@ -114,7 +114,7 @@ func promotableQueuedInput(entry *store.SessionInputQueueEntry) bool {
 					isSpawnWakeMeta(meta) && meta.Kind != SpawnWakeKindChildSettled)
 		}
 	}
-	if !eligible || entry.Mode != store.SessionInputQueueModeQueue ||
+	if !eligible || entry.Mode != store.SessionInputQueueModeQueue || entry.SteerDelivery != "" ||
 		entry.Status != store.SessionInputQueueStatusQueued ||
 		len(entry.SkillInvocations) > 0 ||
 		hasStoredMentions(entry.MentionsJSON) {
@@ -175,7 +175,7 @@ func (m *Manager) promoteQueuedInput(
 	if !watched {
 		session.promotedSteers.Delete(entryID)
 	}
-	if errors.Is(err, errSpawnWakeStale) {
+	if errors.Is(err, errSpawnWakeStale) && !errors.Is(err, errSpawnWakeInputPending) {
 		meta, decodeErr := syntheticPromptMeta(staged.SyntheticPrompt)
 		if decodeErr == nil {
 			m.handleQueuedInputDispatchError(session, session.ID, queuedInputFromEntry(&staged),

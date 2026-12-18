@@ -64,7 +64,14 @@ type StubSessionManager struct {
 	OpenSideFn              func(context.Context, session.OpenSideOpts) (session.DeriveResult, error)
 	ListSidesFn             func(context.Context, string, string, bool) ([]*session.Info, error)
 	DerivePreviewFn         func(context.Context, string, string, string) (session.DerivePreview, error)
-	RewindFn                func(
+	ListCheckpointsFn       func(
+		context.Context, string, session.ListCheckpointsOptions,
+	) (session.CheckpointsResult, error)
+	PreviewRewindFn         func(context.Context, string, session.PreviewRewindOptions) (session.RewindPreview, error)
+	RecoverCheckoutRewindFn func(
+		context.Context, string, string, string, string, bool,
+	) (session.CheckoutRecoveryResult, error)
+	RewindFn func(
 		context.Context,
 		string,
 		session.ConversationRewindOptions,

@@ -684,6 +684,34 @@ func (r triageTestReports) RecentReports(
 
 func TestTriagePromptStatesProposalLimits(t *testing.T) {
 	t.Parallel()
+	t.Run("Should confine dismissed and snoozed proposal summaries to untrusted data", func(t *testing.T) {
+		t.Parallel()
+		d := agentinstance.TriageDispositions{
+			Dismissed: []agentinstance.DismissedProposalContext{
+				{Title: "declined ```", ItemKeys: []string{"declined-key"}},
+			},
+			Snoozed: []agentinstance.DismissedProposalContext{
+				{Title: "waiting", SnoozedUntil: new(time.Now().UTC())},
+			},
+		}
+		prompt, err := triagePrompt(nil, nil, "guidance", d)
+		if err != nil {
+			t.Fatal(err)
+		}
+		instructions, raw, found := strings.Cut(prompt, "```json\n")
+		if !found || strings.Contains(instructions, "declined-key") || strings.Count(prompt, "```") != 2 {
+			t.Fatalf("untrusted boundary: %s", prompt)
+		}
+		var projected agentinstance.TriageDispositions
+		if err := json.Unmarshal(
+			[]byte(strings.TrimSuffix(raw, "\n```")),
+			&projected,
+		); err != nil || len(projected.Dismissed) != 1 || len(projected.Snoozed) != 1 || !reflect.DeepEqual(projected.Dismissed[0].ItemKeys, d.Dismissed[0].ItemKeys) ||
+			projected.Snoozed[0].Title != "waiting" {
+			t.Fatalf("projection=%+v err=%v", projected, err)
+		}
+	})
+
 	t.Run("Should keep source URLs only inside the untrusted item fence", func(t *testing.T) {
 		t.Parallel()
 		items := heartbeat.PollBatch{
@@ -698,7 +726,7 @@ func TestTriagePromptStatesProposalLimits(t *testing.T) {
 		}.DigestItems(
 			3,
 		)
-		prompt, err := triagePrompt(items, nil, "")
+		prompt, err := triagePrompt(items, nil, "", agentinstance.TriageDispositions{})
 		if err != nil || strings.Count(prompt, "https://example.com/untrusted-url") != 1 {
 			t.Fatalf("prompt=%s err=%v", prompt, err)
 		}
@@ -715,7 +743,7 @@ func TestTriagePromptStatesProposalLimits(t *testing.T) {
 				Summary:     "external-payload-token",
 			},
 		}
-		prompt, err := triagePrompt(items, nil, "Check without acting.")
+		prompt, err := triagePrompt(items, nil, "Check without acting.", agentinstance.TriageDispositions{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -732,7 +760,7 @@ func TestTriagePromptStatesProposalLimits(t *testing.T) {
 
 	t.Run("Should tell the provider the limits the reply parser enforces", func(t *testing.T) {
 		t.Parallel()
-		prompt, err := triagePrompt(nil, nil, "guidance")
+		prompt, err := triagePrompt(nil, nil, "guidance", agentinstance.TriageDispositions{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -805,7 +833,7 @@ func TestTriagePromptApprovedAction(t *testing.T) {
 				t.Fatal(err)
 			}
 			digest := heartbeat.CheckDigest{Items: []heartbeat.DigestItem{{Key: itemKey}}}
-			prompt, err := triagePrompt(digest.Items, nil, guidance)
+			prompt, err := triagePrompt(digest.Items, nil, guidance, agentinstance.TriageDispositions{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -2589,7 +2617,12 @@ func (r *retainedEventFailingRecorder) Query(
 func TestCheckInPromptScope(t *testing.T) {
 	t.Run("Should scope writes and identify untrusted tool output [UT-015]", func(t *testing.T) {
 		t.Parallel()
-		prompt, err := triagePrompt(nil, nil, "Approved check-in write selectors: compozy__notify.")
+		prompt, err := triagePrompt(
+			nil,
+			nil,
+			"Approved check-in write selectors: compozy__notify.",
+			agentinstance.TriageDispositions{},
+		)
 		if err != nil {
 			t.Fatal(err)
 		}

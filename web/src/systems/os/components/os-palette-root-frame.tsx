@@ -147,6 +147,7 @@ export function OsPaletteRootFrame({
           onMoveToComputer={model.moveToComputer}
           onNewSessionSameSetup={model.newSessionSameSetup}
           onOpenSession={model.openSession}
+          onRewindSession={model.rewindSession}
           onSelectWorktree={model.selectWorktree}
         />
         <OsPaletteDomainSections onOpen={model.openDomainRow} sections={model.domainSections} />

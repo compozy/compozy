@@ -47,6 +47,7 @@ export interface AutomationDraft {
     expr?: string;
     interval?: string;
     time?: string;
+    timezone?: string;
     /** Builder day selection (0 = Sunday); an empty selection reads "on some days". */
     days?: readonly number[];
   };
@@ -174,6 +175,9 @@ function scheduleSegments(
   ctx: SentenceContext
 ): AutomationSentenceSegment[] {
   if (!schedule) return [plain("Manual")];
+  const effectiveCtx = schedule.timezone?.trim()
+    ? { ...ctx, timeZone: schedule.timezone.trim() }
+    : ctx;
   const days = "days" in schedule ? schedule.days : undefined;
   if (days !== undefined && days.length === 0) {
     return [plain("Every week "), missing("on some days")];
@@ -183,7 +187,7 @@ function scheduleSegments(
       const human = schedule.expr ? humanCron(schedule.expr) : null;
       if (!human) return [plain("On a custom schedule")];
       const hasClock = /\d{2}:\d{2}|midnight/.test(human);
-      return emphasizeTime(`${capitalize(human)}${hasClock ? ` ${zoneLabel(ctx)}` : ""}`);
+      return emphasizeTime(`${capitalize(human)}${hasClock ? ` ${zoneLabel(effectiveCtx)}` : ""}`);
     }
     case "every":
       return schedule.interval
@@ -191,7 +195,7 @@ function scheduleSegments(
         : [plain("Every "), missing("some interval")];
     case "at":
       return schedule.time
-        ? [plain("Once on "), strong(formatOnceAt(schedule.time, ctx))]
+        ? [plain("Once on "), strong(formatOnceAt(schedule.time, effectiveCtx))]
         : [plain("Once, "), missing("at some time")];
     default:
       return [plain("Manual")];

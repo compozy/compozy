@@ -12,6 +12,8 @@ import (
 	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/admission"
 	"github.com/compozy/compozy/internal/api/contract"
+	apitestutil "github.com/compozy/compozy/internal/api/testutil"
+	"github.com/compozy/compozy/internal/apptoken"
 	"github.com/compozy/compozy/internal/diagnostics"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
@@ -81,6 +83,47 @@ func TestClearSessionConversationHandler(t *testing.T) {
 }
 
 func TestRewindSessionConversationHandler(t *testing.T) {
+	t.Run("Should allow local app tokens to rewind conversation only", func(t *testing.T) {
+		t.Parallel()
+		auth := appTokenHTTPAuthenticatorStub{authenticate: func(context.Context, string) (apptoken.Token, error) {
+			return apptoken.Token{ID: "apt_rewind"}, nil
+		}}
+		router := newAppTokenTestRouter(t, appTokenTestHost, auth, nil, nil)
+		calls := 0
+		manager := &stubSessionManager{
+			StatusFn: func(_ context.Context, id string) (*session.Info, error) {
+				info := newSessionInfo(id)
+				info.WorkspaceID, info.ProfileID = "ws-workspace", store.DefaultProfileID
+				return info, nil
+			},
+			RewindFn: func(
+				_ context.Context, id string, opts session.ConversationRewindOptions,
+			) (session.ConversationRewindResult, error) {
+				calls++
+				if opts.RestoreFiles {
+					t.Fatal("app token reached file restore")
+				}
+				return session.ConversationRewindResult{Session: newSession(id)}, nil
+			},
+		}
+		RegisterRoutes(router, newTestHandlers(t, manager, stubObserver{}, newTestHomePaths(t)))
+		headers := map[string]string{"Authorization": "Bearer cpz_app_rewind_test"}
+		const path = "/api/workspaces/ws-workspace/sessions/sess-123/rewind"
+		fence := int64(1)
+		req := contract.SessionConversationRewindRequest{
+			MessageID: "msg-1", IdempotencyKey: "conversation", ExpectedEpoch: &fence,
+			ExpectedGeneration: &fence, ExpectedMaxSequence: &fence,
+		}
+		response := performRequestWithHeaders(t, router, http.MethodPost, path, mustJSONBody(t, req), headers)
+		assertAppTokenHTTPResponse(t, response, http.StatusOK, "")
+		req.RestoreFiles, req.ExpectedRestorePlanDigest, req.IdempotencyKey = true, "digest", "files"
+		response = performRequestWithHeaders(t, router, http.MethodPost, path, mustJSONBody(t, req), headers)
+		assertAppTokenHTTPResponse(t, response, http.StatusForbidden, "app_token_route_forbidden")
+		if calls != 1 {
+			t.Fatalf("RewindConversation calls = %d, want 1", calls)
+		}
+	})
+
 	t.Run("Should return the restarted session and draft for the selected durable message", func(t *testing.T) {
 		t.Parallel()
 
@@ -968,4 +1011,18 @@ func TestSessionSideHandlers(t *testing.T) {
 			t.Fatalf("postcommit side prompt=%d %s", response.Code, response.Body)
 		}
 	})
+}
+
+func TestSessionCheckpointTransport(t *testing.T) {
+	apitestutil.RunCheckpointTransportTests(
+		t,
+		func(t *testing.T, manager *stubSessionManager, remote bool) http.Handler {
+			t.Helper()
+			handlers := newTestHandlers(t, manager, stubObserver{}, newTestHomePaths(t))
+			if remote {
+				return newRemoteOperatorRouter(handlers, false)
+			}
+			return newTestRouter(t, handlers)
+		},
+	)
 }

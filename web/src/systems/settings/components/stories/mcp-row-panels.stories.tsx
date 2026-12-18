@@ -104,9 +104,25 @@ export const NotWorking: Story = {
       <MCPIssuePanel
         server="postgres"
         summary="It started but offered no tools"
+        failureClass="transport"
         reason="connection refused: 127.0.0.1:5432"
         onCheck={noop}
         onOpenSettings={noop}
+        onClose={noop}
+      />
+    </Open>
+  ),
+};
+
+export const InvalidKey: Story = {
+  render: () => (
+    <Open action="Not working">
+      <MCPIssuePanel
+        server="github"
+        local={false}
+        failureClass="auth"
+        reason="Server rejected authentication"
+        onCheck={noop}
         onClose={noop}
       />
     </Open>

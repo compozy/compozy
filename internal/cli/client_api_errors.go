@@ -230,7 +230,7 @@ func (e *daemonAPIError) Error() string {
 	if strings.HasPrefix(e.payload.Code, "session_label") {
 		return e.payload.Code + ": " + e.payload.Error
 	}
-	return apiErrorMessage(e.payload.Error, e.status)
+	return apiErrorMessage(e.payload.Error, e.status) + checkpointErrorHint(e.payload)
 }
 
 func (e *daemonAPIError) cliExitCode() int {

@@ -17,11 +17,11 @@ import (
 type MCPDeadEntityService interface {
 	BeforeProbe(ctx context.Context, key store.DeadEntityKey) (deadentity.ProbeDecision, error)
 	Status(ctx context.Context, key store.DeadEntityKey) (deadentity.Status, error)
-	RecordFailure(
+	RecordFailureWithCode(
 		ctx context.Context,
 		key store.DeadEntityKey,
 		class deadentity.FailureClass,
-		reason string,
+		code, reason string,
 	) error
 	RecordSuccess(ctx context.Context, key store.DeadEntityKey) error
 	ForgetEntity(key store.DeadEntityKey)
@@ -154,7 +154,7 @@ func (p *MCPProvider) listSourceDiscoveryMode(
 			return MCPSourceDiscovery{}, fmt.Errorf("tools: admit mcp source %q: %w", source.Owner, err)
 		}
 		if !decision.Allowed {
-			if !p.canRecoverAuthFailure(ctx, source, decision.Reason) {
+			if !p.canRecoverAuthFailure(ctx, source, decision.ReasonCode, decision.Reason) {
 				if p.catalog != nil {
 					return MCPSourceDiscovery{descriptors: cachedDescriptors(source), complete: true}, nil
 				}
@@ -181,8 +181,8 @@ func (p *MCPProvider) listSourceDiscoveryMode(
 	return p.discoverySucceeded(ctx, source, key, tracked, reliabilityState, borrowed, discovered)
 }
 
-func (p *MCPProvider) canRecoverAuthFailure(ctx context.Context, source SourceRef, reason string) bool {
-	if isNilInterface(p.auth) || !MCPAuthenticationFailure(reason) {
+func (p *MCPProvider) canRecoverAuthFailure(ctx context.Context, source SourceRef, code, reason string) bool {
+	if isNilInterface(p.auth) || !MCPAuthenticationFailure(code, reason) {
 		return false
 	}
 	status, err := p.auth.Status(ctx, source, "")
@@ -191,17 +191,6 @@ func (p *MCPProvider) canRecoverAuthFailure(ctx context.Context, source SourceRe
 	}
 	return status.Status == mcpAuthStatusAuthenticated ||
 		(status.Status == mcpAuthStatusExpired && status.Refreshable)
-}
-
-// MCPAuthenticationFailure recognizes persisted auth diagnostics from earlier releases.
-func MCPAuthenticationFailure(reason string) bool {
-	reason = strings.ToLower(reason)
-	return strings.Contains(reason, "mcp_auth_") || strings.Contains(reason, "mcp auth") ||
-		strings.Contains(reason, "mcp authentication") ||
-		strings.Contains(reason, "needs sign-in") || strings.Contains(reason, "sign-in was ended") ||
-		strings.Contains(reason, "requires authorization") ||
-		strings.Contains(reason, "requires additional authorization scopes") ||
-		strings.Contains(reason, "token is expired") || strings.Contains(reason, "login required")
 }
 
 type mcpDiscoveryGeneration struct{ check, list uint64 }
@@ -249,10 +238,12 @@ func (p *MCPProvider) discoveryFailed(
 	}
 	p.recordDiscoveryFailure(ctx, source, err)
 	if tracked && p.reliability != nil {
-		if recordErr := p.reliability.service.RecordFailure(
+		code, _ := ReasonOf(err)
+		if recordErr := p.reliability.service.RecordFailureWithCode(
 			ctx,
 			key,
 			MCPDiscoveryFailureClass(err),
+			string(code),
 			err.Error(),
 		); recordErr != nil {
 			return MCPSourceDiscovery{}, fmt.Errorf("tools: record mcp source %q failure: %w", source.Owner, recordErr)

@@ -218,9 +218,14 @@ func openGuardedSessionSQLite(
 	if readOnly {
 		mode = "ro"
 	}
+	dsn := sessionSQLiteOperationalDSN(path, mode)
+	base, err := store.NewSQLiteConnector(dsn)
+	if err != nil {
+		return nil, fmt.Errorf("store: initialize guarded session SQLite connector: %w", err)
+	}
 	connector := &sessionSQLiteConnector{
-		driver:   &sqlite.Driver{},
-		dsn:      sessionSQLiteOperationalDSN(path, mode),
+		driver:   base.Driver(),
+		dsn:      dsn,
 		path:     path,
 		owner:    owner,
 		readOnly: readOnly,

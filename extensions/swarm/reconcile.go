@@ -349,7 +349,13 @@ func saveMemberSnapshot(
 		if err := writeMemberSnapshot(ctx, tx, id, name, row); err != nil {
 			return err
 		}
-		if kind == roleLead || !memberInterrupted(row, previous, previousError, seenStop) {
+		if kind == roleLead {
+			return nil
+		}
+		if err := publishCurrentRateLimit(ctx, tx, id, name); err != nil {
+			return err
+		}
+		if !memberInterrupted(row, previous, previousError, seenStop) {
 			return nil
 		}
 		body := fmt.Sprintf("%s is %s.", name, row.Activity)

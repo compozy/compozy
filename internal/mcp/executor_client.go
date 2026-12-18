@@ -10,7 +10,6 @@ import (
 	"net/url"
 	"slices"
 	"strings"
-	"sync/atomic"
 	"time"
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
@@ -353,16 +352,7 @@ type authorizationRoundTripper struct {
 	header          string
 	headers         http.Header
 	requireMetadata bool
-	discoveryStatus *atomic.Int32
-}
-
-type mcpDiscoveryHTTPStatusKey struct{}
-
-func mcpDiscoveryHTTPStatus(ctx context.Context) *atomic.Int32 {
-	if status, ok := ctx.Value(mcpDiscoveryHTTPStatusKey{}).(*atomic.Int32); ok {
-		return status
-	}
-	return nil
+	discoveryStatus *discoveryHTTPObservation
 }
 
 func (t authorizationRoundTripper) RoundTrip(request *http.Request) (*http.Response, error) {
@@ -382,11 +372,7 @@ func (t authorizationRoundTripper) RoundTrip(request *http.Request) (*http.Respo
 		discoveryStatus = t.discoveryStatus
 	}
 	if discoveryStatus != nil && request.Method == http.MethodPost {
-		var status int32
-		if err == nil && response != nil && response.StatusCode >= 300 && response.StatusCode <= 999 {
-			status = int32(response.StatusCode)
-		}
-		discoveryStatus.Store(status)
+		discoveryStatus.observe(response, err)
 	}
 	if err != nil {
 		return nil, err

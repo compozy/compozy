@@ -4,6 +4,8 @@ import { use } from "react";
 
 import { Empty } from "@compozy/ui";
 
+import { SessionListExcludedRowKeysContext } from "../../contexts/session-list-excluded-row-keys-context";
+
 import type { SessionLifecycleActionHandlers } from "../../hooks/use-session-lifecycle-actions";
 import type { SessionRowSelection } from "../../hooks/use-session-selection";
 import {
@@ -22,6 +24,7 @@ import {
 import { SessionListRowOccurrenceContext } from "../../contexts/session-list-row-occurrence-context-value";
 import { sessionHasOwnPlacement } from "../../lib/session-folders";
 import { sessionListSelectedOwnerKeys } from "../../lib/session-list-label-occurrence";
+import { sessionListThreadsWithoutExcluded } from "../../lib/session-list-needs-you";
 import { sessionComputerOf, sessionRowKeyFor } from "../../lib/session-row-ref";
 import { SessionListThreadCatalog } from "./session-list-thread-catalog";
 import { SessionListThread } from "./session-list-thread";
@@ -61,15 +64,19 @@ export function SessionListThreadList({
   testIdPrefix,
   emptyMessage,
 }: SessionListThreadListProps) {
+  const excludedRowKeys = use(SessionListExcludedRowKeysContext);
+  const visibleThreads = sessionListThreadsWithoutExcluded(threads, excludedRowKeys);
   const dnd = useSessionListDnd(undefined, { manual: false, reorderable: false });
-  const roots = new Map(threads.map(thread => [sessionRowKeyFor(thread.session), thread.session]));
+  const roots = new Map(
+    visibleThreads.map(thread => [sessionRowKeyFor(thread.session), thread.session])
+  );
   // Branches keep a selected child visible. A Multiple label section counts only its own copies.
   const occurrenceKey = use(SessionListRowOccurrenceContext);
   const selectedIds = sessionListSelectedOwnerKeys(
     selection?.selectedIds,
     occurrenceKey === null
       ? []
-      : threads.flatMap(thread => [thread.session, ...thread.childSessions]),
+      : visibleThreads.flatMap(thread => [thread.session, ...thread.childSessions]),
     occurrenceKey
   );
   const rowLayout = (session: SessionPayload) => {
@@ -90,12 +97,12 @@ export function SessionListThreadList({
   };
   return (
     <SessionListThreadCatalog
-      threads={threads}
+      threads={visibleThreads}
       collapsedThreads={collapsedThreads}
       currentSessionId={currentSessionId}
       selectedIds={selectedIds}
     >
-      {threads.map(thread => {
+      {visibleThreads.map(thread => {
         const rowKey = sessionRowKeyFor(thread.session);
         return (
           <SessionListThread

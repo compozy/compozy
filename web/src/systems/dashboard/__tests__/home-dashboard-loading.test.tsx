@@ -240,7 +240,7 @@ describe("Home dashboard loading shapes", () => {
 
       rerender(refetching);
 
-      // Charts keep a polite tooltip status, so the claim is about the zone's busy region only.
+      expect(screen.queryByRole("status")).not.toBeInTheDocument();
       expect(screen.queryByText(region)).not.toBeInTheDocument();
       expect(screen.getByText(kept, { exact: false })).toBeInTheDocument();
     }

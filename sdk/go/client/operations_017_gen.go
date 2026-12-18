@@ -11,6 +11,21 @@ import (
 	"strings"
 )
 
+// GetVaultSecretMetadata Read redacted vault secret metadata
+func (c *Client) GetVaultSecretMetadata(ctx context.Context, params GetVaultSecretMetadataParams) (*VaultSecretResponse, error) {
+	path := "/api/vault/secrets/metadata"
+	query := url.Values{}
+	query.Set("ref", params.Ref)
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out VaultSecretResponse
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // GetVoiceLocalModel Report the on-device dictation model download
 func (c *Client) GetVoiceLocalModel(ctx context.Context) (*VoiceLocalModelResponse, error) {
 	path := "/api/voice/local-model"
@@ -423,24 +438,6 @@ func (f InvokeToolFrame) AsToolInvokeResponse() (*ToolInvokeResponse, error) {
 func (f InvokeToolFrame) AsToolErrorResponse() (*ToolErrorResponse, error) {
 	var out ToolErrorResponse
 	if err := json.Unmarshal(f.Raw, &out); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// InvokeTool Invoke a registry tool through executable dispatch
-func (c *Client) InvokeTool(ctx context.Context, params InvokeToolParams, body ToolInvokeRequest) (*InvokeToolFrame, error) {
-	path := "/api/tools/{id}/invoke"
-	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out InvokeToolFrame
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
 		return nil, err
 	}
 	return &out, nil

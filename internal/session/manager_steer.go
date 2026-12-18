@@ -52,22 +52,7 @@ func (m *Manager) activateSteeringInputText(
 	*entry = reserved
 	entry.SupersededIDs = superseded
 	if !claimed {
-		if entry.Status == store.SessionInputQueueStatusQueued && entry.SteerDelivery == store.SteerDeliveryAfterTurn {
-			if entry.SteerDeferredByBudget {
-				m.recordSteerMarker(ctx, session, entry)
-				return m.activateSteerFallback(ctx, session, entry)
-			}
-			return nil
-		}
-		if entry.Status == store.SessionInputQueueStatusCanceled && entry.SupersededBy != "" {
-			return nil
-		}
-		switch entry.Status {
-		case store.SessionInputQueueStatusDispatching, store.SessionInputQueueStatusSent:
-			return nil
-		default:
-			return store.ErrSessionInputQueueEntryNotQueued
-		}
+		return m.handleUnclaimedSteer(ctx, session, entry)
 	}
 	delivery, completion, err := m.injectSteeringInput(
 		ctx,
@@ -82,6 +67,11 @@ func (m *Manager) activateSteeringInputText(
 		return err
 	}
 	if delivery == store.SteerDeliveryInterruptFallback {
+		// The promotion owner restores the original queue entry in one transaction.
+		if _, promoted := session.promotedSteers.Load(entry.ID); promoted {
+			entry.SteerDelivery = delivery
+			return nil
+		}
 		delivery = m.boundarySteerDelivery(session, entry)
 	}
 	entry.SteerDelivery = delivery
@@ -99,6 +89,27 @@ func (m *Manager) activateSteeringInputText(
 		m.watchSteerCompletion(session, entry.ID, completion, false)
 	}
 	return m.activateSteerFallback(ctx, session, entry)
+}
+
+func (m *Manager) handleUnclaimedSteer(
+	ctx context.Context, session *Session, entry *store.SessionInputQueueEntry,
+) error {
+	if entry.Status == store.SessionInputQueueStatusQueued && entry.SteerDelivery == store.SteerDeliveryAfterTurn {
+		if entry.SteerDeferredByBudget {
+			m.recordSteerMarker(ctx, session, entry)
+			return m.activateSteerFallback(ctx, session, entry)
+		}
+		return nil
+	}
+	if entry.Status == store.SessionInputQueueStatusCanceled && entry.SupersededBy != "" {
+		return nil
+	}
+	switch entry.Status {
+	case store.SessionInputQueueStatusDispatching, store.SessionInputQueueStatusSent:
+		return nil
+	default:
+		return store.ErrSessionInputQueueEntryNotQueued
+	}
 }
 
 func (m *Manager) recordSteerMarker(ctx context.Context, session *Session, entry *store.SessionInputQueueEntry) {

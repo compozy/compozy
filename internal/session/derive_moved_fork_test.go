@@ -232,7 +232,7 @@ func (f *movedForkFixture) commitSource(t *testing.T, target *moveTargetFixture)
 	if target != nil {
 		targetSpec = target.manifest.Target
 	}
-	_, err = f.s.Admit(ctx, MoveAdmitInput{
+	admitted, err := f.s.Admit(ctx, MoveAdmitInput{
 		MoveID: moveTestID, AccountID: "account", Grant: MoveGrant{Local: true},
 		Source: MoveIdentity{MoveComputer: MoveComputer{ComputerID: "source", Name: "MacBook"}, SessionID: f.source.ID},
 		Admission: MoveAdmission{
@@ -242,6 +242,8 @@ func (f *movedForkFixture) commitSource(t *testing.T, target *moveTargetFixture)
 		},
 	})
 	requireMoveOK(t, err)
+	requireMoveEqual(t, store.MoveFreezing, admitted.Phase)
+	requireMoveEqual(t, moveTestID, admitted.MoveID)
 	row := completedMoveSource(t, f.s, store.MoveExporting)
 	manifest, paths, err := f.s.Payload(ctx, row.MoveID, row.Attempt)
 	requireMoveOK(t, err)

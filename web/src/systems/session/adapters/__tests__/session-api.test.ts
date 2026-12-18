@@ -80,6 +80,10 @@ import {
   renameSession,
   promoteSessionInputToSteer,
   replaceSessionInput,
+  isAuthoritativeRewindRefusal,
+  listSessionCheckpoints,
+  previewSessionRewind,
+  recoverCheckoutRewind,
   rewindSession,
   sendSessionPrompt,
   setSessionParent,
@@ -1701,6 +1705,339 @@ describe("rewindSession", () => {
       path: "/api/workspaces/ws_alpha/sessions/sess-001/rewind?profile=design",
       signal: controller.signal,
     });
+  });
+
+  it("distinguishes 404 session_not_found from 404 rewind_target_not_found and decodes details.rolled_back", async () => {
+    mockJsonResponse(
+      { error: "Checkpoint message not found in this session.", code: "rewind_target_not_found" },
+      { status: 404 }
+    );
+    const targetErr = await rewindSession(
+      WORKSPACE_ID,
+      "sess-001",
+      "design",
+      {
+        expected_epoch: 1,
+        expected_generation: 1,
+        expected_max_sequence: 5,
+        idempotency_key: "k-1",
+        message_id: "missing-msg",
+      },
+      new AbortController().signal
+    ).catch((err: unknown) => err);
+    expect(targetErr).toBeInstanceOf(SessionApiError);
+    expect(targetErr).not.toBeInstanceOf(SessionNotFoundError);
+    expect((targetErr as SessionApiError).code).toBe("rewind_target_not_found");
+    expect(isAuthoritativeRewindRefusal(targetErr)).toBe(true);
+
+    mockJsonResponse({ error: "Session not found.", code: "session_not_found" }, { status: 404 });
+    await expect(
+      rewindSession(
+        WORKSPACE_ID,
+        "sess-missing",
+        "design",
+        {
+          expected_epoch: 1,
+          expected_generation: 1,
+          expected_max_sequence: 5,
+          idempotency_key: "k-2",
+          message_id: "msg-1",
+        },
+        new AbortController().signal
+      )
+    ).rejects.toBeInstanceOf(SessionNotFoundError);
+
+    mockJsonResponse(
+      {
+        error: "Could not restore workspace files.",
+        code: "rewind_file_restore_failed",
+        details: { rolled_back: "true" },
+      },
+      { status: 500 }
+    );
+    const rolledBackErr = await rewindSession(
+      WORKSPACE_ID,
+      "sess-001",
+      "design",
+      {
+        expected_epoch: 1,
+        expected_generation: 1,
+        expected_max_sequence: 5,
+        idempotency_key: "k-3",
+        message_id: "msg-1",
+        restore_files: true,
+        expected_restore_plan_digest: "sha256:abc",
+      },
+      new AbortController().signal
+    ).catch((err: unknown) => err);
+    expect(rolledBackErr).toBeInstanceOf(SessionApiError);
+    expect((rolledBackErr as SessionApiError).details?.rolled_back).toBe("true");
+    expect(isAuthoritativeRewindRefusal(rolledBackErr)).toBe(true);
+    expect(
+      isAuthoritativeRewindRefusal(
+        new SessionApiError("failed", 500, "sess-001", {
+          code: "rewind_file_restore_failed",
+          details: { rolled_back: "false" },
+        })
+      )
+    ).toBe(false);
+    expect(
+      isAuthoritativeRewindRefusal(
+        new SessionApiError("timeout", 408, "sess-001", { code: "rewind_plan_changed" })
+      )
+    ).toBe(false);
+    // CR-003 / CR-005: 5xx carrying any normally allowlisted code (including rewind_recovery_incomplete)
+    // is ambiguous and must NOT unlock a locked rewind attempt.
+    expect(
+      isAuthoritativeRewindRefusal(
+        new SessionApiError("service unavailable", 503, "sess-001", {
+          code: "rewind_fence_conflict",
+        })
+      )
+    ).toBe(false);
+    expect(
+      isAuthoritativeRewindRefusal(
+        new SessionApiError("uncertain recovery", 500, "sess-001", {
+          code: "rewind_recovery_incomplete",
+        })
+      )
+    ).toBe(false);
+    expect(
+      isAuthoritativeRewindRefusal(
+        new SessionApiError("outcome unknown", 503, "sess-001", {
+          code: "rewind_outcome_unknown",
+          details: { retryable: "true" },
+        })
+      )
+    ).toBe(false);
+    expect(
+      isAuthoritativeRewindRefusal(
+        new SessionApiError("preflight recovery block", 409, "sess-001", {
+          code: "rewind_recovery_incomplete",
+        })
+      )
+    ).toBe(true);
+    expect(
+      isAuthoritativeRewindRefusal(
+        new SessionApiError("scope required", 403, "sess-001", {
+          code: "remote_scope_required",
+        })
+      )
+    ).toBe(true);
+    expect(
+      isAuthoritativeRewindRefusal(
+        new SessionApiError("recovery changed", 409, "sess-001", {
+          code: "rewind_recovery_changed",
+        })
+      )
+    ).toBe(true);
+    expect(
+      isAuthoritativeRewindRefusal(
+        new SessionApiError("recovery changed server error", 500, "sess-001", {
+          code: "rewind_recovery_changed",
+        })
+      )
+    ).toBe(false);
+    // 404 session_not_found is terminal on fresh submit, but stays conservative on retry of an
+    // already-locked ambiguous attempt because 404 alone does not prove earlier non-commit.
+    expect(isAuthoritativeRewindRefusal(new SessionNotFoundError("sess-001"))).toBe(true);
+    expect(
+      isAuthoritativeRewindRefusal(new SessionNotFoundError("sess-001"), {
+        hasLockedAttempt: false,
+      })
+    ).toBe(true);
+    expect(
+      isAuthoritativeRewindRefusal(new SessionNotFoundError("sess-001"), {
+        hasLockedAttempt: true,
+      })
+    ).toBe(false);
+  });
+
+  it("lists checkpoints with server search, previews rewind with files_cursor, and recovers checkout", async () => {
+    mockJsonResponse({
+      session_id: "sess-001",
+      transcript_epoch: 2,
+      generation: 9,
+      max_sequence: 80,
+      rewind_eligible: true,
+      rewind_ineligible_reason: "",
+      file_restore_supported: true,
+      file_restore_eligible: true,
+      file_restore_ineligible_reason: "",
+      has_hidden_conflicts: false,
+      conflicting_sessions: [],
+      checkpoints: [],
+      next_cursor: "cur-2",
+    });
+    const list = await listSessionCheckpoints(WORKSPACE_ID, "sess-001", {
+      q: "auth",
+      limit: 25,
+      cursor: "cur-1",
+    });
+    expect(list.next_cursor).toBe("cur-2");
+    await expectFetchRequest({
+      callIndex: 0,
+      method: "GET",
+      path: "/api/workspaces/ws_alpha/sessions/sess-001/checkpoints?q=auth&limit=25&cursor=cur-1",
+    });
+
+    mockJsonResponse({
+      target_message_id: "msg-1",
+      target_prompt_preview: "Auth fix",
+      target_attachment_count: 0,
+      transcript_epoch: 2,
+      generation: 9,
+      max_sequence: 80,
+      discarded_turns: 2,
+      discarded_messages: 4,
+      active_turn_running: false,
+      active_turn_id: "",
+      has_open_decision: false,
+      pending_inputs: 0,
+      file_restore_eligible: true,
+      file_restore_ineligible_reason: "",
+      has_hidden_conflicts: false,
+      conflicting_sessions: [],
+      head_moved: false,
+      restore_plan_digest: "sha256:digest",
+      files_to_restore: [{ path: "a.ts", action: "modified", insertions: 3, deletions: 1 }],
+      files_next_cursor: "",
+      files_truncated: false,
+      total_files_to_restore: 1,
+      recovery_checkout_root: "/work/repo ",
+      recovery_token: "sha256:recovery-tok-01",
+    });
+    const preview = await previewSessionRewind(WORKSPACE_ID, "sess-001", {
+      message_id: "msg-1",
+      files_limit: 200,
+    });
+    expect(preview.restore_plan_digest).toBe("sha256:digest");
+    expect(preview.recovery_checkout_root).toBe("/work/repo ");
+    expect(preview.recovery_token).toBe("sha256:recovery-tok-01");
+    await expectFetchRequest({
+      callIndex: 1,
+      method: "POST",
+      path: "/api/workspaces/ws_alpha/sessions/sess-001/rewind/preview",
+      body: { message_id: "msg-1", files_limit: 200 },
+    });
+
+    mockJsonResponse({
+      recovered: true,
+      checkout_root: "/tmp/wt",
+      unpinned_refs: 0,
+      acknowledged_records: 1,
+      acknowledged_recovery_ids: ["rec-001"],
+      pending_cleanup_refs: 1,
+    });
+    const recovered = await recoverCheckoutRewind(
+      WORKSPACE_ID,
+      {
+        checkout_root: "/tmp/wt",
+        acknowledge: true,
+        recovery_token: "sha256:recovery-tok-01",
+      },
+      undefined,
+      undefined,
+      "work"
+    );
+    expect(recovered).toEqual({
+      recovered: true,
+      checkout_root: "/tmp/wt",
+      unpinned_refs: 0,
+      acknowledged_records: 1,
+      acknowledged_recovery_ids: ["rec-001"],
+      pending_cleanup_refs: 1,
+    });
+    await expectFetchRequest({
+      callIndex: 2,
+      method: "POST",
+      path: "/api/workspaces/ws_alpha/checkpoints/recover?profile=work",
+      body: {
+        checkout_root: "/tmp/wt",
+        acknowledge: true,
+        recovery_token: "sha256:recovery-tok-01",
+      },
+    });
+  });
+
+  it("rejects malformed file rows and unpaged count mismatches in preview responses", async () => {
+    const basePreview = {
+      target_message_id: "msg-1",
+      target_prompt_preview: "Auth fix",
+      target_attachment_count: 0,
+      transcript_epoch: 2,
+      generation: 9,
+      max_sequence: 80,
+      discarded_turns: 1,
+      discarded_messages: 2,
+      active_turn_running: false,
+      active_turn_id: "",
+      has_open_decision: false,
+      pending_inputs: 0,
+      file_restore_eligible: true,
+      file_restore_ineligible_reason: "",
+      has_hidden_conflicts: false,
+      conflicting_sessions: [],
+      head_moved: false,
+      restore_plan_digest: "sha256:digest",
+      files_next_cursor: "",
+      files_truncated: false,
+      total_files_to_restore: 1,
+    };
+
+    // Malformed row (unknown action) must reject the entire preview payload instead of coercing.
+    mockJsonResponse({
+      ...basePreview,
+      files_to_restore: [{ path: "a.ts", action: "renamed" }],
+    });
+    await expect(
+      previewSessionRewind(WORKSPACE_ID, "sess-001", { message_id: "msg-1" })
+    ).rejects.toThrow("invalid response payload");
+
+    // Malformed row (missing/blank path) must reject the entire preview payload.
+    mockJsonResponse({
+      ...basePreview,
+      files_to_restore: [{ path: "   ", action: "modified" }],
+    });
+    await expect(
+      previewSessionRewind(WORKSPACE_ID, "sess-001", { message_id: "msg-1" })
+    ).rejects.toThrow("invalid response payload");
+
+    // Unpaged !files_truncated count mismatch must reject.
+    mockJsonResponse({
+      ...basePreview,
+      files_to_restore: [{ path: "a.ts", action: "modified" }],
+      files_truncated: false,
+      total_files_to_restore: 2,
+    });
+    await expect(
+      previewSessionRewind(WORKSPACE_ID, "sess-001", { message_id: "msg-1" })
+    ).rejects.toThrow("invalid response payload");
+
+    // Omitted files_to_restore when total_files_to_restore === 0 remains valid.
+    mockJsonResponse({
+      ...basePreview,
+      file_restore_eligible: false,
+      total_files_to_restore: 0,
+    });
+    const zeroFiles = await previewSessionRewind(WORKSPACE_ID, "sess-001", {
+      message_id: "msg-1",
+    });
+    expect(zeroFiles.files_to_restore).toEqual([]);
+    expect(zeroFiles.total_files_to_restore).toBe(0);
+
+    // Paged final page (files_cursor set, files_truncated: false) may carry fewer items than total.
+    mockJsonResponse({
+      ...basePreview,
+      files_to_restore: [{ path: "tail.ts", action: "created" }],
+      files_truncated: false,
+      total_files_to_restore: 3,
+    });
+    const pagedTail = await previewSessionRewind(WORKSPACE_ID, "sess-001", {
+      message_id: "msg-1",
+      files_cursor: "cur-page-2",
+    });
+    expect(pagedTail.files_to_restore).toEqual([{ path: "tail.ts", action: "created" }]);
   });
 });
 

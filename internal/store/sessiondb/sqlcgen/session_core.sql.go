@@ -108,18 +108,32 @@ func (q *Queries) ClearTranscriptToolRoutes(ctx context.Context) error {
 	return err
 }
 
-const countArchivedTranscriptEventsBeforeSequence = `-- name: CountArchivedTranscriptEventsBeforeSequence :one
-SELECT COUNT(*)
-FROM events
-WHERE archived = 1 AND transcript_entry_key <> ''
-  AND sequence < ?1
+const countRewindImpact = `-- name: CountRewindImpact :one
+SELECT COUNT(DISTINCT CASE WHEN e.kind = 'user' THEN NULLIF(e.turn_id, '') END)
+       + COUNT(CASE WHEN e.kind = 'user' AND e.turn_id = '' THEN 1 END) AS discarded_turns,
+       COUNT(*) AS discarded_messages
+FROM transcript_entries AS e
+JOIN events AS v ON v.sequence = e.start_sequence AND v.archived = 0
+WHERE e.start_sequence >= ?1
+  -- A stop can precede assistant text in the same entry. Exclude only stop-only projections.
+  AND (e.kind = 'user' OR EXISTS (
+    SELECT 1 FROM events AS ev
+    WHERE ev.transcript_entry_key = e.entry_key AND ev.archived = 0
+      AND ev.type NOT IN ('session.stop_escalated', 'session_stopped')
+  ))
+  AND e.message_json IS NOT NULL AND e.kind IN ('user', 'assistant')
 `
 
-func (q *Queries) CountArchivedTranscriptEventsBeforeSequence(ctx context.Context, beforeSequence int64) (int64, error) {
-	row := q.db.QueryRowContext(ctx, countArchivedTranscriptEventsBeforeSequence, beforeSequence)
-	var count int64
-	err := row.Scan(&count)
-	return count, err
+type CountRewindImpactRow struct {
+	DiscardedTurns    int64 `json:"discarded_turns"`
+	DiscardedMessages int64 `json:"discarded_messages"`
+}
+
+func (q *Queries) CountRewindImpact(ctx context.Context, fromSequence int64) (CountRewindImpactRow, error) {
+	row := q.db.QueryRowContext(ctx, countRewindImpact, fromSequence)
+	var i CountRewindImpactRow
+	err := row.Scan(&i.DiscardedTurns, &i.DiscardedMessages)
+	return i, err
 }
 
 const countTranscriptEntriesCrossingCut = `-- name: CountTranscriptEntriesCrossingCut :one
@@ -158,6 +172,15 @@ type DeleteTranscriptEntriesInRangeParams struct {
 
 func (q *Queries) DeleteTranscriptEntriesInRange(ctx context.Context, arg DeleteTranscriptEntriesInRangeParams) error {
 	_, err := q.db.ExecContext(ctx, deleteTranscriptEntriesInRange, arg.FromSequence, arg.ToSequence)
+	return err
+}
+
+const deleteTranscriptToolRoutesForEntry = `-- name: DeleteTranscriptToolRoutesForEntry :exec
+DELETE FROM transcript_tool_routes WHERE entry_key = ?1
+`
+
+func (q *Queries) DeleteTranscriptToolRoutesForEntry(ctx context.Context, entryKey string) error {
+	_, err := q.db.ExecContext(ctx, deleteTranscriptToolRoutesForEntry, entryKey)
 	return err
 }
 
@@ -204,11 +227,29 @@ func (q *Queries) EventWindowSequences(ctx context.Context, arg EventWindowSeque
 	return i, err
 }
 
+const finalizeConversationRewind = `-- name: FinalizeConversationRewind :execrows
+UPDATE conversation_rewind_receipts
+SET finalized = 1, final_generation = ?1, final_max_sequence = ?2
+WHERE idempotency_key = ?3
+  AND (finalized = 0 OR (final_generation = ?1 AND final_max_sequence = ?2))
+`
+
+type FinalizeConversationRewindParams struct {
+	FinalGeneration  int64  `json:"final_generation"`
+	FinalMaxSequence int64  `json:"final_max_sequence"`
+	IdempotencyKey   string `json:"idempotency_key"`
+}
+
+func (q *Queries) FinalizeConversationRewind(ctx context.Context, arg FinalizeConversationRewindParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, finalizeConversationRewind, arg.FinalGeneration, arg.FinalMaxSequence, arg.IdempotencyKey)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const getConversationRewindReceipt = `-- name: GetConversationRewindReceipt :one
-SELECT idempotency_key, request_hash, target_message_id,
-       archived_from_sequence, archived_to_sequence, archived_event_count,
-       generation, max_sequence, transcript_epoch, draft_text, created_at
-FROM conversation_rewind_receipts
+SELECT idempotency_key, request_hash, target_message_id, archived_from_sequence, archived_to_sequence, archived_event_count, generation, max_sequence, transcript_epoch, draft_text, created_at, discarded_turns, discarded_messages, stopped_active_turn, finalized, final_generation, final_max_sequence, files_restored, restore_plan_digest, restored_files_json FROM conversation_rewind_receipts
 WHERE idempotency_key = ?1
 `
 
@@ -227,6 +268,15 @@ func (q *Queries) GetConversationRewindReceipt(ctx context.Context, idempotencyK
 		&i.TranscriptEpoch,
 		&i.DraftText,
 		&i.CreatedAt,
+		&i.DiscardedTurns,
+		&i.DiscardedMessages,
+		&i.StoppedActiveTurn,
+		&i.Finalized,
+		&i.FinalGeneration,
+		&i.FinalMaxSequence,
+		&i.FilesRestored,
+		&i.RestorePlanDigest,
+		&i.RestoredFilesJson,
 	)
 	return i, err
 }
@@ -323,6 +373,41 @@ func (q *Queries) GetEventByID(ctx context.Context, id string) (GetEventByIDRow,
 	return i, err
 }
 
+const getPendingConversationRewind = `-- name: GetPendingConversationRewind :one
+SELECT idempotency_key, request_hash, target_message_id, archived_from_sequence, archived_to_sequence, archived_event_count, generation, max_sequence, transcript_epoch, draft_text, created_at, discarded_turns, discarded_messages, stopped_active_turn, finalized, final_generation, final_max_sequence, files_restored, restore_plan_digest, restored_files_json FROM conversation_rewind_receipts
+WHERE finalized = 0
+ORDER BY transcript_epoch, idempotency_key
+LIMIT 1
+`
+
+func (q *Queries) GetPendingConversationRewind(ctx context.Context) (ConversationRewindReceipt, error) {
+	row := q.db.QueryRowContext(ctx, getPendingConversationRewind)
+	var i ConversationRewindReceipt
+	err := row.Scan(
+		&i.IdempotencyKey,
+		&i.RequestHash,
+		&i.TargetMessageID,
+		&i.ArchivedFromSequence,
+		&i.ArchivedToSequence,
+		&i.ArchivedEventCount,
+		&i.Generation,
+		&i.MaxSequence,
+		&i.TranscriptEpoch,
+		&i.DraftText,
+		&i.CreatedAt,
+		&i.DiscardedTurns,
+		&i.DiscardedMessages,
+		&i.StoppedActiveTurn,
+		&i.Finalized,
+		&i.FinalGeneration,
+		&i.FinalMaxSequence,
+		&i.FilesRestored,
+		&i.RestorePlanDigest,
+		&i.RestoredFilesJson,
+	)
+	return i, err
+}
+
 const getTranscriptUserAnchor = `-- name: GetTranscriptUserAnchor :one
 SELECT kind, message_id, turn_id, start_sequence, complete
 FROM transcript_entries
@@ -370,13 +455,17 @@ const insertConversationRewindReceipt = `-- name: InsertConversationRewindReceip
 INSERT INTO conversation_rewind_receipts (
     idempotency_key, request_hash, target_message_id,
     archived_from_sequence, archived_to_sequence, archived_event_count,
-    generation, max_sequence, transcript_epoch, draft_text, created_at
+    generation, max_sequence, transcript_epoch, draft_text, created_at,
+    discarded_turns, discarded_messages, stopped_active_turn,
+    files_restored, restore_plan_digest, restored_files_json
 ) VALUES (
     ?1, ?2, ?3,
     ?4, ?5,
     ?6, ?7, ?8,
     ?9,
-    ?10, ?11
+    ?10, ?11,
+    ?12, ?13, ?14,
+    ?15, ?16, ?17
 )
 `
 
@@ -392,6 +481,12 @@ type InsertConversationRewindReceiptParams struct {
 	TranscriptEpoch      int64  `json:"transcript_epoch"`
 	DraftText            string `json:"draft_text"`
 	CreatedAt            string `json:"created_at"`
+	DiscardedTurns       int64  `json:"discarded_turns"`
+	DiscardedMessages    int64  `json:"discarded_messages"`
+	StoppedActiveTurn    int64  `json:"stopped_active_turn"`
+	FilesRestored        int64  `json:"files_restored"`
+	RestorePlanDigest    string `json:"restore_plan_digest"`
+	RestoredFilesJson    string `json:"restored_files_json"`
 }
 
 func (q *Queries) InsertConversationRewindReceipt(ctx context.Context, arg InsertConversationRewindReceiptParams) error {
@@ -407,6 +502,12 @@ func (q *Queries) InsertConversationRewindReceipt(ctx context.Context, arg Inser
 		arg.TranscriptEpoch,
 		arg.DraftText,
 		arg.CreatedAt,
+		arg.DiscardedTurns,
+		arg.DiscardedMessages,
+		arg.StoppedActiveTurn,
+		arg.FilesRestored,
+		arg.RestorePlanDigest,
+		arg.RestoredFilesJson,
 	)
 	return err
 }
@@ -490,6 +591,42 @@ func (q *Queries) InsertHookRun(ctx context.Context, arg InsertHookRunParams) er
 		arg.RecordedAt,
 	)
 	return err
+}
+
+const listRewindCrossingEntries = `-- name: ListRewindCrossingEntries :many
+SELECT e.entry_key
+FROM transcript_entries AS e
+WHERE e.start_sequence < ?1
+  AND e.updated_sequence >= ?1
+  AND EXISTS (
+    SELECT 1 FROM events AS v
+    WHERE v.transcript_entry_key = e.entry_key AND v.archived = 0 AND v.sequence >= ?1
+  )
+ORDER BY e.start_sequence
+LIMIT 2
+`
+
+func (q *Queries) ListRewindCrossingEntries(ctx context.Context, cut int64) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listRewindCrossingEntries, cut)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var entry_key string
+		if err := rows.Scan(&entry_key); err != nil {
+			return nil, err
+		}
+		items = append(items, entry_key)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listTokenUsage = `-- name: ListTokenUsage :many

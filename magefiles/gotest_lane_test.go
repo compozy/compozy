@@ -548,6 +548,56 @@ func TestIntegrationUnifiedPartition(t *testing.T) {
 			}
 		}
 	})
+	t.Run("Should isolate the timed hosted route and retain exact coverage", func(t *testing.T) {
+		t.Parallel()
+		const hosted = "TestDaemonHostedRoute"
+		for _, count := range []int{1, 3} {
+			tests := map[string][]string{
+				goIntegrationCloudAPIPackage: {
+					"TestDaemonSSHSetup",
+					hosted,
+					"TestDaemonRemoteApprovalDecisions",
+					"TestCloudBilling",
+				},
+				"regular": {hosted, "TestCloudBilling"},
+			}
+			packages := []string{goIntegrationCloudAPIPackage, "regular"}
+			census := &goTestCensus{DefaultSplitTestSeconds: 10, Packages: map[string]float64{"regular": 1}}
+			seen := map[string]int{}
+			for index := range count {
+				invocations := partitionIntegrationInvocations(
+					packages,
+					tests,
+					census,
+					goTestShard{index: index, total: count},
+				)
+				for _, inv := range invocations {
+					if len(inv.packages) != 1 || len(inv.tests) == 0 {
+						t.Fatalf("unbounded invocation = %+v", inv)
+					}
+					pkg := inv.packages[0]
+					if slices.Contains(inv.tests, hosted) {
+						if pkg == goIntegrationCloudAPIPackage && len(inv.tests) != 1 {
+							t.Errorf("hosted route shares a process with %v", inv.tests)
+						}
+						if pkg == "regular" && len(inv.tests) != 2 {
+							t.Errorf("split unrelated package: %v", inv.tests)
+						}
+					}
+					for _, test := range inv.tests {
+						seen[pkg+"#"+test]++
+					}
+				}
+			}
+			for pkg, names := range tests {
+				for _, name := range names {
+					if n := seen[pkg+"#"+name]; n != 1 {
+						t.Errorf("%s#%s selected %d times on %d shards", pkg, name, n, count)
+					}
+				}
+			}
+		}
+	})
 	t.Run("Should reserve heavy packages for their dedicated groups", func(t *testing.T) {
 		t.Parallel()
 		for pkg, want := range map[string]string{

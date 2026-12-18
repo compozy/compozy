@@ -1054,6 +1054,21 @@ func TestGoalClaimShouldReloadCachedProvider(t *testing.T) {
 // The budget follows the effective provider command and applies only to the daemon-issued proxy.
 func TestHostedMCPToolListProviderGate(t *testing.T) {
 	t.Parallel()
+	t.Run("Should bridge Claude hosted tools on Windows unless a transport was selected", func(t *testing.T) {
+		t.Parallel()
+		const stdio = compozyconfig.MCPServerTransportStdio
+		base := compozyconfig.ProviderConfig{Harness: compozyconfig.ProviderHarnessACP}
+		if !claudeHostedProvider(&base, "windows").SessionMCPOverHTTP() || base.SessionMCPTransport != "" {
+			t.Fatal("expected a per-launch loopback transport on Windows")
+		}
+		if claudeHostedProvider(&base, "linux").SessionMCPOverHTTP() {
+			t.Fatal("non-Windows launch lost its stdio default")
+		}
+		base.SessionMCPTransport = stdio
+		if claudeHostedProvider(&base, "windows").SessionMCPTransport != stdio {
+			t.Fatal("explicit stdio choice changed")
+		}
+	})
 	for _, tc := range []struct {
 		name      string
 		command   string

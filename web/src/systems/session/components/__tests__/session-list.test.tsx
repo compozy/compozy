@@ -36,10 +36,16 @@ import { providerListOptions, type ProviderSummary } from "@/systems/providers";
 import { computerRegistryKeys } from "@/systems/computers";
 import { DEFAULT_COMPUTERS_LIST } from "@/systems/computers/mocks/handlers";
 
+import { agentInstanceFixture } from "@/systems/agent/mocks";
 import { primaryAgentFixture } from "@/systems/agent/testing";
-import { agentsListOptions } from "@/systems/agent";
+import {
+  AgentInstanceApiError,
+  agentsListOptions,
+  type AgentInstancePayload,
+} from "@/systems/agent";
 
 import { primarySessionFixture } from "../../testing";
+import { sessionRuntimeWithModel } from "../../mocks/fixtures";
 import type { MultiComputerPinnedRead } from "../../hooks/use-multi-computer-pinned";
 import type { SessionListViewModel } from "../../hooks/use-session-list-view";
 import type { SessionLifecycleAction } from "../../hooks/session-lifecycle-types";
@@ -99,10 +105,34 @@ import { sessionMenuTree } from "../../lib/session-menu-tree";
 import { agentKeys } from "@/systems/agent";
 import { AgentIdentityProvider } from "@/systems/agent/components/agent-identity-provider";
 
-// The instance row isn't under test here, and these suites count catalog reads.
+const mockListAgentInstances = vi.hoisted(() => vi.fn(async () => [] as AgentInstancePayload[]));
+const mockEnsureAgentInstanceMain = vi.hoisted(() =>
+  vi.fn(async (ref: { id: string; profile_name: string }) =>
+    agentInstanceFixture({
+      id: ref.id,
+      profile_name: ref.profile_name,
+      main_session_id: `sess-ensured-${ref.id}`,
+    })
+  )
+);
+const mockUnarchiveAgentInstance = vi.hoisted(() =>
+  vi.fn(async (ref: { id: string; profile_name: string }) =>
+    agentInstanceFixture({
+      id: ref.id,
+      profile_name: ref.profile_name,
+      state: "paused",
+    })
+  )
+);
+
+// The instance row isn't under test in legacy suites, and these suites count catalog reads.
 vi.mock("@/systems/agent/adapters/agent-instance-api", async importOriginal => ({
   ...(await importOriginal<typeof import("@/systems/agent/adapters/agent-instance-api")>()),
-  fetchAgentInstances: async () => ({ instances: [], capacity: {} }),
+  fetchAgentInstances: async () => ({ instances: await mockListAgentInstances(), capacity: {} }),
+  ensureAgentInstanceMain: (...args: [{ id: string; profile_name: string }]) =>
+    mockEnsureAgentInstanceMain(...args),
+  unarchiveAgentInstance: (...args: [{ id: string; profile_name: string }]) =>
+    mockUnarchiveAgentInstance(...args),
 }));
 
 // Dynamic JavaScript acquisition is an I/O boundary; these tests exercise the real query cache.
@@ -5979,9 +6009,9 @@ describe("SessionList breadth and Group by", () => {
       ),
     ];
     expect(headers.map(header => header.dataset.testid)).toEqual([
+      "session-sidebar-group-user",
       "session-sidebar-group-project:ws-alpha",
       "session-sidebar-group-project:ws-beta",
-      "session-sidebar-group-user",
     ]);
     const beta = screen.getByTestId("session-sidebar-group-project:ws-beta");
     expect(beta).toHaveAttribute("aria-expanded", "false");
@@ -6190,7 +6220,7 @@ describe("SessionList breadth and Group by", () => {
     await user.click(screen.getByTestId("session-sidebar-new"));
     await user.click(await screen.findByTestId("session-sidebar-add-always-on"));
 
-    for (const place of ["Global", "Alpha", "Beta"]) {
+    for (const place of ["User", "Alpha", "Beta"]) {
       expect(await screen.findByRole("option", { name: new RegExp(place) })).toBeInTheDocument();
     }
   });
@@ -6424,10 +6454,10 @@ describe("SessionList breadth and Group by", () => {
         .getByTestId("session-sidebar-group-project:ws-beta-header")
         .closest("[data-slot='project-folder-member']")
     ).not.toBeNull();
-    // Placed root projects lead in their order; never-placed ones follow in switcher order.
+    // User always sits first in Group by: Project, followed by project folders and root projects.
     expect(groupHeaders()).toEqual([
-      "session-sidebar-group-project:ws-beta",
       "session-sidebar-group-user",
+      "session-sidebar-group-project:ws-beta",
       "session-sidebar-group-project:ws-alpha",
     ]);
     // A project folder starts no session of its own.
@@ -6474,8 +6504,10 @@ describe("SessionList breadth and Group by", () => {
 
   // jsdom reports zero-size boxes, so every pointer lands on the target's lower half ("after").
   it("Should drag projects into, within, and out of a folder, and never a folder into a project", async () => {
+    // Unplaced `@user` sorts first in Group by: Project, so place `ws-alpha` first in root to test reordering it after `@user`.
     const { layout, view: foldered } = projectFoldered([
       { workspace_id: "ws-beta", folder_id: "wf-1", position: 0 },
+      { workspace_id: "ws-alpha", position: 0 },
     ]);
     renderList({ sessions: [], view: foldered });
     const header = (key: string) => screen.getByTestId(`session-sidebar-group-${key}-header`);
@@ -7170,5 +7202,222 @@ describe("SessionList loading", () => {
 
     fetchMock.mockRestore();
     qc.clear();
+  });
+});
+
+describe("Always-on unified session list (IT-006)", () => {
+  afterEach(() => {
+    mockListAgentInstances.mockReset().mockResolvedValue([]);
+    mockEnsureAgentInstanceMain.mockReset();
+    mockUnarchiveAgentInstance.mockReset();
+    vi.restoreAllMocks();
+  });
+
+  function alwaysOnSession(
+    id: string,
+    overrides: Partial<SessionPayload> = {},
+    summaryOverrides: Partial<NonNullable<SessionPayload["instance_summary"]>> = {}
+  ): SessionPayload {
+    return {
+      ...primarySessionFixture,
+      id,
+      name: "Release Captain",
+      agent_name: "release-captain",
+      runtime: sessionRuntimeWithModel("claude"),
+      instance_id: `ainst-${id}`,
+      instance_summary: {
+        active_schedules_count: 2,
+        checks_enabled: true,
+        daily_budget_exceeded: false,
+        instance_id: `ainst-${id}`,
+        last_check_at: "2026-12-18T00:00:00Z",
+        last_check_status: "ok",
+        next_wake_at: "2026-12-18T08:00:00Z",
+        pause_reason: "",
+        pending_proposals_count: 2,
+        pending_skill_reviews_count: 0,
+        state: "active",
+        unread_failures_count: 0,
+        ...summaryOverrides,
+      },
+      ...overrides,
+    };
+  }
+
+  it("Should render always-on mains inline with 24px AgentMark, plain status, no legacy strip, and zero nested buttons", () => {
+    const ao = alwaysOnSession("ao-1", { board_column: "needs_you" });
+    const regular: SessionPayload = {
+      ...primarySessionFixture,
+      id: "reg-1",
+      name: "Fix sidebar layout",
+      instance_id: undefined,
+      instance_summary: null,
+    };
+    renderList({ sessions: [ao, regular] });
+
+    expect(screen.queryByTestId("always-on-row")).toBeNull();
+    const rowButton = screen.getByTestId("session-sidebar-session-ao-1");
+    expect(rowButton).toHaveAttribute("data-always-on-row", "release-captain");
+    expect(screen.getByTestId("always-on-avatar-cell-ao-1")).toBeInTheDocument();
+    expect(screen.getByTestId("always-on-line2-ao-1")).toHaveTextContent("2 need you");
+    // Raw provider/model stays out of the row at rest (lives in hover card).
+    expect(rowButton).not.toHaveTextContent("claude-opus-5-5");
+    expect(rowButton).not.toHaveTextContent("Claude Opus");
+    // Zero nested interactive <button> inside <button>.
+    expect(rowButton.querySelector("button")).toBeNull();
+  });
+
+  it("Should switch mutually exclusive Needs you | Pinned tabs, deduplicate lower rows, and suppress Needs you under Attention sort", async () => {
+    const user = userEvent.setup();
+    const needsRow = alwaysOnSession("ao-needs", { board_column: "needs_you" });
+    const pinnedRow: SessionPayload = {
+      ...primarySessionFixture,
+      id: "pin-1",
+      name: "Pinned task",
+      pinned_at: "2026-12-18T00:00:00Z",
+    };
+    const quietRow: SessionPayload = {
+      ...primarySessionFixture,
+      id: "quiet-1",
+      name: "Quiet task",
+    };
+
+    const { update } = renderList({
+      sessions: [needsRow, quietRow],
+      view: sessionListViewFixture({
+        sort: "last_activity",
+        needsYou: { sessions: [needsRow], loading: false, more: false },
+        pinned: {
+          sessions: [pinnedRow],
+          loading: false,
+          more: false,
+          failed: false,
+          retry: vi.fn(),
+        },
+      }),
+    });
+
+    const tabs = screen.getByTestId("session-sidebar-priority-tabs");
+    expect(within(tabs).getByRole("tab", { name: /Needs you/i })).toHaveAttribute(
+      "aria-selected",
+      "true"
+    );
+    expect(within(tabs).getByRole("tab", { name: /Pinned/i })).toHaveAttribute(
+      "aria-selected",
+      "false"
+    );
+    // Deduplicated: ao-needs renders once (inside the Needs you tab, not duplicated in lower body).
+    expect(screen.getAllByTestId("session-sidebar-session-ao-needs")).toHaveLength(1);
+    expect(screen.getByTestId("session-sidebar-session-quiet-1")).toBeInTheDocument();
+
+    // Switching to Pinned hides Needs you rows and shows Pinned rows.
+    await user.click(within(tabs).getByRole("tab", { name: /Pinned/i }));
+    expect(within(tabs).getByRole("tab", { name: /Pinned/i })).toHaveAttribute(
+      "aria-selected",
+      "true"
+    );
+    expect(screen.getByTestId("session-sidebar-session-pin-1")).toBeInTheDocument();
+
+    // Sort by: Attention first suppresses the Needs you tab, leaving Pinned alone.
+    update(
+      [needsRow, quietRow],
+      sessionListViewFixture({
+        sort: "attention",
+        needsYou: { sessions: [needsRow], loading: false, more: false },
+        pinned: {
+          sessions: [pinnedRow],
+          loading: false,
+          more: false,
+          failed: false,
+          retry: vi.fn(),
+        },
+      })
+    );
+    expect(screen.queryByTestId("session-sidebar-priority-tabs")).toBeNull();
+    expect(screen.getByTestId("session-sidebar-pinned")).toBeInTheDocument();
+  });
+
+  it("Should render archived always-on agents with inline Restore and surface 409 agent_instance_conflict errors", async () => {
+    const user = userEvent.setup();
+    const errorToast = vi.spyOn(toast, "error").mockImplementation(() => "");
+    const archivedAo = alwaysOnSession(
+      "ao-arch",
+      { archived_at: "2026-12-18T00:00:00Z", state: "stopped" },
+      { state: "archived", pending_proposals_count: 0 }
+    );
+
+    mockUnarchiveAgentInstance.mockResolvedValueOnce(
+      agentInstanceFixture({ id: "ainst-ao-arch", state: "paused" })
+    );
+
+    renderList({
+      sessions: [archivedAo],
+      view: sessionListViewFixture({ shelf: "archive" }),
+    });
+
+    expect(screen.getByTestId("always-on-line2-ao-arch")).toHaveTextContent("Archived · read-only");
+    const restoreBtn = screen.getByTestId("always-on-restore-ao-arch");
+    await user.click(restoreBtn);
+    await waitFor(() =>
+      expect(mockUnarchiveAgentInstance).toHaveBeenCalledWith({
+        id: "ainst-ao-arch",
+        profile_name: "default",
+      })
+    );
+
+    // 409 conflict surfaces the server conflict message via toast.
+    mockUnarchiveAgentInstance.mockRejectedValueOnce(
+      new AgentInstanceApiError(
+        "Another active Release Captain already exists in this scope.",
+        409,
+        "agent_instance_conflict"
+      )
+    );
+    await user.click(restoreBtn);
+    await waitFor(() =>
+      expect(errorToast).toHaveBeenCalledWith(
+        "Another active Release Captain already exists in this scope."
+      )
+    );
+  });
+
+  it("Should show conditional missing-main recovery bar and open the created main session via ensure-main", async () => {
+    const user = userEvent.setup();
+    const missing = agentInstanceFixture({
+      id: "ainst-missing",
+      label: "Inbox Watcher",
+      agent_name: "inbox-watcher",
+      workspace_id: "",
+      scope: "@user",
+      state: "active",
+      main_session_id: "",
+    });
+    mockListAgentInstances.mockResolvedValue([missing]);
+    mockEnsureAgentInstanceMain.mockResolvedValueOnce({
+      ...missing,
+      main_session_id: "sess-created-main",
+    });
+
+    const { onSelect } = renderList({
+      sessions: [],
+      view: sessionListViewFixture({ shelf: "active", allProjects: true }),
+    });
+
+    const startBtn = await screen.findByTestId("missing-main-start-ainst-missing");
+    expect(screen.getByTestId("missing-main-recovery-ainst-missing")).toHaveTextContent(
+      "Inbox Watcher"
+    );
+    await user.click(startBtn);
+
+    await waitFor(() =>
+      expect(mockEnsureAgentInstanceMain).toHaveBeenCalledWith(
+        expect.objectContaining({ id: "ainst-missing" })
+      )
+    );
+    await waitFor(() =>
+      expect(onSelect).toHaveBeenCalledWith(
+        expect.objectContaining({ id: "sess-created-main", agent_name: "inbox-watcher" })
+      )
+    );
   });
 });

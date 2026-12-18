@@ -2009,6 +2009,12 @@ func TestSessionMCPReadModel(t *testing.T) {
 		assertApproval(0, false)
 		assertApproval(1, false)
 		assertApproval(2, true)
+		// Persist the stop while the observer still holds the original hosted bindings.
+		if err := fixture.db.UpdateSessionState(t.Context(), store.SessionStateUpdate{
+			ID: root, State: string(session.StateStopped),
+		}); err != nil {
+			t.Fatal(err)
+		}
 		wake(false)
 		if _, err := fixture.db.Instances().Archive(t.Context(), adopted.ID); err != nil {
 			t.Fatal(err)
@@ -2432,6 +2438,7 @@ func TestSessionMCPReadModel(t *testing.T) {
 		listErr           error
 		wantState         string
 		wantReason        string
+		wantClass         string
 	}{
 		{
 			name:       "Should project bare HTTP 401 without stored token as needs_sign_in",
@@ -2442,6 +2449,7 @@ func TestSessionMCPReadModel(t *testing.T) {
 			),
 			wantState:  "needs_sign_in",
 			wantReason: "Sign in to linear in CompozyOS",
+			wantClass:  "auth",
 		},
 		{
 			name: "Should project refresh-failed OAuth discovery failure as needs_sign_in",
@@ -2454,6 +2462,7 @@ func TestSessionMCPReadModel(t *testing.T) {
 			),
 			wantState:  "needs_sign_in",
 			wantReason: "Sign in to linear in CompozyOS",
+			wantClass:  "auth",
 		},
 		{
 			name: "Should project remote 401 or insufficient scope for authenticated OAuth server as needs_sign_in",
@@ -2466,6 +2475,7 @@ func TestSessionMCPReadModel(t *testing.T) {
 			),
 			wantState:  "needs_sign_in",
 			wantReason: "Sign in to linear in CompozyOS",
+			wantClass:  "auth",
 		},
 		{
 			name:              "Should keep static-header HTTP 401 on the failed path",
@@ -2477,6 +2487,7 @@ func TestSessionMCPReadModel(t *testing.T) {
 			),
 			wantState:  "failed",
 			wantReason: "Authentication required during tool discovery",
+			wantClass:  "auth",
 		},
 		{
 			name:              "Should keep non-OAuth auth rejection on the failed path",
@@ -2488,6 +2499,7 @@ func TestSessionMCPReadModel(t *testing.T) {
 			),
 			wantState:  "failed",
 			wantReason: "Server rejected authentication",
+			wantClass:  "auth",
 		},
 		{
 			name:       "Should keep unreachable bare HTTP server on the failed path",
@@ -2498,6 +2510,18 @@ func TestSessionMCPReadModel(t *testing.T) {
 			),
 			wantState:  "failed",
 			wantReason: "Server unavailable during tool discovery",
+			wantClass:  "transport",
+		},
+		{
+			name:       "Should keep oversized discovery distinct for an authenticated server",
+			authStatus: &mcpauth.Status{Status: mcpauth.StatusAuthenticated, TokenPresent: true},
+			listErr: toolspkg.NewToolError(
+				toolspkg.ErrorCodeUnavailable, "", "server mentioned a key",
+				toolspkg.ErrToolUnavailable, toolspkg.ReasonResultBudgetExceeded,
+			),
+			wantState:  "failed",
+			wantReason: "Tool discovery response exceeds the size limit",
+			wantClass:  "response_too_large",
 		},
 		{
 			name:       "Should keep protocol or discovery error on the failed path",
@@ -2544,6 +2568,9 @@ func TestSessionMCPReadModel(t *testing.T) {
 				t.Fatalf("CompozyServers = %+v, want 1 row", result.CompozyServers)
 			}
 			row := result.CompozyServers[0]
+			if row.FailureClass != tc.wantClass {
+				t.Errorf("failure class = %q, want %q", row.FailureClass, tc.wantClass)
+			}
 			if row.State != tc.wantState || row.Reason != tc.wantReason || row.CallableCount != 0 {
 				t.Fatalf(
 					"row = %+v, want state=%q reason=%q callable=0",

@@ -256,7 +256,7 @@
                     "kind": "extension_host"
                 },
                 "concurrency_safe": true,
-                "description": "List swarms in the current workspace and profile, newest first.",
+                "description": "List open, paused, then finished swarms in this workspace and profile. Each group lists the newest first.",
                 "destructive": false,
                 "handler": "list",
                 "input_schema": {

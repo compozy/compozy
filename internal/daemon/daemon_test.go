@@ -35,6 +35,7 @@ import (
 	"github.com/compozy/compozy/internal/account"
 	"github.com/compozy/compozy/internal/acp"
 	actorpkg "github.com/compozy/compozy/internal/actor"
+	"github.com/compozy/compozy/internal/agentinstance"
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/api/core"
 	attachmentspkg "github.com/compozy/compozy/internal/attachments"
@@ -2421,7 +2422,10 @@ func (m *checkpointRecordingSessionManager) PrepareDaemonShutdown(ctx context.Co
 	return nil
 }
 
-func (*checkpointRecordingSessionManager) ResumeInterruptedSessions(context.Context) error {
+func (*checkpointRecordingSessionManager) ResumeInterruptedSessions(
+	context.Context,
+	session.CheckpointResumeFilter,
+) error {
 	return nil
 }
 
@@ -2479,10 +2483,9 @@ func TestBootWaitsForSignInToRecoverWork(t *testing.T) {
 			}
 		}
 		d.newSessionManager = func(context.Context, SessionManagerDeps) (SessionManager, error) {
-			return &signInRecoverySessionManager{
-				fakeSessionManager: &fakeSessionManager{},
-				resumed:            resumed,
-			}, nil
+			manager := &signInRecoverySessionManager{resumed: resumed}
+			manager.fakeSessionManager = &fakeSessionManager{}
+			return manager, nil
 		}
 		d.newObserver = func(context.Context, RuntimeDeps) (Observer, error) { return &fakeObserver{}, nil }
 		d.httpFactory = func(context.Context, RuntimeDeps) (Server, error) {
@@ -2526,9 +2529,180 @@ type signInRecoverySessionManager struct {
 	resumed chan<- struct{}
 }
 
-func (m *signInRecoverySessionManager) ResumeInterruptedSessions(context.Context) error {
+func (m *signInRecoverySessionManager) ResumeInterruptedSessions(
+	context.Context,
+	session.CheckpointResumeFilter,
+) error {
 	m.resumed <- struct{}{}
 	return nil
+}
+
+type failedCheckpointBoot struct {
+	checkpointRecordingSessionManager
+	trace       []string
+	attempts    int
+	failures    int
+	partial     bool
+	interrupted checkpointBootPass
+}
+
+func (m *failedCheckpointBoot) RecoverCheckpointRewinds(context.Context) (*session.CheckpointResumeFilter, error) {
+	m.trace = append(m.trace, "checkpoint")
+	m.attempts++
+	if m.attempts <= m.failures {
+		return nil, errors.New("cannot enumerate checkout recovery records")
+	}
+	if m.partial {
+		return session.NewCheckpointResumeFilter("blocked"), errors.New("one checkout requires inspection")
+	}
+	return session.NewCheckpointResumeFilter(), nil
+}
+
+func (m *failedCheckpointBoot) ResumeInterruptedSessions(
+	ctx context.Context,
+	blocked session.CheckpointResumeFilter,
+) error {
+	m.trace = append(m.trace, "interrupted")
+	m.interrupted.resume(blocked.WithContext(ctx))
+	return nil
+}
+
+type checkpointBootPass struct {
+	calls   int
+	resumed []string
+	pending []string
+}
+
+func (p *checkpointBootPass) resume(ctx context.Context) {
+	p.calls++
+	for _, id := range []string{"blocked", "other"} {
+		if session.RestartResumeBlocked(ctx, id) {
+			p.pending = append(p.pending, id)
+		} else {
+			p.resumed = append(p.resumed, id)
+		}
+	}
+}
+
+type checkpointBootInstances struct {
+	agentinstance.InstanceStore
+	agentinstance.Admission
+	trace *[]string
+}
+
+func (s checkpointBootInstances) ReconciliationPage(context.Context, string, int) ([]agentinstance.Instance, error) {
+	*s.trace = append(*s.trace, "instances")
+	return nil, nil
+}
+
+type checkpointBootDelegations struct {
+	session.SubagentService
+	trace *[]string
+	pass  checkpointBootPass
+}
+
+func (s *checkpointBootDelegations) Recover(ctx context.Context) error {
+	*s.trace = append(*s.trace, "delegated")
+	s.pass.resume(ctx)
+	return nil
+}
+
+func TestBootCheckpointRecoveryFence(t *testing.T) {
+	t.Parallel()
+	filtered := checkpointBootPass{calls: 1, resumed: []string{"other"}, pending: []string{"blocked"}}
+	for _, tc := range []struct {
+		name                   string
+		failures               int
+		partial, deferRecovery bool
+		want                   checkpointBootPass
+	}{
+		{name: "Should withhold both passes after the configured retry limit", failures: 2},
+		{name: "Should admit filtered sessions after a checkout failure", partial: true, want: filtered},
+		{
+			name: "Should resume both passes once after a transient journal failure", failures: 1,
+			want: checkpointBootPass{calls: 1, resumed: []string{"blocked", "other"}},
+		},
+		{
+			name:     "Should preserve recovery order when sign-in completes between boot steps",
+			failures: 1, partial: true, deferRecovery: true, want: filtered,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			manager := &failedCheckpointBoot{partial: tc.partial, failures: tc.failures}
+			delegated := &checkpointBootDelegations{trace: &manager.trace}
+			instances := checkpointBootInstances{trace: &manager.trace}
+			service, err := agentinstance.NewService(
+				agentinstance.WithStore(instances), agentinstance.WithAdmission(instances),
+				agentinstance.WithMainSessions(instanceMainSessions{}), agentinstance.WithActiveLimit(1),
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			state := &bootState{
+				sessions: manager, subagents: delegated, logger: slog.New(slog.DiscardHandler),
+				agentInstances: &core.AgentInstanceAPI{Service: service},
+			}
+			if tc.deferRecovery {
+				service, err := account.New(t.Context(), openDaemonTestGlobalDB(t), nil, t.TempDir(),
+					account.WithSignInRequired(true))
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(service.Close)
+				state.runtimeWorkers.account = service
+			}
+			d := &Daemon{}
+			WithCheckpointBootRetry(2, time.Nanosecond)(d)
+			for _, step := range d.servingBootSteps(t.Context(), state, &bootCleanup{}, time.Now()) {
+				switch step.name {
+				case "recoverCheckpointRewinds", "reconcileBootInstances",
+					"recoverBootDelegatedSessions", "resumeBootInterruptedSessions":
+					if err := step.run(); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if tc.deferRecovery && step.name == "recoverCheckpointRewinds" {
+					service := state.runtimeWorkers.account
+					if err := service.CommitHostLink(
+						t.Context(),
+						"account-boot",
+						"owner@example.test",
+						nil,
+					); err != nil {
+						t.Fatal(err)
+					}
+					if err := service.AdmitNewWork(); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			if tc.deferRecovery && len(manager.trace) != 0 {
+				t.Fatal("a recovery pass ran before the deferred journal read")
+			}
+			for _, work := range state.signInDeferred {
+				if err := work(t.Context()); err != nil {
+					t.Fatal(err)
+				}
+			}
+			var wantTrace []string
+			for range tc.failures + tc.want.calls {
+				wantTrace = append(wantTrace, "checkpoint")
+			}
+			wantTrace = append(wantTrace, "instances")
+			if tc.want.calls != 0 {
+				wantTrace = append(wantTrace, "delegated", "interrupted")
+			}
+			if !slices.Equal(manager.trace, wantTrace) {
+				t.Fatalf("boot order = %v, want %v", manager.trace, wantTrace)
+			}
+			if manager.attempts != tc.failures+tc.want.calls ||
+				!reflect.DeepEqual(manager.interrupted, tc.want) || !reflect.DeepEqual(delegated.pass, tc.want) {
+				t.Fatalf("attempts=%d interrupted=%+v delegated=%+v, want %+v", manager.attempts,
+					manager.interrupted, delegated.pass, tc.want)
+			}
+		})
+	}
 }
 
 func TestBootExtensionsBuildsManagerWhenNoExtensionsInstalled(t *testing.T) {

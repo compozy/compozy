@@ -6,12 +6,16 @@ import { notifyUser } from "@/lib/user-feedback";
 import { useProfilePerProfileScope, useProfileReadScope, useProfiles } from "@/systems/profiles";
 
 import {
+  AgentInstanceApiError,
   archiveAgentInstance,
   createAgentInstance,
   ensureAgentInstanceMain,
   pauseAgentInstance,
   markAgentInstanceSeen,
   resumeAgentInstance,
+  runAgentInstanceCheck,
+  unarchiveAgentInstance,
+  type AgentInstanceRef,
   type AgentInstancesRead,
 } from "../adapters/agent-instance-api";
 import {
@@ -158,8 +162,11 @@ export function useAgentInstancesState(computerId?: ComputerId): {
 }
 
 /** Every always-on instance of the active view (or owning remote computer); no route behind it yet reads as none. */
-export function useAgentInstances(computerId?: ComputerId): readonly AgentInstancePayload[] {
-  return useAgentInstancesRead(computerId).query.data?.instances ?? NO_INSTANCES;
+export function useAgentInstances(
+  computerId?: ComputerId,
+  enabled = true
+): readonly AgentInstancePayload[] {
+  return useAgentInstancesRead(computerId, enabled).query.data?.instances ?? NO_INSTANCES;
 }
 
 /**
@@ -210,14 +217,14 @@ export function useCreateAgentInstance() {
 export function useAgentInstanceActions(computerId?: ComputerId) {
   const { destination } = useProfilePerProfileScope();
   const pause = useInstanceMutation(
-    (instance: AgentInstancePayload) =>
+    (instance: AgentInstanceRef) =>
       computerId ? pauseAgentInstance(instance, computerId) : pauseAgentInstance(instance),
     "Failed to pause this agent.",
     computerId
   );
   const queryClient = useQueryClient();
   const resume = useInstanceMutation(
-    async (instance: AgentInstancePayload) => {
+    async (instance: AgentInstanceRef) => {
       const resumed = await (computerId
         ? resumeAgentInstance(instance, computerId)
         : resumeAgentInstance(instance));
@@ -228,9 +235,31 @@ export function useAgentInstanceActions(computerId?: ComputerId) {
     computerId
   );
   const archive = useInstanceMutation(
-    (instance: AgentInstancePayload) =>
+    (instance: AgentInstanceRef) =>
       computerId ? archiveAgentInstance(instance, computerId) : archiveAgentInstance(instance),
     "Failed to archive this agent.",
+    computerId
+  );
+  const unarchive = useMutation({
+    mutationFn: (instance: AgentInstanceRef) =>
+      computerId ? unarchiveAgentInstance(instance, computerId) : unarchiveAgentInstance(instance),
+    onError: error => {
+      const message =
+        error instanceof AgentInstanceApiError && error.code === "agent_instance_conflict"
+          ? error.message || "Another active instance of this agent already exists in this scope."
+          : error instanceof Error
+            ? error.message
+            : "Failed to restore this agent.";
+      notifyUser({ message, tone: "error" });
+    },
+    onSettled: () => invalidateAgentInstances(queryClient, computerId),
+  });
+  const checkNow = useInstanceMutation(
+    (instance: AgentInstanceRef) =>
+      computerId
+        ? runAgentInstanceCheck(instance, false, computerId)
+        : runAgentInstanceCheck(instance, false),
+    "Failed to run a check for this agent.",
     computerId
   );
   const add = useInstanceMutation(
@@ -238,7 +267,7 @@ export function useAgentInstanceActions(computerId?: ComputerId) {
     "Failed to start this agent."
   );
   const ensureMain = useInstanceMutation(
-    (instance: AgentInstancePayload) =>
+    (instance: AgentInstanceRef) =>
       computerId
         ? ensureAgentInstanceMain(instance, computerId)
         : ensureAgentInstanceMain(instance),
@@ -247,8 +276,15 @@ export function useAgentInstanceActions(computerId?: ComputerId) {
   );
   return {
     pause: pause.mutate,
+    pauseAsync: pause.mutateAsync,
     resume: resume.mutate,
+    resumeAsync: resume.mutateAsync,
     archive: archive.mutate,
+    archiveAsync: archive.mutateAsync,
+    unarchive: unarchive.mutate,
+    unarchiveAsync: unarchive.mutateAsync,
+    checkNow: checkNow.mutate,
+    checkNowAsync: checkNow.mutateAsync,
     add: add.mutate,
     ensureMain: ensureMain.mutateAsync,
   };

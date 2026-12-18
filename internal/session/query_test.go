@@ -1237,10 +1237,10 @@ VALUES ('context-instance', ?, 'parent', 'ws-read-00', 'active', 'human', 'opera
 		}
 		queryWithHiddenChildren := query
 		queryWithHiddenChildren.HideChildren = true
-		if !sessionMatchesLineageFilters(secondRoot, queryWithHiddenChildren) {
+		if !sessionMatchesLineageFilters(secondRoot, &queryWithHiddenChildren) {
 			t.Fatal("non-main root session of always-on agent was hidden under HideChildren")
 		}
-		if sessionMatchesLineageFilters(childOfMain, queryWithHiddenChildren) {
+		if sessionMatchesLineageFilters(childOfMain, &queryWithHiddenChildren) {
 			t.Fatal("depth-1 child of instance main bypassed HideChildren")
 		}
 	})
@@ -2292,7 +2292,7 @@ func TestSessionMatchesListQuery(t *testing.T) {
 		}{{"direct", true}, {"42", true}, {"#42", true}, {"child-work", false}, {"73", false}, {"#73", false}} {
 			if got := sessionMatchesListQuery(
 				info,
-				ListQuery{ReadScope: store.ReadScope{AllProfiles: true}, Search: c.search},
+				&ListQuery{ReadScope: store.ReadScope{AllProfiles: true}, Search: c.search},
 				benchmarkSessionTime,
 			); got != c.want {
 				t.Errorf("search=%s matched=%v want=%v", c.search, got, c.want)
@@ -2322,7 +2322,7 @@ func TestSessionMatchesListQuery(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if !sessionMatchesListQuery(&info, query, now) {
+			if !sessionMatchesListQuery(&info, &query, now) {
 				t.Fatalf("visible title=%q agent=%q query=%q did not match", match.title, match.agent, match.query)
 			}
 		}
@@ -2331,7 +2331,7 @@ func TestSessionMatchesListQuery(t *testing.T) {
 	t.Run("Should apply exact workspace state agent and literal search filters", func(t *testing.T) {
 		t.Parallel()
 
-		if !sessionMatchesListQuery(base, ListQuery{ReadScope: store.ReadScope{AllProfiles: true},
+		if !sessionMatchesListQuery(base, &ListQuery{ReadScope: store.ReadScope{AllProfiles: true},
 			WorkspaceID: "ws-alpha",
 			WorktreeID:  "wt-alpha",
 			State:       "active",
@@ -2350,7 +2350,7 @@ func TestSessionMatchesListQuery(t *testing.T) {
 			{Search: "missing"},
 		} {
 			query.ReadScope = store.ReadScope{AllProfiles: true}
-			if sessionMatchesListQuery(base, query, now) {
+			if sessionMatchesListQuery(base, &query, now) {
 				t.Fatalf("sessionMatchesListQuery(%#v) = true, want false", query)
 			}
 		}
@@ -2362,7 +2362,7 @@ func TestSessionMatchesListQuery(t *testing.T) {
 		for _, role := range []string{SpawnRoleAutoTitle} {
 			internal := *base
 			internal.Lineage = &store.SessionLineage{SpawnRole: role}
-			if sessionMatchesListQuery(&internal, ListQuery{ReadScope: store.ReadScope{AllProfiles: true}}, now) {
+			if sessionMatchesListQuery(&internal, &ListQuery{ReadScope: store.ReadScope{AllProfiles: true}}, now) {
 				t.Fatalf("sessionMatchesListQuery(%s) = true, want false", role)
 			}
 		}
@@ -2380,35 +2380,35 @@ func TestSessionMatchesListQuery(t *testing.T) {
 		}
 		if !sessionMatchesListQuery(
 			&child,
-			ListQuery{ReadScope: store.ReadScope{AllProfiles: true}, ParentSessionID: "sess-root"},
+			&ListQuery{ReadScope: store.ReadScope{AllProfiles: true}, ParentSessionID: "sess-root"},
 			now,
 		) {
 			t.Fatal("sessionMatchesListQuery(parent) = false, want provenance child match")
 		}
 		if !sessionMatchesListQuery(
 			&child,
-			ListQuery{ReadScope: store.ReadScope{AllProfiles: true}, RootSessionID: "sess-root"},
+			&ListQuery{ReadScope: store.ReadScope{AllProfiles: true}, RootSessionID: "sess-root"},
 			now,
 		) {
 			t.Fatal("sessionMatchesListQuery(root) = false, want descendant match")
 		}
 		if sessionMatchesListQuery(
 			&child,
-			ListQuery{ReadScope: store.ReadScope{AllProfiles: true}, ParentSessionID: "sess-other"},
+			&ListQuery{ReadScope: store.ReadScope{AllProfiles: true}, ParentSessionID: "sess-other"},
 			now,
 		) {
 			t.Fatal("sessionMatchesListQuery(foreign parent) = true, want false")
 		}
 		if !sessionMatchesListQuery(
 			base,
-			ListQuery{ReadScope: store.ReadScope{AllProfiles: true}, RootSessionID: base.ID},
+			&ListQuery{ReadScope: store.ReadScope{AllProfiles: true}, RootSessionID: base.ID},
 			now,
 		) {
 			t.Fatal("sessionMatchesListQuery(own root) = false, want root session to match its own tree")
 		}
 		if sessionMatchesListQuery(
 			base,
-			ListQuery{ReadScope: store.ReadScope{AllProfiles: true}, ParentSessionID: "sess-root"},
+			&ListQuery{ReadScope: store.ReadScope{AllProfiles: true}, ParentSessionID: "sess-root"},
 			now,
 		) {
 			t.Fatal("sessionMatchesListQuery(rootless parent) = true, want false")
@@ -2427,11 +2427,11 @@ func TestSessionMatchesListQuery(t *testing.T) {
 		root := *base
 		root.ID = "sess-root"
 		for name, info := range map[string]*Info{"root itself": &root, "descendant": &descendant} {
-			if sessionMatchesListQuery(info, ListQuery{ReadScope: scope, ExcludeRootSessionID: "sess-root"}, now) {
+			if sessionMatchesListQuery(info, &ListQuery{ReadScope: scope, ExcludeRootSessionID: "sess-root"}, now) {
 				t.Fatalf("sessionMatchesListQuery(exclude_root, %s) = true, want false", name)
 			}
 		}
-		if !sessionMatchesListQuery(base, ListQuery{ReadScope: scope, ExcludeRootSessionID: "sess-root"}, now) {
+		if !sessionMatchesListQuery(base, &ListQuery{ReadScope: scope, ExcludeRootSessionID: "sess-root"}, now) {
 			t.Fatal("sessionMatchesListQuery(exclude_root, unrelated) = false, want a session outside the tree")
 		}
 	})
@@ -2441,7 +2441,7 @@ func TestSessionMatchesListQuery(t *testing.T) {
 
 		if !sessionMatchesListQuery(
 			base,
-			ListQuery{ReadScope: store.ReadScope{AllProfiles: true}, Resumable: true},
+			&ListQuery{ReadScope: store.ReadScope{AllProfiles: true}, Resumable: true},
 			now,
 		) {
 			t.Fatal("sessionMatchesListQuery(resumable) = false, want attachable active session")
@@ -2452,7 +2452,7 @@ func TestSessionMatchesListQuery(t *testing.T) {
 		locked.AttachExpiresAt = &expiresAt
 		if sessionMatchesListQuery(
 			&locked,
-			ListQuery{ReadScope: store.ReadScope{AllProfiles: true}, Resumable: true},
+			&ListQuery{ReadScope: store.ReadScope{AllProfiles: true}, Resumable: true},
 			now,
 		) {
 			t.Fatal("sessionMatchesListQuery(locked resumable) = true, want false")

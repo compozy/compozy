@@ -190,7 +190,7 @@ func newMarketplaceRefreshCommand(deps commandDeps) *cobra.Command {
 			}
 			failed := 0
 			for _, source := range response.Sources {
-				if source.Outcome == "failed" {
+				if source.Outcome == cliStatusFailed {
 					failed++
 				}
 			}

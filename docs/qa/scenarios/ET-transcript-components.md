@@ -129,7 +129,7 @@ and attribution. The integrated QA walk verifies this scenario with a live provi
    Disconnect the link, then restore it while the card remains visible. Confirm the snapshot
    appears quietly during the interruption and the live updates resume after reconnection.
 6. Bind the test value `children` to a fixture that echoes it in its live card and a copy effect.
-   Reload the development extension so its subprocess starts with the binding. Confirm the card
+   Open the live card without a manual reload. Confirm the card
    opens with its child nodes and that the initial card, updated card, and clipboard show
    `[REDACTED]` in place of the echoed value. Reconnect and confirm the latest card still shows
    the redacted text.
@@ -150,3 +150,24 @@ in streamed and replayed frames.
 
 E2E-004 covers the visible card and circuit-breaker notice with
 `internal/components/testdata/live-run-fixture.ts`.
+
+### Inline code next to punctuation
+
+1. Open the Markdown Inline Punctuation story in both themes at narrow and wide widths.
+2. Check the parentheses around both test suites, the period after the selector, and the colon after the version.
+3. Compare normal and compact prose. Each code background stays legible. No extra space separates punctuation from the code.
+
+### Public images without CORS headers
+
+1. Open a browser session and the same transcript in Electron.
+2. Render an OpenUI Image node with a public HTTPS PNG. Select a host without a CORS policy.
+3. Check that both clients display the image. The browser must request only the local daemon.
+4. Check the host request and any redirect. Neither request must include cookies, credentials, or a referrer.
+5. Try a non-HTTPS URL, an unavailable image, a private address, an HTML response, and an image larger than 10 MiB.
+6. Check that each invalid image leaves the other content visible. Verify that the client never requests the rejected URL directly.
+7. Stop reading a large response on a local connection. After the deadline, verify another request can use the same slot.
+8. Keep metadata, table, and timeline avatars below the viewport. Verify that each request starts when its avatar becomes visible.
+9. Change an image from A to B and back to A before B loads. Fail the last request.
+10. Verify that no revoked image appears. The avatar keeps its initials. The image keeps its alternative text.
+11. Request an image with an app token. Test no Origin, the daemon origin and an allowed app origin.
+12. Confirm that all three requests return 403 before an outbound request starts. Verify that the local renderer still works.

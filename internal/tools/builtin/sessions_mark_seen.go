@@ -15,7 +15,7 @@ func sessionMarkSeenDescriptor() toolspkg.Descriptor {
 			"refused with attention_requires_action; answer or resolve it instead. A newer occurrence that "+
 			"arrives while marking is kept and refused with tool_conflict. A session that does not need the "+
 			"operator is returned unchanged.",
-		sessionMarkSeenInputSchema,
+		scopedSessionInputSchema,
 		toolspkg.RiskMutating,
 		false,
 		false,
@@ -27,7 +27,7 @@ func sessionMarkSeenDescriptor() toolspkg.Descriptor {
 	return withResultViews(descriptor, sessionRecordCompactOutputSchema, sessionStatusOutputSchema)
 }
 
-const sessionMarkSeenInputSchema = `{
+const scopedSessionInputSchema = `{
 	"type":"object",
 	"required":["session_id"],
 	"properties":{

@@ -13,6 +13,18 @@ import (
 	"github.com/compozy/compozy/internal/store"
 )
 
+func (spec *sessionStartSpec) hostedLaunchRequest(agentName string) HostedMCPLaunchRequest {
+	return HostedMCPLaunchRequest{
+		EagerTools:  true,
+		Automation:  spec.initiatorKind == string(workspaceaccess.ActorAutomation),
+		SessionID:   spec.sessionID,
+		ProfileID:   spec.profileID,
+		WorkspaceID: spec.workspace.ID,
+		WorktreeID:  spec.worktreeID,
+		AgentName:   agentName,
+	}
+}
+
 func (m *Manager) sessionMCPServers(
 	ctx context.Context,
 	spec *sessionStartSpec,
@@ -20,7 +32,7 @@ func (m *Manager) sessionMCPServers(
 	agentDef compozyconfig.AgentDef,
 ) ([]compozyconfig.MCPServer, error) {
 	if spec.sessionType == SessionTypeTriage {
-		spec.checkInToolsStatus = "unavailable"
+		spec.checkInToolsStatus = statusUnavailable
 		if m.checkInToolsDisabled {
 			spec.checkInToolsStatus = "disabled"
 		}
@@ -53,14 +65,7 @@ func (m *Manager) sessionMCPServers(
 		}
 		return m.directSessionMCPServers(ctx, spec, resolved, agentDef)
 	}
-	hosted, err := m.hostedMCP.Launch(ctx, HostedMCPLaunchRequest{
-		EagerTools:  true,
-		Automation:  spec.initiatorKind == string(workspaceaccess.ActorAutomation),
-		SessionID:   spec.sessionID,
-		ProfileID:   spec.profileID,
-		WorkspaceID: spec.workspace.ID,
-		AgentName:   resolved.Name,
-	})
+	hosted, err := m.hostedMCP.Launch(ctx, spec.hostedLaunchRequest(resolved.Name))
 	if err != nil {
 		if spec.sessionType == SessionTypeTriage {
 			spec.startLogger(m).Warn("check_in_tools_unavailable", "error", err)

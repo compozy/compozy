@@ -6,6 +6,7 @@ const automationScheduleInputSchema = `{
 	"properties":{
 		"mode":{"type":"string","enum":["cron","every","at"]},
 		"expr":{"type":"string"},
+ "timezone":{"type":"string","description":"IANA time zone for calendar schedules. The daemon zone is the default."},
 		"interval":{"type":"string"},
 		"time":{"type":"string"},
 		"catch_up_policy":{

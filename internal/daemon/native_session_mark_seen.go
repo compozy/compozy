@@ -9,7 +9,7 @@ import (
 	toolspkg "github.com/compozy/compozy/internal/tools"
 )
 
-type sessionMarkSeenInput struct {
+type scopedSessionInput struct {
 	Workspace string `json:"workspace,omitempty"`
 	SessionID string `json:"session_id"`
 }
@@ -19,7 +19,7 @@ func (n *daemonNativeTools) sessionMarkSeen(
 	scope toolspkg.Scope,
 	req toolspkg.CallRequest,
 ) (toolspkg.ToolResult, error) {
-	var input sessionMarkSeenInput
+	var input scopedSessionInput
 	if err := decodeNativeInput(req, &input); err != nil {
 		return toolspkg.ToolResult{}, err
 	}

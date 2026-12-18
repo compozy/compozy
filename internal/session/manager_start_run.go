@@ -10,6 +10,7 @@ import (
 )
 
 type sessionStartRun struct {
+	releaseCheckout          func()
 	ctx                      context.Context
 	cancel                   context.CancelCauseFunc
 	done                     chan struct{}
@@ -68,6 +69,9 @@ func (m *Manager) newSessionStartRun(base context.Context, sessionID string) (*s
 func (m *Manager) finishSessionStartRun(sessionID string, run *sessionStartRun, err error) {
 	if run == nil {
 		return
+	}
+	if run.releaseCheckout != nil {
+		run.releaseCheckout()
 	}
 	run.err = err
 	run.signalRecorderReady()

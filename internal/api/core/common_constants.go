@@ -1,3 +1,6 @@
 package core
 
-const unknownValue = "unknown"
+const (
+	unknownValue = "unknown"
+	trueValue    = "true"
+)

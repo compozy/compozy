@@ -169,7 +169,6 @@ function makeBoardModel(overrides: Partial<SessionsBoardModel> = {}): SessionsBo
     later: emptyShelf(),
     workspaceNameOf: () => null,
     focusedWorkspaceId: null,
-    hideAlwaysOnTop: true,
     selectionKey: "board-status-label-lanes-test",
     hasRemoteComputers: false,
     writableComputers: new Set([LOCAL_COMPUTER_ID]),

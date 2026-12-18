@@ -25,14 +25,16 @@ type activePromptState struct {
 	// boundary Driver.Steer uses to reject a turn that can no longer accept
 	// injections; the async-resume probe treats a finishing sink as terminal so
 	// an answer attaches a fresh turn instead of joining a detaching one.
-	finishing  atomic.Bool
-	turnID     string
-	runID      string
-	generation int64
-	events     chan AgentEvent
-	ingest     *IngestGate
-	activity   chan struct{}
-	detached   chan struct{}
+	finishing   atomic.Bool
+	codexIdle   bool   // Protected by the process promptMu.
+	resumedFrom string // The previous run when an accepted answer starts a new turn.
+	turnID      string
+	runID       string
+	generation  int64
+	events      chan AgentEvent
+	ingest      *IngestGate
+	activity    chan struct{}
+	detached    chan struct{}
 	// abandoned is closed only when the event consumer has permanently stopped
 	// reading (pump exited and its finish/teardown runs). Unlike detached, it
 	// is NOT closed by the boundary's terminal endPrompt while the pump is
@@ -115,11 +117,8 @@ func (p *AgentProcess) beginPromptState(
 	return p.beginPromptStateWithPrepare(ctx, turnID, runID, generation, traceCtx, bufferSize, cancel, nil)
 }
 
-// beginPromptStateWithPrepare is beginPromptState with a hook that runs while
-// promptMu is held, after the sink is constructed but before it is published
-// as p.activePrompt. External turns use it to install their boundary before
-// any event can be routed to the sink, closing the publish/install ordering
-// window (#2220 review).
+// Install the external boundary under promptMu before publishing the sink.
+// No notification can reach the sink until its boundary is ready.
 func (p *AgentProcess) beginPromptStateWithPrepare(
 	ctx context.Context,
 	turnID string,
@@ -128,10 +127,14 @@ func (p *AgentProcess) beginPromptStateWithPrepare(
 	traceCtx trace.SpanContext,
 	bufferSize int,
 	cancel context.CancelFunc,
-	prepare func(*activePromptState),
+	prepare func(*activePromptState) error,
 ) (*activePromptState, error) {
 	p.promptMu.Lock()
-	defer p.promptMu.Unlock()
+	var retired *asyncResumeHandoff
+	defer func() {
+		p.promptMu.Unlock()
+		p.drainAsyncResume(retired)
+	}()
 	if p.triagePolicyErr != nil {
 		return nil, p.triagePolicyErr
 	}
@@ -161,10 +164,12 @@ func (p *AgentProcess) beginPromptStateWithPrepare(
 		pendingToolResultIDs: make(map[string]struct{}),
 	}
 	if prepare != nil {
-		prepare(active)
+		if err := prepare(active); err != nil {
+			cancelClarifications()
+			return nil, err
+		}
 	}
-	p.activePrompt = active
-	go p.forwardIngestEvents(context.WithoutCancel(ctx), active)
+	retired = p.publishPromptLocked(ctx, active)
 	return active, nil
 }
 
@@ -228,9 +233,10 @@ func (p *AgentProcess) markSystemPromptSent() {
 }
 
 func (p *AgentProcess) emitPromptEvent(event AgentEvent) bool {
-	p.promptMu.RLock()
-	active := p.activePrompt
-	p.promptMu.RUnlock()
+	return p.emitToPrompt(p.currentPrompt(), event)
+}
+
+func (p *AgentProcess) emitToPrompt(active *activePromptState, event AgentEvent) bool {
 	if active == nil {
 		return false
 	}
@@ -454,30 +460,32 @@ func (a *activePromptState) stampAsyncToolResultLocked(event AgentEvent) AgentEv
 	return event
 }
 
-func (p *AgentProcess) invalidatePromptOccupancy() {
-	active := p.currentPrompt()
-	if active == nil {
+func (a *activePromptState) invalidatePromptOccupancy() {
+	if a == nil {
 		return
 	}
-	active.usageMu.Lock()
-	defer active.usageMu.Unlock()
-	active.usage.ContextUsed = nil
-	active.usage.ContextSize = nil
+	a.usageMu.Lock()
+	defer a.usageMu.Unlock()
+	a.usage.ContextUsed = nil
+	a.usage.ContextSize = nil
 }
 
 func (p *AgentProcess) mergePromptUsage(update TokenUsage) TokenUsage {
-	active := p.currentPrompt()
-	if active == nil {
+	return p.currentPrompt().mergePromptUsage(update)
+}
+
+func (a *activePromptState) mergePromptUsage(update TokenUsage) TokenUsage {
+	if a == nil {
 		return update
 	}
-	active.usageMu.Lock()
-	defer active.usageMu.Unlock()
-	if active.usage.IsZero() {
-		active.usage = update
-		return active.usage
+	a.usageMu.Lock()
+	defer a.usageMu.Unlock()
+	if a.usage.IsZero() {
+		a.usage = update
+		return a.usage
 	}
-	active.usage = active.usage.Merge(update)
-	return active.usage
+	a.usage = a.usage.Merge(update)
+	return a.usage
 }
 
 func (a *activePromptState) snapshotUsage() TokenUsage {

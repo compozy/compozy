@@ -10,7 +10,7 @@ import (
 
 func (m *Manager) populateCatalogRelations(
 	ctx context.Context,
-	filter ListQuery,
+	filter *ListQuery,
 	page []*Info,
 	active map[string]*Info,
 	repositoryKeys map[string]string, defaultBranches map[string][]string,
@@ -95,12 +95,12 @@ func continuedSource(info *Info) store.SessionContinuationSource {
 	}
 }
 
-func catalogRelationVisible(info *Info, filter ListQuery) bool {
+func catalogRelationVisible(info *Info, filter *ListQuery) bool {
 	return isPublicSessionCatalogInfo(info) && info.ReplacedBySessionID == "" &&
 		catalogRelationScopeMatches(info, filter)
 }
 
-func catalogRelationScopeMatches(info *Info, filter ListQuery) bool {
+func catalogRelationScopeMatches(info *Info, filter *ListQuery) bool {
 	return info != nil && filter.ReadScope.Matches(info.ProfileID) &&
 		(filter.WorkspaceID == "" || filter.WorkspaceID == info.WorkspaceID ||
 			filter.WorkspaceID == "@user" && info.WorkspaceID == "") &&
@@ -108,7 +108,7 @@ func catalogRelationScopeMatches(info *Info, filter ListQuery) bool {
 }
 
 func overlayActiveCatalogRelations(
-	active map[string]*Info, filter ListQuery, relations *store.SessionCatalogRelations,
+	active map[string]*Info, filter *ListQuery, relations *store.SessionCatalogRelations,
 ) {
 	for _, info := range active {
 		if !catalogRelationVisible(info, filter) {

@@ -13,8 +13,8 @@ import (
 	"net/url"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/compozy/compozy/internal/api/contract"
@@ -51,18 +51,8 @@ func TestTerminalClientStreamShouldDetachWithoutReconnect(t *testing.T) {
 	})
 	t.Run("Should preserve detach when the server closes before the input writer returns", func(t *testing.T) {
 		t.Parallel()
-		var transport *terminalDelayedWriteConn
-		dialer := *websocket.DefaultDialer
-		dialer.NetDialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
-			conn, err := (&net.Dialer{}).DialContext(ctx, network, address)
-			if err != nil {
-				return nil, err
-			}
-			transport = &terminalDelayedWriteConn{Conn: conn, closed: make(chan struct{})}
-			return transport, nil
-		}
-		client, server := newTerminalClientTestPairWithDialer(t, &dialer)
-		transport.delay.Store(true)
+		client, server, transport := newTerminalClientWritePair(t)
+		transport.afterWrite = func() { <-transport.closed }
 		done := make(chan error, 1)
 		go func() {
 			input := strings.NewReader(string([]byte{terminalDetachByte, terminalDetachByte}))
@@ -303,39 +293,36 @@ func TestTerminalClientInputDetachTiming(t *testing.T) {
 	t.Parallel()
 	t.Run("Should pass one detach byte through after the chord timeout", func(t *testing.T) {
 		t.Parallel()
-		client, server := newTerminalClientTestPair(t)
-		reader, writer := io.Pipe()
-		ctx, cancel := context.WithCancel(t.Context())
-		t.Cleanup(cancel)
-		done := make(chan error, 1)
-		var writes sync.Mutex
-		go func() {
-			done <- copyTerminalInput(ctx, client, &writes, terminalInputReads(ctx, reader), true)
-		}()
-		started := time.Now()
-		if _, err := writer.Write([]byte{terminalDetachByte}); err != nil {
-			t.Fatalf("write input pipe: %v", err)
-		}
+		client, server, transport := newTerminalClientWritePair(t)
+		// Observe the first write on the copier's clock. Read the real WebSocket
+		// outside the bubble so a network read cannot hold back the virtual timer.
+		synctest.Test(t, func(t *testing.T) {
+			written := make(chan struct{})
+			transport.afterWrite = sync.OnceFunc(func() { close(written) })
+			writer, done := startTerminalDetachInput(t, client)
+			started := time.Now()
+			if _, err := writer.Write([]byte{terminalDetachByte}); err != nil {
+				t.Fatalf("write input pipe: %v", err)
+			}
+			select {
+			case <-written:
+				if elapsed := time.Since(started); elapsed != terminalDetachTimeout {
+					t.Fatalf("single chord sent after %s, want %s", elapsed, terminalDetachTimeout)
+				}
+			case <-time.After(time.Second):
+				t.Fatal("input copier did not forward the single byte before EOF")
+			}
+			if err := writer.Close(); err != nil {
+				t.Fatalf("close input pipe: %v", err)
+			}
+			waitForTerminalDetach(t, done)
+		})
 		frame := readTerminalClientTestFrame(t, server)
 		if frame.Op != terminalwire.ClientOpInput || !bytes.Equal(frame.Payload, []byte{terminalDetachByte}) {
 			t.Fatalf("single chord frame = %#v", frame)
 		}
-		if elapsed := time.Since(started); elapsed < terminalDetachTimeout-(25*time.Millisecond) {
-			t.Fatalf("single chord sent after %s, want about %s", elapsed, terminalDetachTimeout)
-		}
-		if err := writer.Close(); err != nil {
-			t.Fatalf("close input pipe: %v", err)
-		}
 		if frame := readTerminalClientTestFrame(t, server); frame.Op != terminalwire.ClientOpDetach {
 			t.Fatalf("EOF opcode = %d, want DETACH", frame.Op)
-		}
-		select {
-		case err := <-done:
-			if !errors.Is(err, errTerminalDetached) {
-				t.Fatalf("copyTerminalInput() error = %v", err)
-			}
-		case <-time.After(time.Second):
-			t.Fatal("input copier did not finish after EOF")
 		}
 	})
 
@@ -359,33 +346,51 @@ func TestTerminalClientInputDetachTiming(t *testing.T) {
 	t.Run("Should recognize a human detach chord across moderate reader delay", func(t *testing.T) {
 		t.Parallel()
 		client, server := newTerminalClientTestPair(t)
-		reader, writer := io.Pipe()
-		ctx, cancel := context.WithCancel(t.Context())
-		t.Cleanup(cancel)
-		done := make(chan error, 1)
-		var writes sync.Mutex
-		go func() {
-			done <- copyTerminalInput(ctx, client, &writes, terminalInputReads(ctx, reader), true)
-		}()
-		if _, err := writer.Write([]byte{terminalDetachByte}); err != nil {
-			t.Fatalf("write first detach byte: %v", err)
-		}
-		time.Sleep(250 * time.Millisecond)
-		if _, err := writer.Write([]byte{terminalDetachByte}); err != nil {
-			t.Fatalf("write second detach byte: %v", err)
-		}
+		synctest.Test(t, func(t *testing.T) {
+			writer, done := startTerminalDetachInput(t, client)
+			if _, err := writer.Write([]byte{terminalDetachByte}); err != nil {
+				t.Fatalf("write first detach byte: %v", err)
+			}
+			synctest.Wait()
+			time.Sleep(250 * time.Millisecond)
+			if _, err := writer.Write([]byte{terminalDetachByte}); err != nil {
+				t.Fatalf("write second detach byte: %v", err)
+			}
+			waitForTerminalDetach(t, done)
+		})
 		if frame := readTerminalClientTestFrame(t, server); frame.Op != terminalwire.ClientOpDetach {
 			t.Fatalf("delayed chord opcode = %d, want DETACH", frame.Op)
 		}
-		select {
-		case err := <-done:
-			if !errors.Is(err, errTerminalDetached) {
-				t.Fatalf("copyTerminalInput() error = %v", err)
-			}
-		case <-time.After(time.Second):
-			t.Fatal("input copier did not finish after delayed detach chord")
+	})
+}
+
+func startTerminalDetachInput(t *testing.T, client *websocket.Conn) (*io.PipeWriter, <-chan error) {
+	t.Helper()
+	reader, writer := io.Pipe()
+	t.Cleanup(func() {
+		if err := writer.Close(); err != nil {
+			t.Errorf("close input pipe: %v", err)
 		}
 	})
+	done := make(chan error, 1)
+	ctx := t.Context()
+	go func() {
+		var writes sync.Mutex
+		done <- copyTerminalInput(ctx, client, &writes, terminalInputReads(ctx, reader), true)
+	}()
+	return writer, done
+}
+
+func waitForTerminalDetach(t *testing.T, done <-chan error) {
+	t.Helper()
+	select {
+	case err := <-done:
+		if !errors.Is(err, errTerminalDetached) {
+			t.Fatalf("copyTerminalInput() error = %v", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("input copier did not finish after detach")
+	}
 }
 
 func TestTerminalClientStreamShouldAckOnlyWrittenOutput(t *testing.T) {
@@ -592,22 +597,38 @@ type terminalFDTestReader struct {
 
 func (r terminalFDTestReader) Fd() uintptr { return r.fd }
 
-type terminalDelayedWriteConn struct {
-	net.Conn
-	delay     atomic.Bool
-	closed    chan struct{}
-	closeOnce sync.Once
+func newTerminalClientWritePair(t *testing.T) (*websocket.Conn, *websocket.Conn, *terminalTestWriteConn) {
+	t.Helper()
+	var transport *terminalTestWriteConn
+	dialer := *websocket.DefaultDialer
+	dialer.NetDialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
+		conn, err := (&net.Dialer{}).DialContext(ctx, network, address)
+		if err != nil {
+			return nil, err
+		}
+		transport = &terminalTestWriteConn{Conn: conn, closed: make(chan struct{})}
+		return transport, nil
+	}
+	client, server := newTerminalClientTestPairWithDialer(t, &dialer)
+	return client, server, transport
 }
 
-func (c *terminalDelayedWriteConn) Write(payload []byte) (int, error) {
+type terminalTestWriteConn struct {
+	net.Conn
+	afterWrite func()
+	closed     chan struct{}
+	closeOnce  sync.Once
+}
+
+func (c *terminalTestWriteConn) Write(payload []byte) (int, error) {
 	count, err := c.Conn.Write(payload)
-	if c.delay.Load() {
-		<-c.closed
+	if c.afterWrite != nil {
+		c.afterWrite()
 	}
 	return count, err
 }
 
-func (c *terminalDelayedWriteConn) Close() error {
+func (c *terminalTestWriteConn) Close() error {
 	c.closeOnce.Do(func() { close(c.closed) })
 	return c.Conn.Close()
 }

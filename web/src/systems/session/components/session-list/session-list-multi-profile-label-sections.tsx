@@ -35,7 +35,7 @@ import {
   type MultiProfileHeadSpec,
 } from "../../lib/session-list-label-sections-helpers";
 import { labelSectionOccurrenceKey } from "../../lib/session-list-label-occurrence";
-import { sessionListHasPinnedRows } from "../../lib/session-list-pinned";
+import { sessionListHasPriorityRows } from "../../lib/session-list-needs-you";
 import { readCachedOfflineLabelMatchesForComputer } from "../../lib/session-offline-catalog";
 import type { SessionCatalogPageResponse } from "../../types";
 import type { SessionListSingleBodyProps } from "./session-list-body";
@@ -80,7 +80,7 @@ function evaluateMultiProfileHeadQueries(input: {
       }
       if (q.isLoading) anyLoading = true;
       if (q.isError) {
-        if (decision !== "ok" || isDeniedLabelQueryError(q.error)) {
+        if (decision === "validate_candidate" || isDeniedLabelQueryError(q.error)) {
           deniedHeadProfiles.push(issue);
         } else {
           failedHeadProfiles.push(issue);
@@ -263,8 +263,6 @@ function deriveMultiProfileBodyState({
   hasPinnedRows: boolean;
 }) {
   const hasLoadingCatalog = catalogs.some(src => src.status === "loading");
-  const showSkeleton =
-    (anyLoading || (headSpecsCount === 0 && hasLoadingCatalog)) && healthyCount === 0;
   const anyRetryableFailed = failedHeadProfiles.length > 0;
   const anyDenied = deniedHeadProfiles.length > 0;
   const showFullFailure =
@@ -273,7 +271,10 @@ function deriveMultiProfileBodyState({
     ...failedHeadProfiles.map(item => item.name),
     ...deniedHeadProfiles.map(item => item.name),
   ];
-  const showEmpty = bucketsCount === 0 && !anyRetryableFailed && !anyDenied && !hasPinnedRows;
+  const noGroups = bucketsCount === 0 && !anyRetryableFailed && !anyDenied;
+  const showSkeleton =
+    (anyLoading || (headSpecsCount === 0 && hasLoadingCatalog)) && (healthyCount === 0 || noGroups);
+  const showEmpty = noGroups && !showSkeleton && !hasPinnedRows;
   return {
     showSkeleton,
     anyRetryableFailed,
@@ -378,7 +379,7 @@ export function MultiProfileLabelSectionsBody({
     failedHeadProfiles: evaluated.failedHeadProfiles,
     deniedHeadProfiles: evaluated.deniedHeadProfiles,
     bucketsCount: buckets.length,
-    hasPinnedRows: sessionListHasPinnedRows(view),
+    hasPinnedRows: sessionListHasPriorityRows(view),
   });
 
   if (bodyState.showSkeleton) {

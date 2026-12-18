@@ -5,13 +5,13 @@ title: Daily spend guardrails hold the next unattended instance turn
 persona: Operator
 journey: J-bound-runaway-work
 expected: An optional token or estimated-USD limit per always-on instance counts each durable Done receipt once; 80% emits one bell per local day; reaching a cap holds the next autonomous turn with a persistent reason and requires eligible operator resume, without blocking human work or other profiles.
-entry_points: compozy agent instance budget; compozy agent instance show; compozy agent instance resume; PATCH /api/agent-instances/{id}; GET /api/agent-instances/{id}; always-on autonomous prompt; instance attention bell
+entry_points: compozy agent instance budget; compozy agent instance show; compozy agent instance resume; PATCH /api/agent-instances/{id}; GET /api/agent-instances/{id}; POST /api/agent-instances/{id}/check (mode=read_preview); Agents -> Heartbeat & Schedules editor (Paired Daily Budget, Preview read, Schedules & watches); always-on autonomous prompt; instance attention bell
 qa_status: needs-visual-validation
 bug_ids:
 fix_status:
 retest_status:
 fix_commits:
-evidence: internal/daemon/daemon_daily_budget_integration_test.go (TestDaemonDailyBudgetRealDriverJourney), internal/store/globaldb/global_db_daily_budget_backfill_receipts_test.go, internal/store/globaldb/global_db_daily_budget_backfill_retention_test.go, TestDailyBudgetQueueClaimKeepsAutonomousInputQueued
+evidence: internal/daemon/daemon_daily_budget_integration_test.go (TestDaemonDailyBudgetRealDriverJourney), internal/store/globaldb/global_db_daily_budget_backfill_receipts_test.go, internal/store/globaldb/global_db_daily_budget_backfill_retention_test.go, TestDailyBudgetQueueClaimKeepsAutonomousInputQueued, web/src/systems/agent/components/__tests__/agent-editors.test.tsx (IT-008), web/src/systems/agent/lib/__tests__/agent-check-in-form.test.ts
 last_report:
 overlaps: MS-always-on-check-in-sources; RT-spawn-budget-context
 ---
@@ -37,9 +37,35 @@ overlaps: MS-always-on-check-in-sources; RT-spawn-budget-context
 7. With unknown provider price, verify a positive token limit still trips while
    the USD subtotal marks unpriced usage. Verify optional caps remain absent
    and behavior unchanged when disabled.
-8. Manually inspect HTTP/UDS, CLI `show -o json`, compact native-tool instance
-   status and the profile-scoped bell. Complete the product visual QA before
-   changing `qa_status` to `pass`.
+8. In the Web UI (`Agents -> <agent> -> Heartbeat`), verify the Paired Daily Budget
+   card and right-rail meter:
+   - With no cap configured and `daily_budget_usage` omitted, confirm the UI shows
+     `Unlimited` and never fabricates `$0.00` or invented prices.
+   - Set both a USD preset (e.g. `$5/day`) and a Token limit (e.g. `250000`), then
+     change only the USD preset to `$10/day` and save; verify the `PATCH` sends
+     both caps together and preserves the token limit. Repeat changing only the
+     token limit and verify the USD cap is preserved; use `Remove all caps` to
+     clear both.
+   - With unpriced model usage under a USD cap or while paused on `daily_budget` /
+     `daily_budget_recovery`, confirm exactly one canonical `@compozy/ui` `<Alert>`
+     is rendered in the primary column (no duplicate alert in the right rail) and
+     that a `409` uncertain-history conflict renders a clear recovery alert with
+     `Keep unlimited today`.
+9. In the same Heartbeat & Schedules editor, verify:
+   - `ActiveDaysPicker` + `TimePicker` (zero `<input type="time">`) update active
+     days and active hours cleanly, advance `Next heartbeat` across off days, and
+     round-trip `active_days` in `HEARTBEAT.md`.
+   - `Schedules & watches` lists scheduled `agent_instance` jobs with `last_read_status`
+     pills (`Verified clean`, `Incomplete read`, `Tool error`) and opens the
+     `SchedulePicker` + `DateTimePicker` (`expires_at`) + `required_reads` modal.
+   - `Preview read` runs an isolated `mode: "read_preview"` check (honoring an active
+     daily budget hold, never mixing with live `Run check`), displaying `Zero writes`,
+     `read_evidence`, `unsatisfied_reads`, `preview_summary`, and `preview_proposals`.
+   - When `triage_remediation` is returned, the canonical warning `<Alert>` names
+     `current_provider` and `suggested_providers` and links directly to runtime settings.
+10. Manually inspect HTTP/UDS, CLI `show -o json`, compact native-tool instance
+    status and the profile-scoped bell. Complete the product visual QA before
+    changing `qa_status` to `pass`.
 
 The automated journey boots the actual daemon and ACP test provider. It uses
 HTTP to configure the limit, read the pause and resume. On systems with Unix

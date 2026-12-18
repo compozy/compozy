@@ -8,23 +8,29 @@ import (
 
 	"github.com/compozy/compozy/internal/agentinstance"
 	"github.com/compozy/compozy/internal/api/contract"
+	"github.com/compozy/compozy/internal/automation/model"
 	"github.com/compozy/compozy/internal/diagnostics"
 	"github.com/compozy/compozy/internal/heartbeat"
 	"github.com/gin-gonic/gin"
 )
 
 type AgentInstanceChecker interface {
-	Check(context.Context, string, bool) (heartbeat.CheckResult, error)
+	CheckWithOptions(context.Context, heartbeat.CheckRequest) (heartbeat.CheckResult, error)
 }
 
 func (h *BaseHandlers) CheckAgentInstance(c *gin.Context) {
 	var request contract.AgentInstanceCheckRequest
-	if err := decodeAuthoredJSONBody(c, &request, false); err != nil {
+	if err := decodeRequiredReadBody(c, &request); err != nil {
 		h.respondError(c, 422, err)
 		return
 	}
+	options, err := request.Options()
+	if err != nil {
+		h.respondError(c, http.StatusUnprocessableEntity, err)
+		return
+	}
 	verb := "check"
-	if request.DryRun {
+	if options.Mode != heartbeat.CheckModeRun {
 		verb = "check_dry_run"
 	}
 	instance, ok := h.instanceTarget(c, verb)
@@ -35,7 +41,7 @@ func (h *BaseHandlers) CheckAgentInstance(c *gin.Context) {
 	if !ok {
 		return
 	}
-	if !request.DryRun && !actor.Operator {
+	if options.Mode == heartbeat.CheckModeRun && !actor.Operator {
 		h.instanceError(c, agentinstance.ErrForbidden)
 		return
 	}
@@ -43,7 +49,8 @@ func (h *BaseHandlers) CheckAgentInstance(c *gin.Context) {
 		h.respondError(c, 503, errors.New("instance checks unavailable"))
 		return
 	}
-	result, err := h.AgentInstances.Checks.Check(c.Request.Context(), instance.ID, request.DryRun)
+	options.InstanceID, options.CallerIsOp = instance.ID, actor.Operator
+	result, err := h.AgentInstances.Checks.CheckWithOptions(c.Request.Context(), options)
 	if err != nil {
 		h.instanceError(c, err)
 		return
@@ -126,21 +133,44 @@ func (h *BaseHandlers) GetAgentInstanceOccurrence(c *gin.Context) {
 		h.instanceError(c, err)
 		return
 	}
-	c.JSON(
-		http.StatusOK,
-		contract.AgentInstanceOccurrenceResponse{
-			State:    result.State,
-			Result:   result.Result,
-			Reason:   result.Reason,
-			ReportID: result.ReportID,
-		},
-	)
+	c.JSON(http.StatusOK, AgentInstanceOccurrenceResponse(result))
+}
+
+func AgentInstanceOccurrenceResponse(result agentinstance.Occurrence) contract.AgentInstanceOccurrenceResponse {
+	if result.PreviewProposals == nil {
+		result.PreviewProposals = []agentinstance.PreviewProposal{}
+	}
+	if result.ToolCalls == nil {
+		result.ToolCalls = []agentinstance.CheckInToolCall{}
+	}
+	return contract.AgentInstanceOccurrenceResponse{
+		ReadAudit:        readAuditPayload(result.ReadAudit),
+		Preview:          result.Preview,
+		PreviewProposals: result.PreviewProposals,
+		PreviewSummary:   result.PreviewSummary,
+		ToolCalls:        result.ToolCalls,
+		State:            result.State,
+		Result:           result.Result,
+		Reason:           result.Reason,
+		ReportID:         result.ReportID,
+	}
+}
+
+// The public API uses empty arrays even for older reports without a read audit.
+func readAuditPayload(a agentinstance.ReadAudit) agentinstance.ReadAudit {
+	if a.ReadEvidence == nil {
+		a.ReadEvidence = []agentinstance.ReadEvidence{}
+	}
+	if a.UnsatisfiedReads == nil {
+		a.UnsatisfiedReads = []model.UnsatisfiedRead{}
+	}
+	return a
 }
 
 // AgentInstanceCheckResponse projects the public check result for every transport.
 func AgentInstanceCheckResponse(result heartbeat.CheckResult) contract.AgentInstanceCheckResponse {
 	response := contract.AgentInstanceCheckResponse{
-		Sources:      result.Sources,
+		State: result.State, Preview: result.Preview, Sources: result.Sources,
 		Gate:         result.Gate,
 		OccurrenceID: result.OccurrenceID,
 		Digest:       []contract.AgentInstanceCheckDigest{},

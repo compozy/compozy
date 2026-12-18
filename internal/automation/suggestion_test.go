@@ -42,7 +42,8 @@ func TestManagerAutomationSuggestions(t *testing.T) {
 		if got, want := len(second), len(first); got != want {
 			t.Fatalf("len(ListSuggestions(second)) = %d, want %d", got, want)
 		}
-		for index, suggestion := range first {
+		for index := range first {
+			suggestion := &first[index]
 			if suggestion.ID != second[index].ID || suggestion.DedupKey != second[index].DedupKey {
 				t.Fatalf("seed identity changed at index %d: %#v != %#v", index, suggestion, second[index])
 			}
@@ -166,7 +167,7 @@ func TestManagerAutomationSuggestions(t *testing.T) {
 		); err != nil {
 			t.Fatalf("insert marketing profile: %v", err)
 		}
-		created, err := h.db.CreateSuggestion(h.ctx, secondSuggestion, DefaultSuggestionPendingCap)
+		created, err := h.db.CreateSuggestion(h.ctx, &secondSuggestion, DefaultSuggestionPendingCap)
 		if err != nil {
 			t.Fatalf("CreateSuggestion(other profile) error = %v", err)
 		}
@@ -204,7 +205,7 @@ func TestManagerAutomationSuggestions(t *testing.T) {
 			"catalog:v1:lifecycle-guard",
 		)
 		suggestion.Payload.Prompt = "Run `compozy daemon restart` now."
-		created, err := h.db.CreateSuggestion(h.ctx, suggestion, DefaultSuggestionPendingCap)
+		created, err := h.db.CreateSuggestion(h.ctx, &suggestion, DefaultSuggestionPendingCap)
 		if err != nil {
 			t.Fatalf("CreateSuggestion() error = %v", err)
 		}
@@ -240,7 +241,7 @@ func TestManagerAutomationSuggestions(t *testing.T) {
 			"suggestion-recovery",
 			"catalog:v1:recovery",
 		)
-		created, err := h.db.CreateSuggestion(h.ctx, suggestion, DefaultSuggestionPendingCap)
+		created, err := h.db.CreateSuggestion(h.ctx, &suggestion, DefaultSuggestionPendingCap)
 		if err != nil {
 			t.Fatalf("CreateSuggestion() error = %v", err)
 		}

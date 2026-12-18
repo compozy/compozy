@@ -31,7 +31,7 @@
 // Label columns join the same selection. In a Multiple group a root shows in each column of its
 // labels, and each copy selects apart while it still marks the one current session.
 import type { AgentInstancePayload } from "@/systems/agent";
-import { agentInstanceFixture, primaryAgentFixture } from "@/systems/agent/mocks";
+import { primaryAgentFixture } from "@/systems/agent/mocks";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -553,43 +553,118 @@ describe("SessionsBoard", () => {
   });
 });
 
-describe("SessionsBoard always-on agents", () => {
-  const global = agentInstanceFixture({
-    id: "ainst-global",
-    label: "Release Captain",
-    workspace_id: "",
-    scope: "@user",
-    main_session_id: "sess-main-global",
-  });
-  const needsYou = agentInstanceFixture({ needs_attention: true });
-
+describe("SessionsBoard always-on agents (IT-006)", () => {
   afterEach(() => mockInstances.mockResolvedValue([]));
 
-  it("Should show no row with no instances", async () => {
+  function alwaysOnCard(
+    id: string,
+    overrides: Partial<SessionPayload> = {},
+    summaryOverrides: Partial<NonNullable<SessionPayload["instance_summary"]>> = {}
+  ): SessionPayload {
+    return card(id, {
+      name: "Release Captain",
+      agent_name: "release-captain",
+      instance_id: `ainst-${id}`,
+      board_column: "needs_you",
+      lineage: undefined,
+      instance_summary: {
+        active_schedules_count: 2,
+        checks_enabled: true,
+        daily_budget_exceeded: false,
+        instance_id: `ainst-${id}`,
+        last_check_at: "2026-12-18T00:00:00Z",
+        last_check_status: "ok",
+        next_wake_at: "2026-12-18T08:00:00Z",
+        pause_reason: "",
+        pending_proposals_count: 2,
+        pending_skill_reviews_count: 0,
+        state: "active",
+        unread_failures_count: 0,
+        ...summaryOverrides,
+      },
+      ...overrides,
+    });
+  }
+
+  it("Should render zero legacy always-on-row strip DOM nodes", async () => {
     renderBoard(board());
 
     await screen.findByTestId("sessions-board");
     expect(screen.queryByTestId("always-on-row")).toBeNull();
   });
 
-  it("Should sit the row above the columns, with the triangle on whoever needs you", async () => {
-    mockInstances.mockResolvedValue([global, needsYou]);
-    renderBoard({ ...board(), focusedWorkspaceId: "ws-compozy" });
-
-    expect(await screen.findByRole("img", { name: /Triage Lead.*Needs you/ })).toBeInTheDocument();
-    expect(screen.getByRole("img", { name: /Release Captain, Global/ })).toBeInTheDocument();
-  });
-
-  it("Should open a main session from the row, never a card", async () => {
+  it("Should render always-on cards inline in Status columns with 24px AgentMark, status pill, watch count, and sibling labels without nested buttons", async () => {
     const onOpen = vi.fn();
-    mockInstances.mockResolvedValue([global]);
-    renderBoard({ ...board(), focusedWorkspaceId: "@user" }, onOpen);
-
-    fireEvent.click(await screen.findByTestId("always-on-seat-ainst-global"));
-
-    await waitFor(() =>
-      expect(onOpen).toHaveBeenCalledWith(expect.objectContaining({ id: "sess-main-global" }))
+    const needsCard = alwaysOnCard("ao-needs", {
+      board_column: "needs_you",
+      workspace_id: "",
+      session_labels: [
+        {
+          id: "lbl-1",
+          group_id: "grp-1",
+          name: "Urgent",
+          name_key: "urgent",
+          color: "",
+          position: 0,
+          archived: false,
+        },
+      ],
+    });
+    const budgetCard = alwaysOnCard(
+      "ao-budget",
+      { board_column: "waiting", name: "Triage Lead", agent_name: "triage-lead" },
+      {
+        state: "paused",
+        daily_budget_exceeded: true,
+        pause_reason: "daily_budget",
+        pending_proposals_count: 0,
+        active_schedules_count: 1,
+      }
     );
+    const checkingCard = alwaysOnCard(
+      "ao-check",
+      { board_column: "working", badge: "running", name: "Docs Keeper", agent_name: "docs-keeper" },
+      { pending_proposals_count: 0, last_check_status: "running", active_schedules_count: 3 }
+    );
+
+    renderBoard(
+      {
+        ...board({
+          needs_you: { sessions: [needsCard] },
+          working: { sessions: [checkingCard] },
+          waiting: { sessions: [budgetCard] },
+        }),
+        workspaceNameOf: session => (session.workspace_id ? "compozy" : "User"),
+      },
+      onOpen
+    );
+
+    expect(screen.queryByTestId("always-on-row")).toBeNull();
+
+    const needsBtn = await screen.findByTestId("session-board-card-ao-needs");
+    expect(needsBtn.querySelector("button")).toBeNull();
+    expect(screen.getByTestId("session-board-card-status-ao-needs")).toHaveTextContent("Needs you");
+    expect(screen.getByTestId("session-board-card-summary-ao-needs")).toHaveTextContent(
+      "2 need you"
+    );
+    expect(screen.getByTestId("session-board-card-watches-ao-needs")).toHaveTextContent(
+      "2 watches"
+    );
+    expect(screen.getByTestId("session-board-card-attention-ao-needs")).toHaveTextContent(
+      "2 need you"
+    );
+    expect(screen.getByTestId("session-board-card-meta-ao-needs")).toHaveTextContent("User");
+    expect(screen.getByTestId("session-board-card-labels-ao-needs")).toHaveTextContent("Urgent");
+    expect(screen.getByTestId("session-agent-mark-ao-needs")).toBeInTheDocument();
+
+    expect(screen.getByTestId("session-board-card-status-ao-budget")).toHaveTextContent(
+      "Budget paused"
+    );
+    expect(screen.getByTestId("session-board-card-watches-ao-budget")).toHaveTextContent("1 watch");
+    expect(screen.getByTestId("session-board-card-status-ao-check")).toHaveTextContent("Checking");
+
+    fireEvent.click(needsBtn);
+    expect(onOpen).toHaveBeenCalledWith(expect.objectContaining({ id: "ao-needs" }));
   });
 });
 

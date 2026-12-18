@@ -709,6 +709,7 @@ describe("session actions", () => {
         ).toBeUndefined();
       }
 
+      const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries");
       await act(async () => {
         await result.current.mutateAsync({
           idempotencyKey: "rewind-idempotency-001",
@@ -722,6 +723,12 @@ describe("session actions", () => {
         expect(vi.mocked(rewindSession).mock.calls[1]?.[3]).toEqual(
           vi.mocked(rewindSession).mock.calls[0]?.[3]
         );
+      expect(invalidateSpy).toHaveBeenCalledWith({
+        queryKey: sessionKeys.checkpointsRoot(WORKSPACE_ID, createdSession.id),
+      });
+      expect(invalidateSpy).toHaveBeenCalledWith({
+        queryKey: sessionKeys.rewindPreviewRoot(WORKSPACE_ID, createdSession.id),
+      });
       expect(rewindSession).toHaveBeenCalledWith(
         WORKSPACE_ID,
         createdSession.id,

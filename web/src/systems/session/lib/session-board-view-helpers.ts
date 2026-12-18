@@ -351,6 +351,5 @@ export function boardHeaderScope(scope: DataScope | null, remote: ComputerSessio
   return {
     focusedWorkspaceId: workspaces.length === 1 ? workspaces[0]! : null,
     scopedComputerId: remote.key,
-    hideAlwaysOnTop: workspaces.length !== 1,
   };
 }

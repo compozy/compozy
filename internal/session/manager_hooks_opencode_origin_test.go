@@ -32,6 +32,12 @@ func TestAgentPreStartHookOpenCodeLaunchOrigin(t *testing.T) {
 			},
 		}
 		h := newHarness(t, WithHookSet(fullHookSet(dispatcher)))
+		// The workspace registry supplies a canonical root even when the temp directory is a symlink.
+		root, err := filepath.EvalSymlinks(h.workspace)
+		if err != nil {
+			t.Fatal(err)
+		}
+		h.workspace = root
 		// Drop the harness driver rewrite so OpenCode resolves from the builtin registry.
 		delete(h.cfg.Providers, "opencode")
 		h.resolver.upsert(&workspacepkg.ResolvedWorkspace{

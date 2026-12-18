@@ -112,7 +112,7 @@ func (r *InstanceRepo) MCPProjectionState(
 		}
 	}
 	if sessionType == "triage" {
-		binding, occurrence, err := r.CheckInSessionBinding(ctx, sessionID)
+		binding, occurrence, _, err := r.CheckInSessionBinding(ctx, sessionID)
 		if err != nil {
 			return agentinstance.ProjectionState{}, fmt.Errorf("store: read MCP check-in binding: %w", err)
 		}
@@ -146,19 +146,15 @@ func checkSessionSuperseded(ctx context.Context, queries *sqlcgen.Queries, sessi
 	if err != nil || !superseded {
 		return err
 	}
-	caller, err := queries.GetInstanceCaller(ctx, sessionID)
+	id, err := queries.GetSessionInstanceID(ctx, sessionID)
 	if err != nil {
 		return err
 	}
-	id, ok := caller.OriginatingInstanceID.(string)
-	if !ok {
-		return errors.New("store: invalid originating instance")
-	}
-	instance, err := queries.GetAgentInstance(ctx, id)
+	instance, err := queries.GetAgentInstance(ctx, id.String)
 	if err != nil {
 		return err
 	}
-	return fmt.Errorf("%w: current main session %s", store.ErrSessionSuperseded, instance.MainSessionID.String)
+	return &store.SessionSupersededError{CurrentMainSessionID: instance.MainSessionID.String}
 }
 
 func (r *SessionRepo) SessionLineageInstanceID(ctx context.Context, sessionID string) (string, error) {

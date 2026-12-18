@@ -307,3 +307,20 @@ QA impact #1545 (CI-only verification; public-surface re-walk not run locally):
 
 For non-ended-early lifecycle attention, retain coverage across presence updates using the child
 transcript epoch and attention revision; a newer revision must invalidate the previous outcome.
+
+## Wait for a new settlement
+
+1. Register `states: ["idle"]` on an idle target. Expect an immediate wake.
+2. Register `states: ["next-idle"]` on two idle targets with `until: "all"`. Expect no wake.
+3. Complete a fast turn on one target. Restart the isolated daemon and let the second target settle.
+4. Verify one wake after both targets settle. Repeat with `until: "any"` and expect the first settlement.
+5. Check that queued input delays the idle match and a stopped target still counts.
+   In a separate lab, try an older daemon with an active `next-idle` monitor. Expect recovery to stop.
+   Resume with the current version. Cancel the monitor and verify the older version can recover.
+6. Repeat with a storage failure during settlement. Verify cancellation reports an error despite the final status.
+7. Restore storage and repeat cancellation from the owner session. Verify success.
+8. Register another `next-idle` monitor from a second session before shutdown. Stop the lab daemon.
+9. Run the offline query in the monitor guide. Expect one incompatible registration. Keep the current version.
+10. Cancel the late registration with the current version. Stop the daemon and verify zero registrations before testing the older reader.
+11. On AGY, let two terminal monitors fire before the owner finishes its turn.
+12. Verify that the next turn contains both monitor IDs, including when the daemon combines the wakes.

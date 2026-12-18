@@ -4475,3 +4475,146 @@ func memoryRetirementRows(t *testing.T, db *sql.DB, query string) string {
 	}
 	return string(contents)
 }
+
+func TestGlobalDBAlwaysOnUnifiedMigration(t *testing.T) {
+	t.Parallel()
+	t.Run("Should preserve populated 00256 rows and enforce the new constraints", func(t *testing.T) {
+		t.Parallel()
+		ctx := globalMigrationTestContext(t)
+		path := filepath.Join(t.TempDir(), GlobalDatabaseName)
+		prior, err := openGlobalMigrationPrefixDatabase(t, path, globalMigrationPrefixBefore(t, "00257_schema.sql"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, statement := range []string{
+			`INSERT INTO agent_instances (id, profile_id, agent_name, state, created_by_kind, created_by_id, created_at, updated_at)
+		 VALUES ('i', '` + store.DefaultProfileID + `', 'coder', 'active', 'human', 'me', '2026-12-01', '2026-12-01')`,
+			`INSERT INTO agent_instance_reports (id, instance_id, source_key, kind, payload, created_at) VALUES
+		 ('old', 'i', 'legacy', 'proposal', '{}', '2026-12-01'),
+		 ('new', 'i', 'check', 'proposal', '{"picks_tracked":true}', '2026-12-02'),
+		 ('skill', 'i', 'skill_review:1', 'proposal', '{"picks_tracked":true}', '2026-12-03')`,
+			`INSERT INTO agent_instance_proposal_picks (report_id, proposal_index, instance_id, actor, target_session_id, picked_at)
+		 VALUES ('new', 0, 'i', 'operator', 'main', '2026-12-02')`,
+			`INSERT INTO automation_jobs (id, profile_id, scope, name, agent_name, prompt, schedule, retry, fire_limit, created_at, updated_at)
+		 VALUES ('j', '` + store.DefaultProfileID + `', 'global', 'daily', 'coder', 'read', '{"mode":"cron"}', '{}', '{}', '2026-12-01', '2026-12-01')`,
+			`INSERT INTO agent_instance_events (id, instance_id, trigger_id, run_id, summary, received_at)
+		 VALUES ('event', 'i', 'trigger', 'run', 'change', '2026-12-02')`,
+			`INSERT INTO agent_instance_check_tool_calls (instance_id, occurrence_id, seq, tool_id, backend, access,
+		 decision, outcome, effect, error_code, created_at, updated_at)
+		 VALUES ('i', 'check', 1, 'read', 'native', 'read', 'allowed', 'error', 'none', 'timeout', '2026-12-02', '2026-12-02')`,
+			`INSERT INTO agent_heartbeat_wake_events (id, workspace_id, agent_name, source, result, reason, created_at, expires_at)
+		 VALUES ('wake', '', 'coder', 'instance_check', 'reported', 'reported', '2026-12-02', '2099-01-01')`,
+		} {
+			if _, err := prior.ExecContext(ctx, statement); err != nil {
+				t.Fatal(errors.Join(err, prior.Close()))
+			}
+		}
+		target, err := telemetrydb.Open(ctx, telemetrydb.Path(path))
+		if err != nil {
+			t.Fatal(errors.Join(err, prior.Close()))
+		}
+		bindErr := bindTelemetryDestination(ctx, prior, target.DB())
+		if err := errors.Join(bindErr, target.Close(ctx), prior.Close()); err != nil {
+			t.Fatal(err)
+		}
+		upgraded, err := openGlobalMigrationUpgrade(t, path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := upgraded.Close(context.WithoutCancel(ctx)); err != nil {
+				t.Error(err)
+			}
+		})
+		db := upgraded.db
+		for _, query := range []string{
+			`SELECT count(*) = 3 AND sum(picks_tracked) = 1 AND max(CASE WHEN id='new' THEN picks_tracked END) = 1
+		 FROM agent_instance_reports`,
+			`SELECT count(*) = 1 FROM agent_instance_proposal_picks WHERE report_id='new' AND target_session_id='main'`,
+			`SELECT target_kind='agent' AND prompt='read' AND schedule='{"mode":"cron"}' AND delivery_mode='check'
+		 AND respect_quiet_window=1 AND required_reads='[]' FROM automation_jobs WHERE id='j'`,
+			`SELECT source_kind='trigger' AND summary='change' AND attempt_count=0 AND job_id='' AND required_reads='[]'
+		 FROM agent_instance_events WHERE id='event'`,
+			`SELECT outcome='error' AND error_code='timeout' AND matched_read_ids='[]'
+		 FROM agent_instance_check_tool_calls WHERE occurrence_id='check'`,
+			`SELECT reason='reported' AND read_status='' AND unsatisfied_reads='[]' AND read_evidence='[]'
+		 FROM agent_heartbeat_wake_events WHERE id='wake'`,
+		} {
+			var preserved bool
+			if err := db.QueryRowContext(ctx, query).Scan(&preserved); err != nil || !preserved {
+				t.Fatalf("upgrade lost data in %s: %v", query, err)
+			}
+		}
+		assertAlwaysOnConstraints(t, db)
+	})
+}
+
+func assertAlwaysOnConstraints(t *testing.T, db *sql.DB) {
+	t.Helper()
+	ctx := globalMigrationTestContext(t)
+	for _, statement := range []string{
+		`UPDATE automation_jobs SET target_kind='agent_instance', delivery_mode='report_always'`,
+		`UPDATE agent_instance_events SET source_kind='job', job_id='j', author_grant_ceiling='unrestricted'`,
+		`UPDATE agent_heartbeat_wake_events SET reason='incomplete_read', read_status='incomplete_read'`,
+		`UPDATE agent_heartbeat_wake_events SET reason='scheduled_briefing'`,
+		`UPDATE agent_heartbeat_wake_events SET reason='outside_active_days'`,
+		`INSERT INTO agent_instance_proposal_dispositions VALUES ('new', 1, 'i', 'dismissed', NULL, 'operator', 'now')`,
+		`UPDATE agent_instance_proposal_dispositions SET state='snoozed', snoozed_until='2027-01-01'`,
+		`INSERT INTO agent_instance_check_previews (occurrence_id, instance_id, triage_session_id, state, created_at, expires_at)
+		 VALUES ('p1', 'i', 'triage', 'running', 'now', 'later'), ('p2', 'i', 'triage', 'finished', 'now', 'later')`,
+		`INSERT INTO agent_instance_job_read_status (job_id, instance_id, last_read_status, updated_at)
+		 VALUES ('j', 'i', 'briefing', 'now')`,
+	} {
+		if _, err := db.ExecContext(ctx, statement); err != nil {
+			t.Fatalf("%s: %v", statement, err)
+		}
+	}
+	for _, statement := range []string{
+		`UPDATE automation_jobs SET target_kind='unknown'`,
+		`UPDATE automation_jobs SET delivery_mode='invalid'`,
+		`UPDATE automation_jobs SET respect_quiet_window=2`,
+		`UPDATE automation_jobs SET required_reads='{}'`,
+		`UPDATE agent_instance_events SET source_kind='other'`,
+		`UPDATE agent_instance_events SET author_grant_ceiling='invalid'`,
+		`UPDATE agent_instance_events SET delivery_mode='invalid'`,
+		`UPDATE agent_instance_events SET respect_quiet_window=-1`,
+		`UPDATE agent_instance_events SET attempt_count=-1`,
+		`UPDATE agent_instance_events SET required_reads='{}'`,
+		`UPDATE agent_instance_check_tool_calls SET matched_read_ids='{}'`,
+		`UPDATE agent_instance_reports SET picks_tracked=2`,
+		`UPDATE agent_heartbeat_wake_events SET reason='unknown'`,
+		`UPDATE agent_heartbeat_wake_events SET read_status='unknown'`,
+		`UPDATE agent_heartbeat_wake_events SET read_evidence='invalid'`,
+		`UPDATE agent_heartbeat_wake_events SET unsatisfied_reads='invalid'`,
+		`UPDATE agent_instance_proposal_dispositions SET proposal_index=-1`,
+		`UPDATE agent_instance_proposal_dispositions SET state='picked'`,
+		`UPDATE agent_instance_proposal_dispositions SET state='dismissed'`,
+		`UPDATE agent_instance_proposal_dispositions SET snoozed_until=' '`,
+		`UPDATE agent_instance_proposal_dispositions SET snoozed_until=NULL`,
+		`UPDATE agent_instance_proposal_dispositions SET actor='agent'`,
+		`UPDATE agent_instance_check_previews SET state='pending'`,
+		`UPDATE agent_instance_check_previews SET result='unknown'`,
+		`UPDATE agent_instance_check_previews SET read_status='briefing'`,
+		`UPDATE agent_instance_check_previews SET required_reads='invalid'`,
+		`UPDATE agent_instance_check_previews SET unsatisfied_reads='invalid'`,
+		`UPDATE agent_instance_check_previews SET read_evidence='invalid'`,
+		`UPDATE agent_instance_check_previews SET preview_proposals='invalid'`,
+		`UPDATE agent_instance_job_read_status SET last_read_status='pending'`,
+		`UPDATE agent_instance_job_read_status SET unsatisfied_reads='invalid'`,
+	} {
+		if _, err := db.ExecContext(
+			ctx,
+			statement,
+		); err == nil ||
+			!strings.Contains(err.Error(), "CHECK constraint failed") {
+			t.Errorf("%s: want CHECK failure, got %v", statement, err)
+		}
+	}
+	if _, err := db.ExecContext(
+		ctx,
+		`UPDATE agent_instance_check_previews SET state='running' WHERE occurrence_id='p2'`,
+	); err == nil ||
+		!strings.Contains(err.Error(), "UNIQUE constraint failed") {
+		t.Errorf("duplicate live triage session: %v", err)
+	}
+}

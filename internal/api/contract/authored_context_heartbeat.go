@@ -12,9 +12,10 @@ import (
 
 // HeartbeatTimeWindowPayload is one authored local wall-clock active or quiet window.
 type HeartbeatTimeWindowPayload struct {
-	Timezone string `json:"timezone"`
-	Start    string `json:"start"`
-	End      string `json:"end"`
+	Days     []heartbeatpkg.Weekday `json:"days,omitempty"`
+	Timezone string                 `json:"timezone"`
+	Start    string                 `json:"start"`
+	End      string                 `json:"end"`
 }
 
 // HeartbeatContextProjectionPayload captures authored context projection hints.
@@ -27,6 +28,8 @@ type HeartbeatContextProjectionPayload struct {
 
 // HeartbeatFrontmatterPreferencesPayload captures authored preference hints before config bounds.
 type HeartbeatFrontmatterPreferencesPayload struct {
+	ActiveDays   []heartbeatpkg.Weekday       `json:"active_days,omitempty"`
+	Timezone     string                       `json:"timezone,omitempty"`
 	MinInterval  string                       `json:"min_interval,omitempty"`
 	ActiveHours  []HeartbeatTimeWindowPayload `json:"active_hours,omitempty"`
 	QuietWindows []HeartbeatTimeWindowPayload `json:"quiet_windows,omitempty"`
@@ -45,6 +48,8 @@ type HeartbeatFrontmatterPayload struct {
 
 // HeartbeatPreferencesPayload captures config-bound wake policy hints.
 type HeartbeatPreferencesPayload struct {
+	ActiveDays   []heartbeatpkg.Weekday            `json:"active_days,omitempty"`
+	Timezone     string                            `json:"timezone,omitempty"`
 	MinInterval  string                            `json:"min_interval"`
 	ActiveHours  []HeartbeatTimeWindowPayload      `json:"active_hours,omitempty"`
 	QuietWindows []HeartbeatTimeWindowPayload      `json:"quiet_windows,omitempty"`

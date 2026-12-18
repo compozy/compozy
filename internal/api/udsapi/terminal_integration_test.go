@@ -185,10 +185,17 @@ func TestUDSTerminalWebSocketLifecycle(t *testing.T) {
 		})
 		conn := dialUDSTerminalWriteStream(t, runtime, created.WorkspaceID, string(created.ID))
 
+		// ATTACHED only confirms the socket. Wait for the shell to execute a
+		// probe that the PTY echo cannot match, within the same output deadline.
+		outputDeadline := time.Now().Add(5 * time.Second)
+		writeUDSTerminalClientFrame(t, conn, terminalwire.Frame{
+			Op: terminalwire.ClientOpInput, Payload: []byte("printf 'shell-%s\\n' ready\n"),
+		})
+		waitForUDSTerminalOutputUntil(t, conn, "shell-ready", outputDeadline)
 		writeUDSTerminalClientFrame(t, conn, terminalwire.Frame{
 			Op: terminalwire.ClientOpInput, Payload: []byte("printf 'terminal-%s-path\\n' golden\n"),
 		})
-		waitForUDSTerminalOutput(t, conn, "terminal-golden-path")
+		waitForUDSTerminalOutputUntil(t, conn, "terminal-golden-path", outputDeadline)
 		writeUDSTerminalClientFrame(t, conn, terminalwire.Frame{Op: terminalwire.ClientOpDetach, Payload: []byte("{}")})
 		waitForUDSTerminalClosed(t, conn)
 
@@ -721,8 +728,12 @@ func waitForUDSTerminalClosed(t *testing.T, conn *websocket.Conn) {
 
 func waitForUDSTerminalOutput(t *testing.T, conn *websocket.Conn, needle string) {
 	t.Helper()
+	waitForUDSTerminalOutputUntil(t, conn, needle, time.Now().Add(5*time.Second))
+}
+
+func waitForUDSTerminalOutputUntil(t *testing.T, conn *websocket.Conn, needle string, deadline time.Time) {
+	t.Helper()
 	var buf bytes.Buffer
-	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
 		frame := readUDSTerminalServerFrameUntil(t, conn, deadline)
 		if frame.Op == terminalwire.ServerOpExit {

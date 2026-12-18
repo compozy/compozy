@@ -22,6 +22,10 @@ func (r *InstanceRepo) WakeState(ctx context.Context, id string) (heartbeat.Inst
 		return heartbeat.InstanceWakeState{}, err
 	}
 	state := instanceWakeState(row)
+	state.LatestTriageReason, err = r.readQueries.GetLatestTriageReason(ctx, id)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return state, err
+	}
 	state.LastReason, err = r.readQueries.GetInstanceWakeDiagnostic(ctx, id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return state, nil
@@ -85,6 +89,10 @@ func (r *InstanceRepo) Admit(ctx context.Context, req heartbeat.AdmitRequest) (b
 		"admit instance wake",
 		func(ctx context.Context, tx *store.WriteTx) error {
 			q := sqlcgen.New(tx)
+			valid, err := validateInstanceEventBatch(ctx, q, req)
+			if err != nil || !valid {
+				return err
+			}
 			count, err := q.AdmitInstanceWake(ctx, params)
 			if err != nil || count == 0 {
 				return err
@@ -100,12 +108,17 @@ func (r *InstanceRepo) Admit(ctx context.Context, req heartbeat.AdmitRequest) (b
 			); err != nil {
 				return err
 			}
-			if err := q.RecordInstanceEventBatch(ctx, sqlcgen.RecordInstanceEventBatchParams{
+			bound, err := q.RecordInstanceEventBatch(ctx, sqlcgen.RecordInstanceEventBatchParams{
 				InstanceID:   req.InstanceID,
 				OccurrenceID: sql.NullString{String: req.OccurrenceID, Valid: true},
 				EventIds:     string(ids),
-			}); err != nil {
+				Scheduled:    boolInt64(req.Scheduled),
+			})
+			if err != nil {
 				return err
+			}
+			if req.Scheduled && bound != 1 {
+				return errors.New("scheduled event admission lost its job")
 			}
 			admitted = true
 			return nil
@@ -171,11 +184,11 @@ func (r *InstanceRepo) Skip(ctx context.Context, req heartbeat.SkipRequest) (boo
 					ID:         id,
 					InstanceID: req.InstanceID,
 					Source:     source,
-					Result:     "skipped",
-					Reason:     req.Reason,
-					Detail:     req.Detail,
-					CreatedAt:  store.FormatTimestamp(req.Now),
-					ExpiresAt:  store.FormatTimestamp(req.ExpiresAt),
+					Result:     "skipped", ReadStatus: "skipped", UnsatisfiedReads: "[]", ReadEvidence: "[]",
+					Reason:    req.Reason,
+					Detail:    req.Detail,
+					CreatedAt: store.FormatTimestamp(req.Now),
+					ExpiresAt: store.FormatTimestamp(req.ExpiresAt),
 				},
 			); err != nil {
 				return err

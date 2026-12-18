@@ -304,6 +304,13 @@ func allocateProjectionMessageID(
 		if err != nil {
 			return "", fmt.Errorf("store: test transcript message id %q: %w", candidate, err)
 		}
+		// A new batch cannot reuse the shadow refs of a discarded message.
+		if count == 0 && reserved != nil {
+			count, err = sqlcgen.New(db).CountRewoundCheckpointIDs(ctx, candidate)
+			if err != nil {
+				return "", fmt.Errorf("store: read reserved checkpoint id: %w", err)
+			}
+		}
 		if count == 0 {
 			return candidate, nil
 		}

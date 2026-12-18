@@ -629,6 +629,12 @@ func TestDocumentTracksRequiredFieldsAndEnums(t *testing.T) {
 				}{
 					{path: "/api/workspaces/{workspace_id}/sessions/{session_id}/stop", method: http.MethodPost},
 					{path: "/api/workspaces/{workspace_id}/sessions/{session_id}/archive", method: http.MethodPost},
+					{path: "/api/workspaces/{workspace_id}/sessions/{session_id}/checkpoints", method: http.MethodGet},
+					{
+						path:   "/api/workspaces/{workspace_id}/sessions/{session_id}/rewind/preview",
+						method: http.MethodPost,
+					},
+					{path: "/api/workspaces/{workspace_id}/checkpoints/recover", method: http.MethodPost},
 					{path: "/api/workspaces/{workspace_id}/sessions/{session_id}/rewind", method: http.MethodPost},
 					{path: "/api/workspaces/{workspace_id}/sessions/{session_id}/unarchive", method: http.MethodPost},
 					{path: "/api/workspaces/{workspace_id}/sessions/{session_id}", method: http.MethodPatch},
@@ -643,6 +649,35 @@ func TestDocumentTracksRequiredFieldsAndEnums(t *testing.T) {
 					assertParameter(t, operation, "profile", openapi3.ParameterInQuery, false)
 					assertParameterAbsent(t, operation, "all_profiles", openapi3.ParameterInQuery)
 				}
+			},
+		},
+		{
+			name: "Should describe checkpoint profile errors and recovery evidence",
+			check: func(t *testing.T, doc *openapi3.T) {
+				t.Helper()
+				const workspace = "/api/workspaces/{workspace_id}"
+				const sessionPath = workspace + "/sessions/{session_id}"
+				list := operationFor(t, doc, sessionPath+"/checkpoints", http.MethodGet)
+				preview := operationFor(t, doc, sessionPath+"/rewind/preview", http.MethodPost)
+				recoverOp := operationFor(t, doc, workspace+"/checkpoints/recover", http.MethodPost)
+				for _, op := range []*openapi3.Operation{list, preview, recoverOp} {
+					for _, status := range []int{http.StatusBadRequest, http.StatusNotFound, http.StatusConflict} {
+						variants := jsonResponseSchema(t, op, status).OneOf
+						if len(variants) != 2 || variants[0].Ref != "#/components/schemas/ErrorPayload" ||
+							variants[1].Ref != "#/components/schemas/ProfileErrorPayload" {
+							t.Fatalf("%s HTTP %d error variants = %v", op.OperationID, status, variants)
+						}
+					}
+				}
+				plan := jsonResponseSchema(t, preview, http.StatusOK)
+				assertNotRequired(t, plan, "recovery_token")
+				assertSchemaIncludesType(t, propertySchema(t, plan, "recovery_token"), "string")
+				assertRequired(t, jsonRequestSchema(t, recoverOp), "checkout_root", "acknowledge", "recovery_token")
+				receipt := jsonResponseSchema(t, recoverOp, http.StatusOK)
+				assertNotRequired(t, receipt, "acknowledged_recovery_ids")
+				ids := propertySchema(t, receipt, "acknowledged_recovery_ids")
+				assertSchemaIncludesType(t, ids, "array")
+				assertSchemaIncludesType(t, ids.Items.Value, "string")
 			},
 		},
 		{
@@ -1436,7 +1471,14 @@ func TestDocumentTracksRequiredFieldsAndEnums(t *testing.T) {
 
 				createJob := operationFor(t, doc, "/api/automation/jobs", "POST")
 				createJobSchema := jsonRequestSchema(t, createJob)
-				assertRequired(t, createJobSchema, "scope", "name", "agent_name", "prompt", "schedule")
+				assertRequired(t, createJobSchema, "scope", "name", "agent_name", "schedule")
+				assertNotRequired(t, createJobSchema, "prompt", "required_reads", "target_kind")
+				propertySchema(t, createJobSchema, "prompt")
+				propertySchema(t, createJobSchema, "required_reads")
+				jobs := operationFor(t, doc, "/api/automation/jobs", "GET")
+				assertParameter(t, jobs, "agent_name", openapi3.ParameterInQuery, false)
+				assertEnumValues(t, parameterSchema(t, jobs, "target", openapi3.ParameterInQuery),
+					"agent", "loop", "task", "agent_instance")
 				assertNotRequired(t, createJobSchema, "workspace_id", "enabled", "retry", "fire_limit")
 				assertEnumValues(
 					t,
@@ -2696,6 +2738,7 @@ func TestDocumentPreservesSchemaSemantics(t *testing.T) {
 		addRemoteToolInvokeResponses(baseline)
 		addComputerPlacementSchemas(t, baseline)
 		addSettingsMCPHeaderPresence(t, baseline)
+		addMCPFailureClass(t, baseline)
 		deprecateRetiredWindowManagerSettings(t, baseline)
 		deprecateRetiredWindowManagerWireFields(t, baseline)
 		addWindowManagerValidationDocument(t, baseline)
@@ -2920,6 +2963,7 @@ func TestDocumentPreservesSchemaSemantics(t *testing.T) {
 		addSessionCatalogListFacetParameters(t, baseline, current)
 		addSessionQuestionnaireFields(t, baseline, newComponents)
 		addSessionLabelFields(t, baseline, newComponents)
+		addSessionRewindFields(t, baseline)
 		compareDocumentSchemas(t, baseline["paths"], current["paths"], "#/paths", oldComponents, newComponents)
 		for name, oldSchema := range oldComponents {
 			compareSchemaContract(

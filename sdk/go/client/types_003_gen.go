@@ -4,6 +4,41 @@ package client
 
 import "time"
 
+// AgentMemoryDocument is a daemon API value.
+type AgentMemoryDocument struct {
+	Content string            `json:"content"`
+	Digest  string            `json:"digest"`
+	Budget  AgentMemoryBudget `json:"budget"`
+}
+
+// AgentMemoryHistoryResponse is a daemon API value.
+type AgentMemoryHistoryResponse struct {
+	Revisions []AgentMemoryRevision `json:"revisions"`
+}
+
+// AgentMemoryRemoveRequest is a daemon API value.
+type AgentMemoryRemoveRequest struct {
+	Match string `json:"match"`
+}
+
+// AgentMemoryRemoveResponse is a daemon API value.
+type AgentMemoryRemoveResponse struct {
+	Digest  string `json:"digest"`
+	Removed int    `json:"removed"`
+}
+
+// AgentMemoryReplaceRequest is a daemon API value.
+type AgentMemoryReplaceRequest struct {
+	Match string `json:"match"`
+	Text  string `json:"text"`
+}
+
+// AgentMemoryRevision is a daemon API value.
+type AgentMemoryRevision struct {
+	ID     string `json:"id"`
+	Digest string `json:"digest"`
+}
+
 // AgentMemoryRollbackRequest is a daemon API value.
 type AgentMemoryRollbackRequest struct {
 	Revision string `json:"revision"`
@@ -403,45 +438,4 @@ type AgentSpawnPayload struct {
 	Permissions SpawnPermissionPolicyPayload `json:"permissions"`
 	Worktree    *SpawnWorktreePayload        `json:"worktree,omitzero"`
 	Prompt      *SpawnPromptPayload          `json:"prompt,omitzero"`
-}
-
-// AgentSpawnRequest is a daemon API value.
-type AgentSpawnRequest struct {
-	AgentName          string                        `json:"agent_name"`
-	Provider           string                        `json:"provider,omitempty"`
-	Model              string                        `json:"model,omitempty"`
-	ReasoningEffort    Effort                        `json:"reasoning_effort,omitempty"`
-	Speed              Speed                         `json:"speed,omitempty"`
-	ACPOptions         []AgentACPOptionSelection     `json:"acp_options,omitempty"`
-	Name               string                        `json:"name,omitempty"`
-	Workspace          string                        `json:"workspace,omitempty"`
-	PromptOverlay      string                        `json:"prompt_overlay,omitempty"`
-	SpawnRole          string                        `json:"spawn_role"`
-	TTLSeconds         int64                         `json:"ttl_seconds"`
-	AutoStopOnParent   bool                          `json:"auto_stop_on_parent"`
-	NotifyCreator      *bool                         `json:"notify_creator,omitzero"`
-	Permissions        SpawnPermissionRequestPayload `json:"permissions"`
-	InheritPermissions bool                          `json:"inherit_permissions,omitempty"`
-	Toolsets           []string                      `json:"toolsets,omitempty"`
-	Worktree           string                        `json:"worktree,omitempty"`
-	NewWorktree        *SpawnNewWorktreeRequest      `json:"new_worktree,omitzero"`
-	Prompt             string                        `json:"prompt,omitempty"`
-	IdempotencyKey     string                        `json:"idempotency_key,omitempty"`
-}
-
-// AgentSpawnResponse is a daemon API value.
-type AgentSpawnResponse struct {
-	Spawn AgentSpawnPayload `json:"spawn"`
-}
-
-// AgentWorkspacePayload is a daemon API value.
-type AgentWorkspacePayload struct {
-	ID      string `json:"id,omitempty"`
-	Name    string `json:"name,omitempty"`
-	RootDir string `json:"root_dir,omitempty"`
-}
-
-// AgentsResponse is a daemon API value.
-type AgentsResponse struct {
-	Agents []AgentPayload `json:"agents"`
 }

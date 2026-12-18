@@ -12,6 +12,7 @@ func registerSessionCommandRoutes(routes gin.IRouter, handlers *Handlers) {
 
 func registerSessionRoutes(api gin.IRouter, handlers *Handlers) {
 	core.RegisterExtensionAssetRoutes(api, handlers.BaseHandlers)
+	api.POST("/workspaces/:workspace_id/checkpoints/recover", handlers.RecoverCheckoutRewind)
 	registerSessionProcessRoutes(api, handlers)
 	sessions := api.Group("/sessions")
 	{
@@ -62,9 +63,7 @@ func registerSessionRoutes(api gin.IRouter, handlers *Handlers) {
 		workspaceSessions.PUT("/:session_id/worktree", handlers.BindSessionWorktree)
 		workspaceSessions.DELETE("/:session_id/worktree", handlers.UnbindSessionWorktree)
 		workspaceSessions.POST("/:session_id/repair", handlers.RepairSession)
-		workspaceSessions.POST("/:session_id/compact", handlers.CompactSession)
-		workspaceSessions.POST("/:session_id/clear", handlers.ClearSessionConversation)
-		workspaceSessions.POST("/:session_id/rewind", handlers.RewindSessionConversation)
+		core.RegisterSessionConversationRoutes(workspaceSessions, handlers.BaseHandlers)
 		registerSessionDeriveRoutes(workspaceSessions, handlers)
 		workspaceSessions.PUT("/:session_id/runtime", handlers.SetSessionRuntime)
 		workspaceSessions.DELETE("/:session_id/runtime", handlers.ClearSessionRuntime)

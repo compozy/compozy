@@ -23,6 +23,7 @@ func newAgentInstanceCommand(deps commandDeps) *cobra.Command {
 		"pause",
 		"resume",
 		workspaceArchiveAction,
+		agentInstanceUnarchiveAction,
 		agentInstanceAdoptAction,
 		"ensure-main",
 		agentInstanceClearMainAction,
@@ -39,7 +40,12 @@ func newAgentInstanceCommand(deps commandDeps) *cobra.Command {
 	for _, action := range []string{"on", cliOffValue} {
 		checks.AddCommand(newAgentInstanceAction(deps, action))
 	}
-	parent.AddCommand(newAgentInstancePickCommand(deps))
+	parent.AddCommand(
+		newAgentInstanceProposalCommand(deps, proposalPick, "Pick a proposal"),
+		newAgentInstanceProposalCommand(deps, proposalDismiss, "Dismiss a proposal"),
+		newAgentInstanceProposalCommand(deps, proposalSnooze, "Snooze a proposal"),
+		newAgentInstanceProposalCommand(deps, proposalUnsnooze, "Clear a proposal snooze"),
+	)
 	parent.AddCommand(checks, newAgentInstanceOccurrenceCommand(deps), newAgentInstanceSkillAutoApproveCommand(deps))
 	return parent
 }
@@ -50,6 +56,10 @@ func newAgentInstanceAction(deps commandDeps, action string) *cobra.Command {
 		Use:   action + " <agent-or-instance-id>",
 		Short: "Manage agent instances: " + action,
 		Args:  exactOneNonBlankArg(),
+	}
+	if action == agentInstanceUnarchiveAction {
+		cmd.Short = "Restore an always-on instance and its main session"
+		cmd.Example = "  compozy agent instance unarchive triage --global --json"
 	}
 	if action == agentListKey {
 		cmd.Use = agentListKey
@@ -75,6 +85,7 @@ func newAgentInstanceAction(deps commandDeps, action string) *cobra.Command {
 		cmd.MarkFlagsMutuallyExclusive("all-workspaces", "global", workspaceSkillSource)
 	}
 	if action == agentInstanceCheckAction {
+		options.bindPreview(cmd)
 		cmd.Flags().BoolVar(&options.noWait, "no-wait", false, "Return the occurrence ID without waiting")
 		cmd.Flags().BoolVar(&options.dryRun, "dry-run", false, "Inspect gates without running a check")
 	}
@@ -89,6 +100,11 @@ func newAgentInstanceAction(deps commandDeps, action string) *cobra.Command {
 		cmd.Flags().BoolVar(&options.clearBudget, "clear", false, "Remove both daily limits")
 	}
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
+		if action == agentInstanceCheckAction {
+			if err := options.validatePreview(cmd); err != nil {
+				return err
+			}
+		}
 		return options.run(cmd, deps, action, args)
 	}
 	if action == agentListKey || action == configShowKey {
@@ -102,43 +118,6 @@ func newAgentInstanceAction(deps commandDeps, action string) *cobra.Command {
 // single-profile default is not applied over it.
 const agentAggregateProfileReadAnnotation = "compozy.profile_read.aggregate"
 
-func resolveInstanceID(cmd *cobra.Command, client agentInstancesClient, target, workspace string) (string, error) {
-	if strings.HasPrefix(target, "ainst-") {
-		return target, nil
-	}
-	query := url.Values{workspaceSkillSource: {workspace}, "agent": {target}, listLimitField: {"100"}}
-	matches := make([]contract.AgentInstancePayload, 0, 1)
-	for {
-		result, err := client.ListAgentInstances(cmd.Context(), query)
-		if err != nil {
-			return "", err
-		}
-		for _, instance := range result.Instances {
-			if instance.AgentName == target {
-				matches = append(matches, instance)
-			}
-		}
-		if result.NextCursor == "" {
-			break
-		}
-		query.Set("cursor", result.NextCursor)
-	}
-	switch len(matches) {
-	case 0:
-		return "", fmt.Errorf("cli: instance for agent %q not found", target)
-	case 1:
-		return matches[0].ID, nil
-	}
-	// An all-profiles read can find the agent in several profiles; never pick one silently.
-	owners := make([]string, 0, len(matches))
-	for _, match := range matches {
-		owners = append(owners, fmt.Sprintf("%s (%s)", match.ID, cmp.Or(match.ProfileName, match.ProfileID)))
-	}
-	return "", fmt.Errorf(
-		"cli: agent %q has instances in several profiles: %s; pass an instance ID or --profile",
-		target, strings.Join(owners, ", "),
-	)
-}
 func writeInstanceOutput(cmd *cobra.Command, value any, human string) error {
 	return writeCommandOutput(cmd, outputBundle{jsonValue: value,
 		human: func() (string, error) { return human, nil },
@@ -161,6 +140,8 @@ func instanceActionText(instance contract.AgentInstancePayload, action string) s
 		return fmt.Sprintf("%s paused in %s\n", label, scope)
 	case "resume":
 		return fmt.Sprintf("%s resumed in %s\n", label, scope)
+	case agentInstanceUnarchiveAction:
+		return fmt.Sprintf("%s restored in %s\n", label, scope)
 	case workspaceArchiveAction:
 		return fmt.Sprintf("%s archived in %s. Its sessions stay in history.\n", label, scope)
 	case "on", cliOffValue:
@@ -232,6 +213,10 @@ func instanceListText(page contract.AgentInstanceListResponse) string {
 }
 
 type agentInstanceOptions struct {
+	readPreview                                     bool
+	instruction                                     string
+	reads                                           []string
+	request                                         contract.AgentInstanceCheckRequest
 	global, all, peers, dryRun, noWait, clearBudget bool
 	state, cursor, sessionID, agent                 string
 	budgetTokens, budgetUSD                         string
@@ -338,7 +323,7 @@ func (options agentInstanceOptions) check(cmd *cobra.Command, base any, action, 
 		return errors.New("cli: instance checks unavailable")
 	}
 	if action == agentInstanceCheckAction {
-		result, err := checks.CheckAgentInstance(cmd.Context(), id, options.dryRun)
+		result, err := checks.CheckAgentInstance(cmd.Context(), id, options.request)
 		if err != nil {
 			return err
 		}
@@ -425,6 +410,7 @@ func mutateAgentInstance(cmd *cobra.Command, client agentInstancesClient, action
 
 const (
 	agentInstanceClearMainAction = "clear-main"
+	agentInstanceUnarchiveAction = "unarchive"
 
 	agentInstanceAdoptAction    = "adopt"
 	agentInstanceAwayAction     = "away"
@@ -444,6 +430,11 @@ func instanceReportsText(result contract.AgentInstanceReportsResponse) string {
 		fmt.Fprintf(&text, "%s\t%s\t%s\n", report.ID, report.Kind, report.State)
 		for index, proposal := range report.Proposals {
 			state := "waiting"
+			for _, d := range report.Dispositions {
+				if d.ProposalIndex == index {
+					state = proposalDispositionText(d)
+				}
+			}
 			for _, pick := range report.Picks {
 				if pick.ProposalIndex == index {
 					state = pick.State
@@ -460,12 +451,13 @@ func instanceReportsText(result contract.AgentInstanceReportsResponse) string {
 		}
 		fmt.Fprintf(
 			&text,
-			"  tools: %d (%d writes done, %d writes maybe, %d denied)\n",
+			"  tools: %d (%d writes done, %d writes maybe, %d denied) %d errors\n",
 			report.ToolCalls.Total,
 			report.ToolCalls.WritesDone,
 			report.ToolCalls.WritesMaybe,
-			report.ToolCalls.Denied,
+			report.ToolCalls.Denied, report.ToolCalls.Errors,
 		)
+		text.WriteString(readAuditText(report.ReadAudit, nil))
 	}
 	return text.String()
 }

@@ -249,6 +249,7 @@ export type {
   TranscriptblockNode,
   TranscriptDeltaPayload,
   TranscriptSnapshotPayload,
+  TriageRemediation,
   UIMessage,
   UIMessagePart,
   ViewBadge,

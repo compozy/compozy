@@ -8,19 +8,27 @@ import (
 	"github.com/compozy/compozy/internal/store"
 )
 
-func (m *Manager) nextTranscriptEpoch(ctx context.Context, session *Session, sessionID string) (int64, error) {
-	current := int64(0)
-	if session != nil {
-		current = session.Info().TranscriptEpoch
+func (m *Manager) storedTranscriptEpoch(ctx context.Context, sessionID string) (int64, error) {
+	if m == nil || m.transcriptEpochStore == nil {
+		return 0, nil
 	}
-	if m != nil && m.transcriptEpochStore != nil {
-		epoch, err := m.transcriptEpochStore.SessionTranscriptEpoch(ctx, sessionID)
-		if err != nil && !errors.Is(err, store.ErrSessionNotFound) {
-			return 0, fmt.Errorf("session: read transcript epoch for %q: %w", sessionID, err)
-		}
-		if epoch > current {
-			current = epoch
-		}
+	epoch, err := m.transcriptEpochStore.SessionTranscriptEpoch(ctx, sessionID)
+	if errors.Is(err, store.ErrSessionNotFound) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, fmt.Errorf("session: read transcript epoch for %q: %w", sessionID, err)
+	}
+	return epoch, nil
+}
+
+func (m *Manager) nextTranscriptEpoch(ctx context.Context, session *Session, sessionID string) (int64, error) {
+	current, err := m.storedTranscriptEpoch(ctx, sessionID)
+	if err != nil {
+		return 0, err
+	}
+	if session != nil {
+		current = max(current, session.Info().TranscriptEpoch)
 	}
 	return current + 1, nil
 }

@@ -83,3 +83,10 @@ report's session matrix in a future QA cycle.
 
 
 2026-10-21 backend gap follow-up: the stable command `scope.global.toggle` now displays All projects. Repeated config reads in one process emit the `shell.sessions.scope` deprecation warning once; settings writes continue returning the warning. Focused command-catalog and config subprocess tests cover these contracts; the complete palette walk remains pending integration QA.
+
+## Remote sessions after a permission change
+
+1. Open only the palette. Search two connected computers for sessions with the same ID.
+2. Remove `sessions:operate` from one computer. Confirm that its title and link disappear before the next page read.
+3. Take both computers offline. Only the authorized session must remain in the results.
+4. Restore access. Verify a fresh result, then repeat with a revoked device.

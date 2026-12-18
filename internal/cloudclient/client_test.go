@@ -78,7 +78,7 @@ func testCloudProxyTransport(t *testing.T, mode string) {
 		}
 		return dial(ctx, network, address)
 	}
-	if _, err := client.Refresh(t.Context(), "refresh", nil); err == nil {
+	if _, err := client.Refresh(t.Context(), "refresh", nil, remoteproto.DeviceRefreshRequest{}); err == nil {
 		t.Fatal("expected stubbed refresh failure")
 	}
 	if _, err := client.PollDeviceFlow(t.Context(), "grant"); err == nil {

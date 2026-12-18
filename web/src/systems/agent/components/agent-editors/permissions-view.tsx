@@ -97,15 +97,19 @@ function LevelGroup(props: AgentPermissionsViewProps & { alwaysOn: boolean }) {
   const { level, alwaysOn, readOnly, onLevelChange, settingsLevel } = props;
   const unset = level === "";
   const shown = alwaysOn && unset ? ALWAYS_ON_DEFAULT_PERMISSION : level;
+  const selectedValue = unset && !alwaysOn ? FOLLOW_SETTINGS : shown;
   const follow: RadioCardGroupOption<string>[] = alwaysOn
     ? []
     : [
         {
           value: FOLLOW_SETTINGS,
           title: FOLLOW_SETTINGS_LABEL,
-          description: settingsLevel
-            ? `Uses your Settings. Right now: ${permissionLabel(settingsLevel)}.`
-            : "Uses your Settings.",
+          description:
+            selectedValue === FOLLOW_SETTINGS
+              ? settingsLevel
+                ? `Uses your Settings. Right now: ${permissionLabel(settingsLevel)}.`
+                : "Uses your Settings."
+              : undefined,
           icon: Settings2,
           "data-testid": "agent-permissions-level-settings",
         },
@@ -113,7 +117,7 @@ function LevelGroup(props: AgentPermissionsViewProps & { alwaysOn: boolean }) {
   const levels: RadioCardGroupOption<string>[] = AGENT_PERMISSION_LEVELS.map(option => ({
     value: option.value,
     title: option.label,
-    description: option.description,
+    description: selectedValue === option.value ? option.description : undefined,
     icon: option.icon,
     "data-testid": `agent-permissions-level-${option.value}`,
     badge:
@@ -135,25 +139,31 @@ function LevelGroup(props: AgentPermissionsViewProps & { alwaysOn: boolean }) {
       disabled={readOnly}
       onValueChange={next => onLevelChange(isAgentPermissionLevel(next) ? next : "")}
       options={[...follow, ...levels]}
-      value={unset && !alwaysOn ? FOLLOW_SETTINGS : shown}
+      value={selectedValue}
     />
   );
 }
 
-const REACH_OPTIONS: RadioCardGroupOption<"children" | "workspace">[] = [
+const REACH_OPTIONS: readonly {
+  value: "children" | "workspace";
+  title: string;
+  description: string;
+  icon: typeof Users;
+  testId: string;
+}[] = [
   {
     value: "children",
     title: "Only its own sessions",
     description: "It can approve what its own child sessions ask.",
     icon: Users,
-    "data-testid": "agent-permissions-reach-children",
+    testId: "agent-permissions-reach-children",
   },
   {
     value: "workspace",
     title: "Any session it can reach",
     description: "For a coordinator you trust. It can approve work in any session it can reach.",
     icon: UsersRound,
-    "data-testid": "agent-permissions-reach-workspace",
+    testId: "agent-permissions-reach-workspace",
   },
 ];
 
@@ -162,6 +172,19 @@ export function AgentPermissionsView(props: AgentPermissionsViewProps) {
   const alwaysOn = agent.kind === "always_on";
   const effective = level === "" && alwaysOn ? ALWAYS_ON_DEFAULT_PERMISSION : level;
   const reach = sessionApproval || "children";
+  const levelHelp =
+    effective && EDITS_FILES.has(effective)
+      ? "Applies to new sessions with this agent. Because it can edit files, it can also change its own definition. Child sessions don't inherit this — they follow their own agent or Settings."
+      : "Applies to new sessions with this agent. Child sessions don't inherit this — they follow their own agent or Settings.";
+  const reachOptions: RadioCardGroupOption<"children" | "workspace">[] = REACH_OPTIONS.map(
+    option => ({
+      value: option.value,
+      title: option.title,
+      description: reach === option.value ? option.description : undefined,
+      icon: option.icon,
+      "data-testid": option.testId,
+    })
+  );
   return (
     <div className="flex flex-col gap-8" data-testid="agent-permissions-page">
       <EditorHead
@@ -176,10 +199,7 @@ export function AgentPermissionsView(props: AgentPermissionsViewProps) {
           </AlertDescription>
         </Alert>
       ) : null}
-      <FormSection
-        help="Applies to new sessions with this agent."
-        title="What can it do on its own?"
-      >
+      <FormSection help={levelHelp} title="What can it do on its own?">
         {legacyLevel ? (
           <p className="text-small-body text-warning" data-testid="agent-permissions-legacy">
             Unrecognized permission mode: {legacyLevel}. Pick one to save.
@@ -194,15 +214,10 @@ export function AgentPermissionsView(props: AgentPermissionsViewProps) {
             reviewer={props.reviewer}
           />
         ) : null}
-        {effective && EDITS_FILES.has(effective) ? (
-          <p className="text-small-body text-subtle">
-            It can edit files, so it can also change its own definition.
-          </p>
-        ) : null}
       </FormSection>
       {alwaysOn ? (
         <FormSection
-          help="Only you can change this. An agent can't widen it for itself."
+          help="Only you can change this. An agent can't widen it for itself. Choose whether it can approve requests only from its own child sessions or any session it can reach."
           title="Whose requests can it answer?"
         >
           <RadioCardGroup
@@ -211,7 +226,7 @@ export function AgentPermissionsView(props: AgentPermissionsViewProps) {
             data-testid="agent-permissions-reach"
             disabled={readOnly}
             onValueChange={props.onSessionApprovalChange}
-            options={REACH_OPTIONS}
+            options={reachOptions}
             value={reach}
           />
         </FormSection>
@@ -222,9 +237,6 @@ export function AgentPermissionsView(props: AgentPermissionsViewProps) {
         readOnly={readOnly}
         rules={props.rules}
       />
-      <p className="text-small-body text-subtle">
-        Child sessions don't inherit any of this. They follow their own agent or your Settings.
-      </p>
       {readOnly ? null : (
         <UnsavedDock
           blocked={props.blocked}

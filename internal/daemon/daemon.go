@@ -224,8 +224,10 @@ type extensionLoopRunReader interface {
 type Daemon struct {
 	mu sync.Mutex
 
-	sessionMonitorOptions []monitor.Option
-	observeTerminal       func(terminal.Manager)
+	checkpointBootAttempts  int
+	checkpointBootBaseDelay time.Duration
+	sessionMonitorOptions   []monitor.Option
+	observeTerminal         func(terminal.Manager)
 
 	accountOptions                       []account.Option
 	cloudClientOptions                   []cloudclient.Option

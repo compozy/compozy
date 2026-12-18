@@ -232,11 +232,34 @@ export async function archiveAgentInstance(
   });
 }
 
+export function unarchiveAgentInstance(ref: AgentInstanceRef, computerId?: ComputerId) {
+  return instanceAction(
+    instancePath(ref, "/unarchive"),
+    ref.profile_name,
+    "Failed to restore this agent",
+    undefined,
+    computerId
+  );
+}
+
 export async function setAgentInstanceChecks(ref: AgentInstanceRef, checksEnabled: boolean) {
   const { instance } = await request<{ instance: AgentInstanceWirePayload }>(instancePath(ref), {
     method: "PATCH",
     body: { checks_enabled: checksEnabled },
     fallback: "Failed to change heartbeat",
+  });
+  return owned(instance, ref.profile_name);
+}
+
+/** One field per PATCH: sends the full `{ tokens, usd }` pair so unchanged caps stay intact. */
+export async function setAgentInstanceDailyBudget(
+  ref: AgentInstanceRef,
+  dailyBudget: { tokens?: number | null; usd?: number | null }
+) {
+  const { instance } = await request<{ instance: AgentInstanceWirePayload }>(instancePath(ref), {
+    method: "PATCH",
+    body: { daily_budget: dailyBudget },
+    fallback: "Failed to update daily budget",
   });
   return owned(instance, ref.profile_name);
 }
@@ -251,22 +274,28 @@ export async function setAgentInstanceSkillAutoApprove(ref: AgentInstanceRef, en
   return owned(instance, ref.profile_name);
 }
 
-export function runAgentInstanceCheck(ref: AgentInstanceRef, dryRun: boolean) {
+export function runAgentInstanceCheck(
+  ref: AgentInstanceRef,
+  dryRun: boolean,
+  computerId?: ComputerId
+) {
   return request<AgentInstanceCheckResponse>(instancePath(ref, "/check"), {
     method: "POST",
     body: { dry_run: dryRun },
     fallback: "Failed to run this check",
+    computerId,
   });
 }
 
 export function fetchAgentInstanceOccurrence(
   ref: AgentInstanceRef,
   occurrence: string,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  computerId?: ComputerId
 ) {
   return request<AgentInstanceOccurrence>(
     instancePath(ref, `/occurrences/${encodeURIComponent(occurrence)}`),
-    { signal, fallback: "Failed to read this check" }
+    { signal, computerId, fallback: "Failed to read this check" }
   );
 }
 

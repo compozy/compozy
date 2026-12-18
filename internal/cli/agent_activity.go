@@ -125,10 +125,13 @@ func instanceCheckInsText(result contract.AgentInstanceCheckInsResponse) string 
 	var text strings.Builder
 	fmt.Fprintln(&text, "WHEN\tOUTCOME\tTOOLS\tPROPOSALS")
 	for _, check := range result.CheckIns {
-		writes, denied := 0, 0
+		writes, denied, failures := 0, 0, 0
 		for _, call := range check.ToolCalls {
 			if call.Access == "write" && call.Decision == "allowed" {
 				writes++
+			}
+			if call.Decision == "allowed" && call.Outcome == automationErrorKey {
+				failures++
 			}
 			if call.Decision == "denied" {
 				denied++
@@ -143,9 +146,11 @@ func instanceCheckInsText(result contract.AgentInstanceCheckInsResponse) string 
 			writes,
 			denied, check.Proposals.AutoAccepted, check.Proposals.Waiting,
 		)
-		for _, call := range check.ToolCalls {
-			fmt.Fprintf(&text, "  %d %s %s %s %s\n", call.Seq, call.ToolID, call.Access, call.Outcome, call.DenyReason)
+		for _, d := range check.Proposals.Dispositions {
+			fmt.Fprintf(&text, "  Proposal %d %s\n", d.ProposalIndex+1, proposalDispositionText(d))
 		}
+		fmt.Fprintf(&text, "  %d errors\n", failures)
+		text.WriteString(readAuditText(check.ReadAudit, check.ToolCalls))
 	}
 	return text.String()
 }

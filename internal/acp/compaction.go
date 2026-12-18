@@ -35,14 +35,18 @@ type compactionState struct {
 	bufferDirty  bool
 }
 
-func (p *AgentProcess) handleCompactionUpdate(raw wireSessionNotification, kind string) error {
+func (p *AgentProcess) handleCompactionUpdate(
+	active *activePromptState,
+	raw wireSessionNotification,
+	kind string,
+) error {
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal(raw.Update, &fields); err != nil {
 		return fmt.Errorf("acp: decode compaction update: %w", err)
 	}
 	var id string
 	if err := json.Unmarshal(fields["compactionId"], &id); err != nil || id == "" {
-		p.emitRawSystemUpdate(raw, kind)
+		p.emitRawSystemUpdate(active, raw, kind)
 		return nil
 	}
 	p.compactionMu.Lock()
@@ -105,11 +109,11 @@ func (p *AgentProcess) handleCompactionUpdate(raw wireSessionNotification, kind 
 	snapshot.Terminal = isCompactionTerminal(state.snapshot.Status) && !state.terminalSeen
 	if snapshot.Terminal {
 		state.terminalSeen = true
-		p.invalidatePromptOccupancy()
+		active.invalidatePromptOccupancy()
 		p.retainTerminalCompactionLocked(id)
 	}
-	p.emitPromptEvent(AgentEvent{
-		Type: EventTypeCompaction, SessionID: string(raw.SessionID), TurnID: p.activeTurnID(),
+	p.emitToPrompt(active, AgentEvent{
+		Type: EventTypeCompaction, SessionID: string(raw.SessionID), TurnID: active.id(),
 		Timestamp: timeNowUTC(), Compaction: &snapshot,
 	})
 	return nil

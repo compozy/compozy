@@ -49,7 +49,7 @@ func (l *DefaultResultProcessor) Sanitize(ctx context.Context, d Descriptor, res
 		return ToolResult{}, err
 	}
 	limited := cloneToolResult(result)
-	redactions, err := redactToolResult(&limited, l.sensitiveFields)
+	redactions, err := redactToolResult(&limited, l.sensitiveFields, d.ID)
 	if err != nil {
 		return ToolResult{}, resultLimiterRejection(d.ID, err)
 	}
@@ -122,12 +122,12 @@ func cloneRawMap(src map[string]json.RawMessage) map[string]json.RawMessage {
 	return cloned
 }
 
-func redactToolResult(result *ToolResult, fields []string) ([]Redaction, error) {
+func redactToolResult(result *ToolResult, fields []string, id ToolID) ([]Redaction, error) {
 	var redactions []Redaction
 	var err error
 	result.Preview, redactions = redactDisplayText(result.Preview, "$.preview", redactions)
 	var structured json.RawMessage
-	structured, redactions, err = redactRawJSON(result.Structured, "$.structured", fields, redactions)
+	structured, redactions, err = redactToolJSON(result.Structured, "$.structured", fields, redactions, id)
 	if err != nil {
 		return nil, err
 	}
@@ -206,6 +206,16 @@ func redactRawJSON(
 	fields []string,
 	redactions []Redaction,
 ) (json.RawMessage, []Redaction, error) {
+	return redactToolJSON(raw, path, fields, redactions, "")
+}
+
+func redactToolJSON(
+	raw json.RawMessage,
+	path string,
+	fields []string,
+	redactions []Redaction,
+	structuredTool ToolID,
+) (json.RawMessage, []Redaction, error) {
 	if len(bytes.TrimSpace(raw)) == 0 {
 		return cloneRawMessage(raw), redactions, nil
 	}
@@ -213,7 +223,7 @@ func redactRawJSON(
 	if err := json.Unmarshal(raw, &value); err != nil {
 		return nil, nil, NewValidationError(path, ReasonSchemaInvalid, err.Error())
 	}
-	changed, redactedValue, next := redactJSONValue(value, path, fields, redactions)
+	changed, redactedValue, next := redactJSONValue(value, path, fields, redactions, structuredTool)
 	if !changed {
 		return cloneRawMessage(raw), next, nil
 	}
@@ -224,16 +234,34 @@ func redactRawJSON(
 	return data, next, nil
 }
 
-func redactJSONValue(value any, path string, fields []string, redactions []Redaction) (bool, any, []Redaction) {
+// The preview returns a SHA-256 digest of the inspected records. Other token fields remain sensitive.
+func publicRecoveryDigest(id ToolID, key string, value any, fields []string) bool {
+	if id != ToolIDSessionRewindPreview || key != "recovery_token" || slices.Contains(fields, key) {
+		return false
+	}
+	digest, ok := value.(string)
+	if !ok || len(digest) != sha256.Size*2 {
+		return false
+	}
+	_, err := hex.DecodeString(digest)
+	return err == nil
+}
+
+func redactJSONValue(
+	value any, path string, fields []string, redactions []Redaction, structuredTool ToolID,
+) (bool, any, []Redaction) {
 	switch typed := value.(type) {
 	case map[string]any:
 		changed := false
 		for _, key := range sortedAnyKeys(typed) {
 			childPath := path + "." + key
 			if sensitiveFieldName(key, fields) {
+				if publicRecoveryDigest(structuredTool, key, typed[key], fields) {
+					continue
+				}
 				if declaration, ok := publicInputDeclaration(typed[key]); ok {
 					childChanged, childValue, next := redactJSONValue(
-						declaration, childPath, fields, redactions,
+						declaration, childPath, fields, redactions, "",
 					)
 					redactions = next
 					if childChanged {
@@ -251,7 +279,7 @@ func redactJSONValue(value any, path string, fields []string, redactions []Redac
 				changed = true
 				continue
 			}
-			childChanged, childValue, next := redactJSONValue(typed[key], childPath, fields, redactions)
+			childChanged, childValue, next := redactJSONValue(typed[key], childPath, fields, redactions, "")
 			redactions = next
 			if childChanged {
 				typed[key] = childValue
@@ -267,6 +295,7 @@ func redactJSONValue(value any, path string, fields []string, redactions []Redac
 				path+"["+strconv.Itoa(i)+"]",
 				fields,
 				redactions,
+				"",
 			)
 			redactions = next
 			if childChanged {

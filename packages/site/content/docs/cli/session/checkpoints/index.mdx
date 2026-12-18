@@ -1,0 +1,53 @@
+---
+title: "compozy session checkpoints"
+description: "List user messages that can serve as rewind targets"
+---
+
+## compozy session checkpoints
+
+List user messages that can serve as rewind targets
+
+```
+compozy session checkpoints <session-id> [flags]
+```
+
+### Options
+
+```
+      --cursor string   Next cursor from the previous page
+  -h, --help            help for checkpoints
+      --limit int       Maximum number of checkpoints (1 to 200) (default 50)
+      --query string    Search the full prompt before pagination
+```
+
+### Options inherited from parent commands
+
+```
+      --computer string   Target a computer by name or ID
+      --json              Emit JSON output
+  -o, --output string     Output format: human, json, jsonl, or toon (default "human")
+      --profile string    Act as a profile for this command
+```
+
+## Output Formats
+
+The root `-o, --output` flag accepts these values. A renderer is supported only when this command writes that result; `jsonl` is for commands that emit one JSON record per line.
+
+| Format  | Command result                          |
+| ------- | --------------------------------------- |
+| `human` | Interactive terminal rendering          |
+| `json`  | Machine-readable JSON rendering         |
+| `jsonl` | One JSON record per line when supported |
+| `toon`  | Compact agent-readable rendering        |
+
+Example:
+
+```bash
+compozy session checkpoints <session-id> -o json
+```
+
+## Subcommands
+
+| Command                                                                      | Description                                                                 |
+| ---------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
+| [compozy session checkpoints recover](/docs/cli/session/checkpoints/recover) | Release the restore block after you inspect the checkout and the safety ref |

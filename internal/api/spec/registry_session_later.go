@@ -9,7 +9,8 @@ func moveSessionToLaterOperationSpec() OperationSpec {
 		"Stop a session and its children and park them in Later, with an optional reason and return time",
 		contract.MoveSessionToLaterRequest{},
 		"Invalid Move to Later request",
-		"Subagents move with their parent, or the session tree could not be stopped",
+		"Active always-on mains return session_later_instance_main before any stop. "+
+			"Subagents follow their parent. A session stop can also fail.",
 	)
 }
 

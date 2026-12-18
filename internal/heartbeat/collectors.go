@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/compozy/compozy/internal/automation/model"
 )
 
 // CollectorScope is resolved by the daemon from the instance's effective reach.
@@ -54,6 +56,8 @@ type DigestItem struct {
 	Summary     string                 `json:"summary,omitempty"`
 }
 type CheckDigest struct {
+	ReadPreview      bool         `json:"-"`
+	DeliveryMode     string       `json:"-"`
 	SourceMore       bool         `json:"-"`
 	EventIDs         []string     `json:"event_ids,omitempty"`
 	Items            []DigestItem `json:"items"`
@@ -175,7 +179,7 @@ func collectAutomationFacts(scope CollectorScope, automations []AutomationFact, 
 	cursor := scope.AutomationCursor
 	eligible := make([]AutomationFact, 0)
 	for _, run := range automations {
-		if scope.contains(run.ProfileID, run.WorkspaceID) && run.Status == "failed" &&
+		if scope.contains(run.ProfileID, run.WorkspaceID) && run.Status == string(model.RunFailed) &&
 			run.Cursor > scope.AutomationCursor {
 			eligible = append(eligible, run)
 		}

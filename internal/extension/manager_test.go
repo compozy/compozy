@@ -3656,7 +3656,8 @@ env = { FLAG = "flag" }
 				}},
 			}}
 			bystanderProcess := newFakeProcess(101)
-			launcher := &fakeLauncher{queue: []*fakeProcess{bystanderProcess, newFakeProcess(202)}}
+			gatedProcess := newFakeProcess(202)
+			launcher := &fakeLauncher{queue: []*fakeProcess{bystanderProcess, gatedProcess, newFakeProcess(303)}}
 			manager := NewManager(
 				env.registry,
 				WithEnvBindingStore(bindings),
@@ -3691,6 +3692,25 @@ env = { FLAG = "flag" }
 			launcher.mu.Unlock()
 			if len(configs) != 2 || launchEnvValue(configs[1].Env, "FLAG") != "true" {
 				t.Fatalf("launch configs = %d, want one relaunch with FLAG=true", len(configs))
+			}
+			values["vault:flag"] = "false"
+			if err := manager.InvalidateProfileRuntime(
+				t.Context(),
+				GlobalInstanceKey(gated.manifest.Name),
+			); err != nil {
+				t.Fatal(err)
+			}
+			launcher.mu.Lock()
+			configs = slices.Clone(launcher.config)
+			launcher.mu.Unlock()
+			if len(configs) != 3 || launchEnvValue(configs[2].Env, "FLAG") != "false" {
+				t.Fatal("base runtime did not receive the changed binding")
+			}
+			gatedProcess.mu.Lock()
+			shutdowns := gatedProcess.shutdownCnt
+			gatedProcess.mu.Unlock()
+			if shutdowns != 1 {
+				t.Fatalf("old process shutdowns = %d, want one", shutdowns)
 			}
 			bystanderProcess.mu.Lock()
 			bystanderShutdowns := bystanderProcess.shutdownCnt

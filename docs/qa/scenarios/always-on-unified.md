@@ -1,0 +1,53 @@
+---
+id: always-on-unified
+area: ET
+title: Unified always-on agents, Companion Panel, scheduled responsibilities, and verified read-only previews
+persona: Pedro
+journey: J-31
+expected: Always-on agents live directly in the Session List and Kanban Board (no legacy avatar strip), support pinning, Session Labels, rotation continuity, Archive Restore, Companion Panel triage (separated Action Proposals vs Pending Skill Reviews, Pick/Snooze/Dismiss/Unsnooze), Paired Daily Budget with truthful unpriced-usage alerts, Heartbeat active days and timezone-aware scheduled responsibilities with verified required_reads, and isolated zero-write Preview read runs across Web, CLI, HTTP/UDS, and native tools.
+entry_points: web Sessions window (List & Board); Always-on Companion Panel; Agent Check-ins & Schedules editor; Automations editor; POST /api/agent-instances/{id}/{check,unarchive,reports/{report_id}/{pick,dismiss,snooze,unsnooze}}; compozy agent instance|session|automation CLI
+qa_status: pending
+overlaps: MS-web-stays-on-placement, ET-web-session-list-pinned, MS-web-stays-on-reports, RT-always-on-daily-spend
+---
+
+## Integrated Verification Journey (`E2E-001`)
+
+1. **Everyday `User`-scope creation & placement (`US-001`, `US-007`):**
+   - Create an always-on agent from an everyday starter template scoped to `User` (`@user`).
+   - Verify the agent's main session appears directly in the Session List under `All projects` and `Group by: Project` (`User` section always first), and is hidden when filtering to a single project workspace.
+   - Verify zero legacy top avatar-strip (`AlwaysOnRow` / `AlwaysOnListTop`) elements render anywhere in the Session List or Kanban Board.
+   - Verify `Type: Always-on` filters to always-on mains, `Group by: Project` / `Label` / `Status` and `Computers: Separate | Together` render cleanly, and `Needs you` | `Pinned` top tabs are mutually exclusive (with `Needs you` suppressed on `Sort by: Attention first`).
+
+2. **Pinning, Session Labels, Rotation Continuity & Archive Restore (`US-002`):**
+   - Pin the active always-on main session, assign a Session Label, and place it in a folder.
+   - Trigger main-session context rotation and verify the successor atomically inherits the pin slot, labels, and folder placement while the predecessor is unpinned and rejects stale pin attempts with `409 session_superseded`.
+   - Confirm `Later` on an active always-on main returns `409 session_later_instance_main` without stopping the main session, child sessions, or active monitors.
+   - Archive the agent. Verify that Archive shows its unpinned current main and the rotated session.
+   - Verify that only the authorized current main has `instance_summary` and the agent `Restore` action.
+   - Check another profile, workspace, and peer session. None can read the archived agent summary.
+   - Use `Restore` (`POST /api/agent-instances/{id}/unarchive`). Verify that only the current main returns to the active list.
+
+3. **Companion Panel, Daily Budget & Read-Only Preview (`US-004`, `US-006`, `US-010`):**
+   - Open the always-on main session and toggle the right-region `Companion` panel (`SessionWindowRightRegion` kind `"companion"`). Verify `Escape` inside the panel closes it and restores composer focus, and narrow viewports (`< 900px`) present it as a drawer.
+   - Open Check-ins & Schedules settings, configure Heartbeat `ActiveDaysPicker` (`Tue & Wed`) and `TimePicker` active hours, and verify YAML round-trip and `Next check-in` calculation.
+   - Configure Paired Daily Budget (USD + token limits), verify partial edits preserve the untouched cap, and confirm a single canonical `@compozy/ui` `<Alert>` appears when unpriced usage is present or daily budget pauses checks.
+   - Trigger `Preview read` from both the Companion Panel and the Check-ins editor (`POST /api/agent-instances/{id}/check` with `mode: "read_preview"`). Verify zero writes are enforced, `read_evidence` and `unsatisfied_reads` render truthfully, and no live wake/report rows are mutated.
+
+4. **Scheduled Responsibilities, Verified `required_reads` & Briefings (`US-008`, `US-009`):**
+   - Create a scheduled `agent_instance` job with an IANA timezone, `expires_at`, `delivery_mode` (`check` and `report_always`), `respect_quiet_window`, and `required_reads` (both from Check-ins & Schedules and the shared Automations editor, verifying Trigger <-> Schedule tab switching preserves all always-on fields).
+   - Change only `expected_args.threadId` in `config.toml`. Reload the config and verify the next run checks the new thread.
+   - Repeat with only `require_complete` changed. Verify the new coverage rule applies.
+   - Keep the main busy on an inactive day.
+   - Deliver a job with `respect_quiet_window=false` and a deadline before the next active day.
+   - Release the main. Verify that the job starts after the minimum retry interval and before expiry.
+   - Verify that the session catalog shows `running` during the check and `incomplete_read` after a missing required read.
+   - Create ambient activity before the job. Verify that the next ambient check still includes it.
+   - Remove the read rules. Compare a successful read, a failed allowed read, and a check without reads.
+   - Only success advances `verified_at`. A failed read shows a tool error. A check without reads has no verification badge.
+   - Verify a run with incomplete or errored required reads fails closed to `incomplete_read`, surfaces an honest `@compozy/ui` `<Alert>` and per-job `last_read_status`, and never emits a false "nothing new" claim.
+   - Verify a `report_always` job delivers an informational `scheduled_briefing` card in chat with evidence disclosure and no action-proposal buttons.
+
+5. **Proposal Triage (`Pick`, `Snooze`, `Dismiss`, `Unsnooze`) & Retention (`US-003`, `US-005`, `US-011`, `US-012`):**
+   - Surface a tracked proposal (`picks_tracked=true`) alongside a pending Skill Review; verify Action Proposals and Pending Skill Reviews stay strictly separated in the Companion Panel.
+   - Verify `Snooze` hides `Later today` at/after `17:00` local time, persists across report retention sweeps, wakes `Needs you` on expiry via `agent_instance.updated`, and supports `Unsnooze` and `Dismiss` with parity across Web, CLI, HTTP/UDS, and operator-only native tools.
+   - Verify legacy untracked reports (`picks_tracked=false`) keep transcript pick inference without offering broken disposition buttons.

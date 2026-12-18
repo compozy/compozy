@@ -9,6 +9,7 @@ import (
 func (s *Server) handlerConfig(staticFS fs.FS) *handlerConfig {
 	config := s.handlerDependencies()
 	config.sessionChanges = s.sessionChanges
+	config.componentImages = s.componentImages
 	config.telemetryStatus = s.telemetryStatus
 	config.ingress = s.ingress
 	config.migrationNotices = s.migrationNotices

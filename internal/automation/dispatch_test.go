@@ -130,12 +130,22 @@ func TestDispatchInstanceEvents(t *testing.T) {
 			},
 		)
 	}
-	t.Run("Should reject scheduled and cross-scope instance targets", func(t *testing.T) {
+	t.Run("Should accept scheduled instance jobs and reject cross-scope targets", func(t *testing.T) {
 		t.Parallel()
 		job := testJob(AutomationScopeGlobal, "instance-job", "")
 		job.TargetKind = TargetKindAgentInstance
+		job.Prompt = ""
+		if err := job.Validate("job"); err != nil {
+			t.Fatal(err)
+		}
+		job.TargetKind = TargetKindAgent
+		if err := job.Validate("job"); err == nil || !strings.Contains(err.Error(), "prompt") {
+			t.Fatalf("agent job without a prompt: %v", err)
+		}
+		job.TargetKind = TargetKindAgentInstance
+		job.TargetInstanceScope = "workspace-a"
 		if err := job.Validate("job"); err == nil {
-			t.Fatal("scheduled job accepted an instance target")
+			t.Fatal("cross-scope scheduled job accepted")
 		}
 		trigger := testTrigger(AutomationScopeWorkspace, "outside", "workspace-a")
 		trigger.TargetKind, trigger.TargetInstanceScope = TargetKindAgentInstance, "workspace-b"

@@ -43,6 +43,7 @@ func sessionPayloadFromInfoAt(info *session.Info, now time.Time) contract.Sessio
 		PermissionModeDegraded:    info.PermissionModeDegraded,
 		Scope:                     scope,
 		InstanceID:                info.InstanceID,
+		InstanceSummary:           (*contract.SessionInstanceSummary)(info.InstanceSummary),
 		Supervision:               session.CloneSupervisionState(info.Supervision),
 		BusyInput:                 info.BusyInput,
 		ID:                        info.ID,

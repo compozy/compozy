@@ -1858,7 +1858,7 @@ describe("SessionListFooter and listComputerCounts label-facet consumer", () => 
         }
         if (isStudio && allProfiles && !url.searchParams.has("unlabeled")) {
           // Second unfiltered List window holding BOTH default and work roots active in cache
-          // using the exact active-shelf population (`exclude_instance_main`, `exclude_automation`, `pinned=exclude`, `subagents=exclude`).
+          // using the exact active-shelf population (`exclude_automation`, `pinned=exclude`, `subagents=exclude`).
           const mixedRows = [
             makeRow("sess-studio-default", "Studio Default Visible", "default"),
             makeRow("sess-studio-work", "Studio Work Secret ABC", "work"),
@@ -1898,7 +1898,6 @@ describe("SessionListFooter and listComputerCounts label-facet consumer", () => 
           {
             all_workspaces: true,
             all_profiles: true,
-            exclude_instance_main: true,
             exclude_automation: true,
             pinned: "exclude",
             subagents: "exclude",

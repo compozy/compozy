@@ -58,6 +58,9 @@ type AgentHeartbeatWakeEvent struct {
 	SyntheticPromptID sql.NullString `json:"synthetic_prompt_id"`
 	CreatedAt         string         `json:"created_at"`
 	ExpiresAt         string         `json:"expires_at"`
+	ReadStatus        string         `json:"read_status"`
+	UnsatisfiedReads  string         `json:"unsatisfied_reads"`
+	ReadEvidence      string         `json:"read_evidence"`
 }
 
 type AgentHeartbeatWakeState struct {
@@ -93,23 +96,41 @@ type AgentInstance struct {
 	SkillAutoApprove  int64          `json:"skill_auto_approve"`
 }
 
+type AgentInstanceCheckPreview struct {
+	OccurrenceID     string         `json:"occurrence_id"`
+	InstanceID       string         `json:"instance_id"`
+	TriageSessionID  string         `json:"triage_session_id"`
+	State            string         `json:"state"`
+	Result           string         `json:"result"`
+	Reason           string         `json:"reason"`
+	ReadStatus       string         `json:"read_status"`
+	RequiredReads    string         `json:"required_reads"`
+	UnsatisfiedReads string         `json:"unsatisfied_reads"`
+	ReadEvidence     string         `json:"read_evidence"`
+	PreviewProposals string         `json:"preview_proposals"`
+	PreviewSummary   sql.NullString `json:"preview_summary"`
+	CreatedAt        string         `json:"created_at"`
+	ExpiresAt        string         `json:"expires_at"`
+}
+
 type AgentInstanceCheckToolCall struct {
-	InstanceID   string         `json:"instance_id"`
-	OccurrenceID string         `json:"occurrence_id"`
-	Seq          int64          `json:"seq"`
-	ToolID       string         `json:"tool_id"`
-	Backend      string         `json:"backend"`
-	McpServer    sql.NullString `json:"mcp_server"`
-	Access       string         `json:"access"`
-	Decision     string         `json:"decision"`
-	DenyReason   sql.NullString `json:"deny_reason"`
-	Outcome      string         `json:"outcome"`
-	Effect       string         `json:"effect"`
-	ErrorCode    sql.NullString `json:"error_code"`
-	ArgsPreview  sql.NullString `json:"args_preview"`
-	DurationMs   sql.NullInt64  `json:"duration_ms"`
-	CreatedAt    string         `json:"created_at"`
-	UpdatedAt    string         `json:"updated_at"`
+	InstanceID     string         `json:"instance_id"`
+	OccurrenceID   string         `json:"occurrence_id"`
+	Seq            int64          `json:"seq"`
+	ToolID         string         `json:"tool_id"`
+	Backend        string         `json:"backend"`
+	McpServer      sql.NullString `json:"mcp_server"`
+	Access         string         `json:"access"`
+	Decision       string         `json:"decision"`
+	DenyReason     sql.NullString `json:"deny_reason"`
+	Outcome        string         `json:"outcome"`
+	Effect         string         `json:"effect"`
+	ErrorCode      sql.NullString `json:"error_code"`
+	ArgsPreview    sql.NullString `json:"args_preview"`
+	DurationMs     sql.NullInt64  `json:"duration_ms"`
+	CreatedAt      string         `json:"created_at"`
+	UpdatedAt      string         `json:"updated_at"`
+	MatchedReadIds string         `json:"matched_read_ids"`
 }
 
 type AgentInstanceDailyBudgetLimit struct {
@@ -150,14 +171,35 @@ type AgentInstanceDailyBudgetUsage struct {
 }
 
 type AgentInstanceEvent struct {
-	ID           string         `json:"id"`
-	InstanceID   string         `json:"instance_id"`
-	TriggerID    string         `json:"trigger_id"`
-	RunID        string         `json:"run_id"`
-	Summary      string         `json:"summary"`
-	ReceivedAt   string         `json:"received_at"`
-	ConsumedAt   sql.NullString `json:"consumed_at"`
-	OccurrenceID sql.NullString `json:"occurrence_id"`
+	ID                 string         `json:"id"`
+	InstanceID         string         `json:"instance_id"`
+	TriggerID          string         `json:"trigger_id"`
+	RunID              string         `json:"run_id"`
+	Summary            string         `json:"summary"`
+	ReceivedAt         string         `json:"received_at"`
+	ConsumedAt         sql.NullString `json:"consumed_at"`
+	OccurrenceID       sql.NullString `json:"occurrence_id"`
+	SourceKind         string         `json:"source_kind"`
+	JobID              string         `json:"job_id"`
+	ExpiresAt          sql.NullString `json:"expires_at"`
+	AuthorGrantCeiling string         `json:"author_grant_ceiling"`
+	DeliveryMode       string         `json:"delivery_mode"`
+	RespectQuietWindow int64          `json:"respect_quiet_window"`
+	RequiredReads      string         `json:"required_reads"`
+	AttemptCount       int64          `json:"attempt_count"`
+}
+
+type AgentInstanceJobReadStatus struct {
+	JobID            string `json:"job_id"`
+	InstanceID       string `json:"instance_id"`
+	LastOccurrenceID string `json:"last_occurrence_id"`
+	LastRunID        string `json:"last_run_id"`
+	LastCheckedAt    string `json:"last_checked_at"`
+	LastVerifiedAt   string `json:"last_verified_at"`
+	LastReadStatus   string `json:"last_read_status"`
+	LastErrorCode    string `json:"last_error_code"`
+	UnsatisfiedReads string `json:"unsatisfied_reads"`
+	UpdatedAt        string `json:"updated_at"`
 }
 
 type AgentInstancePausedRun struct {
@@ -165,6 +207,16 @@ type AgentInstancePausedRun struct {
 	RunKind    string `json:"run_kind"`
 	RunID      string `json:"run_id"`
 	PausedAt   string `json:"paused_at"`
+}
+
+type AgentInstanceProposalDisposition struct {
+	ReportID      string         `json:"report_id"`
+	ProposalIndex int64          `json:"proposal_index"`
+	InstanceID    string         `json:"instance_id"`
+	State         string         `json:"state"`
+	SnoozedUntil  sql.NullString `json:"snoozed_until"`
+	Actor         string         `json:"actor"`
+	UpdatedAt     string         `json:"updated_at"`
 }
 
 type AgentInstanceProposalPick struct {
@@ -192,6 +244,7 @@ type AgentInstanceReport struct {
 	CreatedAt         string         `json:"created_at"`
 	DeliveredAt       sql.NullString `json:"delivered_at"`
 	RecoveryNoted     int64          `json:"recovery_noted"`
+	PicksTracked      int64          `json:"picks_tracked"`
 }
 
 type AgentInstanceRotationWait struct {
@@ -628,28 +681,33 @@ type AttentionWorkspaceMute struct {
 }
 
 type AutomationJob struct {
-	ID               string         `json:"id"`
-	ProfileID        string         `json:"profile_id"`
-	Scope            string         `json:"scope"`
-	Name             string         `json:"name"`
-	AgentName        string         `json:"agent_name"`
-	WorkspaceID      sql.NullString `json:"workspace_id"`
-	Prompt           string         `json:"prompt"`
-	Schedule         sql.NullString `json:"schedule"`
-	Task             sql.NullString `json:"task"`
-	Enabled          bool           `json:"enabled"`
-	Retry            string         `json:"retry"`
-	FireLimit        string         `json:"fire_limit"`
-	Source           string         `json:"source"`
-	TargetKind       string         `json:"target_kind"`
-	LoopWorkspaceID  sql.NullString `json:"loop_workspace_id"`
-	LoopName         sql.NullString `json:"loop_name"`
-	LoopInputs       sql.NullString `json:"loop_inputs"`
-	LoopInputMapping sql.NullString `json:"loop_input_mapping"`
-	LoopInputCommand sql.NullString `json:"loop_input_command"`
-	CreatedAt        string         `json:"created_at"`
-	UpdatedAt        string         `json:"updated_at"`
-	GrantCeiling     string         `json:"grant_ceiling"`
+	ID                  string         `json:"id"`
+	ProfileID           string         `json:"profile_id"`
+	Scope               string         `json:"scope"`
+	Name                string         `json:"name"`
+	AgentName           string         `json:"agent_name"`
+	WorkspaceID         sql.NullString `json:"workspace_id"`
+	Prompt              string         `json:"prompt"`
+	Schedule            sql.NullString `json:"schedule"`
+	Task                sql.NullString `json:"task"`
+	Enabled             bool           `json:"enabled"`
+	Retry               string         `json:"retry"`
+	FireLimit           string         `json:"fire_limit"`
+	Source              string         `json:"source"`
+	TargetKind          string         `json:"target_kind"`
+	LoopWorkspaceID     sql.NullString `json:"loop_workspace_id"`
+	LoopName            sql.NullString `json:"loop_name"`
+	LoopInputs          sql.NullString `json:"loop_inputs"`
+	LoopInputMapping    sql.NullString `json:"loop_input_mapping"`
+	LoopInputCommand    sql.NullString `json:"loop_input_command"`
+	CreatedAt           string         `json:"created_at"`
+	UpdatedAt           string         `json:"updated_at"`
+	GrantCeiling        string         `json:"grant_ceiling"`
+	TargetInstanceScope string         `json:"target_instance_scope"`
+	ExpiresAt           sql.NullString `json:"expires_at"`
+	DeliveryMode        string         `json:"delivery_mode"`
+	RespectQuietWindow  int64          `json:"respect_quiet_window"`
+	RequiredReads       string         `json:"required_reads"`
 }
 
 type AutomationJobCatalogEntry struct {
@@ -808,6 +866,29 @@ type AutomationWatchEvent struct {
 	RetryJson   string         `json:"retry_json"`
 }
 
+type CheckoutRewindRecovery struct {
+	IdempotencyKey         string `json:"idempotency_key"`
+	SessionID              string `json:"session_id"`
+	WorkspaceID            string `json:"workspace_id"`
+	Profile                string `json:"profile"`
+	RequestHash            string `json:"request_hash"`
+	CheckoutRoot           string `json:"checkout_root"`
+	CheckoutIdentity       string `json:"checkout_identity"`
+	SourceMessageID        string `json:"source_message_id"`
+	CreatedDirectoriesJson string `json:"created_directories_json"`
+	BaselineTreeOid        string `json:"baseline_tree_oid"`
+	PreRestoreTreeOid      string `json:"pre_restore_tree_oid"`
+	SafetyRef              string `json:"safety_ref"`
+	PlannedPathsJson       string `json:"planned_paths_json"`
+	AppliedPathsJson       string `json:"applied_paths_json"`
+	PendingPath            string `json:"pending_path"`
+	Phase                  string `json:"phase"`
+	LastError              string `json:"last_error"`
+	ReleasePending         int64  `json:"release_pending"`
+	CreatedAt              string `json:"created_at"`
+	UpdatedAt              string `json:"updated_at"`
+}
+
 type CmdPalettePin struct {
 	WorkspaceID   string `json:"workspace_id"`
 	ProfileLensID string `json:"profile_lens_id"`
@@ -912,6 +993,7 @@ type DeadEntity struct {
 	EntityID    string `json:"entity_id"`
 	Reason      string `json:"reason"`
 	MarkedAt    string `json:"marked_at"`
+	ReasonCode  string `json:"reason_code"`
 }
 
 type DeletedSessionBudgetLineage struct {
@@ -2262,6 +2344,20 @@ type Session struct {
 	AnnotationIntent         sql.NullString `json:"annotation_intent"`
 	StopActor                sql.NullString `json:"stop_actor"`
 	StopSeq                  int64          `json:"stop_seq"`
+}
+
+type SessionCheckoutActivity struct {
+	SessionID      string `json:"session_id"`
+	CheckoutRoot   string `json:"checkout_root"`
+	LastTurnAt     string `json:"last_turn_at"`
+	LastWriteAt    string `json:"last_write_at"`
+	ReadOnlyProven int64  `json:"read_only_proven"`
+}
+
+type SessionCheckoutWriter struct {
+	WriterID     string `json:"writer_id"`
+	SessionID    string `json:"session_id"`
+	CheckoutRoot string `json:"checkout_root"`
 }
 
 type SessionCreationProfile struct {

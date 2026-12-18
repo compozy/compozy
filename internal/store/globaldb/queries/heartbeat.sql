@@ -118,9 +118,7 @@ INSERT INTO agent_heartbeat_wake_events (
 );
 
 -- name: GetHeartbeatWakeEvent :one
-SELECT id, workspace_id, agent_name, session_id, policy_snapshot_id, source, result, reason,
-       detail, denied_calls, occurrence_id, tools_status, instance_id, synthetic_prompt_id, created_at, expires_at
-FROM agent_heartbeat_wake_events WHERE id = sqlc.arg(id);
+SELECT * FROM agent_heartbeat_wake_events WHERE id = sqlc.arg(id);
 
 -- name: HasExpiredHeartbeatWakeEvents :one
 SELECT EXISTS (SELECT 1 FROM agent_heartbeat_wake_events WHERE expires_at < sqlc.arg(cutoff));

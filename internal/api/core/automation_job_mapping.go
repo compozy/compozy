@@ -60,6 +60,8 @@ func jobFromCreateRequest(req contract.CreateJobRequest) automationpkg.Job {
 
 	schedule := req.Schedule
 	return automationpkg.Job{
+		TargetInstanceScope: req.TargetInstanceScope, ExpiresAt: req.ExpiresAt,
+		DeliveryMode: req.DeliveryMode, RequiredReads: req.RequiredReads, RespectQuietWindow: req.RespectQuietWindow,
 		Scope:       req.Scope.Normalize(),
 		Name:        strings.TrimSpace(req.Name),
 		TargetKind:  req.TargetKind,
@@ -86,6 +88,24 @@ func ApplyAutomationJobPatch(
 
 func applyJobPatch(current automationpkg.Job, req contract.UpdateJobRequest) (automationpkg.Job, error) {
 	next := current
+	if req.TargetInstanceScope != nil {
+		next.TargetInstanceScope = strings.TrimSpace(*req.TargetInstanceScope)
+	}
+	if req.ExpiresAt != nil && req.ClearExpiresAt {
+		return automationpkg.Job{}, automationpkg.ErrInvalidExpiresAt
+	}
+	if req.ClearExpiresAt || req.ExpiresAt != nil {
+		next.ExpiresAt = req.ExpiresAt
+	}
+	if req.DeliveryMode != nil {
+		next.DeliveryMode = *req.DeliveryMode
+	}
+	if req.RequiredReads != nil {
+		next.RequiredReads = *req.RequiredReads
+	}
+	if req.RespectQuietWindow != nil {
+		next.RespectQuietWindow = req.RespectQuietWindow
+	}
 	if req.Name != nil {
 		next.Name = strings.TrimSpace(*req.Name)
 	}
@@ -131,19 +151,10 @@ func ValidateAutomationManagedJobUpdate(req contract.UpdateJobRequest) error {
 }
 
 func validateManagedJobUpdate(req contract.UpdateJobRequest) error {
-	switch {
-	case req.Enabled == nil:
+	enabled := req.Enabled
+	req.Enabled = nil
+	if enabled == nil || req.HasChanges() {
 		return errors.New("managed automation jobs only accept enabled updates")
-	case req.Name != nil ||
-		req.Prompt != nil ||
-		req.Schedule != nil ||
-		req.Task != nil ||
-		req.LoopTarget != nil ||
-		req.LoopInputCommand != nil ||
-		req.Retry != nil ||
-		req.FireLimit != nil:
-		return errors.New("managed automation jobs only accept enabled updates")
-	default:
-		return nil
 	}
+	return nil
 }

@@ -4,6 +4,13 @@ package contracts
 
 import "time"
 
+type ViewPatch struct {
+	ViewID string    `json:"view_id"`
+	From   string    `json:"from"`
+	To     string    `json:"to"`
+	Ops    []PatchOp `json:"ops"`
+}
+
 type ViewPayload struct {
 	Panel    *Panel      `json:"panel,omitempty"`
 	View     string      `json:"view"`
@@ -19,6 +26,8 @@ type ViewPayload struct {
 type ViewSurface string
 
 type Visibility string
+
+type Weekday string
 
 type WindowManagerActor struct {
 	Kind string `json:"kind,omitempty"`
@@ -193,20 +202,4 @@ type WorktreeControlPatch struct {
 
 type WorktreeLandedIn struct {
 	SessionID string `json:"session_id"`
-}
-
-type WorktreeObservationPatch struct{}
-
-type WorktreeObservationPayload struct {
-	Event         HookEvent `json:"event"`
-	Timestamp     time.Time `json:"timestamp"`
-	ProfileID     string    `json:"profile_id,omitempty"`
-	WorktreeID    string    `json:"worktree_id"`
-	WorkspaceID   string    `json:"workspace_id"`
-	WorkspaceRoot string    `json:"workspace_root,omitempty"`
-	Name          string    `json:"name"`
-	Branch        string    `json:"branch"`
-	Path          string    `json:"path"`
-	Origin        string    `json:"origin"`
-	RunID         string    `json:"run_id,omitempty"`
 }

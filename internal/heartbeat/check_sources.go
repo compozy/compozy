@@ -161,8 +161,13 @@ func (s *CheckService) pollSourceTarget(
 					Reason:      checkHookCancelled,
 					Detail:      reason,
 					Now:         s.now(),
-					NextWakeAt:  NextCheckTime(s.now(), s.checkInterval(&target.Policy), state.InstanceID),
-					ExpiresAt:   s.now().Add(s.config.Retention),
+					NextWakeAt: NextAllowedCheckTime(
+						s.now(),
+						s.checkInterval(&target.Policy),
+						state.InstanceID,
+						target.Policy.Preferences,
+					),
+					ExpiresAt: s.now().Add(s.config.Retention),
 				},
 			)
 			return CheckResult{Gate: checkHookCancelled}, err
@@ -222,8 +227,13 @@ func (s *CheckService) skipPolledSourceTarget(
 		ExpectedDue: state.NextWakeAt,
 		Reason:      gate,
 		Now:         now,
-		NextWakeAt:  NextCheckTime(now, s.checkInterval(&target.Policy), state.InstanceID),
-		ExpiresAt:   now.Add(s.config.Retention),
+		NextWakeAt: NextAllowedCheckTime(
+			now,
+			s.checkInterval(&target.Policy),
+			state.InstanceID,
+			target.Policy.Preferences,
+		),
+		ExpiresAt: now.Add(s.config.Retention),
 	})
 	return result, err
 }

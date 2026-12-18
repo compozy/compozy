@@ -141,7 +141,7 @@ func extensionPromptAnswer(input extensionPromptInput, answer string) (json.RawM
 			!input.Required:
 			return nil, false, ""
 		case input.Type == extensionInputTypeBoolean:
-			return json.RawMessage("false"), true, ""
+			return json.RawMessage(toolBoolFalse), true, ""
 		default:
 			return nil, false, "A value is required."
 		}
@@ -154,8 +154,8 @@ func extensionPromptAnswer(input extensionPromptInput, answer string) (json.RawM
 		switch strings.ToLower(answer) {
 		case "y", yesFlagName, toolBoolTrue:
 			raw = json.RawMessage(toolBoolTrue)
-		case "n", "no", "false":
-			raw = json.RawMessage("false")
+		case "n", "no", toolBoolFalse:
+			raw = json.RawMessage(toolBoolFalse)
 		default:
 			return nil, false, "Answer y or n."
 		}

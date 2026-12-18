@@ -1,4 +1,4 @@
-import { requestSessionSideToggle } from "@/systems/session";
+import { requestSessionSideToggle, requestWindowSessionRewindPicker } from "@/systems/session";
 import { requestSessionPanelToggle } from "@/systems/session-panels/right-region";
 
 import type { PaletteClientOpHandler } from "./cmd-palette-client-op-context";
@@ -55,6 +55,14 @@ const SHELL_OPS: ReadonlyMap<string, PaletteClientOpHandler> = new Map<
     context => {
       const windowId = context.manager.directionalFocusId();
       if (windowId) requestSessionSideToggle(windowId);
+    },
+  ],
+  // Checkpoint rewind picker of the focused session window only (`_uiux.md` S3).
+  [
+    "session.rewind",
+    context => {
+      const windowId = context.manager.directionalFocusId();
+      if (windowId) requestWindowSessionRewindPicker(windowId);
     },
   ],
   // The extension panel of the focused session window only (ADR-011 decision 7).

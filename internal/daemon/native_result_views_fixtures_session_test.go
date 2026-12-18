@@ -77,7 +77,7 @@ func nativeResultViewFixturesSession(t *testing.T) []nativeResultViewFixture {
 	var rows []nativeResultViewFixture
 	for _, id := range []toolspkg.ToolID{toolspkg.ToolIDSessionStatus, toolspkg.ToolIDSessionCreate, toolspkg.ToolIDSessionArchive,
 		toolspkg.ToolIDSessionUnarchive, toolspkg.ToolIDSessionLater, toolspkg.ToolIDSessionResumeLater,
-		toolspkg.ToolIDSessionMarkSeen, toolspkg.ToolIDSessionRename, toolspkg.ToolIDSessionReparent,
+		toolspkg.ToolIDSessionPin, toolspkg.ToolIDSessionUnpin, toolspkg.ToolIDSessionMarkSeen, toolspkg.ToolIDSessionRename, toolspkg.ToolIDSessionReparent,
 		toolspkg.ToolIDSessionRuntimeSet, toolspkg.ToolIDSessionRuntimeClear,
 		toolspkg.ToolIDSessionWorktreeBind, toolspkg.ToolIDSessionWorktreeUnbind,
 	} {
@@ -237,6 +237,23 @@ func nativeSessionCompositeViewFixtures(t *testing.T, source *contract.SessionPa
 				return sessionListViews.result(view, empty)
 			},
 			MustKeep: []string{"sessions", "page.has_more", "page.total", "page.limit"}},
+		{ToolID: toolspkg.ToolIDSessionCheckpoints, Name: "checkpoint page with fences",
+			Result: func(toolspkg.ResultView) (toolspkg.ToolResult, error) {
+				return structuredResult(contract.SessionCheckpointsResponse{
+					SessionID: payload.ID, Checkpoints: []contract.SessionCheckpoint{{MessageID: "msg-view"}},
+					ConflictingSessions: []contract.SessionCheckpointConflict{},
+				}, payload.ID)
+			},
+			MustKeep: []string{"session_id", "checkpoints.0.message_id", "generation", "max_sequence", "next_cursor"}},
+		{ToolID: toolspkg.ToolIDSessionRewindPreview, Name: "rewind preview with a file page",
+			Result: func(toolspkg.ResultView) (toolspkg.ToolResult, error) {
+				return structuredResult(contract.SessionRewindPreviewResponse{
+					TargetMessageID: "msg-view", RestorePlanDigest: "sha256:preview",
+					FilesToRestore:      []contract.SessionRewindFileChange{{Path: "README.md", Action: "modified"}},
+					ConflictingSessions: []contract.SessionCheckpointConflict{},
+				}, "msg-view")
+			},
+			MustKeep: []string{"target_message_id", "files_to_restore.0.path", "restore_plan_digest", "max_sequence"}},
 		{ToolID: toolspkg.ToolIDSessionRewind, Name: "rewind fences and requested prompt",
 			Result: func(view toolspkg.ResultView) (toolspkg.ToolResult, error) {
 				return sessionRewindViews.result(view, rewind)

@@ -5,8 +5,10 @@ import type { AnnotatedGroupSummary } from "../../lib/session-annotated-fold";
 import { useSessionRowRuntimeLabel } from "../../hooks/use-session-row-runtime-label";
 import { use } from "react";
 
+import { SessionListExcludedLabelGroupContext } from "../../contexts/session-list-excluded-label-group-context";
 import { SessionLabelGroupsContext } from "../../contexts/session-label-groups-context-value";
 import { SessionLabelPickerContext } from "../../contexts/session-label-picker-context-value";
+import { useArchivedAlwaysOnRestore } from "../../hooks/use-archived-always-on-restore";
 import { sessionListParentId } from "../../lib/session-hierarchy";
 import { isSessionLabelOwner } from "../../lib/session-labels-model";
 import { lookupSessionComputer, SessionListComputerContext } from "../../lib/session-list-computer";
@@ -51,7 +53,10 @@ function SessionRowLabelAccessory({
   const computerInfo = use(SessionListComputerContext);
   const openLabelPicker = use(SessionLabelPickerContext);
   const labelGroupsLookup = use(SessionLabelGroupsContext);
-  const assignedLabels = isSessionLabelDisplayRoot(session) ? (session.session_labels ?? []) : [];
+  const excludedGroupIds = use(SessionListExcludedLabelGroupContext);
+  const assignedLabels = (
+    isSessionLabelDisplayRoot(session) ? (session.session_labels ?? []) : []
+  ).filter(label => !excludedGroupIds || !label.group_id || !excludedGroupIds.has(label.group_id));
   if (assignedLabels.length === 0) return null;
   const computer = lookupSessionComputer(computerInfo, session.id, resolvedComputer);
   const canEditLabels =
@@ -109,6 +114,11 @@ export function SessionListRow({
   const look = use(SessionListLookContext);
   const resolvedComputer = computerId ?? sessionComputerOf(row);
   const session = withSessionComputer(row, resolvedComputer);
+  const onRestoreAgent = useArchivedAlwaysOnRestore(
+    session,
+    resolvedComputer,
+    props.onRestoreAgent
+  );
   const runtime = useSessionRowRuntimeLabel(session);
   const modelView = group
     ? resolveSessionRowModelView(runtime, props.descendantsEscalation, group)
@@ -143,6 +153,7 @@ export function SessionListRow({
       {...props}
       archiveShelf={props.archiveShelf ?? look.archive}
       contextRow={contextRow}
+      onRestoreAgent={onRestoreAgent}
       session={session}
       modelAccessory={modelAccessory}
       modelView={modelView}

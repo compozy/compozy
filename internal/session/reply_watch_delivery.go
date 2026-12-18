@@ -5,6 +5,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/store"
@@ -15,6 +16,11 @@ func (s *replyWatchService) Deliver(ctx context.Context, id string) error {
 	if err != nil || w.State != store.ReplyWatchFired {
 		return err
 	}
+	group, err := s.replyDeliveryGroup(ctx, w)
+	if err != nil || len(group) == 0 {
+		return err
+	}
+	w, peers := groupedReplyWake(group)
 	sender, ready, err := s.replySenderReady(ctx, w)
 	if err != nil || !ready {
 		return err
@@ -27,10 +33,6 @@ func (s *replyWatchService) Deliver(ctx context.Context, id string) error {
 	if target != nil {
 		title, agent = target.Name, target.AgentName
 	}
-	generation, err := s.manager.currentInputGeneration(ctx, sender.ID)
-	if err != nil {
-		return err
-	}
 	inputID, err := store.NewID("inq")
 	if err != nil {
 		return err
@@ -41,7 +43,7 @@ func (s *replyWatchService) Deliver(ctx context.Context, id string) error {
 	}
 	meta, err := json.Marshal(acp.PromptSyntheticMeta{
 		Kind:             acp.PromptSyntheticKindSessionReply,
-		WakeEventID:      id,
+		WakeEventID:      w.ID,
 		ChildSessionID:   w.TargetSessionID,
 		Reason:           w.Outcome,
 		Summary:          replySummary(w),
@@ -53,35 +55,33 @@ func (s *replyWatchService) Deliver(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
-	text := replyWakeText(w, title)
 	message := w.WakeMessageID()
-	delivered, err := s.store.DeliverReplyWatch(ctx, id, store.SessionInputQueueInsert{
-		ID:                inputID,
-		SessionID:         sender.ID,
-		OwnerKind:         store.SessionInputOwnerSynthetic,
-		MessageID:         message,
-		Priority:          1,
-		TurnID:            turn,
-		Mode:              store.SessionInputQueueModeQueue,
-		Delivery:          store.SessionInputDeliveryAfterTurn,
-		Text:              text,
-		SessionGeneration: generation,
-		QueueCap:          s.manager.busyInput.QueueCap,
-		Now:               s.manager.now(),
+	delivered, err := s.store.DeliverReplyWatch(ctx, w.ID, store.SessionInputQueueInsert{
+		ID:        inputID,
+		SessionID: sender.ID,
+		OwnerKind: store.SessionInputOwnerSynthetic,
+		MessageID: message,
+		Priority:  1,
+		TurnID:    turn,
+		Mode:      store.SessionInputQueueModeQueue,
+		Delivery:  store.SessionInputDeliveryAfterTurn,
+		Text:      replyWakeText(group, title),
+		QueueCap:  s.manager.busyInput.QueueCap,
+		Now:       s.manager.now(),
 		SyntheticPrompt: &store.SessionInputSyntheticPrompt{
 			RunID:    message,
 			Delivery: store.SessionInputDeliveryAfterTurn,
 			Metadata: meta,
 		},
-	}, w.InterimWait != "")
+	}, w.InterimWait != "", peers...)
 	if errors.Is(err, store.ErrSessionInputQueueFull) {
-		s.manager.logger.InfoContext(ctx, "reply_watch.delivery_deferred", "id", id, "reason", "queue_full")
+		s.manager.logger.InfoContext(ctx, "reply_watch.delivery_deferred", "id", w.ID, "reason", "queue_full")
 		return nil
 	}
 	if err != nil || !delivered {
 		return err
 	}
-	s.manager.logger.InfoContext(ctx, "reply_watch.delivered", "id", id, "route", "queued")
+	s.manager.logger.InfoContext(ctx, "reply_watch.delivered", "id", w.ID, "route", "queued")
 	s.manager.startTrackedPromptTask(func() {
 		s.manager.startNextQueuedInputPrompt(sender.ID)
 		if session, ok := s.manager.Get(sender.ID); ok {
@@ -89,6 +89,68 @@ func (s *replyWatchService) Deliver(ctx context.Context, id string) error {
 		}
 	})
 	return nil
+}
+
+func groupedReplyWake(group []store.ReplyWatch) (store.ReplyWatch, []string) {
+	w := group[0]
+	if len(group) == 1 {
+		return w, nil
+	}
+	peers := make([]string, 0, len(group)-1)
+	for _, member := range group {
+		if member.ID != w.ID {
+			peers = append(peers, member.ID)
+		}
+		w.Hop = max(w.Hop, member.Hop)
+	}
+	return w, peers
+}
+
+// Wait for the other consuming watches to fire. A later reconciliation retries the whole group.
+func (s *replyWatchService) replyDeliveryGroup(ctx context.Context, w store.ReplyWatch) ([]store.ReplyWatch, error) {
+	if w.TurnID == "" || (w.Outcome != store.ReplyOutcomeCompleted && w.Outcome != store.ReplyOutcomeFailed &&
+		w.Outcome != store.ReplyOutcomeCanceled) {
+		return []store.ReplyWatch{w}, nil
+	}
+	rows, err := s.store.ListPendingReplyWatchesByTarget(ctx, w.TargetSessionID)
+	if err != nil {
+		return nil, err
+	}
+	group := []store.ReplyWatch{w}
+	for _, peer := range rows {
+		if peer.ID == w.ID || !w.SameRoute(peer) {
+			continue
+		}
+		if peer.State == store.ReplyWatchArmed {
+			if peer.FollowUpAfter != 0 || s.replyWatchExpired(peer, s.manager.now()) {
+				continue
+			}
+			turn := peer.TurnID
+			if turn == "" {
+				admission, inputs, err := s.store.ReplyWatchEvidence(ctx, peer)
+				if err != nil {
+					return nil, err
+				}
+				turn, err = s.manager.replyMessageTurn(ctx, peer, admission, inputs, false)
+				if err != nil {
+					return nil, err
+				}
+			}
+			if turn == w.TurnID {
+				return nil, nil
+			}
+			continue
+		}
+		if peer.TurnID != w.TurnID || peer.Outcome != w.Outcome {
+			continue
+		}
+		if peer.InterimWait != "" {
+			// Only the latest accepted watch retains the follow-up.
+			peer, group[0] = group[0], peer
+		}
+		group = append(group, peer)
+	}
+	return group, nil
 }
 
 // replyWakeHop is the hop a reply wake carries into the sender: the sender's own hop when it sent the
@@ -99,15 +161,25 @@ func replyWakeHop(w store.ReplyWatch) int {
 	return max(w.Hop-1, 0)
 }
 
-func replyWakeText(w store.ReplyWatch, title string) string {
-	text := fmt.Sprintf(
-		"Session %q (%s) replied to your message %s: %s.\n---\n%s",
-		title,
-		w.TargetSessionID,
-		w.MessageID,
-		w.Outcome,
-		w.ReplyText,
-	)
+func replyWakeText(group []store.ReplyWatch, title string) string {
+	w := group[0]
+	labels := make([]string, 0, len(group))
+	for _, member := range group {
+		outcome := member.Outcome
+		if member.InterimWait != "" {
+			outcome = "interim"
+		}
+		label := member.MessageID
+		if len(group) > 1 {
+			label += " (" + member.ID + ")"
+		}
+		labels = append(labels, label+": "+outcome)
+	}
+	text := fmt.Sprintf("Session %q (%s) replied to your message %s.\n---\n%s",
+		title, w.TargetSessionID, strings.Join(labels, ", "), w.ReplyText)
+	if len(group) > 1 && w.InterimWait != "" {
+		text += "\n\nOnly watch " + w.ID + " will send a follow-up."
+	}
 	if w.InterimWait != "" {
 		text += "\n\n" + replyInterimNotice(w.InterimWait)
 	}

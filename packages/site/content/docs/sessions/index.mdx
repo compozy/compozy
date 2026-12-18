@@ -14,6 +14,9 @@ durable record after the session stops. Read it with
 CompozyOS never summarizes a session's history, and only a conversation rewind that you request
 archives events. [Context compaction](/docs/sessions/compaction) describes what it does observe and bound.
 
+Use [session checkpoints](/docs/sessions/checkpoints) to discard one or more prompts in the same
+session. In an isolated Git checkout, you can preview and restore the affected files.
+
 Session-scoped Vault refs use `vault:sessions/<session_id>/<name>`. They are ordinary encrypted
 Vault records filtered by the session prefix, and the session inspector shows only redacted metadata
 for those refs.
@@ -201,23 +204,33 @@ Reordering works where the list shows one project and profile, and is off while 
 
 ```bash
 compozy session pin sess-123
+compozy session pin sess-456 --workspace @user
 compozy session unpin sess-123
 compozy session reorder sess-456 sess-123 --pinned  # put sess-456 above sess-123 in Pinned
 compozy session list --pinned only --sort pinned    # what is pinned, in your Pinned order
 compozy session list --pinned exclude               # everything else
 ```
 
-- A pin survives stop, archive, Later, and a daemon restart. Archived and parked sessions show a pin
-  mark in those views and return to Pinned when you restore them.
-- Subagent sessions follow their parent and cannot be pinned; neither can an always-on agent's main
-  session. Pinning a session carries its subagents along with it.
+- A pin survives a stop, a daemon restart, a session archive, and Later.
+- You can pin and reorder an always-on agent's main session. Rotation transfers its pin, order, labels, and folder to the new main.
+- [Archiving the instance](/docs/agents/heartbeat#archive-and-restore-an-instance) removes the pin. Restoring the instance leaves the main unpinned.
+- Subagents follow their parent. Pin the parent to keep its subagents with it.
 - Pinning a session inside a pinned session's subtree keeps it under the outer pin; it gets its own
   place in Pinned when you unpin the outer one.
 - The Kanban board ignores pins.
 
 HTTP clients use `POST` and `DELETE /api/workspaces/{workspace_id}/sessions/{session_id}/pin`.
+Use `PUT /api/workspaces/{workspace_id}/session-order/sessions` with `{"pinned": true, "session_ids": [...]}` to reorder the pins.
+Agents use `compozy__session_pin` and `compozy__session_unpin` with `session_id` and an optional `workspace`.
+Use `@user` for User scope.
+
+If the main rotates first, both pin operations return `409 session_superseded`.
+Use `details.current_main_session_id` from the HTTP or UDS error to retry on the current main.
 
 ## Later
+
+An always-on main stays available. Later returns `409 session_later_instance_main` before it stops the main, its children, or their monitors.
+Use `compozy agent instance pause <agent-or-id>` to pause autonomous work.
 
 Move a session to Later when you want to come back to it without archiving it. Later stops
 everything under the session: its active turn and runtime, its monitors, timers, and pending wakes,
@@ -808,6 +821,10 @@ neither form of coverage. The row and the header's **Mark as seen** tooltip expl
 stopped before delivering. Its parent receives one wake with the child's final answer, even when
 the parent opted out of completion wakes. A session monitor that covers the child's
 `needs-attention` state is the sole wake path for that alarm.
+Pending child input delays the warning, even if the warning has already entered the parent's queue.
+A pause keeps the warning pending. The parent can still receive warnings from other children.
+If you cancel the last input before it starts, supervision checks the original turn again.
+The parent receives one warning if that turn still needs attention.
 The alarm asks the parent to review the answer without assuming a code or PR deliverable. A queued
 alarm is discarded when the child starts another turn or its early-stop occurrence is cleared or
 replaced. Viewing the child alone does not cancel the parent's alarm. The mark

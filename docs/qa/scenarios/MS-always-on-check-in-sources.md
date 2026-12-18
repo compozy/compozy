@@ -291,6 +291,13 @@ through; read the result with `agent instance check-ins issue-watch --occurrence
     `proposal_pick_operator_only` (403). On a paused instance it fails `instance_not_active`.
     An untagged proposal sends its title only, as does any proposal while authority is
     unapproved. The pick never shows as `auto_accept_status: picked`.
+    For another tracked report, use `instance snooze issue-watch <report-id> 1 --until <RFC3339> --json`.
+    Confirm that `reports` and `check-ins` show a snooze for index zero. Verify that the daily auto-accept count stays constant.
+    Run `instance unsnooze` with the same arguments except `--until`. Expect `cleared: true`.
+    Run `instance dismiss` for that proposal. A later pick or snooze must return `proposal_already_dismissed` (409).
+    Use an agent session for the same commands. Expect `proposal_disposition_operator_only`.
+    Repeat through HTTP, UDS, and the operator tools `compozy__agent_instance_proposal_{pick,dismiss,snooze,unsnooze}`.
+    Verify that a different profile receives `agent_instance_not_found` (404).
 14. **Kill switch (US-011).** Set `[agents.always_on].check_in_tools = "disabled"` and restart:
     check-ins launch with no MCP servers and no tools, the occurrence reads
     `tools_status: disabled`, and no audit rows are written. Restore it.
@@ -424,3 +431,8 @@ retain one resource per binding, and leave unchanged bindings at their original
 version. `TestNewHookBindingPublisherUsesResourceBackedSync` covers concurrent
 publication with real SQLite; `TestInstanceRunningCheckPauseIntegration` covers
 workspace registration during real daemon startup. CI is the only execution gate.
+
+## Interrupted text stream
+
+Split a valid triage response across text chunks. Insert title, usage and MCP updates between chunks.
+Check that triage processes the complete response once. Verify that text before a tool boundary stays outside the final response.

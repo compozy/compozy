@@ -1,0 +1,511 @@
+package session
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/compozy/compozy/internal/acp"
+	"github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/sessioncheckpoint"
+	"github.com/compozy/compozy/internal/store"
+)
+
+func checkpointShadowRefs(t *testing.T, h *harness) string {
+	t.Helper()
+	dirs, err := filepath.Glob(filepath.Join(h.homePaths.CheckpointsDir, "*.git"))
+	if err != nil || len(dirs) != 1 {
+		t.Fatalf("shadow stores = %v, %v", dirs, err)
+	}
+	return checkpointGit(t, dirs[0], "for-each-ref", "--format=%(refname)", "refs/compozy")
+}
+
+func TestCheckpointGC(t *testing.T) {
+	t.Parallel()
+	t.Run("Should release only expired pins when multiple checkpoints share a tree", func(t *testing.T) {
+		t.Parallel()
+		var offset atomic.Int64
+		h, s, _ := newCheckpointHarness(t, WithNow(func() time.Time {
+			return time.Now().Add(time.Duration(offset.Load()))
+		}))
+		stopCheckpointHarness(t, h, s.ID)
+		cfg := config.DefaultSessionCheckpointsConfig()
+		cfg.MaxCheckpointsPerSession = 10
+		if err := h.manager.SetSessionCheckpoints(cfg); err != nil {
+			t.Fatal(err)
+		}
+		for i := range 11 {
+			checkpointPrompts(t, h, s.ID, fmt.Sprintf("turn %d", i))
+		}
+		if err := h.manager.CheckpointGC(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		page := checkpointPage(t, h.manager, s.ID, 11)
+		refs := checkpointShadowRefs(t, h)
+		if page.Checkpoints[10].FileState != "pruned" || page.Checkpoints[9].FileState != "ready" ||
+			strings.Count(refs, "/baseline") != 10 ||
+			strings.Count(refs, "/after") != 10 {
+			t.Fatalf("after cap = %v, refs = %s", page.Checkpoints, refs)
+		}
+		if preview := checkpointPreviewFor(
+			t,
+			h.manager,
+			s.ID,
+			page.Checkpoints[9].MessageID,
+		); !preview.FileRestoreEligible {
+			t.Fatalf("surviving shared tree = %+v", preview)
+		}
+		offset.Store(int64(2 * cfg.Retention))
+		if err := h.manager.CheckpointGC(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if refs := checkpointShadowRefs(t, h); refs != "" {
+			t.Fatalf("expired refs = %s", refs)
+		}
+		if page := checkpointPage(t, h.manager, s.ID, 11); page.Checkpoints[0].FileState != "pruned" {
+			t.Fatalf("expired page = %+v", page)
+		}
+	})
+	t.Run("Should require inspection when clear removes an uncertain commit receipt", func(t *testing.T) {
+		t.Parallel()
+		h, s, root := newCheckpointHarness(t)
+		stopCheckpointHarness(t, h, s.ID)
+		checkpointPrompts(t, h, s.ID, "interrupted commit")
+		row := checkpointJournalFixture(t, h, s, "uncertain")
+		baseline := checkpointBaselineRef(t, h, s.ID)
+		row.Phase = "files_restored"
+		row.AppliedPathsJSON = row.PlannedPathsJSON
+		m := h.manager
+		if err := m.persistRecovery(t.Context(), &row); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := m.ClearConversation(t.Context(), s.ID); err != nil {
+			t.Fatal(err)
+		}
+		checkpointWrite(t, root, "tracked.txt", "after clear")
+		if _, err := m.RecoverCheckpointRewinds(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		requireCheckpointFile(t, root, "tracked.txt", "after clear")
+		current, found, err := m.checkpoints.recovery.CheckoutRecovery(t.Context(), row.SessionID, row.IdempotencyKey)
+		requireRecoveryTrees(t, h, row, baseline)
+		if err != nil || !found || current.Phase != "recovery_incomplete" {
+			t.Fatalf("recovery after clear = %+v, %v", current, err)
+		}
+	})
+	t.Run(
+		"Should preserve a recovery pin through clear, delete and restart until operator acknowledgment",
+		func(t *testing.T) {
+			t.Parallel()
+			h, s, root := newCheckpointHarness(t)
+			stopCheckpointHarness(t, h, s.ID)
+			m := h.manager
+			checkpointPrompts(t, h, s.ID, "must preserve safety")
+			row := checkpointJournalFixture(t, h, s, "incomplete")
+			baseline := checkpointBaselineRef(t, h, s.ID)
+			row.PendingPath = "tracked.txt"
+			if err := m.persistRecovery(t.Context(), &row); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := m.RecoverCheckpointRewinds(t.Context()); !errors.Is(err, ErrRewindRecoveryIncomplete) {
+				t.Fatalf("ambiguous write = %v", err)
+			}
+			p := checkpointPreviewFor(t, m, s.ID, checkpointPage(t, m, s.ID, 1).Checkpoints[0].MessageID)
+			if p.FileRestoreEligible || p.FileRestoreIneligibleReason != "recovery_incomplete" {
+				t.Fatalf("blocked preview = %+v", p)
+			}
+			if _, err := m.ClearConversation(t.Context(), s.ID); err != nil {
+				t.Fatal(err)
+			}
+			requireRecoveryTrees(t, h, row, baseline)
+			checkpointPrompts(t, h, s.ID, "after clear")
+			if err := m.Delete(t.Context(), s.ID); err != nil {
+				t.Fatal(err)
+			}
+			requireRecoveryTrees(t, h, row, baseline)
+			deps := CheckpointDependencies{
+				Config:        *m.checkpoints.settings.Load(),
+				History:       m.checkpoints.history,
+				Recovery:      m.checkpoints.recovery,
+				LiveProcesses: emptyCheckoutProcesses,
+			}
+			h.manager = newManagerWithHarness(t, h, WithSessionCheckpoints(deps))
+			if _, err := h.manager.RecoverCheckpointRewinds(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := h.manager.RecoverCheckoutRewind(
+				t.Context(),
+				"other",
+				row.Profile,
+				root,
+				p.RecoveryToken,
+				true,
+			); !errors.Is(
+				err,
+				ErrSessionNotFound,
+			) {
+				t.Fatalf("wrong workspace = %v", err)
+			}
+			if _, err := h.manager.RecoverCheckoutRewind(
+				t.Context(),
+				row.WorkspaceID,
+				row.Profile,
+				root,
+				p.RecoveryToken,
+				false,
+			); !errors.Is(
+				err,
+				ErrValidation,
+			) {
+				t.Fatalf("missing acknowledgment = %v", err)
+			}
+			result, err := h.manager.RecoverCheckoutRewind(
+				t.Context(),
+				row.WorkspaceID,
+				row.Profile,
+				root,
+				p.RecoveryToken,
+				true,
+			)
+			if err != nil || result.AcknowledgedRecords != 1 || result.UnpinnedRefs != 1 ||
+				result.PendingCleanupRefs != 0 || strings.Contains(checkpointShadowRefs(t, h), row.SafetyRef) {
+				t.Fatalf("acknowledgment = %+v, %v", result, err)
+			}
+			requireReleasedRecoveryTrees(t, h)
+			requireCheckpointFile(t, root, "tracked.txt", "before restore")
+		},
+	)
+}
+
+func TestCheckpointCaptureBoundaries(t *testing.T) {
+	t.Parallel()
+	t.Run("Should keep conversation rewind when capture cannot preserve global excludes", func(t *testing.T) {
+		t.Parallel()
+		h, s, root := newCheckpointHarness(t)
+		stopCheckpointHarness(t, h, s.ID)
+		dir := t.TempDir()
+		link := filepath.Join(t.TempDir(), "linked")
+		if err := os.Symlink(dir, link); err != nil {
+			t.Skipf("symlinks unavailable: %v", err)
+		}
+		checkpointWrite(t, dir, "exclude", "*.private\n")
+		checkpointGit(t, root, "config", "core.excludesFile", filepath.Join(link, "exclude"))
+		checkpointWrite(t, root, "notes.private", "existing")
+		checkpointPrompts(t, h, s.ID, "unsafe global excludes")
+		cp := checkpointPage(t, h.manager, s.ID, 1).Checkpoints[0]
+		checkpointWrite(t, dir, "exclude", "")
+		preview := checkpointPreviewFor(t, h.manager, s.ID, cp.MessageID)
+		if cp.FileState != "failed" || cp.UnavailableReason != "capture_failed" || preview.FileRestoreEligible ||
+			preview.RestorePlanDigest != "" {
+			t.Fatalf("unsafe snapshot = %+v, %+v", cp, preview)
+		}
+		if _, err := h.manager.RewindConversation(
+			t.Context(),
+			s.ID,
+			checkpointRequest(preview, "conversation-only"),
+		); err != nil {
+			t.Fatal(err)
+		}
+		requireCheckpointFile(t, root, "notes.private", "existing")
+	})
+
+	t.Run("Should dispatch after a lock timeout and persist the degraded state", func(t *testing.T) {
+		t.Parallel()
+		h, s, root := newCheckpointHarness(t)
+		stopCheckpointHarness(t, h, s.ID)
+		cfg := config.DefaultSessionCheckpointsConfig()
+		cfg.CaptureTimeout = 500 * time.Millisecond
+		if err := h.manager.SetSessionCheckpoints(cfg); err != nil {
+			t.Fatal(err)
+		}
+		unlock, err := h.manager.checkpoints.shadow.AcquireCheckoutLock(t.Context(), root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer unlock()
+		checkpointPrompts(t, h, s.ID, "capture with lock held")
+		if err := h.manager.WaitForPromptDrains(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		cp := checkpointPage(t, h.manager, s.ID, 1).Checkpoints[0]
+		if cp.FileState != "failed" || cp.UnavailableReason != "capture_timeout" || len(h.driver.promptCalls) != 1 {
+			t.Fatalf("capture = %+v", cp)
+		}
+	})
+	t.Run("Should finish a failed provider setup before another turn starts", func(t *testing.T) {
+		t.Parallel()
+		h, s, root := newCheckpointHarness(t)
+		stopCheckpointHarness(t, h, s.ID)
+		setupErr := errors.New("provider setup failed")
+		h.driver.promptHook = func(*fakeProcess, acp.PromptRequest) (<-chan acp.AgentEvent, error) {
+			if err := os.WriteFile(filepath.Join(root, "tracked.txt"), []byte("changed"), 0o600); err != nil {
+				return nil, err
+			}
+			return nil, setupErr
+		}
+		if _, err := h.manager.Prompt(t.Context(), s.ID, "setup failure"); !errors.Is(err, setupErr) {
+			t.Fatalf("expected provider setup failure, got %v", err)
+		}
+		cp := checkpointPage(t, h.manager, s.ID, 1).Checkpoints[0]
+		if cp.FilesChanged != 1 ||
+			!strings.Contains(checkpointShadowRefs(t, h), sessioncheckpoint.AfterRef(s.ID, cp.MessageID)) {
+			t.Fatalf("missing after snapshot: %+v", cp)
+		}
+	})
+	t.Run("Should reject a different checkout without blocking a conversation cut", func(t *testing.T) {
+		t.Parallel()
+		h, s, _ := newCheckpointHarness(t)
+		stopCheckpointHarness(t, h, s.ID)
+		req := checkoutRewindRequest(t, h, s)
+		other := t.TempDir()
+		s.mu.Lock()
+		previous := s.CWD
+		s.CWD = other
+		s.mu.Unlock()
+		if _, err := h.manager.RewindConversation(t.Context(), s.ID, req); !errors.Is(err, ErrRewindCheckoutMismatch) {
+			t.Fatalf("other checkout = %v", err)
+		}
+		s.mu.Lock()
+		s.CWD = previous
+		s.mu.Unlock()
+		req.RestoreFiles, req.ExpectedRestorePlanDigest = false, ""
+		if _, err := h.manager.RewindConversation(t.Context(), s.ID, req); err != nil {
+			t.Fatal(err)
+		}
+	})
+}
+
+func TestCheckpointPlanDrift(t *testing.T) {
+	t.Parallel()
+	t.Run("Should reject a stale plan before canceling the active turn", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		h, s, root := newCheckpointHarness(t)
+		stopCheckpointHarness(t, h, s.ID)
+		checkpointPrompts(t, h, s.ID, "target")
+		target := checkpointPage(t, h.manager, s.ID, 1).Checkpoints[0]
+		stream := make(chan acp.AgentEvent, 2)
+		h.driver.promptHook = func(*fakeProcess, acp.PromptRequest) (<-chan acp.AgentEvent, error) { return stream, nil }
+		out, err := h.manager.Prompt(ctx, s.ID, "active")
+		if err != nil {
+			t.Fatal(err)
+		}
+		checkpointWrite(t, root, "tracked.txt", "preview")
+		preview := checkpointPreviewFor(t, h.manager, s.ID, target.MessageID)
+		req := checkpointRestoreRequest(preview, "preflight")
+		req.StopIfRunning, req.ExpectedTurnID = true, preview.ActiveTurnID
+		checkpointWrite(t, root, "tracked.txt", "after preview")
+		_, err = h.manager.RewindConversation(ctx, s.ID, req)
+		turn := s.CurrentTurnID()
+		emitDonePromptEvents(stream, s.Info().ACPSessionID, preview.ActiveTurnID)
+		close(stream)
+		collectEvents(t, out)
+		if !errors.Is(err, ErrRewindPlanChanged) || turn == "" || turn != preview.ActiveTurnID ||
+			h.driver.cancelCalls != 0 ||
+			h.driver.stopCalls != 0 {
+			t.Fatalf(
+				"rewind = %v, turn=%q, cancellations=%d, stops=%d",
+				err,
+				turn,
+				h.driver.cancelCalls,
+				h.driver.stopCalls,
+			)
+		}
+		requireCheckpointFile(t, root, "tracked.txt", "after preview")
+	})
+	t.Run("Should detect insertion, removal and substitution across preview pages", func(t *testing.T) {
+		t.Parallel()
+		h, s, root := newCheckpointHarness(t)
+		stopCheckpointHarness(t, h, s.ID)
+		cfg := config.DefaultSessionCheckpointsConfig()
+		cfg.CaptureTimeout = 30 * time.Second
+		if err := h.manager.SetSessionCheckpoints(cfg); err != nil {
+			t.Fatal(err)
+		}
+		checkpointPrompts(t, h, s.ID, "large plan")
+		cp := checkpointPage(t, h.manager, s.ID, 1).Checkpoints[0]
+		for i := range 201 {
+			checkpointWrite(t, root, fmt.Sprintf("file-%03d", i), "new")
+		}
+		preview := checkpointPreviewFor(t, h.manager, s.ID, cp.MessageID)
+		if !preview.FilesTruncated || preview.TotalFilesToRestore != 201 || len(preview.FilesToRestore) != 200 ||
+			preview.FilesNextCursor == "" {
+			t.Fatalf(
+				"page size = %d, total = %d, reason = %s",
+				len(preview.FilesToRestore),
+				preview.TotalFilesToRestore,
+				preview.FileRestoreIneligibleReason,
+			)
+		}
+		opts := PreviewRewindOptions{MessageID: cp.MessageID, FilesCursor: preview.FilesNextCursor}
+		tail, err := h.manager.PreviewRewind(t.Context(), s.ID, opts)
+		if err != nil || len(tail.FilesToRestore) != 1 || tail.FilesTruncated ||
+			tail.RestorePlanDigest != preview.RestorePlanDigest {
+			t.Fatalf("tail = %+v, %v", tail, err)
+		}
+		drift := func() {
+			t.Helper()
+			if _, err := h.manager.PreviewRewind(t.Context(), s.ID, opts); !errors.Is(err, ErrRewindPlanChanged) {
+				t.Fatalf("changed file cursor = %v", err)
+			}
+		}
+		checkpointWrite(t, root, "extra", "insert")
+		drift()
+		if err := os.Remove(filepath.Join(root, "file-000")); err != nil {
+			t.Fatal(err)
+		}
+		drift()
+		if err := os.Remove(filepath.Join(root, "extra")); err != nil {
+			t.Fatal(err)
+		}
+		drift()
+	})
+	t.Run("Should refuse an edit saved during provider shutdown", func(t *testing.T) {
+		t.Parallel()
+		h, s, root := newCheckpointHarness(t)
+		stopCheckpointHarness(t, h, s.ID)
+		req := checkoutRewindRequest(t, h, s)
+		h.driver.stopHook = func(proc *fakeProcess) error {
+			err := os.WriteFile(filepath.Join(root, "tracked.txt"), []byte("saved on exit"), 0o600)
+			proc.exit()
+			return err
+		}
+		_, err := h.manager.RewindConversation(t.Context(), s.ID, req)
+		refusal, ok := errors.AsType[*RewindError](err)
+		if !ok || !errors.Is(err, ErrRewindPlanChanged) || refusal.Details["refresh_preview"] != "true" {
+			t.Fatalf("shutdown edit = %v", err)
+		}
+		requireCheckpointFile(t, root, "tracked.txt", "saved on exit")
+		checkpointPage(t, h.manager, s.ID, 2)
+	})
+}
+
+func requireActiveTurnCheckpoint(t *testing.T, s *Session) *turnCheckpoint {
+	t.Helper()
+	s.mu.RLock()
+	capture, turn := s.currentCheckpoint, s.currentTurnID
+	s.mu.RUnlock()
+	repo, ok := s.recorderHandle().(store.CheckpointRepository)
+	if !ok {
+		t.Fatal("missing checkpoint repository")
+	}
+	row, found, err := repo.CheckpointForTurn(t.Context(), turn)
+	if err != nil || !found {
+		t.Fatalf("read checkpoint for turn %q: found=%t, err=%v", turn, found, err)
+	}
+	if row.BaselineTreeOID == "" || row.FileState != checkpointFileReady {
+		t.Fatalf("turn %q baseline: state=%q, reason=%q", turn, row.FileState, row.UnavailableReason)
+	}
+	if capture == nil || capture.turnID != turn {
+		t.Fatalf("missing active checkpoint for turn %q", turn)
+	}
+	return capture
+}
+
+func TestCheckpointQueueOrdering(t *testing.T) {
+	t.Parallel()
+	t.Run("Should finish the first capture before the queued provider dispatch", func(t *testing.T) {
+		t.Parallel()
+		db := openManagerInputQueueStore(t)
+		h := newHarness(t, WithSessionInputQueueStore(db), WithSessionCheckpoints(CheckpointDependencies{
+			Config:        config.DefaultSessionCheckpointsConfig(),
+			History:       db,
+			Recovery:      db,
+			LiveProcesses: emptyCheckoutProcesses,
+		}))
+		registerManagerInputQueueWorkspace(t, db, h)
+		initIsolationCheckout(t, h.workspace)
+		s := createSession(t, h)
+		registerManagerInputQueueSession(t, db, h, s)
+		stopCheckpointHarness(t, h, s.ID)
+		first := make(chan acp.AgentEvent, 2)
+		type dispatchSnapshot struct {
+			rows []store.SessionCheckpoint
+			err  error
+		}
+		second := make(chan dispatchSnapshot, 1)
+		h.driver.promptHook = func(_ *fakeProcess, req acp.PromptRequest) (<-chan acp.AgentEvent, error) {
+			if req.Message == "first" {
+				return first, nil
+			}
+			rows, err := h.manager.checkpointRefs(t.Context(), s.ID)
+			second <- dispatchSnapshot{rows: rows, err: err}
+			return completedSyntheticPromptEvents(req.TurnID), nil
+		}
+		stream, err := h.manager.Prompt(t.Context(), s.ID, "first")
+		if err != nil {
+			t.Fatal(err)
+		}
+		requireActiveTurnCheckpoint(t, s)
+		checkpointWrite(t, h.workspace, "tracked.txt", "queued\n")
+		if _, _, err := db.EnqueueSessionInput(
+			t.Context(),
+			store.SessionInputQueueInsert{
+				ID:        "next",
+				SessionID: s.ID,
+				Text:      "second",
+				QueueCap:  2,
+				Now:       time.Now().UTC(),
+			},
+		); err != nil {
+			t.Fatal(err)
+		}
+		emitDonePromptEvents(first, s.Info().ACPSessionID, s.CurrentTurnID())
+		close(first)
+		collectEvents(t, stream)
+		select {
+		case observed := <-second:
+			if observed.err != nil || len(observed.rows) != 2 {
+				t.Fatalf("checkpoint refs at queued dispatch = %d, %v", len(observed.rows), observed.err)
+			}
+			if prior := observed.rows[1]; prior.AfterTreeOID == "" || prior.FilesChanged != 1 {
+				t.Fatalf("first turn at queued dispatch = %+v", prior)
+			}
+		case <-time.After(15 * time.Second):
+			t.Fatal("queued provider did not receive the prompt")
+		}
+		if err := h.manager.WaitForPromptDrains(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		rows, err := h.manager.checkpointRefs(t.Context(), s.ID)
+		if err != nil || len(rows) != 2 || rows[0].BaselineTreeOID != rows[1].AfterTreeOID ||
+			rows[0].AfterTreeOID == "" {
+			t.Fatalf("turn boundary = %+v, %v", rows, err)
+		}
+	})
+	t.Run("Should share one after snapshot when cancellation and the pump both settle", func(t *testing.T) {
+		t.Parallel()
+		h, s, root := newCheckpointHarness(t)
+		stopCheckpointHarness(t, h, s.ID)
+		source := make(chan acp.AgentEvent)
+		h.driver.promptHook = func(*fakeProcess, acp.PromptRequest) (<-chan acp.AgentEvent, error) { return source, nil }
+		closeSource := sync.OnceFunc(func() { close(source) })
+		h.driver.cancelHook = func(*fakeProcess) error { closeSource(); return nil }
+		stream, err := h.manager.Prompt(t.Context(), s.ID, "cancel")
+		if err != nil {
+			t.Fatal(err)
+		}
+		capture := requireActiveTurnCheckpoint(t, s)
+		turn := capture.turnID
+		checkpointWrite(t, root, "tracked.txt", "during")
+		if err := h.manager.CancelTurn(t.Context(), s.ID, turn, CauseUserRequested); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := h.manager.AwaitTurnQuiesced(t.Context(), s.ID, turn); err != nil {
+			t.Fatal(err)
+		}
+		collectEvents(t, stream)
+		after := capture.row.AfterTreeOID
+		checkpointWrite(t, root, "tracked.txt", "after")
+		h.manager.finalizeTurnCheckpoint(capture)
+		if after == "" || capture.row.AfterTreeOID != after || capture.row.FilesChanged != 1 {
+			t.Fatalf("duplicate finalization changed the snapshot: %+v", capture.row)
+		}
+	})
+}

@@ -28,6 +28,57 @@ client treats `499` as a terminal client error; a stream closed by its own abort
 1. [Sessions](/docs/api/sessions) — create, prompt, attach, inspect, and stream session work; the generated page owns the exact methods, paths, and schemas.
 2. [Agents](/docs/api/agents) — list and inspect resolved agent definitions.
 
+### Preview and confirm a session rewind
+
+Use the same paths on HTTP and UDS. Start with `/api/workspaces/{workspace_id}/sessions/{session_id}`.
+Use `@user` for User scope, `?profile=<name>` to select a profile, and the prefix `/c/{computer_id}`
+for a remote computer. Check [remote scopes](/docs/computers/remote-host) before requesting files.
+
+1. Send `GET …/checkpoints?q=dark-mode&limit=50`. Search matches the full prompt before pagination.
+   Pass `next_cursor` as `cursor` with the same query. The maximum limit is 200.
+   Restart on `invalid_cursor` or `checkpoint_cursor_stale`. A readable session can return `200` with
+   `rewind_eligible: false`. Check `rewind_ineligible_reason` before continuing.
+2. Send `POST …/rewind/preview` with `{"message_id":"msg-019a0003"}`. Review `discarded_turns`,
+   `discarded_messages`, `pending_inputs` and `active_turn_id`. A `200` response can still exclude files.
+   Check `file_restore_eligible` and `file_restore_ineligible_reason`. For file restore, read every
+   `files_to_restore` page using `files_next_cursor` as `files_cursor`. The default `files_limit`
+   is 200 and the maximum is 500.
+3. Send `POST …/rewind` with the confirmed values. The example below stops the observed turn and
+   restores files. Replace the example coordinates, IDs and digest with your preview values.
+
+```json
+{
+  "message_id": "msg-019a0003",
+  "idempotency_key": "idem-019a9999",
+  "expected_epoch": 0,
+  "expected_generation": 12,
+  "expected_max_sequence": 148,
+  "stop_if_running": true,
+  "expected_turn_id": "turn-019a0004",
+  "restore_files": true,
+  "expected_restore_plan_digest": "sha256:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+}
+```
+
+Copy `transcript_epoch`, `generation` and `max_sequence` from the preview into the three required
+`expected_*` coordinates. Both optional actions default to false. To stop a running turn, copy
+`active_turn_id` into `expected_turn_id`. For files, copy `restore_plan_digest` into
+`expected_restore_plan_digest`. Omit each unused option and its matching value.
+Missing confirmation values return `400 rewind_expected_turn_required` for an active stop or
+`400 rewind_plan_digest_required` for file restoration.
+
+Read `session` and `rewind` in the response. If the response is lost, resend the identical request
+and key. On `409 rewind_fence_conflict` or `409 rewind_plan_changed`, preview and confirm again.
+With current coordinates, an archived or missing target returns `404 rewind_target_not_found`.
+A non-user or incomplete target returns `400 rewind_target_invalid`. See
+[session checkpoints](/docs/sessions/checkpoints) for file safety, retries and operator recovery.
+
+For `409 rewind_recovery_incomplete`, inspect the checkout and the pinned snapshot.
+Use `recovery_checkout_root` and `recovery_token` from the preview or refusal details.
+An operator can send `checkout_root`, `recovery_token` and `acknowledge: true` to
+`POST /api/workspaces/{workspace_id}/checkpoints/recover`. Inspect `acknowledged_recovery_ids` and `pending_cleanup_refs`.
+If the record set changed, `409 rewind_plan_changed` requires another inspection.
+
 ### Working with session labels
 
 Read `GET /api/session-labels` for the selected profile and send one edit with

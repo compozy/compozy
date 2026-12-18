@@ -89,6 +89,29 @@ func NativeCLIStatusForCommand(
 	return status, nil
 }
 
+// StandaloneAgyCommandHint identifies overrides that still point at the old
+// server. An explicit override can use a different account from the CLI.
+func StandaloneAgyCommandHint(providerName string, cli *NativeCLIStatus) string {
+	if providerName != "agy" || cli == nil || cli.Present {
+		return ""
+	}
+	switch strings.ToLower(nativeCLIExecutableBase(cli.Command)) {
+	case "agy_acp_server.par", "agy_acp_server.exe", "agy_acp_server":
+		key := "command"
+		switch cli.Source {
+		case NativeCLISourceAuthLogin, NativeCLISourceAuthStatus:
+			key = cli.Source
+		}
+		return fmt.Sprintf(
+			"The standalone server in providers.agy.%s is missing. Remove that override to use agy acp. "+
+				"Then run compozy provider auth login agy.",
+			key,
+		)
+	default:
+		return ""
+	}
+}
+
 // NativeCLIMissingMessage explains how to recover when the configured native CLI is unavailable.
 func NativeCLIMissingMessage(
 	providerName string,
@@ -96,6 +119,9 @@ func NativeCLIMissingMessage(
 ) string {
 	if nativeCLI == nil || nativeCLI.Command == "" {
 		return "Provider native CLI command is not configured."
+	}
+	if hint := StandaloneAgyCommandHint(providerName, nativeCLI); hint != "" {
+		return hint
 	}
 	return fmt.Sprintf(
 		"Native CLI %q was not found on PATH; install it or update providers.%s.command.",

@@ -16,11 +16,15 @@ import {
 import type { fetchSessionCatalogPage } from "../adapters/session-catalog-api";
 import { sessionCatalogFirstPageOptions } from "../lib/session-catalog-options";
 import type { SessionRowComputerInfo } from "../lib/session-list-computer";
+import { isRemoteSessionScopeDenied } from "../lib/session-list-computer-filter";
 import { isDeniedLabelReadError } from "../lib/session-list-together-availability";
 import { sessionRowKey } from "../lib/session-row-ref";
 import type { UnlabeledCatalogDenialStore } from "../lib/session-unlabeled-catalog-denial";
 import type { SessionListFilters, SessionPayload } from "../types";
-import { useUnlabeledCatalogDenialStore } from "./use-unlabeled-catalog-denial";
+import {
+  useRemoteSessionEviction,
+  useUnlabeledCatalogDenialStore,
+} from "./use-unlabeled-catalog-denial";
 
 const NOOP_QUERY_CLIENT = new QueryClient({
   defaultOptions: { queries: { enabled: false, retry: false } },
@@ -117,7 +121,12 @@ export function useRemoteSessionsFanout(options: {
     limit: options.filters?.limit ?? COMPUTER_SESSION_PAGE_LIMIT,
   };
   const computers = useComputers({ enabled, passive: true });
-  const remoteComputers = computers.enabledComputers;
+  // Exclude denied peers before creating observers. A disabled query still
+  // exposes its cached data until the eviction effect runs.
+  const remoteComputers = computers.enabledComputers.filter(
+    computer => !isRemoteSessionScopeDenied(computer)
+  );
+  useRemoteSessionEviction(computers.enabledComputers, denialStore);
 
   const queries = useQueries(
     {

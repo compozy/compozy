@@ -198,10 +198,10 @@ type OverlayEditor struct {
 	scope   WriteScope
 }
 
-func (e *OverlayEditor) guardSessionMoveScope(path []string) error {
+func (e *OverlayEditor) guardDaemonSessionScope(path []string) error {
 	if e.scope != "" && e.scope != WriteScopeUser && len(path) >= 2 &&
-		path[0] == sessionConfigKey && path[1] == sessionMoveConfigKey {
-		return errors.New("config: session.move must be set in user config")
+		path[0] == sessionConfigKey && (path[1] == sessionMoveConfigKey || path[1] == "checkpoints") {
+		return fmt.Errorf("config: session.%s must be set in user config", path[1])
 	}
 	return nil
 }
@@ -215,7 +215,7 @@ func (e *OverlayEditor) SetValue(path []string, value any) error {
 		return err
 	}
 
-	if err := e.guardSessionMoveScope(cleanPath); err != nil {
+	if err := e.guardDaemonSessionScope(cleanPath); err != nil {
 		return err
 	}
 	normalized, err := normalizeTOMLValue(value)
@@ -241,13 +241,13 @@ func (e *OverlayEditor) SetTable(path []string, values map[string]any) error {
 		return err
 	}
 	if len(cleanPath) == 1 && cleanPath[0] == "session" {
-		if _, setsMove := values["move"]; setsMove {
-			if err := e.guardSessionMoveScope([]string{"session", "move"}); err != nil {
+		for key := range values {
+			if err := e.guardDaemonSessionScope([]string{sessionConfigKey, key}); err != nil {
 				return err
 			}
 		}
 	}
-	if err := e.guardSessionMoveScope(cleanPath); err != nil {
+	if err := e.guardDaemonSessionScope(cleanPath); err != nil {
 		return err
 	}
 	updated, err := setTableInOverlayDocument(e.content, cleanPath, values)

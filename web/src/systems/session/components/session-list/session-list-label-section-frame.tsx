@@ -22,7 +22,7 @@ import {
   type LabelBucketSpec,
   type OfflineGroupedLabelBucket,
 } from "../../lib/session-list-label-buckets";
-import { sessionListHasPinnedRows } from "../../lib/session-list-pinned";
+import { sessionListHasPriorityRows } from "../../lib/session-list-needs-you";
 import { SessionListBadgeContext } from "../../lib/session-list-row-badge";
 import type { SessionListSingleBodyProps } from "./session-list-body";
 import { SessionListComputerNote } from "./session-list-computer-note";
@@ -412,7 +412,7 @@ export function OfflineLabelSectionList({
     >
       {pinnedSection}
       {offlineBuckets.length === 0 ? (
-        sessionListHasPinnedRows(view) ? null : (
+        sessionListHasPriorityRows(view) ? null : (
           <p className="px-3 py-8 text-center text-small-body text-muted-foreground">
             No cached matching sessions in {groupTitle}.
           </p>

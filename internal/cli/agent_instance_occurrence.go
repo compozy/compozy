@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"strings"
 	"time"
 
 	"github.com/compozy/compozy/internal/api/contract"
@@ -47,11 +48,20 @@ func waitInstanceOccurrence(
 			return err
 		}
 		if result.State == "finished" {
-			return writeCommandOutput(cmd, outputBundle{jsonValue: result,
+			err := writeCommandOutput(cmd, outputBundle{jsonValue: result,
 				human: func() (string, error) { return instanceOccurrenceText(cmd.Context(), client, id, result) },
 				json:  func(cmd *cobra.Command) error { return writeJSONLineWithoutWorkspaceResolution(cmd, result) },
 				jsonl: func(cmd *cobra.Command) error { return writeJSONLineWithoutWorkspaceResolution(cmd, result) },
 			})
+			if err != nil {
+				return err
+			}
+			if result.Preview &&
+				(result.ReadStatus == cliStatusFailed || result.ReadStatus == "incomplete_read" ||
+					result.Result == cliStatusFailed) {
+				return &commandExitError{code: 1}
+			}
+			return nil
 		}
 		select {
 		case <-cmd.Context().Done():
@@ -91,7 +101,15 @@ func newAgentInstanceOccurrenceCommand(deps commandDeps) *cobra.Command {
 						return writeInstanceOutput(
 							cmd,
 							result,
-							fmt.Sprintf("%s\t%s\t%s\n", result.State, result.Result, result.Reason),
+							fmt.Sprintf(
+								"%s\t%s\t%s\n",
+								result.State,
+								result.Result,
+								result.Reason,
+							)+readAuditText(
+								result.ReadAudit,
+								result.ToolCalls,
+							),
 						)
 					}
 					apiErr, ok := errors.AsType[*daemonAPIError](err)
@@ -114,6 +132,20 @@ func instanceOccurrenceText(
 	id string,
 	result contract.AgentInstanceOccurrenceResponse,
 ) (string, error) {
+	if result.Preview {
+		var text strings.Builder
+		fmt.Fprintf(&text, "Preview %s (%s)\n", result.Result, result.Reason)
+		text.WriteString(readAuditText(result.ReadAudit, result.ToolCalls))
+		for _, proposal := range result.PreviewProposals {
+			fmt.Fprintln(&text, proposal.Title)
+			fmt.Fprintln(&text, proposal.Body)
+		}
+		if summary := result.PreviewSummary; summary != nil {
+			fmt.Fprintln(&text, summary.Title)
+			fmt.Fprintln(&text, summary.Body)
+		}
+		return text.String(), nil
+	}
 	if result.Result != "reported" || result.ReportID == "" {
 		return fmt.Sprintf("Check finished: %s (%s)\n", result.Result, result.Reason), nil
 	}

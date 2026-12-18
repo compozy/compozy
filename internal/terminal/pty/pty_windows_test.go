@@ -314,7 +314,11 @@ func TestWindowsPTYHardening(t *testing.T) { // IT-038
 
 	t.Run("Should report normal and terminated exits honestly", func(t *testing.T) {
 		normal := startWindowsTestProc(t, ModePTY, []string{"cmd.exe", "/d", "/s", "/c", "exit /b 7"})
+		started := normal.StartedAt()
 		exit, err := normal.Wait(t.Context())
+		if started.IsZero() || !normal.StartedAt().Equal(started) {
+			t.Fatal("the short-lived command lost its process identity")
+		}
 		if err != nil || exit.Cause != "exited" || exit.Code == nil || *exit.Code != 7 || exit.Signal != nil {
 			t.Fatalf("normal exit = %#v error=%v", exit, err)
 		}

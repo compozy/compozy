@@ -57,7 +57,10 @@ type WorkSignalSource struct {
 // SignalSourceFunc adapts a subsystem's existing read boundary.
 type SignalSourceFunc func(context.Context, string) ([]WorkSignal, error)
 
-const signalSourceUnknown = "unknown"
+const (
+	signalSourceUnknown   = "unknown"
+	signalSourceAttention = "attention"
+)
 
 func (f SignalSourceFunc) Signals(ctx context.Context, id string) ([]WorkSignal, error) {
 	return f(ctx, id)
@@ -191,7 +194,7 @@ func appendInspectedSignals(state *SupervisionState, kind WorkSignalKind, signal
 	for _, signal := range signals {
 		if signal.AttentionReason != "" {
 			state.Sources = append(state.Sources, SignalSourceState{
-				Kind: kind, State: "attention", Ref: signal.Ref,
+				Kind: kind, State: signalSourceAttention, Ref: signal.Ref,
 				Error: diagnostics.RedactAndBound(signal.AttentionReason, 512),
 			})
 		}
@@ -223,6 +226,7 @@ func appendInspectedSignals(state *SupervisionState, kind WorkSignalKind, signal
 // supervisionNeedsAttention preserves unknown, stale, and explicitly blocked work as operator attention.
 func supervisionNeedsAttention(state *SupervisionState) bool {
 	return state != nil && slices.ContainsFunc(state.Sources, func(source SignalSourceState) bool {
-		return source.State == signalSourceUnknown || source.State == "stale" || source.State == "attention"
+		return source.State == signalSourceUnknown || source.State == "stale" ||
+			source.State == signalSourceAttention
 	})
 }

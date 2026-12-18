@@ -23,6 +23,8 @@ import (
 func TestGlobalDBWorktreeStore(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should retain interval write evidence across a checkout rebind", testCheckoutActivityInterval)
+
 	// Invariant: one unreadable cached PR cannot hide other rows, and cancellation stops fallback I/O.
 	// Owner: listing hydration over real SQLite; canonical worktree store suite.
 	for _, test := range []struct {

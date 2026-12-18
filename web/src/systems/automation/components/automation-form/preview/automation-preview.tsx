@@ -60,7 +60,11 @@ function SchedulePreview({ draft, now }: Pick<AutomationPreviewProps, "draft" | 
     <PreviewCard
       icon={Clock}
       label="Next runs"
-      right={<span className="font-mono text-form-hint text-subtle">UTC</span>}
+      right={
+        <span className="font-mono text-form-hint text-subtle">
+          {draft.schedule.timezone?.trim() || "UTC"}
+        </span>
+      }
     >
       {runs === null ? (
         <div className={NEXT_RUNS_EMPTY_CLASS}>Choose Back to form to fix the schedule.</div>

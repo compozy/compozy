@@ -4,6 +4,7 @@ import { toast } from "@compozy/ui";
 
 import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
 
+import { SessionApiError } from "../adapters/session-api-errors";
 import { setSessionPinned } from "../adapters/session-pin-api";
 import { useSessionTitleOf } from "./use-session-display-title";
 import { invalidateSessionMutationQueries } from "../lib/session-query-invalidation";
@@ -70,8 +71,19 @@ export function useSessionPinActions(
       setAnnouncement(pinned ? `Pinned ${title}.` : `Unpinned ${title}.`);
       focusSession(sessionRowKeyFor(session, computerId), pinned);
     },
-    onError: (_error, { session, pinned }) => {
+    onError: (error, { session, pinned, computerId }) => {
       const title = titleOf(session);
+      if (error instanceof SessionApiError && error.code === "session_superseded") {
+        const workspace = requireWorkspace(session.workspace_id ?? "");
+        void invalidateSessionMutationQueries(
+          queryClient,
+          workspace,
+          error.currentMainSessionId ?? session.id,
+          computerId
+        );
+        toast.error(`${title} rotated to a newer session. List refreshed.`);
+        return;
+      }
       toast.error(
         pinned ? `Couldn't pin ${title}. Try again.` : `Couldn't unpin ${title}. Try again.`
       );

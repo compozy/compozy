@@ -44,7 +44,7 @@ const meta: Meta<typeof AgentTeamPage> = {
         capacity: { limit: 10, active: 2, reached: false },
         onAdd: fn(),
         onSignIn: fn(),
-        places: [{ id: "@user", name: "Global" }, ...TEAM_WORKSPACES],
+        places: [{ id: "@user", name: "User" }, ...TEAM_WORKSPACES],
         signedOut: new Map(),
       },
       newSessionDisabled: false,

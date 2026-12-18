@@ -1348,6 +1348,34 @@ describe("SessionListTogetherLabelSectionsBody & SessionListMultiComputerBody (U
     expect(screen.getByTestId("session-sidebar-label-section-count-none")).toHaveTextContent("0");
   });
 
+  it("Should wait for the last grouped head before showing an empty Together list", async () => {
+    let finishRemote!: () => void;
+    const remote = new Promise<void>(resolve => {
+      finishRemote = resolve;
+    });
+    vi.mocked(fetchSessionCatalogPage).mockImplementation(async (_filters, _signal, computerId) => {
+      if (computerId === "cmp_omarchy") {
+        await remote;
+        return makePage([], { label_catalog_revision: "c7", label_buckets: omarchyBuckets({}) });
+      }
+      return makePage([], { label_catalog_revision: "c3", label_buckets: localBuckets({}) });
+    });
+    const { client } = renderMultiBody({
+      sources: [
+        makeComputerSource({ key: LOCAL_COMPUTER_ID, name: "This computer" }),
+        makeComputerSource({ key: "cmp_omarchy", name: "omarchy" }),
+      ],
+      labelSources: makeLabelSources([LOCAL_CATALOG, OMARCHY_CATALOG]),
+    });
+    await waitFor(() => expect(client.isFetching()).toBe(1));
+    expect(screen.getByTestId("session-list-skeleton")).toBeVisible();
+    expect(screen.queryByText(/No matching sessions/i)).toBeNull();
+
+    await act(async () => finishRemote());
+    expect(await screen.findByText(/No matching sessions in Priority/i)).toBeVisible();
+    expect(screen.queryByTestId("session-list-skeleton")).toBeNull();
+  });
+
   it("Should preserve explicit 403 denial alongside 503 failure with zero healthy responses, show no empty state, and retry only the retryable source", async () => {
     const user = userEvent.setup();
     const localUrgent = { ...makeSession("s-lu-1", "Local Urgent"), label_root_id: "s-lu-1" };

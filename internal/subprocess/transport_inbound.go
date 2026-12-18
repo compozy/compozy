@@ -8,6 +8,10 @@ import (
 	"github.com/compozy/compozy/internal/redact"
 )
 
+// InboundTracker runs in wire order. The optional release function runs when the handler exits,
+// even if the client canceled its request before the handler started.
+type InboundTracker func(method string, params json.RawMessage) (release func())
+
 func (t *transport) handleRequest(envelope rpcEnvelope) {
 	if envelope.Method == jsonRPCCancel {
 		t.handleCancel(envelope.Params)
@@ -53,8 +57,15 @@ func (t *transport) handleRequest(envelope rpcEnvelope) {
 		previous.cancel()
 	}
 
+	var release func()
+	if t.trackInbound != nil {
+		release = t.trackInbound(envelope.Method, envelope.Params)
+	}
 	t.handlerWG.Go(func() {
 		defer t.releaseInbound(id.key, token, cancel)
+		if release != nil {
+			defer release()
+		}
 		result, callErr := handler(requestCtx, envelope.Params)
 		if requestCtx.Err() != nil {
 			return

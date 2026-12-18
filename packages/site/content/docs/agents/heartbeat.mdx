@@ -71,6 +71,8 @@ If nothing needs action, return a concise no-op summary.
 | `enabled`                   | boolean      | optional | Local toggle; the runtime still consults `[agents.heartbeat].enabled` and config bounds. |
 | `summary`                   | string       | optional | Short reentry hint surfaced in status responses.                                         |
 | `preferences.min_interval`  | duration     | optional | Authored minimum interval; clamped to `[agents.heartbeat].min_interval`.                 |
+| `preferences.active_days`   | array        | optional | Weekdays from `mon` through `sun`. Omit for every day.                                   |
+| `preferences.timezone`      | string       | optional | IANA zone for the weekday calculation.                                                   |
 | `preferences.active_hours`  | array        | optional | IANA timezone allow windows. Multi-window union, midnight crossing supported.            |
 | `preferences.quiet_windows` | array        | optional | IANA timezone deny windows; subtracted from `active_hours`.                              |
 | `context.include`           | string array | optional | Hints about what context the agent should re-read on wake.                               |
@@ -106,6 +108,30 @@ queue ownership. Use the linked surface instead:
 | Provider config, model selection, tool grants          | `AGENT.md` and `[providers]`              |
 | Capabilities, hooks, MCP servers, permissions          | `AGENT.md` and `config.toml`              |
 | Recurring model pings or persistent heartbeat sessions | Not supported in MVP                      |
+
+## Select active weekdays
+
+This shift starts on Tuesday and Wednesday. The Wednesday shift ends at 02:00 on Thursday.
+
+```yaml
+preferences:
+  active_days: [tue, wed]
+  timezone: America/Sao_Paulo
+  active_hours:
+    - timezone: America/Sao_Paulo
+      days: [tue, wed]
+      start: "22:00"
+      end: "02:00"
+```
+
+Each active or quiet window can specify `days`. Overnight hours belong to the weekday when the window starts.
+Without `preferences.timezone`, Heartbeat uses the first active window's zone, then the first quiet window's zone, then the daemon's local zone.
+Heartbeat removes duplicate days and orders them from Monday to Sunday. An empty list returns `invalid_active_days`.
+Use `enabled: false` to stop checks.
+
+An excluded day returns `outside_active_days`. Heartbeat schedules the next check in the next allowed window.
+The setting `agents.heartbeat.allow_active_hours_preferences` controls all time preferences.
+Only [scheduled jobs](/docs/automation/schedules) with `respect_quiet_window: false` can override both time gates.
 
 ## Snapshot digest and resolution
 
@@ -351,6 +377,27 @@ dependency gate; a deferred report lists blocking dependencies, and reconciliati
 retries on later ticks. Active monitors, queued input, and active Goals can keep
 an exhausted main blocked until the operator resolves them.
 
+## Archive and restore an instance
+
+Archive the instance to stop its main session, move it to Archive, and remove its pin.
+Restore the instance to activate it and return its main session to the session list.
+The main stays unpinned. If it has no main session, use `ensure-main`.
+
+```bash
+compozy agent instance archive triage --workspace my-project
+compozy agent instance list --state archived --workspace my-project --json
+compozy agent instance unarchive triage --workspace my-project --json
+```
+
+Use `--global` for User scope. If multiple archives match, specify the instance ID.
+Agents use `compozy__agent_instance_unarchive` with `id` or `agent` and the target `workspace`.
+For User scope, set `workspace` to `@user`.
+
+HTTP and UDS clients use `POST /api/agent-instances/{id}/unarchive`.
+A successful request returns `200` with the `instance` object. Repeating the request leaves an unarchived instance unchanged.
+If another instance occupies that profile, agent name, and workspace, the request returns `409 agent_instance_conflict`.
+Both instances keep their history.
+
 ## Pause autonomous work
 
 Pausing an always-on instance holds autonomous input for its main session and descendants.
@@ -454,7 +501,7 @@ new sessions and runtime switches still require an available definition.
 Held prompt results and queued inputs include `held_reason` and `held_instance_id`.
 A session with held input shows Needs attention; its status includes a `held_input`
 work signal with the reason and instance. Holds belonging to an archived instance
-report `instance_archived`, since that instance cannot be resumed. Archiving a
+report `instance_archived`. Restore the instance before you resume work. Archiving a
 paused instance holds its descendants even when the pause was caused by a missing
 definition; human input remains available. Restoring or adopting an agent does not
 transfer children from a different instance. Quiet windows do not hold monitor wakes. Lost main-session
@@ -602,6 +649,41 @@ If a Linear read tool has no `readOnlyHint`, it is a write and denied
 `check_in_write_not_allowed`; list its raw name under `read_only_tools` in the
 operator-authored declaration and approve the changed authority.
 
+## Verify a read before you schedule a check
+
+Use `--dry-run` to inspect the gates and source digest. Use `--read-preview` to run a model turn with read-only tools.
+Replace the tool ID and thread ID with values from your account.
+
+```bash
+compozy agent instance check assistant --global --read-preview \
+  --instruction 'Read thread A and identify the last sender.' \
+  --require-read 'id=thread,tool=mcp__mail__get_thread,arg:threadId=A,complete=true' \
+  --json
+```
+
+The gateway blocks all writes, including approved writes from `HEARTBEAT.md`.
+The daemon stores the preview separately. It leaves live wakes, pending events, reports, and queued inputs unchanged.
+The turn uses the same concurrency limit and daily budget as a live check.
+An operator can preview a manually paused instance without resuming it.
+A budget hold returns `daily_budget_paused`. A busy slot returns `no_slot`.
+
+The command waits for `state` to reach `finished`. With `--no-wait`, it returns a running occurrence.
+Use `compozy agent instance occurrence <occurrence-id> --json` to read the result later.
+The waiting command exits with code 0 for `ok` or `skipped` and 1 for `failed` or `incomplete_read`.
+Combining `--dry-run` and `--read-preview` returns code 2.
+
+1. Find the rule ID in `tool_calls[].matched_read_ids`. Check for `read`, `allowed`, and `ok`.
+2. Match `read_evidence[].call_seq` to the call's `seq`. Inspect the resource, summary, and coverage even for a quiet result.
+3. Review `preview_proposals` or `preview_summary` if present. A preview cannot publish or dispatch them.
+
+The daemon compares each expected argument with the full tool input before it shortens the audit text.
+A missing read, wrong thread, tool error, or partial page produces `incomplete_read`.
+Inspect `unsatisfied_reads` and the call's `error_code` before you conclude that nothing changed.
+Reports count execution errors in `tool_calls.errors` and denials in `tool_calls.denied`.
+
+If the latest check failed with `triage_unsupported` or `triage_config_unavailable`, read `triage_remediation` on the instance.
+It gives the original code, current provider, and suggested providers. These errors do not increase the failure streak.
+
 ## Actions and proposal picks
 
 Declare up to eight actions in `HEARTBEAT.md`. Each action has a unique lowercase
@@ -638,16 +720,42 @@ was published and never recomputed: `limit` (daily limit reached), `queue_full`,
 without an auto-accept action report `none`. An operator pick never shows as
 `picked`; its pick record has actor `operator`.
 
-Operators can pick from the CLI with a 1-based proposal number:
+### Decide what to do with a proposal
+
+Only the operator can change a proposal. Use `compozy agent instance reports` to find its report ID and proposal number.
+The CLI counts from one. Choose one command for the first proposal.
 
 ```bash
 compozy agent instance pick log-triage <report-id> 1 -o json
+compozy agent instance dismiss log-triage <report-id> 1 --json
+compozy agent instance snooze log-triage <report-id> 1 --until <RFC3339> --json
+compozy agent instance unsnooze log-triage <report-id> 1 --json
 ```
 
-HTTP and UDS use `POST /api/agent-instances/{id}/reports/{report_id}/pick` with
-`{"proposal":0}` (0-based). Agent credentials cannot pick. Repeating a pick fails
-with `proposal_already_picked`. Report reads expose recorded picks and their queue
-state (`queued`, `delivered`, `cancelled`, or `failed`).
+Use `--global` for User scope or `--workspace <ref>` for a project.
+
+- **Pick** queues one prompt in the main session. It clears any snooze in the same transaction.
+- **Dismiss** permanently closes the proposal. A later pick or snooze returns `proposal_already_dismissed`.
+- **Snooze** defers attention until a future RFC3339 time at most 90 days ahead. Include the UTC offset or `Z`.
+- **Unsnooze** restores attention immediately. The response contains `cleared: false` if no snooze exists.
+
+The last three commands do not queue work or consume the daily auto-accept limit.
+Only tracked action proposals support these commands. Use the skill review workflow for skill proposals.
+Reports from before pick tracking remain in history.
+
+HTTP and UDS use `POST /api/agent-instances/{id}/reports/{report_id}/pick`,
+`POST /api/agent-instances/{id}/reports/{report_id}/dismiss`,
+`POST /api/agent-instances/{id}/reports/{report_id}/snooze`, and
+`POST /api/agent-instances/{id}/reports/{report_id}/unsnooze`.
+Send `{"proposal":0}` for the first proposal. For a snooze, add the RFC3339 time in `until`.
+The operator tools `compozy__agent_instance_proposal_pick`, `compozy__agent_instance_proposal_dismiss`,
+`compozy__agent_instance_proposal_snooze`, and `compozy__agent_instance_proposal_unsnooze` take the same fields plus `id` and `report_id`.
+
+Report and away responses include `picks_tracked`, `picks`, and `dispositions`.
+Match each disposition by its zero-based `proposal_index`. A snoozed entry includes `snoozed_until`.
+The daemon retains unresolved proposals and active snoozes after prompt delivery.
+Each check receives all active snoozes and up to 20 recent dismissals from the last seven days.
+Repeating a pick returns `proposal_already_picked`. Pick records show `queued`, `delivered`, `cancelled`, or `failed`.
 
 ## Acknowledge attention
 

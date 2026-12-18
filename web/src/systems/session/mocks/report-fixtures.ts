@@ -34,6 +34,7 @@ export const REPORT_TOOL_CALLS = [
     outcome: "ok",
     effect: "none",
     duration_ms: 320,
+    matched_read_ids: [],
   },
   {
     seq: 2,
@@ -45,6 +46,7 @@ export const REPORT_TOOL_CALLS = [
     outcome: "ok",
     effect: "done",
     duration_ms: 610,
+    matched_read_ids: [],
   },
   {
     seq: 3,
@@ -56,6 +58,7 @@ export const REPORT_TOOL_CALLS = [
     outcome: "error",
     effect: "maybe",
     duration_ms: 2400,
+    matched_read_ids: [],
   },
   {
     seq: 4,
@@ -67,6 +70,7 @@ export const REPORT_TOOL_CALLS = [
     outcome: "denied",
     effect: "none",
     duration_ms: 0,
+    matched_read_ids: [],
   },
 ];
 

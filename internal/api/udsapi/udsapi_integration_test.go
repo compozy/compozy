@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/acp"
+	"github.com/compozy/compozy/internal/agentinstance"
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/api/core"
 	apitestutil "github.com/compozy/compozy/internal/api/testutil"
@@ -2123,11 +2124,13 @@ func newIntegrationRuntime(t *testing.T) integrationRuntime {
 
 	automationManager, err := automationpkg.New(
 		automationpkg.WithStore(registry),
+		automationpkg.WithDispatcherOptions(
+			automationpkg.WithDispatcherInstanceEvents(registry.InstanceEvents(time.Minute)),
+		),
 		automationpkg.WithSessions(manager),
 		automationpkg.WithWorkspaceResolver(resolver),
 		automationpkg.WithConfig(cfg.Automation),
 		automationpkg.WithLogger(discardLogger()),
-
 		automationpkg.WithResourceDefinitions(jobResourceStore, triggerResourceStore, resourceActor, resourceTrigger),
 	)
 	if err != nil {
@@ -2730,4 +2733,63 @@ func readLiveSSEStream(
 	stopCloseOnCancel()
 	closeBody()
 	resultCh <- liveSSEStreamResult{err: errors.Join(scanErr, closeErr)}
+}
+
+func TestUDSScheduledInstanceJob(t *testing.T) {
+	t.Run("Should deliver a resource-backed scheduled job through the Unix socket", func(t *testing.T) {
+		runtime := newIntegrationRuntime(t)
+		const endpoint = "http://unix/api/automation/jobs"
+		request := func(method, path, body string, want int, out any) {
+			t.Helper()
+			r := mustUnixRequest(t, runtime.client, method, endpoint+path, []byte(body), nil)
+			if r.StatusCode != want {
+				t.Fatalf("%s %s: %d %s", method, path, r.StatusCode, readAndCloseHTTPBody(t, r))
+			}
+			decodeHTTPJSON(t, r, out)
+		}
+		var created contract.JobResponse
+		request(
+			http.MethodPost,
+			"",
+			`{"scope":"global","name":"digest","target_kind":"agent_instance","agent_name":"coder","schedule":{"mode":"cron","expr":"0 9 * * *","timezone":"America/New_York"},"expires_at":"2031-01-01T00:00:00Z"}`,
+			http.StatusCreated,
+			&created,
+		)
+		job := created.Job
+		if job.Schedule == nil || job.Schedule.Timezone != "America/New_York" || job.ExpiresAt == nil ||
+			job.RespectQuietWindow == nil ||
+			!*job.RespectQuietWindow {
+			t.Fatalf("create: %+v", job)
+		}
+		instance, _, err := runtime.registry.Instances().
+			AdmitCreate(t.Context(), agentinstance.Instance{ProfileID: job.ProfileID, AgentName: job.AgentName, PermissionCeiling: "{}", CreatedByKind: "human"}, 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := runtime.registry.DB().
+			ExecContext(t.Context(), "UPDATE agent_instances SET state='active' WHERE id=?", instance.ID); err != nil {
+			t.Fatal(err)
+		}
+		var updated contract.JobResponse
+		request(
+			http.MethodPatch,
+			"/"+job.ID,
+			`{"delivery_mode":"report_always","respect_quiet_window":false}`,
+			http.StatusOK,
+			&updated,
+		)
+		var list contract.JobsResponse
+		request(http.MethodGet, "?target=agent_instance&agent_name=coder&limit=1", "", http.StatusOK, &list)
+		if list.Page.Total != 1 || len(list.Jobs) != 1 || list.Jobs[0].DeliveryMode != "report_always" ||
+			list.Jobs[0].ID != job.ID {
+			t.Fatalf("list: %+v", list)
+		}
+		var result contract.RunResponse
+		request(http.MethodPost, "/"+job.ID+"/trigger?wait=true", "", http.StatusOK, &result)
+		event, err := runtime.registry.Instances().
+			PendingScheduledEvent(t.Context(), instance.ID, true, false, time.Now())
+		if err != nil || event == nil || event.Fact.RunID != result.Run.ID || event.Fact.JobID != job.ID {
+			t.Fatalf("delivery: %+v %v", event, err)
+		}
+	})
 }

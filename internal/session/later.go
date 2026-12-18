@@ -24,6 +24,7 @@ var (
 	ErrSessionLaterInvalid = errors.New("session: later request is invalid")
 	// ErrSubagentLaterFollowsParent rejects parking a subagent on its own.
 	ErrSubagentLaterFollowsParent = errors.New("session: subagent sessions move to later with their parent")
+	ErrSessionLaterInstanceMain   = store.ErrSessionLaterInstanceMain
 	// ErrSessionLaterStopFailed reports that parking could not stop the session tree.
 	ErrSessionLaterStopFailed = errors.New("session: stop before moving to later failed")
 )

@@ -30,6 +30,8 @@ func (n *daemonNativeTools) sessionLaterToolBindings(
 	return map[toolspkg.ToolID]nativeToolBinding{
 		toolspkg.ToolIDSessionLater:       {call: n.sessionLater, availability: catalogAvailability},
 		toolspkg.ToolIDSessionResumeLater: {call: n.sessionResumeLater, availability: catalogAvailability},
+		toolspkg.ToolIDSessionPin:         {call: n.sessionPin, availability: catalogAvailability},
+		toolspkg.ToolIDSessionUnpin:       {call: n.sessionPin, availability: catalogAvailability},
 		toolspkg.ToolIDSessionMarkSeen:    {call: n.sessionMarkSeen, availability: catalogAvailability},
 	}
 }
@@ -150,6 +152,8 @@ func nativeLaterToolError(id toolspkg.ToolID, err error) error {
 	switch {
 	case errors.Is(err, session.ErrSessionLaterInvalid):
 		return toolspkg.NewToolError(toolspkg.ErrorCodeInvalidInput, id, err.Error(), err)
+	case errors.Is(err, store.ErrSessionLaterInstanceMain):
+		code = toolspkg.ErrorCodeSessionLaterInstanceMain
 	case errors.Is(err, session.ErrSessionLaterStopFailed), errors.Is(err, store.ErrSessionLaterRequiresStopped):
 		code = toolspkg.ErrorCodeSessionLaterStopFailed
 	case errors.Is(err, session.ErrSubagentLaterFollowsParent):

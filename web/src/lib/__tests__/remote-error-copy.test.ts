@@ -58,6 +58,13 @@ describe("remote-error-copy", () => {
     expect(apiErrorDetails({ details: { scope: "terminal:operate", count: 2 } })).toEqual({
       scope: "terminal:operate",
     });
+    expect(
+      apiErrorDetails({
+        details: { recovery_checkout_root: "/work/repo ", blank_only: "   " },
+      })
+    ).toEqual({
+      recovery_checkout_root: "/work/repo ",
+    });
     expect(apiErrorDetails({ details: {} })).toBeUndefined();
     expect(apiErrorDetails(null)).toBeUndefined();
   });

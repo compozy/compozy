@@ -120,6 +120,18 @@
             "permissions": "approve-all",
             "turns": [
                 {
+                    "name": "move-monitor-wake",
+                    "match": {
+                        "user_text_contains": "Wake deferred by the move"
+                    },
+                    "steps": [
+                        {
+                            "kind": "assistant",
+                            "text": "The deferred terminal wake arrived."
+                        }
+                    ]
+                },
+                {
                     "name": "operator-hello",
                     "match": {
                         "turn_source": "user",

@@ -71,6 +71,7 @@ export function purgeLabeledCatalogQueryData(
   const effectiveError =
     preserveError ?? (query.state.error instanceof Error ? query.state.error : DEFAULT_GATED_ERROR);
   const needsPurge =
+    query.state.fetchStatus !== "idle" ||
     query.state.data !== undefined ||
     query.state.dataUpdatedAt !== 0 ||
     query.state.isInvalidated !== false ||
@@ -78,6 +79,8 @@ export function purgeLabeledCatalogQueryData(
     query.state.error !== effectiveError;
   if (!needsPurge) return;
   query.setState({
+    // A silent cancel emits no idle transition. TanStack only collects idle queries.
+    fetchStatus: "idle",
     data: undefined,
     dataUpdatedAt: 0,
     isInvalidated: false,
@@ -85,6 +88,15 @@ export function purgeLabeledCatalogQueryData(
     error: effectiveError,
     errorUpdatedAt: query.state.errorUpdatedAt || Date.now(),
   });
+}
+
+/** Discard a restored snapshot. Active readers need a new network result. */
+export function resetStaleLabeledQuery(queryClient: QueryClient, query: Query): void {
+  if (query.getObserversCount() === 0) {
+    queryClient.getQueryCache().remove(query);
+    return;
+  }
+  void queryClient.resetQueries({ queryKey: query.queryKey, exact: true });
 }
 
 export function purgeLabeledCatalogFamilyQueries(

@@ -291,7 +291,7 @@ func TestSessionWakeBridge(t *testing.T) {
 		}
 	})
 
-	t.Run("Should classify a stopped creator as not live", func(t *testing.T) {
+	t.Run("Should classify a stopped or blocked creator as not live", func(t *testing.T) {
 		t.Parallel()
 
 		manager := &sessionWakeManagerStub{status: &session.Info{ID: "parent-1", State: session.StateStopped}}
@@ -312,6 +312,13 @@ func TestSessionWakeBridge(t *testing.T) {
 		err = bridge.WakeSpawnCreator(testutil.Context(t), "parent-1", validSessionWakeEvent())
 		if !errors.Is(err, session.ErrSpawnWakeSessionNotLive) {
 			t.Fatalf("WakeSpawnCreator() error = %v, want ErrSpawnWakeSessionNotLive", err)
+		}
+		manager.status.State = session.StateActive
+		event := validSessionWakeEvent()
+		event.Automatic = true
+		ctx := session.NewCheckpointResumeFilter("parent-1").WithContext(t.Context())
+		if err := bridge.WakeSpawnCreator(ctx, "parent-1", event); !errors.Is(err, session.ErrSpawnWakeSessionNotLive) {
+			t.Fatalf("blocked creator wake = %v, want ErrSpawnWakeSessionNotLive", err)
 		}
 		if manager.promptCalls != 0 {
 			t.Fatalf("PromptSynthetic() calls = %d, want 0", manager.promptCalls)

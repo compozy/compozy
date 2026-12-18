@@ -55,6 +55,12 @@ on one Linux runner. It never reads an operator runtime home. The experiment is
 not a pull-request check: shared-runner noise failed it on unrelated changes
 (#1433), so dispatch it for a change to the store, session or telemetry write path.
 
+The fixed baseline predates the daemon upgrade gate. Build it with
+`-tags sqlite_contention_baseline` to exclude that API. Only the first head
+open uses `upgrade` on the copied fixture. It holds the daemon lock and
+includes the verified copy and publication in the open time. The reopen
+and load trials use ordinary store access. A pending upgrade fails them.
+
 `seed` uses the production stores to create 30 sessions with 1,000 completed
 turns each. `data.py` grows the baseline's retained summary ledger to at least
 1 GiB using synthetic rows, all original indexes and enforced constraints. It
@@ -83,9 +89,11 @@ boundary stops admission and waits for requests, health flush and checkpoints;
 it never cancels accepted work to manufacture clean latency results. Each
 request has a two-second deadline. Failed operations and long-lock/contention
 messages remain in the output. They fail untraced head acceptance except for
-the measured COMMIT pauses explained by their own baseline pair below. The checkpoint worker retains a 200 ms admission budget, but its
-I/O runs under the owned worker lifetime so it can advance the WAL backfill
-pointer. It has a dedicated connection and never reserves the foreground writer.
+the measured COMMIT pauses explained by their own baseline pair below.
+At most four workers per process can run optional session checkpoints at once.
+They wait for a slot before the 200 ms budget for connection and family lease admission starts.
+Shutdown cancels the wait. Writes, idle truncation and final close do not need a slot.
+The worker lifetime covers I/O so SQLite can advance the WAL backfill pointer. It has a dedicated connection and never reserves the foreground writer.
 Shutdown cancels and joins it; non-deadline I/O errors remain warnings. The family lease still serializes
 physical connection opens with checkpoint I/O, so a cold pool open can wait on a
 slow sync until its own request deadline. A short SQLite deadline cannot interrupt
@@ -259,6 +267,9 @@ application row, migration, or public contract changes. Session and telemetry
 durability policies are unchanged. WAL salts in `TestStoreSQLiteHelpers` prove
 the old foreground-restart control and maintenance-owned reuse over repeated
 cycles; CI owns repeated paired-load and public daemon validation.
+
+An interrupt or termination signal cancels the active experiment. Both binaries stop new database work and omit the incomplete report.
+Each cleanup phase has a separate one-minute deadline. Normal trials still drain accepted writes before the final sample.
 
 The runner's decision suite is `python3 -m unittest discover -s
 scripts/sqlite-contention -p '*_test.py' -v`, also run by the workflow before the

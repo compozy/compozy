@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"strings"
+	"time"
 
 	"github.com/compozy/compozy/internal/api/contract"
 
@@ -30,54 +31,78 @@ type automationRunIDInput struct {
 }
 
 type automationJobCreateInput struct {
-	Scope       automationpkg.Scope            `json:"scope"`
-	Name        string                         `json:"name"`
-	AgentName   string                         `json:"agent_name"`
-	WorkspaceID string                         `json:"workspace,omitempty"`
-	Prompt      string                         `json:"prompt"`
-	Schedule    automationpkg.ScheduleSpec     `json:"schedule"`
-	Task        *automationpkg.JobTaskConfig   `json:"task,omitzero"`
-	Enabled     *bool                          `json:"enabled,omitzero"`
-	Retry       *automationpkg.RetryConfig     `json:"retry,omitzero"`
-	FireLimit   *automationpkg.FireLimitConfig `json:"fire_limit,omitzero"`
+	TargetInstanceScope string                           `json:"target_instance_scope,omitempty"`
+	ExpiresAt           *time.Time                       `json:"expires_at,omitempty"`
+	DeliveryMode        string                           `json:"delivery_mode,omitempty"`
+	RequiredReads       []automationpkg.RequiredReadSpec `json:"required_reads,omitempty"`
+	RespectQuietWindow  *bool                            `json:"respect_quiet_window,omitempty"`
+	TargetKind          automationpkg.TargetKind         `json:"target_kind,omitempty"`
+	Scope               automationpkg.Scope              `json:"scope"`
+	Name                string                           `json:"name"`
+	AgentName           string                           `json:"agent_name"`
+	WorkspaceID         string                           `json:"workspace,omitempty"`
+	Prompt              string                           `json:"prompt"`
+	Schedule            automationpkg.ScheduleSpec       `json:"schedule"`
+	Task                *automationpkg.JobTaskConfig     `json:"task,omitzero"`
+	Enabled             *bool                            `json:"enabled,omitzero"`
+	Retry               *automationpkg.RetryConfig       `json:"retry,omitzero"`
+	FireLimit           *automationpkg.FireLimitConfig   `json:"fire_limit,omitzero"`
 }
 
 func (i automationJobCreateInput) request() contract.CreateJobRequest {
 	return contract.CreateJobRequest{
-		Scope:       i.Scope,
-		Name:        i.Name,
-		AgentName:   i.AgentName,
-		WorkspaceID: i.WorkspaceID,
-		Prompt:      i.Prompt,
-		Schedule:    i.Schedule,
-		Task:        i.Task,
-		Enabled:     i.Enabled,
-		Retry:       i.Retry,
-		FireLimit:   i.FireLimit,
+		TargetInstanceScope: i.TargetInstanceScope,
+		ExpiresAt:           i.ExpiresAt,
+		DeliveryMode:        i.DeliveryMode,
+		RequiredReads:       i.RequiredReads,
+		RespectQuietWindow:  i.RespectQuietWindow,
+		TargetKind:          i.TargetKind,
+		Scope:               i.Scope,
+		Name:                i.Name,
+		AgentName:           i.AgentName,
+		WorkspaceID:         i.WorkspaceID,
+		Prompt:              i.Prompt,
+		Schedule:            i.Schedule,
+		Task:                i.Task,
+		Enabled:             i.Enabled,
+		Retry:               i.Retry,
+		FireLimit:           i.FireLimit,
 	}
 }
 
 type automationJobUpdateInput struct {
-	JobID       string                         `json:"job_id"`
-	WorkspaceID string                         `json:"workspace,omitempty"`
-	Name        *string                        `json:"name,omitzero"`
-	Prompt      *string                        `json:"prompt,omitzero"`
-	Schedule    *automationpkg.ScheduleSpec    `json:"schedule,omitzero"`
-	Task        *automationpkg.JobTaskConfig   `json:"task,omitzero"`
-	Enabled     *bool                          `json:"enabled,omitzero"`
-	Retry       *automationpkg.RetryConfig     `json:"retry,omitzero"`
-	FireLimit   *automationpkg.FireLimitConfig `json:"fire_limit,omitzero"`
+	TargetInstanceScope *string                           `json:"target_instance_scope,omitempty"`
+	ExpiresAt           *time.Time                        `json:"expires_at,omitempty"`
+	ClearExpiresAt      bool                              `json:"clear_expires_at,omitempty"`
+	DeliveryMode        *string                           `json:"delivery_mode,omitempty"`
+	RequiredReads       *[]automationpkg.RequiredReadSpec `json:"required_reads,omitempty"`
+	RespectQuietWindow  *bool                             `json:"respect_quiet_window,omitempty"`
+	JobID               string                            `json:"job_id"`
+	WorkspaceID         string                            `json:"workspace,omitempty"`
+	Name                *string                           `json:"name,omitzero"`
+	Prompt              *string                           `json:"prompt,omitzero"`
+	Schedule            *automationpkg.ScheduleSpec       `json:"schedule,omitzero"`
+	Task                *automationpkg.JobTaskConfig      `json:"task,omitzero"`
+	Enabled             *bool                             `json:"enabled,omitzero"`
+	Retry               *automationpkg.RetryConfig        `json:"retry,omitzero"`
+	FireLimit           *automationpkg.FireLimitConfig    `json:"fire_limit,omitzero"`
 }
 
 func (i automationJobUpdateInput) request() contract.UpdateJobRequest {
 	return contract.UpdateJobRequest{
-		Name:      i.Name,
-		Prompt:    i.Prompt,
-		Schedule:  i.Schedule,
-		Task:      i.Task,
-		Enabled:   i.Enabled,
-		Retry:     i.Retry,
-		FireLimit: i.FireLimit,
+		TargetInstanceScope: i.TargetInstanceScope,
+		ExpiresAt:           i.ExpiresAt,
+		DeliveryMode:        i.DeliveryMode,
+		RequiredReads:       i.RequiredReads,
+		RespectQuietWindow:  i.RespectQuietWindow,
+		ClearExpiresAt:      i.ClearExpiresAt,
+		Name:                i.Name,
+		Prompt:              i.Prompt,
+		Schedule:            i.Schedule,
+		Task:                i.Task,
+		Enabled:             i.Enabled,
+		Retry:               i.Retry,
+		FireLimit:           i.FireLimit,
 	}
 }
 

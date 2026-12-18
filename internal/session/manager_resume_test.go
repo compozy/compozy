@@ -46,8 +46,11 @@ func TestResumeInterruptedSession(t *testing.T) {
 	for _, tc := range []struct {
 		name                                   string
 		instance, disabled, explicit, wantLive bool
+		blocked, independent                   bool
 	}{
 		{name: "Should reopen an idle instance main without replaying its completed turn", instance: true, wantLive: true},
+		{name: "Should keep an overlapping checkout stopped", instance: true, blocked: true},
+		{name: "Should reopen a disjoint checkout after a recovery failure", instance: true, independent: true, wantLive: true},
 		{name: "Should record why an idle instance main cannot resume", instance: true, disabled: true},
 		{name: "Should preserve an explicit idle instance stop", instance: true, explicit: true},
 		{name: "Should explain why an ordinary idle session has no continuation"},
@@ -89,8 +92,15 @@ func TestResumeInterruptedSession(t *testing.T) {
 				h.resolver.byRef[h.workspaceID] = workspace
 				h.resolver.mu.Unlock()
 			}
+			var filter CheckpointResumeFilter
+			if tc.blocked {
+				filter.blockCheckout(filepath.Join(main.CWD, "nested"), main.ID)
+			}
+			if tc.independent {
+				filter.blockCheckout(t.TempDir(), main.ID)
+			}
 			for range 2 {
-				if err := h.manager.ResumeInterruptedSessions(t.Context()); err != nil {
+				if err := h.manager.ResumeInterruptedSessions(t.Context(), filter); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -167,7 +177,7 @@ func TestResumeInterruptedSession(t *testing.T) {
 		if err := h.manager.StopWithCause(t.Context(), main.ID, CauseShutdown, "daemon restart"); err != nil {
 			t.Fatal(err)
 		}
-		if err := h.manager.ResumeInterruptedSessions(t.Context()); err != nil {
+		if err := h.manager.ResumeInterruptedSessions(t.Context(), CheckpointResumeFilter{}); err != nil {
 			t.Fatal(err)
 		}
 		info, err := h.manager.Status(t.Context(), main.ID)
@@ -254,7 +264,7 @@ func TestResumeInterruptedSession(t *testing.T) {
 		t.Cleanup(func() { reportSessionStop(t, h, parent.ID) })
 		starts := len(h.driver.startCalls)
 		for range 2 {
-			if err := h.manager.ResumeInterruptedSessions(t.Context()); err != nil {
+			if err := h.manager.ResumeInterruptedSessions(t.Context(), CheckpointResumeFilter{}); err != nil {
 				t.Fatal(err)
 			}
 			if len(h.driver.startCalls) != starts {
@@ -263,31 +273,36 @@ func TestResumeInterruptedSession(t *testing.T) {
 		}
 	})
 	for _, tc := range []struct {
-		name        string
-		restart     bool
-		disabled    bool
-		changed     string
-		interaction string
-		queued      bool
-		maintenance bool
-		permissions compozyconfig.PermissionMode
-		batched     bool
-		completed   bool
-		canceled    bool
-		cancelRace  bool
-		instance    string
-		wantResume  bool
-		spawned     bool
-		expired     bool
-		parentStop  bool
-		userStop    bool
-		archived    bool
-		noParent    bool
-		independent bool
-		budget      bool
-		idleParent  bool
+		name          string
+		restart       bool
+		disabled      bool
+		changed       string
+		interaction   string
+		queued        bool
+		maintenance   bool
+		permissions   compozyconfig.PermissionMode
+		batched       bool
+		completed     bool
+		canceled      bool
+		cancelRace    bool
+		instance      string
+		wantResume    bool
+		spawned       bool
+		expired       bool
+		parentStop    bool
+		userStop      bool
+		archived      bool
+		noParent      bool
+		independent   bool
+		budget        bool
+		idleParent    bool
+		blockedParent bool
 	}{
 		{name: "Should continue a spawned worker after restart", restart: true, spawned: true, wantResume: true},
+		{
+			name:    "Should retain an interrupted worker until its parent checkout recovers",
+			restart: true, spawned: true, idleParent: true, blockedParent: true, wantResume: true,
+		},
 		{name: "Should reopen an idle shutdown parent before its worker", restart: true, spawned: true, idleParent: true, wantResume: true},
 		{name: "Should leave an idle parent stopped when its worker completed during drain", restart: true, spawned: true, idleParent: true, completed: true},
 		{name: "Should leave an idle parent stopped when its worker exhausted its budget", restart: true, spawned: true, idleParent: true, budget: true},
@@ -529,19 +544,30 @@ func TestResumeInterruptedSession(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
+			if tc.blockedParent {
+				// Only the parent belongs to the blocked checkout.
+				blocked := NewCheckpointResumeFilter(parent.ID)
+				if err := h.manager.ResumeInterruptedSessions(t.Context(), *blocked); err != nil {
+					t.Fatal(err)
+				}
+				meta := readMeta(t, target.MetaPath())
+				if _, pending, err := h.manager.pendingRestartCheckpoint(t.Context(), &meta); err != nil || !pending {
+					t.Fatalf("worker interruption after parent deferral = %t, %v", pending, err)
+				}
+			}
 			starts := len(h.driver.startCalls)
 			var resumed bool
 			switch {
 			case tc.instance != "":
 				h.manager.sessionCatalog = admissions
-				err = h.manager.ResumeInterruptedSessions(t.Context())
+				err = h.manager.ResumeInterruptedSessions(t.Context(), CheckpointResumeFilter{})
 				_, resumed = h.manager.Get(target.ID)
 				if err == nil && !tc.wantResume {
-					err = h.manager.ResumeInterruptedSessions(t.Context())
+					err = h.manager.ResumeInterruptedSessions(t.Context(), CheckpointResumeFilter{})
 					_, resumed = h.manager.Get(target.ID)
 				}
 			case tc.spawned && (tc.wantResume || tc.idleParent):
-				err = h.manager.ResumeInterruptedSessions(t.Context())
+				err = h.manager.ResumeInterruptedSessions(t.Context(), CheckpointResumeFilter{})
 				_, resumed = h.manager.Get(target.ID)
 			default:
 				resumed, err = h.manager.ResumeInterruptedSession(t.Context(), target.ID)
@@ -978,7 +1004,7 @@ func TestResumeMonitorOwner(t *testing.T) {
 				}
 				h.manager = newManagerWithHarness(t, h,
 					WithSessionStopConfig(compozyconfig.SessionStopConfig{CooperativeGrace: time.Millisecond}))
-				if err := h.manager.ResumeInterruptedSessions(t.Context()); err != nil {
+				if err := h.manager.ResumeInterruptedSessions(t.Context(), CheckpointResumeFilter{}); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -2372,33 +2398,28 @@ func TestResumeReplayFallback(t *testing.T) {
 		}
 		stopCallsBeforeResume := h.driver.stopCalls
 
+		var loadRejected atomic.Bool
 		h.driver.startHook = func(opts acp.StartOpts, sequence int) (*fakeProcess, error) {
 			if opts.ResumeSessionID != "" {
+				loadRejected.Store(true)
 				return nil, fmt.Errorf("%w: unsupported", acp.ErrAgentDoesNotSupportSession)
 			}
 			return newFakeProcess(opts.AgentName, opts.Command, opts.Cwd, fmt.Sprintf("acp-new-%d", sequence)), nil
 		}
-		openCalls := 0
 		var fallbackRecorder *markerFailingRecorder
-		h.manager = newManagerWithHarness(t, h, WithStore(func(
-			ctx context.Context,
-			owner store.SessionDBOwner,
-			path string,
-		) (EventRecorder, error) {
-			openCalls++
-			recorder, err := sessiondb.OpenSessionDB(ctx, owner, path)
-			if err != nil {
-				return nil, err
+		h.manager = newManagerWithHarness(t, h)
+		open := h.manager.openStore
+		h.manager.openStore = func(ctx context.Context, owner store.SessionDBOwner, path string) (EventRecorder, error) {
+			recorder, err := open(ctx, owner, path)
+			if err != nil || !loadRejected.Load() {
+				return recorder, err
 			}
-			if openCalls == 2 {
-				fallbackRecorder = &markerFailingRecorder{
-					EventRecorder: recorder,
-					failErr:       errors.New("marker write failed"),
-				}
-				return fallbackRecorder, nil
+			fallbackRecorder = &markerFailingRecorder{
+				EventRecorder: recorder,
+				failErr:       errors.New("marker write failed"),
 			}
-			return recorder, nil
-		}))
+			return fallbackRecorder, nil
+		}
 
 		if _, err := h.manager.Resume(testutil.Context(t), session.ID); err == nil ||
 			!strings.Contains(err.Error(), "marker write failed") {
@@ -3711,6 +3732,28 @@ func TestResumeFailsWhenEventStoreIsEmpty(t *testing.T) {
 // failed resume attempts. The session-manager resume suite owns this boundary.
 func TestSessionEventHistoryAcrossResume(t *testing.T) {
 	t.Parallel()
+	t.Run("Should restore an interrupted clear before opening the resume recorder", func(t *testing.T) {
+		t.Parallel()
+		h := newHarness(t)
+		s := createSession(t, h)
+		checkpointPrompts(t, h, s.ID, "before interrupted clear")
+		if err := h.manager.Stop(t.Context(), s.ID); err != nil {
+			t.Fatal(err)
+		}
+		backupOwnedSessionDBForTest(t, testSessionDBOwner(s.ID, s.WorkspaceID), s.DBPath())
+		h.manager = newManagerWithHarness(t, h)
+		if _, err := h.manager.Resume(t.Context(), s.ID); err != nil {
+			t.Fatal(err)
+		}
+		stopCheckpointHarness(t, h, s.ID)
+		page := checkpointPage(t, h.manager, s.ID, 1)
+		if page.Checkpoints[0].PromptPreview != "before interrupted clear" {
+			t.Fatalf("restored checkpoint = %+v", page.Checkpoints[0])
+		}
+		if _, err := os.Stat(s.DBPath() + ".clear-backup"); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("backup after resume = %v", err)
+		}
+	})
 	t.Run("Should preserve durable event history across resume and stop", func(t *testing.T) {
 		t.Parallel()
 		h := newHarness(t)

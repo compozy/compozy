@@ -158,13 +158,14 @@ func timeNowUTC() time.Time {
 }
 
 func (p *AgentProcess) activeTurnID() string {
-	p.promptMu.RLock()
-	defer p.promptMu.RUnlock()
-	active := p.activePrompt
-	if active == nil {
+	return p.currentPrompt().id()
+}
+
+func (a *activePromptState) id() string {
+	if a == nil {
 		return ""
 	}
-	return active.turnID
+	return a.turnID
 }
 
 // activeTraceContext returns the active prompt's turn ID with the span context of the turn that sent it, read together

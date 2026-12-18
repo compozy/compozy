@@ -106,7 +106,13 @@ export const ClosedReloadRecovered: Story = {
 
 const STILL_FAILING = sessionMCPFixture({
   compozy: sessionMCPFailedFixture.compozy_servers.map(row =>
-    row.name === "pagerduty" ? { ...row, reason: "Connection refused on start" } : row
+    row.name === "pagerduty"
+      ? {
+          ...row,
+          failure_class: "response_too_large",
+          reason: "Tool discovery response exceeds the size limit",
+        }
+      : row
   ),
 });
 

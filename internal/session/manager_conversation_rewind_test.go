@@ -2,7 +2,9 @@ package session
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -290,6 +292,39 @@ func TestConversationRewindLineageRule(t *testing.T) {
 		})
 		if !errors.Is(err, ErrConversationRewindManaged) {
 			t.Fatalf("RewindConversation(spawn kind) error = %v, want ErrConversationRewindManaged", err)
+		}
+	})
+}
+
+func TestConversationRewindRequestIdentity(t *testing.T) {
+	t.Parallel()
+	t.Run("Should preserve the original receipt hash and bind all confirmation options", func(t *testing.T) {
+		t.Parallel()
+		const legacy = `{"session_id":"s","message_id":"m","expected_epoch":0,"expected_generation":12,"expected_max_sequence":148}`
+		want := fmt.Sprintf("%x", sha256.Sum256([]byte(legacy)))
+		base := ConversationRewindOptions{ExpectedGeneration: 12, ExpectedMaxSequence: 148}
+		for _, options := range []ConversationRewindOptions{base, {ExpectedGeneration: 12, ExpectedMaxSequence: 148, RestoreFiles: false, StopIfRunning: false}} {
+			got, err := conversationRewindRequestHash("s", "m", options)
+			if err != nil || got != want {
+				t.Fatalf("legacy hash = %q, %v, want %q", got, err, want)
+			}
+		}
+		seen := map[string]bool{want: true}
+		for _, set := range []func(*ConversationRewindOptions){
+			func(o *ConversationRewindOptions) { o.RestoreFiles = true },
+			func(o *ConversationRewindOptions) { o.StopIfRunning = true },
+			func(o *ConversationRewindOptions) { o.ExpectedRestorePlanDigest = "sha256:abc" },
+			func(o *ConversationRewindOptions) { o.ExpectedRestorePlanDigest = "sha256:def" },
+			func(o *ConversationRewindOptions) { o.ExpectedTurnID = "T" },
+			func(o *ConversationRewindOptions) { o.ExpectedTurnID = "U" },
+		} {
+			opts := base
+			set(&opts)
+			got, err := conversationRewindRequestHash("s", "m", opts)
+			if err != nil || seen[got] {
+				t.Fatalf("hash for %+v = %q, %v", opts, got, err)
+			}
+			seen[got] = true
 		}
 	})
 }

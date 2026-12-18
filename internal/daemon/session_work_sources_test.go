@@ -360,6 +360,29 @@ func TestSessionWorkSourcesMonitors(t *testing.T) {
 		if sources.creatorMonitorCovers("creator", child, session.BadgeNeedsAttention) {
 			t.Fatal("a canceled monitor covered the child's alarm")
 		}
+		next, err := service.Create(t.Context(), monitor.Spec{
+			WorkspaceID: "ws", ProfileID: store.DefaultProfileID, SessionID: "creator",
+			Kind: monitor.KindSession, Description: "wait for the next settlement", Targets: []string{"child"},
+			States:       []string{monitor.TargetStateNextIdle},
+			TargetScopes: []monitor.TargetScope{{SessionID: "child", SettledRevision: 5}},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !sources.creatorMonitorCovers("creator", child, session.BadgeDone) {
+			t.Fatal("next-idle did not cover the upcoming settlement before the revision was assigned")
+		}
+		child.LastSettledRevision = 5
+		if sources.creatorMonitorCovers("creator", child, session.BadgeIdle) {
+			t.Fatal("next-idle covered the previous settlement")
+		}
+		child.LastSettledRevision++
+		if !sources.creatorMonitorCovers("creator", child, session.BadgeDone) {
+			t.Fatal("next-idle did not cover the new settlement")
+		}
+		if _, err := service.Cancel("creator", next.ID); err != nil {
+			t.Fatal(err)
+		}
 		if _, err := service.Create(t.Context(), monitor.Spec{
 			WorkspaceID: "ws", ProfileID: store.DefaultProfileID, SessionID: "creator",
 			Kind: monitor.KindSession, Description: "wait for the child to settle", Targets: []string{"child"},

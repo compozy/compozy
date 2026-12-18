@@ -553,37 +553,30 @@ progress projections do not themselves prove fresh work. An explicit prompt budg
 
 ## Rewinding a conversation
 
-Rewind an idle user session when you want to retry from an earlier prompt without creating another
-CompozyOS session. The selected durable user message and every later active event are removed from the
-active transcript. CompozyOS returns the selected text as `draft_text`, keeps the same session ID, and
-starts a fresh ACP context from the retained prefix.
+Choose the first unwanted user message. Rewind archives that message and all later active events.
+It keeps the session ID and starts a fresh agent context from the earlier conversation.
+You can rewind again to a new message or to an earlier message that remains active.
 
 ```bash
-compozy session rewind sess-1234 \
-  --message-id msg_1234
+compozy session checkpoints sess-1234
+compozy session rewind sess-1234 --message-id msg_1234 --preview
 ```
 
-The CLI reads the current transcript fences immediately before the request. Scripts retrying one
-known request can pass all three `--expected-*` flags together with the original idempotency key.
-HTTP and UDS use `POST /api/workspaces/:workspace_id/sessions/:session_id/rewind` and require those
-same fences.
-An identical `idempotency_key` retry returns the original result. A stale fence, busy session, queued
-input, pending approval, or daemon-managed session returns `409` without cutting the transcript.
-Children created with `--parent` (`provenance`), `recovery` sessions, and continued or forked sessions
-rewind like any user session; only governed `spawn` sessions are refused as daemon-managed.
+The CLI, API and native tools keep files by default. The Web dialog selects **Conversation and files**
+when restoration is available and the preview lists changes. Review the
+[checkpoint and restore procedure](/docs/sessions/checkpoints) before you confirm.
 
-Rewind changes the conversation only. It does not undo file changes, tool effects, network actions,
-or external provider actions. Removed events remain archived for audit, and rewind is the only
-operation that archives events: the agent's own [context compaction](/docs/sessions/compaction) never
-does.
+Ordinary user sessions can rewind their own messages, including sessions with `provenance`,
+`recovery`, `continue` or `fork` lineage. Governed `spawn` sessions, Goals and other managed sessions
+cannot rewind. The session must still be writable. Archived, moved and replaced sessions are ineligible.
+
+Only rewind archives conversation events. [Context compaction](/docs/sessions/compaction) leaves
+them active. Use these commands to read discarded events or the full history.
 
 ```bash
 compozy session events sess-1234 --archive archived
 compozy session history sess-1234 --archive all
 ```
-
-The Web action appears on durable user messages. It requires an empty composer, confirms the same
-side-effect boundary, reloads the daemon-owned transcript, and places `draft_text` in the composer.
 
 ## Continuing and forking a session
 
@@ -754,8 +747,8 @@ cut turn as `through_turn_id`.
 
 A cut turn must have settled: it ended with `done`, an error, or a cancellation. A message whose turn
 is still running returns `session_turn_in_progress`; wait or fork from an earlier message. A message
-that is not a durable user message in the session returns `message_not_found`. Messages remain valid
-fork points after a rewind followed by new turns; only rewind itself refuses those.
+that is not a durable user message in the session returns `message_not_found`. Active user messages
+remain valid fork and rewind targets after an earlier rewind.
 `GET …/derive/preview?message_id=…` reports the cut as `cut.turn_id` and `cut.turn_settled` before you
 fork; `message_count` is what the cut carries and `source_message_count` is the whole source.
 

@@ -74,6 +74,7 @@ func settingsMCPServerRuntimeStatusPayload(
 		return nil
 	}
 	return &contract.SettingsMCPServerRuntimeStatusPayload{
+		FailureClass:    value.FailureClass,
 		Configured:      value.Configured,
 		Initialized:     value.Initialized,
 		State:           strings.TrimSpace(string(value.State)),

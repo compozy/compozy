@@ -1649,3 +1649,59 @@ func waitForTimers(t *testing.T, clock *clockwork.FakeClock, count int) {
 		t.Fatalf("BlockUntilContext() error = %v", err)
 	}
 }
+
+func TestScheduledJobTimezonesAndExpiry(t *testing.T) {
+	t.Parallel()
+	t.Run("Should preserve the daemon default and use the selected zone across DST transitions", func(t *testing.T) {
+		t.Parallel()
+		job := testJob(AutomationScopeGlobal, "local", "")
+		job.Schedule = &ScheduleSpec{Mode: ScheduleModeCron, Expr: "30 2 * * *"}
+		base := time.Date(2026, 3, 8, 0, 0, 0, 0, time.UTC)
+		hash := scheduleHash(job.Schedule)
+		if got := predictNextRun(job, base, time.UTC); !got.Equal(base.Add(150 * time.Minute)) {
+			t.Fatalf("default next run: %s", got)
+		}
+		job.Schedule.Timezone = "America/New_York"
+		if scheduleHash(job.Schedule) == hash {
+			t.Fatal("zone did not invalidate schedule")
+		}
+		if got := predictNextRun(job, base, time.UTC); !got.Equal(time.Date(2026, 3, 9, 6, 30, 0, 0, time.UTC)) {
+			t.Fatalf("spring next run: %s", got)
+		}
+		job.Schedule.Expr = "30 9 * * *"
+		before := time.Date(2026, 10, 31, 13, 30, 0, 0, time.UTC)
+		if next := nextRunAfter(job, before, time.UTC); next == nil || !next.Equal(before.Add(25*time.Hour)) {
+			t.Fatalf("fall next run: %v", next)
+		}
+	})
+	t.Run("Should discard a due claim at expiry and keep it discarded after restart", func(t *testing.T) {
+		t.Parallel()
+		base := time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)
+		clock := clockwork.NewFakeClockAt(base)
+		db := newMemorySchedulerStore()
+		dispatcher := newStubScheduleDispatcher()
+		dispatcher.onDispatch = func(DispatchRequest) { t.Fatal("dispatched expired job") }
+		scheduler := newTestScheduler(t, dispatcher, WithSchedulerClock(clock), WithSchedulerStore(db))
+		job := testJob(AutomationScopeGlobal, "expires", "")
+		job.TargetKind = TargetKindAgentInstance
+		job.ExpiresAt = new(base.Add(30 * time.Minute))
+		if _, err := scheduler.Register(t.Context(), job); err != nil {
+			t.Fatal(err)
+		}
+		clock.Advance(30 * time.Minute)
+		if err := scheduler.executeScheduledJob(t.Context(), job.ID); err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := scheduler.registrationSnapshot(job.ID); ok {
+			t.Fatal("expired registration retained")
+		}
+		restarted := newTestScheduler(t, dispatcher, WithSchedulerClock(clock), WithSchedulerStore(db))
+		state, err := restarted.Register(t.Context(), job)
+		if err != nil || state.Registered || state.NextRun != nil {
+			t.Fatalf("restart: %+v %v", state, err)
+		}
+		if _, err := db.GetSchedulerState(t.Context(), job.ID); !errors.Is(err, ErrSchedulerStateNotFound) {
+			t.Fatalf("state: %v", err)
+		}
+	})
+}

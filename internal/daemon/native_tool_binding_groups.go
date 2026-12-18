@@ -42,12 +42,26 @@ func (n *daemonNativeTools) skillToolBindings(
 	}
 }
 
+func (n *daemonNativeTools) sessionCheckpointBindings(
+	availability *toolspkg.NativeAvailabilityGroup,
+) map[toolspkg.ToolID]nativeToolBinding {
+	return map[toolspkg.ToolID]nativeToolBinding{
+		toolspkg.ToolIDSessionCheckpoints:        {call: n.sessionCheckpoints, availability: availability},
+		toolspkg.ToolIDSessionCheckpointsRecover: {call: n.sessionCheckpointsRecover, availability: availability},
+		toolspkg.ToolIDSessionRewindPreview:      {call: n.sessionRewindPreview, availability: availability},
+		toolspkg.ToolIDSessionRewind: {
+			call:         n.sessionRewind,
+			availability: availability,
+		},
+	}
+}
+
 func (n *daemonNativeTools) sessionToolBindings(
 	availability *toolspkg.NativeAvailabilityGroup,
 	catalogAvailability *toolspkg.NativeAvailabilityGroup,
 	runtimeAvailability *toolspkg.NativeAvailabilityGroup,
 ) map[toolspkg.ToolID]nativeToolBinding {
-	return map[toolspkg.ToolID]nativeToolBinding{
+	bindings := map[toolspkg.ToolID]nativeToolBinding{
 		toolspkg.ToolIDSessionList: {
 			call:         n.sessionList,
 			availability: catalogAvailability,
@@ -81,10 +95,6 @@ func (n *daemonNativeTools) sessionToolBindings(
 		},
 		toolspkg.ToolIDSessionPrompt: {
 			call:         n.sessionPrompt,
-			availability: availability,
-		},
-		toolspkg.ToolIDSessionRewind: {
-			call:         n.sessionRewind,
 			availability: availability,
 		},
 		toolspkg.ToolIDSessionContinue: {
@@ -123,6 +133,8 @@ func (n *daemonNativeTools) sessionToolBindings(
 			availability: availability,
 		},
 	}
+	addNativeToolBindings(bindings, n.sessionCheckpointBindings(availability))
+	return bindings
 }
 
 func (n *daemonNativeTools) sessionComputerMoveToolBindings(

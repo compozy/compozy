@@ -6,7 +6,7 @@ import {
   defaultApiErrorMessage,
   type ComputerId,
 } from "@/lib/api-client";
-import { USER_SCOPE_SELECTOR } from "@/systems/workspace";
+import { USER_SCOPE_SELECTOR } from "@/systems/workspace/lib/destination";
 
 import type {
   SessionLabelCatalogEditRequest,

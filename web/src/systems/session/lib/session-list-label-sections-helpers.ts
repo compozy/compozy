@@ -129,7 +129,8 @@ export function evaluateSingleProfileHeadState(input: SingleProfileHeadEvaluatio
     : needsBucketHead &&
       (bucketHeadDecision === "denied" ||
         (bucketHead.isError &&
-          (bucketHeadDecision !== "ok" || isLabeledCatalogDeniedError(bucketHead.error))));
+          (bucketHeadDecision === "validate_candidate" ||
+            isLabeledCatalogDeniedError(bucketHead.error))));
 
   const headCandidateRejected =
     (headInvalidBuckets || headInvalidMissingTotal) &&

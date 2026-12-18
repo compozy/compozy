@@ -94,7 +94,7 @@ func readSessionFacetCounts(
 		}
 		return where, params, err
 	}
-	source, sourceArgs, err := sessionCatalogBoardSource(q.RepositoryKeys, q.DefaultBranches)
+	source, sourceArgs, err := catalogBoardPageSource(q)
 	if err != nil {
 		return err
 	}
@@ -102,8 +102,8 @@ func readSessionFacetCounts(
 	if err != nil {
 		return err
 	}
-	selection := "SELECT 'badge' AS kind,workspace_id,profile_id,board_badge," +
-		sessionCatalogBoardColumnExpression + ",COUNT(1) FROM " + source
+	selection := "SELECT 'badge' AS kind,workspace_id,profile_id," + catalogInstanceBadgeSQL(q, "board_badge") + "," +
+		catalogPageColumn(q) + ",COUNT(1) FROM " + source
 	statement.WriteString(store.AppendWhere(selection, where) + " GROUP BY workspace_id,profile_id,4,5")
 	args = append(args, sourceArgs...)
 	args = append(args, params...)

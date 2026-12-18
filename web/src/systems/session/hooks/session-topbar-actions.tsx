@@ -58,6 +58,11 @@ export interface UseSessionTopbarSlotInput {
   /** The Review panel (Changes); its toggle is absent for a session without a file root. */
   reviewOpen: boolean;
   onReviewToggle: () => void;
+  /** The Always-On Companion panel (`_uiux.md` S3): shown only on always-on main sessions. */
+  companionOpen?: boolean;
+  companionAttention?: boolean;
+  companionCount?: number;
+  onCompanionToggle?: () => void;
   /** The side chats toggle (`_uiux.md` S3): absent where the session can't hold side chats. */
   sideChatsControl?: React.ReactNode;
   /** The extension panel toggles (ADR-011 decision 6): after Side chats, one per active panel. */
@@ -175,6 +180,17 @@ export function alwaysOnMainActions(
   return (
     <>
       <Pill size="sm">Always-on</Pill>
+      {input.onCompanionToggle ? (
+        <SessionPanelToggle
+          attention={input.companionAttention ?? instance.needs_attention}
+          count={input.companionCount}
+          icon="bot"
+          name="Companion"
+          onToggle={input.onCompanionToggle}
+          open={Boolean(input.companionOpen)}
+          testId="session-companion-toggle"
+        />
+      ) : null}
       <AlwaysOnAgentMenu instance={instance} computerId={computerId} />
       <SessionMarkSeenAction session={input.session} />
       {input.reviewOpen ? (
