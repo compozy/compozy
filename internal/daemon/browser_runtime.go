@@ -11,12 +11,26 @@ import (
 
 	"github.com/compozy/compozy/internal/browser"
 	"github.com/compozy/compozy/internal/browser/importer"
+	"github.com/compozy/compozy/internal/hooks"
 	"github.com/compozy/compozy/internal/remotehost"
 	"github.com/compozy/compozy/internal/store/globaldb"
 )
 
 func (s *bootState) configureRuntime(cfg *browser.ServiceConfig) {
 	r := &cfg.Runtime
+	// The browser starts before the daemon installs the hook dispatcher.
+	r.Policy = func(profile, workspace string) (int64, browser.NavigationHook) {
+		if s.hookDispatcher == nil {
+			return 0, browser.NavigationHook{Required: true}
+		}
+		policy := s.hookDispatcher.BrowserPolicy(profile, workspace)
+		// HookChainDeadline adds the one-second allowance to the combined hook duration.
+		return policy.PolicyVersion, browser.NavigationHook{
+			Name:     string(hooks.HookBrowserPreNavigate),
+			Required: policy.HasRequiredPreNavigateHook,
+			Timeout:  max(0, time.Duration(policy.ChainTimeoutMS)*time.Millisecond-time.Second),
+		}
+	}
 	r.Default = browser.RuntimeKind(s.cfg.Browser.DefaultRuntime)
 	r.Remote = func(ctx context.Context) bool { _, ok := remotehost.PrincipalFromContext(ctx); return ok }
 	if r.Importer == nil {

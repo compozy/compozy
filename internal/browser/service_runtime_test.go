@@ -46,6 +46,7 @@ func (d *runtimeTestDesktop) Open(_ context.Context, _ DesktopTab) (PageDriver, 
 	return p, nil
 }
 func (d *runtimeTestDesktop) Purge(context.Context, []PartitionPurge) error { return nil }
+func (d *runtimeTestDesktop) RefreshPolicy(context.Context) error           { return nil }
 func (d *runtimeTestDesktop) Close() error                                  { return nil }
 func (d *runtimeTestDesktop) Serve(_ context.Context, c DesktopConnection, _ io.ReadWriteCloser) error {
 	d.relay = c

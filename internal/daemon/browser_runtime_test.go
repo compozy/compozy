@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -101,7 +102,16 @@ func TestBrowserDesktopTransport(t *testing.T) {
 			}
 			workers.Wait()
 		}()
+		var revision atomic.Int64
+		revision.Store(1)
 		cfg := browser.DesktopConnection{
+			Policy: func(profile, workspace string) (int64, browser.NavigationHook) {
+				version := revision.Load()
+				if profile == "alpha" && workspace == "team" {
+					return version, browser.NavigationHook{Required: version == 1, Timeout: 7 * time.Second}
+				}
+				return version, browser.NavigationHook{}
+			},
 			ClientID: "desktop", ProfileID: "alpha", ProductWCID: 17,
 			Pending: func(context.Context) ([]browser.PartitionPurge, error) {
 				return []browser.PartitionPurge{
@@ -125,20 +135,24 @@ func TestBrowserDesktopTransport(t *testing.T) {
 			}
 			return e
 		}
-		next("nav_guard_policy")
+		initial := next("nav_guard_policy")
 		if p := next("pending_partition_purges"); len(p.Purges) != 1 || p.Purges[0].ID != "p1" {
 			t.Fatal("The relay sent a foreign purge.")
 		}
 		if !desktop.Connected("alpha", "desktop") || desktop.Connected("beta", "desktop") {
 			t.Fatal("The relay used the wrong profile.")
 		}
-		tab := browser.DesktopTab{ID: "test", ProfileID: "alpha", Partition: "persist:test", Notify: func(context.Context, string, bool, uint64, string) error { return nil }}
+		tab := browser.DesktopTab{ID: "test", ProfileID: "alpha", WorkspaceID: "team", Partition: "persist:test", Notify: func(context.Context, string, bool, uint64, string) error { return nil }}
 		type opened struct {
 			driver browser.PageDriver
 			err    error
 		}
 		result := make(chan opened, 1)
 		workers.Go(func() { driver, err := desktop.Open(ctx, tab); result <- opened{driver, err} })
+		strict := next("nav_guard_policy")
+		if strict.Required == nil || !*strict.Required || strict.TimeoutMS != 8000 || strict.PolicyVersion <= initial.PolicyVersion {
+			t.Fatal("The relay did not apply the workspace policy before attachment.")
+		}
 		open := next("open_tab")
 		if open.TabID != tab.ID || open.ProductWCID != 17 || open.DriverGen == 0 {
 			t.Fatal("The relay lost the product binding.")
@@ -160,6 +174,16 @@ func TestBrowserDesktopTransport(t *testing.T) {
 		page := <-result
 		if page.err != nil || page.driver.Runtime() != browser.RuntimeDesktop {
 			t.Fatalf("Attach error = %v", page.err)
+		}
+		revision.Store(2)
+		updated := make(chan error, 1)
+		workers.Go(func() { updated <- desktop.RefreshPolicy(ctx) })
+		relaxed := next("nav_guard_policy")
+		if err := <-updated; err != nil {
+			t.Fatal(err)
+		}
+		if relaxed.Required == nil || *relaxed.Required || relaxed.PolicyVersion <= strict.PolicyVersion {
+			t.Fatal("The relay did not publish the new policy.")
 		}
 		if err := output.Encode(grant); err != nil {
 			t.Fatal(err)
