@@ -8,6 +8,7 @@ import (
 )
 
 const (
+	browserProfilesKey      = "profiles"
 	browserProfileCreateOp  = "profile-create"
 	browserProfileClearOp   = "profile-clear"
 	browserImportSourcesOp  = "import-sources"
@@ -49,7 +50,7 @@ var browserCommands = []browserCommandSpec{
 		"",
 	},
 	{
-		"profiles", cliListVerb, "List browser profiles.", http.MethodGet,
+		browserProfilesKey, cliListVerb, "List browser profiles.", http.MethodGet,
 		"/api/workspaces/:workspace_id/browser-profiles", "",
 	},
 	{
@@ -309,16 +310,16 @@ func newBrowserCommand(deps commandDeps) *cobra.Command {
 	artifact := &cobra.Command{Use: browserArtifactOp, Short: "Retrieve saved browser artifacts"}
 	root.AddCommand(engine, artifact, newBrowserSetupCommand(deps))
 	groups := map[string]*cobra.Command{}
-	for _, name := range []string{"profiles", "journal", "login", "vault-policy"} {
+	for _, name := range []string{browserProfilesKey, "journal", "login", "vault-policy"} {
 		groups[name] = &cobra.Command{Use: name, Short: "Manage browser " + name}
 		root.AddCommand(groups[name])
 	}
 	for _, spec := range browserCommands {
 		cmd := newBrowserOperation(deps, spec)
 		switch spec.op {
-		case "profiles", browserProfileCreateOp, browserProfileClearOp, "profile-delete",
+		case browserProfilesKey, browserProfileCreateOp, browserProfileClearOp, "profile-delete",
 			browserProfileImportOp, browserImportSourcesOp:
-			groups["profiles"].AddCommand(cmd)
+			groups[browserProfilesKey].AddCommand(cmd)
 		case "request-login", "login-get", "login-ack", browserLoginResolveOp:
 			groups["login"].AddCommand(cmd)
 		case "vault-policies", browserVaultPutOp, browserVaultDeleteOp:
