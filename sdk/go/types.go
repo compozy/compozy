@@ -340,6 +340,8 @@ type ClarifyQuestion struct {
 	ChoicesOnly        bool          `json:"choices_only,omitzero"`
 	Recommended        *int          `json:"recommended,omitzero"`
 	Questions          []ClarifyItem `json:"questions,omitempty"`
+	// Multiple marks the question as answered with a set of choices.
+	Multiple bool `json:"multiple,omitempty"`
 }
 
 // ClarifyItem is one field in an extension questionnaire.

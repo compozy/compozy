@@ -3568,6 +3568,266 @@ func TestInteractionResolutionCouplesQueueAndIsIdempotent(t *testing.T) {
 		t.Parallel()
 		assertInteractionResolutionQueuesOnce(t, store.PendingInteractionKindClarify, false)
 	})
+	t.Run("Should persist the winning answer set with the resolution", func(t *testing.T) {
+		t.Parallel()
+		assertPendingInteractionPersistsWinningAnswer(t)
+	})
+	t.Run("Should redact a secret in the winning answer before it reaches the payload", func(t *testing.T) {
+		t.Parallel()
+		assertPendingInteractionRedactsTheWinningAnswer(t)
+	})
+	t.Run("Should commit a long winning answer inside the payload limit", func(t *testing.T) {
+		t.Parallel()
+		assertPendingInteractionCommitsALongWinningAnswer(t)
+	})
+	t.Run("Should commit the answer of a question that fills the payload limit", func(t *testing.T) {
+		t.Parallel()
+		assertPendingInteractionCommitsAnAnswerOfANearLimitQuestion(t)
+	})
+	t.Run("Should accept a question with eight escapable choice labels", func(t *testing.T) {
+		t.Parallel()
+		assertPendingInteractionAcceptsEscapableChoiceLabels(t)
+	})
+}
+
+// assertPendingInteractionCommitsAnAnswerOfANearLimitQuestion proves a question
+// whose payload already fills the durable limit keeps its answer. The payload
+// write rejects an encoded payload above the limit, so a question accepted
+// without room for its answer loses the operator's answer at commit time.
+func assertPendingInteractionCommitsAnAnswerOfANearLimitQuestion(t *testing.T) {
+	t.Helper()
+	ctx := testutil.Context(t)
+	globalDB := openTestGlobalDB(t)
+	sessionID := registerAttentionSession(t, globalDB, store.SessionAttention{})
+	now := time.Date(2026, 8, 15, 18, 9, 0, 0, time.UTC)
+	choices := make([]string, 0, 8)
+	for range 8 {
+		choices = append(choices, strings.Repeat("c", 505))
+	}
+	if _, err := globalDB.CreatePendingInteraction(ctx, store.PendingInteractionCreate{
+		InteractionID: "int-near-limit", SessionID: sessionID,
+		Kind: store.PendingInteractionKindClarify, ProviderRequestID: "request-near-limit",
+		Title: "Which checks?", CreatedAt: now,
+		Payload: store.PendingInteractionPayload{
+			Choices:  choices,
+			Multiple: true,
+		},
+	}); err != nil {
+		t.Fatalf("CreatePendingInteraction() error = %v", err)
+	}
+	commit, err := globalDB.TransitionPendingInteraction(ctx, store.PendingInteractionTransition{
+		InteractionID: "int-near-limit", Status: store.PendingInteractionStatusResolved,
+		Resolution: "c", ResolvedBy: "operator:test", At: now.Add(time.Second),
+		AnswerIndices: []int{0, 1, 2, 3, 4, 5, 6, 7}, AnswerText: strings.Repeat("a", 5000),
+	})
+	if err != nil {
+		t.Fatalf("TransitionPendingInteraction(resolved) error = %v, want the answer committed", err)
+	}
+	if commit.Interaction == nil || commit.Interaction.Status != store.PendingInteractionStatusResolved {
+		t.Fatalf("commit = %#v, want the resolved interaction", commit)
+	}
+	listed, err := globalDB.ListPendingInteractions(
+		ctx,
+		sessionID,
+		[]string{store.PendingInteractionStatusResolved},
+	)
+	if err != nil {
+		t.Fatalf("ListPendingInteractions() error = %v", err)
+	}
+	if len(listed) != 1 {
+		t.Fatalf("listed interactions = %d, want 1", len(listed))
+	}
+	if len(listed[0].Payload.AnswerIndices) != 8 {
+		t.Fatalf("stored answer indices = %#v, want the winning set", listed[0].Payload.AnswerIndices)
+	}
+	if listed[0].Payload.AnswerText == "" {
+		t.Fatal("stored answer companion is empty, want the accepted text")
+	}
+}
+
+// assertPendingInteractionAcceptsEscapableChoiceLabels proves a question with
+// eight escapable choice labels reaches the operator. The durable budget is an
+// encoded budget, so a label whose characters expand when the encoder escapes
+// them must not push the question past the limit.
+func assertPendingInteractionAcceptsEscapableChoiceLabels(t *testing.T) {
+	t.Helper()
+	ctx := testutil.Context(t)
+	globalDB := openTestGlobalDB(t)
+	sessionID := registerAttentionSession(t, globalDB, store.SessionAttention{})
+	now := time.Date(2026, 8, 15, 18, 9, 0, 0, time.UTC)
+	choices := make([]string, 0, 8)
+	for range 8 {
+		choices = append(choices, strings.Repeat("<", store.PendingInteractionChoiceMaxBytes))
+	}
+	if _, err := globalDB.CreatePendingInteraction(ctx, store.PendingInteractionCreate{
+		InteractionID: "int-escaped", SessionID: sessionID,
+		Kind: store.PendingInteractionKindClarify, ProviderRequestID: "request-escaped",
+		Title: "Which checks?", CreatedAt: now,
+		Payload: store.PendingInteractionPayload{
+			Choices:  choices,
+			Multiple: true,
+		},
+	}); err != nil {
+		t.Fatalf("CreatePendingInteraction() error = %v, want the question accepted", err)
+	}
+	listed, err := globalDB.ListPendingInteractions(ctx, sessionID, nil)
+	if err != nil {
+		t.Fatalf("ListPendingInteractions() error = %v", err)
+	}
+	if len(listed) != 1 {
+		t.Fatalf("listed interactions = %d, want 1", len(listed))
+	}
+	if len(listed[0].Payload.Choices) != len(choices) {
+		t.Fatalf(
+			"stored choices = %d, want the %d the operator sees",
+			len(listed[0].Payload.Choices),
+			len(choices),
+		)
+	}
+}
+
+// assertPendingInteractionRedactsTheWinningAnswer proves a credential typed
+// into a clarification answer never lands in the database in plain text. The
+// create path redacts its content before persistence, so the resolve path has
+// to meet the same contract.
+func assertPendingInteractionRedactsTheWinningAnswer(t *testing.T) {
+	t.Helper()
+	ctx := testutil.Context(t)
+	globalDB := openTestGlobalDB(t)
+	sessionID := registerAttentionSession(t, globalDB, store.SessionAttention{})
+	now := time.Date(2026, 8, 15, 18, 9, 0, 0, time.UTC)
+	if _, err := globalDB.CreatePendingInteraction(ctx, store.PendingInteractionCreate{
+		InteractionID: "int-secret", SessionID: sessionID,
+		Kind: store.PendingInteractionKindClarify, ProviderRequestID: "request-secret",
+		Title: "Which checks?", CreatedAt: now,
+		Payload: store.PendingInteractionPayload{
+			Choices:  []string{"Lint", "Unit"},
+			Multiple: true,
+		},
+	}); err != nil {
+		t.Fatalf("CreatePendingInteraction() error = %v", err)
+	}
+	if _, err := globalDB.TransitionPendingInteraction(ctx, store.PendingInteractionTransition{
+		InteractionID: "int-secret", Status: store.PendingInteractionStatusResolved,
+		Resolution: "Lint", ResolvedBy: "operator:test", At: now.Add(time.Second),
+		AnswerIndices: []int{0}, AnswerText: "token=super-secret-value",
+	}); err != nil {
+		t.Fatalf("TransitionPendingInteraction(resolved) error = %v", err)
+	}
+	var payloadJSON string
+	if err := globalDB.db.QueryRowContext(
+		ctx,
+		`SELECT payload_json FROM session_pending_interactions WHERE interaction_id = ?`,
+		"int-secret",
+	).Scan(&payloadJSON); err != nil {
+		t.Fatalf("read payload_json error = %v", err)
+	}
+	if strings.Contains(payloadJSON, "super-secret-value") {
+		t.Fatalf("stored payload = %q, want the secret redacted", payloadJSON)
+	}
+}
+
+// assertPendingInteractionCommitsALongWinningAnswer proves a long free-text
+// answer still commits. The payload write rejects an encoded payload above its
+// limit, so the answer has to be bounded before the write instead of failing
+// the commit and leaving the operator's answer undelivered.
+func assertPendingInteractionCommitsALongWinningAnswer(t *testing.T) {
+	t.Helper()
+	ctx := testutil.Context(t)
+	globalDB := openTestGlobalDB(t)
+	sessionID := registerAttentionSession(t, globalDB, store.SessionAttention{})
+	now := time.Date(2026, 8, 15, 18, 9, 0, 0, time.UTC)
+	if _, err := globalDB.CreatePendingInteraction(ctx, store.PendingInteractionCreate{
+		InteractionID: "int-long", SessionID: sessionID,
+		Kind: store.PendingInteractionKindClarify, ProviderRequestID: "request-long",
+		Title: "Which checks?", CreatedAt: now,
+		Payload: store.PendingInteractionPayload{
+			Choices:  []string{"Lint", "Unit"},
+			Multiple: true,
+		},
+	}); err != nil {
+		t.Fatalf("CreatePendingInteraction() error = %v", err)
+	}
+	long := strings.Repeat("a", 5000)
+	commit, err := globalDB.TransitionPendingInteraction(ctx, store.PendingInteractionTransition{
+		InteractionID: "int-long", Status: store.PendingInteractionStatusResolved,
+		Resolution: "Lint", ResolvedBy: "operator:test", At: now.Add(time.Second),
+		AnswerIndices: []int{0}, AnswerText: long,
+	})
+	if err != nil {
+		t.Fatalf("TransitionPendingInteraction(resolved) error = %v, want the long answer committed", err)
+	}
+	if commit.Interaction == nil || commit.Interaction.Status != store.PendingInteractionStatusResolved {
+		t.Fatalf("commit = %#v, want the resolved interaction", commit)
+	}
+	listed, err := globalDB.ListPendingInteractions(
+		ctx,
+		sessionID,
+		[]string{store.PendingInteractionStatusResolved},
+	)
+	if err != nil {
+		t.Fatalf("ListPendingInteractions() error = %v", err)
+	}
+	if len(listed) != 1 {
+		t.Fatalf("listed interactions = %d, want 1", len(listed))
+	}
+	if listed[0].Payload.AnswerText == "" {
+		t.Fatal("stored answer companion is empty, want the accepted text")
+	}
+}
+
+// assertPendingInteractionPersistsWinningAnswer proves the winning answer's
+// structured set survives the durable payload. The resolution stays display
+// text; the indices and the companion note are what a competing answer reads
+// back, so they must round-trip through the stored payload.
+func assertPendingInteractionPersistsWinningAnswer(t *testing.T) {
+	t.Helper()
+	ctx := testutil.Context(t)
+	globalDB := openTestGlobalDB(t)
+	sessionID := registerAttentionSession(t, globalDB, store.SessionAttention{})
+	now := time.Date(2026, 8, 15, 18, 9, 0, 0, time.UTC)
+	if _, err := globalDB.CreatePendingInteraction(ctx, store.PendingInteractionCreate{
+		InteractionID: "int-winner", SessionID: sessionID,
+		Kind: store.PendingInteractionKindClarify, ProviderRequestID: "request-winner",
+		Title: "Which checks?", CreatedAt: now,
+		Payload: store.PendingInteractionPayload{
+			Choices:  []string{"Lint", "Unit", "E2E"},
+			Multiple: true,
+		},
+	}); err != nil {
+		t.Fatalf("CreatePendingInteraction() error = %v", err)
+	}
+	if _, err := globalDB.TransitionPendingInteraction(ctx, store.PendingInteractionTransition{
+		InteractionID: "int-winner", Status: store.PendingInteractionStatusResolved,
+		Resolution: "E2E, Lint", ResolvedBy: "operator:test", At: now.Add(time.Second),
+		AnswerIndices: []int{2, 0}, AnswerText: "and the docs",
+	}); err != nil {
+		t.Fatalf("TransitionPendingInteraction(resolved) error = %v", err)
+	}
+	listed, err := globalDB.ListPendingInteractions(
+		ctx,
+		sessionID,
+		[]string{store.PendingInteractionStatusResolved},
+	)
+	if err != nil {
+		t.Fatalf("ListPendingInteractions() error = %v", err)
+	}
+	if len(listed) != 1 {
+		t.Fatalf("listed interactions = %d, want 1", len(listed))
+	}
+	payload := listed[0].Payload
+	if !slices.Equal(payload.AnswerIndices, []int{2, 0}) {
+		t.Fatalf("stored answer indices = %#v, want the winning set", payload.AnswerIndices)
+	}
+	if payload.AnswerText != "and the docs" {
+		t.Fatalf("stored answer text = %q, want the companion note", payload.AnswerText)
+	}
+	if !payload.Multiple {
+		t.Fatalf("stored payload = %#v, want the multiple flag preserved", payload)
+	}
+	if !slices.Equal(payload.Choices, []string{"Lint", "Unit", "E2E"}) {
+		t.Fatalf("stored choices = %#v, want the question's choices preserved", payload.Choices)
+	}
 }
 
 func assertInteractionResolutionQueuesOnce(t *testing.T, kind string, orphaned bool) {

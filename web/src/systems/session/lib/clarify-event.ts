@@ -9,11 +9,13 @@ const clarifyStatusSchema = z.enum(["pending", "resolved", "timed_out", "cancele
 
 const clarifyItemAnswerSchema = z.object({
   choice: z.number().nullable().optional(),
+  choice_indices: z.array(z.number()).optional(),
   text: z.string().optional(),
 });
 
 const clarifyAnswerSchema = z.object({
   choice: z.number().nullable().optional(),
+  choice_indices: z.array(z.number()).optional(),
   text: z.string().optional(),
   fallback: z.boolean().optional(),
   answers: z.array(clarifyItemAnswerSchema).nullable().optional(),
@@ -23,6 +25,8 @@ const clarifyItemSchema = z.object({
   question: z.string(),
   description: z.string().optional(),
   choices: z.array(z.string()).nullable().optional(),
+  multiple: z.boolean().optional(),
+  truncated_choices: z.number().optional(),
 });
 
 const clarifyRequestSchema = z.object({
@@ -51,6 +55,8 @@ export type ClarifyStatus = z.infer<typeof clarifyStatusSchema>;
 /** One answer of a questionnaire, in question order: a zero-based choice or written text. */
 interface ClarifyEventItemAnswer {
   choice: number | null;
+  /** The marked choices of a multiple field, in the order the operator marked them. */
+  choice_indices: number[];
   text: string;
 }
 
@@ -65,6 +71,10 @@ interface ClarifyEventItem {
   question: string;
   description?: string;
   choices?: string[];
+  /** The field is answered with a set of marked choices. */
+  multiple?: boolean;
+  /** The provider choices dropped before rendering. */
+  truncated_choices?: number;
 }
 
 export interface ClarifyEventRequest {
@@ -113,10 +123,12 @@ function normalizeAnswer(
   }
   return {
     choice: answer.choice ?? null,
+    choice_indices: answer.choice_indices ?? [],
     text: answer.text ?? "",
     fallback: answer.fallback ?? false,
     answers: (answer.answers ?? []).map(item => ({
       choice: item.choice ?? null,
+      choice_indices: item.choice_indices ?? [],
       text: item.text ?? "",
     })),
   };
@@ -153,6 +165,8 @@ export function parseClarifyEvent(data: AgentEventPayload): ClarifyEventView | n
                 question: item.question,
                 ...(item.description ? { description: item.description } : {}),
                 ...(item.choices?.length ? { choices: item.choices } : {}),
+                ...(item.multiple ? { multiple: true } : {}),
+                ...(item.truncated_choices ? { truncated_choices: item.truncated_choices } : {}),
               })),
             }
           : {}),
@@ -197,6 +211,18 @@ export function clarifyAnswerLabel(view: ClarifyEventView): string | null {
       return label;
     }
   }
+  if (answer.choice_indices && answer.choice_indices.length > 0) {
+    const labels = [...answer.choice_indices]
+      .sort((a, b) => a - b)
+      .map(index => view.request.choices?.[index])
+      .filter((label): label is string => label !== undefined);
+    if (labels.length > 0) {
+      // The companion note rides with the marked set, so the receipt shows the
+      // whole answer the operator gave.
+      const companion = answer.text.trim();
+      return companion === "" ? labels.join(", ") : `${labels.join(", ")} ${companion}`;
+    }
+  }
   const text = answer.text.trim();
   return text === "" ? null : text;
 }
@@ -211,12 +237,22 @@ export interface ClarifyAnsweredItem {
 
 function itemAnswerLabel(
   choices: readonly string[] | undefined,
-  answer: { choice: number | null; text: string } | undefined
+  answer: { choice: number | null; choice_indices: number[]; text: string } | undefined
 ): string | null {
   if (!answer) return null;
   if (answer.choice !== null) {
     const label = choices?.[answer.choice];
     if (label !== undefined) return label;
+  }
+  if (answer.choice_indices.length > 0) {
+    const labels = [...answer.choice_indices]
+      .sort((a, b) => a - b)
+      .map(index => choices?.[index])
+      .filter((label): label is string => label !== undefined);
+    if (labels.length > 0) {
+      const companion = answer.text.trim();
+      return companion === "" ? labels.join(", ") : `${labels.join(", ")} ${companion}`;
+    }
   }
   const text = answer.text.trim();
   return text === "" ? null : text;

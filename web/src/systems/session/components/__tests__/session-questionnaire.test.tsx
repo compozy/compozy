@@ -36,13 +36,20 @@ import { SessionTranscriptThreadProvider } from "@/systems/session/lib/session-t
 import {
   exportGuidePending,
   exportNotePending,
+  multiplePending,
+  multipleWithTextPending,
   questionnairePendingFixture,
   releasePathPending,
+  truncatedPending,
+  truncatedSinglePending,
 } from "@/systems/session/mocks/session-questionnaire-fixtures";
 import { sessionQuestionnaireStore } from "@/systems/session/stores/session-questionnaire-store";
 import type { ClarificationPending } from "@/systems/session/types";
 import { SessionDecisionDock } from "@/systems/session/components/session-decision-dock";
-import { SessionQuestionnairePanel } from "@/systems/session/components/session-questionnaire";
+import {
+  SessionQuestionnaireDock,
+  SessionQuestionnairePanel,
+} from "@/systems/session/components/session-questionnaire";
 
 const WORKSPACE_ID = "ws_alpha";
 const SESSION_ID = "sess-questionnaire";
@@ -144,6 +151,148 @@ describe("SessionQuestionnaire", () => {
     await waitFor(() => {
       expect(screen.queryByTestId("clarification-dock")).not.toBeInTheDocument();
     });
+  });
+
+  // A multiple question marks a set of choices instead of one. Marking is local
+  // until the explicit send, and the marked set travels as `choice_indices`.
+  it("Should mark and unmark a multiple choice without sending anything", async () => {
+    const user = userEvent.setup();
+    renderQuestionnaire([multiplePending]);
+
+    await screen.findAllByTestId("clarification-dock-choice");
+    await user.click(choice(2));
+    expect(choice(2)).toHaveAttribute("aria-pressed", "true");
+    await user.click(choice(2));
+    expect(choice(2)).toHaveAttribute("aria-pressed", "false");
+    expect(answerSessionClarification).not.toHaveBeenCalled();
+  });
+
+  it("Should send the marked set in the order it was marked", async () => {
+    const user = userEvent.setup();
+    renderQuestionnaire([multiplePending]);
+
+    await screen.findAllByTestId("clarification-dock-choice");
+    await user.click(choice(2));
+    await user.click(choice(0));
+    await user.click(screen.getByRole("button", { name: /Send answer/ }));
+
+    await waitFor(() => {
+      expect(answerSessionClarification).toHaveBeenCalledWith(
+        ...answered({ choice_indices: [2, 0] }, "clarify-multiple")
+      );
+    });
+  });
+
+  it("Should toggle a multiple choice on a digit key without sending anything", async () => {
+    renderQuestionnaire([multiplePending]);
+
+    await screen.findAllByTestId("clarification-dock-choice");
+    fireEvent.keyDown(document.body, { key: "2" });
+    expect(choice(1)).toHaveAttribute("aria-pressed", "true");
+    expect(answerSessionClarification).not.toHaveBeenCalled();
+  });
+
+  it("Should send the marked set together with the operator's own note", async () => {
+    const user = userEvent.setup();
+    renderQuestionnaire([multipleWithTextPending]);
+
+    await screen.findAllByTestId("clarification-dock-choice");
+    await user.click(choice(1));
+    await user.type(screen.getByTestId("clarification-dock-text-input"), "and the docs");
+    await user.click(screen.getByRole("button", { name: /Send answer/ }));
+
+    await waitFor(() => {
+      expect(answerSessionClarification).toHaveBeenCalledWith(
+        ...answered({ choice_indices: [1], text: "and the docs" }, "clarify-multiple-text")
+      );
+    });
+  });
+
+  // A multiple question's note is a companion beside the marks, so the textarea
+  // stays on screen after the operator types. Collapsing it into the
+  // use-my-answer button would leave a dead end, because the button cannot
+  // bring the textarea back for a multiple question.
+  it("Should keep the note's textarea on screen for a multiple question", async () => {
+    const user = userEvent.setup();
+    renderQuestionnaire([multipleWithTextPending]);
+
+    await screen.findAllByTestId("clarification-dock-choice");
+    const textarea = screen.getByTestId("clarification-dock-text-input");
+    await user.type(textarea, "and the docs");
+
+    expect(screen.getByTestId("clarification-dock-text-input")).toBeInTheDocument();
+    expect(screen.queryByTestId("clarification-dock-use-text")).not.toBeInTheDocument();
+    expect(screen.getByTestId("clarification-dock-text-input")).toHaveValue("and the docs");
+  });
+
+  it("Should not offer free text on a choices-only multiple question", async () => {
+    renderQuestionnaire([multiplePending]);
+
+    await screen.findAllByTestId("clarification-dock-choice");
+    expect(screen.queryByTestId("clarification-dock-text-input")).not.toBeInTheDocument();
+  });
+
+  // The provider asked for more choices than the cap allows, so the excess is
+  // explained instead of silently dropped.
+  it("Should warn when the provider offered more choices than the cap", async () => {
+    renderQuestionnaire([truncatedPending]);
+
+    await screen.findByTestId("clarification-dock-truncated");
+    expect(screen.getByTestId("clarification-dock-truncated")).toHaveTextContent(
+      "3 more options weren’t shown."
+    );
+  });
+
+  // A single dropped option reads wrong in the plural: the notice has to agree
+  // with the count it reports.
+  it("Should warn in the singular when one option was omitted", async () => {
+    renderQuestionnaire([truncatedSinglePending]);
+
+    await screen.findByTestId("clarification-dock-truncated");
+    expect(screen.getByTestId("clarification-dock-truncated")).toHaveTextContent(
+      "1 more option wasn’t shown."
+    );
+  });
+
+  // Invariant: the attention panel can dock several sessions at once, so a
+  // truncation notice needs an instance-specific id: a shared one would point a
+  // question at another question's option count.
+  it("Should give each questionnaire its own truncation notice id", async () => {
+    // The attention panel docks several sessions at once, so two notices are on
+    // screen at the same time.
+    render(
+      <QueryClientProvider
+        client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+      >
+        <SessionQuestionsPanelContext value={false}>
+          <SessionTranscriptThreadProvider
+            error={null}
+            messages={[]}
+            retry={vi.fn()}
+            status="success"
+          >
+            <SessionQuestionnaireDock
+              clarification={truncatedPending}
+              sessionId={SESSION_ID}
+              workspaceId={WORKSPACE_ID}
+            />
+            <SessionQuestionnaireDock
+              clarification={truncatedSinglePending}
+              sessionId={SESSION_ID}
+              workspaceId={WORKSPACE_ID}
+            />
+          </SessionTranscriptThreadProvider>
+        </SessionQuestionsPanelContext>
+      </QueryClientProvider>
+    );
+
+    await screen.findAllByTestId("clarification-dock-truncated");
+    const warnings = screen.getAllByTestId("clarification-dock-truncated");
+    expect(warnings).toHaveLength(2);
+    expect(warnings[0]!.id).not.toBe(warnings[1]!.id);
+    const titles = screen.getAllByTestId("clarification-dock-question");
+    expect(titles[0]).toHaveAttribute("aria-describedby", warnings[0]!.id);
+    expect(titles[1]).toHaveAttribute("aria-describedby", warnings[1]!.id);
   });
 
   it("Should send a written answer on Enter and keep Shift+Enter as a line break", async () => {
@@ -330,9 +479,10 @@ describe("SessionQuestionnaire", () => {
     );
     send.resolve({
       choice: null,
+      choice_indices: [],
       text: "",
       fallback: false,
-      answers: [{ choice: null, text: "Preview" }],
+      answers: [{ choice: null, choice_indices: [], text: "Preview" }],
     });
     await waitFor(() => expect(sessionRightRegion(SESSION_ID).kind).toBe("none"));
     expect(screen.queryByTestId("session-questions-panel")).not.toBeInTheDocument();
@@ -378,7 +528,7 @@ describe("SessionQuestionnaire", () => {
     await user.click(screen.getByRole("button", { name: "Close Questions panel" }));
     expect(await screen.findByTestId("clarification-dock-status")).toHaveTextContent("Canceling");
     expect(screen.getByTestId("clarification-dock-cancel")).toBeDisabled();
-    cancel.resolve({ canceled: true, choice: null, text: "", fallback: false });
+    cancel.resolve({ canceled: true, choice: null, choice_indices: [], text: "", fallback: false });
     await waitFor(() => expect(screen.queryByTestId("clarification-dock")).not.toBeInTheDocument());
     expect(answerSessionClarification).toHaveBeenCalledTimes(1);
     expect(answerSessionClarification).toHaveBeenCalledWith(

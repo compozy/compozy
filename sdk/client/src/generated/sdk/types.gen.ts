@@ -1748,6 +1748,7 @@ export type ClarificationAnswerRequest = {
   answers?: Array<ClarifyItemAnswerRequest>;
   cancel?: boolean;
   choice_index?: number | null;
+  choice_indices?: Array<number>;
   text?: string;
 };
 
@@ -1760,11 +1761,13 @@ export type ClarificationPendingPayload = {
   deadline: string | null;
   description?: string;
   mode?: string;
+  multiple: boolean;
   question: string;
   questions?: Array<ClarifyItem>;
   recommended?: number | null;
   request_id: string;
   session_id: string;
+  truncated_choices: number;
 };
 
 export type ClarificationsResponse = {
@@ -1775,6 +1778,7 @@ export type ClarifyAnswer = {
   answers?: Array<ClarifyItemAnswer>;
   canceled?: boolean;
   choice: number | null;
+  choice_indices: Array<number>;
   fallback: boolean;
   interaction_id?: string;
   outcome?: string;
@@ -1788,17 +1792,21 @@ export type ClarifyItem = {
   choices?: Array<string>;
   choices_only?: boolean;
   description?: string;
+  multiple?: boolean;
   question: string;
   recommended?: number | null;
+  truncated_choices?: number;
 };
 
 export type ClarifyItemAnswer = {
   choice: number | null;
+  choice_indices: Array<number>;
   text: string;
 };
 
 export type ClarifyItemAnswerRequest = {
   choice_index?: number | null;
+  choice_indices?: Array<number>;
   text?: string;
 };
 

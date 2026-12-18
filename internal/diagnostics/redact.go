@@ -10,6 +10,10 @@ import (
 const redactedValue = redactpkg.Marker
 const truncationSuffix = "...[truncated]"
 
+// TruncationSuffix marks text a byte budget cut short. A reader can tell a
+// bounded copy from a complete one.
+const TruncationSuffix = truncationSuffix
+
 // RegisterDynamicSecret registers one runtime-resolved secret for diagnostic redaction.
 func RegisterDynamicSecret(value string) func() {
 	return redactpkg.RegisterDynamicSecret(value)

@@ -6373,6 +6373,12 @@
             "nullable": true,
             "type": "integer"
           },
+          "choice_indices": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array"
+          },
           "text": {
             "type": "string"
           }
@@ -6414,6 +6420,9 @@
           "mode": {
             "type": "string"
           },
+          "multiple": {
+            "type": "boolean"
+          },
           "question": {
             "type": "string"
           },
@@ -6432,6 +6441,9 @@
           },
           "session_id": {
             "type": "string"
+          },
+          "truncated_choices": {
+            "type": "integer"
           }
         },
         "required": [
@@ -6439,9 +6451,11 @@
           "asked_at",
           "choices_only",
           "deadline",
+          "multiple",
           "question",
           "request_id",
-          "session_id"
+          "session_id",
+          "truncated_choices"
         ],
         "type": "object"
       },
@@ -6474,6 +6488,12 @@
             "nullable": true,
             "type": "integer"
           },
+          "choice_indices": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array"
+          },
           "fallback": {
             "type": "boolean"
           },
@@ -6495,6 +6515,7 @@
         },
         "required": [
           "choice",
+          "choice_indices",
           "fallback",
           "text"
         ],
@@ -6520,11 +6541,17 @@
           "description": {
             "type": "string"
           },
+          "multiple": {
+            "type": "boolean"
+          },
           "question": {
             "type": "string"
           },
           "recommended": {
             "nullable": true,
+            "type": "integer"
+          },
+          "truncated_choices": {
             "type": "integer"
           }
         },
@@ -6539,12 +6566,19 @@
             "nullable": true,
             "type": "integer"
           },
+          "choice_indices": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array"
+          },
           "text": {
             "type": "string"
           }
         },
         "required": [
           "choice",
+          "choice_indices",
           "text"
         ],
         "type": "object"
@@ -6554,6 +6588,12 @@
           "choice_index": {
             "nullable": true,
             "type": "integer"
+          },
+          "choice_indices": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array"
           },
           "text": {
             "type": "string"

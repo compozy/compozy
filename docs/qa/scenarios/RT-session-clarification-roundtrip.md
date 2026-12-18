@@ -196,6 +196,158 @@ QA impact 2026-12-01 — clarify-text: verify the pending GET always includes a 
 choices-only provider rejects text, and durable clarification events do not expose the field.
 Integration QA owns this walk.
 
+QA impact 2026-12-09 (clarification multi-select): an ACP `items.anyOf` array now renders as a
+multi-select question, marks choices with `aria-pressed`, and confirms through an explicit
+"Send answer" button; digits toggle instead of submitting. The provider receives the marked
+consts in its declared order and an optional `_custom` text. A mixed form drops unrenderable
+fields instead of declining, and more than 8 provider options truncate to the first 8 with a
+visible warning. Answer a real provider `question` with `multiple: true` in both the operator
+surface and the CLI (`--choices`), confirm the pending projection carries
+`multiple`/`truncated_choices`, and verify a generic array or numeric-only form still declines with
+the named `_meta` cause. Reset to `untested`; automated evidence lives in
+`internal/acp/elicitation_test.go`, `internal/tools/clarify_test.go`,
+`internal/daemon/clarify_bridge_test.go`, `internal/api/core/clarify_test.go`, and the Web
+questionnaire suite.
+
+QA impact 2026-12-10 (clarification multi-select review): the operator surface enables "Send answer"
+for custom text alone on a multiple question that allows free text, and a restart-orphaned answer
+keeps its free-text note. A competing answer to the same request returns the winning set and note
+instead of collapsing one marked option into `choice`. Walk a custom-only multi-select answer and a
+duplicate orphan answer with a note; selection state is covered by the questionnaire store suite.
+
+QA impact 2026-12-15 (clarification multi-select durable-answer corrections): a Codex `user_note`
+companion whose parent field cannot render is released as its own free-text question instead of
+vanishing with its parent, and the release pass runs after the render pass, so a companion whose
+key sorts before its parent is released too. An async elicitation that resumes after a transport
+failure restates the marked choice set — the provider values in the provider's declared order plus
+the trimmed companion note — so the operator's selection survives the recovery. The winning
+answer's free-text companion has its own 2048-byte limit (the structured winner's limit, not the
+240-byte display limit) and is redacted before it reaches persistence, so a credential typed into
+an answer never lands in the database in plain text. The durable payload budget is an encoded
+budget: a choice label is bounded by its JSON-encoded size, a question accepted without room for
+its answer is shortened so it keeps that room, and the answer's own overhead is reserved before the
+companion is sized. Walk a multi-select answer whose free-text note is long enough to be trimmed,
+confirm the stored note carries exactly one truncation marker and never reads as a complete copy,
+answer a question with eight options whose labels contain escapable characters, and confirm the
+question reaches the operator instead of failing at the durable create. Automated evidence lives in
+`internal/store/session_attention_answer_test.go`,
+`internal/store/globaldb/global_db_session_index_test.go`,
+`internal/acp/elicitation_companion_test.go` and
+`internal/acp/async_clarify_answer_text_test.go`. The scenario stays `untested`: no browser walk
+ran in this round, and the E2E and integration lanes were skipped, so the multi-select path was
+not exercised against a real provider.
+
+Observation 2026-12-15 (out of scope, not a defect of this delivery): the native
+`compozy__session_clarify_answer` tool still answers with one `choice` or one `text`
+(`internal/daemon/native_tool_session_orchestration_input.go` and
+`internal/tools/builtin/sessions_orchestration.go`); it cannot answer a multi-select question with a
+marked set. The multi-select answer path reaches the operator through the Web questionnaire, the
+HTTP/UDS answer endpoint, the CLI `--choices` flag and the extension `clarify/ask` surface. Widening the
+native orchestration tool is a separate surface and stays out of this SPEC's scope.
+
+Reconciliation 2026-12-15 (merge state resolved, not a defect): `origin/main` advanced during this
+round with `475b37a44` (#2302, "pause for required decisions and collect session questionnaires"),
+which reworked the same clarification surfaces, and then with `20a10be96` (#2305, the Swarm wake
+delivery). This branch was reconciled with both by merging `origin/main` and resolving the
+conflicting paths by hand, so both intents survive: the questionnaire of #2302 (ordered `questions`
+batches, `mode`, `description`, `recommended`, `choice_descriptions`, explicit cancellation) and
+the multi-select of #2238 (`multiple`, `choice_indices`, `truncated_choices`). #2305 touched only
+the Swarm surfaces and this file; its own change-impact entry coexists with this one.
+
+Scope the reconciliation changed (operator observation, not a defect):
+
+- **The multi-select lost its own surface.** #2302 replaced the clarification dock, its hook and its
+  stories with a questionnaire dock and Questions panel, and the survey's choice cap returned to 4.
+  The multi-select now rides the questionnaire instead of the dock: a questionnaire question carries
+  `multiple`, and the operator marks a set of choices in the dock or the panel.
+- **The three corrections that lived in the deleted dock were ported to the questionnaire.** The
+  per-instance truncation-notice id (a shared id pointed one question at another question's option
+  count), the singular wording for exactly one omitted option ("1 more option wasn't shown."), and
+  the marked-set selection with its optional free-text companion. Their automated evidence moved
+  with them to `web/src/systems/session/components/__tests__/session-questionnaire.test.tsx`.
+- **One correction kept its object.** The companion-of-note release — a Codex `user_note` companion
+  whose parent field cannot render is released as its own free-text question — is ACP-side, not
+  dock-side, and still lives in `internal/acp/elicitation_companion.go`. It needed no port.
+- **The choice cap stays at 8.** #2302 lowered the survey cap to 4; this change's own contract is
+  the raised cap, so the reconciled tool schema accepts 8 choices and reports `truncated_choices`
+  above it.
+
+Walk a provider `items.anyOf` multi-select through the questionnaire dock: mark two choices, confirm
+the pending projection carries `multiple`/`truncated_choices`, send the set with its optional note,
+and confirm the provider receives the marked consts in its declared order.
+
+Reconciliation review 2026-12-15 (multi-select answer surfaces): three answer surfaces carried a
+defect that the reconciliation review surfaced, and each is now covered by an automated check.
+
+- **The answer contract carries an array.** `choice_indices` is advertised as a required array on
+  the native tool output, the answer endpoint and the SDKs. A pending, canceled or batched answer
+  carries no marked set, so the field must still be `[]` and never `null`. Read the raw payload of a
+  pending and a canceled answer and confirm `choice_indices` is an empty array in both, and that a
+  marked answer still carries its indices.
+- **The CLI accepts a marked set in a questionnaire.** `--answers '[{"choice_indices":[0,2]}]'`
+  reaches the daemon, and a choices-only multi-select question can only be answered that way.
+  Confirm the marked set arrives at the daemon, that `--answers '[{"choice_indices":[0,2],"text":"and
+  more"}]'` carries the note beside the set, and that `--cancel --choices 1,3` and `--answers ... --
+  choices 1` are both refused as mixed answer forms instead of canceling or ignoring the set.
+- **The receipt shows the note.** A resolved single-question multi-select answer whose note arrived
+  through the CLI or the API shows the marked labels *and* the note. A competing answer to the same
+  request returns the winning set and its note.
+
+Durable-mirror review 2026-12-15 (the operator's note never vanishes from the mirror): the durable
+`answer_text` mirror dropped the operator's free-text companion silently when the last bytes of
+the durable budget could not hold the truncation marker. The note did not reach the operator — the
+canonical answer and the stored resolution still carried it — but the durable mirror read like the
+operator had never written a note, which is exactly what the marker exists to prevent. The mirror
+now keeps the room for the answer's own representation before the companion's body is sized.
+
+- **A shortened note carries the marker.** Read the stored payload of a resolved clarification whose
+  question fills the durable budget and confirm the stored note ends with exactly one truncation
+  marker. A shortened copy must never read as a complete one.
+- **A dropped note is recorded, not absent.** A question whose shape leaves no room for the note
+  nor for the marker stores `answer_text_truncated`, and the session's stored winner reports the
+  same marker. Confirm the reader can tell a dropped note from a note the operator never gave.
+- **A note the operator never gave records nothing.** A clarification answered with a choice alone
+  stores no companion and no loss record.
+- **A questionnaire keeps the room for its answer.** A questionnaire's labels live inside its items,
+  so the create-time fit could not shorten them and the question was accepted with no room for its
+  answer. Confirm a questionnaire whose items fill the durable budget still keeps its marked set and
+  its note at commit.
+
+Automated evidence: `internal/store/session_attention_answer_truncation_test.go` covers the exact
+budget band (the companion's budget between zero and the marker's own size), the payload at the
+limit, the recorded loss, the note the operator never gave, and the questionnaire fit; the
+durable mirror's own contracts (the multibyte truncation, the single marker, the encoded choice
+bound and the reserved answer room) keep their own suites in
+`internal/store/session_attention_answer_test.go`. The scenario stays `untested`: no browser walk
+is claimed.
+
+Durable-mirror review 2026-12-15, second round (N2 — the canonical answer also has to fit): the
+canonical answer — `payload.answer.text` and every questionnaire item's
+`payload.answer.answers[].text` — was stored with no bound, so it became the payload's irreducible
+floor. Past ~524 KB the fit had nothing left to shorten and the loss record had no room either:
+the mirror came back with neither `answer_text` nor `answer_text_truncated`, and the note
+vanished from the mirror a second time, silently. The canonical answer now gives up its room like
+every other text, and every shortened copy carries the truncation marker.
+
+- **A shortened canonical note carries the marker.** Resolve a clarification whose canonical
+  answer is larger than the whole durable budget and read the stored payload. Confirm the stored
+  canonical note ends with exactly one truncation marker, and that the stored payload stays inside
+  the durable limit.
+- **The mirror never comes back with neither note nor marker.** Sweep the canonical answer's own
+  size across the durable budget — not the payload's shape — and confirm every size leaves the
+  mirror readable: the note survives whole, survives with the marker, or its loss is recorded.
+  A silent drop is the defect this closes.
+- **A questionnaire's item note follows the same rule.** Confirm a questionnaire whose item notes
+  exceed the durable budget keeps its item count and its marked set, and that each shortened item
+  note carries the marker.
+- **The structured winner is never touched.** Confirm the marked set keeps its meaning after the
+  canonical note is shortened: the choice and the marked indices are unchanged.
+
+Automated evidence: `internal/store/session_attention_canonical_answer_test.go` covers the
+canonical answer at and beyond the durable budget, the questionnaire item note, the marked set's
+survival, the sweep across the budget and the stored JSON the reader sees. The scenario stays
+`untested`: no browser walk is claimed.
+
 QA impact 2026-12-10 (#2170, PR #2220) — Codex async `request_user_input_async` after its
 issuing turn ends. The card stays answerable once the original turn has finished; answering it
 makes codex-acp start a continuation turn inside its app-server on the same ACP session. Walk

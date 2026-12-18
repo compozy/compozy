@@ -4,6 +4,12 @@ package client
 
 import "time"
 
+// ComputerSetupStarted is a daemon API value.
+type ComputerSetupStarted struct {
+	SetupID    string      `json:"setup_id"`
+	ComputerID *ComputerID `json:"computer_id"`
+}
+
 // ComputerSetupStatus is a daemon API value.
 type ComputerSetupStatus struct {
 	SetupID    string               `json:"setup_id"`

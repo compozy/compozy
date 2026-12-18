@@ -8,16 +8,20 @@ import (
 
 // ClarificationAnswerRequest resolves one live clarification through a public transport.
 type ClarificationAnswerRequest struct {
-	Cancel      bool                                `json:"cancel,omitempty"`
-	Answers     []toolspkg.ClarifyItemAnswerRequest `json:"answers,omitempty"`
-	ChoiceIndex *int                                `json:"choice_index,omitzero"`
-	Text        string                              `json:"text,omitempty"`
+	Cancel  bool                                `json:"cancel,omitempty"`
+	Answers []toolspkg.ClarifyItemAnswerRequest `json:"answers,omitempty"`
+	// ChoiceIndices answers a multiple question with the marked choices.
+	ChoiceIndices []int  `json:"choice_indices,omitempty"`
+	ChoiceIndex   *int   `json:"choice_index,omitzero"`
+	Text          string `json:"text,omitempty"`
 }
 
 // ClarifyAnswer retains the original answer fields on both transports.
 // Older clients only know choice, text and fallback. Pending IDs belong to asks.
 type ClarifyAnswer struct {
-	Choice         *int                         `json:"choice"`
+	Choice *int `json:"choice"`
+	// ChoiceIndices carries the marked choices of a multiple question.
+	ChoiceIndices  []int                        `json:"choice_indices"`
 	Text           string                       `json:"text"`
 	Fallback       bool                         `json:"fallback"`
 	Answers        []toolspkg.ClarifyItemAnswer `json:"answers,omitempty"`
@@ -30,8 +34,15 @@ type ClarifyAnswer struct {
 
 // ClarifyAnswerFromDomain projects the broker result onto the public answer endpoint.
 func ClarifyAnswerFromDomain(result toolspkg.ClarifyAnswerResult) ClarifyAnswer {
+	// The advertised contract calls `choice_indices` an array, so an answer
+	// with no marked set keeps an empty array on the wire instead of a null.
+	indices := result.ChoiceIndices
+	if indices == nil {
+		indices = []int{}
+	}
 	return ClarifyAnswer{
-		Choice: result.Choice, Text: result.Text, Fallback: result.Fallback, Answers: result.Answers,
+		Choice: result.Choice, ChoiceIndices: indices, Text: result.Text,
+		Fallback: result.Fallback, Answers: result.Answers,
 		Canceled: result.Canceled, Outcome: result.Outcome, InteractionID: result.InteractionID,
 		RequestID: result.RequestID, ResolvedAnswer: result.ResolvedAnswer,
 	}
@@ -45,14 +56,20 @@ type ClarificationPendingPayload struct {
 	ChoiceDescriptions []string               `json:"choice_descriptions,omitempty"`
 	Questions          []toolspkg.ClarifyItem `json:"questions,omitempty"`
 
-	RequestID   string     `json:"request_id"`
-	SessionID   string     `json:"session_id"`
-	AgentName   string     `json:"agent_name"`
-	Question    string     `json:"question"`
-	Choices     []string   `json:"choices,omitempty"`
-	ChoicesOnly bool       `json:"choices_only"`
-	AskedAt     time.Time  `json:"asked_at"`
-	Deadline    *time.Time `json:"deadline"`
+	RequestID string   `json:"request_id"`
+	SessionID string   `json:"session_id"`
+	AgentName string   `json:"agent_name"`
+	Question  string   `json:"question"`
+	Choices   []string `json:"choices,omitempty"`
+	// Multiple marks the question as answered with a set of choices. It is always
+	// present so a new operator can tell "false" from an old daemon's absence.
+	Multiple bool `json:"multiple"`
+	// ChoicesOnly prevents the operator from offering free text.
+	ChoicesOnly bool `json:"choices_only"`
+	// TruncatedChoices counts the choices dropped for exceeding the choice cap.
+	TruncatedChoices int        `json:"truncated_choices"`
+	AskedAt          time.Time  `json:"asked_at"`
+	Deadline         *time.Time `json:"deadline"`
 }
 
 // ClarificationsResponse lists the complete live pending projection for one session.
@@ -74,7 +91,9 @@ func ClarificationPendingPayloadFromDomain(pending toolspkg.ClarifyPending) Clar
 		AgentName:          pending.AgentName,
 		Question:           pending.Question,
 		Choices:            pending.Choices,
+		Multiple:           pending.Multiple,
 		ChoicesOnly:        pending.ChoicesOnly,
+		TruncatedChoices:   pending.TruncatedChoices,
 		AskedAt:            pending.AskedAt,
 	}
 	// A zero domain deadline is the unbounded marker and stays null on the wire.

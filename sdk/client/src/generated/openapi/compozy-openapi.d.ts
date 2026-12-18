@@ -10982,6 +10982,7 @@ export interface components {
       answers?: components["schemas"]["ClarifyItemAnswerRequest"][];
       cancel?: boolean;
       choice_index?: number | null;
+      choice_indices?: number[];
       text?: string;
     };
     ClarificationPendingPayload: {
@@ -10995,11 +10996,13 @@ export interface components {
       deadline: string | null;
       description?: string;
       mode?: string;
+      multiple: boolean;
       question: string;
       questions?: components["schemas"]["ClarifyItem"][];
       recommended?: number | null;
       request_id: string;
       session_id: string;
+      truncated_choices: number;
     };
     ClarificationsResponse: {
       clarifications: components["schemas"]["ClarificationPendingPayload"][];
@@ -11008,6 +11011,7 @@ export interface components {
       answers?: components["schemas"]["ClarifyItemAnswer"][];
       canceled?: boolean;
       choice: number | null;
+      choice_indices: number[];
       fallback: boolean;
       interaction_id?: string;
       outcome?: string;
@@ -11020,15 +11024,19 @@ export interface components {
       choices?: string[];
       choices_only?: boolean;
       description?: string;
+      multiple?: boolean;
       question: string;
       recommended?: number | null;
+      truncated_choices?: number;
     };
     ClarifyItemAnswer: {
       choice: number | null;
+      choice_indices: number[];
       text: string;
     };
     ClarifyItemAnswerRequest: {
       choice_index?: number | null;
+      choice_indices?: number[];
       text?: string;
     };
     CloseSessionComponentLiveResponse: {

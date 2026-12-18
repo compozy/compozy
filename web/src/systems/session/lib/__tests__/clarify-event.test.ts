@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest";
 import type { AgentEventPayload } from "@/systems/session/types";
 import {
   clarifyAnsweredItems,
+  clarifyAnswerLabel,
   formatClarifyDeadline,
   parseClarifyEvent,
 } from "@/systems/session/lib/clarify-event";
@@ -49,6 +50,28 @@ describe("parseClarifyEvent", () => {
 
     expect(view).toBeNull();
   });
+
+  it("labels a resolved multiple answer with the marked choice labels", () => {
+    const payload: AgentEventPayload = {
+      type: "clarify",
+      raw: {
+        status: "resolved",
+        request: {
+          request_id: "req-clarify-02",
+          session_id: "sess-9f2c",
+          question: "Which checks block the release?",
+          choices: ["Lint", "Unit", "E2E"],
+        },
+        answer: { choice: null, choice_indices: [2, 0], text: "", fallback: false },
+        at: "2026-09-17T10:01:00Z",
+      },
+    };
+
+    const view = parseClarifyEvent(payload);
+
+    expect(view?.answer?.choice_indices).toEqual([2, 0]);
+    expect(clarifyAnswerLabel(view!)).toBe("Lint, E2E");
+  });
 });
 
 // Invariant: a questionnaire event keeps every question and answers each in order from the
@@ -72,11 +95,12 @@ describe("clarifyAnsweredItems", () => {
         request,
         answer: {
           choice: 0,
+          choice_indices: [],
           text: "",
           fallback: false,
           answers: [
-            { choice: 1, text: "" },
-            { choice: null, text: "  Check before sharing.  " },
+            { choice: 1, choice_indices: [], text: "" },
+            { choice: null, choice_indices: [], text: "  Check before sharing.  " },
           ],
         },
       },
@@ -113,7 +137,7 @@ describe("clarifyAnsweredItems", () => {
       raw: {
         status: "resolved",
         request: { request_id: "req-1", question: "Which env?", choices: ["staging", "prod"] },
-        answer: { choice: 1, text: "", fallback: false },
+        answer: { choice: 1, choice_indices: [], text: "", fallback: false },
       },
     });
 

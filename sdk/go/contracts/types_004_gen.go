@@ -192,6 +192,7 @@ type Chip struct {
 
 type ClarifyAnswer struct {
 	Choice           *int                `json:"choice"`
+	ChoiceIndices    []int               `json:"choice_indices"`
 	Text             string              `json:"text"`
 	Fallback         bool                `json:"fallback"`
 	Answers          []ClarifyItemAnswer `json:"answers,omitempty"`
@@ -209,4 +210,5 @@ type ClarifyAskParams struct {
 	InvocationID       string        `json:"invocation_id"`
 	Question           string        `json:"question,omitempty"`
 	Choices            []string      `json:"choices,omitempty"`
+	Multiple           bool          `json:"multiple,omitempty"`
 }

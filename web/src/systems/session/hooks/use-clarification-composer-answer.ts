@@ -35,7 +35,12 @@ export interface UseClarificationComposerAnswerOptions {
  */
 function composerAnswerable(clarification: ClarificationPending): boolean {
   const questionnaire = questionnaireFromPending(clarification);
-  return questionnaire.mode === "blocking" && !questionnaire.batch;
+  if (questionnaire.mode !== "blocking" || questionnaire.batch) {
+    return false;
+  }
+  // A multiple question that only accepts listed choices cannot take a loose text
+  // answer; the dock owns it, so the composer must not offer the shortcut.
+  return !(clarification.multiple === true && clarification.choices_only === true);
 }
 
 /** Re-reads after a settled question before the send stops chasing the agent's next one. */
@@ -94,6 +99,8 @@ export function useClarificationComposerAnswer({
     });
   // A failed re-read keeps the last known question: a send still takes the answer path, which
   // re-reads before it lets anything through, so a waiting question is never bypassed.
+  // A multiple question that only accepts listed choices cannot take a loose text answer;
+  // the dock owns it, so the composer must not offer the answer-by-text shortcut.
   const pending: ClarificationPending | null = routable
     ? (clarifications.data?.find(composerAnswerable) ?? null)
     : null;
@@ -172,6 +179,12 @@ export function useClarificationComposerAnswer({
           throw refusal("couldn't check the agent's question. Try again.", draft);
         });
         if (!next) return handler(draft);
+        if (next.multiple === true && next.choices_only === true) {
+          throw refusal(
+            "the agent's question only accepts listed choices. Answer it above.",
+            draft
+          );
+        }
         if (next.request_id !== settled && (await answer(next.request_id, text, draft))) return;
         settled = next.request_id;
       }

@@ -13,4 +13,6 @@ type ClarifyAskParams struct {
 	InvocationID string   `json:"invocation_id"`
 	Question     string   `json:"question,omitempty"`
 	Choices      []string `json:"choices,omitempty"`
+	// Multiple marks the question as answered with a set of choices.
+	Multiple bool `json:"multiple,omitempty"`
 }

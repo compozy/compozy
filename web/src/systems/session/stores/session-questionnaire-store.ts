@@ -66,6 +66,32 @@ export const sessionQuestionnaireStore = createStore({
         ...draft,
         answers: { ...draft.answers, [event.key]: event.answer },
       })),
+    // The note of a multiple question travels beside its marked set, so the
+    // note's own update merges with the marks the draft already carries. The
+    // merge reads the draft's own state, so a fast typist never loses a
+    // character to a stale closure.
+    noted: (context, event: RequestEvent & { key: string; text: string }) =>
+      withDraft(context, event.requestId, draft => {
+        const answer = draft.answers[event.key] ?? { text: "" };
+        return {
+          ...draft,
+          answers: { ...draft.answers, [event.key]: { ...answer, text: event.text } },
+        };
+      }),
+    // Marking a choice keeps the note the draft already carries, for the same
+    // reason: the merge reads the draft's own state.
+    marked: (context, event: RequestEvent & { key: string; choice: number; marked: boolean }) =>
+      withDraft(context, event.requestId, draft => {
+        const answer = draft.answers[event.key] ?? { text: "" };
+        const marked = answer.choices ?? [];
+        const choices = event.marked
+          ? [...marked, event.choice]
+          : marked.filter(index => index !== event.choice);
+        return {
+          ...draft,
+          answers: { ...draft.answers, [event.key]: { ...answer, choices } },
+        };
+      }),
     moved: (context, event: RequestEvent & { index: number }) =>
       withDraft(context, event.requestId, draft => ({
         ...draft,

@@ -20,16 +20,35 @@ type ClarifyItem struct {
 	ChoicesOnly        bool     `json:"choices_only,omitzero"`
 	Recommended        *int     `json:"recommended,omitzero"`
 	ChoiceDescriptions []string `json:"choice_descriptions,omitempty"`
+	// Multiple marks the field the operator answers with a set of choices.
+	Multiple bool `json:"multiple,omitempty"`
+	// TruncatedChoices counts provider choices dropped before rendering.
+	TruncatedChoices int `json:"truncated_choices,omitempty"`
 }
 
 type ClarifyItemAnswerRequest struct {
-	ChoiceIndex *int   `json:"choice_index,omitzero"`
-	Text        string `json:"text,omitempty"`
+	ChoiceIndex *int `json:"choice_index,omitzero"`
+	// ChoiceIndices answers a multiple field with the marked choices.
+	ChoiceIndices []int  `json:"choice_indices,omitempty"`
+	Text          string `json:"text,omitempty"`
 }
 
 type ClarifyItemAnswer struct {
-	Choice *int   `json:"choice"`
-	Text   string `json:"text"`
+	Choice *int `json:"choice"`
+	// ChoiceIndices carries the marked choices of a multiple field.
+	ChoiceIndices []int  `json:"choice_indices"`
+	Text          string `json:"text"`
+}
+
+// withChoiceIndices returns the answer with an empty, non-nil marked set when
+// the answer carries none. The advertised contract calls `choice_indices` an
+// array, so the empty answer keeps an empty array on the wire instead of a
+// null. The answer is copied, so the caller's answer is never mutated.
+func (a ClarifyItemAnswer) withChoiceIndices() ClarifyItemAnswer {
+	if a.ChoiceIndices == nil {
+		a.ChoiceIndices = []int{}
+	}
+	return a
 }
 
 func cloneIndex(index *int) *int {
@@ -63,6 +82,10 @@ func (item ClarifyItem) normalize() (ClarifyItem, error) {
 		)
 	case item.ChoicesOnly && n == 0:
 		return ClarifyItem{}, fmt.Errorf("%w: choices_only requires choices", ErrClarifyInvalid)
+	case item.Multiple && n == 0:
+		return ClarifyItem{}, fmt.Errorf("%w: a multiple question requires choices", ErrClarifyInvalid)
+	case item.TruncatedChoices < 0:
+		return ClarifyItem{}, fmt.Errorf("%w: truncated choices cannot be negative", ErrClarifyInvalid)
 	case item.Recommended != nil && (*item.Recommended < 0 || *item.Recommended >= n):
 		return ClarifyItem{}, fmt.Errorf("%w: recommended must index a listed choice", ErrClarifyInvalid)
 	case len(item.ChoiceDescriptions) != 0 && len(item.ChoiceDescriptions) != n:
@@ -95,7 +118,8 @@ func (q ClarifyQuestion) Normalize() (ClarifyQuestion, error) {
 	}
 	if q.Questions == nil {
 		item, err := (ClarifyItem{Question: q.Question, Description: q.Description, Choices: q.Choices,
-			ChoicesOnly: q.ChoicesOnly, Recommended: q.Recommended, ChoiceDescriptions: q.ChoiceDescriptions}).normalize()
+			ChoicesOnly: q.ChoicesOnly, Recommended: q.Recommended, ChoiceDescriptions: q.ChoiceDescriptions,
+			Multiple: q.Multiple, TruncatedChoices: q.TruncatedChoices}).normalize()
 		if err != nil {
 			return ClarifyQuestion{}, err
 		}
@@ -107,6 +131,8 @@ func (q ClarifyQuestion) Normalize() (ClarifyQuestion, error) {
 			ChoicesOnly:        item.ChoicesOnly,
 			Recommended:        item.Recommended,
 			ChoiceDescriptions: item.ChoiceDescriptions,
+			Multiple:           item.Multiple,
+			TruncatedChoices:   item.TruncatedChoices,
 		}, nil
 	}
 	if q.Question != "" || q.Description != "" || q.Choices != nil || q.ChoicesOnly || q.Recommended != nil ||
@@ -138,11 +164,13 @@ func (p ClarifyPending) AsQuestion() ClarifyQuestion {
 		return ClarifyQuestion{Mode: p.Mode, Questions: p.Questions}
 	}
 	return ClarifyQuestion{Mode: p.Mode, Question: p.Question, Description: p.Description, Choices: p.Choices,
-		ChoicesOnly: p.ChoicesOnly, Recommended: p.Recommended, ChoiceDescriptions: p.ChoiceDescriptions}
+		ChoicesOnly: p.ChoicesOnly, Recommended: p.Recommended, ChoiceDescriptions: p.ChoiceDescriptions,
+		Multiple: p.Multiple, TruncatedChoices: p.TruncatedChoices}
 }
 
 func (r ClarifyAnswerRequest) normalizeBatch(items []ClarifyItem) (ClarifyAnswer, error) {
-	if len(items) == 0 || len(items) != len(r.Answers) || r.ChoiceIndex != nil || r.Text != "" {
+	if len(items) == 0 || len(items) != len(r.Answers) || r.ChoiceIndex != nil || r.Text != "" ||
+		len(r.ChoiceIndices) > 0 {
 		return ClarifyAnswer{}, fmt.Errorf(
 			"%w: submit exactly one answer for each question in order",
 			ErrClarifyInvalid,
@@ -150,14 +178,25 @@ func (r ClarifyAnswerRequest) normalizeBatch(items []ClarifyItem) (ClarifyAnswer
 	}
 	answers := make([]ClarifyItemAnswer, len(items))
 	for i, item := range items {
-		answer, err := (ClarifyAnswerRequest{ChoiceIndex: r.Answers[i].ChoiceIndex, Text: r.Answers[i].Text}).Normalize(
-			ClarifyQuestion{Choices: item.Choices, ChoicesOnly: item.ChoicesOnly})
+		answer, err := (ClarifyAnswerRequest{
+			ChoiceIndex:   r.Answers[i].ChoiceIndex,
+			ChoiceIndices: r.Answers[i].ChoiceIndices,
+			Text:          r.Answers[i].Text,
+		}).Normalize(ClarifyQuestion{
+			Choices:     item.Choices,
+			ChoicesOnly: item.ChoicesOnly,
+			Multiple:    item.Multiple,
+		})
 		if err != nil {
 			return ClarifyAnswer{}, fmt.Errorf("answers[%d]: %w", i, err)
 		}
-		answers[i] = ClarifyItemAnswer{Choice: answer.Choice, Text: answer.Text}
+		answers[i] = ClarifyItemAnswer{
+			Choice:        answer.Choice,
+			ChoiceIndices: answer.ChoiceIndices,
+			Text:          answer.Text,
+		}.withChoiceIndices()
 	}
-	return ClarifyAnswer{Answers: answers}, nil
+	return ClarifyAnswer{Answers: answers, ChoiceIndices: []int{}}, nil
 }
 
 func questionnaireResolution(items []ClarifyItem, answers []ClarifyItemAnswer) string {
@@ -166,12 +205,16 @@ func questionnaireResolution(items []ClarifyItem, answers []ClarifyItemAnswer) s
 	}
 	lines := make([]string, len(items))
 	for i, item := range items {
-		answer := ClarifyAnswer{Choice: answers[i].Choice, Text: answers[i].Text}
+		answer := ClarifyAnswer{
+			Choice:        answers[i].Choice,
+			ChoiceIndices: answers[i].ChoiceIndices,
+			Text:          answers[i].Text,
+		}
 		lines[i] = fmt.Sprintf(
 			"%d. %s\nAnswer: %s",
 			i+1,
 			item.Question,
-			answer.Resolution(ClarifyQuestion{Choices: item.Choices}),
+			answer.Resolution(ClarifyQuestion{Choices: item.Choices, Multiple: item.Multiple}),
 		)
 	}
 	return strings.Join(lines, "\n")
@@ -180,9 +223,11 @@ func questionnaireResolution(items []ClarifyItem, answers []ClarifyItemAnswer) s
 // Clone keeps a published answer independent of the broker and its caller.
 func (a ClarifyAnswer) Clone() ClarifyAnswer {
 	a.Choice = cloneIndex(a.Choice)
+	a.ChoiceIndices = slices.Clone(a.ChoiceIndices)
 	a.Answers = slices.Clone(a.Answers)
 	for i, item := range a.Answers {
 		a.Answers[i].Choice = cloneIndex(item.Choice)
+		a.Answers[i].ChoiceIndices = slices.Clone(item.ChoiceIndices)
 	}
 	return a
 }

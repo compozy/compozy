@@ -7,6 +7,14 @@ import (
 	"time"
 )
 
+// CmdPaletteViewSessionOpenResponse is a daemon API value.
+type CmdPaletteViewSessionOpenResponse struct {
+	ProfileLens ProfileLens `json:"profile_lens"`
+	ViewSession string      `json:"view_session"`
+	StreamToken string      `json:"stream_token"`
+	FirstFrame  ViewFrame   `json:"first_frame"`
+}
+
 // CmdpaletteActionKind is a daemon API value.
 type CmdpaletteActionKind string
 
@@ -436,10 +444,4 @@ type ComputerSetupPrompt struct {
 	Kind        string `json:"kind"`
 	Host        string `json:"host,omitempty"`
 	Fingerprint string `json:"fingerprint,omitempty"`
-}
-
-// ComputerSetupStarted is a daemon API value.
-type ComputerSetupStarted struct {
-	SetupID    string      `json:"setup_id"`
-	ComputerID *ComputerID `json:"computer_id"`
 }

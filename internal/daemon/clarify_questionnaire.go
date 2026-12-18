@@ -18,6 +18,7 @@ func newPendingClarification(
 		AskedAt: asked, Deadline: deadline, Mode: question.Mode, Question: title, Description: question.Description,
 		Choices: question.Choices, ChoicesOnly: question.ChoicesOnly, Recommended: question.Recommended,
 		ChoiceDescriptions: question.ChoiceDescriptions, Questions: question.Questions,
+		Multiple: question.Multiple, TruncatedChoices: question.TruncatedChoices,
 	}
 }
 

@@ -232,7 +232,9 @@ func (b *clarifyBridge) Ask(
 		if handle.timeout > 0 {
 			b.waiters.Go(func() { b.expireDetachedClarification(handle) })
 		}
-		return toolspkg.ClarifyAnswer{Pending: true, PendingRequestID: handle.pending.RequestID}, nil
+		return toolspkg.ClarifyAnswer{
+			Pending: true, PendingRequestID: handle.pending.RequestID, ChoiceIndices: []int{},
+		}, nil
 	}
 	return b.awaitClarifyResolution(ctx, handle)
 }
@@ -265,7 +267,7 @@ func (b *clarifyBridge) awaitClarifyResolution(
 		case result := <-handle.result:
 			return result.answer, result.err
 		case <-timerC:
-			fallback := toolspkg.ClarifyAnswer{Fallback: true}
+			fallback := toolspkg.ClarifyAnswer{Fallback: true, ChoiceIndices: []int{}}
 			b.completeAutomatic(handle, toolspkg.ClarifyStatusTimedOut, fallback, nil)
 		case <-ctx.Done():
 			b.completeAutomatic(
