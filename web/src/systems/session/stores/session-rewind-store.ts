@@ -165,6 +165,9 @@ export const sessionRewindDialogStoreLogic = createStoreLogic({
       errorOwnerSeq: context.errorOwnerSeq + 1,
     }),
     errorCleared: (context, event: { owner: number }): SessionRewindDialogStoreContext => {
+      if (event.owner < context.errorOwnerSeq) {
+        return context;
+      }
       if (context.ownedError === null || context.ownedError.owner <= event.owner) {
         return { ...context, ownedError: null };
       }
@@ -174,7 +177,10 @@ export const sessionRewindDialogStoreLogic = createStoreLogic({
       context,
       event: { owner: number; state: SessionRewindErrorState }
     ): SessionRewindDialogStoreContext => {
-      if (context.ownedError !== null && context.ownedError.owner > event.owner) {
+      if (
+        event.owner < context.errorOwnerSeq ||
+        (context.ownedError !== null && context.ownedError.owner > event.owner)
+      ) {
         return context;
       }
       return { ...context, ownedError: { owner: event.owner, state: event.state } };
