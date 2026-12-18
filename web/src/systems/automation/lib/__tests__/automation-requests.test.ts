@@ -228,5 +228,15 @@ describe("automation schedule normalization", () => {
     expect(emptyCreate).not.toHaveProperty("required_reads");
     const emptyPatch = projectAutomationJobRequest({ ...draft, required_reads: [] }, "edit");
     expect(emptyPatch.payload).toMatchObject({ required_reads: [] });
+
+    // Day-based intervals normalize to Go time.ParseDuration hours.
+    expect(normalizeAutomationSchedule({ mode: "every", interval: "1d" })).toMatchObject({
+      mode: "every",
+      interval: "24h",
+    });
+    expect(normalizeAutomationSchedule({ mode: "every", interval: "3d" })).toMatchObject({
+      mode: "every",
+      interval: "72h",
+    });
   });
 });

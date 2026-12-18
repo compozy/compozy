@@ -113,6 +113,18 @@ export function scheduleDraftFromJob(
   };
 }
 
+const DAY_INTERVAL_RE = /^(\d+)\s*(?:d|day|days)$/i;
+
+/** Converts day-based intervals (`1d`, `2d`) to Go `time.ParseDuration` hours (`24h`, `48h`). */
+function normalizeGoDurationInterval(raw: string): string {
+  const trimmed = raw.trim();
+  const match = DAY_INTERVAL_RE.exec(trimmed);
+  if (!match) return trimmed;
+  const days = Number(match[1]);
+  if (!Number.isSafeInteger(days) || days <= 0) return trimmed;
+  return `${days * 24}h`;
+}
+
 function buildSchedulePayload(
   value: ScheduleValue,
   preserved?: AgentSchedulePreservedMetadata
@@ -139,7 +151,7 @@ function buildSchedulePayload(
   if (value.mode === "every") {
     return {
       mode: "every",
-      interval: value.interval.trim(),
+      interval: normalizeGoDurationInterval(value.interval),
       ...(timezone ? { timezone } : {}),
       ...recurringMeta,
     };

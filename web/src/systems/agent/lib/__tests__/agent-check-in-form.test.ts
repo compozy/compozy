@@ -292,4 +292,25 @@ describe("Scheduled responsibility draft helpers", () => {
       misfire_grace_seconds: 180,
     });
   });
+
+  it("converts day-based intervals like 1d and 2d to Go-compatible hours on create and update", () => {
+    const draft = createBlankScheduleDraft("UTC");
+    draft.name = "Daily sweep";
+    draft.schedule.mode = "every";
+    draft.schedule.interval = "1d";
+    const created = createJobRequestFromScheduleDraft(draft, "triage", { workspace_id: "" });
+    expect(created.schedule).toEqual({
+      mode: "every",
+      interval: "24h",
+      timezone: "UTC",
+    });
+
+    draft.schedule.interval = "2d";
+    const updated = updateJobRequestFromScheduleDraft(draft);
+    expect(updated.schedule).toEqual({
+      mode: "every",
+      interval: "48h",
+      timezone: "UTC",
+    });
+  });
 });

@@ -79,15 +79,13 @@ function parseCronToken(
   token: string,
   min: number,
   max: number,
-  names?: Readonly<Record<string, number>>,
-  normalizeDow = false
+  names?: Readonly<Record<string, number>>
 ): number | null {
   const lower = token.trim().toLowerCase();
   if (!lower) return null;
   if (names && lower in names) return names[lower]!;
   if (!/^\d+$/.test(lower)) return null;
   const value = Number(lower);
-  if (normalizeDow && value === 7) return 0;
   if (value < min || value > max) return null;
   return value;
 }
@@ -102,6 +100,7 @@ function parseCronField(
   const values = new Set<number>();
   const segments = field.trim().split(",");
   if (segments.length === 0) return null;
+  const stepMax = normalizeDow ? 6 : max;
   for (const segment of segments) {
     const trimmed = segment.trim();
     if (!trimmed) return null;
@@ -114,35 +113,38 @@ function parseCronField(
       if (step < 1) return null;
     }
     if (rangePart === "*") {
-      for (let value = min; value <= max; value += step) {
+      for (let value = min; value <= stepMax; value += step) {
         values.add(normalizeDow && value === 7 ? 0 : value);
       }
       continue;
     }
     const dashParts = rangePart.split("-");
     if (dashParts.length > 2) return null;
-    const startRaw = parseCronToken(dashParts[0]!, min, max, names, normalizeDow);
+    const startRaw = parseCronToken(dashParts[0]!, min, max, names);
     if (startRaw === null) return null;
     if (dashParts.length === 1) {
+      const normalizedStart = normalizeDow && startRaw === 7 ? 0 : startRaw;
       if (stepPart !== undefined) {
-        for (let value = startRaw; value <= max; value += step) {
-          values.add(normalizeDow && value === 7 ? 0 : value);
+        for (let value = normalizedStart; value <= stepMax; value += step) {
+          values.add(value);
         }
       } else {
-        values.add(startRaw);
+        values.add(normalizedStart);
       }
       continue;
     }
-    const endRaw = parseCronToken(dashParts[1]!, min, max, names, normalizeDow);
+    const endRaw = parseCronToken(dashParts[1]!, min, max, names);
     if (endRaw === null) return null;
-    if (normalizeDow && startRaw > endRaw) {
-      const endWrapped = endRaw + 7;
-      for (let value = startRaw; value <= endWrapped; value += step) {
+    const start = normalizeDow && startRaw === 7 ? 0 : startRaw;
+    const end = normalizeDow && startRaw === 7 && endRaw === 7 ? 0 : endRaw;
+    if (normalizeDow && start > end) {
+      const endWrapped = end + 7;
+      for (let value = start; value <= endWrapped; value += step) {
         values.add(value % 7);
       }
     } else {
-      if (startRaw > endRaw) return null;
-      for (let value = startRaw; value <= endRaw; value += step) {
+      if (start > end) return null;
+      for (let value = start; value <= end; value += step) {
         values.add(normalizeDow && value === 7 ? 0 : value);
       }
     }

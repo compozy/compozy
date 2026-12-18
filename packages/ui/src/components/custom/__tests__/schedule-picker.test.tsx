@@ -291,4 +291,12 @@ describe("SchedulePicker", () => {
     expect(items).toHaveLength(3);
     expect(items[0]?.textContent).toContain("08:00");
   });
+
+  it("Should expand numeric cron weekday ranges before mapping Sunday 7 to 0", () => {
+    expect(parseCronExpression("0 8 * * 0-7")?.days).toEqual(ALL_WEEKDAYS);
+    expect(parseCronExpression("0 8 * * 1-7")?.days).toEqual(ALL_WEEKDAYS);
+    expect(parseCronExpression("0 8 * * 5-7")?.days).toEqual(["fri", "sat", "sun"]);
+    expect(parseCronExpression("0 8 * * 7")?.days).toEqual(["sun"]);
+    expect(parseCronExpression("0 8 * * 7-7")?.days).toEqual(["sun"]);
+  });
 });

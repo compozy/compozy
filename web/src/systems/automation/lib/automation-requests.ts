@@ -41,6 +41,18 @@ export function automationRequestPayloadForDisplay(value: unknown): unknown {
   return projected;
 }
 
+const DAY_INTERVAL_RE = /^(\d+)\s*(?:d|day|days)$/i;
+
+function normalizeIntervalForDaemon(interval: string | undefined): string | undefined {
+  if (interval === undefined) return undefined;
+  const trimmed = interval.trim();
+  const match = DAY_INTERVAL_RE.exec(trimmed);
+  if (!match) return trimmed;
+  const days = Number(match[1]);
+  if (!Number.isSafeInteger(days) || days <= 0) return trimmed;
+  return `${days * 24}h`;
+}
+
 function normalizeTimezone(value: string | undefined): string | undefined {
   const trimmed = value?.trim();
   return trimmed ? trimmed : undefined;
@@ -73,6 +85,9 @@ export function normalizeAutomationSchedule(
   const { timezone: _tz, ...rest } = schedule;
   return {
     ...rest,
+    ...(schedule.mode === "every" && schedule.interval !== undefined
+      ? { interval: normalizeIntervalForDaemon(schedule.interval) }
+      : {}),
     ...(timezone ? { timezone } : {}),
     misfire_grace_seconds: graceSeconds,
   };
