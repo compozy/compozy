@@ -19,22 +19,27 @@ import { isSessionSidesQuery, sessionSidesRawOptions } from "../lib/session-side
  * the dialog opened (`409 session_side_family_changed`), with the reread row the operator must
  * confirm again (null when the reread failed); `gone` when the side chat was promoted, is no
  * longer a side chat, or no longer exists; `cleanup-failed` when the family was deleted but its
- * cleanup failed (`500 session_delete_partial`, `post_commit_cleanup`); `failed` otherwise,
- * including a rolled-back delete the operator can retry.
+ * cleanup failed (`500 session_delete_partial`, `post_commit_cleanup`); `restore-failed` when
+ * nothing was deleted but some files were not restored (`rollback_failed`), so the files need a
+ * check before any retry; `failed` otherwise, including a rolled-back delete the operator can retry.
  */
 export type SideChatDeleteOutcome =
   | { kind: "deleted" }
   | { kind: "changed"; side: SessionSideItem | null }
   | { kind: "gone" }
   | { kind: "cleanup-failed"; message: string }
+  | { kind: "restore-failed"; message: string }
   | { kind: "failed"; message: string | null };
 
 /** The outcome of a refused delete; null when the family changed and the preview must be reread. */
 function deleteOutcome(error: unknown): SideChatDeleteOutcome | null {
   if (error instanceof SessionSideDeletePartialError) {
-    return error.phase === "post_commit_cleanup"
-      ? { kind: "cleanup-failed", message: error.message }
-      : { kind: "failed", message: error.message };
+    if (error.phase === "post_commit_cleanup") {
+      return { kind: "cleanup-failed", message: error.message };
+    }
+    if (error.phase === "rollback_failed")
+      return { kind: "restore-failed", message: error.message };
+    return { kind: "failed", message: error.message };
   }
   if (error instanceof SessionApiError) {
     if (error.code === "session_side_family_changed") return null;

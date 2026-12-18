@@ -365,8 +365,10 @@ describe("Side chat opening", () => {
     });
     const width = vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(160);
     const rects = Range.prototype.getClientRects;
+    // A DOMRectList answers `item()`, which the selection reader calls; a bare array does not.
+    const line = { top: 300, left: 980, bottom: 316 } as DOMRect;
     Range.prototype.getClientRects = () =>
-      [{ top: 300, left: 980, bottom: 316 }] as unknown as DOMRectList;
+      ({ length: 1, item: (index: number) => (index === 0 ? line : null) }) as DOMRectList;
     try {
       renderWindow();
       await sidesLoaded();
@@ -1676,6 +1678,39 @@ describe("Side chat actions", () => {
     await waitFor(() => expect(mocks.deleteSessionSide).toHaveBeenCalledTimes(2));
     await waitFor(() =>
       expect(screen.queryByTestId("side-chat-delete-dialog")).not.toBeInTheDocument()
+    );
+  });
+
+  // `rollback_failed`: nothing was deleted, but some files were not restored. The dialog says so
+  // and offers no ordinary retry until the operator checks the files and opens it again.
+  it("Should keep a delete whose file restore failed open with its note and no retry", async () => {
+    const user = userEvent.setup();
+    mocks.deleteSessionSide.mockRejectedValueOnce(
+      new SessionSideDeletePartialError(
+        "restore of sess-side failed",
+        sideChatIdleFixture.id,
+        "rollback_failed",
+        [],
+        sideChatIdleFixture.id
+      )
+    );
+    renderWindow({ sides: [sideChatIdleFixture] });
+    await waitFor(() => expect(chat.control?.count).toBe(1));
+    await showSide(sideChatIdleFixture.id);
+    await pickAction(user, "side-chat-delete");
+    const confirm = await screen.findByTestId("side-chat-delete-confirm");
+
+    await user.click(confirm);
+
+    expect(await screen.findByTestId("side-chat-delete-restore-failed")).toHaveTextContent(
+      "Some files could not be restored. The side chat was not deleted. Check the files before you try again."
+    );
+    expect(confirm).toBeDisabled();
+    expect(mocks.toastError).not.toHaveBeenCalled();
+    expect(mocks.deleteSessionSide).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId("side-thread-stub")).toHaveAttribute(
+      "data-session",
+      sideChatIdleFixture.id
     );
   });
 

@@ -23,21 +23,25 @@ import type { SessionWindowSideChat } from "../use-session-window-side-chat";
  * The delete confirmation: the row the operator reviews, frozen when the dialog opens so a later
  * list refresh never changes what Confirm authorizes; the subagent count seen before a family
  * change; and whether the reviewed row may be confirmed (false while a delete or reread runs, or
- * after a reread failed). `token` names this dialog instance: a delete that settles after the
- * dialog was canceled never changes a dialog opened again for the same side chat.
+ * after a reread failed). `restoreFailed` marks a delete that deleted nothing but left files
+ * unrestored: the dialog says so and offers no retry. `token` names this dialog instance: a delete
+ * that settles after the dialog was canceled never changes a dialog opened again for the same
+ * side chat.
  */
 interface DeleteTarget {
   token: string;
   side: SessionSideItem;
   confirmedSubagentCount: number | null;
   ready: boolean;
+  restoreFailed: boolean;
 }
 
 /**
  * The confirmation after a delete settled; null dismisses it. Only a family change replaces the
  * reviewed row: the dialog names what grew and the operator confirms again against the reread row
  * (`_uiux.md` S4). A failed reread stays unconfirmable. A rolled-back delete deleted nothing, so
- * the same reviewed row can be confirmed again.
+ * the same reviewed row can be confirmed again. A delete whose file restore failed stays open,
+ * unconfirmable, until the operator checks the files and opens it again.
  */
 function settledDeleteTarget(
   outcome: SideChatDeleteOutcome,
@@ -51,9 +55,12 @@ function settledDeleteTarget(
         side: outcome.side ?? target.side,
         confirmedSubagentCount: side.owned_subagent_count,
         ready: outcome.side !== null,
+        restoreFailed: false,
       };
     case "failed":
       return { ...target, ready: true };
+    case "restore-failed":
+      return { ...target, ready: false, restoreFailed: true };
     default:
       return null;
   }
@@ -74,6 +81,7 @@ function reportDeleteOutcome(outcome: SideChatDeleteOutcome): void {
     case "failed":
       toast.error(outcome.message ?? SIDE_CHAT_COPY.deleteFailed);
       return;
+    case "restore-failed":
     case "deleted":
       return;
   }
@@ -214,6 +222,7 @@ export function useSideChatActions({
             side,
             confirmedSubagentCount: null,
             ready: true,
+            restoreFailed: false,
           });
         }
       },
@@ -245,6 +254,7 @@ export function useSideChatActions({
       hasDraft: deleteSide ? sessionHasUnsentInput(deleteSide.id, session.computerId) : false,
       deleting: lifecycle.deleting,
       previewReady: deleteTarget?.ready ?? false,
+      restoreFailed: deleteTarget?.restoreFailed ?? false,
       onOpenChange: (open: boolean) => {
         if (!open) setDeleteTarget(null);
       },
