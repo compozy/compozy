@@ -2962,8 +2962,7 @@ func TestDocumentPreservesSchemaSemantics(t *testing.T) {
 		addSwarmSessionSchemaFields(t, baseline, oldComponents)
 		addSwarmViewTransportSchemas(t, baseline, oldComponents, newComponents)
 		assertExtensionAssetDocument(t, doc)
-		// Loop execution substrate adds the 9 loop.execution.* lifecycle hook events and cuts over Task surfaces.
-		addLoopExecutionHookEvents(t, baseline)
+		addBrowserAndLoopHookEvents(t, baseline)
 		applyLoopSubstrateSpecCutover(t, baseline, current)
 		addSessionComputerMoveSchemas(t, baseline, newComponents)
 		assertAlwaysOnHardeningFields(t, current)
@@ -7203,10 +7202,17 @@ func addWindowManagerTabHookSchemas(t *testing.T, baseline map[string]any) {
 	}
 }
 
-// loop-substrate adds nine loop.execution.* lifecycle events after agent.instance.proposal.picked.
-func addLoopExecutionHookEvents(t *testing.T, baseline map[string]any) {
+// Browser events precede agent.instance.proposal.picked. Loop execution events follow it.
+func addBrowserAndLoopHookEvents(t *testing.T, baseline map[string]any) {
 	t.Helper()
-	events := []any{
+	browserEvents := []any{
+		string(hooks.HookBrowserPreNavigate),
+		string(hooks.HookBrowserNavigated),
+		string(hooks.HookBrowserConsoleError),
+		string(hooks.HookBrowserControlTaken),
+		string(hooks.HookBrowserLoginRequested),
+	}
+	loopEvents := []any{
 		string(hooks.HookLoopExecutionEnqueued),
 		string(hooks.HookLoopExecutionPreClaim),
 		string(hooks.HookLoopExecutionClaimed),
@@ -7222,9 +7228,13 @@ func addLoopExecutionHookEvents(t *testing.T, baseline map[string]any) {
 	walk = func(value any) {
 		switch node := value.(type) {
 		case map[string]any:
-			if values, ok := node["enum"].([]any); ok &&
-				slices.Contains(values, any(string(hooks.HookAgentInstanceProposalPicked))) {
-				node["enum"] = append(values, events...)
+			values, _ := node["enum"].([]any)
+			if index := slices.Index(values, any(string(hooks.HookAgentInstanceProposalPicked))); index >= 0 {
+				if index == 0 || values[index-1] != string(hooks.HookTerminalLimitRejected) {
+					t.Fatal("expected terminal.limit_rejected before agent.instance.proposal.picked")
+				}
+				values = slices.Insert(values, index, browserEvents...)
+				node["enum"] = append(values, loopEvents...)
 				changes++
 			}
 			for _, child := range node {
@@ -7238,7 +7248,7 @@ func addLoopExecutionHookEvents(t *testing.T, baseline map[string]any) {
 	}
 	walk(baseline)
 	if changes != 5 {
-		t.Fatalf("approved loop.execution hook events: updated %d historical enums, want 5", changes)
+		t.Fatalf("approved browser and loop hook events: updated %d historical enums, want 5", changes)
 	}
 }
 
