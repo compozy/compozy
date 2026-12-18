@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net"
+	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -12,7 +13,10 @@ import (
 	"github.com/compozy/compozy/internal/api/core"
 	"github.com/compozy/compozy/internal/browser"
 	"github.com/compozy/compozy/internal/browser/driver/headless"
+	looppkg "github.com/compozy/compozy/internal/loop"
+	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/workspacedb"
+	"github.com/compozy/compozy/internal/windowmanager"
 	"github.com/compozy/compozy/internal/workspaceaccess"
 )
 
@@ -43,7 +47,18 @@ func (d *Daemon) bootBrowser(ctx context.Context, s *bootState, cleanup *bootCle
 		return errors.Join(err, pool.Close(), installer.Close())
 	}
 	port := strconv.Itoa(s.cfg.HTTP.Port)
-	origins := []string{"https://app.compozy.com", "https://compozy.com"}
+	origins := []string{"https://app.compozy.com"}
+	for _, listener := range []string{s.cfg.Remote.Listener, s.cfg.Remote.HostedListener} {
+		if host, p, err := net.SplitHostPort(listener); err == nil {
+			if host == "" {
+				host = "127.0.0.1"
+			}
+			origins = append(origins, "https://"+net.JoinHostPort(host, p))
+		}
+	}
+	if ingress := s.cfg.Remote.Ingress.PublicURL; ingress != "" {
+		origins = append(origins, ingress)
+	}
 	for _, host := range []string{"127.0.0.1", "::1", "localhost", strings.Trim(s.cfg.HTTP.Host, "[]")} {
 		if host == "" {
 			continue
@@ -72,6 +87,74 @@ func (d *Daemon) bootBrowser(ctx context.Context, s *bootState, cleanup *bootCle
 		}
 	}()
 	return nil
+}
+
+// Reconcile only existing stores after profile recovery. Keep daemon startup independent of Chromium.
+func (d *Daemon) reconcileBrowserTabs(ctx context.Context, s *bootState) {
+	if s.browser == nil || s.profiles == nil || s.windowManagers == nil {
+		return
+	}
+	profiles, err := s.profiles.ListIdentities(ctx)
+	if err != nil {
+		s.logger.WarnContext(ctx, "Cannot list browser profiles", "error", err)
+		return
+	}
+	workspaces, err := s.workspaceResolver.List(ctx)
+	if err != nil {
+		s.logger.WarnContext(ctx, "Cannot list browser workspaces", "error", err)
+		return
+	}
+	ids := []string{workspaceaccess.UserSelector}
+	for _, ws := range workspaces {
+		ids = append(ids, ws.ID)
+	}
+	for _, p := range profiles {
+		for _, ws := range ids {
+			if ctx.Err() != nil {
+				return
+			}
+			key := ws
+			desktop := windowmanager.WorkspaceID(ws)
+			if ws == workspaceaccess.UserSelector {
+				key = "user-" + p.ID
+				desktop = windowmanager.UserDesktopWorkspaceID
+			}
+			if _, err := os.Stat(filepath.Join(d.homePaths.HomeDir, "workspaces", key, store.GlobalDatabaseName)); errors.Is(err, os.ErrNotExist) {
+				continue
+			}
+			a := browser.Actor{Kind: browser.ActorSystem, ID: "daemon", WorkspaceID: ws, ProfileID: p.ID}
+			err := s.browser.ReconcileWorkspace(ctx, a, func() (map[string]bool, error) {
+				wm, err := s.windowManagers.For(p.ID)
+				if err != nil {
+					return nil, err
+				}
+				snap, err := wm.Snapshot(ctx, desktop)
+				if err != nil {
+					return nil, err
+				}
+				windows := map[string]bool{}
+				for _, w := range snap.Windows {
+					if id, ok := strings.CutPrefix(w.Route.Pathname, "/browser/"); ok && w.App == "browser" {
+						windows[id] = true
+					}
+				}
+				return windows, nil
+			}, func(id string) (bool, error) {
+				runs, ok := any(s.registry).(extensionLoopRunReader)
+				if !ok {
+					return false, errors.New("Loop state is unavailable")
+				}
+				run, err := runs.GetLoopRun(ctx, looppkg.WorkspaceID(ws), looppkg.RunID(id))
+				if errors.Is(err, looppkg.ErrRunNotFound) {
+					return false, nil
+				}
+				return !run.Status.Terminal() && run.ProfileID == p.ID, err
+			})
+			if err != nil {
+				s.logger.WarnContext(ctx, "Cannot reconcile browser tabs", "workspace_id", ws, "error", err)
+			}
+		}
+	}
 }
 
 func (s *bootState) authorizeBrowser(ctx context.Context, a browser.Actor) error {

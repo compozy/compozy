@@ -78,35 +78,70 @@ func (m *Manager) markClosed(ctx context.Context, a Actor, id string) error {
 	return err
 }
 
-// RestoreWorkspace closes abandoned runs without spending process slots on dormant windows.
-func (m *Manager) RestoreWorkspace(ctx context.Context, a Actor, windows, liveRuns map[string]bool) error {
-	if err := m.authorize(ctx, a); err != nil {
-		return err
-	}
+type dormantTab struct {
+	profile, workspace string
+	request            OpenRequest
+}
+
+// ReconcileWorkspace indexes persisted windows. It does not install or launch Chromium at startup.
+func (m *Manager) ReconcileWorkspace(ctx context.Context, a Actor, windowIDs func() (map[string]bool, error), liveRun func(string) (bool, error)) error {
 	q, _, err := m.storage(ctx, a)
 	if err != nil {
 		return err
 	}
 	rows, err := q.ListOpenBrowserTabs(ctx, a.ProfileID)
+	if err != nil || len(rows) == 0 {
+		return err
+	}
+	windows, err := windowIDs()
 	if err != nil {
 		return err
 	}
 	for _, r := range rows {
-		if r.Autonomous != 0 && (!windows[r.ID] || r.OwnerLoopRunID != "" && !liveRuns[r.OwnerLoopRunID]) {
+		live := windows[r.ID]
+		if live && r.Autonomous != 0 && r.OwnerLoopRunID != "" {
+			live, err = liveRun(r.OwnerLoopRunID)
+			if err != nil {
+				return err
+			}
+		}
+		if !live && r.Autonomous != 0 {
 			if err := m.markClosed(ctx, a, r.ID); err != nil {
 				return err
 			}
 			continue
 		}
-		if !windows[r.ID] || r.VaultTainted != 0 {
+		if !live || r.VaultTainted != 0 {
 			continue
 		}
 		var v Viewport
 		if err := json.Unmarshal([]byte(r.ViewportJson), &v); err != nil {
 			return err
 		}
-		if _, err := m.open(ctx, a, r.ID, OpenRequest{BrowserProfile: r.BrowserProfile, URL: r.LastUrl, Viewport: v}, true); err != nil {
-			return err
+		m.mu.Lock()
+		m.dormant[r.ID] = dormantTab{profile: a.ProfileID, workspace: a.WorkspaceID, request: OpenRequest{BrowserProfile: r.BrowserProfile, URL: r.LastUrl, Viewport: v}}
+		m.mu.Unlock()
+	}
+	return nil
+}
+
+// RestoreWorkspace opens requested windows through the same quota and guard checks as a new tab.
+func (m *Manager) RestoreWorkspace(ctx context.Context, a Actor, windows, liveRuns map[string]bool) error {
+	if err := m.authorize(ctx, a); err != nil {
+		return err
+	}
+	err := m.ReconcileWorkspace(ctx, a, func() (map[string]bool, error) { return windows, nil }, func(id string) (bool, error) { return liveRuns[id], nil })
+	if err != nil {
+		return err
+	}
+	for id := range windows {
+		m.mu.Lock()
+		d, ok := m.dormant[id]
+		m.mu.Unlock()
+		if ok && d.profile == a.ProfileID && d.workspace == a.WorkspaceID {
+			if _, err := m.Get(ctx, a, id); err != nil {
+				return err
+			}
 		}
 	}
 	return nil

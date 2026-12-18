@@ -14,6 +14,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/compozy/compozy/internal/browser/driver/headless"
@@ -217,5 +218,60 @@ func TestBrowserInteractions(t *testing.T) {
 		requireOK(t, err)
 		_, err = m.Act(ctx, a, id, ActRequest{Action: "click", Ref: first})
 		requireCode(t, err, ErrorCodeStaleRef)
+	})
+}
+
+type stalledServicePage struct {
+	servicePage
+	generation uint64
+	held       bool
+}
+
+func (p *stalledServicePage) DriverGeneration() uint64 { return p.generation }
+func (p *stalledServicePage) FenceTakeover(ctx context.Context, _ uint64) error {
+	if !p.held {
+		return ctx.Err()
+	}
+	<-ctx.Done()
+	p.generation++
+	p.held = false
+	return ctx.Err()
+}
+
+func TestBrowserDelayedFence(t *testing.T) {
+	t.Run("Should reject late references and gate input after a timed out drain", func(t *testing.T) { // IT-012
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			ctx := t.Context()
+			p := &stalledServicePage{generation: 1, held: true}
+			m := NewService(ServiceConfig{OpenPage: func(context.Context, headless.Profile) (PageDriver, error) { return p, nil }})
+			defer func() { requireOK(t, m.Shutdown(ctx)) }()
+			a := Actor{Kind: ActorAgent, ID: "session", RunID: "run", RunGeneration: 1, WorkspaceID: "ws", ProfileID: "profile"}
+			h := Actor{Kind: ActorHuman, ID: "operator", WorkspaceID: "ws", ProfileID: "profile"}
+			tab, err := m.Open(ctx, a, OpenRequest{Ephemeral: true})
+			requireOK(t, err)
+			_, err = m.SetControl(ctx, a, tab.TabID, ControlTake)
+			requireOK(t, err)
+			live, err := m.lookup(ctx, a, tab.TabID)
+			requireOK(t, err)
+			refs := live.control.Refs()
+			stamp := refs.Begin(a)
+			refs.HandleEvent(CDPEvent{Method: "Page.frameDetached"})
+			requireCode(t, refs.Publish(stamp, nil), ErrorCodeStaleRef)
+			stamp = refs.Begin(a)
+			start := time.Now()
+			_, err = m.SetControl(ctx, h, tab.TabID, ControlTake)
+			requireCode(t, err, ErrorCodeControlLost)
+			if time.Since(start) != 250*time.Millisecond || p.held || p.generation != 2 {
+				t.Fatal("the delayed driver did not invalidate its generation")
+			}
+			requireCode(t, refs.Publish(stamp, nil), ErrorCodeStaleRef)
+			action := ActRequest{Action: "press", Key: "Enter"}
+			_, err = m.Act(ctx, h, tab.TabID, action)
+			requireCode(t, err, ErrorCodeControlLost)
+			requireOK(t, live.control.Recover(ctx, p))
+			_, err = m.Act(ctx, h, tab.TabID, action)
+			requireOK(t, err)
+		})
 	})
 }

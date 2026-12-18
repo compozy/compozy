@@ -29,6 +29,7 @@ type Manager struct {
 	cfg      ServiceConfig
 	mu       sync.Mutex
 	tabs     map[string]*liveTab
+	dormant  map[string]dormantTab
 	removing map[string]string
 	tickets  *AttachTickets
 	closed   bool
@@ -68,7 +69,7 @@ func NewService(cfg ServiceConfig) *Manager {
 	if cfg.Installer == nil {
 		cfg.Installer = headless.NewInstaller("", "")
 	}
-	return &Manager{cfg: cfg, tabs: make(map[string]*liveTab), removing: make(map[string]string), tickets: NewAttachTickets()}
+	return &Manager{cfg: cfg, tabs: make(map[string]*liveTab), dormant: make(map[string]dormantTab), removing: make(map[string]string), tickets: NewAttachTickets()}
 }
 
 func (m *Manager) EngineStatus(ctx context.Context) (EngineStatus, error) {
@@ -120,6 +121,12 @@ func (m *Manager) lookup(ctx context.Context, a Actor, id string) (*liveTab, err
 }
 
 func (m *Manager) Get(ctx context.Context, a Actor, id string) (TabSnapshot, error) {
+	m.mu.Lock()
+	dormant, found := m.dormant[id]
+	m.mu.Unlock()
+	if found && dormant.workspace == a.WorkspaceID && dormant.profile == a.ProfileID {
+		return m.open(ctx, a, id, dormant.request, true)
+	}
 	t, err := m.lookup(ctx, a, id)
 	if err != nil {
 		return TabSnapshot{}, err
@@ -272,6 +279,7 @@ func (m *Manager) open(ctx context.Context, a Actor, id string, r OpenRequest, r
 	if err = m.persist(ctx, t, !restore); err != nil {
 		return TabSnapshot{}, err
 	}
+	delete(m.dormant, id)
 	t.ready = true
 	return t.snapshot(), nil
 }
@@ -404,6 +412,13 @@ func (m *Manager) CommitWorkspaceRemoval(ctx context.Context, h RemovalHandle) e
 	if err := m.closeMatching(ctx, func(t *liveTab) bool { return t.owner.WorkspaceID == h.WorkspaceID }, false); err != nil {
 		return err
 	}
+	m.mu.Lock()
+	for id, d := range m.dormant {
+		if d.workspace == h.WorkspaceID {
+			delete(m.dormant, id)
+		}
+	}
+	m.mu.Unlock()
 	return m.RollbackWorkspaceRemoval(ctx, h)
 }
 func (m *Manager) Sweep(ctx context.Context, now time.Time) error {
