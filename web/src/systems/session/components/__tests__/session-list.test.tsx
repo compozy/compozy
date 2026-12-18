@@ -7330,7 +7330,7 @@ describe("Always-on unified session list (IT-006)", () => {
       sessions: [needsRow, quietRow],
       view: sessionListViewFixture({
         sort: "last_activity",
-        needsYou: { sessions: [needsRow, loneRow], loading: false, more: false },
+        needsYou: { sessions: [needsRow], loading: false, more: false },
         pinned: {
           sessions: [pinnedRow],
           loading: false,
@@ -7367,7 +7367,7 @@ describe("Always-on unified session list (IT-006)", () => {
       [needsRow, quietRow],
       sessionListViewFixture({
         sort: "attention",
-        needsYou: { sessions: [needsRow, loneRow], loading: false, more: false },
+        needsYou: { sessions: [needsRow], loading: false, more: false },
         pinned: {
           sessions: [pinnedRow],
           loading: false,
