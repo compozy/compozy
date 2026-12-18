@@ -248,6 +248,10 @@ var completionCommandTable = map[string]completionCommandSpec{
 	"computer routes":  singleArgSpec(kindComputer),
 	"computer update":  singleArgSpec(kindComputer),
 
+	// Browser policy references use the same Vault identifiers as the vault commands.
+	"browser vault-policy set":    singleArgSpec(kindVault),
+	"browser vault-policy delete": singleArgSpec(kindVault),
+
 	// Vault commands
 	"vault get":    singleArgSpec(kindVault),
 	"vault put":    singleArgSpec(kindVault),
@@ -258,6 +262,7 @@ var completionCommandTable = map[string]completionCommandSpec{
 }
 
 var completionCommandFileOptOut = map[string]struct{}{
+	"browser upload":     {},
 	"app open":           {},
 	"extension build":    {},
 	"extension dev":      {},
@@ -269,6 +274,27 @@ var completionCommandFileOptOut = map[string]struct{}{
 }
 
 var completionCommandOptOut = map[string]struct{}{
+	// Browser tabs, login requests and artifacts have no completion source.
+	"browser act":           {},
+	"browser artifact get":  {},
+	"browser close":         {},
+	"browser control":       {},
+	"browser download":      {},
+	"browser evaluate":      {},
+	"browser get":           {},
+	"browser login ack":     {},
+	"browser login request": {},
+	"browser login resolve": {},
+	"browser login status":  {},
+	"browser logs":          {},
+	"browser navigate":      {},
+	"browser open":          {}, // user-supplied URL
+	"browser runtime":       {},
+	"browser screenshot":    {},
+	"browser snapshot":      {},
+	"browser upload":        {}, // keep file completion for upload paths
+	"browser wait":          {},
+
 	"session move-to-computer cancel":  {}, // move ID
 	"session move-to-computer confirm": {}, // move ID
 	"session move-to-computer dismiss": {}, // move request ID
