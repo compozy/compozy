@@ -51,6 +51,149 @@ export interface SessionListPriorityTabsProps extends SessionListPinnedProps {
   onSelectTab: (tab: SessionListTopTab) => void;
 }
 
+function readHasVisibleRows(
+  read:
+    | { loading: boolean; sessions: readonly unknown[]; more: boolean; failed?: boolean }
+    | undefined
+): boolean {
+  return Boolean(read && !read.loading && (read.sessions.length > 0 || read.more || read.failed));
+}
+
+function PriorityTabsBar({
+  effectiveTab,
+  hasPinned,
+  collapsed,
+  needsYouCount,
+  pinnedCount,
+  testIdPrefix,
+  onSelectTab,
+  onToggleCollapse,
+}: {
+  effectiveTab: SessionListTopTab;
+  hasPinned: boolean;
+  collapsed: boolean;
+  needsYouCount: number | string | null;
+  pinnedCount: number | string | null;
+  testIdPrefix: string;
+  onSelectTab: (tab: SessionListTopTab) => void;
+  onToggleCollapse: () => void;
+}) {
+  const selectTab = (tab: SessionListTopTab) => {
+    onSelectTab(tab);
+    if (collapsed) onToggleCollapse();
+  };
+  return (
+    <div className="sticky top-0 z-10 flex min-w-0 items-center gap-1 bg-sunken py-1">
+      <div
+        aria-label="Priority views"
+        className="flex min-w-0 flex-1 items-center gap-0.5 rounded-md bg-surface-1/60 p-0.5"
+        role="tablist"
+      >
+        <button
+          aria-selected={effectiveTab === "needs_you"}
+          className={cn(
+            "flex min-h-6.5 min-w-0 flex-auto cursor-pointer items-center justify-center gap-1 rounded-sm px-1.5 text-eyebrow font-medium whitespace-nowrap transition-colors outline-none focus-visible:shadow-focus-ring",
+            effectiveTab === "needs_you"
+              ? "bg-surface-2 text-fg"
+              : "text-subtle hover:bg-surface-2/50 hover:text-fg-2"
+          )}
+          data-testid={`${testIdPrefix}-tab-needs-you`}
+          onClick={() => selectTab("needs_you")}
+          role="tab"
+          type="button"
+        >
+          <StateGlyph size="sm" state="attention" still />
+          <span className="truncate">Needs you</span>
+          {needsYouCount !== null ? (
+            <span className="shrink-0 text-micro text-subtle tabular-nums">{needsYouCount}</span>
+          ) : null}
+        </button>
+
+        {hasPinned ? (
+          <button
+            aria-selected={effectiveTab === "pinned"}
+            className={cn(
+              "flex min-h-6.5 min-w-0 flex-auto cursor-pointer items-center justify-center gap-1 rounded-sm px-1.5 text-eyebrow font-medium whitespace-nowrap transition-colors outline-none focus-visible:shadow-focus-ring",
+              effectiveTab === "pinned"
+                ? "bg-surface-2 text-fg"
+                : "text-subtle hover:bg-surface-2/50 hover:text-fg-2"
+            )}
+            data-testid={`${testIdPrefix}-tab-pinned`}
+            onClick={() => selectTab("pinned")}
+            role="tab"
+            type="button"
+          >
+            <Icon aria-hidden="true" as={Pin} className="shrink-0 text-subtle" size="sm" />
+            <span className="truncate">Pinned</span>
+            {pinnedCount !== null ? (
+              <span className="shrink-0 text-micro text-subtle tabular-nums">{pinnedCount}</span>
+            ) : null}
+          </button>
+        ) : null}
+      </div>
+
+      <button
+        aria-expanded={!collapsed}
+        aria-label={collapsed ? "Expand priority section" : "Collapse priority section"}
+        className="grid size-6 shrink-0 cursor-pointer place-items-center rounded-sm text-subtle transition-colors hover:bg-surface-2 hover:text-fg focus-visible:shadow-focus-ring focus-visible:outline-none"
+        data-testid={`${testIdPrefix}-priority-collapse`}
+        onClick={onToggleCollapse}
+        type="button"
+      >
+        <Icon
+          aria-hidden="true"
+          as={ChevronRight}
+          className={cn("transition-transform duration-base", !collapsed && "rotate-90")}
+          size="sm"
+        />
+      </button>
+    </div>
+  );
+}
+
+function PriorityTabPanel({
+  props,
+  effectiveTab,
+  pinned,
+  needsYou,
+}: {
+  props: SessionListPriorityTabsProps;
+  effectiveTab: SessionListTopTab;
+  pinned: MultiComputerPinnedRead | undefined;
+  needsYou: SessionListNeedsYouRead | undefined;
+}) {
+  const { testIdPrefix } = props;
+  if (effectiveTab === "pinned" && pinned) {
+    return pinned.failed && pinned.sessions.length === 0 ? (
+      <GroupLoadFailure onRetry={pinned.retry} retryTestId={`${testIdPrefix}-pinned-retry`} />
+    ) : (
+      <SessionListPinnedRows {...props} pinned={pinned} />
+    );
+  }
+  if (!needsYou) return null;
+  if (needsYou.failed && needsYou.sessions.length === 0) {
+    return (
+      <GroupLoadFailure
+        onRetry={needsYou.retry ?? (() => undefined)}
+        retryTestId={`${testIdPrefix}-needs-you-retry`}
+      />
+    );
+  }
+  return (
+    <SessionListNeedsYouRows
+      collapsedThreads={props.collapsedThreads}
+      currentSessionId={props.currentSessionId}
+      needsYou={needsYou}
+      onSelectSession={props.onSelectSession}
+      onThreadBranchChange={props.onThreadBranchChange}
+      sessionActions={props.sessionActions}
+      subagentThreads={props.subagentThreads}
+      testIdPrefix={testIdPrefix}
+      view={props.view}
+    />
+  );
+}
+
 /**
  * Mutually exclusive `Needs you` | `Pinned` top tabbed section (`_uiux.md` S1, `US-003` AC-3.2):
  * - When `Needs you` has no rows (or is suppressed under `Sort by: Attention first`, or on the
@@ -72,18 +215,9 @@ export function SessionListPriorityTabs(props: SessionListPriorityTabsProps) {
   } = props;
   const pinned: MultiComputerPinnedRead | undefined = pinnedOverride ?? view.pinned;
   const showNeedsYou = !shelf && sessionListShowNeedsYouTab(view.shelf, view.sort);
-  const hasNeedsYou =
-    showNeedsYou &&
-    Boolean(
-      needsYou &&
-      !needsYou.loading &&
-      (needsYou.sessions.length > 0 || needsYou.more || needsYou.failed)
-    );
-  const hasPinned = Boolean(
-    pinned && !pinned.loading && (pinned.sessions.length > 0 || pinned.more || pinned.failed)
-  );
+  const hasNeedsYou = showNeedsYou && readHasVisibleRows(needsYou);
+  const hasPinned = readHasVisibleRows(pinned);
 
-  // Dedicated Pinned shelf or Pinned-only state (including `Sort by: Attention first`):
   if (shelf || !hasNeedsYou) {
     return <SessionListPinned {...props} />;
   }
@@ -107,81 +241,16 @@ export function SessionListPriorityTabs(props: SessionListPriorityTabsProps) {
         data-collapsed={collapsed ? "true" : undefined}
         data-testid={`${testIdPrefix}-priority-tabs`}
       >
-        <div className="sticky top-0 z-10 flex min-w-0 items-center gap-1 bg-sunken py-1">
-          <div
-            aria-label="Priority views"
-            className="flex min-w-0 flex-1 items-center gap-0.5 rounded-md bg-surface-1/60 p-0.5"
-            role="tablist"
-          >
-            <button
-              aria-selected={effectiveTab === "needs_you"}
-              className={cn(
-                "flex min-h-6.5 min-w-0 flex-auto cursor-pointer items-center justify-center gap-1 rounded-sm px-1.5 text-eyebrow font-medium whitespace-nowrap transition-colors outline-none focus-visible:shadow-focus-ring",
-                effectiveTab === "needs_you"
-                  ? "bg-surface-2 text-fg"
-                  : "text-subtle hover:bg-surface-2/50 hover:text-fg-2"
-              )}
-              data-testid={`${testIdPrefix}-tab-needs-you`}
-              onClick={() => {
-                onSelectTab("needs_you");
-                if (collapsed) view.toggleGroup(SESSION_LIST_PINNED_FOLD_KEY);
-              }}
-              role="tab"
-              type="button"
-            >
-              <StateGlyph size="sm" state="attention" still />
-              <span className="truncate">Needs you</span>
-              {needsYouCount !== null ? (
-                <span className="shrink-0 text-micro text-subtle tabular-nums">
-                  {needsYouCount}
-                </span>
-              ) : null}
-            </button>
-
-            {hasPinned ? (
-              <button
-                aria-selected={effectiveTab === "pinned"}
-                className={cn(
-                  "flex min-h-6.5 min-w-0 flex-auto cursor-pointer items-center justify-center gap-1 rounded-sm px-1.5 text-eyebrow font-medium whitespace-nowrap transition-colors outline-none focus-visible:shadow-focus-ring",
-                  effectiveTab === "pinned"
-                    ? "bg-surface-2 text-fg"
-                    : "text-subtle hover:bg-surface-2/50 hover:text-fg-2"
-                )}
-                data-testid={`${testIdPrefix}-tab-pinned`}
-                onClick={() => {
-                  onSelectTab("pinned");
-                  if (collapsed) view.toggleGroup(SESSION_LIST_PINNED_FOLD_KEY);
-                }}
-                role="tab"
-                type="button"
-              >
-                <Icon aria-hidden="true" as={Pin} className="shrink-0 text-subtle" size="sm" />
-                <span className="truncate">Pinned</span>
-                {pinnedCount !== null ? (
-                  <span className="shrink-0 text-micro text-subtle tabular-nums">
-                    {pinnedCount}
-                  </span>
-                ) : null}
-              </button>
-            ) : null}
-          </div>
-
-          <button
-            aria-expanded={!collapsed}
-            aria-label={collapsed ? "Expand priority section" : "Collapse priority section"}
-            className="grid size-6 shrink-0 cursor-pointer place-items-center rounded-sm text-subtle transition-colors hover:bg-surface-2 hover:text-fg focus-visible:shadow-focus-ring focus-visible:outline-none"
-            data-testid={`${testIdPrefix}-priority-collapse`}
-            onClick={() => view.toggleGroup(SESSION_LIST_PINNED_FOLD_KEY)}
-            type="button"
-          >
-            <Icon
-              aria-hidden="true"
-              as={ChevronRight}
-              className={cn("transition-transform duration-base", !collapsed && "rotate-90")}
-              size="sm"
-            />
-          </button>
-        </div>
+        <PriorityTabsBar
+          collapsed={collapsed}
+          effectiveTab={effectiveTab}
+          hasPinned={hasPinned}
+          needsYouCount={needsYouCount}
+          onSelectTab={onSelectTab}
+          onToggleCollapse={() => view.toggleGroup(SESSION_LIST_PINNED_FOLD_KEY)}
+          pinnedCount={pinnedCount}
+          testIdPrefix={testIdPrefix}
+        />
 
         {!collapsed ? (
           <div
@@ -191,35 +260,12 @@ export function SessionListPriorityTabs(props: SessionListPriorityTabsProps) {
             }
             role="tabpanel"
           >
-            {effectiveTab === "pinned" && pinned ? (
-              pinned.failed && pinned.sessions.length === 0 ? (
-                <GroupLoadFailure
-                  onRetry={pinned.retry}
-                  retryTestId={`${testIdPrefix}-pinned-retry`}
-                />
-              ) : (
-                <SessionListPinnedRows {...props} pinned={pinned} />
-              )
-            ) : needsYou ? (
-              needsYou.failed && needsYou.sessions.length === 0 ? (
-                <GroupLoadFailure
-                  onRetry={needsYou.retry ?? (() => undefined)}
-                  retryTestId={`${testIdPrefix}-needs-you-retry`}
-                />
-              ) : (
-                <SessionListNeedsYouRows
-                  collapsedThreads={props.collapsedThreads}
-                  currentSessionId={props.currentSessionId}
-                  needsYou={needsYou}
-                  onSelectSession={props.onSelectSession}
-                  onThreadBranchChange={props.onThreadBranchChange}
-                  sessionActions={props.sessionActions}
-                  subagentThreads={props.subagentThreads}
-                  testIdPrefix={testIdPrefix}
-                  view={view}
-                />
-              )
-            ) : null}
+            <PriorityTabPanel
+              effectiveTab={effectiveTab}
+              needsYou={needsYou}
+              pinned={pinned}
+              props={props}
+            />
           </div>
         ) : null}
       </section>

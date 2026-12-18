@@ -222,5 +222,11 @@ describe("automation schedule normalization", () => {
       respect_quiet_window: false,
     });
     expect(cleared.payload).not.toHaveProperty("expires_at");
+
+    // AOU-09: POST omits empty required_reads, while PATCH sends explicit empty array to clear rules.
+    const emptyCreate = buildAutomationJobRequest({ ...draft, required_reads: [] });
+    expect(emptyCreate).not.toHaveProperty("required_reads");
+    const emptyPatch = projectAutomationJobRequest({ ...draft, required_reads: [] }, "edit");
+    expect(emptyPatch.payload).toMatchObject({ required_reads: [] });
   });
 });

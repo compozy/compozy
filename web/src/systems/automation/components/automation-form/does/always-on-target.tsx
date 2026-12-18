@@ -30,6 +30,8 @@ interface AlwaysOnTargetProps {
   form: AutomationFormModel;
 }
 
+type AlwaysOnTargetModel = ReturnType<typeof alwaysOnTargetModel>;
+
 function StatusNote({ status }: { status: AlwaysOnTargetStatus }) {
   switch (status.kind) {
     case "missing":
@@ -55,6 +57,84 @@ function StatusNote({ status }: { status: AlwaysOnTargetStatus }) {
   }
 }
 
+function agentPlaceholderLabel(settled: boolean, count: number): string {
+  if (!settled) return "Loading agents…";
+  return count === 0 ? "No always-on agents yet" : "Choose an agent…";
+}
+
+function AlwaysOnAgentSelectField({
+  agent,
+  agents,
+  settled,
+  locked,
+  onAgentChange,
+}: {
+  agent: string;
+  agents: AlwaysOnTargetModel["agents"];
+  settled: boolean;
+  locked: boolean;
+  onAgentChange: (next: string) => void;
+}) {
+  const showUnlistedAgent = Boolean(agent) && !agents.some(option => option.name === agent);
+  return (
+    <Field>
+      <FieldLabel htmlFor="automation-always-on-agent">Always-on agent</FieldLabel>
+      <NativeSelect
+        data-testid="automation-always-on-agent"
+        disabled={locked || agents.length === 0}
+        id="automation-always-on-agent"
+        onChange={event => onAgentChange(event.target.value)}
+        value={agent}
+      >
+        <NativeSelectOption value="">
+          {agentPlaceholderLabel(settled, agents.length)}
+        </NativeSelectOption>
+        {agents.map(option => (
+          <NativeSelectOption key={option.name} value={option.name}>
+            {option.label}
+          </NativeSelectOption>
+        ))}
+        {showUnlistedAgent ? <NativeSelectOption value={agent}>{agent}</NativeSelectOption> : null}
+      </NativeSelect>
+    </Field>
+  );
+}
+
+function AlwaysOnScopeSelectField({
+  model,
+  locked,
+  onInstanceScope,
+}: {
+  model: AlwaysOnTargetModel;
+  locked: boolean;
+  onInstanceScope: (next: string) => void;
+}) {
+  const missing = model.status.kind === "missing";
+  return (
+    <Field data-invalid={missing || undefined}>
+      <FieldLabel htmlFor="automation-always-on-scope">Where it runs</FieldLabel>
+      <NativeSelect
+        data-testid="automation-always-on-scope"
+        disabled={locked || model.scopes.length === 0}
+        id="automation-always-on-scope"
+        onChange={event => onInstanceScope(event.target.value)}
+        value={model.selectedScope ?? "@none"}
+      >
+        {model.selectedScope === null ? (
+          <NativeSelectOption disabled value="@none">
+            Choose where…
+          </NativeSelectOption>
+        ) : null}
+        {model.scopes.map(scope => (
+          <NativeSelectOption key={scope.workspaceId || "@global"} value={scope.workspaceId}>
+            {scope.label}
+          </NativeSelectOption>
+        ))}
+      </NativeSelect>
+    </Field>
+  );
+}
+
 /**
  * Tell an always-on agent (S10): the event waits for the agent's next check, which reads it and
  * proposes what to do. Nothing runs on its own; unattended work stays with Ask an agent.
@@ -75,7 +155,6 @@ export function AlwaysOnTarget({
     agent,
     workspaceId,
   });
-  const missing = model.status.kind === "missing";
   const isSchedule = draft.start === "schedule";
   return (
     <div className="flex flex-col gap-4" data-testid="automation-always-on-target">
@@ -87,53 +166,18 @@ export function AlwaysOnTarget({
         </AlertDescription>
       </Alert>
       <div className="grid grid-cols-1 gap-3 @lg/automation:grid-cols-2">
-        <Field>
-          <FieldLabel htmlFor="automation-always-on-agent">Always-on agent</FieldLabel>
-          <NativeSelect
-            data-testid="automation-always-on-agent"
-            disabled={locked || model.agents.length === 0}
-            id="automation-always-on-agent"
-            onChange={event => form.onAgentChange(event.target.value)}
-            value={agent}
-          >
-            <NativeSelectOption value="">
-              {!settled
-                ? "Loading agents…"
-                : model.agents.length === 0
-                  ? "No always-on agents yet"
-                  : "Choose an agent…"}
-            </NativeSelectOption>
-            {model.agents.map(option => (
-              <NativeSelectOption key={option.name} value={option.name}>
-                {option.label}
-              </NativeSelectOption>
-            ))}
-            {agent && !model.agents.some(option => option.name === agent) ? (
-              <NativeSelectOption value={agent}>{agent}</NativeSelectOption>
-            ) : null}
-          </NativeSelect>
-        </Field>
-        <Field data-invalid={missing || undefined}>
-          <FieldLabel htmlFor="automation-always-on-scope">Where it runs</FieldLabel>
-          <NativeSelect
-            data-testid="automation-always-on-scope"
-            disabled={locked || model.scopes.length === 0}
-            id="automation-always-on-scope"
-            onChange={event => form.onInstanceScope(event.target.value)}
-            value={model.selectedScope ?? "@none"}
-          >
-            {model.selectedScope === null ? (
-              <NativeSelectOption disabled value="@none">
-                Choose where…
-              </NativeSelectOption>
-            ) : null}
-            {model.scopes.map(scope => (
-              <NativeSelectOption key={scope.workspaceId || "@global"} value={scope.workspaceId}>
-                {scope.label}
-              </NativeSelectOption>
-            ))}
-          </NativeSelect>
-        </Field>
+        <AlwaysOnAgentSelectField
+          agent={agent}
+          agents={model.agents}
+          locked={locked}
+          onAgentChange={form.onAgentChange}
+          settled={settled}
+        />
+        <AlwaysOnScopeSelectField
+          locked={locked}
+          model={model}
+          onInstanceScope={form.onInstanceScope}
+        />
       </div>
       {settled ? <StatusNote status={model.status} /> : null}
       {isSchedule ? <AlwaysOnScheduleFields draft={draft} form={form} /> : null}

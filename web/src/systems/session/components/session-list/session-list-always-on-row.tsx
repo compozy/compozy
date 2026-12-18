@@ -29,6 +29,7 @@ import {
   alwaysOnRowSummary,
   formatNextCheckLabel,
   type AlwaysOnLineTone,
+  type AlwaysOnRowSummaryView,
   type SessionInstanceSummaryPayload,
 } from "../../lib/always-on-session-view";
 import type { SessionRowComputerInfo } from "../../lib/session-list-computer";
@@ -72,6 +73,28 @@ export interface SessionListAlwaysOnRowBodyProps {
   preloadHandlers: ReturnType<typeof useSessionEntryPreload>;
 }
 
+function formatHoverCheckLine(summary: SessionInstanceSummaryPayload): string {
+  const lastCheck = formatRelativeClock(summary.last_check_at);
+  const nextCheck = summary.state === "paused" ? null : formatNextCheckLabel(summary.next_wake_at);
+  return [lastCheck ? `Last check ${lastCheck}` : null, nextCheck].filter(Boolean).join(" · ");
+}
+
+function AlwaysOnHoverScheduleMeta({ summary }: { summary: SessionInstanceSummaryPayload }) {
+  const checkLine = formatHoverCheckLine(summary);
+  const watches = summary.active_schedules_count;
+  if (!checkLine && watches <= 0) return null;
+  return (
+    <div className="flex flex-col gap-1 border-t border-line-soft pt-2.5 text-eyebrow text-subtle">
+      {checkLine ? <span>{checkLine}</span> : null}
+      {watches > 0 ? (
+        <span>
+          {watches} {watches === 1 ? "active watch" : "active watches"}
+        </span>
+      ) : null}
+    </div>
+  );
+}
+
 function AlwaysOnRowHoverDetails({
   session,
   summary,
@@ -87,14 +110,9 @@ function AlwaysOnRowHoverDetails({
   agent: ReturnType<typeof useAgentIdentityView>;
   runtime: SessionRuntimeLabel;
   location?: SessionRowLocation;
-  avatarState: ReturnType<typeof alwaysOnRowSummary>["avatarState"];
+  avatarState: AlwaysOnRowSummaryView["avatarState"];
 }) {
-  const scopeLabel = location?.project.name ?? (session.workspace_id ? "Project" : "User");
-  const lastCheck = formatRelativeClock(summary.last_check_at);
-  const nextCheck = summary.state === "paused" ? null : formatNextCheckLabel(summary.next_wake_at);
-  const checkLine = [lastCheck ? `Last check ${lastCheck}` : null, nextCheck]
-    .filter(Boolean)
-    .join(" · ");
+  const scopeLabel = location?.project?.name ?? (session.workspace_id ? "Project" : "User");
   const modelText = runtime.model || runtime.label;
 
   return (
@@ -120,24 +138,166 @@ function AlwaysOnRowHoverDetails({
                 size="sm"
               />
             ) : null}
-            {modelText ? <span className="truncate">{modelText}</span> : null}
-            {modelText ? <span aria-hidden="true">·</span> : null}
+            {modelText ? (
+              <>
+                <span className="truncate">{modelText}</span>
+                <span aria-hidden="true">·</span>
+              </>
+            ) : null}
             <span className="shrink-0">{scopeLabel}</span>
           </span>
         </div>
       </div>
-      {checkLine || summary.active_schedules_count > 0 ? (
-        <div className="flex flex-col gap-1 border-t border-line-soft pt-2.5 text-eyebrow text-subtle">
-          {checkLine ? <span>{checkLine}</span> : null}
-          {summary.active_schedules_count > 0 ? (
-            <span>
-              {summary.active_schedules_count}{" "}
-              {summary.active_schedules_count === 1 ? "active watch" : "active watches"}
-            </span>
-          ) : null}
-        </div>
-      ) : null}
+      <AlwaysOnHoverScheduleMeta summary={summary} />
     </HoverCardContent>
+  );
+}
+
+function AlwaysOnRowEndSlot({
+  session,
+  view,
+  actionsVisible,
+  rowActions,
+}: {
+  session: SessionPayload;
+  view: AlwaysOnRowSummaryView;
+  actionsVisible: boolean;
+  rowActions?: ReactNode;
+}) {
+  const hasActions = actionsVisible && rowActions !== undefined;
+  return (
+    <span className={cn(SESSION_ROW_END_SLOT_FRAME, "pointer-coarse:flex pointer-coarse:gap-1")}>
+      <span
+        className={cn(
+          "flex items-center gap-1 transition-opacity duration-fast motion-reduce:transition-none",
+          hasActions &&
+            "group-focus-within/session-row:opacity-0 group-hover/session-row:opacity-0 group-has-data-popup-open/session-row:opacity-0 pointer-coarse:opacity-100!"
+        )}
+      >
+        {view.attentionCount > 0 && !view.archived ? (
+          <Pill data-testid={`always-on-attention-${session.id}`} size="xs" tone="attn">
+            {view.attentionCount}
+          </Pill>
+        ) : (
+          <Time
+            className="text-eyebrow text-subtle tabular-nums"
+            iso={session.updated_at}
+            mode="compact"
+          />
+        )}
+      </span>
+      {hasActions ? (
+        <span className="relative z-20 -my-1 flex items-center opacity-0 pointer-coarse:opacity-100 transition-opacity duration-fast group-focus-within/session-row:opacity-100 group-hover/session-row:opacity-100 group-has-data-popup-open/session-row:opacity-100 motion-reduce:transition-none">
+          {rowActions}
+        </span>
+      ) : null}
+    </span>
+  );
+}
+
+function AlwaysOnRowLocationRow({
+  sessionId,
+  location,
+  computer,
+  activity,
+}: {
+  sessionId: string;
+  location?: SessionRowLocation;
+  computer?: SessionRowComputerInfo;
+  activity?: ReactNode;
+}) {
+  if (!location && !computer) return null;
+  return (
+    <span className="col-span-2 col-start-2 grid min-w-0 grid-cols-[minmax(1rem,1fr)_auto] items-center text-eyebrow text-subtle">
+      <span className="flex min-w-0 items-center gap-2">
+        {location ? (
+          <SessionRowLocationLine
+            compact={Boolean(activity)}
+            location={location}
+            sessionId={sessionId}
+          />
+        ) : null}
+        {computer ? (
+          <ComputerMetaLabel
+            className="max-w-1/2 overflow-hidden text-eyebrow"
+            iconKind={computer.iconKind}
+            name={computer.name}
+            offline={computer.offline}
+            platform={computer.platform}
+          />
+        ) : null}
+      </span>
+      {activity ? (
+        <span className={cn(SESSION_ROW_TRAILING_FRAME, "max-w-none ps-2")}>{activity}</span>
+      ) : null}
+    </span>
+  );
+}
+
+function AlwaysOnRowFooter({
+  sessionId,
+  view,
+  owner,
+  modelAccessory,
+  hasLocationRow,
+  activity,
+  trailing,
+  canRestore,
+  onRestoreAgent,
+}: {
+  sessionId: string;
+  view: AlwaysOnRowSummaryView;
+  owner?: ProfileOwner;
+  modelAccessory?: ReactNode;
+  hasLocationRow: boolean;
+  activity?: ReactNode;
+  trailing?: ReactNode;
+  canRestore: boolean;
+  onRestoreAgent?: () => void;
+}) {
+  const showTrailing = (!hasLocationRow && activity) || trailing;
+  return (
+    <span className="col-span-2 col-start-2 grid min-h-4 min-w-0 grid-cols-[minmax(1rem,1fr)_auto] items-center text-eyebrow whitespace-nowrap text-subtle">
+      <span className="flex min-w-0 items-center gap-1.5">
+        {owner ? (
+          <span className="flex max-w-1/3 min-w-3.5 shrink-0 items-center gap-1.5">
+            <ProfileOwnerTag className="shrink-0" compact owner={owner} size="xs" />
+            <span aria-hidden="true" className="hidden truncate @[248px]/row:inline">
+              {owner.name}
+            </span>
+          </span>
+        ) : null}
+        <span
+          className={cn("min-w-0 shrink truncate", LINE2_TONE[view.line2Tone])}
+          data-slot="always-on-status-line"
+          data-testid={`always-on-line2-${sessionId}`}
+        >
+          {view.line2Text}
+        </span>
+        {!view.archived ? modelAccessory : null}
+      </span>
+      {canRestore && onRestoreAgent ? (
+        <span className="relative z-20 ms-2 flex shrink-0 items-center">
+          <Button
+            data-testid={`always-on-restore-${sessionId}`}
+            onClick={event => {
+              event.stopPropagation();
+              onRestoreAgent();
+            }}
+            size="xs"
+            type="button"
+            variant="secondary"
+          >
+            Restore
+          </Button>
+        </span>
+      ) : showTrailing ? (
+        <span className={cn(SESSION_ROW_TRAILING_FRAME, "max-w-none gap-1.5 ps-2")}>
+          {!hasLocationRow ? activity : null}
+          {trailing}
+        </span>
+      ) : null}
+    </span>
   );
 }
 
@@ -272,101 +432,31 @@ export function SessionListAlwaysOnRowBody({
         />
       ) : null}
 
-      <span className={cn(SESSION_ROW_END_SLOT_FRAME, "pointer-coarse:flex pointer-coarse:gap-1")}>
-        <span
-          className={cn(
-            "flex items-center gap-1 transition-opacity duration-fast motion-reduce:transition-none",
-            actionsVisible &&
-              rowActions !== undefined &&
-              "group-focus-within/session-row:opacity-0 group-hover/session-row:opacity-0 group-has-data-popup-open/session-row:opacity-0 pointer-coarse:opacity-100!"
-          )}
-        >
-          {view.attentionCount > 0 && !view.archived ? (
-            <Pill data-testid={`always-on-attention-${session.id}`} size="xs" tone="attn">
-              {view.attentionCount}
-            </Pill>
-          ) : (
-            <Time
-              className="text-eyebrow text-subtle tabular-nums"
-              iso={session.updated_at}
-              mode="compact"
-            />
-          )}
-        </span>
-        {actionsVisible && rowActions !== undefined ? (
-          <span className="relative z-20 -my-1 flex items-center opacity-0 pointer-coarse:opacity-100 transition-opacity duration-fast group-focus-within/session-row:opacity-100 group-hover/session-row:opacity-100 group-has-data-popup-open/session-row:opacity-100 motion-reduce:transition-none">
-            {rowActions}
-          </span>
-        ) : null}
-      </span>
+      <AlwaysOnRowEndSlot
+        actionsVisible={actionsVisible}
+        rowActions={rowActions}
+        session={session}
+        view={view}
+      />
 
-      {hasLocationRow ? (
-        <span className="col-span-2 col-start-2 grid min-w-0 grid-cols-[minmax(1rem,1fr)_auto] items-center text-eyebrow text-subtle">
-          <span className="flex min-w-0 items-center gap-2">
-            {location ? (
-              <SessionRowLocationLine
-                compact={Boolean(activity)}
-                location={location}
-                sessionId={session.id}
-              />
-            ) : null}
-            {computer ? (
-              <ComputerMetaLabel
-                className="max-w-1/2 overflow-hidden text-eyebrow"
-                iconKind={computer.iconKind}
-                name={computer.name}
-                offline={computer.offline}
-                platform={computer.platform}
-              />
-            ) : null}
-          </span>
-          {activity ? (
-            <span className={cn(SESSION_ROW_TRAILING_FRAME, "max-w-none ps-2")}>{activity}</span>
-          ) : null}
-        </span>
-      ) : null}
+      <AlwaysOnRowLocationRow
+        activity={activity}
+        computer={computer}
+        location={location}
+        sessionId={session.id}
+      />
 
-      <span className="col-span-2 col-start-2 grid min-h-4 min-w-0 grid-cols-[minmax(1rem,1fr)_auto] items-center text-eyebrow whitespace-nowrap text-subtle">
-        <span className="flex min-w-0 items-center gap-1.5">
-          {owner ? (
-            <span className="flex max-w-1/3 min-w-3.5 shrink-0 items-center gap-1.5">
-              <ProfileOwnerTag className="shrink-0" compact owner={owner} size="xs" />
-              <span aria-hidden="true" className="hidden truncate @[248px]/row:inline">
-                {owner.name}
-              </span>
-            </span>
-          ) : null}
-          <span
-            className={cn("min-w-0 shrink truncate", LINE2_TONE[view.line2Tone])}
-            data-slot="always-on-status-line"
-            data-testid={`always-on-line2-${session.id}`}
-          >
-            {view.line2Text}
-          </span>
-          {!view.archived ? modelAccessory : null}
-        </span>
-        {view.archived && canAct && onRestoreAgent ? (
-          <span className="relative z-20 ms-2 flex shrink-0 items-center">
-            <Button
-              data-testid={`always-on-restore-${session.id}`}
-              onClick={event => {
-                event.stopPropagation();
-                onRestoreAgent();
-              }}
-              size="xs"
-              type="button"
-              variant="secondary"
-            >
-              Restore
-            </Button>
-          </span>
-        ) : (!hasLocationRow && activity) || trailing ? (
-          <span className={cn(SESSION_ROW_TRAILING_FRAME, "max-w-none gap-1.5 ps-2")}>
-            {!hasLocationRow ? activity : null}
-            {trailing}
-          </span>
-        ) : null}
-      </span>
+      <AlwaysOnRowFooter
+        activity={activity}
+        canRestore={view.archived && canAct}
+        hasLocationRow={hasLocationRow}
+        modelAccessory={modelAccessory}
+        onRestoreAgent={onRestoreAgent}
+        owner={owner}
+        sessionId={session.id}
+        trailing={trailing}
+        view={view}
+      />
     </>
   );
 }

@@ -148,6 +148,82 @@ function CompactProposalRow({
   );
 }
 
+function CompanionSkillReviewsBlock({
+  skillReviews,
+  skillReviewSlots,
+  hasPendingProposals,
+}: {
+  skillReviews: readonly CompanionSkillReviewSummary[];
+  skillReviewSlots?: ReactNode;
+  hasPendingProposals: boolean;
+}) {
+  if (skillReviews.length === 0 && !skillReviewSlots) return null;
+  return (
+    <div
+      className={cn("flex flex-col gap-2", hasPendingProposals && "border-t border-line-soft pt-3")}
+      data-testid="companion-skill-reviews"
+    >
+      <FieldHeader>
+        <Eyebrow className="text-subtle">Pending skill reviews</Eyebrow>
+        <HelpTip label="About pending skill reviews">
+          Skills wait for your review before the agent can use them. They never run as action
+          proposals.
+        </HelpTip>
+      </FieldHeader>
+      {skillReviewSlots ??
+        skillReviews.map(review => (
+          <div
+            className="flex flex-col gap-2 rounded-md bg-card p-3 shadow-card"
+            data-testid={`companion-skill-review-${review.reviewId}`}
+            key={review.reviewId}
+          >
+            <div className="flex items-center gap-1.5 text-eyebrow text-subtle">
+              <Sparkles aria-hidden="true" className="size-3 text-attn" />
+              <span>Skill review</span>
+              {review.when ? (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span className="tabular-nums">{review.when}</span>
+                </>
+              ) : null}
+            </div>
+            <h4 className="truncate text-small-body font-medium text-fg-strong">{review.name}</h4>
+            <div>
+              <Button onClick={review.onReview} size="xs" type="button" variant="secondary">
+                {review.stale ? "Review the latest" : "Review skill"}
+              </Button>
+            </div>
+          </div>
+        ))}
+    </div>
+  );
+}
+
+function CompanionIncompleteReadBlock({
+  unsatisfiedReads,
+  readOnly,
+  onPreviewRead,
+}: {
+  unsatisfiedReads: readonly UnsatisfiedRead[];
+  readOnly: boolean;
+  onPreviewRead?: () => void;
+}) {
+  if (unsatisfiedReads.length === 0) return null;
+  return (
+    <div className="flex flex-col gap-2">
+      <IncompleteReadAlert readStatus="incomplete_read" unsatisfied={unsatisfiedReads} />
+      {!readOnly && onPreviewRead ? (
+        <div className="flex justify-end">
+          <Button onClick={onPreviewRead} size="xs" type="button" variant="secondary">
+            <Eye aria-hidden="true" className="size-3" />
+            Preview read
+          </Button>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 export function CompanionNeedsYouSection({
   proposals,
   skillReviews,
@@ -175,6 +251,7 @@ export function CompanionNeedsYouSection({
     pendingProposals.filter(item => item.picksTracked).length +
     skillReviews.length +
     (unsatisfiedReads.length > 0 ? 1 : 0);
+  const allClear = pendingProposals.length === 0 && !hasSkillBlock && unsatisfiedReads.length === 0;
 
   return (
     <section aria-label="Needs you" className="flex flex-col gap-3 p-4">
@@ -185,19 +262,11 @@ export function CompanionNeedsYouSection({
         </Pill>
       </div>
 
-      {unsatisfiedReads.length > 0 ? (
-        <div className="flex flex-col gap-2">
-          <IncompleteReadAlert readStatus="incomplete_read" unsatisfied={unsatisfiedReads} />
-          {!readOnly && onPreviewRead ? (
-            <div className="flex justify-end">
-              <Button onClick={onPreviewRead} size="xs" type="button" variant="secondary">
-                <Eye aria-hidden="true" className="size-3" />
-                Preview read
-              </Button>
-            </div>
-          ) : null}
-        </div>
-      ) : null}
+      <CompanionIncompleteReadBlock
+        onPreviewRead={onPreviewRead}
+        readOnly={readOnly}
+        unsatisfiedReads={unsatisfiedReads}
+      />
 
       {handlers.errorMessage ? (
         <p className="text-small-body text-destructive" role="alert">
@@ -226,52 +295,13 @@ export function CompanionNeedsYouSection({
         </div>
       ) : null}
 
-      {hasSkillBlock ? (
-        <div
-          className={cn(
-            "flex flex-col gap-2",
-            pendingProposals.length > 0 && "border-t border-line-soft pt-3"
-          )}
-          data-testid="companion-skill-reviews"
-        >
-          <FieldHeader>
-            <Eyebrow className="text-subtle">Pending skill reviews</Eyebrow>
-            <HelpTip label="About pending skill reviews">
-              Skills wait for your review before the agent can use them. They never run as action
-              proposals.
-            </HelpTip>
-          </FieldHeader>
-          {skillReviewSlots ??
-            skillReviews.map(review => (
-              <div
-                className="flex flex-col gap-2 rounded-md bg-card p-3 shadow-card"
-                data-testid={`companion-skill-review-${review.reviewId}`}
-                key={review.reviewId}
-              >
-                <div className="flex items-center gap-1.5 text-eyebrow text-subtle">
-                  <Sparkles aria-hidden="true" className="size-3 text-attn" />
-                  <span>Skill review</span>
-                  {review.when ? (
-                    <>
-                      <span aria-hidden="true">·</span>
-                      <span className="tabular-nums">{review.when}</span>
-                    </>
-                  ) : null}
-                </div>
-                <h4 className="truncate text-small-body font-medium text-fg-strong">
-                  {review.name}
-                </h4>
-                <div>
-                  <Button onClick={review.onReview} size="xs" type="button" variant="secondary">
-                    {review.stale ? "Review the latest" : "Review skill"}
-                  </Button>
-                </div>
-              </div>
-            ))}
-        </div>
-      ) : null}
+      <CompanionSkillReviewsBlock
+        hasPendingProposals={pendingProposals.length > 0}
+        skillReviewSlots={skillReviewSlots}
+        skillReviews={skillReviews}
+      />
 
-      {pendingProposals.length === 0 && !hasSkillBlock && unsatisfiedReads.length === 0 ? (
+      {allClear ? (
         <p className="text-small-body text-muted-foreground">
           All clear. Nothing waiting for your decision.
         </p>

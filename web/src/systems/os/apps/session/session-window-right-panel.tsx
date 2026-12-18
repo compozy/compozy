@@ -206,6 +206,170 @@ function InspectorDrawer({
   );
 }
 
+type ActiveRightSurface = "extension" | "questions" | "companion" | null;
+
+function activeRightSurface(
+  extensionId: string | null,
+  questionsOpen: boolean,
+  companionOpen: boolean
+): ActiveRightSurface {
+  if (extensionId) return "extension";
+  if (questionsOpen) return "questions";
+  if (companionOpen) return "companion";
+  return null;
+}
+
+function rightSurfaceTitle(
+  surface: ActiveRightSurface,
+  extension: SessionWindowExtensionPanel | null | undefined
+): string {
+  if (surface === "questions") return "Questions";
+  if (surface === "companion") return "Companion";
+  return extension?.title ?? "Panel";
+}
+
+function applyRightRegionLayout(
+  layout: Layout,
+  options: {
+    inlineCompanion: boolean;
+    inlineExtension: boolean;
+    extensionId: string | null;
+    companion?: UseSessionCompanionStateResult;
+    region: ReturnType<typeof useSessionRightRegion>;
+    review: UseSessionReviewPanelStateResult;
+  }
+) {
+  if (options.inlineCompanion) {
+    const percent = layout[COMPANION_PANEL_ID];
+    if (percent === undefined) return;
+    options.companion?.setSize(`${Math.round(percent * 10) / 10}%`);
+    return;
+  }
+  const percent = layout[options.inlineExtension ? EXTENSION_PANEL_ID : REVIEW_PANEL_ID];
+  if (percent === undefined) return;
+  const size = `${Math.round(percent * 10) / 10}%`;
+  if (options.inlineExtension && options.extensionId) {
+    options.region.resize(size, options.extensionId);
+  } else {
+    options.review.setSize(size);
+  }
+}
+
+function RightSurfaceSlot({
+  surface,
+  sessionId,
+  workspaceId,
+  focused,
+  extensionId,
+  extension,
+  companionPanel,
+  onClose,
+}: {
+  surface: ActiveRightSurface;
+  sessionId: string;
+  workspaceId: string;
+  focused: boolean;
+  extensionId: string | null;
+  extension: SessionWindowExtensionPanel | null | undefined;
+  companionPanel?: ReactNode;
+  onClose: (kind: "extension" | "questions" | "companion") => void;
+}) {
+  if (surface === "extension" && extensionId) {
+    return (
+      <SessionWindowExtensionSlot
+        onClose={() => onClose("extension")}
+        panel={extensionId}
+        sessionId={sessionId}
+      >
+        {extension?.content}
+      </SessionWindowExtensionSlot>
+    );
+  }
+  if (surface === "questions") {
+    return (
+      <SessionWindowExtensionSlot
+        onClose={() => onClose("questions")}
+        panel="questions"
+        sessionId={sessionId}
+        testId="session-questions-panel-slot"
+      >
+        <SessionQuestionnairePanel
+          enabled={focused}
+          sessionId={sessionId}
+          workspaceId={workspaceId}
+        />
+      </SessionWindowExtensionSlot>
+    );
+  }
+  if (surface === "companion") {
+    return (
+      <SessionWindowExtensionSlot
+        onClose={() => onClose("companion")}
+        panel="companion"
+        sessionId={sessionId}
+        testId="session-companion-panel-slot"
+      >
+        {companionPanel}
+      </SessionWindowExtensionSlot>
+    );
+  }
+  return null;
+}
+
+function RightRegionInlineColumn({
+  surface,
+  narrow,
+  extensionId,
+  extension,
+  region,
+  companionSize,
+  slot,
+}: {
+  surface: ActiveRightSurface;
+  narrow: boolean;
+  extensionId: string | null;
+  extension: SessionWindowExtensionPanel | null | undefined;
+  region: ReturnType<typeof useSessionRightRegion>;
+  companionSize: string;
+  slot: ReactNode;
+}) {
+  if (narrow || !surface) return null;
+  if (surface === "extension" && extensionId) {
+    return (
+      <ExtensionPanelColumn
+        extensionId={extensionId}
+        size={extensionSizeFor(region, extensionId, extension)}
+        title={extension?.title}
+      >
+        {slot}
+      </ExtensionPanelColumn>
+    );
+  }
+  if (surface === "questions") {
+    return (
+      <ExtensionPanelColumn
+        extensionId="questions"
+        panelId={QUESTIONS_PANEL_ID}
+        size={QUESTIONS_PANEL_SIZE}
+        title="Questions"
+      >
+        {slot}
+      </ExtensionPanelColumn>
+    );
+  }
+  return (
+    <ExtensionPanelColumn
+      extensionId="companion"
+      minSize={COMPANION_PANEL_MIN_WIDTH}
+      panelId={COMPANION_PANEL_ID}
+      size={companionSize}
+      title="Companion"
+    >
+      {slot}
+    </ExtensionPanelColumn>
+  );
+}
+
 /**
  * The session window's right side: one surface at a time, from the session's right region
  * (ADR-011). Review, the Questions panel and an extension panel share the resizable slot beside
@@ -243,136 +407,85 @@ export function SessionWindowRightRegion({
   const width = useMeasuredWidth(host);
   const extensionId = region.extensionPanel;
   const extension = extensionId ? extensionPanel : null;
-  const questionsOpen = region.value.kind === "questions";
-  const companionOpen = Boolean(companionPanel) && region.value.kind === "companion";
+  const surface = activeRightSurface(
+    extensionId,
+    region.value.kind === "questions",
+    Boolean(companionPanel) && region.value.kind === "companion"
+  );
   const narrow = width !== null && width < SESSION_PANEL_DRAWER_BREAKPOINT;
-  // The first measurement runs before paint, so a narrow window never paints the inline form.
-  const inlineExtension = extensionId !== null && !narrow;
-  const inlineCompanion = companionOpen && !narrow;
-  const drawerExtension = (extensionId !== null || questionsOpen || companionOpen) && narrow;
+  const drawerOpen = surface !== null && narrow;
+  const drawerWidth =
+    surface === "companion" ? COMPANION_PANEL_MIN_WIDTH : EXTENSION_PANEL_MIN_WIDTH;
+  const companionSize =
+    companion?.size ?? region.value.sizes.companion ?? COMPANION_PANEL_DEFAULT_SIZE;
+
   const closeSurface = (kind: "extension" | "questions" | "companion") => {
     if (kind === "companion" && companion) companion.close();
     else region.close(kind);
   };
-  const companionSize =
-    companion?.size ?? region.value.sizes.companion ?? COMPANION_PANEL_DEFAULT_SIZE;
-  const onLayoutChanged = (layout: Layout, meta: { isUserInteraction: boolean }) => {
-    if (!meta.isUserInteraction) return;
-    if (inlineCompanion) {
-      const percent = layout[COMPANION_PANEL_ID];
-      if (percent === undefined) return;
-      const size = `${Math.round(percent * 10) / 10}%`;
-      companion?.setSize(size);
-      return;
-    }
-    const percent = layout[inlineExtension ? EXTENSION_PANEL_ID : REVIEW_PANEL_ID];
-    if (percent === undefined) return;
-    const size = `${Math.round(percent * 10) / 10}%`;
-    if (inlineExtension && extensionId) region.resize(size, extensionId);
-    else review.setSize(size);
-  };
-  const slot = extensionId ? (
-    <SessionWindowExtensionSlot
+
+  const slot = (
+    <RightSurfaceSlot
+      companionPanel={companionPanel}
+      extension={extension}
+      extensionId={extensionId}
+      focused={focused}
+      onClose={closeSurface}
       sessionId={sessionId}
-      panel={extensionId}
-      onClose={() => closeSurface("extension")}
-    >
-      {extension?.content}
-    </SessionWindowExtensionSlot>
-  ) : questionsOpen ? (
-    <SessionWindowExtensionSlot
-      onClose={() => closeSurface("questions")}
-      panel="questions"
-      sessionId={sessionId}
-      testId="session-questions-panel-slot"
-    >
-      <SessionQuestionnairePanel
-        enabled={focused}
-        sessionId={sessionId}
-        workspaceId={workspaceId}
-      />
-    </SessionWindowExtensionSlot>
-  ) : companionOpen ? (
-    <SessionWindowExtensionSlot
-      onClose={() => closeSurface("companion")}
-      panel="companion"
-      sessionId={sessionId}
-      testId="session-companion-panel-slot"
-    >
-      {companionPanel}
-    </SessionWindowExtensionSlot>
-  ) : null;
+      surface={surface}
+      workspaceId={workspaceId}
+    />
+  );
+
   return (
     <>
       <div ref={setHost} className="flex min-h-0 min-w-0 flex-1 overflow-hidden">
         <ResizableDrawer
           breakpointBasis="container"
           inlineBreakpoint={SESSION_PANEL_DRAWER_BREAKPOINT}
-          minWidth={companionOpen ? COMPANION_PANEL_MIN_WIDTH : EXTENSION_PANEL_MIN_WIDTH}
+          minWidth={drawerWidth}
           modal={false}
-          open={drawerExtension}
+          open={drawerOpen}
           onOpenChange={next => {
-            if (next) return;
-            if (questionsOpen) closeSurface("questions");
-            else if (companionOpen) closeSurface("companion");
-            else closeSurface("extension");
+            if (!next && surface) closeSurface(surface);
           }}
-          width={companionOpen ? COMPANION_PANEL_MIN_WIDTH : EXTENSION_PANEL_MIN_WIDTH}
+          width={drawerWidth}
           onWidthChange={() => undefined}
-          title={
-            questionsOpen
-              ? "Questions"
-              : companionOpen
-                ? "Companion"
-                : (extension?.title ?? "Panel")
-          }
-          // The panel frame draws its own title row and close button.
+          title={rightSurfaceTitle(surface, extension)}
           header={<></>}
-          content={drawerExtension ? slot : null}
+          content={drawerOpen ? slot : null}
         >
           <ResizablePanelGroup
             orientation="horizontal"
             className="min-h-0 min-w-0 flex-1"
-            onLayoutChanged={onLayoutChanged}
+            onLayoutChanged={(layout, meta) => {
+              if (!meta.isUserInteraction) return;
+              applyRightRegionLayout(layout, {
+                inlineCompanion: surface === "companion" && !narrow,
+                inlineExtension: surface === "extension" && !narrow,
+                extensionId,
+                companion,
+                region,
+                review,
+              });
+            }}
             data-testid="session-window-split"
           >
             <ResizablePanel id={MAIN_PANEL_ID} minSize="25%" style={{ overflow: "hidden" }}>
               <div className="flex h-full min-h-0 min-w-0 overflow-hidden">
-                {/* The session pane's question dock can hand off to the Questions panel here. */}
                 <SessionQuestionsPanelContext value>{children}</SessionQuestionsPanelContext>
               </div>
             </ResizablePanel>
             <ReviewPanelColumn sessionId={sessionId} workspaceId={workspaceId} review={review} />
-            {inlineExtension && extensionId ? (
-              <ExtensionPanelColumn
-                extensionId={extensionId}
-                size={extensionSizeFor(region, extensionId, extension)}
-                title={extension?.title}
-              >
-                {slot}
-              </ExtensionPanelColumn>
-            ) : null}
-            {questionsOpen && !narrow ? (
-              <ExtensionPanelColumn
-                extensionId="questions"
-                panelId={QUESTIONS_PANEL_ID}
-                size={QUESTIONS_PANEL_SIZE}
-                title="Questions"
-              >
-                {slot}
-              </ExtensionPanelColumn>
-            ) : null}
-            {inlineCompanion ? (
-              <ExtensionPanelColumn
-                extensionId="companion"
-                minSize={COMPANION_PANEL_MIN_WIDTH}
-                panelId={COMPANION_PANEL_ID}
-                size={companionSize}
-                title="Companion"
-              >
-                {slot}
-              </ExtensionPanelColumn>
-            ) : null}
+            <RightRegionInlineColumn
+              companionSize={companionSize}
+              extension={extension}
+              extensionId={extensionId}
+              narrow={narrow}
+              region={region}
+              slot={slot}
+              surface={surface}
+            />
           </ResizablePanelGroup>
         </ResizableDrawer>
       </div>

@@ -428,6 +428,8 @@ describe("Heartbeat", () => {
           created_at: now.toISOString(),
           tool_calls: [],
           tools_status: "enabled",
+          read_evidence: [],
+          unsatisfied_reads: [],
         },
       ],
       [{ key: "session:1", summary: "Migrate tokens session is stuck" }]
@@ -1574,11 +1576,9 @@ describe("Heartbeat", () => {
           daily_budget: { usd: 5, tokens: 250000 },
           daily_budget_usage: {
             day: "2026-10-07",
-            timezone: "UTC",
             tokens: 180000,
             known_usd: "4.60",
             has_unpriced_usage: true,
-            unpriced_tokens: 15000,
           },
           last_wake_at: new Date().toISOString(),
         }),
@@ -1595,10 +1595,21 @@ describe("Heartbeat", () => {
               { status: 409 }
             );
           }
+          const rawBudget = payload.daily_budget as
+            | { usd?: number | null; tokens?: number | null }
+            | null
+            | undefined;
+          const normalizedBudget =
+            rawBudget && (typeof rawBudget.usd === "number" || typeof rawBudget.tokens === "number")
+              ? {
+                  ...(typeof rawBudget.usd === "number" ? { usd: rawBudget.usd } : {}),
+                  ...(typeof rawBudget.tokens === "number" ? { tokens: rawBudget.tokens } : {}),
+                }
+              : undefined;
           return HttpResponse.json({
             instance: agentInstanceFixture({
               agent_name: agent.name,
-              daily_budget: payload.daily_budget as { usd?: number | null; tokens?: number | null },
+              daily_budget: normalizedBudget,
             }),
           });
         })
@@ -1737,9 +1748,9 @@ describe("Heartbeat", () => {
 
       await user.click(within(banner).getByRole("button", { name: "Open runtime settings" }));
       expect(navigateMock).toHaveBeenCalledWith({
-        to: "/agents/$name/settings",
+        to: "/agents/$name",
         params: { name: agent.name },
-        search: { section: "runtime" },
+        search: {},
       });
     });
 

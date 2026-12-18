@@ -106,8 +106,8 @@ function makeJob(overrides: Partial<AutomationJob> = {}): AutomationJob {
     profile_name: "default",
     created_at: "2026-12-17T10:00:00Z",
     updated_at: "2026-12-17T10:00:00Z",
-    fire_limit: { max_runs: 0 },
-    retry: { max_attempts: 3, strategy: "exponential" },
+    fire_limit: { max: 0, window: "1h" },
+    retry: { max_retries: 3, base_delay: "2s", strategy: "backoff" },
     schedule: { mode: "cron", expr: "0 8 * * 1-5", timezone: "America/Sao_Paulo" },
     next_run: "2026-12-19T11:00:00Z",
     last_read_status: {

@@ -8,7 +8,7 @@ import {
 } from "@/systems/agent";
 import { describeSchedule, type AutomationJob } from "@/systems/automation";
 
-import { activeProposalDisposition } from "../../../../lib/session-report";
+import { activeProposalDisposition } from "../../../lib/session-report";
 
 export type CompanionProposalState =
   | "pending"

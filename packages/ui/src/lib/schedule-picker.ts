@@ -87,6 +87,7 @@ export const DEFAULT_SCHEDULE_TIMEZONES: readonly ScheduleTimezoneOption[] = [
 
 const INTERVAL_RE = /^(\d+)\s*(m|min|mins|minute|minutes|h|hr|hrs|hour|hours|d|day|days)$/i;
 
+const safeTimezoneCache = new Map<string, string>();
 const partsFormatterCache = new Map<string, Intl.DateTimeFormat>();
 const dateFormatterCache = new Map<string, Intl.DateTimeFormat>();
 const clockFormatterCache = new Map<string, Intl.DateTimeFormat>();
@@ -95,11 +96,27 @@ const tzNameFormatterCache = new Map<string, Intl.DateTimeFormat>();
 function resolveSafeTimezone(timeZone: string): string {
   const trimmed = timeZone.trim();
   if (!trimmed) return "UTC";
-  if (partsFormatterCache.has(trimmed)) return trimmed;
+  const cached = safeTimezoneCache.get(trimmed);
+  if (cached) return cached;
   try {
-    const check = new Intl.DateTimeFormat("en-US", { timeZone: trimmed });
-    return check.resolvedOptions().timeZone ? trimmed : "UTC";
+    let formatter = partsFormatterCache.get(trimmed);
+    if (!formatter) {
+      formatter = new Intl.DateTimeFormat("en-US", {
+        timeZone: trimmed,
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+        hour: "2-digit",
+        minute: "2-digit",
+        hourCycle: "h23",
+      });
+      partsFormatterCache.set(trimmed, formatter);
+    }
+    const resolved = formatter.resolvedOptions().timeZone ? trimmed : "UTC";
+    safeTimezoneCache.set(trimmed, resolved);
+    return resolved;
   } catch {
+    safeTimezoneCache.set(trimmed, "UTC");
     return "UTC";
   }
 }

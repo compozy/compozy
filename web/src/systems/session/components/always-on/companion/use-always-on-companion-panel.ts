@@ -23,6 +23,7 @@ import {
   useAgentInstanceActions,
   useProposalDispositions,
   useProposalPick,
+  type AgentInstanceOccurrence,
   type AgentInstancePayload,
   type RunReadPreviewParams,
   type UnsatisfiedRead,
@@ -31,6 +32,7 @@ import {
   automationJobsListOptions,
   useUpdateAutomationJob,
   type AutomationJob,
+  type AutomationJobStableFilter,
 } from "@/systems/automation";
 
 import {
@@ -39,10 +41,85 @@ import {
   groupConnectedMcpServers,
   type CompanionProposalItem,
   type CompanionReadPreviewState,
+  type CompanionSkillReviewSummary,
 } from "./always-on-companion-types";
 
 const NO_INSTANCE = { id: "", profile_name: "" };
 const EMPTY_UNSATISFIED_READS: readonly UnsatisfiedRead[] = [];
+
+function companionJobsFilter(instance: AgentInstancePayload | null): AutomationJobStableFilter {
+  if (!instance) return {};
+  return {
+    target: "agent_instance",
+    agent_name: instance.agent_name,
+    ...(instance.workspace_id
+      ? { scope: "workspace", workspace_id: instance.workspace_id }
+      : { scope: "global" }),
+    ...(instance.profile_name ? { profile: instance.profile_name } : {}),
+  };
+}
+
+function resolveEffectivePreview(
+  previewState: CompanionReadPreviewState,
+  pollingOccurrenceId: string | undefined,
+  occurrenceData: AgentInstanceOccurrence | undefined,
+  occurrenceError: unknown,
+  isOccurrenceError: boolean
+): CompanionReadPreviewState {
+  if (previewState.phase !== "running" || !pollingOccurrenceId) return previewState;
+  if (occurrenceData?.state === "finished") {
+    return { phase: "finished", label: previewState.label, occurrence: occurrenceData };
+  }
+  if (isOccurrenceError) {
+    return {
+      phase: "error",
+      label: previewState.label,
+      message:
+        occurrenceError instanceof Error
+          ? occurrenceError.message
+          : "Couldn't read preview result.",
+    };
+  }
+  return previewState;
+}
+
+function activeProposalError(
+  pick: ReturnType<typeof useProposalPick>,
+  dispositions: ReturnType<typeof useProposalDispositions>
+): string | null {
+  if (pick.isError) return proposalPickFailure(pick.error).words;
+  if (dispositions.dismiss.isError) {
+    return proposalDispositionFailure(dispositions.dismiss.error).words;
+  }
+  if (dispositions.snooze.isError) {
+    return proposalDispositionFailure(dispositions.snooze.error).words;
+  }
+  if (dispositions.unsnooze.isError) {
+    return proposalDispositionFailure(dispositions.unsnooze.error).words;
+  }
+  return null;
+}
+
+function pendingProposalId(
+  pick: ReturnType<typeof useProposalPick>,
+  dispositions: ReturnType<typeof useProposalDispositions>
+): string | null {
+  const candidates = [
+    pick.isPending ? pick.variables : null,
+    dispositions.dismiss.isPending ? dispositions.dismiss.variables : null,
+    dispositions.snooze.isPending ? dispositions.snooze.variables : null,
+    dispositions.unsnooze.isPending ? dispositions.unsnooze.variables : null,
+  ];
+  const active = candidates.find(Boolean);
+  return active ? `${active.reportId}:${active.proposal}` : null;
+}
+
+function countMemoryBreakdown(content: string | undefined): { rules: number; notes: number } {
+  if (!content) return { rules: 0, notes: 0 };
+  const parsed = parseMemoryFile(content);
+  const rules = parsed.notes.filter(isMemoryRule).length;
+  return { rules, notes: parsed.notes.length - rules };
+}
 
 export function useAlwaysOnCompanionPanel({
   instance,
@@ -68,19 +145,7 @@ export function useAlwaysOnCompanionPanel({
     enabled: activeInstance,
   });
   const jobsQuery = useInfiniteQuery({
-    ...automationJobsListOptions(
-      instance
-        ? {
-            target: "agent_instance",
-            agent_name: instance.agent_name,
-            ...(instance.workspace_id
-              ? { scope: "workspace", workspace_id: instance.workspace_id }
-              : { scope: "global" }),
-            ...(instance.profile_name ? { profile: instance.profile_name } : {}),
-          }
-        : {},
-      computerId
-    ),
+    ...automationJobsListOptions(companionJobsFilter(instance), computerId),
     enabled: activeInstance && !archived,
   });
   const memoryQuery = useQuery({
@@ -113,21 +178,13 @@ export function useAlwaysOnCompanionPanel({
     enabled: Boolean(instance && pollingOccurrenceId),
   });
 
-  const effectivePreview: CompanionReadPreviewState =
-    previewState.phase === "running" &&
-    pollingOccurrenceId &&
-    occurrenceQuery.data?.state === "finished"
-      ? { phase: "finished", label: previewState.label, occurrence: occurrenceQuery.data }
-      : previewState.phase === "running" && pollingOccurrenceId && occurrenceQuery.isError
-        ? {
-            phase: "error",
-            label: previewState.label,
-            message:
-              occurrenceQuery.error instanceof Error
-                ? occurrenceQuery.error.message
-                : "Couldn't read preview result.",
-          }
-        : previewState;
+  const effectivePreview = resolveEffectivePreview(
+    previewState,
+    pollingOccurrenceId,
+    occurrenceQuery.data,
+    occurrenceQuery.error,
+    occurrenceQuery.isError
+  );
 
   const reports = reportsQuery.data ?? [];
   const skillReviewItems = extractCompanionSkillReviews(reports);
@@ -179,33 +236,11 @@ export function useAlwaysOnCompanionPanel({
   const checkIns = checkInsQuery.data?.check_ins ?? [];
   const proposals = extractCompanionProposals(reports);
   const latestIncomplete = checkIns[0]?.read_status === "incomplete_read" ? checkIns[0] : undefined;
-  const parsedMemory = memoryQuery.data ? parseMemoryFile(memoryQuery.data.content) : null;
-  const memoryRulesCount = parsedMemory ? parsedMemory.notes.filter(isMemoryRule).length : 0;
-  const memoryNotesCount = parsedMemory ? parsedMemory.notes.length - memoryRulesCount : 0;
+  const memory = countMemoryBreakdown(memoryQuery.data?.content);
   const mcpServers = groupConnectedMcpServers(toolsQuery.data ?? []);
   const jobs = jobsQuery.data?.pages.flatMap(page => page.jobs) ?? [];
-
-  const activeError = pick.isError
-    ? proposalPickFailure(pick.error).words
-    : dispositions.dismiss.isError
-      ? proposalDispositionFailure(dispositions.dismiss.error).words
-      : dispositions.snooze.isError
-        ? proposalDispositionFailure(dispositions.snooze.error).words
-        : dispositions.unsnooze.isError
-          ? proposalDispositionFailure(dispositions.unsnooze.error).words
-          : null;
-
-  const busyProposalId =
-    pick.isPending && pick.variables
-      ? `${pick.variables.reportId}:${pick.variables.proposal}`
-      : dispositions.dismiss.isPending && dispositions.dismiss.variables
-        ? `${dispositions.dismiss.variables.reportId}:${dispositions.dismiss.variables.proposal}`
-        : dispositions.snooze.isPending && dispositions.snooze.variables
-          ? `${dispositions.snooze.variables.reportId}:${dispositions.snooze.variables.proposal}`
-          : dispositions.unsnooze.isPending && dispositions.unsnooze.variables
-            ? `${dispositions.unsnooze.variables.reportId}:${dispositions.unsnooze.variables.proposal}`
-            : null;
-
+  const activeError = activeProposalError(pick, dispositions);
+  const busyProposalId = pendingProposalId(pick, dispositions);
   const canOpenSettings = Boolean(instance && !remote && !agentInstanceDefinitionGone(instance));
 
   const onOpenSettings = () => {
@@ -270,20 +305,25 @@ export function useAlwaysOnCompanionPanel({
       }
     : undefined;
 
+  const skillReviewSummaries: CompanionSkillReviewSummary[] = pendingSkillReviewItems.map(item => ({
+    reviewId: item.reviewId,
+    name: item.reviewId,
+    when: formatRelativeClock(item.createdAt) ?? "",
+  }));
+
   return {
     checkIns,
     proposals,
     pendingSkillReviewItems,
-    skillReviewSummaries: pendingSkillReviewItems.map(item => ({
-      reviewId: item.reviewId,
-      name: item.reviewId,
-      when: formatRelativeClock(item.createdAt),
-    })),
+    skillReviewSummaries,
     unsatisfiedReads: latestIncomplete?.unsatisfied_reads ?? EMPTY_UNSATISFIED_READS,
-    memoryRulesCount,
-    memoryNotesCount,
+    memoryRulesCount: memory.rules,
+    memoryNotesCount: memory.notes,
     mcpServers,
     jobs,
+    hasMoreJobs: Boolean(jobsQuery.hasNextPage),
+    loadingMoreJobs: jobsQuery.isFetchingNextPage,
+    onLoadMoreJobs: () => void jobsQuery.fetchNextPage(),
     preview: effectivePreview,
     canOpenSettings,
     proposalHandlers,

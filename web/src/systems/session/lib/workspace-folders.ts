@@ -2,7 +2,7 @@ import {
   USER_SCOPE_SELECTOR,
   workspaceSelectorForScope,
   type FocusedDataScope,
-} from "@/systems/workspace";
+} from "@/systems/workspace/lib/destination";
 
 import type { WorkspaceFolderPayload, WorkspacePlacementPayload } from "../types";
 import { shiftId } from "./session-folders";

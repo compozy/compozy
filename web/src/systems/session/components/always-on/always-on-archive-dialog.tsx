@@ -26,6 +26,7 @@ export function AlwaysOnArchiveDialog() {
 
   return (
     <ConfirmDialog
+      cancelLabel="Cancel"
       confirmLabel="Archive agent"
       description={`Stop background checks for ${target.title} and move its main session to Archive. You can restore it anytime.`}
       isPending={pending}

@@ -228,6 +228,32 @@ interface AutomationRuleDoesProps {
   loopMissing: boolean;
 }
 
+function alwaysOnJobSummary(job: Extract<AutomationEntity, { schedule?: unknown }>): string {
+  const deliveryLabel = job.delivery_mode === "report_always" ? "Always brief" : "Quiet check";
+  const requiredCount = job.required_reads?.length ?? 0;
+  return [
+    deliveryLabel,
+    job.respect_quiet_window === false ? "Runs during quiet hours" : null,
+    requiredCount > 0
+      ? `${requiredCount} required ${requiredCount === 1 ? "read" : "reads"}`
+      : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+function agentRuleSubtitle(
+  view: AutomationView,
+  job: Extract<AutomationEntity, { schedule?: unknown }> | null
+): string {
+  if (view.does === "always-on" && job) return alwaysOnJobSummary(job);
+  if (view.start !== "schedule") {
+    const noun = view.start === "webhook" ? "request" : "event";
+    return `The message is filled in from each ${noun}.`;
+  }
+  return "The agent gets this message, word for word, in a new session.";
+}
+
 /**
  * Does splits on the immutable target kind: an agent receives a message, a
  * Loop receives labeled inputs and owns the run from there, and a preserved
@@ -249,34 +275,19 @@ export function AutomationRuleDoes({
   }
 
   const templated = view.start !== "schedule";
-  const noun = view.start === "webhook" ? "request" : "event";
   const alwaysOn = view.does === "always-on";
   const job = isAutomationTrigger(entity) ? null : entity;
   const readBadge = job ? automationReadStatusBadge(job.last_read_status) : null;
-  const deliveryLabel =
-    job?.delivery_mode === "report_always"
-      ? "Always brief"
-      : alwaysOn && job
-        ? "Quiet check"
-        : null;
-  const requiredCount = job?.required_reads?.length ?? 0;
+  const agentScope = { workspace: entity.workspace_id || null, profile: entity.profile_name };
 
   return (
     <>
       <span className="flex min-w-0 flex-wrap items-center gap-2">
-        <AgentIdentityMark
-          name={target.agentName}
-          agentScope={{ workspace: entity.workspace_id || null, profile: entity.profile_name }}
-          quietIdle
-          size={20}
-        />
+        <AgentIdentityMark agentScope={agentScope} name={target.agentName} quietIdle size={20} />
         <span className="min-w-0 wrap-anywhere text-form-input text-fg">
           {alwaysOn ? "Check with " : "Ask "}
           <b className="font-medium text-fg-strong">
-            <AgentIdentityLabel
-              name={target.agentName}
-              agentScope={{ workspace: entity.workspace_id || null, profile: entity.profile_name }}
-            />
+            <AgentIdentityLabel agentScope={agentScope} name={target.agentName} />
           </b>
         </span>
         {readBadge ? (
@@ -285,21 +296,7 @@ export function AutomationRuleDoes({
           </Pill>
         ) : null}
       </span>
-      <RuleSub>
-        {alwaysOn && job
-          ? [
-              deliveryLabel,
-              job.respect_quiet_window === false ? "Runs during quiet hours" : null,
-              requiredCount > 0
-                ? `${requiredCount} required ${requiredCount === 1 ? "read" : "reads"}`
-                : null,
-            ]
-              .filter(Boolean)
-              .join(" · ")
-          : templated
-            ? `The message is filled in from each ${noun}.`
-            : "The agent gets this message, word for word, in a new session."}
-      </RuleSub>
+      <RuleSub>{agentRuleSubtitle(view, job)}</RuleSub>
       {target.prompt.trim() === "" ? null : (
         <PromptPreview prompt={target.prompt} templated={templated} />
       )}

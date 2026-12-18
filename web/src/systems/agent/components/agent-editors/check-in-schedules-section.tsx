@@ -220,6 +220,21 @@ export function CheckInSchedulesSection({
         </ul>
       )}
 
+      {schedules.hasNextPage ? (
+        <div className="flex justify-center pt-1">
+          <Button
+            data-testid="check-in-schedules-load-more"
+            disabled={schedules.isFetchingNextPage}
+            onClick={schedules.loadMore}
+            size="xs"
+            type="button"
+            variant="secondary"
+          >
+            {schedules.isFetchingNextPage ? "Loading more…" : "Load more schedules"}
+          </Button>
+        </div>
+      ) : null}
+
       {modalState.open ? (
         <CheckInScheduleModal
           initialDraft={modalState.draft}

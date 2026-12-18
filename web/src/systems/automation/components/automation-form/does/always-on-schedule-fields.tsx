@@ -14,6 +14,15 @@ import {
   createDefaultExpiresPresets,
 } from "@compozy/ui";
 
+import {
+  appendExpectedArgRow,
+  patchRequiredRead,
+  removeExpectedArgRow,
+  stableExpectedArgRows,
+  stableRequiredReadUid,
+  updateExpectedArgRow,
+} from "@/lib/required-reads-identity";
+
 import type { AutomationFormModel } from "../../../hooks/use-automation-form";
 import type { AutomationFormDraft } from "../../../lib/automation-form-draft";
 import { toRfc3339 } from "../../../lib/cron-engine";
@@ -46,6 +55,155 @@ interface AlwaysOnScheduleFieldsProps {
   form: AutomationFormModel;
 }
 
+function AlwaysOnExpectedArgsEditor({
+  index,
+  read,
+  onReplaceRead,
+}: {
+  index: number;
+  read: RequiredReadItem;
+  onReplaceRead: (next: RequiredReadItem) => void;
+}) {
+  const argRows = stableExpectedArgRows(read);
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-eyebrow text-subtle">Expected arguments</span>
+        <Button
+          data-testid={`automation-required-read-arg-add-${index}`}
+          onClick={() => onReplaceRead(appendExpectedArgRow(read))}
+          size="xs"
+          type="button"
+          variant="quiet"
+        >
+          <Plus aria-hidden="true" className="size-3" />
+          Add argument
+        </Button>
+      </div>
+      {argRows.map((row, argIndex) => (
+        <div
+          className="grid grid-cols-1 gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]"
+          data-testid={`automation-required-read-arg-row-${index}-${argIndex}`}
+          key={row.uid}
+        >
+          <Field>
+            <FieldLabel htmlFor={`automation-read-arg-key-${index}-${argIndex}`}>
+              Argument name
+            </FieldLabel>
+            <Input
+              data-testid={`automation-required-read-arg-key-${index}-${argIndex}`}
+              id={`automation-read-arg-key-${index}-${argIndex}`}
+              onChange={event =>
+                onReplaceRead(updateExpectedArgRow(read, row.uid, { key: event.target.value }))
+              }
+              placeholder="threadId"
+              value={row.key}
+            />
+          </Field>
+          <Field>
+            <FieldLabel htmlFor={`automation-read-arg-val-${index}-${argIndex}`}>
+              Expected value
+            </FieldLabel>
+            <Input
+              data-testid={`automation-required-read-arg-val-${index}-${argIndex}`}
+              id={`automation-read-arg-val-${index}-${argIndex}`}
+              onChange={event =>
+                onReplaceRead(updateExpectedArgRow(read, row.uid, { value: event.target.value }))
+              }
+              placeholder="18f2a9c"
+              value={row.value}
+            />
+          </Field>
+          <div className="flex items-end">
+            <Button
+              aria-label={`Remove argument ${row.key || argIndex + 1}`}
+              data-testid={`automation-required-read-arg-remove-${index}-${argIndex}`}
+              onClick={() => onReplaceRead(removeExpectedArgRow(read, row.uid))}
+              size="icon-sm"
+              type="button"
+              variant="quiet"
+            >
+              <Trash2 aria-hidden="true" className="size-3.5" />
+            </Button>
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function AlwaysOnRequiredReadRow({
+  index,
+  read,
+  onReplace,
+  onRemove,
+}: {
+  index: number;
+  read: RequiredReadItem;
+  onReplace: (next: RequiredReadItem) => void;
+  onRemove: () => void;
+}) {
+  return (
+    <div
+      className="flex flex-col gap-2.5 rounded-md border border-line-soft bg-canvas p-3"
+      data-testid={`automation-required-read-${index}`}
+    >
+      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-[9rem_minmax(0,1fr)_auto]">
+        <Field>
+          <FieldLabel htmlFor={`automation-read-id-${index}`}>Read ID</FieldLabel>
+          <Input
+            data-testid={`automation-required-read-id-${index}`}
+            id={`automation-read-id-${index}`}
+            onChange={event => onReplace(patchRequiredRead(read, { id: event.target.value }))}
+            placeholder="ana-thread"
+            value={read.id}
+          />
+        </Field>
+        <Field>
+          <FieldLabel htmlFor={`automation-read-tool-${index}`}>Read tool</FieldLabel>
+          <Input
+            className="font-mono text-small-body"
+            data-testid={`automation-required-read-tool-${index}`}
+            id={`automation-read-tool-${index}`}
+            onChange={event => onReplace(patchRequiredRead(read, { tool: event.target.value }))}
+            placeholder="mcp__gmail__get_thread"
+            value={read.tool}
+          />
+        </Field>
+        <div className="flex items-end">
+          <Button
+            aria-label={`Remove required read ${read.id || index + 1}`}
+            data-testid={`automation-required-read-remove-${index}`}
+            onClick={onRemove}
+            size="icon-sm"
+            type="button"
+            variant="quiet"
+          >
+            <Trash2 aria-hidden="true" className="size-3.5" />
+          </Button>
+        </div>
+      </div>
+
+      <Disclosure label="Match rules (optional)">
+        <div className="flex flex-col gap-3 pt-2">
+          <AlwaysOnExpectedArgsEditor index={index} onReplaceRead={onReplace} read={read} />
+          <div className="flex items-center justify-between gap-2 text-eyebrow text-fg">
+            <span className="text-subtle">Require complete coverage</span>
+            <Switch
+              aria-label={`Reject partial pages for ${read.id || index + 1}`}
+              checked={read.require_complete ?? true}
+              onCheckedChange={checked =>
+                onReplace(patchRequiredRead(read, { require_complete: checked }))
+              }
+              size="sm"
+            />
+          </div>
+        </div>
+      </Disclosure>
+    </div>
+  );
+}
+
 function AlwaysOnRequiredReadsEditor({
   reads,
   onChange,
@@ -53,8 +211,8 @@ function AlwaysOnRequiredReadsEditor({
   reads: readonly RequiredReadItem[];
   onChange: (next: RequiredReadItem[]) => void;
 }) {
-  const updateRead = (index: number, patch: Partial<RequiredReadItem>) => {
-    onChange(reads.map((item, at) => (at === index ? { ...item, ...patch } : item)));
+  const replaceRead = (index: number, next: RequiredReadItem) => {
+    onChange(reads.map((item, at) => (at === index ? next : item)));
   };
 
   const addRead = () => {
@@ -76,7 +234,7 @@ function AlwaysOnRequiredReadsEditor({
           </HelpTip>
         </FieldHeader>
         <Button
-          data-testid="automation-add-required-read"
+          data-testid="automation-required-read-add"
           onClick={addRead}
           size="xs"
           type="button"
@@ -87,104 +245,15 @@ function AlwaysOnRequiredReadsEditor({
         </Button>
       </div>
 
-      {reads.map((read, index) => {
-        const [argKey = "", argVal = ""] = Object.entries(read.expected_args ?? {})[0] ?? [];
-        return (
-          <div
-            className="flex flex-col gap-2.5 rounded-md border border-line-soft bg-canvas p-3"
-            data-testid={`automation-required-read-${index}`}
-            key={read.id || read.tool || "required-read"}
-          >
-            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-[9rem_minmax(0,1fr)_auto]">
-              <Field>
-                <FieldLabel htmlFor={`automation-read-id-${index}`}>Read ID</FieldLabel>
-                <Input
-                  data-testid={`automation-required-read-id-${index}`}
-                  id={`automation-read-id-${index}`}
-                  onChange={event => updateRead(index, { id: event.target.value })}
-                  placeholder="ana-thread"
-                  value={read.id}
-                />
-              </Field>
-              <Field>
-                <FieldLabel htmlFor={`automation-read-tool-${index}`}>Read tool</FieldLabel>
-                <Input
-                  className="font-mono text-small-body"
-                  data-testid={`automation-required-read-tool-${index}`}
-                  id={`automation-read-tool-${index}`}
-                  onChange={event => updateRead(index, { tool: event.target.value })}
-                  placeholder="mcp__gmail__get_thread"
-                  value={read.tool}
-                />
-              </Field>
-              <div className="flex items-end">
-                <Button
-                  aria-label={`Remove required read ${read.id || index + 1}`}
-                  data-testid={`automation-required-read-remove-${index}`}
-                  onClick={() => removeRead(index)}
-                  size="icon-sm"
-                  type="button"
-                  variant="quiet"
-                >
-                  <Trash2 aria-hidden="true" className="size-3.5" />
-                </Button>
-              </div>
-            </div>
-
-            <Disclosure label="Match rules (optional)">
-              <div className="flex flex-col gap-3 pt-2">
-                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                  <Field>
-                    <FieldLabel htmlFor={`automation-read-arg-key-${index}`}>
-                      Argument name
-                    </FieldLabel>
-                    <Input
-                      data-testid={`automation-required-read-arg-key-${index}`}
-                      id={`automation-read-arg-key-${index}`}
-                      onChange={event => {
-                        const trimmedKey = event.target.value.trim();
-                        updateRead(index, {
-                          expected_args: trimmedKey ? { [trimmedKey]: argVal } : undefined,
-                        });
-                      }}
-                      placeholder="threadId"
-                      value={argKey}
-                    />
-                  </Field>
-                  <Field>
-                    <FieldLabel htmlFor={`automation-read-arg-val-${index}`}>
-                      Expected value
-                    </FieldLabel>
-                    <Input
-                      data-testid={`automation-required-read-arg-val-${index}`}
-                      id={`automation-read-arg-val-${index}`}
-                      onChange={event => {
-                        const trimmedKey = argKey.trim();
-                        updateRead(index, {
-                          expected_args: trimmedKey
-                            ? { [trimmedKey]: event.target.value }
-                            : undefined,
-                        });
-                      }}
-                      placeholder="18f2a9c"
-                      value={argVal}
-                    />
-                  </Field>
-                </div>
-                <div className="flex items-center justify-between gap-2 text-eyebrow text-fg">
-                  <span className="text-subtle">Require complete coverage</span>
-                  <Switch
-                    aria-label={`Reject partial pages for ${read.id || index + 1}`}
-                    checked={read.require_complete ?? true}
-                    onCheckedChange={checked => updateRead(index, { require_complete: checked })}
-                    size="sm"
-                  />
-                </div>
-              </div>
-            </Disclosure>
-          </div>
-        );
-      })}
+      {reads.map((read, index) => (
+        <AlwaysOnRequiredReadRow
+          index={index}
+          key={stableRequiredReadUid(read)}
+          onRemove={() => removeRead(index)}
+          onReplace={next => replaceRead(index, next)}
+          read={read}
+        />
+      ))}
     </div>
   );
 }

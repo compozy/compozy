@@ -231,6 +231,46 @@ function OccurrenceRows({
   );
 }
 
+function ReportToolCallsDetail({
+  instance,
+  occurrence,
+  summary,
+  line,
+  evidence,
+  defaultOpen,
+}: {
+  instance: AgentInstanceRef | undefined;
+  occurrence: string | undefined;
+  summary: CheckInToolSummary | null | undefined;
+  line: string | null;
+  evidence: readonly ReadEvidence[];
+  defaultOpen: boolean;
+}) {
+  if (!line) {
+    return evidence.length > 0 ? <ReadEvidenceList evidence={evidence} /> : null;
+  }
+  if (!instance || !occurrence) {
+    return (
+      <div className="flex flex-col gap-2">
+        <p
+          className={cn(
+            "text-meta",
+            toolCallSummaryHasErrors(summary) ? "text-warning" : "text-muted-foreground"
+          )}
+        >
+          {line}
+        </p>
+        {evidence.length > 0 ? <ReadEvidenceList evidence={evidence} /> : null}
+      </div>
+    );
+  }
+  return (
+    <CheckInToolCallsDisclosure defaultOpen={defaultOpen} summary={summary}>
+      <OccurrenceRows fallbackEvidence={evidence} instance={instance} occurrence={occurrence} />
+    </CheckInToolCallsDisclosure>
+  );
+}
+
 /**
  * A report's honest tool-call audit. Surfaces `incomplete_read` alerts unconditionally, shows
  * error counts prominently, and loads per-call rows + read evidence when opened.
@@ -264,31 +304,14 @@ export function ReportToolCalls({
       {hasIncomplete ? (
         <IncompleteReadAlert readStatus={readStatus} unsatisfied={unsatisfied} />
       ) : null}
-      {line ? (
-        !instance || !occurrence ? (
-          <div className="flex flex-col gap-2">
-            <p
-              className={cn(
-                "text-meta",
-                toolCallSummaryHasErrors(summary) ? "text-warning" : "text-muted-foreground"
-              )}
-            >
-              {line}
-            </p>
-            {evidence.length > 0 ? <ReadEvidenceList evidence={evidence} /> : null}
-          </div>
-        ) : (
-          <CheckInToolCallsDisclosure defaultOpen={defaultOpen ?? hasIncomplete} summary={summary}>
-            <OccurrenceRows
-              fallbackEvidence={evidence}
-              instance={instance}
-              occurrence={occurrence}
-            />
-          </CheckInToolCallsDisclosure>
-        )
-      ) : evidence.length > 0 ? (
-        <ReadEvidenceList evidence={evidence} />
-      ) : null}
+      <ReportToolCallsDetail
+        defaultOpen={defaultOpen ?? hasIncomplete}
+        evidence={evidence}
+        instance={instance}
+        line={line}
+        occurrence={occurrence}
+        summary={summary}
+      />
     </div>
   );
 }

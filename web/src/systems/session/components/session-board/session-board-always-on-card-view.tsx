@@ -12,6 +12,8 @@ import { ComputerMetaLabel } from "@/systems/computers/components/computer-chip"
 import {
   alwaysOnBoardStatusPill,
   alwaysOnRowSummary,
+  type AlwaysOnBoardStatusView,
+  type AlwaysOnRowSummaryView,
   type SessionInstanceSummaryPayload,
 } from "../../lib/always-on-session-view";
 import { sessionBoardCardRollup } from "../../lib/session-board-card";
@@ -28,6 +30,139 @@ export interface SessionBoardAlwaysOnCardViewProps extends SessionBoardCardViewP
   computer?: SessionRowComputerInfo;
   agent: ReturnType<typeof useAgentIdentityView>;
   labelsSlot?: ReactNode;
+}
+
+function buildAlwaysOnCardAriaLabel({
+  title,
+  placeLabel,
+  linkedMore,
+  status,
+  summaryView,
+  watchText,
+  updatedAt,
+}: {
+  title: string;
+  placeLabel: string | null;
+  linkedMore: string | undefined;
+  status: AlwaysOnBoardStatusView;
+  summaryView: AlwaysOnRowSummaryView;
+  watchText: string;
+  updatedAt: string;
+}): string {
+  return [
+    title,
+    placeLabel,
+    linkedMore,
+    status.label,
+    summaryView.line2Text,
+    watchText,
+    summaryView.attentionCount > 0 ? `${summaryView.attentionCount} need you` : null,
+    formatRelativeTime(updatedAt),
+  ]
+    .filter(Boolean)
+    .join(", ");
+}
+
+function AlwaysOnCardMetaRow({
+  sessionId,
+  placeLabel,
+  computer,
+  metaExtra,
+  status,
+}: {
+  sessionId: string;
+  placeLabel: string | null;
+  computer?: SessionRowComputerInfo;
+  metaExtra?: ReactNode;
+  status: AlwaysOnBoardStatusView;
+}) {
+  return (
+    <span className={cn(SESSION_BOARD_CARD_META_ROW, "pointer-events-none relative z-10")}>
+      <span
+        className="flex min-w-0 flex-1 items-center gap-1.25 font-sans text-eyebrow tracking-eyebrow whitespace-nowrap text-muted-foreground"
+        data-testid={`session-board-card-meta-${sessionId}`}
+      >
+        {placeLabel ? (
+          <span className="min-w-0 truncate" title={placeLabel}>
+            {placeLabel}
+          </span>
+        ) : null}
+        {computer ? (
+          <ComputerMetaLabel
+            iconKind={computer.iconKind}
+            name={computer.name}
+            offline={computer.offline}
+            platform={computer.platform}
+          />
+        ) : null}
+        {metaExtra}
+      </span>
+      <Pill
+        className="ml-auto shrink-0"
+        data-testid={`session-board-card-status-${sessionId}`}
+        form="plain"
+        size="xs"
+        tone={status.tone}
+      >
+        <Pill.Dot />
+        {status.label}
+      </Pill>
+    </span>
+  );
+}
+
+function AlwaysOnCardFooterRow({
+  sessionId,
+  updatedAt,
+  selection,
+  watchText,
+  rollup,
+  attentionCount,
+}: {
+  sessionId: string;
+  updatedAt: string;
+  selection: SessionBoardCardViewProps["selection"];
+  watchText: string;
+  rollup: ReturnType<typeof sessionBoardCardRollup>;
+  attentionCount: number;
+}) {
+  const watchIcon = <Eye aria-hidden="true" className="size-3 shrink-0 text-subtle" />;
+  return (
+    <span className={cn(SESSION_BOARD_CARD_FOOTER_ROW, "pointer-events-none relative z-10")}>
+      <span className="flex min-w-0 items-center gap-1 text-muted-foreground">
+        {selection ? (
+          <span
+            className={cn(
+              "grid size-4 shrink-0 place-items-center transition-opacity duration-fast group-focus-within/session-card:opacity-0 group-hover/session-card:opacity-0 motion-reduce:transition-none",
+              selection.mode && "opacity-0"
+            )}
+            data-testid={`session-board-card-mark-slot-${sessionId}`}
+          >
+            {watchIcon}
+          </span>
+        ) : (
+          watchIcon
+        )}
+        <span
+          className="truncate tabular-nums"
+          data-testid={`session-board-card-watches-${sessionId}`}
+        >
+          {watchText}
+        </span>
+      </span>
+      {rollup ? <SessionBoardCardRollupMark rollup={rollup} sessionId={sessionId} /> : null}
+      {attentionCount > 0 ? (
+        <Pill data-testid={`session-board-card-attention-${sessionId}`} size="xs" tone="attn">
+          {attentionCount} need you
+        </Pill>
+      ) : null}
+      <Time
+        className="ml-auto shrink-0 font-mono text-mono-id tracking-mono-id text-faint tabular-nums"
+        iso={updatedAt}
+        mode="compact"
+      />
+    </span>
+  );
 }
 
 /**
@@ -63,24 +198,18 @@ export function SessionBoardAlwaysOnCardView({
   const title = getSessionDisplayTitle(session, () => (agent.known ? agent.label : null));
   const summaryView = alwaysOnRowSummary(session, summary);
   const status = alwaysOnBoardStatusPill(session, summary);
-  const placeLabel = workspaceName;
   const watchCount = summary.active_schedules_count;
   const watchText = `${watchCount} ${watchCount === 1 ? "watch" : "watches"}`;
   const rollup = hideRollup ? null : sessionBoardCardRollup(session);
-  const ariaLabel = [
+  const ariaLabel = buildAlwaysOnCardAriaLabel({
     title,
-    placeLabel,
+    placeLabel: workspaceName,
     linkedMore,
-    status.label,
-    summaryView.line2Text,
+    status,
+    summaryView,
     watchText,
-    summaryView.attentionCount > 0 ? `${summaryView.attentionCount} need you` : null,
-    formatRelativeTime(session.updated_at),
-  ]
-    .filter(Boolean)
-    .join(", ");
-
-  const watchIcon = <Eye aria-hidden="true" className="size-3 shrink-0 text-subtle" />;
+    updatedAt: session.updated_at,
+  });
 
   return (
     <div
@@ -116,37 +245,13 @@ export function SessionBoardAlwaysOnCardView({
         type="button"
       />
 
-      <span className={cn(SESSION_BOARD_CARD_META_ROW, "pointer-events-none relative z-10")}>
-        <span
-          className="flex min-w-0 flex-1 items-center gap-1.25 font-sans text-eyebrow tracking-eyebrow whitespace-nowrap text-muted-foreground"
-          data-testid={`session-board-card-meta-${session.id}`}
-        >
-          {placeLabel ? (
-            <span className="min-w-0 truncate" title={placeLabel}>
-              {placeLabel}
-            </span>
-          ) : null}
-          {computer ? (
-            <ComputerMetaLabel
-              iconKind={computer.iconKind}
-              name={computer.name}
-              offline={computer.offline}
-              platform={computer.platform}
-            />
-          ) : null}
-          {metaExtra}
-        </span>
-        <Pill
-          className="ml-auto shrink-0"
-          data-testid={`session-board-card-status-${session.id}`}
-          form="plain"
-          size="xs"
-          tone={status.tone}
-        >
-          <Pill.Dot />
-          {status.label}
-        </Pill>
-      </span>
+      <AlwaysOnCardMetaRow
+        computer={computer}
+        metaExtra={metaExtra}
+        placeLabel={workspaceName}
+        sessionId={session.id}
+        status={status}
+      />
 
       <span className="pointer-events-none relative z-10 flex min-w-0 items-center gap-2">
         <AgentMark
@@ -187,40 +292,14 @@ export function SessionBoardAlwaysOnCardView({
         </div>
       ) : null}
 
-      <span className={cn(SESSION_BOARD_CARD_FOOTER_ROW, "pointer-events-none relative z-10")}>
-        <span className="flex min-w-0 items-center gap-1 text-muted-foreground">
-          {selection ? (
-            <span
-              className={cn(
-                "grid size-4 shrink-0 place-items-center transition-opacity duration-fast group-focus-within/session-card:opacity-0 group-hover/session-card:opacity-0 motion-reduce:transition-none",
-                selection.mode && "opacity-0"
-              )}
-              data-testid={`session-board-card-mark-slot-${session.id}`}
-            >
-              {watchIcon}
-            </span>
-          ) : (
-            watchIcon
-          )}
-          <span
-            className="truncate tabular-nums"
-            data-testid={`session-board-card-watches-${session.id}`}
-          >
-            {watchText}
-          </span>
-        </span>
-        {rollup ? <SessionBoardCardRollupMark rollup={rollup} sessionId={session.id} /> : null}
-        {summaryView.attentionCount > 0 ? (
-          <Pill data-testid={`session-board-card-attention-${session.id}`} size="xs" tone="attn">
-            {summaryView.attentionCount} need you
-          </Pill>
-        ) : null}
-        <Time
-          className="ml-auto shrink-0 font-mono text-mono-id tracking-mono-id text-faint tabular-nums"
-          iso={session.updated_at}
-          mode="compact"
-        />
-      </span>
+      <AlwaysOnCardFooterRow
+        attentionCount={summaryView.attentionCount}
+        rollup={rollup}
+        selection={selection}
+        sessionId={session.id}
+        updatedAt={session.updated_at}
+        watchText={watchText}
+      />
     </div>
   );
 }

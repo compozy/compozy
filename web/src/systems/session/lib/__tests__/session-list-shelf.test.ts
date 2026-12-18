@@ -206,7 +206,7 @@ describe("Group by: Project ordering (User first, UT-010)", () => {
     const withSoloInstance = withInstanceProjectGroups(
       groups.filter(group => group.key !== "project:ws-alpha"),
       ["ws-alpha"],
-      { workspaces, lens: { profile: "default" } }
+      { workspaces, lens: { profile: "default" }, ready: true }
     );
     expect(withSoloInstance.map(group => group.key)).toEqual([
       "user",

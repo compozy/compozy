@@ -14,6 +14,7 @@ import {
   ReportToolCalls,
   agentInstanceBinding,
   agentInstanceCheckInsOptions,
+  type AgentInstanceCheckIn,
   type AgentInstancePayload,
 } from "@/systems/agent";
 
@@ -53,6 +54,57 @@ function AskButton({ prompt, children }: { prompt: string; children: ReactNode }
   );
 }
 
+function formatFailureBody(
+  detail: string | undefined,
+  incomplete: boolean,
+  streak: number
+): string {
+  const headline =
+    detail ||
+    (incomplete
+      ? "Required external reads were incomplete, so no absence claim was made."
+      : "The check stopped before it was done.");
+  return streak > 1 ? `${headline} That's ${streak} in a row.` : headline;
+}
+
+function FailureReportDetail({
+  hasAudit,
+  incomplete,
+  instance,
+  payload,
+  ticks,
+}: {
+  hasAudit: boolean;
+  incomplete: boolean;
+  instance: AgentInstancePayload | undefined;
+  payload: ReturnType<typeof reportPayload>;
+  ticks: readonly AgentInstanceCheckIn[];
+}) {
+  return (
+    <div className="flex flex-col gap-3">
+      {hasAudit ? (
+        <ReportToolCalls
+          defaultOpen={incomplete}
+          instance={instance}
+          occurrence={payload.occurrenceId}
+          readEvidence={payload.readEvidence}
+          readStatus={payload.readStatus}
+          summary={payload.toolCalls}
+          unsatisfiedReads={payload.unsatisfiedReads}
+        />
+      ) : null}
+      {ticks.length > 0 ? (
+        <div className="flex max-w-xs flex-col gap-1.5">
+          <CheckTicks checkIns={ticks} />
+          <span className="text-eyebrow text-subtle">
+            After {instance?.fatigue_limit} failures in a row, heartbeats pause on their own.
+          </span>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 function FailureReport({
   agent,
   data,
@@ -65,8 +117,7 @@ function FailureReport({
   const navigate = useNavigate();
   const computerId = useCurrentComputerId();
   const payload = reportPayload(data);
-  const { detail, reason, readStatus, readEvidence, unsatisfiedReads, toolCalls, occurrenceId } =
-    payload;
+  const { detail, reason, readStatus, readEvidence, unsatisfiedReads, toolCalls } = payload;
   const incomplete =
     reason === "incomplete_read" || readStatus === "incomplete_read" || unsatisfiedReads.length > 0;
   const hasAudit =
@@ -76,16 +127,8 @@ function FailureReport({
     enabled: Boolean(instance),
   });
   const ticks = [...(checkIns?.check_ins ?? [])].reverse();
-  const streak = instance?.failure_streak ?? 0;
-  const body = [
-    detail ||
-      (incomplete
-        ? "Required external reads were incomplete, so no absence claim was made."
-        : "The check stopped before it was done."),
-    streak > 1 ? `That's ${streak} in a row.` : "",
-  ]
-    .filter(Boolean)
-    .join(" ");
+  const body = formatFailureBody(detail, incomplete, instance?.failure_streak ?? 0);
+  const showHeartbeatLink = Boolean(instance && !isRemoteComputerId(computerId));
   return (
     <Notice
       actions={
@@ -93,7 +136,7 @@ function FailureReport({
           <AskButton prompt="Try that check again and tell me what stopped it.">
             Try again
           </AskButton>
-          {instance && !isRemoteComputerId(computerId) ? (
+          {showHeartbeatLink && instance ? (
             <Button
               onClick={() =>
                 void navigate({
@@ -115,27 +158,13 @@ function FailureReport({
       body={body}
       detail={
         hasAudit || ticks.length > 0 ? (
-          <div className="flex flex-col gap-3">
-            {hasAudit ? (
-              <ReportToolCalls
-                defaultOpen={incomplete}
-                instance={instance}
-                occurrence={occurrenceId}
-                readEvidence={readEvidence}
-                readStatus={readStatus}
-                summary={toolCalls}
-                unsatisfiedReads={unsatisfiedReads}
-              />
-            ) : null}
-            {ticks.length > 0 ? (
-              <div className="flex max-w-xs flex-col gap-1.5">
-                <CheckTicks checkIns={ticks} />
-                <span className="text-eyebrow text-subtle">
-                  After {instance?.fatigue_limit} failures in a row, heartbeats pause on their own.
-                </span>
-              </div>
-            ) : null}
-          </div>
+          <FailureReportDetail
+            hasAudit={hasAudit}
+            incomplete={incomplete}
+            instance={instance}
+            payload={payload}
+            ticks={ticks}
+          />
         ) : null
       }
       state="failed"

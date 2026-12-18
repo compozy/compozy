@@ -299,6 +299,49 @@ function shouldShowTogetherLabelEmpty(
   );
 }
 
+function collectExcludedLabelGroupIds(
+  state: ReturnType<typeof useSessionListTogetherLabelSections>
+): Set<string> {
+  const excluded = new Set<string>(state.groupRef ? [state.groupRef.id] : []);
+  if (state.facet) {
+    for (const sourceFacet of state.facet.bySource.values()) {
+      if (sourceFacet.group?.id) excluded.add(sourceFacet.group.id);
+    }
+  }
+  return excluded;
+}
+
+function TogetherLabelSectionNotes({
+  state,
+  testIdPrefix,
+}: {
+  state: ReturnType<typeof useSessionListTogetherLabelSections>;
+  testIdPrefix: string;
+}) {
+  return (
+    <>
+      {state.deniedHeadNames.map(name => (
+        <SessionListComputerNote
+          key={`denied:${name}`}
+          icon={Ban}
+          testId={`${testIdPrefix}-label-head-denied`}
+          tone="warning"
+        >
+          Access to sessions on {name} was denied. Its rows are hidden from this view.
+        </SessionListComputerNote>
+      ))}
+      {state.failedHeadNames.length > 0 && state.buckets.length > 0 ? (
+        <SessionListComputerNote
+          icon={TriangleAlert}
+          testId={`${testIdPrefix}-label-head-uncounted`}
+        >
+          Partial counts · Not counted: {state.failedHeadNames.join(", ")}
+        </SessionListComputerNote>
+      ) : null}
+    </>
+  );
+}
+
 /**
  * Together List grouped by a named label group (`#78`, `_uiux.md` §E/H, UT-009):
  * renders shared sections in local-first + remote-registry order, used archived buckets with
@@ -348,13 +391,7 @@ export function SessionListTogetherLabelSectionsBody(
   }
 
   const showEmpty = shouldShowTogetherLabelEmpty(state, view);
-
-  const excludedGroupIds = new Set<string>(state.groupRef ? [state.groupRef.id] : []);
-  if (state.facet) {
-    for (const sourceFacet of state.facet.bySource.values()) {
-      if (sourceFacet.group?.id) excludedGroupIds.add(sourceFacet.group.id);
-    }
-  }
+  const excludedGroupIds = collectExcludedLabelGroupIds(state);
 
   return (
     <SessionListExcludedLabelGroupContext value={excludedGroupIds}>
@@ -381,24 +418,7 @@ export function SessionListTogetherLabelSectionsBody(
             />
           ))
         )}
-        {state.deniedHeadNames.map(name => (
-          <SessionListComputerNote
-            key={`denied:${name}`}
-            icon={Ban}
-            testId={`${testIdPrefix}-label-head-denied`}
-            tone="warning"
-          >
-            Access to sessions on {name} was denied. Its rows are hidden from this view.
-          </SessionListComputerNote>
-        ))}
-        {state.failedHeadNames.length > 0 && state.buckets.length > 0 ? (
-          <SessionListComputerNote
-            icon={TriangleAlert}
-            testId={`${testIdPrefix}-label-head-uncounted`}
-          >
-            Partial counts · Not counted: {state.failedHeadNames.join(", ")}
-          </SessionListComputerNote>
-        ) : null}
+        <TogetherLabelSectionNotes state={state} testIdPrefix={testIdPrefix} />
         <SessionListRemoteFooter
           failedComputers={state.failedComputers}
           hasMore={false}

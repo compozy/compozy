@@ -105,6 +105,39 @@ function inactivePlaceholder(
   return undefined;
 }
 
+function resolveActiveTurnId(
+  liveDataEnabled: boolean,
+  sessionState: SessionState | undefined,
+  statusSession: SessionThreadProps["statusSession"]
+): string | undefined {
+  if (!liveDataEnabled || sessionState === "stopped") return undefined;
+  return statusSession?.activity?.turn_id ?? undefined;
+}
+
+function SessionThreadDecisionSlot({
+  workspaceId,
+  sessionId,
+  liveDataEnabled,
+  moveDock,
+}: {
+  workspaceId?: string;
+  sessionId: string;
+  liveDataEnabled: boolean;
+  moveDock?: ReactNode;
+}) {
+  if (!workspaceId) return moveDock ?? null;
+  return (
+    <>
+      <SessionDecisionDock
+        enabled={liveDataEnabled}
+        sessionId={sessionId}
+        workspaceId={workspaceId}
+      />
+      {moveDock}
+    </>
+  );
+}
+
 /**
  * The session surface composition root: pinned goal zone above the transcript
  * scroller, the viewport itself, and the composer zone (goal-command notice,
@@ -191,19 +224,17 @@ export function SessionThread({
     stopPhase,
     workspaceId,
   });
+  const activeTurnId = resolveActiveTurnId(liveDataEnabled, sessionState, statusSession);
+  const emptyState = renderEmptyState
+    ? renderEmptyState({ prefillPrompt: thread.composer.replaceComposer })
+    : undefined;
   const content = (
     <ThreadPrimitive.Root
       className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
       data-thread-root=""
     >
       <ThreadScrollStoreContext.Provider value={scrollStore}>
-        <SessionTurnOutcomesProvider
-          activeTurnId={
-            liveDataEnabled && sessionState !== "stopped"
-              ? (statusSession?.activity?.turn_id ?? undefined)
-              : undefined
-          }
-        >
+        <SessionTurnOutcomesProvider activeTurnId={activeTurnId}>
           <SteerProvenanceProvider>
             <SessionThreadReadOnlyProvider readOnly={readOnly}>
               <SessionThreadLiveDataProvider liveDataEnabled={liveDataEnabled}>
@@ -230,11 +261,7 @@ export function SessionThread({
                     failure={failure}
                     startupFailed={thread.startupFailed}
                     messageTrail={messageTrail}
-                    emptyState={
-                      renderEmptyState
-                        ? renderEmptyState({ prefillPrompt: thread.composer.replaceComposer })
-                        : undefined
-                    }
+                    emptyState={emptyState}
                   />
                   <ThreadContentRail inset={contentInset} className="pt-2">
                     <SessionGoalCommandErrorNotice sessionId={sessionId} />
@@ -260,18 +287,12 @@ export function SessionThread({
                       composerState={thread.renderedComposer}
                       contentInset={contentInset}
                       decisionDock={
-                        workspaceId ? (
-                          <>
-                            <SessionDecisionDock
-                              enabled={liveDataEnabled}
-                              sessionId={sessionId}
-                              workspaceId={workspaceId}
-                            />
-                            {moveDock}
-                          </>
-                        ) : (
-                          moveDock
-                        )
+                        <SessionThreadDecisionSlot
+                          liveDataEnabled={liveDataEnabled}
+                          moveDock={moveDock}
+                          sessionId={sessionId}
+                          workspaceId={workspaceId}
+                        />
                       }
                       editorBanner={
                         <SessionSubagentBanner parentTurnRunning={thread.runtimeRunning} />

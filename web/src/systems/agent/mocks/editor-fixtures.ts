@@ -145,6 +145,7 @@ export function checkInsModelFixture(
     },
     authority: {
       current: { digest: "", status: "none", check_ins: {}, actions: [] },
+      readTools: [],
       writeTools: [
         {
           tool_id: "compozy__notify",

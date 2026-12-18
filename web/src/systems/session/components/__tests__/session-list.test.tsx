@@ -45,6 +45,7 @@ import {
 } from "@/systems/agent";
 
 import { primarySessionFixture } from "../../testing";
+import { sessionRuntimeWithModel } from "../../mocks/fixtures";
 import type { MultiComputerPinnedRead } from "../../hooks/use-multi-computer-pinned";
 import type { SessionListViewModel } from "../../hooks/use-session-list-view";
 import type { SessionLifecycleAction } from "../../hooks/session-lifecycle-types";
@@ -7220,8 +7221,7 @@ describe("Always-on unified session list (IT-006)", () => {
       id,
       name: "Release Captain",
       agent_name: "release-captain",
-      provider: "claude",
-      model: "claude-opus-5-5",
+      runtime: sessionRuntimeWithModel("claude"),
       instance_id: `ainst-${id}`,
       instance_summary: {
         active_schedules_count: 2,
@@ -7248,7 +7248,7 @@ describe("Always-on unified session list (IT-006)", () => {
       ...primarySessionFixture,
       id: "reg-1",
       name: "Fix sidebar layout",
-      instance_id: null,
+      instance_id: undefined,
       instance_summary: null,
     };
     renderList({ sessions: [ao, regular] });
@@ -7285,7 +7285,13 @@ describe("Always-on unified session list (IT-006)", () => {
       view: sessionListViewFixture({
         sort: "last_activity",
         needsYou: { sessions: [needsRow], loading: false, more: false },
-        pinned: { sessions: [pinnedRow], loading: false, more: false },
+        pinned: {
+          sessions: [pinnedRow],
+          loading: false,
+          more: false,
+          failed: false,
+          retry: vi.fn(),
+        },
       }),
     });
 
@@ -7316,7 +7322,13 @@ describe("Always-on unified session list (IT-006)", () => {
       sessionListViewFixture({
         sort: "attention",
         needsYou: { sessions: [needsRow], loading: false, more: false },
-        pinned: { sessions: [pinnedRow], loading: false, more: false },
+        pinned: {
+          sessions: [pinnedRow],
+          loading: false,
+          more: false,
+          failed: false,
+          retry: vi.fn(),
+        },
       })
     );
     expect(screen.queryByTestId("session-sidebar-priority-tabs")).toBeNull();
@@ -7376,7 +7388,7 @@ describe("Always-on unified session list (IT-006)", () => {
       workspace_id: "",
       scope: "@user",
       state: "active",
-      main_session_id: null,
+      main_session_id: "",
     });
     mockListAgentInstances.mockResolvedValue([missing]);
     mockEnsureAgentInstanceMain.mockResolvedValueOnce({

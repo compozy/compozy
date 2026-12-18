@@ -24,12 +24,14 @@ function CompanionSkillReviewRow({
   createdAt,
   profile,
   computerId,
+  readOnly = false,
 }: {
   agentLabel: string;
   reviewId: string;
   createdAt: string;
   profile: string;
   computerId: ComputerId;
+  readOnly?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const view = useAgentSkillReview({
@@ -62,8 +64,9 @@ function CompanionSkillReviewRow({
       </div>
       <AgentSkillViewerDialog
         agentLabel={agentLabel}
-        approveDisabled={view.invalid}
+        approveDisabled={readOnly || view.invalid}
         automaticComparison={view.automaticComparison}
+        decided={readOnly}
         deciding={view.deciding}
         error={view.decideError?.message}
         evidenceSessionIds={review.evidence_session_ids}
@@ -72,9 +75,13 @@ function CompanionSkillReviewRow({
         key={review.digest}
         lesson={review.lesson}
         name={review.name}
-        onApprove={() => view.decide("approve")}
+        onApprove={() => {
+          if (!readOnly) view.decide("approve");
+        }}
         onOpenChange={setOpen}
-        onReject={() => view.decide("reject")}
+        onReject={() => {
+          if (!readOnly) view.decide("reject");
+        }}
         open={open}
         stale={view.stale}
         unavailableEvidenceSessionIds={view.unavailableEvidenceSessionIds}
@@ -150,6 +157,7 @@ export function AlwaysOnCompanionPanel({
     return <ArchivedCompanionFallback fallbackLabel={fallbackLabel} onClose={onClose} />;
   }
 
+  const effectiveReadOnly = readOnly || archived;
   const skillReviewSlots =
     model.pendingSkillReviewItems.length > 0 ? (
       <>
@@ -160,6 +168,7 @@ export function AlwaysOnCompanionPanel({
             createdAt={item.createdAt}
             key={item.reviewId}
             profile={instance.profile_name}
+            readOnly={effectiveReadOnly}
             reviewId={item.reviewId}
           />
         ))}
@@ -171,14 +180,17 @@ export function AlwaysOnCompanionPanel({
       archived={archived}
       canOpenSettings={model.canOpenSettings}
       checkIns={model.checkIns}
+      hasMoreJobs={model.hasMoreJobs}
       instance={instance}
       jobs={model.jobs}
+      loadingMoreJobs={model.loadingMoreJobs}
       mcpServers={model.mcpServers}
       memoryNotesCount={model.memoryNotesCount}
       memoryRulesCount={model.memoryRulesCount}
       onCheckNow={model.onCheckNow}
       onClose={onClose}
       onDismissPreview={model.onDismissPreview}
+      onLoadMoreJobs={model.onLoadMoreJobs}
       onOpenSettings={model.onOpenSettings}
       onPreviewJob={model.onPreviewJob}
       onPreviewRead={model.onPreviewRead}

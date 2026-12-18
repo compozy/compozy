@@ -145,6 +145,7 @@ describe("always-on trigger request", () => {
         ...createAutomationFormDraft("ws_alpha", { start: "schedule" }),
         name: "ana-reply-watch",
         agent_name: "triage",
+        target_instance_scope: "ws_alpha",
         prompt: "Check whether Ana replied to the Q3 contract thread.",
         schedule: { mode: "every", interval: "30m", timezone: "America/Sao_Paulo" },
         delivery_mode: "report_always",
@@ -165,6 +166,7 @@ describe("always-on trigger request", () => {
 
     const asEvent = setAutomationFormStart(initial, "event");
     expect(asEvent.target_kind).toBe("agent_instance");
+    expect(asEvent.workspace_id).toBe("ws_alpha");
     expect(asEvent.target_instance_scope).toBe("ws_alpha");
     expect(asEvent.schedule.timezone).toBe("America/Sao_Paulo");
     expect(asEvent.delivery_mode).toBe("report_always");
@@ -174,6 +176,7 @@ describe("always-on trigger request", () => {
 
     const backToSchedule = setAutomationFormStart(asEvent, "schedule");
     expect(backToSchedule.target_kind).toBe("agent_instance");
+    expect(backToSchedule.workspace_id).toBe("ws_alpha");
     expect(backToSchedule.target_instance_scope).toBe("ws_alpha");
     expect(backToSchedule.schedule.timezone).toBe("America/Sao_Paulo");
     expect(backToSchedule.delivery_mode).toBe("report_always");

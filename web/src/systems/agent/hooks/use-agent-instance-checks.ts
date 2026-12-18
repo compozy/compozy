@@ -3,6 +3,7 @@ import { createStore } from "@xstate/store";
 import { useSelector } from "@xstate/store-react";
 import { useStoreBinding } from "@/hooks/use-store-binding";
 
+import { isRemoteComputerId, LOCAL_COMPUTER_ID, type ComputerId } from "@/lib/computer-scope";
 import { notifyUser } from "@/lib/user-feedback";
 
 import {
@@ -117,14 +118,17 @@ function createReadPreviewStore() {
  * Isolated gateway-bound zero-write read preview (`mode: "read_preview"`).
  * Never shares state with live `Run check` (`useTryCheck`).
  */
-export function useReadPreview(ref: AgentInstanceRef | null) {
+export function useReadPreview(
+  ref: AgentInstanceRef | null,
+  computerId: ComputerId = LOCAL_COMPUTER_ID
+) {
   const id = ref?.id ?? null;
-  const key = `preview:${ref?.profile_name ?? ""}:${id ?? ""}`;
+  const key = `preview:${computerId}:${ref?.profile_name ?? ""}:${id ?? ""}`;
   const { store } = useStoreBinding(key, createReadPreviewStore);
   const current = useSelector(store, snapshot => snapshot.context);
 
   const occurrence = useQuery({
-    ...agentInstanceOccurrenceOptions(ref ?? NO_INSTANCE, current.occurrence ?? ""),
+    ...agentInstanceOccurrenceOptions(ref ?? NO_INSTANCE, current.occurrence ?? "", computerId),
     enabled: Boolean(id && current.occurrence),
   });
 
@@ -134,7 +138,11 @@ export function useReadPreview(ref: AgentInstanceRef | null) {
     store.trigger.started({ label });
     const request = store.getSnapshot().context.request;
     try {
-      const response = await runAgentInstanceReadPreview(ref, body);
+      const response = await runAgentInstanceReadPreview(
+        ref,
+        body,
+        isRemoteComputerId(computerId) ? computerId : undefined
+      );
       if (response.occurrence_id) {
         store.trigger.settled({
           request,

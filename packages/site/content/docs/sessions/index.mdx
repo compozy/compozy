@@ -217,7 +217,7 @@ compozy session list --pinned exclude               # everything else
 - The Kanban board ignores pins.
 
 HTTP clients use `POST` and `DELETE /api/workspaces/{workspace_id}/sessions/{session_id}/pin`.
-Use `PUT /api/workspaces/{workspace_id}/session-order/pinned` to reorder the pins.
+Use `PUT /api/workspaces/{workspace_id}/session-order/sessions` with `{"pinned": true, "session_ids": [...]}` to reorder the pins.
 Agents use `compozy__session_pin` and `compozy__session_unpin` with `session_id` and an optional `workspace`.
 Use `@user` for User scope.
 

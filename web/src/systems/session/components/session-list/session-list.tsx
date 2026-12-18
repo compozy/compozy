@@ -238,20 +238,12 @@ function SessionListCore({
   const pinnedShelf = view.shelf === "pinned";
   const facetsMatchNothing = filterMatchesNothing(view, pinnedRead, multi, scopedRemoteSource);
   const [topTab, setTopTab] = useState<SessionListTopTab>("needs_you");
-  const showNeedsYouTab = !pinnedShelf && sessionListShowNeedsYouTab(view.shelf, view.sort);
-  const needsYouRead = showNeedsYouTab ? view.needsYou : undefined;
-  const hasNeedsYou = Boolean(
-    needsYouRead && !needsYouRead.loading && (needsYouRead.sessions.length > 0 || needsYouRead.more)
+  const { needsYouRead, excludedBodyRowKeys } = resolvePriorityTopTabState(
+    view,
+    pinnedRead,
+    pinnedShelf,
+    topTab
   );
-  const hasPinned = Boolean(
-    pinnedRead && !pinnedRead.loading && (pinnedRead.sessions.length > 0 || pinnedRead.more)
-  );
-  const effectiveTopTab = resolveEffectiveTopTab(topTab, hasNeedsYou, hasPinned);
-  const excludedBodyRowKeys = sessionListActiveTopExcludedKeys({
-    collapsed: view.collapsedGroupKeys.has(SESSION_LIST_PINNED_FOLD_KEY),
-    activeTab: effectiveTopTab,
-    needsYouSessions: needsYouRead?.sessions ?? [],
-  });
   const pinnedSection = (
     <SessionListPriorityTabs
       activeTab={topTab}
@@ -401,6 +393,29 @@ function SessionListCore({
       </SessionMenuOpenContext>
     </SessionLabelGroupsContext>
   );
+}
+
+function resolvePriorityTopTabState(
+  view: SessionListViewModel,
+  pinnedRead: SessionListViewModel["pinned"],
+  pinnedShelf: boolean,
+  topTab: SessionListTopTab
+) {
+  const showNeedsYouTab = !pinnedShelf && sessionListShowNeedsYouTab(view.shelf, view.sort);
+  const needsYouRead = showNeedsYouTab ? view.needsYou : undefined;
+  const hasNeedsYou = Boolean(
+    needsYouRead && !needsYouRead.loading && (needsYouRead.sessions.length > 0 || needsYouRead.more)
+  );
+  const hasPinned = Boolean(
+    pinnedRead && !pinnedRead.loading && (pinnedRead.sessions.length > 0 || pinnedRead.more)
+  );
+  const effectiveTopTab = resolveEffectiveTopTab(topTab, hasNeedsYou, hasPinned);
+  const excludedBodyRowKeys = sessionListActiveTopExcludedKeys({
+    collapsed: view.collapsedGroupKeys.has(SESSION_LIST_PINNED_FOLD_KEY),
+    activeTab: effectiveTopTab,
+    needsYouSessions: needsYouRead?.sessions ?? [],
+  });
+  return { needsYouRead, excludedBodyRowKeys };
 }
 
 function listComputerControls(multi: MultiComputerListState | null, view: SessionListViewModel) {

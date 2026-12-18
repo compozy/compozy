@@ -173,17 +173,29 @@ export function buildAutomationTriggerRequest(
   };
 }
 
+/** Exact PATCH payload for an edited job: preserves explicit empty `required_reads: []` on agent_instance jobs. */
+export function buildAutomationJobUpdateRequest(
+  draft: CreateAutomationJobRequest
+): UpdateAutomationJobRequest {
+  const normalizedDraft = buildAutomationJobRequest(draft);
+  const isAgentInstance = draft.target_kind === AGENT_INSTANCE_TARGET_KIND;
+  const updateInput: CreateAutomationJobRequest = {
+    ...normalizedDraft,
+    ...(draft.expires_at === null ? { expires_at: null } : {}),
+    ...(isAgentInstance ? { required_reads: normalizedDraft.required_reads ?? [] } : {}),
+  };
+  return automationJobUpdateFromDraft(updateInput);
+}
+
 export function projectAutomationJobRequest(
   draft: CreateAutomationJobRequest,
   mode: AutomationEditorMode
 ): AutomationRequestProjection<CreateAutomationJobRequest | UpdateAutomationJobRequest> {
-  const normalizedDraft = buildAutomationJobRequest(draft);
-  const updateInput =
-    draft.expires_at === null ? { ...normalizedDraft, expires_at: null } : normalizedDraft;
   return {
     method: mode === "create" ? "POST" : "PATCH",
     path: mode === "create" ? "/api/automation/jobs" : "/api/automation/jobs/{id}",
-    payload: mode === "create" ? normalizedDraft : automationJobUpdateFromDraft(updateInput),
+    payload:
+      mode === "create" ? buildAutomationJobRequest(draft) : buildAutomationJobUpdateRequest(draft),
   };
 }
 

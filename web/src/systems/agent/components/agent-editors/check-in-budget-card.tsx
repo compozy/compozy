@@ -45,6 +45,135 @@ export interface CheckInBudgetCardProps {
   onResume?: () => void;
 }
 
+type DailyBudgetMeterView = ReturnType<typeof formatDailyBudgetMeter>;
+
+function budgetHoldCopy(meter: DailyBudgetMeterView): { title: string; description: string } {
+  if (meter.isBudgetRecovery) {
+    return {
+      title: "Paused while verifying today's usage",
+      description:
+        "Today's usage ledger could not be verified. Review today's usage and limits before resuming.",
+    };
+  }
+  if (meter.isPausedByBudget && meter.hasUnpricedUsage) {
+    return {
+      title: "Paused on daily budget",
+      description:
+        "Check-ins paused because today includes unpriced model usage under a USD cap. Raise the cap or wait until 00:00.",
+    };
+  }
+  if (meter.isPausedByBudget) {
+    return {
+      title: "Paused on daily budget",
+      description:
+        "Check-ins reached today's daily limit. Raise the cap or wait until 00:00 before resuming.",
+    };
+  }
+  return {
+    title: "Includes unpriced model usage",
+    description:
+      "One or more turns today used unpriced models, so spend may exceed the estimated USD subtotal shown.",
+  };
+}
+
+function BudgetHoldAlert({
+  meter,
+  usdCap,
+  disabled,
+  onRaiseCap,
+  onResume,
+}: {
+  meter: DailyBudgetMeterView;
+  usdCap: number | null;
+  disabled: boolean;
+  onRaiseCap: () => void;
+  onResume?: () => void;
+}) {
+  const showHoldAlert = meter.isPausedByBudget || (meter.hasUnpricedUsage && meter.hasUsdCap);
+  if (!showHoldAlert) return null;
+  const copy = budgetHoldCopy(meter);
+  return (
+    <Alert data-testid="budget-hold-alert" variant="warning">
+      <TriangleAlert aria-hidden="true" className="size-4" />
+      <AlertTitle>{copy.title}</AlertTitle>
+      <AlertDescription>{copy.description}</AlertDescription>
+      {meter.isPausedByBudget ? (
+        <AlertActions>
+          {usdCap !== null && usdCap < 10 ? (
+            <Button
+              disabled={disabled}
+              onClick={onRaiseCap}
+              size="xs"
+              type="button"
+              variant="secondary"
+            >
+              Raise to $10/day
+            </Button>
+          ) : null}
+          {onResume ? (
+            <Button
+              disabled={disabled}
+              onClick={onResume}
+              size="xs"
+              type="button"
+              variant="secondary"
+            >
+              Resume
+            </Button>
+          ) : null}
+        </AlertActions>
+      ) : null}
+    </Alert>
+  );
+}
+
+function BudgetPresetsSection({
+  usdCap,
+  disabled,
+  onSelectUsd,
+}: {
+  usdCap: number | null;
+  disabled: boolean;
+  onSelectUsd: (usd: number | null) => void;
+}) {
+  return (
+    <div className="flex flex-col gap-2.5 border-t border-line-soft pt-4">
+      <FieldHeader>
+        <FieldLabel>Spend cap</FieldLabel>
+        <HelpTip label="About USD presets">
+          Switching a USD preset always keeps your token limit intact.
+        </HelpTip>
+      </FieldHeader>
+      <div className="flex flex-wrap gap-2" role="group" aria-label="Spend cap presets">
+        {USD_BUDGET_PRESETS.map(preset => {
+          const active = usdCap === preset.value;
+          return (
+            <Button
+              aria-pressed={active}
+              className={cn(active && "bg-selected text-fg-strong shadow-inset-strong")}
+              disabled={disabled}
+              key={preset.label}
+              onClick={() => onSelectUsd(preset.value)}
+              size="sm"
+              type="button"
+              variant="secondary"
+            >
+              {preset.label}
+            </Button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function formatSavedBudgetMessage(draft: DailyBudgetDraft): string {
+  const usdLabel = draft.usd === null ? "No USD cap" : `$${draft.usd}/day`;
+  const tokenLabel =
+    draft.tokens === null ? "No token limit" : `${draft.tokens.toLocaleString("en-US")} tokens/day`;
+  return `Saved daily budget: ${usdLabel} · ${tokenLabel}`;
+}
+
 function DailyBudgetFormBody({
   instance,
   readOnly,
@@ -58,9 +187,9 @@ function DailyBudgetFormBody({
   const [saveError, setSaveError] = useState<string | null>(null);
 
   const meter = formatDailyBudgetMeter(instance);
+  const disabled = readOnly || saving;
   const dirty = !sameDailyBudgetDraft(draft, baseline);
   const tokenValue = draft.tokens === null ? "" : String(draft.tokens);
-  const showHoldAlert = meter.isPausedByBudget || (meter.hasUnpricedUsage && meter.hasUsdCap);
 
   const commit = async (nextDraft: DailyBudgetDraft, successMessage: string) => {
     setConflictMessage(null);
@@ -82,15 +211,6 @@ function DailyBudgetFormBody({
     }
   };
 
-  const handleSave = () => {
-    const usdLabel = draft.usd === null ? "No USD cap" : `$${draft.usd}/day`;
-    const tokenLabel =
-      draft.tokens === null
-        ? "No token limit"
-        : `${draft.tokens.toLocaleString("en-US")} tokens/day`;
-    void commit(draft, `Saved daily budget: ${usdLabel} · ${tokenLabel}`);
-  };
-
   return (
     <EditorCard className="gap-5">
       <div
@@ -107,7 +227,7 @@ function DailyBudgetFormBody({
           </HelpTip>
         </FieldHeader>
         <Button
-          disabled={readOnly || saving || (draft.usd === null && draft.tokens === null)}
+          disabled={disabled || (draft.usd === null && draft.tokens === null)}
           onClick={() =>
             void commit({ usd: null, tokens: null }, "Cleared daily spend and token caps")
           }
@@ -122,53 +242,13 @@ function DailyBudgetFormBody({
 
       <CheckInBudgetMeter instance={instance} />
 
-      {showHoldAlert ? (
-        <Alert data-testid="budget-hold-alert" variant="warning">
-          <TriangleAlert aria-hidden="true" className="size-4" />
-          <AlertTitle>
-            {meter.isBudgetRecovery
-              ? "Paused while verifying today's usage"
-              : meter.isPausedByBudget
-                ? "Paused on daily budget"
-                : "Includes unpriced model usage"}
-          </AlertTitle>
-          <AlertDescription>
-            {meter.isBudgetRecovery
-              ? "Today's usage ledger could not be verified. Review today's usage and limits before resuming."
-              : meter.isPausedByBudget && meter.hasUnpricedUsage
-                ? "Check-ins paused because today includes unpriced model usage under a USD cap. Raise the cap or wait until 00:00."
-                : meter.isPausedByBudget
-                  ? "Check-ins reached today's daily limit. Raise the cap or wait until 00:00 before resuming."
-                  : "One or more turns today used unpriced models, so spend may exceed the estimated USD subtotal shown."}
-          </AlertDescription>
-          {meter.isPausedByBudget ? (
-            <AlertActions>
-              {draft.usd !== null && draft.usd < 10 ? (
-                <Button
-                  disabled={readOnly || saving}
-                  onClick={() => void commit({ ...draft, usd: 10 }, "Raised daily cap to $10/day")}
-                  size="xs"
-                  type="button"
-                  variant="secondary"
-                >
-                  Raise to $10/day
-                </Button>
-              ) : null}
-              {onResume ? (
-                <Button
-                  disabled={readOnly || saving}
-                  onClick={onResume}
-                  size="xs"
-                  type="button"
-                  variant="secondary"
-                >
-                  Resume
-                </Button>
-              ) : null}
-            </AlertActions>
-          ) : null}
-        </Alert>
-      ) : null}
+      <BudgetHoldAlert
+        disabled={disabled}
+        meter={meter}
+        onRaiseCap={() => void commit({ ...draft, usd: 10 }, "Raised daily cap to $10/day")}
+        onResume={onResume}
+        usdCap={draft.usd}
+      />
 
       {conflictMessage ? (
         <Alert data-testid="budget-conflict-alert" variant="destructive">
@@ -198,33 +278,11 @@ function DailyBudgetFormBody({
         </Alert>
       ) : null}
 
-      <div className="flex flex-col gap-2.5 border-t border-line-soft pt-4">
-        <FieldHeader>
-          <FieldLabel>Spend cap</FieldLabel>
-          <HelpTip label="About USD presets">
-            Switching a USD preset always keeps your token limit intact.
-          </HelpTip>
-        </FieldHeader>
-        <div className="flex flex-wrap gap-2" role="group" aria-label="Spend cap presets">
-          {USD_BUDGET_PRESETS.map(preset => {
-            const active = draft.usd === preset.value;
-            return (
-              <Button
-                aria-pressed={active}
-                className={cn(active && "bg-selected text-fg-strong shadow-inset-strong")}
-                disabled={readOnly || saving}
-                key={preset.label}
-                onClick={() => setDraft(prev => ({ ...prev, usd: preset.value }))}
-                size="sm"
-                type="button"
-                variant="secondary"
-              >
-                {preset.label}
-              </Button>
-            );
-          })}
-        </div>
-      </div>
+      <BudgetPresetsSection
+        disabled={disabled}
+        onSelectUsd={usd => setDraft(prev => ({ ...prev, usd }))}
+        usdCap={draft.usd}
+      />
 
       <div className="grid grid-cols-1 items-end gap-4 sm:grid-cols-[minmax(0,1fr)_auto]">
         <Field>
@@ -235,7 +293,7 @@ function DailyBudgetFormBody({
             </HelpTip>
           </FieldHeader>
           <Input
-            disabled={readOnly || saving}
+            disabled={disabled}
             id="daily-token-cap"
             inputMode="numeric"
             onChange={event => {
@@ -251,8 +309,8 @@ function DailyBudgetFormBody({
         </Field>
         <Button
           aria-busy={saving || undefined}
-          disabled={readOnly || saving || !dirty}
-          onClick={handleSave}
+          disabled={disabled || !dirty}
+          onClick={() => void commit(draft, formatSavedBudgetMessage(draft))}
           size="sm"
           type="button"
         >

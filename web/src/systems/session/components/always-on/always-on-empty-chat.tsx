@@ -292,6 +292,35 @@ function resolveScopeLabel(
   return folder || workspaceId;
 }
 
+function collectReadyEmptyChatTools(
+  mcpData: ReturnType<typeof useSessionMCP>["data"],
+  summary: ReturnType<typeof sessionMCPSummary>
+): AlwaysOnEmptyChatTool[] {
+  if (mcpData) {
+    const tools: AlwaysOnEmptyChatTool[] = [];
+    for (const row of mcpData.compozy_servers) {
+      if (row.state === "ready") {
+        tools.push({ id: `compozy:${row.owner}:${row.name}`, name: row.name });
+      }
+    }
+    for (const row of mcpData.runtime_servers.servers) {
+      if (row.state === "loaded_by_runtime") {
+        tools.push({ id: `runtime:${row.name}`, name: row.name });
+      }
+    }
+    return tools;
+  }
+  if (summary && summary.usable > 0) {
+    return [
+      {
+        id: "summary-ready",
+        name: `${summary.usable} ${summary.usable === 1 ? "app" : "apps"}`,
+      },
+    ];
+  }
+  return [];
+}
+
 /** Connected kickoff wrapper that reads live identity and MCP server readiness for the session. */
 export function AlwaysOnEmptyChatContainer({
   agentName,
@@ -315,25 +344,7 @@ export function AlwaysOnEmptyChatContainer({
     open: summary !== null && !readOnly,
     pendingReload: summary?.pending_reload === true,
   });
-
-  const readyTools: AlwaysOnEmptyChatTool[] = [];
-  if (mcpModel.data) {
-    for (const row of mcpModel.data.compozy_servers) {
-      if (row.state === "ready") {
-        readyTools.push({ id: `compozy:${row.owner}:${row.name}`, name: row.name });
-      }
-    }
-    for (const row of mcpModel.data.runtime_servers.servers) {
-      if (row.state === "loaded_by_runtime") {
-        readyTools.push({ id: `runtime:${row.name}`, name: row.name });
-      }
-    }
-  } else if (summary && summary.usable > 0) {
-    readyTools.push({
-      id: "summary-ready",
-      name: `${summary.usable} ${summary.usable === 1 ? "app" : "apps"}`,
-    });
-  }
+  const readyTools = collectReadyEmptyChatTools(mcpModel.data, summary);
 
   return (
     <AlwaysOnEmptyChat

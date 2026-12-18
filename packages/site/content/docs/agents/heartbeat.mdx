@@ -743,8 +743,10 @@ The last three commands do not queue work or consume the daily auto-accept limit
 Only tracked action proposals support these commands. Use the skill review workflow for skill proposals.
 Reports from before pick tracking remain in history.
 
-HTTP and UDS use `POST /api/agent-instances/{id}/reports/{report_id}/{verb}`.
-Replace `{verb}` with `pick`, `dismiss`, `snooze`, or `unsnooze`.
+HTTP and UDS use `POST /api/agent-instances/{id}/reports/{report_id}/pick`,
+`POST /api/agent-instances/{id}/reports/{report_id}/dismiss`,
+`POST /api/agent-instances/{id}/reports/{report_id}/snooze`, and
+`POST /api/agent-instances/{id}/reports/{report_id}/unsnooze`.
 Send `{"proposal":0}` for the first proposal. For a snooze, add the RFC3339 time in `until`.
 The operator tools `compozy__agent_instance_proposal_pick`, `compozy__agent_instance_proposal_dismiss`,
 `compozy__agent_instance_proposal_snooze`, and `compozy__agent_instance_proposal_unsnooze` take the same fields plus `id` and `report_id`.

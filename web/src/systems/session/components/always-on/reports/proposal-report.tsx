@@ -161,6 +161,47 @@ function proposalFootnote(unsure: boolean, allDone: boolean, label: string) {
   return undefined;
 }
 
+function buildProposalActionCallbacks({
+  live,
+  picksTracked,
+  instance,
+  computerId,
+  reportId,
+  pick,
+  dispositions,
+}: {
+  live: boolean;
+  picksTracked: boolean;
+  instance: AgentInstancePayload | undefined;
+  computerId: ComputerId;
+  reportId: string;
+  pick: ReturnType<typeof useProposalPick>;
+  dispositions: ProposalDispositions;
+}) {
+  if (!live || !instance) {
+    return {
+      onChoose: undefined,
+      onDismiss: undefined,
+      onSnooze: undefined,
+      onUnsnooze: undefined,
+    };
+  }
+  const onChoose = (_choice: unknown, index: number) =>
+    pick.mutate({ computerId, instance, reportId, proposal: index });
+  if (!picksTracked) {
+    return { onChoose, onDismiss: undefined, onSnooze: undefined, onUnsnooze: undefined };
+  }
+  return {
+    onChoose,
+    onDismiss: (index: number) =>
+      dispositions.dismiss.mutate({ computerId, instance, reportId, proposal: index }),
+    onSnooze: (index: number, until: string) =>
+      dispositions.snooze.mutate({ computerId, instance, reportId, proposal: index, until }),
+    onUnsnooze: (index: number) =>
+      dispositions.unsnooze.mutate({ computerId, instance, reportId, proposal: index }),
+  };
+}
+
 export function ProposalReport({
   agent,
   data,
@@ -199,7 +240,15 @@ export function ProposalReport({
     proposalChoice(proposal, index, picks, payload.dispositions)
   );
   const allDone = choices.length > 0 && choices.every(choice => choice.autoAccepted);
-  const canDispose = picksTracked && live && Boolean(instance);
+  const callbacks = buildProposalActionCallbacks({
+    live,
+    picksTracked,
+    instance,
+    computerId,
+    reportId: data.report_id,
+    pick,
+    dispositions,
+  });
   return (
     <ShoulderTap
       agent={agent}
@@ -219,46 +268,10 @@ export function ProposalReport({
         />
       }
       footnote={proposalFootnote(unsure, allDone, agent.label)}
-      onChoose={
-        live && instance
-          ? (_choice, index) =>
-              pick.mutate({ computerId, instance, reportId: data.report_id, proposal: index })
-          : undefined
-      }
-      onDismiss={
-        canDispose && instance
-          ? index =>
-              dispositions.dismiss.mutate({
-                computerId,
-                instance,
-                reportId: data.report_id,
-                proposal: index,
-              })
-          : undefined
-      }
-      onSnooze={
-        canDispose && instance
-          ? (index, until) =>
-              dispositions.snooze.mutate({
-                computerId,
-                instance,
-                reportId: data.report_id,
-                proposal: index,
-                until,
-              })
-          : undefined
-      }
-      onUnsnooze={
-        canDispose && instance
-          ? index =>
-              dispositions.unsnooze.mutate({
-                computerId,
-                instance,
-                reportId: data.report_id,
-                proposal: index,
-              })
-          : undefined
-      }
+      onChoose={callbacks.onChoose}
+      onDismiss={callbacks.onDismiss}
+      onSnooze={callbacks.onSnooze}
+      onUnsnooze={callbacks.onUnsnooze}
       picking={picking}
       source={
         payload.source || payload.itemSources.length > 0 ? (

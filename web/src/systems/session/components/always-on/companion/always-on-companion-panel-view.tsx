@@ -45,6 +45,7 @@ import {
 import {
   companionStateBadge,
   extractCompanionBudget,
+  type CompanionBudgetSnapshot,
   type CompanionMcpServerView,
   type CompanionProposalItem,
   type CompanionReadPreviewState,
@@ -61,6 +62,9 @@ export interface AlwaysOnCompanionPanelViewProps {
   /** Optional container-rendered skill review rows (bound to live skill review queries). */
   skillReviewSlots?: ReactNode;
   jobs: readonly AutomationJob[];
+  hasMoreJobs?: boolean;
+  loadingMoreJobs?: boolean;
+  onLoadMoreJobs?: () => void;
   checkIns: readonly AgentInstanceCheckIn[];
   unsatisfiedReads?: readonly UnsatisfiedRead[];
   memoryRulesCount: number;
@@ -110,7 +114,204 @@ function TriageRemediationAlert({
   );
 }
 
-const EMPTY_SKILL_REVIEWS: readonly CompanionSkillReviewItem[] = [];
+function CompanionPanelHeader({
+  instance,
+  badge,
+  readOnly,
+  previewRunning,
+  canOpenSettings,
+  onClose,
+  onTogglePause,
+  onCheckNow,
+  onPreviewRead,
+  onOpenSettings,
+}: {
+  instance: AgentInstancePayload;
+  badge: ReturnType<typeof companionStateBadge>;
+  readOnly: boolean;
+  previewRunning: boolean;
+  canOpenSettings: boolean;
+  onClose: () => void;
+  onTogglePause: () => void;
+  onCheckNow: () => void;
+  onPreviewRead: () => void;
+  onOpenSettings?: () => void;
+}) {
+  const paused = instance.state === "paused";
+  const resumeBlocked = agentInstanceResumeBlocked(instance);
+  const appearance = agentAvatarAppearance(instance.resolved_appearance, instance.agent_name);
+  return (
+    <header className="flex shrink-0 flex-col gap-3 border-b border-line px-4 py-3.5">
+      <div className="flex items-center gap-2.5">
+        <AgentMark
+          appearance={appearance}
+          label={instance.label}
+          provider={instance.provider}
+          quietIdle
+          size={28}
+          state={badge.avatarState}
+        />
+        <div className="flex min-w-0 flex-1 flex-col">
+          <div className="flex items-center gap-1.5">
+            <h2 className="truncate text-item-title font-medium text-fg-strong">
+              {instance.label}
+            </h2>
+            <Pill size="xs" tone="neutral">
+              {agentScopeLabel(instance.scope)}
+            </Pill>
+          </div>
+          {instance.provider ? (
+            <span className="truncate text-eyebrow text-subtle">{instance.provider}</span>
+          ) : null}
+        </div>
+        <Pill size="xs" tone={badge.tone}>
+          {badge.label}
+        </Pill>
+        <Button
+          aria-label="Close companion panel"
+          onClick={onClose}
+          size="icon-xs"
+          type="button"
+          variant="quiet"
+        >
+          <X aria-hidden="true" />
+        </Button>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-1.5">
+        {!readOnly ? (
+          <>
+            <Button
+              disabled={paused && resumeBlocked}
+              onClick={onTogglePause}
+              size="xs"
+              type="button"
+              variant="secondary"
+            >
+              {paused ? (
+                <Play aria-hidden="true" className="size-3" />
+              ) : (
+                <Pause aria-hidden="true" className="size-3" />
+              )}
+              {paused ? "Resume" : "Pause"}
+            </Button>
+            <Button
+              disabled={paused}
+              onClick={onCheckNow}
+              size="xs"
+              type="button"
+              variant="secondary"
+            >
+              <RefreshCw aria-hidden="true" className="size-3" />
+              Check now
+            </Button>
+            <Button
+              disabled={previewRunning}
+              onClick={onPreviewRead}
+              size="xs"
+              type="button"
+              variant="secondary"
+            >
+              <Eye aria-hidden="true" className="size-3" />
+              Preview read
+            </Button>
+          </>
+        ) : null}
+        {canOpenSettings && onOpenSettings ? (
+          <Button
+            className="ml-auto"
+            onClick={onOpenSettings}
+            size="xs"
+            type="button"
+            variant="quiet"
+          >
+            <Settings aria-hidden="true" className="size-3" />
+            Open settings
+          </Button>
+        ) : null}
+      </div>
+    </header>
+  );
+}
+
+function CompanionStatusAlerts({
+  instance,
+  archived,
+  readOnly,
+  budget,
+  canOpenSettings,
+  onOpenSettings,
+  onTogglePause,
+}: {
+  instance: AgentInstancePayload;
+  archived: boolean;
+  readOnly: boolean;
+  budget: CompanionBudgetSnapshot;
+  canOpenSettings: boolean;
+  onOpenSettings?: () => void;
+  onTogglePause: () => void;
+}) {
+  const paused = instance.state === "paused";
+  const nonManualPause = !archived && paused && instance.pause_reason !== "manual";
+  const pauseText = nonManualPause ? agentPauseCopy(instance) : "";
+  const resumeBlocked = agentInstanceResumeBlocked(instance);
+  const remediation = !archived ? (instance.triage_remediation ?? null) : null;
+  return (
+    <>
+      {archived ? (
+        <section className="p-4">
+          <Alert data-testid="companion-archived-alert" variant="neutral">
+            <Archive aria-hidden="true" className="size-4" />
+            <AlertTitle>This always-on agent is archived</AlertTitle>
+            <AlertDescription>
+              Companion controls are read-only while the agent is archived.
+            </AlertDescription>
+          </Alert>
+        </section>
+      ) : null}
+
+      {nonManualPause || remediation ? (
+        <section className="flex flex-col gap-3 p-4">
+          {nonManualPause ? (
+            <Alert data-testid="companion-pause-alert" variant="warning">
+              <TriangleAlert aria-hidden="true" className="size-4" />
+              <AlertTitle>
+                {budget.pausedForBudget ? "Paused on daily budget" : "Agent paused"}
+              </AlertTitle>
+              <AlertDescription>
+                {budget.pausedForBudget && budget.hasUnpricedUsage
+                  ? "Daily cap latched because today includes unpriced model usage. Raise the cap or wait until midnight UTC."
+                  : pauseText}
+              </AlertDescription>
+              <AlertActions>
+                {budget.pausedForBudget && canOpenSettings && onOpenSettings ? (
+                  <Button onClick={onOpenSettings} size="xs" type="button" variant="secondary">
+                    Adjust budget
+                  </Button>
+                ) : null}
+                {!readOnly && !resumeBlocked ? (
+                  <Button onClick={onTogglePause} size="xs" type="button" variant="quiet">
+                    Resume
+                  </Button>
+                ) : null}
+              </AlertActions>
+            </Alert>
+          ) : null}
+
+          {remediation ? (
+            <TriageRemediationAlert
+              canOpenSettings={canOpenSettings}
+              onOpenSettings={onOpenSettings}
+              remediation={remediation}
+            />
+          ) : null}
+        </section>
+      ) : null}
+    </>
+  );
+}
+
+const EMPTY_SKILL_REVIEWS: readonly CompanionSkillReviewSummary[] = [];
 const EMPTY_UNSATISFIED_READS: readonly UnsatisfiedRead[] = [];
 
 export function AlwaysOnCompanionPanelView({
@@ -122,6 +323,9 @@ export function AlwaysOnCompanionPanelView({
   skillReviews = EMPTY_SKILL_REVIEWS,
   skillReviewSlots,
   jobs,
+  hasMoreJobs = false,
+  loadingMoreJobs = false,
+  onLoadMoreJobs,
   checkIns,
   unsatisfiedReads = EMPTY_UNSATISFIED_READS,
   memoryRulesCount,
@@ -140,19 +344,15 @@ export function AlwaysOnCompanionPanelView({
   proposalHandlers,
 }: AlwaysOnCompanionPanelViewProps) {
   const effectiveReadOnly = readOnly || archived;
-  const paused = instance.state === "paused";
-  const resumeBlocked = agentInstanceResumeBlocked(instance);
   const budget = extractCompanionBudget(instance);
   const pendingCount =
     proposals.filter(item => item.picksTracked && item.state === "pending").length +
     skillReviews.length +
     (unsatisfiedReads.length > 0 ? 1 : 0);
   const badge = companionStateBadge(instance, pendingCount, archived);
-  const nonManualPause = !archived && paused && instance.pause_reason !== "manual";
-  const pauseText = nonManualPause ? agentPauseCopy(instance) : "";
-  const remediation = !archived ? (instance.triage_remediation ?? null) : null;
+  const nonManualPause =
+    !archived && instance.state === "paused" && instance.pause_reason !== "manual";
   const ambientNextWake = agentNextWakeLine(instance, now?.getTime());
-  const appearance = agentAvatarAppearance(instance.resolved_appearance, instance.agent_name);
 
   return (
     <aside
@@ -160,147 +360,29 @@ export function AlwaysOnCompanionPanelView({
       className="flex h-full min-h-0 flex-col bg-canvas text-fg"
       data-testid="always-on-companion-panel"
     >
-      <header className="flex shrink-0 flex-col gap-3 border-b border-line px-4 py-3.5">
-        <div className="flex items-center gap-2.5">
-          <AgentMark
-            appearance={appearance}
-            label={instance.label}
-            provider={instance.provider}
-            quietIdle
-            size={28}
-            state={badge.avatarState}
-          />
-          <div className="flex min-w-0 flex-1 flex-col">
-            <div className="flex items-center gap-1.5">
-              <h2 className="truncate text-item-title font-medium text-fg-strong">
-                {instance.label}
-              </h2>
-              <Pill size="xs" tone="neutral">
-                {agentScopeLabel(instance.scope)}
-              </Pill>
-            </div>
-            {instance.provider ? (
-              <span className="truncate text-eyebrow text-subtle">{instance.provider}</span>
-            ) : null}
-          </div>
-          <Pill size="xs" tone={badge.tone}>
-            {badge.label}
-          </Pill>
-          <Button
-            aria-label="Close companion panel"
-            onClick={onClose}
-            size="icon-xs"
-            type="button"
-            variant="quiet"
-          >
-            <X aria-hidden="true" />
-          </Button>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-1.5">
-          {!effectiveReadOnly ? (
-            <>
-              <Button
-                disabled={paused && resumeBlocked}
-                onClick={onTogglePause}
-                size="xs"
-                type="button"
-                variant="secondary"
-              >
-                {paused ? (
-                  <Play aria-hidden="true" className="size-3" />
-                ) : (
-                  <Pause aria-hidden="true" className="size-3" />
-                )}
-                {paused ? "Resume" : "Pause"}
-              </Button>
-              <Button
-                disabled={paused}
-                onClick={onCheckNow}
-                size="xs"
-                type="button"
-                variant="secondary"
-              >
-                <RefreshCw aria-hidden="true" className="size-3" />
-                Check now
-              </Button>
-              <Button
-                disabled={preview.phase === "running"}
-                onClick={onPreviewRead}
-                size="xs"
-                type="button"
-                variant="secondary"
-              >
-                <Eye aria-hidden="true" className="size-3" />
-                Preview read
-              </Button>
-            </>
-          ) : null}
-          {canOpenSettings && onOpenSettings ? (
-            <Button
-              className="ml-auto"
-              onClick={onOpenSettings}
-              size="xs"
-              type="button"
-              variant="quiet"
-            >
-              <Settings aria-hidden="true" className="size-3" />
-              Open settings
-            </Button>
-          ) : null}
-        </div>
-      </header>
+      <CompanionPanelHeader
+        badge={badge}
+        canOpenSettings={canOpenSettings}
+        instance={instance}
+        onCheckNow={onCheckNow}
+        onClose={onClose}
+        onOpenSettings={onOpenSettings}
+        onPreviewRead={onPreviewRead}
+        onTogglePause={onTogglePause}
+        previewRunning={preview.phase === "running"}
+        readOnly={effectiveReadOnly}
+      />
 
       <div className="flex min-h-0 flex-1 flex-col divide-y divide-line-soft overflow-y-auto">
-        {archived ? (
-          <section className="p-4">
-            <Alert data-testid="companion-archived-alert" variant="neutral">
-              <Archive aria-hidden="true" className="size-4" />
-              <AlertTitle>This always-on agent is archived</AlertTitle>
-              <AlertDescription>
-                Companion controls are read-only while the agent is archived.
-              </AlertDescription>
-            </Alert>
-          </section>
-        ) : null}
-
-        {nonManualPause || remediation ? (
-          <section className="flex flex-col gap-3 p-4">
-            {nonManualPause ? (
-              <Alert data-testid="companion-pause-alert" variant="warning">
-                <TriangleAlert aria-hidden="true" className="size-4" />
-                <AlertTitle>
-                  {budget.pausedForBudget ? "Paused on daily budget" : "Agent paused"}
-                </AlertTitle>
-                <AlertDescription>
-                  {budget.pausedForBudget && budget.hasUnpricedUsage
-                    ? "Daily cap latched because today includes unpriced model usage. Raise the cap or wait until midnight UTC."
-                    : pauseText}
-                </AlertDescription>
-                <AlertActions>
-                  {budget.pausedForBudget && canOpenSettings && onOpenSettings ? (
-                    <Button onClick={onOpenSettings} size="xs" type="button" variant="secondary">
-                      Adjust budget
-                    </Button>
-                  ) : null}
-                  {!effectiveReadOnly && !resumeBlocked ? (
-                    <Button onClick={onTogglePause} size="xs" type="button" variant="quiet">
-                      Resume
-                    </Button>
-                  ) : null}
-                </AlertActions>
-              </Alert>
-            ) : null}
-
-            {remediation ? (
-              <TriageRemediationAlert
-                canOpenSettings={canOpenSettings}
-                onOpenSettings={onOpenSettings}
-                remediation={remediation}
-              />
-            ) : null}
-          </section>
-        ) : null}
+        <CompanionStatusAlerts
+          archived={archived}
+          budget={budget}
+          canOpenSettings={canOpenSettings}
+          instance={instance}
+          onOpenSettings={onOpenSettings}
+          onTogglePause={onTogglePause}
+          readOnly={effectiveReadOnly}
+        />
 
         <CompanionPreviewCard onDismiss={onDismissPreview} preview={preview} />
 
@@ -319,8 +401,11 @@ export function AlwaysOnCompanionPanelView({
           ambientNextWake={ambientNextWake}
           canOpenSettings={canOpenSettings}
           checksEnabled={instance.checks_enabled}
+          hasMoreJobs={hasMoreJobs}
           jobs={jobs}
+          loadingMoreJobs={loadingMoreJobs}
           onAddWatch={onOpenSettings}
+          onLoadMoreJobs={onLoadMoreJobs}
           onPreviewJob={onPreviewJob}
           onToggleJob={onToggleJob}
           readOnly={effectiveReadOnly}

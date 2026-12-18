@@ -73,9 +73,10 @@ Review pending work.
 
   it("includes custom active days in scheduleSummary and advances previewNextCheckIn across off days", () => {
     const parsed = parseCheckInsFile(
-      '---\npreferences:\n  active_days: [mon, tue, wed, thu, fri]\n  active_hours:\n    - start: "08:00"\n      end: "18:00"\n---\nCheck.',
+      '---\npreferences:\n  active_days: [mon, tue, wed, thu, fri]\n  active_hours:\n    - timezone: UTC\n      start: "08:00"\n      end: "18:00"\n---\nCheck.',
       defaults
     );
+    expect(parsed.block).toBeNull();
     expect(scheduleSummary(parsed.settings, true)).toContain("Weekdays");
     // Saturday 10:00 -> jumps to Monday at 08:00
     expect(previewNextCheckIn(parsed.settings, 10, false, "sat")).toEqual({
@@ -86,6 +87,36 @@ Review pending work.
     expect(previewNextCheckIn(parsed.settings, 19, false, "fri")).toEqual({
       day: "Mon",
       time: "08:00",
+    });
+  });
+
+  it("honors per-window days and overnight shift wraparound in previewNextCheckIn (AOU-17)", () => {
+    const overnight = parseCheckInsFile(
+      '---\npreferences:\n  active_hours:\n    - timezone: UTC\n      days: [tue, wed]\n      start: "22:00"\n      end: "02:00"\n---\nCheck.',
+      defaults
+    );
+    expect(overnight.block).toBeNull();
+    // Wednesday 00:30 is inside Tuesday's 22:00-02:00 overnight carryover.
+    expect(previewNextCheckIn(overnight.settings, 0.5, false, "wed")).toEqual({
+      day: "Today",
+      time: "01:00",
+      distance: "in 30 min",
+    });
+    // Thursday 01:00 is inside Wednesday's 22:00-02:00 overnight carryover even though Thu is off.
+    expect(previewNextCheckIn(overnight.settings, 1, false, "thu")).toEqual({
+      day: "Today",
+      time: "01:30",
+      distance: "in 30 min",
+    });
+    // Thursday 02:00 is after Wednesday's shift ended -> jumps to next Tuesday at 22:00.
+    expect(previewNextCheckIn(overnight.settings, 2, false, "thu")).toEqual({
+      day: "Tue",
+      time: "22:00",
+    });
+    // Tuesday 23:45 crosses midnight into Wednesday's carryover at 00:00.
+    expect(previewNextCheckIn(overnight.settings, 23.75, false, "tue")).toEqual({
+      day: "Tomorrow",
+      time: "00:00",
     });
   });
 });
@@ -125,11 +156,9 @@ describe("Paired daily budget helpers", () => {
       daily_budget: { usd: 5, tokens: 100000 },
       daily_budget_usage: {
         day: "2026-10-07",
-        timezone: "UTC",
         tokens: 82400,
         known_usd: "4.12",
         has_unpriced_usage: true,
-        unpriced_tokens: 12000,
       },
     });
     expect(unpricedPaused.primary).toBe("$4.12+ est. / $5.00");
@@ -213,6 +242,50 @@ describe("Scheduled responsibility draft helpers", () => {
       clear_expires_at: true,
       delivery_mode: "report_always",
       respect_quiet_window: false,
+    });
+  });
+
+  it("preserves implicit timezone, catch_up_policy, and misfire_grace_seconds on partial edit (AOU-10)", () => {
+    const existing = {
+      id: "job-implicit-tz",
+      name: "Hourly check",
+      enabled: true,
+      source: "dynamic",
+      scope: "global",
+      target_kind: "agent_instance",
+      agent_name: "triage",
+      schedule: {
+        mode: "every",
+        interval: "1h",
+        catch_up_policy: "run_once",
+        misfire_grace_seconds: 180,
+      },
+      delivery_mode: "check",
+      respect_quiet_window: true,
+      prompt: "Check alerts.",
+      created_at: "2026-10-01T00:00:00Z",
+      updated_at: "2026-10-01T00:00:00Z",
+    } as AutomationJob;
+
+    const draft = scheduleDraftFromJob(existing, "America/Sao_Paulo");
+    draft.name = "Hourly alert check";
+    const patch = updateJobRequestFromScheduleDraft(draft);
+    expect(patch.schedule).toEqual({
+      mode: "every",
+      interval: "1h",
+      catch_up_policy: "run_once",
+      misfire_grace_seconds: 180,
+    });
+    expect(patch.schedule).not.toHaveProperty("timezone");
+
+    draft.schedule.timezone = "America/New_York";
+    const changedTz = updateJobRequestFromScheduleDraft(draft);
+    expect(changedTz.schedule).toEqual({
+      mode: "every",
+      interval: "1h",
+      timezone: "America/New_York",
+      catch_up_policy: "run_once",
+      misfire_grace_seconds: 180,
     });
   });
 });

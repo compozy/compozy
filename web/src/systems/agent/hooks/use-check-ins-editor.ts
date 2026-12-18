@@ -249,9 +249,9 @@ export function useCheckInsEditor(
 
   const openRuntimeSettings = () => {
     void navigate({
-      to: "/agents/$name/settings",
+      to: "/agents/$name",
       params: { name: agent.name },
-      search: workspace ? { section: "runtime", workspace } : { section: "runtime" },
+      search: workspace ? { workspace } : {},
     });
   };
 

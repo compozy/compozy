@@ -139,16 +139,17 @@ export const instanceHandlers: HttpHandler[] = [
       skill_auto_approve?: boolean;
       daily_budget?: { tokens?: number | null; usd?: number | null } | null;
     };
+    const { daily_budget: rawBudget, ...rest } = body;
     if ("daily_budget" in body) {
-      const tokens = body.daily_budget?.tokens ?? undefined;
-      const usd = body.daily_budget?.usd ?? undefined;
+      const tokens = rawBudget?.tokens ?? undefined;
+      const usd = rawBudget?.usd ?? undefined;
       const nextBudget =
         tokens !== undefined || usd !== undefined
           ? { ...(tokens !== undefined ? { tokens } : {}), ...(usd !== undefined ? { usd } : {}) }
           : undefined;
-      return respond(params.id, { daily_budget: nextBudget });
+      return respond(params.id, { ...rest, daily_budget: nextBudget });
     }
-    return respond(params.id, body);
+    return respond(params.id, rest);
   }),
   http.post("*/api/agent-instances/:id/check", async ({ request }) => {
     const body = (await request.json()) as { dry_run?: boolean; mode?: string };

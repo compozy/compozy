@@ -34,6 +34,7 @@ function makeAlwaysOnSession(
     id: "sess-ao-1",
     agent_name: "triage-lead",
     instance_id: "ainst-1",
+    lineage: undefined,
     state: "active",
     instance_summary: {
       active_schedules_count: 1,
@@ -190,7 +191,7 @@ describe("sessionMenuTree for always-on main sessions (UT-010)", () => {
       ...primarySessionFixture,
       id: "sess-reg-1",
       state: "active",
-      instance_id: null,
+      instance_id: undefined,
       instance_summary: null,
     };
     const ids = flattenIds(sessionMenuTree(baseInput(regular, { alwaysOn: undefined })));

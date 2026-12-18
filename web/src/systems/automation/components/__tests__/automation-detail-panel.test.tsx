@@ -798,7 +798,12 @@ describe("AutomationDetailPanel", () => {
           schedule: { mode: "cron", expr: "0 8 * * 1-5", timezone: "America/Sao_Paulo" },
           delivery_mode: "report_always",
           respect_quiet_window: false,
-          last_read_status: "incomplete_read",
+          last_read_status: {
+            occurrence_id: "occ-1",
+            checked_at: "2026-10-07T08:00:00Z",
+            read_status: "incomplete_read",
+            unsatisfied_reads: [{ read_id: "ana-thread", reason: "missing" }],
+          },
           required_reads: [{ id: "ana-thread", tool: "mcp__gmail__get_thread" }],
         })
       );

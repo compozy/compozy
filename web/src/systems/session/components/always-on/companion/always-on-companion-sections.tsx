@@ -29,6 +29,9 @@ export function CompanionSchedulesSection({
   checksEnabled,
   readOnly,
   canOpenSettings,
+  hasMoreJobs = false,
+  loadingMoreJobs = false,
+  onLoadMoreJobs,
   onAddWatch,
   onPreviewJob,
   onToggleJob,
@@ -38,6 +41,9 @@ export function CompanionSchedulesSection({
   checksEnabled: boolean;
   readOnly: boolean;
   canOpenSettings: boolean;
+  hasMoreJobs?: boolean;
+  loadingMoreJobs?: boolean;
+  onLoadMoreJobs?: () => void;
   onAddWatch?: () => void;
   onPreviewJob?: (job: AutomationJob) => void;
   onToggleJob?: (job: AutomationJob, enabled: boolean) => void;
@@ -141,6 +147,20 @@ export function CompanionSchedulesSection({
           })}
         </ul>
       )}
+      {hasMoreJobs && onLoadMoreJobs ? (
+        <div className="flex justify-center pt-1">
+          <Button
+            data-testid="companion-schedules-load-more"
+            disabled={loadingMoreJobs}
+            onClick={onLoadMoreJobs}
+            size="xs"
+            type="button"
+            variant="secondary"
+          >
+            {loadingMoreJobs ? "Loading more…" : "Load more schedules"}
+          </Button>
+        </div>
+      ) : null}
     </section>
   );
 }

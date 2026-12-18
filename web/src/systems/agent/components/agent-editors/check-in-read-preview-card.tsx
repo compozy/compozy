@@ -192,14 +192,144 @@ export interface CheckInReadPreviewCardProps {
   onRunCheck: () => void;
 }
 
+function PreviewReadFinishedResult({
+  label,
+  occurrence,
+  onReset,
+}: {
+  label?: string;
+  occurrence: Extract<ReadPreviewModel["state"], { phase: "finished" }>["occurrence"];
+  onReset: () => void;
+}) {
+  const status = previewStatusPill(occurrence);
+  const proposals = occurrence.preview_proposals ?? [];
+  return (
+    <div
+      className="flex flex-col gap-4 rounded-lg border border-line-soft bg-sunken p-4"
+      data-testid="preview-read-result"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="text-small-body font-medium text-fg-strong">
+          {label ? `Preview read · ${label}` : "Preview read"}
+        </span>
+        <div className="flex items-center gap-1.5">
+          <Pill data-testid="preview-read-status-pill" size="xs" tone={status.tone}>
+            {status.label}
+          </Pill>
+          <Pill size="xs" tone="neutral">
+            <ShieldCheck aria-hidden="true" className="size-3" />
+            Zero writes
+          </Pill>
+          <Button
+            aria-label="Close preview result"
+            onClick={onReset}
+            size="icon-xs"
+            type="button"
+            variant="quiet"
+          >
+            <X aria-hidden="true" className="size-3.5" />
+          </Button>
+        </div>
+      </div>
+
+      <PreviewUnsatisfiedAlert unsatisfied={occurrence.unsatisfied_reads ?? []} />
+      <PreviewEvidenceList evidence={occurrence.read_evidence ?? []} />
+
+      {occurrence.preview_summary ? (
+        <div
+          className="flex flex-col gap-1 border-t border-line-soft pt-3"
+          data-testid="preview-read-summary"
+        >
+          <Eyebrow className="text-subtle">Preview briefing (not sent)</Eyebrow>
+          <p className="text-small-body font-medium text-fg">{occurrence.preview_summary.title}</p>
+          <p className="text-small-body text-muted-foreground">{occurrence.preview_summary.body}</p>
+        </div>
+      ) : null}
+
+      {proposals.length > 0 ? (
+        <div
+          className="flex flex-col gap-2 border-t border-line-soft pt-3"
+          data-testid="preview-read-proposals"
+        >
+          <Eyebrow className="text-subtle">Draft proposals (not sent)</Eyebrow>
+          <ul className="flex flex-col gap-2">
+            {proposals.map(proposal => (
+              <li className="flex flex-col gap-0.5" key={`${proposal.title}:${proposal.body}`}>
+                <span className="text-small-body font-medium text-fg">{proposal.title}</span>
+                <span className="text-small-body text-muted-foreground">{proposal.body}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+
+      <PreviewToolCalls calls={occurrence.tool_calls ?? []} />
+    </div>
+  );
+}
+
+function PreviewReadPhaseBody({
+  state,
+  onReset,
+}: {
+  state: ReadPreviewModel["state"];
+  onReset: () => void;
+}) {
+  if (state.phase === "running") {
+    return (
+      <div
+        className="flex items-center gap-2 rounded-md bg-sunken px-3.5 py-2.5 text-small-body text-muted-foreground"
+        role="status"
+      >
+        <Spinner className="size-3.5" />
+        <span>
+          {state.label
+            ? `Running read-only preview for ${state.label}…`
+            : "Running read-only preview…"}
+        </span>
+      </div>
+    );
+  }
+  if (state.phase === "gated") {
+    return (
+      <Alert data-testid="preview-read-gated-alert" variant="warning">
+        <TriangleAlert aria-hidden="true" className="size-4" />
+        <AlertTitle>Preview read paused</AlertTitle>
+        <AlertDescription>{state.sentence}</AlertDescription>
+      </Alert>
+    );
+  }
+  if (state.phase === "unavailable" || state.phase === "error") {
+    return (
+      <Alert data-testid="preview-read-error-alert" variant="destructive">
+        <CircleAlert aria-hidden="true" className="size-4" />
+        <AlertDescription>
+          {state.phase === "unavailable"
+            ? "Read preview isn't available on this runtime yet."
+            : state.message}
+        </AlertDescription>
+      </Alert>
+    );
+  }
+  if (state.phase === "finished") {
+    return (
+      <PreviewReadFinishedResult
+        label={state.label}
+        occurrence={state.occurrence}
+        onReset={onReset}
+      />
+    );
+  }
+  return null;
+}
+
 export function CheckInReadPreviewCard({
   readPreview,
   readOnly,
   onCheckGates,
   onRunCheck,
 }: CheckInReadPreviewCardProps) {
-  const { state } = readPreview;
-  const running = state.phase === "running";
+  const running = readPreview.state.phase === "running";
 
   return (
     <EditorCard className="gap-4">
@@ -237,111 +367,7 @@ export function CheckInReadPreviewCard({
         </Button>
       </div>
 
-      {state.phase === "running" ? (
-        <div
-          className="flex items-center gap-2 rounded-md bg-sunken px-3.5 py-2.5 text-small-body text-muted-foreground"
-          role="status"
-        >
-          <Spinner className="size-3.5" />
-          <span>
-            {state.label
-              ? `Running read-only preview for ${state.label}…`
-              : "Running read-only preview…"}
-          </span>
-        </div>
-      ) : null}
-
-      {state.phase === "gated" ? (
-        <Alert data-testid="preview-read-gated-alert" variant="warning">
-          <TriangleAlert aria-hidden="true" className="size-4" />
-          <AlertTitle>Preview read paused</AlertTitle>
-          <AlertDescription>{state.sentence}</AlertDescription>
-        </Alert>
-      ) : null}
-
-      {state.phase === "unavailable" || state.phase === "error" ? (
-        <Alert data-testid="preview-read-error-alert" variant="destructive">
-          <CircleAlert aria-hidden="true" className="size-4" />
-          <AlertDescription>
-            {state.phase === "unavailable"
-              ? "Read preview isn't available on this runtime yet."
-              : state.message}
-          </AlertDescription>
-        </Alert>
-      ) : null}
-
-      {state.phase === "finished" ? (
-        <div
-          className="flex flex-col gap-4 rounded-lg border border-line-soft bg-sunken p-4"
-          data-testid="preview-read-result"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-small-body font-medium text-fg-strong">
-              {state.label ? `Preview read · ${state.label}` : "Preview read"}
-            </span>
-            <div className="flex items-center gap-1.5">
-              {(() => {
-                const status = previewStatusPill(state.occurrence);
-                return (
-                  <Pill data-testid="preview-read-status-pill" size="xs" tone={status.tone}>
-                    {status.label}
-                  </Pill>
-                );
-              })()}
-              <Pill size="xs" tone="neutral">
-                <ShieldCheck aria-hidden="true" className="size-3" />
-                Zero writes
-              </Pill>
-              <Button
-                aria-label="Close preview result"
-                onClick={readPreview.reset}
-                size="icon-xs"
-                type="button"
-                variant="quiet"
-              >
-                <X aria-hidden="true" className="size-3.5" />
-              </Button>
-            </div>
-          </div>
-
-          <PreviewUnsatisfiedAlert unsatisfied={state.occurrence.unsatisfied_reads ?? []} />
-          <PreviewEvidenceList evidence={state.occurrence.read_evidence ?? []} />
-
-          {state.occurrence.preview_summary ? (
-            <div
-              className="flex flex-col gap-1 border-t border-line-soft pt-3"
-              data-testid="preview-read-summary"
-            >
-              <Eyebrow className="text-subtle">Preview briefing (not sent)</Eyebrow>
-              <p className="text-small-body font-medium text-fg">
-                {state.occurrence.preview_summary.title}
-              </p>
-              <p className="text-small-body text-muted-foreground">
-                {state.occurrence.preview_summary.body}
-              </p>
-            </div>
-          ) : null}
-
-          {(state.occurrence.preview_proposals ?? []).length > 0 ? (
-            <div
-              className="flex flex-col gap-2 border-t border-line-soft pt-3"
-              data-testid="preview-read-proposals"
-            >
-              <Eyebrow className="text-subtle">Draft proposals (not sent)</Eyebrow>
-              <ul className="flex flex-col gap-2">
-                {(state.occurrence.preview_proposals ?? []).map(proposal => (
-                  <li className="flex flex-col gap-0.5" key={`${proposal.title}:${proposal.body}`}>
-                    <span className="text-small-body font-medium text-fg">{proposal.title}</span>
-                    <span className="text-small-body text-muted-foreground">{proposal.body}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ) : null}
-
-          <PreviewToolCalls calls={state.occurrence.tool_calls ?? []} />
-        </div>
-      ) : null}
+      <PreviewReadPhaseBody onReset={readPreview.reset} state={readPreview.state} />
     </EditorCard>
   );
 }

@@ -16,6 +16,15 @@ import type {
 
 import type { AgentInstancePayload, RequiredReadSpec } from "../types";
 
+export interface AgentSchedulePreservedMetadata {
+  /** Empty string when the original job had no explicit timezone (so display fallback is not written back). */
+  originalTimezone: string;
+  /** Display timezone seeded into `schedule.timezone` when editing. */
+  displayTimezone: string;
+  catchUpPolicy?: CreateAutomationJobRequest["schedule"]["catch_up_policy"];
+  misfireGraceSeconds?: number;
+}
+
 export interface AgentScheduleDraft {
   name: string;
   schedule: ScheduleValue;
@@ -25,6 +34,8 @@ export interface AgentScheduleDraft {
   requiredReads: RequiredReadSpec[];
   /** Tracks whether an edited job originally had an expiration, so clearing sends `clear_expires_at`. */
   hadExpiresAt?: boolean;
+  /** Original schedule metadata preserved across edits unless the user explicitly changed it. */
+  preservedSchedule?: AgentSchedulePreservedMetadata;
 }
 
 function parseIsoDate(value: string | null | undefined): Date | null {
@@ -64,7 +75,8 @@ export function scheduleDraftFromJob(
   fallbackTimezone = getLocalTimezone()
 ): AgentScheduleDraft {
   const schedule = job.schedule;
-  const timezone = schedule?.timezone?.trim() || fallbackTimezone;
+  const originalTimezone = schedule?.timezone?.trim() ?? "";
+  const timezone = originalTimezone || fallbackTimezone;
   const parsedCron = schedule?.expr ? parseCronExpression(schedule.expr) : null;
   const days = parsedCron?.days ?? [...WORK_WEEKDAYS];
   const time = parsedCron?.time ?? "08:00";
@@ -90,18 +102,27 @@ export function scheduleDraftFromJob(
       ...(item.expected_args ? { expected_args: { ...item.expected_args } } : {}),
     })),
     hadExpiresAt: Boolean(expiresAt),
+    preservedSchedule: {
+      originalTimezone,
+      displayTimezone: timezone,
+      ...(schedule?.catch_up_policy ? { catchUpPolicy: schedule.catch_up_policy } : {}),
+      ...(schedule?.misfire_grace_seconds !== undefined
+        ? { misfireGraceSeconds: schedule.misfire_grace_seconds }
+        : {}),
+    },
   };
 }
 
-function buildSchedulePayload(value: ScheduleValue): CreateAutomationJobRequest["schedule"] {
-  const timezone = value.timezone.trim() || undefined;
-  if (value.mode === "every") {
-    return {
-      mode: "every",
-      interval: value.interval.trim(),
-      ...(timezone ? { timezone } : {}),
-    };
-  }
+function buildSchedulePayload(
+  value: ScheduleValue,
+  preserved?: AgentSchedulePreservedMetadata
+): CreateAutomationJobRequest["schedule"] {
+  const trimmedTimezone = value.timezone.trim();
+  const keepImplicitTimezone =
+    preserved !== undefined &&
+    preserved.originalTimezone === "" &&
+    trimmedTimezone === preserved.displayTimezone;
+  const timezone = keepImplicitTimezone ? undefined : trimmedTimezone || undefined;
   if (value.mode === "at") {
     return {
       mode: "at",
@@ -109,10 +130,25 @@ function buildSchedulePayload(value: ScheduleValue): CreateAutomationJobRequest[
       ...(timezone ? { timezone } : {}),
     };
   }
+  const recurringMeta = {
+    ...(preserved?.catchUpPolicy ? { catch_up_policy: preserved.catchUpPolicy } : {}),
+    ...(typeof preserved?.misfireGraceSeconds === "number" && preserved.misfireGraceSeconds > 0
+      ? { misfire_grace_seconds: preserved.misfireGraceSeconds }
+      : {}),
+  };
+  if (value.mode === "every") {
+    return {
+      mode: "every",
+      interval: value.interval.trim(),
+      ...(timezone ? { timezone } : {}),
+      ...recurringMeta,
+    };
+  }
   return {
     mode: "cron",
     expr: value.cronExpr.trim() || buildCronExpression(value.days, value.time),
     ...(timezone ? { timezone } : {}),
+    ...recurringMeta,
   };
 }
 
@@ -196,7 +232,7 @@ export function updateJobRequestFromScheduleDraft(
   const expiresAt = draft.schedule.expiresAt ? toRfc3339(draft.schedule.expiresAt) : undefined;
   return {
     name: draft.name.trim(),
-    schedule: buildSchedulePayload(draft.schedule),
+    schedule: buildSchedulePayload(draft.schedule, draft.preservedSchedule),
     delivery_mode: draft.deliveryMode,
     respect_quiet_window: draft.respectQuietWindow,
     prompt: draft.prompt.trim(),

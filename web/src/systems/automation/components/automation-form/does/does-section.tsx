@@ -113,7 +113,7 @@ export function DoesSection({
             agentsError={agentsError}
             agentsLoading={agentsLoading}
             form={form}
-            prompt={draft.prompt}
+            prompt={draft.prompt ?? ""}
             start={draft.start}
           />
         ) : null}

@@ -629,9 +629,9 @@ describe("SessionsBoard always-on agents (IT-006)", () => {
     renderBoard(
       {
         ...board({
-          needs_you: [needsCard],
-          working: [checkingCard],
-          waiting: [budgetCard],
+          needs_you: { sessions: [needsCard] },
+          working: { sessions: [checkingCard] },
+          waiting: { sessions: [budgetCard] },
         }),
         workspaceNameOf: session => (session.workspace_id ? "compozy" : "User"),
       },

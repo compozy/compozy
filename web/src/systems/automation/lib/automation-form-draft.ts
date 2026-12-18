@@ -17,7 +17,6 @@ import type {
 } from "../types";
 import {
   automationJobToDraft,
-  automationJobUpdateFromDraft,
   automationTargetMode,
   automationTriggerToDraft,
   automationTriggerUpdateFromDraft,
@@ -28,6 +27,7 @@ import {
 } from "./automation-drafts";
 import {
   buildAutomationJobRequest,
+  buildAutomationJobUpdateRequest,
   buildAutomationTriggerRequest,
   projectAutomationJobRequest,
   projectAutomationTriggerRequest,
@@ -359,8 +359,8 @@ export function buildAutomationFormRequest(draft: AutomationFormDraft): Automati
   if (automationFormEntity(draft) === "job") {
     const jobDraft = automationFormJobDraft(draft);
     const create = buildAutomationJobRequest(jobDraft);
-    const updateInput = draft.expires_at === null ? { ...create, expires_at: null } : create;
-    return { entity: "job", create, update: automationJobUpdateFromDraft(updateInput) };
+    const update = buildAutomationJobUpdateRequest(jobDraft);
+    return { entity: "job", create, update };
   }
   const create = buildAutomationTriggerRequest(automationFormTriggerDraft(draft));
   return { entity: "trigger", create, update: automationTriggerUpdateFromDraft(create) };

@@ -47,6 +47,107 @@ export interface ActiveDaysPickerProps {
 
 const DEFAULT_LAST_DAY_HINT = "At least one day must stay selected.";
 
+function ActiveDaysSummary({ text }: { text: string | null }) {
+  if (!text) return null;
+  return (
+    <span
+      className="text-small-body font-medium text-fg tabular-nums"
+      data-slot="active-days-summary"
+    >
+      {text}
+    </span>
+  );
+}
+
+function ActiveDaysPresets({
+  presets,
+  presetsLabel,
+  normalized,
+  disabled,
+  onApplyPreset,
+}: {
+  presets: readonly ActiveDaysPreset[];
+  presetsLabel: string;
+  normalized: readonly Weekday[];
+  disabled: boolean;
+  onApplyPreset: (days: readonly Weekday[]) => void;
+}) {
+  if (presets.length === 0) return null;
+  return (
+    <div aria-label={presetsLabel} className="flex flex-wrap items-center gap-1.5" role="group">
+      {presets.map(preset => {
+        const active = sameWeekdays(normalized, preset.days);
+        return (
+          <Button
+            aria-pressed={active}
+            className={cn(
+              "rounded-pill border border-line bg-canvas text-muted-foreground hover:bg-surface-2 hover:text-fg",
+              active && "border-line-strong bg-selected font-medium text-fg-strong"
+            )}
+            data-slot="active-days-preset"
+            disabled={disabled}
+            key={preset.label}
+            onClick={() => onApplyPreset(preset.days)}
+            size="xs"
+            type="button"
+            variant="quiet"
+          >
+            {preset.label}
+          </Button>
+        );
+      })}
+    </div>
+  );
+}
+
+function ActiveDaysGrid({
+  groupLabel,
+  size,
+  selectedSet,
+  disabled,
+  onToggleDay,
+}: {
+  groupLabel: string;
+  size: "default" | "sm";
+  selectedSet: ReadonlySet<Weekday>;
+  disabled: boolean;
+  onToggleDay: (day: Weekday) => void;
+}) {
+  return (
+    <div
+      aria-label={groupLabel}
+      className={cn("grid grid-cols-7", size === "sm" ? "gap-1" : "gap-1.5")}
+      role="group"
+    >
+      {WEEKDAY_ITEMS.map(day => {
+        const active = selectedSet.has(day.key);
+        return (
+          <button
+            aria-label={day.full}
+            aria-pressed={active}
+            className={cn(
+              "flex cursor-pointer items-center justify-center rounded-md border font-medium transition-colors duration-fast outline-none focus-visible:outline-none focus-visible:shadow-focus-ring",
+              size === "sm" ? "h-8 text-eyebrow" : "h-9 text-small-body",
+              active
+                ? "border-line-strong bg-selected text-fg-strong shadow-inset-strong"
+                : "border-line-soft bg-sunken text-subtle hover:border-line hover:bg-surface-2 hover:text-fg",
+              disabled && "cursor-not-allowed opacity-50"
+            )}
+            data-day={day.key}
+            data-slot="active-days-day"
+            disabled={disabled}
+            key={day.key}
+            onClick={() => onToggleDay(day.key)}
+            type="button"
+          >
+            {day.short}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 /**
  * Tactile 7-day weekday selector (`Mon`–`Sun`) with optional 1-click presets,
  * plain-language summary, and a configurable `minSelected` guard.
@@ -77,102 +178,49 @@ export function ActiveDaysPicker({
     onLastDayBlocked,
   });
 
-  const resolvedTestId = testId ?? dataTestId;
   const summaryText = formatSummary ? formatSummary(normalized) : null;
   const hasHeader = label !== undefined || headerAccessory !== undefined;
-  const hasPresets = presets.length > 0;
-
-  const summaryNode = summaryText ? (
-    <span
-      className="text-small-body font-medium text-fg tabular-nums"
-      data-slot="active-days-summary"
-    >
-      {summaryText}
-    </span>
-  ) : null;
-
-  const presetsNode = hasPresets ? (
-    <div aria-label={presetsLabel} className="flex flex-wrap items-center gap-1.5" role="group">
-      {presets.map(preset => {
-        const active = sameWeekdays(normalized, preset.days);
-        return (
-          <Button
-            aria-pressed={active}
-            className={cn(
-              "rounded-pill border border-line bg-canvas text-muted-foreground hover:bg-surface-2 hover:text-fg",
-              active && "border-line-strong bg-selected font-medium text-fg-strong"
-            )}
-            data-slot="active-days-preset"
-            disabled={disabled}
-            key={preset.label}
-            onClick={() => applyPreset(preset.days)}
-            size="xs"
-            type="button"
-            variant="quiet"
-          >
-            {preset.label}
-          </Button>
-        );
-      })}
-    </div>
-  ) : null;
+  const presetsElement = (
+    <ActiveDaysPresets
+      disabled={disabled}
+      normalized={normalized}
+      onApplyPreset={applyPreset}
+      presets={presets}
+      presetsLabel={presetsLabel}
+    />
+  );
 
   return (
     <div
       className={cn("flex flex-col gap-3", className)}
       data-slot="active-days-picker"
-      data-testid={resolvedTestId}
+      data-testid={testId ?? dataTestId}
     >
       {hasHeader ? (
+        <>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <FieldHeader>
+              {label !== undefined ? <FieldLabel>{label}</FieldLabel> : null}
+              {headerAccessory}
+            </FieldHeader>
+            <ActiveDaysSummary text={summaryText} />
+          </div>
+          {presetsElement}
+        </>
+      ) : presets.length > 0 || summaryText ? (
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <FieldHeader>
-            {label !== undefined ? <FieldLabel>{label}</FieldLabel> : null}
-            {headerAccessory}
-          </FieldHeader>
-          {summaryNode}
+          {presets.length > 0 ? presetsElement : <span />}
+          <ActiveDaysSummary text={summaryText} />
         </div>
       ) : null}
 
-      {hasHeader ? (
-        presetsNode
-      ) : hasPresets || summaryNode ? (
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          {presetsNode ?? <span />}
-          {summaryNode}
-        </div>
-      ) : null}
-
-      <div
-        aria-label={groupLabel}
-        className={cn("grid grid-cols-7", size === "sm" ? "gap-1" : "gap-1.5")}
-        role="group"
-      >
-        {WEEKDAY_ITEMS.map(day => {
-          const active = selectedSet.has(day.key);
-          return (
-            <button
-              aria-label={day.full}
-              aria-pressed={active}
-              className={cn(
-                "flex cursor-pointer items-center justify-center rounded-md border font-medium transition-colors duration-fast outline-none focus-visible:outline-none focus-visible:shadow-focus-ring",
-                size === "sm" ? "h-8 text-eyebrow" : "h-9 text-small-body",
-                active
-                  ? "border-line-strong bg-selected text-fg-strong shadow-inset-strong"
-                  : "border-line-soft bg-sunken text-subtle hover:border-line hover:bg-surface-2 hover:text-fg",
-                disabled && "cursor-not-allowed opacity-50"
-              )}
-              data-day={day.key}
-              data-slot="active-days-day"
-              disabled={disabled}
-              key={day.key}
-              onClick={() => toggleDay(day.key)}
-              type="button"
-            >
-              {day.short}
-            </button>
-          );
-        })}
-      </div>
+      <ActiveDaysGrid
+        disabled={disabled}
+        groupLabel={groupLabel}
+        onToggleDay={toggleDay}
+        selectedSet={selectedSet}
+        size={size}
+      />
 
       {blocked && lastDayHint !== null ? (
         <p className="text-eyebrow text-subtle" data-slot="active-days-hint" role="status">
