@@ -8,6 +8,7 @@ export {
   SessionWindowViewControls,
   type SessionWindowViewControlsProps,
 } from "./components/session-board/session-window-view-controls";
+export { isSessionWindowPhone, SESSION_WINDOW_PHONE_MAX_WIDTH } from "./lib/session-sidebar-width";
 export { SessionsBoard } from "./components/session-board/sessions-board";
 export { SessionsBoardSelection } from "./components/session-board/sessions-board-selection";
 // The board's loading shape also lives on its own light entry, `@/systems/session/skeleton`.

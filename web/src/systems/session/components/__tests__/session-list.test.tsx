@@ -28,6 +28,7 @@ import {
   setActiveWorkspaceId,
   workspacesListOptions,
   workspaceBadgeIdentity,
+  SHELL_WORKTREE_SCOPE,
   type DataScope,
 } from "@/systems/workspace";
 import { rehydrateProfileViewStore, resetProfileViews, setProfileView } from "@/systems/profiles";
@@ -74,6 +75,11 @@ import { useSessionSubagentBranch } from "../../hooks/use-session-subagent-branc
 import { useSubagentRoster } from "../../hooks/use-subagent-roster";
 import { sessionKeys } from "../../lib/query-keys";
 import { SubagentDrawerContext } from "../../contexts/subagent-drawer-context";
+import { SessionWindowPhoneContext } from "../../contexts/session-window-phone-context";
+import {
+  resolveSessionSidebarScope,
+  sessionSidebarStore,
+} from "../../hooks/use-session-sidebar-state";
 import { sessionWindowDrawerLogic } from "../../contexts/session-window-drawer-store";
 import { sessionParentPickerStore } from "../../hooks/use-session-parent-picker";
 import { sessionScopedDetailOptions, sessionTranscriptOptions } from "../../lib/query-options";
@@ -261,6 +267,8 @@ function renderList(
     /** The desktop shell the rail opens windows through; absent outside the shell. */
     shell?: OsShellHandle;
     drawer?: React.ContextType<typeof SubagentDrawerContext>;
+    /** The session window is phone width, as its split measures it. */
+    phone?: boolean;
   } = {}
 ) {
   const onSelect = vi.fn();
@@ -335,7 +343,11 @@ function renderList(
       <AgentIdentityProvider>
         <OsShellContext value={overrides.shell ?? null}>
           <SubagentDrawerContext value={overrides.drawer ?? null}>
-            <SessionClearContext value={overrides.clear ?? null}>{node}</SessionClearContext>
+            <SessionClearContext value={overrides.clear ?? null}>
+              <SessionWindowPhoneContext value={overrides.phone ?? false}>
+                {node}
+              </SessionWindowPhoneContext>
+            </SessionClearContext>
           </SubagentDrawerContext>
         </OsShellContext>
       </AgentIdentityProvider>
@@ -444,6 +456,38 @@ describe("SessionList row title", () => {
     expect(row("spawned-row").getByText("issue-triage")).toBeInTheDocument();
     expect(row("operator-row").getByText("New session")).toBeInTheDocument();
     expect(row("operator-row").queryByText("issue-triage")).not.toBeInTheDocument();
+  });
+});
+
+// Invariant: a phone-width session window heads its rail with the window's List | Kanban
+// controls, and a wider window leaves them to the head, so they never show twice.
+// Owner: SessionSidebar; canonical suite: this file.
+describe("SessionSidebar view controls", () => {
+  const shellView = () =>
+    resolveSessionSidebarScope(
+      sessionSidebarStore.getSnapshot().context.byScope,
+      SHELL_WORKTREE_SCOPE
+    ).view;
+  afterEach(() => {
+    sessionSidebarStore.trigger.viewChanged({ scopeId: SHELL_WORKTREE_SCOPE, view: "list" });
+  });
+
+  it("Should leave the view controls to the head in a wider window", () => {
+    renderList();
+    expect(screen.queryByTestId("session-sidebar-view-controls")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("session-view-toggle")).not.toBeInTheDocument();
+  });
+
+  it("Should head the rail with List and Kanban in a phone-width window", async () => {
+    const user = userEvent.setup();
+    renderList({ phone: true });
+    const controls = screen.getByTestId("session-sidebar-view-controls");
+    expect(within(controls).getByRole("button", { name: "List" })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    );
+    await user.click(within(controls).getByRole("button", { name: "Kanban" }));
+    expect(shellView()).toBe("kanban");
   });
 });
 

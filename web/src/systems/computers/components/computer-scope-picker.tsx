@@ -17,6 +17,8 @@ import {
 
 import { LOCAL_COMPUTER_ID } from "@/lib/computer-scope";
 
+import { computerScopeName } from "../lib/computer-scope-name";
+
 import type { ComputerFixture, LocalComputerFixture } from "../mocks/remote-computers-types";
 import { ComputerPlatformIcon } from "./computer-platform-icon";
 import { RunOnComputerItem } from "./run-on-picker-item";
@@ -132,12 +134,7 @@ export function ComputerScopePicker({
 
   const reconnectingSet = new Set(reconnectingIds);
   const allCount = aggregateCount(countsByComputer);
-  const activeName =
-    value === "all"
-      ? "All computers"
-      : value === LOCAL_COMPUTER_ID
-        ? "This computer"
-        : (computers.find(computer => computer.id === value)?.name ?? value);
+  const activeName = computerScopeName(value, computers);
 
   const changeOpen = (next: boolean) => {
     setOpen(next);

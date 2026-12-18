@@ -218,6 +218,7 @@ export {
   type MergedSessionRow,
   type MergeSessionComputer,
 } from "./lib/merge-sessions";
+export { computerScopeName } from "./lib/computer-scope-name";
 export { computerRegistryKeys } from "./lib/query-keys";
 export {
   availableComputersOptions,

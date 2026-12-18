@@ -893,6 +893,54 @@ function TopbarActionsHost({ store }: { store: ReturnType<typeof createTopbarSlo
   return <div data-testid="board-topbar-actions">{snapshot?.actions ?? null}</div>;
 }
 
+// The board's head carries the window's view controls at its start edge: List | Kanban inline
+// in a full-width window, folded into one "Session view" menu in a phone-width window.
+describe("SessionBoardWindow head", () => {
+  function renderHeadStart(windowSlot: ReturnType<typeof createTopbarSlotStore>) {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const head = render(
+      <QueryClientProvider client={client}>{windowSlot.getSnapshot()?.start}</QueryClientProvider>
+    );
+    return within(head.container);
+  }
+
+  it("Should show List and Kanban inline at the head's start edge", async () => {
+    setRoute(null, false);
+    const { windowSlot } = renderBoard();
+    expect(windowSlot.getSnapshot()?.overflow).toBeUndefined();
+
+    const head = renderHeadStart(windowSlot);
+    const toggle = head.getByTestId("session-view-toggle");
+    expect(within(toggle).getByRole("button", { name: "Kanban" })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    );
+    expect(head.queryByTestId("session-view-controls-trigger")).toBeNull();
+    await userEvent.click(within(toggle).getByRole("button", { name: "List" }));
+    expect(harness.setView).toHaveBeenCalledWith("list");
+  });
+
+  it("Should fold the view controls into a Session view menu in a phone-width window", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(
+      DOMRect.fromRect({ width: 600, height: 800 })
+    );
+    setRoute(null, false);
+    const { windowSlot } = renderBoard();
+
+    const head = renderHeadStart(windowSlot);
+    expect(head.queryByTestId("session-view-toggle")).toBeNull();
+    const trigger = head.getByRole("button", { name: "Session view" });
+    expect(trigger).toHaveTextContent("Kanban");
+    await user.click(trigger);
+
+    const menu = await screen.findByTestId("session-view-controls-menu");
+    await user.click(within(menu).getByRole("button", { name: "List" }));
+    expect(harness.setView).toHaveBeenCalledWith("list");
+    await waitFor(() => expect(screen.queryByTestId("session-view-controls-menu")).toBeNull());
+  });
+});
+
 describe("SessionBoardWindow view options — Status label swimlanes and columns", () => {
   const catalogSource: SessionLabelSourceCatalog = {
     computerId: LOCAL_COMPUTER_ID,
