@@ -18,6 +18,11 @@ func (s *Session) beginExclusivePromptSetupForRequest(
 	return s.beginPromptSetupAfter(req, cancel, "")
 }
 
+// A late answer can claim an idle slot only until another turn claims it.
+func (s *Session) canResumeAfterLocked(predecessor string) bool {
+	return s.currentTurnID == predecessor || (s.currentTurnID == "" && s.lastReleasedTurnID == predecessor)
+}
+
 // beginPromptSetupAfter retires the predecessor and publishes the new owner
 // under one lock. A stale handoff must never displace a newer user prompt.
 func (s *Session) beginPromptSetupAfter(
@@ -40,8 +45,11 @@ func (s *Session) beginPromptSetupAfter(
 	if err := checkStopActor(s.State, s.stopActor, s.pendingStopActor, req.refuseIfStoppedBy); err != nil {
 		return nil, err
 	}
-	if predecessor != "" && !s.clearPromptStateLocked(predecessor) {
-		return nil, ErrPromptInProgress
+	if predecessor != "" {
+		if !s.canResumeAfterLocked(predecessor) {
+			return nil, ErrPromptInProgress
+		}
+		s.clearPromptStateLocked(predecessor)
 	}
 	proc, err := s.beginExclusivePromptSetupLocked()
 	if err != nil {

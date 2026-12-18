@@ -5,7 +5,9 @@
 - **Native tools.** Existing tool IDs and permissions stay the same. A hosted extension uses the trusted execution directory of its session.
   A Loop supplies the worktree of the current run. Invalid design paths produce a tool input error.
   A command gate starts its last child before it publishes the exit code. Group cleanup can then reach the child.
-  Session observers receive the released prompt state. An accepted Codex answer can continue after the old prompt ends.
+  Session observers receive the released prompt state, including when a resumed sink cannot open.
+  An accepted Codex answer can continue after the old prompt ends. Only the resumed turn receives buffered output and errors.
+  If the original turn fails, the daemon retains session commands without creating a replacement turn.
 - **Extensions and configuration.** A binding change restarts only the affected subprocess.
   On Windows, Claude uses authenticated loopback HTTP for hosted tools unless the operator selects a transport.
   Direct Node entry points for supported adapters keep the bind requirement. No hook or configuration key changes.

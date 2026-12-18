@@ -231,3 +231,8 @@ In a narrow pane, focus an expanded multi-line question, scroll its full text wi
 5. Submit two answers before the original sink closes. Verify that recovery retains the latest answer and all admitted text.
 6. Exceed the staging limit. Verify one terminal transport error after all admitted text, including when the first update exceeds the limit.
 7. Wait for idle. Confirm that the session releases the run and admits the next prompt.
+8. Start a user prompt as late output arrives. Only the winning turn receives its own messages.
+9. End the resumed run during replay. Verify that its tools, usage and overflow error never reach the next prompt.
+10. Fail the original prompt after the adapter advertises new commands. Check that the commands persist once without a new run.
+11. Fail the resumed sink before it opens. Confirm that the catalog reports the released session.
+12. Let an unused answer expire at the configured startup timeout. Late activity must not create a run.

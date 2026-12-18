@@ -33,13 +33,12 @@ func codexThreadStatusType(rawUpdate json.RawMessage) string {
 
 // Remember idle on the current sink. A later active transition can belong
 // to a new turn even before the old prompt RPC finishes draining.
-func (p *AgentProcess) observeCodexThreadStatus(rawUpdate json.RawMessage) {
+func (p *AgentProcess) observeCodexThreadStatus(active *activePromptState, rawUpdate json.RawMessage) {
 	status := codexThreadStatusType(rawUpdate)
 	if status != codexThreadIdle && status != codexThreadActive {
 		return
 	}
 	p.promptMu.Lock()
-	active := p.activePrompt
 	if active != nil {
 		active.codexIdle = status == codexThreadIdle
 	}

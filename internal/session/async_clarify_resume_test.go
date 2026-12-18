@@ -1226,7 +1226,9 @@ func TestBindAndPublishAsyncResumeRejectsGenerationBump(t *testing.T) {
 		sess.RuntimeGeneration = 42
 		sess.mu.Unlock()
 
-		rollback := h.manager.asyncResumeRollback(sess, turnState, func() {})
+		rollback := func(release bool) {
+			h.manager.rollbackAsyncResume(sess, turnState, func() {}, release)
+		}
 		_, err := h.manager.bindAndPublishAsyncResume(t.Context(), sess, turnState, rollback)
 		if err == nil || !strings.Contains(err.Error(), "generation changed") {
 			t.Fatalf("bindAndPublishAsyncResume() error = %v, want generation-changed rejection", err)
@@ -1451,11 +1453,16 @@ func TestHandleAsyncClarifyResumeProbeTeardown(t *testing.T) {
 func TestHandleAsyncClarifyResumeBufferedAdmission(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
-		name     string
-		stale    bool
-		failOpen bool
+		name      string
+		stale     bool
+		failOpen  bool
+		late      bool
+		competing bool
 	}{
 		{name: "Should transfer the completed turn directly to the buffered resume"},
+		{name: "Should claim a released slot when late output wins", late: true},
+		{name: "Should keep a user prompt that wins while a late resume prepares", late: true, competing: true},
+		{name: "Should refuse late output after a different prompt has finished", late: true, stale: true},
 		{name: "Should preserve the current user turn when settlement is stale", stale: true},
 		{name: "Should release the reservation if the resumed sink fails", failOpen: true},
 	} {
@@ -1486,9 +1493,34 @@ func TestHandleAsyncClarifyResumeBufferedAdmission(t *testing.T) {
 			}
 			defer clearPromptState(sess, "original")
 			done, _, _ := sess.asyncSlotSnapshot()
+			if tc.late {
+				if !clearPromptState(sess, "original") {
+					t.Fatal("missing original owner")
+				}
+				if tc.stale {
+					if err := claim("user"); err != nil {
+						t.Fatal(err)
+					}
+					if !clearPromptState(sess, "user") {
+						t.Fatal("missing competing owner")
+					}
+				}
+			}
+			// Stop also allocates a turn ID while holding the session lock.
+			// Limit the competing admission to this resume attempt.
 			newTurnID := h.manager.newTurnID
+			defer func() { h.manager.newTurnID = newTurnID }()
+			defer clearPromptState(sess, "user")
 			var compete sync.Once
 			h.manager.newTurnID = func() (string, error) {
+				if tc.competing {
+					if err := claim("user"); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if tc.late {
+					return newTurnID()
+				}
 				compete.Do(func() {
 					if err := claim("competitor"); !errors.Is(err, ErrPromptInProgress) {
 						t.Errorf("competing admission during setup returned %v", err)
@@ -1497,16 +1529,29 @@ func TestHandleAsyncClarifyResumeBufferedAdmission(t *testing.T) {
 				return newTurnID()
 			}
 			predecessor := "original"
-			if tc.stale {
+			if tc.stale && !tc.late {
 				predecessor = "older"
 			}
+			events, unsubscribe, err := h.manager.SubscribeSessionCatalogEvents(t.Context(), CatalogScope{
+				ReadScope: store.ReadScope{AllProfiles: true}, AllWorkspaces: true,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer unsubscribe()
 			if tc.failOpen {
 				starter.err = errors.New("cannot open test sink")
 			}
-			err := h.manager.attachAsyncResume(t.Context(), sess, starter, "Continue", predecessor)
-			if tc.stale {
-				if !errors.Is(err, ErrPromptInProgress) || sess.CurrentTurnID() != "original" ||
-					starter.beginCount() != 0 {
+			err = h.manager.attachAsyncResume(t.Context(), sess, starter, "Continue", predecessor)
+			if tc.stale || tc.competing {
+				want := "original"
+				if tc.late {
+					want = ""
+				}
+				if tc.competing {
+					want = "user"
+				}
+				if !errors.Is(err, ErrPromptInProgress) || sess.CurrentTurnID() != want || starter.beginCount() != 0 {
 					t.Fatalf("stale handoff changed the current turn: %v", err)
 				}
 				return
@@ -1519,6 +1564,14 @@ func TestHandleAsyncClarifyResumeBufferedAdmission(t *testing.T) {
 			if tc.failOpen {
 				if !errors.Is(err, starter.err) || sess.IsPrompting() {
 					t.Fatalf("sink error = %v, busy = %t", err, sess.IsPrompting())
+				}
+				select {
+				case event := <-events:
+					if event.Kind != CatalogEventUpserted || event.SessionID != sess.ID {
+						t.Fatalf("release event = %+v", event)
+					}
+				default:
+					t.Fatal("the failed resume left the catalog without a release event")
 				}
 				return
 			}

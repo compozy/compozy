@@ -109,6 +109,22 @@ func (p *AgentProcess) beginExternalTurn(
 	generation int64,
 	cfg externalBoundaryConfig,
 ) (<-chan AgentEvent, func(), error) {
+	return p.openExternalTurn(ctx, turnID, runID, generation, cfg, "")
+}
+
+// ResumeExternalTurn binds the opener to the answer that owns the buffered
+// output. An independent prompt cannot inherit this handoff.
+func (p *AgentProcess) ResumeExternalTurn(predecessor string) func(
+	context.Context, string, string, int64,
+) (<-chan AgentEvent, func(), error) {
+	return func(ctx context.Context, turnID, runID string, generation int64) (<-chan AgentEvent, func(), error) {
+		return p.openExternalTurn(ctx, turnID, runID, generation, defaultExternalBoundaryConfig(), predecessor)
+	}
+}
+
+func (p *AgentProcess) openExternalTurn(
+	ctx context.Context, turnID, runID string, generation int64, cfg externalBoundaryConfig, predecessor string,
+) (<-chan AgentEvent, func(), error) {
 	if p == nil {
 		return nil, nil, errors.New("acp: agent process is required")
 	}
@@ -139,9 +155,17 @@ func (p *AgentProcess) beginExternalTurn(
 		trace.SpanContextFromContext(ctx),
 		externalTurnEventBuffer,
 		cancel,
-		func(a *activePromptState) {
+		func(a *activePromptState) error {
+			if predecessor != "" {
+				pending := p.asyncResume
+				if pending == nil || pending.turnID != predecessor || !pending.delivering || pending.sink != nil {
+					return errors.New("acp: resume handoff no longer owns the turn")
+				}
+				pending.sink = a
+			}
 			boundary = newExternalTurnBoundary(p, a, cfg)
 			a.externalBoundary.Store(boundary)
+			return nil
 		},
 	)
 	if err != nil {

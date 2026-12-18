@@ -109,6 +109,9 @@ func (session *Session) clearPromptStateLocked(turnID string) bool {
 	if session.currentPromptCancelTurn == turnID {
 		session.currentPromptCancelTurn = ""
 	}
+	if session.currentTurnID != "" {
+		session.lastReleasedTurnID = session.currentTurnID
+	}
 	session.currentTurnID = ""
 	session.creatorSteerTurnID = ""
 	session.creatorSteerInputs = nil

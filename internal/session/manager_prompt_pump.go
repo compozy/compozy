@@ -235,15 +235,17 @@ func (m *Manager) releasePromptSlot(
 		return
 	}
 	m.releaseTurnEventSinks(turnState)
-	if proc := session.nativeACPProcess(); proc != nil && failure == nil {
-		// Keep the old slot through setup. Buffered output already belongs to
-		// an adapter turn, so a concurrent prompt must not claim the session.
-		proc.SettleAsyncResume(
-			turnState.turnID,
-			func(ctx context.Context, owner *acp.AgentProcess, answer string) error {
-				return m.attachAsyncResume(ctx, session, owner, answer, turnState.turnID)
-			},
-		)
+	if proc := session.nativeACPProcess(); proc != nil {
+		if failure != nil {
+			proc.AbortAsyncResume(turnState.turnID)
+		} else {
+			// Reserve the current slot for buffered output. Late delivery
+			// competes with ordinary admission under the same session lock.
+			turnID := turnState.turnID
+			proc.SettleAsyncResume(turnID, func(ctx context.Context, owner *acp.AgentProcess, answer string) error {
+				return m.attachAsyncResume(ctx, session, owner, answer, turnID)
+			})
+		}
 	}
 	if clearPromptState(session, turnState.turnID) && failure == nil {
 		// The terminal event and attention wake can reach a fast observer while

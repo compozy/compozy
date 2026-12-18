@@ -51,9 +51,16 @@ func (m *Manager) prepareAsyncResumeAdmission(
 	answerText, predecessor string,
 ) (*promptTurnDispatchState, context.Context, context.CancelFunc, func(), error) {
 	if predecessor != "" {
-		// The pump can finish before its submitter releases setup. Wait for
-		// that setup only. This pump still owns the turn until the transfer.
-		if _, count, done := sess.asyncSlotSnapshot(); count > 0 {
+		// The pump can finish before its submitter releases setup. Never
+		// wait for a competing prompt. The claim rechecks ownership.
+		sess.mu.RLock()
+		allowed := sess.canResumeAfterLocked(predecessor)
+		count, done := sess.promptSetupCount, sess.promptSetupDone
+		sess.mu.RUnlock()
+		if !allowed {
+			return nil, nil, nil, func() {}, ErrPromptInProgress
+		}
+		if count > 0 {
 			select {
 			case <-ctx.Done():
 				return nil, nil, nil, func() {}, ctx.Err()
@@ -156,9 +163,9 @@ func (m *Manager) attachAsyncResume(
 		return err
 	}
 
-	rollbackRun := m.asyncResumeRollback(sess, turnState, cancelExecution)
+	var released bool
 	rollback := func(releaseBound bool) {
-		rollbackRun(releaseBound)
+		released = m.rollbackAsyncResume(sess, turnState, cancelExecution, releaseBound)
 	}
 	// Balance the setup critical-section counter. The turn itself stays owned
 	// via currentTurnID until the pump finalizer calls clearPromptState. Always
@@ -169,6 +176,9 @@ func (m *Manager) attachAsyncResume(
 	// that raced the synthetic setup (#2220 Major).
 	defer func() {
 		finishSetup()
+		if released {
+			m.publishSessionCatalogEvent(sessionCatalogEventFromInfo(CatalogEventUpserted, sess.Info()))
+		}
 		m.startNextQueuedInputPrompt(sess.ID)
 	}()
 
@@ -192,9 +202,11 @@ func (m *Manager) attachAsyncResume(
 	// Open the external sink before dispatching turn.start so a failed sink open
 	// can never leave extensions with a start and no matching end. The sink
 	// preserves admitted events for the pump drain (#2220 review).
-	source, finishSink, err := starter.BeginExternalTurn(
-		lifeCtx, turnState.turnID, turnState.runID, turnState.generation,
-	)
+	open := starter.BeginExternalTurn
+	if proc, ok := starter.(*acp.AgentProcess); ok && predecessor != "" {
+		open = proc.ResumeExternalTurn(predecessor)
+	}
+	source, finishSink, err := open(lifeCtx, turnState.turnID, turnState.runID, turnState.generation)
 	if err != nil {
 		rollback(boundRun)
 		return fmt.Errorf("session: open external turn sink: %w", err)
@@ -335,22 +347,22 @@ func (m *Manager) bindAndPublishAsyncResume(
 	return boundRun, nil
 }
 
-// asyncResumeRollback undoes the identity/binding/turn claims made before the
+// rollbackAsyncResume undoes the identity/binding/turn claims made before the
 // pump owns finalization. clearActivePromptRun only removes the published run
 // when its identity matches, so a concurrent newer run is untouched.
-func (m *Manager) asyncResumeRollback(
+func (m *Manager) rollbackAsyncResume(
 	sess *Session,
 	turnState *promptTurnDispatchState,
 	cancelExecution context.CancelFunc,
-) func(releaseBound bool) {
-	return func(releaseBound bool) {
-		if releaseBound && m.hostedMCP != nil {
-			m.hostedMCP.ReleaseRun(sess.ID, turnState.runID, turnState.generation)
-		}
-		m.clearActivePromptRunForState(sess, turnState)
-		clearPromptState(sess, turnState.turnID)
-		cancelExecution()
+	releaseBound bool,
+) bool {
+	if releaseBound && m.hostedMCP != nil {
+		m.hostedMCP.ReleaseRun(sess.ID, turnState.runID, turnState.generation)
 	}
+	m.clearActivePromptRunForState(sess, turnState)
+	released := clearPromptState(sess, turnState.turnID)
+	cancelExecution()
+	return released
 }
 
 // startAsyncResumePump feeds the external-turn events through the normal prompt

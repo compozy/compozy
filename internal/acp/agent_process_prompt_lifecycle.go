@@ -13,6 +13,9 @@ func (p *AgentProcess) endPrompt(active *activePromptState) {
 	detached := false
 	p.promptMu.Lock()
 	if p.activePrompt == active {
+		if pending := p.asyncResume; pending != nil && pending.sink == active {
+			p.clearAsyncResumeLocked()
+		}
 		p.activePrompt = nil
 		detached = true
 	}

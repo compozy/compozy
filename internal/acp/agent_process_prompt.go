@@ -129,7 +129,7 @@ func (p *AgentProcess) beginPromptStateWithPrepare(
 	traceCtx trace.SpanContext,
 	bufferSize int,
 	cancel context.CancelFunc,
-	prepare func(*activePromptState),
+	prepare func(*activePromptState) error,
 ) (*activePromptState, error) {
 	p.promptMu.Lock()
 	defer p.promptMu.Unlock()
@@ -162,9 +162,12 @@ func (p *AgentProcess) beginPromptStateWithPrepare(
 		pendingToolResultIDs: make(map[string]struct{}),
 	}
 	if prepare != nil {
-		prepare(active)
+		if err := prepare(active); err != nil {
+			cancelClarifications()
+			return nil, err
+		}
 	}
-	if pending := p.asyncResume; pending != nil && !pending.delivering {
+	if pending := p.asyncResume; pending != nil && pending.sink != active {
 		p.clearAsyncResumeLocked()
 	}
 	p.activePrompt = active
@@ -232,9 +235,10 @@ func (p *AgentProcess) markSystemPromptSent() {
 }
 
 func (p *AgentProcess) emitPromptEvent(event AgentEvent) bool {
-	p.promptMu.RLock()
-	active := p.activePrompt
-	p.promptMu.RUnlock()
+	return p.emitToPrompt(p.currentPrompt(), event)
+}
+
+func (p *AgentProcess) emitToPrompt(active *activePromptState, event AgentEvent) bool {
 	if active == nil {
 		return false
 	}
@@ -458,30 +462,32 @@ func (a *activePromptState) stampAsyncToolResultLocked(event AgentEvent) AgentEv
 	return event
 }
 
-func (p *AgentProcess) invalidatePromptOccupancy() {
-	active := p.currentPrompt()
-	if active == nil {
+func (a *activePromptState) invalidatePromptOccupancy() {
+	if a == nil {
 		return
 	}
-	active.usageMu.Lock()
-	defer active.usageMu.Unlock()
-	active.usage.ContextUsed = nil
-	active.usage.ContextSize = nil
+	a.usageMu.Lock()
+	defer a.usageMu.Unlock()
+	a.usage.ContextUsed = nil
+	a.usage.ContextSize = nil
 }
 
 func (p *AgentProcess) mergePromptUsage(update TokenUsage) TokenUsage {
-	active := p.currentPrompt()
-	if active == nil {
+	return p.currentPrompt().mergePromptUsage(update)
+}
+
+func (a *activePromptState) mergePromptUsage(update TokenUsage) TokenUsage {
+	if a == nil {
 		return update
 	}
-	active.usageMu.Lock()
-	defer active.usageMu.Unlock()
-	if active.usage.IsZero() {
-		active.usage = update
-		return active.usage
+	a.usageMu.Lock()
+	defer a.usageMu.Unlock()
+	if a.usage.IsZero() {
+		a.usage = update
+		return a.usage
 	}
-	active.usage = active.usage.Merge(update)
-	return active.usage
+	a.usage = a.usage.Merge(update)
+	return a.usage
 }
 
 func (a *activePromptState) snapshotUsage() TokenUsage {

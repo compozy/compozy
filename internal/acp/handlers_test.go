@@ -334,7 +334,7 @@ func translateAgyTestUpdate(t *testing.T, proc *AgentProcess, update string) Age
 	if err := json.Unmarshal([]byte(`{"sessionId":"sess-direct","update":`+update+`}`), &notification); err != nil {
 		t.Fatal(err)
 	}
-	event, err := proc.translateSessionUpdate(notification, json.RawMessage(update), "turn-agy")
+	event, err := proc.translateSessionUpdate(notification, json.RawMessage(update), proc.currentPrompt())
 	if err != nil {
 		t.Fatal(err)
 	}

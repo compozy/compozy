@@ -9,10 +9,10 @@ import (
 )
 
 func (p *AgentProcess) handleSessionUpdate(params json.RawMessage) error {
-	return p.routeSessionNotification(params, false)
+	return p.routeSessionNotification(params, nil)
 }
 
-func (p *AgentProcess) routeSessionNotification(params json.RawMessage, replay bool) error {
+func (p *AgentProcess) routeSessionNotification(params json.RawMessage, replay *asyncResumeHandoff) error {
 	var raw wireSessionNotification
 	if err := json.Unmarshal(params, &raw); err != nil {
 		return fmt.Errorf("acp: decode session/update notification: %w", err)
@@ -30,18 +30,31 @@ func (p *AgentProcess) routeSessionNotification(params json.RawMessage, replay b
 		return nil
 	case sessionUpdateRouteBound:
 	}
-	if !replay {
-		if staged, err := p.stageAsyncResume(params, raw.Update, envelope.SessionUpdate); err != nil || staged {
+	kind := envelope.SessionUpdate
+	if replay != nil {
+		// A failed predecessor has no sink. Preserve only session state.
+		if replay.sink == nil && sessionContentUpdate(kind) {
+			return nil
+		}
+		return p.handleBoundSessionUpdate(replay.sink, params, raw, kind)
+	}
+	// Capture the sink with the handoff. If it detaches during decode,
+	// this update must not use a replacement turn.
+	p.promptMu.RLock()
+	active, pending := p.activePrompt, p.asyncResume
+	p.promptMu.RUnlock()
+	if pending != nil {
+		if staged, err := p.stageAsyncResume(pending, params, raw.Update, kind); err != nil || staged {
 			return err
 		}
 	}
-	return p.handleBoundSessionUpdate(params, raw, envelope.SessionUpdate)
+	return p.handleBoundSessionUpdate(active, params, raw, kind)
 }
 
 func (p *AgentProcess) handleBoundSessionUpdate(
-	params json.RawMessage, raw wireSessionNotification, kind string,
+	active *activePromptState, params json.RawMessage, raw wireSessionNotification, kind string,
 ) error {
-	if sessionContentUpdate(kind) && p.currentPrompt() == nil {
+	if sessionContentUpdate(kind) && active == nil {
 		p.observeIdleHostedToolCall(params, kind)
 		p.dropIdleSessionUpdate(kind)
 		return nil
@@ -51,14 +64,14 @@ func (p *AgentProcess) handleBoundSessionUpdate(
 	}
 
 	if kind == sessionUpdateUsage {
-		return p.handleSessionUsageUpdate(raw, kind)
+		return p.handleSessionUsageUpdate(active, raw, kind)
 	}
 
 	if kind == "compaction_update" || kind == "compaction_summary_chunk" {
-		return p.handleCompactionUpdate(raw, kind)
+		return p.handleCompactionUpdate(active, raw, kind)
 	}
 	if !knownSessionUpdate(kind) {
-		p.emitUnknownSessionUpdate(raw, kind)
+		p.emitUnknownSessionUpdate(active, raw, kind)
 		return nil
 	}
 
@@ -72,25 +85,25 @@ func (p *AgentProcess) handleBoundSessionUpdate(
 	// fields are invalid (e.g. a numeric title) must not mark the boundary idle
 	// and settle a turn the SDK rejects (#2220 review).
 	if kind == sessionUpdateSessionInfo {
-		p.observeCodexThreadStatus(raw.Update)
+		p.observeCodexThreadStatus(active, raw.Update)
 	}
 	if notification.Update.ConfigOptionUpdate != nil {
 		p.setConfigOptions(sessionConfigOptionsFromSDK(notification.Update.ConfigOptionUpdate.ConfigOptions))
 	}
-	if err := p.applySessionModeUpdate(notification); err != nil {
+	if err := p.applySessionModeUpdate(active, notification); err != nil {
 		return err
 	}
 
 	p.observeHostedToolCall(notification.Update)
-	event, err := p.translateSessionUpdate(notification, raw.Update, p.activeTurnID())
+	event, err := p.translateSessionUpdate(notification, raw.Update, active)
 	if err != nil {
 		return err
 	}
 	if sessionStateUpdate(kind) {
-		return p.emitSessionStateEvent(kind, event)
+		return p.emitSessionStateEvent(active, kind, event)
 	}
 	event = p.markToolEventPrechecked(event)
-	if !p.emitPromptEvent(event) {
+	if !p.emitToPrompt(active, event) {
 		p.dropIdleSessionUpdate(kind)
 	}
 	return nil
@@ -142,11 +155,11 @@ func sessionStateUpdate(kind string) bool {
 	}
 }
 
-func (p *AgentProcess) emitSessionStateEvent(kind string, event AgentEvent) error {
+func (p *AgentProcess) emitSessionStateEvent(active *activePromptState, kind string, event AgentEvent) error {
 	if event.Type == EventTypeAvailableCommands {
 		p.storeAdvertisedCommands(acpsdk.SessionId(event.SessionID), event.AvailableCommandSet().Values())
 	}
-	if p.emitPromptEvent(event) {
+	if p.emitToPrompt(active, event) {
 		return nil
 	}
 	if event.Type == EventTypeAvailableCommands && p.boundSessionRoute() == acpsdk.SessionId(event.SessionID) {
@@ -178,23 +191,30 @@ func (p *AgentProcess) dropIdleSessionUpdate(kind string) {
 		"session_update", redact.ClaimTokens(kind), "provider", p.providerName, "dropped_total", dropped)
 }
 
-func (p *AgentProcess) handleSessionUsageUpdate(raw wireSessionNotification, kind string) error {
+func (p *AgentProcess) handleSessionUsageUpdate(
+	active *activePromptState,
+	raw wireSessionNotification,
+	kind string,
+) error {
 	var update wireUsageUpdate
 	if err := json.Unmarshal(raw.Update, &update); err != nil {
 		return fmt.Errorf("acp: decode usage_update: %w", err)
 	}
-	usage := p.validatedUsage(tokenUsageFromUsageUpdate(p.activeTurnID(), update))
+	usage := p.validatedUsage(tokenUsageFromUsageUpdate(active.id(), update))
 	if usage.IsZero() {
 		return nil
 	}
-	merged := p.mergePromptUsage(usage)
-	return p.emitSessionStateEvent(kind, AgentEvent{
+	merged := active.mergePromptUsage(usage)
+	return p.emitSessionStateEvent(active, kind, AgentEvent{
 		Type: EventTypeUsage, SessionID: string(raw.SessionID), TurnID: merged.TurnID,
 		Timestamp: usage.Timestamp, Usage: &merged, Raw: redact.ClaimTokensJSON(raw.Update),
 	})
 }
 
-func (p *AgentProcess) applySessionModeUpdate(notification acpsdk.SessionNotification) error {
+func (p *AgentProcess) applySessionModeUpdate(
+	active *activePromptState,
+	notification acpsdk.SessionNotification,
+) error {
 	if notification.Update.CurrentModeUpdate != nil {
 		mode := string(notification.Update.CurrentModeUpdate.CurrentModeId)
 		if p.executionPolicy == ExecutionPolicyTriage &&
@@ -202,7 +222,6 @@ func (p *AgentProcess) applySessionModeUpdate(notification acpsdk.SessionNotific
 			err := fmt.Errorf("%w: provider changed triage mode to %q", ErrTriageUnsupported, mode)
 			p.promptMu.Lock()
 			p.triagePolicyErr = err
-			active := p.activePrompt
 			p.promptMu.Unlock()
 			if active != nil {
 				active.failIngest(err)

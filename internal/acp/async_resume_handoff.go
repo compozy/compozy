@@ -17,7 +17,8 @@ type asyncResumeHandoff struct {
 	turnID     string
 	answer     string
 	expiry     *time.Timer
-	settled    bool
+	attach     asyncResumeHandler
+	sink       *activePromptState
 	delivering bool
 	continued  bool
 	updates    []json.RawMessage
@@ -55,7 +56,11 @@ func (p *AgentProcess) WatchAsyncResume(turnID, answer string) bool {
 	p.clearAsyncResumeLocked()
 	pending := &asyncResumeHandoff{turnID: turnID, answer: answer}
 	p.asyncResume = pending
-	pending.expiry = time.AfterFunc(externalTurnStartTimeout, func() {
+	startup := defaultExternalBoundaryConfig().startup
+	if boundary := active.externalBoundary.Load(); boundary != nil {
+		startup = boundary.cfg.startup
+	}
+	pending.expiry = time.AfterFunc(startup, func() {
 		p.promptMu.Lock()
 		defer p.promptMu.Unlock()
 		if p.asyncResume == pending && !pending.hasOutput() && !pending.delivering {
@@ -88,13 +93,9 @@ func (h *asyncResumeHandoff) startsTurn(owner *activePromptState, status, kind s
 // stageAsyncResume holds only the new turn's bound notifications. Never block
 // a notification on the old RPC. The SDK waits for earlier notifications
 // before it returns that RPC. Use the same memory limits as prompt ingest.
-func (p *AgentProcess) stageAsyncResume(params, raw json.RawMessage, kind string) (bool, error) {
-	p.promptMu.RLock()
-	pending := p.asyncResume
-	p.promptMu.RUnlock()
-	if pending == nil {
-		return false, nil
-	}
+func (p *AgentProcess) stageAsyncResume(
+	pending *asyncResumeHandoff, params, raw json.RawMessage, kind string,
+) (bool, error) {
 	status := ""
 	if kind == sessionUpdateSessionInfo {
 		status = codexThreadStatusType(raw)
@@ -138,7 +139,7 @@ func (p *AgentProcess) stageAsyncResume(params, raw json.RawMessage, kind string
 type asyncResumeHandler func(context.Context, *AgentProcess, string) error
 
 // SettleAsyncResume gives buffered output priority while the completed turn
-// still owns the session. Later activity uses the normal admission path.
+// still owns the session. Late updates must use the same predecessor check.
 func (p *AgentProcess) SettleAsyncResume(turnID string, attach asyncResumeHandler) {
 	p.deliverAsyncResume(turnID, attach)
 }
@@ -153,10 +154,10 @@ func (p *AgentProcess) deliverAsyncResume(turnID string, attach asyncResumeHandl
 		return
 	}
 	if attach != nil {
-		pending.settled = true
+		pending.attach = attach
 	}
 	owner := p.activePrompt
-	if !pending.settled || !pending.hasOutput() || (owner != nil && (attach == nil || owner.turnID != turnID)) {
+	if pending.attach == nil || !pending.hasOutput() || (owner != nil && (attach == nil || owner.turnID != turnID)) {
 		p.promptMu.Unlock()
 		return
 	}
@@ -170,20 +171,31 @@ func (p *AgentProcess) deliverAsyncResume(turnID string, attach asyncResumeHandl
 			case <-ctx.Done():
 			}
 		}
-		if attach == nil {
-			attach = p.asyncElicitationResolved
-		}
-		if ctx.Err() == nil && p.notifyAsyncElicitationResolved(ctx, pending.answer, attach) {
+		if ctx.Err() == nil && p.notifyAsyncElicitationResolved(ctx, pending.answer, pending.attach) {
 			p.replayAsyncResume(pending)
 			return
 		}
 	}
-	// Rollback can already have admitted another prompt. Never replay into it.
+	p.AbortAsyncResume(turnID)
+}
+
+// AbortAsyncResume retires a failed handoff without opening a replacement
+// run. Bound-session changes still apply even when no turn can own the text.
+func (p *AgentProcess) AbortAsyncResume(turnID string) bool {
 	p.promptMu.Lock()
-	if p.asyncResume == pending {
-		p.clearAsyncResumeLocked()
+	pending := p.asyncResume
+	if pending == nil || pending.turnID != turnID || pending.sink != nil {
+		p.promptMu.Unlock()
+		return false
 	}
+	p.clearAsyncResumeLocked()
 	p.promptMu.Unlock()
+	for _, update := range pending.updates {
+		if err := p.routeSessionNotification(update, pending); err != nil {
+			p.usageLogger().Warn("acp: decode session update after resume failure", "error", err)
+		}
+	}
+	return len(pending.updates) != 0
 }
 
 // Keep staging during setup and replay so notifications stay in order.
@@ -194,9 +206,10 @@ func (p *AgentProcess) replayAsyncResume(pending *asyncResumeHandoff) {
 			p.promptMu.Unlock()
 			return
 		}
-		if p.activePrompt == nil || len(pending.updates) == 0 {
-			if p.activePrompt != nil && pending.failure != nil {
-				p.activePrompt.failIngest(pending.failure)
+		sink := pending.sink
+		if sink == nil || p.activePrompt != sink || len(pending.updates) == 0 {
+			if sink != nil && p.activePrompt == sink && pending.failure != nil {
+				sink.failIngest(pending.failure)
 			}
 			p.clearAsyncResumeLocked()
 			p.promptMu.Unlock()
@@ -207,7 +220,10 @@ func (p *AgentProcess) replayAsyncResume(pending *asyncResumeHandoff) {
 		pending.size = 0
 		p.promptMu.Unlock()
 		for _, update := range batch {
-			if err := p.routeSessionNotification(update, true); err != nil {
+			if p.currentPrompt() != sink {
+				return
+			}
+			if err := p.routeSessionNotification(update, pending); err != nil {
 				p.usageLogger().Warn("acp: decode resumed session update", "error", err)
 			}
 		}
