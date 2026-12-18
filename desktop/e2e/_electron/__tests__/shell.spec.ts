@@ -2028,9 +2028,46 @@ test("E2E-034: packaged windows enforce security boundaries and intentional debu
   ).toEqual({
     nodeRequire: "undefined",
     nodeProcess: "undefined",
-    webviewConstructor: "HTMLElement",
+    webviewConstructor: "WebViewElement",
     windowOpen: null,
   });
+
+  // Observe the product gate's decision after its listener runs. The renderer has no grant.
+  const unapprovedSrc = "about:blank#tab=e2e&gen=1&nonce=unapproved";
+  const attachProbe = await nativeProduct.evaluateHandle(
+    (window: Electron.BrowserWindow, src: string) => {
+      let prevented: boolean | undefined;
+      const observe = (
+        event: Electron.Event,
+        _preferences: Electron.WebPreferences,
+        params: Record<string, string>
+      ) => {
+        if (params.src === src) prevented = event.defaultPrevented;
+      };
+      window.webContents.on("will-attach-webview", observe);
+      return {
+        prevented: () => prevented,
+        stop: () => {
+          window.webContents.off("will-attach-webview", observe);
+        },
+      };
+    },
+    unapprovedSrc
+  );
+  try {
+    await product.evaluate(src => {
+      const guest = document.createElement("webview");
+      guest.id = "unapproved-browser-guest";
+      guest.setAttribute("src", src);
+      document.body.append(guest);
+    }, unapprovedSrc);
+    await expect.poll(() => attachProbe.evaluate(probe => probe.prevented())).toBe(true);
+  } finally {
+    await attachProbe.evaluate(probe => probe.stop());
+    await attachProbe.dispose();
+    await product.evaluate(() => document.getElementById("unapproved-browser-guest")?.remove());
+  }
+
   const productResponse = await product.request.get(product.url());
   const productCSP = productResponse.headers()["content-security-policy"] ?? "";
   for (const directive of [
