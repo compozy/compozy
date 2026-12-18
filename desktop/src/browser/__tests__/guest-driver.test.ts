@@ -13,7 +13,7 @@ function makeGuest(sendCommand: (method: string, params: unknown) => Promise<unk
       sendCommand,
     }),
     isDestroyed: () => false,
-    isDevToolsOpened: () => false,
+    isDevToolsOpened: vi.fn<() => boolean>().mockReturnValue(false),
     close: vi.fn(),
   });
   const emit = vi.fn();
@@ -346,7 +346,7 @@ it("rejects invalid epochs and commands while native DevTools is already open", 
   await driver.drain(Number.NaN);
   await driver.call({ ...command, expected_epoch: 1.25 });
   await driver.call({ type: "cdp_call", tab_id: "tab", driver_gen: 1 });
-  vi.spyOn(contents, "isDevToolsOpened").mockReturnValue(true);
+  contents.isDevToolsOpened.mockReturnValue(true);
   await driver.call(command);
   expect(send).not.toHaveBeenCalled();
   expect(emit).toHaveBeenCalledTimes(3);
