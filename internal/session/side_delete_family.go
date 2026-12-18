@@ -68,7 +68,7 @@ func (m *Manager) DeleteSideFamily(
 func (m *Manager) sideFamilyRevision(chain store.OwnedSideChain) string {
 	digest := sha256.New()
 	fmt.Fprintf(digest, "%q %q %q %q\n", chain.WorkspaceID, chain.ProfileID, chain.ParentID, chain.OwnerID)
-	for kind, ids := range [][]string{{chain.OwnerID}, chain.Predecessors, chain.Subagents} {
+	for kind, ids := range [][]string{{chain.OwnerID}, chain.Predecessors, chain.Subagents, chain.Helpers} {
 		members := slices.Clone(ids)
 		slices.Sort(members)
 		for _, id := range members {

@@ -188,8 +188,8 @@ WHERE receipt.promoted_at IS NOT NULL AND receipt.child_deleted_at IS NULL
   AND (sqlc.arg(target_id) = '' OR receipt.child_session_id = sqlc.arg(target_id));
 
 -- name: ListOwnedSideChildren :many
-SELECT id FROM sessions
+SELECT id, spawn_role FROM sessions
 WHERE workspace_id = sqlc.arg(workspace_id) AND profile_id = sqlc.arg(profile_id)
   AND parent_session_id = sqlc.arg(parent_session_id)
-  AND lineage_kind = 'spawn' AND spawn_role = 'subagent'
+  AND lineage_kind = 'spawn' AND (spawn_role = 'subagent' OR LOWER(TRIM(spawn_role)) = 'auto-title')
 ORDER BY id;

@@ -9,10 +9,6 @@ import (
 	"github.com/compozy/compozy/internal/store"
 )
 
-func sideMemberIDs(chain store.OwnedSideChain) []string {
-	return slices.Concat([]string{chain.OwnerID}, chain.Predecessors, chain.Subagents)
-}
-
 // Discovery runs again after locking. A promotion can remove a whole subtree while a caller waits.
 func (m *Manager) lockStableFamily(
 	ctx context.Context,
@@ -102,8 +98,7 @@ func (m *Manager) lifecycleFamilyIDs(ctx context.Context, roots []string) ([]str
 			if err != nil {
 				return nil, err
 			}
-			ids = append(ids, chain.Predecessors...)
-			ids = append(ids, chain.Subagents...)
+			ids = append(ids, chain.MemberIDs()[1:]...)
 		}
 	}
 	return ids, nil
@@ -145,13 +140,13 @@ func (m *Manager) lockSideTarget(
 		if chain.ProfileID != profile {
 			return nil, ErrSessionNotFound
 		}
-		ids := append(sideMemberIDs(chain), chain.ParentID)
+		ids := append(chain.MemberIDs(), chain.ParentID)
 		return deleteTreeLockKeys(ids, nil), nil
 	})
 	if err != nil {
 		return nil, nil, chain, err
 	}
-	for _, member := range sideMemberIDs(chain) {
+	for _, member := range chain.MemberIDs() {
 		if err := m.refuseOpenProfileMove(locked, member); err != nil {
 			release()
 			return nil, nil, chain, err

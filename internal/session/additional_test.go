@@ -1511,7 +1511,12 @@ func TestSideLifecycle(t *testing.T) {
 		h := newDeriveHarness(t)
 		source := h.newDeriveSource(t)
 		side := h.openSide(t, source, "delete-title-helper")
+		before := h.sidePreview(t, source, side, false)
 		helper := spawnSideTitleHelper(t, h.harness, side.ID)
+		after := h.sidePreview(t, source, side, false)
+		if after.OwnedSubagentCount != 0 || after.DeleteFamilyRevision == before.DeleteFamilyRevision {
+			t.Fatalf("title helper should change only the family revision: before=%+v after=%+v", before, after)
+		}
 		children, err := h.manager.Descendants(t.Context(), h.workspaceID, source.ID)
 		if err != nil || len(children) != 0 {
 			t.Fatalf("public children=%+v %v", children, err)
@@ -1981,6 +1986,7 @@ func TestSideLifecycle(t *testing.T) {
 type sideDeleteFaultCatalog struct {
 	*globaldb.GlobalDB
 	failID  string
+	failure error
 	deleted []string
 }
 
@@ -1988,7 +1994,7 @@ func (c *sideDeleteFaultCatalog) DeleteOwnedSideChainTx(
 	ctx context.Context, chain store.OwnedSideChain, archivedOnly bool,
 ) error {
 	if chain.OwnerID == c.failID {
-		return errors.New("injected side delete failure")
+		return c.failure
 	}
 	if err := c.GlobalDB.DeleteOwnedSideChainTx(ctx, chain, archivedOnly); err != nil {
 		return err
@@ -2021,14 +2027,14 @@ func TestSideDeleteRetry(t *testing.T) {
 			t.Fatalf("delete fixture=%+v %v", rows, listErr)
 		}
 		failID := rows[1].ID
-		fault := &sideDeleteFaultCatalog{GlobalDB: h.db, failID: failID}
+		fault := &sideDeleteFaultCatalog{
+			GlobalDB: h.db,
+			failID:   failID,
+			failure:  errors.New("injected side delete failure"),
+		}
 		h.manager.sessionCatalog = fault
 		// UT-027
-		if err := h.manager.Delete(
-			t.Context(),
-			source.ID,
-		); err == nil ||
-			!strings.Contains(err.Error(), "injected side delete failure") {
+		if err := h.manager.Delete(t.Context(), source.ID); !errors.Is(err, fault.failure) {
 			t.Fatalf("injected side deletion error=%v", err)
 		}
 		if !slices.Equal(fault.deleted, []string{rows[0].ID}) {

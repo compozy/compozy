@@ -67,7 +67,7 @@ func (m *Manager) commitSidePromotion(
 		return result, err
 	}
 	defer m.lifecycleMu.Unlock()
-	changes, err := m.promotionNodes(ctx, chain.WorkspaceID, chain.ProfileID, sideMemberIDs(chain))
+	changes, err := m.promotionNodes(ctx, chain.WorkspaceID, chain.ProfileID, chain.MemberIDs())
 	if err != nil {
 		return result, err
 	}

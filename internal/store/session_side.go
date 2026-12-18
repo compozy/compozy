@@ -27,12 +27,19 @@ type OwnedSideChain struct {
 	ParentID     string
 	Predecessors []string
 	Subagents    []string
+	Helpers      []string
+}
+
+// MemberIDs includes daemon helpers after their parents without counting them as delegates.
+func (chain OwnedSideChain) MemberIDs() []string {
+	return slices.Concat([]string{chain.OwnerID}, chain.Predecessors, chain.Subagents, chain.Helpers)
 }
 
 func (chain OwnedSideChain) Equal(other OwnedSideChain) bool {
 	return chain.OwnerID == other.OwnerID && chain.WorkspaceID == other.WorkspaceID &&
 		chain.ProfileID == other.ProfileID && chain.ParentID == other.ParentID &&
-		slices.Equal(chain.Predecessors, other.Predecessors) && slices.Equal(chain.Subagents, other.Subagents)
+		slices.Equal(chain.Predecessors, other.Predecessors) && slices.Equal(chain.Subagents, other.Subagents) &&
+		slices.Equal(chain.Helpers, other.Helpers)
 }
 
 type OwnedSideChainStore interface {

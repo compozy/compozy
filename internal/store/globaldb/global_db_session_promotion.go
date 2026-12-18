@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"slices"
 
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb/sqlcgen"
@@ -90,8 +89,9 @@ func rewritePromotedFamily(
 	at := store.FormatTimestamp(promotion.PromotedAt)
 	// The chain lists each parent before its children. Carry its delta down its own subtree.
 	deltas := make(map[string]int)
-	params := make([]sqlcgen.UpdateSessionLineageHierarchyParams, 0, 1+len(chain.Predecessors)+len(chain.Subagents))
-	for _, id := range slices.Concat([]string{chain.OwnerID}, chain.Predecessors, chain.Subagents) {
+	ids := chain.MemberIDs()
+	params := make([]sqlcgen.UpdateSessionLineageHierarchyParams, 0, len(ids))
+	for _, id := range ids {
 		row, err := sessionInWorkspace(ctx, exec, chain.WorkspaceID, id)
 		if err != nil {
 			return err
@@ -170,7 +170,7 @@ func readPromotedMembers(
 	promotion store.SessionSidePromotion,
 ) (store.SidePromotionRecord, error) {
 	result := store.SidePromotionRecord{Promotion: promotion}
-	for _, id := range slices.Concat([]string{chain.OwnerID}, chain.Predecessors, chain.Subagents) {
+	for _, id := range chain.MemberIDs() {
 		row, err := sessionInWorkspace(ctx, exec, chain.WorkspaceID, id)
 		if err != nil {
 			return store.SidePromotionRecord{}, err

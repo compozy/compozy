@@ -57,6 +57,37 @@ func (h *deriveHarness) deleteSide(t *testing.T, main, side *Session, revision s
 	return h.manager.DeleteSideFamily(t.Context(), h.workspaceID, store.DefaultProfileID, main.ID, side.ID, revision)
 }
 
+func (h *deriveHarness) archivedSideDelegate(t *testing.T, parent *Session) *Session {
+	t.Helper()
+	ctx := t.Context()
+	child := h.sideDelegate(t, parent)
+	info := child.Info()
+	row := store.SessionSubagent{
+		ID: "sub-" + child.ID, WorkspaceID: h.workspaceID, ParentSessionID: parent.ID, ParentTurnID: "turn",
+		Origin: store.SubagentOriginDelegated, IdempotencyKey: child.ID, RequestFingerprint: child.ID,
+		Title: info.Name, Depth: info.Lineage.SpawnDepth, WakePolicy: store.SubagentWakePolicySettledOnly,
+	}
+	if _, _, err := h.db.ReserveSubagent(ctx, &row); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.db.LinkChild(ctx, row.ID, child.ID, info.CreatedAt); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.manager.Stop(ctx, child.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := h.db.FinalizeSubagent(ctx, store.SubagentFinalize{
+		ID: row.ID, Status: store.SubagentStatusCompleted, ChildActivity: store.SubagentChildActivityStopped,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	archived, err := h.manager.Archive(ctx, h.workspaceID, child.ID)
+	if err != nil || archived.ArchivedAt == nil {
+		t.Fatalf("archive delegated child = %+v, %v", archived, err)
+	}
+	return child
+}
+
 // UT-015 and IT-002 use the same catalog for the preview and transaction.
 func TestDeleteSideFamily(t *testing.T) {
 	t.Parallel()
@@ -69,13 +100,7 @@ func TestDeleteSideFamily(t *testing.T) {
 		second := h.openSide(t, main, "second")
 		third := h.openSide(t, main, "third")
 		legacy := h.legacySideChild(t, first)
-		old := h.sideDelegate(t, first)
-		if err := h.manager.Stop(ctx, old.ID); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := h.manager.Archive(ctx, h.workspaceID, old.ID); err != nil {
-			t.Fatal(err)
-		}
+		old := h.archivedSideDelegate(t, first)
 		tip := h.switchSide(t, first, "b")
 		if err := h.manager.Stop(ctx, second.ID); err != nil {
 			t.Fatal(err)

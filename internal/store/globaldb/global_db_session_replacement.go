@@ -289,7 +289,7 @@ func readSideFamily(
 	if owner.SessionType != userSessionType || (!recovery && chain.ParentID == "" && len(chain.Predecessors) == 0) {
 		return chain, store.ErrSessionNotReplaceable
 	}
-	return readSideDelegates(ctx, q, chain, seen)
+	return readSideSpawns(ctx, q, chain, seen)
 }
 
 func readSidePredecessors(
@@ -326,7 +326,7 @@ func readSidePredecessors(
 }
 
 // A spawn can commit before the roster links the child. Lineage already proves ownership.
-func readSideDelegates(
+func readSideSpawns(
 	ctx context.Context,
 	q *sqlcgen.Queries,
 	chain store.OwnedSideChain,
@@ -336,17 +336,23 @@ func readSideDelegates(
 	for len(pending) > 0 {
 		id := pending[0]
 		pending = pending[1:]
-		ids, err := q.ListOwnedSideChildren(ctx, sqlcgen.ListOwnedSideChildrenParams{
+		children, err := q.ListOwnedSideChildren(ctx, sqlcgen.ListOwnedSideChildrenParams{
 			WorkspaceID: chain.WorkspaceID, ProfileID: chain.ProfileID, ParentSessionID: nullableSessionString(id),
 		})
 		if err != nil {
 			return chain, err
 		}
-		for _, childID := range ids {
+		for _, child := range children {
+			childID := child.ID
 			if seen[childID] {
 				return chain, store.ErrSessionNotReplaceable
 			}
 			seen[childID] = true
+			// Daemon helpers consume one prompt and cannot delegate.
+			if child.SpawnRole.String != store.SubagentSpawnRole {
+				chain.Helpers = append(chain.Helpers, childID)
+				continue
+			}
 			chain.Subagents = append(chain.Subagents, childID)
 			pending = append(pending, childID)
 		}
@@ -373,7 +379,7 @@ func (g *SessionRepo) DeleteOwnedSideChainTx(
 			return store.ErrSessionSideFamilyChanged
 		}
 		q := sqlcgen.New(exec)
-		ids := slices.Clone(chain.Subagents)
+		ids := slices.Concat(chain.Subagents, chain.Helpers)
 		slices.Reverse(ids)
 		ids = append(ids, chain.Predecessors...)
 		ids = append(ids, chain.OwnerID)

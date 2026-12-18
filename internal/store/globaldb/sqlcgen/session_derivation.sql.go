@@ -208,10 +208,10 @@ func (q *Queries) InsertSessionDerivation(ctx context.Context, arg InsertSession
 }
 
 const listOwnedSideChildren = `-- name: ListOwnedSideChildren :many
-SELECT id FROM sessions
+SELECT id, spawn_role FROM sessions
 WHERE workspace_id = ?1 AND profile_id = ?2
   AND parent_session_id = ?3
-  AND lineage_kind = 'spawn' AND spawn_role = 'subagent'
+  AND lineage_kind = 'spawn' AND (spawn_role = 'subagent' OR LOWER(TRIM(spawn_role)) = 'auto-title')
 ORDER BY id
 `
 
@@ -221,19 +221,24 @@ type ListOwnedSideChildrenParams struct {
 	ParentSessionID sql.NullString `json:"parent_session_id"`
 }
 
-func (q *Queries) ListOwnedSideChildren(ctx context.Context, arg ListOwnedSideChildrenParams) ([]string, error) {
+type ListOwnedSideChildrenRow struct {
+	ID        string         `json:"id"`
+	SpawnRole sql.NullString `json:"spawn_role"`
+}
+
+func (q *Queries) ListOwnedSideChildren(ctx context.Context, arg ListOwnedSideChildrenParams) ([]ListOwnedSideChildrenRow, error) {
 	rows, err := q.db.QueryContext(ctx, listOwnedSideChildren, arg.WorkspaceID, arg.ProfileID, arg.ParentSessionID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []string{}
+	items := []ListOwnedSideChildrenRow{}
 	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
+		var i ListOwnedSideChildrenRow
+		if err := rows.Scan(&i.ID, &i.SpawnRole); err != nil {
 			return nil, err
 		}
-		items = append(items, id)
+		items = append(items, i)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err

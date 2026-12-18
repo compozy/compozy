@@ -6,13 +6,12 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"slices"
 
 	"github.com/compozy/compozy/internal/attachments"
 	"github.com/compozy/compozy/internal/store"
 )
 
-// A side tip owns its delegated descendants. Other descendants retain their provenance.
+// A side tip owns its delegates and daemon helpers. Other descendants retain their provenance.
 func independentDeleteDescendants(rows []store.SessionInfo) []store.SessionInfo {
 	sideFamily := make(map[string]bool)
 	independent := rows[:0]
@@ -66,10 +65,10 @@ func (m *Manager) deleteOwnedSideChain(ctx context.Context, owner *Info, opts se
 	if opts.sideFamily != nil && !opts.sideFamily.Equal(chain) {
 		return true, ErrSideFamilyChanged
 	}
-	if !isSideLineage(owner.Lineage) && len(chain.Predecessors) == 0 && len(chain.Subagents) == 0 {
+	ids := chain.MemberIDs()[1:]
+	if !isSideLineage(owner.Lineage) && len(ids) == 0 {
 		return false, nil
 	}
-	ids := slices.Concat(chain.Predecessors, chain.Subagents)
 	ctx, release, err := m.lockConversationOperations(ctx, deleteTreeLockKeys(ids, nil))
 	if err != nil {
 		return true, err
