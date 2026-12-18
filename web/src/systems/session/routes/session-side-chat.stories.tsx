@@ -135,7 +135,7 @@ function subagentSession(id: string, title: string): SessionPayload {
     ...mainSession,
     id,
     name: title,
-    type: "agent",
+    type: "spawned",
     badge: "running",
     lineage: {
       kind: "spawn",
