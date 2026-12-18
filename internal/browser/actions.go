@@ -15,19 +15,19 @@ func invalidAction() error {
 const targetFields = "ref selector x y"
 
 var actionFields = map[string]string{
-	"click":          targetFields + " modifiers",
-	"double_click":   targetFields + " modifiers",
-	"hover":          targetFields,
-	"fill":           "ref selector text secret_ref",
-	"type":           targetFields + " text",
-	"select":         "ref selector values",
-	"drag":           "source_ref target_ref",
-	"press":          "ref selector key modifiers",
-	"scroll":         targetFields + " delta_x delta_y",
-	"resize":         "viewport",
-	"set_appearance": "color_scheme",
-	"upload":         "ref selector paths chooser_id",
-	"dialog":         "dialog",
+	actionClick:         targetFields + " modifiers",
+	actionDoubleClick:   targetFields + " modifiers",
+	actionHover:         targetFields,
+	actionFill:          "ref selector text secret_ref",
+	actionType:          targetFields + " text",
+	actionSelect:        "ref selector values",
+	actionDrag:          "source_ref target_ref",
+	actionPress:         "ref selector key modifiers",
+	actionScroll:        targetFields + " delta_x delta_y",
+	actionResize:        "viewport",
+	actionSetAppearance: "color_scheme",
+	actionUpload:        "ref selector paths chooser_id",
+	actionDialog:        actionDialog,
 }
 
 func fieldsAllowed(action string, fields map[string]json.RawMessage) bool {
@@ -73,7 +73,7 @@ func ValidateActRequest(req ActRequest) error {
 	}
 	// Empty arrays still count as supplied when callers construct the Go type.
 	if req.Modifiers != nil {
-		fields["modifiers"] = nil
+		fields[fieldModifiers] = nil
 	}
 	if req.Paths != nil {
 		fields["paths"] = nil
@@ -84,23 +84,9 @@ func ValidateActRequest(req ActRequest) error {
 	if !fieldsAllowed(req.Action, fields) || req.TimeoutMS < 0 {
 		return invalidAction()
 	}
-	targets := 0
-	for _, v := range []string{req.Ref, req.Selector, req.ChooserID} {
-		if v != "" {
-			if strings.TrimSpace(v) == "" {
-				return invalidAction()
-			}
-			targets++
-		}
-	}
-	if req.X != nil || req.Y != nil {
-		if req.X == nil || req.Y == nil || *req.X < 0 || *req.Y < 0 {
-			return invalidAction()
-		}
-		targets++
-	}
-	if targets > 1 {
-		return invalidAction()
+	targets, err := actionTargets(req)
+	if err != nil {
+		return err
 	}
 	for _, mod := range req.Modifiers {
 		if !slices.Contains([]string{"Alt", "Control", "Meta", "Shift"}, mod) {
@@ -115,40 +101,82 @@ func ValidateActRequest(req ActRequest) error {
 
 func validActionArgs(r ActRequest, targets int) bool {
 	switch r.Action {
-	case "click", "double_click", "hover":
+	case actionClick, actionDoubleClick, actionHover:
 		return targets == 1
-	case "fill":
-		return targets == 1 &&
-			((r.Text != nil && r.SecretRef == "") || (r.Text == nil && strings.HasPrefix(r.SecretRef, "vault:browser/") && len(r.SecretRef) > len("vault:browser/")))
-	case "type":
+	case actionFill:
+		return targets == 1 && validFill(r)
+	case actionType:
 		return targets == 1 && r.Text != nil
-	case "select":
+	case actionSelect:
 		return targets == 1 && len(r.Values) > 0
-	case "drag":
+	case actionDrag:
 		return strings.TrimSpace(r.SourceRef) != "" && strings.TrimSpace(r.TargetRef) != ""
-	case "press":
+	case actionPress:
 		return r.Key != ""
-	case "scroll":
-		return r.DeltaX != nil && math.Abs(*r.DeltaX) > 0 || r.DeltaY != nil && math.Abs(*r.DeltaY) > 0
-	case "resize":
-		if r.Viewport == nil {
-			return false
-		}
-		v := r.Viewport
-		switch v.Mode {
-		case "fill":
-			return v.PresetID == ""
-		case "preset":
-			return v.PresetID != ""
-		case "", "freeform":
-			return v.Width > 0 && v.Height > 0 && v.PresetID == ""
-		}
-	case "set_appearance":
-		return r.ColorScheme == "dark" || r.ColorScheme == "light" || r.ColorScheme == "system"
-	case "upload":
-		return targets == 1 && len(r.Paths) > 0 && len(r.Paths) <= 20 && !slices.Contains(r.Paths, "")
-	case "dialog":
+	case actionScroll:
+		return nonzeroDelta(r.DeltaX) || nonzeroDelta(r.DeltaY)
+	case actionResize:
+		return validResize(r)
+	case actionSetAppearance:
+		return slices.Contains([]string{"dark", "light", "system"}, r.ColorScheme)
+	case actionUpload:
+		return targets == 1 && validUploadPaths(r.Paths)
+	case actionDialog:
 		return r.Dialog != nil
 	}
 	return false
+}
+
+func actionTargets(req ActRequest) (int, error) {
+	targets := 0
+	for _, v := range []string{req.Ref, req.Selector, req.ChooserID} {
+		if v != "" {
+			if strings.TrimSpace(v) == "" {
+				return 0, invalidAction()
+			}
+			targets++
+		}
+	}
+	if req.X != nil || req.Y != nil {
+		if req.X == nil || req.Y == nil || *req.X < 0 || *req.Y < 0 {
+			return 0, invalidAction()
+		}
+		targets++
+	}
+	if targets > 1 {
+		return 0, invalidAction()
+	}
+	return targets, nil
+}
+
+func validResize(r ActRequest) bool {
+	if r.Viewport == nil {
+		return false
+	}
+	v := r.Viewport
+	switch v.Mode {
+	case viewportFill:
+		return v.PresetID == ""
+	case viewportPreset:
+		return v.PresetID != ""
+	case "", viewportFreeform:
+		return v.Width > 0 && v.Height > 0 && v.PresetID == ""
+	}
+	return false
+}
+
+func validFill(r ActRequest) bool {
+	if r.Text != nil {
+		return r.SecretRef == ""
+	}
+	const prefix = "vault:browser/"
+	return strings.HasPrefix(r.SecretRef, prefix) && len(r.SecretRef) > len(prefix)
+}
+
+func nonzeroDelta(delta *float64) bool {
+	return delta != nil && math.Abs(*delta) > 0
+}
+
+func validUploadPaths(paths []string) bool {
+	return len(paths) > 0 && len(paths) <= 20 && !slices.Contains(paths, "")
 }

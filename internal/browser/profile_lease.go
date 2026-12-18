@@ -26,10 +26,10 @@ type ProfileLease struct {
 }
 
 func (p *ProfileLeases) For(key ProcessKey, generation uint64) (*ProfileLease, error) {
-	if key.ProfileID == "" || key.BrowserProfile == "" || key.BrowserProfile == "incognito" || generation == 0 {
+	if key.ProfileID == "" || key.BrowserProfile == "" || key.BrowserProfile == profileIncognito || generation == 0 {
 		return nil, failure(ErrorCodeInvalidRequest, "Select an existing persistent browser profile.")
 	}
-	if key.WorkspaceID == "@user" {
+	if key.WorkspaceID == userWorkspace {
 		key.WorkspaceID = ""
 	}
 	p.mu.Lock()
@@ -134,7 +134,7 @@ func (l *ProfileLease) SwitchRuntime(
 		defer cancel()
 		err = errors.Join(err, op.Finish(cleanup, committed))
 	}()
-	if err = op.Quiesce(ctx, tabs); err != nil {
+	if err := op.Quiesce(ctx, tabs); err != nil {
 		return result, err
 	}
 	cookies, err := op.ExportCookies(ctx)
@@ -143,13 +143,13 @@ func (l *ProfileLease) SwitchRuntime(
 	}
 	cookies = liveCookies(cookies, time.Now())
 	old := l.generation
-	if err = s.Save(ctx, l.key, old, old, cookies); err != nil {
+	if err := s.Save(ctx, l.key, old, old, cookies); err != nil {
 		return result, err
 	}
-	if err = op.Launch(ctx, req.Runtime, tabs); err != nil {
+	if err := op.Launch(ctx, req.Runtime, tabs); err != nil {
 		return result, err
 	}
-	if err = op.ClearTargetCookies(ctx); err != nil {
+	if err := op.ClearTargetCookies(ctx); err != nil {
 		return result, err
 	}
 	report, err := op.ImportCookies(ctx, cookies)
@@ -159,7 +159,7 @@ func (l *ProfileLease) SwitchRuntime(
 	if report.SkippedCount > 0 {
 		return result, failure(ErrorCodeProfileRuntimeConflict, "The new driver could not import all browser cookies.")
 	}
-	if err = s.Save(ctx, l.key, old, old+1, cookies); err != nil {
+	if err := s.Save(ctx, l.key, old, old+1, cookies); err != nil {
 		return result, err
 	}
 	l.runtime = req.Runtime

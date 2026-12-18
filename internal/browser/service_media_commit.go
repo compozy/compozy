@@ -35,7 +35,7 @@ type MediaRecord struct {
 	StrokeCount      int                `json:"stroke_count,omitempty"`
 	AttachmentID     string             `json:"attachment_id,omitempty"`
 	ScreenshotFailed bool               `json:"screenshot_failed,omitempty"`
-	record           BrowserAnnotationRecord
+	record           AnnotationRecord
 }
 
 type MediaDetail struct {
@@ -78,58 +78,16 @@ func (m *Manager) commitMedia(ctx context.Context, t *liveTab, a Actor, r MediaC
 	defer func() {
 		err = errors.Join(err, s.cancel(a, r.Session))
 		if notifyErr := t.hub.BroadcastControl(); notifyErr != nil {
-			slog.Debug("Cannot send the annotation state", "tab_id", t.id)
+			slog.Debug("Cannot send the annotation state", fieldTabID, t.id)
 		}
 	}()
 	elements, err := s.selected(r)
 	if err != nil {
 		return out, err
 	}
-	info := t.snapshot()
-	clean := func(value string) string { return internalToken.ReplaceAllString(t.values.Scrub(value), redacted) }
-	out = MediaRecord{
-		ID:            "ann_" + rand.Text(),
-		Kind:          "browser-annotation",
-		TabID:         t.id,
-		PageURL:       clean(info.URL),
-		PageTitle:     clean(info.Title),
-		Comment:       clean(r.Comment),
-		TargetSummary: "Page",
-		RegionCount:   len(r.Marks.Rectangles),
-		StrokeCount:   len(r.Marks.Strokes),
-	}
-	if r.Region != nil {
-		out.RegionCount++
-	}
-	req := CommitAnnotationRequest{SessionID: r.TargetSession, Comment: out.Comment}
-	for i, elem := range elements {
-		if i == 0 {
-			out.TargetSummary = elem.Summary
-		}
-		req.Elements = append(req.Elements, elem.target)
-		out.Elements = append(
-			out.Elements,
-			MediaDetail{Selector: elem.Selector, TagName: elem.TagName, Text: elem.Name, OuterHTML: elem.HTML},
-		)
-	}
-	changes, err := s.engine.Commit(a, r.Session, s.doc, req)
+	out, req, err := t.commitElements(a, r, elements)
 	if err != nil {
 		return out, err
-	}
-	for _, change := range changes {
-		item := change.StylePreviewRequest
-		item.Value = clean(item.Value)
-		req.StyleChanges = append(req.StyleChanges, item)
-		out.StyleChanges = append(
-			out.StyleChanges,
-			MediaStyleChange{
-				TargetID: s.targetID(item.Target),
-				Selector: item.Target.Selector,
-				Property: item.Property,
-				Before:   clean(change.Previous.Value),
-				After:    item.Value,
-			},
-		)
 	}
 	var image AnnotationCapture
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
@@ -176,7 +134,7 @@ func (m *Manager) commitMedia(ctx context.Context, t *liveTab, a Actor, r MediaC
 			}
 		}
 	}
-	out.record = BrowserAnnotationRecord{
+	out.record = AnnotationRecord{
 		ID:                      out.ID,
 		TabID:                   t.id,
 		PageURL:                 out.PageURL,
@@ -205,15 +163,16 @@ func (t *liveTab) captureAnnotation(
 		}
 		marks.Rectangles = append(marks.Rectangles, box)
 	}
-	if r.Region != nil {
+	switch {
+	case r.Region != nil:
 		crop = *r.Region
-	} else if len(marks.Strokes) > 0 || len(marks.Rectangles) == 0 {
+	case len(marks.Strokes) > 0 || len(marks.Rectangles) == 0:
 		if len(elems) > 0 && len(marks.Strokes) == 0 {
 			return AnnotationCapture{ScreenshotFailed: true}, nil
 		}
 		v := t.snapshot().Viewport
 		crop = AnnotationRect{Width: float64(v.Width), Height: float64(v.Height)}
-	} else {
+	default:
 		crop = marks.Rectangles[0]
 		for _, b := range marks.Rectangles[1:] {
 			right := math.Max(crop.X+crop.Width, b.X+b.Width)
@@ -237,4 +196,59 @@ func (t *liveTab) captureAnnotation(
 	}
 	dpr := float64(cfg.Width) / float64(t.snapshot().Viewport.Width)
 	return CompositeStreamedAnnotationMarks(data, crop, dpr, marks)
+}
+
+func (t *liveTab) commitElements(
+	a Actor,
+	r MediaCommit,
+	elements []MediaElement,
+) (MediaRecord, CommitAnnotationRequest, error) {
+	s := &t.media.annotation
+	info := t.snapshot()
+	clean := func(value string) string { return internalToken.ReplaceAllString(t.values.Scrub(value), redacted) }
+	out := MediaRecord{
+		ID:            "ann_" + rand.Text(),
+		Kind:          "browser-annotation",
+		TabID:         t.id,
+		PageURL:       clean(info.URL),
+		PageTitle:     clean(info.Title),
+		Comment:       clean(r.Comment),
+		TargetSummary: "Page",
+		RegionCount:   len(r.Marks.Rectangles),
+		StrokeCount:   len(r.Marks.Strokes),
+	}
+	if r.Region != nil {
+		out.RegionCount++
+	}
+	req := CommitAnnotationRequest{SessionID: r.TargetSession, Comment: out.Comment}
+	for i, elem := range elements {
+		if i == 0 {
+			out.TargetSummary = elem.Summary
+		}
+		req.Elements = append(req.Elements, elem.target)
+		out.Elements = append(
+			out.Elements,
+			MediaDetail{Selector: elem.Selector, TagName: elem.TagName, Text: elem.Name, OuterHTML: elem.HTML},
+		)
+	}
+	changes, err := s.engine.Commit(a, r.Session, s.doc, req)
+	if err != nil {
+		return out, req, err
+	}
+	for _, change := range changes {
+		item := change.StylePreviewRequest
+		item.Value = clean(item.Value)
+		req.StyleChanges = append(req.StyleChanges, item)
+		out.StyleChanges = append(
+			out.StyleChanges,
+			MediaStyleChange{
+				TargetID: s.targetID(item.Target),
+				Selector: item.Target.Selector,
+				Property: item.Property,
+				Before:   clean(change.Previous.Value),
+				After:    item.Value,
+			},
+		)
+	}
+	return out, req, nil
 }

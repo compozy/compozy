@@ -60,7 +60,7 @@ type Repository interface {
 	OpenPNG(context.Context, Scope, string) (io.ReadCloser, error)
 }
 
-type JournalStore struct {
+type Store struct {
 	Scope      Scope
 	Repository Repository
 	Values     *browser.RedactedValues
@@ -81,7 +81,7 @@ func persistent(profile string) error {
 	return nil
 }
 
-func (s JournalStore) scrub(e Entry) (Entry, error) {
+func (s Store) scrub(e Entry) (Entry, error) {
 	if e.ProfileID != s.Scope.ProfileID || e.ID == "" || e.TabID == "" ||
 		e.ArtifactID != "" && !artifactPattern.MatchString(e.ArtifactID) {
 		return Entry{}, invalid()
@@ -98,7 +98,7 @@ func (s JournalStore) scrub(e Entry) (Entry, error) {
 	return e, nil
 }
 
-func (s JournalStore) Record(ctx context.Context, profile string, e Entry) error {
+func (s Store) Record(ctx context.Context, profile string, e Entry) error {
 	if err := persistent(profile); err != nil {
 		return err
 	}
@@ -120,7 +120,7 @@ type cursor struct {
 	Hash [sha256.Size]byte
 }
 
-func (s JournalStore) List(ctx context.Context, req browser.JournalListRequest) (Page, error) {
+func (s Store) List(ctx context.Context, req browser.JournalListRequest) (Page, error) {
 	if req.Limit == 0 {
 		req.Limit = 50
 	}
@@ -145,13 +145,18 @@ func (s JournalStore) List(ctx context.Context, req browser.JournalListRequest) 
 	if err != nil {
 		return Page{}, err
 	}
-	page := Page{Entries: make([]Entry, 0, req.Limit)}
+	c.Hash = hash
+	return s.buildPage(entries, filter, c, req.Limit)
+}
+
+func (s Store) buildPage(entries []Entry, filter Filter, c cursor, limit int) (Page, error) {
+	page := Page{Entries: make([]Entry, 0, limit)}
 	for _, e := range entries {
 		if !filter.Matches(e) || e.ProfileID != s.Scope.ProfileID ||
 			c.ID != "" && (e.CreatedAt > c.CreatedAt || e.CreatedAt == c.CreatedAt && e.ID >= c.ID) {
 			return Page{}, errors.New("browser journal query returned an inconsistent row")
 		}
-		if len(page.Entries) == req.Limit {
+		if len(page.Entries) == limit {
 			data, err := json.Marshal(c)
 			if err != nil {
 				return Page{}, err
@@ -164,7 +169,7 @@ func (s JournalStore) List(ctx context.Context, req browser.JournalListRequest) 
 			return Page{}, err
 		}
 		page.Entries = append(page.Entries, clean)
-		c = cursor{Position{e.CreatedAt, e.ID}, hash}
+		c.Position = Position{e.CreatedAt, e.ID}
 	}
 	return page, nil
 }
@@ -179,12 +184,12 @@ type PruneTx interface {
 	DeleteUnreferencedBefore(ctx context.Context, cutoffMS int64) error
 }
 
-type JournalPruner struct {
+type Pruner struct {
 	Retention Retention
 	Days      int
 }
 
-func (p JournalPruner) Prune(ctx context.Context, scope Scope, now time.Time) error {
+func (p Pruner) Prune(ctx context.Context, scope Scope, now time.Time) error {
 	if p.Days < 1 || scope.ProfileID == "" {
 		return invalid()
 	}

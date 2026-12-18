@@ -65,7 +65,7 @@ func TestJournalStore(t *testing.T) {
 	t.Run("Should enforce persistence scope and keep cursor filters across tied timestamps", func(t *testing.T) {
 		t.Parallel()
 		db := &rows{}
-		s := JournalStore{Scope{"p", "ws"}, db, nil}
+		s := Store{Scope{"p", "ws"}, db, nil}
 		e := Entry{ID: "d", TabID: "a", Kind: "act", SessionID: "s", CreatedAt: 10}
 		if err := s.Record(
 			t.Context(),
@@ -115,7 +115,7 @@ func TestJournalStore(t *testing.T) {
 		db := &rows{assets: map[string]int64{"bart_1": 1}}
 		values := &browser.RedactedValues{}
 		values.Register("private")
-		s := JournalStore{Scope{"p", "ws"}, db, values}
+		s := Store{Scope{"p", "ws"}, db, values}
 		for _, id := range []string{"b", "a"} {
 			err := s.Record(
 				t.Context(),
@@ -135,8 +135,8 @@ func TestJournalStore(t *testing.T) {
 		for _, format := range []string{"markdown-zip", "json-zip"} {
 			var buf bytes.Buffer
 			req := browser.JournalExportRequest{
-				Format:             format,
-				JournalListRequest: browser.JournalListRequest{Limit: 1},
+				Format: format,
+				Limit:  1,
 			}
 			if err := s.Export(t.Context(), "default", req, &buf); err != nil {
 				t.Fatal(err)
@@ -168,7 +168,7 @@ func TestJournalStore(t *testing.T) {
 			entries: []Entry{{CreatedAt: cutoff, ArtifactID: "live"}, {CreatedAt: 1, ArtifactID: "old"}},
 			assets:  map[string]int64{"live": 1, "old": 1, "recent": cutoff},
 		}
-		p := JournalPruner{db, 30}
+		p := Pruner{db, 30}
 		if err := p.Prune(t.Context(), Scope{"p", "ws"}, now); err != nil {
 			t.Fatal(err)
 		}

@@ -44,7 +44,14 @@ func TestRefRegistry(t *testing.T) {
 	})
 	t.Run("Should revoke all generations across document and owner changes", func(t *testing.T) {
 		t.Parallel()
-		for _, event := range []string{"Page.frameNavigated", "Page.frameDetached", "Page.frameAttached", "Target.detachedFromTarget", "takeover", "runtime"} {
+		for _, event := range []string{
+			"Page.frameNavigated",
+			"Page.frameDetached",
+			"Page.frameAttached",
+			"Target.detachedFromTarget",
+			"takeover",
+			"runtime",
+		} {
 			c := NewSessionControl(fenceDriver{})
 			r := c.Refs()
 			requireOK(t, r.Publish(r.Begin(a), nodes))
@@ -91,7 +98,7 @@ func TestFormatSnapshot(t *testing.T) {
 		}
 		page.Nodes = append(
 			page.Nodes,
-			AXNode{Role: "link", Depth: 2, Name: strings.Repeat("界", 8000), NodeRef: NodeRef{BackendNodeID: 99}},
+			AXNode{Role: "link", Depth: 2, Name: strings.Repeat("界", 8000), BackendNodeID: 99},
 			AXNode{Role: "footer"},
 		)
 		out, refs = FormatSnapshot(page, 5, 0, values)

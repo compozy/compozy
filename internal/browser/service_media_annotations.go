@@ -41,7 +41,7 @@ type MediaCommit struct {
 	TargetIDs     []string        `json:"target_ids,omitempty"`
 	Elements      []MediaElement  `json:"elements,omitempty"`
 	Region        *AnnotationRect `json:"region,omitempty"`
-	Marks         AnnotationMarks `json:"marks,omitempty"`
+	Marks         AnnotationMarks `json:"marks"`
 	Confirm       bool            `json:"confirm_incognito,omitempty"`
 }
 
@@ -103,7 +103,7 @@ func (m *Manager) executeMedia(ctx context.Context, a Actor, op, id string, raw 
 			StylePreviewRequest{Target: picked.target, Property: r.Property, Value: r.Value},
 		)
 		return map[string]bool{"ok": err == nil}, err
-	case "annotation-commit":
+	case opAnnotationCommit:
 		var r MediaCommit
 		if err := decodeInput(raw, &r); err != nil {
 			return nil, err
@@ -280,21 +280,21 @@ func (m *Manager) CommitAnnotation(
 	a Actor,
 	id, sid string,
 	r CommitAnnotationRequest,
-) (BrowserAnnotationRecord, error) {
+) (AnnotationRecord, error) {
 	t, err := m.lookup(ctx, a, id)
 	if err != nil {
-		return BrowserAnnotationRecord{}, err
+		return AnnotationRecord{}, err
 	}
 	s := &t.media.annotation
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err := s.verify(a, AnnotationIdentity{Session: sid}); err != nil {
-		return BrowserAnnotationRecord{}, err
+		return AnnotationRecord{}, err
 	}
 	request := MediaCommit{
-		AnnotationIdentity: AnnotationIdentity{Session: sid},
-		TargetSession:      r.SessionID,
-		Comment:            r.Comment,
+		Session:       sid,
+		TargetSession: r.SessionID,
+		Comment:       r.Comment,
 	}
 	for _, target := range r.Elements {
 		request.TargetIDs = append(request.TargetIDs, s.targetID(target))

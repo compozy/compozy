@@ -128,15 +128,13 @@ func (s *DriverSnapshotSource) AXTree(ctx context.Context) ([]AXNode, error) {
 			}
 			depths[raw.NodeID] = depth + 1
 			n := AXNode{
-				NodeRef: NodeRef{
-					CDPSessionID:  frame.SessionID,
-					FrameID:       frame.FrameID,
-					BackendNodeID: raw.BackendDOMNodeID,
-				},
-				Role:  raw.Role.text(),
-				Name:  raw.Name.text(),
-				Value: raw.Value.text(),
-				Depth: depth,
+				CDPSessionID:  frame.SessionID,
+				FrameID:       frame.FrameID,
+				BackendNodeID: raw.BackendDOMNodeID,
+				Role:          raw.Role.text(),
+				Name:          raw.Name.text(),
+				Value:         raw.Value.text(),
+				Depth:         depth,
 			}
 			if raw.FrameID != "" {
 				n.FrameID = raw.FrameID
@@ -171,14 +169,14 @@ func (s *DriverSnapshotSource) passwordField(ctx context.Context, ref NodeRef) b
 		ref.CDPSessionID,
 		0,
 		"DOM.describeNode",
-		map[string]int64{"backendNodeId": ref.BackendNodeID},
+		map[string]int64{fieldBackendNodeID: ref.BackendNodeID},
 		&result,
 	); err != nil {
 		return true
 	}
 	attrs := result.Node.Attributes
 	for i := 0; i+1 < len(attrs); i += 2 {
-		if strings.EqualFold(attrs[i], "type") && strings.EqualFold(attrs[i+1], "password") {
+		if strings.EqualFold(attrs[i], fieldType) && strings.EqualFold(attrs[i+1], "password") {
 			return true
 		}
 	}

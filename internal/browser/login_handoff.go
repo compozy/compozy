@@ -70,15 +70,13 @@ func (h *LoginHandoff) RequestLogin(
 		req.TimeoutSeconds = 900
 	}
 	r := LoginReceipt{
-		Requester: a,
-		LoginRequestRecord: LoginRequestRecord{
-			LoginRequest:  req,
-			TabID:         tab,
-			Status:        "pending",
-			DeliveryMode:  "inline",
-			DeliveryState: "pending",
-			DeadlineAt:    h.now().Add(time.Duration(req.TimeoutSeconds) * time.Second),
-		},
+		Requester:     a,
+		LoginRequest:  req,
+		TabID:         tab,
+		Status:        loginPending,
+		DeliveryMode:  "inline",
+		DeliveryState: loginPending,
+		DeadlineAt:    h.now().Add(time.Duration(req.TimeoutSeconds) * time.Second),
 	}
 	if a.Kind == ActorAgent {
 		r.SessionID = a.ID
@@ -137,13 +135,13 @@ func (h *LoginHandoff) Ack(ctx context.Context, a Actor, tab, id string) error {
 	if a.OwnerKey() != r.Requester.OwnerKey() {
 		return denied()
 	}
-	if r.Status == "pending" {
+	if r.Status == loginPending {
 		return failure(ErrorCodeLoginRequestPending, "Wait for a login result before acknowledgement.")
 	}
-	if r.DeliveryState == "acknowledged" {
+	if r.DeliveryState == loginAcknowledged {
 		return nil
 	}
-	return h.Store.AdvanceReceipt(ctx, a, id, "acknowledged")
+	return h.Store.AdvanceReceipt(ctx, a, id, loginAcknowledged)
 }
 
 func (h *LoginHandoff) ResolveLogin(
@@ -206,8 +204,8 @@ func (h *LoginHandoff) Receive(ctx context.Context, a Actor, tab, id string) (Lo
 	if r.Requester.OwnerKey() != a.OwnerKey() {
 		return LoginRequestRecord{}, denied()
 	}
-	if r.Status != "pending" && r.DeliveryState == "pending" {
-		if err = h.Store.AdvanceReceipt(ctx, a, id, "delivered"); err != nil {
+	if r.Status != loginPending && r.DeliveryState == loginPending {
+		if err := h.Store.AdvanceReceipt(ctx, a, id, "delivered"); err != nil {
 			return LoginRequestRecord{}, err
 		}
 		r.DeliveryState = "delivered"
@@ -240,7 +238,7 @@ func (h *LoginHandoff) reconcile(ctx context.Context, scope Actor, boot bool, cl
 		if r.Requester.ProfileID != scope.ProfileID || r.Requester.WorkspaceID != scope.WorkspaceID {
 			return denied()
 		}
-		if r.DeliveryState == "acknowledged" {
+		if r.DeliveryState == loginAcknowledged {
 			continue
 		}
 		if r.SessionID != "" && (boot || session == r.SessionID || r.DeliveryMode == "wake") {
@@ -249,7 +247,7 @@ func (h *LoginHandoff) reconcile(ctx context.Context, scope Actor, boot bool, cl
 			}
 			h.disconnected[r.ID] = true
 		}
-		if r.Status == "pending" {
+		if r.Status == loginPending {
 			var status string
 			switch {
 			case boot:

@@ -61,20 +61,16 @@ func storedLogin(workspace string, row workspacedb.BrowserLoginRequest) LoginRec
 			ProfileID:   row.ProfileID,
 			WorkspaceID: workspace,
 		},
-		LoginRequestRecord: LoginRequestRecord{
-			ID:            row.ID,
-			TabID:         row.TabID,
-			SessionID:     row.SessionID,
-			Status:        row.Status,
-			DeliveryMode:  row.DeliveryMode,
-			DeliveryState: row.DeliveryState,
-			DeadlineAt:    time.UnixMilli(row.DeadlineAt).UTC(),
-			LoginRequest: LoginRequest{
-				Reason:             row.Reason,
-				ExpectedURLPattern: row.ExpectedURLPattern,
-				TimeoutSeconds:     int((row.DeadlineAt - row.CreatedAt) / 1000),
-			},
-		},
+		ID:                 row.ID,
+		TabID:              row.TabID,
+		SessionID:          row.SessionID,
+		Status:             row.Status,
+		DeliveryMode:       row.DeliveryMode,
+		DeliveryState:      row.DeliveryState,
+		DeadlineAt:         time.UnixMilli(row.DeadlineAt).UTC(),
+		Reason:             row.Reason,
+		ExpectedURLPattern: row.ExpectedURLPattern,
+		TimeoutSeconds:     int((row.DeadlineAt - row.CreatedAt) / 1000),
 	}
 }
 
@@ -107,7 +103,7 @@ func (s loginRepository) AdvanceReceipt(ctx context.Context, a Actor, id, state 
 		return err
 	}
 	switch state {
-	case "acknowledged":
+	case loginAcknowledged:
 		err = q.AcknowledgeBrowserLoginRequest(ctx, a.ProfileID, id)
 	case "delivered":
 		err = q.MarkBrowserLoginDelivered(ctx, a.ProfileID, id)

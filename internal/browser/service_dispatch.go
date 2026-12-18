@@ -57,7 +57,7 @@ func SplitInput(raw []byte) (workspace, tab string, body []byte, err error) {
 	if err := decodeInput(raw, &fields); err != nil || fields == nil {
 		return "", "", nil, invalidAction()
 	}
-	for name, dst := range map[string]*string{"workspace_id": &workspace, "tab_id": &tab} {
+	for name, dst := range map[string]*string{"workspace_id": &workspace, fieldTabID: &tab} {
 		if value, ok := fields[name]; ok {
 			if err := json.Unmarshal(value, dst); err != nil || *dst == "" {
 				return "", "", nil, invalidAction()
@@ -72,16 +72,16 @@ func SplitInput(raw []byte) (workspace, tab string, body []byte, err error) {
 // Execute shares the typed request boundary across native, extension and HTTP callers.
 func (m *Manager) Execute(ctx context.Context, a Actor, op, id string, raw []byte) (any, error) {
 	switch op {
-	case "open",
-		"close",
-		"navigate",
-		"save_screenshot",
-		"act",
+	case opOpen,
+		opClose,
+		opNavigate,
+		opSaveScreenshot,
+		opAct,
 		"evaluate",
-		"control",
-		"runtime",
-		"request-login",
-		"annotation-commit":
+		opControl,
+		opRuntime,
+		opRequestLogin,
+		opAnnotationCommit:
 		return m.executeRecorded(ctx, a, op, id, raw)
 	}
 	return m.execute(ctx, a, op, id, raw)
@@ -90,38 +90,16 @@ func (m *Manager) execute(ctx context.Context, a Actor, op, id string, raw []byt
 	if a.Kind == ActorApp && (!a.AppAllowed || !AllowsApp(op)) {
 		return nil, denied()
 	}
-	if OperatorOperation(op) || op == "login-resolve" {
+	if OperatorOperation(op) || op == opLoginResolve {
 		if a.Kind != ActorHuman || !a.IsOperator {
 			return nil, failure(ErrorCodeOperatorOnly, "Only an operator can perform this operation.")
 		}
 	}
 	switch op {
-	case "relay-ticket", "import-sources":
+	case opRelayTicket, opImportSources:
 		return m.executeRuntime(ctx, a, op, id, raw)
-	case "status", "install":
-		var status EngineStatus
-		var err error
-		if op == "status" {
-			status, err = m.EngineStatus(ctx)
-		} else {
-			status, err = m.EnsureEngine(ctx, a)
-		}
-		out := StatusResult{
-			Engine:        status,
-			DesktopBridge: m.desktopConnected(a.ProfileID),
-			DevServers:    []DevServerInfo{},
-		}
-		if err == nil && a.WorkspaceID != "" {
-			out.DevServers, err = m.ListDevServers(ctx, a)
-		}
-		m.mu.Lock()
-		for _, t := range m.tabs {
-			if t.ready && t.same(a) {
-				out.ActiveTabs++
-			}
-		}
-		m.mu.Unlock()
-		return out, err
+	case opStatus, "install":
+		return m.engineResult(ctx, a, op)
 	case "servers":
 		servers, err := m.ListDevServers(ctx, a)
 		return struct {
@@ -145,17 +123,24 @@ func (m *Manager) execute(ctx context.Context, a Actor, op, id string, raw []byt
 			r.TabID = id
 		}
 		return m.ExportJournal(ctx, a, r)
-	case "runtime", "profiles", "profile-create", "profile-clear", "profile-delete", "profile-import", "cookie-batch":
+	default:
+		return m.executeWorkspace(ctx, a, op, id, raw)
+	}
+}
+
+func (m *Manager) executeWorkspace(ctx context.Context, a Actor, op, id string, raw []byte) (any, error) {
+	switch op {
+	case opRuntime, opProfiles, opProfileCreate, opProfileClear, "profile-delete", "profile-import", opCookieBatch:
 		if err := m.authorize(ctx, a); err != nil {
 			return nil, err
 		}
 		return m.executeRuntime(ctx, a, op, id, raw)
-	case "request-login", "login-get", "login-resolve", "login-ack", "vault-policies", "vault-put", "vault-delete":
+	case opRequestLogin, "login-get", opLoginResolve, opLoginAck, "vault-policies", "vault-put", opVaultDelete:
 		if err := m.authorize(ctx, a); err != nil {
 			return nil, err
 		}
 		return m.executeLogin(ctx, a, op, id, raw)
-	case "annotation-start", "pick", "style-preview", "annotation-commit", "annotation-cancel":
+	case "annotation-start", "pick", "style-preview", opAnnotationCommit, "annotation-cancel":
 		if a.Kind != ActorHuman {
 			return nil, denied()
 		}
@@ -163,7 +148,14 @@ func (m *Manager) execute(ctx context.Context, a Actor, op, id string, raw []byt
 			return nil, err
 		}
 		return m.executeMedia(ctx, a, op, id, raw)
-	case "open":
+	default:
+		return m.executeTab(ctx, a, op, id, raw)
+	}
+}
+
+func (m *Manager) executeTab(ctx context.Context, a Actor, op, id string, raw []byte) (any, error) {
+	switch op {
+	case opOpen:
 		var r OpenRequest
 		if err := decodeInput(raw, &r); err != nil {
 			return nil, err
@@ -177,10 +169,10 @@ func (m *Manager) execute(ctx context.Context, a Actor, op, id string, raw []byt
 		return m.List(ctx, a, r)
 	case "get":
 		return m.Get(ctx, a, id)
-	case "close":
+	case opClose:
 		err := m.Close(ctx, a, id)
 		return CloseResult{id, err == nil}, err
-	case "navigate":
+	case opNavigate:
 		var r NavigateRequest
 		if err := decodeInput(raw, &r); err != nil {
 			return nil, err
@@ -192,9 +184,16 @@ func (m *Manager) execute(ctx context.Context, a Actor, op, id string, raw []byt
 			return nil, err
 		}
 		return m.Snapshot(ctx, a, id, r)
-	case "save_screenshot":
+	case opSaveScreenshot:
 		return m.SaveScreenshot(ctx, a, id)
-	case "act":
+	default:
+		return m.executeInteraction(ctx, a, op, id, raw)
+	}
+}
+
+func (m *Manager) executeInteraction(ctx context.Context, a Actor, op, id string, raw []byte) (any, error) {
+	switch op {
+	case opAct:
 		var r ActRequest
 		if err := decodeInput(raw, &r); err != nil {
 			return nil, err
@@ -218,7 +217,7 @@ func (m *Manager) execute(ctx context.Context, a Actor, op, id string, raw []byt
 			return nil, err
 		}
 		return m.Evaluate(ctx, a, id, r)
-	case "control":
+	case opControl:
 		var r ControlRequest
 		if err := decodeInput(raw, &r); err != nil {
 			return nil, err
@@ -239,17 +238,17 @@ func (m *Manager) execute(ctx context.Context, a Actor, op, id string, raw []byt
 
 func OperatorOperation(op string) bool {
 	switch op {
-	case "relay-ticket",
+	case opRelayTicket,
 		"desktop-relay",
-		"profile-create",
-		"profile-clear",
+		opProfileCreate,
+		opProfileClear,
 		"profile-delete",
-		"import-sources",
+		opImportSources,
 		"profile-import",
-		"cookie-batch",
+		opCookieBatch,
 		"vault-policies",
 		"vault-put",
-		"vault-delete",
+		opVaultDelete,
 		"install":
 		return true
 	}
@@ -257,24 +256,24 @@ func OperatorOperation(op string) bool {
 }
 func AllowsApp(op string) bool {
 	switch op {
-	case "status",
-		"open",
+	case opStatus,
+		opOpen,
 		"list",
 		"get",
-		"close",
-		"navigate",
+		opClose,
+		opNavigate,
 		"attach-ticket",
 		"stream",
 		"snapshot",
-		"save_screenshot",
+		opSaveScreenshot,
 		"artifact",
-		"act",
+		opAct,
 		"wait",
 		"logs",
-		"profiles",
+		opProfiles,
 		"servers",
 		"uploads",
-		"download",
+		mediaDownload,
 		"pdf",
 		"journal-list",
 		"journal-export":
@@ -353,12 +352,12 @@ func (s *Stream) Handle(ctx context.Context, raw []byte) error {
 		msg.Action = msg.Event
 	}
 	t := s.tab
-	if kind == "take_control" && s.viewer.mode == AttachOperate {
+	if kind == inputTakeControl && s.viewer.mode == AttachOperate {
 		if err := t.prepareTakeover(s.viewer.actor); err != nil {
 			return err
 		}
 	}
-	if kind == "release_control" {
+	if kind == inputReleaseControl {
 		if err := t.releaseMedia(s.viewer.actor); err != nil {
 			return err
 		}
@@ -366,20 +365,20 @@ func (s *Stream) Handle(ctx context.Context, raw []byte) error {
 	err = s.viewer.Handle(ctx, kind, time.Now(), func(ctx context.Context, epoch uint64) error {
 		call := func(method string, p any) error { return t.driver.Call(ctx, "", epoch, method, p, nil) }
 		switch kind {
-		case "mouse", "wheel":
+		case "mouse", inputWheel:
 			params := map[string]any{
-				"type":       msg.Action,
-				"x":          msg.X,
-				"y":          msg.Y,
-				"buttons":    msg.Buttons,
-				"clickCount": msg.ClickCount,
-				"modifiers":  msg.Modifiers,
+				fieldType:      msg.Action,
+				"x":            msg.X,
+				"y":            msg.Y,
+				"buttons":      msg.Buttons,
+				"clickCount":   msg.ClickCount,
+				fieldModifiers: msg.Modifiers,
 			}
 			if msg.Button != "" {
 				params["button"] = msg.Button
 			}
-			if kind == "wheel" {
-				params["type"] = "mouseWheel"
+			if kind == inputWheel {
+				params[fieldType] = "mouseWheel"
 				params["deltaX"] = msg.DeltaX
 				params["deltaY"] = msg.DeltaY
 			}
@@ -388,39 +387,43 @@ func (s *Stream) Handle(ctx context.Context, raw []byte) error {
 			return call(
 				"Input.dispatchKeyEvent",
 				map[string]any{
-					"type":      msg.Action,
-					"key":       msg.Key,
-					"code":      msg.Code,
-					"modifiers": msg.Modifiers,
-					"text":      msg.Text,
+					fieldType:      msg.Action,
+					fieldKey:       msg.Key,
+					"code":         msg.Code,
+					fieldModifiers: msg.Modifiers,
+					fieldText:      msg.Text,
 				},
 			)
 		case "text":
-			return call("Input.insertText", map[string]string{"text": msg.Text})
-		case "resize":
-			return t.resize(ctx, epoch, Viewport{Mode: "freeform", Width: msg.Width, Height: msg.Height})
-		case "navigate":
+			return call("Input.insertText", map[string]string{fieldText: msg.Text})
+		case actionResize:
+			return t.resize(ctx, epoch, Viewport{Mode: viewportFreeform, Width: msg.Width, Height: msg.Height})
+		case opNavigate:
 			_, err := t.navigate(ctx, epoch, NavigateRequest{URL: msg.URL}, s.guard)
 			return err
-		case "dialog":
+		case actionDialog:
 			return t.answerDialog(
 				ctx,
 				s.viewer.actor,
 				epoch,
 				DialogAnswer{
-					DialogResponse: DialogResponse{Accept: msg.Accept, PromptText: msg.PromptText},
-					Username:       msg.Username,
-					Password:       msg.Password,
+					Accept: msg.Accept, PromptText: msg.PromptText,
+					Username: msg.Username,
+					Password: msg.Password,
 				},
 			)
 		default:
 			return invalidAction()
 		}
 	})
-	if err == nil && kind == "take_control" {
-		t.observe("control", "", 0)
+	return t.finishInput(kind, err)
+}
+
+func (t *liveTab) finishInput(kind string, err error) error {
+	if err == nil && kind == inputTakeControl {
+		t.observe(opControl, "", 0)
 	}
-	if kind == "take_control" || kind == "release_control" {
+	if kind == inputTakeControl || kind == inputReleaseControl {
 		return errors.Join(err, t.hub.BroadcastControl())
 	}
 	return err
@@ -436,4 +439,31 @@ func (t *liveTab) prepareTakeover(a Actor) error {
 		return s.cancel(s.actor, s.id)
 	}
 	return nil
+}
+
+func (m *Manager) engineResult(ctx context.Context, a Actor, op string) (StatusResult, error) {
+	var status EngineStatus
+	var err error
+	if op == opStatus {
+		status, err = m.EngineStatus(ctx)
+	} else {
+		status, err = m.EnsureEngine(ctx, a)
+	}
+	out := StatusResult{
+		Engine:        status,
+		DesktopBridge: m.desktopConnected(a.ProfileID),
+		DevServers:    []DevServerInfo{},
+	}
+	if err == nil && a.WorkspaceID != "" {
+		out.DevServers, err = m.ListDevServers(ctx, a)
+	}
+	m.mu.Lock()
+	for _, t := range m.tabs {
+		if t.ready && t.same(a) {
+			out.ActiveTabs++
+		}
+	}
+	m.mu.Unlock()
+	return out, err
+
 }

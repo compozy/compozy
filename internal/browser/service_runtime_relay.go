@@ -91,9 +91,9 @@ func (m *Manager) ServeDesktopRelay(ctx context.Context, a Actor, ticket string,
 	if !ok || t.profile != a.ProfileID || !time.Now().Before(t.expires) {
 		return denied()
 	}
-	replace, _ := ctx.Value(relayReplacement{}).(bool)
+	replace, ok := ctx.Value(relayReplacement{}).(bool)
 	return cfg.Desktop.Serve(ctx, DesktopConnection{
-		ProfileID: t.profile, ClientID: t.client, ProductWCID: t.product, Replace: replace,
+		ProfileID: t.profile, ClientID: t.client, ProductWCID: t.product, Replace: ok && replace,
 		Policy: cfg.Policy, Hooks: m.cfg.Hooks, Pending: cfg.Purges.Pending, Acknowledge: s.profiles.AcknowledgePurge,
 	}, conn)
 }
@@ -145,7 +145,7 @@ func (m *Manager) desktopTab(t *liveTab, p ProfileRecord) DesktopTab {
 				if err := c.transfer(ctx, a); err != nil {
 					return err
 				}
-				t.observe("control", "", 0)
+				t.observe(opControl, "", 0)
 			case "detached", "disconnected":
 				return m.desktopDetached(ctx, t, kind == "disconnected")
 			default:
@@ -203,7 +203,7 @@ func (m *Manager) desktopDetached(ctx context.Context, t *liveTab, disconnected 
 			slog.WarnContext(
 				ctx,
 				"The browser changed to the headless runtime.",
-				"tab_id",
+				fieldTabID,
 				old.id,
 				"storage_warning",
 				"The browser cannot transfer localStorage or IndexedDB.",

@@ -271,7 +271,7 @@ func (m *Manager) SetControl(ctx context.Context, a Actor, id string, action Con
 		}
 		err = t.control.Take(ctx, a)
 		if err == nil {
-			t.observe("control", "", 0)
+			t.observe(opControl, "", 0)
 		}
 	case ControlRelease:
 		if err := t.releaseMedia(a); err != nil {

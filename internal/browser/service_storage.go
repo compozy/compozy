@@ -18,7 +18,7 @@ func (m *Manager) storage(ctx context.Context, a Actor) (*workspacedb.DB, string
 		return nil, "", denied()
 	}
 	ws := a.WorkspaceID
-	if ws == "@user" {
+	if ws == userWorkspace {
 		ws = "user-" + a.ProfileID
 	}
 	db, err := m.cfg.Database(ctx, ws)
@@ -178,7 +178,7 @@ func (m *Manager) SaveScreenshot(ctx context.Context, a Actor, id string) (SaveS
 		)
 	}
 	var out SaveScreenshotResult
-	err = t.control.Mutate(ctx, a, func(ctx context.Context, epoch uint64) error {
+	err = t.control.Mutate(ctx, a, func(ctx context.Context, _ uint64) error {
 		data, err := t.capture(ctx, 0)
 		if err != nil {
 			return err
@@ -257,7 +257,7 @@ func (m *Manager) closeDormantRun(ctx context.Context, runID string) error {
 		if tab.loopRunID != runID {
 			continue
 		}
-		a := Actor{Kind: ActorSystem, ID: "daemon", WorkspaceID: tab.workspace, ProfileID: tab.profile}
+		a := Actor{Kind: ActorSystem, ID: daemonID, WorkspaceID: tab.workspace, ProfileID: tab.profile}
 		if err := m.markClosed(ctx, a, id); err != nil {
 			result = errors.Join(result, err)
 			continue

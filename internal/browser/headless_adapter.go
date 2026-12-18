@@ -71,12 +71,19 @@ func (p *headlessPage) FillFocusedIfMatched(
 func (p *headlessPage) NotifyPointer(ctx context.Context, e PointerEvent) error {
 	return p.broadcast(
 		ctx,
-		map[string]any{"type": "pointer", "x": e.X, "y": e.Y, "action": e.Action, "owner": e.Owner, "epoch": e.Epoch},
+		map[string]any{
+			fieldType: "pointer",
+			"x":       e.X,
+			"y":       e.Y,
+			"action":  e.Action,
+			"owner":   e.Owner,
+			"epoch":   e.Epoch,
+		},
 	)
 }
 
 func (p *headlessPage) SetAgentTurnActive(ctx context.Context, active bool) error {
-	return p.broadcast(ctx, map[string]any{"type": "pointer", "active": active})
+	return p.broadcast(ctx, map[string]any{fieldType: "pointer", "active": active})
 }
 
 func (p *headlessPage) broadcast(ctx context.Context, value any) error {

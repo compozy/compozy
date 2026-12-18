@@ -170,7 +170,10 @@ func TestBrowserService(t *testing.T) {
 		}
 		page := &servicePage{}
 		tab := &liveTab{owner: actor, id: "brw_test", driver: page, control: NewSessionControl(page)}
-		for _, raw := range []string{`{"requestId":"1","resourceType":"Document","request":{"url":"file:///etc/hosts"}}`, `{"requestId":"2","resourceType":"Document","request":{"url":"https://example.org/"}}`} {
+		for _, raw := range []string{
+			`{"requestId":"1","resourceType":"Document","request":{"url":"file:///etc/hosts"}}`,
+			`{"requestId":"2","resourceType":"Document","request":{"url":"https://example.org/"}}`,
+		} {
 			requireOK(t, tab.handle(t.Context(), cfg, CDPEvent{Method: "Fetch.requestPaused", Params: []byte(raw)}))
 		}
 		if calls != 1 || len(page.methods) != 2 || page.methods[0] != "Fetch.failRequest" ||

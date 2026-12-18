@@ -30,11 +30,18 @@ func (s SQLite) Scan(ctx context.Context, scope Scope, f Filter, before Position
 	if err != nil {
 		return nil, err
 	}
-	query := `SELECT id,tab_id,profile_id,actor_kind,actor_id,coalesce(session_id,''),coalesce(loop_run_id,''),kind,url,
- summary,coalesce(detail_json,''),coalesce(artifact_id,''),duration_ms,created_at FROM browser_journal_entries WHERE `
+	var query strings.Builder
+	query.WriteString(
+		`SELECT id,tab_id,profile_id,actor_kind,actor_id,coalesce(session_id,''),coalesce(loop_run_id,''),kind,url,
+ summary,coalesce(detail_json,''),coalesce(artifact_id,''),duration_ms,created_at FROM browser_journal_entries WHERE `,
+	)
 	where := []string{"profile_id = ?"}
 	args := []any{scope.ProfileID}
-	for _, field := range []struct{ predicate, value string }{{"tab_id = ?", f.TabID}, {"session_id = ?", f.SessionID}, {"kind = ?", f.Kind}} {
+	for _, field := range []struct{ predicate, value string }{
+		{"tab_id = ?", f.TabID},
+		{"session_id = ?", f.SessionID},
+		{"kind = ?", f.Kind},
+	} {
 		if field.value != "" {
 			where = append(where, field.predicate)
 			args = append(args, field.value)
@@ -52,8 +59,9 @@ func (s SQLite) Scan(ctx context.Context, scope Scope, f Filter, before Position
 		where = append(where, "(created_at,id) < (?,?)")
 		args = append(args, before.CreatedAt, before.ID)
 	}
-	query += strings.Join(where, " AND ") + " ORDER BY created_at DESC,id DESC LIMIT ?"
-	rows, err := db.QueryContext(ctx, query, append(args, limit)...)
+	query.WriteString(strings.Join(where, " AND "))
+	query.WriteString(" ORDER BY created_at DESC,id DESC LIMIT ?")
+	rows, err := db.QueryContext(ctx, query.String(), append(args, limit)...)
 	if err != nil {
 		return nil, err
 	}
@@ -62,7 +70,7 @@ func (s SQLite) Scan(ctx context.Context, scope Scope, f Filter, before Position
 	for rows.Next() {
 		var e Entry
 		var detail string
-		if err = rows.Scan(
+		if err := rows.Scan(
 			&e.ID,
 			&e.TabID,
 			&e.ProfileID,
@@ -123,15 +131,16 @@ func (p pruneTx) DeleteUnreferencedBefore(ctx context.Context, ms int64) error {
 }
 
 func (p pruneTx) remove(ctx context.Context, ms int64, artifacts bool) error {
-	table := "browser_journal_entries"
+	query := `SELECT id FROM browser_journal_entries
+WHERE profile_id=? AND created_at<? AND id>? ORDER BY id LIMIT 200`
 	remove := p.workspace.DeleteEntry
-	predicate := ""
 	if artifacts {
-		table = "browser_artifacts"
+		query = `SELECT id FROM browser_artifacts
+WHERE profile_id=? AND created_at<? AND id>?
+AND NOT EXISTS (SELECT 1 FROM browser_journal_entries j WHERE j.artifact_id=browser_artifacts.id)
+ORDER BY id LIMIT 200`
 		remove = p.workspace.DeleteArtifact
-		predicate = " AND NOT EXISTS (SELECT 1 FROM browser_journal_entries j WHERE j.artifact_id=browser_artifacts.id)"
 	}
-	query := "SELECT id FROM " + table + " WHERE profile_id=? AND created_at<?" + predicate + " AND id>? ORDER BY id LIMIT 200"
 	after := ""
 	for {
 		rows, err := p.tx.QueryContext(ctx, query, p.scope.ProfileID, ms, after)
@@ -146,11 +155,11 @@ func (p pruneTx) remove(ctx context.Context, ms int64, artifacts bool) error {
 			}
 			ids = append(ids, id)
 		}
-		if err = errors.Join(rows.Err(), rows.Close()); err != nil {
+		if err := errors.Join(rows.Err(), rows.Close()); err != nil {
 			return err
 		}
 		for _, id := range ids {
-			if err = remove(ctx, p.tx, p.scope, id); err != nil {
+			if err := remove(ctx, p.tx, p.scope, id); err != nil {
 				return err
 			}
 			after = id

@@ -25,7 +25,7 @@ func (p *runtimeTestPage) Runtime() RuntimeKind                            { ret
 func (p *runtimeTestPage) ExportCookies(context.Context) ([]Cookie, error) { return p.cookies, nil }
 func (p *runtimeTestPage) ImportCookies(_ context.Context, c []Cookie) (CookieImportReport, error) {
 	if p.reject {
-		return CookieImportReport{}, errors.New("Cannot import cookies.")
+		return CookieImportReport{}, errors.New("cannot import cookies")
 	}
 	p.cookies = c
 	return CookieImportReport{ImportedCount: len(c)}, nil
@@ -280,7 +280,8 @@ func TestRuntimeImportSelection(t *testing.T) {
 		consent, err := m.executeRuntime(ctx, a, "profile-import", "default", raw)
 		requireOK(t, err)
 		batch := []byte(
-			`{"source":"sample","source_profile":"one","import_consent_id":"` + consent.(map[string]string)["import_consent_id"] + `"}`,
+			`{"source":"sample","source_profile":"one","import_consent_id":"` +
+				consent.(map[string]string)["import_consent_id"] + `"}`,
 		)
 		_, err = m.executeRuntime(ctx, a, "cookie-batch", "default", batch)
 		requireOK(t, err)

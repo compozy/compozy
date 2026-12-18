@@ -24,7 +24,9 @@ func (r *RedactedValues) Register(secret string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	variants := []string{secret, url.QueryEscape(secret), url.PathEscape(secret)}
-	for _, enc := range []*base64.Encoding{base64.StdEncoding, base64.RawStdEncoding, base64.URLEncoding, base64.RawURLEncoding} {
+	for _, enc := range []*base64.Encoding{
+		base64.StdEncoding, base64.RawStdEncoding, base64.URLEncoding, base64.RawURLEncoding,
+	} {
 		variants = append(variants, enc.EncodeToString([]byte(secret)))
 	}
 	for _, v := range variants {
@@ -46,7 +48,8 @@ var (
 		`(?i)\b(?:bearer|basic)\s+[^\s,;"]+|(?:authorization|(?:set-)?cookie)\s*:\s*[^\r\n]+`,
 	)
 	sensitive = regexp.MustCompile(
-		`(?i)(\b(?:[\w-]*(?:token|password|secret|api[-_]?key|session[-_]?id|signature)|passwd|key|code|auth|cookie|authorization)["']?\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^&\s,;#]+)`,
+		`(?i)(\b(?:[\w-]*(?:token|password|secret|api[-_]?key|session[-_]?id|signature)|` +
+			`passwd|key|code|auth|cookie|authorization)["']?\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^&\s,;#]+)`,
 	)
 	userInfo = regexp.MustCompile(`(?i)(https?://)[^/\s@]+@`)
 )

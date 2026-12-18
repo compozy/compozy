@@ -62,11 +62,11 @@ func (t *liveTab) closeMedia() error {
 }
 
 func normalizeViewport(v Viewport) (Viewport, error) {
-	if v == (Viewport{}) || v.Mode == "fill" && v.Width == 0 && v.Height == 0 {
+	if v == (Viewport{}) || v.Mode == viewportFill && v.Width == 0 && v.Height == 0 {
 		v.Width, v.Height = 1280, 800
 	}
 	if v.Mode == "" {
-		v.Mode = "freeform"
+		v.Mode = viewportFreeform
 	}
 	return ValidateViewport(v)
 }
@@ -74,9 +74,9 @@ func normalizeViewport(v Viewport) (Viewport, error) {
 func (c MediaConfig) initialViewport(v Viewport) (Viewport, error) {
 	if v == (Viewport{}) && c.DefaultViewport != "" {
 		if id, ok := strings.CutPrefix(c.DefaultViewport, "preset:"); ok {
-			v = Viewport{Mode: "preset", PresetID: id}
-		} else if c.DefaultViewport == "fill" {
-			v.Mode = "fill"
+			v = Viewport{Mode: viewportPreset, PresetID: id}
+		} else if c.DefaultViewport == viewportFill {
+			v.Mode = viewportFill
 		} else {
 			width, height, _ := strings.Cut(c.DefaultViewport, "x")
 			w, err := strconv.Atoi(width)
@@ -87,7 +87,7 @@ func (c MediaConfig) initialViewport(v Viewport) (Viewport, error) {
 			if err != nil {
 				return Viewport{}, invalidAction()
 			}
-			v = Viewport{Mode: "freeform", Width: w, Height: h}
+			v = Viewport{Mode: viewportFreeform, Width: w, Height: h}
 		}
 	}
 	return normalizeViewport(v)
@@ -100,9 +100,9 @@ func (t *liveTab) resizeMedia(ctx context.Context, epoch uint64, v Viewport) err
 	}
 	_, err = t.media.viewport.Resize(ctx, v, func(ctx context.Context, v Viewport, rev uint64) error {
 		args := map[string]any{
-			"width":             v.Width,
-			"height":            v.Height,
-			"mobile":            v.Mode == "preset",
+			fieldWidth:          v.Width,
+			fieldHeight:         v.Height,
+			"mobile":            v.Mode == viewportPreset,
 			"deviceScaleFactor": 1,
 		}
 		if err := t.driver.Call(ctx, "", epoch, "Emulation.setDeviceMetricsOverride", args, nil); err != nil {
@@ -112,7 +112,13 @@ func (t *liveTab) resizeMedia(ctx context.Context, epoch uint64, v Viewport) err
 		t.info.Viewport = v
 		t.mu.Unlock()
 		t.broadcastMedia(
-			map[string]any{"type": "viewport", "viewport": v, "revision": rev, "width": v.Width, "height": v.Height},
+			map[string]any{
+				fieldType:   "viewport",
+				"viewport":  v,
+				"revision":  rev,
+				fieldWidth:  v.Width,
+				fieldHeight: v.Height,
+			},
 		)
 		return nil
 	})
@@ -122,12 +128,12 @@ func (t *liveTab) resizeMedia(ctx context.Context, epoch uint64, v Viewport) err
 func (t *liveTab) broadcastMedia(msg any) {
 	data, err := json.Marshal(msg)
 	if err != nil {
-		slog.Warn("Cannot encode the browser event", "tab_id", t.id)
+		slog.Warn("Cannot encode the browser event", fieldTabID, t.id)
 		return
 	}
 	for _, viewer := range t.hub.Viewers() {
 		if err := viewer.window.Control(data); err != nil {
-			slog.Debug("Cannot send the browser event", "tab_id", t.id)
+			slog.Debug("Cannot send the browser event", fieldTabID, t.id)
 		}
 	}
 }
@@ -151,7 +157,7 @@ func (t *liveTab) openChooser(ctx context.Context, sid string, p pageEvent) {
 		sid,
 		0,
 		"DOM.describeNode",
-		map[string]int64{"backendNodeId": p.BackendNodeID},
+		map[string]int64{fieldBackendNodeID: p.BackendNodeID},
 		&desc,
 	); err == nil {
 		attrs := desc.Node.Attributes
@@ -180,34 +186,14 @@ func (t *liveTab) openChooser(ctx context.Context, sid string, p pageEvent) {
 
 func (t *liveTab) mediaEvent(ctx context.Context, e CDPEvent) (bool, error) {
 	switch e.Method {
-	case "Fetch.requestPaused":
+	case cdpFetchRequestPaused:
 		return t.mediaResponse(ctx, e)
-	case "Page.frameNavigated",
-		"Page.navigatedWithinDocument",
+	case cdpPageFrameNavigated,
+		cdpPageNavigatedWithinDocument,
 		"Page.frameDetached",
-		"Target.detachedFromTarget",
+		cdpTargetDetachedFromTarget,
 		"DOM.documentUpdated":
-		if err := t.invalidateAnnotation(); err != nil {
-			slog.Warn("Cannot restore browser styles after navigation", "tab_id", t.id)
-		}
-		var p pageEvent
-		if err := json.Unmarshal(e.Params, &p); err != nil {
-			return true, err
-		}
-		t.mu.Lock()
-		main := e.SessionID == "" && e.Method == "Page.frameNavigated" && p.Frame.ParentID == ""
-		if main || e.Method == "Page.navigatedWithinDocument" && e.SessionID == "" {
-			t.media.pdf.Invalidate()
-		}
-		if c := t.media.chooser; c != nil &&
-			(main || c.node.FrameID == p.FrameID || c.node.FrameID == p.Frame.ID || c.node.CDPSessionID != "" && c.node.CDPSessionID == p.SessionID) {
-			t.clearChooserLocked()
-		}
-		if main {
-			t.media.authRequest = ""
-		}
-		t.mu.Unlock()
-		return false, nil
+		return t.invalidateMedia(e)
 	case "Page.fileChooserOpened", "Page.javascriptDialogOpening", "Page.javascriptDialogClosed", "Fetch.authRequired":
 	default:
 		return false, nil
@@ -243,7 +229,7 @@ func (t *liveTab) mediaEvent(ctx context.Context, e CDPEvent) (bool, error) {
 			e.SessionID,
 			0,
 			"Fetch.continueWithAuth",
-			map[string]any{"requestId": auth, "authChallengeResponse": map[string]string{"response": "CancelAuth"}},
+			map[string]any{fieldRequestID: auth, "authChallengeResponse": map[string]string{"response": "CancelAuth"}},
 			nil,
 		)
 	}
@@ -251,7 +237,7 @@ func (t *liveTab) mediaEvent(ctx context.Context, e CDPEvent) (bool, error) {
 	t.media.dialogSession = e.SessionID
 	t.media.authRequest = auth
 	t.mu.Unlock()
-	t.broadcastMedia(map[string]any{"type": "dialog", "dialog": dialog})
+	t.broadcastMedia(map[string]any{fieldType: actionDialog, actionDialog: dialog})
 	return true, nil
 }
 
@@ -289,7 +275,7 @@ func (t *liveTab) answerDialog(ctx context.Context, a Actor, epoch uint64, answe
 		sid,
 		epoch,
 		"Fetch.continueWithAuth",
-		map[string]any{"requestId": auth, "authChallengeResponse": response},
+		map[string]any{fieldRequestID: auth, "authChallengeResponse": response},
 		nil,
 	); err != nil {
 		return err
@@ -301,4 +287,30 @@ func (t *liveTab) answerDialog(ctx context.Context, a Actor, epoch uint64, answe
 	}
 	t.mu.Unlock()
 	return nil
+}
+
+func (t *liveTab) invalidateMedia(e CDPEvent) (bool, error) {
+	if err := t.invalidateAnnotation(); err != nil {
+		slog.Warn("Cannot restore browser styles after navigation", fieldTabID, t.id)
+	}
+	var p pageEvent
+	if err := json.Unmarshal(e.Params, &p); err != nil {
+		return true, err
+	}
+	t.mu.Lock()
+	main := e.SessionID == "" && e.Method == cdpPageFrameNavigated && p.Frame.ParentID == ""
+	if main || e.Method == cdpPageNavigatedWithinDocument && e.SessionID == "" {
+		t.media.pdf.Invalidate()
+	}
+	if c := t.media.chooser; c != nil &&
+		(main || c.node.FrameID == p.FrameID || c.node.FrameID == p.Frame.ID ||
+			c.node.CDPSessionID != "" && c.node.CDPSessionID == p.SessionID) {
+		t.clearChooserLocked()
+	}
+	if main {
+		t.media.authRequest = ""
+	}
+	t.mu.Unlock()
+	return false, nil
+
 }

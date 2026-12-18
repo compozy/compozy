@@ -47,7 +47,8 @@ func TestBrowserMediaChromium(t *testing.T) {
 		site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			fmt.Fprint(
 				w,
-				`<!doctype html><button id="buy" style="position:absolute;top:10px;left:10px;width:100px;height:40px;color:red">Buy</button>`,
+				`<!doctype html><button id="buy" style="position:absolute;`+
+					`top:10px;left:10px;width:100px;height:40px;color:red">Buy</button>`,
 			)
 		}))
 		defer site.Close()
@@ -81,7 +82,12 @@ func TestBrowserMediaChromium(t *testing.T) {
 				"value":                 "blue",
 			},
 		)
-		result := invoke("annotation-commit", map[string]any{"annotation_session_id": s.ID, "session_id": "session", "comment": "Contrast", "target_ids": []string{elem.TargetID}}).(MediaRecord)
+		result := invoke("annotation-commit", map[string]any{
+			"annotation_session_id": s.ID,
+			"session_id":            "session",
+			"comment":               "Contrast",
+			"target_ids":            []string{elem.TargetID},
+		}).(MediaRecord)
 		cfg, err := png.DecodeConfig(bytes.NewReader(writer.png))
 		requireOK(t, err)
 		if writer.session != "session" || !strings.HasPrefix(result.AttachmentID, "att_") || cfg.Width != 100 ||

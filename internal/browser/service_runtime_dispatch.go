@@ -17,29 +17,11 @@ type RuntimeImportRequest struct {
 
 func (m *Manager) executeRuntime(ctx context.Context, a Actor, op, id string, raw []byte) (any, error) {
 	switch op {
-	case "relay-ticket":
+	case opRelayTicket:
 		return m.relayTicket(ctx, a, raw)
-	case "runtime":
-		var req SwitchRuntimeRequest
-		if err := decodeInput(raw, &req); err != nil {
-			return nil, err
-		}
-		result, err := m.SwitchRuntime(ctx, a, id, req)
-		if err != nil {
-			return nil, err
-		}
-		tab, err := m.Get(ctx, a, id)
-		if err != nil {
-			return nil, err
-		}
-		return map[string]any{
-			"tab_id":        id,
-			"control":       tab.Control,
-			"runtime":       result.Runtime,
-			"migrated_tabs": result.MigratedTabs,
-			"warnings":      result.Warnings,
-		}, nil
-	case "profiles":
+	case opRuntime:
+		return m.switchRuntimeResult(ctx, a, id, raw)
+	case opProfiles:
 		if err := decodeInput(raw, &struct{}{}); err != nil {
 			return nil, err
 		}
@@ -48,13 +30,13 @@ func (m *Manager) executeRuntime(ctx context.Context, a Actor, op, id string, ra
 			return nil, err
 		}
 		return map[string]any{"profiles": rows}, nil
-	case "profile-create":
+	case opProfileCreate:
 		var req CreateProfileRequest
 		if err := decodeInput(raw, &req); err != nil {
 			return nil, err
 		}
 		return m.CreateProfile(ctx, a, req)
-	case "profile-delete", "profile-clear":
+	case "profile-delete", opProfileClear:
 		if err := decodeInput(raw, &struct{}{}); err != nil {
 			return nil, err
 		}
@@ -63,18 +45,18 @@ func (m *Manager) executeRuntime(ctx context.Context, a Actor, op, id string, ra
 			return nil, err
 		}
 		return map[string]any{"id": id, "deleted": remove, "cleared": true}, nil
-	case "import-sources":
+	case opImportSources:
 		if err := decodeInput(raw, &struct{}{}); err != nil {
 			return nil, err
 		}
 		sources, err := m.importSources(ctx, a)
 		return map[string]any{"sources": sources}, err
-	case "profile-import", "cookie-batch":
+	case "profile-import", opCookieBatch:
 		var r RuntimeImportRequest
 		if err := decodeInput(raw, &r); err != nil {
 			return nil, err
 		}
-		if op == "cookie-batch" && (r.Confirm || r.ImportConsentID == "") {
+		if op == opCookieBatch && (r.Confirm || r.ImportConsentID == "") {
 			return nil, invalidAction()
 		}
 		return m.importSelection(ctx, a, id, r)
@@ -87,8 +69,8 @@ func importError(err error) error {
 	if err == nil {
 		return nil
 	}
-	var code importer.ErrorCode
-	if !errors.As(err, &code) {
+	code, ok := errors.AsType[importer.ErrorCode](err)
+	if !ok {
 		return err
 	}
 	switch code {
@@ -154,14 +136,14 @@ func (m *Manager) importSelection(ctx context.Context, a Actor, id string, r Run
 	if r.Confirm == (r.ImportConsentID != "") || id == "" {
 		return nil, invalidAction()
 	}
-	if id == "incognito" {
+	if id == profileIncognito {
 		return nil, importError(importer.ErrIncognito)
 	}
 	cfg := m.cfg.Runtime
 	s := cfg.state
 	s.gate.RLock()
 	defer s.gate.RUnlock()
-	if err = m.runtimeAccess(ctx, a); err != nil {
+	if err := m.runtimeAccess(ctx, a); err != nil {
 		return nil, err
 	}
 	if cfg.Purges == nil {
@@ -225,4 +207,27 @@ func (m *Manager) ImportProfileCookies(
 		SkippedCount:  result.SkippedCount,
 		SkippedHosts:  result.SkippedHosts,
 	}, nil
+}
+
+func (m *Manager) switchRuntimeResult(ctx context.Context, a Actor, id string, raw []byte) (any, error) {
+	var req SwitchRuntimeRequest
+	if err := decodeInput(raw, &req); err != nil {
+		return nil, err
+	}
+	result, err := m.SwitchRuntime(ctx, a, id, req)
+	if err != nil {
+		return nil, err
+	}
+	tab, err := m.Get(ctx, a, id)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{
+		fieldTabID:      id,
+		"control":       tab.Control,
+		"runtime":       result.Runtime,
+		"migrated_tabs": result.MigratedTabs,
+		"warnings":      result.Warnings,
+	}, nil
+
 }

@@ -181,7 +181,7 @@ func (d *Driver) call(ctx context.Context, e Envelope, params, result any) error
 	d.requests[e.RequestID] = p
 	r.mu.Unlock()
 	defer func() { r.mu.Lock(); delete(d.requests, e.RequestID); r.mu.Unlock() }()
-	if err = d.send(ctx, e); err != nil {
+	if err := d.send(ctx, e); err != nil {
 		return err
 	}
 	select {

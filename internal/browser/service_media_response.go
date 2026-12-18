@@ -33,32 +33,17 @@ func (t *liveTab) mediaResponse(ctx context.Context, e CDPEvent) (bool, error) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
-	headers := http.Header{}
-	for _, h := range r.ResponseHeaders {
-		headers.Add(h.Name, h.Value)
-	}
-	disposition, params, _ := mime.ParseMediaType(headers.Get("Content-Disposition"))
-	mediaType, _, _ := mime.ParseMediaType(headers.Get("Content-Type"))
-	attachment := disposition == "attachment" || mediaType == "application/octet-stream" && r.ResourceType == "Document"
-	pdf := !attachment && mediaType == "application/pdf" && r.ResourceType == "Document" && e.SessionID == ""
-	if pdf {
-		var tree struct {
-			FrameTree struct{ Frame struct{ ID string } }
-		}
-		err := t.driver.Call(ctx, "", 0, "Page.getFrameTree", nil, &tree)
-		pdf = err == nil && tree.FrameTree.Frame.ID != "" && tree.FrameTree.Frame.ID == r.FrameID
-	}
+	pdf, attachment, name := t.mediaHeaders(ctx, e, r)
 	if (!pdf && !attachment) || r.ResponseStatusCode < 200 || r.ResponseStatusCode >= 300 {
 		return true, t.driver.Call(
 			ctx,
 			e.SessionID,
 			0,
 			"Fetch.continueRequest",
-			map[string]string{"requestId": r.RequestID},
+			map[string]string{fieldRequestID: r.RequestID},
 			nil,
 		)
 	}
-	name := params["filename"]
 	if name == "" {
 		if parsed, err := url.Parse(r.Request.URL); err == nil {
 			name = path.Base(parsed.Path)
@@ -66,19 +51,19 @@ func (t *liveTab) mediaResponse(ctx context.Context, e CDPEvent) (bool, error) {
 	}
 	name = capChars(t.values.Scrub(path.Base(strings.ReplaceAll(name, "\\", "/"))), 255)
 	if name == "" || name == "." || name == ".." || name == "/" || strings.ContainsAny(name, "\r\n\x00") {
-		name = "download"
+		name = mediaDownload
 	}
 	event, err := t.consumeResponse(ctx, e.SessionID, r.RequestID, name, pdf)
 	clean, stop := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
 	defer stop()
 	if err != nil {
-		t.broadcastMedia(map[string]string{"type": "error", "code": "browser_media_failed"})
+		t.broadcastMedia(map[string]string{fieldType: eventError, "code": "browser_media_failed"})
 		return true, t.driver.Call(
 			clean,
 			e.SessionID,
 			0,
 			"Fetch.failRequest",
-			map[string]string{"requestId": r.RequestID, "errorReason": "Aborted"},
+			map[string]string{fieldRequestID: r.RequestID, "errorReason": "Aborted"},
 			nil,
 		)
 	}
@@ -94,7 +79,7 @@ func (t *liveTab) mediaResponse(ctx context.Context, e CDPEvent) (bool, error) {
 		e.SessionID,
 		0,
 		"Fetch.fulfillRequest",
-		map[string]any{"requestId": r.RequestID, "responseCode": 204},
+		map[string]any{fieldRequestID: r.RequestID, "responseCode": 204},
 		nil,
 	)
 }
@@ -115,12 +100,12 @@ func (t *liveTab) consumeResponse(
 		return event, denied()
 	}
 	var remote struct{ Stream string }
-	if err = t.driver.Call(
+	if err := t.driver.Call(
 		ctx,
 		sid,
 		0,
 		"Fetch.takeResponseBodyAsStream",
-		map[string]string{"requestId": request},
+		map[string]string{fieldRequestID: request},
 		&remote,
 	); err != nil {
 		return event, err
@@ -137,10 +122,10 @@ func (t *liveTab) consumeResponse(
 		)
 	}()
 	source := &mediaReader{ctx: ctx, driver: t.driver, sid: sid, handle: remote.Stream}
-	event = mediaNotice{Type: "download", Name: name}
+	event = mediaNotice{Type: mediaDownload, Name: name}
 	switch {
 	case pdf:
-		event.DocumentID, err = t.media.pdf.Store(t.id, "application/pdf", true, source)
+		event.DocumentID, err = t.media.pdf.Store(t.id, mimePDF, true, source)
 	case t.profile.Ephemeral:
 		buf := new(VolatileDownload)
 		if _, err = io.Copy(buf, source); err != nil {
@@ -156,7 +141,15 @@ func (t *liveTab) consumeResponse(
 		}
 	default:
 		var out SaveScreenshotResult
-		out, err = t.media.manager.storeMedia(ctx, t.owner, t.id, "download", name, "application/octet-stream", source)
+		out, err = t.media.manager.storeMedia(
+			ctx,
+			t.owner,
+			t.id,
+			mediaDownload,
+			name,
+			"application/octet-stream",
+			source,
+		)
 		event.DownloadID = out.ArtifactID
 	}
 	return event, err
@@ -251,7 +244,7 @@ func (m *Manager) Download(ctx context.Context, a Actor, tab, id string) (Artifa
 	if err != nil {
 		return ArtifactHandle{}, err
 	}
-	if row.Kind != "download" || row.TabID != tab {
+	if row.Kind != mediaDownload || row.TabID != tab {
 		return ArtifactHandle{}, missingTab()
 	}
 	return m.GetArtifact(ctx, a, id)
@@ -265,7 +258,7 @@ func (t *liveTab) replayMedia(viewer *Viewer) error {
 	t.media.pdf.mu.Lock()
 	doc := t.media.pdf.id
 	t.media.pdf.mu.Unlock()
-	for _, event := range []mediaNotice{download, {Type: "download", DocumentID: doc, Name: "document.pdf"}} {
+	for _, event := range []mediaNotice{download, {Type: mediaDownload, DocumentID: doc, Name: "document.pdf"}} {
 		if event.DownloadID == "" && event.DocumentID == "" {
 			continue
 		}
@@ -299,4 +292,33 @@ func (r *volatileReader) Read(p []byte) (int, error) {
 	n := copy(p, v.data[r.offset:])
 	r.offset += n
 	return n, nil
+}
+
+func parseMediaHeader(value string) (string, map[string]string) {
+	kind, params, err := mime.ParseMediaType(value)
+	if err != nil {
+		// A malformed parameter can leave a valid media type or disposition.
+		return kind, nil
+	}
+	return kind, params
+}
+
+func (t *liveTab) mediaHeaders(ctx context.Context, e CDPEvent, r mediaResponse) (bool, bool, string) {
+	headers := http.Header{}
+	for _, h := range r.ResponseHeaders {
+		headers.Add(h.Name, h.Value)
+	}
+	disposition, params := parseMediaHeader(headers.Get("Content-Disposition"))
+	mediaType, _ := parseMediaHeader(headers.Get("Content-Type"))
+	attachment := disposition == "attachment" ||
+		mediaType == "application/octet-stream" && r.ResourceType == resourceDocument
+	pdf := !attachment && mediaType == mimePDF && r.ResourceType == resourceDocument && e.SessionID == ""
+	if pdf {
+		var tree struct {
+			FrameTree struct{ Frame struct{ ID string } }
+		}
+		err := t.driver.Call(ctx, "", 0, "Page.getFrameTree", nil, &tree)
+		pdf = err == nil && tree.FrameTree.Frame.ID != "" && tree.FrameTree.Frame.ID == r.FrameID
+	}
+	return pdf, attachment, params["filename"]
 }

@@ -113,9 +113,9 @@ func (m *Manager) NotifyLogin(ctx context.Context, a Actor, r LoginRequestRecord
 	t.observe("login", "", 0)
 	msg, err := json.Marshal(
 		map[string]any{
-			"type":        "login_request",
+			fieldType:     "login_request",
 			"request_id":  r.ID,
-			"tab_id":      r.TabID,
+			fieldTabID:    r.TabID,
 			"reason":      r.Reason,
 			"deadline_at": r.DeadlineAt,
 		},
@@ -140,7 +140,7 @@ func (m *Manager) FinishLogin(ctx context.Context, r LoginReceipt) error {
 		if r.Status == "completed" && !t.profile.Ephemeral {
 			scope := Actor{
 				Kind:        ActorSystem,
-				ID:          "daemon",
+				ID:          daemonID,
 				ProfileID:   r.Requester.ProfileID,
 				WorkspaceID: r.Requester.WorkspaceID,
 			}
@@ -187,7 +187,7 @@ func (m *Manager) sweepLogin(ctx context.Context) error {
 	st.mu.Unlock()
 	var result error
 	for scope := range scopes {
-		a := Actor{Kind: ActorSystem, ID: "daemon", ProfileID: scope.profile, WorkspaceID: scope.workspace}
+		a := Actor{Kind: ActorSystem, ID: daemonID, ProfileID: scope.profile, WorkspaceID: scope.workspace}
 		err := st.handoff.Sweep(ctx, a)
 		result = errors.Join(result, err)
 		st.mu.Lock()
@@ -233,7 +233,7 @@ func (m *Manager) ResolveLogin(
 	// A concurrent resolver can win after the original agent run ends.
 	// Read its receipt with the authenticated human identity.
 	if result.ID == "" && a.Kind == ActorHuman && errors.Is(err, denied()) {
-		if current, readErr := h.Get(ctx, a, tab, id); readErr == nil && current.Status != "pending" {
+		if current, readErr := h.Get(ctx, a, tab, id); readErr == nil && current.Status != loginPending {
 			return current, nil
 		}
 	}

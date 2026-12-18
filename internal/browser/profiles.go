@@ -17,7 +17,7 @@ const MaxNamedProfiles = 24
 var profileSlug = regexp.MustCompile("^[a-z0-9]+(-[a-z0-9]+)*$")
 
 func WorkspaceStorageID(profileID, workspaceID string) string {
-	if workspaceID == "" || workspaceID == "@user" {
+	if workspaceID == "" || workspaceID == userWorkspace {
 		return "user-" + profileID
 	}
 	return workspaceID
@@ -25,16 +25,16 @@ func WorkspaceStorageID(profileID, workspaceID string) string {
 
 func ValidateProfile(current, requested string, ephemeral bool) (string, error) {
 	if ephemeral {
-		if requested != "" && requested != "incognito" {
+		if requested != "" && requested != profileIncognito {
 			return "", failure(ErrorCodeInvalidRequest, "An ephemeral tab requires an incognito profile.")
 		}
-		requested = "incognito"
+		requested = profileIncognito
 	}
 	if requested == "" {
 		requested = current
 	}
 	if requested == "" {
-		requested = "default"
+		requested = profileDefault
 	}
 	if len(requested) > 64 || !profileSlug.MatchString(requested) {
 		return "", failure(ErrorCodeInvalidRequest, "Use a browser profile slug with up to 64 characters.")
@@ -52,7 +52,7 @@ type ProfileRecord struct {
 }
 
 func (p ProfileRecord) Partition() string {
-	if p.BrowserProfile == "incognito" {
+	if p.BrowserProfile == profileIncognito {
 		return "incognito-" + p.PartitionHash
 	}
 	return "persist:browser-" + p.PartitionHash
@@ -62,7 +62,7 @@ func newProfile(a Actor, id, name string) ProfileRecord {
 	storage := WorkspaceStorageID(a.ProfileID, a.WorkspaceID)
 	digest := sha256.Sum256([]byte(a.ProfileID + "\x00" + storage + "\x00" + id))
 	return ProfileRecord{
-		ProcessKey:    ProcessKey{ProfileID: a.ProfileID, WorkspaceID: storage, BrowserProfile: id},
+		ProfileID: a.ProfileID, WorkspaceID: storage, BrowserProfile: id,
 		Name:          name,
 		PartitionHash: hex.EncodeToString(digest[:10]),
 		Generation:    1,
@@ -114,13 +114,13 @@ func (m *ProfileManager) records(ctx context.Context, a Actor) ([]ProfileRecord,
 	found := false
 	for _, p := range rows {
 		if p.ProfileID != a.ProfileID || p.WorkspaceID != WorkspaceStorageID(a.ProfileID, a.WorkspaceID) ||
-			p.BrowserProfile == "incognito" {
+			p.BrowserProfile == profileIncognito {
 			return nil, denied()
 		}
-		found = found || p.BrowserProfile == "default"
+		found = found || p.BrowserProfile == profileDefault
 	}
 	if !found {
-		p := newProfile(a, "default", "Default")
+		p := newProfile(a, profileDefault, "Default")
 		if err := m.Profiles.InsertProfile(ctx, p); err != nil {
 			return nil, err
 		}
@@ -129,7 +129,7 @@ func (m *ProfileManager) records(ctx context.Context, a Actor) ([]ProfileRecord,
 	return rows, nil
 }
 
-func (m *ProfileManager) ListProfiles(ctx context.Context, a Actor) ([]BrowserProfileSummary, error) {
+func (m *ProfileManager) ListProfiles(ctx context.Context, a Actor) ([]ProfileSummary, error) {
 	if !validActor(a) || a.ProfileID == "" {
 		return nil, denied()
 	}
@@ -139,25 +139,25 @@ func (m *ProfileManager) ListProfiles(ctx context.Context, a Actor) ([]BrowserPr
 	if err != nil {
 		return nil, err
 	}
-	out := make([]BrowserProfileSummary, 0, len(rows)+1)
+	out := make([]ProfileSummary, 0, len(rows)+1)
 	for _, row := range rows {
-		out = append(out, BrowserProfileSummary{ID: row.BrowserProfile, Name: row.Name, Kind: "persistent"})
+		out = append(out, ProfileSummary{ID: row.BrowserProfile, Name: row.Name, Kind: "persistent"})
 	}
-	return append(out, BrowserProfileSummary{ID: "incognito", Name: "Incognito", Kind: "ephemeral"}), nil
+	return append(out, ProfileSummary{ID: profileIncognito, Name: "Incognito", Kind: "ephemeral"}), nil
 }
 
 func (m *ProfileManager) CreateProfile(
 	ctx context.Context,
 	a Actor,
 	r CreateProfileRequest,
-) (BrowserProfileSummary, error) {
-	var empty BrowserProfileSummary
+) (ProfileSummary, error) {
+	var empty ProfileSummary
 	if err := profileOperator(a); err != nil {
 		return empty, err
 	}
 	id, err := ValidateProfile("", r.ID, false)
 	name := strings.TrimSpace(r.Name)
-	if err != nil || id == "default" || id == "incognito" || name == "" || utf8.RuneCountInString(name) > 48 {
+	if err != nil || id == profileDefault || id == profileIncognito || name == "" || utf8.RuneCountInString(name) > 48 {
 		return empty, failure(ErrorCodeInvalidRequest, "Use a unique profile slug and a name of 1 to 48 characters.")
 	}
 	m.mu.Lock()
@@ -175,13 +175,13 @@ func (m *ProfileManager) CreateProfile(
 		return empty, failure(ErrorCodeProfileLimitReached, "This workspace already has 24 named browser profiles.")
 	}
 	p := newProfile(a, id, name)
-	if err = m.CanAttach(ctx, p.Partition()); err != nil {
+	if err := m.CanAttach(ctx, p.Partition()); err != nil {
 		return empty, err
 	}
-	if err = m.Profiles.InsertProfile(ctx, p); err != nil {
+	if err := m.Profiles.InsertProfile(ctx, p); err != nil {
 		return empty, err
 	}
-	return BrowserProfileSummary{ID: id, Name: name, Kind: "persistent"}, nil
+	return ProfileSummary{ID: id, Name: name, Kind: "persistent"}, nil
 }
 
 func (m *ProfileManager) OpenProfile(ctx context.Context, a Actor, r OpenRequest) (ProfileRecord, error) {
@@ -192,7 +192,7 @@ func (m *ProfileManager) OpenProfile(ctx context.Context, a Actor, r OpenRequest
 	if err != nil {
 		return ProfileRecord{}, err
 	}
-	if id == "incognito" {
+	if id == profileIncognito {
 		p := newProfile(a, id, "Incognito")
 		p.PartitionHash = rand.Text()
 		return p, nil
@@ -231,7 +231,7 @@ func (m *ProfileManager) clear(ctx context.Context, a Actor, id string, remove b
 	if err := profileOperator(a); err != nil {
 		return err
 	}
-	if id == "incognito" || remove && id == "default" {
+	if id == profileIncognito || remove && id == profileDefault {
 		return failure(ErrorCodeInvalidRequest, "Select a persistent profile that permits this operation.")
 	}
 	m.mu.Lock()
@@ -244,7 +244,7 @@ func (m *ProfileManager) clear(ctx context.Context, a Actor, id string, remove b
 		if p.BrowserProfile != id {
 			continue
 		}
-		if err = m.Purges.Enqueue(ctx, purgeRow(p)); err != nil {
+		if err := m.Purges.Enqueue(ctx, purgeRow(p)); err != nil {
 			return err
 		}
 		return m.Profiles.ClearBrowserProfile(ctx, p, remove)
@@ -253,7 +253,7 @@ func (m *ProfileManager) clear(ctx context.Context, a Actor, id string, remove b
 }
 
 func (m *ProfileManager) PrepareWorkspaceRemoval(ctx context.Context, workspaceID string, rows []ProfileRecord) error {
-	if workspaceID == "" || workspaceID == "@user" {
+	if workspaceID == "" || workspaceID == userWorkspace {
 		return denied()
 	}
 	staged := make([]PartitionPurge, 0, len(rows))
@@ -261,7 +261,7 @@ func (m *ProfileManager) PrepareWorkspaceRemoval(ctx context.Context, workspaceI
 		if p.WorkspaceID != workspaceID {
 			return denied()
 		}
-		if p.BrowserProfile != "incognito" {
+		if p.BrowserProfile != profileIncognito {
 			staged = append(staged, purgeRow(p))
 		}
 	}

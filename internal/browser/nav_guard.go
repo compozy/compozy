@@ -104,10 +104,14 @@ func (g NavGuard) CheckURL(ctx context.Context, raw string, topLevel bool) error
 			return navigationBlocked()
 		}
 		return g.CheckURL(ctx, u.Opaque, topLevel)
-	case "http", "https", "ws", "wss":
+	case schemeHTTP, "https", "ws", "wss":
 	default:
 		return navigationBlocked()
 	}
+	return g.checkEndpoint(ctx, u)
+}
+
+func (g NavGuard) checkEndpoint(ctx context.Context, u *url.URL) error {
 	host, port := endpoint(u)
 	if host == "" || port == "" || strings.ContainsAny(u.Host, "\\%") {
 		return navigationBlocked()
@@ -141,7 +145,7 @@ func endpoint(u *url.URL) (string, string) {
 		switch u.Scheme {
 		case "https", "wss":
 			port = "443"
-		case "http", "ws":
+		case schemeHTTP, "ws":
 			port = "80"
 		}
 	} else {

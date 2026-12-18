@@ -17,11 +17,11 @@ func (t *liveTab) capture(ctx context.Context, width int) ([]byte, error) {
 	params := map[string]any{"format": "png", "fromSurface": true}
 	if width > 0 && info.Viewport.Width > width {
 		params["clip"] = map[string]any{
-			"x":      0,
-			"y":      0,
-			"width":  info.Viewport.Width,
-			"height": info.Viewport.Height,
-			"scale":  float64(width) / float64(info.Viewport.Width),
+			"x":         0,
+			"y":         0,
+			fieldWidth:  info.Viewport.Width,
+			fieldHeight: info.Viewport.Height,
+			"scale":     float64(width) / float64(info.Viewport.Width),
 		}
 	}
 	var image struct{ Data string }
@@ -29,7 +29,7 @@ func (t *liveTab) capture(ctx context.Context, width int) ([]byte, error) {
 		return nil, err
 	}
 	if image.Data == "" {
-		return nil, errors.New("Chromium returned no image")
+		return nil, errors.New("no image returned by Chromium")
 	}
 	return t.loginCapture(image.Data)
 }
@@ -182,7 +182,7 @@ func (t *liveTab) resolve(ctx context.Context, a Actor, ref, selector string) (N
 }
 
 func (t *liveTab) point(ctx context.Context, node NodeRef, epoch uint64) (float64, float64, error) {
-	params := map[string]int64{"backendNodeId": node.BackendNodeID}
+	params := map[string]int64{fieldBackendNodeID: node.BackendNodeID}
 	call := func(method string, p, out any) error {
 		return t.driver.Call(ctx, node.CDPSessionID, epoch, method, p, out)
 	}
@@ -203,8 +203,8 @@ func (t *liveTab) point(ctx context.Context, node NodeRef, epoch uint64) (float6
 			if err := call(
 				"Runtime.evaluate",
 				map[string]any{
-					"expression":   "new Promise(resolve=>requestAnimationFrame(()=>resolve(true)))",
-					"awaitPromise": true,
+					fieldExpression: "new Promise(resolve=>requestAnimationFrame(()=>resolve(true)))",
+					"awaitPromise":  true,
 				},
 				nil,
 			); err != nil {
@@ -261,7 +261,7 @@ func (m *Manager) Act(ctx context.Context, a Actor, id string, r ActRequest) (ou
 		}
 		info := t.snapshot()
 		out = ActResult{TabID: id, Action: r.Action, URL: info.URL, Title: info.Title, Epoch: epoch, OK: true}
-		if r.Action == "resize" {
+		if r.Action == actionResize {
 			return m.persist(ctx, t, false)
 		}
 		return nil
@@ -273,112 +273,142 @@ func (t *liveTab) act(ctx context.Context, a Actor, epoch uint64, r ActRequest) 
 	if r.SecretRef != "" {
 		return t.fillSecret(ctx, a, epoch, r)
 	}
-	if r.Action == "upload" || r.Action == "dialog" {
+	if r.Action == actionUpload || r.Action == actionDialog {
 		return t.actMedia(ctx, a, epoch, r)
 	}
-	if r.Action == "resize" {
+	if r.Action == actionResize {
 		return t.resize(ctx, epoch, *r.Viewport)
 	}
-	if r.Action == "drag" {
+	if r.Action == actionDrag {
 		r.Ref = r.SourceRef
 	}
 	n, err := t.resolve(ctx, a, r.Ref, r.Selector)
 	if err != nil {
 		return err
 	}
-	call := func(method string, p any) error { return t.driver.Call(ctx, n.CDPSessionID, epoch, method, p, nil) }
-	modifiers := 0
+	target := actionTarget{node: n, call: func(method string, p any) error {
+		return t.driver.Call(ctx, n.CDPSessionID, epoch, method, p, nil)
+	}}
 	for _, mod := range r.Modifiers {
-		modifiers |= map[string]int{"Alt": 1, "Control": 2, "Meta": 4, "Shift": 8}[mod]
+		target.modifiers |= map[string]int{"Alt": 1, "Control": 2, "Meta": 4, "Shift": 8}[mod]
 	}
-	x, y := 0.0, 0.0
+
 	if r.X != nil {
-		x, y = *r.X, *r.Y
+		target.x, target.y = *r.X, *r.Y
 	}
 	if n.BackendNodeID > 0 {
-		x, y, err = t.point(ctx, n, epoch)
+		target.x, target.y, err = t.point(ctx, n, epoch)
 		if err != nil {
 			return err
 		}
 	}
-	mouse := func(kind, button string, count int) error {
-		return call(
-			"Input.dispatchMouseEvent",
-			map[string]any{"type": kind, "x": x, "y": y, "button": button, "clickCount": count, "modifiers": modifiers},
-		)
+	return t.actOnTarget(ctx, a, epoch, r, target)
+}
+
+func pressKey(r ActRequest, modifiers int, call func(string, any) error) error {
+	for _, kind := range []string{"keyDown", cdpKeyUp} {
+		params := map[string]any{fieldType: kind, fieldKey: r.Key, fieldModifiers: modifiers}
+		if r.Key == "Enter" {
+			params["windowsVirtualKeyCode"] = 13
+			if kind == "keyDown" {
+				params[fieldText] = "\r"
+			}
+		}
+		if err := call("Input.dispatchKeyEvent", params); err != nil {
+			return err
+		}
 	}
+	return nil
+}
+
+type actionTarget struct {
+	node      NodeRef
+	x, y      float64
+	modifiers int
+	call      func(string, any) error
+}
+
+func (t *liveTab) actOnTarget(ctx context.Context, a Actor, epoch uint64, r ActRequest, target actionTarget) error {
+	n, call := target.node, target.call
 	focus := func() error {
 		if n.BackendNodeID == 0 {
 			return nil
 		}
-		return call("DOM.focus", map[string]int64{"backendNodeId": n.BackendNodeID})
+		return call("DOM.focus", map[string]int64{fieldBackendNodeID: n.BackendNodeID})
 	}
 	switch r.Action {
-	case "set_appearance":
+	case actionSetAppearance:
 		features := []map[string]string{}
 		if r.ColorScheme != "system" {
-			features = append(features, map[string]string{"name": "prefers-color-scheme", "value": r.ColorScheme})
+			features = append(features, map[string]string{"name": "prefers-color-scheme", fieldValue: r.ColorScheme})
 		}
 		return call("Emulation.setEmulatedMedia", map[string]any{"features": features})
-	case "press":
+	case actionPress:
 		if err := focus(); err != nil {
 			return err
 		}
-		for _, kind := range []string{"keyDown", "keyUp"} {
-			params := map[string]any{"type": kind, "key": r.Key, "modifiers": modifiers}
-			if r.Key == "Enter" {
-				params["windowsVirtualKeyCode"] = 13
-				if kind == "keyDown" {
-					params["text"] = "\r"
-				}
-			}
-			if err := call("Input.dispatchKeyEvent", params); err != nil {
-				return err
-			}
-		}
-		return nil
-	case "scroll":
+		return pressKey(r, target.modifiers, call)
+	case actionScroll:
 		return call(
 			"Input.dispatchMouseEvent",
 			map[string]any{
-				"type":   "mouseWheel",
-				"x":      x,
-				"y":      y,
-				"deltaX": number(r.DeltaX),
-				"deltaY": number(r.DeltaY),
+				fieldType: "mouseWheel",
+				"x":       target.x,
+				"y":       target.y,
+				"deltaX":  number(r.DeltaX),
+				"deltaY":  number(r.DeltaY),
 			},
 		)
-	case "hover":
-		return mouse("mouseMoved", "none", 0)
-	case "select":
+	case actionSelect:
 		return t.selectValues(ctx, n, epoch, r.Values)
-	case "fill", "type":
+	case actionFill, actionType:
 		if err := focus(); err != nil {
 			return err
 		}
-		if r.Action == "fill" {
+		if r.Action == actionFill {
 			if err := call(
 				"Input.dispatchKeyEvent",
-				map[string]any{"type": "rawKeyDown", "commands": []string{"selectAll"}},
+				map[string]any{fieldType: cdpRawKeyDown, "commands": []string{"selectAll"}},
 			); err != nil {
 				return err
 			}
-			if err := call("Input.dispatchKeyEvent", map[string]string{"type": "keyUp"}); err != nil {
+			if err := call("Input.dispatchKeyEvent", map[string]string{fieldType: cdpKeyUp}); err != nil {
 				return err
 			}
 		}
 		if r.X == nil {
-			return call("Input.insertText", map[string]string{"text": *r.Text})
+			return call("Input.insertText", map[string]string{fieldText: *r.Text})
 		}
 	}
+	return t.pointerAction(ctx, a, epoch, r, target)
+}
+
+func (t *liveTab) pointerAction(ctx context.Context, a Actor, epoch uint64, r ActRequest, input actionTarget) error {
+	x, y, call := input.x, input.y, input.call
+	mouse := func(kind, button string, count int) error {
+		return call(
+			"Input.dispatchMouseEvent",
+			map[string]any{
+				fieldType:      kind,
+				"x":            x,
+				"y":            y,
+				"button":       button,
+				"clickCount":   count,
+				fieldModifiers: input.modifiers,
+			},
+		)
+	}
+	if r.Action == actionHover {
+		return mouse("mouseMoved", "none", 0)
+	}
 	count := 1
-	if r.Action == "double_click" {
+	if r.Action == actionDoubleClick {
 		count = 2
 	}
 	var dx, dy float64
-	if r.Action == "drag" {
+	if r.Action == actionDrag {
 		target, err := t.resolve(ctx, a, r.TargetRef, "")
-		if err != nil || target.CDPSessionID != n.CDPSessionID {
+		if err != nil || target.CDPSessionID != input.node.CDPSessionID {
 			return staleRef()
 		}
 		dx, dy, err = t.point(ctx, target, epoch)
@@ -390,7 +420,7 @@ func (t *liveTab) act(ctx context.Context, a Actor, epoch uint64, r ActRequest) 
 		if err := mouse("mousePressed", "left", j); err != nil {
 			return err
 		}
-		if r.Action == "drag" {
+		if r.Action == actionDrag {
 			x, y = dx, dy
 			if err := mouse("mouseMoved", "left", 0); err != nil {
 				return errors.Join(err, mouse("mouseReleased", "left", 1))
@@ -400,8 +430,8 @@ func (t *liveTab) act(ctx context.Context, a Actor, epoch uint64, r ActRequest) 
 			return err
 		}
 	}
-	if r.Action == "type" {
-		return call("Input.insertText", map[string]string{"text": *r.Text})
+	if r.Action == actionType {
+		return call("Input.insertText", map[string]string{fieldText: *r.Text})
 	}
 	return nil
 }
@@ -417,19 +447,23 @@ func (t *liveTab) selectValues(ctx context.Context, n NodeRef, epoch uint64, val
 	call := func(method string, p, out any) error {
 		return t.driver.Call(ctx, n.CDPSessionID, epoch, method, p, out)
 	}
-	if err := call("DOM.resolveNode", map[string]int64{"backendNodeId": n.BackendNodeID}, &object); err != nil {
+	if err := call("DOM.resolveNode", map[string]int64{fieldBackendNodeID: n.BackendNodeID}, &object); err != nil {
 		return err
 	}
 	id := object.Object.ObjectID
 	if id == "" {
 		return staleRef()
 	}
-	defer func() { err = errors.Join(err, call("Runtime.releaseObject", map[string]string{"objectId": id}, nil)) }()
+	defer func() {
+		err = errors.Join(err, call("Runtime.releaseObject", map[string]string{fieldObjectID: id}, nil))
+	}()
 	var result struct{ ExceptionDetails json.RawMessage }
 	args := map[string]any{
-		"objectId":            id,
-		"functionDeclaration": "function(values){for(const o of this.options)o.selected=values.includes(o.value);for(const name of ['input','change'])this.dispatchEvent(new Event(name,{bubbles:true}))}",
-		"arguments":           []map[string]any{{"value": values}},
+		fieldObjectID: id,
+		fieldFunctionDeclaration: "function(values){" +
+			"for(const o of this.options)o.selected=values.includes(o.value);" +
+			"for(const name of ['input','change'])this.dispatchEvent(new Event(name,{bubbles:true}))}",
+		fieldArguments: []map[string]any{{fieldValue: values}},
 	}
 	if err := call("Runtime.callFunctionOn", args, &result); err != nil {
 		return err

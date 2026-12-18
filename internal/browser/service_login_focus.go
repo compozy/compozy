@@ -57,7 +57,7 @@ func (d *loginDocuments) record(f loginDocument) uint64 {
 }
 
 func (t *liveTab) loginEvent(e CDPEvent) {
-	if e.Method != "Page.frameNavigated" {
+	if e.Method != cdpPageFrameNavigated {
 		return
 	}
 	var event struct{ Frame loginDocument }
@@ -79,21 +79,10 @@ func (t *liveTab) loginDocument(ctx context.Context, session, frame string) (log
 }
 
 func (t *liveTab) fillSecret(ctx context.Context, a Actor, epoch uint64, r ActRequest) error {
-	v := t.vault
-	if v == nil || v.Reader == nil || v.Policy.Store == nil || a.Kind == ActorApp || !browserSecretRef(r.SecretRef) {
-		return denied()
-	}
-	p, exists, err := v.Policy.Store.BrowserPolicy(ctx, a.ProfileID, a.WorkspaceID, r.SecretRef)
-	if err != nil {
+	if err := t.checkSecret(ctx, a, r); err != nil {
 		return err
 	}
-	if !exists {
-		return failure(ErrorCodeVaultSecretNotFound, "The browser secret does not exist.")
-	}
-	if p.ProfileID != a.ProfileID || p.WorkspaceID != a.WorkspaceID || p.Ref != r.SecretRef ||
-		len(p.AllowedOrigins) == 0 {
-		return originMismatch()
-	}
+	v := t.vault
 	n, err := t.resolve(ctx, a, r.Ref, r.Selector)
 	if err != nil {
 		return err
@@ -105,7 +94,7 @@ func (t *liveTab) fillSecret(ctx context.Context, a Actor, epoch uint64, r ActRe
 	if err != nil {
 		return originMismatch()
 	}
-	if err = v.Policy.authorize(ctx, a, r.SecretRef, f.Origin); err != nil {
+	if err := v.Policy.authorize(ctx, a, r.SecretRef, f.Origin); err != nil {
 		return err
 	}
 	target := VaultTarget{
@@ -120,7 +109,7 @@ func (t *liveTab) fillSecret(ctx context.Context, a Actor, epoch uint64, r ActRe
 		n.CDPSessionID,
 		epoch,
 		"DOM.focus",
-		map[string]int64{"backendNodeId": n.BackendNodeID},
+		map[string]int64{fieldBackendNodeID: n.BackendNodeID},
 		nil,
 	); err != nil {
 		return originMismatch()
@@ -141,9 +130,9 @@ type loginReceiver struct {
 
 func (r loginReceiver) FocusAndInspect(ctx context.Context, target VaultTarget) (FocusedReceiverBinding, error) {
 	// Focus already belongs to the requested node. Never move it back after a redirect.
-	for _, event := range []string{"rawKeyDown", "keyUp"} {
-		params := map[string]any{"type": event}
-		if event == "rawKeyDown" {
+	for _, event := range []string{cdpRawKeyDown, cdpKeyUp} {
+		params := map[string]any{fieldType: event}
+		if event == cdpRawKeyDown {
 			params["commands"] = []string{"selectAll"}
 		}
 		if err := r.Call(ctx, target.SessionID, target.Epoch, "Input.dispatchKeyEvent", params, nil); err != nil {
@@ -157,7 +146,7 @@ func (r loginReceiver) inspect(ctx context.Context, target VaultTarget) (Focused
 	var b FocusedReceiverBinding
 	var err error
 	if head, ok := r.PageDriver.(*headlessPage); ok {
-		actual, inspectErr := head.Driver.FocusedReceiver(ctx, target.SessionID, target.Epoch, target.Binding.FrameID)
+		actual, inspectErr := head.FocusedReceiver(ctx, target.SessionID, target.Epoch, target.Binding.FrameID)
 		b, err = FocusedReceiverBinding(actual), inspectErr
 	} else {
 		b, err = r.inspectDesktop(ctx, target)
@@ -195,7 +184,7 @@ func (r loginReceiver) inspectDesktop(ctx context.Context, target VaultTarget) (
 		return b, originMismatch()
 	}
 	var active struct{ Result struct{ ObjectID string } }
-	eval := map[string]any{"contextId": world.ExecutionContextID, "expression": loginFocusedNode, "silent": true}
+	eval := map[string]any{"contextId": world.ExecutionContextID, fieldExpression: loginFocusedNode, "silent": true}
 	if err = r.Call(
 		ctx,
 		session,
@@ -207,14 +196,14 @@ func (r loginReceiver) inspectDesktop(ctx context.Context, target VaultTarget) (
 		active.Result.ObjectID == "" {
 		return b, originMismatch()
 	}
-	ref := map[string]string{"objectId": active.Result.ObjectID}
+	ref := map[string]string{fieldObjectID: active.Result.ObjectID}
 	defer func() {
 		clean, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Second)
 		defer cancel()
 		err = errors.Join(err, r.Call(clean, session, 0, "Runtime.releaseObject", ref, nil))
 	}()
 	var desc struct{ Node struct{ BackendNodeID int64 } }
-	if err = r.Call(ctx, session, 0, "DOM.describeNode", ref, &desc); err != nil {
+	if err := r.Call(ctx, session, 0, "DOM.describeNode", ref, &desc); err != nil {
 		return b, err
 	}
 	return FocusedReceiverBinding{
@@ -223,4 +212,23 @@ func (r loginReceiver) inspectDesktop(ctx context.Context, target VaultTarget) (
 		DocumentGen:   r.tab.loginDocs.record(r.document),
 		BackendNodeID: desc.Node.BackendNodeID,
 	}, nil
+}
+
+func (t *liveTab) checkSecret(ctx context.Context, a Actor, r ActRequest) error {
+	v := t.vault
+	if v == nil || v.Reader == nil || v.Policy.Store == nil || a.Kind == ActorApp || !browserSecretRef(r.SecretRef) {
+		return denied()
+	}
+	p, exists, err := v.Policy.Store.BrowserPolicy(ctx, a.ProfileID, a.WorkspaceID, r.SecretRef)
+	if err != nil {
+		return err
+	}
+	if !exists {
+		return failure(ErrorCodeVaultSecretNotFound, "The browser secret does not exist.")
+	}
+	if p.ProfileID != a.ProfileID || p.WorkspaceID != a.WorkspaceID || p.Ref != r.SecretRef ||
+		len(p.AllowedOrigins) == 0 {
+		return originMismatch()
+	}
+	return nil
 }

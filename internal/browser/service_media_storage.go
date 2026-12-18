@@ -42,7 +42,7 @@ func (m *Manager) storeMedia(
 	id := "bart_" + rand.Text()
 	dir := filepath.Join("artifacts", "browser", tab)
 	file := id + ".png"
-	if kind == "download" {
+	if kind == mediaDownload {
 		dir = filepath.Join(dir, "downloads")
 		file = id
 	}
@@ -83,7 +83,7 @@ func (m *Manager) storeMedia(
 	if err = q.InsertBrowserArtifact(ctx, row); err != nil {
 		return result, errors.Join(err, root.Remove(rel))
 	}
-	if kind == "download" {
+	if kind == mediaDownload {
 		if err = pruneTabDownloads(ctx, root, q, dir, row); err != nil {
 			clean, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Second)
 			defer cancel()
@@ -127,7 +127,7 @@ func pruneTabDownloads(
 		if err != nil {
 			return err
 		}
-		if row.TabID == current.TabID && row.Kind == "download" &&
+		if row.TabID == current.TabID && row.Kind == mediaDownload &&
 			row.Path == filepath.Join(filepath.Dir(current.Path), name) {
 			older = append(older, row)
 		}

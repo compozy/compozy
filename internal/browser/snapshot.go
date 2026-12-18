@@ -65,23 +65,7 @@ func FormatSnapshot(
 	if maxBytes <= 0 || maxBytes > SnapshotBudget {
 		maxBytes = SnapshotBudget
 	}
-	// A page can echo a password in a sibling node or its visible text.
-	var local *RedactedValues
-	for _, n := range page.Nodes {
-		if !n.Password || n.Value == "" {
-			continue
-		}
-		if local == nil {
-			local = &RedactedValues{}
-			if values != nil {
-				values.mu.RLock()
-				local.values = slices.Clone(values.values)
-				values.mu.RUnlock()
-			}
-			values = local
-		}
-		local.Register(n.Value)
-	}
+	values = snapshotRedactions(page, values)
 	out := SnapshotResult{
 		TabID:      page.TabID,
 		Generation: generation,
@@ -207,4 +191,25 @@ func (r *RefRegistry) Snapshot(
 	}
 	out.Image = image
 	return out, nil
+}
+
+func snapshotRedactions(page SnapshotPage, values *RedactedValues) *RedactedValues {
+	// A page can echo a password in a sibling node or its visible text.
+	var local *RedactedValues
+	for _, n := range page.Nodes {
+		if !n.Password || n.Value == "" {
+			continue
+		}
+		if local == nil {
+			local = &RedactedValues{}
+			if values != nil {
+				values.mu.RLock()
+				local.values = slices.Clone(values.values)
+				values.mu.RUnlock()
+			}
+			values = local
+		}
+		local.Register(n.Value)
+	}
+	return values
 }
