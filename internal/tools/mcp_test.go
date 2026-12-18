@@ -730,9 +730,11 @@ func TestShouldRetainDeadMCPDescriptorsUntilOpportunisticRecovery(t *testing.T) 
 				code, message, ReasonMCPAuthRequired, "Authentication required during tool discovery",
 			)
 		}
-		if !MCPAuthenticationFailure("mcp: remote server requires authorization") ||
-			!MCPAuthenticationFailure("linear's sign-in was ended by the provider (HTTP 400 invalid_grant)") ||
-			MCPAuthenticationFailure("mcp: remote server rejected authentication without offering OAuth sign-in") {
+		if !MCPAuthenticationFailure(string(ReasonMCPAuthInvalid), "upstream error") ||
+			MCPAuthenticationFailure(string(ReasonMCPUnreachable), "login required") ||
+			!MCPAuthenticationFailure("", "mcp: remote server requires authorization") ||
+			!MCPAuthenticationFailure("", "linear's sign-in was ended by the provider (HTTP 400 invalid_grant)") ||
+			MCPAuthenticationFailure("", "mcp: remote server rejected authentication without offering OAuth sign-in") {
 			t.Fatal("MCPAuthenticationFailure classification mismatch")
 		}
 	})

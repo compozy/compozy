@@ -111,7 +111,7 @@ func (r *sessionMCPReadModel) listSessionMCP(
 			if code != "" {
 				row.FailureClass = mcpFailureClass(code, item.Transport)
 			}
-			if isSessionMCPOAuthCapable(item) && isMCPDiscoveryAuthRequired(code) {
+			if isSessionMCPOAuthCapable(item) && code.RequiresMCPAuthentication() {
 				row.State, row.Reason = mcpNeedsSignIn, "Sign in to "+item.Name+" in CompozyOS"
 				continue
 			}
@@ -305,7 +305,7 @@ const (
 
 // Classify only structured reasons. A server controls the text in a diagnostic.
 func mcpFailureClass(reason toolspkg.ReasonCode, transport compozyconfig.MCPServerTransport) string {
-	if isMCPDiscoveryAuthRequired(reason) || reason == toolspkg.ReasonMCPAuthUnconfigured {
+	if reason.RequiresMCPAuthentication() || reason == toolspkg.ReasonMCPAuthUnconfigured {
 		return mcpFailureAuth
 	}
 	switch reason {
@@ -330,18 +330,6 @@ func isSessionMCPOAuthCapable(item *settingspkg.MCPServerItem) bool {
 		return false
 	}
 	return item.Transport == "" || item.Transport == compozyconfig.MCPServerTransportHTTP
-}
-
-func isMCPDiscoveryAuthRequired(reason toolspkg.ReasonCode) bool {
-	switch reason {
-	case toolspkg.ReasonMCPAuthRequired,
-		toolspkg.ReasonMCPAuthExpired,
-		toolspkg.ReasonMCPAuthInvalid,
-		toolspkg.ReasonMCPAuthRefreshFailed:
-		return true
-	default:
-		return false
-	}
 }
 
 func setSessionMCPPreview(row *session.MCPServerRow, item *settingspkg.MCPServerItem) {

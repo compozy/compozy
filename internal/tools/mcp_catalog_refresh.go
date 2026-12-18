@@ -318,7 +318,8 @@ func (p *MCPProvider) sourceDiscoveryFailure(
 	if p.reliability != nil {
 		if key, tracked := mcpDeadEntityKey(source, profileID); tracked {
 			if status, err := p.reliability.service.Status(ctx, key); err == nil && status.Dead &&
-				MCPAuthenticationFailure(status.Reason) && !p.canRecoverAuthFailure(ctx, source, status.Reason) {
+				MCPAuthenticationFailure(status.ReasonCode, status.Reason) &&
+				!p.canRecoverAuthFailure(ctx, source, status.ReasonCode, status.Reason) {
 				return ReasonMCPAuthRequired, true
 			}
 		}

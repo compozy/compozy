@@ -103,7 +103,7 @@ func (s *settingsRuntimeSurface) MCPServerCachedRuntimeStatus(
 			return unknown, err
 		}
 		if dead.Dead {
-			return deadMCPRuntimeStatus(dead.Reason), nil
+			return deadMCPRuntimeStatus(dead.Reason, dead.ReasonCode, server.EffectiveTransport()), nil
 		}
 	}
 	if err := server.Validate("mcp_server"); err != nil {

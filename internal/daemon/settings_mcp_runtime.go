@@ -208,25 +208,6 @@ func (s *settingsRuntimeSurface) mcpStatusTimeoutOrDefault() time.Duration {
 	return defaultSettingsMCPStatusTimeout
 }
 
-func (s *settingsRuntimeSurface) suppressedMCPRuntimeStatus(
-	ctx context.Context,
-	key store.DeadEntityKey,
-	tracked bool,
-) (*settingspkg.MCPServerRuntimeStatus, error) {
-	if !tracked || s.deadEntities == nil {
-		return nil, nil
-	}
-	decision, err := s.deadEntities.BeforeProbe(ctx, key)
-	if err != nil {
-		return nil, fmt.Errorf("daemon: admit MCP runtime probe: %w", err)
-	}
-	if decision.Allowed {
-		return nil, nil
-	}
-	status := deadMCPRuntimeStatus(decision.Reason)
-	return &status, nil
-}
-
 func (s *settingsRuntimeSurface) recordMCPProbeFailure(
 	ctx context.Context,
 	key store.DeadEntityKey,
@@ -241,7 +222,7 @@ func (s *settingsRuntimeSurface) recordMCPProbeFailure(
 	if reason == "" {
 		reason = strings.TrimSpace(status.Reason)
 	}
-	if err := s.deadEntities.RecordFailure(ctx, key, class, reason); err != nil {
+	if err := s.deadEntities.RecordFailureWithCode(ctx, key, class, status.Reason, reason); err != nil {
 		return settingspkg.MCPServerRuntimeStatus{}, fmt.Errorf("daemon: record MCP runtime failure: %w", err)
 	}
 	return s.mcpStatusAfterProbeFailure(ctx, key, tracked, status)
@@ -258,23 +239,25 @@ func (s *settingsRuntimeSurface) mcpStatusAfterProbeFailure(
 		return settingspkg.MCPServerRuntimeStatus{}, fmt.Errorf("daemon: read MCP dead status: %w", err)
 	}
 	if deadStatus.Dead {
-		dead := deadMCPRuntimeStatus(deadStatus.Reason)
-		dead.FailureClass = status.FailureClass
-		if dead.FailureClass == "" {
-			dead.FailureClass = mcpFailureClass(toolspkg.ReasonCode(status.Reason), "")
+		dead := deadMCPRuntimeStatus(deadStatus.Reason, deadStatus.ReasonCode, "")
+		if status.FailureClass != "" && (deadStatus.ReasonCode == "" || deadStatus.ReasonCode == status.Reason) {
+			dead.FailureClass = status.FailureClass
 		}
 		return dead, nil
 	}
 	return status, nil
 }
 
-func deadMCPRuntimeStatus(reason string) settingspkg.MCPServerRuntimeStatus {
+func deadMCPRuntimeStatus(
+	reason, code string, transport compozyconfig.MCPServerTransport,
+) settingspkg.MCPServerRuntimeStatus {
 	return settingspkg.MCPServerRuntimeStatus{
-		Configured: true,
-		State:      settingspkg.MCPServerRuntimeStateDead,
-		Probe:      settingspkg.MCPServerProbeSkipped,
-		Reason:     string(toolspkg.ReasonBackendDead),
-		Diagnostic: diagnostics.Redact(reason),
+		FailureClass: mcpFailureClass(toolspkg.ReasonCode(code), transport),
+		Configured:   true,
+		State:        settingspkg.MCPServerRuntimeStateDead,
+		Probe:        settingspkg.MCPServerProbeSkipped,
+		Reason:       string(toolspkg.ReasonBackendDead),
+		Diagnostic:   diagnostics.Redact(reason),
 	}
 }
 

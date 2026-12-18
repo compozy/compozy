@@ -29,15 +29,22 @@ func (g *DeadEntityRepo) MarkDeadEntity(ctx context.Context, entity store.DeadEn
 		g.db,
 		"mark dead entity",
 		func(ctx context.Context, tx *store.WriteTx) error {
-			return tx.QueryRowContext(ctx, `INSERT INTO dead_entities (
-			profile_id, workspace_id, kind, entity_id, reason, marked_at
-		) VALUES (?, ?, ?, ?, ?, ?)
+			return tx.QueryRowContext(
+				ctx,
+				`INSERT INTO dead_entities (
+			profile_id, workspace_id, kind, entity_id, reason, marked_at, reason_code
+		) VALUES (?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(profile_id, workspace_id, kind, entity_id) DO UPDATE SET
-			reason = excluded.reason, marked_at = excluded.marked_at
+			reason = excluded.reason, marked_at = excluded.marked_at, reason_code = excluded.reason_code
 		WHERE dead_entities.profile_id = excluded.profile_id
 		RETURNING profile_id`,
-				normalized.ProfileID, normalized.WorkspaceID, string(normalized.Kind),
-				normalized.EntityID, normalized.Reason, store.FormatTimestamp(normalized.MarkedAt),
+				normalized.ProfileID,
+				normalized.WorkspaceID,
+				string(normalized.Kind),
+				normalized.EntityID,
+				normalized.Reason,
+				store.FormatTimestamp(normalized.MarkedAt),
+				normalized.ReasonCode,
 			).Scan(&persistedProfileID)
 		},
 	)
@@ -110,10 +117,11 @@ func (g *DeadEntityRepo) FindDeadEntity(
 		return store.DeadEntity{}, false, err
 	}
 	row := sqlcgen.DeadEntity{}
-	err := g.readDB.QueryRowContext(ctx, `SELECT profile_id, workspace_id, kind, entity_id, reason, marked_at
+	err := g.readDB.QueryRowContext(ctx, `SELECT profile_id, workspace_id, kind, entity_id, reason, marked_at, reason_code
 		FROM dead_entities WHERE profile_id = ? AND workspace_id = ? AND kind = ? AND entity_id = ?`,
 		key.ProfileID, key.WorkspaceID, string(key.Kind), key.EntityID,
-	).Scan(&row.ProfileID, &row.WorkspaceID, &row.Kind, &row.EntityID, &row.Reason, &row.MarkedAt)
+	).
+		Scan(&row.ProfileID, &row.WorkspaceID, &row.Kind, &row.EntityID, &row.Reason, &row.MarkedAt, &row.ReasonCode)
 	if errors.Is(err, sql.ErrNoRows) {
 		return store.DeadEntity{}, false, nil
 	}
@@ -153,7 +161,7 @@ func (g *DeadEntityRepo) ListDeadEntities(
 	statement, args := store.BuildWhereQuery(
 		`SELECT d.profile_id, p.name, p.color,
 		COALESCE(p.icon, ''), COALESCE(p.emoji, ''), p.state = 'archived',
-		d.workspace_id, d.kind, d.entity_id, d.reason, d.marked_at
+		d.workspace_id, d.kind, d.entity_id, d.reason, d.marked_at, d.reason_code
 		FROM dead_entities d JOIN profiles p ON p.id = d.profile_id`,
 		` ORDER BY d.marked_at DESC, d.kind, d.entity_id`,
 		store.ReadScopeClause("d.profile_id", readScope),
@@ -175,7 +183,7 @@ func (g *DeadEntityRepo) ListDeadEntities(
 		if scanErr := rows.Scan(
 			&row.ProfileID, &owner.ProfileName, &owner.ProfileColor, &owner.ProfileIcon,
 			&owner.ProfileEmoji, &owner.ProfileArchived, &row.WorkspaceID, &row.Kind,
-			&row.EntityID, &row.Reason, &row.MarkedAt,
+			&row.EntityID, &row.Reason, &row.MarkedAt, &row.ReasonCode,
 		); scanErr != nil {
 			return nil, fmt.Errorf("store: scan dead entity: %w", scanErr)
 		}
@@ -213,6 +221,7 @@ func deadEntityFromRow(row sqlcgen.DeadEntity) (store.DeadEntity, error) {
 		Kind:        store.DeadEntityKind(row.Kind),
 		EntityID:    row.EntityID,
 		Reason:      row.Reason,
+		ReasonCode:  row.ReasonCode,
 		MarkedAt:    markedAt,
 	}.Normalize()
 	if err := entity.Validate(); err != nil {

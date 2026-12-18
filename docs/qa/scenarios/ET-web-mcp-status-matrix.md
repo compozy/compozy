@@ -148,3 +148,6 @@ At 320px, 480px and 960px of window width, compare loading and loaded lists. Dis
 3. Return an oversized tool list or a connection failure. The panel must omit key advice in both cases.
 4. Reject a static key and check again. Verify that the panel now suggests checking the key.
 5. Exceed the response limit on a reused connection. Make the replacement time out. Verify that the panel shows a timeout.
+6. Return five HTTP connection failures with a misleading sign-in message. Check the panel again while the daemon suppresses probes.
+7. Restart the daemon. Verify that both cached reads and suppressed probes retain network advice without a key prompt.
+8. Restore the endpoint and select **Check again**. Verify that the warning disappears.
