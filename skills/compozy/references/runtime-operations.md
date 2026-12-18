@@ -2440,11 +2440,13 @@ delete no longer reaches it. Promotion refuses a non-side (`session_not_side`), 
 Delete one side family with `session side delete <side-id>`, `compozy__session_side_delete`
 (destructive, approval-gated), or `DELETE /api/workspaces/{workspace_id}/sessions/{session_id}/sides/{side_id}`.
 The family is the side, its replaced predecessors, and all their delegated subagents, open or archived.
-Legacy provenance children survive. The HTTP route accepts `expected_family_revision` from the list
-and refuses a changed family with `session_side_family_changed` before it stops anything. A promoted
-or non-side target refuses with `session_not_side`. A partial failure returns 500
-`session_delete_partial` with `phase`, `deleted_ids`, and `failed_id`; reread the list. The generic
-session DELETE keeps its 204 contract.
+Legacy provenance children survive. The HTTP route accepts `expected_family_revision` from the list.
+The native tool requires it. A changed family refuses with `session_side_family_changed` before
+anything stops. A promoted or non-side target refuses with `session_not_side`. A partial failure
+returns 500 `session_delete_partial` with `phase`, `deleted_ids`, and `failed_id`. Read the list again.
+`rolled_back` keeps all members and files. `rollback_failed` keeps all members, but some files may need
+recovery. `post_commit_cleanup` means the deletion committed and cleanup failed. The generic session
+DELETE keeps its 204 contract.
 
 Sides and their descendants are hidden from catalog/board/subagent/attention/history-cleanup
 populations; their usage remains in agent metrics. A surviving legacy child stays out of workspace
