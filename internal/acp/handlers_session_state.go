@@ -32,21 +32,44 @@ func (p *AgentProcess) routeSessionNotification(params json.RawMessage, replay *
 	}
 	kind := envelope.SessionUpdate
 	if replay != nil {
-		if replay.sink != nil && p.currentPrompt() == replay.sink {
-			return p.handleBoundSessionUpdate(replay.sink, params, raw, kind)
+		// Process exit can retire a handoff before its sink detaches.
+		state := persistentSessionUpdate(kind)
+		p.promptMu.RLock()
+		sink := replay.sink
+		live := p.asyncResume == replay && sink != nil && p.activePrompt == sink && (!state || replay.failure == nil)
+		p.promptMu.RUnlock()
+		if live {
+			return p.handleBoundSessionUpdate(sink, params, raw, kind)
 		}
-		// Retired updates may affect the bound session but never another turn.
-		switch kind {
-		case EventTypeAvailableCommands, sessionUpdateCurrentMode, sessionUpdateConfigOption:
+		if state {
 			return p.handleBoundSessionUpdate(nil, params, raw, kind)
 		}
 		return nil
 	}
-	active, staged, err := p.stageAsyncResume(params, raw.Update, kind)
-	if err != nil || staged {
-		return err
+	return p.routeBoundSessionUpdate(params, raw, kind)
+}
+
+func persistentSessionUpdate(kind string) bool {
+	return kind == EventTypeAvailableCommands || kind == sessionUpdateCurrentMode || kind == sessionUpdateConfigOption
+}
+
+// Assign one place in arrival order to each state update or entire resume batch.
+// No callback or channel wait runs under promptMu.
+type sessionStateOrder struct {
+	before <-chan struct{}
+	done   chan struct{}
+}
+
+func (p *AgentProcess) orderSessionStateLocked() sessionStateOrder {
+	order := sessionStateOrder{before: p.sessionStateTail, done: make(chan struct{})}
+	p.sessionStateTail = order.done
+	return order
+}
+
+func (o sessionStateOrder) wait() {
+	if o.before != nil {
+		<-o.before
 	}
-	return p.handleBoundSessionUpdate(active, params, raw, kind)
 }
 
 func (p *AgentProcess) handleBoundSessionUpdate(

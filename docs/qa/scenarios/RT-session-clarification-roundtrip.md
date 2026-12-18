@@ -242,3 +242,8 @@ In a narrow pane, focus an expanded multi-line question, scroll its full text wi
 16. Delay the original prompt's cleanup. Call `compozy__terminal_list` after the adapter reports a new active turn.
 17. Confirm that the call waits for the resumed run. Check that a live steering request keeps the original run.
 18. Repeat with a revoked bind, a canceled request and a replacement run. Verify that no terminal operation starts.
+19. Cancel the successor after replay. Check both run IDs. Neither can start a terminal operation.
+20. Pause translation, detach the sink and send a newer command set. Verify arrival order and the latest snapshot.
+21. Replace the prompt during retirement. Verify that the previous mode cannot replace the new selection.
+22. Fill the resume queue. Send command snapshots at the limit and after saturation. Verify the final snapshot and the ingest failure.
+23. Exit during attachment. Retain command and configuration changes. Verify that the retired turn emits no text.

@@ -95,6 +95,7 @@ type AgentProcess struct {
 	promptMu                sync.RWMutex
 	activePrompt            *activePromptState
 	asyncResume             *asyncResumeHandoff // Protected by promptMu.
+	sessionStateTail        <-chan struct{}     // Last ordered session update. Protected by promptMu.
 
 	pendingPermissionMu    sync.Mutex
 	pendingPermissions     map[string]*pendingPermission

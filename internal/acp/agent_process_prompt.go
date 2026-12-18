@@ -133,7 +133,7 @@ func (p *AgentProcess) beginPromptStateWithPrepare(
 	var retired *asyncResumeHandoff
 	defer func() {
 		p.promptMu.Unlock()
-		p.applyRetiredSessionState(retired)
+		p.drainAsyncResume(retired)
 	}()
 	if p.triagePolicyErr != nil {
 		return nil, p.triagePolicyErr

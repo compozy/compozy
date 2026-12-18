@@ -7,6 +7,7 @@ import (
 	"io"
 	"log/slog"
 	"strings"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -905,6 +906,11 @@ func TestExternalTurnBoundaryFallbackQuietCompletesWithoutIdle(t *testing.T) {
 func TestExternalTurnAsyncResumeHandoff(t *testing.T) {
 	t.Parallel()
 
+	sendCommands := func(proc *AgentProcess, name string) error {
+		return proc.handleSessionUpdate([]byte(`{"sessionId":"sess-boundary","update":{
+			"sessionUpdate":"available_commands_update","availableCommands":[{"name":"` + name + `","description":"test"}]}}`))
+	}
+
 	t.Run("Should keep session commands after the origin fails without creating a turn", func(t *testing.T) {
 		t.Parallel()
 		proc := newElicitationTestProcess(t)
@@ -1049,6 +1055,115 @@ func TestExternalTurnAsyncResumeHandoff(t *testing.T) {
 		})
 	}
 
+	t.Run("Should refuse a canceled successor after the resume queue closes", func(t *testing.T) {
+		t.Parallel()
+		proc := newElicitationTestProcess(t)
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		// Keep the sink published between ingest cancellation and boundary teardown.
+		sink, err := proc.beginPromptStateWithPrepare(ctx, "resumed", "next", 2, trace.SpanContext{}, 8, cancel,
+			func(active *activePromptState) error {
+				active.resumedFrom = "previous"
+				return nil
+			})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer proc.endPrompt(sink)
+		sink.failIngest(ErrIngestSaturated)
+		for _, observed := range []string{"previous", "next"} {
+			if run, gen, handled := proc.AwaitAsyncResume(t.Context(), observed); !handled || run != "" || gen != 0 {
+				t.Errorf("canceled transfer from %q returned %q generation %d, handled=%t", observed, run, gen, handled)
+			}
+		}
+	})
+
+	t.Run("Should retire only session state when the process exits during attachment", func(t *testing.T) {
+		t.Parallel()
+		proc := newElicitationTestProcess(t)
+		proc.bindSessionRoute("sess-boundary")
+		origin := beginACPTestRun(t, proc, "origin")
+		if !proc.WatchAsyncResume(origin.turnID, "yes") {
+			t.Fatal("missing handoff")
+		}
+		proc.endPrompt(origin)
+		for _, update := range []string{
+			`{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"discard"}}`,
+			`{"sessionUpdate":"available_commands_update","availableCommands":[{"name":"known","description":"known"}]}`,
+		} {
+			if err := proc.handleSessionUpdate(
+				[]byte(`{"sessionId":"sess-boundary","update":` + update + `}`),
+			); err != nil {
+				t.Fatal(err)
+			}
+		}
+		var resumed <-chan AgentEvent
+		proc.SettleAsyncResume(origin.turnID, func(_ context.Context, p *AgentProcess, _ string) error {
+			events, finish, err := p.ResumeExternalTurn(origin.turnID)(t.Context(), "resumed", "next", 2)
+			if err != nil {
+				return err
+			}
+			t.Cleanup(finish)
+			resumed = events
+			p.waitForExit(t.Context(), time.Second)
+			return nil
+		})
+		if resumed == nil {
+			t.Fatal("the resumed sink never opened")
+		}
+		proc.endPrompt(proc.currentPrompt())
+		for _, event := range collectEvents(t, resumed) {
+			if event.Type == EventTypeAgentMessage || event.Type == EventTypeAvailableCommands {
+				t.Errorf("process exit replayed %s on the old sink", event.Type)
+			}
+		}
+		if got, ok := proc.LatestAdvertisedCommands(); !ok || len(got) != 1 || got[0].Name != "known" {
+			t.Errorf("commands on exit = %v", got)
+		}
+	})
+
+	t.Run("Should keep commands at and after the resume buffer limit", func(t *testing.T) {
+		t.Parallel()
+		proc := newElicitationTestProcess(t)
+		proc.bindSessionRoute("sess-boundary")
+		origin := beginACPTestRun(t, proc, "origin")
+		if !proc.WatchAsyncResume(origin.turnID, "yes") {
+			t.Fatal("missing handoff")
+		}
+		proc.endPrompt(origin)
+		var observed []string
+		proc.SetSessionStateHandler(func(p *AgentProcess) {
+			if got, ok := p.LatestAdvertisedCommands(); ok && len(got) == 1 {
+				observed = append(observed, got[0].Name)
+			}
+		})
+		for i := 1; i < defaultIngestCapacity; i++ {
+			if err := proc.handleSessionUpdate(codexThreadIdleUpdate(t, "active")); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := sendCommands(proc, "before"); err != nil {
+			t.Fatal(err)
+		}
+		for _, name := range []string{"limit", "after"} {
+			if err := sendCommands(proc, name); !errors.Is(err, ErrIngestSaturated) {
+				t.Fatalf("overflow error = %v", err)
+			}
+		}
+		if err := proc.handleSessionUpdate(codexThreadIdleUpdate(t, "active")); !errors.Is(err, ErrIngestSaturated) {
+			t.Errorf("turn admitted output after saturation: %v", err)
+		}
+		if !proc.AbortAsyncResume(origin.turnID) {
+			t.Fatal("lost the admitted updates")
+		}
+		if strings.Join(observed, ",") != "before,limit,after" {
+			t.Errorf("observed commands after overflow = %v", observed)
+		}
+		if got, ok := proc.LatestAdvertisedCommands(); !ok || len(got) != 1 || got[0].Name != "after" {
+			t.Errorf("last command after overflow = %v", got)
+		}
+	})
+
 	t.Run("Should wait for publication when the hosted bind already names the next run", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
@@ -1064,6 +1179,11 @@ func TestExternalTurnAsyncResumeHandoff(t *testing.T) {
 			}
 			ready := make(chan struct{})
 			finished := make(chan struct{})
+			release := sync.OnceFunc(func() {
+				close(ready)
+				<-finished
+			})
+			defer release()
 			go func() {
 				defer close(finished)
 				proc.SettleAsyncResume(old.turnID, func(ctx context.Context, p *AgentProcess, _ string) error {
@@ -1091,8 +1211,7 @@ func TestExternalTurnAsyncResumeHandoff(t *testing.T) {
 			if len(responses) > 0 {
 				t.Fatal("terminal passed before the manager published the successor")
 			}
-			close(ready)
-			<-finished
+			release()
 			for range 2 {
 				if !<-responses {
 					t.Fatal("the bind did not match the admitted successor")
@@ -1175,6 +1294,77 @@ func TestExternalTurnAsyncResumeHandoff(t *testing.T) {
 		})
 	})
 
+	t.Run("Should keep a later command snapshot when an earlier answer retires", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			proc := newElicitationTestProcess(t)
+			proc.bindSessionRoute("sess-boundary")
+			origin := beginACPTestRun(t, proc, "origin")
+			if !proc.WatchAsyncResume(origin.turnID, "yes") {
+				t.Fatal("missing handoff")
+			}
+			proc.endPrompt(origin)
+			if err := proc.handleSessionUpdate(codexThreadIdleUpdate(t, "active")); err != nil {
+				t.Fatal(err)
+			}
+			for _, name := range []string{"first", "second"} {
+				if err := sendCommands(proc, name); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := proc.handleSessionUpdate([]byte(`{"sessionId":"sess-boundary","update":{
+				"sessionUpdate":"config_option_update","configOptions":[{
+					"id":"mode","name":"Mode","type":"select","currentValue":"plan",
+					"options":[{"value":"plan","name":"Plan"},{"value":"code","name":"Code"}]}]}}`)); err != nil {
+				t.Fatal(err)
+			}
+			// Hold the first idle notification while a new prompt changes the mode and commands.
+			entered, release := make(chan struct{}), make(chan struct{})
+			proc.SetSessionStateHandler(func(p *AgentProcess) {
+				if got, ok := p.LatestAdvertisedCommands(); ok && len(got) == 1 && got[0].Name == "first" {
+					close(entered)
+					<-release
+				}
+			})
+			retired := make(chan bool, 1)
+			finishRetirement := sync.OnceValue(func() bool {
+				close(release)
+				return <-retired
+			})
+			defer finishRetirement()
+			go func() { retired <- proc.AbortAsyncResume(origin.turnID) }()
+			<-entered
+			latest := beginACPTestRun(t, proc, "latest")
+			result := make(chan error, 1)
+			go func() {
+				if err := proc.handleSessionUpdate([]byte(`{"sessionId":"sess-boundary","update":{
+					"sessionUpdate":"current_mode_update","currentModeId":"code"}}`)); err != nil {
+					result <- err
+					return
+				}
+				result <- sendCommands(proc, "latest")
+			}()
+			synctest.Wait()
+			if !finishRetirement() {
+				t.Error("expected queued updates")
+			}
+			if err := <-result; err != nil {
+				t.Fatal(err)
+			}
+			if got, ok := proc.LatestAdvertisedCommands(); !ok || len(got) != 1 || got[0].Name != "latest" {
+				t.Errorf("commands after retirement = %v, want latest", got)
+			}
+			if got := proc.CapsSnapshot().ConfigOptions; len(got) != 1 || got[0].CurrentValueID != "code" {
+				t.Errorf("options after retirement = %v, want code", got)
+			}
+			got := drainObservedPrompt(proc, latest)
+			if len(got) != 2 || got[0].Title != sessionUpdateCurrentMode || got[1].Type != EventTypeAvailableCommands ||
+				got[0].TurnID != "latest" || got[1].TurnID != "latest" {
+				t.Errorf("new prompt events = %+v", got)
+			}
+		})
+	})
+
 	t.Run("Should stop a replay batch when the resumed sink closes during translation", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
@@ -1208,12 +1398,18 @@ func TestExternalTurnAsyncResumeHandoff(t *testing.T) {
 			}
 			// Pause the unknown update at diagnostic I/O after the batch leaves the queue.
 			reader, writer := io.Pipe()
-			defer reader.Close()
 			defer writer.Close()
 			proc.logger = slog.New(slog.NewTextHandler(writer, nil))
 			finished := make(chan struct{})
 			var finish func()
 			var events <-chan AgentEvent
+			finishReplay := sync.OnceFunc(func() {
+				if err := reader.Close(); err != nil {
+					t.Error(err)
+				}
+				<-finished
+			})
+			defer finishReplay()
 			go func() {
 				defer close(finished)
 				proc.SettleAsyncResume("origin", func(ctx context.Context, p *AgentProcess, _ string) error {
@@ -1241,10 +1437,10 @@ func TestExternalTurnAsyncResumeHandoff(t *testing.T) {
 			}
 			finish()
 			user := beginACPTestRun(t, proc, "user")
-			if err := reader.Close(); err != nil {
-				t.Fatal(err)
+			if len(snapshots) != 0 {
+				t.Errorf("queued commands passed the in-flight update: %v", snapshots)
 			}
-			<-finished
+			finishReplay()
 			if strings.Join(snapshots, ",") != "new,latest" {
 				t.Errorf("got retired command snapshots %v, want new then latest", snapshots)
 			}

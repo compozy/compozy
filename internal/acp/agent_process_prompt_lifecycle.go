@@ -40,7 +40,7 @@ func (p *AgentProcess) endPrompt(active *activePromptState) {
 	active.sendMu.Lock()
 	active.closeAdmissionLocked()
 	active.sendMu.Unlock()
-	p.applyRetiredSessionState(retired)
+	p.drainAsyncResume(retired)
 	if detached {
 		p.deliverAsyncResume(active.turnID, nil)
 	}

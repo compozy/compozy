@@ -23,9 +23,15 @@ type asyncResumeHandoff struct {
 	sink       *activePromptState
 	delivering bool
 	continued  bool
-	updates    []json.RawMessage
+	updates    []stagedSessionUpdate
 	size       int
 	failure    error
+	order      sessionStateOrder
+}
+
+type stagedSessionUpdate struct {
+	params json.RawMessage
+	state  bool
 }
 
 func (h *asyncResumeHandoff) hasOutput() bool {
@@ -50,7 +56,10 @@ func (p *AgentProcess) WatchAsyncResume(turnID, answer string) bool {
 		if pending.delivering {
 			return false
 		}
-		if pending.turnID == turnID && pending.hasOutput() {
+		if pending.hasOutput() {
+			if pending.turnID != turnID {
+				return false
+			}
 			pending.answer = answer
 			return true
 		}
@@ -74,7 +83,8 @@ func (p *AgentProcess) WatchAsyncResume(turnID, answer string) bool {
 	return true
 }
 
-// The caller owns all remaining updates. Apply bound state after releasing promptMu.
+// A replay in progress owns its in-flight update and the entire tail.
+// Otherwise the caller drains the retired state after it releases promptMu.
 func (p *AgentProcess) clearAsyncResumeLocked() *asyncResumeHandoff {
 	pending := p.asyncResume
 	if pending != nil {
@@ -83,6 +93,10 @@ func (p *AgentProcess) clearAsyncResumeLocked() *asyncResumeHandoff {
 			close(pending.ready)
 		}
 		p.asyncResume = nil
+		if pending.order.done != nil || len(pending.updates) == 0 {
+			return nil
+		}
+		pending.order = p.orderSessionStateLocked()
 	}
 	return pending
 }
@@ -98,10 +112,7 @@ func (p *AgentProcess) AwaitAsyncResume(ctx context.Context, originRun string) (
 		// Replay may have completed since the hosted server read its bind.
 		active := p.activePrompt
 		p.promptMu.RUnlock()
-		if active != nil && originRun != "" && active.resumedFrom == originRun {
-			return active.runID, active.generation, true
-		}
-		return "", 0, false
+		return active.completedResume(ctx, originRun)
 	}
 	p.promptMu.RUnlock()
 
@@ -113,7 +124,8 @@ func (p *AgentProcess) AwaitAsyncResume(ctx context.Context, originRun string) (
 	p.promptMu.RLock()
 	defer p.promptMu.RUnlock()
 	sink := pending.sink
-	if sink == nil || sink != p.activePrompt || pending.failure != nil || sink.promptContext.Err() != nil {
+	if sink == nil || sink != p.activePrompt || pending.failure != nil || ctx.Err() != nil ||
+		sink.promptContext.Err() != nil {
 		return "", 0, true
 	}
 	// BindRun can expose the successor before the manager finishes publishing it.
@@ -122,6 +134,21 @@ func (p *AgentProcess) AwaitAsyncResume(ctx context.Context, originRun string) (
 		return "", 0, true
 	}
 	return sink.runID, sink.generation, true
+}
+
+// A live successor already owns its binding. Reject either endpoint of
+// a canceled transfer until the hosted server can detach the old binding.
+func (a *activePromptState) completedResume(ctx context.Context, originRun string) (string, int64, bool) {
+	if a == nil || a.resumedFrom == "" || (a.resumedFrom != originRun && a.runID != originRun) {
+		return "", 0, false
+	}
+	if ctx.Err() != nil || a.promptContext.Err() != nil {
+		return "", 0, true
+	}
+	if a.resumedFrom == originRun {
+		return a.runID, a.generation, true
+	}
+	return "", 0, false
 }
 
 // startsTurn distinguishes a live steer from the first update of a new run.
@@ -137,53 +164,102 @@ func (h *asyncResumeHandoff) startsTurn(owner *activePromptState, status, kind s
 	return owner == nil && progress && !h.continued
 }
 
-// stageAsyncResume holds only the new turn's bound notifications. Never block
-// a notification on the old RPC. The SDK waits for earlier notifications
-// before it returns that RPC. Use the same memory limits as prompt ingest.
-func (p *AgentProcess) stageAsyncResume(
-	params, raw json.RawMessage, kind string,
-) (*activePromptState, bool, error) {
-	// Choose a destination and enqueue under the same lock. When replay has
-	// just ended, the resumed sink already owns this notification.
+// Stage notifications for a new turn without blocking the origin RPC.
+// The SDK waits for earlier notifications before it returns that RPC.
+func (p *AgentProcess) routeBoundSessionUpdate(
+	params json.RawMessage, raw wireSessionNotification, kind string,
+) error {
 	p.promptMu.Lock()
 	active, pending := p.activePrompt, p.asyncResume
-	if pending == nil {
+	if pending == nil || !pending.shouldStage(active, raw.Update, kind) {
+		var order sessionStateOrder
+		if persistentSessionUpdate(kind) {
+			order = p.orderSessionStateLocked()
+		}
 		p.promptMu.Unlock()
-		return active, false, nil
-	}
-	if pending.failure != nil {
-		p.promptMu.Unlock()
-		return nil, true, pending.failure
+		if order.done != nil {
+			defer close(order.done)
+			order.wait()
+		}
+		return p.handleBoundSessionUpdate(active, params, raw, kind)
 	}
 	if !pending.hasOutput() && !pending.delivering {
-		status := ""
-		if kind == sessionUpdateSessionInfo {
-			status = codexThreadStatusType(raw)
-		}
-		if !pending.startsTurn(active, status, kind) {
-			p.promptMu.Unlock()
-			return active, false, nil
-		}
 		// Reject malformed notifications before they can create a run.
 		var notification acpsdk.SessionNotification
 		if err := json.Unmarshal(params, &notification); err != nil {
 			p.promptMu.Unlock()
-			return nil, false, fmt.Errorf("acp: decode async resume notification: %w", err)
+			return fmt.Errorf("acp: decode async resume notification: %w", err)
 		}
 	}
-	if len(pending.updates) >= defaultIngestCapacity || len(params) > defaultIngestMaxBytes-pending.size {
-		// Notification errors do not terminate the SDK stream. Preserve the
-		// failure even if the first update exceeds the entire byte budget.
-		pending.failure = ErrIngestSaturated
-		p.promptMu.Unlock()
-		p.deliverAsyncResume(pending.turnID, nil)
-		return nil, true, ErrIngestSaturated
+	if pending.failure != nil || len(pending.updates) >= defaultIngestCapacity ||
+		len(params) > defaultIngestMaxBytes-pending.size {
+		return p.saturateResumeLocked(pending, params, kind)
 	}
-	pending.updates = append(pending.updates, bytes.Clone(params))
+	pending.updates = append(
+		pending.updates,
+		stagedSessionUpdate{params: bytes.Clone(params), state: persistentSessionUpdate(kind)},
+	)
 	pending.size += len(params)
 	p.promptMu.Unlock()
 	p.deliverAsyncResume(pending.turnID, nil)
-	return nil, true, nil
+	return nil
+}
+
+// Saturation closes turn admission. Apply session state in order while
+// the origin RPC can still receive notifications.
+func (p *AgentProcess) saturateResumeLocked(h *asyncResumeHandoff, params json.RawMessage, kind string) error {
+	first := h.failure == nil
+	h.failure = ErrIngestSaturated
+	var state []json.RawMessage
+	if first && h.order.done == nil {
+		// No consumer owns this batch yet. Leave the admitted turn content
+		// for normal replay, including its terminal saturation failure.
+		kept := h.updates[:0]
+		for _, update := range h.updates {
+			if update.state {
+				state = append(state, update.params)
+				h.size -= len(update.params)
+			} else {
+				kept = append(kept, update)
+			}
+		}
+		clear(h.updates[len(kept):])
+		h.updates = kept
+	}
+	if persistentSessionUpdate(kind) {
+		state = append(state, params)
+	}
+	var order sessionStateOrder
+	if len(state) != 0 {
+		order = p.orderSessionStateLocked()
+	}
+	p.promptMu.Unlock()
+	if order.done != nil {
+		p.drainSaturatedState(order, h, state)
+	}
+	if first {
+		p.deliverAsyncResume(h.turnID, nil)
+	}
+	return ErrIngestSaturated
+}
+
+func (p *AgentProcess) drainSaturatedState(order sessionStateOrder, h *asyncResumeHandoff, state []json.RawMessage) {
+	defer close(order.done)
+	order.wait()
+	for _, update := range state {
+		p.applyResumeUpdate(h, update)
+	}
+}
+
+func (h *asyncResumeHandoff) shouldStage(active *activePromptState, raw json.RawMessage, kind string) bool {
+	if h.hasOutput() || h.delivering {
+		return true
+	}
+	status := ""
+	if kind == sessionUpdateSessionInfo {
+		status = codexThreadStatusType(raw)
+	}
+	return h.startsTurn(active, status, kind)
 }
 
 type asyncResumeHandler func(context.Context, *AgentProcess, string) error
@@ -222,7 +298,17 @@ func (p *AgentProcess) deliverAsyncResume(turnID string, attach asyncResumeHandl
 			}
 		}
 		if ctx.Err() == nil && p.notifyAsyncElicitationResolved(ctx, pending.answer, pending.attach) {
-			p.replayAsyncResume(pending)
+			p.promptMu.Lock()
+			if p.asyncResume != pending {
+				p.promptMu.Unlock()
+				return
+			}
+			pending.order = p.orderSessionStateLocked()
+			if pending.sink == nil {
+				p.clearAsyncResumeLocked()
+			}
+			p.promptMu.Unlock()
+			p.drainAsyncResume(pending)
 			return
 		}
 	}
@@ -238,52 +324,43 @@ func (p *AgentProcess) AbortAsyncResume(turnID string) bool {
 		p.promptMu.Unlock()
 		return false
 	}
-	p.clearAsyncResumeLocked()
+	retired := p.clearAsyncResumeLocked()
 	p.promptMu.Unlock()
-	p.applyRetiredSessionState(pending)
-	return len(pending.updates) != 0
+	p.drainAsyncResume(retired)
+	return retired != nil
 }
 
-// No turn owns these updates. A new prompt must still see commands and
-// configuration that the adapter sent before the previous sink closed.
-func (p *AgentProcess) applyRetiredSessionState(pending *asyncResumeHandoff) {
+// Keep one consumer through detach. A retired batch can update the session
+// but cannot send turn content to a replacement prompt.
+func (p *AgentProcess) drainAsyncResume(pending *asyncResumeHandoff) {
 	if pending == nil {
 		return
 	}
-	for _, update := range pending.updates {
-		if err := p.routeSessionNotification(update, pending); err != nil {
-			p.usageLogger().Warn("acp: decode session state after resume cleanup", "error", err)
-		}
-	}
-}
-
-// Keep staging during setup and replay so notifications stay in order.
-func (p *AgentProcess) replayAsyncResume(pending *asyncResumeHandoff) {
+	defer close(pending.order.done)
+	pending.order.wait()
 	for {
 		p.promptMu.Lock()
-		if p.asyncResume != pending {
-			p.promptMu.Unlock()
-			return
-		}
-		sink := pending.sink
-		if sink == nil || p.activePrompt != sink || len(pending.updates) == 0 {
-			if sink != nil && p.activePrompt == sink && pending.failure != nil {
-				sink.failIngest(pending.failure)
+		if len(pending.updates) == 0 {
+			if p.asyncResume == pending {
+				if sink := pending.sink; sink != nil && p.activePrompt == sink && pending.failure != nil {
+					sink.failIngest(pending.failure)
+				}
+				p.clearAsyncResumeLocked()
 			}
-			p.clearAsyncResumeLocked()
 			p.promptMu.Unlock()
-			p.applyRetiredSessionState(pending)
 			return
 		}
-		// Retire only the update we own. Detach can now take the entire tail,
-		// including updates that arrived during a slow translation.
-		update := pending.updates[0]
-		pending.updates[0] = nil
+		update := pending.updates[0].params
+		pending.updates[0] = stagedSessionUpdate{}
 		pending.updates = pending.updates[1:]
 		pending.size -= len(update)
 		p.promptMu.Unlock()
-		if err := p.routeSessionNotification(update, pending); err != nil {
-			p.usageLogger().Warn("acp: decode resumed session update", "error", err)
-		}
+		p.applyResumeUpdate(pending, update)
+	}
+}
+
+func (p *AgentProcess) applyResumeUpdate(pending *asyncResumeHandoff, update json.RawMessage) {
+	if err := p.routeSessionNotification(update, pending); err != nil {
+		p.usageLogger().Warn("acp: decode resumed session update", "error", err)
 	}
 }
