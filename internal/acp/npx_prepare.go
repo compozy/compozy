@@ -61,14 +61,14 @@ func isNPX(command string) bool {
 }
 
 // A no-op call resolves packages without starting the adapter or its ACP deadline.
-func npxPrepareArgs(args []string) ([]string, string) {
+func npxPrepareArgs(args []string) ([]string, string, bool) {
 	var positional string
 	var flags []string
-	hasPackage := false
+	hasPackage, bridge := false, false
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
 		if slices.Contains([]string{"--no-install", "--no", "--yes=false"}, arg) {
-			return nil, ""
+			return nil, "", false
 		}
 		if arg == "--" {
 			if !hasPackage && i+1 < len(args) {
@@ -86,50 +86,43 @@ func npxPrepareArgs(args []string) ([]string, string) {
 		}
 		if arg == "-c" || arg == "--call" || strings.HasPrefix(arg, "--call=") {
 			if !hasPackage {
-				return nil, ""
+				return nil, "", false
 			}
 			break
 		}
-		flags = append(flags, arg)
-		name, _, hasValue := strings.Cut(arg, "=")
+		name, value, width := npxPrepareFlag(args[i:])
+		if width == 0 {
+			return nil, "", false
+		}
 		if name == "-p" || name == "--package" {
 			hasPackage = true
+			bridge = bridge || providerexec.IsNativeBridgePackage(value)
 		}
-		if !hasValue {
-			switch name {
-			case "-y",
-				"--yes",
-				"--no",
-				"--no-install",
-				"--quiet",
-				"-q",
-				"--offline",
-				"--prefer-offline",
-				"--prefer-online":
-			case "-p",
-				"--package",
-				"--cache",
-				"--registry",
-				"--userconfig",
-				"--prefix",
-				"--script-shell",
-				"--loglevel",
-				"-w",
-				"--workspace":
-				i++
-				if i >= len(args) {
-					return nil, ""
-				}
-				flags = append(flags, args[i])
-			default:
-				return nil, ""
-			}
-		}
+		flags = append(flags, args[i:i+width]...)
+		i += width - 1
 	}
 	if len(flags) == 0 {
-		return nil, ""
+		return nil, "", false
 	}
-	return append(flags, "--call", "exit 0"), positional
+	return append(flags, "--call", "exit 0"), positional, bridge || providerexec.IsNativeBridgePackage(positional)
+}
+
+// A zero width means that preparation cannot safely separate this option from the command.
+func npxPrepareFlag(args []string) (name, value string, width int) {
+	name, value, inline := strings.Cut(args[0], "=")
+	if inline {
+		return name, value, 1
+	}
+	switch name {
+	case "-y", "--yes", "--quiet", "-q", "--offline", "--prefer-offline", "--prefer-online":
+		return name, "", 1
+	case "-p", "--package", "--cache", "--registry", "--userconfig", "--prefix", "--script-shell",
+		"--loglevel", "-w", "--workspace":
+		if len(args) > 1 {
+			return name, args[1], 2
+		}
+	}
+	return "", "", 0
 }
 
 // A binary name can be supplied by a differently named local package.
@@ -196,7 +189,7 @@ func (l *localLauncher) prepareNPX(ctx context.Context, spec LaunchSpec) error {
 	if !isNPX(spec.ResolvedExecutable) {
 		return nil
 	}
-	args, positional := npxPrepareArgs(spec.Args)
+	args, positional, bridge := npxPrepareArgs(spec.Args)
 	if args == nil || npxLocalBinary(positional, spec) {
 		return nil
 	}
@@ -217,7 +210,7 @@ func (l *localLauncher) prepareNPX(ctx context.Context, spec LaunchSpec) error {
 		return err
 	}
 	var err error
-	if providerexec.IsNativeBridgePackage(positional) {
+	if bridge {
 		err = l.installBridge(ctx, spec, args)
 	} else {
 		defer func() { <-l.installations.slot }()
