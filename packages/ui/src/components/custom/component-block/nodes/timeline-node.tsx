@@ -4,12 +4,11 @@
  *   `failed` cross, `upcoming` hollow circle) for deliveries, deploys, and pipelines;
  * - `agenda`: time-rail rows with a quiet indicator bar, people avatars, and a tag.
  */
-import { BlockImage } from "./image-node";
+import { BlockAvatar } from "./image-node";
 import { Check, X } from "../../../../icons";
 import { cn } from "../../../../lib/utils";
-import { Avatar, AvatarFallback, AvatarGroup } from "../../../avatar";
+import { AvatarGroup } from "../../../avatar";
 import { Pill, PillDot } from "../../pill";
-import { initials, isHttpsUrl } from "../block-utils";
 import type { TimelineEntry, TimelineNode, TimelinePerson, TimelineState } from "../types";
 import { BadgeNodeView } from "./badge-node";
 
@@ -32,19 +31,6 @@ function keyEntries(entries: readonly TimelineEntry[]): KeyedEntry[] {
     keyed.push({ key: `${index}:${entry.title}`, entry, last: index === entries.length - 1 });
   }
   return keyed;
-}
-
-// The size-variant prefix lets `text-count` replace the small avatar's `text-eyebrow`
-// initials; a bare `text-count` loses to it on specificity.
-function PersonAvatar({ person }: { person: TimelinePerson }) {
-  return (
-    <Avatar className="shrink-0" size="sm" title={person.name}>
-      {isHttpsUrl(person.image) ? <BlockImage avatar alt={person.name} src={person.image} /> : null}
-      <AvatarFallback className="group-data-[size=sm]/avatar:text-count">
-        {initials(person.name)}
-      </AvatarFallback>
-    </Avatar>
-  );
 }
 
 function StepMarker({ state }: { state: TimelineState }) {
@@ -143,7 +129,12 @@ function AgendaTrailing({ people, tag }: { people: readonly TimelinePerson[]; ta
       {people.length > 0 ? (
         <AvatarGroup className="-space-x-1 *:data-[slot=avatar]:ring-card">
           {people.map(person => (
-            <PersonAvatar key={`${person.name}:${person.image ?? ""}`} person={person} />
+            <BlockAvatar
+              key={`${person.name}:${person.image ?? ""}`}
+              standalone
+              name={person.name}
+              image={person.image}
+            />
           ))}
         </AvatarGroup>
       ) : null}

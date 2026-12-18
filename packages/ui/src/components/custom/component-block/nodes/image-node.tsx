@@ -1,8 +1,8 @@
-import { use, useEffect, useRef, useState } from "react";
-import { AvatarImage } from "../../../avatar";
-import { BlockActionsContext } from "../block-context";
+import { useRef } from "react";
+import { Avatar, AvatarFallback, AvatarImage } from "../../../avatar";
+import { useBlockImage } from "../hooks/use-block-image";
 import { cn } from "../../../../lib/utils";
-import { BLOCK_IMAGE_REQUEST, isHttpsUrl } from "../block-utils";
+import { BLOCK_IMAGE_REQUEST, initials, isHttpsUrl } from "../block-utils";
 import type { ImageNode } from "../types";
 
 /** `image`: an `https:` picture in a hairline frame. Any other URL draws nothing. */
@@ -30,52 +30,44 @@ export function ImageNodeView({ url, alt, aspect = "wide" }: ImageNode["props"])
 interface BlockImageProps {
   src: string;
   alt: string;
-  avatar?: boolean;
   className?: string;
   decoding?: "async";
   loading?: "lazy";
 }
 
-/** Resolve the host response to a short-lived image. Never retry a failed proxy request directly. */
-export function BlockImage({ src, avatar, ...props }: BlockImageProps) {
-  const { loadImage } = use(BlockActionsContext);
+export function BlockImage({ src, ...props }: BlockImageProps) {
   const ref = useRef<HTMLImageElement>(null);
-  const [image, setImage] = useState<{ source: string; url: string } | null>(null);
-  useEffect(() => {
-    if (!loadImage) return;
-    const controller = new AbortController();
-    let url: string | undefined;
-    const load = () => {
-      void loadImage(src, controller.signal)
-        .then(blob => {
-          if (controller.signal.aborted) return;
-          url = URL.createObjectURL(blob);
-          setImage({ source: src, url });
-        })
-        .catch(() => {
-          // Keep the alt text or avatar fallback when the host rejects the image.
-        });
-    };
-    let observer: IntersectionObserver | undefined;
-    if (ref.current && typeof IntersectionObserver === "function") {
-      observer = new IntersectionObserver(entries => {
-        if (entries.some(entry => entry.isIntersecting)) {
-          observer?.disconnect();
-          load();
-        }
-      });
-      observer.observe(ref.current);
-    } else {
-      load();
-    }
-    return () => {
-      controller.abort();
-      observer?.disconnect();
-      if (url) URL.revokeObjectURL(url);
-    };
-  }, [src, loadImage]);
-  const source = !loadImage ? src : image?.source === src ? image.url : undefined;
-  if (avatar)
-    return source ? <AvatarImage {...props} {...BLOCK_IMAGE_REQUEST} src={source} /> : null;
+  const source = useBlockImage(src, ref);
   return <img {...props} {...BLOCK_IMAGE_REQUEST} ref={ref} src={source} />;
+}
+
+// The avatar root stays visible while the image loads or the initials are shown.
+export function BlockAvatar({
+  image,
+  name,
+  standalone = false,
+}: {
+  image?: string;
+  name: string;
+  standalone?: boolean;
+}) {
+  const ref = useRef<HTMLSpanElement>(null);
+  const source = useBlockImage(isHttpsUrl(image) ? image : undefined, ref);
+  return (
+    <Avatar
+      ref={ref}
+      className={standalone ? "shrink-0" : "size-5 shrink-0 data-[size=sm]:size-5"}
+      size="sm"
+      title={standalone ? name : undefined}
+    >
+      {source ? (
+        <AvatarImage {...BLOCK_IMAGE_REQUEST} alt={standalone ? name : ""} src={source} />
+      ) : null}
+      <AvatarFallback
+        className={standalone ? "group-data-[size=sm]/avatar:text-count" : "text-count"}
+      >
+        {initials(name)}
+      </AvatarFallback>
+    </Avatar>
+  );
 }

@@ -3,14 +3,13 @@
  * (`text | number | delta | badge | bar | sparkline | person | link | date`).
  * Cell shapes follow `_dx.md`: `string | number | {text, tone} | number[] | {text, image?} | {text, url}`.
  */
-import { BlockImage } from "./image-node";
+import { BlockAvatar } from "./image-node";
 import { ArrowUpRight, Check, CircleAlert, TriangleAlert } from "../../../../icons";
 import { cn } from "../../../../lib/utils";
-import { Avatar, AvatarFallback } from "../../../avatar";
 import { Chart } from "../../chart/chart";
 import { formatNumber, isFiniteNumber, withRealMinus } from "../../chart/chart-format";
 import { Pill } from "../../pill";
-import { BADGE_PILL_TONE, blockTone, initials, isHttpsUrl } from "../block-utils";
+import { BADGE_PILL_TONE, blockTone, isHttpsUrl } from "../block-utils";
 import type { BlockTone, TableCell, TableColumn } from "../types";
 
 export type TableAlignment = "left" | "center" | "right";
@@ -89,10 +88,7 @@ function SparkCell({ values, label }: { values: readonly number[]; label: string
 function PersonCell({ text, image }: { text: string; image?: string }) {
   return (
     <span className="inline-flex min-w-0 items-center gap-2">
-      <Avatar className="size-5 shrink-0 data-[size=sm]:size-5" size="sm">
-        {isHttpsUrl(image) ? <BlockImage avatar alt="" src={image} /> : null}
-        <AvatarFallback className="text-count">{initials(text)}</AvatarFallback>
-      </Avatar>
+      <BlockAvatar name={text} image={image} />
       <span className="truncate">{text}</span>
     </span>
   );
