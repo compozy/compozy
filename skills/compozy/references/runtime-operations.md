@@ -23,6 +23,16 @@ Do not manage runtime state by editing SQLite databases, process internals, or g
 
 ## Updating
 
+Before global schema 255 advances to 256, stop the daemon and copy the complete home.
+Include all session files, telemetry data and sidecars. This upgrade has no automatic backup.
+Use a compatible binary for recovery. For an older binary, use a separate copy of the matching cold backup.
+Keep the upgraded home. Later changes exist only there. Never edit the schema version.
+
+For Cloud refresh recovery, apply migration 14 first. Upgrade and verify every refresh replica before clients send `rotation_id`.
+Keep legacy replicas outside the refresh pool. A delayed retry on a legacy replica can revoke the session.
+Retain the schema and signing secrets. Roll back only to a version with rotation recovery, or deploy a forward fix.
+A revoked session requires a new sign-in.
+
 `compozy update` installs the latest stable release; an install still on a v0.3.0 beta moves to it
 in place. For install channels, follow the compozy.com docs instead of package managers, which may
 lag the latest release.
@@ -1619,9 +1629,10 @@ Do not treat stale UI state or chat messages as runtime authority.
 For the `agy` built-in, the runtime is the official Antigravity CLI launched as `agy acp`, and
 authentication is protocol-owned: sign in explicitly with
 `compozy provider auth login agy`, verify with `compozy provider list` (or `compozy provider auth status agy --remote`),
-and retry the failed session without a daemon restart. `needs_login` means run the explicit
-login; `missing_cli` means install Antigravity CLI and confirm `agy acp --help` — a standalone
-`agy_acp_server` archive is neither required nor used, and never collect a secret. For headless/SSH
+and retry the failed session without a daemon restart. For `needs_login`, run the explicit login.
+For `missing_cli`, check `login.recommended_action`. If it is `install_cli`, install Antigravity CLI and verify `agy acp --help`.
+For `inspect`, check the setting in the diagnostic. Keep intentional command overrides.
+The built-in provider needs no standalone `agy_acp_server` archive or secret. For headless/SSH
 setup Google's `agy acp --login` performs terminal sign-in; it is never a background probe. A
 successful daemon probe clears a cached startup failure; failed or canceled probes change nothing.
 If login names `agy_acp_server.par` or `agy_acp_server.exe`, check the local command override.

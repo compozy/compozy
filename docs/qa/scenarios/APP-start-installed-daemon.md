@@ -81,3 +81,11 @@ declaring-scope publication and MCP resolver suites own these regressions.
 
 On build 19045, start the app from a local drive with a private home. Check that the daemon reads the configuration.
 Use a junction in the test directory path. Check that private file access still rejects that path.
+
+## Recover a global schema upgrade
+
+1. Stop an isolated schema 255 daemon. Record a workspace ID and copy the complete home.
+2. Start the current binary. Verify schema 256, database integrity and the original workspace ID.
+3. Stop the daemon. Verify that a schema 255 binary refuses the upgraded home.
+4. Start the compatible binary again. Verify the same workspace and database integrity.
+5. Start the older binary with a separate copy of the cold backup. Verify the original workspace and schema 255.

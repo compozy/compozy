@@ -36,6 +36,15 @@ Tab through Devices, New sign-ins and Account tokens. Check that long names wrap
 7. Repeat with a sign-out within two minutes of the lost reply. Verify one sign-out event and no reuse event.
 8. Test both rotation orders with a client that omits the ID. Only the original two-minute window applies to legacy retries.
 
+## Refresh replica upgrade
+
+1. Use a disposable account on Cloud schema 14. Start two replicas with rotation recovery.
+2. Lose the first refresh response. Advance the test clock 18 hours.
+3. Retry on the other replica with the same credential, operation ID and a fresh proof. Verify the same replacement.
+4. Repeat on separate accounts with a legacy replica for the retry. After one minute, expect success.
+5. After 18 hours, expect revocation. Confirm that the updated replica also rejects that session.
+6. Keep legacy replicas outside the refresh pool before clients send operation IDs.
+
 ## Linux credential store outage
 
 1. Use a signed-in Linux installation with its credentials in Secret Service.

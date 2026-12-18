@@ -173,6 +173,19 @@ Before CompozyOS runs pending SQL migrations, it rejects pre-Goose markers, vali
 `atlas.sum`, and refuses a recorded version newer than the binary. The runtime does not edit a
 version table to repair drift and does not read an incompatible database as a fallback.
 
+### Upgrade from global schema 255 to 256
+
+Before the first start, stop the daemon and [make a cold backup](#back-up-while-the-daemon-is-stopped).
+Keep a copy of the complete home, including session files, the telemetry database and all sidecars.
+This upgrade adds a failure code to runtime diagnostics. It does not create an automatic backup.
+
+A daemon that supports only schema 255 refuses the upgraded database.
+Use a binary that supports schema 256, or deploy a forward fix.
+If you must use the old binary, start it with a separate copy of the matching pre-upgrade backup.
+That copy lacks later changes. Preserve the upgraded home. Never lower a schema version by hand.
+
+### Inspect the active schema
+
 For the daemon-global streams, inspect the applied version, migration count, and schema digest
 without opening SQLite directly:
 

@@ -1,6 +1,6 @@
 # Session and runtime verification — 2026-12-17
 
-The scope contains 29 open Bug issues and the additional account report [#2339].
+The original selection contained 29 Bug issues. The scope also includes the account report [#2339].
 Each row identifies the affected operation. Prior fixes keep their own PRs.
 The [impact audit](../../_memory/change-impact.md) lists the affected contracts.
 
@@ -30,7 +30,7 @@ The [impact audit](../../_memory/change-impact.md) lists the affected contracts.
 | [#2212] Inline code | Both text densities use less horizontal padding. The transcript story includes adjacent punctuation. |
 | [#2207] Unsaved edits | Stay preserves the editor and permits a later update. Leave installs the update. Waiting for a decision does not consume the restart deadline. |
 | [#2186] Codex package install | The same bounded preparation protects Codex. A cold npm installation completed and ACP initialization succeeded after the first caller stopped waiting. |
-| [#2177] Antigravity login | [PR #1913] already uses the official CLI. An obsolete executable override now identifies the setting to correct. Intentional commands keep their account. |
+| [#2177] Antigravity login | [PR #1913] already uses the official CLI. Settings and CLI now identify a missing standalone override. Intentional commands keep their account. |
 | [#2172] Model selection | A timeout in `set_config_option` retains its cause. An unsupported model still reports the available choices. |
 | [#2171] Worker lifetime | [PR #2182] removed the Tasks starvation worker. Loop workers renew action leases. The former 15-minute reaper no longer owns these sessions. |
 | [#2142] Daemon CPU | [PR #2143], [PR #2149], [PR #2255] and [PR #2299] covered workspace registration reads and hosted index reuse. The branch keeps these paths. |
@@ -90,8 +90,41 @@ They cover an epoch change from a different device, a sign-out with the immediat
 The cloud now stores the operation digest and the rotation epoch with the successor digest. The credential format stays the same.
 In a PostgreSQL upgrade check, migration 14 preserved the existing session and created no synthetic operations.
 Deleting the session also deleted its recovery record. The account and daemon checks passed 49 / 0 / 0.
-Apply cloud migration 14 before the server rollout. Long interruptions require the new server on all replicas.
-The original Antigravity configuration was unavailable. The CLI tests cover both standard login and the obsolete command override.
+Apply Cloud migration 14 before the server rollout. Long interruptions require the new server on all replicas.
+
+### Upgrade and rollback
+
+A Cloud test used the previous server at `557d2dabf` and the current server with the same PostgreSQL database.
+The client lost the first response. Each retry used a fresh proof from the same device.
+The simulated clock covered both sides of the two-minute boundary. The four checks passed 4 / 0 / 0, including the parent test.
+
+| Retry delay | Replica handling the retry | Retry status | Subsequent status on the current replica |
+| --- | --- | ---: | ---: |
+| One minute | Previous | 200 | 200 |
+| 18 hours | Previous | 401 | 401 |
+| 18 hours | Current | 200 | 200 |
+
+The legacy replica revoked the session after a delayed retry. The upgraded replicas returned the same replacement.
+Verify every replica before clients send rotation IDs. See the [Cloud rollback procedure](../../runbooks/cloud/rollback.md).
+
+Two local upgrade runs each passed 1 / 0 / 0. Both used isolated homes, real daemon binaries and the same workspace across restarts.
+The database passed the integrity check before and after migration 256. This path created no automatic backup.
+The older daemon refused the upgraded database. The compatible binary retained the workspace.
+The older binary served the same workspace from the complete cold copy at schema 255.
+
+### Antigravity command selection
+
+The original configuration was unavailable. A scripted ACP provider advertised the four reported methods and the server name `agy_acp_server.par`.
+Both version 0.8.4 and the current CLI used `agy acp` with the built-in settings.
+Each sent one `authenticate` request with `oauth-personal`. Both went from `needs_login` to `authenticated`.
+Only explicit command or login overrides reproduced the standalone lookup in these tests.
+Those cases also reported a missing executable during inspection, unlike the original report.
+
+The baseline and current daemon tests each passed 4 / 0 / 0. They did not use a live Google account.
+The CLI and Settings API returned `inspect` for both obsolete commands. A missing built-in CLI still returned `install_cli`.
+Focused provider tests passed 193 / 0 / 0. Browser state and component tests passed 43 / 0 / 0.
+Chromium showed the setting name and the recovery command at 320 and 1680 pixels in both themes.
+Resetting the provider restored `agy acp` and the built-in source. This journey passed 1 / 0 / 0.
 
 ### Review checks
 
@@ -175,12 +208,20 @@ The implementation now waits only after the adapter indicates a new turn. It ver
 The race tests also cover a revoked bind, request cancellation, failed attachment and a different successor.
 The production code has no added delay or retry.
 
-The final pair used commit `24eca1254`. Six journeys ran on the normal build and six ran with the same delay.
+The first corrected pair used commit `24eca1254`. Six journeys ran on the normal build and six ran with the same delay.
 All 60 terminal calls during resumption and all 24 ordinary calls succeeded. The server rejected all 12 probes before the first prompt.
 The two runs each passed 8 / 0 / 0, including parent tests.
 Repeated race checks passed 370 / 0 / 0. Focused daemon and session tests passed 236 / 0 / 0.
 The ACP, MCP and observer suites passed 1,816 / 0 / 2. They skipped the registry check and a subprocess helper.
 A separate registry run passed 2 / 0 / 0.
+
+A second set of tests paused the consumer during retirement and sent a newer mode and command list.
+The previous implementation restored stale values. It also lost commands on overflow, reused a canceled successor and forwarded retired text on exit.
+One consumer now applies session state in order across detachment. A full queue still fails the turn.
+The repeated race checks passed 420 / 0 / 0. The session and daemon checks passed 154 / 0 / 0.
+The broader ACP, MCP and provider checks passed 1,819 / 0 / 2.
+The skipped checks were the registry check and a subprocess helper. The separate registry run passed 2 / 0 / 0.
+The final normal and delayed builds each passed 8 / 0 / 0. The 12 journeys repeated all 96 expected terminal outcomes.
 
 ### Linux credential storage
 
@@ -346,6 +387,17 @@ On macOS, the four runs took 213 seconds with the new limit and 118 seconds with
 No local request reached ten seconds. The comparison does not explain the full CI delay.
 Both suites then passed 6 / 0 / 0 without the timing probe, with race detection and PostgreSQL.
 
+The [next run](https://github.com/compozy/compozy/actions/runs/50209609235/job/154850730562) still needed one webhook retry.
+The first delivery overlapped the signed approval test. That test starts three daemons and restarts the host.
+A paired Linux run isolated the approval test with the same slot. Both configurations passed 12 / 0 / 0 across three trials.
+The median time to the first webhook byte fell from 60.089 ms to 32.438 ms.
+The comparison keeps the ten-second deadline. It does not reproduce the full delay on GitHub.
+A local Linux container lacked Docker and a JavaScript package manager for two unrelated journeys.
+The Linux shard recorded 74 / 3 / 0, including the parent failure for the missing package manager.
+The macOS shard included both dependencies and passed 76 / 0 / 0 with timing probes.
+After the approval change, the same shard passed 76 / 0 / 0 without probes or retries.
+The two macOS runs took 379 and 404 seconds respectively. The shared slot can delay other database tests.
+
 The [December 16 census](https://github.com/compozy/compozy/actions/runs/49734963476/job/153209898109)
 and the [December 17 census](https://github.com/compozy/compozy/actions/runs/49992148236/job/154098302987)
 each recorded five samples without retries. Both medians were 0 ms against the 50 ms limits.
@@ -412,6 +464,11 @@ The [third GitHub run](https://github.com/compozy/compozy/actions/runs/502032772
 The control had six operation failures and 80 warnings. All four transcript controls completed.
 The candidate reported no failures, warnings, invalid trials or throughput regressions. The maximum transcript write took 248.048 ms.
 Each retention sweep removed 43,169 rows. The traces do not support a byte comparison.
+
+The [fourth GitHub run](https://github.com/compozy/compozy/actions/runs/50209628019) on `38b75e690` retained 830,020 rows and their digest.
+The control reported 1,096 operation failures and 1,335 warnings. All four transcript write controls completed.
+The candidate had zero operation failures, invalid trials or throughput regressions. One session transcript commit produced a warning.
+The slowest transcript write took 1,091.834 ms, within its paired limit of 1,521.371 ms. The traces do not support a byte comparison.
 
 The [original attempts](https://github.com/compozy/compozy/actions/runs/42710409599) lacked a simultaneous trace of the 1,030 ms core COMMIT.
 The [previous investigation](2026-11-03-sqlite-contention.md#current-main-acceptance-follow-up-for-1433-2026-11-21) located a later telemetry delay in `fsync`.

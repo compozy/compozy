@@ -45,9 +45,18 @@ For each refresh, store a new `rotation_id` before sending the request. Encode 3
 
 If the response is lost, retry with the same ID and credential. Use a new proof from the same device key. After sleep, the cloud can return the same replacement if it remains current and the device and session are active. A change to another device does not invalidate this recovery. A different operation ID with the old credential revokes the session.
 
-Requests without an ID retain the two-minute retry window and require the same account security epoch. Apply cloud migration 14 before deploying the new server. Deploy the server to all replicas to enable recovery beyond two minutes.
+Requests without an ID retain the two-minute retry window and require the same account security epoch.
 
 Google and GitHub sign-ins link when their verified email addresses match. If the account has lost its active admins, choose **Recover admin access** on the Google activation page and authenticate again. Open the activation link in a private window if Google reuses an earlier sign-in.
+
+### Deploy refresh recovery
+
+1. Apply Cloud migration 14 before you deploy the server.
+2. Upgrade every replica that handles refresh requests. Remove legacy replicas from the refresh pool.
+3. Verify that a retry on another replica returns the same credential after the two-minute window. Use a test account.
+4. Only then release clients that send `rotation_id`.
+
+An older server can revoke a valid session if it receives a delayed retry. Keep the schema and signing secrets. For rollback, use a version that supports rotation recovery or deploy a forward fix. A revoked session requires a new sign-in.
 
 ## Hosted browser sign-in
 

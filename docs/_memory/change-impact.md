@@ -9,7 +9,9 @@
   An accepted Codex answer can continue after the old prompt ends. Only the resumed turn receives buffered output and errors.
   A terminal request waits for the exact successor after the adapter announces a new turn.
   The daemon checks the same authenticated bind, run ID and generation before dispatch.
-  An interrupted transfer preserves session commands and configuration. Only the current prompt receives a process-wide triage failure.
+  An interrupted transfer preserves session commands and configuration in arrival order, including after buffer saturation.
+  A canceled successor rejects terminal calls. A retired batch cannot forward turn text on process exit.
+  Only the current prompt receives a process-wide triage failure.
 - **Extensions and configuration.** A binding change restarts only the affected subprocess.
   On Windows, Claude uses authenticated loopback HTTP for hosted tools unless the operator selects a transport.
   Direct Node entry points for supported adapters keep the bind requirement. No hook or configuration key changes.
@@ -19,15 +21,18 @@
   A new MCP failure supplies the code. Cached reads and suppressed probes can then show the same advice after restart.
   Cloud migration 14 adds one recovery record per rotating session. It stores two digests and the rotation epoch.
   Deleting the session deletes the record. Legacy writes cannot reuse a record from a different successor.
+  Preserve a cold home backup before the 255 to 256 upgrade. Older daemons refuse the upgraded home.
   The SQLite experiment authorizes only the isolated upgrade copy. Normal opens retain their migration checks.
 - **HTTP and clients.** The local session component image route accepts public HTTPS raster images with size and redirect limits.
   App tokens cannot request images, including requests that omit the Origin header.
   It does not forward credentials. MCP reads add an optional failure class. OpenAPI and both SDKs include these changes.
   Device refresh accepts an optional `rotation_id`. A matching request can recover its immediate successor after sleep.
-  Existing clients retain the previous retry window. Deploy the cloud change to enable recovery after that window.
+  Existing clients retain the previous retry window. Deploy Cloud migration 14 and verify every replica before clients send the ID.
+  Keep rollback traffic on versions with rotation recovery. A delayed retry on a legacy replica can revoke the session.
 - **Web, Desktop and Docs.** The session views, palette, MCP panels, transcript and charts use current state.
   Desktop checks for unsaved edits before update restart. Site guides cover providers, configuration, Loops, images and sign-in.
-  The official `skills/compozy/` references cover extension bindings, Claude transport and Antigravity overrides.
+  Settings and CLI distinguish a missing Antigravity command override from a missing CLI. Both use the existing login action field.
+  The official `skills/compozy/` references cover extension bindings, transport, Antigravity overrides and upgrade recovery.
 
 ## Session labels — 2026-12-15
 
