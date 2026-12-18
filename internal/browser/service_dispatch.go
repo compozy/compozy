@@ -51,6 +51,24 @@ func decodeInput(raw []byte, out any) error {
 	return nil
 }
 
+// SplitInput separates routing fields from the typed browser request body.
+func SplitInput(raw []byte) (workspace, tab string, body []byte, err error) {
+	fields := map[string]json.RawMessage{}
+	if err := decodeInput(raw, &fields); err != nil || fields == nil {
+		return "", "", nil, invalidAction()
+	}
+	for name, dst := range map[string]*string{"workspace_id": &workspace, "tab_id": &tab} {
+		if value, ok := fields[name]; ok {
+			if err := json.Unmarshal(value, dst); err != nil || *dst == "" {
+				return "", "", nil, invalidAction()
+			}
+			delete(fields, name)
+		}
+	}
+	body, err = json.Marshal(fields)
+	return workspace, tab, body, err
+}
+
 // Execute shares the typed request boundary across native, extension and HTTP callers.
 func (m *Manager) Execute(ctx context.Context, a Actor, op, id string, raw []byte) (any, error) {
 	if a.Kind == ActorApp && (!a.AppAllowed || op == "evaluate" || op == "control" || op == "install") {

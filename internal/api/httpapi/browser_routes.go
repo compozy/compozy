@@ -2,7 +2,6 @@ package httpapi
 
 import (
 	"github.com/compozy/compozy/internal/api/core"
-	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/remoteproto"
 )
 
@@ -28,10 +27,4 @@ func registerBrowserRoutes(api operatorRouteGroups, handlers *Handlers) {
 	r.POST("/workspaces/:workspace_id/browsers/:tab_id/wait", handlers.BrowserOperation("wait"))
 	r.GET("/workspaces/:workspace_id/browsers/:tab_id/logs", handlers.BrowserOperation("logs"))
 	w.POST("/workspaces/:workspace_id/browsers/:tab_id/evaluate", handlers.BrowserOperation("evaluate"))
-}
-
-func browserUploadLimits(session compozyconfig.SessionConfig) map[string]int64 {
-	limits := uploadRouteBodyLimits(session)
-	limits["/api/workspaces/:workspace_id/browsers/:tab_id/uploads"] = (256 << 20) + (1 << 20)
-	return limits
 }

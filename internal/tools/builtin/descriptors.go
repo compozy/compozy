@@ -69,6 +69,7 @@ func NativeDescriptors() []toolspkg.Descriptor {
 		extensionDescriptors(),
 		resourceDescriptors(),
 		terminalDescriptors(),
+		browserDescriptors(),
 		windowManagerDescriptors(),
 		mcpDescriptors(),
 		mcpAuthDescriptors(),

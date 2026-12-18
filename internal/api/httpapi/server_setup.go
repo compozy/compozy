@@ -107,7 +107,7 @@ func (s *Server) ensureEngine() {
 	s.engine.Use(corsMiddleware(s.host))
 	s.engine.Use(requestBodyLimitMiddlewareWithUploadLimits(
 		maxAPIRequestBodyBytes,
-		browserUploadLimits(s.config.Session),
+		uploadRouteBodyLimits(s.config.Session),
 	))
 	s.engine.Use(errorMiddleware())
 }
