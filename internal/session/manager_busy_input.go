@@ -198,7 +198,9 @@ func (m *Manager) prepareSendPrompt(
 	if err != nil {
 		return sendPromptPreparation{}, nil, err
 	}
-	req.extensionReplayBinding = opts.ExtensionReplayBinding
+	if opts.ExtensionReplayBinding != "" {
+		req.extensionReplayBinding = new(opts.ExtensionReplayBinding)
+	}
 	req.messageID = strings.TrimSpace(opts.MessageID)
 	req.idempotencyKey = strings.TrimSpace(opts.IdempotencyKey)
 	req.expectedTurnID = strings.TrimSpace(opts.ExpectedTurnID)

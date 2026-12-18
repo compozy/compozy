@@ -61,12 +61,12 @@ type extensionAdmissionOrigin struct {
 	Origin  jsontext.Value `json:",inline"`
 }
 
-func encodeAdmissionOrigin(origin *acp.PromptOriginMeta, binding string) (json.RawMessage, error) {
+func encodeAdmissionOrigin(origin *acp.PromptOriginMeta, binding *string) (json.RawMessage, error) {
 	raw, err := encodePromptOrigin(origin)
-	if err != nil || binding == "" || origin.DeliverySessionID() == "" {
+	if err != nil || binding == nil || origin.DeliverySessionID() == "" {
 		return raw, err
 	}
-	encoded, err := jsonv2.Marshal(extensionAdmissionOrigin{Binding: binding, Origin: jsontext.Value(raw)})
+	encoded, err := jsonv2.Marshal(extensionAdmissionOrigin{Binding: *binding, Origin: raw})
 	if err != nil {
 		return nil, fmt.Errorf("session: encode extension reservation: %w", err)
 	}
@@ -79,7 +79,7 @@ func (m *Manager) restoreExtensionReservation(
 	ctx context.Context, req *promptRequest, admission *store.SessionPromptAdmission, profileID string,
 ) error {
 	caller := req.meta.Origin
-	if req.extensionReplayBinding == "" || !caller.IsExtension() || caller.InvocationSessionID != "" {
+	if req.extensionReplayBinding == nil || !caller.IsExtension() || caller.InvocationSessionID != "" {
 		return nil
 	}
 	if admission.State != store.SessionPromptAdmissionReserved || len(admission.Origin) == 0 {
@@ -92,10 +92,10 @@ func (m *Manager) restoreExtensionReservation(
 	if err := jsonv2.Unmarshal(admission.Origin, &frozen); err != nil {
 		return fmt.Errorf("session: read extension reservation: %w", err)
 	}
-	if frozen.Binding != req.extensionReplayBinding {
+	if frozen.Binding != *req.extensionReplayBinding {
 		return nil
 	}
-	origin, err := decodePromptOrigin(json.RawMessage(frozen.Origin))
+	origin, err := decodePromptOrigin(frozen.Origin)
 	if err != nil {
 		return err
 	}
