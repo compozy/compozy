@@ -11,6 +11,7 @@ import (
 
 type pageEvent struct {
 	SessionID, RequestID, FrameID, Type, Message, DefaultPrompt, ErrorText, URL string
+	Mode                                                                        string
 	BackendNodeID                                                               int64
 	TargetInfo                                                                  struct{ Type, TargetID string }
 	Frame                                                                       struct{ ID, URL, ParentID string }
@@ -154,7 +155,7 @@ func (t *liveTab) handle(ctx context.Context, cfg ServiceConfig, e CDPEvent) err
 	case "Page.javascriptDialogClosed":
 		t.info.PendingDialog = nil
 	case "Page.fileChooserOpened":
-		t.info.PendingFileChoosers = append(t.info.PendingFileChoosers, FileChooser{ChooserID: fmt.Sprintf("%s:%d", p.FrameID, p.BackendNodeID), Accept: []string{}, Multiple: p.Type == "selectMultiple"})
+		t.info.PendingFileChoosers = append(t.info.PendingFileChoosers, FileChooser{ChooserID: fmt.Sprintf("%s:%d", p.FrameID, p.BackendNodeID), Accept: []string{}, Multiple: p.Mode == "selectMultiple"})
 	case "Network.requestWillBeSent":
 		t.networkAt = time.Now()
 		t.requests[key] = LogEntry{Kind: "network", Method: p.Request.Method, URL: p.Request.URL, Timestamp: t.networkAt}

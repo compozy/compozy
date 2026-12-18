@@ -45,6 +45,9 @@ func (d *Daemon) bootBrowser(ctx context.Context, s *bootState, cleanup *bootCle
 	port := strconv.Itoa(s.cfg.HTTP.Port)
 	origins := []string{"https://app.compozy.com", "https://compozy.com"}
 	for _, host := range []string{"127.0.0.1", "::1", "localhost", strings.Trim(s.cfg.HTTP.Host, "[]")} {
+		if host == "" {
+			continue
+		}
 		origins = append(origins, "http://"+net.JoinHostPort(host, port))
 	}
 	mgr := browser.NewService(browser.ServiceConfig{Pool: pool, Installer: installer, Database: db.Open, Guard: browser.NavGuard{Origins: origins},
@@ -55,7 +58,7 @@ func (d *Daemon) bootBrowser(ctx context.Context, s *bootState, cleanup *bootCle
 	cleanup.add(b.shutdown)
 	go func() {
 		defer close(b.stopped)
-		ticker := time.NewTicker(min(time.Minute, cfg.IdleTabTimeout, cfg.IdleBrowserTimeout))
+		ticker := time.NewTicker(max(time.Second, min(time.Minute, cfg.IdleTabTimeout, cfg.IdleBrowserTimeout)))
 		defer ticker.Stop()
 		for {
 			select {

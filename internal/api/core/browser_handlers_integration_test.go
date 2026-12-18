@@ -44,9 +44,9 @@ func browserCheck(t *testing.T, err error) {
 		t.Fatal(err)
 	}
 }
-func browserHTTP(t *testing.T, m core.BrowserService) string {
+func browserHTTP(t *testing.T, m core.BrowserService, opts ...httpapi.Option) string {
 	t.Helper()
-	srv, err := httpapi.New(httpapi.WithHost("127.0.0.1"), httpapi.WithPort(0), httpapi.WithSessionManager(browserSessions{}), httpapi.WithObserver(browserObserver{}), httpapi.WithWorkspaceResolver(browserWorkspace{}), httpapi.WithBrowser(m))
+	srv, err := httpapi.New(append(opts, httpapi.WithHost("127.0.0.1"), httpapi.WithPort(0), httpapi.WithSessionManager(browserSessions{}), httpapi.WithObserver(browserObserver{}), httpapi.WithWorkspaceResolver(browserWorkspace{}), httpapi.WithBrowser(m))...)
 	browserCheck(t, err)
 	browserCheck(t, srv.Start(t.Context()))
 	t.Cleanup(func() {
@@ -58,10 +58,10 @@ func browserHTTP(t *testing.T, m core.BrowserService) string {
 	})
 	return fmt.Sprintf("http://127.0.0.1:%d", srv.Port())
 }
-func browserSocket(t *testing.T) *http.Client {
+func browserSocket(t *testing.T, m core.BrowserService) *http.Client {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "api.sock")
-	srv, err := udsapi.New(udsapi.WithSocketPath(path), udsapi.WithSessionManager(browserSessions{}), udsapi.WithObserver(browserObserver{}), udsapi.WithWorkspaceResolver(browserWorkspace{}), udsapi.WithBrowser(browser.NewService(browser.ServiceConfig{})))
+	srv, err := udsapi.New(udsapi.WithSocketPath(path), udsapi.WithSessionManager(browserSessions{}), udsapi.WithObserver(browserObserver{}), udsapi.WithWorkspaceResolver(browserWorkspace{}), udsapi.WithBrowser(m))
 	browserCheck(t, err)
 	browserCheck(t, srv.Start(t.Context()))
 	client := &http.Client{Timeout: 5 * time.Second, Transport: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
@@ -92,6 +92,11 @@ func (p *delayedBrowserPage) SubscribeEvents(context.Context) (<-chan browser.CD
 func (p *delayedBrowserPage) Close(context.Context) error { return nil }
 func (p *delayedBrowserPage) Call(ctx context.Context, _ string, _ uint64, method string, _ any, result any) error {
 	switch method {
+	case "Runtime.evaluate":
+		if result == nil {
+			return nil
+		}
+		return json.Unmarshal([]byte(`{"result":{"value":{"url":"about:blank","title":"Blank","text":""}}}`), result)
 	case "Page.captureScreenshot":
 		return json.Unmarshal([]byte(`{"data":"`+p.frame+`"}`), result)
 	case "Input.dispatchKeyEvent":
@@ -133,7 +138,7 @@ func TestBrowserLocalTransports(t *testing.T) {
 			return result
 		}
 		a := read(&http.Client{Timeout: 5 * time.Second}, origin)
-		b := read(browserSocket(t), "http://localhost")
+		b := read(browserSocket(t, service), "http://localhost")
 		if a.Engine.State == "" || a.Engine != b.Engine {
 			t.Fatalf("different engine states: %v and %v", a.Engine, b.Engine)
 		}

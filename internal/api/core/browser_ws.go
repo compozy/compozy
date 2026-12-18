@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/compozy/compozy/internal/browser"
@@ -12,8 +13,17 @@ import (
 	"github.com/gorilla/websocket"
 )
 
+func (h *BaseHandlers) browserOriginAllowed(r *http.Request) bool {
+	if token, ok := AppTokenFromContext(r.Context()); ok {
+		// App-token middleware validates the origin and binds the stream to token revocation.
+		origin := r.Header.Get("Origin")
+		return token.ID != "" && token.RevokedAt.IsZero() && (origin == "" || slices.Contains(token.Origins, origin) || h.terminalRequestAllowed(r))
+	}
+	return h.terminalRequestAllowed(r)
+}
+
 func (h *BaseHandlers) StreamBrowser(c *gin.Context) {
-	if !h.terminalRequestAllowed(c.Request) {
+	if !h.browserOriginAllowed(c.Request) {
 		c.AbortWithStatus(http.StatusForbidden)
 		return
 	}
@@ -39,7 +49,7 @@ func (h *BaseHandlers) StreamBrowser(c *gin.Context) {
 			c.Error(err)
 		}
 	}()
-	up := websocket.Upgrader{HandshakeTimeout: 10 * time.Second, CheckOrigin: h.terminalRequestAllowed}
+	up := websocket.Upgrader{HandshakeTimeout: 10 * time.Second, CheckOrigin: h.browserOriginAllowed}
 	conn, err := up.Upgrade(c.Writer, c.Request, nil)
 	if err != nil {
 		return

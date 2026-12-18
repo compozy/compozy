@@ -23,4 +23,12 @@ type BrowserWaitResult = browser.WaitResult
 type BrowserLogsResult = browser.LogsResult
 type BrowserEvaluateRequest = browser.EvaluateRequest
 type BrowserEvaluateResult = browser.EvaluateResult
-type BrowserError = browser.Error
+type BrowserError struct {
+	Code               browser.ErrorCode `json:"code"`
+	Message            string            `json:"message"`
+	RemediationCommand string            `json:"remediation_command,omitempty"`
+}
+type BrowserInstallingResponse struct {
+	Code   browser.ErrorCode   `json:"code"`
+	Status BrowserStatusResult `json:"status"`
+}

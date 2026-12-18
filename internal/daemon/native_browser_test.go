@@ -1,0 +1,77 @@
+package daemon
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"testing"
+
+	"github.com/compozy/compozy/internal/api/core"
+	"github.com/compozy/compozy/internal/browser"
+	toolspkg "github.com/compozy/compozy/internal/tools"
+	"github.com/compozy/compozy/internal/tools/builtin"
+)
+
+func TestNativeBrowser(t *testing.T) {
+	t.Parallel()
+	t.Run("Should bind browser tools to the scoped service and preserve result fields", func(t *testing.T) {
+		t.Parallel()
+		m := browser.NewService(browser.ServiceConfig{})
+		defer func() {
+			if err := m.Shutdown(t.Context()); err != nil {
+				t.Error(err)
+			}
+		}()
+		n := &daemonNativeTools{deps: &daemonNativeToolsDeps{Browser: func() core.BrowserService { return m }}}
+		scope := toolspkg.Scope{Operator: true, ProfileID: "profile", WorkspaceID: "workspace"}
+		req := toolspkg.CallRequest{ToolID: toolspkg.ToolIDBrowserList, Input: json.RawMessage(`{}`)}
+		got, err := n.browserCall(t.Context(), scope, req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		expected, err := m.Execute(t.Context(), browser.Actor{Kind: browser.ActorHuman, ID: "operator", WorkspaceID: scope.WorkspaceID, ProfileID: scope.ProfileID, IsOperator: true}, "list", "", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, err := json.Marshal(expected)
+		if err != nil || string(got.Structured) != string(raw) || got.Trust != toolspkg.ResultTrustUntrustedModel {
+			t.Fatalf("list = %s, %v", got.Structured, err)
+		}
+		scope.Operator = false
+		_, err = n.browserCall(t.Context(), scope, req)
+		if !errors.Is(err, &browser.Error{Code: browser.ErrorCodePermissionDenied}) {
+			t.Fatalf("anonymous list = %v", err)
+		}
+	})
+	t.Run("Should keep check-in observations read-only", func(t *testing.T) {
+		t.Parallel()
+		want := map[toolspkg.ToolID]toolspkg.RiskClass{
+			toolspkg.ToolIDBrowserStatus:         toolspkg.RiskRead,
+			toolspkg.ToolIDBrowserOpen:           toolspkg.RiskMutating,
+			toolspkg.ToolIDBrowserList:           toolspkg.RiskRead,
+			toolspkg.ToolIDBrowserGet:            toolspkg.RiskRead,
+			toolspkg.ToolIDBrowserClose:          toolspkg.RiskMutating,
+			toolspkg.ToolIDBrowserNavigate:       toolspkg.RiskOpenWorld,
+			toolspkg.ToolIDBrowserControl:        toolspkg.RiskMutating,
+			toolspkg.ToolIDBrowserSnapshot:       toolspkg.RiskRead,
+			toolspkg.ToolIDBrowserSaveScreenshot: toolspkg.RiskMutating,
+			toolspkg.ToolIDBrowserAct:            toolspkg.RiskOpenWorld,
+			toolspkg.ToolIDBrowserWait:           toolspkg.RiskRead,
+			toolspkg.ToolIDBrowserLogs:           toolspkg.RiskRead,
+			toolspkg.ToolIDBrowserEvaluate:       toolspkg.RiskOpenWorld,
+		}
+		for _, d := range builtin.NativeDescriptors() {
+			risk, ok := want[d.ID]
+			if !ok {
+				continue
+			}
+			if d.Risk != risk || d.CheckInWritable() || (toolspkg.AccessOf(d) == toolspkg.AccessRead) != (risk == toolspkg.RiskRead) {
+				t.Fatalf("unexpected policy for %s", d.ID)
+			}
+			delete(want, d.ID)
+		}
+		if len(want) > 0 {
+			t.Fatalf("missing descriptors: %v", want)
+		}
+	})
+}

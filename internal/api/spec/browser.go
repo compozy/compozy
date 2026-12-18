@@ -1,8 +1,9 @@
 package spec
 
 import (
-	"github.com/compozy/compozy/internal/api/contract"
 	"strings"
+
+	"github.com/compozy/compozy/internal/api/contract"
 )
 
 func browserOperations() []OperationSpec {
@@ -40,11 +41,9 @@ func browserOperations() []OperationSpec {
 		case "browserStream":
 			params = append(params, queryParam("ticket", "Single-use browser ticket", true))
 		case "browserList":
-			params = append(params, queryParam("limit", "Page size", false), queryParam("cursor", "Next page cursor", false))
+			params = append(params, intQueryParam("limit", "Page size"), queryParam("cursor", "Next page cursor", false))
 		case "browserLogs":
-			for _, key := range []string{"kind", "level", "failed_only", "after_seq", "limit"} {
-				params = append(params, queryParam(key, "Browser log filter", false))
-			}
+			params = append(params, queryParam("kind", "Log type", false), queryParam("level", "Log level", false), boolQueryParam("failed_only", "Only failed requests"), decimalUint64QueryParam("after_seq", "Exclusive event sequence", false), intQueryParam("limit", "Page size"))
 		}
 		response := ResponseSpec{Status: 200, Description: "OK", Body: entry.out}
 		if entry.id == "browserStream" {
@@ -54,12 +53,12 @@ func browserOperations() []OperationSpec {
 		if entry.id == "browserArtifact" {
 			response.ContentType = "image/png"
 		}
-		spec := OperationSpec{Method: entry.method, Path: entry.path, OperationID: entry.id, Summary: entry.summary, AppAccess: entry.access, RequestBody: entry.in, Tags: []string{specWorkspacesKey}, Transports: []Transport{TransportHTTP, TransportUDS}, Parameters: withProfileScope(params...), Responses: []ResponseSpec{response}}
+		spec := OperationSpec{Method: entry.method, Path: entry.path, OperationID: entry.id, Summary: entry.summary, AppAccess: entry.access, RequestBody: entry.in, Tags: []string{specWorkspacesKey}, Transports: []Transport{TransportHTTP, TransportUDS}, Parameters: withProfileSelector(params...), Responses: []ResponseSpec{response}}
 		for _, status := range []int{400, 403, 404, 409, 413, 422, 500, 503, 504} {
 			spec.Responses = append(spec.Responses, ResponseSpec{Status: status, Description: "Browser operation failed", Body: contract.BrowserError{}})
 		}
 		if entry.id == "browserOpen" || entry.id == "browserInstall" {
-			spec.Responses = append(spec.Responses, ResponseSpec{Status: 202, Description: "Chromium installation in progress", Body: contract.BrowserStatusResult{}})
+			spec.Responses = append(spec.Responses, ResponseSpec{Status: 202, Description: "Chromium installation in progress", Body: contract.BrowserInstallingResponse{}})
 		}
 		result = append(result, spec)
 	}

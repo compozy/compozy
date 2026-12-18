@@ -23,18 +23,22 @@ type BrowserService interface {
 
 func browserError(c *gin.Context, err error) {
 	if e, ok := errors.AsType[*browser.Error](err); ok {
+		if e.Code == browser.ErrorCodeHostSetupRequired {
+			c.JSON(http.StatusServiceUnavailable, gin.H{"code": e.Code, "message": e.Message, "remediation_command": "compozy browser setup"})
+			return
+		}
 		c.JSON(browser.HTTPStatus(e.Code), e)
 		return
 	}
 	c.JSON(http.StatusInternalServerError, gin.H{"code": "browser_failed", "message": "The browser operation failed."})
 }
 
-func browserInput(c *gin.Context, op string) ([]byte, error) {
+func browserInput(c *gin.Context) ([]byte, error) {
 	if c.Request.Method == http.MethodPost {
 		if c.Request.Body == nil {
 			return nil, nil
 		}
-		return io.ReadAll(c.Request.Body)
+		return io.ReadAll(http.MaxBytesReader(c.Writer, c.Request.Body, 4<<20))
 	}
 	fields := map[string]any{}
 	for _, key := range []string{"kind", "level", "cursor", "failed_only", "limit", "after_seq"} {
@@ -85,7 +89,7 @@ func (h *BaseHandlers) BrowserOperation(op string) gin.HandlerFunc {
 			c.DataFromReader(200, artifact.Bytes, artifact.MIMEType, artifact.Body, map[string]string{"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
 			return
 		}
-		raw, err := browserInput(c, op)
+		raw, err := browserInput(c)
 		if err != nil {
 			browserError(c, browserDenied(browser.ErrorCodeInvalidRequest))
 			return

@@ -181,7 +181,7 @@ func (m *Manager) Attach(ctx context.Context, a Actor, id, token string, window 
 	m.tickets.mu.Lock()
 	ticket, ok := m.tickets.tickets[sha256.Sum256([]byte(token))]
 	m.tickets.mu.Unlock()
-	if !ok || ticket.Actor.Kind == ActorApp && ticket.Actor.OwnerKey() != a.OwnerKey() || a.Kind == ActorApp && ticket.Binding.Mode != AttachRead {
+	if !ok || ticket.Actor.OwnerKey() != a.OwnerKey() || ticket.Actor.RunGeneration != a.RunGeneration || ticket.Actor.RunID != a.RunID || a.Kind == ActorApp && ticket.Binding.Mode != AttachRead {
 		return nil, denied()
 	}
 	viewer, err := t.hub.Attach(token, ticket.Binding.Mode, window)

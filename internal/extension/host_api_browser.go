@@ -26,9 +26,11 @@ func registerBrowserMethods(h *HostAPIHandler, handlers map[string]hostAPIMethod
 			if err != nil {
 				return nil, invalidParamsRPCError(err)
 			}
-			ws, err = h.resolveRequiredWorkspaceID(ctx, ws)
-			if err != nil {
-				return nil, err
+			if ws != "@user" {
+				ws, err = h.resolveRequiredWorkspaceID(ctx, ws)
+				if err != nil {
+					return nil, err
+				}
 			}
 			a := browser.Actor{Kind: browser.ActorExtension, ID: hostAPIExtensionNameFromContext(ctx), WorkspaceID: ws, ProfileID: hostAPIProfileID(ctx)}
 			return h.browser().Execute(ctx, a, op, tab, body)

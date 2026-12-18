@@ -1,12 +1,13 @@
 package core
 
 import (
+	"strings"
+
 	"github.com/compozy/compozy/internal/browser"
 	"github.com/compozy/compozy/internal/remotehost"
 	"github.com/compozy/compozy/internal/remoteproto"
 	terminalpkg "github.com/compozy/compozy/internal/terminal"
 	"github.com/gin-gonic/gin"
-	"strings"
 )
 
 func browserDenied(code browser.ErrorCode) error {
@@ -35,8 +36,9 @@ func (h *BaseHandlers) browserActor(c *gin.Context, op string) (browser.Actor, e
 	}
 	resolved, err := h.resolveProfileMutationSelectionForWorkspace(c, ws)
 	if err != nil {
-		return browser.Actor{}, err
+		return browser.Actor{}, browserDenied(browser.ErrorCodePermissionDenied)
 	}
+	ctx = c.Request.Context()
 	a := browser.Actor{ProfileID: resolved.Scope.ProfileID, WorkspaceID: ws}
 	switch {
 	case remote:
@@ -59,7 +61,7 @@ func (h *BaseHandlers) browserActor(c *gin.Context, op string) (browser.Actor, e
 			return a, browserDenied(browser.ErrorCodePermissionDenied)
 		}
 		run, err := h.Sessions.ActivePromptRun(ctx, caller.Session.ID)
-		if err != nil || run.SessionID != caller.Session.ID || run.Generation <= 0 || run.RunID == "" || run.ProfileID != a.ProfileID || ws != "" && run.WorkspaceID != ws {
+		if err != nil || run.SessionID != caller.Session.ID || run.Generation <= 0 || run.RunID == "" || run.ProfileID != a.ProfileID || ws != "" && run.WorkspaceID != ws && !(ws == "@user" && run.WorkspaceID == "") {
 			return a, browserDenied(browser.ErrorCodePermissionDenied)
 		}
 		a.Kind = browser.ActorAgent

@@ -165,6 +165,9 @@ func (m *Manager) reserve(t *liveTab, reuse bool) (*liveTab, error) {
 	if m.closed || m.removing[t.owner.WorkspaceID] != "" {
 		return nil, denied()
 	}
+	if m.tabs[t.id] != nil {
+		return nil, denied()
+	}
 	count := 0
 	for _, old := range m.tabs {
 		if !old.same(t.owner) {
@@ -235,6 +238,9 @@ func (m *Manager) open(ctx context.Context, a Actor, id string, r OpenRequest, r
 	if m.cfg.OpenPage != nil {
 		t.driver, err = m.cfg.OpenPage(ctx, t.profile)
 	} else {
+		if m.cfg.Pool == nil {
+			return TabSnapshot{}, failure(ErrorCodeDisabled, "The browser runtime is unavailable.")
+		}
 		var page *headless.Driver
 		page, err = m.cfg.Pool.Open(ctx, t.profile)
 		if err == nil {
