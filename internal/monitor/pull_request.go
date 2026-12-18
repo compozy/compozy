@@ -258,7 +258,8 @@ func (e *entry) target() PullRequestTarget {
 // sameWatch reports whether e already covers the watch candidate would add.
 func (e *entry) sameWatch(candidate *entry) bool {
 	if e.state.Kind == KindBrowser || candidate.state.Kind == KindBrowser {
-		return e.sameBrowser(candidate) && e.state.StatusMin == candidate.state.StatusMin && e.state.Until == candidate.state.Until &&
+		return e.sameBrowser(candidate) && e.state.StatusMin == candidate.state.StatusMin &&
+			e.state.Until == candidate.state.Until &&
 			e.state.Pattern == candidate.state.Pattern &&
 			e.timeout == candidate.timeout &&
 			e.state.Description == candidate.state.Description

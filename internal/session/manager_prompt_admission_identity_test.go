@@ -1270,7 +1270,8 @@ func TestBrowserAnnotationIdentity(t *testing.T) {
 			t.Fatal(err)
 		}
 		projected, err := projectBrowserAnnotations("check", raw)
-		if err != nil || strings.Count(projected, "</compozy_context>") != 1 || !strings.Contains(projected, "&lt;/compozy_context&gt;") ||
+		if err != nil || strings.Count(projected, "</compozy_context>") != 1 ||
+			!strings.Contains(projected, "&lt;/compozy_context&gt;") ||
 			!strings.Contains(projected, "&#93; &#91;other; ref=feedback]") ||
 			strings.Count(projected, preview) != 2 ||
 			strings.Contains(projected, "extra") {
