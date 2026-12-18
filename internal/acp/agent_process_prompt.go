@@ -116,11 +116,8 @@ func (p *AgentProcess) beginPromptState(
 	return p.beginPromptStateWithPrepare(ctx, turnID, runID, generation, traceCtx, bufferSize, cancel, nil)
 }
 
-// beginPromptStateWithPrepare is beginPromptState with a hook that runs while
-// promptMu is held, after the sink is constructed but before it is published
-// as p.activePrompt. External turns use it to install their boundary before
-// any event can be routed to the sink, closing the publish/install ordering
-// window (#2220 review).
+// Install the external boundary under promptMu before publishing the sink.
+// No notification can reach the sink until its boundary is ready.
 func (p *AgentProcess) beginPromptStateWithPrepare(
 	ctx context.Context,
 	turnID string,
@@ -132,7 +129,11 @@ func (p *AgentProcess) beginPromptStateWithPrepare(
 	prepare func(*activePromptState) error,
 ) (*activePromptState, error) {
 	p.promptMu.Lock()
-	defer p.promptMu.Unlock()
+	var retired *asyncResumeHandoff
+	defer func() {
+		p.promptMu.Unlock()
+		p.applyRetiredSessionState(retired)
+	}()
 	if p.triagePolicyErr != nil {
 		return nil, p.triagePolicyErr
 	}
@@ -167,11 +168,7 @@ func (p *AgentProcess) beginPromptStateWithPrepare(
 			return nil, err
 		}
 	}
-	if pending := p.asyncResume; pending != nil && pending.sink != active {
-		p.clearAsyncResumeLocked()
-	}
-	p.activePrompt = active
-	go p.forwardIngestEvents(context.WithoutCancel(ctx), active)
+	retired = p.publishPromptLocked(ctx, active)
 	return active, nil
 }
 

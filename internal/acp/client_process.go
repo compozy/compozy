@@ -69,8 +69,9 @@ func (p *AgentProcess) waitForExit(ctx context.Context, processRecordTimeout tim
 		p.cancelProcess()
 	}
 	p.promptMu.Lock()
-	p.clearAsyncResumeLocked()
+	retired := p.clearAsyncResumeLocked()
 	p.promptMu.Unlock()
+	p.applyRetiredSessionState(retired)
 	p.closeAndWaitChildTasks()
 	if p.terminals != nil {
 		p.terminals.closeAll()

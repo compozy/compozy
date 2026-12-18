@@ -70,11 +70,14 @@ func (p *AgentProcess) WatchAsyncResume(turnID, answer string) bool {
 	return true
 }
 
-func (p *AgentProcess) clearAsyncResumeLocked() {
-	if pending := p.asyncResume; pending != nil {
+// The caller owns all remaining updates. Apply bound state after releasing promptMu.
+func (p *AgentProcess) clearAsyncResumeLocked() *asyncResumeHandoff {
+	pending := p.asyncResume
+	if pending != nil {
 		pending.expiry.Stop()
 		p.asyncResume = nil
 	}
+	return pending
 }
 
 // startsTurn distinguishes a live steer from the first update of a new run.
@@ -94,31 +97,34 @@ func (h *asyncResumeHandoff) startsTurn(owner *activePromptState, status, kind s
 // a notification on the old RPC. The SDK waits for earlier notifications
 // before it returns that RPC. Use the same memory limits as prompt ingest.
 func (p *AgentProcess) stageAsyncResume(
-	pending *asyncResumeHandoff, params, raw json.RawMessage, kind string,
-) (bool, error) {
-	status := ""
-	if kind == sessionUpdateSessionInfo {
-		status = codexThreadStatusType(raw)
-	}
+	params, raw json.RawMessage, kind string,
+) (*activePromptState, bool, error) {
+	// Choose a destination and enqueue under the same lock. When replay has
+	// just ended, the resumed sink already owns this notification.
 	p.promptMu.Lock()
-	if p.asyncResume != pending {
+	active, pending := p.activePrompt, p.asyncResume
+	if pending == nil {
 		p.promptMu.Unlock()
-		return false, nil
+		return active, false, nil
 	}
 	if pending.failure != nil {
 		p.promptMu.Unlock()
-		return true, pending.failure
+		return nil, true, pending.failure
 	}
 	if !pending.hasOutput() && !pending.delivering {
-		if !pending.startsTurn(p.activePrompt, status, kind) {
+		status := ""
+		if kind == sessionUpdateSessionInfo {
+			status = codexThreadStatusType(raw)
+		}
+		if !pending.startsTurn(active, status, kind) {
 			p.promptMu.Unlock()
-			return false, nil
+			return active, false, nil
 		}
 		// Reject malformed notifications before they can create a run.
 		var notification acpsdk.SessionNotification
 		if err := json.Unmarshal(params, &notification); err != nil {
 			p.promptMu.Unlock()
-			return false, fmt.Errorf("acp: decode async resume notification: %w", err)
+			return nil, false, fmt.Errorf("acp: decode async resume notification: %w", err)
 		}
 	}
 	if len(pending.updates) >= defaultIngestCapacity || len(params) > defaultIngestMaxBytes-pending.size {
@@ -127,13 +133,13 @@ func (p *AgentProcess) stageAsyncResume(
 		pending.failure = ErrIngestSaturated
 		p.promptMu.Unlock()
 		p.deliverAsyncResume(pending.turnID, nil)
-		return true, ErrIngestSaturated
+		return nil, true, ErrIngestSaturated
 	}
 	pending.updates = append(pending.updates, bytes.Clone(params))
 	pending.size += len(params)
 	p.promptMu.Unlock()
 	p.deliverAsyncResume(pending.turnID, nil)
-	return true, nil
+	return nil, true, nil
 }
 
 type asyncResumeHandler func(context.Context, *AgentProcess, string) error
@@ -190,12 +196,21 @@ func (p *AgentProcess) AbortAsyncResume(turnID string) bool {
 	}
 	p.clearAsyncResumeLocked()
 	p.promptMu.Unlock()
+	p.applyRetiredSessionState(pending)
+	return len(pending.updates) != 0
+}
+
+// No turn owns these updates. A new prompt must still see commands and
+// configuration that the adapter sent before the previous sink closed.
+func (p *AgentProcess) applyRetiredSessionState(pending *asyncResumeHandoff) {
+	if pending == nil {
+		return
+	}
 	for _, update := range pending.updates {
 		if err := p.routeSessionNotification(update, pending); err != nil {
-			p.usageLogger().Warn("acp: decode session update after resume failure", "error", err)
+			p.usageLogger().Warn("acp: decode session state after resume cleanup", "error", err)
 		}
 	}
-	return len(pending.updates) != 0
 }
 
 // Keep staging during setup and replay so notifications stay in order.
@@ -213,19 +228,18 @@ func (p *AgentProcess) replayAsyncResume(pending *asyncResumeHandoff) {
 			}
 			p.clearAsyncResumeLocked()
 			p.promptMu.Unlock()
+			p.applyRetiredSessionState(pending)
 			return
 		}
-		batch := pending.updates
-		pending.updates = nil
-		pending.size = 0
+		// Retire only the update we own. Detach can now take the entire tail,
+		// including updates that arrived during a slow translation.
+		update := pending.updates[0]
+		pending.updates[0] = nil
+		pending.updates = pending.updates[1:]
+		pending.size -= len(update)
 		p.promptMu.Unlock()
-		for _, update := range batch {
-			if p.currentPrompt() != sink {
-				return
-			}
-			if err := p.routeSessionNotification(update, pending); err != nil {
-				p.usageLogger().Warn("acp: decode resumed session update", "error", err)
-			}
+		if err := p.routeSessionNotification(update, pending); err != nil {
+			p.usageLogger().Warn("acp: decode resumed session update", "error", err)
 		}
 	}
 }

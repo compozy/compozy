@@ -1,8 +1,20 @@
 package acp
 
+import "context"
+
 // Prompt-sink ownership and teardown for an active prompt/external-turn state.
 // Split out of agent_process_prompt.go to keep production sources within the
 // repository's 500-line size limit.
+
+func (p *AgentProcess) publishPromptLocked(ctx context.Context, active *activePromptState) *asyncResumeHandoff {
+	var retired *asyncResumeHandoff
+	if pending := p.asyncResume; pending != nil && pending.sink != active {
+		retired = p.clearAsyncResumeLocked()
+	}
+	p.activePrompt = active
+	go p.forwardIngestEvents(context.WithoutCancel(ctx), active)
+	return retired
+}
 
 func (p *AgentProcess) endPrompt(active *activePromptState) {
 	if active == nil {
@@ -10,11 +22,12 @@ func (p *AgentProcess) endPrompt(active *activePromptState) {
 	}
 	active.cancelClarifications()
 
+	var retired *asyncResumeHandoff
 	detached := false
 	p.promptMu.Lock()
 	if p.activePrompt == active {
 		if pending := p.asyncResume; pending != nil && pending.sink == active {
-			p.clearAsyncResumeLocked()
+			retired = p.clearAsyncResumeLocked()
 		}
 		p.activePrompt = nil
 		detached = true
@@ -27,6 +40,7 @@ func (p *AgentProcess) endPrompt(active *activePromptState) {
 	active.sendMu.Lock()
 	active.closeAdmissionLocked()
 	active.sendMu.Unlock()
+	p.applyRetiredSessionState(retired)
 	if detached {
 		p.deliverAsyncResume(active.turnID, nil)
 	}

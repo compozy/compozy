@@ -976,6 +976,52 @@ func TestExternalTurnAsyncResumeHandoff(t *testing.T) {
 		}
 	})
 
+	t.Run("Should deliver each message once when the pump attaches during notification intake", func(t *testing.T) {
+		t.Parallel()
+		for range 32 {
+			proc := newElicitationTestProcess(t)
+			proc.bindSessionRoute("sess-boundary")
+			old := beginACPTestRun(t, proc, "old")
+			if !proc.WatchAsyncResume(old.turnID, "yes") {
+				t.Fatal("missing handoff")
+			}
+			proc.endPrompt(old)
+			if err := proc.handleSessionUpdate(codexThreadIdleUpdate(t, "active")); err != nil {
+				t.Fatal(err)
+			}
+			var events <-chan AgentEvent
+			var finish func()
+			sent := make(chan error, 1)
+			go func() {
+				sent <- proc.handleSessionUpdate([]byte(`{"sessionId":"sess-boundary","update":{
+                    "sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"once"}}}`))
+			}()
+			proc.SettleAsyncResume("old", func(ctx context.Context, p *AgentProcess, _ string) error {
+				var err error
+				events, finish, err = p.ResumeExternalTurn("old")(ctx, "resumed", "run", 1)
+				return err
+			})
+			if err := <-sent; err != nil {
+				t.Fatal(err)
+			}
+			if finish == nil {
+				t.Fatal("missing resumed sink")
+			}
+			proc.endPrompt(proc.currentPrompt())
+			var text strings.Builder
+			for _, e := range collectEvents(t, events) {
+				if e.TurnID != "resumed" {
+					t.Fatalf("wrong turn %q", e.TurnID)
+				}
+				text.WriteString(e.Text)
+			}
+			finish()
+			if text.String() != "once" {
+				t.Fatalf("resumed text=%q", text.String())
+			}
+		}
+	})
+
 	t.Run("Should expire a silent handoff with the configured startup window", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {

@@ -32,21 +32,19 @@ func (p *AgentProcess) routeSessionNotification(params json.RawMessage, replay *
 	}
 	kind := envelope.SessionUpdate
 	if replay != nil {
-		// A failed predecessor has no sink. Preserve only session state.
-		if replay.sink == nil && sessionContentUpdate(kind) {
-			return nil
+		if replay.sink != nil && p.currentPrompt() == replay.sink {
+			return p.handleBoundSessionUpdate(replay.sink, params, raw, kind)
 		}
-		return p.handleBoundSessionUpdate(replay.sink, params, raw, kind)
+		// Retired updates may affect the bound session but never another turn.
+		switch kind {
+		case EventTypeAvailableCommands, sessionUpdateCurrentMode, sessionUpdateConfigOption:
+			return p.handleBoundSessionUpdate(nil, params, raw, kind)
+		}
+		return nil
 	}
-	// Capture the sink with the handoff. If it detaches during decode,
-	// this update must not use a replacement turn.
-	p.promptMu.RLock()
-	active, pending := p.activePrompt, p.asyncResume
-	p.promptMu.RUnlock()
-	if pending != nil {
-		if staged, err := p.stageAsyncResume(pending, params, raw.Update, kind); err != nil || staged {
-			return err
-		}
+	active, staged, err := p.stageAsyncResume(params, raw.Update, kind)
+	if err != nil || staged {
+		return err
 	}
 	return p.handleBoundSessionUpdate(active, params, raw, kind)
 }
@@ -90,7 +88,7 @@ func (p *AgentProcess) handleBoundSessionUpdate(
 	if notification.Update.ConfigOptionUpdate != nil {
 		p.setConfigOptions(sessionConfigOptionsFromSDK(notification.Update.ConfigOptionUpdate.ConfigOptions))
 	}
-	if err := p.applySessionModeUpdate(active, notification); err != nil {
+	if err := p.applySessionModeUpdate(notification); err != nil {
 		return err
 	}
 
@@ -211,10 +209,7 @@ func (p *AgentProcess) handleSessionUsageUpdate(
 	})
 }
 
-func (p *AgentProcess) applySessionModeUpdate(
-	active *activePromptState,
-	notification acpsdk.SessionNotification,
-) error {
+func (p *AgentProcess) applySessionModeUpdate(notification acpsdk.SessionNotification) error {
 	if notification.Update.CurrentModeUpdate != nil {
 		mode := string(notification.Update.CurrentModeUpdate.CurrentModeId)
 		if p.executionPolicy == ExecutionPolicyTriage &&
@@ -222,6 +217,7 @@ func (p *AgentProcess) applySessionModeUpdate(
 			err := fmt.Errorf("%w: provider changed triage mode to %q", ErrTriageUnsupported, mode)
 			p.promptMu.Lock()
 			p.triagePolicyErr = err
+			active := p.activePrompt
 			p.promptMu.Unlock()
 			if active != nil {
 				active.failIngest(err)
