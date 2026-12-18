@@ -78,11 +78,14 @@ func encodeAdmissionOrigin(origin *acp.PromptOriginMeta, binding string) (json.R
 func (m *Manager) restoreExtensionReservation(
 	ctx context.Context, req *promptRequest, admission *store.SessionPromptAdmission, profileID string,
 ) error {
-	if req.extensionReplayBinding == "" || !req.meta.Origin.IsExtension() || req.meta.Origin.InvocationSessionID != "" ||
-		admission.State != store.SessionPromptAdmissionReserved ||
-		admission.HumanIngress ||
-		admission.AppIngress ||
-		len(admission.Origin) == 0 {
+	caller := req.meta.Origin
+	if req.extensionReplayBinding == "" || !caller.IsExtension() || caller.InvocationSessionID != "" {
+		return nil
+	}
+	if admission.State != store.SessionPromptAdmissionReserved || len(admission.Origin) == 0 {
+		return nil
+	}
+	if admission.HumanIngress || admission.AppIngress {
 		return nil
 	}
 	var frozen extensionAdmissionOrigin
@@ -96,7 +99,7 @@ func (m *Manager) restoreExtensionReservation(
 	if err != nil {
 		return err
 	}
-	if origin.DeliverySessionID() == "" || (origin.IsExtension() && origin.Provenance != req.meta.Origin.Provenance) {
+	if origin.DeliverySessionID() == "" || (origin.IsExtension() && origin.Provenance != caller.Provenance) {
 		return store.ErrSessionPromptIdempotencyConflict
 	}
 	sender, err := m.StoredStatus(ctx, origin.DeliverySessionID())
