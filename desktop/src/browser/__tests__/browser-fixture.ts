@@ -1,0 +1,161 @@
+import { EventEmitter } from "node:events";
+import { Duplex } from "node:stream";
+import type { BrowserWindow, Session, WebContents } from "electron";
+import { vi } from "vitest";
+
+export const origin = "http://localhost:4190";
+export const site = "https://a.invalid";
+export const grant = {
+  tab_id: "tab_1",
+  driver_gen: 3,
+  product_wc_id: 7,
+  partition: "incognito-0123456789abcdef",
+  attach_nonce: "a".repeat(48),
+};
+export const policy = {
+  type: "nav_guard_policy",
+  policy_version: 1,
+  chain_timeout_ms: 1000,
+  has_required_pre_navigate_hook: true,
+};
+
+type Request = { webContentsId?: number; url: string; resourceType: string };
+type PermissionDetails = {
+  isMainFrame: boolean;
+  requestingUrl: string;
+  embeddingOrigin?: string;
+  securityOrigin?: string;
+};
+type Check = (
+  wc: WebContents | null,
+  permission: string,
+  origin: string,
+  details: PermissionDetails
+) => boolean;
+type Ask = (
+  wc: WebContents,
+  permission: string,
+  reply: (ok: boolean) => void,
+  details: PermissionDetails
+) => void;
+type Intercept = (details: Request, reply: (decision: { cancel: boolean }) => void) => void;
+
+export function electronFixture() {
+  const partition = {
+    setDevicePermissionHandler: vi.fn<(handler: () => boolean) => void>(),
+    setPermissionCheckHandler: vi.fn<(handler: Check) => void>(),
+    setPermissionRequestHandler: vi.fn<(handler: Ask) => void>(),
+    webRequest: { onBeforeRequest: vi.fn<(handler: Intercept) => void>() },
+    clearStorageData: vi.fn(async () => {}),
+    clearCache: vi.fn(async () => {}),
+    clearAuthCache: vi.fn(async () => {}),
+    closeAllConnections: vi.fn(async () => {}),
+  };
+  const session = partition as unknown as Session;
+  const handlers = new Map<string, (event: unknown, ...args: unknown[]) => unknown>();
+  const product = Object.assign(new EventEmitter(), {
+    id: grant.product_wc_id,
+    mainFrame: { origin },
+    isDestroyed: vi.fn(() => false),
+    send: vi.fn(),
+    ipc: {
+      handle(name: string, invoke: (event: unknown, ...args: unknown[]) => unknown) {
+        handlers.set(name, invoke);
+      },
+    },
+  });
+  const window = {
+    webContents: product,
+    isDestroyed: vi.fn(() => false),
+    isVisible: vi.fn(() => true),
+  };
+  const guest = Object.assign(new EventEmitter(), {
+    session,
+    id: 42,
+    mainFrame: { origin: site },
+    hostWebContents: product,
+    ipc: new EventEmitter(),
+    getURL: vi.fn(() => site + "/home"),
+    isDestroyed: vi.fn(() => false),
+    isDevToolsOpened: vi.fn(() => false),
+    openDevTools: vi.fn(),
+    closeDevTools: vi.fn(),
+    reloadIgnoringCache: vi.fn(),
+    send: vi.fn(),
+    setWindowOpenHandler:
+      vi.fn<(handler: (request: { url: string }) => { action: string }) => void>(),
+    debugger: Object.assign(new EventEmitter(), {
+      attach: vi.fn(),
+      detach: vi.fn(),
+      isAttached: () => true,
+      sendCommand: vi
+        .fn<(method: string, params: unknown, session?: string) => Promise<unknown>>()
+        .mockResolvedValue({}),
+    }),
+    close: vi.fn(),
+  });
+  guest.close.mockImplementation(() => {
+    guest.isDestroyed.mockReturnValue(true);
+    guest.emit("destroyed");
+  });
+  const contents = guest as unknown as WebContents;
+  const details = { isMainFrame: true, requestingUrl: site };
+  return {
+    partition,
+    session,
+    window,
+    guest,
+    product,
+    contents,
+    handlers,
+    productContents: product as unknown as WebContents,
+    browserWindow: window as unknown as BrowserWindow,
+    check(
+      permission: string,
+      options: Partial<PermissionDetails> = {},
+      wc: WebContents | null = contents
+    ) {
+      const [check] = partition.setPermissionCheckHandler.mock.calls[0]!;
+      return check(wc, permission, site, { ...details, ...options });
+    },
+    request(permission: string, options: Partial<PermissionDetails> = {}) {
+      const [ask] = partition.setPermissionRequestHandler.mock.calls[0]!;
+      return new Promise<boolean>(resolve =>
+        ask(contents, permission, resolve, { ...details, ...options })
+      );
+    },
+    intercept(request: Request) {
+      const [before] = partition.webRequest.onBeforeRequest.mock.calls[0]!;
+      return new Promise<boolean>(resolve => before(request, ({ cancel }) => resolve(cancel)));
+    },
+    popup(url: string) {
+      const [open] = guest.setWindowOpenHandler.mock.calls[0]!;
+      return open({ url });
+    },
+  };
+}
+
+// Writes are daemon-bound frames. Inject replies independently so a request never echoes to the relay.
+export function relayPeer() {
+  type Frame = Record<string, unknown>;
+  const frames: Frame[] = [];
+  const readers: ((frame: Frame) => void)[] = [];
+  const stream = new Duplex({
+    read() {},
+    write(data: Buffer, _encoding, done) {
+      const frame = JSON.parse(data.toString()) as Frame;
+      const read = readers.shift();
+      if (read) read(frame);
+      else frames.push(frame);
+      done();
+    },
+  });
+  function receive(frame: Frame) {
+    stream.emit("data", JSON.stringify(frame) + "\n");
+  }
+  function next() {
+    const frame = frames.shift();
+    return frame ? Promise.resolve(frame) : new Promise<Frame>(resolve => readers.push(resolve));
+  }
+  return { stream, frames, receive, next };
+}
