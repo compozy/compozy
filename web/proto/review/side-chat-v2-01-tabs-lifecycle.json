@@ -1,0 +1,320 @@
+{
+    "version": 3,
+    "key": "side-chat-v2-01-tabs-lifecycle",
+    "sequence": 4,
+    "review": {
+        "status": "in_review",
+        "updatedAt": null
+    },
+    "events": [],
+    "comments": [
+        {
+            "id": "side-chat-v2-01-tabs-lifecycle-1",
+            "slug": "side-chat-v2-01-tabs-lifecycle",
+            "status": "resolved",
+            "createdAt": "2026-12-18T17:46:57.024Z",
+            "updatedAt": "2026-12-18T18:16:22.381Z",
+            "resolvedAt": "2026-12-18T18:16:02.915Z",
+            "context": {
+                "commit": "975cf42d28b574951633692e5b69291c6cd09f90",
+                "state": "multi-parallel",
+                "theme": "dark",
+                "role": "operator",
+                "viewport": {
+                    "width": 1820,
+                    "height": 854
+                }
+            },
+            "target": {
+                "kind": "element",
+                "selector": "[data-testid=\"side-chat-v2-drawer\"]",
+                "testId": "side-chat-v2-drawer",
+                "tag": "aside",
+                "text": "Side chats",
+                "source": "src/drafts/side-chat-v2-shared/side-chat-drawer.tsx:260:5",
+                "sourceChain": [
+                    "src/drafts/side-chat-v2-shared/side-chat-drawer.tsx:260:5",
+                    "src/drafts/side-chat-v2-shared/session-window-frame.tsx:146:15",
+                    "src/drafts/side-chat-v2-shared/session-window-frame.tsx:144:13",
+                    "src/drafts/side-chat-v2-shared/session-window-frame.tsx:127:9",
+                    "src/systems/os/components/os-window-surface.tsx:50:5",
+                    "src/systems/os/components/os-window-surface.tsx:177:9",
+                    "src/drafts/always-on-agents-shared/draft-shell.tsx:231:9",
+                    "src/drafts/always-on-agents-shared/draft-shell.tsx:224:7"
+                ],
+                "rect": {
+                    "x": 1360,
+                    "y": 141,
+                    "width": 460,
+                    "height": 713
+                },
+                "rectNormalized": {
+                    "x": 0.7472527472527473,
+                    "y": 0.16510538641686182,
+                    "width": 0.25274725274725274,
+                    "height": 0.8348946135831382
+                },
+                "offset": null
+            },
+            "thread": [
+                {
+                    "id": "1fe4294f-5bb4-42fc-b96a-3e095529155a",
+                    "at": "2026-12-18T17:46:57.024Z",
+                    "editedAt": null,
+                    "body": "esse 2 rows principais aonde tem o botão de arquivos e os tabs ficou bem mal feito, da para melhorar bastante isso aqui, esse corte seco nem parece até um erro de layout não gostei pode melhorar",
+                    "author": "reviewer",
+                    "attachments": []
+                },
+                {
+                    "id": "2c1d4fee-933a-4850-9c2b-d253f101e9b3",
+                    "at": "2026-12-18T18:16:02.915Z",
+                    "editedAt": "2026-12-18T18:16:22.381Z",
+                    "body": "Redesigned the two top rows in side-tab-strip.tsx, hooks/use-side-tab-rail.ts, side-tab-popovers.tsx, and side-subagent-drill-in.tsx: calm utility row with Main status, Closed count, and hide action; scrollable tab rail with edge fade masks on hidden overflow, clear active tab contrast, and a separated fixed + / overflow action group. Subagent drill-in now replaces the header cleanly. Verified in dark and light themes at 1820x854 (multi-parallel) and 1460x854 (overflow-20).",
+                    "author": "agent",
+                    "attachments": [
+                        {
+                            "id": "ad705f2c-9c38-49a6-8b23-e8da3f05563d",
+                            "name": "multi-parallel--dark--1820--854--343d1e01-3127-4c44-b9c9-9f97eab1339d.png",
+                            "type": "image/png",
+                            "size": 117496,
+                            "width": 1820,
+                            "height": 854,
+                            "uploaderKind": "agent"
+                        }
+                    ]
+                }
+            ]
+        },
+        {
+            "id": "side-chat-v2-01-tabs-lifecycle-2",
+            "slug": "side-chat-v2-01-tabs-lifecycle",
+            "status": "resolved",
+            "createdAt": "2026-12-18T17:47:39.950Z",
+            "updatedAt": "2026-12-18T18:16:23.240Z",
+            "resolvedAt": "2026-12-18T18:16:03.626Z",
+            "context": {
+                "commit": "975cf42d28b574951633692e5b69291c6cd09f90",
+                "state": "empty-new",
+                "theme": "dark",
+                "role": "operator",
+                "viewport": {
+                    "width": 1460,
+                    "height": 854
+                }
+            },
+            "target": {
+                "kind": "element",
+                "selector": "[data-testid=\"side-chat-composer-draft\"]",
+                "testId": "side-chat-composer-draft",
+                "tag": "div",
+                "text": "General Claude / Claude Opus 5.5, reasoning High Claude Opus 5.5",
+                "source": "src/drafts/side-chat-v2-shared/side-composer.tsx:205:5",
+                "sourceChain": [
+                    "src/drafts/side-chat-v2-shared/side-composer.tsx:205:5",
+                    "src/drafts/side-chat-v2-shared/side-chat-drawer.tsx:63:7",
+                    "src/drafts/side-chat-v2-shared/side-chat-drawer.tsx:210:14",
+                    "src/drafts/side-chat-v2-shared/side-chat-drawer.tsx:301:7",
+                    "src/drafts/side-chat-v2-shared/side-chat-drawer.tsx:260:5",
+                    "src/drafts/side-chat-v2-shared/session-window-frame.tsx:146:15",
+                    "src/drafts/side-chat-v2-shared/session-window-frame.tsx:144:13",
+                    "src/drafts/side-chat-v2-shared/session-window-frame.tsx:127:9"
+                ],
+                "rect": {
+                    "x": 1001,
+                    "y": 719.0625,
+                    "width": 459,
+                    "height": 134.9375
+                },
+                "rectNormalized": {
+                    "x": 0.6856164383561644,
+                    "y": 0.8419935597189696,
+                    "width": 0.31438356164383563,
+                    "height": 0.15800644028103045
+                },
+                "offset": null
+            },
+            "thread": [
+                {
+                    "id": "93085557-e2ec-465d-82d9-007b9c4508fa",
+                    "at": "2026-12-18T17:47:39.950Z",
+                    "editedAt": null,
+                    "body": "aqui também tem que ajustar propriamente usando @container para fazer as queries responsivas e se adaptar ao tamanho e ficar correto ao invés de ficar assism tudo quebrado e já deixar esse ajuste pronto pro composer princiapal também que tem o mesmo problema",
+                    "author": "reviewer",
+                    "attachments": []
+                },
+                {
+                    "id": "d36235d9-9239-4ddb-b1db-bafafa3aef1e",
+                    "at": "2026-12-18T18:16:03.626Z",
+                    "editedAt": "2026-12-18T18:16:23.240Z",
+                    "body": "Extracted a shared @container-driven SessionComposerToolbar (web/src/components/assistant-ui/session-composer-toolbar.tsx) used by both the production main SessionComposerActionRow and the side-chat v2 draft/active composers. Uses @container/composer and @container/pickers to stay on a single unbroken row across widths, collapsing secondary slash/mention tools into More tools below 540px while preserving production props and test IDs. Verified in dark and light themes at 1460x854 (empty-new, draft-full-composer, active-full-composer).",
+                    "author": "agent",
+                    "attachments": [
+                        {
+                            "id": "ded38ab1-5568-497f-a8d7-dd9b70fc9da4",
+                            "name": "empty-new--dark--1460--854--57757e11-28f1-4502-b8e9-7549bf4a1013.png",
+                            "type": "image/png",
+                            "size": 92828,
+                            "width": 1460,
+                            "height": 854,
+                            "uploaderKind": "agent"
+                        }
+                    ]
+                }
+            ]
+        },
+        {
+            "id": "side-chat-v2-01-tabs-lifecycle-3",
+            "slug": "side-chat-v2-01-tabs-lifecycle",
+            "status": "resolved",
+            "createdAt": "2026-12-18T17:48:15.200Z",
+            "updatedAt": "2026-12-18T18:16:24.069Z",
+            "resolvedAt": "2026-12-18T18:16:04.255Z",
+            "context": {
+                "commit": "975cf42d28b574951633692e5b69291c6cd09f90",
+                "state": "delete-confirm",
+                "theme": "dark",
+                "role": "operator",
+                "viewport": {
+                    "width": 1460,
+                    "height": 854
+                }
+            },
+            "target": {
+                "kind": "element",
+                "selector": "[data-testid=\"side-chat-delete-dialog\"]",
+                "testId": "side-chat-delete-dialog",
+                "tag": "div",
+                "text": "Delete “Lock ordering & subagent check”? This permanently removes the side chat through the side-only delete endpoint. …",
+                "source": "src/drafts/side-chat-v2-shared/side-lifecycle-dialogs.tsx:49:7",
+                "sourceChain": [
+                    "src/drafts/side-chat-v2-shared/side-lifecycle-dialogs.tsx:49:7",
+                    "src/drafts/side-chat-v2-shared/side-lifecycle-dialogs.tsx:48:5",
+                    "src/drafts/side-chat-v2-shared/side-lifecycle-dialogs.tsx:157:7",
+                    "src/drafts/side-chat-v2-shared/side-chat-drawer.tsx:303:7",
+                    "src/drafts/side-chat-v2-shared/side-chat-drawer.tsx:260:5",
+                    "src/drafts/side-chat-v2-shared/session-window-frame.tsx:146:15",
+                    "src/drafts/side-chat-v2-shared/session-window-frame.tsx:144:13",
+                    "src/drafts/side-chat-v2-shared/session-window-frame.tsx:127:9"
+                ],
+                "rect": {
+                    "x": 538,
+                    "y": 225.75,
+                    "width": 384,
+                    "height": 402.5
+                },
+                "rectNormalized": {
+                    "x": 0.3684931506849315,
+                    "y": 0.26434426229508196,
+                    "width": 0.26301369863013696,
+                    "height": 0.4713114754098361
+                },
+                "offset": null
+            },
+            "thread": [
+                {
+                    "id": "4d644c48-028b-457e-bcb6-f420afffd7b3",
+                    "at": "2026-12-18T17:48:15.200Z",
+                    "editedAt": null,
+                    "body": "muita densidade de informação, veja os textos que poderiam estar em (?) para fins de deixar a UI mais clean",
+                    "author": "reviewer",
+                    "attachments": []
+                },
+                {
+                    "id": "913793bc-2f6b-4296-a8da-dbbafd76002b",
+                    "at": "2026-12-18T18:16:04.255Z",
+                    "editedAt": "2026-12-18T18:16:24.069Z",
+                    "body": "Reduced delete-confirm dialog density in side-lifecycle-dialogs.tsx and help-hint.tsx: replaced dense prose, internal IDs, and simulation toggles with a scannable 4-row summary, (?) HelpHint tooltips for secondary explanation, and two primary actions (Cancel / Delete side chat). Verified in dark theme at 1460x854.",
+                    "author": "agent",
+                    "attachments": [
+                        {
+                            "id": "93844ecf-42f5-4149-ab7b-ab4e782f9cd1",
+                            "name": "delete-confirm--dark--1460--854--a75d52d7-d27b-4ceb-8176-c7c495c31637.png",
+                            "type": "image/png",
+                            "size": 117423,
+                            "width": 1460,
+                            "height": 854,
+                            "uploaderKind": "agent"
+                        }
+                    ]
+                }
+            ]
+        },
+        {
+            "id": "side-chat-v2-01-tabs-lifecycle-4",
+            "slug": "side-chat-v2-01-tabs-lifecycle",
+            "status": "resolved",
+            "createdAt": "2026-12-18T17:48:21.799Z",
+            "updatedAt": "2026-12-18T18:16:24.910Z",
+            "resolvedAt": "2026-12-18T18:16:04.881Z",
+            "context": {
+                "commit": "975cf42d28b574951633692e5b69291c6cd09f90",
+                "state": "delete-family-changed",
+                "theme": "dark",
+                "role": "operator",
+                "viewport": {
+                    "width": 1460,
+                    "height": 854
+                }
+            },
+            "target": {
+                "kind": "element",
+                "selector": "[data-testid=\"side-chat-delete-dialog\"]",
+                "testId": "side-chat-delete-dialog",
+                "tag": "div",
+                "text": "Delete “Lock ordering & subagent check”? This permanently removes the side chat through the side-only delete endpoint. …",
+                "source": "src/drafts/side-chat-v2-shared/side-lifecycle-dialogs.tsx:49:7",
+                "sourceChain": [
+                    "src/drafts/side-chat-v2-shared/side-lifecycle-dialogs.tsx:49:7",
+                    "src/drafts/side-chat-v2-shared/side-lifecycle-dialogs.tsx:48:5",
+                    "src/drafts/side-chat-v2-shared/side-lifecycle-dialogs.tsx:157:7",
+                    "src/drafts/side-chat-v2-shared/side-chat-drawer.tsx:303:7",
+                    "src/drafts/side-chat-v2-shared/side-chat-drawer.tsx:260:5",
+                    "src/drafts/side-chat-v2-shared/session-window-frame.tsx:146:15",
+                    "src/drafts/side-chat-v2-shared/session-window-frame.tsx:144:13",
+                    "src/drafts/side-chat-v2-shared/session-window-frame.tsx:127:9"
+                ],
+                "rect": {
+                    "x": 538,
+                    "y": 158.25,
+                    "width": 384,
+                    "height": 537.5
+                },
+                "rectNormalized": {
+                    "x": 0.3684931506849315,
+                    "y": 0.18530444964871196,
+                    "width": 0.26301369863013696,
+                    "height": 0.6293911007025761
+                },
+                "offset": null
+            },
+            "thread": [
+                {
+                    "id": "55369d8c-bbc6-4e39-a5f0-8ceac0e3cb0d",
+                    "at": "2026-12-18T17:48:21.799Z",
+                    "editedAt": null,
+                    "body": "muita densidade de informação, veja os textos que poderiam estar em (?) para fins de deixar a UI mais clean",
+                    "author": "reviewer",
+                    "attachments": []
+                },
+                {
+                    "id": "64967bac-ec20-41c4-abec-3be0c5769b08",
+                    "at": "2026-12-18T18:16:04.881Z",
+                    "editedAt": "2026-12-18T18:16:24.910Z",
+                    "body": "Simplified the delete-family-changed dialog in side-lifecycle-dialogs.tsx: keeps the same scannable 4-row impact list with (?) HelpHint tooltips, surfaces the subagent count change as a single concise amber note, and removes internal revision strings and extra controls. Verified in dark theme at 1460x854.",
+                    "author": "agent",
+                    "attachments": [
+                        {
+                            "id": "002847be-2fb4-4a55-95a5-a7bcaef02f9d",
+                            "name": "delete-family-changed--dark--1460--854--f10fe693-e9b8-4d3e-8bf9-33616d5290b6.png",
+                            "type": "image/png",
+                            "size": 121275,
+                            "width": 1460,
+                            "height": 854,
+                            "uploaderKind": "agent"
+                        }
+                    ]
+                }
+            ]
+        }
+    ]
+}
