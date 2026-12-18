@@ -533,6 +533,20 @@ With the updated fixtures, the UDS lifecycle suite passed 5 / 0 / 0 on each plat
 Twenty repetitions of the summary suite passed 60 / 0 / 0 on each platform.
 The production code, database schema, timeouts and retry policy did not change.
 
+### Terminal group close in Chromium
+
+On `08325a9f7`, the focused browser suite recorded 98 / 1 / 0 with retries disabled.
+After Cancel, the test opened the same menu while its first submenu was still closing.
+Playwright found the previous **All tabs** item. Chromium removed it before the click.
+The second action now waits for the first submenu to leave the document.
+After Cancel, both terminals must still run. After confirmation, neither terminal can remain in the running state.
+
+A temporary diagnostic repeated the cancellation and recorded focus changes and menu removal.
+The original sequence failed on the first reopen in three separate runs.
+The updated sequence passed all three runs. Each run canceled ten times and then confirmed once.
+The original scenario with this change passed 5 / 0 / 0 without retries.
+The production menu, animations and scenario timeout did not change.
+
 ## Desktop restore and switching
 
 The [December 16 census](https://github.com/compozy/compozy/actions/runs/49734963476/job/153209898109)
