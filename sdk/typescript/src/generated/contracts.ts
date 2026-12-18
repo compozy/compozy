@@ -1171,11 +1171,13 @@ export interface AutonomyObservationPatch {
 
 export interface ClarifyItemAnswer {
   choice?: number;
+  choice_indices: number[];
   text: string;
 }
 
 export interface ClarifyAnswer {
   choice?: number;
+  choice_indices: number[];
   text: string;
   fallback: boolean;
   answers?: ClarifyItemAnswer[];
@@ -1191,6 +1193,8 @@ export interface ClarifyItem {
   choices_only?: boolean;
   recommended?: number;
   choice_descriptions?: string[];
+  multiple?: boolean;
+  truncated_choices?: number;
 }
 
 export interface ClarifyAskParams {
@@ -1202,6 +1206,7 @@ export interface ClarifyAskParams {
   invocation_id: string;
   question?: string;
   choices?: string[];
+  multiple?: boolean;
 }
 
 export interface CmdPaletteArgument {

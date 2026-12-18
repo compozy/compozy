@@ -14,11 +14,14 @@ type ClarifyItem struct {
 	ChoicesOnly        bool     `json:"choices_only,omitzero"`
 	Recommended        *int     `json:"recommended,omitzero"`
 	ChoiceDescriptions []string `json:"choice_descriptions,omitempty"`
+	Multiple           bool     `json:"multiple,omitempty"`
+	TruncatedChoices   int      `json:"truncated_choices,omitempty"`
 }
 
 type ClarifyItemAnswer struct {
-	Choice *int   `json:"choice"`
-	Text   string `json:"text"`
+	Choice        *int   `json:"choice"`
+	ChoiceIndices []int  `json:"choice_indices"`
+	Text          string `json:"text"`
 }
 
 type ClientID string

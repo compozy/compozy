@@ -128,7 +128,10 @@ func (f *CheckpointResumeFilter) scopeDecodeFailure(err error) bool {
 	return true
 }
 
-var errCheckpointEnumeration = errors.New("session: checkpoint recovery could not enumerate all checkouts")
+var (
+	errCheckpointEnumeration = errors.New("session: checkpoint recovery could not enumerate all checkouts")
+	errCheckpointWriterLive  = errors.New("session: checkpoint recovery waits for an unverified checkout writer")
+)
 
 // RecoverCheckpointRewinds returns nil if recovery cannot identify all affected checkouts.
 // A partial recovery returns both its errors and the filter for the remaining boot work.
@@ -155,14 +158,18 @@ func (m *Manager) RecoverCheckpointRewinds(ctx context.Context) (*CheckpointResu
 			}
 		}
 	}
-	if err := m.reconcileCheckoutWriters(ctx, blocked); err != nil {
+	// A crash leaves the writers of interrupted turns open. An unverified writer only
+	// withholds the restore recovery of its checkout. It does not hold other sessions there.
+	writers := &CheckpointResumeFilter{lookup: m.sessionCheckoutRoot}
+	if err := m.reconcileCheckoutWriters(ctx, writers); err != nil {
 		if errors.Is(err, errCheckpointEnumeration) {
 			return nil, errors.Join(err, errors.Join(failures...))
 		}
 		failures = append(failures, err)
 	}
 	for _, row := range rows {
-		if row.Phase == checkoutRecoveryIncomplete || blocked.blocksRoot(row.CheckoutRoot) {
+		if row.Phase == checkoutRecoveryIncomplete || blocked.blocksRoot(row.CheckoutRoot) ||
+			writers.blocksRoot(row.CheckoutRoot) {
 			blocked.blockCheckout(row.CheckoutRoot, row.SessionID)
 			continue
 		}
@@ -176,6 +183,14 @@ func (m *Manager) RecoverCheckpointRewinds(ctx context.Context) (*CheckpointResu
 		failures = append(failures, err)
 	}
 	err := m.visitCheckpointSessions(ctx, blocked, func(ctx context.Context, id string) error {
+		if writers.blocks(ctx, id) {
+			// Hold the session only when a rewind receipt still waits for recovery.
+			_, pending, err := m.pendingRewind(ctx, id)
+			if err == nil && pending {
+				err = errCheckpointWriterLive
+			}
+			return err
+		}
 		_, err := m.reconcilePendingRewind(ctx, id)
 		return err
 	})

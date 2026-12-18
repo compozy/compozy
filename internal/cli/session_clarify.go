@@ -13,9 +13,10 @@ import (
 )
 
 const (
-	sessionClarifyCommandUse = "clarify"
-	sessionClarifyChoiceFlag = "choice"
-	sessionClarifyTextFlag   = "text"
+	sessionClarifyCommandUse  = "clarify"
+	sessionClarifyChoiceFlag  = "choice"
+	sessionClarifyChoicesFlag = "choices"
+	sessionClarifyTextFlag    = "text"
 )
 
 func newSessionClarifyCommand(deps commandDeps) *cobra.Command {
@@ -50,8 +51,9 @@ func newSessionClarifyPendingCommand(deps commandDeps) *cobra.Command {
 
 func newSessionClarifyAnswerCommand(deps commandDeps) *cobra.Command {
 	var (
-		choice int
-		text   string
+		choice  int
+		choices string
+		text    string
 	)
 	cmd := &cobra.Command{
 		Use:   "answer <session-id> <request-id>",
@@ -59,6 +61,12 @@ func newSessionClarifyAnswerCommand(deps commandDeps) *cobra.Command {
 		Args:  exactTwoNonBlankArgs(),
 		Example: `  # Answer with the first offered choice
   compozy session clarify answer sess_123 req_123 --choice 1
+
+  # Answer a multiple question with a set of choices
+  compozy session clarify answer sess_123 req_123 --choices 1,3,5
+
+  # Answer a multiple question with a set of choices and a note
+  compozy session clarify answer sess_123 req_123 --choices 1,3 --text "and the docs"
 
   # Answer a free-text question
   compozy session clarify answer sess_123 req_123 --text "Use the staging workspace"
@@ -69,7 +77,7 @@ func newSessionClarifyAnswerCommand(deps commandDeps) *cobra.Command {
   # Dismiss without answering
   compozy session clarify answer sess_123 req_123 --cancel`,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			request, err := sessionClarificationAnswerRequest(cmd, choice, text)
+			request, err := sessionClarificationAnswerRequest(cmd, choice, choices, text)
 			if err != nil {
 				return err
 			}
@@ -90,8 +98,18 @@ func newSessionClarifyAnswerCommand(deps commandDeps) *cobra.Command {
 		},
 	}
 	cmd.Flags().Bool("cancel", false, "Cancel the entire questionnaire")
-	cmd.Flags().String("answers", "", "Ordered JSON answers with zero-based choice_index or text")
+	cmd.Flags().String(
+		"answers",
+		"",
+		"Ordered JSON answers with zero-based choice_index, choice_indices set or text",
+	)
 	cmd.Flags().IntVar(&choice, sessionClarifyChoiceFlag, 0, "One-based choice number")
+	cmd.Flags().StringVar(
+		&choices,
+		sessionClarifyChoicesFlag,
+		"",
+		"Comma-separated one-based choice numbers for a multiple question",
+	)
 	cmd.Flags().StringVar(&text, sessionClarifyTextFlag, "", "Free-text answer")
 	return cmd
 }
@@ -99,35 +117,64 @@ func newSessionClarifyAnswerCommand(deps commandDeps) *cobra.Command {
 func sessionClarificationAnswerRequest(
 	cmd *cobra.Command,
 	choice int,
+	choices string,
 	text string,
 ) (ClarificationAnswerRequest, error) {
+	if cmd.Flags().Changed("cancel") || cmd.Flags().Changed("answers") {
+		return sessionQuestionnaireAnswerRequest(cmd)
+	}
+	return sessionSingleAnswerRequest(cmd, choice, choices, text)
+}
+
+// sessionQuestionnaireAnswerRequest builds the request of a whole questionnaire:
+// either the cancellation of the request or its ordered answers.
+func sessionQuestionnaireAnswerRequest(cmd *cobra.Command) (ClarificationAnswerRequest, error) {
 	hasCancel := cmd.Flags().Changed("cancel")
 	hasAnswers := cmd.Flags().Changed("answers")
-	if hasCancel || hasAnswers {
-		if (hasCancel && hasAnswers) || cmd.Flags().Changed(sessionClarifyChoiceFlag) ||
-			cmd.Flags().Changed(sessionClarifyTextFlag) {
-			return ClarificationAnswerRequest{}, errors.New("cli: answer forms are mutually exclusive")
-		}
-		if hasCancel {
-			cancel, err := cmd.Flags().GetBool("cancel")
-			if err != nil {
-				return ClarificationAnswerRequest{}, fmt.Errorf("cli: read --cancel: %w", err)
-			}
-			if !cancel {
-				return ClarificationAnswerRequest{}, errors.New("cli: --cancel must be true")
-			}
-			return ClarificationAnswerRequest{Cancel: true}, nil
-		}
-		raw, err := cmd.Flags().GetString("answers")
-		if err != nil {
-			return ClarificationAnswerRequest{}, fmt.Errorf("cli: read --answers: %w", err)
-		}
-		return decodeQuestionnaireAnswers(raw)
+	if hasCancel && hasAnswers {
+		return ClarificationAnswerRequest{}, errors.New("cli: answer forms are mutually exclusive")
 	}
+	if cmd.Flags().Changed(sessionClarifyChoiceFlag) || cmd.Flags().Changed(sessionClarifyChoicesFlag) ||
+		cmd.Flags().Changed(sessionClarifyTextFlag) {
+		return ClarificationAnswerRequest{}, errors.New("cli: answer forms are mutually exclusive")
+	}
+	if hasCancel {
+		cancel, err := cmd.Flags().GetBool("cancel")
+		if err != nil {
+			return ClarificationAnswerRequest{}, fmt.Errorf("cli: read --cancel: %w", err)
+		}
+		if !cancel {
+			return ClarificationAnswerRequest{}, errors.New("cli: --cancel must be true")
+		}
+		return ClarificationAnswerRequest{Cancel: true}, nil
+	}
+	raw, err := cmd.Flags().GetString("answers")
+	if err != nil {
+		return ClarificationAnswerRequest{}, fmt.Errorf("cli: read --answers: %w", err)
+	}
+	return decodeQuestionnaireAnswers(raw)
+}
+
+// sessionSingleAnswerRequest builds the request of one question: a single
+// choice, a marked set of choices, or written text.
+func sessionSingleAnswerRequest(
+	cmd *cobra.Command,
+	choice int,
+	choices string,
+	text string,
+) (ClarificationAnswerRequest, error) {
 	hasChoice := cmd.Flags().Changed(sessionClarifyChoiceFlag)
+	hasChoices := cmd.Flags().Changed(sessionClarifyChoicesFlag)
 	hasText := cmd.Flags().Changed(sessionClarifyTextFlag)
-	if hasChoice == hasText {
-		return ClarificationAnswerRequest{}, errors.New("cli: exactly one of --choice or --text is required")
+	if hasChoice && (hasChoices || hasText) {
+		return ClarificationAnswerRequest{}, errors.New(
+			"cli: --choice cannot be combined with --choices or --text",
+		)
+	}
+	if !hasChoice && !hasChoices && !hasText {
+		return ClarificationAnswerRequest{}, errors.New(
+			"cli: exactly one of --choice, --choices or --text is required",
+		)
 	}
 	if hasChoice {
 		if choice < 1 {
@@ -136,11 +183,56 @@ func sessionClarificationAnswerRequest(
 		wireChoice := choice - 1
 		return ClarificationAnswerRequest{ChoiceIndex: &wireChoice}, nil
 	}
+	if hasChoices {
+		indices, err := parseClarifyChoiceSet(choices)
+		if err != nil {
+			return ClarificationAnswerRequest{}, err
+		}
+		request := ClarificationAnswerRequest{ChoiceIndices: indices}
+		// A multiple question accepts a marked set with a free-text companion.
+		// The daemon enforces the question's own ChoicesOnly rule.
+		if hasText {
+			trimmed := strings.TrimSpace(text)
+			if trimmed == "" {
+				return ClarificationAnswerRequest{}, errors.New("cli: --text cannot be blank")
+			}
+			request.Text = trimmed
+		}
+		return request, nil
+	}
 	text = strings.TrimSpace(text)
 	if text == "" {
 		return ClarificationAnswerRequest{}, errors.New("cli: --text cannot be blank")
 	}
 	return ClarificationAnswerRequest{Text: text}, nil
+}
+
+// parseClarifyChoiceSet converts a comma-separated list of one-based choice
+// numbers to the zero-based indices the API accepts.
+func parseClarifyChoiceSet(raw string) ([]int, error) {
+	parts := strings.Split(raw, ",")
+	indices := make([]int, 0, len(parts))
+	seen := make(map[int]struct{}, len(parts))
+	for _, part := range parts {
+		part = strings.TrimSpace(part)
+		if part == "" {
+			return nil, errors.New("cli: --choices must be a comma-separated list of numbers")
+		}
+		choice, err := strconv.Atoi(part)
+		if err != nil {
+			return nil, fmt.Errorf("cli: --choices values must be numbers: %q: %w", part, err)
+		}
+		if choice < 1 {
+			return nil, errors.New("cli: --choices values are one-based and must be at least 1")
+		}
+		index := choice - 1
+		if _, duplicate := seen[index]; duplicate {
+			return nil, fmt.Errorf("cli: --choices repeats %d", choice)
+		}
+		seen[index] = struct{}{}
+		indices = append(indices, index)
+	}
+	return indices, nil
 }
 
 func decodeQuestionnaireAnswers(raw string) (ClarificationAnswerRequest, error) {
@@ -157,14 +249,41 @@ func decodeQuestionnaireAnswers(raw string) (ClarificationAnswerRequest, error) 
 		return ClarificationAnswerRequest{}, errors.New("cli: --answers requires 1 to 20 answers")
 	}
 	for _, answer := range answers {
-		if (answer.ChoiceIndex != nil) == (strings.TrimSpace(answer.Text) != "") ||
-			(answer.ChoiceIndex != nil && *answer.ChoiceIndex < 0) {
-			return ClarificationAnswerRequest{}, errors.New(
-				"cli: each answer requires a nonnegative choice_index or nonblank text",
-			)
+		if err := validateClarificationItemAnswer(answer); err != nil {
+			return ClarificationAnswerRequest{}, err
 		}
 	}
 	return ClarificationAnswerRequest{Answers: answers}, nil
+}
+
+// validateClarificationItemAnswer checks the shape of one questionnaire item
+// answer before it reaches the daemon. A marked set answers a multiple
+// question, and it may carry a free-text companion; the daemon enforces the
+// question's own rules.
+func validateClarificationItemAnswer(answer toolspkg.ClarifyItemAnswerRequest) error {
+	hasChoice := answer.ChoiceIndex != nil
+	hasChoices := len(answer.ChoiceIndices) > 0
+	hasText := strings.TrimSpace(answer.Text) != ""
+	if hasChoice && hasChoices {
+		return errors.New("cli: each answer accepts a choice_index or a choice_indices set, not both")
+	}
+	if hasChoice && *answer.ChoiceIndex < 0 {
+		return errors.New("cli: each answer requires a nonnegative choice_index")
+	}
+	for _, index := range answer.ChoiceIndices {
+		if index < 0 {
+			return errors.New("cli: each answer requires nonnegative choice_indices")
+		}
+	}
+	if hasChoices {
+		return nil
+	}
+	if hasChoice == hasText {
+		return errors.New(
+			"cli: each answer requires a nonnegative choice_index, a choice_indices set or nonblank text",
+		)
+	}
+	return nil
 }
 
 func clarificationColumns(item ClarificationPendingRecord) (string, string) {
@@ -251,6 +370,7 @@ func sessionClarificationAnswerBundle(answer ClarificationAnswerRecord) outputBu
 					cliOutcomeKey,
 					sessionRequestIDKey,
 					"choice",
+					sessionClarifyChoicesFlag,
 					sessionClarifyTextFlag,
 					"resolved_answer",
 					"fallback",
@@ -259,6 +379,7 @@ func sessionClarificationAnswerBundle(answer ClarificationAnswerRecord) outputBu
 					answer.Outcome,
 					answer.RequestID,
 					clarificationWireChoice(answer),
+					clarificationWireChoices(answer),
 					answer.Text,
 					answer.ResolvedAnswer,
 					strconv.FormatBool(answer.Fallback),
@@ -269,6 +390,13 @@ func sessionClarificationAnswerBundle(answer ClarificationAnswerRecord) outputBu
 }
 
 func clarificationHumanChoice(answer ClarificationAnswerRecord) string {
+	if len(answer.ChoiceIndices) > 0 {
+		values := make([]string, 0, len(answer.ChoiceIndices))
+		for _, index := range answer.ChoiceIndices {
+			values = append(values, strconv.Itoa(index+1))
+		}
+		return strings.Join(values, ", ")
+	}
 	if answer.Choice == nil {
 		return "-"
 	}
@@ -280,4 +408,15 @@ func clarificationWireChoice(answer ClarificationAnswerRecord) string {
 		return ""
 	}
 	return strconv.Itoa(*answer.Choice)
+}
+
+func clarificationWireChoices(answer ClarificationAnswerRecord) string {
+	if len(answer.ChoiceIndices) == 0 {
+		return ""
+	}
+	values := make([]string, 0, len(answer.ChoiceIndices))
+	for _, index := range answer.ChoiceIndices {
+		values = append(values, strconv.Itoa(index))
+	}
+	return strings.Join(values, ",")
 }

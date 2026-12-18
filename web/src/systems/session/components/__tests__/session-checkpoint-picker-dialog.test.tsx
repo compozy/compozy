@@ -370,7 +370,9 @@ describe("SessionCheckpointPickerDialog [UT-027]", () => {
     releaseSearch();
     const matchedRow = await screen.findByTestId("checkpoint-picker-row-1");
     expect(matchedRow).toHaveTextContent("Author migration 00014");
-    fireEvent.click(matchedRow);
+    // The server result replaces every earlier row, so Enter must select the first match.
+    await waitFor(() => expect(matchedRow).toHaveAttribute("aria-selected", "true"));
+    fireEvent.keyDown(search, { key: "Enter", code: "Enter" });
     expect(onSelect).toHaveBeenCalledWith(
       expect.objectContaining({ messageId: "msg-001", checkpointIndex: 1 })
     );

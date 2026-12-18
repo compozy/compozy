@@ -89,6 +89,18 @@ export function useSessionQuestionnaireModel({
     if (submitting) return;
     trigger.answered({ requestId, key: current.key, answer: next });
   };
+  // The note of a multiple question keeps the marks the draft already carries,
+  // so the note never reads a stale mark set from the render that typed it.
+  const note = (text: string) => {
+    if (submitting) return;
+    trigger.noted({ requestId, key: current.key, text });
+  };
+  // Marking a choice keeps the note the draft already carries, for the same
+  // reason.
+  const mark = (choice: number, marked: boolean) => {
+    if (submitting) return;
+    trigger.marked({ requestId, key: current.key, choice, marked });
+  };
   const setConfirming = (confirming: boolean) =>
     trigger.confirmingChanged({ requestId, confirming });
   const cancel = () => {
@@ -120,6 +132,8 @@ export function useSessionQuestionnaireModel({
     complete,
     values,
     answer,
+    note,
+    mark,
     submitting,
     submittingKind,
     errorMessage,

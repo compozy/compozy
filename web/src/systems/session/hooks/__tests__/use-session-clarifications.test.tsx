@@ -57,6 +57,7 @@ describe("useAnswerSessionClarification", () => {
       outcome: "answered",
       request_id: "req-1",
       choice: 0,
+      choice_indices: [],
       fallback: false,
       text: "",
     });
@@ -89,6 +90,7 @@ describe("useAnswerSessionClarification", () => {
     const first = createDeferred<Awaited<ReturnType<typeof answerSessionClarification>>>();
     vi.mocked(answerSessionClarification).mockReturnValueOnce(first.promise).mockResolvedValueOnce({
       choice: null,
+      choice_indices: [],
       text: "Preview",
       fallback: false,
     });
@@ -108,7 +110,7 @@ describe("useAnswerSessionClarification", () => {
     await result.current.mutation.mutateAsync({ requestId: "req-1", body: { text: "Preview" } });
     await waitFor(() => expect(result.current.mutation.isSuccess).toBe(true));
     expect(result.current.submission).toMatchObject({ pending: true, kind: "cancel" });
-    first.resolve({ choice: null, text: "", fallback: false, canceled: true });
+    first.resolve({ choice: null, choice_indices: [], text: "", fallback: false, canceled: true });
     await cancellation;
     await waitFor(() => expect(result.current.submission.pending).toBe(false));
   });
@@ -138,6 +140,8 @@ const PENDING: ClarificationPending = {
   asked_at: "2026-11-18T22:00:00Z",
   choices: ["Ship it", "Hold"],
   choices_only: false,
+  multiple: false,
+  truncated_choices: 0,
   deadline: "0001-01-01T00:00:00Z",
   question: "Ship the release?",
   request_id: "req-1",
@@ -186,7 +190,7 @@ describe("useClarificationComposerAnswer", () => {
     await expect(result.current.answering(steer)?.(draft("Second"))).rejects.toBeInstanceOf(
       SessionBusyInputRefusalError
     );
-    send.resolve({ choice: null, text: "First", fallback: false });
+    send.resolve({ choice: null, choice_indices: [], text: "First", fallback: false });
     await first;
     expect(answerSessionClarification).toHaveBeenCalledTimes(1);
     expect(steer).not.toHaveBeenCalled();
@@ -197,6 +201,7 @@ describe("useClarificationComposerAnswer", () => {
       outcome: "answered",
       request_id: "req-1",
       choice: null,
+      choice_indices: [],
       fallback: false,
       text: "Ship it on Friday",
     });
@@ -225,6 +230,7 @@ describe("useClarificationComposerAnswer", () => {
         outcome: "answered",
         request_id: "req-2",
         choice: null,
+        choice_indices: [],
         fallback: false,
         text: "Europe",
       });
@@ -269,6 +275,7 @@ describe("useClarificationComposerAnswer", () => {
         outcome: "answered",
         request_id: "req-2",
         choice: null,
+        choice_indices: [],
         fallback: false,
         text: "Europe",
       });
@@ -449,6 +456,7 @@ describe("useClarificationComposerAnswer", () => {
       outcome: "answered",
       request_id: "req-3",
       choice: null,
+      choice_indices: [],
       fallback: false,
       text: "Europe",
     });

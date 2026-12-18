@@ -1,6 +1,8 @@
 import type { SessionThreadBranchChange } from "../../lib/session-thread-branch";
 import type { ProfileOwner, ProfileOwnerLabel } from "@/systems/profiles";
 
+import { use } from "react";
+
 import { MessagesSquare } from "@compozy/ui/icons";
 
 import { Empty } from "@compozy/ui";
@@ -38,6 +40,8 @@ import type { SessionFolderDialogState } from "../../hooks/use-session-list-fold
 import { SessionListFolder } from "./session-list-folder";
 import { SessionListCatalogNavigation } from "./session-list-controls";
 import { SESSION_LIST_ROOT_FOLDER } from "../../lib/session-list-partitions";
+import { sessionListThreadsWithoutExcluded } from "../../lib/session-list-needs-you";
+import { SessionListExcludedRowKeysContext } from "../../contexts/session-list-excluded-row-keys-context";
 import type {
   SessionListPartitionPage,
   SessionListPartitions,
@@ -89,7 +93,7 @@ export interface SessionListSectionsProps {
  * children always follow their parent.
  */
 export function SessionListSections({
-  sections,
+  sections: servedSections,
   partitions,
   ownerOf,
   layout,
@@ -111,6 +115,8 @@ export function SessionListSections({
   testIdPrefix,
   emptyMessage,
 }: SessionListSectionsProps) {
+  // Rows the expanded `Needs you` tab shows leave the sections, so no row renders twice.
+  const sections = sectionsWithoutExcluded(servedSections, use(SessionListExcludedRowKeysContext));
   const folderIds = sections.folders.map(section => section.folder.id);
   const roots = new Map(
     [...sections.folders.flatMap(section => section.threads), ...sections.root].map(thread => [
@@ -229,6 +235,20 @@ export function SessionListSections({
       ) : null}
     </>
   );
+}
+
+function sectionsWithoutExcluded(
+  sections: Sections,
+  excludedRowKeys: ReadonlySet<string> | null
+): Sections {
+  if (!excludedRowKeys || excludedRowKeys.size === 0) return sections;
+  return {
+    folders: sections.folders.map(section => ({
+      ...section,
+      threads: [...sessionListThreadsWithoutExcluded(section.threads, excludedRowKeys)],
+    })),
+    root: [...sessionListThreadsWithoutExcluded(sections.root, excludedRowKeys)],
+  };
 }
 
 function PartitionStatus({

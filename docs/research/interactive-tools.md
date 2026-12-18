@@ -124,6 +124,16 @@ Out, deliberately:
 - MCP servers that elicit through Compozy's own hosted MCP proxy; this cut covers the ACP
   client path only.
 
+Update 2026-12-09 (`multiselect-clarify`): the multi-select and choice-cap limits above are
+superseded. An array whose `items.anyOf` carries `const`/`title` pairs now renders as a
+multi-select question, answers with the marked provider consts in the provider's declared
+order, and accepts a `_custom` companion for free text. Up to eight options render; the excess
+truncates with a visible warning instead of declining. A form drops unrenderable fields and
+declines only when nothing is renderable, carrying the named cause in `decline._meta`. The Web
+dock also offers the free-text "other" answer beside choices. Still out of scope: generic arrays
+without `items.anyOf`, `number`/`integer`/`boolean`, `enum` without `oneOf`, URL mode, and
+provider-side reading of `decline._meta`.
+
 ## How a question travels now
 
 1. The agent sends `elicitation/create` with `mode: "form"`, `sessionId`, `message`, and a

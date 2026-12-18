@@ -71,10 +71,11 @@ func (h *BaseHandlers) AnswerSessionClarification(c *gin.Context) {
 		},
 		requestID,
 		toolspkg.ClarifyAnswerRequest{
-			ChoiceIndex: request.ChoiceIndex,
-			Text:        request.Text,
-			Cancel:      request.Cancel,
-			Answers:     request.Answers,
+			ChoiceIndex:   request.ChoiceIndex,
+			ChoiceIndices: request.ChoiceIndices,
+			Text:          request.Text,
+			Cancel:        request.Cancel,
+			Answers:       request.Answers,
 		},
 	)
 	if err != nil {

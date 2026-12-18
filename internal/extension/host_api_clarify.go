@@ -76,6 +76,7 @@ func (h *HostAPIHandler) handleClarifyAsk(
 		ChoicesOnly:        params.ChoicesOnly,
 		Question:           params.Question,
 		Choices:            params.Choices,
+		Multiple:           params.Multiple,
 	}).Normalize()
 	if err != nil {
 		return nil, invalidParamsRPCError(err)

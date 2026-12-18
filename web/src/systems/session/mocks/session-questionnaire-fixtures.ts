@@ -36,6 +36,8 @@ export function questionnairePendingFixture({
     description: first.description ?? "",
     choices: first.choices ?? [],
     choices_only: first.choices_only ?? false,
+    multiple: first.multiple === true,
+    truncated_choices: first.truncated_choices ?? 0,
     ...(first.recommended === undefined ? {} : { recommended: first.recommended }),
     choice_descriptions: first.choice_descriptions ?? [],
     ...(legacy ? {} : { questions }),
@@ -172,10 +174,68 @@ export const releasePathPending = questionnairePendingFixture({
   deadline: "2026-12-15T12:05:00Z",
 });
 
+/** A multiple question: the operator answers with a set of choices. */
+export const multiplePending = questionnairePendingFixture({
+  requestId: "clarify-multiple",
+  legacy: true,
+  questions: [
+    {
+      question: "Which checks block the release?",
+      choices: ["Lint", "Unit tests", "E2E"],
+      multiple: true,
+      choices_only: true,
+    },
+  ],
+});
+
+/** A multiple question that also accepts the operator's own note. */
+export const multipleWithTextPending = questionnairePendingFixture({
+  requestId: "clarify-multiple-text",
+  legacy: true,
+  questions: [
+    {
+      question: "Which checks block the release?",
+      choices: ["Lint", "Unit tests", "E2E"],
+      multiple: true,
+      choices_only: false,
+    },
+  ],
+});
+
+/** A multiple question whose provider offered more choices than the cap allows. */
+export const truncatedPending = questionnairePendingFixture({
+  requestId: "clarify-truncated",
+  legacy: true,
+  questions: [
+    {
+      question: "Which regions ship in this rollout?",
+      choices: ["us-east", "us-west", "eu-west"],
+      multiple: true,
+      choices_only: true,
+      truncated_choices: 3,
+    },
+  ],
+});
+
+/** The same question with exactly one option omitted: the notice reads singular. */
+export const truncatedSinglePending = questionnairePendingFixture({
+  requestId: "clarify-truncated-single",
+  legacy: true,
+  questions: [
+    {
+      question: "Which regions ship in this rollout?",
+      choices: ["us-east", "us-west", "eu-west"],
+      multiple: true,
+      choices_only: true,
+      truncated_choices: 1,
+    },
+  ],
+});
+
 export function questionnaireEventFixture(
   status: ClarifyEventView["status"],
   pending: ClarificationPending,
-  answers: { choice: number | null; text: string }[] | null
+  answers: { choice: number | null; choice_indices: number[]; text: string }[] | null
 ): ClarifyEventView {
   const items = pending.questions;
   const first = answers?.[0];
@@ -198,7 +258,13 @@ export function questionnaireEventFixture(
     },
     answer:
       answers && first
-        ? { choice: first.choice, text: first.text, fallback: false, answers: items ? answers : [] }
+        ? {
+            choice: first.choice,
+            choice_indices: first.choice_indices,
+            text: first.text,
+            fallback: false,
+            answers: items ? answers : [],
+          }
         : null,
     at: "2026-12-15T12:02:00Z",
   };
@@ -208,11 +274,15 @@ export function questionnaireEventFixture(
 export const exportSpecAnsweredEvent = questionnaireEventFixture(
   "resolved",
   exportSpecPending,
-  exportSpecQuestions.map(() => ({ choice: 0, text: "" }))
+  exportSpecQuestions.map(() => ({ choice: 0, choice_indices: [], text: "" }))
 );
 
 export const exportNoteAnsweredEvent = questionnaireEventFixture("resolved", exportNotePending, [
-  { choice: null, text: "Exported from CompozyOS. Check the decisions before sharing." },
+  {
+    choice: null,
+    choice_indices: [],
+    text: "Exported from CompozyOS. Check the decisions before sharing.",
+  },
 ]);
 
 export const exportSpecCanceledEvent = questionnaireEventFixture(

@@ -50,7 +50,14 @@ export async function fetchSessionClarifications(
     .clarifications;
 }
 
-/** Resolve a single question or a complete ordered batch, or cancel without answers. */
+/**
+ * Resolve one live clarification. The body carries a zero-based `choice_index` for a single
+ * choice, a non-empty list of zero-based `choice_indices` for a multiple question, or a non-empty
+ * `text`; a multiple question that allows free text accepts `choice_indices` together with
+ * `text`. `choice_index` stays mutually exclusive with `text`. A questionnaire carries an ordered
+ * `answers` batch, or `cancel` without answers. The daemon returns the frozen
+ * `{choice, choice_indices, text, fallback}` structured answer.
+ */
 export async function answerSessionClarification(
   workspaceId: string,
   id: string,

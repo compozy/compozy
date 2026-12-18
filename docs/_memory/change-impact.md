@@ -1,3 +1,119 @@
+## Clarification multi-select and degraded provider forms (`multiselect-clarify`)
+
+- **Domain, native tools and interfaces.** `ClarifyQuestion` carries `multiple` (accepted from the
+  `compozy__clarify` tool input) and an internal truncation count; `ClarifyAnswer` carries
+  `choice_indices` in the operator's marking order, and `ClarifyPending` exposes `Multiple` and
+  `TruncatedChoices` on the live projection only. Answer validation now requires the shape that
+  matches the question (`choice_index` for single-select, a non-empty `choice_indices` set for
+  multi-select, plus optional text only when the question allows free text). The model-authored
+  choice cap rises from 4 to 8; provider forms above 8 render the first 8 and report
+  `truncated_choices`.
+- **HTTP / UDS & OpenAPI contracts (additive only).** `ClarificationAnswerRequest` accepts
+  `choice_indices`; `ClarificationPendingPayload` always carries `multiple`, `choices_only` and
+  `truncated_choices`; `ClarifyAnswer` always carries `choice_indices`. The advertised field is an
+  array, so the answer keeps it an array on every path: a pending, canceled or batched answer
+  carries an empty set and never `null`, because a nil slice would encode as `null` and break a
+  consumer that reads the field as the marked set. Generated Go/TypeScript SDKs and
+  `openapi/compozy.json` co-ship via `make codegen`. The durable `ClarifyEvent` does not gain
+  `multiple` or `truncated_choices`.
+- **ACP elicitation.** `items.anyOf` arrays render as multi-select and return the marked provider
+  consts in the provider's declared order; the `_custom` companion still carries free text. The
+  declared property type owns the dispatch, so a string property stays on the free-text path. A
+  field this client cannot render — including one whose rendered choices carry duplicate labels or
+  whose multi-select offers no option — is dropped (logged as `elicitation.fields_dropped`) instead
+  of declining the form; the form
+  declines only when nothing is renderable, with the named cause in the ACP `decline._meta`
+  (`reason`, `error`). Asker-generated declines carry the same named cause. A Codex `user_note`
+  companion whose parent field cannot render is released as its own free-text question instead of
+  vanishing with its parent; the release pass runs after the render pass, so a companion whose key
+  sorts before its parent is released too, and the released companion's answer reaches the provider
+  content. Generic arrays,
+  numeric/boolean fields, and enum fields without `oneOf` remain unsupported.
+- **Async recovery.** When an async elicitation resumes after a transport failure, the recovery
+  text carries the marked choice set: the provider values the provider received, in the provider's
+  declared order, plus the trimmed companion note. The operator's selection survives the recovery.
+- **Extension SDK and CLI.** `clarify/ask` and the Go SDK accept `multiple` and return
+  `choice_indices`. `compozy session clarify answer --choices 1,3,5` answers a multiple question
+  with one-based presentation converted to zero-based indices, and `--choices` accepts a `--text`
+  companion for a question that allows free text; `--choice` stays mutually exclusive with both.
+  A questionnaire answer carries the same set in `--answers`, as
+  `[{"choice_indices":[0,2]}]` with an optional `"text"` companion, so a choices-only multi-select
+  question is answerable from the CLI. `--choices` is refused beside `--cancel` and beside
+  `--answers`, like every other mixed answer form. `make cli-docs` regenerates the CLI reference.
+- **Workspace isolation, config, and storage.** No config key, hook, or SQLite schema changes. The
+  restart-durable attention payload gains optional `choices_only`/`multiple` flags so a rebuilt
+  orphan request validates the same answer shape, and optional `answer_indices`/`answer_text` so
+  the winning structured answer is persisted next to its display resolution; existing rows stay
+  readable and resolved text keeps the joined labels plus any free-text companion, so a competing
+  retry returns the winning set and its note. The winning companion carries its own 2048-byte
+  limit — the structured winner's limit, not the 240-byte display limit — and is redacted through
+  the public diagnostic redaction before it can reach persistence, so a credential typed into an
+  answer never lands in the database in plain text. The durable budget is an *encoded* budget: a
+  stored choice label is bounded by its JSON-encoded size, a question accepted without room for its
+  answer is shortened so it keeps that room, and the answer's own overhead — the marked indices,
+  the `answer_text` key and the companion's floor — is reserved before the companion is sized. An
+  accepted question therefore stays answerable, and an operator's answer never fails its own
+  commit.
+- **Web, docs and QA.** The multi-select rides the questionnaire of #2302: a questionnaire question
+  carries `multiple`, and the operator marks a set of choices in the dock or the Questions panel.
+  The marked set is confirmed explicitly (`aria-pressed`, disabled submit without a mark or allowed
+  text), digit keys toggle instead of submitting, the truncation warning is linked through
+  `aria-describedby`, and the dock sends `{choice_indices}` (with optional text, or text alone when
+  the question allows it) through the existing adapter. The note and the marked set are two halves
+  of one answer: each update merges with the draft's own state in the questionnaire store, so a fast
+  typist never loses a character and a mark never drops the note. The composer does not offer text
+  for a choices-only multi-select question. The resolved receipt shows the marked labels and the
+  note that arrived with them, so an answer sent through the CLI or the API is not shown truncated.
+  The survey's choice cap returns to 4 with #2302; this change's own contract is the raised cap of
+  8, which the reconciled tool schema keeps. `RT-session-clarification-roundtrip.md` owns the walk.
+- **Merge state (delivery note, not a defect).** `origin/main` advanced during the delivery with
+  `475b37a44` (#2302), which reworked the same clarification surfaces, and then with `20a10be96`
+  (#2305), which touched the Swarm wake delivery. This branch was reconciled with both by
+  merging `origin/main` and resolving the conflicting paths by hand, so both intents survive: the
+  questionnaire of #2302 (ordered `questions` batches, `mode`, `description`, `recommended`,
+  `choice_descriptions`, explicit cancellation) and the multi-select of #2238 (`multiple`,
+  `choice_indices`, `truncated_choices`). The #2305 Swarm rework carries in untouched; its only
+  overlap with this branch was this file, where the two entries coexist.
+- **Scope changed by the reconciliation (operator observation, not a defect).** #2302 replaced the
+  clarification dock, its hook and its stories with a questionnaire dock and Questions panel, and
+  the survey's choice cap returned to 4. The multi-select therefore no longer has a surface of its
+  own: it now rides the questionnaire. The three corrections that lived in the deleted dock were
+  ported to the questionnaire — the per-instance truncation-notice id, the singular wording for
+  exactly one omitted option, and the marked-set selection with its free-text companion. The
+  companion-of-note correction stayed where it was: it is ACP-side, not dock-side, and the release
+  pass in `internal/acp/elicitation_companion.go` still carries it. The multi-select choice cap
+  stays at 8, above #2302's 4, because the raised cap is this change's own contract.
+- **Corrections from the reconciliation review.** The review after the reconciliation surfaced
+  three answer-surface defects, each now closed: the answer contract carries `choice_indices` as an
+  array on every path (a pending or canceled answer no longer encodes `null`); the CLI accepts a
+  marked set in a questionnaire answer, with its optional note, and refuses `--choices` beside
+  `--cancel` or `--answers`; and the resolved receipt shows the note that arrived beside the marked
+  set.
+- **Correction from the durable-mirror review (N1).** The durable `answer_text` mirror dropped the
+  operator's free-text companion silently in the last bytes of the durable budget: the truncation
+  marker did not fit either, so the mirror carried an absent note that read like a note the
+  operator never gave. The mirror now keeps the room for the answer's own representation before the
+  companion's body is sized, so a shortened copy always carries the marker; a companion the budget
+  could not hold at all is recorded explicitly in the new `answer_text_truncated` field, and the
+  session's stored winner reports the same marker, so no text of the operator's disappears from the
+  durable mirror without the reader being able to see it. Two root causes fed the band: the
+  create-time fit could not shorten a **questionnaire's** labels (they live inside its items), and
+  the payload's display-only details — the mode, the description, the choice descriptions and the
+  question's own text — gave up their room only after the labels, never before the answer. The fit
+  now shortens a questionnaire's labels like the single-question ones, and the display-only details
+  give up their room before the operator's note does.
+- **Correction from the durable-mirror review (N2).** The canonical answer — `payload.answer.text`
+  and every questionnaire item's `payload.answer.answers[].text` — was stored with no bound, so it
+  became the payload's irreducible floor. Past ~524 KB the fit had nothing left to shorten, and the
+  loss record had no room either: the mirror came back with neither `answer_text` nor
+  `answer_text_truncated`, and the note vanished from the mirror a second time, silently. The
+  canonical answer now gives up its room like every other text — after the labels and the
+  display-only details, and before the answer's own representation is sized — so a shortened copy
+  always carries the truncation marker and the loss record always has room to be written. The
+  structured winner is never touched: the choice and the marked indices keep their meaning. The
+  sweep over the canonical answer's own size (not the payload's shape) shows 0 silent drops against
+  the 57 the pre-fix code produced at the same boundary.
+
 ## Unified always-on agents & scheduled responsibilities — 2026-12-18
 
 The `always-on-unified` specification (`US-001`–`US-012`, `ADR-001`–`ADR-003`) unifies always-on agent main sessions into the Session List and Kanban Board, adds durable proposal dispositions (`pick`/`dismiss`/`snooze`/`unsnooze`), introduces scheduled `agent_instance` responsibilities with IANA timezones, weekday schedules (`active_days`), verified `required_reads`, and isolated read-only `read_preview` runs.
@@ -737,7 +853,6 @@ Owner: [#1851](https://github.com/compozy/compozy/issues/1851).
   already describe run-owned system sessions and origin lineage. `LP-run-agent-session-lifecycle`
   adds the always-on main and descendant cases. CI owns the managed runtime regression.
 
-||||||| 051fce873
 
 ## Composer reply answers a pending clarification (GH-1821)
 
@@ -783,7 +898,6 @@ Owner: branch `run/gateway-manual-6-digit-pairing-device-removal-backend-a87a117
   `compozy device remove`, and RT-gateway-paired-device records the new backend receipts without
   claiming a product walk.
 
-||||||| parent of 9b114ea59 (feat: pin sessions above the session list)
 
 ## MCP OAuth offline access, repair and early renewal
 
@@ -825,7 +939,6 @@ Owner: [#1828](https://github.com/compozy/compozy/issues/1828).
   The MCP skill reference and the ET-api-mcp-oauth-endpoints and
   ET-web-mcp-status-matrix scenarios cover automatic renewal of new and existing CIMD clients.
 
-||||||| parent of 3303a1254 (feat: pin sessions above the session list)
 ## MCP OAuth root protected-resource discovery
 
 Owner: [#1823](https://github.com/compozy/compozy/issues/1823).
@@ -841,8 +954,6 @@ Owner: [#1823](https://github.com/compozy/compozy/issues/1823).
 - **Docs and QA.** ET-047 covers the path-specific 404, root fallback, scoped sign-in, and
   rejection of mismatched resources. The auth adapter suite exercises a local HTTP OAuth server.
 
-||||||| parent of 107366fab (feat: pin sessions above the session list)
-||||||| 051fce873
 
 ## Keyboard-first desktop navigation
 
@@ -2665,7 +2776,6 @@ operations are unchanged: pipe output remains available through read/wait. QA ow
 `ET-web-session-deep-link-isolation`, and `RT-worktree-web-missing-resolution`.
 Historical HTTP 500s remain under investigation; these changes do not suppress them.
 
-||||||| parent of e8a79c3ed (feat: remove discovered worktrees without adopting them)
 
 ## Remove discovered worktrees without adoption — 2026-10-20
 
@@ -7131,7 +7241,6 @@ step 13.
 - **Review repairs.** Instance pages authorize before filling the visible page; report cursors require a successor. Dry-run digests are arrays of bounded, redacted summaries, and check-in reads retain bounded audit details. Monitor recovery honors persisted supersession. Restart recovery preserves admitted cadence; manual hook vetoes audit without an occurrence or cadence change. Extension-authored context and Web identities use their recorded profile/workspace. Native diagnostic reads batch provider availability per session. No additional compatibility shim or state migration is needed for these repairs.
 - **Repair validation.** The User Memory editor accepts the explicit `@user` selector. Catalog publication includes personal and workspace profile definitions even without a skill registry, using canonical workspace IDs. Memory ownership follows the authored definition rather than a replicated visibility scope: user definitions share notes across projects, while repository overrides retain separate notes. API/native reads and startup projection use the same origin rule. Check-ins selects a placement belonging to the open definition when the definition itself is in User scope.
 
-||||||| parent of 2daabf375 (fix: resolve pull request candidates directly by number)
 ## Session linked work — 2026-11-02
 
 Owner: `docs/prompts/20261102-1950_backend-task.md`, branch `proto/session-links`.
@@ -7214,7 +7323,6 @@ independently malformed contracts remain strict. No wire, config, hook, SDK, Web
 skill contract changes; persisted definitions and workspace files remain untouched. IT-005
 coverage extends the existing starter and daemon reopen suites; QA-004's
 `RT-upgrade-spec-cycle-hard-cut` includes these saved shapes and the malformed control.
-||||||| parent of 5307d78ec (feat: expose session linked work across public surfaces)
 
 ## Session linked work — 2026-11-02
 
@@ -7228,7 +7336,6 @@ Owner: `docs/prompts/20261102-1950_backend-task.md`, branch `proto/session-links
 - Isolation: session workspace/profile authorization precedes API access; lineage recursion stays within workspace/profile; writes validate session membership. Native tools cannot select another session.
 - Web: generated clients include full items and catalog summaries. The following frontend task owns production UI, copy/glossary and live scenario verification.
 - Official skill: native tools reference documents self-targeting, unlink and summary semantics.
-||||||| parent of 7b8815ddc (fix: keep legacy forge providers loading and refresh linked ancestors)
 
 ### PR #1161 backend review corrections
 

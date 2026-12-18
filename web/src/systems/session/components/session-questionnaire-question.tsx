@@ -1,4 +1,4 @@
-import { type Ref, useEffect, useEffectEvent, useId, useRef } from "react";
+import { type Ref, useRef } from "react";
 import { Check, PenLine } from "@compozy/ui/icons";
 
 import {
@@ -12,14 +12,16 @@ import {
   cn,
 } from "@compozy/ui";
 
+import {
+  useQuestionnaireDescriptionIds,
+  useQuestionnaireDraft,
+  useQuestionnaireShortcuts,
+} from "@/systems/session/hooks/use-questionnaire-draft";
 import type { SessionQuestionnaireModel } from "@/systems/session/hooks/use-session-questionnaire-model";
 import type { QuestionnaireChoice } from "@/systems/session/lib/session-questionnaire";
 
 /** Digit keys select the first nine choices. */
 const CHOICE_KEY_LIMIT = 9;
-
-/** Focus in these targets owns its keys: digits stay text, Escape stays with the control. */
-const KEY_OWNING_TARGETS = "input,textarea,select,[contenteditable=true],[role=dialog],[role=menu]";
 
 interface QuestionnaireOptionProps {
   choice: QuestionnaireChoice;
@@ -97,61 +99,23 @@ function QuestionnaireOption({
  * every answer at once with the primary action.
  */
 export function QuestionnaireQuestion({ model }: { model: SessionQuestionnaireModel }) {
-  const { answer, current, update, view } = model;
+  const { answer, current, view } = model;
   const root = useRef<HTMLDivElement>(null);
   const ownWords = useRef<HTMLTextAreaElement>(null);
-  const descriptionId = useId();
   const choices = current.choices;
+  const { markedSet, select } = useQuestionnaireDraft(model);
+  const { descriptionId, truncatedNoticeId, describedBy } = useQuestionnaireDescriptionIds(current);
+  useQuestionnaireShortcuts(model, root, select);
   const compact = view === "panel";
   const focusChoice = (index: number) =>
     root.current?.querySelector<HTMLButtonElement>(`[data-choice-index="${index}"]`)?.focus();
-  const select = (choice: number) => update({ text: answer.text, choice });
-
-  // A draft stays local until the explicit send. Digits from the composer or an editor never select.
-  const handleShortcut = useEffectEvent((event: KeyboardEvent) => {
-    if (
-      event.defaultPrevented ||
-      event.isComposing ||
-      event.repeat ||
-      model.confirming ||
-      model.submitting ||
-      event.ctrlKey ||
-      event.metaKey ||
-      event.altKey ||
-      event.shiftKey
-    )
-      return;
-    const target = event.target;
-    if (target instanceof Element && target.closest(KEY_OWNING_TARGETS)) return;
-    if (
-      target !== document.body &&
-      target instanceof Element &&
-      !root.current?.closest("[data-questionnaire]")?.contains(target)
-    )
-      return;
-    if (view === "card" && event.key === "Escape") {
-      event.preventDefault();
-      model.setCollapsed(true);
-      return;
-    }
-    const choice = Number(event.key) - 1;
-    if (!Number.isInteger(choice) || choice < 0 || choice >= CHOICE_KEY_LIMIT) return;
-    if (!choices[choice]) return;
-    event.preventDefault();
-    select(choice);
-    focusChoice(choice);
-  });
-  useEffect(() => {
-    if (!model.shortcuts) return undefined;
-    document.addEventListener("keydown", handleShortcut);
-    return () => document.removeEventListener("keydown", handleShortcut);
-  }, [model.shortcuts]);
 
   return (
     <div ref={root} className={cn("flex min-w-0 flex-col", compact ? "gap-2" : "gap-3")}>
       <div className="flex flex-col gap-1">
         {view === "card" ? (
           <h2
+            aria-describedby={current.truncatedChoices > 0 ? truncatedNoticeId : undefined}
             className="text-heading font-semibold text-balance wrap-anywhere whitespace-pre-line text-fg-strong"
             data-testid="clarification-dock-question"
           >
@@ -170,7 +134,7 @@ export function QuestionnaireQuestion({ model }: { model: SessionQuestionnaireMo
       </div>
       {choices.length ? (
         <ChoiceList
-          aria-describedby={current.description ? descriptionId : undefined}
+          aria-describedby={describedBy}
           aria-label={current.title}
           className="-mx-1.5 mt-0 gap-1"
           data-testid="clarification-dock-choices"
@@ -190,13 +154,24 @@ export function QuestionnaireQuestion({ model }: { model: SessionQuestionnaireMo
               key={choice.label}
               choice={choice}
               index={index}
-              selected={answer.choice === index}
+              selected={current.multiple ? markedSet.has(index) : answer.choice === index}
               compact={compact}
               disabled={model.submitting}
               onSelect={() => select(index)}
             />
           ))}
         </ChoiceList>
+      ) : null}
+      {current.truncatedChoices > 0 ? (
+        <p
+          id={truncatedNoticeId}
+          data-testid="clarification-dock-truncated"
+          className="text-small-body text-muted-foreground"
+        >
+          {current.truncatedChoices === 1
+            ? "1 more option wasn’t shown."
+            : `${current.truncatedChoices} more options weren’t shown.`}
+        </p>
       ) : null}
       {!current.choicesOnly && (
         <QuestionnaireWrittenAnswer
@@ -225,8 +200,13 @@ function QuestionnaireWrittenAnswer({
 }: QuestionnaireWrittenAnswerProps) {
   const { answer, current, update } = model;
   const { choices } = current;
-  const custom = answer.choice === undefined;
-  if (!custom && answer.text) {
+  // A multiple question keeps its marked set while the note is written, so the
+  // note is a companion and not a replacement for the marks: the textarea
+  // stays on screen beside the marked choices. Only a single question that
+  // already owns a choice collapses its textarea into the use-my-answer
+  // button, so the button is never a dead end for a multiple question.
+  const custom = !current.multiple && answer.choice === undefined;
+  if (!current.multiple && !custom && answer.text) {
     return (
       <Button
         className="justify-start gap-2"
@@ -255,7 +235,15 @@ function QuestionnaireWrittenAnswer({
         )}
         data-testid="clarification-dock-text-input"
         disabled={model.submitting}
-        onChange={event => update({ text: event.target.value })}
+        onChange={event => {
+          // A multiple question's note merges with its marks, so a fast typist
+          // never loses a character to a stale render.
+          if (current.multiple) {
+            model.note(event.target.value);
+            return;
+          }
+          update({ text: event.target.value });
+        }}
         onKeyDown={event => {
           if (event.key === "ArrowUp" && !answer.text && choices.length) {
             event.preventDefault();
@@ -271,7 +259,7 @@ function QuestionnaireWrittenAnswer({
         placeholder="Write your own answer…"
         ref={ref}
         rows={choices.length ? 1 : 3}
-        value={custom ? answer.text : ""}
+        value={current.multiple || custom ? answer.text : ""}
       />
     </ChoiceFree>
   );

@@ -9,12 +9,14 @@ import (
 const clarifyItemFields = `
  "question":{"type":"string","minLength":1,"description":"A short question shown as the title."},
  "description":{"type":"string","description":"Why this decision matters or what the answer changes."},
- "choices":{"type":"array","maxItems":4,"uniqueItems":true,"items":{"type":"string","minLength":1}},
+ "choices":{"type":"array","maxItems":8,"uniqueItems":true,"items":{"type":"string","minLength":1}},
  "choices_only":{"type":"boolean","description":"Only accept a listed choice."},
- "recommended":{"type":"integer","minimum":0,"maximum":3,
+ "recommended":{"type":"integer","minimum":0,"maximum":7,
    "description":"Zero-based suggested choice. Never preselects an answer."},
- "choice_descriptions":{"type":"array","maxItems":4,"items":{"type":"string"},
-   "description":"One detail per choice, in the same order."}
+ "choice_descriptions":{"type":"array","maxItems":8,"items":{"type":"string"},
+   "description":"One detail per choice, in the same order."},
+ "multiple":{"type":"boolean","default":false,
+   "description":"Accept a set of choices instead of a single one."}
 `
 
 const clarifyInputSchema = `{
@@ -22,7 +24,8 @@ const clarifyInputSchema = `{
  "not":{"anyOf":[
   {"not":{"anyOf":[{"required":["question"]},{"required":["questions"]}]}},
   {"required":["questions"],"anyOf":[{"required":["question"]},{"required":["description"]},{"required":["choices"]},
-   {"required":["recommended"]},{"required":["choices_only"]},{"required":["choice_descriptions"]}]}
+   {"required":["recommended"]},{"required":["choices_only"]},{"required":["choice_descriptions"]},
+   {"required":["multiple"]}]}
  ]},
  "properties":{
   "mode":{"type":"string","enum":["blocking","nonblocking"],
@@ -38,16 +41,19 @@ const clarifyInputSchema = `{
 
 const clarifyOutputSchema = `{
  "type":"object",
- "required":["choice","text","fallback"],
+ "required":["choice","choice_indices","text","fallback"],
  "properties":{
   "choice":{"type":["integer","null"],"minimum":0},
+  "choice_indices":{"type":"array","items":{"type":"integer","minimum":0}},
   "text":{"type":"string"},
   "fallback":{"type":"boolean"},
   "canceled":{"type":"boolean"},
   "pending":{"type":"boolean"},
   "pending_request_id":{"type":"string"},
-  "answers":{"type":"array","items":{"type":"object","required":["choice","text"],
-   "properties":{"choice":{"type":["integer","null"],"minimum":0},"text":{"type":"string"}},
+  "answers":{"type":"array","items":{"type":"object","required":["choice","choice_indices","text"],
+   "properties":{"choice":{"type":["integer","null"],"minimum":0},
+    "choice_indices":{"type":"array","items":{"type":"integer","minimum":0}},
+    "text":{"type":"string"}},
    "additionalProperties":false}}
  },
  "additionalProperties":false

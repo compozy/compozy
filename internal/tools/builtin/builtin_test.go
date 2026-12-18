@@ -845,7 +845,9 @@ func TestBuiltinNativeDescriptors(t *testing.T) {
 		var input struct {
 			AdditionalProperties bool `json:"additionalProperties"`
 			Properties           map[string]struct {
-				MaxItems int `json:"maxItems"`
+				Type     string `json:"type"`
+				MaxItems int    `json:"maxItems"`
+				Default  *bool  `json:"default"`
 			} `json:"properties"`
 		}
 		if err := json.Unmarshal(descriptor.InputSchema, &input); err != nil {
@@ -885,14 +887,27 @@ func TestBuiltinNativeDescriptors(t *testing.T) {
 		assertNativeOutputSchemaAccepts(
 			t,
 			descriptor,
-			`{"choice":null,"text":"","fallback":false,"answers":[{"choice":0,"text":""},{"choice":null,"text":"yes"}]}`,
+			`{"choice":null,"choice_indices":[],"text":"","fallback":false,"answers":[{"choice":0,"choice_indices":[],"text":""},{"choice":null,"choice_indices":[],"text":"yes"}]}`,
 		)
 		assertNativeOutputSchemaAccepts(
 			t,
 			descriptor,
-			`{"choice":null,"text":"","fallback":false,"pending":true,"pending_request_id":"one"}`,
+			`{"choice":null,"choice_indices":[],"text":"","fallback":false,"pending":true,"pending_request_id":"one"}`,
 		)
-		assertNativeOutputSchemaAccepts(t, descriptor, `{"choice":null,"text":"","fallback":false,"canceled":true}`)
+		assertNativeOutputSchemaAccepts(
+			t,
+			descriptor,
+			`{"choice":null,"choice_indices":[],"text":"","fallback":false,"canceled":true}`,
+		)
+		multiple := input.Properties["multiple"]
+		if multiple.Type != "boolean" || multiple.Default == nil || *multiple.Default {
+			t.Fatalf("clarify multiple schema = %#v, want a boolean defaulting to false", multiple)
+		}
+		assertNativeOutputSchemaAccepts(
+			t,
+			descriptor,
+			`{"choice":null,"choice_indices":[0,2],"text":"","fallback":false}`,
+		)
 	})
 
 	t.Run("Should accept profile-owned tool approval output contracts", func(t *testing.T) {

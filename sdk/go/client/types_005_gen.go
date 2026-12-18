@@ -220,10 +220,11 @@ type Chip struct {
 
 // ClarificationAnswerRequest is a daemon API value.
 type ClarificationAnswerRequest struct {
-	Cancel      bool                       `json:"cancel,omitempty"`
-	Answers     []ClarifyItemAnswerRequest `json:"answers,omitempty"`
-	ChoiceIndex *int                       `json:"choice_index,omitzero"`
-	Text        string                     `json:"text,omitempty"`
+	Cancel        bool                       `json:"cancel,omitempty"`
+	Answers       []ClarifyItemAnswerRequest `json:"answers,omitempty"`
+	ChoiceIndices []int                      `json:"choice_indices,omitempty"`
+	ChoiceIndex   *int                       `json:"choice_index,omitzero"`
+	Text          string                     `json:"text,omitempty"`
 }
 
 // ClarificationPendingPayload is a daemon API value.
@@ -238,7 +239,9 @@ type ClarificationPendingPayload struct {
 	AgentName          string        `json:"agent_name"`
 	Question           string        `json:"question"`
 	Choices            []string      `json:"choices,omitempty"`
+	Multiple           bool          `json:"multiple"`
 	ChoicesOnly        bool          `json:"choices_only"`
+	TruncatedChoices   int           `json:"truncated_choices"`
 	AskedAt            time.Time     `json:"asked_at"`
 	Deadline           *time.Time    `json:"deadline"`
 }
@@ -251,6 +254,7 @@ type ClarificationsResponse struct {
 // ClarifyAnswer is a daemon API value.
 type ClarifyAnswer struct {
 	Choice         *int                `json:"choice"`
+	ChoiceIndices  []int               `json:"choice_indices"`
 	Text           string              `json:"text"`
 	Fallback       bool                `json:"fallback"`
 	Answers        []ClarifyItemAnswer `json:"answers,omitempty"`
@@ -269,18 +273,22 @@ type ClarifyItem struct {
 	ChoicesOnly        bool     `json:"choices_only,omitzero"`
 	Recommended        *int     `json:"recommended,omitzero"`
 	ChoiceDescriptions []string `json:"choice_descriptions,omitempty"`
+	Multiple           bool     `json:"multiple,omitempty"`
+	TruncatedChoices   int      `json:"truncated_choices,omitempty"`
 }
 
 // ClarifyItemAnswer is a daemon API value.
 type ClarifyItemAnswer struct {
-	Choice *int   `json:"choice"`
-	Text   string `json:"text"`
+	Choice        *int   `json:"choice"`
+	ChoiceIndices []int  `json:"choice_indices"`
+	Text          string `json:"text"`
 }
 
 // ClarifyItemAnswerRequest is a daemon API value.
 type ClarifyItemAnswerRequest struct {
-	ChoiceIndex *int   `json:"choice_index,omitzero"`
-	Text        string `json:"text,omitempty"`
+	ChoiceIndex   *int   `json:"choice_index,omitzero"`
+	ChoiceIndices []int  `json:"choice_indices,omitempty"`
+	Text          string `json:"text,omitempty"`
 }
 
 // ClientID is a daemon API value.
@@ -439,12 +447,4 @@ type CmdPaletteViewSessionOpenRequest struct {
 	Workspace    string         `json:"workspace"`
 	Args         map[string]any `json:"args,omitempty"`
 	Capabilities []string       `json:"capabilities,omitempty"`
-}
-
-// CmdPaletteViewSessionOpenResponse is a daemon API value.
-type CmdPaletteViewSessionOpenResponse struct {
-	ProfileLens ProfileLens `json:"profile_lens"`
-	ViewSession string      `json:"view_session"`
-	StreamToken string      `json:"stream_token"`
-	FirstFrame  ViewFrame   `json:"first_frame"`
 }

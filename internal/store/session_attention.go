@@ -28,7 +28,18 @@ const (
 	ResolvedClarifyPayloadMaxBytes       = PendingClarifyPayloadMaxBytes + (512 << 10)
 	pendingDescriptionMaxBytes           = 1024
 	PendingInteractionResolutionMaxBytes = 240
-	PendingInteractionChoiceMaxBytes     = 120
+	// PendingInteractionChoiceMaxBytes bounds one stored choice label by its
+	// JSON-encoded size, the quotes excluded. The durable payload budget is an
+	// encoded budget, so the bound is measured on the encoded form: a label
+	// whose characters expand when it is encoded is shortened to what the
+	// payload can carry, instead of pushing the whole payload past the limit.
+	PendingInteractionChoiceMaxBytes = 120
+	// PendingInteractionAnswerTextMaxBytes bounds the winning answer's free-text
+	// companion. It is the structured winner's own limit, not the display limit
+	// of the resolution: the companion travels with the winning choice set, so a
+	// reader must observe the answer the operator gave. The limit leaves room
+	// for the rest of the durable payload inside PendingInteractionPayloadMaxBytes.
+	PendingInteractionAnswerTextMaxBytes = 2048
 )
 
 const (
@@ -111,27 +122,50 @@ type PendingInteractionPayload struct {
 	Description        string                `json:"description,omitempty"`
 	Recommended        *int                  `json:"recommended,omitempty"`
 	ChoiceDescriptions []string              `json:"choice_descriptions,omitempty"`
-	ChoicesOnly        bool                  `json:"choices_only,omitempty"`
 	Questions          []PendingClarifyItem  `json:"questions,omitempty"`
 
 	Action    string   `json:"action,omitempty"`
 	Resource  string   `json:"resource,omitempty"`
 	Choices   []string `json:"choices,omitempty"`
 	Decisions []string `json:"decisions,omitempty"`
-	ToolID    string   `json:"tool_id,omitempty"`
+	// ChoicesOnly marks a clarify question that refuses free-text answers.
+	ChoicesOnly bool `json:"choices_only,omitempty"`
+	// Multiple marks a clarify question answered with a set of choices.
+	Multiple bool `json:"multiple,omitempty"`
+	// AnswerIndices carries the indices the winning answer marked on a multiple
+	// clarify question. The stored resolution is display text; these indices are
+	// the structured winner, so a competing answer returns the same set instead of
+	// rebuilding it from labels.
+	AnswerIndices []int `json:"answer_indices,omitempty"`
+	// AnswerText carries the winning answer's free-text companion. It travels with
+	// the indices so the structured winner survives a truncated or ambiguous
+	// display resolution. A companion the durable budget cut short carries the
+	// truncation marker, so a shortened copy never reads as a complete one.
+	AnswerText string `json:"answer_text,omitempty"`
+	// AnswerTextTruncated records that the winning answer's free-text companion
+	// did not fit the durable budget at all. The mirror then carries no note
+	// body, and this flag says so: a reader never mistakes a companion the
+	// budget dropped for a note the operator never gave.
+	AnswerTextTruncated bool   `json:"answer_text_truncated,omitempty"`
+	ToolID              string `json:"tool_id,omitempty"`
 	// ToolKind is the ACP tool kind of a permission request (edit, execute, ...); Action holds
 	// the ACP operation that raised it.
 	ToolKind string `json:"tool_kind,omitempty"`
 }
 
 type PendingClarifyAnswer struct {
-	Choice  *int                       `json:"choice,omitempty"`
-	Text    string                     `json:"text,omitempty"`
-	Answers []PendingClarifyItemAnswer `json:"answers,omitempty"`
+	Choice *int `json:"choice,omitempty"`
+	// ChoiceIndices carries the marked choices of a multiple question, in the
+	// order the operator marked them.
+	ChoiceIndices []int                      `json:"choice_indices,omitempty"`
+	Text          string                     `json:"text,omitempty"`
+	Answers       []PendingClarifyItemAnswer `json:"answers,omitempty"`
 }
 type PendingClarifyItemAnswer struct {
-	Choice *int   `json:"choice,omitempty"`
-	Text   string `json:"text,omitempty"`
+	Choice *int `json:"choice,omitempty"`
+	// ChoiceIndices carries the marked choices of a multiple questionnaire item.
+	ChoiceIndices []int  `json:"choice_indices,omitempty"`
+	Text          string `json:"text,omitempty"`
 }
 type PendingClarifyItem struct {
 	Question           string   `json:"question"`
@@ -140,6 +174,10 @@ type PendingClarifyItem struct {
 	ChoicesOnly        bool     `json:"choices_only,omitempty"`
 	Recommended        *int     `json:"recommended,omitempty"`
 	ChoiceDescriptions []string `json:"choice_descriptions,omitempty"`
+	// Multiple marks the item the operator answers with a set of choices.
+	Multiple bool `json:"multiple,omitempty"`
+	// TruncatedChoices counts the choices dropped for exceeding the choice cap.
+	TruncatedChoices int `json:"truncated_choices,omitempty"`
 }
 
 // PendingInteraction is one restart-durable operator decision request.
@@ -219,10 +257,25 @@ func (r PendingInteractionCreate) Normalize() PendingInteractionCreate {
 	r.TurnID = strings.TrimSpace(r.TurnID)
 	r.Title = diagnostics.RedactAndBound(r.Title, PendingInteractionTitleMaxBytes)
 	r.Payload = normalizePendingInteractionPayload(r.Payload)
+	// A question accepted without room for its answer loses the operator's
+	// answer at commit time: the payload write rejects an encoded payload above
+	// the durable limit. The choice labels are shortened so the question keeps
+	// the room its answer needs.
+	r.Payload = FitPendingInteractionPayloadForAnswer(r.Payload, PendingInteractionPayloadLimit(r.Kind))
 	if !r.CreatedAt.IsZero() {
 		r.CreatedAt = r.CreatedAt.UTC()
 	}
 	return r
+}
+
+// PendingInteractionPayloadLimit reports the encoded size one interaction
+// payload may keep. A clarification carries a form or a questionnaire, so it
+// owns the larger budget; every other interaction keeps the small one.
+func PendingInteractionPayloadLimit(kind string) int {
+	if kind == PendingInteractionKindClarify {
+		return PendingClarifyPayloadMaxBytes
+	}
+	return PendingInteractionPayloadMaxBytes
 }
 
 // Validate rejects incomplete identities and payloads that cannot fit the public contract.
@@ -267,6 +320,13 @@ type PendingInteractionTransition struct {
 	ResolvedBy        string
 	At                time.Time
 	ContinuationInput *SessionInputQueueInsert
+	// AnswerIndices carries the indices the winning answer marked on a multiple
+	// clarify question. It is stored with the transition so a competing answer
+	// returns the same structured set instead of rebuilding it from labels.
+	AnswerIndices []int
+	// AnswerText carries the winning answer's free-text companion alongside the
+	// indices, so the structured winner survives a truncated display resolution.
+	AnswerText string
 }
 
 // Normalize applies the same secret and size boundary used by every read surface.
@@ -276,6 +336,9 @@ func (r PendingInteractionTransition) Normalize() PendingInteractionTransition {
 	r.Status = strings.TrimSpace(r.Status)
 	r.Resolution = diagnostics.RedactAndBound(r.Resolution, PendingInteractionResolutionMaxBytes)
 	r.ResolvedBy = diagnostics.RedactAndBound(strings.TrimSpace(r.ResolvedBy), PendingInteractionResolutionMaxBytes)
+	// The winning answer's companion reaches the payload the same way the
+	// resolution does: redacted and bounded before it can reach persistence.
+	r.AnswerText = BoundPendingInteractionAnswerText(r.AnswerText, PendingInteractionAnswerTextMaxBytes)
 	if !r.At.IsZero() {
 		r.At = r.At.UTC()
 	}
@@ -410,89 +473,4 @@ func ValidPendingInteractionStatus(status string) bool {
 	default:
 		return false
 	}
-}
-
-func sanitizePendingChoices(choices []string, limit int) []string {
-	result := make([]string, len(choices))
-	for i, raw := range choices {
-		result[i] = diagnostics.RedactAndBound(raw, limit)
-	}
-	return result
-}
-
-func normalizePendingInteractionPayload(payload PendingInteractionPayload) PendingInteractionPayload {
-	result := PendingInteractionPayload{
-		Answer:             sanitizePendingClarifyAnswer(payload.Answer),
-		Mode:               payload.Mode,
-		ChoicesOnly:        payload.ChoicesOnly,
-		Description:        diagnostics.RedactAndBound(payload.Description, pendingDescriptionMaxBytes),
-		Action:             diagnostics.RedactAndBound(payload.Action, PendingInteractionTitleMaxBytes),
-		Resource:           diagnostics.RedactAndBound(payload.Resource, PendingInteractionTitleMaxBytes),
-		Choices:            sanitizePendingChoices(payload.Choices, PendingInteractionChoiceMaxBytes),
-		ChoiceDescriptions: sanitizePendingChoices(payload.ChoiceDescriptions, pendingDescriptionMaxBytes),
-		Decisions:          make([]string, 0, len(payload.Decisions)),
-		ToolID:             diagnostics.RedactAndBound(payload.ToolID, PendingInteractionTitleMaxBytes),
-		ToolKind:           diagnostics.RedactAndBound(payload.ToolKind, PendingInteractionTitleMaxBytes),
-	}
-	if payload.Recommended != nil {
-		result.Recommended = new(*payload.Recommended)
-	}
-	for _, item := range payload.Questions {
-		item.Question = strings.TrimSpace(diagnostics.Redact(item.Question))
-		item.Description = diagnostics.RedactAndBound(item.Description, pendingDescriptionMaxBytes)
-		// A retry resolves the winning index against these labels. Bound the whole form,
-		// not individual choices that may differ only at the end.
-		choices := make([]string, len(item.Choices))
-		for i, choice := range item.Choices {
-			choices[i] = strings.TrimSpace(diagnostics.Redact(choice))
-		}
-		item.Choices = choices
-		item.ChoiceDescriptions = sanitizePendingChoices(item.ChoiceDescriptions, pendingDescriptionMaxBytes)
-		if item.Recommended != nil {
-			item.Recommended = new(*item.Recommended)
-		}
-		result.Questions = append(result.Questions, item)
-	}
-	seen := make(map[string]struct{}, len(payload.Decisions))
-	for _, decision := range payload.Decisions {
-		normalized := strings.TrimSpace(decision)
-		if !validPendingInteractionDecision(normalized) {
-			continue
-		}
-		if _, exists := seen[normalized]; exists {
-			continue
-		}
-		seen[normalized] = struct{}{}
-		result.Decisions = append(result.Decisions, normalized)
-	}
-	return result
-}
-
-func validPendingInteractionDecision(value string) bool {
-	switch value {
-	case "allow-once", "allow-always", "reject-once", "reject-always":
-		return true
-	default:
-		return false
-	}
-}
-
-func sanitizePendingClarifyAnswer(answer *PendingClarifyAnswer) *PendingClarifyAnswer {
-	if answer == nil {
-		return nil
-	}
-	// The complete encoded payload has a transactional size limit. Truncating an
-	// individual answer here would change the winner on an idempotent retry.
-	result := &PendingClarifyAnswer{Text: strings.TrimSpace(diagnostics.Redact(answer.Text))}
-	if answer.Choice != nil {
-		result.Choice = new(*answer.Choice)
-	}
-	for _, item := range answer.Answers {
-		normalized := PendingClarifyItemAnswer{Text: strings.TrimSpace(diagnostics.Redact(item.Text))}
-		if item.Choice != nil {
-			normalized.Choice = new(*item.Choice)
-		}
-		result.Answers = append(result.Answers, normalized)
-	}
-	return result
 }

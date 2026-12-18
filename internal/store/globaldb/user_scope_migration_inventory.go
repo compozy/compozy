@@ -19,6 +19,8 @@ var userScopeMigrationInventory = []string{
 	"worktree_exit_ops",
 	"session_work_links",
 	"session_health",
+	// Checkout rewind recovery is created after the User-scope migration and keeps its workspace reference.
+	"checkout_rewind_recovery",
 	"session_prompt_admissions",
 	"sessions",
 	"session_label_state",
