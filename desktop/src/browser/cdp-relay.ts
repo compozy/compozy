@@ -6,6 +6,7 @@ import { BrowserSession, PartitionGrants, partitionHash } from "./browser-sessio
 import { webviewCrashRecovery } from "./compositor-nudge";
 import { GuestDriver, type Command } from "./guest-driver";
 import { NavigationGuard, type NavigationPolicy } from "./navigation";
+import { browserOpenRequest } from "./renderer-bridge";
 import type { AttachGrant } from "./webview-gate";
 
 interface Envelope extends Command, NavigationPolicy {
@@ -47,6 +48,9 @@ const maxFrame = 64 * 1024 * 1024;
 // The main process supplies the authenticated, ticket-bound UDS stream.
 // No renderer sees the socket, desktop ticket or raw debugger messages.
 export class CdpRelay {
+  readonly #product: WebContents;
+  readonly #origin: string;
+  readonly #opens = new Map<string, number>();
   readonly #stream: Duplex;
   readonly #guard: NavigationGuard;
   readonly #pending = new Map<string, Pending>();
@@ -57,9 +61,10 @@ export class CdpRelay {
   #closed = false;
   #line = "";
 
-  constructor(stream: Duplex, protectedOrigins: readonly string[]) {
-    if (!protectedOrigins.length) throw new Error("Browser relay requires protected origins.");
-    this.#guard = new NavigationGuard(protectedOrigins);
+  constructor(stream: Duplex, product: WebContents, protectedOrigins: readonly string[]) {
+    this.#product = product;
+    this.#origin = product.mainFrame.origin;
+    this.#guard = new NavigationGuard([this.#origin, ...protectedOrigins]);
     this.#stream = stream;
     stream.setEncoding("utf8");
     stream.on("data", (chunk: string) => {
@@ -110,14 +115,17 @@ export class CdpRelay {
   }
 
   async authorize(tab: string, product: number): Promise<AttachGrant> {
+    const generation = this.#opens.get(tab);
     const reply = await this.#request(
-      { type: "authorize_tab_req", tab_id: tab, product_wc_id: product },
+      { type: "authorize_tab_req", tab_id: tab, product_wc_id: product, driver_gen: generation },
       30_000
     );
     if (
       reply.type !== "authorize_tab_res" ||
       reply.tab_id !== tab ||
       reply.product_wc_id !== product ||
+      this.#opens.get(tab) !== generation ||
+      (generation !== undefined && reply.driver_gen !== generation) ||
       !reply.attach_nonce ||
       this.#purges.has(reply.partition) ||
       this.#guests.has(tab)
@@ -215,6 +223,29 @@ export class CdpRelay {
   #receive(frame: Envelope): void {
     if (this.#closed) return;
     switch (frame.type) {
+      case "open_tab": {
+        const request = browserOpenRequest(frame);
+        if (
+          !request ||
+          this.#product.isDestroyed() ||
+          request.product_wc_id !== this.#product.id ||
+          this.#product.mainFrame.origin !== this.#origin
+        )
+          return;
+        const { tab_id, driver_gen } = request;
+        const previous = this.#guests.get(tab_id);
+        const last = Math.max(
+          this.#opens.get(tab_id) ?? 0,
+          previous?.grant.driver_gen ?? 0,
+          this.#grants.get(tab_id)?.driver_gen ?? 0
+        );
+        if (driver_gen <= last) return;
+        this.#opens.set(tab_id, driver_gen);
+        this.#grants.delete(tab_id);
+        previous?.driver.close();
+        this.#product.send("browser:open_tab", request);
+        return;
+      }
       case "nav_guard_policy":
         this.#guard.update(frame);
         return;
@@ -299,6 +330,7 @@ export class CdpRelay {
       pending.reject(new Error("Browser relay disconnected."));
     this.#pending.clear();
     this.#grants.clear();
+    this.#opens.clear();
     for (const guest of this.#guests.values()) guest.driver.close();
     this.#guests.clear();
     this.#stream.destroy();
