@@ -72,11 +72,15 @@ export function useSideChatLifecycle({
    * mounted query watches that list. Null when the read fails: the dialog stays unconfirmable.
    */
   const rereadDeletePreview = async (sideId: string): Promise<SideChatDeleteOutcome> => {
+    const options = sessionSidesRawOptions(workspaceId, parentSessionId, {
+      archived: true,
+      computerId,
+    });
     try {
-      const { sides } = await queryClient.fetchQuery({
-        ...sessionSidesRawOptions(workspaceId, parentSessionId, { archived: true, computerId }),
-        staleTime: 0,
-      });
+      // A read already on its way may have started before the family changed: drop it, so the
+      // preview comes from a read that starts after the refusal.
+      await queryClient.cancelQueries({ queryKey: options.queryKey, exact: true });
+      const { sides } = await queryClient.fetchQuery({ ...options, staleTime: 0 });
       const side = sides.find(item => item.id === sideId);
       return side ? { kind: "changed", side } : { kind: "gone" };
     } catch {

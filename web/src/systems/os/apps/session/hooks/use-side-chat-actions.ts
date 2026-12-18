@@ -1,6 +1,8 @@
 import { toast } from "@compozy/ui";
 import { useState } from "react";
 
+import { createClientId } from "@/lib/client-id";
+
 import {
   type SessionPayload,
   type SessionSideItem,
@@ -21,9 +23,11 @@ import type { SessionWindowSideChat } from "../use-session-window-side-chat";
  * The delete confirmation: the row the operator reviews, frozen when the dialog opens so a later
  * list refresh never changes what Confirm authorizes; the subagent count seen before a family
  * change; and whether the reviewed row may be confirmed (false while a delete or reread runs, or
- * after a reread failed).
+ * after a reread failed). `token` names this dialog instance: a delete that settles after the
+ * dialog was canceled never changes a dialog opened again for the same side chat.
  */
 interface DeleteTarget {
+  token: string;
   side: SessionSideItem;
   confirmedSubagentCount: number | null;
   ready: boolean;
@@ -43,6 +47,7 @@ function settledDeleteTarget(
   switch (outcome.kind) {
     case "changed":
       return {
+        token: target.token,
         side: outcome.side ?? target.side,
         confirmedSubagentCount: side.owned_subagent_count,
         ready: outcome.side !== null,
@@ -107,9 +112,9 @@ export function useSideChatActions({
   // A confirmation whose side chat left the list (closed elsewhere) dismisses itself.
   const closeTarget = list.sides.find(side => side.id === closingId) ?? null;
   const deleteSide = deleteTarget?.side ?? null;
-  /** Updates the confirmation only while it is still open for `id`. */
-  const updateDeleteTarget = (id: string, next: (target: DeleteTarget) => DeleteTarget | null) =>
-    setDeleteTarget(current => (current?.side.id === id ? next(current) : current));
+  /** Updates the confirmation only while the same dialog instance is still open. */
+  const updateDeleteTarget = (token: string, next: (target: DeleteTarget) => DeleteTarget | null) =>
+    setDeleteTarget(current => (current?.token === token ? next(current) : current));
 
   const closeSide = (id: string) => {
     close.mutate(
@@ -124,10 +129,10 @@ export function useSideChatActions({
     );
   };
 
-  const confirmDelete = async (side: SessionSideItem) => {
-    updateDeleteTarget(side.id, target => ({ ...target, ready: false }));
+  const confirmDelete = async (token: string, side: SessionSideItem) => {
+    updateDeleteTarget(token, target => ({ ...target, ready: false }));
     const outcome = await lifecycle.deleteSide(side);
-    updateDeleteTarget(side.id, target => settledDeleteTarget(outcome, side, target));
+    updateDeleteTarget(token, target => settledDeleteTarget(outcome, side, target));
     if (outcome.kind === "deleted" || outcome.kind === "cleanup-failed") {
       store.trigger.sideLeft({ id: side.id, openIds: openIds() });
     }
@@ -197,7 +202,14 @@ export function useSideChatActions({
       },
       onDelete: (id: string) => {
         const side = findSide(id);
-        if (side) setDeleteTarget({ side, confirmedSubagentCount: null, ready: true });
+        if (side) {
+          setDeleteTarget({
+            token: createClientId(),
+            side,
+            confirmedSubagentCount: null,
+            ready: true,
+          });
+        }
       },
       onReopen: (id: string) =>
         lifecycle.reopen.mutate(
@@ -230,7 +242,9 @@ export function useSideChatActions({
       onOpenChange: (open: boolean) => {
         if (!open) setDeleteTarget(null);
       },
-      onConfirm: (side: SessionSideItem) => void confirmDelete(side),
+      onConfirm: (side: SessionSideItem) => {
+        if (deleteTarget) void confirmDelete(deleteTarget.token, side);
+      },
     },
   };
 }

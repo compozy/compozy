@@ -152,7 +152,10 @@ export function useSessionSideDrawer({
     return Boolean(popup?.contains(popup.ownerDocument.activeElement));
   };
   const discard = (draftId: string) =>
-    store.trigger.sideDraftDiscarded({ draftId, openIds: list.sides.map(side => side.id) });
+    chat.opener.discard(
+      draftId,
+      list.sides.map(side => side.id)
+    );
 
   const header: SessionSideHeaderModel = {
     sides: list.sides,

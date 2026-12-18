@@ -1,5 +1,6 @@
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useRef } from "react";
 
 import { createClientId } from "@/lib/client-id";
 
@@ -22,6 +23,13 @@ import { isSessionSidesQuery } from "../lib/session-side-query-options";
  * question stays where it was typed).
  */
 export type SideChatOpenOutcome = "opened" | "failed" | "refused";
+
+/**
+ * How a `/side` typed in the main composer settled: `opened` once its side chat exists, through
+ * Retry too; `refused` when nothing was sent for it (a refusal, a discarded draft, or an edited
+ * send that replaced it), so the composer keeps what was typed.
+ */
+export type SideChatMainOutcome = "opened" | "refused";
 
 /** What a side chat opens with: the question, staged files, and agent/runtime overrides. */
 export interface SideChatOpenInput {
@@ -116,11 +124,36 @@ export function useOpenSideChat({
     },
   });
 
+  /**
+   * The main composer submissions still waiting on their side chat, by request key. A failed open
+   * keeps waiting: Retry sends the same request, and only its outcome releases the composer.
+   */
+  const mainWaiters = useRef(new Map<string, (outcome: SideChatMainOutcome) => void>());
+  const settleMain = (key: string, outcome: SideChatMainOutcome) => {
+    const resolve = mainWaiters.current.get(key);
+    if (!resolve) return;
+    mainWaiters.current.delete(key);
+    resolve(outcome);
+  };
+  // A window that closes lets every waiting composer go with what was typed.
+  useEffect(() => {
+    const waiters = mainWaiters.current;
+    return () => {
+      for (const resolve of waiters.values()) resolve("refused");
+      waiters.clear();
+    };
+  }, []);
+
   /** A refusal of a `/side` typed in the main composer: its stand-in draft leaves the panel. */
   const dropMainStandIn = (key: string) => {
     const side = store.getSnapshot().context.side;
     const standIn = side.drafts.find(draft => draft.opening?.key === key);
     if (!standIn) return;
+    // What the operator wrote in the panel since stays there, editable.
+    if (standIn.opening?.edited) {
+      store.trigger.sideDraftFailed({ key, error: null });
+      return;
+    }
     // The panel hides only while it still shows the stand-in, never over a draft or side chat
     // the operator chose since.
     const showing = side.open && side.view?.kind === "draft" && side.view.draftId === standIn.id;
@@ -128,18 +161,23 @@ export function useOpenSideChat({
     if (showing) store.trigger.sideHidden();
   };
 
+  /** `retried` re-sends the frozen request: edits made since still differ from it. */
   const send = async (
     draftId: string,
     request: OpenSessionSideRequest,
-    fromMain: boolean
+    retried = false
   ): Promise<SideChatOpenOutcome> => {
     const key = request.idempotency_key;
+    const fromMain = mainWaiters.current.has(key);
+    const before = findSideDraft(store.getSnapshot().context.side, draftId)?.opening;
+    const edited = retried && before?.key === key && before.edited;
     store.trigger.sideDraftRequested({
       draftId,
-      opening: { key, message: request.message ?? "", request, error: null },
+      opening: { key, message: request.message ?? "", request, error: null, edited },
     });
     try {
       const result = await mutation.mutateAsync(request);
+      settleMain(key, "opened");
       store.trigger.sideDraftSettled({ key, id: sideSessionId(result) });
       return "opened";
     } catch (error) {
@@ -149,8 +187,10 @@ export function useOpenSideChat({
       }
       onRefused(failureMessage(error));
       // A question typed in the main composer stays there.
-      if (fromMain) dropMainStandIn(key);
-      else store.trigger.sideDraftFailed({ key, error: null });
+      if (fromMain) {
+        settleMain(key, "refused");
+        dropMainStandIn(key);
+      } else store.trigger.sideDraftFailed({ key, error: null });
       return "refused";
     }
   };
@@ -165,24 +205,32 @@ export function useOpenSideChat({
     if (draft.opening && draft.opening.error === null) return Promise.resolve("opened");
     const previous = draft.opening?.request;
     const fresh = openRequest(input, newSideChatKey());
-    const request = previous && sameRequest(previous, fresh) ? previous : fresh;
-    return send(draftId, request, false);
+    if (previous && sameRequest(previous, fresh)) return send(draftId, previous);
+    // An edited send replaces the earlier request: a main composer waiting on it keeps its draft.
+    if (previous) settleMain(previous.idempotency_key, "refused");
+    return send(draftId, fresh);
   };
 
   /**
    * `/side <question>` from the main composer: a stand-in draft shows the question while it opens.
    * The files it carries are staged on that draft too, so Retry after a failure sends them again.
+   * It settles once the side chat opens, through Retry too, or once nothing is sent for it: the
+   * composer holds the submission until then, so a lost response never opens a second side chat.
    */
   const openFromMain = (
     input: SideChatOpenInput,
     files: readonly SideChatStagedFile[] = []
-  ): Promise<SideChatOpenOutcome> => {
+  ): Promise<SideChatMainOutcome> => {
     const target = stageMainDraft(input.message, files);
     const request = openRequest(
       { ...input, attachments: files.map(file => file.serverId) },
       newSideChatKey()
     );
-    return send(target, request, true);
+    const outcome = new Promise<SideChatMainOutcome>(resolve => {
+      mainWaiters.current.set(request.idempotency_key, resolve);
+    });
+    void send(target, request);
+    return outcome;
   };
 
   /** Opens (or reuses) a draft holding `text` and the saved `files` from the main composer. */
@@ -213,13 +261,21 @@ export function useOpenSideChat({
   const retry = (draftId: string) => {
     const draft = findSideDraft(store.getSnapshot().context.side, draftId);
     if (!draft?.opening || draft.opening.error === null) return;
-    void send(draftId, draft.opening.request, false);
+    void send(draftId, draft.opening.request, true);
+  };
+
+  /** Discards a draft; a main composer waiting on its request keeps what was typed. */
+  const discard = (draftId: string, openIds: readonly string[]) => {
+    const key = findSideDraft(store.getSnapshot().context.side, draftId)?.opening?.key;
+    if (key) settleMain(key, "refused");
+    store.trigger.sideDraftDiscarded({ draftId, openIds });
   };
 
   return {
     openDraft,
     openFromMain,
     retry,
+    discard,
     pending: mutation.isPending,
   };
 }

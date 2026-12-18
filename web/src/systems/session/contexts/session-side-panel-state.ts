@@ -23,6 +23,8 @@ export interface SessionSideDraftOpening {
   message: string;
   request: OpenSessionSideRequest;
   error: string | null;
+  /** The draft changed after this request was sent: its side chat opening keeps the draft. */
+  edited: boolean;
 }
 
 /**
@@ -160,13 +162,25 @@ export function openSideDraft(
   );
 }
 
-/** Edits a draft's text, agent, runtime or staged files; a refusal note clears on edit. */
+/** A change to a draft whose request was already sent: the content now differs from it. */
+function edited(draft: SessionSideDraft): SessionSideDraft {
+  return draft.opening && !draft.opening.edited
+    ? { ...draft, opening: { ...draft.opening, edited: true } }
+    : draft;
+}
+
+/** Edits a draft's text, agent or runtime; a change after a send marks the request outdated. */
 export function editSideDraft(
   state: SessionSidePanelState,
   draftId: string,
   patch: Partial<Pick<SessionSideDraft, "text" | "agentName" | "runtime">>
 ): SessionSidePanelState {
-  return updateDraft(state, draftId, draft => ({ ...draft, ...patch }));
+  return updateDraft(state, draftId, draft => {
+    const changed = (Object.keys(patch) as (keyof typeof patch)[]).some(
+      key => patch[key] !== draft[key]
+    );
+    return changed ? edited({ ...draft, ...patch }) : draft;
+  });
 }
 
 export function stageSideDraftAttachment(
@@ -175,7 +189,7 @@ export function stageSideDraftAttachment(
   attachment: SessionSideDraftAttachment
 ): SessionSidePanelState {
   return updateDraft(state, draftId, draft => ({
-    ...draft,
+    ...edited(draft),
     attachments: [
       ...draft.attachments.filter(item => item.localId !== attachment.localId),
       attachment,
@@ -213,7 +227,7 @@ export function releaseSideDraftAttachments(
 ): SessionSidePanelState {
   const released = new Set(localIds);
   return updateDraft(state, draftId, draft => ({
-    ...draft,
+    ...edited(draft),
     attachments: draft.attachments.filter(item => !released.has(item.localId)),
   }));
 }
@@ -248,7 +262,11 @@ export function requestSideDraftOpen(
   return updateDraft(state, draftId, draft => ({ ...draft, opening }));
 }
 
-/** The draft's side chat exists: the draft leaves and its tab becomes that side chat. */
+/**
+ * The draft's side chat exists: the draft leaves and its tab becomes that side chat. A draft
+ * changed after its request was sent stays as an editable draft beside the new side chat, so a
+ * Retry of the sent request never drops what the operator wrote since.
+ */
 export function settleSideDraftOpen(
   state: SessionSidePanelState,
   key: string,
@@ -256,7 +274,9 @@ export function settleSideDraftOpen(
 ): SessionSidePanelState {
   const draft = state.drafts.find(item => item.opening?.key === key);
   if (!draft) return state;
-  const drafts = state.drafts.filter(item => item.id !== draft.id);
+  const drafts = draft.opening?.edited
+    ? state.drafts.map(item => (item.id === draft.id ? { ...item, opening: null } : item))
+    : state.drafts.filter(item => item.id !== draft.id);
   const viewing = state.view?.kind === "draft" && state.view.draftId === draft.id;
   return viewing
     ? { ...state, drafts, view: { kind: "side", id: sideId }, lastViewedId: sideId }

@@ -164,11 +164,11 @@ export function useSessionWindowSideChat({
         openNewDraft();
         return true;
       }
-      // With files, even a bare `/side` sends them alone. The composer lets go of its files only
-      // once the side chat received them; a failed open keeps them in the composer as well.
+      // With files, even a bare `/side` sends them alone. The composer holds the submission until
+      // its side chat opens, through Retry too, and then lets go of the text and the files sent.
       const outcome = await opener.openFromMain({ message: command.message }, files);
-      if (outcome === "opened") return files.length > 0 ? { consumeAttachments: true } : true;
-      return outcome === "failed" && files.length === 0;
+      if (outcome === "refused") return false;
+      return files.length > 0 ? { consumeAttachments: true } : true;
     },
   };
 

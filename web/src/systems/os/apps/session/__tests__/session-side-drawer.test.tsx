@@ -269,6 +269,16 @@ async function pickAction(user: ReturnType<typeof userEvent.setup>, testId: stri
   await user.click(await screen.findByTestId(testId));
 }
 
+/** What `GET …/sides` answers: the open list, or open and closed side chats for `archived`. */
+async function answerSides(
+  _workspace: string,
+  _session: string,
+  options: { archived?: boolean } = {}
+): Promise<{ sides: SessionSideItem[] }> {
+  if (options.archived) return { sides: [...server.sides, ...server.closed] };
+  return server.list ? server.list() : { sides: server.sides };
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
   server.sides = [];
@@ -296,12 +306,7 @@ beforeEach(() => {
         })
     )
   );
-  mocks.fetchSessionSides.mockImplementation(
-    async (_workspace: string, _session: string, options: { archived?: boolean } = {}) => {
-      if (options.archived) return { sides: [...server.sides, ...server.closed] };
-      return server.list ? server.list() : { sides: server.sides };
-    }
-  );
+  mocks.fetchSessionSides.mockImplementation(answerSides);
   mocks.fetchSession.mockImplementation(async (_workspace: string, id: string) => sidePayload(id));
   mocks.archiveSession.mockImplementation(async (_workspace: string, id: string) =>
     sidePayload(id)
@@ -438,26 +443,49 @@ describe("Side chat opening", () => {
     }
   );
 
-  it("Should keep the main composer's files when a bare `/btw` with files fails to open", async () => {
-    mocks.openSessionSide.mockRejectedValue(new Error("network down"));
+  // The composer keeps its files until the side chat exists: Retry, not a second Enter, sends them.
+  it("Should hold a bare `/btw` with files through a failed open and consume them once Retry opens it", async () => {
+    mocks.openSessionSide
+      .mockRejectedValueOnce(new Error("network down"))
+      .mockResolvedValueOnce(deriveResult("sess-side-files-retried"));
     renderWindow();
     await sidesLoaded();
-
-    let result: unknown;
-    await act(async () => {
-      result = await chat.submitInterceptor.submit({
-        text: "/btw",
-        attachmentCount: 1,
-        attachments: [
-          { localId: "l-1", serverId: "att-1", name: "run.log", mimeType: "text/plain", bytes: 12 },
-        ],
-        attachmentBlocker: null,
+    let settled = false;
+    let submission: Promise<unknown> = Promise.resolve();
+    act(() => {
+      submission = Promise.resolve(
+        chat.submitInterceptor.submit({
+          text: "/btw",
+          attachmentCount: 1,
+          attachments: [
+            {
+              localId: "l-1",
+              serverId: "att-1",
+              name: "run.log",
+              mimeType: "text/plain",
+              bytes: 12,
+            },
+          ],
+          attachmentBlocker: null,
+        })
+      ).finally(() => {
+        settled = true;
       });
     });
 
-    expect(result).toBe(false);
-    expect(mocks.openSessionSide).toHaveBeenCalledOnce();
     expect(await screen.findByTestId("side-chat-failed")).toBeVisible();
+    expect(settled).toBe(false);
+    listsAfterOpen("sess-side-files-retried");
+    fireEvent.click(screen.getByTestId("side-chat-retry"));
+
+    await expect(submission).resolves.toEqual({ consumeAttachments: true });
+    expect(mocks.openSessionSide).toHaveBeenCalledTimes(2);
+    const [first, second] = mocks.openSessionSide.mock.calls;
+    expect(first?.[2]).toEqual({
+      attachments: ["att-1"],
+      idempotency_key: expect.stringMatching(/^web-side-/),
+    });
+    expect(second?.[2]).toEqual(first?.[2]);
   });
 
   it("Should keep a `/side` question in the composer while one of its files can't travel", async () => {
@@ -487,13 +515,16 @@ describe("Side chat opening", () => {
     await sidesLoaded();
     listsAfterOpen("sess-side-retried");
 
-    await act(async () => {
-      await chat.submitInterceptor.submit({
-        text: "/side what now?",
-        attachmentCount: 0,
-        attachments: [],
-        attachmentBlocker: null,
-      });
+    let submission: Promise<unknown> = Promise.resolve();
+    act(() => {
+      submission = Promise.resolve(
+        chat.submitInterceptor.submit({
+          text: "/side what now?",
+          attachmentCount: 0,
+          attachments: [],
+          attachmentBlocker: null,
+        })
+      );
     });
     expect(await screen.findByTestId("side-chat-failed")).toHaveTextContent(
       "Couldn't open the side chat."
@@ -506,9 +537,35 @@ describe("Side chat opening", () => {
       "data-session",
       "sess-side-retried"
     );
+    // The composer lets go of the question only once its side chat exists.
+    await expect(submission).resolves.toBe(true);
     const [first, second] = mocks.openSessionSide.mock.calls;
     expect(second?.[2]).toEqual(first?.[2]);
     expect(mocks.openSessionSide).toHaveBeenCalledTimes(2);
+  });
+
+  it("Should give a failed `/side` back to the composer when its draft is discarded", async () => {
+    mocks.openSessionSide.mockRejectedValueOnce(new Error("network down"));
+    renderWindow();
+    await sidesLoaded();
+    let submission: Promise<unknown> = Promise.resolve();
+    act(() => {
+      submission = Promise.resolve(
+        chat.submitInterceptor.submit({
+          text: "/side what now?",
+          attachmentCount: 0,
+          attachments: [],
+          attachmentBlocker: null,
+        })
+      );
+    });
+    expect(await screen.findByTestId("side-chat-failed")).toBeVisible();
+
+    fireEvent.click(screen.getByTestId("side-chat-discard-draft"));
+
+    await expect(submission).resolves.toBe(false);
+    expect(drafts()).toHaveLength(0);
+    expect(mocks.openSessionSide).toHaveBeenCalledOnce();
   });
 
   // A lost response may have committed: Retry sends the frozen request, never the edited draft.
@@ -524,20 +581,37 @@ describe("Side chat opening", () => {
     });
     fireEvent.click(screen.getByTestId("side-chat-question-send"));
     expect(await screen.findByTestId("side-chat-failed")).toBeVisible();
+    mocks.uploadSessionAttachment.mockResolvedValue({ id: "att-later" });
     fireEvent.change(screen.getByTestId("side-chat-question-input"), {
       target: { value: "edited wording" },
     });
+    const file = new File(["log"], "later.log", { type: "text/plain" });
+    fireEvent.change(screen.getByTestId("side-chat-attach"), { target: { files: [file] } });
+    await waitFor(() =>
+      expect(screen.getByTestId("side-chat-attachments")).toHaveTextContent("later.log:ready")
+    );
     listsAfterOpen("sess-side-retried");
 
     fireEvent.click(screen.getByTestId("side-chat-retry"));
 
-    await waitFor(() => expect(mocks.openSessionSide).toHaveBeenCalledTimes(2));
+    expect(await screen.findByTestId("side-thread-stub")).toHaveAttribute(
+      "data-session",
+      "sess-side-retried"
+    );
     const [first, second] = mocks.openSessionSide.mock.calls;
     expect(first?.[2]).toEqual({
       message: "first wording",
       idempotency_key: expect.stringMatching(/^web-side-/),
     });
     expect(second?.[2]).toEqual(first?.[2]);
+    // What the operator wrote after the failure stays in its own draft, ready to send.
+    expect(drafts()).toEqual([
+      expect.objectContaining({
+        text: "edited wording",
+        opening: null,
+        attachments: [expect.objectContaining({ name: "later.log", serverId: "att-later" })],
+      }),
+    ]);
   });
 
   it("Should send an edited draft after a failure as a new request with a new key", async () => {
@@ -1290,6 +1364,109 @@ describe("Side chat actions", () => {
     );
   });
 
+  // A read of the closed list that started before the refusal holds the old revision: the preview
+  // comes from a read that starts after it.
+  it("Should reread the preview after a family change even while an older read is on its way", async () => {
+    const user = userEvent.setup();
+    const closed = { ...sideChatArchivedFixture, owned_subagent_count: 1 };
+    let holdNextClosedRead = false;
+    let releaseOlderRead: () => void = () => {};
+    mocks.fetchSessionSides.mockImplementation(
+      async (workspace: string, session: string, options: { archived?: boolean } = {}) => {
+        if (!options.archived || !holdNextClosedRead)
+          return answerSides(workspace, session, options);
+        holdNextClosedRead = false;
+        const older = { sides: [...server.sides, ...server.closed] };
+        return new Promise(resolve => {
+          releaseOlderRead = () => resolve(older);
+        });
+      }
+    );
+    mocks.deleteSessionSide
+      .mockImplementationOnce(async () => {
+        server.closed = [
+          { ...closed, owned_subagent_count: 2, delete_family_revision: "family-closed-grown" },
+        ];
+        releaseOlderRead();
+        throw refusal("The side chat changed.", "session_side_family_changed");
+      })
+      .mockImplementationOnce(async () => {
+        server.closed = [];
+        return {};
+      });
+    const { queryClient } = renderWindow({ sides: [sideChatIdleFixture], closed: [closed] });
+    await waitFor(() => expect(chat.control?.count).toBe(1));
+    await showSide(sideChatIdleFixture.id);
+    await user.click(screen.getByTestId("side-chat-closed-trigger"));
+    const row = await screen.findByTestId(`side-chat-closed-row-${closed.id}`);
+    const closedReads = mocks.fetchSessionSides.mock.calls.filter(call => call[2]?.archived).length;
+    holdNextClosedRead = true;
+    void queryClient.invalidateQueries();
+    await waitFor(() =>
+      expect(
+        mocks.fetchSessionSides.mock.calls.filter(call => call[2]?.archived).length
+      ).toBeGreaterThan(closedReads)
+    );
+    await user.click(within(row).getByRole("button", { name: /^Delete/ }));
+    const dialog = await screen.findByTestId("side-chat-delete-dialog");
+
+    await user.click(within(dialog).getByTestId("side-chat-delete-confirm"));
+
+    expect(await within(dialog).findByTestId("side-chat-delete-conflict-note")).toHaveTextContent(
+      "1 new subagent started. Confirm to delete all 2."
+    );
+    await user.click(within(dialog).getByTestId("side-chat-delete-confirm"));
+    await waitFor(() => expect(mocks.deleteSessionSide).toHaveBeenCalledTimes(2));
+    expect(mocks.deleteSessionSide.mock.calls.map(call => call[3])).toEqual([
+      { expectedFamilyRevision: `family-${closed.id}`, profile: PROFILE },
+      { expectedFamilyRevision: "family-closed-grown", profile: PROFILE },
+    ]);
+  });
+
+  // A canceled dialog's late reread never changes a dialog opened again for the same side chat.
+  it("Should keep a reopened delete confirmation confirmable when a canceled one settles late", async () => {
+    const user = userEvent.setup();
+    const side = sideChatItemFixture({ id: "sess-again", name: "Again", owned_subagent_count: 1 });
+    let failPreview: () => void = () => {};
+    let holdNextClosedRead = false;
+    mocks.fetchSessionSides.mockImplementation(
+      async (workspace: string, session: string, options: { archived?: boolean } = {}) => {
+        if (!options.archived || !holdNextClosedRead)
+          return answerSides(workspace, session, options);
+        holdNextClosedRead = false;
+        return new Promise((_resolve, reject) => {
+          failPreview = () => reject(new Error("offline"));
+        });
+      }
+    );
+    mocks.deleteSessionSide.mockImplementationOnce(async () => {
+      holdNextClosedRead = true;
+      throw refusal("The side chat changed.", "session_side_family_changed");
+    });
+    renderWindow({ sides: [side] });
+    await waitFor(() => expect(chat.control?.count).toBe(1));
+    await showSide(side.id);
+    await pickAction(user, "side-chat-delete");
+    const first = await screen.findByTestId("side-chat-delete-dialog");
+    await user.click(within(first).getByTestId("side-chat-delete-confirm"));
+    await waitFor(() => expect(holdNextClosedRead).toBe(false));
+    await user.click(within(first).getByRole("button", { name: "Cancel" }));
+    await waitFor(() =>
+      expect(screen.queryByTestId("side-chat-delete-dialog")).not.toBeInTheDocument()
+    );
+
+    await pickAction(user, "side-chat-delete");
+    const reopened = await screen.findByTestId("side-chat-delete-dialog");
+    await act(async () => {
+      failPreview();
+    });
+
+    expect(within(reopened).getByTestId("side-chat-delete-confirm")).toBeEnabled();
+    expect(
+      within(reopened).queryByTestId("side-chat-delete-conflict-note")
+    ).not.toBeInTheDocument();
+  });
+
   it("Should dismiss a committed delete whose cleanup failed and report the failure", async () => {
     const user = userEvent.setup();
     mocks.deleteSessionSide.mockRejectedValueOnce(
@@ -1533,6 +1710,7 @@ describe("Side chat drawer store", () => {
           message: "a question",
           request: { idempotency_key: "k-1", message: "a question" },
           error: null,
+          edited: false,
         },
       });
 
