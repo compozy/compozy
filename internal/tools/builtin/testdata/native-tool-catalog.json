@@ -379,6 +379,23 @@
     "full_output_schema_digest": "a2c799262a3ce3c19ef5cdd983bf3d12b43ab3c426227091b909dcb7054738c0"
   },
   {
+    "tool_id": "compozy__agent_instance_unarchive",
+    "native_name": "agent_instance_unarchive",
+    "toolsets": [
+      "compozy__agents",
+      "compozy__authored_context"
+    ],
+    "risk": "mutating",
+    "read_only": false,
+    "destructive": false,
+    "open_world": false,
+    "input_schema_digest": "e27518ccd3e279eb80b08deb08de5e752862b79cecc748bfed282ea3c3049614",
+    "output_schema_digest": "3d2e1237b392d7ad57065caf7bb289e30c064ea33733118109f0de8c7425022b",
+    "result_contract": "compact_full",
+    "compact_output_schema_digest": "3d2e1237b392d7ad57065caf7bb289e30c064ea33733118109f0de8c7425022b",
+    "full_output_schema_digest": "a2c799262a3ce3c19ef5cdd983bf3d12b43ab3c426227091b909dcb7054738c0"
+  },
+  {
     "tool_id": "compozy__agent_list",
     "native_name": "agent_list",
     "toolsets": [
@@ -3524,6 +3541,22 @@
     "single_result_reason": "minimal"
   },
   {
+    "tool_id": "compozy__session_pin",
+    "native_name": "session_pin",
+    "toolsets": [
+      "compozy__sessions"
+    ],
+    "risk": "mutating",
+    "read_only": false,
+    "destructive": false,
+    "open_world": false,
+    "input_schema_digest": "9bcf751ca0cbb3790713cfcfef250207b24349e91fa8d71df64fec16a38e02ac",
+    "output_schema_digest": "2a6303267430921ee69dc899867eba730641f8f045d63f27884a505cf8f1ff78",
+    "result_contract": "compact_full",
+    "compact_output_schema_digest": "2a6303267430921ee69dc899867eba730641f8f045d63f27884a505cf8f1ff78",
+    "full_output_schema_digest": "ca8e297f13cd9c0856c192733f4163363f877caaad4d7a91fe8c704b8f1c9506"
+  },
+  {
     "tool_id": "compozy__session_processes_list",
     "native_name": "session_processes_list",
     "toolsets": [
@@ -3840,6 +3873,22 @@
     "output_schema_digest": "a2c799262a3ce3c19ef5cdd983bf3d12b43ab3c426227091b909dcb7054738c0",
     "result_contract": "single",
     "single_result_reason": "minimal"
+  },
+  {
+    "tool_id": "compozy__session_unpin",
+    "native_name": "session_unpin",
+    "toolsets": [
+      "compozy__sessions"
+    ],
+    "risk": "mutating",
+    "read_only": false,
+    "destructive": false,
+    "open_world": false,
+    "input_schema_digest": "9bcf751ca0cbb3790713cfcfef250207b24349e91fa8d71df64fec16a38e02ac",
+    "output_schema_digest": "2a6303267430921ee69dc899867eba730641f8f045d63f27884a505cf8f1ff78",
+    "result_contract": "compact_full",
+    "compact_output_schema_digest": "2a6303267430921ee69dc899867eba730641f8f045d63f27884a505cf8f1ff78",
+    "full_output_schema_digest": "ca8e297f13cd9c0856c192733f4163363f877caaad4d7a91fe8c704b8f1c9506"
   },
   {
     "tool_id": "compozy__session_wait",

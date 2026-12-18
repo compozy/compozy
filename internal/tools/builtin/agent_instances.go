@@ -22,6 +22,7 @@ func agentInstanceDescriptors() []toolspkg.Descriptor {
 		{toolspkg.ToolIDAgentInstancePause, descriptorKeywordPause, false},
 		{toolspkg.ToolIDAgentInstanceResume, descriptorKeywordResume, false},
 		{toolspkg.ToolIDAgentInstanceArchive, descriptorKeywordArchive, false},
+		{toolspkg.ToolIDAgentInstanceUnarchive, "unarchive", false},
 		{toolspkg.ToolIDAgentInstanceEnsureMain, "ensure_main", false},
 		{toolspkg.ToolIDAgentInstanceClearMain, agentInstanceClearMainOperation, false},
 		{toolspkg.ToolIDAgentInstanceReports, "reports", true},
@@ -45,6 +46,10 @@ func agentInstanceDescriptors() []toolspkg.Descriptor {
 		if required != "" {
 			schema = strings.TrimSuffix(schema, "}") + `,"required":["` + required + `"]}`
 		}
+		toolsets := []toolspkg.ToolsetID{toolspkg.ToolsetIDAuthoredContext}
+		if operation.id == toolspkg.ToolIDAgentInstanceUnarchive {
+			toolsets = append(toolsets, toolspkg.ToolsetIDAgents)
+		}
 		description := agentInstanceDescription(operation.name)
 		result = append(result, withAgentInstanceResultViews(nativeDescriptor(
 			operation.id,
@@ -56,9 +61,7 @@ func agentInstanceDescriptors() []toolspkg.Descriptor {
 			operation.read,
 			operation.name == descriptorKeywordArchive || operation.name == agentInstanceClearMainOperation,
 			false,
-			[]toolspkg.ToolsetID{
-				toolspkg.ToolsetIDAuthoredContext,
-			},
+			toolsets,
 			[]string{descriptorKeywordAgents, "instances"},
 			[]string{"always-on instance", operation.name},
 		)))
@@ -97,6 +100,8 @@ func agentInstanceDescription(name string) string {
 			"or scripts in the resulting tree) and only change skills it installed itself are approved " +
 			"without review, at most 3 per UTC day; each is listed with decided_via auto_approve and " +
 			"revertible. Only an operator can turn it on; an agent may only send enabled: false."
+	case "unarchive":
+		description = "Restore an archived always-on instance and its main session. Use the instance ID if the agent has multiple archives."
 	case "ensure_main":
 		description += ". Requires an existing instance; dry_run is not supported. Use agent_instance_get to inspect it."
 	case agentInstanceClearMainOperation:
@@ -129,7 +134,7 @@ func withAgentInstanceResultViews(descriptor toolspkg.Descriptor) toolspkg.Descr
 	case toolspkg.ToolIDAgentInstanceChecks, toolspkg.ToolIDAgentInstanceSkillAutoApprove,
 		toolspkg.ToolIDAgentInstanceCreate,
 		toolspkg.ToolIDAgentInstancePause, toolspkg.ToolIDAgentInstanceResume,
-		toolspkg.ToolIDAgentInstanceArchive, toolspkg.ToolIDAgentInstanceEnsureMain,
+		toolspkg.ToolIDAgentInstanceArchive, toolspkg.ToolIDAgentInstanceUnarchive, toolspkg.ToolIDAgentInstanceEnsureMain,
 		toolspkg.ToolIDAgentInstanceClearMain, toolspkg.ToolIDAgentInstanceGet:
 		descriptor = withResultViews(
 			descriptor,

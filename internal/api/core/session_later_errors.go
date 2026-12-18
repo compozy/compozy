@@ -15,6 +15,7 @@ func statusForSessionLaterError(err error) (int, bool) {
 	case errors.Is(err, session.ErrSessionInLater),
 		errors.Is(err, store.ErrSessionInLater),
 		errors.Is(err, session.ErrSubagentLaterFollowsParent),
+		errors.Is(err, store.ErrSessionLaterInstanceMain),
 		errors.Is(err, session.ErrSessionLaterStopFailed),
 		errors.Is(err, store.ErrSessionLaterRequiresStopped):
 		return http.StatusConflict, true
@@ -33,6 +34,8 @@ func sessionLaterErrorCode(err error) string {
 		return "session_in_later"
 	case errors.Is(err, session.ErrSubagentLaterFollowsParent):
 		return "subagent_later_follows_parent"
+	case errors.Is(err, store.ErrSessionLaterInstanceMain):
+		return "session_later_instance_main"
 	case errors.Is(err, session.ErrSessionLaterStopFailed), errors.Is(err, store.ErrSessionLaterRequiresStopped):
 		return "session_later_stop_failed"
 	default:

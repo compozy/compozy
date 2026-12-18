@@ -117,7 +117,7 @@ func (q *Queries) LatestInstanceEventCheckReason(ctx context.Context, instanceID
 }
 
 const listPendingAgentInstanceEvents = `-- name: ListPendingAgentInstanceEvents :many
-SELECT e.id, e.instance_id, e.trigger_id, e.run_id, e.summary, e.received_at, e.consumed_at, e.occurrence_id, CAST(coalesce(json_extract(r.metadata_json, '$.instance_event_instruction'), t.prompt, '') AS TEXT) AS instruction,
+SELECT e.id, e.instance_id, e.trigger_id, e.run_id, e.summary, e.received_at, e.consumed_at, e.occurrence_id, e.source_kind, e.job_id, e.expires_at, e.author_grant_ceiling, e.delivery_mode, e.respect_quiet_window, e.required_reads, e.attempt_count, CAST(coalesce(json_extract(r.metadata_json, '$.instance_event_instruction'), t.prompt, '') AS TEXT) AS instruction,
 CAST(coalesce(json_extract(r.metadata_json, '$.instance_event_trigger_name'), t.name, '') AS TEXT) AS trigger_name, CAST(coalesce(json_extract(r.metadata_json, '$.instance_event_event'), t.event, '') AS TEXT) AS event
 FROM agent_instance_events e LEFT JOIN automation_triggers t ON t.id = e.trigger_id
 LEFT JOIN automation_runs r ON r.id = e.run_id
@@ -126,17 +126,25 @@ ORDER BY e.received_at, e.id LIMIT 20
 `
 
 type ListPendingAgentInstanceEventsRow struct {
-	ID           string         `json:"id"`
-	InstanceID   string         `json:"instance_id"`
-	TriggerID    string         `json:"trigger_id"`
-	RunID        string         `json:"run_id"`
-	Summary      string         `json:"summary"`
-	ReceivedAt   string         `json:"received_at"`
-	ConsumedAt   sql.NullString `json:"consumed_at"`
-	OccurrenceID sql.NullString `json:"occurrence_id"`
-	Instruction  string         `json:"instruction"`
-	TriggerName  string         `json:"trigger_name"`
-	Event        string         `json:"event"`
+	ID                 string         `json:"id"`
+	InstanceID         string         `json:"instance_id"`
+	TriggerID          string         `json:"trigger_id"`
+	RunID              string         `json:"run_id"`
+	Summary            string         `json:"summary"`
+	ReceivedAt         string         `json:"received_at"`
+	ConsumedAt         sql.NullString `json:"consumed_at"`
+	OccurrenceID       sql.NullString `json:"occurrence_id"`
+	SourceKind         string         `json:"source_kind"`
+	JobID              string         `json:"job_id"`
+	ExpiresAt          sql.NullString `json:"expires_at"`
+	AuthorGrantCeiling string         `json:"author_grant_ceiling"`
+	DeliveryMode       string         `json:"delivery_mode"`
+	RespectQuietWindow int64          `json:"respect_quiet_window"`
+	RequiredReads      string         `json:"required_reads"`
+	AttemptCount       int64          `json:"attempt_count"`
+	Instruction        string         `json:"instruction"`
+	TriggerName        string         `json:"trigger_name"`
+	Event              string         `json:"event"`
 }
 
 func (q *Queries) ListPendingAgentInstanceEvents(ctx context.Context, instanceID string) ([]ListPendingAgentInstanceEventsRow, error) {
@@ -157,6 +165,14 @@ func (q *Queries) ListPendingAgentInstanceEvents(ctx context.Context, instanceID
 			&i.ReceivedAt,
 			&i.ConsumedAt,
 			&i.OccurrenceID,
+			&i.SourceKind,
+			&i.JobID,
+			&i.ExpiresAt,
+			&i.AuthorGrantCeiling,
+			&i.DeliveryMode,
+			&i.RespectQuietWindow,
+			&i.RequiredReads,
+			&i.AttemptCount,
 			&i.Instruction,
 			&i.TriggerName,
 			&i.Event,

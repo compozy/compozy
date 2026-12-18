@@ -1338,6 +1338,11 @@ func TestBaseHandlersSessionEndpoints(t *testing.T) {
 				refused.Body.String(),
 			)
 		}
+		main := performRequest(t, fixture.Engine, http.MethodPost, "/workspaces/ws-workspace/sessions/sess-a/later",
+			[]byte(`{"reason":"instance"}`))
+		if main.Code != http.StatusConflict || !strings.Contains(main.Body.String(), "session_later_instance_main") {
+			t.Fatalf("Later(main) = %d %s", main.Code, main.Body.String())
+		}
 		for _, body := range [][]byte{nil, []byte(`{"with_children":true}`)} {
 			back := performRequest(
 				t, fixture.Engine, http.MethodPost, "/workspaces/ws-workspace/sessions/sess-a/resume-later", body,
@@ -1351,12 +1356,12 @@ func TestBaseHandlersSessionEndpoints(t *testing.T) {
 		}
 	})
 
-	t.Run("Should pin and unpin a session and refuse rows the list never shows alone", func(t *testing.T) {
+	t.Run("Should pin and unpin a main and identify its successor after rotation", func(t *testing.T) {
 		previous := fixture.Handlers.Sessions
 		fixture.Handlers.Sessions = &laterHandlerSessionManager{StubSessionManager: *manager, now: now}
 		defer func() { fixture.Handlers.Sessions = previous }()
 		pinned := performRequest(
-			t, fixture.Engine, http.MethodPost, "/workspaces/ws-workspace/sessions/sess-a/pin", nil,
+			t, fixture.Engine, http.MethodPost, "/workspaces/ws-workspace/sessions/sess-main/pin", nil,
 		)
 		var body contract.SessionResponse
 		if pinned.Code != http.StatusOK || json.Unmarshal(pinned.Body.Bytes(), &body) != nil ||
@@ -1364,20 +1369,28 @@ func TestBaseHandlersSessionEndpoints(t *testing.T) {
 			t.Fatalf("pin = %d %s, want 200 with pinned_at", pinned.Code, pinned.Body.String())
 		}
 		unpinned := performRequest(
-			t, fixture.Engine, http.MethodDelete, "/workspaces/ws-workspace/sessions/sess-a/pin", nil,
+			t, fixture.Engine, http.MethodDelete, "/workspaces/ws-workspace/sessions/sess-main/pin", nil,
 		)
 		if unpinned.Code != http.StatusOK || strings.Contains(unpinned.Body.String(), `"pinned_at"`) {
 			t.Fatalf("unpin = %d %s, want 200 without pinned_at", unpinned.Code, unpinned.Body.String())
 		}
-		for id, code := range map[string]string{
-			"sess-child": "subagent_pin_follows_parent",
-			"sess-main":  "session_pin_instance_main",
-		} {
-			refused := performRequest(
-				t, fixture.Engine, http.MethodPost, "/workspaces/ws-workspace/sessions/"+id+"/pin", nil,
-			)
-			if refused.Code != http.StatusConflict || !strings.Contains(refused.Body.String(), code) {
-				t.Fatalf("pin(%s) = %d %s, want 409 %s", id, refused.Code, refused.Body.String(), code)
+		child := performRequest(
+			t,
+			fixture.Engine,
+			http.MethodPost,
+			"/workspaces/ws-workspace/sessions/sess-child/pin",
+			nil,
+		)
+		if child.Code != http.StatusConflict || !strings.Contains(child.Body.String(), "subagent_pin_follows_parent") {
+			t.Fatalf("pin(child) = %d %s", child.Code, child.Body.String())
+		}
+		for _, method := range []string{http.MethodPost, http.MethodDelete} {
+			stale := performRequest(t, fixture.Engine, method, "/workspaces/ws-workspace/sessions/sess-old/pin", nil)
+			var payload contract.ErrorPayload
+			decodeJSON(t, stale.Body.Bytes(), &payload)
+			if stale.Code != http.StatusConflict || payload.Code != "session_superseded" ||
+				payload.Details["current_main_session_id"] != "sess-main" {
+				t.Fatalf("%s stale pin = %d %s", method, stale.Code, stale.Body.String())
 			}
 		}
 	})
@@ -8056,6 +8069,9 @@ func (s *laterHandlerSessionManager) MoveToLater(
 	if req.Reason == "invalid" {
 		return nil, fmt.Errorf("%w: reason must be one line", session.ErrSessionLaterInvalid)
 	}
+	if req.Reason == "instance" {
+		return nil, store.ErrSessionLaterInstanceMain
+	}
 	if req.Reason == "subagent" {
 		return nil, session.ErrSubagentLaterFollowsParent
 	}
@@ -8072,8 +8088,8 @@ func (s *laterHandlerSessionManager) Pin(_ context.Context, workspaceID string, 
 		return nil, fmt.Errorf("Pin workspace = %q, want ws-workspace", workspaceID)
 	case id == "sess-child":
 		return nil, session.ErrSubagentPinFollowsParent
-	case id == "sess-main":
-		return nil, session.ErrSessionPinInstanceMain
+	case id == "sess-old":
+		return nil, &store.SessionSupersededError{CurrentMainSessionID: "sess-main"}
 	}
 	info := testutil.NewSessionInfo(id)
 	info.ProfileID = store.DefaultProfileID
@@ -8082,6 +8098,9 @@ func (s *laterHandlerSessionManager) Pin(_ context.Context, workspaceID string, 
 }
 
 func (s *laterHandlerSessionManager) Unpin(_ context.Context, _ string, id string) (*session.Info, error) {
+	if id == "sess-old" {
+		return nil, &store.SessionSupersededError{CurrentMainSessionID: "sess-main"}
+	}
 	info := testutil.NewSessionInfo(id)
 	info.ProfileID = store.DefaultProfileID
 	return info, nil

@@ -23,8 +23,8 @@ func newSessionPinChangeCommand(deps commandDeps, pin bool) *cobra.Command {
 		Long: "Pin a session above the session list. It moves to the top of the Pinned section, above every " +
 			"project group and folder, and carries its child sessions with it, nested under it. Its folder, " +
 			"manual position and activity order, and those of its children, are kept. Pinning a pinned session " +
-			"changes nothing. Reorder pins with `compozy session reorder --pinned`. Subagent sessions and " +
-			"always-on agents' main sessions cannot be pinned.",
+			"changes nothing. Reorder pins with `compozy session reorder --pinned`. You can pin an always-on main session. " +
+			"Subagents follow their parent. After rotation, use the current main session ID.",
 		Example: `  # Keep a session and its children at the top of the list
   compozy session pin sess-123
 
@@ -38,13 +38,22 @@ func newSessionPinChangeCommand(deps commandDeps, pin bool) *cobra.Command {
 			"position it held. Unpinning a session that is not pinned changes nothing."
 		command.Example = `  compozy session unpin sess-123`
 	}
+	command.Flags().
+		String(workspaceFlagName, "", "Workspace ID, name, path, or @user. Defaults to the session workspace.")
 	command.Args = exactOneNonBlankArg()
 	command.RunE = func(cmd *cobra.Command, args []string) error {
 		client, err := clientFromDeps(deps)
 		if err != nil {
 			return err
 		}
-		record, err := client.SetSessionPinned(cmd.Context(), args[0], pin)
+		var workspace string
+		if cmd.Flags().Changed(workspaceFlagName) {
+			workspace, err = resolveWorkspaceFlagOverride(cmd, deps, client, true)
+			if err != nil {
+				return err
+			}
+		}
+		record, err := client.SetSessionPinned(cmd.Context(), workspace, args[0], pin)
 		if err != nil {
 			return err
 		}
@@ -54,9 +63,9 @@ func newSessionPinChangeCommand(deps commandDeps, pin bool) *cobra.Command {
 }
 
 // SetSessionPinned pins (POST) or unpins (DELETE) a session.
-func (c *daemonClient) SetSessionPinned(ctx context.Context, id string, pinned bool) (SessionRecord, error) {
+func (c *daemonClient) SetSessionPinned(ctx context.Context, workspace, id string, pinned bool) (SessionRecord, error) {
 	var response contract.SessionResponse
-	path, err := c.sessionScopedPath(ctx, id, "/pin")
+	path, err := c.sessionPathInWorkspace(ctx, workspace, id, "/pin")
 	if err != nil {
 		return SessionRecord{}, err
 	}

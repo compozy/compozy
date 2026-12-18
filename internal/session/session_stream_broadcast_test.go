@@ -293,6 +293,35 @@ func TestSessionCatalogBroadcaster(t *testing.T) {
 		}
 	})
 
+	t.Run("Should invalidate both sessions, labels and layout after rotation", func(t *testing.T) {
+		t.Parallel()
+		h := newHarness(t)
+		for _, workspace := range []string{h.workspaceID, ""} {
+			scope := CatalogScope{ReadScope: store.ReadScope{ProfileID: store.DefaultProfileID}, WorkspaceID: workspace}
+			if workspace == "" {
+				scope.WorkspaceID = "@user"
+			}
+			events, cancel, err := h.manager.SubscribeSessionCatalogEvents(t.Context(), scope)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer cancel()
+			h.manager.PublishRotationMetadata(store.DefaultProfileID, workspace, "old", "current")
+			for _, want := range []struct {
+				kind CatalogEventKind
+				id   string
+			}{
+				{CatalogEventUpserted, "old"}, {CatalogEventUpserted, "current"},
+				{CatalogEventLabelCatalog, ""}, {CatalogEventLayout, ""},
+			} {
+				event := assertCatalogEventName(t, events, CatalogEventNameChanged)
+				if event.Kind != want.kind || event.SessionID != want.id || event.ProfileID != store.DefaultProfileID {
+					t.Fatalf("rotation event = %+v, want %+v", event, want)
+				}
+			}
+		}
+	})
+
 	t.Run("Should publish PR cache wakes to all owning profiles without a session id", func(t *testing.T) {
 		t.Parallel()
 		h := newHarness(t)

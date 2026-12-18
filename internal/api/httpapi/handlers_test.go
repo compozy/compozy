@@ -322,6 +322,7 @@ func assertRegisteredRouteContract(t *testing.T) {
 		"POST /api/agent-instances/:id/ensure-main",
 		"POST /api/agent-instances/:id/pause",
 		"POST /api/agent-instances/:id/resume",
+		"POST /api/agent-instances/:id/unarchive",
 		"POST /api/agent-instances/adopt",
 
 		"GET /api/openai/v1/models",

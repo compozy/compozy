@@ -1753,6 +1753,9 @@ import type {
   TriggerSettingsRestartData,
   TriggerSettingsRestartErrors,
   TriggerSettingsRestartResponses,
+  UnarchiveAgentInstanceData,
+  UnarchiveAgentInstanceErrors,
+  UnarchiveAgentInstanceResponses,
   UnarchiveProfileData,
   UnarchiveProfileErrors,
   UnarchiveProfileResponses,
@@ -2385,7 +2388,7 @@ export class agents extends HeyApiClient {
   }
 
   /**
-   * Archive an agent instance
+   * Archive an agent instance and its main session
    */
   public archiveAgentInstance<ThrowOnError extends boolean = true>(
     options: Options<ArchiveAgentInstanceData, ThrowOnError>
@@ -2666,6 +2669,29 @@ export class agents extends HeyApiClient {
     >({
       responseStyle: "data",
       url: "/api/agent-instances/{id}/resume",
+      ...options,
+    });
+  }
+
+  /**
+   * Restore an agent instance and its main session
+   */
+  public unarchiveAgentInstance<ThrowOnError extends boolean = true>(
+    options: Options<UnarchiveAgentInstanceData, ThrowOnError>
+  ): RequestResult<
+    UnarchiveAgentInstanceResponses,
+    UnarchiveAgentInstanceErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      UnarchiveAgentInstanceResponses,
+      UnarchiveAgentInstanceErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/agent-instances/{id}/unarchive",
       ...options,
     });
   }

@@ -16162,7 +16162,7 @@ export type ListAgentInstancesData = {
      */
     agent?: string;
     /**
-     * Instance state
+     * Instance state. Use archived for archived instances only.
      */
     state?: string;
     /**
@@ -17259,6 +17259,71 @@ export type ResumeAgentInstanceResponses = {
 
 export type ResumeAgentInstanceResponse =
   ResumeAgentInstanceResponses[keyof ResumeAgentInstanceResponses];
+
+export type UnarchiveAgentInstanceData = {
+  body?: never;
+  path: {
+    /**
+     * Instance ID
+     */
+    id: string;
+  };
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/agent-instances/{id}/unarchive";
+};
+
+export type UnarchiveAgentInstanceErrors = {
+  /**
+   * Invalid profile selection
+   */
+  400: ProfileErrorPayload;
+  /**
+   * Request failed
+   */
+  403: ErrorPayload;
+  /**
+   * Request failed
+   */
+  404: ErrorPayload;
+  /**
+   * Another live instance occupies the same profile, agent and workspace (agent_instance_conflict), or activation is blocked.
+   */
+  409: ErrorPayload;
+  /**
+   * Request failed
+   */
+  422: ErrorPayload;
+  /**
+   * Request failed
+   */
+  429: ErrorPayload;
+  /**
+   * Request failed
+   */
+  500: ErrorPayload;
+  /**
+   * Request failed
+   */
+  503: ErrorPayload;
+};
+
+export type UnarchiveAgentInstanceError =
+  UnarchiveAgentInstanceErrors[keyof UnarchiveAgentInstanceErrors];
+
+export type UnarchiveAgentInstanceResponses = {
+  /**
+   * OK
+   */
+  200: AgentInstanceResponse;
+};
+
+export type UnarchiveAgentInstanceResponse =
+  UnarchiveAgentInstanceResponses[keyof UnarchiveAgentInstanceResponses];
 
 export type ListAgentSkillInstallConflictsData = {
   body?: never;
@@ -44851,7 +44916,7 @@ export type MoveSessionToLaterErrors = {
    */
   404: ErrorPayload;
   /**
-   * Subagents move with their parent, or the session tree could not be stopped
+   * Active always-on mains return session_later_instance_main before any stop. Subagents follow their parent. A session stop can also fail.
    */
   409: ErrorPayload;
   /**
@@ -46042,7 +46107,7 @@ export type UnpinSessionErrors = {
    */
   404: ErrorPayload;
   /**
-   * Subagent sessions follow their parent and an always-on agent's main session lives in its avatar, so neither can be pinned
+   * Subagents follow their parent (subagent_pin_follows_parent). A rotated session returns session_superseded with details.current_main_session_id.
    */
   409: ErrorPayload;
   /**
@@ -46097,7 +46162,7 @@ export type PinSessionErrors = {
    */
   404: ErrorPayload;
   /**
-   * Subagent sessions follow their parent and an always-on agent's main session lives in its avatar, so neither can be pinned
+   * Subagents follow their parent (subagent_pin_follows_parent). A rotated session returns session_superseded with details.current_main_session_id.
    */
   409: ErrorPayload;
   /**

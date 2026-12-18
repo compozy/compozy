@@ -1,6 +1,8 @@
 -- name: InsertAgentInstanceReport :exec
-INSERT INTO agent_instance_reports (id, instance_id, source_key, kind, payload, fingerprint, created_at)
-VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(source_key) DO NOTHING;
+INSERT INTO agent_instance_reports (id, instance_id, source_key, kind, payload, fingerprint, created_at, picks_tracked)
+VALUES (sqlc.arg(id), sqlc.arg(instance_id), sqlc.arg(source_key), sqlc.arg(kind), sqlc.arg(payload),
+        sqlc.arg(fingerprint), sqlc.arg(created_at),
+        CASE WHEN sqlc.arg(kind) = 'proposal' AND sqlc.arg(source_key) NOT LIKE 'skill_review:%' THEN 1 ELSE 0 END) ON CONFLICT(source_key) DO NOTHING;
 
 -- name: InsertLostInstanceMonitorReport :exec
 INSERT INTO agent_instance_reports (id, instance_id, source_key, kind, payload, created_at)

@@ -85,7 +85,8 @@ CREATE TABLE agent_instance_reports (
     event_seq INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL,
     delivered_at TEXT,
-    recovery_noted INTEGER NOT NULL DEFAULT 0 CHECK (recovery_noted IN (0, 1))
+    recovery_noted INTEGER NOT NULL DEFAULT 0 CHECK (recovery_noted IN (0, 1)),
+    picks_tracked INTEGER NOT NULL DEFAULT 0 CHECK (picks_tracked IN (0, 1))
 );
 
 CREATE INDEX idx_agent_instance_reports_history ON agent_instance_reports(instance_id, created_at, id);
@@ -192,9 +193,21 @@ CREATE TABLE agent_instance_events (
     summary TEXT NOT NULL,
     received_at TEXT NOT NULL,
     consumed_at TEXT,
-    occurrence_id TEXT
+    occurrence_id TEXT,
+    source_kind TEXT NOT NULL DEFAULT 'trigger' CHECK (source_kind IN ('trigger', 'job')),
+    job_id TEXT NOT NULL DEFAULT '',
+    expires_at TEXT,
+    author_grant_ceiling TEXT NOT NULL DEFAULT '' CHECK (author_grant_ceiling IN ('', 'unrestricted')),
+    delivery_mode TEXT NOT NULL DEFAULT 'check' CHECK (delivery_mode IN ('check', 'report_always')),
+    respect_quiet_window INTEGER NOT NULL DEFAULT 1 CHECK (respect_quiet_window IN (0, 1)),
+    required_reads TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(required_reads) AND json_type(required_reads) = 'array'),
+    attempt_count INTEGER NOT NULL DEFAULT 0 CHECK (attempt_count >= 0)
 );
 
+CREATE INDEX idx_agent_instance_events_quiet_override
+    ON agent_instance_events(instance_id, consumed_at, respect_quiet_window, received_at, id);
+CREATE INDEX idx_agent_instance_events_source_unread
+    ON agent_instance_events(instance_id, source_kind, consumed_at, received_at, id);
 CREATE INDEX idx_agent_instance_events_unread ON agent_instance_events(instance_id, consumed_at, received_at, id);
 
 CREATE TABLE agent_instance_source_states (
@@ -247,6 +260,7 @@ CREATE TABLE agent_instance_check_tool_calls (
  duration_ms INTEGER,
  created_at TEXT NOT NULL,
  updated_at TEXT NOT NULL,
+ matched_read_ids TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(matched_read_ids) AND json_type(matched_read_ids) = 'array'),
  PRIMARY KEY (occurrence_id,seq)
 );
 CREATE INDEX idx_agent_instance_check_tool_calls_history ON agent_instance_check_tool_calls(instance_id,created_at);
@@ -273,3 +287,58 @@ CREATE TABLE heartbeat_authority_approvals (
  approved_via TEXT NOT NULL CHECK (approved_via IN ('cli','web','http','uds')),
  PRIMARY KEY (profile_id,definition_dir)
 );
+
+CREATE TABLE agent_instance_proposal_dispositions (
+    report_id TEXT NOT NULL REFERENCES agent_instance_reports(id) ON DELETE CASCADE,
+    proposal_index INTEGER NOT NULL CHECK (proposal_index >= 0),
+    instance_id TEXT NOT NULL REFERENCES agent_instances(id) ON DELETE CASCADE,
+    state TEXT NOT NULL CHECK (state IN ('dismissed', 'snoozed')),
+    snoozed_until TEXT,
+    actor TEXT NOT NULL CHECK (actor IN ('operator')),
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (report_id, proposal_index),
+    CHECK (
+        (state = 'dismissed' AND snoozed_until IS NULL) OR
+        (state = 'snoozed' AND snoozed_until IS NOT NULL AND length(trim(snoozed_until)) > 0)
+    )
+);
+CREATE INDEX idx_agent_instance_proposal_dispositions_active
+    ON agent_instance_proposal_dispositions(instance_id, state, snoozed_until);
+
+CREATE TABLE agent_instance_check_previews (
+    occurrence_id TEXT PRIMARY KEY,
+    instance_id TEXT NOT NULL REFERENCES agent_instances(id) ON DELETE CASCADE,
+    triage_session_id TEXT NOT NULL DEFAULT '',
+    state TEXT NOT NULL CHECK (state IN ('running', 'finished')),
+    result TEXT NOT NULL DEFAULT '' CHECK (result IN ('', 'quiet', 'proposal', 'activity', 'failed', 'skipped')),
+    reason TEXT NOT NULL DEFAULT '',
+    read_status TEXT NOT NULL DEFAULT '' CHECK (read_status IN ('', 'ok', 'incomplete_read', 'failed', 'skipped')),
+    required_reads TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(required_reads)),
+    unsatisfied_reads TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(unsatisfied_reads)),
+    read_evidence TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(read_evidence)),
+    preview_proposals TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(preview_proposals)),
+    preview_summary TEXT,
+    created_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL
+);
+CREATE UNIQUE INDEX idx_agent_instance_check_previews_live_session
+    ON agent_instance_check_previews(triage_session_id) WHERE state = 'running' AND triage_session_id <> '';
+CREATE INDEX idx_agent_instance_check_previews_live_instance
+    ON agent_instance_check_previews(instance_id, state);
+CREATE INDEX idx_agent_instance_check_previews_instance
+    ON agent_instance_check_previews(instance_id, created_at DESC);
+
+CREATE TABLE agent_instance_job_read_status (
+    job_id TEXT PRIMARY KEY REFERENCES automation_jobs(id) ON DELETE CASCADE,
+    instance_id TEXT NOT NULL REFERENCES agent_instances(id) ON DELETE CASCADE,
+    last_occurrence_id TEXT NOT NULL DEFAULT '',
+    last_run_id TEXT NOT NULL DEFAULT '',
+    last_checked_at TEXT NOT NULL DEFAULT '',
+    last_verified_at TEXT NOT NULL DEFAULT '',
+    last_read_status TEXT NOT NULL DEFAULT '' CHECK (last_read_status IN ('', 'ok', 'briefing', 'incomplete_read', 'skipped', 'failed')),
+    last_error_code TEXT NOT NULL DEFAULT '',
+    unsatisfied_reads TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(unsatisfied_reads)),
+    updated_at TEXT NOT NULL
+);
+CREATE INDEX idx_agent_instance_job_read_status_instance
+    ON agent_instance_job_read_status(instance_id, updated_at DESC);

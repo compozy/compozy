@@ -28,6 +28,21 @@ func (q *Queries) ArchiveAgentInstance(ctx context.Context, arg ArchiveAgentInst
 	return result.RowsAffected()
 }
 
+const archiveInstanceMain = `-- name: ArchiveInstanceMain :exec
+UPDATE sessions SET archived_at = COALESCE(archived_at, ?1), pinned_at = NULL, pin_position = NULL
+WHERE sessions.id = (SELECT i.main_session_id FROM agent_instances AS i WHERE i.id = ?2)
+`
+
+type ArchiveInstanceMainParams struct {
+	Now        sql.NullString `json:"now"`
+	InstanceID string         `json:"instance_id"`
+}
+
+func (q *Queries) ArchiveInstanceMain(ctx context.Context, arg ArchiveInstanceMainParams) error {
+	_, err := q.db.ExecContext(ctx, archiveInstanceMain, arg.Now, arg.InstanceID)
+	return err
+}
+
 const archiveWorkspaceAgentInstances = `-- name: ArchiveWorkspaceAgentInstances :exec
 UPDATE agent_instances SET archived_at = ?1, updated_at = ?2
 WHERE workspace_id = ?3 AND archived_at IS NULL
@@ -761,8 +776,9 @@ const listAgentInstances = `-- name: ListAgentInstances :many
 SELECT id, profile_id, agent_name, workspace_id, state, pause_reason, main_session_id, grant_ceiling, permission_ceiling, checks_enabled, depth, created_by_kind, created_by_id, created_at, updated_at, archived_at, skill_auto_approve FROM agent_instances WHERE (?1 = 1 OR profile_id = ?2)
 AND (?3 = 1 OR workspace_id = ?4)
 AND (?5 = '' OR agent_name = ?5)
-AND (?6 = '' OR state = ?6)
-AND (?7 = 1 OR archived_at IS NULL)
+AND ((?6 = 'archived' AND ?7 = 1 AND archived_at IS NOT NULL)
+ OR ((?6 = '' OR state = ?6)
+ AND (?7 = 1 OR archived_at IS NULL)))
 AND id > ?8 ORDER BY id LIMIT ?9
 `
 
@@ -1161,4 +1177,29 @@ func (q *Queries) TripInstanceUnattendedPause(ctx context.Context, arg TripInsta
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const unarchiveAgentInstance = `-- name: UnarchiveAgentInstance :exec
+UPDATE agent_instances SET archived_at = NULL, state = 'active', pause_reason = '', updated_at = ?
+WHERE id = ? AND archived_at IS NOT NULL
+`
+
+type UnarchiveAgentInstanceParams struct {
+	UpdatedAt string `json:"updated_at"`
+	ID        string `json:"id"`
+}
+
+func (q *Queries) UnarchiveAgentInstance(ctx context.Context, arg UnarchiveAgentInstanceParams) error {
+	_, err := q.db.ExecContext(ctx, unarchiveAgentInstance, arg.UpdatedAt, arg.ID)
+	return err
+}
+
+const unarchiveInstanceMain = `-- name: UnarchiveInstanceMain :exec
+UPDATE sessions SET archived_at = NULL
+WHERE sessions.id = (SELECT i.main_session_id FROM agent_instances AS i WHERE i.id = ?1)
+`
+
+func (q *Queries) UnarchiveInstanceMain(ctx context.Context, instanceID string) error {
+	_, err := q.db.ExecContext(ctx, unarchiveInstanceMain, instanceID)
+	return err
 }

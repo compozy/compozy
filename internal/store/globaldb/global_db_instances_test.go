@@ -984,6 +984,9 @@ func TestInstanceServiceRecreation(t *testing.T) {
 		if err != nil || !created {
 			t.Fatalf("first create: %#v, %v, %v", first, created, err)
 		}
+		if _, err := db.PinSession(t.Context(), workspace, firstMain); err != nil {
+			t.Fatal(err)
+		}
 		stopErr := errors.New("stop unavailable")
 		starter.stop = func(context.Context, string) error { return stopErr }
 		if err := service.Archive(t.Context(), first.ID); !errors.Is(err, stopErr) {
@@ -993,7 +996,35 @@ func TestInstanceServiceRecreation(t *testing.T) {
 		if err != nil || retryable.ArchivedAt != nil || retryable.MainSessionID != firstMain {
 			t.Fatalf("failed stop lost retryable instance: %+v, %v", retryable, err)
 		}
-		starter.stop = nil
+		assertMain := func(archived, pinned bool) {
+			t.Helper()
+			var gotArchived, gotPinned, hasPosition bool
+			err := db.DB().QueryRowContext(t.Context(),
+				`SELECT archived_at IS NOT NULL, pinned_at IS NOT NULL, pin_position IS NOT NULL FROM sessions WHERE id=?`,
+				firstMain).
+				Scan(&gotArchived, &gotPinned, &hasPosition)
+			if err != nil || gotArchived != archived || gotPinned != pinned || hasPosition != pinned {
+				t.Fatalf("main archived=%v pinned=%v position=%v: %v", gotArchived, gotPinned, hasPosition, err)
+			}
+		}
+		assertMain(false, true)
+		starter.stop = func(ctx context.Context, id string) error {
+			_, err := db.DB().ExecContext(ctx, "UPDATE sessions SET state='stopped' WHERE id=?", id)
+			return err
+		}
+		if err := service.Archive(t.Context(), first.ID); err != nil {
+			t.Fatal(err)
+		}
+		assertMain(true, false)
+		operator := workspaceaccess.ActorRef{Operator: true}
+		for range 2 {
+			restored, err := service.Unarchive(t.Context(), first.ID, operator)
+			if err != nil || restored.ArchivedAt != nil || restored.State != "active" ||
+				restored.PauseReason != "" || restored.MainSessionID != firstMain {
+				t.Fatalf("unarchive = %+v, %v", restored, err)
+			}
+			assertMain(false, false)
+		}
 		if err := service.Archive(t.Context(), first.ID); err != nil {
 			t.Fatal(err)
 		}
@@ -1017,6 +1048,10 @@ func TestInstanceServiceRecreation(t *testing.T) {
 		if err != nil || !created || second.ID == first.ID || second.MainSessionID != nextMain {
 			t.Fatalf("recreation: %#v, %v, %v", second, created, err)
 		}
+		if _, err := service.Unarchive(t.Context(), first.ID, operator); !errors.Is(err, agentinstance.ErrConflict) {
+			t.Fatalf("unarchive with active replacement = %v", err)
+		}
+		assertMain(true, false)
 		archived, err := db.Instances().Get(t.Context(), first.ID)
 		if err != nil || archived.ArchivedAt == nil || archived.MainSessionID != firstMain {
 			t.Fatalf("archive: %#v, %v", archived, err)
@@ -5197,7 +5232,7 @@ func TestInstanceSupersededAdmission(t *testing.T) {
 }
 
 func TestInstanceRotationPublication(t *testing.T) {
-	for _, scenario := range []string{"publish", "indeterminate admission", "stale pointer", "new admission", "busy predecessor", "busy successor", "pending interaction", "live descendant", "pending child delivery", "open child wake", "armed reply watch", "fired reply watch"} {
+	for _, scenario := range []string{"publish", "indeterminate admission", "stale pointer", "new admission", "placement failure", "busy predecessor", "busy successor", "pending interaction", "live descendant", "pending child delivery", "open child wake", "armed reply watch", "fired reply watch"} {
 		t.Run("Should fence rotation publication for "+scenario, func(t *testing.T) {
 			t.Parallel()
 			db := openTestGlobalDB(t)
@@ -5222,6 +5257,10 @@ func TestInstanceRotationPublication(t *testing.T) {
 			)
 			if err != nil {
 				t.Fatal(err)
+			}
+			var pinnedAt string
+			if scenario == "publish" || scenario == "new admission" || scenario == "placement failure" {
+				pinnedAt = seedRotationMetadata(t, db, workspace, main, next)
 			}
 			if scenario == "publish" {
 				for range 2 {
@@ -5274,6 +5313,11 @@ func TestInstanceRotationPublication(t *testing.T) {
 						time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC),
 					),
 				)
+			case "placement failure":
+				// Fail after the label, pin and placement writes to prove the transaction rolls back all three.
+				_, err = db.DB().ExecContext(t.Context(), `CREATE TRIGGER refuse_rotation_placement
+					AFTER UPDATE OF session_id ON session_placements
+					BEGIN SELECT RAISE(ABORT, 'placement write failed'); END`)
 			case "busy predecessor", "busy successor":
 				id := main
 				if scenario == "busy successor" {
@@ -5310,10 +5354,17 @@ func TestInstanceRotationPublication(t *testing.T) {
 				t.Fatal(err)
 			}
 			err = repo.PublishRotation(t.Context(), req)
+			if pinnedAt != "" {
+				assertRotationMetadata(t, db, req, workspace, pinnedAt, scenario == "publish")
+			}
 			if (scenario == "publish" || scenario == "indeterminate admission") && err != nil {
 				t.Fatal(err)
 			}
-			if (scenario != "publish" && scenario != "indeterminate admission") &&
+			if scenario == "placement failure" {
+				if err == nil || !strings.Contains(err.Error(), "placement write failed") {
+					t.Fatalf("expected a placement failure, got %v", err)
+				}
+			} else if scenario != "publish" && scenario != "indeterminate admission" &&
 				!errors.Is(err, agentinstance.ErrRotationChanged) {
 				t.Fatalf("publication = %v", err)
 			}
@@ -6399,4 +6450,71 @@ func TestCheckInToolRecorder(t *testing.T) {
 			t.Fatalf("retained=%d err=%v", len(calls), err)
 		}
 	})
+}
+
+func seedRotationMetadata(t *testing.T, db *GlobalDB, workspace, main, next string) string {
+	t.Helper()
+	ctx := t.Context()
+	pin, err := db.PinSession(ctx, workspace, main)
+	if err != nil || pin.PinnedAt == nil {
+		t.Fatalf("pin predecessor: %+v, %v", pin, err)
+	}
+	for _, seed := range []struct {
+		query string
+		args  []any
+	}{
+		{`UPDATE sessions SET pin_position=-3 WHERE id=?`, []any{main}},
+		{`INSERT INTO session_labels (id,profile_id,name,name_key,color,position) VALUES
+		 ('a',?1,'A','a','blue',0), ('b',?1,'B','b','blue',1), ('c',?1,'C','c','red',2)`, []any{store.DefaultProfileID}},
+		{`INSERT INTO session_label_state (session_id,profile_id,workspace_id,revision) VALUES (?,?,?,4)`,
+			[]any{main, store.DefaultProfileID, workspace}},
+		{`INSERT INTO session_label_assignments VALUES (?1,?2,'a'), (?1,?2,'b')`, []any{store.DefaultProfileID, main}},
+		{`INSERT INTO session_label_detached_values VALUES (?,?,'c')`, []any{store.DefaultProfileID, main}},
+		{`INSERT INTO session_folders (id,profile_id,workspace_id,name,position,created_at,updated_at)
+		 VALUES ('f1',?,?,'Work',0,'now','now')`, []any{store.DefaultProfileID, workspace}},
+		{`INSERT INTO session_placements (session_id,profile_id,workspace_id,folder_id,position,updated_at)
+		 VALUES (?1,?3,?4,'f1',7,'now'), (?2,?3,?4,NULL,9,'now')`, []any{main, next, store.DefaultProfileID, workspace}},
+	} {
+		if _, err := db.DB().ExecContext(ctx, seed.query, seed.args...); err != nil {
+			t.Fatalf("%s: %v", seed.query, err)
+		}
+	}
+	return store.FormatTimestamp(*pin.PinnedAt)
+}
+
+func assertRotationMetadata(
+	t *testing.T, db *GlobalDB, req agentinstance.RotationPublication, workspace, pinnedAt string, published bool,
+) {
+	t.Helper()
+	ctx := t.Context()
+	owner, other, revision := req.PredecessorID, req.SuccessorID, 4
+	if published {
+		owner, other, revision = other, owner, 5
+		_, pinErr := db.PinSession(ctx, workspace, other)
+		_, _, unpinErr := db.UnpinSession(ctx, workspace, other)
+		for _, err := range []error{pinErr, unpinErr} {
+			stale, ok := errors.AsType[*store.SessionSupersededError](err)
+			if !errors.Is(err, store.ErrSessionSuperseded) || !ok || stale.CurrentMainSessionID != owner {
+				t.Fatalf("stale pin mutation = %v, want successor %s", err, owner)
+			}
+		}
+	}
+	var correct bool
+	err := db.DB().QueryRowContext(ctx, `SELECT s.pinned_at=?2 AND s.pin_position=-3 AND l.revision=?3
+		AND p.folder_id='f1' AND p.position=7
+		AND (SELECT count(*) FROM session_label_assignments WHERE session_id=?1 AND label_id IN ('a','b'))=2
+		AND EXISTS (SELECT 1 FROM session_label_detached_values WHERE session_id=?1 AND label_id='c')
+		FROM sessions s JOIN session_label_state l ON l.session_id=s.id JOIN session_placements p ON p.session_id=s.id
+		WHERE s.id=?1`, owner, pinnedAt, revision).Scan(&correct)
+	if err != nil || !correct {
+		t.Fatalf("missing rotation metadata on %s: %v", owner, err)
+	}
+	var empty bool
+	err = db.DB().QueryRowContext(ctx, `SELECT pinned_at IS NULL AND pin_position IS NULL
+		AND NOT EXISTS (SELECT 1 FROM session_label_state WHERE session_id=?1)
+		AND (SELECT count(*) FROM session_placements WHERE session_id=?1)=?2
+		FROM sessions WHERE id=?1`, other, !published).Scan(&empty)
+	if err != nil || !empty {
+		t.Fatalf("unexpected rotation metadata on %s: %v", other, err)
+	}
 }

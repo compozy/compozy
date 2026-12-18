@@ -57951,7 +57951,7 @@
             }
           },
           {
-            "description": "Instance state",
+            "description": "Instance state. Use archived for archived instances only.",
             "in": "query",
             "name": "state",
             "schema": {
@@ -58463,7 +58463,7 @@
             "description": "Request failed"
           }
         },
-        "summary": "Archive an agent instance",
+        "summary": "Archive an agent instance and its main session",
         "tags": [
           "agents"
         ],
@@ -60100,6 +60100,131 @@
           }
         },
         "summary": "Resume an agent instance",
+        "tags": [
+          "agents"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
+    "/api/agent-instances/{id}/unarchive": {
+      "post": {
+        "operationId": "unarchiveAgentInstance",
+        "parameters": [
+          {
+            "description": "Instance ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Act as this profile by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentInstanceResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProfileErrorPayload"
+                }
+              }
+            },
+            "description": "Invalid profile selection"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Another live instance occupies the same profile, agent and workspace (agent_instance_conflict), or activation is blocked."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Request failed"
+          }
+        },
+        "summary": "Restore an agent instance and its main session",
         "tags": [
           "agents"
         ],
@@ -114407,7 +114532,7 @@
                 }
               }
             },
-            "description": "Subagents move with their parent, or the session tree could not be stopped"
+            "description": "Active always-on mains return session_later_instance_main before any stop. Subagents follow their parent. A session stop can also fail."
           },
           "500": {
             "content": {
@@ -116662,7 +116787,7 @@
                 }
               }
             },
-            "description": "Subagent sessions follow their parent and an always-on agent's main session lives in its avatar, so neither can be pinned"
+            "description": "Subagents follow their parent (subagent_pin_follows_parent). A rotated session returns session_superseded with details.current_main_session_id."
           },
           "500": {
             "content": {
@@ -116764,7 +116889,7 @@
                 }
               }
             },
-            "description": "Subagent sessions follow their parent and an always-on agent's main session lives in its avatar, so neither can be pinned"
+            "description": "Subagents follow their parent (subagent_pin_follows_parent). A rotated session returns session_superseded with details.current_main_session_id."
           },
           "500": {
             "content": {

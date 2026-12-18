@@ -146,17 +146,9 @@ func (r *InstanceRepo) Resume(
 			if row.ArchivedAt.Valid {
 				return agentinstance.ErrNotFound
 			}
-			if !operator && row.State == goalStatusPaused && agentinstance.OperatorOnlyResume(row.PauseReason) {
-				return agentinstance.ErrForbidden
-			}
-			latched, err := q.CountLatchedAgentInstanceBudgetPauses(ctx, id)
+			latched, err := instanceActivationAuthority(ctx, q, row, operator)
 			if err != nil {
 				return err
-			}
-			budgetPaused := latched > 0 || row.PauseReason == dailyBudgetPauseReason ||
-				row.PauseReason == dailyBudgetRecoveryPauseReason
-			if budgetPaused && !agentinstance.HasDailyBudgetResumeAuthority(ctx, operator) {
-				return agentinstance.ErrForbidden
 			}
 			if row.State == globalDBSessionStateStarting {
 				return agentinstance.ErrStarting
@@ -174,6 +166,25 @@ func (r *InstanceRepo) Resume(
 	)
 	return result, err
 }
+
+func instanceActivationAuthority(
+	ctx context.Context, q *sqlcgen.Queries, row sqlcgen.AgentInstance, operator bool,
+) (int64, error) {
+	if !operator && row.State == goalStatusPaused && agentinstance.OperatorOnlyResume(row.PauseReason) {
+		return 0, agentinstance.ErrForbidden
+	}
+	latched, err := q.CountLatchedAgentInstanceBudgetPauses(ctx, row.ID)
+	if err != nil {
+		return 0, err
+	}
+	budgetPaused := latched > 0 || row.PauseReason == dailyBudgetPauseReason ||
+		row.PauseReason == dailyBudgetRecoveryPauseReason
+	if budgetPaused && !agentinstance.HasDailyBudgetResumeAuthority(ctx, operator) {
+		return 0, agentinstance.ErrForbidden
+	}
+	return latched, nil
+}
+
 func resumePausedInstance(
 	ctx context.Context, q *sqlcgen.Queries, row sqlcgen.AgentInstance,
 	limit int, latched int64, clock func() time.Time,
@@ -287,6 +298,11 @@ func (r *InstanceRepo) Archive(ctx context.Context, id string) (agentinstance.In
 				return err
 			}
 
+			if err := q.ArchiveInstanceMain(ctx, sqlcgen.ArchiveInstanceMainParams{
+				InstanceID: id, Now: sql.NullString{String: now, Valid: true},
+			}); err != nil {
+				return err
+			}
 			_, err := q.ArchiveAgentInstance(
 				ctx,
 				sqlcgen.ArchiveAgentInstanceParams{
@@ -303,6 +319,94 @@ func (r *InstanceRepo) Archive(ctx context.Context, id string) (agentinstance.In
 	}
 	return r.Get(ctx, id)
 }
+
+func (r *InstanceRepo) Unarchive(
+	ctx context.Context,
+	id string,
+	limit int,
+	operator bool,
+) (agentinstance.Instance, error) {
+	if err := r.checkReady(ctx, "unarchive instance"); err != nil {
+		return agentinstance.Instance{}, err
+	}
+	return executeWriteQueryResult(
+		ctx,
+		r.repoBase,
+		"unarchive instance",
+		func(ctx context.Context, q *sqlcgen.Queries) (agentinstance.Instance, error) {
+			row, err := q.GetAgentInstance(ctx, id)
+			if errors.Is(err, sql.ErrNoRows) {
+				return agentinstance.Instance{}, agentinstance.ErrNotFound
+			}
+			if err != nil {
+				return agentinstance.Instance{}, err
+			}
+			if !row.ArchivedAt.Valid {
+				return instanceFromRow(row)
+			}
+			if err := checkInstanceRestore(ctx, q, row, limit, operator, r.now()); err != nil {
+				return agentinstance.Instance{}, err
+			}
+			if err := q.UnarchiveAgentInstance(
+				ctx,
+				sqlcgen.UnarchiveAgentInstanceParams{ID: id, UpdatedAt: store.FormatTimestamp(r.now())},
+			); err != nil {
+				return agentinstance.Instance{}, err
+			}
+			if err := q.UnarchiveInstanceMain(ctx, id); err != nil {
+				return agentinstance.Instance{}, err
+			}
+			if err := q.ClearLatchedAgentInstanceBudgetPause(ctx, id); err != nil {
+				return agentinstance.Instance{}, err
+			}
+			row, err = q.GetAgentInstance(ctx, id)
+			if err != nil {
+				return agentinstance.Instance{}, err
+			}
+			return instanceFromRow(row)
+		},
+	)
+}
+
+func checkInstanceRestore(
+	ctx context.Context,
+	q *sqlcgen.Queries,
+	row sqlcgen.AgentInstance,
+	limit int,
+	operator bool,
+	now time.Time,
+) error {
+	_, err := q.FindLiveAgentInstance(ctx, sqlcgen.FindLiveAgentInstanceParams{
+		ProfileID: row.ProfileID, WorkspaceID: row.WorkspaceID, AgentName: row.AgentName,
+	})
+	if err == nil {
+		return agentinstance.ErrConflict
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	if row.WorkspaceID != "" {
+		workspace, err := q.GetWorkspace(ctx, row.WorkspaceID)
+		if err != nil {
+			return err
+		}
+		if workspace.ArchivedAt.Valid {
+			return store.ErrWorkspaceArchived
+		}
+	}
+	count, err := q.CountActiveAgentInstances(ctx, row.ProfileID)
+	if err != nil {
+		return err
+	}
+	if count >= int64(limit) {
+		return agentinstance.ErrLimit
+	}
+	if _, err := instanceActivationAuthority(ctx, q, row, operator); err != nil {
+		return err
+	}
+	return checkDailyBudgetResume(ctx, q, row, now)
+}
+
 func (r *InstanceRepo) List(ctx context.Context, query agentinstance.ListQuery) ([]agentinstance.Instance, error) {
 	if err := r.checkReady(ctx, "list instances"); err != nil {
 		return nil, err

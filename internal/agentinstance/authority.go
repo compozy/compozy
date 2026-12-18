@@ -85,6 +85,10 @@ func (a Authority) Authorize(
 		"checks_off",
 		"skill_auto_approve_off":
 		return nil
+	case "unarchive":
+		if instance.State != instanceStatePaused || !OperatorOnlyResume(instance.PauseReason) {
+			return nil
+		}
 	case "resume":
 		if !OperatorOnlyResume(instance.PauseReason) {
 			return nil

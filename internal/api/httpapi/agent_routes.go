@@ -29,6 +29,7 @@ func registerAgentManagementRoutes(api gin.IRouter, handlers *Handlers) {
 	instances.POST("/:id/resume", handlers.ResumeAgentInstance)
 	instances.POST("/:id/ensure-main", handlers.EnsureAgentInstanceMain)
 	instances.DELETE("/:id", handlers.ArchiveAgentInstance)
+	instances.POST("/:id/unarchive", handlers.UnarchiveAgentInstance)
 
 	agents := api.Group("/agents")
 	handlers.RegisterAgentMemoryRoutes(agents)

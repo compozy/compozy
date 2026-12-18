@@ -68,6 +68,18 @@ WHERE id = ? AND state = 'paused' AND archived_at IS NULL;
 -- name: ArchiveAgentInstance :execrows
 UPDATE agent_instances SET archived_at = ?, updated_at = ? WHERE id = ? AND archived_at IS NULL;
 
+-- name: ArchiveInstanceMain :exec
+UPDATE sessions SET archived_at = COALESCE(archived_at, sqlc.arg(now)), pinned_at = NULL, pin_position = NULL
+WHERE sessions.id = (SELECT i.main_session_id FROM agent_instances AS i WHERE i.id = sqlc.arg(instance_id));
+
+-- name: UnarchiveAgentInstance :exec
+UPDATE agent_instances SET archived_at = NULL, state = 'active', pause_reason = '', updated_at = ?
+WHERE id = ? AND archived_at IS NOT NULL;
+
+-- name: UnarchiveInstanceMain :exec
+UPDATE sessions SET archived_at = NULL
+WHERE sessions.id = (SELECT i.main_session_id FROM agent_instances AS i WHERE i.id = sqlc.arg(instance_id));
+
 -- name: ArchiveWorkspaceAgentInstances :exec
 UPDATE agent_instances SET archived_at = sqlc.arg(archived_at), updated_at = sqlc.arg(updated_at)
 WHERE workspace_id = sqlc.arg(workspace_id) AND archived_at IS NULL;
@@ -80,8 +92,9 @@ AND NOT EXISTS (SELECT 1 FROM sessions WHERE instance_id = agent_instances.id);
 SELECT * FROM agent_instances WHERE (sqlc.arg(all_profiles) = 1 OR profile_id = sqlc.arg(profile_id))
 AND (sqlc.arg(all_workspaces) = 1 OR workspace_id = sqlc.arg(workspace_id))
 AND (sqlc.arg(agent_name) = '' OR agent_name = sqlc.arg(agent_name))
-AND (sqlc.arg(state) = '' OR state = sqlc.arg(state))
-AND (sqlc.arg(include_archived) = 1 OR archived_at IS NULL)
+AND ((sqlc.arg(state) = 'archived' AND sqlc.arg(include_archived) = 1 AND archived_at IS NOT NULL)
+ OR ((sqlc.arg(state) = '' OR state = sqlc.arg(state))
+ AND (sqlc.arg(include_archived) = 1 OR archived_at IS NULL)))
 AND id > sqlc.arg(after_id) ORDER BY id LIMIT sqlc.arg(page_limit);
 
 -- name: IsInstanceMainSession :one

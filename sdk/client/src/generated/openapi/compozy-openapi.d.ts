@@ -310,7 +310,7 @@ export interface paths {
     get: operations["getAgentInstance"];
     put?: never;
     post?: never;
-    /** Archive an agent instance */
+    /** Archive an agent instance and its main session */
     delete: operations["archiveAgentInstance"];
     options?: never;
     head?: never;
@@ -466,6 +466,23 @@ export interface paths {
     put?: never;
     /** Resume an agent instance */
     post: operations["resumeAgentInstance"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/agent-instances/{id}/unarchive": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Restore an agent instance and its main session */
+    post: operations["unarchiveAgentInstance"];
     delete?: never;
     options?: never;
     head?: never;
@@ -26693,7 +26710,7 @@ export interface operations {
         peers?: string;
         /** @description Agent name */
         agent?: string;
-        /** @description Instance state */
+        /** @description Instance state. Use archived for archived instances only. */
         state?: string;
         /** @description Pagination cursor */
         cursor?: string;
@@ -28276,6 +28293,104 @@ export interface operations {
         };
       };
       /** @description Request failed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  unarchiveAgentInstance: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Instance ID */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AgentInstanceResponse"];
+        };
+      };
+      /** @description Invalid profile selection */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ProfileErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Another live instance occupies the same profile, agent and workspace (agent_instance_conflict), or activation is blocked. */
       409: {
         headers: {
           [name: string]: unknown;
@@ -64915,7 +65030,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorPayload"];
         };
       };
-      /** @description Subagents move with their parent, or the session tree could not be stopped */
+      /** @description Active always-on mains return session_later_instance_main before any stop. Subagents follow their parent. A session stop can also fail. */
       409: {
         headers: {
           [name: string]: unknown;
@@ -66368,7 +66483,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorPayload"];
         };
       };
-      /** @description Subagent sessions follow their parent and an always-on agent's main session lives in its avatar, so neither can be pinned */
+      /** @description Subagents follow their parent (subagent_pin_follows_parent). A rotated session returns session_superseded with details.current_main_session_id. */
       409: {
         headers: {
           [name: string]: unknown;
@@ -66441,7 +66556,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorPayload"];
         };
       };
-      /** @description Subagent sessions follow their parent and an always-on agent's main session lives in its avatar, so neither can be pinned */
+      /** @description Subagents follow their parent (subagent_pin_follows_parent). A rotated session returns session_superseded with details.current_main_session_id. */
       409: {
         headers: {
           [name: string]: unknown;

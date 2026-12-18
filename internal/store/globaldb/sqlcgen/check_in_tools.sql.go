@@ -216,7 +216,7 @@ func (q *Queries) InsertCheckInToolCall(ctx context.Context, arg InsertCheckInTo
 }
 
 const listCheckInToolCalls = `-- name: ListCheckInToolCalls :many
-SELECT instance_id, occurrence_id, seq, tool_id, backend, mcp_server, access, decision, deny_reason, outcome, effect, error_code, args_preview, duration_ms, created_at, updated_at FROM agent_instance_check_tool_calls WHERE instance_id=? AND occurrence_id=? ORDER BY seq
+SELECT instance_id, occurrence_id, seq, tool_id, backend, mcp_server, access, decision, deny_reason, outcome, effect, error_code, args_preview, duration_ms, created_at, updated_at, matched_read_ids FROM agent_instance_check_tool_calls WHERE instance_id=? AND occurrence_id=? ORDER BY seq
 `
 
 type ListCheckInToolCallsParams struct {
@@ -250,6 +250,7 @@ func (q *Queries) ListCheckInToolCalls(ctx context.Context, arg ListCheckInToolC
 			&i.DurationMs,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.MatchedReadIds,
 		); err != nil {
 			return nil, err
 		}

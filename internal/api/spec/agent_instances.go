@@ -20,9 +20,13 @@ func agentInstanceOperations() []OperationSpec {
 			Status: 400, Description: "Invalid profile selection", Body: contract.ProfileErrorPayload{},
 		})
 		for _, status := range []int{403, 404, 409, 422, 429, 500, 503} {
+			description := "Request failed"
+			if operations[i].OperationID == "unarchiveAgentInstance" && status == 409 {
+				description = "Another live instance occupies the same profile, agent and workspace (agent_instance_conflict), or activation is blocked."
+			}
 			operations[i].Responses = append(
 				operations[i].Responses,
-				ResponseSpec{Status: status, Description: "Request failed", Body: contract.ErrorPayload{}},
+				ResponseSpec{Status: status, Description: description, Body: contract.ErrorPayload{}},
 			)
 		}
 	}
@@ -124,7 +128,7 @@ func agentInstanceCatalogOperations() []OperationSpec {
 				queryParam("all_workspaces", "Include all workspaces", false),
 				queryParam("peers", "Read reachable peers without private instance details", false),
 				queryParam("agent", "Agent name", false),
-				queryParam("state", "Instance state", false),
+				queryParam("state", "Instance state. Use archived for archived instances only.", false),
 				queryParam("cursor", "Pagination cursor", false),
 				queryParam("limit", "Page size", false),
 			},
@@ -166,7 +170,8 @@ func agentInstanceDetailOperations() []OperationSpec {
 		{httpMethodPost, "/pause", "pauseAgentInstance", "Pause an agent instance"},
 		{httpMethodPost, "/resume", "resumeAgentInstance", "Resume an agent instance"},
 		{httpMethodPost, "/ensure-main", "ensureAgentInstanceMain", "Ensure the main session exists"},
-		{httpMethodDelete, "", "archiveAgentInstance", "Archive an agent instance"},
+		{httpMethodDelete, "", "archiveAgentInstance", "Archive an agent instance and its main session"},
+		{httpMethodPost, "/unarchive", "unarchiveAgentInstance", "Restore an agent instance and its main session"},
 		{httpMethodGet, "/reports", "listAgentInstanceReports", "List durable instance reports"},
 		{httpMethodGet, agentInstanceAwaySuffix, "getAgentInstanceAway", "Read the operator's instance away digest"},
 		{httpMethodPost, agentInstanceAwaySuffix, "markAgentInstanceSeen", "Mark the instance seen by the local operator"},

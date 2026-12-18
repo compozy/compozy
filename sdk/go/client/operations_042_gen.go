@@ -9,6 +9,14 @@ import (
 	"strings"
 )
 
+// UpdateSettingsSkillsParams carries the path, query, and header parameters.
+type UpdateSettingsSkillsParams struct {
+	Scope       *string `url:"scope"`
+	WorkspaceID *string `url:"workspace_id"`
+	Profile     *string `url:"profile"`
+	AgentName   *string `url:"agent_name"`
+}
+
 // UpdateSettingsSkills Update the skills settings section
 func (c *Client) UpdateSettingsSkills(ctx context.Context, params UpdateSettingsSkillsParams, body UpdateSettingsSkillsRequest) (*SettingsSkillsMutationResponse, error) {
 	path := "/api/settings/skills"

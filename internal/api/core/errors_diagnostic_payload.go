@@ -30,6 +30,11 @@ func errorPayloadForMessage(message string, err error) contract.ErrorPayload {
 		payload.Code = code
 		return payload
 	}
+	if rotated, ok := errors.AsType[*store.SessionSupersededError](err); ok {
+		payload.Code = "session_superseded"
+		payload.Details = map[string]string{currentMainSessionIDKey: rotated.CurrentMainSessionID}
+		return payload
+	}
 	if replaced, ok := errors.AsType[*store.SessionReplacedError](err); ok {
 		payload.Code = "session_replaced"
 		payload.Details = map[string]string{successorSessionIDKey: replaced.SuccessorID}

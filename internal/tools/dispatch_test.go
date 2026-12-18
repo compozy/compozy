@@ -2061,6 +2061,7 @@ func TestInstanceCallApproval(t *testing.T) {
 		{"real check", ToolIDAgentInstanceCheck, `{"dry_run":false}`, "", PermissionModeApproveReads, false, false},
 		{"create", ToolIDAgentInstanceCreate, `{}`, "", PermissionModeApproveReads, false, false},
 		{"archive", ToolIDAgentInstanceArchive, `{}`, "", PermissionModeApproveReads, false, false},
+		{"unarchive", ToolIDAgentInstanceUnarchive, `{}`, "", PermissionModeApproveEdits, false, false},
 		{"hook escalates dry run", ToolIDAgentInstanceCheck, `{"dry_run":true}`, `{"dry_run":false}`, PermissionModeApproveReads, false, false},
 		{"hook enables checks", ToolIDAgentInstanceChecks, `{"enabled":false}`, `{"enabled":true}`, PermissionModeApproveReads, false, false},
 		{"deny all", ToolIDAgentInstancePause, `{}`, "", PermissionModeDenyAll, false, false},

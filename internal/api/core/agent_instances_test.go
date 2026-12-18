@@ -1789,11 +1789,14 @@ func TestAgentInstanceApprovalAdmission(t *testing.T) {
 			}
 			fixture.Engine.POST("/instances", fixture.Handlers.CreateAgentInstance)
 			fixture.Engine.DELETE("/instances/:id", fixture.Handlers.ArchiveAgentInstance)
+			fixture.Engine.POST("/instances/:id/unarchive", fixture.Handlers.UnarchiveAgentInstance)
 			allowed := mode == "operator" || mode == "approve-all"
-			for _, operation := range []string{"create", "archive"} {
+			for _, operation := range []string{"create", "archive", "unarchive"} {
 				method, path := "POST", "/instances"
 				if operation == "archive" {
 					method, path = "DELETE", path+"/"+instance.ID
+				} else if operation == "unarchive" {
+					path += "/" + instance.ID + "/unarchive"
 				}
 				req := httptest.NewRequestWithContext(
 					t.Context(),
@@ -1821,16 +1824,56 @@ func TestAgentInstanceApprovalAdmission(t *testing.T) {
 					if response.Code != 422 || body.Code != agentinstance.ErrNotAlwaysOn.Error() {
 						t.Fatalf("definition admission: %d %s", response.Code, response.Body.String())
 					}
+				case operation == "unarchive":
+					var body contract.AgentInstanceResponse
+					decodeJSON(t, response.Body.Bytes(), &body)
+					if response.Code != http.StatusOK || body.Instance.ID != instance.ID ||
+						body.Instance.State != "active" {
+						t.Fatalf("unarchive: %d %s", response.Code, response.Body.String())
+					}
 				case response.Code != 204:
 					t.Fatalf("archive: %d %s", response.Code, response.Body.String())
+				default:
+					archived, err := repo.Get(t.Context(), instance.ID)
+					if err != nil || archived.ArchivedAt == nil {
+						t.Fatalf("archive state: %+v, %v", archived, err)
+					}
 				}
 			}
 			current, err := repo.Get(t.Context(), instance.ID)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if (current.ArchivedAt != nil) != allowed {
-				t.Fatalf("archive state: %+v", current)
+			if current.ArchivedAt != nil || (!allowed && current.State != instance.State) {
+				t.Fatalf("unexpected instance state: %+v", current)
+			}
+			if mode != "operator" {
+				return
+			}
+			restore := func() *httptest.ResponseRecorder {
+				response := httptest.NewRecorder()
+				fixture.Engine.ServeHTTP(response, httptest.NewRequestWithContext(t.Context(), http.MethodPost,
+					"/instances/"+instance.ID+"/unarchive", nil))
+				return response
+			}
+			repeated := restore()
+			var restored contract.AgentInstanceResponse
+			decodeJSON(t, repeated.Body.Bytes(), &restored)
+			if repeated.Code != http.StatusOK || restored.Instance.ID != instance.ID ||
+				restored.Instance.State != "active" {
+				t.Fatalf("repeat unarchive: %d %s", repeated.Code, repeated.Body.String())
+			}
+			if _, err := repo.Archive(t.Context(), instance.ID); err != nil {
+				t.Fatal(err)
+			}
+			if _, created, err := repo.AdmitCreate(t.Context(), instance, 10); err != nil || !created {
+				t.Fatalf("replacement: created=%v err=%v", created, err)
+			}
+			conflict := restore()
+			var payload contract.ErrorPayload
+			decodeJSON(t, conflict.Body.Bytes(), &payload)
+			if conflict.Code != http.StatusConflict || payload.Code != "agent_instance_conflict" {
+				t.Fatalf("restore with replacement: %d %s", conflict.Code, conflict.Body.String())
 			}
 		})
 	}
@@ -1857,6 +1900,8 @@ func (i instanceAPIInputs) ResolveCreate(
 	}
 	return agentinstance.Instance{}, agentinstance.ErrNotAlwaysOn
 }
+func (instanceAPIInputs) ValidateResume(context.Context, agentinstance.Instance) error { return nil }
+
 func (i instanceAPIInputs) Start(ctx context.Context, req agentinstance.StartMainSession) (string, error) {
 	if i.db != nil {
 		info := store.SessionInfo{

@@ -65,10 +65,11 @@ func replaceDerivedSource(ctx context.Context, exec globalSQLExecutor, receipt s
 	}); err != nil {
 		return fmt.Errorf("store: copy replacement placement: %w", err)
 	}
-	return queries.TransferRootSelection(
+	_, err = queries.TransferRootSelection(
 		ctx,
 		sqlcgen.TransferRootSelectionParams{SourceID: source.ID, ChildID: receipt.ChildSessionID},
 	)
+	return err
 }
 
 func (g *SessionRepo) SessionReplacement(ctx context.Context, sessionID string) (string, error) {

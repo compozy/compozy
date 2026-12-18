@@ -45,6 +45,7 @@ func (n *daemonNativeTools) agentInstanceBindings() map[toolspkg.ToolID]nativeTo
 		toolspkg.ToolIDAgentInstancePause,
 		toolspkg.ToolIDAgentInstanceResume,
 		toolspkg.ToolIDAgentInstanceArchive,
+		toolspkg.ToolIDAgentInstanceUnarchive,
 		toolspkg.ToolIDAgentInstanceEnsureMain,
 		toolspkg.ToolIDAgentInstanceClearMain,
 		toolspkg.ToolIDAgentInstanceReports,
@@ -165,6 +166,8 @@ func executeNativeInstanceAction(
 		instance, err = api.Service.Pause(ctx, instance.ID, "manual")
 	case "resume":
 		instance, err = api.Service.Resume(ctx, instance.ID, actor)
+	case "unarchive":
+		instance, err = api.Service.Unarchive(ctx, instance.ID, actor)
 	case "archive":
 		err = api.Service.Archive(ctx, instance.ID)
 	case "ensure_main":
@@ -297,6 +300,12 @@ func (n *daemonNativeTools) listNativeInstances(ctx context.Context, api *core.A
 }
 
 func nativeInstanceError(id toolspkg.ToolID, err error, maxActive int) error {
+	if errors.Is(err, agentinstance.ErrConflict) {
+		message := agentinstance.ErrorMessage(err, maxActive)
+		conflict := toolspkg.NewToolError(toolspkg.ErrorCode(agentinstance.ErrConflict.Error()), id, message, err)
+		conflict.HTTPStatus, conflict.PublicMessage = 409, message
+		return conflict
+	}
 	if errors.Is(err, agentinstance.ErrNotFound) {
 		return toolspkg.NewToolError(toolspkg.ErrorCodeAgentInstanceNotFound, id,
 			"This agent instance was not found in the selected scope.", err)

@@ -43,6 +43,8 @@ const (
 	ToolIDSessionLater ToolID = "compozy__session_later"
 	// ToolIDSessionResumeLater returns a parked session to the normal flow.
 	ToolIDSessionResumeLater ToolID = "compozy__session_resume_later"
+	ToolIDSessionPin         ToolID = "compozy__session_pin"
+	ToolIDSessionUnpin       ToolID = "compozy__session_unpin"
 	// ToolIDSessionMarkSeen clears a session's Needs you until its next occurrence.
 	ToolIDSessionMarkSeen ToolID = "compozy__session_mark_seen"
 	// ToolIDSessionRename changes one user session's durable display name.
@@ -337,6 +339,7 @@ const (
 	ToolsetIDClarify ToolsetID = "compozy__clarify"
 	// ToolsetIDSessions groups runtime session tools.
 	ToolsetIDSessions ToolsetID = "compozy__sessions"
+	ToolsetIDAgents   ToolsetID = "compozy__agents"
 	// ToolsetIDAuthoredContext groups managed Soul/Heartbeat read and wake tools.
 	ToolsetIDAuthoredContext ToolsetID = "compozy__authored_context"
 	// ToolsetIDWorkspace groups workspace inspection and managed agent authoring tools.

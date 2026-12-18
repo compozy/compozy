@@ -61,6 +61,8 @@ var builtinToolsets = []toolspkg.Toolset{
 			toolspkg.ToolIDSessionLater.String(),
 			toolspkg.ToolIDSessionResumeLater.String(),
 			toolspkg.ToolIDSessionMarkSeen.String(),
+			toolspkg.ToolIDSessionPin.String(),
+			toolspkg.ToolIDSessionUnpin.String(),
 			toolspkg.ToolIDSessionRename.String(),
 			toolspkg.ToolIDSessionLink.String(),
 			toolspkg.ToolIDSessionUnlink.String(),
@@ -130,6 +132,10 @@ var builtinToolsets = []toolspkg.Toolset{
 		},
 	},
 	{
+		ID:    toolspkg.ToolsetIDAgents,
+		Tools: []string{toolspkg.ToolIDAgentInstanceUnarchive.String()},
+	},
+	{
 		ID: toolspkg.ToolsetIDAuthoredContext,
 		Tools: []string{
 			toolspkg.ToolIDSessionHealth.String(),
@@ -145,6 +151,7 @@ var builtinToolsets = []toolspkg.Toolset{
 			toolspkg.ToolIDAgentInstancePause.String(),
 			toolspkg.ToolIDAgentInstanceResume.String(),
 			toolspkg.ToolIDAgentInstanceArchive.String(),
+			toolspkg.ToolIDAgentInstanceUnarchive.String(),
 			toolspkg.ToolIDAgentInstanceEnsureMain.String(),
 			toolspkg.ToolIDAgentInstanceClearMain.String(),
 			toolspkg.ToolIDAgentInstanceReports.String(),

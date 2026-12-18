@@ -19,6 +19,7 @@
         "reports",
         "resume",
         "show",
+        "unarchive",
         "checks",
         "skill-auto-approve"
     ]

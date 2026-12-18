@@ -355,7 +355,7 @@ func (q *Queries) SuspendRootSelection(ctx context.Context, sessionID string) er
 	return err
 }
 
-const transferRootSelection = `-- name: TransferRootSelection :exec
+const transferRootSelection = `-- name: TransferRootSelection :execrows
 UPDATE session_label_state SET session_id=?1,revision=revision+1 WHERE session_id=?2
 `
 
@@ -364,9 +364,12 @@ type TransferRootSelectionParams struct {
 	SourceID string `json:"source_id"`
 }
 
-func (q *Queries) TransferRootSelection(ctx context.Context, arg TransferRootSelectionParams) error {
-	_, err := q.db.ExecContext(ctx, transferRootSelection, arg.ChildID, arg.SourceID)
-	return err
+func (q *Queries) TransferRootSelection(ctx context.Context, arg TransferRootSelectionParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, transferRootSelection, arg.ChildID, arg.SourceID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const unGroupLabels = `-- name: UnGroupLabels :execrows

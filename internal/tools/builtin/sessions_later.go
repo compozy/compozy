@@ -12,7 +12,8 @@ func sessionLaterDescriptor() toolspkg.Descriptor {
 		"Move a session to Later: stop its active turn and runtime, cancel its monitors and pending wakes, "+
 			"terminate its processes and terminals, and park it with its child sessions. History and the "+
 			"worktree are kept. An optional return_at brings it back into Needs you with a notification. "+
-			"Messages sent to a parked session are queued and do not resume it.",
+			"Messages sent to a parked session are queued and do not resume it. "+
+			"For an always-on main session, use compozy__agent_instance_pause. The daemon refuses Later before it stops any session.",
 		sessionLaterInputSchema,
 		toolspkg.RiskDestructive,
 		false,

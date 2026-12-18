@@ -1184,6 +1184,8 @@ func TestAgentInstanceCommands(t *testing.T) {
 		{"pause", []string{"pause", "ainst-test"}, "Triage Lead paused in Global\n"},
 		{"resume", []string{"resume", "ainst-test"}, "Triage Lead resumed in Global\n"},
 		{"archive", []string{"archive", "ainst-test"}, "Triage Lead archived in Global. Its sessions stay in history.\n"},
+		{"unarchive by ID", []string{"unarchive", "ainst-test", "--global"}, "Triage Lead restored in Global\n"},
+		{"unarchive by name", []string{"unarchive", "triage", "--global"}, "Triage Lead restored in Global\n"},
 		{"checks off", []string{"checks", "off", "ainst-test"}, "Checks off for Triage Lead in Global\n"},
 		{"ensure-main", []string{"ensure-main", "ainst-test"}, "Main session: sess-main\n"},
 		{"clear-main", []string{"clear-main", "ainst-test"}, "Triage Lead main session cleared in Global. " +
@@ -1209,8 +1211,16 @@ func TestAgentInstanceCommands(t *testing.T) {
 					"/api/agent-instances/adopt",
 					"/api/agent-instances/ainst-test/pause",
 					"/api/agent-instances/ainst-test/resume",
+					"/api/agent-instances/ainst-test/unarchive",
 					"/api/agent-instances/ainst-test/ensure-main":
 					if r.URL.Path == "/api/agent-instances" && r.Method == http.MethodGet &&
+						r.URL.Query().Get("state") == "archived" {
+						if r.URL.Query().Get("workspace") != "@user" || r.URL.Query().Get("agent") != "triage" {
+							t.Errorf("unexpected archive scope: %s", r.URL.RawQuery)
+						}
+						body = `{"instances":[{"id":"ainst-test","agent_name":"triage"}]}`
+					} else if r.URL.Path == "/api/agent-instances" &&
+						r.Method == http.MethodGet &&
 						r.URL.Query().Get("peers") == "true" {
 						if query := r.URL.Query(); query.Get("all_workspaces") != "true" ||
 							query.Get("profile") != "default" || query.Get("all_profiles") == "true" ||
@@ -1804,6 +1814,12 @@ func TestResolveInstanceIDShouldRefuseAnAgentNameOwnedBySeveralProfiles(t *testi
 	if err == nil || !strings.Contains(err.Error(), "ainst-a (work)") ||
 		!strings.Contains(err.Error(), "ainst-b (home)") {
 		t.Fatalf("ambiguous resolve error = %v, want both owners named", err)
+	}
+	restore := &cobra.Command{Use: "unarchive <agent-or-instance-id>"}
+	restore.SetContext(t.Context())
+	if _, err := resolveInstanceID(restore, client, "triage", "@user"); err == nil ||
+		!strings.Contains(err.Error(), "multiple archives") {
+		t.Fatalf("ambiguous archive selection = %v", err)
 	}
 	id, err := resolveInstanceID(cmd, agentInstanceNameClient{instances: client.instances[:1]}, "triage", "")
 	if err != nil || id != "ainst-a" {

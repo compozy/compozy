@@ -23,6 +23,7 @@ func newAgentInstanceCommand(deps commandDeps) *cobra.Command {
 		"pause",
 		"resume",
 		workspaceArchiveAction,
+		agentInstanceUnarchiveAction,
 		agentInstanceAdoptAction,
 		"ensure-main",
 		agentInstanceClearMainAction,
@@ -50,6 +51,10 @@ func newAgentInstanceAction(deps commandDeps, action string) *cobra.Command {
 		Use:   action + " <agent-or-instance-id>",
 		Short: "Manage agent instances: " + action,
 		Args:  exactOneNonBlankArg(),
+	}
+	if action == agentInstanceUnarchiveAction {
+		cmd.Short = "Restore an always-on instance and its main session"
+		cmd.Example = "  compozy agent instance unarchive triage --global --json"
 	}
 	if action == agentListKey {
 		cmd.Use = agentListKey
@@ -102,43 +107,6 @@ func newAgentInstanceAction(deps commandDeps, action string) *cobra.Command {
 // single-profile default is not applied over it.
 const agentAggregateProfileReadAnnotation = "compozy.profile_read.aggregate"
 
-func resolveInstanceID(cmd *cobra.Command, client agentInstancesClient, target, workspace string) (string, error) {
-	if strings.HasPrefix(target, "ainst-") {
-		return target, nil
-	}
-	query := url.Values{workspaceSkillSource: {workspace}, "agent": {target}, listLimitField: {"100"}}
-	matches := make([]contract.AgentInstancePayload, 0, 1)
-	for {
-		result, err := client.ListAgentInstances(cmd.Context(), query)
-		if err != nil {
-			return "", err
-		}
-		for _, instance := range result.Instances {
-			if instance.AgentName == target {
-				matches = append(matches, instance)
-			}
-		}
-		if result.NextCursor == "" {
-			break
-		}
-		query.Set("cursor", result.NextCursor)
-	}
-	switch len(matches) {
-	case 0:
-		return "", fmt.Errorf("cli: instance for agent %q not found", target)
-	case 1:
-		return matches[0].ID, nil
-	}
-	// An all-profiles read can find the agent in several profiles; never pick one silently.
-	owners := make([]string, 0, len(matches))
-	for _, match := range matches {
-		owners = append(owners, fmt.Sprintf("%s (%s)", match.ID, cmp.Or(match.ProfileName, match.ProfileID)))
-	}
-	return "", fmt.Errorf(
-		"cli: agent %q has instances in several profiles: %s; pass an instance ID or --profile",
-		target, strings.Join(owners, ", "),
-	)
-}
 func writeInstanceOutput(cmd *cobra.Command, value any, human string) error {
 	return writeCommandOutput(cmd, outputBundle{jsonValue: value,
 		human: func() (string, error) { return human, nil },
@@ -161,6 +129,8 @@ func instanceActionText(instance contract.AgentInstancePayload, action string) s
 		return fmt.Sprintf("%s paused in %s\n", label, scope)
 	case "resume":
 		return fmt.Sprintf("%s resumed in %s\n", label, scope)
+	case agentInstanceUnarchiveAction:
+		return fmt.Sprintf("%s restored in %s\n", label, scope)
 	case workspaceArchiveAction:
 		return fmt.Sprintf("%s archived in %s. Its sessions stay in history.\n", label, scope)
 	case "on", cliOffValue:
@@ -425,6 +395,7 @@ func mutateAgentInstance(cmd *cobra.Command, client agentInstancesClient, action
 
 const (
 	agentInstanceClearMainAction = "clear-main"
+	agentInstanceUnarchiveAction = "unarchive"
 
 	agentInstanceAdoptAction    = "adopt"
 	agentInstanceAwayAction     = "away"

@@ -81,7 +81,7 @@ func asksAtEditLevel(id ToolID) bool {
 		ToolIDSessionApprove, ToolIDSessionClarifyAnswer, ToolIDSessionComputerMoveCancel,
 		ToolIDSessionToolGrantRevoke,
 		ToolIDSessionReparent, ToolIDAgentCreate, ToolIDAgentInstanceCreate, ToolIDAgentInstanceEnsureMain,
-		ToolIDAgentInstancePause, ToolIDAgentInstanceResume, ToolIDCmdPaletteInvoke,
+		ToolIDAgentInstancePause, ToolIDAgentInstanceResume, ToolIDAgentInstanceUnarchive, ToolIDCmdPaletteInvoke,
 		ToolIDSessionArchive, ToolIDSubagentArchive, ToolIDSessionArchiveStopped, ToolIDWorkspaceArchive,
 		ToolIDMCPAllow, ToolIDMCPImport:
 		return true

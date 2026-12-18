@@ -19,7 +19,7 @@ func (n *daemonNativeTools) authorizeNativeInstanceApproval(
 	action string,
 ) error {
 	if !scope.Operator &&
-		(action == "create" || action == "archive" || (action == nativeInstanceActionCheck && !input.DryRun)) &&
+		(action == "create" || action == "archive" || action == "unarchive" || (action == nativeInstanceActionCheck && !input.DryRun)) &&
 		!req.ApprovalGranted {
 		approved := false
 		if n.deps.Sessions != nil {
@@ -85,6 +85,14 @@ func (n *daemonNativeTools) nativeInstanceQuery(
 	actor workspaceaccess.ActorRef,
 	action string,
 ) (agentinstance.ListQuery, error) {
+	if action == "unarchive" {
+		if scope.AllProfiles || input.AllWorkspaces || input.DryRun || (input.Agent == "" && input.ID == "") {
+			return agentinstance.ListQuery{}, nativeInputError(
+				toolspkg.ToolIDAgentInstanceUnarchive,
+				errors.New("specify one agent or instance in one profile and workspace without dry_run"),
+			)
+		}
+	}
 	if input.Limit == 0 {
 		input.Limit = 50
 	}
@@ -100,6 +108,9 @@ func (n *daemonNativeTools) nativeInstanceQuery(
 	if input.Workspace == workspaceaccess.UserSelector {
 		workspaceID = ""
 	} else if input.Workspace != "" {
+		if n.deps.WorkspaceResolver == nil {
+			return agentinstance.ListQuery{}, errors.New("daemon: workspace resolver is unavailable")
+		}
 		resolved, err := n.deps.WorkspaceResolver.Resolve(ctx, input.Workspace)
 		if err != nil {
 			return agentinstance.ListQuery{}, err
@@ -138,6 +149,11 @@ func (n *daemonNativeTools) nativeInstanceQuery(
 	if action == "list" {
 		query.AfterID = input.Cursor
 		query.State = input.State
+		query.IncludeArchived = !input.Peers && input.State == "archived"
+	}
+	if action == "unarchive" {
+		query.IncludeArchived = true
+		query.State = "archived"
 	}
 	return query, nil
 }
@@ -246,8 +262,13 @@ func nativeInstanceTarget(
 	query agentinstance.ListQuery,
 ) (agentinstance.Instance, error) {
 	if id != "" {
-		return api.Store.Get(ctx, id)
+		target, err := api.Store.Get(ctx, id)
+		if err == nil && query.IncludeArchived && target.WorkspaceID != query.WorkspaceID {
+			return agentinstance.Instance{}, agentinstance.ErrNotFound
+		}
+		return target, err
 	}
+	var match agentinstance.Instance
 	for {
 		rows, err := api.Store.List(ctx, query)
 		if err != nil {
@@ -260,9 +281,26 @@ func nativeInstanceTarget(
 				}
 				return agentinstance.Instance{}, err
 			}
-			return row, nil
+			if !query.IncludeArchived {
+				return row, nil
+			}
+			if match.ID != "" {
+				return agentinstance.Instance{}, nativeInputError(
+					toolspkg.ToolIDAgentInstanceUnarchive,
+					errors.New("multiple archives match. Specify an instance ID"),
+				)
+			}
+			match = row
 		}
 		if len(rows) != query.Limit {
+			if match.ID != "" {
+				return match, nil
+			}
+			if query.IncludeArchived {
+				query.IncludeArchived = false
+				query.State, query.AfterID = "", ""
+				continue
+			}
 			return agentinstance.Instance{}, agentinstance.ErrNotFound
 		}
 		query.AfterID = rows[len(rows)-1].ID
