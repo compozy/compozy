@@ -109,15 +109,6 @@ func directImportBoundaries() []directImportBoundary {
 		{"internal/marketplace", "internal/extension"},
 		{"internal/marketplace", "internal/settings"},
 		{"internal/marketplace", "internal/mcp"},
-		{"internal/terminal", "internal/daemon"},
-		{"internal/terminal", "internal/api/httpapi"},
-		{"internal/terminal", "internal/api/udsapi"},
-		{"internal/terminal", "internal/api/core"},
-		{"internal/terminal", "internal/api/contract"},
-		{"internal/terminal", "internal/cli"},
-		{"internal/terminal", "internal/tools"},
-		{"internal/terminal", "internal/acp"},
-		{"internal/terminal", "internal/session"},
 		{"internal/terminal", "internal/profile"},
 		{"internal/store/workspacedb", "internal/daemon"},
 		{"internal/store/workspacedb", "internal/api/httpapi"},
@@ -137,6 +128,19 @@ func directImportBoundaries() []directImportBoundary {
 		{"internal/extension", "internal/api/core"},
 		{"internal/extension", "internal/api/httpapi"},
 		{"internal/extension", "internal/api/udsapi"},
+	}
+	for _, target := range []string{
+		"internal/daemon", "internal/api/httpapi", "internal/api/udsapi", "internal/api/core",
+		"internal/api/contract", "internal/cli", "internal/tools", "internal/acp", "internal/session",
+	} {
+		forbidden = append(forbidden, directImportBoundary{"internal/terminal", target})
+		forbidden = append(forbidden, directImportBoundary{"internal/browser", target})
+	}
+	for _, target := range []string{
+		"internal/terminal", "internal/hooks", "internal/vault", "internal/sessionprocess",
+		"internal/attachments", "internal/loop",
+	} {
+		forbidden = append(forbidden, directImportBoundary{"internal/browser", target})
 	}
 	return forbidden
 }

@@ -7,6 +7,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -16,6 +17,20 @@ const fixtureIssuedAt = 1795392000
 
 func TestVerifyGrant(t *testing.T) {
 	t.Parallel()
+
+	t.Run("Should accept browser scopes without granting them by default", func(t *testing.T) {
+		t.Parallel()
+		for _, scope := range []Scope{ScopeBrowserR, ScopeBrowserW} {
+			if !scope.Valid() {
+				t.Errorf("Scope(%q).Valid() = false", scope)
+			}
+			for _, admin := range []bool{false, true} {
+				if slices.Contains(DefaultScopes(admin), scope) {
+					t.Errorf("DefaultScopes(%t) contains %q", admin, scope)
+				}
+			}
+		}
+	})
 
 	t.Run("Should verify the shared signed fixture and its device binding (UT-005)", func(t *testing.T) {
 		t.Parallel()

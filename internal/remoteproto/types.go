@@ -64,6 +64,8 @@ type Scope string
 const (
 	ScopeSessions Scope = "sessions:operate"
 	ScopeTerminal Scope = "terminal:operate"
+	ScopeBrowserR Scope = "browsers:read"
+	ScopeBrowserW Scope = "browsers:operate"
 	ScopeFilesR   Scope = "files:read"
 	ScopeFilesW   Scope = "files:write"
 	ScopeTasks    Scope = "tasks:operate"
@@ -81,7 +83,8 @@ func DefaultScopes(admin bool) []Scope {
 
 func (s Scope) Valid() bool {
 	switch s {
-	case ScopeSessions, ScopeTerminal, ScopeFilesR, ScopeFilesW, ScopeTasks, ScopeSettings, ScopeAdmin:
+	case ScopeSessions, ScopeTerminal, ScopeFilesR, ScopeFilesW, ScopeTasks, ScopeSettings, ScopeAdmin,
+		ScopeBrowserR, ScopeBrowserW:
 		return true
 	default:
 		return false
