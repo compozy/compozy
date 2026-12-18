@@ -90,6 +90,19 @@ func (h *deriveHarness) archivedSideDelegate(t *testing.T, parent *Session) *Ses
 	return child
 }
 
+type obstructedSideRollbackCatalog struct {
+	*globaldb.GlobalDB
+	original string
+}
+
+func (c *obstructedSideRollbackCatalog) DeleteOwnedSideChainTx(context.Context, store.OwnedSideChain, bool) error {
+	// Occupy the original path after staging so rollback cannot restore the directory.
+	if err := os.WriteFile(c.original, []byte("occupied"), 0o600); err != nil {
+		return err
+	}
+	return errors.New("catalog refused deletion")
+}
+
 type replacedSidePreviewCatalog struct {
 	*globaldb.GlobalDB
 	once sync.Once
@@ -257,6 +270,29 @@ func TestDeleteSideFamily(t *testing.T) {
 		}
 	})
 
+	t.Run("Should distinguish failed restoration from a completed rollback", func(t *testing.T) {
+		t.Parallel()
+		h := newDeriveHarness(t)
+		main := h.newDeriveSource(t)
+		side := h.openSide(t, main, "restore")
+		h.manager.sessionCatalog = &obstructedSideRollbackCatalog{
+			GlobalDB: h.db,
+			original: filepath.Dir(side.MetaPath()),
+		}
+		_, err := h.deleteSide(t, main, side, "")
+		partial, ok := errors.AsType[*SideDeletePartialError](err)
+		if !ok || partial.Phase != "rollback_failed" || len(partial.DeletedIDs) != 0 || partial.FailedID != side.ID {
+			t.Fatalf("failed rollback = %+v, %v", partial, err)
+		}
+		if chain, err := h.db.OwnedSideChain(
+			t.Context(),
+			h.workspaceID,
+			side.ID,
+		); err != nil ||
+			chain.ParentID != main.ID {
+			t.Fatalf("retained catalog = %+v, %v", chain, err)
+		}
+	})
 	t.Run("Should distinguish rollback from cleanup after commit", func(t *testing.T) {
 		t.Parallel()
 		h := newDeriveHarness(t)

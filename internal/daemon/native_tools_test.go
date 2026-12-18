@@ -18113,7 +18113,7 @@ func sideLifecycleRouters(t *testing.T, manager core.SessionManager, ws apitest.
 
 func TestNativeSessionSideTools(t *testing.T) {
 	t.Parallel()
-	// UT-016 and IT-007 share a projection and two distinct partial deletion phases.
+	// UT-016 and IT-007 share a projection and three distinct partial deletion phases.
 	t.Run("Should preserve the same side projection and mutation errors across transports", func(t *testing.T) {
 		t.Parallel()
 		manager := &sideLifecycleManagerStub{StubSessionManager: nativeTestSessionManager("ws-side")}
@@ -18282,13 +18282,13 @@ func TestNativeSessionSideTools(t *testing.T) {
 			) {
 				t.Fatalf("stale = %s", body)
 			}
-			for _, phase := range []string{"rolled_back", "post_commit_cleanup"} {
+			for _, phase := range []string{"rolled_back", "rollback_failed", "post_commit_cleanup"} {
 				var partial contract.DeleteSideFamilyPartialErrorPayload
 				if err := json.Unmarshal(
 					call(http.MethodDelete, path+phase, 500),
 					&partial,
 				); err != nil || partial.Phase != phase || partial.Code != "session_delete_partial" || partial.FailedID != "side" || partial.DeletedIDs == nil ||
-					(len(partial.DeletedIDs) == 0) != (phase == "rolled_back") {
+					(len(partial.DeletedIDs) == 0) != (phase != "post_commit_cleanup") {
 					t.Fatalf("partial = %+v, %v", partial, err)
 				}
 			}
