@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
 	"strings"
@@ -72,10 +73,12 @@ func (c *daemonClient) PromoteSessionSide(
 	var result contract.PromoteSessionSideResponse
 	path, err := c.sessionPathInWorkspace(ctx, workspace, id, "/promote")
 	if err != nil {
-		return result, err
+		return result, fmt.Errorf("cli: resolve side promotion route: %w", err)
 	}
-	err = c.doJSON(ctx, http.MethodPost, path, nil, nil, &result)
-	return result, err
+	if err := c.doJSON(ctx, http.MethodPost, path, nil, nil, &result); err != nil {
+		return result, fmt.Errorf("cli: promote side chat: %w", err)
+	}
+	return result, nil
 }
 
 func (c *daemonClient) DeleteSessionSide(
@@ -85,7 +88,7 @@ func (c *daemonClient) DeleteSessionSide(
 	var result contract.DeleteSideFamilyResponse
 	record, err := c.GetSessionForRouting(ctx, id)
 	if err != nil {
-		return result, err
+		return result, fmt.Errorf("cli: resolve side chat for deletion: %w", err)
 	}
 	if record.Lineage == nil || record.Lineage.Kind != store.LineageKindSide ||
 		strings.TrimSpace(record.Lineage.ParentSessionID) == "" {
@@ -100,10 +103,12 @@ func (c *daemonClient) DeleteSessionSide(
 	}
 	path, err := c.sessionPathInWorkspace(ctx, workspace, record.Lineage.ParentSessionID, "/sides/"+url.PathEscape(id))
 	if err != nil {
-		return result, err
+		return result, fmt.Errorf("cli: resolve side deletion route: %w", err)
 	}
-	err = c.doJSON(ctx, http.MethodDelete, path, nil, nil, &result)
-	return result, err
+	if err := c.doJSON(ctx, http.MethodDelete, path, nil, nil, &result); err != nil {
+		return result, fmt.Errorf("cli: delete side chat: %w", err)
+	}
+	return result, nil
 }
 
 type sideDeleteAPIError struct {

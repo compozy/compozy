@@ -18380,7 +18380,7 @@ func TestSideLoopAdmission(t *testing.T) {
 		code    = "session_side_loop_unsupported"
 		message = "Start Loops from the main session."
 	)
-	for _, transport := range []string{"httpapi", "udsapi", "native"} {
+	for _, transport := range []string{"core", "native"} {
 		t.Run("Should refuse a side Loop before run creation through "+transport, func(t *testing.T) {
 			t.Parallel()
 			starts := 0

@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"math"
-	"os"
 	"path/filepath"
 	"strings"
 
@@ -110,7 +109,7 @@ func readNativeAttachmentPath(
 	if err != nil {
 		return "", nil, err
 	}
-	file, err := os.Open(resolvedPath)
+	file, err := fileutil.OpenRegularFile(resolvedPath)
 	if err != nil {
 		return "", nil, fmt.Errorf("open attachment path: %w", err)
 	}

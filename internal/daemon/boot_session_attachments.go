@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 
@@ -12,6 +13,7 @@ import (
 )
 
 type sessionAttachmentRetentionPins struct {
+	logger      *slog.Logger
 	queue       sessionInputAttachmentPinStore
 	sessionsDir string
 }
@@ -24,33 +26,42 @@ func (p sessionAttachmentRetentionPins) PinnedAttachmentIDs(
 	ctx context.Context,
 	sessionID string,
 ) (map[string]struct{}, error) {
-	var entries []store.SessionInputQueueEntry
-	var err error
-	if p.queue != nil {
-		entries, err = p.queue.ListPendingSessionInputs(ctx, sessionID)
-	}
-	if err != nil {
-		return nil, err
-	}
 	pins := make(map[string]struct{})
-	for index := range entries {
-		for _, attachment := range entries[index].Attachments {
-			pins[attachment.ID] = struct{}{}
-		}
-	}
+	// Admission can transfer protection from staged metadata to the queue.
+	// Read in that order so the transfer cannot fall between the two reads.
 	if p.sessionsDir != "" {
 		meta, err := store.ReadSessionMeta(store.SessionMetaFile(filepath.Join(p.sessionsDir, sessionID)))
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
-			return nil, err
+			if p.logger != nil {
+				p.logger.WarnContext(
+					ctx,
+					"Cannot read session metadata. Retaining session attachments.",
+					"session_id",
+					sessionID,
+					"error",
+					err,
+				)
+			}
+			return nil, attachmentspkg.ErrRetainSession
 		}
-		if err != nil || meta.ID != sessionID || meta.Derivation == nil {
-			return pins, nil
+		if err == nil && meta.ID == sessionID && meta.Derivation != nil {
+			first := meta.Derivation.FirstPrompt
+			if !first.Failed && first.State == store.SessionDerivationFirstPromptStaged {
+				for _, attachment := range first.Attachments {
+					pins[attachment.ID] = struct{}{}
+				}
+			}
 		}
-		first := meta.Derivation.FirstPrompt
-		if first.Failed || first.State != store.SessionDerivationFirstPromptStaged {
-			return pins, nil
-		}
-		for _, attachment := range first.Attachments {
+	}
+	if p.queue == nil {
+		return pins, nil
+	}
+	entries, err := p.queue.ListPendingSessionInputs(ctx, sessionID)
+	if err != nil {
+		return nil, err
+	}
+	for index := range entries {
+		for _, attachment := range entries[index].Attachments {
 			pins[attachment.ID] = struct{}{}
 		}
 	}
@@ -72,7 +83,9 @@ func (d *Daemon) bootSessionAttachments(
 		AllowedMIME:  state.cfg.Session.Attachments.AllowedMIME,
 	}
 	retentionPins := sessionAttachmentRetentionPins{
-		queue: sessionInputAttachmentPinStoreDependency(state.registry), sessionsDir: d.homePaths.SessionsDir,
+		logger:      state.logger,
+		queue:       sessionInputAttachmentPinStoreDependency(state.registry),
+		sessionsDir: d.homePaths.SessionsDir,
 	}
 	attachmentStore, err := attachmentspkg.OpenFilesystemAttachmentStore(ctx, attachmentspkg.FilesystemStoreConfig{
 		Root:          d.homePaths.SessionAttachmentsDir,

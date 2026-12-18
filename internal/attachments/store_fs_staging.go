@@ -40,10 +40,24 @@ func (s *FilesystemAttachmentStore) ReleaseStagingPins(token string) {
 	delete(s.stagingPins, token)
 }
 
-func (s *FilesystemAttachmentStore) pinsLocked(ctx context.Context, session string) (map[string]struct{}, error) {
+// ErrRetainSession requests conservative retention for a single unreadable session.
+var ErrRetainSession = errors.New("attachments: retain all files for this session")
+
+type sessionPins map[string]struct{}
+
+func (pins sessionPins) contains(id string) bool {
+	// A nil set from pinsLocked preserves this session in both sweeps and capacity checks.
+	_, pinned := pins[id]
+	return pins == nil || pinned
+}
+
+func (s *FilesystemAttachmentStore) pinsLocked(ctx context.Context, session string) (sessionPins, error) {
 	pins := make(map[string]struct{})
 	if s.retentionPins != nil {
 		durable, err := s.retentionPins.PinnedAttachmentIDs(ctx, session)
+		if errors.Is(err, ErrRetainSession) {
+			return nil, nil
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -76,7 +90,7 @@ func (s *FilesystemAttachmentStore) PutStagedBatch(ctx context.Context, batch []
 	if err != nil {
 		return nil, err
 	}
-	bySession := make(map[string]map[string]struct{})
+	bySession := make(map[string]sessionPins)
 	for _, item := range items {
 		pins, ok := bySession[item.sessionID]
 		if !ok {
@@ -86,7 +100,7 @@ func (s *FilesystemAttachmentStore) PutStagedBatch(ctx context.Context, batch []
 			}
 			bySession[item.sessionID] = pins
 		}
-		if _, pinned := pins[item.id]; pinned {
+		if pins.contains(item.id) {
 			sizes[item.contentPath] = item.bytes
 		}
 	}

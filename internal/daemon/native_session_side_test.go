@@ -3,10 +3,18 @@ package daemon
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"runtime"
+	"syscall"
+	"time"
+
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/compozy/compozy/internal/fileutil"
+	"golang.org/x/sys/execabs"
 
 	apitest "github.com/compozy/compozy/internal/api/testutil"
 	compozyconfig "github.com/compozy/compozy/internal/config"
@@ -18,6 +26,38 @@ import (
 // UT-002 and UT-014 exercise mixed inputs at the native tool boundary.
 func TestNativeSideAttachments(t *testing.T) {
 	t.Parallel()
+	t.Run("Should reject a FIFO without waiting for a writer", func(t *testing.T) {
+		t.Parallel()
+		if runtime.GOOS == "windows" {
+			t.Skip("requires a Unix FIFO")
+		}
+		root := t.TempDir()
+		path := filepath.Join(root, "pipe")
+		if out, err := execabs.CommandContext(t.Context(), "mkfifo", path).CombinedOutput(); err != nil {
+			t.Fatalf("mkfifo: %v %s", err, out)
+		}
+		done := make(chan error, 1)
+		go func() {
+			_, _, err := readNativeAttachmentPath(t.Context(), []string{root}, path, 1024)
+			done <- err
+		}()
+		select {
+		case err := <-done:
+			if !errors.Is(err, fileutil.ErrNotRegular) {
+				t.Fatalf("FIFO error = %v", err)
+			}
+		case <-time.After(2 * time.Second):
+			writer, err := os.OpenFile(path, os.O_WRONLY|syscall.O_NONBLOCK, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := writer.Close(); err != nil {
+				t.Error(err)
+			}
+			<-done
+			t.Fatal("FIFO waited for a writer")
+		}
+	})
 	t.Run("Should capture a workspace file once and retain the source ID in order", func(t *testing.T) {
 		t.Parallel()
 		root := t.TempDir()
