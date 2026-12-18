@@ -12,7 +12,10 @@ import (
 	"github.com/compozy/compozy/internal/browser/importer"
 )
 
+type DesktopPolicy func(profileID, workspaceID string) (revision int64, hook NavigationHook)
+
 type DesktopConnection struct {
+	Policy              DesktopPolicy
 	ProfileID, ClientID string
 	ProductWCID         int64
 	Replace             bool
@@ -22,9 +25,9 @@ type DesktopConnection struct {
 }
 
 type DesktopTab struct {
-	ProfileID, ID, Partition string
-	Guard                    func(context.Context, string, string, bool) error
-	Notify                   func(context.Context, string, bool, uint64, string) error
+	ProfileID, WorkspaceID, ID, Partition string
+	Guard                                 func(context.Context, string, string, bool) error
+	Notify                                func(context.Context, string, bool, uint64, string) error
 }
 
 type DesktopRuntime interface {
@@ -32,10 +35,12 @@ type DesktopRuntime interface {
 	Connected(profile, client string) bool
 	Open(context.Context, DesktopTab) (PageDriver, error)
 	Purge(context.Context, []PartitionPurge) error
+	RefreshPolicy(context.Context) error
 	Close() error
 }
 
 type RuntimeConfig struct {
+	Policy     DesktopPolicy
 	Remote     func(context.Context) bool
 	Desktop    DesktopRuntime
 	Default    RuntimeKind
@@ -409,6 +414,13 @@ func (m *Manager) CheckpointTab(ctx context.Context, a Actor, id string) error {
 	return m.saveRuntime(ctx, t, time.Time{})
 }
 
+func (m *Manager) RefreshDesktopPolicy(ctx context.Context) error {
+	if m.cfg.Runtime.Desktop == nil {
+		return nil
+	}
+	return m.cfg.Runtime.Desktop.RefreshPolicy(ctx)
+}
+
 func (m *Manager) checkpointRuntime(ctx context.Context, now time.Time) error {
 	m.mu.Lock()
 	var tabs []*liveTab
@@ -418,7 +430,7 @@ func (m *Manager) checkpointRuntime(ctx context.Context, now time.Time) error {
 		}
 	}
 	m.mu.Unlock()
-	var err error
+	err := m.RefreshDesktopPolicy(ctx)
 	for _, t := range tabs {
 		err = errors.Join(err, m.saveRuntime(ctx, t, now))
 	}

@@ -89,17 +89,22 @@ func (m *Manager) ServeDesktopRelay(ctx context.Context, a Actor, ticket string,
 	replace, _ := ctx.Value(relayReplacement{}).(bool)
 	return cfg.Desktop.Serve(ctx, DesktopConnection{
 		ProfileID: t.profile, ClientID: t.client, ProductWCID: t.product, Replace: replace,
-		Hooks: m.cfg.Hooks, Pending: cfg.Purges.Pending, Acknowledge: s.profiles.AcknowledgePurge,
+		Policy: cfg.Policy, Hooks: m.cfg.Hooks, Pending: cfg.Purges.Pending, Acknowledge: s.profiles.AcknowledgePurge,
 	}, conn)
 }
 
 func (m *Manager) desktopTab(t *liveTab, p ProfileRecord) DesktopTab {
-	return DesktopTab{ProfileID: p.ProfileID, ID: t.id, Partition: p.Partition(),
+	return DesktopTab{ProfileID: p.ProfileID, WorkspaceID: t.owner.WorkspaceID, ID: t.id, Partition: p.Partition(),
 		Guard: func(ctx context.Context, url, resource string, top bool) error {
 			if err := m.runtimeAccess(ctx, t.owner); err != nil {
 				return err
 			}
-			return m.cfg.Guard.Check(ctx, NavigationRequest{Actor: t.owner, TabID: t.id, URL: url, ResourceType: resource, TopLevel: top}, m.cfg.Hooks)
+			hooks := m.cfg.Hooks
+			if policy := m.cfg.Runtime.Policy; policy != nil {
+				_, hook := policy(t.owner.ProfileID, t.owner.WorkspaceID)
+				hooks = []NavigationHook{hook}
+			}
+			return m.cfg.Guard.Check(ctx, NavigationRequest{Actor: t.owner, TabID: t.id, URL: url, ResourceType: resource, TopLevel: top}, hooks)
 		},
 		Notify: func(ctx context.Context, kind string, open bool, epoch uint64, client string) error {
 			m.mu.Lock()

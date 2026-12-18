@@ -28,6 +28,9 @@ var _ browser.DesktopRuntime = (*browserDesktop)(nil)
 
 type browserRelaySession struct {
 	cfg        browser.DesktopConnection
+	policyMu   sync.Mutex
+	policy     desktoprelay.Policy
+	revision   int64
 	relay      *desktoprelay.Relay
 	socket     *browserRelaySocket
 	mu         sync.Mutex
@@ -125,6 +128,63 @@ func (d *browserDesktop) Purge(ctx context.Context, rows []browser.PartitionPurg
 	return err
 }
 
+func (d *browserDesktop) RefreshPolicy(ctx context.Context) error {
+	d.mu.Lock()
+	sessions := slices.Collect(maps.Values(d.sessions))
+	d.mu.Unlock()
+	var result error
+	for _, s := range sessions {
+		result = errors.Join(result, s.refreshPolicy(ctx))
+	}
+	return result
+}
+
+// A relay has one offline policy. Use the strictest rule across its active workspaces.
+func (s *browserRelaySession) currentPolicy() (int64, []browser.NavigationHook) {
+	if s.cfg.Policy == nil {
+		return 0, s.cfg.Hooks
+	}
+	s.mu.Lock()
+	workspaces := make(map[string]struct{}, len(s.tabs))
+	for _, b := range s.tabs {
+		workspaces[b.tab.WorkspaceID] = struct{}{}
+	}
+	s.mu.Unlock()
+	if len(workspaces) == 0 {
+		workspaces[""] = struct{}{}
+	}
+	var revision int64
+	var combined browser.NavigationHook
+	for ws := range workspaces {
+		version, hook := s.cfg.Policy(s.cfg.ProfileID, ws)
+		revision = max(revision, version)
+		combined.Required = combined.Required || hook.Required
+		combined.Timeout = max(combined.Timeout, hook.Timeout)
+	}
+	return revision, []browser.NavigationHook{combined}
+}
+
+func (s *browserRelaySession) refreshPolicy(ctx context.Context) error {
+	s.policyMu.Lock()
+	defer s.policyMu.Unlock()
+	select {
+	case <-s.socket.done:
+		return nil
+	default:
+	}
+	revision, hooks := s.currentPolicy()
+	if revision == s.revision && slices.Equal(hooks, s.policy.Hooks) {
+		return nil
+	}
+	next := desktoprelay.Policy{Version: s.policy.Version + 1, Hooks: hooks}
+	if err := s.relay.SetPolicy(ctx, next); err != nil {
+		return err
+	}
+	s.policy = next
+	s.revision = revision
+	return nil
+}
+
 func (d *browserDesktop) Close() error {
 	d.mu.Lock()
 	d.closed = true
@@ -151,7 +211,9 @@ func (d *browserDesktop) connect(ctx context.Context, s *browserRelaySession) er
 	cb := desktoprelay.Callbacks{Notify: s.notify, Guard: s.guard, Ack: func(ctx context.Context, p desktoprelay.Purge) error {
 		return cfg.Acknowledge(ctx, p.ID, true)
 	}}
-	s.relay, err = d.hub.Connect(ctx, cfg.ProfileID, cfg.ClientID, cfg.Replace, s.socket, cb, desktoprelay.Policy{Version: 1, Hooks: cfg.Hooks}, relayPurges(cfg.ProfileID, pending))
+	s.revision, s.policy.Hooks = s.currentPolicy()
+	s.policy.Version = 1
+	s.relay, err = d.hub.Connect(ctx, cfg.ProfileID, cfg.ClientID, cfg.Replace, s.socket, cb, s.policy, relayPurges(cfg.ProfileID, pending))
 	if err != nil {
 		return err
 	}
@@ -200,6 +262,11 @@ func (d *browserDesktop) Serve(ctx context.Context, cfg browser.DesktopConnectio
 		// A release can cross a final detach or a reply to a canceled request.
 		if frame.Type == "detached" && s.binding(frame.TabID, frame.Gen) == nil {
 			continue
+		}
+		if frame.Type == "nav_guard_req" {
+			if err := s.refreshPolicy(ctx); err != nil {
+				return err
+			}
 		}
 		if err := s.relay.Handle(ctx, line); err != nil {
 			if frame.Type == "cdp_reply" && errors.Is(err, &browser.Error{Code: browser.ErrorCodePermissionDenied}) {
@@ -311,6 +378,9 @@ func (s *browserRelaySession) forget(b *browserRelayBinding) {
 }
 
 func (s *browserRelaySession) attach(ctx context.Context, b *browserRelayBinding) (*desktoprelay.Driver, error) {
+	if err := s.refreshPolicy(ctx); err != nil {
+		return nil, err
+	}
 	binding := desktoprelay.TabBinding{TabID: b.tab.ID, Partition: b.tab.Partition, ProductWCID: s.cfg.ProductWCID, DriverGen: b.generation}
 	if err := s.relay.Register(binding); err != nil {
 		return nil, err
@@ -343,7 +413,7 @@ var _ browser.PageDriver = (*browserDesktopPage)(nil)
 
 func (p *browserDesktopPage) Close(ctx context.Context) error {
 	p.session.forget(p.binding)
-	return p.Driver.Close(ctx)
+	return errors.Join(p.Driver.Close(ctx), p.session.refreshPolicy(ctx))
 }
 
 func (p *browserDesktopPage) FenceTakeover(ctx context.Context, epoch uint64) error {
