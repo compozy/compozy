@@ -172,3 +172,10 @@ In a narrow composer, check stale and pending server changes. Read the full upda
 3. Check again with an unreachable server. Verify that the advice changes with the current failure.
 4. Reject a static key. Check that only the authentication failure shows key advice.
 5. Let a tool call time out. Verify timeout advice when you open its status from the composer.
+
+## First read after restart
+
+1. Suppress an unreachable HTTP server and a server that rejected authentication without OAuth.
+2. Restart the daemon before the next probe. Open the session MCP panel.
+3. Confirm that the first row shows network advice. Confirm that the second row still reports rejected authentication.
+4. Confirm that no discovery request occurred during the read. Restore credentials and verify that recovery can start.

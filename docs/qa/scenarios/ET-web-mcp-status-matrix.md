@@ -151,3 +151,4 @@ At 320px, 480px and 960px of window width, compare loading and loaded lists. Dis
 6. Return five HTTP connection failures with a misleading sign-in message. Check the panel again while the daemon suppresses probes.
 7. Restart the daemon. Verify that both cached reads and suppressed probes retain network advice without a key prompt.
 8. Restore the endpoint and select **Check again**. Verify that the warning disappears.
+9. Mark a stdio command unavailable. Let an explicit retry expire. Check that both status reads still identify the command.

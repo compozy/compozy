@@ -1980,7 +1980,14 @@ func TestSettingsRuntimeSurfaceMCPServerRuntimeStatus(t *testing.T) {
 		}
 		var status settingspkg.MCPServerRuntimeStatus
 		for range deadentity.DefaultPermanentFailureThreshold {
-			status, err = surface.recordMCPProbeFailure(ctx, key, true, deadentity.FailurePermanent, failure)
+			status, err = surface.recordMCPProbeFailure(
+				ctx,
+				key,
+				true,
+				server.EffectiveTransport(),
+				deadentity.FailurePermanent,
+				failure,
+			)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -1992,6 +1999,25 @@ func TestSettingsRuntimeSurfaceMCPServerRuntimeStatus(t *testing.T) {
 		cached, err := surface.MCPServerCachedRuntimeStatus(ctx, target, server)
 		if err != nil || cached.State != status.State || cached.FailureClass != status.FailureClass {
 			t.Errorf("cached status = %+v, %v", cached, err)
+		}
+		stdio := compozyconfig.MCPServer{Name: server.Name, Transport: compozyconfig.MCPServerTransportStdio}
+		timeout := settingspkg.MCPServerRuntimeStatus{
+			Reason: string(toolspkg.ReasonCallTimedOut), FailureClass: mcpFailureTimeout,
+		}
+		retried, err := surface.recordMCPProbeFailure(
+			ctx,
+			key,
+			true,
+			stdio.EffectiveTransport(),
+			deadentity.FailureTransient,
+			timeout,
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cold, err := surface.MCPServerCachedRuntimeStatus(ctx, target, stdio)
+		if err != nil || cold.FailureClass != mcpFailureCommand || retried.FailureClass != cold.FailureClass {
+			t.Errorf("stored stdio failure after retry = %+v, cached = %+v, %v", retried, cold, err)
 		}
 		if err := clearMCPAuthDeadEntity(ctx, surface.deadEntities, key); err != nil {
 			t.Fatal(err)

@@ -695,6 +695,64 @@ func TestShouldRetainDeadMCPDescriptorsUntilOpportunisticRecovery(t *testing.T) 
 		}
 	})
 
+	for _, tc := range []struct {
+		code ReasonCode
+		want string
+	}{
+		{ReasonMCPUnreachable, "Server unavailable during tool discovery"},
+		{ReasonMCPAuthUnconfigured, "Server rejected authentication"},
+		{ReasonCallTimedOut, "Tool discovery timed out"},
+		{"", "Waiting for tool discovery"},
+	} {
+		t.Run("Should retain the discovery result after restart for "+string(tc.code), func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			db := newMCPReliabilityStore()
+			source := SourceRef{
+				Kind: SourceMCP, Scope: mcpSourceScopeWorkspace, WorkspaceID: "ws-dead",
+				Owner: "docs", RawServerName: "docs",
+			}
+			scope := Scope{ProfileID: "prof-dead", WorkspaceID: source.WorkspaceID}
+			key, tracked := mcpDeadEntityKey(source, scope.ProfileID)
+			if !tracked {
+				t.Fatal("expected tracked workspace source")
+			}
+			writer := deadentity.New(db)
+			for range deadentity.DefaultPermanentFailureThreshold {
+				if err := writer.RecordFailureWithCode(
+					ctx, key, deadentity.FailurePermanent, string(tc.code), "backend unavailable",
+				); err != nil {
+					t.Fatal(err)
+				}
+			}
+			executor := newFakeMCPExecutor(nil)
+			provider, err := NewMCPProvider(
+				MCPSourceListerFunc(func(context.Context) ([]SourceRef, error) { return []SourceRef{source}, nil }),
+				executor, executor, WithMCPDeadEntityService(deadentity.New(db)),
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if code, msg := provider.CatalogDiscoveryStatus(
+				ctx,
+				scope,
+				source.Owner,
+			); code != tc.code ||
+				msg != tc.want {
+				t.Fatalf("cold status = (%q, %q), want (%q, %q)", code, msg, tc.code, tc.want)
+			}
+			if tc.code == ReasonMCPAuthUnconfigured {
+				executor.setStatus(MCPAuthStatus{Status: mcpAuthStatusAuthenticated, TokenPresent: true})
+				if code, _ := provider.CatalogDiscoveryStatus(ctx, scope, source.Owner); code != "" {
+					t.Fatalf("recovered credential retained reason %q", code)
+				}
+			}
+			if executor.listedResource(source.ResourceID) {
+				t.Fatal("reading the stored result started discovery")
+			}
+		})
+	}
+
 	t.Run("Should report auth required from persisted dead-entity auth failure after restart", func(t *testing.T) {
 		t.Parallel()
 		deadService := deadentity.New(newMCPReliabilityStore())

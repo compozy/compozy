@@ -315,14 +315,20 @@ func (p *MCPProvider) sourceDiscoveryFailure(
 			return reason, true
 		}
 	}
-	if p.reliability != nil {
-		if key, tracked := mcpDeadEntityKey(source, profileID); tracked {
-			if status, err := p.reliability.service.Status(ctx, key); err == nil && status.Dead &&
-				MCPAuthenticationFailure(status.ReasonCode, status.Reason) &&
-				!p.canRecoverAuthFailure(ctx, source, status.ReasonCode, status.Reason) {
-				return ReasonMCPAuthRequired, true
-			}
-		}
+	key, tracked := mcpDeadEntityKey(source, profileID)
+	if !tracked || p.reliability == nil {
+		return "", false
+	}
+	status, err := p.reliability.service.Status(ctx, key)
+	if err != nil || !status.Dead || p.canRecoverAuthFailure(ctx, source, status.ReasonCode, status.Reason) {
+		return "", false
+	}
+	if status.ReasonCode != "" {
+		return ReasonCode(status.ReasonCode), true
+	}
+	// Only marks from before migration 256 need the legacy authentication check.
+	if MCPAuthenticationFailure("", status.Reason) {
+		return ReasonMCPAuthRequired, true
 	}
 	return "", false
 }
