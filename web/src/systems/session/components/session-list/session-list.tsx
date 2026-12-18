@@ -1,5 +1,5 @@
 import { useSelector } from "@xstate/store-react";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 
 import { SearchInput } from "@compozy/ui";
 
@@ -7,6 +7,7 @@ import { useWorktreeScopeId } from "@/hooks/use-window-scope";
 import { LOCAL_COMPUTER_ID } from "@/lib/computer-scope";
 import { useComputers } from "@/systems/computers";
 
+import { SessionListExcludedRowKeysContext } from "../../contexts/session-list-excluded-row-keys-context";
 import { SessionLabelGroupsContext } from "../../contexts/session-label-groups-context-value";
 import { SessionMenuOpenContext } from "../../contexts/session-menu-open-context-value";
 import { sourceCatalogKey } from "../../lib/session-labels-model";
@@ -23,20 +24,29 @@ import {
 } from "../../hooks/use-session-sidebar-state";
 import type { SessionListViewModel } from "../../hooks/use-session-list-view";
 import type { SessionCreateOpenOptions } from "../../lib/session-create-target";
-import { sessionListPinnedToggleCount } from "../../lib/session-list-pinned";
+import {
+  resolveEffectiveTopTab,
+  sessionListActiveTopExcludedKeys,
+  sessionListShowNeedsYouTab,
+  type SessionListTopTab,
+} from "../../lib/session-list-needs-you";
+import {
+  SESSION_LIST_PINNED_FOLD_KEY,
+  sessionListPinnedToggleCount,
+} from "../../lib/session-list-pinned";
 import { buildSessionListThreads, countThreadSessions } from "../../lib/session-list-threads";
 import { SESSION_LIST_NEW_FOLDER_MULTI_COMPUTER_NOTE } from "../../lib/session-list-view-helpers";
 import { SessionListLookContext } from "../../lib/session-list-look";
 import { sessionThreadFolds } from "../../lib/session-sidebar-scope";
 import type { SessionThreadBranchChange } from "../../lib/session-thread-branch";
 import type { SessionListTarget, SessionPayload } from "../../types";
-import { AlwaysOnListTop } from "../always-on/always-on-list-top";
 import { SessionListLocalDialogs } from "./session-list-local-dialogs";
 import { SessionListControls } from "./session-list-controls";
 import { SessionListFilterChipsRow } from "./session-list-filter";
 import { SessionListFooter, SessionListMain } from "./session-list-main";
 import { filterMatchesNothing, listComputerCounts } from "./session-list-computer-counts";
-import { SessionListPinned } from "./session-list-pinned";
+import { SessionListMissingMains } from "./session-list-missing-mains";
+import { SessionListPriorityTabs } from "./session-list-needs-you";
 import {
   SessionListOfflineNotice,
   SessionListScopeRemovedNotice,
@@ -221,25 +231,42 @@ function SessionListCore({
     computersLayout,
     isRemoteOrMulti,
     toolbarComputer,
-    showAlwaysOnTop,
     computerLayoutOption,
   } = listComputerControls(multi, view);
 
   const pinnedShelf = view.shelf === "pinned";
   const facetsMatchNothing = filterMatchesNothing(view, pinnedRead, multi, scopedRemoteSource);
+  const [topTab, setTopTab] = useState<SessionListTopTab>("needs_you");
+  const showNeedsYouTab = !pinnedShelf && sessionListShowNeedsYouTab(view.shelf, view.sort);
+  const needsYouRead = showNeedsYouTab ? view.needsYou : undefined;
+  const hasNeedsYou = Boolean(
+    needsYouRead && !needsYouRead.loading && (needsYouRead.sessions.length > 0 || needsYouRead.more)
+  );
+  const hasPinned = Boolean(
+    pinnedRead && !pinnedRead.loading && (pinnedRead.sessions.length > 0 || pinnedRead.more)
+  );
+  const effectiveTopTab = resolveEffectiveTopTab(topTab, hasNeedsYou, hasPinned);
+  const excludedBodyRowKeys = sessionListActiveTopExcludedKeys({
+    collapsed: view.collapsedGroupKeys.has(SESSION_LIST_PINNED_FOLD_KEY),
+    activeTab: effectiveTopTab,
+    needsYouSessions: needsYouRead?.sessions ?? [],
+  });
   const pinnedSection = (
-    <SessionListPinned
-      view={view}
-      pinnedOverride={multi?.multiComputerPinned}
-      filtering={filtering}
+    <SessionListPriorityTabs
+      activeTab={topTab}
       collapsedThreads={collapsedThreads}
-      subagentThreads={subagentThreads}
       currentSessionId={currentSessionId}
-      onThreadBranchChange={onThreadBranchChange}
+      filtering={filtering}
+      needsYou={needsYouRead}
       onSelectSession={onSelectSession}
+      onSelectTab={setTopTab}
+      onThreadBranchChange={onThreadBranchChange}
+      pinnedOverride={multi?.multiComputerPinned}
       sessionActions={sessionActions}
-      testIdPrefix={testIdPrefix}
       shelf={pinnedShelf}
+      subagentThreads={subagentThreads}
+      testIdPrefix={testIdPrefix}
+      view={view}
     />
   );
   const folders = useSessionListFolderLayout(view, threads, filtering);
@@ -314,42 +341,44 @@ function SessionListCore({
               </div>
               <SessionListFilterChipsRow testIdPrefix={testIdPrefix} view={view} />
               {scopeNotice ?? resolveScopeNotice(multi, testIdPrefix)}
-              {showAlwaysOnTop ? (
-                <AlwaysOnListTop
-                  currentSessionId={currentSessionId}
-                  groupBy={view.groupBy}
-                  onOpenSession={onSelectSession}
-                  workspaceId={view.focusedWorkspaceId}
-                />
-              ) : null}
-              <SessionListStatus disconnected={disconnected} view={view} />
-              <SessionListMain
-                body={{
-                  bulk,
-                  collapsedThreads,
-                  currentSessionId,
-                  filtering,
-                  folders,
-                  groupSelection,
-                  normalizedFilter,
-                  onNewSession,
-                  onProjectFolderDialog: setProjectFolderDialog,
-                  onSelectSession,
-                  onThreadBranchChange,
-                  pinnedSection,
-                  sessionActions,
-                  subagentThreads,
-                  testIdPrefix,
-                  threads,
-                  view,
-                }}
-                computers={{ isRemoteOrMulti, scopedRemoteSource, computersLayout }}
-                filterMatchesNothing={facetsMatchNothing}
-                multi={multi}
-                onOpenComputerDetails={onOpenComputerDetails}
-                projectFolderDialog={projectFolderDialog}
-                search={activeSearch}
+              <SessionListMissingMains
+                allProjects={view.allProjects}
+                computerId={scopedRemoteSource?.key ?? view.computerId}
+                enabled={view.shelf === "active" && !multiComputerVisible}
+                focusedWorkspaceId={view.focusedWorkspaceId}
+                onSelectSession={onSelectSession}
+                readOnly={view.readOnly || scopedRemoteSource?.canOperate === false}
               />
+              <SessionListStatus disconnected={disconnected} view={view} />
+              <SessionListExcludedRowKeysContext value={excludedBodyRowKeys}>
+                <SessionListMain
+                  body={{
+                    bulk,
+                    collapsedThreads,
+                    currentSessionId,
+                    filtering,
+                    folders,
+                    groupSelection,
+                    normalizedFilter,
+                    onNewSession,
+                    onProjectFolderDialog: setProjectFolderDialog,
+                    onSelectSession,
+                    onThreadBranchChange,
+                    pinnedSection,
+                    sessionActions,
+                    subagentThreads,
+                    testIdPrefix,
+                    threads,
+                    view,
+                  }}
+                  computers={{ isRemoteOrMulti, scopedRemoteSource, computersLayout }}
+                  filterMatchesNothing={facetsMatchNothing}
+                  multi={multi}
+                  onOpenComputerDetails={onOpenComputerDetails}
+                  projectFolderDialog={projectFolderDialog}
+                  search={activeSearch}
+                />
+              </SessionListExcludedRowKeysContext>
               <SessionListLocalDialogs
                 folders={folders}
                 projectFolderDialog={projectFolderDialog}
@@ -383,8 +412,6 @@ function listComputerControls(multi: MultiComputerListState | null, view: Sessio
     isRemoteOrMulti: multiComputerVisible || scopedRemoteSource !== null,
     toolbarComputer:
       scopedRemoteSource?.key ?? (multi?.isScopedToLocal ? LOCAL_COMPUTER_ID : undefined),
-    showAlwaysOnTop:
-      !scopedRemoteSource && (!multiComputerVisible || computersLayout === "together"),
     computerLayoutOption:
       multiComputerVisible && view.setComputers
         ? { value: computersLayout, onValueChange: view.setComputers }

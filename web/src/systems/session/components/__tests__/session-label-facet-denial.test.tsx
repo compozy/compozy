@@ -3195,14 +3195,13 @@ describe("LabelFacetDenialStore population isolation (#701)", () => {
           labelView: boardLabelView,
         });
         // Independent active all_profiles observer matching real Label columns offline population
-        // (`exclude_instance_main: true`, `exclude_automation: true`) so `guardDeniedProfileSessionRows`
+        // (`exclude_automation: true`) so `guardDeniedProfileSessionRows`
         // keeps this page cached across denial (#755).
         const independentObserver = useInfiniteQuery(
           sessionCatalogOptions(
             {
               all_workspaces: true,
               all_profiles: true,
-              exclude_instance_main: true,
               exclude_automation: true,
             },
             "cmp_studio"

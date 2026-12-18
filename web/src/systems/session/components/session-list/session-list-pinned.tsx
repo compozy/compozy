@@ -141,7 +141,7 @@ function SessionListPinnedShelf(
   );
 }
 
-function SessionListPinnedRows({
+export function SessionListPinnedRows({
   view,
   pinned,
   collapsedThreads,

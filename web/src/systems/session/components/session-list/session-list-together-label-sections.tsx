@@ -6,6 +6,7 @@ import { Button, Pill, cn } from "@compozy/ui";
 import { isRemoteComputerId, LOCAL_COMPUTER_ID, type ComputerId } from "@/lib/computer-scope";
 import type { DataScope } from "@/systems/workspace";
 
+import { SessionListExcludedLabelGroupContext } from "../../contexts/session-list-excluded-label-group-context";
 import { SessionListGroupSelectionContext } from "../../contexts/session-list-group-selection-context-value";
 import type { ComputerSessionsSource } from "../../hooks/use-computer-sessions-sources";
 import type { SessionLifecycleActionHandlers } from "../../hooks/use-session-lifecycle-actions";
@@ -21,7 +22,7 @@ import { sessionLabelFoldKey } from "../../lib/session-labels-view-state";
 import { SessionListComputerContext } from "../../lib/session-list-computer";
 import { computerWorkspaceBadgeIdentity } from "../../lib/session-list-computer-filter";
 import { sessionListGroupRank } from "../../lib/session-list-group-rows";
-import { sessionListHasPinnedRows } from "../../lib/session-list-pinned";
+import { sessionListHasPriorityRows } from "../../lib/session-list-needs-you";
 import { SessionListBadgeContext } from "../../lib/session-list-row-badge";
 import { threadVisibleOrder } from "../../lib/session-list-threads";
 import { buildTogetherComputerMap } from "../../lib/session-list-together";
@@ -280,7 +281,7 @@ function shouldShowTogetherLabelEmpty(
     state.failedComputers.length === 0 &&
     state.deniedHeadNames.length === 0 &&
     state.failedHeadNames.length === 0 &&
-    !sessionListHasPinnedRows(view)
+    !sessionListHasPriorityRows(view)
   );
 }
 
@@ -334,56 +335,65 @@ export function SessionListTogetherLabelSectionsBody(
 
   const showEmpty = shouldShowTogetherLabelEmpty(state, view);
 
+  const excludedGroupIds = new Set<string>(state.groupRef ? [state.groupRef.id] : []);
+  if (state.facet) {
+    for (const sourceFacet of state.facet.bySource.values()) {
+      if (sourceFacet.group?.id) excludedGroupIds.add(sourceFacet.group.id);
+    }
+  }
+
   return (
-    <div
-      className="flex flex-col gap-1"
-      data-group-by={state.facet?.group ? `label:${state.facet.group.name_key}` : "label"}
-      data-testid={`${testIdPrefix}-together-label-sections`}
-      aria-label={`Sessions grouped by ${state.groupTitle}`}
-    >
-      {showEmpty ? (
-        <p className="px-3 py-8 text-center text-small-body text-muted-foreground">
-          No matching sessions in {state.groupTitle}.
-        </p>
-      ) : (
-        state.buckets.map((bucket, index) => (
-          <SessionListTogetherLabelSection
-            key={bucket.key}
-            bucket={bucket}
-            sectionIndex={index}
-            groupRef={state.groupRef!}
-            facet={state.facet}
-            failedSpecKeys={state.failedSpecKeys}
-            props={props}
-          />
-        ))
-      )}
-      {state.deniedHeadNames.map(name => (
-        <SessionListComputerNote
-          key={`denied:${name}`}
-          icon={Ban}
-          testId={`${testIdPrefix}-label-head-denied`}
-          tone="warning"
-        >
-          Access to sessions on {name} was denied. Its rows are hidden from this view.
-        </SessionListComputerNote>
-      ))}
-      {state.failedHeadNames.length > 0 && state.buckets.length > 0 ? (
-        <SessionListComputerNote
-          icon={TriangleAlert}
-          testId={`${testIdPrefix}-label-head-uncounted`}
-        >
-          Partial counts · Not counted: {state.failedHeadNames.join(", ")}
-        </SessionListComputerNote>
-      ) : null}
-      <SessionListRemoteFooter
-        failedComputers={state.failedComputers}
-        hasMore={false}
-        loadingComputers={state.connectingComputers}
-        loadingMore={false}
-        onLoadMore={() => undefined}
-        testIdPrefix={testIdPrefix}
-      />
-    </div>
+    <SessionListExcludedLabelGroupContext value={excludedGroupIds}>
+      <div
+        className="flex flex-col gap-1"
+        data-group-by={state.facet?.group ? `label:${state.facet.group.name_key}` : "label"}
+        data-testid={`${testIdPrefix}-together-label-sections`}
+        aria-label={`Sessions grouped by ${state.groupTitle}`}
+      >
+        {showEmpty ? (
+          <p className="px-3 py-8 text-center text-small-body text-muted-foreground">
+            No matching sessions in {state.groupTitle}.
+          </p>
+        ) : (
+          state.buckets.map((bucket, index) => (
+            <SessionListTogetherLabelSection
+              key={bucket.key}
+              bucket={bucket}
+              sectionIndex={index}
+              groupRef={state.groupRef!}
+              facet={state.facet}
+              failedSpecKeys={state.failedSpecKeys}
+              props={props}
+            />
+          ))
+        )}
+        {state.deniedHeadNames.map(name => (
+          <SessionListComputerNote
+            key={`denied:${name}`}
+            icon={Ban}
+            testId={`${testIdPrefix}-label-head-denied`}
+            tone="warning"
+          >
+            Access to sessions on {name} was denied. Its rows are hidden from this view.
+          </SessionListComputerNote>
+        ))}
+        {state.failedHeadNames.length > 0 && state.buckets.length > 0 ? (
+          <SessionListComputerNote
+            icon={TriangleAlert}
+            testId={`${testIdPrefix}-label-head-uncounted`}
+          >
+            Partial counts · Not counted: {state.failedHeadNames.join(", ")}
+          </SessionListComputerNote>
+        ) : null}
+        <SessionListRemoteFooter
+          failedComputers={state.failedComputers}
+          hasMore={false}
+          loadingComputers={state.connectingComputers}
+          loadingMore={false}
+          onLoadMore={() => undefined}
+          testIdPrefix={testIdPrefix}
+        />
+      </div>
+    </SessionListExcludedLabelGroupContext>
   );
 }

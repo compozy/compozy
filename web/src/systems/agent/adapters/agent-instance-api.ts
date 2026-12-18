@@ -232,6 +232,16 @@ export async function archiveAgentInstance(
   });
 }
 
+export function unarchiveAgentInstance(ref: AgentInstanceRef, computerId?: ComputerId) {
+  return instanceAction(
+    instancePath(ref, "/unarchive"),
+    ref.profile_name,
+    "Failed to restore this agent",
+    undefined,
+    computerId
+  );
+}
+
 export async function setAgentInstanceChecks(ref: AgentInstanceRef, checksEnabled: boolean) {
   const { instance } = await request<{ instance: AgentInstanceWirePayload }>(instancePath(ref), {
     method: "PATCH",
@@ -251,11 +261,16 @@ export async function setAgentInstanceSkillAutoApprove(ref: AgentInstanceRef, en
   return owned(instance, ref.profile_name);
 }
 
-export function runAgentInstanceCheck(ref: AgentInstanceRef, dryRun: boolean) {
+export function runAgentInstanceCheck(
+  ref: AgentInstanceRef,
+  dryRun: boolean,
+  computerId?: ComputerId
+) {
   return request<AgentInstanceCheckResponse>(instancePath(ref, "/check"), {
     method: "POST",
     body: { dry_run: dryRun },
     fallback: "Failed to run this check",
+    computerId,
   });
 }
 

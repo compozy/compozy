@@ -415,7 +415,12 @@ export {
   ReportToolCalls,
 } from "./components/check-in-tool-calls";
 export { blockedReason, toolCallLine } from "./lib/agent-check-in-tool-calls";
-export { markAgentInstanceSeen, type AgentInstanceRef } from "./adapters/agent-instance-api";
+export {
+  markAgentInstanceSeen,
+  runAgentInstanceCheck,
+  unarchiveAgentInstance,
+  type AgentInstanceRef,
+} from "./adapters/agent-instance-api";
 
 export {
   AgentIdentityCatalogContext,

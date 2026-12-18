@@ -27,6 +27,7 @@ import {
   useSessionListTotals,
 } from "./use-session-list-groups";
 import { useSessionGroupFolds } from "./use-session-group-folds";
+import { useSessionListNeedsYouRead } from "./use-session-list-needs-you-read";
 import { useSessionListPinnedRead } from "./use-session-list-pinned-read";
 import { useSessionSidebarState } from "./use-session-sidebar-state";
 import { useSessionListLabelRead } from "./use-session-list-label-read";
@@ -35,6 +36,7 @@ import { useProjectFolderGroups } from "./use-workspace-layout";
 
 export { SESSION_LIST_MANUAL_SORT_NOTE };
 export type { SessionListTotals } from "./use-session-list-groups";
+export type { SessionListNeedsYouRead } from "./use-session-list-needs-you-read";
 export type { SessionListPinnedRead } from "./use-session-list-pinned-read";
 export type { SessionListViewModel, UseSessionListViewOptions } from "./session-list-view-types";
 
@@ -277,6 +279,18 @@ export function useSessionListView(options: UseSessionListViewOptions = {}): Ses
     matchedWorkspaceIds: options.matchedWorkspaceIds,
     multiProfileLabel: read.multiProfileLabel,
   });
+  const needsYou = useSessionListNeedsYouRead({
+    scope,
+    groupFilters: read.effectivePinnedFilters,
+    enabled: read.pinnedEnabled && !read.multiProfileLabel.enabled,
+    hasAttention: (totals?.needsYou ?? 0) > 0,
+    shelf,
+    sort: preferences.sort,
+    pending: read.pending,
+    computerId,
+    lens: read.effectiveLens,
+    matchedWorkspaceIds: options.matchedWorkspaceIds,
+  });
   const laterCount = useSessionListLaterCount({
     scope,
     lens,
@@ -323,6 +337,7 @@ export function useSessionListView(options: UseSessionListViewOptions = {}): Ses
     listFilters,
     grouping,
     pinned,
+    needsYou,
     arranged,
     folders,
     awaiting,

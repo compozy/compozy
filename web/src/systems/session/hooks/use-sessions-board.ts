@@ -113,7 +113,6 @@ export interface SessionsBoardView {
   /** The board's one concrete scope for its top row; `null` under All projects. */
   focusedWorkspaceId: string | null;
   scopedComputerId?: ComputerId;
-  hideAlwaysOnTop?: boolean;
   /** The board's identity for its selection: scope, layer, breadth, profile lens and grouping. */
   selectionKey: string;
   /** Remote-computer provenance for multi-computer cards (`_uiux.md` U5, `K7`). */

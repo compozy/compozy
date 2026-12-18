@@ -14,6 +14,7 @@ import { useSessionEntryPreload } from "../../hooks/use-session-entry-preload";
 import { useSessionRowRuntimeLabel } from "../../hooks/use-session-row-runtime-label";
 import { useSessionHasDraft } from "../../hooks/use-session-store";
 import { useSessionBoardCardSelection } from "../../hooks/use-sessions-board-view-selection";
+import { isAlwaysOnSession } from "../../lib/always-on-session-view";
 import type { SessionBoardPayload } from "../../lib/session-board-contract";
 import { useSessionDisplayTitle } from "../../hooks/use-session-display-title";
 import { linkedSessionFacts, summaryMoreLabel } from "../../lib/session-linked-work";
@@ -25,7 +26,7 @@ import {
 import { sessionComputerOf, sessionRowKey, withSessionComputer } from "../../lib/session-row-ref";
 import { SessionRowActions } from "../session-row-actions";
 import { SessionRowContextMenu } from "../session-row-context-menu";
-import { AlwaysOnCreatorBadge } from "../always-on/always-on-signals";
+import { AlwaysOnCreatorBadge } from "../always-on/always-on-creator-badge";
 import { SessionBoardCardView } from "./session-board-card-view";
 import { SessionBoardLinkedWorkCount } from "./session-board-linked-work-count";
 import { SessionsBoardSelectionMenu } from "./sessions-board-selection-menu";
@@ -106,11 +107,13 @@ function SessionBoardCardLabelStrip({
   effectiveComputerId,
   hideLabelMarks,
   readOnly,
+  inline = false,
 }: {
   session: SessionBoardPayload;
   effectiveComputerId: ComputerId;
   hideLabelMarks?: boolean;
   readOnly: boolean;
+  inline?: boolean;
 }) {
   const openLabelPicker = use(SessionLabelPickerContext);
   const labelGroupsLookup = use(SessionLabelGroupsContext);
@@ -132,26 +135,30 @@ function SessionBoardCardLabelStrip({
               ),
           })
       : undefined;
+  const marks = (
+    <SessionLabelMarks
+      editable={!readOnly && openLabelPicker !== null}
+      groups={labelGroups}
+      labels={rootLabels}
+      layout="board"
+      onOpenPicker={onOpenPicker}
+      sessionId={session.id}
+      testIdPrefix="board-card-labels"
+    />
+  );
+  if (inline) return marks;
   return (
     <div
       className="flex min-w-0 items-center px-3 pb-2.5"
       data-testid={`session-board-card-labels-${session.id}`}
     >
-      <SessionLabelMarks
-        editable={!readOnly && openLabelPicker !== null}
-        groups={labelGroups}
-        labels={rootLabels}
-        layout="board"
-        onOpenPicker={onOpenPicker}
-        sessionId={session.id}
-        testIdPrefix="board-card-labels"
-      />
+      {marks}
     </div>
   );
 }
 
 const BOARD_CARD_ACTIONS_CLASS =
-  "absolute top-2 right-2 flex items-center gap-0.5 rounded-md bg-surface-2 opacity-0 pointer-coarse:opacity-100 transition-opacity duration-fast group-focus-within/session-card:opacity-100 group-hover/session-card:opacity-100 group-has-data-popup-open/session-card:opacity-100 motion-reduce:transition-none";
+  "absolute top-2 right-2 z-20 flex items-center gap-0.5 rounded-md bg-surface-2 opacity-0 pointer-coarse:opacity-100 transition-opacity duration-fast group-focus-within/session-card:opacity-100 group-hover/session-card:opacity-100 group-has-data-popup-open/session-card:opacity-100 motion-reduce:transition-none";
 
 /**
  * One session on the board (`_uiux.md` S5), bound to the live runtime label
@@ -211,23 +218,36 @@ export function SessionBoardCard({ actions, ...props }: SessionBoardCardProps) {
   const cardSelection = useSessionBoardCardSelection(rowKey);
   const selection = readOnly ? null : cardSelection;
   const hasIntegratedLabels = boardCardHasIntegratedLabels(session, props.hideLabelMarks);
-  const useOuterCardFrame = hasIntegratedLabels && !props.embedded;
+  const alwaysOn = isAlwaysOnSession(session);
+  const useOuterCardFrame = hasIntegratedLabels && !props.embedded && !alwaysOn;
+  const inlineLabelsSlot =
+    alwaysOn && hasIntegratedLabels ? (
+      <SessionBoardCardLabelStrip
+        effectiveComputerId={effectiveComputerId}
+        hideLabelMarks={props.hideLabelMarks}
+        inline
+        readOnly={readOnly}
+        session={session}
+      />
+    ) : undefined;
   const button = (
     <SessionBoardCardButton
       {...props}
       embedded={props.embedded || useOuterCardFrame}
+      labelsSlot={inlineLabelsSlot}
       selection={selection}
       session={session}
     />
   );
-  const labelStrip = hasIntegratedLabels ? (
-    <SessionBoardCardLabelStrip
-      effectiveComputerId={effectiveComputerId}
-      hideLabelMarks={props.hideLabelMarks}
-      readOnly={readOnly}
-      session={session}
-    />
-  ) : null;
+  const labelStrip =
+    !alwaysOn && hasIntegratedLabels ? (
+      <SessionBoardCardLabelStrip
+        effectiveComputerId={effectiveComputerId}
+        hideLabelMarks={props.hideLabelMarks}
+        readOnly={readOnly}
+        session={session}
+      />
+    ) : null;
   const outerCardClass = boardCardOuterClassName({
     useOuterCardFrame,
     current: props.current,
@@ -294,12 +314,16 @@ export function SessionBoardCard({ actions, ...props }: SessionBoardCardProps) {
 
 function SessionBoardCardButton({
   selection,
+  labelsSlot,
   hideLabelMarks: _hideLabelMarks,
   trailingAction: _trailingAction,
   metaStatus,
   metaStatusLabel,
   ...props
-}: Omit<SessionBoardCardProps, "actions"> & { selection: CardSelection | null }) {
+}: Omit<SessionBoardCardProps, "actions"> & {
+  selection: CardSelection | null;
+  labelsSlot?: ReactNode;
+}) {
   // A click inside an open selection toggles, so it never warms the session's entry.
   const preloadHandlers = useSessionEntryPreload(props.session, !props.current && !selection?.mode);
   const runtime = useSessionRowRuntimeLabel(props.session);
@@ -322,6 +346,7 @@ function SessionBoardCardButton({
   return (
     <SessionBoardCardView
       {...props}
+      labelsSlot={labelsSlot}
       linkedMore={linkedMore}
       metaExtra={metaExtra}
       onOpen={() => props.onOpen(props.session)}

@@ -62,7 +62,7 @@ export function projectGroupsForView(
   const order = new Map(input.workspaces.map((workspace, index) => [workspace.id, index]));
   const rank = (group: SessionListGroupSpec) => {
     const id = projectGroupWorkspaceId(group);
-    if (id === USER_SCOPE_SELECTOR) return Number.MAX_SAFE_INTEGER;
+    if (id === USER_SCOPE_SELECTOR) return -1;
     return (id === null ? undefined : order.get(id)) ?? order.size;
   };
   return [...groups, ...added]

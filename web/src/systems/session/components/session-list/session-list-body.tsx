@@ -21,7 +21,7 @@ import type {
 import type { SessionRowSelection } from "../../hooks/use-session-selection";
 import type { SessionListViewModel } from "../../hooks/use-session-list-view";
 import type { SessionCreateOpenOptions } from "../../lib/session-create-target";
-import { sessionListHasPinnedRows } from "../../lib/session-list-pinned";
+import { sessionListHasPriorityRows } from "../../lib/session-list-needs-you";
 import type { SessionListComputerLayout } from "../../lib/session-list-preferences";
 import { SessionListBadgeContext } from "../../lib/session-list-row-badge";
 import { sessionListShelfNoun } from "../../lib/session-list-shelf";
@@ -54,7 +54,7 @@ type SessionListFolderLayoutModel = ReturnType<typeof useSessionListFolderLayout
  * list is empty in Marketing, not on the machine (US-009.EC-3).
  */
 function emptySessionListMessage(filtering: boolean, view: SessionListViewModel): string | null {
-  if (sessionListHasPinnedRows(view)) return null;
+  if (sessionListHasPriorityRows(view)) return null;
   if (filtering) return `${emptyForScope("matching sessions", view.scopeLabel)}.`;
   return `${emptyForScope(sessionListShelfNoun(view.shelf), view.scopeLabel)}.`;
 }

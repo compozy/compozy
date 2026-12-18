@@ -1,7 +1,10 @@
 import type { SessionThreadBranchChange } from "../../lib/session-thread-branch";
+import { use } from "react";
 import { MessagesSquare } from "@compozy/ui/icons";
 
 import { Empty } from "@compozy/ui";
+
+import { SessionListExcludedRowKeysContext } from "../../contexts/session-list-excluded-row-keys-context";
 
 import type { SessionLifecycleActionHandlers } from "../../hooks/use-session-lifecycle-actions";
 import type { SessionRowSelection } from "../../hooks/use-session-selection";
@@ -58,8 +61,14 @@ export function SessionListThreadList({
   testIdPrefix,
   emptyMessage,
 }: SessionListThreadListProps) {
+  const excludedRowKeys = use(SessionListExcludedRowKeysContext);
+  const visibleThreads = excludedRowKeys
+    ? threads.filter(thread => !excludedRowKeys.has(sessionRowKeyFor(thread.session)))
+    : threads;
   const dnd = useSessionListDnd(undefined, { manual: false, reorderable: false });
-  const roots = new Map(threads.map(thread => [sessionRowKeyFor(thread.session), thread.session]));
+  const roots = new Map(
+    visibleThreads.map(thread => [sessionRowKeyFor(thread.session), thread.session])
+  );
   const rowLayout = (session: SessionPayload) => {
     const rowComputerId = sessionComputerOf(session);
     const rowKey = sessionRowKeyFor(session, rowComputerId);
@@ -78,12 +87,12 @@ export function SessionListThreadList({
   };
   return (
     <SessionListThreadCatalog
-      threads={threads}
+      threads={visibleThreads}
       collapsedThreads={collapsedThreads}
       currentSessionId={currentSessionId}
       selectedIds={selection?.selectedIds}
     >
-      {threads.map(thread => {
+      {visibleThreads.map(thread => {
         const rowKey = sessionRowKeyFor(thread.session);
         return (
           <SessionListThread
