@@ -275,7 +275,11 @@ func (m *Manager) requestDispatchMessage(
 	if err != nil {
 		return preparedPromptInput{}, err
 	}
-	prepared.message = batchedPromptMessage(prepared.message, batched)
+	projected, err := projectBrowserAnnotations(prepared.message, req.browserAnnotationsJSON)
+	if err != nil {
+		return preparedPromptInput{}, err
+	}
+	prepared.message = batchedPromptMessage(projected, batched)
 	prepared.batched = batched
 	return prepared, nil
 }

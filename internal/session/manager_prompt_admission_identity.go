@@ -169,21 +169,22 @@ func promptAdmissionFingerprintVersion(
 	attachmentIdentities := attachmentFingerprintIdentities(req.attachments)
 	slices.Sort(attachmentIdentities)
 	canonical := struct {
-		Actor            string                            `json:"actor,omitempty"`
-		NotifyOnComplete *bool                             `json:"notify_on_complete,omitempty"`
-		Version          string                            `json:"version"`
-		Operation        string                            `json:"operation"`
-		MessageID        string                            `json:"message_id"`
-		AuthoredText     string                            `json:"authored_text"`
-		Mode             string                            `json:"mode"`
-		Provider         string                            `json:"provider"`
-		Model            string                            `json:"model"`
-		ReasoningEffort  string                            `json:"reasoning_effort"`
-		Speed            string                            `json:"speed"`
-		ACPOptions       []store.SessionACPOptionSelection `json:"acp_options,omitempty"`
-		ExpectedTurnID   string                            `json:"expected_turn_id,omitempty"`
-		SkillInvocations []commandpkg.Invocation           `json:"skill_invocations,omitempty"`
-		AttachmentIDs    []string                          `json:"attachment_ids,omitempty"`
+		Actor              string                            `json:"actor,omitempty"`
+		NotifyOnComplete   *bool                             `json:"notify_on_complete,omitempty"`
+		Version            string                            `json:"version"`
+		Operation          string                            `json:"operation"`
+		MessageID          string                            `json:"message_id"`
+		AuthoredText       string                            `json:"authored_text"`
+		Mode               string                            `json:"mode"`
+		Provider           string                            `json:"provider"`
+		Model              string                            `json:"model"`
+		ReasoningEffort    string                            `json:"reasoning_effort"`
+		Speed              string                            `json:"speed"`
+		ACPOptions         []store.SessionACPOptionSelection `json:"acp_options,omitempty"`
+		ExpectedTurnID     string                            `json:"expected_turn_id,omitempty"`
+		SkillInvocations   []commandpkg.Invocation           `json:"skill_invocations,omitempty"`
+		AttachmentIDs      []string                          `json:"attachment_ids,omitempty"`
+		BrowserAnnotations json.RawMessage                   `json:"browser_annotations,omitempty"`
 		// InReplyTo and Supersede are omitted when unset, so receipts admitted before they existed keep
 		// their fingerprint.
 		InReplyTo     string `json:"in_reply_to,omitempty"`
@@ -194,10 +195,11 @@ func promptAdmissionFingerprintVersion(
 		MessageID: strings.TrimSpace(req.messageID), AuthoredText: strings.TrimSpace(req.authoredMessage),
 		Mode: strings.TrimSpace(string(mode)), Provider: runtime.Provider, Model: runtime.Model,
 		ReasoningEffort: runtime.ReasoningEffort, Speed: runtime.Speed,
-		ACPOptions:       store.CloneSessionACPOptionSelections(runtime.ACPOptions),
-		ExpectedTurnID:   strings.TrimSpace(req.expectedTurnID),
-		SkillInvocations: append([]commandpkg.Invocation(nil), req.skillInvocations...),
-		AttachmentIDs:    attachmentIdentities,
+		ACPOptions:         store.CloneSessionACPOptionSelections(runtime.ACPOptions),
+		ExpectedTurnID:     strings.TrimSpace(req.expectedTurnID),
+		SkillInvocations:   append([]commandpkg.Invocation(nil), req.skillInvocations...),
+		AttachmentIDs:      attachmentIdentities,
+		BrowserAnnotations: json.RawMessage(req.browserAnnotationsJSON),
 	}
 	if version == sessionPromptFingerprintVersion {
 		switch {

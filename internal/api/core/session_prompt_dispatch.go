@@ -42,6 +42,7 @@ func (h *BaseHandlers) DispatchSessionPrompt(c *gin.Context) (*PromptDispatch, b
 		return nil, false
 	}
 
+	request.Attachments = promptAnnotationRefs(request.BrowserAnnotations, request.Attachments)
 	input, err := contract.ExtractPromptInputWithAttachmentLimit(
 		request,
 		h.Config.Session.Attachments.MaxFilesPerPrompt,
@@ -70,15 +71,16 @@ func (h *BaseHandlers) DispatchSessionPrompt(c *gin.Context) (*PromptDispatch, b
 		context.WithoutCancel(c.Request.Context()),
 		sessionID,
 		session.SendPromptOpts{
-			Message:         input.Message,
-			MessageID:       input.MessageID,
-			IdempotencyKey:  input.IdempotencyKey,
-			Mode:            session.BusyInputMode(request.Mode),
-			ExpectedTurnID:  request.ExpectedTurnID,
-			Runtime:         PromptRuntimeSelectionFromPayload(request.Runtime),
-			Attachments:     contract.AttachmentMetaFromRefs(input.Attachments),
-			DeliveryContext: deliveryContext,
-			Caller:          caller,
+			BrowserAnnotations: request.BrowserAnnotations,
+			Message:            input.Message,
+			MessageID:          input.MessageID,
+			IdempotencyKey:     input.IdempotencyKey,
+			Mode:               session.BusyInputMode(request.Mode),
+			ExpectedTurnID:     request.ExpectedTurnID,
+			Runtime:            PromptRuntimeSelectionFromPayload(request.Runtime),
+			Attachments:        contract.AttachmentMetaFromRefs(input.Attachments),
+			DeliveryContext:    deliveryContext,
+			Caller:             caller,
 			// Slash commands stay operator ingress; agent-session callers send their text verbatim.
 			AllowCommands: strings.EqualFold(strings.TrimSpace(caller.Kind), "human"),
 			Origin:        origin,
@@ -192,6 +194,7 @@ func (h *BaseHandlers) DispatchSessionSteer(c *gin.Context) (session.SendPromptR
 		h.respondError(c, http.StatusBadRequest, invalidPromptRequestError{cause: err})
 		return session.SendPromptResult{}, false
 	}
+	request.Attachments = promptAnnotationRefs(request.BrowserAnnotations, request.Attachments)
 	if err := request.Validate(); err != nil {
 		h.respondError(c, http.StatusBadRequest, err)
 		return session.SendPromptResult{}, false
@@ -216,7 +219,8 @@ func (h *BaseHandlers) DispatchSessionSteer(c *gin.Context) (session.SendPromptR
 		context.WithoutCancel(c.Request.Context()),
 		sessionID,
 		session.SteerPromptOpts{
-			Message: request.Text, MessageID: request.MessageID, IdempotencyKey: request.IdempotencyKey,
+			BrowserAnnotations: request.BrowserAnnotations,
+			Message:            request.Text, MessageID: request.MessageID, IdempotencyKey: request.IdempotencyKey,
 			Attachments:    contract.AttachmentMetaFromRefs(request.Attachments),
 			ExpectedTurnID: request.ExpectedTurnID, AllowCommands: true, Caller: caller,
 		},
@@ -226,4 +230,13 @@ func (h *BaseHandlers) DispatchSessionSteer(c *gin.Context) (session.SendPromptR
 		return session.SendPromptResult{}, false
 	}
 	return result, true
+}
+
+// Count implicit crops against the same limit as explicit attachments.
+func promptAnnotationRefs(items []contract.PromptBrowserAnnotation, refs []contract.PromptAttachmentRef) []contract.PromptAttachmentRef {
+	if len(items) == 0 {
+		return refs
+	}
+	linked := session.LinkBrowserAttachments(items, contract.AttachmentMetaFromRefs(refs))
+	return contract.PromptAttachmentRefsFromMeta(linked)
 }

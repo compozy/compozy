@@ -103,7 +103,7 @@ func (m *Manager) submitTargetedPrompt(
 		return result, true, err
 	}
 	if preparation.mode == BusyInputModeInterrupt && preparation.request.message == "" &&
-		len(preparation.request.attachments) == 0 {
+		len(preparation.request.attachments) == 0 && preparation.request.browserAnnotationsJSON == "" {
 		result, err := m.sendEmptyInterrupt(ctx, preparation.request)
 		return result, true, err
 	}

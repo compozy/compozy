@@ -76,6 +76,7 @@ const (
 
 // SendPromptOpts carries one user-facing prompt plus optional busy-input mode.
 type SendPromptOpts struct {
+	BrowserAnnotations []PromptBrowserAnnotation
 	// ExtensionReplayBinding identifies the host-authorized instance and request for a reserved prompt.
 	ExtensionReplayBinding string `json:"-"`
 	InstanceTarget         *store.InstancePromptTarget
@@ -139,12 +140,13 @@ type SendPromptResult struct {
 
 // SteerPromptOpts carries one explicitly identified steering command.
 type SteerPromptOpts struct {
-	Attachments    []AttachmentMeta
-	Message        string
-	MessageID      string
-	IdempotencyKey string
-	ExpectedTurnID string
-	Runtime        *RuntimeSelection
-	AllowCommands  bool
-	Caller         PromptCaller
+	BrowserAnnotations []PromptBrowserAnnotation
+	Attachments        []AttachmentMeta
+	Message            string
+	MessageID          string
+	IdempotencyKey     string
+	ExpectedTurnID     string
+	Runtime            *RuntimeSelection
+	AllowCommands      bool
+	Caller             PromptCaller
 }
