@@ -93,8 +93,84 @@ the CLI result. A trailing `[Proto]` allowance notice may follow.
      reopens the comment; reopening the review is a person's call.
    - Fix your own wording with `proto comments edit <id> --note "..." [--message <n>]`.
 
-The work is done when every thread you took is either resolved with a verified note or open with
-a reply that says what is needed. Approval stays with the reviewer.
+8. **Deliver one review round.** Keep the full thread from step 2 and its message IDs.
+   Use `proto comments resolve <id> --note "..." --json` for verified fixes. Require
+   `.comment.status == "resolved"`, an unchanged earlier thread, and a new final agent message
+   with your exact note. A repeated resolve is a no-op. For a separate reply, keep its returned
+   ID and verify it is still the last message after resolution. Use the latest reviewer request
+   before that reply, including any clarification. Leave agent waits and unresolved questions out.
+   Never infer fixes from dates, the inbox, or earlier deliveries.
+
+   Collect the verified items in order. Keep a fresh UUID and exact JSON for recovery.
+   For example, build `delivery` with this structure, substituting the IDs you observed.
+
+   ```json
+   {
+     "id": "4e501058-f61a-48d9-a22b-75c47312a531",
+     "items": [
+       {
+         "commentId": "people-1",
+         "requestId": "38e03dac-fa27-45e4-89bd-a8bf52535826",
+         "replyId": "f8f12788-9cd0-4803-bcf0-8b7730a8d140"
+       }
+     ]
+   }
+   ```
+
+   Include 1–1,000 unique threads per round. Split deliberately above 1 MiB and report each link.
+   With no verified corrections, return pending questions or an empty result without creating a round.
+   Run `proto comments round create --delivery "$delivery" --json` or pipe JSON to
+   `proto comments round create --delivery - --json`. Local MCP accepts the structured
+   `delivery` object in `proto_comments_round_create`. Send the returned **url first**, followed
+   by the verified changes, remaining questions and any limitations. If the app is offline,
+   give the app's `proto dev` restart instruction. An older server needs the matching CLI.
+
+   For Cloud, add `--remote --share <slug>` to each store command. Local MCP takes
+   `remote:true` and `share`. Hosted MCP takes only `share` and the operation fields.
+   On hosted MCP, save `messageId` from `proto_comments_reply` before `proto_comments_resolve`
+   and check the resulting thread. Obtain separate publishing authority or wait for the publisher.
+   Add the exact numeric `version` and lowercase SHA-256 `snapshot` from that publication to
+   the delivery. Verify an existing publication through `proto_share_show`. Failed or unauthorized
+   publication means no hosted handoff. Never substitute the newest hash on `snapshot_stale`.
+
+   If the result is uncertain, use `proto comments round show <uuid> --json` or
+   `proto comments round list --json` with the same scope. MCP equivalents are
+   `proto_comments_round_show` and `proto_comments_round_list`. Replay create with the same
+   ID and input. Never re-resolve. Inspect `round_conflict` and reread on `round_item_changed`.
+   If the host lacks rounds, report the limitation and share the ordinary gallery URL for context.
+
+## Repeated corrections
+
+When you apply a repeated local review correction, check `proto rules list` for an existing rule.
+If no rule covers the correction, you can propose a [project rule](../proto/references/cli.md#project-rules).
+Use `proto rules propose --file <path> --from <comment-id>` to link the proposal to the original comment.
+This command uses one agent operation. Leave the rule at `proposed`.
+Never approve, reject or retire a rule. A person makes these decisions on the gallery **Rules** page.
+
+## Audit findings during a review
+
+If the user requests an audit after a local change, run `proto audit run <slug> --json`.
+Inspect the affected state and element before you resolve the comment.
+For an agent review, follow the packet and report steps in the `proto` skill.
+An agent suggestion does not resolve a comment. Leave exception, baseline and suggestion decisions to a person.
+
+## Optional evidence and related screens
+
+- Only offer comparison when the original reviewer message owns the attachment named in
+  `context.extra.roundBefore`. A clarification can supply the request ID while that first
+  message owns Before. For a local After use step 6 with `--height <h> --scroll-x <x> --scroll-y <y>`
+  at the original viewport and offsets. Inspect the frame at 1×. For Cloud use only the exact
+  published artifact or authorized delivered preview. Never use a local approximation, gallery
+  cover, or unrelated image. Respect consent and omit unsupported, stale or mismatched pairs.
+- Attach After to the verified reply with `proto comments attach <id> <png> --message <n> --json`.
+  Confirm ownership and attachment IDs. Add `evidence` to that item with `beforeId`, `afterId`,
+  `state`, `theme`, `role` (nullable), `width`, `height`, `scrollX` and `scrollY`.
+  Without upload support, use a verified existing pair or omit evidence.
+- When the changed owner is also used by another delivered prototype, verify its actual usage
+  and sibling states. Optionally add `affected:[{slug:"teams",reason:"Uses the updated empty state."}]`
+  at delivery level. Use up to 1,000 unique indirect screens and a 1–280 character reason each.
+  Omit speculative matches and direct screens. Never infer impact from unrelated working tree edits
+  or claim exhaustive coverage. Personal checks and approval remain with people.
 
 ## Local process lifecycle
 
