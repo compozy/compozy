@@ -27,7 +27,9 @@
   Preserve a cold home backup before the 255 to 256 upgrade. Older daemons refuse the upgraded home.
   The SQLite experiment authorizes only the isolated upgrade copy. Normal opens retain their migration checks.
   A stable offset from the session ID spreads the first passive checkpoint across writes 65 through 128.
-  Each later interval stays at 128 writes until idle maintenance. Admission limits and durability stay the same.
+  Each later interval stays at 128 writes until idle maintenance.
+  An idle session checks for truncation after one second. Smaller WALs spread passive backfill across the next second.
+  A new write cancels that delay and keeps the count toward the periodic checkpoint. Admission limits and durability stay the same.
 - **HTTP and clients.** The local session component image route accepts public HTTPS raster images with size and redirect limits.
   App tokens cannot request images, including requests that omit the Origin header.
   It does not forward credentials. MCP reads add an optional failure class. OpenAPI and both SDKs include these changes.

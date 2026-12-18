@@ -603,33 +603,39 @@ func TestSessionDBPassiveCheckpoint(t *testing.T) {
 		}
 	}
 
+	sessions := []string{"sess-schedule-a", "sess-schedule-b", "sess-schedule-c", "sess-schedule-d"}
+	observeCheckpoint := func(t *testing.T, id string) (*SessionDB, func() bool) {
+		t.Helper()
+		db := openTestSessionDB(t, id)
+		// Reserve the maintenance connection so a checkpoint request increments WaitCount.
+		conn, err := db.checkpointDB.Conn(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := conn.Close(); err != nil {
+				t.Error(err)
+			}
+		})
+		waits := db.checkpointDB.Stats().WaitCount
+		return db, func() bool { return db.checkpointDB.Stats().WaitCount > waits }
+	}
+
 	// A group of sessions can resume together. Their maintenance workers must
 	// reach SQLite at different write counts within the same 128-write bound.
 	t.Run("Should spread the first passive checkpoint across equally busy sessions", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
-			sessions := []string{"sess-schedule-a", "sess-schedule-b", "sess-schedule-c", "sess-schedule-d"}
 			early := 0
 			for _, id := range sessions {
-				db := openTestSessionDB(t, id)
-				// Reserve the maintenance connection so a checkpoint request increments WaitCount.
-				conn, err := db.checkpointDB.Conn(t.Context())
-				if err != nil {
-					t.Fatal(err)
-				}
-				t.Cleanup(func() {
-					if err := conn.Close(); err != nil {
-						t.Error(err)
-					}
-				})
-				waits := db.checkpointDB.Stats().WaitCount
+				db, requested := observeCheckpoint(t, id)
 				requestedAfter := func(n int) bool {
 					t.Helper()
 					if _, err := db.RecordPersistedBatch(t.Context(), checkpointEvents[:n]); err != nil {
 						t.Fatal(err)
 					}
 					synctest.Wait()
-					return db.checkpointDB.Stats().WaitCount > waits
+					return requested()
 				}
 				if requestedAfter(sessionPassiveCheckpointEvery / 2) {
 					t.Fatalf("%s requested a checkpoint in the first half of the interval", id)
@@ -643,6 +649,72 @@ func TestSessionDBPassiveCheckpoint(t *testing.T) {
 			}
 			if early == 0 || early == len(sessions) {
 				t.Fatalf("%d of %d sessions requested an early checkpoint, want both groups", early, len(sessions))
+			}
+		})
+	})
+
+	// Sessions can pause together. Spread their idle backfill, but keep the
+	// one-second deadline for oversized WALs and the write budget on resume.
+	t.Run("Should stagger idle backfill without delaying truncation or active writes", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			record := func(db *SessionDB, n int) {
+				t.Helper()
+				if _, err := db.RecordPersistedBatch(t.Context(), checkpointEvents[:n]); err != nil {
+					t.Fatal(err)
+				}
+				synctest.Wait()
+			}
+			advance := func(delay time.Duration) {
+				time.Sleep(delay)
+				synctest.Wait()
+			}
+			early := 0
+			var lateID string
+			for _, id := range sessions {
+				db, requested := observeCheckpoint(t, id)
+				record(db, 1)
+				advance(sessionWALMaintenanceDelay / 2)
+				if requested() {
+					t.Fatalf("%s requested maintenance before it went idle", id)
+				}
+				advance(sessionWALMaintenanceDelay)
+				if requested() {
+					early++
+				} else {
+					lateID = id
+				}
+				advance(sessionWALMaintenanceDelay / 2)
+				if !requested() {
+					t.Fatalf("%s missed idle backfill", id)
+				}
+			}
+			if early == 0 || early == len(sessions) {
+				t.Fatalf("%d of %d sessions requested early idle backfill, want both groups", early, len(sessions))
+			}
+
+			large, truncationRequested := observeCheckpoint(t, lateID)
+			large.walTruncateBytes.Store(1)
+			record(large, 1)
+			advance(sessionWALMaintenanceDelay)
+			if !truncationRequested() {
+				t.Fatal("oversized WAL did not request truncation at the idle deadline")
+			}
+
+			db, requested := observeCheckpoint(t, lateID)
+			record(db, sessionPassiveCheckpointEvery/2-1)
+			advance(sessionWALMaintenanceDelay + sessionWALMaintenanceDelay/2)
+			if requested() {
+				t.Fatal("expected idle backfill to still be pending")
+			}
+			record(db, 1)
+			advance(sessionWALMaintenanceDelay / 2)
+			if requested() {
+				t.Fatal("idle backfill ran after writes resumed")
+			}
+			record(db, sessionPassiveCheckpointEvery/2)
+			if !requested() {
+				t.Fatal("canceling idle backfill lost the write count")
 			}
 		})
 	})

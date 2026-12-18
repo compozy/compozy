@@ -107,4 +107,8 @@ Use the same write rate. Verify that their first passive checkpoint requests occ
 The first threshold must stay between 65 and 128 writes. Subsequent thresholds stay 128 writes apart until idle maintenance.
 Keep the 200 ms admission limit. Confirm that the active writer still persists events while a checkpoint waits for storage.
 Run `TestSessionDBPassiveCheckpoint` and the thirty-session restart exercise. Compare the transcript prefixes after restart.
+Pause a group of sessions at the same time. A WAL of 16 MiB or more must still request truncation after one idle second.
+Smaller WALs must request passive backfill at different times, within two idle seconds.
+Resume a session between those deadlines. Confirm that the pending request stops and the next periodic checkpoint retains the prior write count.
+See the [shared pause comparison](../reports/2026-12-17-bugfix-verification.md#session-checkpoints-after-a-shared-pause).
 The [checkpoint measurements](../reports/2026-12-17-bugfix-verification.md#session-checkpoint-timing-under-synchronized-writes) include the original failure and both local comparisons.

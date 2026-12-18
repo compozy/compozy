@@ -30,25 +30,33 @@ const (
 
 var errSessionCheckpointDeferred = errors.New("store: session checkpoint admission deferred")
 
-// Start the first checkpoint in the second half of the interval. Sessions that
-// resume together then spread their syncs across different writes. Subsequent
-// checkpoints keep the full interval until the next idle checkpoint.
-func firstSessionCheckpoint(sessionID string) int {
-	offset := crc32.ChecksumIEEE([]byte(sessionID)) % (sessionPassiveCheckpointEvery / 2)
-	return sessionPassiveCheckpointEvery - int(offset)
+// Spread checkpoints when several sessions start or go idle together. Keep the
+// full write interval after the first checkpoint and the original idle deadline
+// for oversized WALs.
+func sessionCheckpointSchedule(sessionID string) (int, time.Duration) {
+	const phases = sessionPassiveCheckpointEvery / 2
+	phase := crc32.ChecksumIEEE([]byte(sessionID)) % phases
+	return sessionPassiveCheckpointEvery - int(phase), time.Duration(phase) * sessionWALMaintenanceDelay / phases
 }
 
 func (s *SessionDB) writerLoop() {
-	firstCheckpoint := firstSessionCheckpoint(s.owner.SessionID)
+	firstCheckpoint, idleOffset := sessionCheckpointSchedule(s.owner.SessionID)
 	writesUntilCheckpoint := firstCheckpoint
 	var pending *sessionWriteRequest
-	// Truncation can wait on readers while it holds the SQLite writer lock, so it runs only
-	// after the writer has been idle; every write pushes the maintenance timer back.
 	maintenance := time.NewTimer(time.Hour)
 	maintenance.Stop()
 	defer maintenance.Stop()
 	var retryDelay time.Duration
-	idleDelay := func() time.Duration { return max(retryDelay, s.walMaintenanceDelay()) }
+	var backfillPending bool
+	write := func(request sessionWriteRequest) {
+		var weight int
+		pending, weight = s.writePendingChunks(request)
+		if weight > 0 {
+			writesUntilCheckpoint -= weight
+			backfillPending = false
+			maintenance.Reset(max(retryDelay, s.walMaintenanceDelay()))
+		}
+	}
 	for {
 		if writesUntilCheckpoint <= 0 {
 			writesUntilCheckpoint = sessionPassiveCheckpointEvery
@@ -58,24 +66,21 @@ func (s *SessionDB) writerLoop() {
 			}
 		}
 		if pending != nil {
-			request := *pending
-			var weight int
-			pending, weight = s.writePendingChunks(request)
-			writesUntilCheckpoint -= weight
-			if weight > 0 {
-				maintenance.Reset(idleDelay())
-			}
+			write(*pending)
 			continue
 		}
 		select {
 		case req := <-s.writeCh:
-			var weight int
-			pending, weight = s.writePendingChunks(req)
-			writesUntilCheckpoint -= weight
-			if weight > 0 {
-				maintenance.Reset(idleDelay())
-			}
+			write(req)
 		case <-maintenance.C:
+			// Only stagger optional backfill. A new write cancels the idle
+			// request without resetting the count toward the next checkpoint.
+			if !backfillPending && retryDelay == 0 && idleOffset > 0 && s.walTruncationSize() == 0 {
+				backfillPending = true
+				maintenance.Reset(idleOffset)
+				continue
+			}
+			backfillPending = false
 			writesUntilCheckpoint = firstCheckpoint
 			if !s.checkpointWAL() {
 				retryDelay = 0
@@ -210,8 +215,8 @@ func (s *SessionDB) passiveCheckpoint(ctx context.Context) error {
 // writer calls it only when idle. It reports whether the WAL is still oversized because readers
 // outlasted the bounded wait.
 func (s *SessionDB) checkpointWAL() bool {
-	info, err := os.Stat(s.path + "-wal")
-	if err != nil || info.Size() < s.walTruncateLimit() {
+	size := s.walTruncationSize()
+	if size == 0 {
 		select {
 		case s.checkpointWake <- struct{}{}:
 		default:
@@ -220,7 +225,7 @@ func (s *SessionDB) checkpointWAL() bool {
 	}
 	ctx, cancel := context.WithTimeout(s.writerCtx, sessionWALCheckpointWait)
 	defer cancel()
-	err = s.checkpointWithLease(ctx, store.CheckpointTruncateConnection)
+	err := s.checkpointWithLease(ctx, store.CheckpointTruncateConnection)
 	switch {
 	case err == nil:
 		return false
@@ -230,7 +235,7 @@ func (s *SessionDB) checkpointWAL() bool {
 		default:
 		}
 		slog.Default().DebugContext(s.writerCtx, "store: session wal truncation deferred by readers",
-			"wal_bytes", info.Size())
+			"wal_bytes", size)
 		return true
 	default:
 		slog.Default().WarnContext(s.writerCtx, "store: truncate session wal failed", "error", err)
@@ -243,6 +248,14 @@ func (s *SessionDB) walMaintenanceDelay() time.Duration {
 		return time.Duration(delay)
 	}
 	return sessionWALMaintenanceDelay
+}
+
+func (s *SessionDB) walTruncationSize() int64 {
+	info, err := os.Stat(s.path + "-wal")
+	if err != nil || info.Size() < s.walTruncateLimit() {
+		return 0
+	}
+	return info.Size()
 }
 
 func (s *SessionDB) walTruncateLimit() int64 {

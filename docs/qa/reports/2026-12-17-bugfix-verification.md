@@ -37,7 +37,7 @@ The [impact audit](../../_memory/change-impact.md) lists the affected contracts.
 | [#2012] Always-on roots | The existing filter excludes the instance main session by ID. A new browser test checks another root in List and Kanban. |
 | [#1813] CI retry ledger | Observers now receive the released turn state. Move and provider tests wait for the correct response and model. The timed hosted route runs in a separate process on its assigned shard. |
 | [#1790] Performance census | [PR #2304] deferred secondary views. This branch also avoids mounting an empty desktop before the first layout. The original restore and median limits apply. |
-| [#1433] SQLite controls | The experiment upgrades only an isolated copy. Session writers stagger their first passive checkpoints. The historical core COMMIT still lacks a trace. |
+| [#1433] SQLite controls | The experiment upgrades only an isolated copy. Session writers stagger periodic and idle checkpoints. The historical core COMMIT still lacks a trace. |
 
 ## Checks on the changed paths
 
@@ -700,7 +700,8 @@ The checkpoint worker, admission deadline, idle truncation and close sequence st
 
 Two local experiments used Linux arm64, `GOMAXPROCS=2`, 30 sessions, 1,000 turns per session and the same upgraded fixture.
 Each arm used a five-second warmup and 30 seconds of measured load.
-The first experiment recorded checkpoint entry and exit. Each row below shows the peak concurrent calls for one pair.
+The first experiment recorded checkpoint entry and exit. Each row samples peak overlap when a checkpoint started within the measured interval.
+This window missed the peak during the pause. The [full comparison](#session-checkpoints-after-a-shared-pause) includes the pause.
 
 | Pair | Original | Staggered |
 | --- | ---: | ---: |
@@ -731,6 +732,74 @@ The regression case reserved the maintenance connection and observed actual chec
 It failed in three of three runs with the old writer. It passed 20 / 0 / 0 repetitions with the new writer under the race detector.
 The session database and load harness suites passed 234 / 0 / 0 with race detection and integration tags.
 Three Linux runs of the checkpoint suite passed 45 / 0 / 0.
+
+### Session checkpoints after a shared pause
+
+The [first trace](https://github.com/compozy/compozy/actions/runs/50252900526) used the old schedule.
+The [second trace](https://github.com/compozy/compozy/actions/runs/50257394923) used the staggered write threshold on `22f41d4bf`.
+The workload writes every 50 ms for five seconds, then waits for the other workers.
+The timers for idle maintenance expired together, about 50 ms before the measured load began.
+
+The table counts overlapping session `fsync` calls of at least 25 ms under `CheckpointPassiveConnection`.
+The first window is the longest transcript write. It started within 20 ms of the measured load in every trial.
+The second window counts checkpoint syncs that began from second 1 to second 30 of the measured load.
+These traces are diagnostic. The runners differed. The timings cannot establish a change in performance on the same hardware.
+
+| Trial | Original on resume | Staggered writes on resume | Original sustained | Staggered writes sustained |
+| --- | ---: | ---: | ---: | ---: |
+| 0 | 30 | 29 | 19 | 3 |
+| 1 | 30 | 29 | 14 | 4 |
+| 2 | 30 | 30 | 11 | 4 |
+| 3 | 30 | 29 | 20 | 3 |
+
+The longest `UpdateSessionState` system call on the candidate took 481.0 ms in the first recording and 266.3 ms in the second.
+Both were `pwrite` calls in the WAL commit path. They overlapped 30 session syncs.
+Neither recording reproduced the historical core warning.
+
+An independent calculation included the local warmup and the interval before measurement.
+The staggered write threshold reduced overlap under continuous load, but 28 to 30 sessions still reached idle maintenance together.
+The writer now checks for an oversized WAL after one idle second, as before.
+For a smaller WAL, the session ID distributes passive requests across the next second.
+A new write cancels the pending idle request. The writer retains its count toward the next periodic checkpoint.
+The original truncation deadline, retry schedule and shutdown sequence still apply.
+
+In four more local pairs, both builds used the staggered write threshold.
+Only the candidate also staggered small idle checkpoints.
+The following peaks include the warmup and the pause. Each trial kept the original session and turn counts.
+
+| Pair | Staggered writes | Staggered writes and idle backfill |
+| --- | ---: | ---: |
+| 1 | 30 | 2 |
+| 2 | 30 | 3 |
+| 3 | 30 | 2 |
+| 4 | 30 | 1 |
+
+All eight trials closed 30 sessions and removed exactly 43,169 summaries each. No operation failed.
+The regression test used real SQLite connections and a controlled clock.
+It observed one simultaneous group on the original writer in three of three runs.
+It passed three of three runs with both offsets under the race detector.
+It checks truncation admission, bounded idle delay, cancellation on resume and the retained write count.
+The session database and load harness passed 235 / 0 / 0 with integration tags and race detection.
+Each timing case passed 20 / 0 / 0 additional repetitions under the race detector.
+Three Linux runs of the checkpoint suite passed 48 / 0 / 0.
+
+The uninstrumented comparison used fresh copies and alternated the order of the two builds.
+Both builds used the staggered write threshold. Only idle backfill differed.
+The p95 and p99 decreased in every pair. The maximum increased in three of four pairs.
+The lowest median throughput ratio was 1.0004. No trial reported failures, warnings or a throughput regression.
+
+| Transcript writes | Staggered writes | Staggered writes and idle backfill |
+| --- | ---: | ---: |
+| Pair 1 maximum, ms | 43.579 | 24.527 |
+| Pair 2 maximum, ms | 30.292 | 31.920 |
+| Pair 3 maximum, ms | 26.978 | 35.081 |
+| Pair 4 maximum, ms | 85.183 | 101.873 |
+| Median maximum, ms | 36.936 | 33.501 |
+| Median p50, ms | 7.799 | 7.153 |
+| Median p95, ms | 12.329 | 11.593 |
+| Median p99, ms | 16.134 | 15.111 |
+
+The diagnosis applies to synchronized session maintenance. A simultaneous recording of the historical core delay remains unavailable.
 
 [#2339]: https://github.com/compozy/compozy/issues/2339
 [#2333]: https://github.com/compozy/compozy/issues/2333
