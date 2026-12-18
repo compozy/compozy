@@ -125,6 +125,39 @@ An accepted clarification keeps its prompt slot while the provider sends buffere
 The regression tests force the first oversized event and a full queue. Both paths report a delivery failure.
 A second answer cannot replace an answer that is in transit.
 
+### Follow-up checks
+
+The following runs overlap. Go totals include each test and its subtests.
+
+| Check | Passed / failed / skipped |
+| --- | ---: |
+| Account storage, including a simulated Secret Service outage | 55 / 0 / 0 |
+| npm bridge detection, package flags and local binaries | 15 / 0 / 0 |
+| Claude installation with `-p`, interrupted caller and incomplete SDK | 2 / 0 / 0 |
+| MCP restart diagnostics, transport retries and Loop worktrees | 117 / 0 / 0 |
+| Local image route, app tokens and browser admission | 81 / 0 / 0 |
+| Public image and three avatar types in Chromium and Electron | 1 / 0 / 0 |
+| ACP package with integration tags and the race detector | 1,195 / 0 / 2 |
+| Separate Codex cold installation with the registry enabled | 2 / 0 / 0 |
+| ACP and session admission, commands, fatal errors and compaction | 274 / 0 / 0 |
+| Clarification replay, 25 repetitions with the race detector | 350 / 0 / 0 |
+| Session ownership and rollback, five repetitions | 35 / 0 / 0 |
+| Daemon clarification and compaction journeys, including a wait over 60 seconds | 18 / 0 / 0 |
+| Browser clarification journeys with retries disabled | 4 / 0 / 0 |
+| Observer package with integration tags and the race detector | 166 / 0 / 0 |
+| SQLite workload tests in Go and Python | 23 / 0 / 0 |
+
+The ACP package skipped the opt-in registry test and a subprocess helper. The separate registry run used a clean npm cache.
+The account test simulated backend loss on macOS. It did not use a Linux login session.
+The image route refused app tokens without Origin, with the daemon origin and with an allowed app origin.
+The operator loaded a 512-pixel PNG from a public host without CORS headers.
+
+A delayed answer can claim the slot only if its predecessor still owns it or was the last turn to release it.
+The tests replace the sink during replay. The new prompt receives none of the earlier tools, text or errors.
+A failed original turn keeps the advertised commands. A failed attachment publishes the released catalog state.
+Two new cases initially blocked during cleanup. The test now limits its admission hook to the resume attempt.
+The four browser journeys passed. Teardown logged hosted MCP release warnings after the binding had expired.
+
 ### Adapter installation
 
 Two additional macOS checks used the ACP integration launcher with Node 26.14.0 and npm 11.21.3.
@@ -262,6 +295,12 @@ The original move slot now also covers these two fixtures until their daemons st
 Neither local run reached a CI timeout. These samples show local contention. They cannot establish the full delay on either CI runner.
 The change keeps the original assertions, server budgets, request timeouts and retry limits.
 
+The [next full run](https://github.com/compozy/compozy/actions/runs/50195504097/job/154803530975) recovered one observer test on retry.
+A zombie kept its process group visible. A Linux scan cannot confirm exit if another PID vanishes before it can identify that process.
+With four concurrent process creators, the original check failed 11 of 16 times in an isolated Linux container.
+The test now owns and reaps both group members. The first reconciliation after exit must still settle the session.
+The same check passed 50 of 50 times under Linux load and 10 of 10 times on macOS. No retry or timeout changed.
+
 The [December 16 census](https://github.com/compozy/compozy/actions/runs/49734963476/job/153209898109)
 and the [December 17 census](https://github.com/compozy/compozy/actions/runs/49992148236/job/154098302987)
 each recorded five samples without retries. Both medians were 0 ms against the 50 ms limits.
@@ -313,6 +352,12 @@ The fixed baseline had 267 operation failures across those pairs. It had 87 summ
 Five transcript reads and three catalog refreshes also failed on that baseline. All four transcript write controls completed.
 The candidate had zero operation failures, zero warnings and no throughput regressions. Its largest transcript write took 240.272 ms.
 The upgrade retained all 830,020 rows and the same digest. The syscall traces did not support a byte comparison.
+
+The [second GitHub run](https://github.com/compozy/compozy/actions/runs/50195518488) on `29f1606dc` preserved the same rows and digest.
+The control had 923 operation failures and 1,190 warnings. All four transcript write controls completed.
+The candidate had no operation failures, warnings or throughput regressions.
+Its longest transcript write took 1,087.832 ms. The corresponding control took 1,752.879 ms.
+A transcript write covers more work than a core database commit. It cannot identify the cause of the earlier commit delay.
 
 Both binaries also ran a cancellation check with two sessions. Each process received SIGTERM during a five-minute trial.
 Each stopped with an error, retained its trace and emitted no partial report. Both copies passed integrity checks and reopened.
