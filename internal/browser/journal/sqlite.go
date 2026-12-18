@@ -62,8 +62,22 @@ func (s SQLite) Scan(ctx context.Context, scope Scope, f Filter, before Position
 	for rows.Next() {
 		var e Entry
 		var detail string
-		if err = rows.Scan(&e.ID, &e.TabID, &e.ProfileID, &e.ActorKind, &e.ActorID, &e.SessionID, &e.LoopRunID, &e.Kind, &e.URL,
-			&e.Summary, &detail, &e.ArtifactID, &e.DurationMS, &e.CreatedAt); err != nil {
+		if err = rows.Scan(
+			&e.ID,
+			&e.TabID,
+			&e.ProfileID,
+			&e.ActorKind,
+			&e.ActorID,
+			&e.SessionID,
+			&e.LoopRunID,
+			&e.Kind,
+			&e.URL,
+			&e.Summary,
+			&detail,
+			&e.ArtifactID,
+			&e.DurationMS,
+			&e.CreatedAt,
+		); err != nil {
 			return nil, err
 		}
 		if detail != "" {

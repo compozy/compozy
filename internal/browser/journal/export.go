@@ -15,7 +15,9 @@ import (
 	"github.com/compozy/compozy/internal/browser"
 )
 
-var artifactLink = regexp.MustCompile(`(?:https?://[^/\s"]+)?/api/workspaces/[^/\s"]+/browser-artifacts/(bart_[0-9A-Za-z]+)`)
+var artifactLink = regexp.MustCompile(
+	`(?:https?://[^/\s"]+)?/api/workspaces/[^/\s"]+/browser-artifacts/(bart_[0-9A-Za-z]+)`,
+)
 
 type exportedEntry struct {
 	Entry
@@ -43,7 +45,12 @@ func (s JournalStore) asset(ctx context.Context, z *zip.Writer, id, path string)
 
 // Export follows every continuation and streams each distinct PNG once.
 // The caller publishes the output only after the archive closes successfully.
-func (s JournalStore) Export(ctx context.Context, profile string, req browser.JournalExportRequest, dst io.Writer) (err error) {
+func (s JournalStore) Export(
+	ctx context.Context,
+	profile string,
+	req browser.JournalExportRequest,
+	dst io.Writer,
+) (err error) {
 	if err = persistent(profile); err != nil {
 		return err
 	}
@@ -100,7 +107,14 @@ func (s JournalStore) Export(ctx context.Context, profile string, req browser.Jo
 				}
 			}
 			if markdown {
-				fmt.Fprintf(&doc, "\n## %s · %s\n\n%s\n\n%s\n", escape(e.Kind), escape(e.ID), escape(entry.Summary), escape(entry.URL))
+				fmt.Fprintf(
+					&doc,
+					"\n## %s · %s\n\n%s\n\n%s\n",
+					escape(e.Kind),
+					escape(e.ID),
+					escape(entry.Summary),
+					escape(entry.URL),
+				)
 				if entry.Image != "" {
 					fmt.Fprintf(&doc, "\n![Browser capture](%s)\n", entry.Image)
 				}

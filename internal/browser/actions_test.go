@@ -14,12 +14,33 @@ func TestValidateActRequest(t *testing.T) {
 		zero, one := 0.0, 1.0
 		empty := ""
 		cases := []ActRequest{
-			{Action: "click", Ref: "1:1"}, {Action: "double_click", X: &zero, Y: &one}, {Action: "hover", Selector: "button"},
-			{Action: "fill", Selector: "#email", Text: &empty}, {Action: "fill", Ref: "1:2", SecretRef: "vault:browser/login"},
-			{Action: "type", Ref: "1:3", Text: &empty}, {Action: "select", Ref: "1:4", Values: []string{"a"}},
-			{Action: "drag", SourceRef: "1:5", TargetRef: "1:6"}, {Action: "press", Key: "Enter", Modifiers: []string{"Control"}},
-			{Action: "scroll", DeltaY: &one}, {Action: "resize", Viewport: &Viewport{Width: 1024, Height: 768}},
-			{Action: "set_appearance", ColorScheme: "dark"}, {Action: "upload", ChooserID: "fc", Paths: []string{"file"}},
+			{
+				Action: "click",
+				Ref:    "1:1",
+			},
+			{Action: "double_click", X: &zero, Y: &one},
+			{Action: "hover", Selector: "button"},
+			{
+				Action:   "fill",
+				Selector: "#email",
+				Text:     &empty,
+			},
+			{Action: "fill", Ref: "1:2", SecretRef: "vault:browser/login"},
+			{Action: "type", Ref: "1:3", Text: &empty},
+			{Action: "select", Ref: "1:4", Values: []string{"a"}},
+			{
+				Action:    "drag",
+				SourceRef: "1:5",
+				TargetRef: "1:6",
+			},
+			{Action: "press", Key: "Enter", Modifiers: []string{"Control"}},
+			{Action: "scroll", DeltaY: &one},
+			{Action: "resize", Viewport: &Viewport{Width: 1024, Height: 768}},
+			{
+				Action:      "set_appearance",
+				ColorScheme: "dark",
+			},
+			{Action: "upload", ChooserID: "fc", Paths: []string{"file"}},
 			{Action: "dialog", Dialog: &DialogResponse{}},
 		}
 		for _, req := range cases {
@@ -65,20 +86,27 @@ func TestEvaluate(t *testing.T) {
 	t.Run("Should retry top level await only after a syntax error and redact nested results", func(t *testing.T) {
 		t.Parallel()
 		calls := 0
-		driver := mockPage{call: func(_ context.Context, _ string, epoch uint64, method string, params, result any) error {
-			calls++
-			p := params.(map[string]any)
-			if method != "Runtime.evaluate" || epoch != 9 || p["returnByValue"] != true {
-				t.Fatal(p)
-			}
-			if calls == 1 {
-				return json.Unmarshal([]byte(`{"exceptionDetails":{"exception":{"className":"SyntaxError","description":"await is only valid in async functions"}}}`), result)
-			}
-			if p["replMode"] != true || p["awaitPromise"] != true {
-				t.Fatal(p)
-			}
-			return json.Unmarshal([]byte(`{"result":{"value":{"nested":["private"],"n":1234}}}`), result)
-		}}
+		driver := mockPage{
+			call: func(_ context.Context, _ string, epoch uint64, method string, params, result any) error {
+				calls++
+				p := params.(map[string]any)
+				if method != "Runtime.evaluate" || epoch != 9 || p["returnByValue"] != true {
+					t.Fatal(p)
+				}
+				if calls == 1 {
+					return json.Unmarshal(
+						[]byte(
+							`{"exceptionDetails":{"exception":{"className":"SyntaxError","description":"await is only valid in async functions"}}}`,
+						),
+						result,
+					)
+				}
+				if p["replMode"] != true || p["awaitPromise"] != true {
+					t.Fatal(p)
+				}
+				return json.Unmarshal([]byte(`{"result":{"value":{"nested":["private"],"n":1234}}}`), result)
+			},
+		}
 		values := &RedactedValues{}
 		values.Register("private")
 		raw, err := Evaluate(t.Context(), driver, 9, EvaluateRequest{Expression: "await f()"}, false, values)

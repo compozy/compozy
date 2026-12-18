@@ -56,6 +56,7 @@ func cloneMessages(messages []Message) []Message {
 	for i := range messages {
 		cloned[i] = messages[i]
 		cloned[i].Attachments = append([]acp.EventAttachment(nil), messages[i].Attachments...)
+		cloned[i].BrowserAnnotations = cloneRawMessage(messages[i].BrowserAnnotations)
 		cloned[i].ToolInput = cloneRawMessage(messages[i].ToolInput)
 		cloned[i].ToolResult = cloneToolResult(messages[i].ToolResult)
 	}

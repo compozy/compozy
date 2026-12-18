@@ -29,7 +29,12 @@ type BootTab struct {
 }
 
 // ReapBootRows runs before admitting new tabs. Dormant windows hold no process lease.
-func ReapBootRows(ctx context.Context, rows []BootTab, liveRuns map[string]bool, markClosed func(context.Context, string) error) error {
+func ReapBootRows(
+	ctx context.Context,
+	rows []BootTab,
+	liveRuns map[string]bool,
+	markClosed func(context.Context, string) error,
+) error {
 	var errs []error
 	for _, row := range rows {
 		if ctx.Err() != nil {
@@ -67,8 +72,14 @@ type IdleReaper struct {
 
 // Zero timeouts disable the respective sweep.
 func NewIdleReaper(tabTimeout, processTimeout time.Duration, closer IdleCloser) *IdleReaper {
-	return &IdleReaper{tabs: make(map[string]IdleTab), closing: make(map[string]bool), processes: make(map[ProcessKey]*processLease),
-		tabTimeout: tabTimeout, processTimeout: processTimeout, closer: closer}
+	return &IdleReaper{
+		tabs:           make(map[string]IdleTab),
+		closing:        make(map[string]bool),
+		processes:      make(map[ProcessKey]*processLease),
+		tabTimeout:     tabTimeout,
+		processTimeout: processTimeout,
+		closer:         closer,
+	}
 }
 
 // Track reserves the process before use. A tab keeps its lease across activity updates.
@@ -149,7 +160,8 @@ func (r *IdleReaper) Sweep(ctx context.Context, now time.Time) error {
 func (r *IdleReaper) reapTab(ctx context.Context, id string, now time.Time) error {
 	r.mu.Lock()
 	tab := r.tabs[id]
-	if r.tabTimeout <= 0 || !tab.Autonomous || tab.Viewed || tab.Pinned || r.closing[id] || now.Sub(tab.LastActivity) < r.tabTimeout {
+	if r.tabTimeout <= 0 || !tab.Autonomous || tab.Viewed || tab.Pinned || r.closing[id] ||
+		now.Sub(tab.LastActivity) < r.tabTimeout {
 		r.mu.Unlock()
 		return nil
 	}

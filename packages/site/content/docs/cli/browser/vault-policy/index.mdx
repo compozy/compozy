@@ -1,0 +1,42 @@
+---
+title: "compozy browser vault-policy"
+description: "Manage browser vault-policy"
+---
+
+## compozy browser vault-policy
+
+Manage browser vault-policy
+
+### Options
+
+```
+  -h, --help   help for vault-policy
+```
+
+### Options inherited from parent commands
+
+```
+      --computer string   Target a computer by name or ID
+      --json              Emit JSON output
+  -o, --output string     Output format: human, json, jsonl, or toon (default "human")
+      --profile string    Act as a profile for this command
+```
+
+## Output Formats
+
+This command displays human-readable help and its subcommand list. The inherited `-o, --output` and `--json` flags do not serialize help output.
+
+| Format  | Output                   |
+| ------- | ------------------------ |
+| `human` | Help and subcommand list |
+| `json`  | Not emitted for help     |
+| `jsonl` | Not emitted for help     |
+| `toon`  | Not emitted for help     |
+
+## Subcommands
+
+| Command                                                                      | Description                                  |
+| ---------------------------------------------------------------------------- | -------------------------------------------- |
+| [compozy browser vault-policy delete](/docs/cli/browser/vault-policy/delete) | Delete a Vault origin policy.                |
+| [compozy browser vault-policy list](/docs/cli/browser/vault-policy/list)     | List Vault origin policies.                  |
+| [compozy browser vault-policy set](/docs/cli/browser/vault-policy/set)       | Allow a Vault reference on specific origins. |

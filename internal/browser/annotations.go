@@ -32,7 +32,16 @@ func SanitizePickedElement(fields map[string]any, values *RedactedValues) (map[s
 			return nil, failure(ErrorCodeInvalidRequest, "Each picked field must contain text.")
 		}
 		switch k {
-		case "selector", "tag_name", "html_preview", "styles", "role", "name", "component_name", "source", "source_file", "summary":
+		case "selector",
+			"tag_name",
+			"html_preview",
+			"styles",
+			"role",
+			"name",
+			"component_name",
+			"source",
+			"source_file",
+			"summary":
 			text = internalToken.ReplaceAllString(values.Scrub(text), redacted)
 			result[k] = capChars(html.EscapeString(capChars(text, 4000)), 4000)
 		}
@@ -55,7 +64,9 @@ func MarqueeSelect(region AnnotationRect, nodes []AnnotationLeaf, selected []Pic
 		}
 		b := item.Bounds
 		if !item.Leaf || b.Width <= 0 || b.Height <= 0 || b.X >= region.X+region.Width || b.Y >= region.Y+region.Height ||
-			b.X+b.Width <= region.X || b.Y+b.Height <= region.Y || slices.Contains(out, item.Target) {
+			b.X+b.Width <= region.X ||
+			b.Y+b.Height <= region.Y ||
+			slices.Contains(out, item.Target) {
 			continue
 		}
 		out = append(out, item.Target)
@@ -105,7 +116,12 @@ func NewAnnotationEngine(control *SessionControl, styles AnnotationStyles) *Anno
 	return &AnnotationEngine{control: control, styles: styles}
 }
 
-func (a *AnnotationEngine) Start(viewer context.Context, actor Actor, tab string, doc uint64) (AnnotationSession, error) {
+func (a *AnnotationEngine) Start(
+	viewer context.Context,
+	actor Actor,
+	tab string,
+	doc uint64,
+) (AnnotationSession, error) {
 	if viewer.Err() != nil {
 		return AnnotationSession{}, viewer.Err()
 	}
@@ -128,7 +144,11 @@ func (a *AnnotationEngine) Start(viewer context.Context, actor Actor, tab string
 		return AnnotationSession{}, controlLost()
 	}
 	c.state.Annotating = true
-	run := &annotationRun{AnnotationSession: AnnotationSession{ID: "ban_" + hex.EncodeToString(token[:]), TabID: tab, DocumentGen: doc}, actor: actor, epoch: c.state.Epoch}
+	run := &annotationRun{
+		AnnotationSession: AnnotationSession{ID: "ban_" + hex.EncodeToString(token[:]), TabID: tab, DocumentGen: doc},
+		actor:             actor,
+		epoch:             c.state.Epoch,
+	}
 	a.active = run
 	run.stop = context.AfterFunc(viewer, func() { a.expire(run, false) })
 	a.touch(run)
@@ -176,10 +196,20 @@ func (a *AnnotationEngine) Touch(actor Actor, id string, doc uint64) error {
 	return err
 }
 
-var styleProperty = regexp.MustCompile(`^(?:(?:min-|max-)?(?:height|width)|font(?:-family|-size|-style|-weight)?|line-height|letter-spacing|text-align|background-color|color|opacity|border-radius|(?:margin|padding)(?:-left|-right|-top|-bottom)?|gap)$`)
+var styleProperty = regexp.MustCompile(
+	`^(?:(?:min-|max-)?(?:height|width)|font(?:-family|-size|-style|-weight)?|line-height|letter-spacing|text-align|background-color|color|opacity|border-radius|(?:margin|padding)(?:-left|-right|-top|-bottom)?|gap)$`,
+)
 
-func (a *AnnotationEngine) Preview(ctx context.Context, actor Actor, id string, doc uint64, req StylePreviewRequest) error {
-	if !styleProperty.MatchString(req.Property) || utf8.RuneCountInString(req.Value) > 4000 || strings.ContainsAny(req.Value, ";{}") || req.Target.Binding.BackendNodeID <= 0 {
+func (a *AnnotationEngine) Preview(
+	ctx context.Context,
+	actor Actor,
+	id string,
+	doc uint64,
+	req StylePreviewRequest,
+) error {
+	if !styleProperty.MatchString(req.Property) || utf8.RuneCountInString(req.Value) > 4000 ||
+		strings.ContainsAny(req.Value, ";{}") ||
+		req.Target.Binding.BackendNodeID <= 0 {
 		return invalidAction()
 	}
 	a.mu.Lock()
@@ -189,7 +219,8 @@ func (a *AnnotationEngine) Preview(ctx context.Context, actor Actor, id string, 
 		return err
 	}
 	index := slices.IndexFunc(run.changes, func(c StyleChange) bool {
-		return c.Property == req.Property && c.Target.Binding == req.Target.Binding && c.Target.SessionID == req.Target.SessionID
+		return c.Property == req.Property && c.Target.Binding == req.Target.Binding &&
+			c.Target.SessionID == req.Target.SessionID
 	})
 	if index < 0 {
 		if len(run.changes) >= MaxStyleChanges {
@@ -205,21 +236,33 @@ func (a *AnnotationEngine) Preview(ctx context.Context, actor Actor, id string, 
 	}
 	// Record the baseline before dispatch. A failed reply can still mean that
 	// the page applied the style.
-	if err = a.styles.Set(ctx, doc, req.Target, req.Property, InlineStyle{Value: req.Value, Present: true}); err != nil {
+	if err = a.styles.Set(
+		ctx,
+		doc,
+		req.Target,
+		req.Property,
+		InlineStyle{Value: req.Value, Present: true},
+	); err != nil {
 		return errors.Join(err, a.rollback(run))
 	}
 	a.touch(run)
 	return nil
 }
 
-func (a *AnnotationEngine) Commit(actor Actor, id string, doc uint64, req CommitAnnotationRequest) ([]StyleChange, error) {
+func (a *AnnotationEngine) Commit(
+	actor Actor,
+	id string,
+	doc uint64,
+	req CommitAnnotationRequest,
+) ([]StyleChange, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	run, err := a.check(actor, id, doc)
 	if err != nil {
 		return nil, err
 	}
-	if len(req.Elements) > MaxAnnotationElements || utf8.RuneCountInString(req.Comment) > 8000 || len(req.StyleChanges) > MaxStyleChanges {
+	if len(req.Elements) > MaxAnnotationElements || utf8.RuneCountInString(req.Comment) > 8000 ||
+		len(req.StyleChanges) > MaxStyleChanges {
 		return nil, errors.Join(invalidAction(), a.rollback(run))
 	}
 	changes := slices.Clone(run.changes)
@@ -277,11 +320,22 @@ type CDPAnnotationStyles struct {
 
 var _ AnnotationStyles = CDPAnnotationStyles{}
 
-func (s CDPAnnotationStyles) Read(ctx context.Context, doc uint64, target PickedTarget, property string) (InlineStyle, error) {
+func (s CDPAnnotationStyles) Read(
+	ctx context.Context,
+	doc uint64,
+	target PickedTarget,
+	property string,
+) (InlineStyle, error) {
 	return s.style(ctx, doc, target, property, nil)
 }
 
-func (s CDPAnnotationStyles) Set(ctx context.Context, doc uint64, target PickedTarget, property string, value InlineStyle) error {
+func (s CDPAnnotationStyles) Set(
+	ctx context.Context,
+	doc uint64,
+	target PickedTarget,
+	property string,
+	value InlineStyle,
+) error {
 	_, err := s.style(ctx, doc, target, property, &value)
 	return err
 }
@@ -298,8 +352,15 @@ const inlineStyleFunction = `function(property, replacement) {
  return {Value:value, Priority:priority, Present:value !== ""};
 }`
 
-func (s CDPAnnotationStyles) style(ctx context.Context, doc uint64, target PickedTarget, property string, replacement *InlineStyle) (old InlineStyle, err error) {
-	if s.Epoch == 0 || target.Binding.DocumentGen != doc || target.Binding.BackendNodeID <= 0 || !styleProperty.MatchString(property) {
+func (s CDPAnnotationStyles) style(
+	ctx context.Context,
+	doc uint64,
+	target PickedTarget,
+	property string,
+	replacement *InlineStyle,
+) (old InlineStyle, err error) {
+	if s.Epoch == 0 || target.Binding.DocumentGen != doc || target.Binding.BackendNodeID <= 0 ||
+		!styleProperty.MatchString(property) {
 		return old, staleRef()
 	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
@@ -316,7 +377,17 @@ func (s CDPAnnotationStyles) style(ctx context.Context, doc uint64, target Picke
 	defer func() {
 		release, stop := context.WithTimeout(context.WithoutCancel(ctx), time.Second)
 		defer stop()
-		err = errors.Join(err, s.Driver.Call(release, target.SessionID, 0, "Runtime.releaseObject", map[string]string{"objectId": id}, nil))
+		err = errors.Join(
+			err,
+			s.Driver.Call(
+				release,
+				target.SessionID,
+				0,
+				"Runtime.releaseObject",
+				map[string]string{"objectId": id},
+				nil,
+			),
+		)
 	}()
 	var reply struct {
 		Result           struct{ Value *InlineStyle }

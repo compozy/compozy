@@ -79,7 +79,13 @@ const focusExpression = `(() => {
  return node;
 })()`
 
-func (d *Driver) inspect(ctx context.Context, id string, epoch uint64, frameID string, deliver func(string, FocusedReceiverBinding) error) (_ FocusedReceiverBinding, err error) {
+func (d *Driver) inspect(
+	ctx context.Context,
+	id string,
+	epoch uint64,
+	frameID string,
+	deliver func(string, FocusedReceiverBinding) error,
+) (_ FocusedReceiverBinding, err error) {
 	var binding FocusedReceiverBinding
 	session, err := d.session(id)
 	if err != nil {
@@ -136,16 +142,28 @@ func (d *Driver) inspect(ctx context.Context, id string, epoch uint64, frameID s
 }
 
 // FocusedReceiver captures the binding before the caller authorizes and decrypts a value.
-func (d *Driver) FocusedReceiver(ctx context.Context, id string, epoch uint64, frameID string) (FocusedReceiverBinding, error) {
+func (d *Driver) FocusedReceiver(
+	ctx context.Context,
+	id string,
+	epoch uint64,
+	frameID string,
+) (FocusedReceiverBinding, error) {
 	d.input.Lock()
 	defer d.input.Unlock()
 	return d.inspect(ctx, id, epoch, frameID, nil)
 }
 
-func (d *Driver) FillFocusedIfMatched(ctx context.Context, id string, epoch uint64, binding FocusedReceiverBinding, plaintext string) error {
+func (d *Driver) FillFocusedIfMatched(
+	ctx context.Context,
+	id string,
+	epoch uint64,
+	binding FocusedReceiverBinding,
+	plaintext string,
+) error {
 	d.input.Lock()
 	defer d.input.Unlock()
-	if epoch == 0 || binding.FrameID == "" || binding.DocumentGen == 0 || binding.BackendNodeID <= 0 || binding.Origin == "" {
+	if epoch == 0 || binding.FrameID == "" || binding.DocumentGen == 0 || binding.BackendNodeID <= 0 ||
+		binding.Origin == "" {
 		return ErrReceiverChanged
 	}
 	_, err := d.inspect(ctx, id, epoch, binding.FrameID, func(session string, current FocusedReceiverBinding) error {
@@ -158,11 +176,20 @@ func (d *Driver) FillFocusedIfMatched(ctx context.Context, id string, epoch uint
 		if doc.generation != binding.DocumentGen || doc.Origin != binding.Origin {
 			return ErrReceiverChanged
 		}
-		return d.control.Call(ctx, session, epoch, input.CommandInsertText, input.InsertTextParams{Text: plaintext}, nil)
+		return d.control.Call(
+			ctx,
+			session,
+			epoch,
+			input.CommandInsertText,
+			input.InsertTextParams{Text: plaintext},
+			nil,
+		)
 	})
 	return err
 }
 
 func changesFocus(method string) bool {
-	return strings.HasPrefix(method, "Input.") || method == "Page.navigate" || method == "Runtime.evaluate" || method == "DOM.focus" || method == "DOM.setFileInputFiles"
+	return strings.HasPrefix(method, "Input.") || method == "Page.navigate" || method == "Runtime.evaluate" ||
+		method == "DOM.focus" ||
+		method == "DOM.setFileInputFiles"
 }

@@ -45,8 +45,9 @@ type promptRequest struct {
 	toolGrantPlan       *store.PromptToolGrantPlan
 	skillInvocations    []commandpkg.Invocation
 	// mentions are the verified @-mentions of authoredMessage, resolved against the target session.
-	mentions    []mention.Mention
-	attachments []AttachmentMeta
+	mentions               []mention.Mention
+	attachments            []AttachmentMeta
+	browserAnnotationsJSON string
 	// humanIngress records that the human operator authored the prompt at admission; it persists on the
 	// admission and queue rows, and unknown authorship stays false so session references fail closed.
 	humanIngress     bool
@@ -76,7 +77,7 @@ func (m *Manager) recordPromptInputEvent(
 	if req.inputRecorded {
 		return nil
 	}
-	if strings.TrimSpace(req.authoredMessage) == "" && len(req.attachments) == 0 {
+	if strings.TrimSpace(req.authoredMessage) == "" && len(req.attachments) == 0 && req.browserAnnotationsJSON == "" {
 		return errors.New("session: authored prompt message is required")
 	}
 	if session == nil {
@@ -95,6 +96,9 @@ func (m *Manager) recordPromptInputEvent(
 	event = event.WithPromptRuntime(promptRuntimeFromSelectionPointer(req.runtime))
 	event = event.WithSkillInvocations(req.skillInvocations)
 	event = event.WithMentions(req.mentions)
+	if req.browserAnnotationsJSON != "" {
+		event = event.WithBrowserAnnotations([]byte(req.browserAnnotationsJSON))
+	}
 	event = event.WithAttachments(promptEventAttachments(req.attachments))
 	if messageID := strings.TrimSpace(req.messageID); messageID != "" {
 		event = event.WithMessageID(messageID)

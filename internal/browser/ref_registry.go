@@ -80,7 +80,12 @@ func (r *RefRegistry) Invalidate() {
 
 func (r *RefRegistry) HandleEvent(event CDPEvent) {
 	switch event.Method {
-	case "Page.frameNavigated", "Page.navigatedWithinDocument", "Page.frameDetached", "Page.frameAttached", "Target.detachedFromTarget", "DOM.documentUpdated":
+	case "Page.frameNavigated",
+		"Page.navigatedWithinDocument",
+		"Page.frameDetached",
+		"Page.frameAttached",
+		"Target.detachedFromTarget",
+		"DOM.documentUpdated":
 		r.Invalidate()
 	}
 }

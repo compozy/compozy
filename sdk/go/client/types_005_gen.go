@@ -2,15 +2,149 @@
 
 package client
 
-import (
-	"encoding/json"
-	"time"
-)
+import "time"
+
+// Briefing is a daemon API value.
+type Briefing struct {
+	RunID     RunID         `json:"run_id"`
+	Status    Status        `json:"status"`
+	Tone      BriefingTone  `json:"tone"`
+	Headline  string        `json:"headline"`
+	Detail    string        `json:"detail,omitempty"`
+	Blockers  []Blocker     `json:"blockers"`
+	Outcome   *RunOutcome   `json:"outcome,omitzero"`
+	Artifacts []RunArtifact `json:"artifacts"`
+	Progress  StepProgress  `json:"progress"`
+	Usage     RunUsage      `json:"usage"`
+}
+
+// BriefingTone is a daemon API value.
+type BriefingTone string
+
+// BrowserAnnotationElementDetail is a daemon API value.
+type BrowserAnnotationElementDetail struct {
+	Selector  string `json:"selector"`
+	TagName   string `json:"tag_name"`
+	Text      string `json:"text,omitempty"`
+	OuterHTML string `json:"outer_html,omitempty"`
+}
+
+// BrowserAnnotationStyleChange is a daemon API value.
+type BrowserAnnotationStyleChange struct {
+	Selector string `json:"selector"`
+	Property string `json:"property"`
+	Before   string `json:"before"`
+	After    string `json:"after"`
+}
+
+// BrowserApprovalStatus is a daemon API value.
+type BrowserApprovalStatus struct {
+	ApprovalID string    `json:"approval_id"`
+	State      string    `json:"state"`
+	ExpiresAt  time.Time `json:"expires_at"`
+}
+
+// BrowserClearedProfile is a daemon API value.
+type BrowserClearedProfile struct {
+	ID      string `json:"id"`
+	Deleted bool   `json:"deleted"`
+	Cleared bool   `json:"cleared"`
+}
+
+// BrowserImportResult is a daemon API value.
+type BrowserImportResult struct {
+	ImportedCount   int      `json:"imported_count"`
+	SkippedCount    int      `json:"skipped_count"`
+	SkippedHosts    []string `json:"skipped_hosts"`
+	ImportConsentID string   `json:"import_consent_id,omitempty"`
+}
+
+// BrowserImportSources is a daemon API value.
+type BrowserImportSources struct {
+	Sources []Source `json:"sources"`
+}
+
+// BrowserInstallingResponse is a daemon API value.
+type BrowserInstallingResponse struct {
+	Code   ErrorCode    `json:"code"`
+	Status StatusResult `json:"status"`
+}
+
+// BrowserOK is a daemon API value.
+type BrowserOK struct {
+	OK bool `json:"ok"`
+}
+
+// BrowserPeersResponse is a daemon API value.
+type BrowserPeersResponse struct {
+	Peers []HostedPeer `json:"peers"`
+}
+
+// BrowserProfileSummary is a daemon API value.
+type BrowserProfileSummary struct {
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Kind        string `json:"kind"`
+	CookieCount int    `json:"cookie_count"`
+}
+
+// BrowserProfilesResult is a daemon API value.
+type BrowserProfilesResult struct {
+	Profiles []BrowserProfileSummary `json:"profiles"`
+}
+
+// BrowserServersResult is a daemon API value.
+type BrowserServersResult struct {
+	Servers []DevServerInfo `json:"servers"`
+}
+
+// BrowserSessionRequest is a daemon API value.
+type BrowserSessionRequest struct {
+	Code         string `json:"code"`
+	CodeVerifier string `json:"code_verifier"`
+}
+
+// BrowserSessionResponse is a daemon API value.
+type BrowserSessionResponse struct {
+	SessionID string  `json:"session_id"`
+	ExpiresAt int64   `json:"expires_at"`
+	Scopes    []Scope `json:"scopes"`
+}
+
+// BrowserStatus is a daemon API value.
+type BrowserStatus struct {
+	State string `json:"state"`
+}
+
+// BrowserStreamTicketRequest is a daemon API value.
+type BrowserStreamTicketRequest struct {
+	Path string `json:"path"`
+}
 
 // BrowserStreamTicketResponse is a daemon API value.
 type BrowserStreamTicketResponse struct {
 	Ticket    string    `json:"ticket"`
 	ExpiresAt time.Time `json:"expires_at"`
+}
+
+// BrowserSwitchRuntimeResult is a daemon API value.
+type BrowserSwitchRuntimeResult struct {
+	TabID        string       `json:"tab_id"`
+	Control      ControlState `json:"control"`
+	Runtime      RuntimeKind  `json:"runtime"`
+	MigratedTabs []string     `json:"migrated_tabs"`
+	Warnings     []string     `json:"warnings"`
+}
+
+// BrowserVaultDeleted is a daemon API value.
+type BrowserVaultDeleted struct {
+	Ref     string `json:"ref"`
+	Deleted bool   `json:"deleted"`
+}
+
+// BrowserVaultPolicies is a daemon API value.
+type BrowserVaultPolicies struct {
+	Policies []VaultBrowserPolicy `json:"policies"`
 }
 
 // Budget is a daemon API value.
@@ -297,6 +431,12 @@ type ClientID string
 // ClientKind is a daemon API value.
 type ClientKind string
 
+// CloseResult is a daemon API value.
+type CloseResult struct {
+	TabID  string `json:"tab_id"`
+	Closed bool   `json:"closed"`
+}
+
 // CloseSessionComponentLiveResponse is a daemon API value.
 type CloseSessionComponentLiveResponse struct {
 	Closed bool `json:"closed"`
@@ -307,144 +447,4 @@ type CmdPaletteCatalogChangedEvent struct {
 	ProfileLens     ProfileLens `json:"profile_lens"`
 	Workspace       WorkspaceID `json:"workspace"`
 	CatalogRevision string      `json:"catalog_revision"`
-}
-
-// CmdPaletteClient is a daemon API value.
-type CmdPaletteClient struct {
-	ClientID   ClientID    `json:"client_id"`
-	Kind       string      `json:"kind"`
-	Workspace  WorkspaceID `json:"workspace"`
-	AttachedAt time.Time   `json:"attached_at"`
-}
-
-// CmdPaletteCommand is a daemon API value.
-type CmdPaletteCommand struct {
-	ID                 CommandID       `json:"id"`
-	Title              string          `json:"title"`
-	Source             string          `json:"source"`
-	Section            string          `json:"section"`
-	Icon               string          `json:"icon"`
-	Keywords           []string        `json:"keywords,omitempty"`
-	Available          bool            `json:"available"`
-	Reason             string          `json:"reason,omitempty"`
-	Bindings           []string        `json:"bindings"`
-	Alias              *string         `json:"alias"`
-	Destructive        bool            `json:"destructive"`
-	Confirmation       *Confirmation   `json:"confirmation,omitzero"`
-	Arguments          []Argument      `json:"arguments"`
-	Action             Action          `json:"action"`
-	Execution          ExecutionPolicy `json:"execution"`
-	When               []Predicate     `json:"when,omitempty"`
-	AvailabilityExempt bool            `json:"availability_exempt"`
-	GlobalShortcut     *GlobalShortcut `json:"global_shortcut,omitzero"`
-}
-
-// CmdPaletteCommandsResponse is a daemon API value.
-type CmdPaletteCommandsResponse struct {
-	ProfileLens     ProfileLens         `json:"profile_lens"`
-	Commands        []CmdPaletteCommand `json:"commands"`
-	Sources         []SourceStatus      `json:"sources"`
-	CatalogRevision string              `json:"catalog_revision"`
-	ContextRevision string              `json:"context_revision,omitempty"`
-}
-
-// CmdPaletteInvokeRequest is a daemon API value.
-type CmdPaletteInvokeRequest struct {
-	Workspace string         `json:"workspace"`
-	Args      map[string]any `json:"args"`
-	Client    string         `json:"client,omitempty"`
-}
-
-// CmdPaletteInvokeResult is a daemon API value.
-type CmdPaletteInvokeResult struct {
-	ProfileLens  ProfileLens     `json:"profile_lens"`
-	Status       InvokeStatus    `json:"status"`
-	Result       json.RawMessage `json:"result,omitempty"`
-	ApprovalID   string          `json:"approval_id,omitempty"`
-	InvocationID string          `json:"invocation_id"`
-}
-
-// CmdPalettePersonalizationResetResponse is a daemon API value.
-type CmdPalettePersonalizationResetResponse struct {
-	Status string `json:"status"`
-}
-
-// CmdPalettePersonalizationResponse is a daemon API value.
-type CmdPalettePersonalizationResponse struct {
-	ProfileLens       ProfileLens `json:"profile_lens"`
-	Workspace         WorkspaceID `json:"workspace"`
-	Pins              []CommandID `json:"pins"`
-	Recents           int         `json:"recents"`
-	FrecencyEntries   int         `json:"frecency_entries"`
-	QueryAssociations int         `json:"query_associations"`
-}
-
-// CmdPalettePinResponse is a daemon API value.
-type CmdPalettePinResponse struct {
-	Pinned bool `json:"pinned"`
-}
-
-// CmdPaletteRankSignalsResponse is a daemon API value.
-type CmdPaletteRankSignalsResponse struct {
-	ProfileLens ProfileLens   `json:"profile_lens"`
-	Weights     Weights       `json:"weights"`
-	Usage       []UsageSignal `json:"usage"`
-	QueryHits   []QueryHit    `json:"query_hits"`
-	Pins        []CommandID   `json:"pins"`
-	Revision    string        `json:"revision"`
-}
-
-// CmdPaletteUsageRequest is a daemon API value.
-type CmdPaletteUsageRequest struct {
-	Workspace string    `json:"workspace"`
-	CommandID CommandID `json:"command_id"`
-	Query     string    `json:"query"`
-}
-
-// CmdPaletteViewEnvelope is a daemon API value.
-type CmdPaletteViewEnvelope struct {
-	ProfileLens ProfileLens `json:"profile_lens"`
-	ViewID      string      `json:"view_id"`
-	Title       string      `json:"title"`
-	Kind        ViewKind    `json:"kind"`
-	Revision    string      `json:"revision"`
-	StreamEpoch string      `json:"stream_epoch"`
-	Payload     ViewPayload `json:"payload"`
-}
-
-// CmdPaletteViewPatch is a daemon API value.
-type CmdPaletteViewPatch struct {
-	Sequence    int64        `json:"sequence"`
-	StreamEpoch string       `json:"stream_epoch"`
-	Patch       *ViewPatch   `json:"patch,omitzero"`
-	Payload     *ViewPayload `json:"payload,omitzero"`
-	Revision    string       `json:"revision"`
-	Reset       bool         `json:"reset,omitzero"`
-}
-
-// CmdPaletteViewSessionAccepted is a daemon API value.
-type CmdPaletteViewSessionAccepted struct {
-	Accepted bool `json:"accepted"`
-}
-
-// CmdPaletteViewSessionClosed is a daemon API value.
-type CmdPaletteViewSessionClosed struct {
-	Closed bool `json:"closed"`
-}
-
-// CmdPaletteViewSessionEventRequest is a daemon API value.
-type CmdPaletteViewSessionEventRequest struct {
-	Handler      string        `json:"handler"`
-	Args         []any         `json:"args,omitempty"`
-	Revision     string        `json:"revision"`
-	Seq          int64         `json:"seq"`
-	AckEffects   []string      `json:"ack_effects,omitempty"`
-	EffectResult *EffectResult `json:"effect_result,omitzero"`
-}
-
-// CmdPaletteViewSessionOpenRequest is a daemon API value.
-type CmdPaletteViewSessionOpenRequest struct {
-	Workspace    string         `json:"workspace"`
-	Args         map[string]any `json:"args,omitempty"`
-	Capabilities []string       `json:"capabilities,omitempty"`
 }

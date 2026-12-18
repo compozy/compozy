@@ -1,0 +1,233 @@
+package browser
+
+import (
+	"bytes"
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"image"
+	"image/color"
+	"image/png"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/compozy/compozy/internal/browser/driver/headless"
+	"github.com/compozy/compozy/internal/browser/wire"
+	"github.com/compozy/compozy/internal/store/workspacedb"
+	"github.com/compozy/compozy/internal/store/workspacedb/sqlcgen"
+)
+
+func loginService(t *testing.T) (*Manager, Actor, Actor, *loginFixture) {
+	t.Helper()
+	ctx := t.Context()
+	a := Actor{
+		Kind:          ActorAgent,
+		ID:            "agent",
+		WorkspaceID:   "ws-browser",
+		ProfileID:     "profile",
+		RunID:         "run",
+		RunGeneration: 1,
+	}
+	op := Actor{Kind: ActorHuman, ID: "operator", IsOperator: true, ProfileID: a.ProfileID, WorkspaceID: a.WorkspaceID}
+	db, err := workspacedb.Open(
+		ctx,
+		workspacedb.Options{HomeDir: t.TempDir(), WorkspaceID: a.WorkspaceID, WorkspaceRoot: t.TempDir()},
+	)
+	requireOK(t, err)
+	f := &loginFixture{}
+	f.r.SessionID = a.ID
+	m := NewService(ServiceConfig{
+		Database:    func(context.Context, string) (*workspacedb.DB, error) { return db, nil },
+		OpenPage:    func(context.Context, headless.Profile) (PageDriver, error) { return &servicePage{}, nil },
+		Login:       LoginConfig{Attention: f, Waker: f, ClearAttention: f.FinishLogin},
+		IdleTimeout: time.Minute,
+	})
+	t.Cleanup(func() {
+		clean, stop := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer stop()
+		if err := m.Shutdown(clean); err != nil {
+			t.Error(err)
+		}
+		if err := db.Close(clean); err != nil {
+			t.Error(err)
+		}
+	})
+	return m, a, op, f
+}
+
+func TestBrowserServiceLogin(t *testing.T) {
+	t.Parallel()
+	t.Run("Should keep one scoped receipt and release human control on resolution", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, a, op, f := loginService(t)
+		tab, err := m.Open(ctx, a, OpenRequest{})
+		requireOK(t, err)
+		req := LoginRequest{Reason: "Complete MFA"}
+		r, err := m.RequestLogin(ctx, a, tab.TabID, req)
+		requireOK(t, err)
+		_, err = m.RequestLogin(ctx, a, tab.TabID, req)
+		requireCode(t, err, ErrorCodeLoginRequestPending)
+		requireOK(t, m.Sweep(ctx, time.Now().Add(time.Hour)))
+		current, err := m.Get(ctx, a, tab.TabID)
+		requireOK(t, err)
+		if current.Control.LoginReqID != r.ID || !f.attention {
+			t.Fatal("The login request lost its pin or attention.")
+		}
+		body := []byte(`{"request_id":"` + r.ID + `","outcome":"completed"}`)
+		_, err = m.executeLogin(ctx, a, "login-resolve", tab.TabID, body)
+		requireCode(t, err, ErrorCodeOperatorOnly)
+		_, err = m.executeLogin(ctx, op, "login-resolve", tab.TabID, body)
+		requireOK(t, err)
+		result, err := m.waitLogin(ctx, a, r)
+		requireOK(t, err)
+		current, err = m.Get(ctx, a, tab.TabID)
+		requireOK(t, err)
+		if current.Control.LoginReqID != "" || current.Control.Owner != Unclaimed || f.attention ||
+			result.Status != "completed" ||
+			result.DeliveryState != "delivered" {
+			t.Fatal("The terminal receipt did not release control.")
+		}
+		body = []byte(`{"request_id":"` + r.ID + `"}`)
+		foreign := a
+		foreign.ProfileID = "other"
+		_, err = m.executeLogin(ctx, foreign, "login-get", tab.TabID, body)
+		requireCode(t, err, ErrorCodePermissionDenied)
+		_, err = m.executeLogin(ctx, a, "login-ack", tab.TabID, body)
+		requireOK(t, err)
+		requireOK(t, m.recoverLogin(ctx, a))
+		if len(f.messages) != 0 {
+			t.Fatal("An acknowledged login caused a wake.")
+		}
+	})
+	t.Run("Should interrupt pending logins and recover unacknowledged sessions", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, a, _, f := loginService(t)
+		tab, err := m.Open(ctx, a, OpenRequest{})
+		requireOK(t, err)
+		r, err := m.RequestLogin(ctx, a, tab.TabID, LoginRequest{Reason: "Confirm sign-in"})
+		requireOK(t, err)
+		requireOK(t, m.recoverLogin(ctx, a))
+		record, err := m.cfg.Login.state.handoff.Get(ctx, a, tab.TabID, r.ID)
+		requireOK(t, err)
+		if record.Status != "interrupted" || record.DeliveryState != "delivered" ||
+			f.messages["browser-login-"+r.ID] == "" ||
+			f.attention {
+			t.Fatal("Recovery lost the login result.")
+		}
+	})
+	t.Run("Should preserve a non-session result after tab closure", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, _, op, _ := loginService(t)
+		tab, err := m.Open(ctx, op, OpenRequest{})
+		requireOK(t, err)
+		raw, err := m.executeLogin(ctx, op, "request-login", tab.TabID, []byte(`{"reason":"MFA"}`))
+		requireOK(t, err)
+		pending, ok := raw.(LoginResult)
+		if !ok || pending.Status != "pending" {
+			t.Fatal("The caller did not receive a pending request.")
+		}
+		requireOK(t, m.Close(ctx, op, tab.TabID))
+		raw, err = m.executeLogin(ctx, op, "login-get", tab.TabID, []byte(`{"request_id":"`+pending.ID+`"}`))
+		requireOK(t, err)
+		terminal, ok := raw.(LoginResult)
+		if !ok || terminal.Outcome != "tab_closed" {
+			t.Fatal("The tab closure lost its receipt.")
+		}
+	})
+}
+
+func TestBrowserServiceTaint(t *testing.T) {
+	t.Parallel()
+	t.Run("Should protect captures and popups before any viewer receives pixels", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, _, op, _ := loginService(t)
+		tab, err := m.Open(ctx, op, OpenRequest{})
+		requireOK(t, err)
+		source, err := m.lookup(ctx, op, tab.TabID)
+		requireOK(t, err)
+		v := source.vault
+		v.Values.Register("test value")
+		refs := []string{"vault:browser/test"}
+		requireOK(t, v.protect(ctx, source.id, refs, true))
+		v.set(source.id, vaultTab{refs: refs})
+		q, _, err := m.storage(ctx, op)
+		requireOK(t, err)
+		row, err := q.GetBrowserTab(ctx, sqlcgen.GetBrowserTabParams{ID: source.id, ProfileID: op.ProfileID})
+		requireOK(t, err)
+		if row.VaultTainted != 1 || row.TaintedSecretRefsJson != `["vault:browser/test"]` {
+			t.Fatal("The database did not retain the secret reference.")
+		}
+		popup := &liveTab{
+			owner:   op,
+			id:      "popup",
+			profile: source.profile,
+			hub:     NewStreamHub(op.ProfileID, op.WorkspaceID, "popup", m.tickets, source.control),
+		}
+		requireOK(t, m.openLogin(ctx, popup, false, source.id))
+		defer m.dropLogin(popup)
+		var insert sqlcgen.InsertBrowserTabParams
+		requireOK(t, popup.loginInsert(&insert))
+		if insert.VaultTainted != 1 || insert.TaintedSecretRefsJson != row.TaintedSecretRefsJson ||
+			strings.Contains(popup.values.Scrub("test value"), "test value") {
+			t.Fatal("The popup lost its protection.")
+		}
+		requireCode(
+			t,
+			popup.vault.ValidateEvaluate(popup.id, EvaluateRequest{Expression: "1"}),
+			ErrorCodeTabTaintedEvaluateDenied,
+		)
+		img := image.NewRGBA(image.Rect(0, 0, 2, 2))
+		img.Set(0, 0, color.White)
+		var raw bytes.Buffer
+		requireOK(t, png.Encode(&raw, img))
+		data, err := source.loginCapture(base64.StdEncoding.EncodeToString(raw.Bytes()))
+		requireOK(t, err)
+		masked, err := png.Decode(bytes.NewReader(data))
+		requireOK(t, err)
+		if color.RGBAModel.Convert(masked.At(0, 0)) != (color.RGBA{A: 255}) {
+			t.Fatal("The capture retained raw pixels.")
+		}
+		window := wire.NewFrameWindow(nil)
+		stream := Stream{tab: source, viewer: &Viewer{mode: AttachRead, actor: op, window: window}, window: window}
+		now := time.Now()
+		requireOK(t, stream.loginFrame(ctx, now))
+		messages, err := window.Next(now)
+		requireOK(t, err)
+		if len(messages) != 0 {
+			t.Fatal("A read-only viewer received a frame.")
+		}
+	})
+	t.Run("Should reject conflicting policy identities and return scoped wire fields", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		_, f, a, req, _ := vaultSetup()
+		m := NewService(ServiceConfig{Login: LoginConfig{Policy: VaultPolicy{Store: f}}})
+		defer func() { requireOK(t, m.Shutdown(ctx)) }()
+		_, err := m.executeLogin(
+			ctx,
+			a,
+			"vault-put",
+			req.SecretRef,
+			[]byte(`{"ref":"vault:browser/other","allowed_origins":["https://test.invalid"]}`),
+		)
+		requireCode(t, err, ErrorCodeInvalidRequest)
+		out, err := m.executeLogin(
+			ctx,
+			a,
+			"vault-put",
+			req.SecretRef,
+			[]byte(`{"allowed_origins":["https://test.invalid"]}`),
+		)
+		requireOK(t, err)
+		data, err := json.Marshal(out)
+		requireOK(t, err)
+		if !bytes.Contains(data, []byte(`"allowed_origins":["https://test.invalid"]`)) || f.reads != 0 {
+			t.Fatal("Policy mutation changed the wire contract or read a secret.")
+		}
+	})
+}

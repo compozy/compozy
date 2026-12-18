@@ -27,7 +27,8 @@ func (r *rows) Insert(_ context.Context, _ Scope, e Entry) error {
 func (r *rows) Scan(_ context.Context, s Scope, f Filter, p Position, n int) ([]Entry, error) {
 	var page []Entry
 	for _, e := range r.entries {
-		if e.ProfileID != s.ProfileID || !f.Matches(e) || p.ID != "" && (e.CreatedAt > p.CreatedAt || e.CreatedAt == p.CreatedAt && e.ID >= p.ID) {
+		if e.ProfileID != s.ProfileID || !f.Matches(e) ||
+			p.ID != "" && (e.CreatedAt > p.CreatedAt || e.CreatedAt == p.CreatedAt && e.ID >= p.ID) {
 			continue
 		}
 		page = append(page, e)
@@ -66,7 +67,12 @@ func TestJournalStore(t *testing.T) {
 		db := &rows{}
 		s := JournalStore{Scope{"p", "ws"}, db, nil}
 		e := Entry{ID: "d", TabID: "a", Kind: "act", SessionID: "s", CreatedAt: 10}
-		if err := s.Record(t.Context(), "incognito", e); !errors.Is(err, &browser.Error{Code: browser.ErrorCodeIncognitoPersistenceDenied}) || len(db.entries) > 0 {
+		if err := s.Record(
+			t.Context(),
+			"incognito",
+			e,
+		); !errors.Is(err, &browser.Error{Code: browser.ErrorCodeIncognitoPersistenceDenied}) ||
+			len(db.entries) > 0 {
 			t.Fatal(err)
 		}
 		if err := s.Export(t.Context(), "incognito", browser.JournalExportRequest{}, io.Discard); err == nil {
@@ -82,7 +88,14 @@ func TestJournalStore(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		q := browser.JournalListRequest{TabID: "a", SessionID: "s", Kind: "act", Since: time.UnixMilli(9), Until: time.UnixMilli(10), Limit: 2}
+		q := browser.JournalListRequest{
+			TabID:     "a",
+			SessionID: "s",
+			Kind:      "act",
+			Since:     time.UnixMilli(9),
+			Until:     time.UnixMilli(10),
+			Limit:     2,
+		}
 		page, err := s.List(t.Context(), q)
 		if err != nil || len(page.Entries) != 2 || page.Entries[0].ID != "c" || page.NextCursor == "" {
 			t.Fatal(page, err)
@@ -104,14 +117,27 @@ func TestJournalStore(t *testing.T) {
 		values.Register("private")
 		s := JournalStore{Scope{"p", "ws"}, db, values}
 		for _, id := range []string{"b", "a"} {
-			err := s.Record(t.Context(), "default", Entry{ID: id, TabID: "tab", ArtifactID: "bart_1", Summary: "private /api/workspaces/ws/browser-artifacts/bart_1", Detail: json.RawMessage(`{"note":"private"}`)})
+			err := s.Record(
+				t.Context(),
+				"default",
+				Entry{
+					ID:         id,
+					TabID:      "tab",
+					ArtifactID: "bart_1",
+					Summary:    "private /api/workspaces/ws/browser-artifacts/bart_1",
+					Detail:     json.RawMessage(`{"note":"private"}`),
+				},
+			)
 			if err != nil {
 				t.Fatal(err)
 			}
 		}
 		for _, format := range []string{"markdown-zip", "json-zip"} {
 			var buf bytes.Buffer
-			req := browser.JournalExportRequest{Format: format, JournalListRequest: browser.JournalListRequest{Limit: 1}}
+			req := browser.JournalExportRequest{
+				Format:             format,
+				JournalListRequest: browser.JournalListRequest{Limit: 1},
+			}
 			if err := s.Export(t.Context(), "default", req, &buf); err != nil {
 				t.Fatal(err)
 			}
@@ -127,7 +153,9 @@ func TestJournalStore(t *testing.T) {
 			if err = errors.Join(err, file.Close()); err != nil {
 				t.Fatal(err)
 			}
-			if bytes.Contains(data, []byte("private")) || bytes.Contains(data, []byte("/api/workspaces/")) || bytes.Count(data, []byte("assets/bart_1.png")) != 4 || format == "json-zip" && !json.Valid(data) {
+			if bytes.Contains(data, []byte("private")) || bytes.Contains(data, []byte("/api/workspaces/")) ||
+				bytes.Count(data, []byte("assets/bart_1.png")) != 4 ||
+				format == "json-zip" && !json.Valid(data) {
 				t.Fatal("invalid portable document")
 			}
 		}
@@ -136,7 +164,10 @@ func TestJournalStore(t *testing.T) {
 		t.Parallel()
 		now := time.Unix(10000000, 0).UTC()
 		cutoff := now.AddDate(0, 0, -30).UnixMilli()
-		db := &rows{entries: []Entry{{CreatedAt: cutoff, ArtifactID: "live"}, {CreatedAt: 1, ArtifactID: "old"}}, assets: map[string]int64{"live": 1, "old": 1, "recent": cutoff}}
+		db := &rows{
+			entries: []Entry{{CreatedAt: cutoff, ArtifactID: "live"}, {CreatedAt: 1, ArtifactID: "old"}},
+			assets:  map[string]int64{"live": 1, "old": 1, "recent": cutoff},
+		}
 		p := JournalPruner{db, 30}
 		if err := p.Prune(t.Context(), Scope{"p", "ws"}, now); err != nil {
 			t.Fatal(err)

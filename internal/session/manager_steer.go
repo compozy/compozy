@@ -140,6 +140,15 @@ func (m *Manager) injectSteeringInput(
 			cancel()
 			return "", nil, err
 		}
+		text := entry.Text
+		if providerText != "" {
+			text = providerText
+		}
+		text, err = projectBrowserAnnotations(text, request.browserAnnotationsJSON)
+		if err != nil {
+			cancel()
+			return "", nil, err
+		}
 		origin := request.meta.Origin
 		if err := m.trackCreatorSteerInput(steerCtx, session, entry, origin); err != nil {
 			cancel()
@@ -148,10 +157,6 @@ func (m *Manager) injectSteeringInput(
 			return store.SteerDeliveryInterruptFallback, nil, nil
 		}
 		session.raiseTurnHopMeta(entry.TargetTurnID, request.meta)
-		text := entry.Text
-		if providerText != "" {
-			text = providerText
-		}
 		attempt, steerErr := steerer.Steer(
 			steerCtx,
 			proc,
@@ -391,10 +396,11 @@ func (m *Manager) injectedSteerInputRequest(
 		message: entry.Text, authoredMessage: entry.Text,
 		messageID: entry.MessageID, idempotencyKey: entry.IdempotencyKey, eventID: entry.EventID,
 		runtime: runtimeSelectionFromStore(entry.Runtime), skillInvocations: entry.SkillInvocations,
-		mentions:        storedMentions(entry.MentionsJSON),
-		humanIngress:    entry.HumanIngress,
-		appIngress:      entry.AppIngress,
-		inputIdempotent: true, attachments: attachmentMetaFromStore(entry.Attachments),
+		mentions:               storedMentions(entry.MentionsJSON),
+		browserAnnotationsJSON: entry.BrowserAnnotationsJSON,
+		humanIngress:           entry.HumanIngress,
+		appIngress:             entry.AppIngress,
+		inputIdempotent:        true, attachments: attachmentMetaFromStore(entry.Attachments),
 	}, nil
 }
 

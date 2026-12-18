@@ -31,7 +31,8 @@ func ReconcileBrowserWindows(snapshot Snapshot, restorable func(string) bool) (S
 			return !keepRoute(route)
 		})
 		// Static views can outlive the tab that opened them.
-		if window.InstanceKey != nil && (window.Route.Pathname == "/browser" || window.Route.Pathname == "/browser/journal") {
+		if window.InstanceKey != nil &&
+			(window.Route.Pathname == "/browser" || window.Route.Pathname == "/browser/journal") {
 			window.InstanceKey = nil
 			return true
 		}

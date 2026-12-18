@@ -16,6 +16,7 @@ func CloneConfig(source *Config) Config {
 	cloned.Marketplace.PluginSources = cloneMarketplacePluginSources(source.Marketplace.PluginSources)
 	cloned.WindowManager = cloneWindowManagerConfig(source.WindowManager)
 	cloned.Terminal = source.Terminal
+	cloned.Browser.VaultAllowedOrigins = slices.Clone(source.Browser.VaultAllowedOrigins)
 	cloned.CmdPalette = CloneCmdPaletteConfig(source.CmdPalette)
 	cloned.MCPServers = cloneMCPServers(source.MCPServers)
 	cloned.Providers = cloneProviders(source.Providers)

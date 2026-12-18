@@ -77,6 +77,7 @@ var singleResultFamilies = []map[toolspkg.ToolID]SingleResultReason{
 	singleResultDesktop,
 	singleResultLayout,
 	singleResultTerminal,
+	singleResultBrowser,
 	singleResultTool,
 	singleResultSkill,
 	singleResultCmd,

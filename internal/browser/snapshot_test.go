@@ -79,7 +79,9 @@ func TestFormatSnapshot(t *testing.T) {
 			{Role: "button", Name: "top-secret", Depth: 1, NodeRef: NodeRef{"child", "frame", 32}},
 		}}
 		out, refs := FormatSnapshot(page, 4, 0, values)
-		if !slices.Equal(out.Omitted, []string{"visible_text"}) || out.VisibleText != "" || !strings.Contains(out.Tree, "[ref=4:3]") || refs[3].BackendNodeID != 32 {
+		if !slices.Equal(out.Omitted, []string{"visible_text"}) || out.VisibleText != "" ||
+			!strings.Contains(out.Tree, "[ref=4:3]") ||
+			refs[3].BackendNodeID != 32 {
 			t.Fatal(out, refs)
 		}
 		for _, secret := range []string{"sensitive", "hidden", "top-secret"} {
@@ -87,9 +89,14 @@ func TestFormatSnapshot(t *testing.T) {
 				t.Fatal("unmasked value")
 			}
 		}
-		page.Nodes = append(page.Nodes, AXNode{Role: "link", Depth: 2, Name: strings.Repeat("界", 8000), NodeRef: NodeRef{BackendNodeID: 99}}, AXNode{Role: "footer"})
+		page.Nodes = append(
+			page.Nodes,
+			AXNode{Role: "link", Depth: 2, Name: strings.Repeat("界", 8000), NodeRef: NodeRef{BackendNodeID: 99}},
+			AXNode{Role: "footer"},
+		)
 		out, refs = FormatSnapshot(page, 5, 0, values)
-		if len(out.Tree) > SnapshotBudget || !strings.Contains(out.Tree, "footer") || len(refs) != 1 || !slices.Equal(out.Omitted, []string{"visible_text", "tree"}) {
+		if len(out.Tree) > SnapshotBudget || !strings.Contains(out.Tree, "footer") || len(refs) != 1 ||
+			!slices.Equal(out.Omitted, []string{"visible_text", "tree"}) {
 			t.Fatal(out.Omitted, refs)
 		}
 	})
@@ -106,16 +113,27 @@ func TestFormatSnapshot(t *testing.T) {
 	})
 	t.Run("Should read flattened child sessions without taking control", func(t *testing.T) {
 		t.Parallel()
-		driver := mockPage{call: func(_ context.Context, session string, epoch uint64, method string, _ any, result any) error {
-			if method != "Accessibility.getFullAXTree" || epoch != 0 {
-				t.Fatal(method, epoch)
-			}
-			if session == "" {
-				return json.Unmarshal([]byte(`{"nodes":[{"nodeId":"1","role":{"value":"main"}}]}`), result)
-			}
-			return json.Unmarshal([]byte(`{"nodes":[{"nodeId":"1","role":{"value":"button"},"name":{"value":"Submit"},"backendDOMNodeId":42}]}`), result)
-		}}
-		source := &DriverSnapshotSource{Driver: driver, Frames: []FrameSession{{"", "top"}, {"o", "child"}}, State: func(context.Context) (SnapshotPage, error) { return SnapshotPage{TabID: "tab"}, nil }}
+		driver := mockPage{
+			call: func(_ context.Context, session string, epoch uint64, method string, _ any, result any) error {
+				if method != "Accessibility.getFullAXTree" || epoch != 0 {
+					t.Fatal(method, epoch)
+				}
+				if session == "" {
+					return json.Unmarshal([]byte(`{"nodes":[{"nodeId":"1","role":{"value":"main"}}]}`), result)
+				}
+				return json.Unmarshal(
+					[]byte(
+						`{"nodes":[{"nodeId":"1","role":{"value":"button"},"name":{"value":"Submit"},"backendDOMNodeId":42}]}`,
+					),
+					result,
+				)
+			},
+		}
+		source := &DriverSnapshotSource{
+			Driver: driver,
+			Frames: []FrameSession{{"", "top"}, {"o", "child"}},
+			State:  func(context.Context) (SnapshotPage, error) { return SnapshotPage{TabID: "tab"}, nil },
+		}
 		c := NewSessionControl(fenceDriver{})
 		a := Actor{Kind: ActorHuman, ID: "a"}
 		out, err := c.Refs().Snapshot(t.Context(), a, source, SnapshotRequest{}, nil)
@@ -136,11 +154,15 @@ func TestFormatSnapshot(t *testing.T) {
 				<-ctx.Done()
 				return ctx.Err()
 			}}
-			source := &DriverSnapshotSource{Driver: driver, State: func(context.Context) (SnapshotPage, error) { return SnapshotPage{}, nil }}
+			source := &DriverSnapshotSource{
+				Driver: driver,
+				State:  func(context.Context) (SnapshotPage, error) { return SnapshotPage{}, nil },
+			}
 			start := time.Now()
 			_, err := NewRefRegistry().Snapshot(t.Context(), Actor{}, source, SnapshotRequest{IncludeImage: true}, nil)
 			requireCode(t, err, ErrorCodeTimeout)
-			if time.Since(start) != 10*time.Second || !slices.Equal(err.(*Error).PendingStages, []string{"ax_tree", "screenshot"}) {
+			if time.Since(start) != 10*time.Second ||
+				!slices.Equal(err.(*Error).PendingStages, []string{"ax_tree", "screenshot"}) {
 				t.Fatal(err)
 			}
 		})

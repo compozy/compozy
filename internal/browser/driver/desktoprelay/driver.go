@@ -40,7 +40,15 @@ type Driver struct {
 var _ browser.PageDriver = (*Driver)(nil)
 
 func newDriver(r *Relay, b TabBinding, guest int64) *Driver {
-	return &Driver{relay: r, binding: b, guest: guest, generation: b.DriverGen, epoch: 1, requests: make(map[string]*request), events: make(map[chan browser.CDPEvent]func() bool)}
+	return &Driver{
+		relay:      r,
+		binding:    b,
+		guest:      guest,
+		generation: b.DriverGen,
+		epoch:      1,
+		requests:   make(map[string]*request),
+		events:     make(map[chan browser.CDPEvent]func() bool),
+	}
 }
 
 func (d *Driver) Runtime() browser.RuntimeKind { return browser.RuntimeDesktop }
@@ -135,7 +143,12 @@ func (d *Driver) send(ctx context.Context, e Envelope) error {
 }
 
 func (d *Driver) Call(ctx context.Context, session string, epoch uint64, method string, params, result any) error {
-	return d.call(ctx, Envelope{Type: "cdp_call", Method: method, SessionID: session, ExpectedEpoch: epoch}, params, result)
+	return d.call(
+		ctx,
+		Envelope{Type: "cdp_call", Method: method, SessionID: session, ExpectedEpoch: epoch},
+		params,
+		result,
+	)
 }
 
 func (d *Driver) call(ctx context.Context, e Envelope, params, result any) error {
@@ -211,7 +224,13 @@ func (d *Driver) SubscribeEvents(ctx context.Context) (<-chan browser.CDPEvent, 
 }
 
 // The desktop endpoint must check the binding inside its input dispatch.
-func (d *Driver) FillFocusedIfMatched(ctx context.Context, session string, epoch uint64, b browser.FocusedReceiverBinding, plaintext string) error {
+func (d *Driver) FillFocusedIfMatched(
+	ctx context.Context,
+	session string,
+	epoch uint64,
+	b browser.FocusedReceiverBinding,
+	plaintext string,
+) error {
 	if b.BackendNodeID <= 0 || b.DocumentGen == 0 || b.Origin == "" {
 		return reject(browser.ErrorCodeSecretOriginMismatch)
 	}
@@ -249,7 +268,14 @@ func (d *Driver) ImportCookies(ctx context.Context, cookies []browser.Cookie) (b
 
 	params := make([]map[string]any, 0, len(cookies))
 	for _, c := range cookies {
-		p := map[string]any{"name": c.Name, "value": c.Value, "domain": c.Domain, "path": c.Path, "secure": c.Secure, "httpOnly": c.HTTPOnly}
+		p := map[string]any{
+			"name":     c.Name,
+			"value":    c.Value,
+			"domain":   c.Domain,
+			"path":     c.Path,
+			"secure":   c.Secure,
+			"httpOnly": c.HTTPOnly,
+		}
 		if c.SameSite != "" {
 			p["sameSite"] = c.SameSite
 		}

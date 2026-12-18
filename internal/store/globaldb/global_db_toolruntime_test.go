@@ -146,6 +146,32 @@ func TestGlobalDBToolProcessRecords(t *testing.T) {
 // overwrites a newer one, and retention prunes only finished monitors.
 // Owning layer/canonical suite: globaldb daemon-owned wait persistence.
 func TestGlobalDBSessionMonitors(t *testing.T) {
+	t.Run("Should persist the browser target and HTTP status threshold [IT-016]", func(t *testing.T) {
+		t.Parallel()
+		db := openTestGlobalDB(t)
+		workspaceID, owner := registerHeartbeatWorkspaceAndSession(t, db, "browser-watch", "sess-browser")
+		record := monitor.Record{
+			WorkspaceID: workspaceID,
+			ProfileID:   store.DefaultProfileID,
+			Version:     1,
+			Timeout:     time.Hour,
+			Monitor: monitor.Monitor{ID: "mon-browser", SessionID: owner, Kind: monitor.KindBrowser,
+				BrowserTabID: "brw_a", Until: monitor.UntilHTTPError, StatusMin: 500, Description: "checkout",
+				Status: monitor.StatusActive, CreatedAt: time.Now(), DeadlineAt: time.Now().Add(time.Hour)},
+		}
+		if err := db.SaveMonitor(t.Context(), record); err != nil {
+			t.Fatal(err)
+		}
+		records, err := db.LoadMonitors(t.Context())
+		if err != nil || !slices.ContainsFunc(records, func(r monitor.Record) bool {
+			return r.Monitor.ID == record.Monitor.ID && r.Monitor.BrowserTabID == "brw_a" &&
+				r.Monitor.StatusMin == 500 &&
+				r.Timeout == time.Hour
+		}) {
+			t.Fatalf("restored records = %+v, error = %v", records, err)
+		}
+	})
+
 	// Invariant (UT-029): a lost main-session wake and its one report commit together; stale writes do not report.
 	// Owning layer: durable monitor persistence; canonical suite: TestGlobalDBSessionMonitors.
 	for _, status := range []monitor.Status{monitor.StatusInterrupted, monitor.StatusUndelivered, monitor.StatusCanceled} {

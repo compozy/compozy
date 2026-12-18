@@ -2,7 +2,10 @@
 
 package client
 
-import "time"
+import (
+	"encoding/json"
+	"time"
+)
 
 // ACPAvailableCommandInputPayload is a daemon API value.
 type ACPAvailableCommandInputPayload struct {
@@ -233,6 +236,20 @@ type AcknowledgeAttentionRequest struct {
 	ID       string `json:"id,omitempty"`
 }
 
+// ActRequest is a daemon API value.
+// ActRequest preserves its custom JSON wire representation.
+type ActRequest = json.RawMessage
+
+// ActResult is a daemon API value.
+type ActResult struct {
+	TabID  string `json:"tab_id"`
+	Action string `json:"action"`
+	URL    string `json:"url"`
+	Title  string `json:"title"`
+	OK     bool   `json:"ok"`
+	Epoch  uint64 `json:"epoch"`
+}
+
 // Action is a daemon API value.
 type Action struct {
 	Kind CmdpaletteActionKind `json:"kind"`
@@ -429,20 +446,4 @@ type AgentContextProvenancePayload struct {
 // AgentContextResponse is a daemon API value.
 type AgentContextResponse struct {
 	Context AgentContextPayload `json:"context"`
-}
-
-// AgentContextSectionMetaPayload is a daemon API value.
-type AgentContextSectionMetaPayload struct {
-	Limit     int  `json:"limit"`
-	Returned  int  `json:"returned"`
-	Truncated bool `json:"truncated"`
-}
-
-// AgentCreateScope is a daemon API value.
-type AgentCreateScope string
-
-// AgentDefinitionShadowPayload is a daemon API value.
-type AgentDefinitionShadowPayload struct {
-	Layer string `json:"layer"`
-	Path  string `json:"path"`
 }

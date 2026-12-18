@@ -69,7 +69,12 @@ func (p *Pool) ProfileDir(profile Profile) string {
 		profile.BrowserProfile = "default"
 	}
 	part := func(s string) string { return fmt.Sprintf("%x", sha256.Sum256([]byte(s))) }
-	return filepath.Join(p.cfg.ProfileRoot, part(profile.ProfileID), part(profile.WorkspaceID), part(profile.BrowserProfile))
+	return filepath.Join(
+		p.cfg.ProfileRoot,
+		part(profile.ProfileID),
+		part(profile.WorkspaceID),
+		part(profile.BrowserProfile),
+	)
 }
 
 // ReconcileSingletonLocks visits only the three levels that identify managed profiles.

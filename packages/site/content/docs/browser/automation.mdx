@@ -1,0 +1,136 @@
+---
+title: Browser automation
+description: Inspect a page from the CLI or a session, request login, monitor errors and export portable evidence.
+---
+
+## Inspect a page from the CLI
+
+Run this example in the workspace that serves your application. It uses `jq` to read the browser tab ID.
+
+```bash
+TAB_ID=$(compozy browser open http://localhost:5173 --runtime headless -o json | jq -r .tab_id)
+compozy browser snapshot "$TAB_ID" -o json
+compozy browser logs "$TAB_ID" --kind all --after-seq 0 --limit 20 -o json
+```
+
+On a test page with an **Email** field, replace `1:4` with its current reference from the accessibility tree.
+Use the same caller for the snapshot and action.
+
+```bash
+EMAIL_REF='1:4'
+compozy browser act "$TAB_ID" --action fill --ref "$EMAIL_REF" --text "qa@acme.dev"
+compozy browser screenshot "$TAB_ID" -o json
+compozy browser close "$TAB_ID"
+compozy browser journal export --tab "$TAB_ID" --format markdown-zip --out ./evidence.zip
+```
+
+A screenshot creates an artifact. A snapshot only reads the page.
+After navigation, a control change or a runtime switch, obtain new references with another snapshot.
+For the next log page, pass `next_after_seq` unchanged to `--after-seq`. Check `dropped_before_seq` for gaps.
+
+The workspace Browser Journal at `/browser/journal` remains available after you close the tab.
+Filter by tab, session, kind or time. Both `markdown-zip` and `json-zip` include relative links to PNG files in `assets/`.
+Incognito tabs reject screenshot saves and journal exports.
+
+## Work with an existing tab
+
+Use `--workspace` and `--computer` to select the target. Use `-o json` for structured output.
+Set `TAB_ID` from the list before running commands on an existing page.
+
+| Task                                       | CLI                                                                                          |
+| ------------------------------------------ | -------------------------------------------------------------------------------------------- |
+| Find a page                                | `compozy browser list --limit 20`                                                            |
+| Inspect control, dialogs and file choosers | `compozy browser get "$TAB_ID"`                                                              |
+| Visit another page                         | `compozy browser navigate "$TAB_ID" http://localhost:5173/settings --readiness network_idle` |
+| Take control                               | `compozy browser control take "$TAB_ID"`                                                     |
+| Release control                            | `compozy browser control release "$TAB_ID"`                                                  |
+| Inspect errors                             | `compozy browser journal list --tab "$TAB_ID" --kind error`                                  |
+
+CLI calls with `COMPOZY_SESSION_ID` retain the agent's identity. Operator-only commands return `browser_operator_only` for these calls.
+
+## Native tools
+
+Use the [tool registry](/docs/tools) to inspect available inputs and permissions.
+
+| Task                                             | Canonical tools                                                               |
+| ------------------------------------------------ | ----------------------------------------------------------------------------- |
+| Inspect the engine, servers and browser profiles | `compozy__browser_status`, `compozy__browser_profiles`                        |
+| Find an existing page                            | `compozy__browser_list`, `compozy__browser_get`                               |
+| Open and close a tab                             | `compozy__browser_open`, `compozy__browser_close`                             |
+| Navigate and interact                            | `compozy__browser_navigate`, `compozy__browser_act`                           |
+| Inspect a page or wait for a condition           | `compozy__browser_snapshot`, `compozy__browser_wait`, `compozy__browser_logs` |
+| Save a PNG or read the journal                   | `compozy__browser_save_screenshot`, `compozy__browser_journal`                |
+| Request control, change runtime or request login | `compozy__browser_control`, `compozy__browser_request_login`                  |
+| Evaluate JavaScript with approval by default     | `compozy__browser_evaluate`                                                   |
+
+Stop input on `browser_control_lost` or `browser_control_human`. Inspect the control owner before you resume.
+For file uploads, obtain the current `chooser_id` with `compozy__browser_get`. Agent paths must stay within authorized workspace roots.
+
+## Login handoff and Vault
+
+Call `compozy__browser_request_login` with `tab_id` and `reason` for sign-in, MFA or CAPTCHA.
+The operator completes the request in **Needs you**. A tab accepts one pending request.
+The default timeout is 900 seconds. Only `completed` indicates that the operator confirmed the handoff.
+
+For a Vault fill, first store a test secret under `vault:browser/`.
+An operator must authorize the receiving frame's origin within the current profile and workspace.
+
+```bash
+compozy browser vault-policy set vault:browser/staging-password --allow-origin https://staging.acme.dev
+compozy browser vault-policy list
+```
+
+On the authorized page, use `compozy__browser_act` with `action: "fill"`, the current field `ref` and `secret_ref: "vault:browser/staging-password"`.
+Omit `text`. If the recipient changes or lacks permission, the daemon returns `browser_secret_origin_mismatch`.
+The daemon masks the value in page evidence and blocks agent evaluation on this tab and its popups.
+Deleting a Vault secret removes its origin policies. A replacement secret requires a new policy.
+
+## Wake a session on a browser event
+
+Use `compozy__monitor_create` for a later wake. Replace the sample ID with an open tab ID.
+
+```json
+{
+  "kind": "browser",
+  "tab_id": "brw_01j9x7m4p2q8r5s1",
+  "until": "http_error",
+  "status_min": 500,
+  "timeout_seconds": 1800,
+  "description": "Watch checkout for HTTP server errors"
+}
+```
+
+Use `console_error` for console errors. Use `url_match` or `text_match` with a Go regular expression in `pattern`.
+Each tab accepts four active monitors. A watch prevents idle cleanup.
+Closing the tab wakes the session with `browser_closed`. A daemon restart can wake it with `browser_unavailable`.
+
+## Browser hooks
+
+Use [hook declarations](/docs/hooks/declaration) to register `browser.pre_navigate` as a synchronous guard.
+The guard runs once before each navigation request, including redirects, form submissions and popups.
+It receives `tab_id`, `workspace_id`, `profile_id`, `actor`, `from_url`, `to_url` and `is_redirect`.
+Denial stops the request with `browser_navigation_blocked`.
+If a required hook fails or times out, the daemon blocks navigation. An optional failure leaves navigation available and records the error.
+Static scheme and product origin restrictions still apply without hooks.
+
+Use `browser.navigated`, `browser.console_error`, `browser.control_taken` and `browser.login_requested` to observe events.
+These hooks receive data with Vault values removed. They cannot block navigation.
+
+## Extension Host API
+
+Declare each method in the [extension](/docs/extensions) manifest. CompozyOS derives the consent area from those methods.
+
+| Consent area    | Methods                                                                                                                                                      |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `browser.read`  | `browser/list`, `browser/get`, `browser/snapshot`, `browser/logs`, `browser/wait`, `browser/profiles/list`, `browser/journal/list`, `browser/journal/export` |
+| `browser.write` | `browser/open`, `browser/navigate`, `browser/save_screenshot`, `browser/act`, `browser/close`, `browser/request_login`                                       |
+
+An undeclared method returns `capability_denied` (JSON-RPC `-32001`).
+Extensions cannot evaluate JavaScript, change control or runtime, manage browser profiles or Vault policies, or resolve login requests.
+
+## App access
+
+The TypeScript client exposes `browserOpen` and `browserSnapshot` with the workspace ID in `path`.
+Use the returned `tab_id` for the snapshot. An app token can request a read-only stream.
+The daemon enforces app permissions even when the HTTP request has no `Origin` header.
+An app token cannot request login, change control or evaluate JavaScript.

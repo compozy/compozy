@@ -75,7 +75,15 @@ func reject(code browser.ErrorCode) *browser.Error {
 func denied() error { return reject(browser.ErrorCodePermissionDenied) }
 func lost() error   { return reject(browser.ErrorCodeControlLost) }
 
-func (h *Hub) Connect(ctx context.Context, profile, client string, replace bool, t Transport, cb Callbacks, policy Policy, purges []Purge) (*Relay, error) {
+func (h *Hub) Connect(
+	ctx context.Context,
+	profile, client string,
+	replace bool,
+	t Transport,
+	cb Callbacks,
+	policy Policy,
+	purges []Purge,
+) (*Relay, error) {
 	if profile == "" || client == "" || t == nil || policy.Version == 0 {
 		return nil, denied()
 	}
@@ -88,8 +96,19 @@ func (h *Hub) Connect(ctx context.Context, profile, client string, replace bool,
 		h.mu.Unlock()
 		return nil, reject(browser.ErrorCodeRelayAlreadyConnected)
 	}
-	r := &Relay{hub: h, profile: profile, client: client, transport: t, callbacks: cb,
-		purges: make(map[string]Purge), bindings: make(map[string]authorization), drivers: make(map[string]*Driver), lastGen: make(map[string]uint64)}
+	r := &Relay{
+		hub:       h,
+		profile:   profile,
+		client:    client,
+		transport: t,
+		callbacks: cb,
+		purges: make(
+			map[string]Purge,
+		),
+		bindings: make(map[string]authorization),
+		drivers:  make(map[string]*Driver),
+		lastGen:  make(map[string]uint64),
+	}
 	if old != nil {
 		old.invalidate()
 	}
@@ -140,7 +159,8 @@ func (r *Relay) Close() error {
 func (r *Relay) Register(b TabBinding) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.closed || b.TabID == "" || b.Partition == "" || b.ProductWCID <= 0 || b.DriverGen <= r.lastGen[b.TabID] || r.drivers[b.TabID] != nil {
+	if r.closed || b.TabID == "" || b.Partition == "" || b.ProductWCID <= 0 || b.DriverGen <= r.lastGen[b.TabID] ||
+		r.drivers[b.TabID] != nil {
 		return denied()
 	}
 	r.bindings[b.TabID] = authorization{binding: b}
@@ -173,7 +193,15 @@ func (r *Relay) authorize(e Envelope) (Envelope, error) {
 	a.nonce = hex.EncodeToString(token[:])
 	a.expires = time.Now().Add(30 * time.Second)
 	r.bindings[b.TabID] = a
-	return Envelope{Type: "authorize_tab_res", RequestID: e.RequestID, TabID: b.TabID, Partition: b.Partition, ProductWCID: b.ProductWCID, DriverGen: b.DriverGen, AttachNonce: a.nonce}, nil
+	return Envelope{
+		Type:        "authorize_tab_res",
+		RequestID:   e.RequestID,
+		TabID:       b.TabID,
+		Partition:   b.Partition,
+		ProductWCID: b.ProductWCID,
+		DriverGen:   b.DriverGen,
+		AttachNonce: a.nonce,
+	}, nil
 }
 
 func (r *Relay) attach(e Envelope) error {

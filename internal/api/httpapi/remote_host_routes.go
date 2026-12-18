@@ -50,6 +50,7 @@ func NewRemoteOperatorHandler(browser bool, opts ...Option) http.Handler {
 	server.applyDefaults()
 	server.configureAddress()
 	handlers := newHandlers(server.handlerConfig(nil))
+	handlers.Browser = server.browser
 	return newRemoteOperatorRouter(handlers, browser)
 }
 

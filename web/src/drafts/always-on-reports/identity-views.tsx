@@ -3,7 +3,7 @@ import { Trash2 } from "@compozy/ui/icons";
 
 import { Marker, cn } from "@compozy/ui";
 
-import { ToastFrame } from "@/systems/os/components/attention-toast";
+import { ToastFrame } from "@/systems/os/components/attention-toast-frame";
 
 import {
   TRIGGER_MENU_ITEMS_CLASS,

@@ -35,7 +35,14 @@ type Viewer struct {
 }
 
 func NewStreamHub(profileID, workspaceID, tabID string, tickets *AttachTickets, c *SessionControl) *StreamHub {
-	return &StreamHub{profileID: profileID, workspaceID: workspaceID, tabID: tabID, tickets: tickets, control: c, viewers: make(map[*Viewer]struct{})}
+	return &StreamHub{
+		profileID:   profileID,
+		workspaceID: workspaceID,
+		tabID:       tabID,
+		tickets:     tickets,
+		control:     c,
+		viewers:     make(map[*Viewer]struct{}),
+	}
 }
 
 func (h *StreamHub) Attach(token, mode string, window ViewerWindow) (*Viewer, error) {
@@ -87,7 +94,12 @@ func (v *Viewer) Window() ViewerWindow { return v.window }
 
 // Handle dispatches one decoded client frame. Only local flow messages
 // bypass admission. The transport owns frame_cap and probe responses.
-func (v *Viewer) Handle(ctx context.Context, kind string, now time.Time, dispatch func(context.Context, uint64) error) error {
+func (v *Viewer) Handle(
+	ctx context.Context,
+	kind string,
+	now time.Time,
+	dispatch func(context.Context, uint64) error,
+) error {
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}

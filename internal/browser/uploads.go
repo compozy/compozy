@@ -28,7 +28,10 @@ func uploadDenied() error {
 	return failure(ErrorCodeWorkspaceAccessDenied, "Select a regular file in an authorized workspace directory.")
 }
 func uploadLimit() error {
-	return failure(ErrorCodeResultTooLarge, "Select at most 20 files. Each file must fit in 50 MiB. The total limit is 256 MiB.")
+	return failure(
+		ErrorCodeResultTooLarge,
+		"Select at most 20 files. Each file must fit in 50 MiB. The total limit is 256 MiB.",
+	)
 }
 
 type UploadChooser struct {
@@ -50,7 +53,12 @@ type UploadFile struct {
 
 // WithFiles holds descriptors through the callback. Consumers copy from
 // Content, never from a re-opened path. The first root is the workspace.
-func (u *UploadChooser) WithFiles(ctx context.Context, id string, roots, paths []string, consume func(context.Context, []UploadFile) error) (err error) {
+func (u *UploadChooser) WithFiles(
+	ctx context.Context,
+	id string,
+	roots, paths []string,
+	consume func(context.Context, []UploadFile) error,
+) (err error) {
 	u.mu.Lock()
 	live := u.current
 	u.mu.Unlock()

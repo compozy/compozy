@@ -73,13 +73,17 @@ func invalid() error {
 }
 func persistent(profile string) error {
 	if profile == "incognito" {
-		return &browser.Error{Code: browser.ErrorCodeIncognitoPersistenceDenied, Message: "Incognito tabs have no persistent journal."}
+		return &browser.Error{
+			Code:    browser.ErrorCodeIncognitoPersistenceDenied,
+			Message: "Incognito tabs have no persistent journal.",
+		}
 	}
 	return nil
 }
 
 func (s JournalStore) scrub(e Entry) (Entry, error) {
-	if e.ProfileID != s.Scope.ProfileID || e.ID == "" || e.TabID == "" || e.ArtifactID != "" && !artifactPattern.MatchString(e.ArtifactID) {
+	if e.ProfileID != s.Scope.ProfileID || e.ID == "" || e.TabID == "" ||
+		e.ArtifactID != "" && !artifactPattern.MatchString(e.ArtifactID) {
 		return Entry{}, invalid()
 	}
 	e.URL = s.Values.Scrub(e.URL)
@@ -120,7 +124,8 @@ func (s JournalStore) List(ctx context.Context, req browser.JournalListRequest) 
 	if req.Limit == 0 {
 		req.Limit = 50
 	}
-	if s.Scope.ProfileID == "" || req.Limit < 1 || req.Limit > 200 || len(req.Cursor) > 2048 || !req.Until.IsZero() && req.Since.After(req.Until) {
+	if s.Scope.ProfileID == "" || req.Limit < 1 || req.Limit > 200 || len(req.Cursor) > 2048 ||
+		!req.Until.IsZero() && req.Since.After(req.Until) {
 		return Page{}, invalid()
 	}
 	filter := Filter{req.TabID, req.SessionID, req.Kind, req.Since.UTC(), req.Until.UTC()}
@@ -142,7 +147,8 @@ func (s JournalStore) List(ctx context.Context, req browser.JournalListRequest) 
 	}
 	page := Page{Entries: make([]Entry, 0, req.Limit)}
 	for _, e := range entries {
-		if !filter.Matches(e) || e.ProfileID != s.Scope.ProfileID || c.ID != "" && (e.CreatedAt > c.CreatedAt || e.CreatedAt == c.CreatedAt && e.ID >= c.ID) {
+		if !filter.Matches(e) || e.ProfileID != s.Scope.ProfileID ||
+			c.ID != "" && (e.CreatedAt > c.CreatedAt || e.CreatedAt == c.CreatedAt && e.ID >= c.ID) {
 			return Page{}, errors.New("browser journal query returned an inconsistent row")
 		}
 		if len(page.Entries) == req.Limit {

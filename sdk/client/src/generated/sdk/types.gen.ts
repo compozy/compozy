@@ -187,6 +187,38 @@ export type AcknowledgeAttentionRequest = {
   snapshot: string;
 };
 
+export type ActRequest = {
+  action: string;
+  chooser_id?: string;
+  color_scheme?: string;
+  delta_x?: number | null;
+  delta_y?: number | null;
+  dialog?: DialogResponse | null;
+  key?: string;
+  modifiers?: Array<string>;
+  paths?: Array<string>;
+  ref?: string;
+  secret_ref?: string;
+  selector?: string;
+  source_ref?: string;
+  target_ref?: string;
+  text?: string | null;
+  timeout_ms?: number;
+  values?: Array<string>;
+  viewport?: Viewport | null;
+  x?: number | null;
+  y?: number | null;
+};
+
+export type ActResult = {
+  action: string;
+  epoch: number;
+  ok: boolean;
+  tab_id: string;
+  title: string;
+  url: string;
+};
+
 export type Action = {
   app?: string;
   args?: {
@@ -1244,6 +1276,17 @@ export type AgentsResponse = {
   agents: Array<AgentPayload>;
 };
 
+export type AnnotationMarks = unknown;
+
+export type AnnotationRect = unknown;
+
+export type AnnotationSession = {
+  annotation_session_id: string;
+  document_seq: number;
+  expires_at: string;
+  tab_id: string;
+};
+
 export type AppTokenIssuedResponse = {
   app_token: AppTokenPayload;
   token: string;
@@ -1524,14 +1567,80 @@ export type Briefing = {
   usage: RunUsage;
 };
 
+export type BrowserAnnotationElementDetail = {
+  outer_html?: string;
+  selector: string;
+  tag_name: string;
+  text?: string;
+};
+
+export type BrowserAnnotationStyleChange = {
+  after: string;
+  before: string;
+  property: string;
+  selector: string;
+};
+
 export type BrowserApprovalStatus = {
   approval_id: string;
   expires_at: string;
   state: string;
 };
 
+export type BrowserClearedProfile = {
+  cleared: boolean;
+  deleted: boolean;
+  id: string;
+};
+
+export type BrowserCreateProfileRequest = {
+  id: string;
+  name: string;
+};
+
+export type BrowserError = {
+  code: string;
+  message: string;
+  remediation_command?: string;
+};
+
+export type BrowserImportResult = {
+  import_consent_id?: string;
+  imported_count: number;
+  skipped_count: number;
+  skipped_hosts: Array<string>;
+};
+
+export type BrowserImportSources = {
+  sources: Array<Source>;
+};
+
+export type BrowserInstallingResponse = {
+  code: string;
+  status: StatusResult;
+};
+
+export type BrowserOK = {
+  ok: boolean;
+};
+
 export type BrowserPeersResponse = {
   peers: Array<HostedPeer>;
+};
+
+export type BrowserProfileSummary = {
+  cookie_count: number;
+  id: string;
+  kind: string;
+  name: string;
+};
+
+export type BrowserProfilesResult = {
+  profiles: Array<BrowserProfileSummary>;
+};
+
+export type BrowserServersResult = {
+  servers: Array<DevServerInfo>;
 };
 
 export type BrowserSessionRequest = {
@@ -1556,6 +1665,23 @@ export type BrowserStreamTicketRequest = {
 export type BrowserStreamTicketResponse = {
   expires_at: string;
   ticket: string;
+};
+
+export type BrowserSwitchRuntimeResult = {
+  control: ControlState;
+  migrated_tabs: Array<string>;
+  runtime: string;
+  tab_id: string;
+  warnings: Array<string>;
+};
+
+export type BrowserVaultDeleted = {
+  deleted: boolean;
+  ref: string;
+};
+
+export type BrowserVaultPolicies = {
+  policies: Array<VaultBrowserPolicy>;
 };
 
 export type Budget = {
@@ -1808,6 +1934,11 @@ export type ClarifyItemAnswerRequest = {
   choice_index?: number | null;
   choice_indices?: Array<number>;
   text?: string;
+};
+
+export type CloseResult = {
+  closed: boolean;
+  tab_id: string;
 };
 
 export type CloseSessionComponentLiveResponse = {
@@ -2440,6 +2571,14 @@ export type Contract = {
   verification?: Array<GateCriterion>;
 };
 
+export type ContractCreateProfileRequest = {
+  activate?: ProfileSelection | null;
+  color?: string;
+  emoji?: string;
+  icon?: string;
+  name: string;
+};
+
 export type ContractWindowManagerClientRegistration = {
   active_desktop_id?: string;
   client_id?: string;
@@ -2621,6 +2760,30 @@ export type ContractWindowManagerTab = {
   root: WindowManagerLayoutNode;
 };
 
+export type ControlRequest = {
+  action: string;
+};
+
+export type ControlResult = {
+  control: ControlState;
+  tab_id: string;
+};
+
+export type ControlState = {
+  annotating: boolean;
+  devtools: boolean;
+  draining: boolean;
+  epoch: number;
+  login_req_id?: string;
+  owner: string;
+};
+
+export type CookieImportReport = {
+  imported_count: number;
+  skipped_count: number;
+  skipped_hosts: Array<string>;
+};
+
 export type CopyEffect = {
   content: string;
 };
@@ -2710,14 +2873,6 @@ export type CreateJobRequest = {
 export type CreateLoopRequest = {
   definition?: LoopDefinitionDocument | null;
   fork_from_name?: string;
-};
-
-export type CreateProfileRequest = {
-  activate?: ProfileSelection | null;
-  color?: string;
-  emoji?: string;
-  icon?: string;
-  name: string;
 };
 
 export type CreateSessionFolderRequest = {
@@ -2895,6 +3050,12 @@ export type DevLinkExtensionRequest = {
   origin_path: string;
 };
 
+export type DevServerInfo = {
+  label: string;
+  session_id: string;
+  url: string;
+};
+
 export type Diagnostic = {
   code: string;
   message: string;
@@ -2914,6 +3075,17 @@ export type DiagnosticItem = {
   severity: string;
   suggested_command?: string;
   title: string;
+};
+
+export type Dialog = {
+  default_prompt: string;
+  message: string;
+  type: string;
+};
+
+export type DialogResponse = {
+  accept: boolean;
+  prompt_text?: string;
 };
 
 export type DirectStatus = {
@@ -3064,6 +3236,15 @@ export type EmptyState = {
   title: string;
 };
 
+export type EngineStatus = {
+  bytes_downloaded: number;
+  bytes_total: number;
+  executable_path: string;
+  remediation_command: string;
+  state: string;
+  version: string;
+};
+
 export type EntitlementStatus = {
   plan: string;
   valid_until: string;
@@ -3110,6 +3291,17 @@ export type ErrorResponse = {
   superseded_by?: string;
   writers?: Array<ComputerMoveWriterPayload>;
   writers_revision?: number;
+};
+
+export type EvaluateRequest = {
+  await_promise: boolean;
+  expression: string;
+  timeout_ms: number;
+};
+
+export type EvaluateResult = {
+  tab_id: string;
+  value: unknown;
 };
 
 export type ExecutionAttemptSummaryPayload = {
@@ -3600,6 +3792,12 @@ export type FileChangePayload = {
   path: string;
   sensitive?: boolean;
   status: string;
+};
+
+export type FileChooser = {
+  accept: Array<string>;
+  chooser_id: string;
+  multiple: boolean;
 };
 
 export type FileContentResponse = {
@@ -5110,6 +5308,21 @@ export type Journal = {
   row: SessionMove;
 };
 
+export type JournalEntry = {
+  artifact_id: string;
+  created_at: string;
+  id: string;
+  kind: string;
+  summary: string;
+  tab_id: string;
+  url: string;
+};
+
+export type JournalPage = {
+  entries: Array<JournalEntry>;
+  next_cursor: string;
+};
+
 export type KindDescriptor = {
   description?: string;
   extension: string;
@@ -5122,6 +5335,20 @@ export type LocalComputer = {
   load_balancing: boolean;
   load_balancing_weight: number;
   run_agents: boolean;
+};
+
+export type LogEntry = {
+  duration_ms?: number;
+  error_text?: string;
+  failed?: boolean;
+  kind: string;
+  level?: string;
+  method?: string;
+  seq: number;
+  status?: number;
+  text?: string;
+  timestamp: string;
+  url?: string;
 };
 
 export type LogEventPayload = {
@@ -5166,8 +5393,41 @@ export type LogTailStatusPayload = {
   status: string;
 };
 
+export type LoginRequest = {
+  expected_url_pattern: string;
+  reason: string;
+  timeout_seconds: number;
+};
+
+export type LoginResolution = {
+  outcome: string;
+};
+
+export type LoginResult = {
+  deadline_at: string;
+  delivery_mode: string;
+  delivery_state: string;
+  expected_url_pattern: string;
+  outcome?: string;
+  reason: string;
+  request_id: string;
+  session_id: string;
+  status: string;
+  tab_id: string;
+  timeout_seconds: number;
+  title: string;
+  url: string;
+};
+
 export type LogsListResponse = {
   events: Array<LogEventPayload>;
+};
+
+export type LogsResult = {
+  dropped_before_seq: number;
+  entries: Array<LogEntry>;
+  next_after_seq: number;
+  tab_id: string;
 };
 
 export type LoopAmendmentValueSummary = {
@@ -6547,6 +6807,84 @@ export type MarketplaceSourcesResponse = {
   sources: Array<MarketplaceSourcePayload>;
 };
 
+export type MediaCommit = {
+  annotation_session_id?: string;
+  comment: string;
+  confirm_incognito?: boolean;
+  document_seq?: number;
+  elements?: Array<MediaElement>;
+  marks?: AnnotationMarks;
+  region?: AnnotationRect | null;
+  session_id: string;
+  target_ids?: Array<string>;
+};
+
+export type MediaDetail = {
+  outer_html?: string;
+  selector: string;
+  tag_name: string;
+  text?: string;
+};
+
+export type MediaElement = {
+  component_name?: string;
+  html_preview: string;
+  name: string;
+  role: string;
+  selector: string;
+  source?: string;
+  styles: string;
+  summary: string;
+  tag_name: string;
+  target_id: string;
+};
+
+export type MediaPick = {
+  annotation_session_id?: string;
+  document_seq?: number;
+  region?: AnnotationRect | null;
+  x?: number | null;
+  y?: number | null;
+};
+
+export type MediaPreview = {
+  annotation_session_id?: string;
+  document_seq?: number;
+  property: string;
+  target_id: string;
+  value: string;
+};
+
+export type MediaRecord = {
+  attachment_id?: string;
+  comment: string;
+  elements?: Array<MediaDetail>;
+  id: string;
+  kind: string;
+  page_title: string;
+  page_url: string;
+  region_count?: number;
+  screenshot_failed?: boolean;
+  stroke_count?: number;
+  style_changes?: Array<MediaStyleChange>;
+  tab_id: string;
+  target_summary: string;
+};
+
+export type MediaSelection = {
+  element?: MediaElement | null;
+  elements?: Array<MediaElement>;
+  quads: Array<Array<number>>;
+};
+
+export type MediaStyleChange = {
+  after: string;
+  before: string;
+  property: string;
+  selector: string;
+  target_id: string;
+};
+
 export type Meta = {
   catalog: CatalogMeta;
   description?: string;
@@ -6819,6 +7157,22 @@ export type MoveWriter = {
   started_at?: string;
 };
 
+export type NavigateRequest = {
+  direction: string;
+  readiness: string;
+  reload: boolean;
+  timeout_ms: number;
+  url: string;
+};
+
+export type NavigateResult = {
+  http_status: number;
+  load_error: string;
+  tab_id: string;
+  title: string;
+  url: string;
+};
+
 export type NewSessionWorktreeRequest = {
   name?: string;
 };
@@ -6981,6 +7335,16 @@ export type OpenAIModelPayload = {
 
 export type OpenAppEffect = {
   app: string;
+};
+
+export type OpenRequest = {
+  browser_profile: string;
+  ephemeral: boolean;
+  reuse_existing: boolean;
+  reveal: boolean;
+  runtime: string;
+  url: string;
+  viewport: Viewport;
 };
 
 export type OpenSessionComponentLiveResponse = {
@@ -7881,6 +8245,21 @@ export type PromptAttachmentRef = {
   width: number;
 };
 
+export type PromptBrowserAnnotation = {
+  attachment_id?: string;
+  comment: string;
+  elements?: Array<BrowserAnnotationElementDetail>;
+  id: string;
+  kind: string;
+  page_title: string;
+  page_url: string;
+  region_count?: number;
+  stroke_count?: number;
+  style_changes?: Array<BrowserAnnotationStyleChange>;
+  tab_id: string;
+  target_summary: string;
+};
+
 export type PromptOriginMeta =
   | {
       agent_name?: string;
@@ -8365,6 +8744,16 @@ export type Ref = {
   kind?: string;
   script?: string;
   with?: unknown;
+};
+
+export type RelayTicketRequest = {
+  desktop_client_id: string;
+  product_wc_id: number;
+};
+
+export type RelayTicketResult = {
+  protected_origins: Array<string>;
+  ticket: string;
 };
 
 export type ReleaseCheckoutDifference = {
@@ -8980,6 +9369,14 @@ export type RuntimeIdentityPayload = {
   schema_version: string;
 };
 
+export type RuntimeImportRequest = {
+  confirm?: boolean;
+  host_filter?: string;
+  import_consent_id?: string;
+  source: string;
+  source_profile: string;
+};
+
 export type RuntimeMCPImportRequest = {
   name?: string;
   profile?: string;
@@ -9038,6 +9435,13 @@ export type RuntimeSpec = {
   provider?: string;
   reasoning?: string;
   speed?: "normal" | "fast";
+};
+
+export type SaveScreenshotResult = {
+  artifact_id: string;
+  artifact_url: string;
+  screenshot_path: string;
+  tab_id: string;
 };
 
 export type ScheduleSpec = {
@@ -10063,6 +10467,7 @@ export type SessionInputMentionPayload = {
 
 export type SessionInputPayload = {
   attachments?: Array<PromptAttachmentRef>;
+  browser_annotations?: Array<PromptBrowserAnnotation>;
   coalesced_wakes?: number;
   delivery: string;
   enqueued_at: string;
@@ -10937,6 +11342,11 @@ export type SetSettingsProviderEnabledRequest = {
   enabled: boolean;
 };
 
+export type SetVaultPolicyRequest = {
+  allowed_origins: Array<string>;
+  ref: string;
+};
+
 export type SettingsActionMetadataPayload = {
   available: boolean;
   behavior: "applied_now" | "restart_required" | "action_trigger";
@@ -11352,6 +11762,11 @@ export type SettingsHookDeclarationPayload = {
     | "terminal.recording_stopped"
     | "terminal.subscriber_evicted"
     | "terminal.limit_rejected"
+    | "browser.pre_navigate"
+    | "browser.navigated"
+    | "browser.console_error"
+    | "browser.control_taken"
+    | "browser.login_requested"
     | "agent.instance.proposal.picked"
     | "loop.execution.enqueued"
     | "loop.execution.pre_claim"
@@ -12839,6 +13254,30 @@ export type Snapshot = {
   servers: Array<Server>;
 };
 
+export type SnapshotRequest = {
+  include_image: boolean;
+  max_bytes: number;
+};
+
+export type SnapshotResult = {
+  generation: number;
+  image?: string;
+  omitted: Array<string>;
+  tab_id: string;
+  title: string;
+  tree: string;
+  url: string;
+  viewport: Viewport;
+  visible_text: string;
+};
+
+export type Source = {
+  id: string;
+  name: string;
+  profiles: Array<SourceProfile>;
+  status: string;
+};
+
 export type SourceOutcome = {
   duration_ms: number;
   error?: Error | null;
@@ -12846,6 +13285,12 @@ export type SourceOutcome = {
   items: number;
   more: boolean;
   result: string;
+};
+
+export type SourceProfile = {
+  cookie_count: number;
+  id: string;
+  name: string;
 };
 
 export type SourceStatus = {
@@ -12943,8 +13388,16 @@ export type StatusPayload = {
   subprocess_health: SubprocessHealthAggregatePayload;
 };
 
+export type StatusResult = {
+  active_tabs: number;
+  desktop_bridge: boolean;
+  dev_servers: Array<DevServerInfo>;
+  engine: EngineStatus;
+};
+
 export type SteerPromptRequest = {
   attachments?: Array<PromptAttachmentRef>;
+  browser_annotations?: Array<PromptBrowserAnnotation>;
   expected_turn_id?: string;
   idempotency_key: string;
   message_id: string;
@@ -13137,6 +13590,29 @@ export type SupportBundleOperationPayload = {
 
 export type SupportBundleOperationResponse = {
   operation: SupportBundleOperationPayload;
+};
+
+export type SwitchRuntimeRequest = {
+  runtime: string;
+  scope: string;
+};
+
+export type TabPage = {
+  next_cursor: string;
+  tabs: Array<TabSnapshot>;
+};
+
+export type TabSnapshot = {
+  browser_profile: string;
+  control: ControlState;
+  pending_dialog: Dialog | null;
+  pending_file_choosers: Array<FileChooser>;
+  runtime: string;
+  tab_id: string;
+  title: string;
+  url: string;
+  vault_tainted: boolean;
+  viewport: Viewport;
 };
 
 export type TerminalAnswerInputRequest = {
@@ -13421,6 +13897,16 @@ export type TerminateSessionProcessesRequest = {
 export type TerminateSessionProcessesResponse = {
   results: Array<SessionProcessResult>;
   supported: boolean;
+};
+
+export type TicketRequest = {
+  mode: string;
+};
+
+export type TicketResult = {
+  expires_at: string;
+  mode: string;
+  ticket: string;
 };
 
 export type TimelineEntry = {
@@ -14683,6 +15169,13 @@ export type Value =
       vault_ref: string;
     };
 
+export type VaultBrowserPolicy = {
+  allowed_origins: Array<string>;
+  profile_id: string;
+  ref: string;
+  workspace_id: string;
+};
+
 export type VaultSecretPayload = {
   created_at: string;
   kind?: string;
@@ -14764,6 +15257,13 @@ export type ViewPayload = {
   view: string;
 };
 
+export type Viewport = {
+  height: number;
+  mode: string;
+  preset_id?: string;
+  width: number;
+};
+
 export type VoiceLocalModelResponse = {
   downloaded_bytes: number;
   error?: string;
@@ -14779,6 +15279,22 @@ export type VoiceStatusResponse = {
 
 export type VoiceTranscriptionResponse = {
   text: string;
+};
+
+export type WaitRequest = {
+  network_idle: boolean;
+  ref: string;
+  selector: string;
+  text: string;
+  timeout_ms: number;
+  url_includes: string;
+};
+
+export type WaitResult = {
+  elapsed_ms: number;
+  matched: boolean;
+  tab_id: string;
+  url: string;
 };
 
 export type WebhookDeliveryPayload = {
@@ -22287,6 +22803,268 @@ export type ListAutomationTriggerRunsResponses = {
 export type ListAutomationTriggerRunsResponse =
   ListAutomationTriggerRunsResponses[keyof ListAutomationTriggerRunsResponses];
 
+export type BrowserRelayTicketData = {
+  /**
+   * JSON request body
+   */
+  body: RelayTicketRequest;
+  path?: never;
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/browser/desktop-relay/ticket";
+};
+
+export type BrowserRelayTicketErrors = {
+  /**
+   * Browser operation failed
+   */
+  400: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  403: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  404: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  409: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  413: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  422: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  500: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  503: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  504: BrowserError;
+};
+
+export type BrowserRelayTicketError = BrowserRelayTicketErrors[keyof BrowserRelayTicketErrors];
+
+export type BrowserRelayTicketResponses = {
+  /**
+   * OK
+   */
+  200: RelayTicketResult;
+};
+
+export type BrowserRelayTicketResponse =
+  BrowserRelayTicketResponses[keyof BrowserRelayTicketResponses];
+
+export type BrowserStatusData = {
+  body?: never;
+  path?: never;
+  query?: {
+    /**
+     * Workspace for server discovery
+     */
+    workspace_id?: string;
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/browser/engine";
+};
+
+export type BrowserStatusErrors = {
+  /**
+   * Browser operation failed
+   */
+  400: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  403: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  404: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  409: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  413: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  422: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  500: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  503: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  504: BrowserError;
+};
+
+export type BrowserStatusError = BrowserStatusErrors[keyof BrowserStatusErrors];
+
+export type BrowserStatusResponses = {
+  /**
+   * OK
+   */
+  200: StatusResult;
+};
+
+export type BrowserStatusResponse = BrowserStatusResponses[keyof BrowserStatusResponses];
+
+export type BrowserInstallData = {
+  body?: never;
+  path?: never;
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/browser/engine/install";
+};
+
+export type BrowserInstallErrors = {
+  /**
+   * Browser operation failed
+   */
+  400: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  403: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  404: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  409: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  413: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  422: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  500: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  503: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  504: BrowserError;
+};
+
+export type BrowserInstallError = BrowserInstallErrors[keyof BrowserInstallErrors];
+
+export type BrowserInstallResponses = {
+  /**
+   * OK
+   */
+  200: StatusResult;
+  /**
+   * Chromium installation in progress
+   */
+  202: BrowserInstallingResponse;
+};
+
+export type BrowserInstallResponse = BrowserInstallResponses[keyof BrowserInstallResponses];
+
+export type BrowserImportSourcesData = {
+  body?: never;
+  path?: never;
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/browser/import-sources";
+};
+
+export type BrowserImportSourcesErrors = {
+  /**
+   * Browser operation failed
+   */
+  400: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  403: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  404: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  409: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  413: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  422: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  500: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  503: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  504: BrowserError;
+};
+
+export type BrowserImportSourcesError =
+  BrowserImportSourcesErrors[keyof BrowserImportSourcesErrors];
+
+export type BrowserImportSourcesResponses = {
+  /**
+   * OK
+   */
+  200: BrowserImportSources;
+};
+
+export type BrowserImportSourcesResponse =
+  BrowserImportSourcesResponses[keyof BrowserImportSourcesResponses];
+
 export type ListCmdPaletteClientsData = {
   body?: never;
   path?: never;
@@ -25349,6 +26127,11 @@ export type GetHookCatalogData = {
       | "terminal.recording_stopped"
       | "terminal.subscriber_evicted"
       | "terminal.limit_rejected"
+      | "browser.pre_navigate"
+      | "browser.navigated"
+      | "browser.console_error"
+      | "browser.control_taken"
+      | "browser.login_requested"
       | "agent.instance.proposal.picked"
       | "loop.execution.enqueued"
       | "loop.execution.pre_claim"
@@ -27773,7 +28556,7 @@ export type CreateProfileData = {
   /**
    * JSON request body
    */
-  body: CreateProfileRequest;
+  body: ContractCreateProfileRequest;
   path?: never;
   query?: never;
   url: "/api/profiles";
@@ -38892,6 +39675,2940 @@ export type DismissAutomationSuggestionResponses = {
 export type DismissAutomationSuggestionResponse =
   DismissAutomationSuggestionResponses[keyof DismissAutomationSuggestionResponses];
 
+export type BrowserArtifactData = {
+  body?: never;
+  path: {
+    /**
+     * Browser resource identifier
+     */
+    workspace_id: string;
+    /**
+     * Browser resource identifier
+     */
+    id: string;
+  };
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/workspaces/{workspace_id}/browser-artifacts/{id}";
+};
+
+export type BrowserArtifactErrors = {
+  /**
+   * Browser operation failed
+   */
+  400: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  403: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  404: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  409: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  413: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  422: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  500: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  503: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  504: BrowserError;
+};
+
+export type BrowserArtifactError = BrowserArtifactErrors[keyof BrowserArtifactErrors];
+
+export type BrowserArtifactResponses = {
+  /**
+   * OK
+   */
+  200: unknown;
+};
+
+export type BrowserJournalListData = {
+  body?: never;
+  path: {
+    /**
+     * Browser resource identifier
+     */
+    workspace_id: string;
+  };
+  query?: {
+    /**
+     * Journal filter
+     */
+    kind?: string;
+    /**
+     * Journal filter
+     */
+    tab_id?: string;
+    /**
+     * Journal filter
+     */
+    session_id?: string;
+    /**
+     * Journal filter
+     */
+    since?: string;
+    /**
+     * Journal filter
+     */
+    until?: string;
+    /**
+     * Journal filter
+     */
+    cursor?: string;
+    /**
+     * Page size
+     */
+    limit?: number;
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/workspaces/{workspace_id}/browser-journal";
+};
+
+export type BrowserJournalListErrors = {
+  /**
+   * Browser operation failed
+   */
+  400: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  403: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  404: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  409: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  413: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  422: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  500: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  503: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  504: BrowserError;
+};
+
+export type BrowserJournalListError = BrowserJournalListErrors[keyof BrowserJournalListErrors];
+
+export type BrowserJournalListResponses = {
+  /**
+   * OK
+   */
+  200: JournalPage;
+};
+
+export type BrowserJournalListResponse =
+  BrowserJournalListResponses[keyof BrowserJournalListResponses];
+
+export type BrowserJournalExportData = {
+  body?: never;
+  path: {
+    /**
+     * Browser resource identifier
+     */
+    workspace_id: string;
+  };
+  query: {
+    /**
+     * Journal filter
+     */
+    kind?: string;
+    /**
+     * Journal filter
+     */
+    tab_id?: string;
+    /**
+     * Journal filter
+     */
+    session_id?: string;
+    /**
+     * Journal filter
+     */
+    since?: string;
+    /**
+     * Journal filter
+     */
+    until?: string;
+    /**
+     * Journal filter
+     */
+    cursor?: string;
+    /**
+     * Page size
+     */
+    limit?: number;
+    /**
+     * Archive format
+     */
+    format: string;
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/workspaces/{workspace_id}/browser-journal/export";
+};
+
+export type BrowserJournalExportErrors = {
+  /**
+   * Browser operation failed
+   */
+  400: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  403: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  404: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  409: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  413: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  422: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  500: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  503: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  504: BrowserError;
+};
+
+export type BrowserJournalExportError =
+  BrowserJournalExportErrors[keyof BrowserJournalExportErrors];
+
+export type BrowserJournalExportResponses = {
+  /**
+   * OK
+   */
+  200: unknown;
+};
+
+export type BrowserProfilesData = {
+  body?: never;
+  path: {
+    /**
+     * Browser resource identifier
+     */
+    workspace_id: string;
+  };
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/workspaces/{workspace_id}/browser-profiles";
+};
+
+export type BrowserProfilesErrors = {
+  /**
+   * Browser operation failed
+   */
+  400: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  403: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  404: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  409: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  413: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  422: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  500: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  503: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  504: BrowserError;
+};
+
+export type BrowserProfilesError = BrowserProfilesErrors[keyof BrowserProfilesErrors];
+
+export type BrowserProfilesResponses = {
+  /**
+   * OK
+   */
+  200: BrowserProfilesResult;
+};
+
+export type BrowserProfilesResponse = BrowserProfilesResponses[keyof BrowserProfilesResponses];
+
+export type BrowserProfileCreateData = {
+  /**
+   * JSON request body
+   */
+  body: BrowserCreateProfileRequest;
+  path: {
+    /**
+     * Browser resource identifier
+     */
+    workspace_id: string;
+  };
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/workspaces/{workspace_id}/browser-profiles";
+};
+
+export type BrowserProfileCreateErrors = {
+  /**
+   * Browser operation failed
+   */
+  400: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  403: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  404: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  409: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  413: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  422: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  500: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  503: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  504: BrowserError;
+};
+
+export type BrowserProfileCreateError =
+  BrowserProfileCreateErrors[keyof BrowserProfileCreateErrors];
+
+export type BrowserProfileCreateResponses = {
+  /**
+   * OK
+   */
+  200: BrowserProfileSummary;
+};
+
+export type BrowserProfileCreateResponse =
+  BrowserProfileCreateResponses[keyof BrowserProfileCreateResponses];
+
+export type BrowserProfileDeleteData = {
+  body?: never;
+  path: {
+    /**
+     * Browser resource identifier
+     */
+    workspace_id: string;
+    /**
+     * Browser resource identifier
+     */
+    id: string;
+  };
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/workspaces/{workspace_id}/browser-profiles/{id}";
+};
+
+export type BrowserProfileDeleteErrors = {
+  /**
+   * Browser operation failed
+   */
+  400: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  403: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  404: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  409: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  413: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  422: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  500: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  503: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  504: BrowserError;
+};
+
+export type BrowserProfileDeleteError =
+  BrowserProfileDeleteErrors[keyof BrowserProfileDeleteErrors];
+
+export type BrowserProfileDeleteResponses = {
+  /**
+   * OK
+   */
+  200: BrowserClearedProfile;
+};
+
+export type BrowserProfileDeleteResponse =
+  BrowserProfileDeleteResponses[keyof BrowserProfileDeleteResponses];
+
+export type BrowserProfileClearData = {
+  body?: never;
+  path: {
+    /**
+     * Browser resource identifier
+     */
+    workspace_id: string;
+    /**
+     * Browser resource identifier
+     */
+    id: string;
+  };
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/workspaces/{workspace_id}/browser-profiles/{id}/clear";
+};
+
+export type BrowserProfileClearErrors = {
+  /**
+   * Browser operation failed
+   */
+  400: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  403: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  404: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  409: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  413: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  422: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  500: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  503: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  504: BrowserError;
+};
+
+export type BrowserProfileClearError = BrowserProfileClearErrors[keyof BrowserProfileClearErrors];
+
+export type BrowserProfileClearResponses = {
+  /**
+   * OK
+   */
+  200: BrowserClearedProfile;
+};
+
+export type BrowserProfileClearResponse =
+  BrowserProfileClearResponses[keyof BrowserProfileClearResponses];
+
+export type BrowserCookieBatchData = {
+  /**
+   * JSON request body
+   */
+  body: RuntimeImportRequest;
+  path: {
+    /**
+     * Browser resource identifier
+     */
+    workspace_id: string;
+    /**
+     * Browser resource identifier
+     */
+    id: string;
+  };
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/workspaces/{workspace_id}/browser-profiles/{id}/cookies/import-batch";
+};
+
+export type BrowserCookieBatchErrors = {
+  /**
+   * Browser operation failed
+   */
+  400: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  403: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  404: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  409: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  413: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  422: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  500: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  503: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  504: BrowserError;
+};
+
+export type BrowserCookieBatchError = BrowserCookieBatchErrors[keyof BrowserCookieBatchErrors];
+
+export type BrowserCookieBatchResponses = {
+  /**
+   * OK
+   */
+  200: CookieImportReport;
+};
+
+export type BrowserCookieBatchResponse =
+  BrowserCookieBatchResponses[keyof BrowserCookieBatchResponses];
+
+export type BrowserProfileImportData = {
+  /**
+   * JSON request body
+   */
+  body: RuntimeImportRequest;
+  path: {
+    /**
+     * Browser resource identifier
+     */
+    workspace_id: string;
+    /**
+     * Browser resource identifier
+     */
+    id: string;
+  };
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/workspaces/{workspace_id}/browser-profiles/{id}/import";
+};
+
+export type BrowserProfileImportErrors = {
+  /**
+   * Browser operation failed
+   */
+  400: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  403: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  404: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  409: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  413: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  422: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  500: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  503: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  504: BrowserError;
+};
+
+export type BrowserProfileImportError =
+  BrowserProfileImportErrors[keyof BrowserProfileImportErrors];
+
+export type BrowserProfileImportResponses = {
+  /**
+   * OK
+   */
+  200: BrowserImportResult;
+};
+
+export type BrowserProfileImportResponse =
+  BrowserProfileImportResponses[keyof BrowserProfileImportResponses];
+
+export type BrowserServersData = {
+  body?: never;
+  path: {
+    /**
+     * Browser resource identifier
+     */
+    workspace_id: string;
+  };
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/workspaces/{workspace_id}/browser-servers";
+};
+
+export type BrowserServersErrors = {
+  /**
+   * Browser operation failed
+   */
+  400: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  403: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  404: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  409: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  413: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  422: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  500: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  503: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  504: BrowserError;
+};
+
+export type BrowserServersError = BrowserServersErrors[keyof BrowserServersErrors];
+
+export type BrowserServersResponses = {
+  /**
+   * OK
+   */
+  200: BrowserServersResult;
+};
+
+export type BrowserServersResponse = BrowserServersResponses[keyof BrowserServersResponses];
+
+export type BrowserVaultDeleteData = {
+  body?: never;
+  path: {
+    /**
+     * Browser resource identifier
+     */
+    workspace_id: string;
+  };
+  query: {
+    /**
+     * Vault reference
+     */
+    ref: string;
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/workspaces/{workspace_id}/browser-vault-policies";
+};
+
+export type BrowserVaultDeleteErrors = {
+  /**
+   * Browser operation failed
+   */
+  400: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  403: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  404: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  409: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  413: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  422: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  500: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  503: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  504: BrowserError;
+};
+
+export type BrowserVaultDeleteError = BrowserVaultDeleteErrors[keyof BrowserVaultDeleteErrors];
+
+export type BrowserVaultDeleteResponses = {
+  /**
+   * OK
+   */
+  200: BrowserVaultDeleted;
+};
+
+export type BrowserVaultDeleteResponse =
+  BrowserVaultDeleteResponses[keyof BrowserVaultDeleteResponses];
+
+export type BrowserVaultPoliciesData = {
+  body?: never;
+  path: {
+    /**
+     * Browser resource identifier
+     */
+    workspace_id: string;
+  };
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/workspaces/{workspace_id}/browser-vault-policies";
+};
+
+export type BrowserVaultPoliciesErrors = {
+  /**
+   * Browser operation failed
+   */
+  400: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  403: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  404: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  409: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  413: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  422: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  500: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  503: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  504: BrowserError;
+};
+
+export type BrowserVaultPoliciesError =
+  BrowserVaultPoliciesErrors[keyof BrowserVaultPoliciesErrors];
+
+export type BrowserVaultPoliciesResponses = {
+  /**
+   * OK
+   */
+  200: BrowserVaultPolicies;
+};
+
+export type BrowserVaultPoliciesResponse =
+  BrowserVaultPoliciesResponses[keyof BrowserVaultPoliciesResponses];
+
+export type BrowserVaultPutData = {
+  /**
+   * JSON request body
+   */
+  body: SetVaultPolicyRequest;
+  path: {
+    /**
+     * Browser resource identifier
+     */
+    workspace_id: string;
+  };
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/workspaces/{workspace_id}/browser-vault-policies";
+};
+
+export type BrowserVaultPutErrors = {
+  /**
+   * Browser operation failed
+   */
+  400: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  403: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  404: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  409: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  413: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  422: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  500: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  503: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  504: BrowserError;
+};
+
+export type BrowserVaultPutError = BrowserVaultPutErrors[keyof BrowserVaultPutErrors];
+
+export type BrowserVaultPutResponses = {
+  /**
+   * OK
+   */
+  200: VaultBrowserPolicy;
+};
+
+export type BrowserVaultPutResponse = BrowserVaultPutResponses[keyof BrowserVaultPutResponses];
+
+export type BrowserListData = {
+  body?: never;
+  path: {
+    /**
+     * Browser resource identifier
+     */
+    workspace_id: string;
+  };
+  query?: {
+    /**
+     * Page size
+     */
+    limit?: number;
+    /**
+     * Next page cursor
+     */
+    cursor?: string;
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/workspaces/{workspace_id}/browsers";
+};
+
+export type BrowserListErrors = {
+  /**
+   * Browser operation failed
+   */
+  400: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  403: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  404: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  409: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  413: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  422: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  500: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  503: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  504: BrowserError;
+};
+
+export type BrowserListError = BrowserListErrors[keyof BrowserListErrors];
+
+export type BrowserListResponses = {
+  /**
+   * OK
+   */
+  200: TabPage;
+};
+
+export type BrowserListResponse = BrowserListResponses[keyof BrowserListResponses];
+
+export type BrowserOpenData = {
+  /**
+   * JSON request body
+   */
+  body: OpenRequest;
+  path: {
+    /**
+     * Browser resource identifier
+     */
+    workspace_id: string;
+  };
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/workspaces/{workspace_id}/browsers";
+};
+
+export type BrowserOpenErrors = {
+  /**
+   * Browser operation failed
+   */
+  400: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  403: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  404: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  409: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  413: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  422: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  500: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  503: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  504: BrowserError;
+};
+
+export type BrowserOpenError = BrowserOpenErrors[keyof BrowserOpenErrors];
+
+export type BrowserOpenResponses = {
+  /**
+   * OK
+   */
+  200: TabSnapshot;
+  /**
+   * Chromium installation in progress
+   */
+  202: BrowserInstallingResponse;
+};
+
+export type BrowserOpenResponse = BrowserOpenResponses[keyof BrowserOpenResponses];
+
+export type BrowserCloseData = {
+  body?: never;
+  path: {
+    /**
+     * Browser resource identifier
+     */
+    workspace_id: string;
+    /**
+     * Browser resource identifier
+     */
+    tab_id: string;
+  };
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/workspaces/{workspace_id}/browsers/{tab_id}";
+};
+
+export type BrowserCloseErrors = {
+  /**
+   * Browser operation failed
+   */
+  400: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  403: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  404: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  409: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  413: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  422: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  500: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  503: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  504: BrowserError;
+};
+
+export type BrowserCloseError = BrowserCloseErrors[keyof BrowserCloseErrors];
+
+export type BrowserCloseResponses = {
+  /**
+   * OK
+   */
+  200: CloseResult;
+};
+
+export type BrowserCloseResponse = BrowserCloseResponses[keyof BrowserCloseResponses];
+
+export type BrowserGetData = {
+  body?: never;
+  path: {
+    /**
+     * Browser resource identifier
+     */
+    workspace_id: string;
+    /**
+     * Browser resource identifier
+     */
+    tab_id: string;
+  };
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/workspaces/{workspace_id}/browsers/{tab_id}";
+};
+
+export type BrowserGetErrors = {
+  /**
+   * Browser operation failed
+   */
+  400: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  403: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  404: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  409: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  413: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  422: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  500: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  503: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  504: BrowserError;
+};
+
+export type BrowserGetError = BrowserGetErrors[keyof BrowserGetErrors];
+
+export type BrowserGetResponses = {
+  /**
+   * OK
+   */
+  200: TabSnapshot;
+};
+
+export type BrowserGetResponse = BrowserGetResponses[keyof BrowserGetResponses];
+
+export type BrowserActData = {
+  /**
+   * JSON request body
+   */
+  body: ActRequest;
+  path: {
+    /**
+     * Browser resource identifier
+     */
+    workspace_id: string;
+    /**
+     * Browser resource identifier
+     */
+    tab_id: string;
+  };
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/workspaces/{workspace_id}/browsers/{tab_id}/act";
+};
+
+export type BrowserActErrors = {
+  /**
+   * Browser operation failed
+   */
+  400: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  403: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  404: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  409: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  413: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  422: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  500: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  503: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  504: BrowserError;
+};
+
+export type BrowserActError = BrowserActErrors[keyof BrowserActErrors];
+
+export type BrowserActResponses = {
+  /**
+   * OK
+   */
+  200: ActResult;
+};
+
+export type BrowserActResponse = BrowserActResponses[keyof BrowserActResponses];
+
+export type BrowserAnnotationStartData = {
+  body?: never;
+  path: {
+    /**
+     * Browser resource identifier
+     */
+    workspace_id: string;
+    /**
+     * Browser resource identifier
+     */
+    tab_id: string;
+  };
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/workspaces/{workspace_id}/browsers/{tab_id}/annotations/start";
+};
+
+export type BrowserAnnotationStartErrors = {
+  /**
+   * Browser operation failed
+   */
+  400: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  403: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  404: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  409: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  413: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  422: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  500: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  503: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  504: BrowserError;
+};
+
+export type BrowserAnnotationStartError =
+  BrowserAnnotationStartErrors[keyof BrowserAnnotationStartErrors];
+
+export type BrowserAnnotationStartResponses = {
+  /**
+   * OK
+   */
+  200: AnnotationSession;
+};
+
+export type BrowserAnnotationStartResponse =
+  BrowserAnnotationStartResponses[keyof BrowserAnnotationStartResponses];
+
+export type BrowserAnnotationCancelData = {
+  body?: never;
+  path: {
+    /**
+     * Browser resource identifier
+     */
+    workspace_id: string;
+    /**
+     * Browser resource identifier
+     */
+    tab_id: string;
+    /**
+     * Browser resource identifier
+     */
+    sid: string;
+  };
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/workspaces/{workspace_id}/browsers/{tab_id}/annotations/{sid}";
+};
+
+export type BrowserAnnotationCancelErrors = {
+  /**
+   * Browser operation failed
+   */
+  400: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  403: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  404: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  409: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  413: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  422: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  500: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  503: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  504: BrowserError;
+};
+
+export type BrowserAnnotationCancelError =
+  BrowserAnnotationCancelErrors[keyof BrowserAnnotationCancelErrors];
+
+export type BrowserAnnotationCancelResponses = {
+  /**
+   * OK
+   */
+  200: BrowserOK;
+};
+
+export type BrowserAnnotationCancelResponse =
+  BrowserAnnotationCancelResponses[keyof BrowserAnnotationCancelResponses];
+
+export type BrowserAnnotationCommitData = {
+  /**
+   * JSON request body
+   */
+  body: MediaCommit;
+  path: {
+    /**
+     * Browser resource identifier
+     */
+    workspace_id: string;
+    /**
+     * Browser resource identifier
+     */
+    tab_id: string;
+    /**
+     * Browser resource identifier
+     */
+    sid: string;
+  };
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/workspaces/{workspace_id}/browsers/{tab_id}/annotations/{sid}/commit";
+};
+
+export type BrowserAnnotationCommitErrors = {
+  /**
+   * Browser operation failed
+   */
+  400: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  403: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  404: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  409: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  413: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  422: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  500: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  503: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  504: BrowserError;
+};
+
+export type BrowserAnnotationCommitError =
+  BrowserAnnotationCommitErrors[keyof BrowserAnnotationCommitErrors];
+
+export type BrowserAnnotationCommitResponses = {
+  /**
+   * OK
+   */
+  200: MediaRecord;
+};
+
+export type BrowserAnnotationCommitResponse =
+  BrowserAnnotationCommitResponses[keyof BrowserAnnotationCommitResponses];
+
+export type BrowserStylePreviewData = {
+  /**
+   * JSON request body
+   */
+  body: MediaPreview;
+  path: {
+    /**
+     * Browser resource identifier
+     */
+    workspace_id: string;
+    /**
+     * Browser resource identifier
+     */
+    tab_id: string;
+    /**
+     * Browser resource identifier
+     */
+    sid: string;
+  };
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/workspaces/{workspace_id}/browsers/{tab_id}/annotations/{sid}/style-preview";
+};
+
+export type BrowserStylePreviewErrors = {
+  /**
+   * Browser operation failed
+   */
+  400: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  403: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  404: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  409: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  413: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  422: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  500: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  503: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  504: BrowserError;
+};
+
+export type BrowserStylePreviewError = BrowserStylePreviewErrors[keyof BrowserStylePreviewErrors];
+
+export type BrowserStylePreviewResponses = {
+  /**
+   * OK
+   */
+  200: BrowserOK;
+};
+
+export type BrowserStylePreviewResponse =
+  BrowserStylePreviewResponses[keyof BrowserStylePreviewResponses];
+
+export type BrowserAttachTicketData = {
+  /**
+   * JSON request body
+   */
+  body: TicketRequest;
+  path: {
+    /**
+     * Browser resource identifier
+     */
+    workspace_id: string;
+    /**
+     * Browser resource identifier
+     */
+    tab_id: string;
+  };
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/workspaces/{workspace_id}/browsers/{tab_id}/attach-ticket";
+};
+
+export type BrowserAttachTicketErrors = {
+  /**
+   * Browser operation failed
+   */
+  400: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  403: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  404: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  409: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  413: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  422: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  500: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  503: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  504: BrowserError;
+};
+
+export type BrowserAttachTicketError = BrowserAttachTicketErrors[keyof BrowserAttachTicketErrors];
+
+export type BrowserAttachTicketResponses = {
+  /**
+   * OK
+   */
+  200: TicketResult;
+};
+
+export type BrowserAttachTicketResponse =
+  BrowserAttachTicketResponses[keyof BrowserAttachTicketResponses];
+
+export type BrowserControlData = {
+  /**
+   * JSON request body
+   */
+  body: ControlRequest;
+  path: {
+    /**
+     * Browser resource identifier
+     */
+    workspace_id: string;
+    /**
+     * Browser resource identifier
+     */
+    tab_id: string;
+  };
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/workspaces/{workspace_id}/browsers/{tab_id}/control";
+};
+
+export type BrowserControlErrors = {
+  /**
+   * Browser operation failed
+   */
+  400: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  403: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  404: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  409: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  413: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  422: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  500: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  503: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  504: BrowserError;
+};
+
+export type BrowserControlError = BrowserControlErrors[keyof BrowserControlErrors];
+
+export type BrowserControlResponses = {
+  /**
+   * OK
+   */
+  200: ControlResult;
+};
+
+export type BrowserControlResponse = BrowserControlResponses[keyof BrowserControlResponses];
+
+export type BrowserDownloadData = {
+  body?: never;
+  path: {
+    /**
+     * Browser resource identifier
+     */
+    workspace_id: string;
+    /**
+     * Browser resource identifier
+     */
+    tab_id: string;
+    /**
+     * Browser resource identifier
+     */
+    download_id: string;
+  };
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/workspaces/{workspace_id}/browsers/{tab_id}/downloads/{download_id}";
+};
+
+export type BrowserDownloadErrors = {
+  /**
+   * Browser operation failed
+   */
+  400: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  403: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  404: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  409: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  413: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  422: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  500: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  503: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  504: BrowserError;
+};
+
+export type BrowserDownloadError = BrowserDownloadErrors[keyof BrowserDownloadErrors];
+
+export type BrowserDownloadResponses = {
+  /**
+   * OK
+   */
+  200: unknown;
+};
+
+export type BrowserEvaluateData = {
+  /**
+   * JSON request body
+   */
+  body: EvaluateRequest;
+  path: {
+    /**
+     * Browser resource identifier
+     */
+    workspace_id: string;
+    /**
+     * Browser resource identifier
+     */
+    tab_id: string;
+  };
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/workspaces/{workspace_id}/browsers/{tab_id}/evaluate";
+};
+
+export type BrowserEvaluateErrors = {
+  /**
+   * Browser operation failed
+   */
+  400: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  403: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  404: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  409: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  413: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  422: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  500: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  503: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  504: BrowserError;
+};
+
+export type BrowserEvaluateError = BrowserEvaluateErrors[keyof BrowserEvaluateErrors];
+
+export type BrowserEvaluateResponses = {
+  /**
+   * OK
+   */
+  200: EvaluateResult;
+};
+
+export type BrowserEvaluateResponse = BrowserEvaluateResponses[keyof BrowserEvaluateResponses];
+
+export type BrowserRequestLoginData = {
+  /**
+   * JSON request body
+   */
+  body: LoginRequest;
+  path: {
+    /**
+     * Browser resource identifier
+     */
+    workspace_id: string;
+    /**
+     * Browser resource identifier
+     */
+    tab_id: string;
+  };
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/workspaces/{workspace_id}/browsers/{tab_id}/login-requests";
+};
+
+export type BrowserRequestLoginErrors = {
+  /**
+   * Browser operation failed
+   */
+  400: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  403: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  404: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  409: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  413: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  422: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  500: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  503: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  504: BrowserError;
+};
+
+export type BrowserRequestLoginError = BrowserRequestLoginErrors[keyof BrowserRequestLoginErrors];
+
+export type BrowserRequestLoginResponses = {
+  /**
+   * OK
+   */
+  200: LoginResult;
+};
+
+export type BrowserRequestLoginResponse =
+  BrowserRequestLoginResponses[keyof BrowserRequestLoginResponses];
+
+export type BrowserLoginGetData = {
+  body?: never;
+  path: {
+    /**
+     * Browser resource identifier
+     */
+    workspace_id: string;
+    /**
+     * Browser resource identifier
+     */
+    tab_id: string;
+    /**
+     * Browser resource identifier
+     */
+    req_id: string;
+  };
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/workspaces/{workspace_id}/browsers/{tab_id}/login-requests/{req_id}";
+};
+
+export type BrowserLoginGetErrors = {
+  /**
+   * Browser operation failed
+   */
+  400: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  403: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  404: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  409: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  413: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  422: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  500: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  503: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  504: BrowserError;
+};
+
+export type BrowserLoginGetError = BrowserLoginGetErrors[keyof BrowserLoginGetErrors];
+
+export type BrowserLoginGetResponses = {
+  /**
+   * OK
+   */
+  200: LoginResult;
+};
+
+export type BrowserLoginGetResponse = BrowserLoginGetResponses[keyof BrowserLoginGetResponses];
+
+export type BrowserLoginAckData = {
+  body?: never;
+  path: {
+    /**
+     * Browser resource identifier
+     */
+    workspace_id: string;
+    /**
+     * Browser resource identifier
+     */
+    tab_id: string;
+    /**
+     * Browser resource identifier
+     */
+    req_id: string;
+  };
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/workspaces/{workspace_id}/browsers/{tab_id}/login-requests/{req_id}/ack";
+};
+
+export type BrowserLoginAckErrors = {
+  /**
+   * Browser operation failed
+   */
+  400: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  403: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  404: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  409: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  413: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  422: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  500: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  503: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  504: BrowserError;
+};
+
+export type BrowserLoginAckError = BrowserLoginAckErrors[keyof BrowserLoginAckErrors];
+
+export type BrowserLoginAckResponses = {
+  /**
+   * OK
+   */
+  200: LoginResult;
+};
+
+export type BrowserLoginAckResponse = BrowserLoginAckResponses[keyof BrowserLoginAckResponses];
+
+export type BrowserLoginResolveData = {
+  /**
+   * JSON request body
+   */
+  body: LoginResolution;
+  path: {
+    /**
+     * Browser resource identifier
+     */
+    workspace_id: string;
+    /**
+     * Browser resource identifier
+     */
+    tab_id: string;
+    /**
+     * Browser resource identifier
+     */
+    req_id: string;
+  };
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/workspaces/{workspace_id}/browsers/{tab_id}/login-requests/{req_id}/resolve";
+};
+
+export type BrowserLoginResolveErrors = {
+  /**
+   * Browser operation failed
+   */
+  400: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  403: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  404: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  409: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  413: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  422: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  500: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  503: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  504: BrowserError;
+};
+
+export type BrowserLoginResolveError = BrowserLoginResolveErrors[keyof BrowserLoginResolveErrors];
+
+export type BrowserLoginResolveResponses = {
+  /**
+   * OK
+   */
+  200: LoginResult;
+};
+
+export type BrowserLoginResolveResponse =
+  BrowserLoginResolveResponses[keyof BrowserLoginResolveResponses];
+
+export type BrowserLogsData = {
+  body?: never;
+  path: {
+    /**
+     * Browser resource identifier
+     */
+    workspace_id: string;
+    /**
+     * Browser resource identifier
+     */
+    tab_id: string;
+  };
+  query?: {
+    /**
+     * Log type
+     */
+    kind?: string;
+    /**
+     * Log level
+     */
+    level?: string;
+    /**
+     * Only failed requests
+     */
+    failed_only?: boolean;
+    /**
+     * Exclusive event sequence
+     */
+    after_seq?: string;
+    /**
+     * Page size
+     */
+    limit?: number;
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/workspaces/{workspace_id}/browsers/{tab_id}/logs";
+};
+
+export type BrowserLogsErrors = {
+  /**
+   * Browser operation failed
+   */
+  400: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  403: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  404: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  409: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  413: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  422: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  500: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  503: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  504: BrowserError;
+};
+
+export type BrowserLogsError = BrowserLogsErrors[keyof BrowserLogsErrors];
+
+export type BrowserLogsResponses = {
+  /**
+   * OK
+   */
+  200: LogsResult;
+};
+
+export type BrowserLogsResponse = BrowserLogsResponses[keyof BrowserLogsResponses];
+
+export type BrowserNavigateData = {
+  /**
+   * JSON request body
+   */
+  body: NavigateRequest;
+  path: {
+    /**
+     * Browser resource identifier
+     */
+    workspace_id: string;
+    /**
+     * Browser resource identifier
+     */
+    tab_id: string;
+  };
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/workspaces/{workspace_id}/browsers/{tab_id}/navigate";
+};
+
+export type BrowserNavigateErrors = {
+  /**
+   * Browser operation failed
+   */
+  400: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  403: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  404: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  409: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  413: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  422: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  500: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  503: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  504: BrowserError;
+};
+
+export type BrowserNavigateError = BrowserNavigateErrors[keyof BrowserNavigateErrors];
+
+export type BrowserNavigateResponses = {
+  /**
+   * OK
+   */
+  200: NavigateResult;
+};
+
+export type BrowserNavigateResponse = BrowserNavigateResponses[keyof BrowserNavigateResponses];
+
+export type BrowserPdfData = {
+  body?: never;
+  path: {
+    /**
+     * Browser resource identifier
+     */
+    workspace_id: string;
+    /**
+     * Browser resource identifier
+     */
+    tab_id: string;
+  };
+  query: {
+    /**
+     * Current document identifier
+     */
+    doc_id: string;
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/workspaces/{workspace_id}/browsers/{tab_id}/pdf";
+};
+
+export type BrowserPdfErrors = {
+  /**
+   * Browser operation failed
+   */
+  400: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  403: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  404: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  409: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  413: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  422: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  500: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  503: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  504: BrowserError;
+};
+
+export type BrowserPdfError = BrowserPdfErrors[keyof BrowserPdfErrors];
+
+export type BrowserPdfResponses = {
+  /**
+   * OK
+   */
+  200: unknown;
+};
+
+export type BrowserPickData = {
+  /**
+   * JSON request body
+   */
+  body: MediaPick;
+  path: {
+    /**
+     * Browser resource identifier
+     */
+    workspace_id: string;
+    /**
+     * Browser resource identifier
+     */
+    tab_id: string;
+  };
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/workspaces/{workspace_id}/browsers/{tab_id}/pick";
+};
+
+export type BrowserPickErrors = {
+  /**
+   * Browser operation failed
+   */
+  400: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  403: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  404: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  409: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  413: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  422: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  500: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  503: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  504: BrowserError;
+};
+
+export type BrowserPickError = BrowserPickErrors[keyof BrowserPickErrors];
+
+export type BrowserPickResponses = {
+  /**
+   * OK
+   */
+  200: MediaSelection;
+};
+
+export type BrowserPickResponse = BrowserPickResponses[keyof BrowserPickResponses];
+
+export type BrowserRuntimeData = {
+  /**
+   * JSON request body
+   */
+  body: SwitchRuntimeRequest;
+  path: {
+    /**
+     * Browser resource identifier
+     */
+    workspace_id: string;
+    /**
+     * Browser resource identifier
+     */
+    tab_id: string;
+  };
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/workspaces/{workspace_id}/browsers/{tab_id}/runtime";
+};
+
+export type BrowserRuntimeErrors = {
+  /**
+   * Browser operation failed
+   */
+  400: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  403: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  404: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  409: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  413: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  422: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  500: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  503: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  504: BrowserError;
+};
+
+export type BrowserRuntimeError = BrowserRuntimeErrors[keyof BrowserRuntimeErrors];
+
+export type BrowserRuntimeResponses = {
+  /**
+   * OK
+   */
+  200: BrowserSwitchRuntimeResult;
+};
+
+export type BrowserRuntimeResponse = BrowserRuntimeResponses[keyof BrowserRuntimeResponses];
+
+export type BrowserSaveScreenshotData = {
+  body?: never;
+  path: {
+    /**
+     * Browser resource identifier
+     */
+    workspace_id: string;
+    /**
+     * Browser resource identifier
+     */
+    tab_id: string;
+  };
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/workspaces/{workspace_id}/browsers/{tab_id}/screenshot";
+};
+
+export type BrowserSaveScreenshotErrors = {
+  /**
+   * Browser operation failed
+   */
+  400: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  403: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  404: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  409: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  413: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  422: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  500: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  503: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  504: BrowserError;
+};
+
+export type BrowserSaveScreenshotError =
+  BrowserSaveScreenshotErrors[keyof BrowserSaveScreenshotErrors];
+
+export type BrowserSaveScreenshotResponses = {
+  /**
+   * OK
+   */
+  200: SaveScreenshotResult;
+};
+
+export type BrowserSaveScreenshotResponse =
+  BrowserSaveScreenshotResponses[keyof BrowserSaveScreenshotResponses];
+
+export type BrowserSnapshotData = {
+  /**
+   * JSON request body
+   */
+  body: SnapshotRequest;
+  path: {
+    /**
+     * Browser resource identifier
+     */
+    workspace_id: string;
+    /**
+     * Browser resource identifier
+     */
+    tab_id: string;
+  };
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/workspaces/{workspace_id}/browsers/{tab_id}/snapshot";
+};
+
+export type BrowserSnapshotErrors = {
+  /**
+   * Browser operation failed
+   */
+  400: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  403: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  404: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  409: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  413: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  422: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  500: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  503: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  504: BrowserError;
+};
+
+export type BrowserSnapshotError = BrowserSnapshotErrors[keyof BrowserSnapshotErrors];
+
+export type BrowserSnapshotResponses = {
+  /**
+   * OK
+   */
+  200: SnapshotResult;
+};
+
+export type BrowserSnapshotResponse = BrowserSnapshotResponses[keyof BrowserSnapshotResponses];
+
+export type BrowserUploadsData = {
+  /**
+   * Upload up to 20 files for the active file chooser
+   */
+  body: {
+    chooser_id: string;
+    files: Array<Blob | File>;
+  };
+  path: {
+    /**
+     * Browser resource identifier
+     */
+    workspace_id: string;
+    /**
+     * Browser resource identifier
+     */
+    tab_id: string;
+  };
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/workspaces/{workspace_id}/browsers/{tab_id}/uploads";
+};
+
+export type BrowserUploadsErrors = {
+  /**
+   * Browser operation failed
+   */
+  400: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  403: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  404: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  409: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  413: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  422: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  500: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  503: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  504: BrowserError;
+};
+
+export type BrowserUploadsError = BrowserUploadsErrors[keyof BrowserUploadsErrors];
+
+export type BrowserUploadsResponses = {
+  /**
+   * OK
+   */
+  200: ActResult;
+};
+
+export type BrowserUploadsResponse = BrowserUploadsResponses[keyof BrowserUploadsResponses];
+
+export type BrowserWaitData = {
+  /**
+   * JSON request body
+   */
+  body: WaitRequest;
+  path: {
+    /**
+     * Browser resource identifier
+     */
+    workspace_id: string;
+    /**
+     * Browser resource identifier
+     */
+    tab_id: string;
+  };
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/workspaces/{workspace_id}/browsers/{tab_id}/wait";
+};
+
+export type BrowserWaitErrors = {
+  /**
+   * Browser operation failed
+   */
+  400: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  403: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  404: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  409: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  413: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  422: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  500: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  503: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  504: BrowserError;
+};
+
+export type BrowserWaitError = BrowserWaitErrors[keyof BrowserWaitErrors];
+
+export type BrowserWaitResponses = {
+  /**
+   * OK
+   */
+  200: WaitResult;
+};
+
+export type BrowserWaitResponse = BrowserWaitResponses[keyof BrowserWaitResponses];
+
 export type RecoverCheckoutRewindData = {
   /**
    * JSON request body
@@ -39486,6 +43203,11 @@ export type GetHookRunsData = {
       | "terminal.recording_stopped"
       | "terminal.subscriber_evicted"
       | "terminal.limit_rejected"
+      | "browser.pre_navigate"
+      | "browser.navigated"
+      | "browser.console_error"
+      | "browser.control_taken"
+      | "browser.login_requested"
       | "agent.instance.proposal.picked"
       | "loop.execution.enqueued"
       | "loop.execution.pre_claim"

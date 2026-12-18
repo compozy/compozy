@@ -15,6 +15,24 @@ func RemoteToolScope(id string) (remoteproto.Scope, bool) {
 		return remoteproto.ScopeSessions, true
 	}
 	switch toolID {
+	case toolspkg.ToolIDBrowserStatus,
+		toolspkg.ToolIDBrowserList,
+		toolspkg.ToolIDBrowserGet,
+		toolspkg.ToolIDBrowserSnapshot,
+		toolspkg.ToolIDBrowserWait,
+		toolspkg.ToolIDBrowserLogs,
+		toolspkg.ToolIDBrowserJournal,
+		toolspkg.ToolIDBrowserProfiles:
+		return remoteproto.ScopeBrowserR, true
+	case toolspkg.ToolIDBrowserOpen,
+		toolspkg.ToolIDBrowserClose,
+		toolspkg.ToolIDBrowserNavigate,
+		toolspkg.ToolIDBrowserControl,
+		toolspkg.ToolIDBrowserSaveScreenshot,
+		toolspkg.ToolIDBrowserAct,
+		toolspkg.ToolIDBrowserEvaluate,
+		toolspkg.ToolIDBrowserRequestLogin:
+		return remoteproto.ScopeBrowserW, true
 	case toolspkg.ToolIDTerminalExec, toolspkg.ToolIDTerminalOpen, toolspkg.ToolIDTerminalRead,
 		toolspkg.ToolIDTerminalWrite, toolspkg.ToolIDTerminalSignal, toolspkg.ToolIDTerminalClose,
 		toolspkg.ToolIDTerminalWait, toolspkg.ToolIDTerminalList:

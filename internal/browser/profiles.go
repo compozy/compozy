@@ -61,7 +61,12 @@ func (p ProfileRecord) Partition() string {
 func newProfile(a Actor, id, name string) ProfileRecord {
 	storage := WorkspaceStorageID(a.ProfileID, a.WorkspaceID)
 	digest := sha256.Sum256([]byte(a.ProfileID + "\x00" + storage + "\x00" + id))
-	return ProfileRecord{ProcessKey: ProcessKey{ProfileID: a.ProfileID, WorkspaceID: storage, BrowserProfile: id}, Name: name, PartitionHash: hex.EncodeToString(digest[:10]), Generation: 1}
+	return ProfileRecord{
+		ProcessKey:    ProcessKey{ProfileID: a.ProfileID, WorkspaceID: storage, BrowserProfile: id},
+		Name:          name,
+		PartitionHash: hex.EncodeToString(digest[:10]),
+		Generation:    1,
+	}
 }
 
 type PartitionPurge struct {
@@ -108,7 +113,8 @@ func (m *ProfileManager) records(ctx context.Context, a Actor) ([]ProfileRecord,
 	}
 	found := false
 	for _, p := range rows {
-		if p.ProfileID != a.ProfileID || p.WorkspaceID != WorkspaceStorageID(a.ProfileID, a.WorkspaceID) || p.BrowserProfile == "incognito" {
+		if p.ProfileID != a.ProfileID || p.WorkspaceID != WorkspaceStorageID(a.ProfileID, a.WorkspaceID) ||
+			p.BrowserProfile == "incognito" {
 			return nil, denied()
 		}
 		found = found || p.BrowserProfile == "default"
@@ -140,7 +146,11 @@ func (m *ProfileManager) ListProfiles(ctx context.Context, a Actor) ([]BrowserPr
 	return append(out, BrowserProfileSummary{ID: "incognito", Name: "Incognito", Kind: "ephemeral"}), nil
 }
 
-func (m *ProfileManager) CreateProfile(ctx context.Context, a Actor, r CreateProfileRequest) (BrowserProfileSummary, error) {
+func (m *ProfileManager) CreateProfile(
+	ctx context.Context,
+	a Actor,
+	r CreateProfileRequest,
+) (BrowserProfileSummary, error) {
 	var empty BrowserProfileSummary
 	if err := profileOperator(a); err != nil {
 		return empty, err
@@ -202,7 +212,13 @@ func (m *ProfileManager) OpenProfile(ctx context.Context, a Actor, r OpenRequest
 }
 
 func purgeRow(p ProfileRecord) PartitionPurge {
-	return PartitionPurge{ID: rand.Text(), ProfileID: p.ProfileID, WorkspaceID: p.WorkspaceID, Partition: p.Partition(), Generation: p.Generation}
+	return PartitionPurge{
+		ID:          rand.Text(),
+		ProfileID:   p.ProfileID,
+		WorkspaceID: p.WorkspaceID,
+		Partition:   p.Partition(),
+		Generation:  p.Generation,
+	}
 }
 
 func (m *ProfileManager) ClearProfile(ctx context.Context, a Actor, id string) error {

@@ -1,29 +1,70 @@
 package config
 
-import "time"
+import (
+	"math"
+	"net/url"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+)
+
+type BrowserRemoteConfig struct {
+	Enabled    bool `toml:"enabled"`
+	MaxFPS     int  `toml:"max_fps"`
+	MaxQuality int  `toml:"max_quality"`
+	MaxWidth   int  `toml:"max_width"`
+}
+
+type browserRemoteOverlay struct {
+	Enabled    *bool `toml:"enabled"`
+	MaxFPS     *int  `toml:"max_fps"`
+	MaxQuality *int  `toml:"max_quality"`
+	MaxWidth   *int  `toml:"max_width"`
+}
 
 type BrowserConfig struct {
-	Enabled             bool          `toml:"enabled"`
-	ExecutablePath      string        `toml:"executable_path"`
-	Sandbox             bool          `toml:"sandbox"`
-	DefaultRuntime      string        `toml:"default_runtime"`
-	MaxTabsPerWorkspace int           `toml:"max_tabs_per_workspace"`
-	MaxTabsDaemon       int           `toml:"max_tabs_daemon"`
-	MaxBrowserProcesses int           `toml:"max_browser_processes"`
-	IdleTabTimeout      time.Duration `toml:"idle_tab_timeout"`
-	IdleBrowserTimeout  time.Duration `toml:"idle_browser_timeout"`
+	Enabled              bool                `toml:"enabled"`
+	ExecutablePath       string              `toml:"executable_path"`
+	Sandbox              bool                `toml:"sandbox"`
+	DefaultRuntime       string              `toml:"default_runtime"`
+	MaxTabsPerWorkspace  int                 `toml:"max_tabs_per_workspace"`
+	MaxTabsDaemon        int                 `toml:"max_tabs_daemon"`
+	MaxBrowserProcesses  int                 `toml:"max_browser_processes"`
+	IdleTabTimeout       time.Duration       `toml:"idle_tab_timeout"`
+	IdleBrowserTimeout   time.Duration       `toml:"idle_browser_timeout"`
+	DefaultViewport      string              `toml:"default_viewport"`
+	DefaultZoom          float64             `toml:"default_zoom"`
+	DefaultAppearance    string              `toml:"default_appearance"`
+	SearchEngine         string              `toml:"search_engine"`
+	CustomSearchURL      string              `toml:"custom_search_url"`
+	TerminalOpen         bool                `toml:"terminal_open"`
+	LinkTarget           string              `toml:"link_target"`
+	JournalRetentionDays int                 `toml:"journal_retention_days"`
+	VaultAllowedOrigins  []string            `toml:"vault_allowed_origins"`
+	CookieImportEnabled  bool                `toml:"cookie_import_enabled"`
+	Remote               BrowserRemoteConfig `toml:"remote"`
 }
 
 func DefaultBrowserConfig() BrowserConfig {
 	return BrowserConfig{
-		Enabled:             true,
-		Sandbox:             true,
-		DefaultRuntime:      "auto",
-		MaxTabsPerWorkspace: 16,
-		MaxTabsDaemon:       32,
-		MaxBrowserProcesses: 8,
-		IdleTabTimeout:      30 * time.Minute,
-		IdleBrowserTimeout:  5 * time.Minute,
+		DefaultViewport:      "fill",
+		DefaultZoom:          1,
+		DefaultAppearance:    "system",
+		SearchEngine:         "duckduckgo",
+		LinkTarget:           "app",
+		JournalRetentionDays: 30,
+		CookieImportEnabled:  true,
+		VaultAllowedOrigins:  []string{},
+		Remote:               BrowserRemoteConfig{Enabled: true, MaxFPS: 15, MaxQuality: 60, MaxWidth: 1440},
+		Enabled:              true,
+		Sandbox:              true,
+		DefaultRuntime:       "auto",
+		MaxTabsPerWorkspace:  16,
+		MaxTabsDaemon:        32,
+		MaxBrowserProcesses:  8,
+		IdleTabTimeout:       30 * time.Minute,
+		IdleBrowserTimeout:   5 * time.Minute,
 	}
 }
 
@@ -40,23 +81,74 @@ func (c *BrowserConfig) Validate() error {
 		return ValidationError{Path: "browser.max_browser_processes", Message: "must be between 1 and 16"}
 	case c.IdleTabTimeout <= 0:
 		return ValidationError{Path: "browser.idle_tab_timeout", Message: "must be greater than zero"}
+	case !validBrowserViewport(c.DefaultViewport):
+		return ValidationError{
+			Path:    "browser.default_viewport",
+			Message: "use fill, preset:<id> or dimensions between 100 and 4096",
+		}
+	case math.IsNaN(c.DefaultZoom) || c.DefaultZoom < 0.25 || c.DefaultZoom > 5:
+		return ValidationError{Path: "browser.default_zoom", Message: "must be between 0.25 and 5"}
+	case c.DefaultAppearance != "system" && c.DefaultAppearance != "light" && c.DefaultAppearance != "dark":
+		return ValidationError{Path: "browser.default_appearance", Message: "use system, light or dark"}
+	case c.LinkTarget != "app" && c.LinkTarget != "system":
+		return ValidationError{Path: "browser.link_target", Message: "use app or system"}
+	case c.JournalRetentionDays <= 0:
+		return ValidationError{Path: "browser.journal_retention_days", Message: "must be greater than zero"}
+	case c.Remote.MaxFPS < 1 || c.Remote.MaxFPS > 30:
+		return ValidationError{Path: "browser.remote.max_fps", Message: "must be between 1 and 30"}
+	case c.Remote.MaxQuality < 10 || c.Remote.MaxQuality > 90:
+		return ValidationError{Path: "browser.remote.max_quality", Message: "must be between 10 and 90"}
+	case c.Remote.MaxWidth < 320 || c.Remote.MaxWidth > 2560:
+		return ValidationError{Path: "browser.remote.max_width", Message: "must be between 320 and 2560"}
 	case c.IdleBrowserTimeout <= 0:
 		return ValidationError{Path: "browser.idle_browser_timeout", Message: "must be greater than zero"}
+	}
+	switch c.SearchEngine {
+	case "duckduckgo", "google", "bing", "brave", "kagi":
+	case "custom":
+		if !strings.Contains(c.CustomSearchURL, "%s") {
+			return ValidationError{Path: "browser.custom_search_url", Message: "must contain %s"}
+		}
+		u, err := url.Parse(strings.ReplaceAll(c.CustomSearchURL, "%s", "query"))
+		if err != nil || u.Hostname() == "" || u.User != nil || (u.Scheme != "http" && u.Scheme != "https") {
+			return ValidationError{Path: "browser.custom_search_url", Message: "must be an HTTP or HTTPS URL"}
+		}
+	default:
+		return ValidationError{Path: "browser.search_engine", Message: "unknown search engine"}
+	}
+	for _, origin := range c.VaultAllowedOrigins {
+		u, err := url.Parse(origin)
+		if err != nil || u.Hostname() == "" || (u.Scheme != "http" && u.Scheme != "https") ||
+			strings.Contains(u.Host, "*") ||
+			origin != u.Scheme+"://"+u.Host {
+			return ValidationError{Path: "browser.vault_allowed_origins", Message: "use exact HTTP or HTTPS origins"}
+		}
 	}
 	c.MaxTabsPerWorkspace = min(c.MaxTabsPerWorkspace, c.MaxTabsDaemon)
 	return nil
 }
 
 type browserOverlay struct {
-	Enabled             *bool          `toml:"enabled"`
-	ExecutablePath      *string        `toml:"executable_path"`
-	Sandbox             *bool          `toml:"sandbox"`
-	DefaultRuntime      *string        `toml:"default_runtime"`
-	MaxTabsPerWorkspace *int           `toml:"max_tabs_per_workspace"`
-	MaxTabsDaemon       *int           `toml:"max_tabs_daemon"`
-	MaxBrowserProcesses *int           `toml:"max_browser_processes"`
-	IdleTabTimeout      *time.Duration `toml:"idle_tab_timeout"`
-	IdleBrowserTimeout  *time.Duration `toml:"idle_browser_timeout"`
+	Enabled              *bool                 `toml:"enabled"`
+	ExecutablePath       *string               `toml:"executable_path"`
+	Sandbox              *bool                 `toml:"sandbox"`
+	DefaultRuntime       *string               `toml:"default_runtime"`
+	MaxTabsPerWorkspace  *int                  `toml:"max_tabs_per_workspace"`
+	MaxTabsDaemon        *int                  `toml:"max_tabs_daemon"`
+	MaxBrowserProcesses  *int                  `toml:"max_browser_processes"`
+	IdleTabTimeout       *time.Duration        `toml:"idle_tab_timeout"`
+	IdleBrowserTimeout   *time.Duration        `toml:"idle_browser_timeout"`
+	DefaultViewport      *string               `toml:"default_viewport"`
+	DefaultZoom          *float64              `toml:"default_zoom"`
+	DefaultAppearance    *string               `toml:"default_appearance"`
+	SearchEngine         *string               `toml:"search_engine"`
+	CustomSearchURL      *string               `toml:"custom_search_url"`
+	TerminalOpen         *bool                 `toml:"terminal_open"`
+	LinkTarget           *string               `toml:"link_target"`
+	JournalRetentionDays *int                  `toml:"journal_retention_days"`
+	VaultAllowedOrigins  *[]string             `toml:"vault_allowed_origins"`
+	CookieImportEnabled  *bool                 `toml:"cookie_import_enabled"`
+	Remote               *browserRemoteOverlay `toml:"remote"`
 }
 
 func (o browserOverlay) Apply(dst *BrowserConfig) {
@@ -69,6 +161,22 @@ func (o browserOverlay) Apply(dst *BrowserConfig) {
 	applyOptional(o.MaxBrowserProcesses, &dst.MaxBrowserProcesses)
 	applyOptional(o.IdleTabTimeout, &dst.IdleTabTimeout)
 	applyOptional(o.IdleBrowserTimeout, &dst.IdleBrowserTimeout)
+	applyOptional(o.DefaultViewport, &dst.DefaultViewport)
+	applyOptional(o.DefaultZoom, &dst.DefaultZoom)
+	applyOptional(o.DefaultAppearance, &dst.DefaultAppearance)
+	applyOptional(o.SearchEngine, &dst.SearchEngine)
+	applyOptional(o.CustomSearchURL, &dst.CustomSearchURL)
+	applyOptional(o.TerminalOpen, &dst.TerminalOpen)
+	applyOptional(o.LinkTarget, &dst.LinkTarget)
+	applyOptional(o.JournalRetentionDays, &dst.JournalRetentionDays)
+	applyOptional(o.VaultAllowedOrigins, &dst.VaultAllowedOrigins)
+	applyOptional(o.CookieImportEnabled, &dst.CookieImportEnabled)
+	if r := o.Remote; r != nil {
+		applyOptional(r.Enabled, &dst.Remote.Enabled)
+		applyOptional(r.MaxFPS, &dst.Remote.MaxFPS)
+		applyOptional(r.MaxQuality, &dst.Remote.MaxQuality)
+		applyOptional(r.MaxWidth, &dst.Remote.MaxWidth)
+	}
 }
 
 const browserConfigKey = "browser"
@@ -80,6 +188,12 @@ func browserGlobalPath(path []string) bool {
 // Inline TOML tables can hide nested keys from the document path check.
 func (o browserOverlay) globalKey() string {
 	switch {
+	case o.VaultAllowedOrigins != nil:
+		return "vault_allowed_origins"
+	case o.CookieImportEnabled != nil:
+		return "cookie_import_enabled"
+	case o.Remote != nil:
+		return "remote"
 	case o.ExecutablePath != nil:
 		return "executable_path"
 	case o.Sandbox != nil:
@@ -91,4 +205,23 @@ func (o browserOverlay) globalKey() string {
 	default:
 		return ""
 	}
+}
+
+var browserViewportPreset = regexp.MustCompile(`^preset:[a-z0-9]+(-[a-z0-9]+)*$`)
+
+func validBrowserViewport(viewport string) bool {
+	if viewport == "fill" || browserViewportPreset.MatchString(viewport) {
+		return true
+	}
+	width, height, ok := strings.Cut(viewport, "x")
+	if !ok {
+		return false
+	}
+	for _, value := range []string{width, height} {
+		n, err := strconv.ParseUint(value, 10, 16)
+		if err != nil || n < 100 || n > 4096 {
+			return false
+		}
+	}
+	return true
 }

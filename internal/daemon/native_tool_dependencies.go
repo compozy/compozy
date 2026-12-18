@@ -127,6 +127,7 @@ type daemonNativeToolsDeps struct {
 	Resources            core.ResourceService
 	WindowManagers       windowManagerProvider
 	Terminals            func() terminalpkg.Manager
+	Browser              func() core.BrowserService
 	TerminalExecApprover terminalExecApprover
 	Monitors             func() *monitorpkg.Service
 	Processes            func() core.SessionProcessService

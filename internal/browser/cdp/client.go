@@ -257,7 +257,14 @@ func (s *Session) Call(ctx context.Context, session string, epoch uint64, method
 	return s.call(ctx, session, epoch, method, params, result, isMutation(method))
 }
 
-func (s *Session) call(ctx context.Context, session string, epoch uint64, method string, params, result any, mutation bool) error {
+func (s *Session) call(
+	ctx context.Context,
+	session string,
+	epoch uint64,
+	method string,
+	params, result any,
+	mutation bool,
+) error {
 	c := s.client
 	c.mu.Lock()
 	reject := s.invalid || mutation && s.reject(epoch)

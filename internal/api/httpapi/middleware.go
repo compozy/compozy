@@ -209,7 +209,11 @@ func requestBodyLimitMiddleware(maxBytes int64) gin.HandlerFunc {
 func uploadRouteBodyLimits(session config.SessionConfig) map[string]int64 {
 	return map[string]int64{
 		sessionAttachmentUploadRoutePath: core.SessionAttachmentRequestBodyLimit(session.Attachments.MaxFileBytes),
-		contract.VoiceTranscriptionPath:  core.VoiceTranscriptionRequestBodyLimit(session.Voice.MaxBytes),
+		// The multipart handler enforces 50 MiB per file and 256 MiB across all files.
+		"/api/workspaces/:workspace_id/browsers/:tab_id/uploads": (256 << 20) + core.SessionAttachmentMultipartOverheadBytes,
+		contract.VoiceTranscriptionPath: core.VoiceTranscriptionRequestBodyLimit(
+			session.Voice.MaxBytes,
+		),
 	}
 }
 

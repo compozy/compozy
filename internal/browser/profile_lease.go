@@ -52,7 +52,13 @@ func (l *ProfileLease) State() (RuntimeKind, uint64, []string) {
 }
 
 func (l *ProfileLease) conflict() error {
-	return failure(ErrorCodeProfileRuntimeConflict, "Switch the entire browser profile or use another profile. Active tabs include "+strings.Join(slices.Sorted(maps.Keys(l.tabs)), ", ")+".")
+	return failure(
+		ErrorCodeProfileRuntimeConflict,
+		"Switch the entire browser profile or use another profile. Active tabs include "+strings.Join(
+			slices.Sorted(maps.Keys(l.tabs)),
+			", ",
+		)+".",
+	)
 }
 
 // Acquire reserves the tab before launch. Release the reservation if launch fails.
@@ -100,7 +106,13 @@ type RuntimeSwitch interface {
 	Finish(ctx context.Context, committed bool) error
 }
 
-func (l *ProfileLease) SwitchRuntime(ctx context.Context, tab string, req SwitchRuntimeRequest, s CookieSync, op RuntimeSwitch) (result SwitchRuntimeResult, err error) {
+func (l *ProfileLease) SwitchRuntime(
+	ctx context.Context,
+	tab string,
+	req SwitchRuntimeRequest,
+	s CookieSync,
+	op RuntimeSwitch,
+) (result SwitchRuntimeResult, err error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if _, ok := l.tabs[tab]; !ok {
@@ -153,5 +165,9 @@ func (l *ProfileLease) SwitchRuntime(ctx context.Context, tab string, req Switch
 	l.runtime = req.Runtime
 	l.generation = old + 1
 	committed = true
-	return SwitchRuntimeResult{Runtime: req.Runtime, MigratedTabs: tabs, Warnings: []string{"The new runtime does not share localStorage or IndexedDB."}}, nil
+	return SwitchRuntimeResult{
+		Runtime:      req.Runtime,
+		MigratedTabs: tabs,
+		Warnings:     []string{"The new runtime does not share localStorage or IndexedDB."},
+	}, nil
 }

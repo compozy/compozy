@@ -19,6 +19,7 @@ func (h *BaseHandlers) RequireProjectReference(c *gin.Context, raw string) bool 
 			switch segment {
 			case "tool-approval-grants",
 				"tool-artifacts",
+				"browsers", "browser-artifacts",
 				"sessions",
 				"session-folders",
 				"session-order",

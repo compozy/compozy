@@ -92,6 +92,7 @@ type bootState struct {
 	loopTargetHealth     *loopTargetHealthSlot
 	processRegistry      *toolruntime.Registry
 	terminals            *terminalpkg.Service
+	browser              *browserRuntime
 	terminalPermissions  *terminalPermissionBridge
 	workspaceResolver    *workspacepkg.Resolver
 	worktrees            *worktree.Service

@@ -26,6 +26,7 @@ func registerOperatorRoutes(api operatorRouteGroups, handlers *Handlers) {
 	registerWorkspaceRoutes(api, handlers)
 	registerWorktreeRoutes(api, handlers)
 	registerWindowManagerRoutes(api.group("", remoteproto.ScopeSessions), handlers)
+	registerBrowserRoutes(api, handlers)
 	registerTerminalRoutes(api.group("", remoteproto.ScopeTerminal), handlers)
 	registerCmdPaletteRoutes(api, handlers)
 	registerSessionRoutes(api, handlers)

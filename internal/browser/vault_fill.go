@@ -17,7 +17,10 @@ const ErrorCodeVaultSecretNotFound ErrorCode = "vault_secret_not_found"
 // VaultPolicyStore checks presence without decrypting. The secret foreign key
 // revokes grants on deletion. ReadBrowserSecret must recheck the current grant.
 type VaultPolicyStore interface {
-	BrowserPolicy(ctx context.Context, profileID, workspaceID, ref string) (policy VaultBrowserPolicy, secretExists bool, err error)
+	BrowserPolicy(
+		ctx context.Context,
+		profileID, workspaceID, ref string,
+	) (policy VaultBrowserPolicy, secretExists bool, err error)
 	SaveBrowserPolicy(context.Context, VaultBrowserPolicy) error
 	RemoveBrowserPolicy(ctx context.Context, profileID, workspaceID, ref string) error
 }
@@ -33,7 +36,9 @@ func browserSecretRef(ref string) bool {
 }
 func exactVaultOrigin(origin string) bool {
 	u, err := url.Parse(origin)
-	return err == nil && (u.Scheme == "https" || u.Scheme == "http") && u.User == nil && u.Hostname() != "" && !strings.Contains(u.Host, "*") && u.Scheme+"://"+u.Host == origin
+	return err == nil && (u.Scheme == "https" || u.Scheme == "http") && u.User == nil && u.Hostname() != "" &&
+		!strings.Contains(u.Host, "*") &&
+		u.Scheme+"://"+u.Host == origin
 }
 func (v VaultPolicy) SetVaultPolicy(ctx context.Context, a Actor, r SetVaultPolicyRequest) (VaultBrowserPolicy, error) {
 	var empty VaultBrowserPolicy
@@ -76,7 +81,9 @@ func (v VaultPolicy) authorize(ctx context.Context, a Actor, ref, origin string)
 	if !exists {
 		return failure(ErrorCodeVaultSecretNotFound, "The browser secret does not exist.")
 	}
-	if p.ProfileID != a.ProfileID || p.WorkspaceID != a.WorkspaceID || p.Ref != ref || !exactVaultOrigin(origin) || !slices.Contains(p.AllowedOrigins, origin) || len(v.AllowedOrigins) > 0 && !slices.Contains(v.AllowedOrigins, origin) {
+	if p.ProfileID != a.ProfileID || p.WorkspaceID != a.WorkspaceID || p.Ref != ref || !exactVaultOrigin(origin) ||
+		!slices.Contains(p.AllowedOrigins, origin) ||
+		len(v.AllowedOrigins) > 0 && !slices.Contains(v.AllowedOrigins, origin) {
 		return originMismatch()
 	}
 	return nil
@@ -91,7 +98,13 @@ type VaultTarget struct {
 
 type VaultReceiver interface {
 	FocusAndInspect(ctx context.Context, target VaultTarget) (FocusedReceiverBinding, error)
-	FillFocusedIfMatched(ctx context.Context, session string, epoch uint64, binding FocusedReceiverBinding, plaintext string) error
+	FillFocusedIfMatched(
+		ctx context.Context,
+		session string,
+		epoch uint64,
+		binding FocusedReceiverBinding,
+		plaintext string,
+	) error
 }
 
 // VaultSurfaces must discard queued raw frames before returning from Protect.
@@ -165,7 +178,9 @@ func (v *VaultFill) Fill(ctx context.Context, a Actor, req ActRequest, target Va
 	if req.Action != "fill" || !browserSecretRef(req.SecretRef) {
 		return invalidAction()
 	}
-	if !validActor(a) || a.Kind == ActorApp || a.ProfileID == "" || v.Key.BrowserProfile == "" || a.ProfileID != v.Key.ProfileID || WorkspaceStorageID(a.ProfileID, a.WorkspaceID) != WorkspaceStorageID(v.Key.ProfileID, v.Key.WorkspaceID) {
+	if !validActor(a) || a.Kind == ActorApp || a.ProfileID == "" || v.Key.BrowserProfile == "" ||
+		a.ProfileID != v.Key.ProfileID ||
+		WorkspaceStorageID(a.ProfileID, a.WorkspaceID) != WorkspaceStorageID(v.Key.ProfileID, v.Key.WorkspaceID) {
 		return denied()
 	}
 	b := target.Binding
@@ -286,7 +301,8 @@ func (v *VaultFill) OfferFrame(tab string, viewer *Viewer, raw, masked []byte, o
 	v.mu.RLock()
 	defer v.mu.RUnlock()
 	s := v.tabs[tab]
-	if s.blocked || len(s.refs) > 0 && (viewer.mode == AttachRead || viewer.actor.Kind == ActorApp || len(masked) == 0) {
+	if s.blocked ||
+		len(s.refs) > 0 && (viewer.mode == AttachRead || viewer.actor.Kind == ActorApp || len(masked) == 0) {
 		viewer.window.Pause(true)
 		return nil
 	}

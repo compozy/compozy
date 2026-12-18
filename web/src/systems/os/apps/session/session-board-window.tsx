@@ -15,6 +15,7 @@ import {
   SessionWindowViewControls,
   sessionBoardSort,
 } from "@/systems/session";
+import { SessionListModelProvider } from "@/systems/session/components/session-list/session-list-model-provider";
 import { sessionRowKeyFor } from "@/systems/session/lib/session-row-ref";
 import { useDataScope } from "@/systems/workspace";
 
@@ -136,14 +137,16 @@ export function SessionBoardWindow({
       <>
         {labelBoardButtonOrFold(board, sidebar, labelColumnsActive, labelSwimlanesActive)}
         {boardLabelFilter ? (
-          <SessionListFilterButton
-            agents={[]}
-            filters={DEFAULT_SESSION_LIST_FILTERS}
-            labels={boardLabelFilter}
-            onChange={() => undefined}
-            projects={null}
-            testIdPrefix="sessions-board"
-          />
+          <SessionListModelProvider>
+            <SessionListFilterButton
+              agents={[]}
+              filters={DEFAULT_SESSION_LIST_FILTERS}
+              labels={boardLabelFilter}
+              onChange={() => undefined}
+              projects={null}
+              testIdPrefix="sessions-board"
+            />
+          </SessionListModelProvider>
         ) : null}
         <SessionViewOptionsMenu
           computerLayout={
@@ -224,14 +227,16 @@ export function SessionBoardWindow({
                 >
                   {boardLabelFilter && labelState.hasFilters ? (
                     <div className="pt-2">
-                      <SessionListFilterChips
-                        agents={[]}
-                        filters={DEFAULT_SESSION_LIST_FILTERS}
-                        labels={boardLabelFilter}
-                        onChange={() => undefined}
-                        projects={null}
-                        testIdPrefix="sessions-board"
-                      />
+                      <SessionListModelProvider>
+                        <SessionListFilterChips
+                          agents={[]}
+                          filters={DEFAULT_SESSION_LIST_FILTERS}
+                          labels={boardLabelFilter}
+                          onChange={() => undefined}
+                          projects={null}
+                          testIdPrefix="sessions-board"
+                        />
+                      </SessionListModelProvider>
                     </div>
                   ) : null}
                   <SessionsBoard

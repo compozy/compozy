@@ -54,6 +54,7 @@ type loopProfileNameResolver interface {
 }
 
 type daemonLoopAPIService struct {
+	browser           func() *browserRuntime
 	aggregate         looppkg.Service
 	persistence       loopAPIPersistence
 	executions        execution.Reader
@@ -152,6 +153,7 @@ func newDaemonLoopAPIService(
 		execReader = candidate
 	}
 	return &daemonLoopAPIService{
+		browser:           func() *browserRuntime { return state.browser },
 		aggregate:         aggregate,
 		persistence:       persistence,
 		executions:        execReader,

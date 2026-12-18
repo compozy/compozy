@@ -54,7 +54,14 @@ func (f *vaultFixture) FocusAndInspect(context.Context, VaultTarget) (FocusedRec
 	f.focused = true
 	return f.current, nil
 }
-func (f *vaultFixture) FillFocusedIfMatched(_ context.Context, _ string, _ uint64, b FocusedReceiverBinding, _ string) error {
+
+func (f *vaultFixture) FillFocusedIfMatched(
+	_ context.Context,
+	_ string,
+	_ uint64,
+	b FocusedReceiverBinding,
+	_ string,
+) error {
 	if f.current != b || !f.protected {
 		return originMismatch()
 	}
@@ -65,7 +72,14 @@ func vaultSetup() (*VaultFill, *vaultFixture, Actor, ActRequest, VaultTarget) {
 	a := Actor{Kind: ActorHuman, ID: "operator", IsOperator: true, ProfileID: "p", WorkspaceID: "w"}
 	req := ActRequest{Action: "fill", Selector: "#field", SecretRef: "vault:browser/test"}
 	b := FocusedReceiverBinding{Origin: "https://test.invalid", FrameID: "f", BackendNodeID: 7, DocumentGen: 1}
-	f := &vaultFixture{current: b, policy: VaultBrowserPolicy{ProfileID: "p", WorkspaceID: "w", SetVaultPolicyRequest: SetVaultPolicyRequest{Ref: req.SecretRef, AllowedOrigins: []string{b.Origin}}}}
+	f := &vaultFixture{
+		current: b,
+		policy: VaultBrowserPolicy{
+			ProfileID:             "p",
+			WorkspaceID:           "w",
+			SetVaultPolicyRequest: SetVaultPolicyRequest{Ref: req.SecretRef, AllowedOrigins: []string{b.Origin}},
+		},
+	}
 	v := &VaultFill{Key: ProcessKey{"p", "w", "default"}, Reader: f, Surfaces: f, Policy: VaultPolicy{Store: f}}
 	return v, f, a, req, VaultTarget{TabID: "tab", Epoch: 1, Binding: b}
 }
@@ -133,7 +147,11 @@ func TestVaultFocusFirstFillAndTaint(t *testing.T) {
 			t.Fatal("incorrect incognito side effects")
 		}
 		for _, id := range []string{"tab", "child"} {
-			requireCode(t, v.ValidateEvaluate(id, EvaluateRequest{Expression: "String(1)"}), ErrorCodeTabTaintedEvaluateDenied)
+			requireCode(
+				t,
+				v.ValidateEvaluate(id, EvaluateRequest{Expression: "String(1)"}),
+				ErrorCodeTabTaintedEvaluateDenied,
+			)
 		}
 		pixels := image.NewRGBA(image.Rect(0, 0, 3, 1))
 		v.MaskCapture("child", pixels, []image.Rectangle{image.Rect(0, 0, 1, 1), image.Rect(2, 0, 3, 1)}, true)

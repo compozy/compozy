@@ -369,7 +369,7 @@ func (s admissionState) checkState(session Session, now time.Time, allowPending 
 
 func (s admissionState) allows(session Session) bool {
 	return s.snapshot.Allows(session.DeviceID, session.JKT, session.Scopes) &&
-		(len(s.policy.maxScopes) == 0 || !slices.ContainsFunc(session.Scopes, func(scope remoteproto.Scope) bool {
+		(s.policy.maxScopes == nil || !slices.ContainsFunc(session.Scopes, func(scope remoteproto.Scope) bool {
 			return !slices.Contains(s.policy.maxScopes, scope)
 		}))
 }
@@ -395,7 +395,7 @@ func effectiveScopes(
 	effective := make(map[remoteproto.Scope]bool, len(grant))
 	for _, scope := range grant {
 		if (scope != remoteproto.ScopeAdmin || device.Admin) && slices.Contains(device.Scopes, scope) &&
-			(len(maximum) == 0 || slices.Contains(maximum, scope)) {
+			(maximum == nil || slices.Contains(maximum, scope)) {
 			effective[scope] = true
 		}
 	}

@@ -14,13 +14,13 @@ func TestStreamTickets(t *testing.T) {
 		t.Parallel()
 		const live = "/api/sessions/s1/components/cb_1/live"
 		const path = live + "/vs_1/stream"
-		for _, accepted := range []string{path, "/api/cmd-palette/view-sessions/vs_1/stream"} {
+		for _, accepted := range []string{path, "/api/cmd-palette/view-sessions/vs_1/stream", "/api/workspaces/ws/browsers/brw_a/stream"} {
 			if !validBrowserStreamPath(accepted) {
 				t.Errorf("rejected stream path %q", accepted)
 			}
 		}
 		for _, rejected := range []string{
-			live, live + "/vs_1", live + "/vs_1/events", path + "/extra", live + "/../vs_1/stream",
+			"/api/browser/desktop-relay", "/api/browser/desktop-relay/stream", live, live + "/vs_1", live + "/vs_1/events", path + "/extra", live + "/../vs_1/stream",
 		} {
 			if validBrowserStreamPath(rejected) {
 				t.Errorf("accepted non-stream path %q", rejected)

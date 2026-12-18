@@ -537,6 +537,34 @@ One persistent virtual arrangement inside a workspace. A workspace may own multi
 
 One entry of a desktop's tab bar. A tab holds one window or a split tree of windows; pinned tabs form a contiguous prefix of the bar. Tabs replaced floating windows, minimize, zoom, tiled islands and per-pane stacks in v0.7.0. The active tab is per client (`active_tab`); `active_tab_id` is only the default for new clients.
 
+### Browser tab
+
+One web page that CompozyOS manages in a workspace. Its `tab_id` starts with `brw_`.
+A Browser window can show it at `/browser/<tab-id>`, or it can run headless.
+Use **browser tab** when a desktop **Tab** also appears.
+
+### Browser profile
+
+A browser profile groups cookies and web storage within one CompozyOS profile and workspace.
+Choose `default`, `incognito`, or a named browser profile with `--browser-profile` or `browser_profile`.
+The separate `--profile` flag selects the CompozyOS **Profile**.
+
+### Browser annotation
+
+Structured feedback that an operator sends to a session about selected page elements.
+The `browser-annotation` record can include element details, style changes and a cropped PNG on a white background.
+Send and steer requests carry these records in `BrowserAnnotations`. A **Mention** links to a reference.
+
+### Login handoff
+
+An agent pauses with `compozy__browser_request_login`. The request appears in **Needs you**.
+The operator can sign in, complete MFA or solve a CAPTCHA in the browser tab and return control.
+
+### Browser runtime
+
+The environment that runs a browser tab. The `desktop` runtime uses a local Electron `<webview>`.
+The `headless` runtime uses daemon-managed Chromium and streams the page over WebSocket.
+
 ### Split
 
 The tree of horizontal and vertical splits inside a tab whose leaves are windows. Shares are weights, not pixels; resizing acts only on the seam between two split members (`layout.resize`). **Move to new tab** (`window.move` with placement `tab`, shortcut `window.unsplit`) takes a window out of a split; there is no maximize, minimize or zoom.

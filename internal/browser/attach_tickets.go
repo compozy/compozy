@@ -28,7 +28,8 @@ func NewAttachTickets() *AttachTickets {
 
 func (r *AttachTickets) Mint(actor Actor, b AttachBinding) (AttachTicket, error) {
 	if !validActor(actor) || b.ProfileID == "" || b.TabID == "" || actor.ProfileID != b.ProfileID || actor.WorkspaceID != b.WorkspaceID ||
-		(b.Mode != AttachRead && b.Mode != AttachOperate) || (b.Mode == AttachOperate && actor.Kind != ActorHuman) {
+		(b.Mode != AttachRead && b.Mode != AttachOperate) ||
+		(b.Mode == AttachOperate && actor.Kind != ActorHuman) {
 		return AttachTicket{}, denied()
 	}
 	var entropy [24]byte

@@ -52,7 +52,10 @@ func runRemoteDevices(cmd *cobra.Command, client remoteCommandClient, _ []string
 }
 
 func scopeSummary(device contract.RemoteDeviceResponse) string {
-	if len(device.Scopes) == len(remoteproto.DefaultScopes(device.Admin)) {
+	all := remoteproto.DefaultScopes(device.Admin)
+	if len(device.Scopes) == len(all) && !slices.ContainsFunc(all, func(scope remoteproto.Scope) bool {
+		return !slices.Contains(device.Scopes, scope)
+	}) {
 		return "all"
 	}
 	names := make([]string, 0, len(device.Scopes))

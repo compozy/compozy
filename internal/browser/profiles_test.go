@@ -79,7 +79,11 @@ func TestProfileManager(t *testing.T) {
 			actor := a
 			actor.ProfileID = owner
 			for i := range 24 {
-				_, err := m.CreateProfile(t.Context(), actor, CreateProfileRequest{ID: fmt.Sprintf("qa-%d", i), Name: "QA"})
+				_, err := m.CreateProfile(
+					t.Context(),
+					actor,
+					CreateProfileRequest{ID: fmt.Sprintf("qa-%d", i), Name: "QA"},
+				)
 				requireOK(t, err)
 			}
 			_, err := m.CreateProfile(t.Context(), actor, CreateProfileRequest{ID: "overflow", Name: "Overflow"})
@@ -87,43 +91,47 @@ func TestProfileManager(t *testing.T) {
 			_, err = m.OpenProfile(t.Context(), actor, OpenRequest{Ephemeral: true})
 			requireOK(t, err)
 		}
-		if len(f.rows) != 50 || f.rows[0].Partition() == f.rows[25].Partition() || f.rows[1].Partition() == f.rows[26].Partition() {
+		if len(f.rows) != 50 || f.rows[0].Partition() == f.rows[25].Partition() ||
+			f.rows[1].Partition() == f.rows[26].Partition() {
 			t.Fatal("unexpected profile scope or count")
 		}
 		if WorkspaceStorageID("p", "@user") != "user-p" {
 			t.Fatal("incorrect storage scope")
 		}
 	})
-	t.Run("Should keep staged removals private and fence a committed purge until successful acknowledgement", func(t *testing.T) {
-		t.Parallel()
-		f := &profileFixture{}
-		m := ProfileManager{Profiles: f, Purges: f}
-		ctx := t.Context()
-		p, err := m.OpenProfile(ctx, a, OpenRequest{})
-		requireOK(t, err)
-		for _, present := range []bool{true, false} {
-			requireOK(t, m.PrepareWorkspaceRemoval(ctx, "w", f.rows))
-			if len(f.pending) != 0 {
-				t.Fatal("premature dispatch")
+	t.Run(
+		"Should keep staged removals private and fence a committed purge until successful acknowledgement",
+		func(t *testing.T) {
+			t.Parallel()
+			f := &profileFixture{}
+			m := ProfileManager{Profiles: f, Purges: f}
+			ctx := t.Context()
+			p, err := m.OpenProfile(ctx, a, OpenRequest{})
+			requireOK(t, err)
+			for _, present := range []bool{true, false} {
+				requireOK(t, m.PrepareWorkspaceRemoval(ctx, "w", f.rows))
+				if len(f.pending) != 0 {
+					t.Fatal("premature dispatch")
+				}
+				requireOK(t, m.RecoverPurges(ctx, func(context.Context, string) (bool, error) { return present, nil }))
+				if present && len(f.pending) != 0 {
+					t.Fatal("rollback dispatched")
+				}
 			}
-			requireOK(t, m.RecoverPurges(ctx, func(context.Context, string) (bool, error) { return present, nil }))
-			if present && len(f.pending) != 0 {
-				t.Fatal("rollback dispatched")
+			requireCode(t, m.CanAttach(ctx, p.Partition()), ErrorCodeDesktopUnavailable)
+			id := f.pending[0].ID
+			requireOK(t, m.AcknowledgePurge(ctx, id, false))
+			requireCode(t, m.CanAttach(ctx, p.Partition()), ErrorCodeDesktopUnavailable)
+			for range 2 {
+				requireOK(t, m.AcknowledgePurge(ctx, id, true))
 			}
-		}
-		requireCode(t, m.CanAttach(ctx, p.Partition()), ErrorCodeDesktopUnavailable)
-		id := f.pending[0].ID
-		requireOK(t, m.AcknowledgePurge(ctx, id, false))
-		requireCode(t, m.CanAttach(ctx, p.Partition()), ErrorCodeDesktopUnavailable)
-		for range 2 {
-			requireOK(t, m.AcknowledgePurge(ctx, id, true))
-		}
-		requireOK(t, m.CanAttach(ctx, p.Partition()))
-		requireOK(t, m.ClearProfile(ctx, a, "default"))
-		if f.rows[0].Generation != 2 || len(f.pending) != 1 {
-			t.Fatal("clear did not fence old generation")
-		}
-	})
+			requireOK(t, m.CanAttach(ctx, p.Partition()))
+			requireOK(t, m.ClearProfile(ctx, a, "default"))
+			if f.rows[0].Generation != 2 || len(f.pending) != 1 {
+				t.Fatal("clear did not fence old generation")
+			}
+		},
+	)
 }
 func TestProfileValidation(t *testing.T) {
 	t.Parallel()

@@ -56,7 +56,12 @@ func formatLine(n AXNode, index int, generation uint64, values *RedactedValues) 
 
 // FormatSnapshot removes visible text first. It retains shallow nodes before
 // deep nodes, preserving document order and the original ref numbers.
-func FormatSnapshot(page SnapshotPage, generation uint64, maxBytes int, values *RedactedValues) (SnapshotResult, map[int]NodeRef) {
+func FormatSnapshot(
+	page SnapshotPage,
+	generation uint64,
+	maxBytes int,
+	values *RedactedValues,
+) (SnapshotResult, map[int]NodeRef) {
 	if maxBytes <= 0 || maxBytes > SnapshotBudget {
 		maxBytes = SnapshotBudget
 	}
@@ -77,8 +82,17 @@ func FormatSnapshot(page SnapshotPage, generation uint64, maxBytes int, values *
 		}
 		local.Register(n.Value)
 	}
-	out := SnapshotResult{TabID: page.TabID, Generation: generation, Viewport: page.Viewport,
-		URL: values.Scrub(page.URL), Title: values.Scrub(page.Title), VisibleText: values.Scrub(page.VisibleText), Omitted: []string{}}
+	out := SnapshotResult{
+		TabID:      page.TabID,
+		Generation: generation,
+		Viewport:   page.Viewport,
+		URL: values.Scrub(
+			page.URL,
+		),
+		Title:       values.Scrub(page.Title),
+		VisibleText: values.Scrub(page.VisibleText),
+		Omitted:     []string{},
+	}
 	var lines []snapshotLine
 	cost := make(map[int]int)
 	total, maxDepth := 0, 0
@@ -138,7 +152,13 @@ type SnapshotSource interface {
 
 // Snapshot reads from the driver without acquiring the writer queue. A source
 // must honor context cancellation and must mask image data before returning it.
-func (r *RefRegistry) Snapshot(ctx context.Context, actor Actor, source SnapshotSource, req SnapshotRequest, values *RedactedValues) (SnapshotResult, error) {
+func (r *RefRegistry) Snapshot(
+	ctx context.Context,
+	actor Actor,
+	source SnapshotSource,
+	req SnapshotRequest,
+	values *RedactedValues,
+) (SnapshotResult, error) {
 	ctx, cancel := context.WithTimeout(ctx, SnapshotTimeout)
 	defer cancel()
 	stamp := r.Begin(actor)
@@ -148,7 +168,12 @@ func (r *RefRegistry) Snapshot(ctx context.Context, actor Actor, source Snapshot
 	}
 	fail := func(err error) error {
 		if errors.Is(err, context.DeadlineExceeded) || errors.Is(ctx.Err(), context.DeadlineExceeded) {
-			return &Error{Code: ErrorCodeTimeout, Message: "The browser snapshot exceeded its deadline.", PendingStages: pending, Err: context.DeadlineExceeded}
+			return &Error{
+				Code:          ErrorCodeTimeout,
+				Message:       "The browser snapshot exceeded its deadline.",
+				PendingStages: pending,
+				Err:           context.DeadlineExceeded,
+			}
 		}
 		if ctx.Err() != nil {
 			return ctx.Err()

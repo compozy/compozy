@@ -88,7 +88,8 @@ func (l *LogBuffers) Append(e LogEntry) error {
 }
 
 func (l *LogBuffers) Read(req LogsRequest) (LogsResult, error) {
-	if req.Kind != "" && req.Kind != "console" && req.Kind != "network" && req.Kind != "all" || req.Limit < 0 || req.Limit > logCapacity {
+	if req.Kind != "" && req.Kind != "console" && req.Kind != "network" && req.Kind != "all" || req.Limit < 0 ||
+		req.Limit > logCapacity {
 		return LogsResult{}, failure(ErrorCodeInvalidRequest, "Select a valid log type and a limit of at most 200.")
 	}
 	if req.Limit == 0 {

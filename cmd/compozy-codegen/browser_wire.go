@@ -60,7 +60,8 @@ type browserWireManifest struct {
 var browserMessageName = regexp.MustCompile("^[a-z][a-z0-9]*(_[a-z0-9]+)*$")
 
 func (m browserWireManifest) validate() error {
-	if m.PerMessageDeflate == nil || *m.PerMessageDeflate || m.Binary.Server != "jpeg" || m.Binary.Empty != "rtt_probe" {
+	if m.PerMessageDeflate == nil || *m.PerMessageDeflate || m.Binary.Server != "jpeg" ||
+		m.Binary.Empty != "rtt_probe" {
 		return errors.New("browser wire requires uncompressed WebSocket transport, JPEG frames and empty RTT probes")
 	}
 	l := m.Limits

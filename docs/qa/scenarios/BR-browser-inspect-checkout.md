@@ -1,0 +1,27 @@
+---
+id: BR-browser-inspect-checkout
+area: BR
+title: Exercise checkout and keep the receipt
+persona: Ada
+journey: J-integrated-browser
+expected: The agent receives a receipt, a saved PNG and two consecutive log pages without duplicate entries.
+entry_points: compozy browser open; compozy__browser_snapshot
+qa_status: untested
+bug_ids:
+fix_status:
+retest_status:
+fix_commits:
+evidence:
+last_report:
+overlaps:
+---
+
+Integrated Browser · S3 · US-007–US-010 · E2E-006
+
+1. Open the checkout fixture with `--runtime headless -o json`. Keep the returned `tab_id`.
+2. Read the accessibility tree with `snapshot`. Identify the Email and Pay now references from this result.
+3. Use `act` to fill a test address and click Pay now. Wait for the receipt.
+4. Reuse an old field reference. Expect `browser_stale_ref` and obtain another snapshot.
+5. Save a screenshot. Select **Open in Browser** on the transcript card and verify the receipt.
+6. Read logs with `--after-seq 0 --limit 1`. Pass `next_after_seq` unchanged to the next request.
+7. Compare both pages with the fixture events. Close the tab.

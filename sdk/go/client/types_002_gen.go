@@ -7,6 +7,22 @@ import (
 	"time"
 )
 
+// AgentContextSectionMetaPayload is a daemon API value.
+type AgentContextSectionMetaPayload struct {
+	Limit     int  `json:"limit"`
+	Returned  int  `json:"returned"`
+	Truncated bool `json:"truncated"`
+}
+
+// AgentCreateScope is a daemon API value.
+type AgentCreateScope string
+
+// AgentDefinitionShadowPayload is a daemon API value.
+type AgentDefinitionShadowPayload struct {
+	Layer string `json:"layer"`
+	Path  string `json:"path"`
+}
+
 // AgentDiagnosticPayload is a daemon API value.
 type AgentDiagnosticPayload struct {
 	Path      string `json:"path"`
@@ -430,19 +446,4 @@ type AgentMePayload struct {
 // AgentMeResponse is a daemon API value.
 type AgentMeResponse struct {
 	Me AgentMePayload `json:"me"`
-}
-
-// AgentMemoryAddRequest is a daemon API value.
-type AgentMemoryAddRequest struct {
-	Text  string `json:"text"`
-	Until string `json:"until,omitempty"`
-	Kind  string `json:"kind,omitempty"`
-}
-
-// AgentMemoryBudget is a daemon API value.
-type AgentMemoryBudget struct {
-	Lines    int `json:"lines"`
-	MaxLines int `json:"max_lines"`
-	Bytes    int `json:"bytes"`
-	MaxBytes int `json:"max_bytes"`
 }

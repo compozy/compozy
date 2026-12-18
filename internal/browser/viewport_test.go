@@ -45,13 +45,17 @@ func TestViewport(t *testing.T) {
 		var applied uint64
 		for i := range 4 {
 			wg.Go(func() {
-				_, err := s.Resize(t.Context(), Viewport{Mode: "freeform", Width: 100 + i, Height: 200}, func(_ context.Context, _ Viewport, n uint64) error {
-					applied++
-					if applied != n {
-						t.Errorf("revision %d, want %d", n, applied)
-					}
-					return nil
-				})
+				_, err := s.Resize(
+					t.Context(),
+					Viewport{Mode: "freeform", Width: 100 + i, Height: 200},
+					func(_ context.Context, _ Viewport, n uint64) error {
+						applied++
+						if applied != n {
+							t.Errorf("revision %d, want %d", n, applied)
+						}
+						return nil
+					},
+				)
 				if err != nil {
 					t.Error(err)
 				}
@@ -68,7 +72,11 @@ func TestViewport(t *testing.T) {
 		d := Dialog{Type: "http_auth"}
 		requireOK(t, HandleDialog(a, d, DialogAnswer{}))
 		requireCode(t, HandleDialog(a, d, DialogAnswer{Password: "pw"}), ErrorCodeOperatorOnly)
-		requireCode(t, HandleDialog(a, d, DialogAnswer{DialogResponse: DialogResponse{Accept: true}}), ErrorCodeOperatorOnly)
+		requireCode(
+			t,
+			HandleDialog(a, d, DialogAnswer{DialogResponse: DialogResponse{Accept: true}}),
+			ErrorCodeOperatorOnly,
+		)
 	})
 }
 
@@ -96,7 +104,11 @@ func TestUploadAndPDFGuards(t *testing.T) {
 			}
 			return nil
 		}
-		requireCode(t, u.WithFiles(t.Context(), "id", roots, []string{filepath.Join(outside, "file")}, consume), ErrorCodeWorkspaceAccessDenied)
+		requireCode(
+			t,
+			u.WithFiles(t.Context(), "id", roots, []string{filepath.Join(outside, "file")}, consume),
+			ErrorCodeWorkspaceAccessDenied,
+		)
 		requireCode(t, u.WithFiles(t.Context(), "id", roots, make([]string, 21), consume), ErrorCodeResultTooLarge)
 		requireOK(t, u.WithFiles(t.Context(), "id", roots, []string{"file", filepath.Join(extra, "file")}, consume))
 		requireCode(t, u.WithFiles(t.Context(), "id", roots, []string{"file"}, consume), ErrorCodeNoFileChooser)
@@ -111,7 +123,11 @@ func TestUploadAndPDFGuards(t *testing.T) {
 		}
 		var u UploadChooser
 		u.Set(FileChooser{ChooserID: "id"})
-		requireCode(t, u.WithFiles(t.Context(), "id", []string{root}, []string{filepath.Join("escape", "file")}, nil), ErrorCodeWorkspaceAccessDenied)
+		requireCode(
+			t,
+			u.WithFiles(t.Context(), "id", []string{root}, []string{filepath.Join("escape", "file")}, nil),
+			ErrorCodeWorkspaceAccessDenied,
+		)
 	})
 	t.Run("Should enforce per file and aggregate ceilings with sparse files", func(t *testing.T) {
 		t.Parallel()
@@ -123,7 +139,11 @@ func TestUploadAndPDFGuards(t *testing.T) {
 		requireOK(t, os.Truncate(name, MaxUploadBytes+1))
 		requireCode(t, u.WithFiles(t.Context(), "id", []string{root}, []string{name}, nil), ErrorCodeResultTooLarge)
 		requireOK(t, os.Truncate(name, MaxUploadBytes))
-		requireCode(t, u.WithFiles(t.Context(), "id", []string{root}, []string{name, name, name, name, name, name}, nil), ErrorCodeResultTooLarge)
+		requireCode(
+			t,
+			u.WithFiles(t.Context(), "id", []string{root}, []string{name, name, name, name, name, name}, nil),
+			ErrorCodeResultTooLarge,
+		)
 	})
 	t.Run("Should discard incognito downloads and serve only verified tab documents", func(t *testing.T) {
 		t.Parallel()

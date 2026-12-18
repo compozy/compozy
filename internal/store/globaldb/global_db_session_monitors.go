@@ -48,6 +48,7 @@ func (g *SessionMonitorRepo) SaveMonitor(ctx context.Context, record monitor.Rec
 	params := sqlcgen.UpsertSessionMonitorParams{
 		ID: mon.ID, SessionID: mon.SessionID, WorkspaceID: record.WorkspaceID, ProfileID: record.ProfileID,
 		Kind: string(mon.Kind), Description: mon.Description, TerminalID: mon.TerminalID, Until: mon.Until,
+		BrowserTabID: mon.BrowserTabID, StatusMin: int64(mon.StatusMin),
 		Pattern: mon.Pattern, TimeoutMs: record.Timeout.Milliseconds(), Status: string(mon.Status),
 		CreatedAt:  mon.CreatedAt.UTC().Format(time.RFC3339Nano),
 		DeadlineAt: mon.DeadlineAt.UTC().Format(time.RFC3339Nano),
@@ -182,6 +183,7 @@ func sessionMonitorRecord(row sqlcgen.SessionMonitor) (monitor.Record, error) {
 	}
 	mon := monitor.Monitor{
 		ID: row.ID, SessionID: row.SessionID, Kind: monitor.Kind(row.Kind), Description: row.Description,
+		BrowserTabID: row.BrowserTabID, StatusMin: int(row.StatusMin),
 		TerminalID: row.TerminalID, Until: row.Until, Pattern: row.Pattern, Status: monitor.Status(row.Status),
 		CreatedAt: created, DeadlineAt: deadline, FiredAt: fired, Reason: row.Reason, ExitCode: exitCode,
 		Branch: row.Branch, FireCount: int(row.FireCount), LastFiredAt: lastFired,

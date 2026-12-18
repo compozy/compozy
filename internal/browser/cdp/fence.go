@@ -32,7 +32,8 @@ type release struct {
 }
 
 func isMutation(method string) bool {
-	return strings.HasPrefix(method, "Input.") || method == "Page.navigate" || method == "Runtime.evaluate" || method == "DOM.setFileInputFiles"
+	return strings.HasPrefix(method, "Input.") || method == "Page.navigate" || method == "Runtime.evaluate" ||
+		method == "DOM.setFileInputFiles"
 }
 
 func (s *Session) DriverGeneration() uint64 {

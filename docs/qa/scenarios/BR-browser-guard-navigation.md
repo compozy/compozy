@@ -1,0 +1,26 @@
+---
+id: BR-browser-guard-navigation
+area: BR
+title: Prevent a denied destination from receiving a request
+persona: Vera
+journey: J-integrated-browser
+expected: A required navigation guard blocks the destination before transmission and observers receive sanitized events.
+entry_points: Browser window; browser.pre_navigate hook
+qa_status: untested
+bug_ids:
+fix_status:
+retest_status:
+fix_commits:
+evidence:
+last_report:
+overlaps:
+---
+
+Integrated Browser · S10 · US-017 · IT-017
+
+1. Configure a required guard that denies a fixture destination. Record its invocations and the fixture request count.
+2. Try a link, form, redirect and popup on both runtimes. Repeat with desktop DevTools open.
+3. Confirm one guard invocation per request and zero requests at the denied destination.
+4. Force a required timeout. Expect `browser_navigation_blocked`. Repeat with an optional timeout and confirm navigation continues.
+5. Trigger navigation, a console error, control takeover and a login request on the permitted fixture.
+6. Inspect the four observation events for correct ownership and absence of Vault values.

@@ -39,7 +39,10 @@ func ClassifyHostFailure(goos, arch string, uid int, output string) error {
 		reason = "Chromium requires missing shared libraries"
 	case uid == 0, strings.Contains(msg, "running as root without --no-sandbox"):
 		reason = "Run Chromium as a nonroot user"
-	case strings.Contains(msg, "apparmor"), strings.Contains(msg, "userns"), strings.Contains(msg, "no usable sandbox"), strings.Contains(msg, "failed to move to new namespace"):
+	case strings.Contains(msg, "apparmor"),
+		strings.Contains(msg, "userns"),
+		strings.Contains(msg, "no usable sandbox"),
+		strings.Contains(msg, "failed to move to new namespace"):
 		reason = "The host blocks Chromium user namespaces"
 	default:
 		return nil

@@ -28,6 +28,20 @@ const (
 )
 
 var consentByHostAPIMethod = map[string]string{
+	"browser/open":               "browser.write",
+	"browser/list":               "browser.read",
+	"browser/get":                "browser.read",
+	"browser/close":              "browser.write",
+	"browser/navigate":           "browser.write",
+	"browser/snapshot":           "browser.read",
+	"browser/save_screenshot":    "browser.write",
+	"browser/act":                "browser.write",
+	"browser/wait":               "browser.read",
+	"browser/logs":               "browser.read",
+	"browser/profiles/list":      "browser.read",
+	"browser/request_login":      "browser.write",
+	"browser/journal/list":       "browser.read",
+	"browser/journal/export":     "browser.read",
 	"loops/executions/list":      permissionLoopRead,
 	"loops/executions/get":       permissionLoopRead,
 	"loops/executions/result":    permissionLoopRead,
