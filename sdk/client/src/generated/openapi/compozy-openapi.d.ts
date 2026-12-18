@@ -19254,6 +19254,26 @@ export interface components {
       wake_events?: components["schemas"]["HeartbeatWakeEventPayload"][];
       wake_state?: components["schemas"]["HeartbeatWakeStatePayload"] | null;
     };
+    SessionInstanceSummary: {
+      /** Format: int64 */
+      active_schedules_count: number;
+      checks_enabled: boolean;
+      daily_budget_exceeded: boolean;
+      instance_id: string;
+      /** Format: date-time */
+      last_check_at: string | null;
+      last_check_status: string;
+      /** Format: date-time */
+      next_wake_at: string | null;
+      pause_reason: string;
+      /** Format: int64 */
+      pending_proposals_count: number;
+      /** Format: int64 */
+      pending_skill_reviews_count: number;
+      state: string;
+      /** Format: int64 */
+      unread_failures_count: number;
+    };
     SessionInteractionsResponse: {
       interactions: components["schemas"]["PendingInteractionPayload"][];
     };
@@ -19472,6 +19492,7 @@ export interface components {
       health?: components["schemas"]["SessionHealthPayload"] | null;
       id: string;
       instance_id?: string;
+      instance_summary?: components["schemas"]["SessionInstanceSummary"] | null;
       /** Format: date-time */
       label_last_activity_at?: string | null;
       label_revision?: string;

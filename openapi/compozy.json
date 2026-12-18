@@ -36349,6 +36349,69 @@
         ],
         "type": "object"
       },
+      "SessionInstanceSummary": {
+        "properties": {
+          "active_schedules_count": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "checks_enabled": {
+            "type": "boolean"
+          },
+          "daily_budget_exceeded": {
+            "type": "boolean"
+          },
+          "instance_id": {
+            "type": "string"
+          },
+          "last_check_at": {
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          },
+          "last_check_status": {
+            "type": "string"
+          },
+          "next_wake_at": {
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          },
+          "pause_reason": {
+            "type": "string"
+          },
+          "pending_proposals_count": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "pending_skill_reviews_count": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "state": {
+            "type": "string"
+          },
+          "unread_failures_count": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "active_schedules_count",
+          "checks_enabled",
+          "daily_budget_exceeded",
+          "instance_id",
+          "last_check_at",
+          "last_check_status",
+          "next_wake_at",
+          "pause_reason",
+          "pending_proposals_count",
+          "pending_skill_reviews_count",
+          "state",
+          "unread_failures_count"
+        ],
+        "type": "object"
+      },
       "SessionInteractionsResponse": {
         "properties": {
           "interactions": {
@@ -37297,6 +37360,19 @@
           },
           "instance_id": {
             "type": "string"
+          },
+          "instance_summary": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SessionInstanceSummary"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
           },
           "label_last_activity_at": {
             "format": "date-time",

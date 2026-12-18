@@ -468,11 +468,8 @@ func (r *InstanceRepo) HeldWakes(ctx context.Context, instanceID string) (int64,
 }
 
 func (r *InstanceRepo) NeedsAttention(ctx context.Context, instanceID string) (bool, error) {
-	if err := r.checkReady(ctx, "read instance attention"); err != nil {
-		return false, err
-	}
-	value, err := r.readQueries.InstanceNeedsAttention(ctx, instanceID)
-	return value.Bool, err
+	rows, err := r.InstanceCatalog(ctx, []string{instanceID}, false)
+	return len(rows) != 0 && rows[0].Signal.Column == store.SessionBoardNeedsYou, err
 }
 
 // HasLiveInteractions prevents acknowledgement from hiding requests that still have a runtime.

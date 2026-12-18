@@ -78,6 +78,7 @@ func (m *Manager) addCatalogAncestors(
 		if err != nil {
 			return fmt.Errorf("session: read catalog ancestors: %w", err)
 		}
+		applyCatalogInstances(durable, query.InstanceSignals)
 		rows := slices.DeleteFunc(durable, func(row store.SessionInfo) bool {
 			_, live := activeByID[row.ID]
 			return live
@@ -116,6 +117,7 @@ func threadAncestorVisible(info *Info, scope *ListQuery) bool {
 
 func (query *ListQuery) threadAncestorQuery() ListQuery {
 	scope := ListQuery{
+		InstanceSignals:     query.InstanceSignals,
 		ReadScope:           query.ReadScope,
 		WorkspaceID:         query.WorkspaceID,
 		WorkspaceIDs:        query.CatalogWorkspaceIDs(),

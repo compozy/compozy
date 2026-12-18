@@ -9948,6 +9948,21 @@ export type SessionInspectResponse = {
   wake_state?: HeartbeatWakeStatePayload | null;
 };
 
+export type SessionInstanceSummary = {
+  active_schedules_count: number;
+  checks_enabled: boolean;
+  daily_budget_exceeded: boolean;
+  instance_id: string;
+  last_check_at: string | null;
+  last_check_status: string;
+  next_wake_at: string | null;
+  pause_reason: string;
+  pending_proposals_count: number;
+  pending_skill_reviews_count: number;
+  state: string;
+  unread_failures_count: number;
+};
+
 export type SessionInteractionsResponse = {
   interactions: Array<PendingInteractionPayload>;
 };
@@ -10174,6 +10189,7 @@ export type SessionPayload = {
   health?: SessionHealthPayload | null;
   id: string;
   instance_id?: string;
+  instance_summary?: SessionInstanceSummary | null;
   label_last_activity_at?: string | null;
   label_revision?: string;
   label_root_id?: string;

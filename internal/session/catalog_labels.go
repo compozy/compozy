@@ -97,6 +97,7 @@ func (m *Manager) labelListPage(
 		}
 		return ListPage{}, errors.Join(store.LabelFailure("unavailable", nil), err)
 	}
+	applyCatalogInstances(durable.Sessions, q.InstanceSignals)
 	page := ListPage{Labels: durable.Labels, Limit: q.Limit, Total: durable.Total, HasMore: durable.Labels.Next != nil}
 	if !q.SkipTotal && q.Sort != ListSortPinned {
 		page.Working = &durable.Working

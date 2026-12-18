@@ -1360,7 +1360,9 @@ func TestAgentInstanceReadFacets(t *testing.T) {
 				t.Fatal(err)
 			}
 			if _, err := db.DB().ExecContext(t.Context(),
-				"UPDATE agent_instances SET main_session_id=? WHERE id=?", "main-"+seed.name, instance.ID); err != nil {
+				`UPDATE agent_instances SET main_session_id=?,
+				 state=CASE WHEN agent_name='attention' THEN 'paused' ELSE 'active' END,
+				 pause_reason=CASE WHEN agent_name='attention' THEN 'fatigue' ELSE '' END WHERE id=?`, "main-"+seed.name, instance.ID); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -1458,10 +1460,7 @@ func TestAgentInstanceReadFacets(t *testing.T) {
 						t.Fatal("facets hydrated the full instance payload")
 						return contract.AgentInstancePayload{}, nil
 					},
-					ReadAttention: func(ctx context.Context, id string) (bool, error) {
-						row, err := db.Instances().Get(ctx, id)
-						return row.AgentName != callerInstance.AgentName, err
-					},
+					ReadCatalog: db.Instances().InstanceCatalog,
 				}
 				if tc.agentCaller {
 					fixture.Handlers.Profiles = &workspaceHintProfileServiceStub{
@@ -1496,12 +1495,12 @@ func TestAgentInstanceReadFacets(t *testing.T) {
 				query := tc.query
 				if tc.flag {
 					query += "&exclude_instance_main=true"
-					readAttention := fixture.Handlers.AgentInstances.ReadAttention
-					fixture.Handlers.AgentInstances.ReadAttention = func(context.Context, string) (bool, error) {
-						return false, errors.New("instance attention unavailable")
+					readCatalog := fixture.Handlers.AgentInstances.ReadCatalog
+					fixture.Handlers.AgentInstances.ReadCatalog = func(context.Context, []string, bool) ([]store.SessionInstanceProjection, error) {
+						return nil, errors.New("instance attention unavailable")
 					}
 					listed := read("/list?" + query)
-					fixture.Handlers.AgentInstances.ReadAttention = readAttention
+					fixture.Handlers.AgentInstances.ReadCatalog = readCatalog
 					var page contract.SessionCatalogResponse
 					decodeJSON(t, listed.Body.Bytes(), &page)
 					if listed.Code != http.StatusOK || page.Page.Limit != 1 {

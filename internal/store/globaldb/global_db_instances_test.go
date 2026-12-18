@@ -6518,3 +6518,97 @@ func assertRotationMetadata(
 		t.Fatalf("unexpected rotation metadata on %s: %v", other, err)
 	}
 }
+
+func TestInstanceCatalogAttention(t *testing.T) {
+	t.Parallel()
+	t.Run(
+		"Should count unresolved proposal indexes and pending reviews independently of failure delivery",
+		func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			db, main := catalogMainFixture(t)
+			repo := db.Instances()
+			at := time.Date(2026, 10, 1, 12, 0, 0, 0, time.UTC)
+			stamp := store.FormatTimestamp(at)
+			exec := func(statement string, args ...any) {
+				t.Helper()
+				if _, err := db.DB().ExecContext(ctx, statement, args...); err != nil {
+					t.Fatal(err)
+				}
+			}
+			check := func(proposals, reviews, failures int64) {
+				t.Helper()
+				want := proposals+reviews+failures > 0
+				if got, err := repo.NeedsAttention(ctx, main.ID); err != nil || got != want {
+					t.Fatalf("attention=%t, want %t, %v", got, want, err)
+				}
+				rows, err := repo.InstanceCatalog(ctx, []string{main.ID}, true)
+				if err != nil || len(rows) != 1 {
+					t.Fatalf("catalog: %+v, %v", rows, err)
+				}
+				s := rows[0].Summary
+				if s.PendingProposalsCount != proposals || s.PendingSkillReviewsCount != reviews ||
+					s.UnreadFailuresCount != failures {
+					t.Fatalf("summary=%+v, want %d proposals, %d reviews, %d failures", s, proposals, reviews, failures)
+				}
+			}
+			exec(`INSERT INTO agent_instance_reports (id,instance_id,source_key,kind,payload,created_at,picks_tracked)
+			VALUES ('old',?1,'legacy','proposal','{"proposals":[{}]}',?2,0),
+			('skill',?1,'skill_review:1','proposal','{"proposals":[{}]}',?2,1),
+			('brief',?1,'brief','activity','{"reason":"scheduled_briefing"}',?2,1)`, main.ID, stamp)
+			check(0, 0, 0)
+			exec(`INSERT INTO agent_instance_reports (id,instance_id,source_key,kind,payload,created_at,picks_tracked)
+			VALUES ('actions',?,'actions','proposal','{"proposals":[{},{},{}]}',?,1)`, main.ID, stamp)
+			check(3, 0, 0)
+			exec(
+				`INSERT INTO agent_instance_proposal_picks (report_id,proposal_index,instance_id,actor,target_session_id,picked_at)
+			VALUES ('actions',0,?,'operator',?,?)`,
+				main.ID,
+				main.MainSessionID,
+				stamp,
+			)
+			exec(
+				`INSERT INTO agent_instance_proposal_dispositions (report_id,proposal_index,instance_id,state,snoozed_until,actor,updated_at)
+			VALUES ('actions',1,?1,'dismissed',NULL,'operator',?2),
+			('actions',2,?1,'snoozed','9999-01-01T00:00:00Z','operator',?2)`,
+				main.ID,
+				stamp,
+			)
+			check(0, 0, 0)
+			exec(
+				"UPDATE agent_instance_proposal_dispositions SET snoozed_until='2000-01-01T00:00:00Z' WHERE state='snoozed'",
+			)
+			check(1, 0, 0)
+			for _, state := range []string{"pending", "approved", "rejected", "reverted"} {
+				exec(
+					`INSERT INTO agent_skill_reviews (id,instance_id,profile_id,workspace_id,agent_name,skill_name,digest,state,draft_path,created_at)
+				VALUES (?1,?2,?3,?4,'coder','review','digest',?1,'draft',?5)`,
+					state,
+					main.ID,
+					main.ProfileID,
+					main.WorkspaceID,
+					stamp,
+				)
+			}
+			check(1, 1, 0)
+			for index, state := range []string{"pending", "reserved", "delivered", "indeterminate"} {
+				for _, kind := range []string{"failure", "rotation_failed", "approval_expired"} {
+					exec(`INSERT INTO agent_instance_reports (id,instance_id,source_key,kind,payload,state,created_at)
+					VALUES (?1,?2,?1,?3,'{}',?4,?5)`, kind+"-"+state, main.ID, kind, state, stamp)
+				}
+				check(1, 1, int64(3*(index+1)))
+			}
+			if _, err := repo.MarkSeen(ctx, main.ID, agentinstance.LocalOperator, at); err != nil {
+				t.Fatal(err)
+			}
+			check(1, 1, 0)
+			exec("UPDATE agent_instance_proposal_dispositions SET state='dismissed',snoozed_until=NULL")
+			check(0, 1, 0)
+			exec("UPDATE agent_skill_reviews SET state='approved',digest='next' WHERE state='pending'")
+			check(0, 0, 0)
+			exec(`INSERT INTO agent_instance_reports (id,instance_id,source_key,kind,payload,state,created_at)
+			VALUES ('new',?,'new','failure','{}','delivered',?)`, main.ID, store.FormatTimestamp(at.Add(time.Second)))
+			check(0, 0, 1)
+		},
+	)
+}

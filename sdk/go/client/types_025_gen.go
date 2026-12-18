@@ -4,6 +4,27 @@ package client
 
 import "time"
 
+// SessionLinkedWorkItem is a daemon API value.
+type SessionLinkedWorkItem struct {
+	Repository         string                           `json:"repository"`
+	Branch             string                           `json:"branch"`
+	PRNumber           int                              `json:"pr_number,omitempty"`
+	WorktreeID         string                           `json:"worktree_id,omitempty"`
+	WorktreeName       string                           `json:"worktree_name,omitempty"`
+	WorktreeRemoved    bool                             `json:"worktree_removed"`
+	Provenance         string                           `json:"provenance"`
+	RunsHere           bool                             `json:"runs_here"`
+	SourceSessionID    string                           `json:"source_session_id,omitempty"`
+	SourceSessionTitle string                           `json:"source_session_title,omitempty"`
+	PullRequest        *SessionPullRequestPayload       `json:"pull_request"`
+	PullRequestLookup  *SessionPullRequestLookupPayload `json:"pull_request_lookup"`
+}
+
+// SessionLinkedWorkResponse is a daemon API value.
+type SessionLinkedWorkResponse struct {
+	Items []SessionLinkedWorkItem `json:"items"`
+}
+
 // SessionLinkedWorkSummary is a daemon API value.
 type SessionLinkedWorkSummary struct {
 	PullRequests int                    `json:"pull_requests"`
@@ -139,6 +160,7 @@ type SessionOwner struct {
 
 // SessionPayload is a daemon API value.
 type SessionPayload struct {
+	InstanceSummary           *SessionInstanceSummary          `json:"instance_summary,omitempty"`
 	LabelRootID               string                           `json:"label_root_id,omitempty"`
 	LabelRevision             string                           `json:"label_revision,omitempty"`
 	SessionLabels             []SessionLabel                   `json:"session_labels,omitzero"`
@@ -426,25 +448,3 @@ type SessionRepairIssuePayload struct {
 	EventID  string `json:"event_id,omitempty"`
 	Detail   string `json:"detail,omitempty"`
 }
-
-// SessionRepairPayload is a daemon API value.
-type SessionRepairPayload struct {
-	SessionID string                       `json:"session_id"`
-	Issues    []SessionRepairIssuePayload  `json:"issues"`
-	Actions   []SessionRepairActionPayload `json:"actions"`
-	Persisted bool                         `json:"persisted"`
-}
-
-// SessionRepairResponse is a daemon API value.
-type SessionRepairResponse struct {
-	Repair SessionRepairPayload `json:"repair"`
-}
-
-// SessionResponse is a daemon API value.
-type SessionResponse struct {
-	Session    SessionPayload `json:"session"`
-	ComputerID ComputerID     `json:"computer_id,omitempty"`
-}
-
-// SessionReviewDecision is a daemon API value.
-type SessionReviewDecision string

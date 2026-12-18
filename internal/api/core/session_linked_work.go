@@ -98,7 +98,9 @@ func applyLinkedWorkProjections(
 		if p.PullRequest != nil {
 			state = p.PullRequest.State
 		}
-		p.BoardColumn = session.BoardColumnWithLinkedWork(p.Badge, state, view.DirectOpen, view.Pending)
+		if p.InstanceSummary == nil {
+			p.BoardColumn = session.BoardColumnWithLinkedWork(p.Badge, state, view.DirectOpen, view.Pending)
+		}
 	}
 }
 

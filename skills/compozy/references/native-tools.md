@@ -1611,6 +1611,16 @@ never recomputed; operator picks never project as `picked`. Each proposal is pic
 once; `proposal_already_picked` reports a repeat. The observe-only
 `agent.instance.proposal.picked` hook includes actor, action id and report id.
 
+### Always-on sessions in the catalog
+
+Use `compozy__session_list` with `result_view: "full"` to read `instance_summary` on an authorized main session.
+Operators see instances in scope. An agent sees only its own instance in the same profile and workspace.
+The catalog omits other summaries and excludes their instance signals from rank, filters and counts.
+
+`instance_summary` includes `instance_id`, `state`, `pause_reason`, `checks_enabled`, `next_wake_at`, `last_check_status`, `last_check_at` and `daily_budget_exceeded`.
+Use `active_schedules_count`, `pending_proposals_count`, `pending_skill_reviews_count` and `unread_failures_count` for totals.
+A quiet check preserves the last activity time.
+
 ### Instance attention acknowledgement
 
 The local operator can acknowledge an always-on instance with

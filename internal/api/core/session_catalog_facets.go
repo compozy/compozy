@@ -41,12 +41,14 @@ func (h *BaseHandlers) ListSessionFacets(c *gin.Context) {
 		h.respondError(c, http.StatusBadRequest, err)
 		return
 	}
-	instances, err := h.instanceFacets(c, query, true)
+	instances, err := h.instanceFacets(c, &query, true)
 	if err != nil {
-		h.instanceError(c, err)
+		if !c.Writer.Written() {
+			h.instanceError(c, err)
+		}
 		return
 	}
-	query.InstanceMainIDs = instances.mainIDs
+
 	facets, err := manager.CatalogFacets(c.Request.Context(), query)
 	if err != nil {
 		if _, ok := errors.AsType[*store.LabelError](err); ok {
@@ -85,7 +87,7 @@ func (h *BaseHandlers) ListSessionFacets(c *gin.Context) {
 			},
 		)
 	}
-	addInstanceFacets(&response, instances.rows)
+	addInstanceFacets(&response, instances)
 	c.JSON(http.StatusOK, response)
 }
 

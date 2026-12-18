@@ -711,31 +711,6 @@ func (q *Queries) InstanceHasLiveInteractions(ctx context.Context, instanceID st
 	return exists, err
 }
 
-const instanceNeedsAttention = `-- name: InstanceNeedsAttention :one
-WITH RECURSIVE instance_sessions(id, profile_id) AS (
- SELECT s.id, s.profile_id FROM sessions s JOIN agent_instances i ON s.instance_id = i.id
- WHERE i.id = ?1 AND s.profile_id = i.profile_id
- UNION
- SELECT s.id, s.profile_id FROM sessions s JOIN instance_sessions parent ON s.parent_session_id = parent.id
- WHERE s.profile_id = parent.profile_id
-)
-SELECT EXISTS (
- SELECT 1 FROM session_pending_interactions p JOIN instance_sessions s ON p.session_id = s.id
- WHERE p.status IN ('pending', 'orphaned')
-) OR EXISTS (
- SELECT 1 FROM agent_instance_reports r WHERE r.instance_id = ?1 AND r.state = 'pending' AND r.kind = 'failure'
- AND r.created_at > COALESCE((SELECT last_seen_at FROM agent_instance_seen
- WHERE instance_id = r.instance_id AND operator_id = 'local-operator'), '')
-)
-`
-
-func (q *Queries) InstanceNeedsAttention(ctx context.Context, instanceID string) (sql.NullBool, error) {
-	row := q.db.QueryRowContext(ctx, instanceNeedsAttention, instanceID)
-	var column_1 sql.NullBool
-	err := row.Scan(&column_1)
-	return column_1, err
-}
-
 const isInstanceMainSession = `-- name: IsInstanceMainSession :one
 SELECT EXISTS(SELECT 1 FROM agent_instances WHERE main_session_id = ? AND archived_at IS NULL)
 `

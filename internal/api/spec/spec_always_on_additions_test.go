@@ -85,6 +85,8 @@ var alwaysOnHardeningAdditions = []struct {
 	{"#/paths/~1api~1settings~1automation", []string{"inherited_timezone", "timezone_inherited"}},
 	{"#/components/schemas/SettingsAutomationRuntimePayload", []string{"inherited_timezone"}},
 	{"#/components/schemas/SettingsAutomationConfigPayload", []string{"timezone_inherited"}},
+	// Session catalog pages can include an authorized main session summary.
+	{"#/components/schemas/SessionPayload", []string{"instance_summary"}},
 	// #2192: source replacement and profile provider detail are optional additions.
 	{"#/components/schemas/ContinueSessionRequest", []string{"replace_source"}},
 	{"#/components/schemas/SessionDerivationPayload", []string{"replace_source"}},

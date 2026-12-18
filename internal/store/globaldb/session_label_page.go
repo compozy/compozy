@@ -16,19 +16,19 @@ import (
 const labelThreadView = store.LabelThreadView
 const labelOwnerColumn = "owner"
 
-func labelSortColumns(sort string) string {
+func labelSortColumns(q store.SessionCatalogPageQuery) string {
 	band, primary, title, folder, manual := "0", "updated_at", "''", "0", "0"
-	switch sort {
+	switch q.Sort {
 	case "manual":
 		folder, manual = sessionCatalogManualFolderRankExpression, sessionCatalogManualPositionExpression
 	case "name":
 		title = sessionCatalogNameExpression
 	case "navigator":
-		band, primary = sessionCatalogNavigatorBandExpression, "COALESCE(attention_changed_at,updated_at)"
+		band, primary = catalogPageRank(q), "COALESCE(attention_changed_at,updated_at)"
 	case "attention":
-		band, primary = sessionCatalogAttentionRankExpression, "COALESCE(attention_changed_at,updated_at)"
+		band, primary = catalogPageRank(q), "COALESCE(attention_changed_at,updated_at)"
 	case sessionListSortActivity, sessionCatalogSortPinned:
-		primary = "COALESCE(last_update_at,updated_at)"
+		primary = catalogPageActivity(q)
 	}
 	return band + " AS disk_band," + primary + " AS disk_primary," + title + " AS disk_title," +
 		folder + " AS folder_rank," + manual + " AS manual_rank"
@@ -75,10 +75,7 @@ func (f *labelFilter) labelPageHits(q *store.SessionCatalogPageQuery, now string
 	if err != nil {
 		return "", nil, err
 	}
-	badge := sessionCatalogBadgeExpression
-	if len(q.Columns) > 0 {
-		badge = "board_badge"
-	}
+	badge := catalogPageBadge(*q)
 	if f.projectRows {
 		where = append(where, "lower(trim(COALESCE(spawn_role,''))) <> 'auto-title'")
 	} else if f.candidates != "" {
@@ -128,6 +125,11 @@ func (f *labelFilter) matchingRows(
 	if err != nil {
 		return nil, err
 	}
+	keys, keyArgs, err := catalogInstanceSource(q, "sessions", nil)
+	if err != nil {
+		return nil, err
+	}
+	args = append(args, keyArgs...)
 	args = append(args, windowArgs...)
 	args = append(args, q.Limit)
 	membership := "hits JOIN membership ON mid=member"
@@ -153,7 +155,7 @@ func (f *labelFilter) matchingRows(
  UNION ALL SELECT lid,signal FROM live WHERE matched=1),
  units AS (SELECT member,signal,owner,bucket,class,rank,tie,` + unit + ` AS unit,` + key + ` AS sort_id,` + pin + `
  FROM ` + membership + pinJoin + partition + `),
- keys AS (SELECT id,created_at,updated_at,` + labelSortColumns(q.Sort) + ` FROM sessions),
+ keys AS (SELECT id,created_at,updated_at,` + labelSortColumns(q) + ` FROM ` + keys + `),
  ranked AS (
  SELECT units.*,COALESCE(created,created_at) AS stamp,COALESCE(pri,disk_primary) AS primary_at,
  COALESCE(sec,updated_at) AS secondary_at,COALESCE(live_band,disk_band) AS band,

@@ -54,6 +54,8 @@ var (
 
 // ListQuery describes one public session catalog page.
 type ListQuery struct {
+	InstanceSignals  store.SessionInstanceSignals
+	InstanceCaller   string
 	Labels           *store.LabelQuery
 	AnnotationFilter *store.SessionAnnotationFilter
 	Facets           *store.SessionListFacets
@@ -124,6 +126,7 @@ type ListPage struct {
 }
 
 type sessionListFingerprint struct {
+	InstanceCaller  string                     `json:"instance_caller,omitempty"`
 	Labels          *store.LabelQuery          `json:"labels,omitzero"`
 	Facets          *store.SessionListFacets   `json:"facets,omitempty"`
 	Columns         []string                   `json:"columns,omitempty"`
@@ -343,6 +346,7 @@ func sessionCatalogPageQuery(
 	excludedIDs []string,
 ) store.SessionCatalogPageQuery {
 	query := store.SessionCatalogPageQuery{
+		InstanceSignals:      normalized.InstanceSignals,
 		Labels:               normalized.Labels,
 		AnnotationFilter:     normalized.AnnotationFilter,
 		Facets:               normalized.Facets,
@@ -414,6 +418,7 @@ func (m *Manager) activeSessionCatalogRowsFromInfos(
 
 func sessionListFingerprintForQuery(query ListQuery) (string, error) {
 	fingerprint, err := listcursor.Fingerprint(sessionListFingerprint{
+		InstanceCaller:  query.InstanceCaller,
 		Labels:          query.Labels,
 		Facets:          query.Facets,
 		Columns:         query.Columns,

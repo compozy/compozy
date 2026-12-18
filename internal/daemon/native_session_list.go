@@ -110,7 +110,16 @@ func (n *daemonNativeTools) sessionList(
 	if err := query.NormalizeFacets(); err != nil {
 		return toolspkg.ToolResult{}, nativeInputError(req.ToolID, err)
 	}
-	page, err := pager.ListPage(ctx, query)
+	var instances *core.AgentInstanceAPI
+	if n.deps.AgentInstances != nil {
+		instances = n.deps.AgentInstances()
+		actor := workspaceaccess.ActorRef{Kind: workspaceaccess.ActorAgentSession, Operator: scope.Operator,
+			SessionID: scope.SessionID, AgentName: scope.AgentName, WorkspaceID: scope.WorkspaceID}
+		if _, err := instances.ProjectCatalog(ctx, actor, &query, false); err != nil {
+			return toolspkg.ToolResult{}, err
+		}
+	}
+	page, err := instances.CatalogPage(ctx, pager, query)
 	if err != nil {
 		if failure, ok := errors.AsType[*store.LabelError](err); ok {
 			if failure.Code == "session_labels_unavailable" {

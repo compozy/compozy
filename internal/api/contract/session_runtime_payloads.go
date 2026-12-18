@@ -79,11 +79,14 @@ type ReplyWatchPayload struct {
 	CreatedAt       time.Time `json:"created_at"`
 }
 
+type SessionInstanceSummary store.SessionInstanceSummary
+
 type SessionPayload struct {
-	LabelRootID   string                     `json:"label_root_id,omitempty"`
-	LabelRevision string                     `json:"label_revision,omitempty"`
-	SessionLabels []store.SessionLabel       `json:"session_labels,omitzero"`
-	LabelSortKey  *store.SessionLabelSortKey `json:"label_sort_key,omitzero"`
+	InstanceSummary *SessionInstanceSummary    `json:"instance_summary,omitempty"`
+	LabelRootID     string                     `json:"label_root_id,omitempty"`
+	LabelRevision   string                     `json:"label_revision,omitempty"`
+	SessionLabels   []store.SessionLabel       `json:"session_labels,omitzero"`
+	LabelSortKey    *store.SessionLabelSortKey `json:"label_sort_key,omitzero"`
 	// LabelLastActivityAt ranks label page rows or thread owners (including ancestors) for last_activity.
 	LabelLastActivityAt *time.Time                  `json:"label_last_activity_at,omitzero"`
 	ComputerMove        *ComputerMovePayload        `json:"computer_move,omitempty"`

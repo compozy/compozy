@@ -3872,6 +3872,7 @@ export type {
   SessionInputPayload,
   SessionInputResponse,
   SessionInspectResponse,
+  SessionInstanceSummary,
   SessionInteractionsResponse,
   SessionLabel,
   SessionLabelBucket,

@@ -331,6 +331,22 @@ type SessionInspectResponse struct {
 	Diagnostics  []AuthoredContextDiagnosticPayload `json:"diagnostics,omitempty"`
 }
 
+// SessionInstanceSummary is a daemon API value.
+type SessionInstanceSummary struct {
+	InstanceID               string     `json:"instance_id"`
+	State                    string     `json:"state"`
+	PauseReason              string     `json:"pause_reason"`
+	ChecksEnabled            bool       `json:"checks_enabled"`
+	NextWakeAt               *time.Time `json:"next_wake_at"`
+	ActiveSchedulesCount     int64      `json:"active_schedules_count"`
+	PendingProposalsCount    int64      `json:"pending_proposals_count"`
+	PendingSkillReviewsCount int64      `json:"pending_skill_reviews_count"`
+	UnreadFailuresCount      int64      `json:"unread_failures_count"`
+	LastCheckStatus          string     `json:"last_check_status"`
+	LastCheckAt              *time.Time `json:"last_check_at"`
+	DailyBudgetExceeded      bool       `json:"daily_budget_exceeded"`
+}
+
 // SessionInteractionsResponse is a daemon API value.
 type SessionInteractionsResponse struct {
 	Interactions []PendingInteractionPayload `json:"interactions"`
@@ -423,25 +439,4 @@ type SessionLineagePayload struct {
 	NotifyCreator    bool                         `json:"notify_creator"`
 	SpawnBudget      SpawnBudgetPayload           `json:"spawn_budget"`
 	PermissionPolicy SpawnPermissionPolicyPayload `json:"permission_policy"`
-}
-
-// SessionLinkedWorkItem is a daemon API value.
-type SessionLinkedWorkItem struct {
-	Repository         string                           `json:"repository"`
-	Branch             string                           `json:"branch"`
-	PRNumber           int                              `json:"pr_number,omitempty"`
-	WorktreeID         string                           `json:"worktree_id,omitempty"`
-	WorktreeName       string                           `json:"worktree_name,omitempty"`
-	WorktreeRemoved    bool                             `json:"worktree_removed"`
-	Provenance         string                           `json:"provenance"`
-	RunsHere           bool                             `json:"runs_here"`
-	SourceSessionID    string                           `json:"source_session_id,omitempty"`
-	SourceSessionTitle string                           `json:"source_session_title,omitempty"`
-	PullRequest        *SessionPullRequestPayload       `json:"pull_request"`
-	PullRequestLookup  *SessionPullRequestLookupPayload `json:"pull_request_lookup"`
-}
-
-// SessionLinkedWorkResponse is a daemon API value.
-type SessionLinkedWorkResponse struct {
-	Items []SessionLinkedWorkItem `json:"items"`
 }

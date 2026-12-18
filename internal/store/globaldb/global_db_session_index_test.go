@@ -2507,7 +2507,7 @@ func TestPageSessionsStableKeyset(t *testing.T) {
 			if err != nil || len(page.Sessions) != 1 || page.Sessions[0].ID != "working-a" {
 				t.Fatalf("created tie cursor page=%#v error=%v", page, err)
 			}
-			order, err := sessionCatalogOrderClause(sessionCatalogSortNavigator)
+			order, err := sessionCatalogOrderClause(store.SessionCatalogPageQuery{Sort: sessionCatalogSortNavigator})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -2601,7 +2601,7 @@ func TestPageSessionsStableKeyset(t *testing.T) {
 			t.Fatalf("overlay-excluded facets=%#v error=%v", facets, err)
 		}
 
-		order, err := sessionCatalogOrderClause(query.Sort)
+		order, err := sessionCatalogOrderClause(query)
 		if err != nil {
 			t.Fatal(err)
 		}

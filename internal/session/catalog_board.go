@@ -52,6 +52,7 @@ func (m *Manager) projectActiveCatalogRows(
 	}
 	visible := make([]*Info, 0, len(infos))
 	for _, info := range infos {
+		overlayCatalogInstance(info, query.InstanceSignals)
 		if catalogRelationVisible(info, query) && (decorate == nil || info.Annotation != nil || decorate(info)) {
 			visible = append(visible, info)
 		}
@@ -75,6 +76,9 @@ func (m *Manager) projectActiveCatalogRows(
 		state := linked[info.ID].Own
 		if pr := views[info.ID].PullRequest; pr != nil {
 			state = pr.State
+		}
+		if info.CatalogInstance != nil {
+			continue
 		}
 		info.BoardColumn = BoardColumnWithLinkedWork(
 			BadgeForInfo(info),

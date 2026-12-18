@@ -56,6 +56,19 @@ PR has not appeared in **In review**, show its session in the unfiltered list or
 `compozy session pr <id> --refresh`. A registered pull-request monitor continues to refresh
 its target independently. A rate-limit hold keeps cached facts until GitHub allows another read.
 
+### Always-on sessions
+
+The session catalog includes the current main session by default. Operators can see instance details for each project in scope.
+An agent can see these details only for its own instance in the same profile and workspace.
+
+- **Needs you** includes pending or orphaned requests in the session tree, open action proposals, pending skill reviews, unseen failures and automatic pauses.
+- **Working** includes a prompt or check in progress when no decision is pending.
+- **Waiting** includes an idle, active instance with checks or a schedule enabled.
+- **Done** includes a manual pause or an idle instance with checks and schedules off.
+
+An operator can mark failures as seen. This leaves proposals and skill reviews open.
+A quiet check does not change the **Last activity** order.
+
 ## Walkthrough: open the board and act on a card
 
 1. Open a session window. In its header, right after the title, you see a **List | Kanban** switch
@@ -336,3 +349,9 @@ compozy session list --column waiting
 Agents read the same `board_column` field through `compozy__session_list` and
 `compozy__session_status`. See [`compozy session list`](/docs/cli/session/list) and the
 [Sessions API](/docs/api/sessions) for the exact flags and fields.
+
+`GET /api/sessions` and `GET /api/sessions/facets` accept `exclude_instance_main=true` to omit current main sessions.
+The default is `false`. The list returns `instance_summary` on authorized main sessions.
+It includes the instance ID, state, pause reason, check settings, next wake time, last check status and time, and daily budget flag.
+It also counts enabled schedules, open proposals, pending skill reviews and unseen failures.
+The catalog applies the same access rules to filters, order and counts.

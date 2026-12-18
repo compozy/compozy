@@ -78,7 +78,7 @@ func (d *Daemon) bootAgentInstances(ctx context.Context, state *bootState) error
 		QueueCap:              state.cfg.Session.BusyInput.QueueCap,
 		AfterPicks:            instancePickEffects(state, repo, manager, definitions),
 		ReadPeer:              definitions.instancePeer,
-		ReadAttention:         repo.NeedsAttention,
+		ReadCatalog:           repo.InstanceCatalog,
 		Metrics:               repo.Metrics,
 		Service:               service, Store: repo, Reports: provider.InstanceReports(),
 		WakeState: repo.WakeState, CountActive: repo.CountActive,
