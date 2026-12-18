@@ -17,6 +17,7 @@ import (
 var ErrDeleteStopAccepted = errors.New("session: delete stop accepted")
 
 type sessionDeleteOptions struct {
+	onSideCommit  func([]string)
 	sideFamily    *store.OwnedSideChain
 	archived      *store.ArchivedSessionDelete
 	beforeDelete  func(context.Context, *Info) error
@@ -107,7 +108,7 @@ func (m *Manager) deleteSession(ctx context.Context, id string, opts sessionDele
 	if err := m.reconcileBudgetSessionBeforeDeletion(ctx, target); err != nil {
 		return err
 	}
-	if err := m.cleanSessionBeforeDelete(ctx, target, info, opts.beforeDelete); err != nil {
+	if err := m.cleanSessionBeforeDelete(ctx, target, info, opts); err != nil {
 		return err
 	}
 
@@ -118,15 +119,15 @@ func (m *Manager) deleteSession(ctx context.Context, id string, opts sessionDele
 }
 
 func (m *Manager) cleanSessionBeforeDelete(
-	ctx context.Context, target string, info *Info, beforeDelete func(context.Context, *Info) error,
+	ctx context.Context, target string, info *Info, opts sessionDeleteOptions,
 ) error {
-	if beforeDelete != nil {
-		if err := beforeDelete(ctx, info); err != nil {
+	if opts.beforeDelete != nil {
+		if err := opts.beforeDelete(ctx, info); err != nil {
 			return err
 		}
 	}
 	// The visible side list dispatches only independent tips. Each tip owns its hidden predecessors.
-	return m.deleteSideSessions(ctx, target)
+	return m.deleteSideSessions(ctx, target, opts.onSideCommit)
 }
 
 func (m *Manager) deletePreparedSession(
@@ -234,7 +235,7 @@ func (m *Manager) deleteMissingSession(
 	}
 	// Missing history still requires a stopped, eligible source before the cascade.
 	// Keep the cascade outside lifecycleMu, as in the live-history path.
-	if err := m.cleanSessionBeforeDelete(ctx, target, info, opts.beforeDelete); err != nil {
+	if err := m.cleanSessionBeforeDelete(ctx, target, info, opts); err != nil {
 		return true, finishSubagent, err
 	}
 	if handled, err := m.deleteOwnedSideChain(ctx, info, opts); handled {

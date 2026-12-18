@@ -18051,7 +18051,7 @@ func (m *sideLifecycleManagerStub) DeleteSideFamily(
 		return session.DeleteSideFamilyResult{}, session.ErrSessionNotFound
 	}
 	switch revision {
-	case "rolled_back", "post_commit_cleanup":
+	case "rolled_back", "rollback_failed", "post_commit_cleanup":
 		ids := []string{}
 		if revision == "post_commit_cleanup" {
 			ids = []string{id, "child"}
@@ -18168,7 +18168,13 @@ func TestNativeSessionSideTools(t *testing.T) {
 			t.Fatalf("side = %+v", item)
 		}
 		for _, id := range []toolspkg.ToolID{toolspkg.ToolIDSessionSidePromote, toolspkg.ToolIDSessionSideDelete} {
-			result, err := native.sessionSideMutation(t.Context(), scope, request(id, "side"))
+			call := request(id, "side")
+			if id == toolspkg.ToolIDSessionSideDelete {
+				call.Input = json.RawMessage(
+					`{"workspace":"ws-side","session_id":"side","expected_family_revision":"rev_family"}`,
+				)
+			}
+			result, err := native.sessionSideMutation(t.Context(), scope, call)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -18176,6 +18182,41 @@ func TestNativeSessionSideTools(t *testing.T) {
 				requireNativeStructuredContains(t, result, []byte(`"former_parent_session_id":"source"`))
 			} else {
 				requireNativeStructuredContains(t, result, []byte(`"deleted_subagent_ids":["child"]`))
+			}
+		}
+		deleteCall := request(toolspkg.ToolIDSessionSideDelete, "side")
+		if _, err := native.sessionSideMutation(
+			t.Context(),
+			scope,
+			deleteCall,
+		); err == nil ||
+			!strings.Contains(err.Error(), "expected_family_revision") {
+			t.Fatalf("missing reviewed revision = %v", err)
+		}
+		for _, revision := range []string{"stale", "rolled_back", "rollback_failed", "post_commit_cleanup"} {
+			deleteCall.Input = json.RawMessage(
+				fmt.Sprintf(`{"workspace":"ws-side","session_id":"side","expected_family_revision":%q}`, revision),
+			)
+			_, err := native.sessionSideMutation(t.Context(), scope, deleteCall)
+			if revision == "stale" {
+				if !errors.Is(err, session.ErrSideFamilyChanged) {
+					t.Fatalf("drift = %v", err)
+				}
+				continue
+			}
+			refusal, ok := errors.AsType[*toolspkg.ToolError](err)
+			if !ok || refusal.PartialResult == nil {
+				t.Fatalf("missing partial result: %v", err)
+			}
+			var partial contract.DeleteSideFamilyPartialErrorPayload
+			if err := json.Unmarshal(
+				refusal.PartialResult.Structured,
+				&partial,
+			); err != nil || partial.Phase != revision ||
+				partial.FailedID != "side" ||
+				partial.Code != "session_delete_partial" ||
+				(revision == "post_commit_cleanup") != slices.Equal(partial.DeletedIDs, []string{"side", "child"}) {
+				t.Fatalf("partial deletion = %+v, %v", partial, err)
 			}
 		}
 		_, err = native.sessionSideMutation(t.Context(), scope, request(toolspkg.ToolIDSessionSidePromote, "foreign"))

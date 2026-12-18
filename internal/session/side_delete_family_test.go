@@ -3,6 +3,8 @@ package session
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -88,6 +90,23 @@ func (h *deriveHarness) archivedSideDelegate(t *testing.T, parent *Session) *Ses
 	return child
 }
 
+type replacedSidePreviewCatalog struct {
+	*globaldb.GlobalDB
+	once sync.Once
+}
+
+func (c *replacedSidePreviewCatalog) OwnedSideChain(
+	ctx context.Context,
+	workspace, id string,
+) (store.OwnedSideChain, error) {
+	replaced := false
+	c.once.Do(func() { replaced = true })
+	if replaced {
+		return store.OwnedSideChain{}, &store.SessionReplacedError{}
+	}
+	return c.GlobalDB.OwnedSideChain(ctx, workspace, id)
+}
+
 // UT-015 and IT-002 use the same catalog for the preview and transaction.
 func TestDeleteSideFamily(t *testing.T) {
 	t.Parallel()
@@ -121,6 +140,10 @@ func TestDeleteSideFamily(t *testing.T) {
 		before := h.sidePreview(t, main, tip, false)
 		if before.OwnedSubagentCount != 2 || before.DeleteFamilyRevision == "" {
 			t.Fatalf("preview = %+v", before)
+		}
+		if _, err := h.manager.DeleteSideFamily(WithActingSession(ctx, live.ID), h.workspaceID,
+			store.DefaultProfileID, main.ID, tip.ID, before.DeleteFamilyRevision); !errors.Is(err, ErrValidation) {
+			t.Fatalf("self deletion = %v", err)
 		}
 		nested := h.sideDelegate(t, live)
 		if _, err := h.deleteSide(t, main, tip, before.DeleteFamilyRevision); !errors.Is(err, ErrSideFamilyChanged) {
@@ -161,6 +184,76 @@ func TestDeleteSideFamily(t *testing.T) {
 		}
 		if _, ok := h.manager.Get(third.ID); !ok {
 			t.Fatal("stale delete stopped a root")
+		}
+	})
+
+	t.Run("Should retry a replaced tip and bind the revision to the displayed state", func(t *testing.T) {
+		t.Parallel()
+		h := newDeriveHarness(t)
+		main := h.newDeriveSource(t)
+		side := h.openSide(t, main, "initial")
+		h.openSide(t, main, "other")
+		h.manager.sessionCatalog = &replacedSidePreviewCatalog{GlobalDB: h.db}
+		rows, err := h.manager.ListSides(t.Context(), h.workspaceID, main.ID, false)
+		if err != nil || len(rows) != 2 {
+			t.Fatalf("retry = %+v, %v", rows, err)
+		}
+		preview := h.sidePreview(t, main, side, false)
+		chain, err := h.db.OwnedSideChain(t.Context(), h.workspaceID, side.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		preview.Prompting = !preview.Prompting
+		revision := h.manager.sideFamilyRevision(chain, preview)
+		if _, err := h.deleteSide(t, main, side, revision); !errors.Is(err, ErrSideFamilyChanged) {
+			t.Fatalf("stale prompting state = %v", err)
+		}
+	})
+
+	for _, root := range []string{"side", "main"} {
+		t.Run("Should report committed side members when deleting the "+root+" tree", func(t *testing.T) {
+			t.Parallel()
+			h := newDeriveHarness(t)
+			main := h.newDeriveSource(t)
+			side := h.openSide(t, main, "family")
+			child := h.sideDelegate(t, side)
+			target, want := side.ID, []string{side.ID, child.ID}
+			if root == "main" {
+				target, want = main.ID, append(want, main.ID)
+			}
+			got, err := h.manager.DeleteWithChildren(t.Context(), h.workspaceID, target)
+			slices.Sort(got)
+			slices.Sort(want)
+			if err != nil || !slices.Equal(got, want) {
+				t.Fatalf("deleted %v, %v, want %v", got, err, want)
+			}
+		})
+	}
+
+	t.Run("Should report failed window cleanup for a catalog-only side", func(t *testing.T) {
+		t.Parallel()
+		h := newDeriveHarness(t)
+		main := h.newDeriveSource(t)
+		side := h.openSide(t, main, "missing")
+		if err := h.manager.Stop(t.Context(), side.ID); err != nil {
+			t.Fatal(err)
+		}
+		dir := filepath.Dir(side.MetaPath())
+		if err := os.Rename(dir, dir+"-missing"); err != nil {
+			t.Fatal(err)
+		}
+		failure := errors.New("window unavailable")
+		h.manager.sessionWindowReconciler = sessionWindowReconcilerFunc(func(_ context.Context, _, _, id string) error {
+			if id == side.ID {
+				return failure
+			}
+			return nil
+		})
+		_, err := h.deleteSide(t, main, side, "")
+		partial, ok := errors.AsType[*SideDeletePartialError](err)
+		if !ok || !errors.Is(err, failure) || partial.Phase != "post_commit_cleanup" ||
+			partial.FailedID != side.ID || !slices.Equal(partial.DeletedIDs, []string{side.ID}) {
+			t.Fatalf("catalog-only cleanup = %+v, %v", partial, err)
 		}
 	})
 
@@ -404,7 +497,16 @@ func TestSideDelegationLifecycle(t *testing.T) {
 			child.events <- acp.AgentEvent{Type: acp.EventTypeDone, SessionID: child.proc.SessionID, TurnID: child.turnID, Timestamp: h.manager.now(), PromptStopReason: acp.PromptStopReasonEndTurn, StopReason: string(acp.PromptStopReasonEndTurn)}
 			close(child.events)
 		}
-		waitForCondition(t, "side wake", func() bool { return len(wakes) > 0 })
+		waitForCondition(t, "both side wake deliveries", func() bool {
+			for _, child := range delegated {
+				row, err := h.db.GetSubagentByChild(ctx, child.id)
+				if err != nil ||
+					(row.Delivery != store.SubagentDeliveryDelivered && row.Delivery != store.SubagentDeliveryAcknowledged) {
+					return false
+				}
+			}
+			return len(wakes) > 0
+		})
 		for range len(wakes) {
 			if target := <-wakes; target != sideProc {
 				t.Fatalf("wake target = %s", target.SessionID)

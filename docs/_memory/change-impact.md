@@ -16,7 +16,7 @@
   500 `DeleteSideFamilyPartialErrorPayload`). The generic session DELETE keeps 204. `POST .../continue`
   with `replace_source: true` now accepts a side chat. New codes: `session_not_side`,
   `session_side_family_changed`, `session_side_loop_unsupported`, `session_side_spawn_unsupported`,
-  and `session_delete_partial`. Generated Go/TypeScript SDKs and `openapi/compozy.json` co-ship.
+  and `session_delete_partial` (phases `rolled_back`, `rollback_failed`, and `post_commit_cleanup`). Generated Go/TypeScript SDKs and `openapi/compozy.json` co-ship.
 - **CLI.** `compozy session side open` adds `--agent`, `--provider`, `--model`,
   `--reasoning-effort`, `--speed`, repeatable `--acp-option`, and repeatable `--attachment`; new
   verbs `compozy session side promote` and `compozy session side delete`. `compozy session prompt`
@@ -25,7 +25,7 @@
 - **Native tools.** `compozy__session_side_open` (agent, runtime, attachments) and
   `compozy__session_side_list` (rich projection) change additively. New
   `compozy__session_side_promote` (mutating) and `compozy__session_side_delete` (destructive,
-  approval-gated, no family revision input) join the `compozy__sessions` toolset with catalog
+  approval-gated, requires `expected_family_revision` from the list row’s `delete_family_revision`) join the `compozy__sessions` toolset with catalog
   testdata and `toolmeta` entries.
 - **Extensibility, hooks, Loops, and config.** `compozy__subagent_delegate` works inside a side
   chat; delegated subagents wake only the side chat. Shared Loop admission refuses a side caller with

@@ -161,13 +161,16 @@ main `session_id` and the changed `side_session_id`; reread the list after the e
 The side-only DELETE route accepts the optional query `expected_family_revision` from the list. If the
 family changed, it returns 409 `session_side_family_changed` before it stops anything. A promoted or
 non-side target returns 409 `session_not_side`. A partial failure returns 500 with `code:
-"session_delete_partial"`, `phase`, `deleted_ids`, and `failed_id`; read the list again. The generic
-session DELETE route keeps its 204 response.
+"session_delete_partial"`, `phase`, `deleted_ids`, and `failed_id`. Read the list again.
+`rolled_back` means the catalog kept all members and the files are intact.
+`rollback_failed` means the catalog kept all members, but some files may need recovery.
+`post_commit_cleanup` means deletion succeeded, but cleanup failed. The generic session DELETE route keeps its 204 response.
 
 Native tools are `compozy__session_side_open`, `compozy__session_side_list`,
 `compozy__session_side_promote`, and `compozy__session_side_delete`. The open tool takes the same
 `agent_name`, `runtime`, and `attachments` inputs; an attachment is a source `att_...` ID or a
-workspace file path. The delete tool is destructive and requires approval. A human prompt containing
+workspace file path. The delete tool requires approval and `expected_family_revision`.
+Use the `delete_family_revision` from the side chat that you reviewed with `compozy__session_side_list`. A human prompt containing
 `/side <question>` or `/btw <question>` returns `prompt.status: "side_opened"`, `delivery: "none"`, and
 `side: { session_id, seed, source_turn_in_progress }`. Agent-authored `/side` and `/btw` text stays
 literal. An empty source, spawned session, archived source, or another side chat cannot open a new

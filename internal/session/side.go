@@ -195,13 +195,25 @@ func (m *Manager) ListSides(ctx context.Context, workspaceID, sourceID string, i
 	if !ok {
 		return nil, ErrSideUnavailable
 	}
-	rows, err := sides.ListSessionSides(ctx, workspaceID, source.ID, includeArchived)
+	for range maxDeleteTreePasses {
+		infos, err := m.listSideSnapshot(ctx, sides, workspaceID, source.ID, source.ProfileID, includeArchived)
+		if !errors.Is(err, ErrSideFamilyChanged) {
+			return infos, err
+		}
+	}
+	return nil, ErrSideFamilyChanged
+}
+
+func (m *Manager) listSideSnapshot(
+	ctx context.Context, sides store.SessionSideStore, workspaceID, sourceID, profileID string, includeArchived bool,
+) ([]*Info, error) {
+	rows, err := sides.ListSessionSides(ctx, workspaceID, sourceID, includeArchived)
 	if err != nil {
 		return nil, err
 	}
 	infos := sessionInfosFromCatalog(rows)
 	for i, info := range infos {
-		if info.ProfileID != source.ProfileID {
+		if info.ProfileID != profileID {
 			return nil, ErrSessionNotFound
 		}
 		if live, ok := m.Get(info.ID); ok {

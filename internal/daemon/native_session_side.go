@@ -15,15 +15,16 @@ import (
 )
 
 type sessionSideInput struct {
-	AgentName       string                             `json:"agent_name,omitempty"`
-	Runtime         *contract.SideRuntimeOverrideInput `json:"runtime,omitempty"`
-	Attachments     []string                           `json:"attachments,omitempty"`
-	Workspace       string                             `json:"workspace,omitempty"`
-	SessionID       string                             `json:"session_id"`
-	Message         string                             `json:"message,omitempty"`
-	Name            string                             `json:"name,omitempty"`
-	IdempotencyKey  string                             `json:"idempotency_key,omitempty"`
-	IncludeArchived bool                               `json:"include_archived,omitempty"`
+	ExpectedFamilyRevision string                             `json:"expected_family_revision,omitempty"`
+	AgentName              string                             `json:"agent_name,omitempty"`
+	Runtime                *contract.SideRuntimeOverrideInput `json:"runtime,omitempty"`
+	Attachments            []string                           `json:"attachments,omitempty"`
+	Workspace              string                             `json:"workspace,omitempty"`
+	SessionID              string                             `json:"session_id"`
+	Message                string                             `json:"message,omitempty"`
+	Name                   string                             `json:"name,omitempty"`
+	IdempotencyKey         string                             `json:"idempotency_key,omitempty"`
+	IncludeArchived        bool                               `json:"include_archived,omitempty"`
 }
 
 func (n *daemonNativeTools) sessionSideOpen(
@@ -200,13 +201,20 @@ func (n *daemonNativeTools) sessionSideMutation(
 	if target.Lineage == nil || target.Lineage.Kind != store.LineageKindSide {
 		return toolspkg.ToolResult{}, nativeSideMutationError(req.ToolID, session.ErrNotSide)
 	}
+	revision := strings.TrimSpace(input.ExpectedFamilyRevision)
+	if revision == "" {
+		return toolspkg.ToolResult{}, nativeInputError(
+			req.ToolID,
+			errors.New("Supply expected_family_revision from session_side_list."),
+		)
+	}
 	result, err := manager.DeleteSideFamily(
 		ctx,
 		workspace,
 		target.ProfileID,
 		target.Lineage.ParentSessionID,
 		target.ID,
-		"",
+		revision,
 	)
 	if err != nil {
 		return toolspkg.ToolResult{}, nativeSideMutationError(req.ToolID, err)
@@ -215,6 +223,19 @@ func (n *daemonNativeTools) sessionSideMutation(
 }
 
 func nativeSideMutationError(id toolspkg.ToolID, err error) error {
+	if partial, ok := errors.AsType[*session.SideDeletePartialError](err); ok {
+		payload := contract.DeleteSideFamilyPartialErrorPayload{
+			Code: "session_delete_partial", Message: partial.Error(), Phase: partial.Phase,
+			DeletedIDs: partial.DeletedIDs, FailedID: partial.FailedID,
+		}
+		refusal := toolspkg.NewToolError(toolspkg.ErrorCode(payload.Code), id, payload.Message, err)
+		refusal.PublicMessage, refusal.HTTPStatus = payload.Message, core.StatusForSessionError(partial)
+		details, encodeErr := structuredResult(payload, payload.Message)
+		if encodeErr != nil {
+			return errors.Join(refusal, encodeErr)
+		}
+		return refusal.WithPartialResult(details)
+	}
 	code := core.DeriveErrorCode(err)
 	message := session.SideErrorMessage(err)
 	if errors.Is(err, session.ErrNotSide) && id == toolspkg.ToolIDSessionSideDelete {

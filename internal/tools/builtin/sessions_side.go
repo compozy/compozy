@@ -82,7 +82,7 @@ func sessionSideDeleteDescriptor() toolspkg.Descriptor {
 		"Session Side Delete",
 		"Permanently delete another side chat, its replaced predecessors and their delegated subagents. "+
 			"This operation requires approval.",
-		sessionSideTargetSchema,
+		`{"type":"object","required":["session_id","expected_family_revision"],"properties":{"workspace":{"type":"string"},"session_id":{"type":"string","minLength":1},"expected_family_revision":{"type":"string","minLength":1}},"additionalProperties":false}`,
 		toolspkg.RiskDestructive,
 		false,
 		true,

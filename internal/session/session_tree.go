@@ -225,7 +225,14 @@ func (m *Manager) DeleteWithChildren(
 	workspaceID string,
 	sessionID string,
 ) ([]string, error) {
-	return m.deleteWithChildren(ctx, workspaceID, sessionID, m.Delete)
+	var families []string
+	opts := sessionDeleteOptions{onSideCommit: func(ids []string) {
+		families = append(families, ids...)
+	}}
+	deleted, err := m.deleteWithChildren(ctx, workspaceID, sessionID, func(ctx context.Context, id string) error {
+		return m.deleteSession(ctx, id, opts)
+	})
+	return mergeDeletedFamilies(deleted, families), err
 }
 
 func (m *Manager) deleteWithChildren(

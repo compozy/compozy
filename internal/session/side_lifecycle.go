@@ -84,7 +84,7 @@ func (m *Manager) archiveStoppingSideMembers(
 	})
 }
 
-func (m *Manager) deleteSideSessions(ctx context.Context, sourceID string) error {
+func (m *Manager) deleteSideSessions(ctx context.Context, sourceID string, onCommit func([]string)) error {
 	sides, ok := m.sessionCatalog.(store.SessionSideStore)
 	if !ok {
 		return nil
@@ -105,13 +105,13 @@ func (m *Manager) deleteSideSessions(ctx context.Context, sourceID string) error
 		if !isSideLineage(row.Lineage) || row.Lineage.ParentSessionID != sourceID || row.ProfileID != info.ProfileID {
 			continue
 		}
-		if _, err := m.DeleteSideFamily(
+		if _, err := m.deleteSideFamily(
 			ctx,
 			info.WorkspaceID,
 			info.ProfileID,
 			sourceID,
 			row.ID,
-			"",
+			"", onCommit,
 		); err != nil && !errors.Is(err, ErrSessionNotFound) &&
 			!errors.Is(err, ErrNotSide) {
 			return err

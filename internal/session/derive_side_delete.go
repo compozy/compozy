@@ -125,10 +125,15 @@ func (m *Manager) commitOwnedSideDelete(
 	failedID := chain.OwnerID
 	defer func() {
 		if !committed {
-			err = errors.Join(err, m.rollbackStagedSessionDeletes(ctx, staged))
-			if opts.sideFamily != nil && !errors.Is(err, ErrSideFamilyChanged) {
+			rollbackErr := m.rollbackStagedSessionDeletes(ctx, staged)
+			phase := "rolled_back"
+			if rollbackErr != nil {
+				phase = "rollback_failed"
+				err = errors.Join(err, rollbackErr)
+			}
+			if opts.sideFamily != nil && (rollbackErr != nil || !errors.Is(err, ErrSideFamilyChanged)) {
 				err = &SideDeletePartialError{
-					Phase:      "rolled_back",
+					Phase:      phase,
 					DeletedIDs: []string{},
 					FailedID:   failedID,
 					Cause:      err,
@@ -159,7 +164,7 @@ func (m *Manager) commitOwnedSideDelete(
 		}
 		staged = append(staged, entry)
 	}
-	failedID, err = m.stageSideDeleteAttachments(chain.WorkspaceID, staged)
+	failedID, err = m.stageSideDeleteAttachments(ctx, chain.WorkspaceID, staged)
 	if err != nil {
 		return err
 	}
@@ -173,7 +178,10 @@ func (m *Manager) commitOwnedSideDelete(
 		lease.Release()
 		lease = nil
 	}
-	return m.finishOwnedSideDelete(chain.OwnerID, ids, staged, opts.sideFamily != nil)
+	if opts.onSideCommit != nil {
+		opts.onSideCommit(ids)
+	}
+	return m.finishOwnedSideDelete(members, ids, staged, opts.sideFamily != nil)
 }
 
 func (m *Manager) acquireSideDeleteLease(
@@ -191,10 +199,17 @@ func (m *Manager) acquireSideDeleteLease(
 	return batch.AcquireScopeBatch(ctx, workspaceID, ids)
 }
 
-func (m *Manager) stageSideDeleteAttachments(workspaceID string, staged []stagedSessionDelete) (string, error) {
+func (m *Manager) stageSideDeleteAttachments(
+	ctx context.Context,
+	workspaceID string,
+	staged []stagedSessionDelete,
+) (string, error) {
 	parent := filepath.Join(m.homePaths.SessionAttachmentsDir, attachments.ScopeDir(workspaceID))
 	for i := range staged {
 		e := &staged[i]
+		if err := ctx.Err(); err != nil {
+			return e.info.ID, err
+		}
 		var err error
 		e.attachments, err = m.stageAttachmentDirectoryDelete(
 			parent,
@@ -213,44 +228,83 @@ func (m *Manager) stageSideDeleteAttachments(workspaceID string, staged []staged
 	return "", nil
 }
 
+// Tree deletion already records independent roots, including a directly deleted side.
+func mergeDeletedFamilies(deleted, families []string) []string {
+	if len(families) == 0 {
+		return deleted
+	}
+	seen := make(map[string]bool, len(deleted))
+	for _, id := range deleted {
+		seen[id] = true
+	}
+	var extra []string
+	for _, id := range families {
+		if !seen[id] {
+			extra = append(extra, id)
+			seen[id] = true
+		}
+	}
+	return append(extra, deleted...)
+}
+
 func (m *Manager) finishOwnedSideDelete(
-	ownerID string, ids []string, staged []stagedSessionDelete, reportPartial bool,
+	members []*Info, ids []string, staged []stagedSessionDelete, reportPartial bool,
 ) error {
-	failedID := ownerID
+	failedID, cleanupErr := m.publishDeletedSideMembers(members, staged)
 	cleanup, cancel := m.lifecycleCleanupContext()
 	defer cancel()
-	for _, id := range ids {
-		m.replyWatchSessionDeleted(cleanup, id)
-	}
 	for i := range staged {
-		m.reconcileStagedSessionDeleteWindows(cleanup, &staged[i])
-	}
-	var cleanupErr error
-	for i := range staged {
+		entry := &staged[i]
 		memberErr := errors.Join(
-			m.commitStagedSessionDelete(cleanup, &staged[i]),
-			releaseAttachmentDeleteCapabilities(staged[i].attachments),
+			m.commitStagedSessionDelete(cleanup, entry),
+			releaseAttachmentDeleteCapabilities(entry.attachments),
 		)
 		if memberErr != nil && cleanupErr == nil {
-			failedID = staged[i].info.ID
+			failedID = entry.info.ID
 		}
 		cleanupErr = errors.Join(cleanupErr, memberErr)
-	}
-	if cleanupErr != nil {
-		m.logger.Warn("session: deferred side chain cleanup", "session_id", ownerID, "error", cleanupErr)
-	}
-	for _, entry := range staged {
 		if entry.windowReconciliationPending {
-			m.scheduleDeletedSessionWindowRetry(deletedSessionWindowRetryPath(entry))
+			m.scheduleDeletedSessionWindowRetry(deletedSessionWindowRetryPath(*entry))
 		}
 	}
-	if cleanupErr != nil && reportPartial {
-		return &SideDeletePartialError{
-			Phase:      "post_commit_cleanup",
-			DeletedIDs: ids,
-			FailedID:   failedID,
-			Cause:      cleanupErr,
+	if cleanupErr != nil {
+		m.logger.Warn("session: deferred side chain cleanup", "session_id", ids[0], "error", cleanupErr)
+		if reportPartial {
+			return &SideDeletePartialError{
+				Phase: "post_commit_cleanup", DeletedIDs: ids, FailedID: failedID, Cause: cleanupErr,
+			}
 		}
 	}
 	return nil
+}
+
+func (m *Manager) publishDeletedSideMembers(members []*Info, staged []stagedSessionDelete) (string, error) {
+	byID := make(map[string]*stagedSessionDelete, len(staged))
+	for i := range staged {
+		byID[staged[i].info.ID] = &staged[i]
+	}
+	ctx, cancel := m.lifecycleCleanupContext()
+	defer cancel()
+	var failedID string
+	var failures error
+	for _, member := range members {
+		m.replyWatchSessionDeleted(ctx, member.ID)
+		entry, present := byID[member.ID]
+		if !present {
+			entry = &stagedSessionDelete{info: member}
+		}
+		m.publishCommittedSessionDelete(ctx, entry)
+		if err := m.reconcileDeletedMemberWindows(ctx, entry); err != nil {
+			if failures == nil {
+				failedID = member.ID
+			}
+			failures = errors.Join(failures, err)
+			if !present {
+				m.scheduleWindowRetry(member.ID, func(ctx context.Context) error {
+					return m.reconcileDeletedSessionWindows(ctx, member.ProfileID, member.WorkspaceID, member.ID)
+				})
+			}
+		}
+	}
+	return failedID, failures
 }

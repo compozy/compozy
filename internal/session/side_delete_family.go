@@ -25,6 +25,9 @@ type SideDeletePartialError struct {
 }
 
 func (e *SideDeletePartialError) Error() string {
+	if e.Phase == "rollback_failed" {
+		return "The catalog kept all members. CompozyOS could not restore all session files."
+	}
 	if e.Phase == "post_commit_cleanup" {
 		return "The side chat was deleted. Cleanup failed for one member."
 	}
@@ -36,6 +39,12 @@ func (e *SideDeletePartialError) Is(target error) bool { return target == ErrSid
 func (m *Manager) DeleteSideFamily(
 	ctx context.Context,
 	workspace, profile, parent, id, expected string,
+) (DeleteSideFamilyResult, error) {
+	return m.deleteSideFamily(ctx, workspace, profile, parent, id, expected, nil)
+}
+
+func (m *Manager) deleteSideFamily(
+	ctx context.Context, workspace, profile, parent, id, expected string, onCommit func([]string),
 ) (DeleteSideFamilyResult, error) {
 	var result DeleteSideFamilyResult
 	if ctx == nil || m == nil {
@@ -53,10 +62,17 @@ func (m *Manager) DeleteSideFamily(
 		return result, err
 	}
 	defer release()
-	if expected != "" && m.sideFamilyRevision(chain) != expected {
+	if actor := actingSessionID(ctx); actor != "" && slices.Contains(chain.MemberIDs(), actor) {
+		return result, fmt.Errorf("%w: you cannot delete a family that includes your session", ErrValidation)
+	}
+	if expected != "" && m.sideFamilyRevision(chain, nil) != expected {
 		return result, ErrSideFamilyChanged
 	}
-	if err := m.deleteSession(ctx, target, sessionDeleteOptions{sideFamily: &chain}); err != nil {
+	if err := m.deleteSession(
+		ctx,
+		target,
+		sessionDeleteOptions{sideFamily: &chain, onSideCommit: onCommit},
+	); err != nil {
 		return result, err
 	}
 	return DeleteSideFamilyResult{DeletedSessionID: target,
@@ -65,20 +81,24 @@ func (m *Manager) DeleteSideFamily(
 }
 
 // The same catalog ownership set drives the preview, confirmation and transaction.
-func (m *Manager) sideFamilyRevision(chain store.OwnedSideChain) string {
+func (m *Manager) sideFamilyRevision(chain store.OwnedSideChain, preview *Info) string {
 	digest := sha256.New()
+	// SHA-256 writes to memory and never returns a write error.
 	fmt.Fprintf(digest, "%q %q %q %q\n", chain.WorkspaceID, chain.ProfileID, chain.ParentID, chain.OwnerID)
 	for kind, ids := range [][]string{{chain.OwnerID}, chain.Predecessors, chain.Subagents, chain.Helpers} {
 		members := slices.Clone(ids)
 		slices.Sort(members)
 		for _, id := range members {
 			state, prompting := StateStopped, false
-			if live, ok := m.Get(id); ok {
+			if preview != nil && id == chain.OwnerID {
+				state, prompting = preview.State, preview.Prompting
+			} else if live, ok := m.Get(id); ok {
 				info := live.Info()
 				state, prompting = info.State, info.Prompting
 			} else if m.isPending(id) {
 				state = StateStarting
 			}
+			// SHA-256 writes to memory and never returns a write error.
 			fmt.Fprintf(digest, "%d %q %q %t\n", kind, id, state, prompting)
 		}
 	}
@@ -93,8 +113,11 @@ func (m *Manager) projectSideFamilies(ctx context.Context, infos []*Info) error 
 	ids := make([]string, 0, len(infos))
 	for _, info := range infos {
 		chain, err := repo.OwnedSideChain(ctx, info.WorkspaceID, info.ID)
-		if errors.Is(err, store.ErrSessionNotFound) {
-			return ErrSessionNotFound
+		if _, replaced := errors.AsType[*store.SessionReplacedError](
+			err,
+		); replaced ||
+			errors.Is(err, store.ErrSessionNotFound) {
+			return ErrSideFamilyChanged
 		}
 		if err != nil {
 			return err
@@ -104,7 +127,7 @@ func (m *Manager) projectSideFamilies(ctx context.Context, infos []*Info) error 
 			return ErrSideFamilyChanged
 		}
 		info.OwnedSubagentCount = len(chain.Subagents)
-		info.DeleteFamilyRevision = m.sideFamilyRevision(chain)
+		info.DeleteFamilyRevision = m.sideFamilyRevision(chain, info)
 		ids = append(ids, info.ID)
 	}
 	if service := m.subagentService(); service != nil && len(ids) > 0 {

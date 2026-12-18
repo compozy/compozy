@@ -115,7 +115,7 @@ func (m *Manager) Spawn(ctx context.Context, opts *SpawnOpts) (*Session, error) 
 	}
 	defer unlock()
 
-	if opts != nil && opts.SpawnRole == store.SubagentSpawnRole {
+	if opts != nil && (opts.SpawnRole == store.SubagentSpawnRole || opts.SpawnRole == SpawnRoleAutoTitle) {
 		locked, release, err := m.lockConversationOperations(ctx, []string{opts.ParentSessionID})
 		if err != nil {
 			return nil, err
