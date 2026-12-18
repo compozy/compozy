@@ -326,6 +326,7 @@ type Session struct {
 	promptSetupCount           int
 	promptSetupDone            chan struct{}
 	currentTurnID              string
+	lastReleasedTurnID         string
 	openToolCalls              map[string]bool
 	toolEventsObserved         bool
 	hasBoundarySteer           bool

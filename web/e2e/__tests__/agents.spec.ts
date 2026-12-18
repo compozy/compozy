@@ -345,6 +345,37 @@ test.describe("always-on agent vocabulary", () => {
     await expect(appPage.getByTestId("agent-profile-kind")).toHaveText("Always-on");
     await expect(appPage.getByTestId("agent-setup-permissions")).toContainText("Full access");
     await expect(appPage.getByText(/Stays on/)).toHaveCount(0);
+
+    await test.step("List and Kanban keep a second root for the same agent", async () => {
+      await ensureProjectWorkspace(appPage, runtime);
+      const workspace =
+        runtime.seeded.workspace ??
+        (runtime.paths && (await runtime.resolveWorkspace(runtime.paths.workspaceDir)));
+      if (!workspace) throw new Error("The session catalog needs a workspace.");
+      const agent = "watch-captain";
+      const { instance } = await runtime.requestJSON<{ instance: { main_session_id: string } }>(
+        "/api/agent-instances",
+        { method: "POST", body: JSON.stringify({ agent, workspace: workspace.id }) }
+      );
+      const { session } = await runtime.requestJSON<{ session: { id: string } }>("/api/sessions", {
+        method: "POST",
+        body: JSON.stringify({ agent_name: agent, workspace: workspace.id }),
+      });
+      expect(instance.main_session_id).toBeTruthy();
+      expect(session.id).not.toBe(instance.main_session_id);
+      await appPage.goto(runtime.url("/sessions"), { waitUntil: "domcontentloaded" });
+      const win = appWindow(appPage, "session");
+      const view = win.getByRole("group", { name: "View" });
+      await view.getByRole("button", { name: "List" }).click();
+      const row = (id: string) => win.locator(`[data-testid$="-session-${id}"]`);
+      await expect(row(session.id)).toBeVisible();
+      await expect(row(instance.main_session_id)).toHaveCount(0);
+      await view.getByRole("button", { name: "Kanban" }).click();
+      await expect(win.getByTestId(`session-board-card-${session.id}`)).toBeVisible();
+      await expect(win.getByTestId(`session-board-card-${instance.main_session_id}`)).toHaveCount(
+        0
+      );
+    });
   });
 
   test("E2E-002: the setup rows and pages use one noun, and old slugs still open them", async ({

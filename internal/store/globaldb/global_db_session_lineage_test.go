@@ -455,6 +455,8 @@ func TestGlobalDBSessionDerivationReceipts(t *testing.T) {
 		replacement := receiptFor("sess-replacement")
 		replacement.IdempotencyKey = "idem-replace"
 		replacement.Outcome.ReplaceSource = true
+		first := promptAdmissionRequest(workspaceID, replacement.ChildSessionID, "replacement-first", now)
+		replacement.Outcome.FirstAdmissionKey = first.IdempotencyKey
 		registerReplacement := func() error {
 			return globalDB.RegisterDerivedSession(
 				ctx,
@@ -503,6 +505,33 @@ func TestGlobalDBSessionDerivationReceipts(t *testing.T) {
 			t.Fatal(err)
 		}
 		expectBusy("children")
+		// A plain continuation is independent. Its replacement is projected under the worker's parent.
+		stopped := spawn
+		stopped.State = "stopped"
+		if err := globalDB.RegisterSession(ctx, &stopped); err != nil {
+			t.Fatal(err)
+		}
+		plain := derivedInfo("worker-continue")
+		plain.Lineage.ParentSessionID = spawn.ID
+		plain.State = "stopped"
+		if err := globalDB.RegisterSession(ctx, &plain); err != nil {
+			t.Fatal(err)
+		}
+		worker := derivedInfo("worker-successor")
+		worker.Lineage.ParentSessionID = plain.ID
+		switchWorker := receiptFor(worker.ID)
+		switchWorker.IdempotencyKey = "switch-worker"
+		switchWorker.SourceSessionID = plain.ID
+		switchWorker.Outcome.ReplaceSource = true
+		if err := globalDB.RegisterDerivedSession(ctx, &worker, identity, switchWorker); err != nil {
+			t.Fatal(err)
+		}
+		expectBusy("children")
+		for _, id := range []string{worker.ID, plain.ID} {
+			if err := globalDB.DeleteSession(ctx, id); err != nil {
+				t.Fatal(err)
+			}
+		}
 		if err := globalDB.DeleteSession(ctx, spawn.ID); err != nil {
 			t.Fatal(err)
 		}
@@ -566,7 +595,15 @@ func TestGlobalDBSessionDerivationReceipts(t *testing.T) {
 		); err != nil {
 			t.Fatal(err)
 		}
+		// A plain continuation must not block the switch or count as a projected worker.
+		unrelated := derivedInfo("independent-continue")
+		if err := globalDB.RegisterSession(ctx, &unrelated); err != nil {
+			t.Fatal(err)
+		}
 		if err := registerReplacement(); err != nil {
+			t.Fatal(err)
+		}
+		if err := globalDB.DeleteSession(ctx, unrelated.ID); err != nil {
 			t.Fatal(err)
 		}
 		expectReplaced := func(err error) {
@@ -683,10 +720,52 @@ func TestGlobalDBSessionDerivationReceipts(t *testing.T) {
 		current.IdempotencyKey = "idem-current"
 		current.SourceSessionID = replacement.ChildSessionID
 		current.ChildSessionID = "sess-current"
+		current.Outcome.FirstAdmissionKey = ""
 		info := derivedInfo(current.ChildSessionID)
 		info.Lineage.ParentSessionID = current.SourceSessionID
+		if eligible, err := globalDB.ReplacementStopEligible(
+			ctx,
+			replacement.SourceSessionID,
+			replacement.ChildSessionID,
+		); err != nil ||
+			eligible {
+			t.Fatalf("source stop before admission = %t, %v", eligible, err)
+		}
+		err = globalDB.RegisterDerivedSession(ctx, &info, identity, current)
+		if blocked, ok := errors.AsType[*store.SessionReplacementBlockedError](err); !ok || blocked.Work != "messages" {
+			t.Fatalf("second switch before first admission = %v, want pending messages", err)
+		}
+		if _, _, err := globalDB.ClaimSessionPromptAdmission(ctx, first); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := globalDB.DB().ExecContext(ctx,
+			`UPDATE session_prompt_admissions SET state='completed' WHERE id=?`, first.ID,
+		); err != nil {
+			t.Fatal(err)
+		}
+		if eligible, err := globalDB.ReplacementStopEligible(
+			ctx,
+			replacement.SourceSessionID,
+			replacement.ChildSessionID,
+		); err != nil ||
+			!eligible {
+			t.Fatalf("source stop after admission = %t, %v", eligible, err)
+		}
 		if err := globalDB.RegisterDerivedSession(ctx, &info, identity, current); err != nil {
 			t.Fatal(err)
+		}
+		// Older releases could commit this chain without admitting the middle prompt.
+		if _, err := globalDB.DB().
+			ExecContext(ctx, `DELETE FROM session_prompt_admissions WHERE id = ?`, first.ID); err != nil {
+			t.Fatal(err)
+		}
+		if eligible, err := globalDB.ReplacementStopEligible(
+			ctx,
+			replacement.SourceSessionID,
+			replacement.ChildSessionID,
+		); err != nil ||
+			!eligible {
+			t.Fatalf("stranded predecessor stop = %t, %v", eligible, err)
 		}
 		for _, id := range []string{replacement.SourceSessionID, replacement.ChildSessionID} {
 			err := globalDB.DeleteSession(ctx, id)

@@ -3,18 +3,13 @@
  * 3-column grid (never a carousel) that falls back to one column below a 420 px card, with an
  * optional badge, hairline meta facts, `https:` tile links, and an in-place "N more" disclosure.
  */
+import { BlockImage } from "./image-node";
 import { useState, type ReactNode } from "react";
 
 import { ArrowUpRight, ChevronDown } from "../../../../icons";
 import { cn } from "../../../../lib/utils";
 import { Pill } from "../../pill";
-import {
-  BADGE_PILL_TONE,
-  BLOCK_IMAGE_REQUEST,
-  blockTone,
-  isHttpsUrl,
-  moreLabel,
-} from "../block-utils";
+import { BADGE_PILL_TONE, blockTone, isHttpsUrl, moreLabel } from "../block-utils";
 import type { GalleryItem, GalleryNode } from "../types";
 
 const TILE_CLASS =
@@ -46,12 +41,12 @@ function GalleryTile({ item }: { item: GalleryItem }) {
     <>
       <div className="relative aspect-[4/3] w-full overflow-hidden bg-surface-2">
         {isHttpsUrl(item.image) ? (
-          <img
+          <BlockImage
             alt={item.title}
             className="size-full object-cover"
             decoding="async"
             loading="lazy"
-            {...BLOCK_IMAGE_REQUEST}
+
             src={item.image}
           />
         ) : null}

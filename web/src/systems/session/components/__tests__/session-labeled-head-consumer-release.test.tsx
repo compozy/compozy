@@ -1157,18 +1157,29 @@ describe("Labeled head consumer-only release, exact offline denial, Separate Lis
     ];
 
     let workPrioMode: "ok" | "held-then-503" | "recovered" = "ok";
+    let teamAttempts = 0;
+    let emptySibling = false;
     const heldRejects: Array<(err: Error) => void> = [];
 
     vi.mocked(fetchSessionCatalogPage).mockImplementation(async (query, _signal, _computerId) => {
       const f = query as SessionListFilters;
       if (f.profile === "default") {
+        if (emptySibling) return makePageResponse([], "c3");
         return makePageResponse(
           f.limit === 1 || matchesLabel(f, "pd-urgent") ? [defUrgent] : [],
           "c3",
           { label_buckets: defBuckets }
         );
       }
-      if (f.label_group_by === "pw-scope" && f.limit === 1) {
+      if (f.label_group_by === "pw-team" && f.limit === 1) {
+        teamAttempts += 1;
+        if (teamAttempts === 1) {
+          return await new Promise<SessionCatalogPageResponse>((_resolve, reject) => {
+            heldRejects.push(reject);
+          });
+        }
+      }
+      if ((f.label_group_by === "pw-scope" || f.label_group_by === "pw-team") && f.limit === 1) {
         throw new SessionApiError("Forbidden", 403, undefined, {
           code: "session_label_forbidden",
         });
@@ -1328,7 +1339,33 @@ describe("Labeled head consumer-only release, exact offline denial, Separate Lis
       profileId: "default",
       revision: "c3",
     });
-    const sources2 = makeLabelSources([defCat, workCat]);
+    emptySibling = true;
+    const teamRef: SessionLabelRef = {
+      ...workScopeRef,
+      id: "pw-team",
+      fallbackGroupName: "Team",
+      fallbackGroupNameKey: "team",
+    };
+    const sources2 = makeLabelSources([
+      defCat,
+      {
+        ...workCat,
+        groups: [
+          ...workCat.groups,
+          { id: teamRef.id, name: "Team", name_key: "team", mode: "single", position: 2 },
+        ],
+        labels: [
+          ...workCat.labels,
+          {
+            ...workCat.labels[0]!,
+            id: "pw-alpha",
+            group_id: teamRef.id,
+            name: "Alpha",
+            name_key: "alpha",
+          },
+        ],
+      },
+    ]);
     const buildMulti = (groupRef: SessionLabelRef, mountKey = 1) => {
       const facet = sources2.facets.find(f => f.anchor?.id === groupRef.id);
       const view = sessionListViewFixture({
@@ -1405,6 +1442,26 @@ describe("Labeled head consumer-only release, exact offline denial, Separate Lis
       expect(screen.getByText("Peer Work Urgent 784")).toBeTruthy();
       expect(screen.queryByTestId("s784-multi-label-groups-denied")).toBeNull();
     });
+
+    // Priority restored profile access. Team has no cached head or selector denial.
+    r2.rerender(buildMulti(teamRef, 2));
+    await waitFor(() => expect(heldRejects).toHaveLength(1));
+    expect(screen.getByTestId("session-list-skeleton")).toBeVisible();
+    expect(screen.queryByText(/No matching sessions in Team/i)).toBeNull();
+    expect(screen.queryByTestId("s784-multi-label-groups-denied")).toBeNull();
+    await act(async () => {
+      heldRejects.shift()!(
+        new SessionApiError("Unavailable", 503, undefined, { code: "unavailable" })
+      );
+    });
+    const retry = await screen.findByRole("button", { name: /retry/i });
+    expect(teamAttempts).toBe(1);
+    expect(screen.queryByTestId("s784-multi-label-groups-denied")).toBeNull();
+    expect(screen.queryByText("Peer Work Urgent 784")).toBeNull();
+    fireEvent.click(retry);
+    expect(await screen.findByTestId("s784-multi-label-groups-denied")).toBeTruthy();
+    expect(teamAttempts).toBe(2);
+    expect(screen.queryByRole("button", { name: /retry/i })).toBeNull();
   });
 
   it("Should keep healthy Window B visible across 3 repeated 403 poll cycles of already-denied Window A without flicker (#786, #787, #807-2)", async () => {

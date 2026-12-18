@@ -205,12 +205,44 @@ func (s *HostedService) Call(
 	peer PeerInfo,
 ) (response HostedCallResponse, err error) {
 	record, recordErr := s.recordForBind(ctx, req.BindID, peer)
+	if recordErr == nil && s.awaitResume != nil && tools.IsTerminalTool(tools.ToolID(strings.TrimSpace(req.ToolName))) {
+		record, recordErr = s.terminalRun(ctx, record, peer)
+	}
 	ctx, span, outcome := startHostedCallSpan(ctx, record, strings.TrimSpace(req.ToolName))
 	defer func() { endHostedCallSpan(span, outcome, err) }()
 	if recordErr != nil {
 		return HostedCallResponse{}, recordErr
 	}
 	return s.callRecord(ctx, record, req)
+}
+
+// The terminal transport is independent of the ACP notification stream.
+// Recheck the peer and the exact run after a wait. Never dispatch a stale
+// call against a replacement prompt or an expired bind.
+func (s *HostedService) terminalRun(
+	ctx context.Context,
+	record *hostedBindRecord,
+	peer PeerInfo,
+) (*hostedBindRecord, error) {
+	origin := record.runID
+	if origin == "" {
+		origin = record.lastRunID
+	}
+	if origin == "" {
+		return record, nil
+	}
+	id, generation, transferred := s.awaitResume(ctx, record.sessionID, origin)
+	if !transferred {
+		return record, nil
+	}
+	current, err := s.recordForBind(ctx, record.bindID, peer)
+	if err != nil {
+		return nil, err
+	}
+	if id == "" || current.runID != id || current.generation != generation {
+		return nil, ErrHostedRunRequired
+	}
+	return current, nil
 }
 
 func (s *HostedService) callRecord(
@@ -235,15 +267,16 @@ func (s *HostedService) callRecord(
 		return HostedCallResponse{}, ErrHostedRegistryRequired
 	}
 	call := tools.CallRequest{
-		ToolID:        toolID,
-		ToolCallID:    strings.TrimSpace(req.ToolCallID),
-		SessionID:     record.sessionID,
-		WorkspaceID:   record.workspaceID,
-		AgentName:     record.agentName,
-		RunID:         record.runID,
-		Generation:    record.generation,
-		CorrelationID: strings.TrimSpace(req.CorrelationID),
-		Input:         input,
+		ToolID:            toolID,
+		ToolCallID:        strings.TrimSpace(req.ToolCallID),
+		SessionID:         record.sessionID,
+		WorkspaceID:       record.workspaceID,
+		TrustedWorktreeID: record.worktreeID,
+		AgentName:         record.agentName,
+		RunID:             record.runID,
+		Generation:        record.generation,
+		CorrelationID:     strings.TrimSpace(req.CorrelationID),
+		Input:             input,
 	}
 	var turnID string
 	if s.componentRenderer != nil && s.activeTurnID != nil && strings.HasPrefix(toolID.String(), "ext__") {
@@ -319,10 +352,12 @@ func (s *HostedService) ReleaseRun(sessionID, runID string, generation int64) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if launch := s.launches[sessionID]; launch != nil && launch.runID == runID && launch.generation == generation {
+		launch.lastRunID = runID
 		launch.runID = ""
 		launch.generation = 0
 		launch.runTrace.release()
 		if bind := s.binds[launch.bindID]; bind != nil && bind.runID == runID && bind.generation == generation {
+			bind.lastRunID = runID
 			bind.runID = ""
 			bind.generation = 0
 			bind.runTrace = launch.runTrace

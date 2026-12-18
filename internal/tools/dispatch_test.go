@@ -811,6 +811,19 @@ func TestRuntimeRegistryDispatchApprovalBridge(t *testing.T) {
 
 func TestRuntimeRegistryDispatchHooksAndErrors(t *testing.T) {
 	t.Parallel()
+	t.Run("Should preserve the trusted execution root across input hooks", func(t *testing.T) {
+		t.Parallel()
+		for _, original := range []CallRequest{{TrustedWorkspaceRoot: "/selected"}, {TrustedWorktreeID: "bound"}} {
+			got := mergeHookCallRequest(
+				original,
+				CallRequest{TrustedWorkspaceRoot: "/other", TrustedWorktreeID: "foreign"},
+			)
+			if got.TrustedWorkspaceRoot != original.TrustedWorkspaceRoot ||
+				got.TrustedWorktreeID != original.TrustedWorktreeID {
+				t.Fatal("a hook changed the trusted root")
+			}
+		}
+	})
 
 	t.Run("Should bind trusted scope before schema validation and provider invocation", func(t *testing.T) {
 		t.Parallel()

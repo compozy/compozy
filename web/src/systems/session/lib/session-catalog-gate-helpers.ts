@@ -99,11 +99,11 @@ export function deriveCatalogGateEvaluation(input: {
     ((livePageError && isLabeledCatalogDeniedError(page.error)) ||
       (active && withFacets && facets.isError && isLabeledCatalogDeniedError(facets.error)));
   const liveDenied = liveLinkDenied || liveSelectorDenied;
-  const livePostSuccessRetryable =
+  const liveRetryable =
     labeledQuery &&
     livePageError &&
     !liveDenied &&
-    (page.isFetchNextPageError || page.data !== undefined);
+    (headDecision === "awaiting_read" || page.isFetchNextPageError || page.data !== undefined);
   const liveGateError = livePageError ? page.error : facets.error;
 
   let effectiveGate: LabeledCatalogGateEntry | null = null;
@@ -116,7 +116,7 @@ export function deriveCatalogGateEvaluation(input: {
       };
     } else if (storedGate?.kind === "denied") {
       effectiveGate = storedGate;
-    } else if (livePostSuccessRetryable && !storedGate?.retrying) {
+    } else if (liveRetryable && !storedGate?.retrying) {
       effectiveGate = {
         kind: "retryable",
         retrying: false,

@@ -1024,6 +1024,8 @@ func newSubagentDaemonWithSetup(
 		}
 	}
 	d := newTestDaemon(t, home, &cfg)
+	// The fixture supplies all agent runtimes, including after restart.
+	WithDisableModelCatalogBackgroundRefresh()(d)
 	if setup != nil {
 		setup(d)
 	}
@@ -2189,6 +2191,7 @@ func reopenSubagentIntegrationDaemon(
 ) *Daemon {
 	t.Helper()
 	d := newTestDaemon(t, home, cfg)
+	WithDisableModelCatalogBackgroundRefresh()(d)
 	if len(executable) > 0 {
 		d.executable = func() (string, error) { return executable[0], nil }
 	}

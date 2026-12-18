@@ -429,6 +429,7 @@ type MCPServerRow struct {
 	ToolCount     int                `json:"tool_count"`
 	CallableCount int                `json:"callable_count"`
 	Reason        string             `json:"reason"`
+	FailureClass  string             `json:"failure_class,omitempty"`
 }
 
 // MCPServerSource is a daemon API value.

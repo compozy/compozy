@@ -18,17 +18,15 @@ export function GroupLoadFailure({
 }) {
   return (
     <GroupNote>
-      <Icon as={TriangleAlert} size="sm" className="text-warning" />
-      Couldn&rsquo;t load sessions
-      <Button
-        variant="ghost"
-        size="sm"
-        className="ml-auto"
-        data-testid={retryTestId}
-        onClick={onRetry}
-      >
-        Retry
-      </Button>
+      <div className="flex w-full min-w-0 flex-wrap items-center justify-between gap-2">
+        <span className="flex items-center gap-2">
+          <Icon as={TriangleAlert} size="sm" className="text-warning" />
+          Couldn&rsquo;t load sessions
+        </span>
+        <Button variant="ghost" size="sm" data-testid={retryTestId} onClick={onRetry}>
+          Retry
+        </Button>
+      </div>
     </GroupNote>
   );
 }

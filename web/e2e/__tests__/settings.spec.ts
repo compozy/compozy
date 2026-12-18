@@ -2,6 +2,7 @@ import { mkdtemp } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import process from "node:process";
+import { fileURLToPath } from "node:url";
 
 import { reloadDaemonServedPage } from "../fixtures/navigation";
 import { appWindow, switchWorkspace } from "../fixtures/os-navigation";
@@ -499,76 +500,91 @@ test("operator can manage restart-aware hooks and extension policy on split sett
   }
 });
 
-test("operator routes a background role, persists it across reload, and keeps builtins out of the Agents fleet", async ({
-  appPage,
-  browserArtifacts,
-  runtime,
-}) => {
-  const sessionUI = sessionLifecycleSelectors(appPage);
-  const settingsUI = settingsOperatorSelectors(appPage);
-
-  await ensureProjectWorkspace(appPage, runtime);
-  await completeOnboardingIfPrompted(sessionUI);
-  const catalog = await runtime.requestJSON<{
-    models: Array<{ display_name?: string; model_id: string; provider_id: string }>;
-  }>("/api/model-catalog/models?include_stale=true&view=all");
-  const next =
-    catalog.models.find(model => model.model_id === "claude-haiku-4-5") ?? catalog.models[0];
-  if (!next) throw new Error("model catalog must advertise a background-role candidate");
-  const nextModel = next.model_id;
-  const nextModelLabel = next.display_name?.trim() || nextModel;
-  const nextProvider = next.provider_id;
-  await appPage.goto(runtime.url("/settings/roles"), { waitUntil: "domcontentloaded" });
-
-  await expect(settingsUI.roles.page).toBeVisible({ timeout: 20_000 });
-  // Coordinator role was retired in v0.9.0; surviving roles (auto_title) remain configurable.
-  await expect(settingsUI.roles.group("coordinator")).toHaveCount(0);
-  // Nothing is pinned yet, so no route chip is invented for auto_title.
-  await expect(settingsUI.roles.routeSummary("auto_title")).toHaveCount(0);
-
-  await settingsUI.roles.toggle("auto_title").click();
-  await settingsUI.roles.runtimeSelect("auto_title").click();
-  await expect(appPage.getByTestId("runtime-selector-popup")).toBeVisible();
-  // Pick the provider-backed catalog row so the selector owns the complete
-  // provider/model decision instead of treating a known model as a custom ID.
-  await appPage.getByTestId("runtime-selector-search").fill(nextModel);
-  await appPage
-    .locator(`[role="option"][data-provider="${nextProvider}"][data-model="${nextModel}"]`)
-    .click();
-  await appPage.keyboard.press("Escape");
-  await expect(appPage.getByTestId("runtime-selector-popup")).toHaveCount(0);
-  await expect(settingsUI.roles.runtimeSelect("auto_title")).toContainText(nextModelLabel);
-  await expect(settingsUI.roles.saveButton).toBeEnabled();
-
-  const applyResponse = appPage.waitForResponse(
-    response =>
-      new URL(response.url()).pathname === "/api/settings/roles" &&
-      response.request().method() === "PATCH"
+test.describe(() => {
+  // Role routing must not depend on an operator's local provider sign-in.
+  const fixturePath = path.resolve(
+    path.dirname(fileURLToPath(import.meta.url)),
+    "../../../internal/testutil/acpmock/testdata/browser_session_lifecycle_fixture.json"
   );
-  await settingsUI.roles.saveButton.click();
-  await applyResponse;
-  await expect(settingsUI.roles.saveMessage).toContainText("applied immediately");
-  await browserArtifacts.captureScreenshot("e2e-006-roles-auto-title-saved", appPage);
-
-  // The routed model survives a reload — panel and daemon config agree.
-  await reloadDaemonServedPage(appPage, runtime, "/settings/roles", {
-    readyTestId: "settings-page-roles",
+  test.use({
+    runtimeOptions: {
+      modelsDevEnabled: false,
+      seed: { mockAgents: [{ fixturePath, fixtureAgent: "browser-lifecycle-agent" }] },
+    },
   });
-  await expect(settingsUI.roles.routeSummary("auto_title")).toContainText(
-    `${nextProvider} · ${nextModel}`
-  );
 
-  const section = await runtime.requestJSON<{ config: { auto_title: { model: string } } }>(
-    "/api/settings/roles"
-  );
-  expect(section.config.auto_title.model).toBe(nextModel);
+  test("operator routes a background role, persists it across reload, and keeps builtins out of the Agents fleet", async ({
+    appPage,
+    browserArtifacts,
+    runtime,
+  }) => {
+    const sessionUI = sessionLifecycleSelectors(appPage);
+    const settingsUI = settingsOperatorSelectors(appPage);
 
-  // Virtual builtins never enter the Agents fleet.
-  await appPage.goto(runtime.url("/agents"), { waitUntil: "domcontentloaded" });
-  await expect(appPage.getByTestId("agent-fleet-empty")).toHaveCount(0);
-  await expect(sessionUI.agentRow("general")).toBeVisible();
-  await expect(sessionUI.agentRow("coordinator")).toHaveCount(0);
-  await browserArtifacts.captureScreenshot("e2e-006-agents-fleet-no-builtins", appPage);
+    await ensureProjectWorkspace(appPage, runtime);
+    await completeOnboardingIfPrompted(sessionUI);
+    const catalog = await runtime.requestJSON<{
+      models: Array<{ display_name?: string; model_id: string; provider_id: string }>;
+    }>("/api/model-catalog/models?include_stale=true&view=all");
+    const next = catalog.models.find(
+      model => model.provider_id === "acpmock" && model.model_id === "qa-browser-model-alt"
+    );
+    if (!next) throw new Error("The model catalog does not include the test provider.");
+    const nextModel = next.model_id;
+    const nextModelLabel = next.display_name?.trim() || nextModel;
+    const nextProvider = next.provider_id;
+    await appPage.goto(runtime.url("/settings/roles"), { waitUntil: "domcontentloaded" });
+
+    await expect(settingsUI.roles.page).toBeVisible({ timeout: 20_000 });
+    // Coordinator role was retired in v0.9.0; surviving roles (auto_title) remain configurable.
+    await expect(settingsUI.roles.group("coordinator")).toHaveCount(0);
+    // Nothing is pinned yet, so no route chip is invented for auto_title.
+    await expect(settingsUI.roles.routeSummary("auto_title")).toHaveCount(0);
+
+    await settingsUI.roles.toggle("auto_title").click();
+    await settingsUI.roles.runtimeSelect("auto_title").click();
+    await expect(appPage.getByTestId("runtime-selector-popup")).toBeVisible();
+    // Pick the provider-backed catalog row so the selector owns the complete
+    // provider/model decision instead of treating a known model as a custom ID.
+    await appPage.getByTestId("runtime-selector-search").fill(nextModel);
+    await appPage
+      .locator(`[role="option"][data-provider="${nextProvider}"][data-model="${nextModel}"]`)
+      .click();
+    await appPage.keyboard.press("Escape");
+    await expect(appPage.getByTestId("runtime-selector-popup")).toHaveCount(0);
+    await expect(settingsUI.roles.runtimeSelect("auto_title")).toContainText(nextModelLabel);
+    await expect(settingsUI.roles.saveButton).toBeEnabled();
+
+    const applyResponse = appPage.waitForResponse(
+      response =>
+        new URL(response.url()).pathname === "/api/settings/roles" &&
+        response.request().method() === "PATCH"
+    );
+    await settingsUI.roles.saveButton.click();
+    await applyResponse;
+    await expect(settingsUI.roles.saveMessage).toContainText("applied immediately");
+    await browserArtifacts.captureScreenshot("e2e-006-roles-auto-title-saved", appPage);
+
+    // The routed model survives a reload — panel and daemon config agree.
+    await reloadDaemonServedPage(appPage, runtime, "/settings/roles", {
+      readyTestId: "settings-page-roles",
+    });
+    await expect(settingsUI.roles.routeSummary("auto_title")).toContainText(
+      `${nextProvider} · ${nextModel}`
+    );
+
+    const section = await runtime.requestJSON<{ config: { auto_title: { model: string } } }>(
+      "/api/settings/roles"
+    );
+    expect(section.config.auto_title.model).toBe(nextModel);
+
+    // Virtual builtins never enter the Agents fleet.
+    await appPage.goto(runtime.url("/agents"), { waitUntil: "domcontentloaded" });
+    await expect(appPage.getByTestId("agent-fleet-empty")).toHaveCount(0);
+    await expect(sessionUI.agentRow("general")).toBeVisible();
+    await expect(sessionUI.agentRow("coordinator")).toHaveCount(0);
+    await browserArtifacts.captureScreenshot("e2e-006-agents-fleet-no-builtins", appPage);
+  });
 });
 
 /**

@@ -1399,6 +1399,9 @@ import type {
   QueryTerminalJournalData,
   QueryTerminalJournalErrors,
   QueryTerminalJournalResponses,
+  ReadComponentImageData,
+  ReadComponentImageErrors,
+  ReadComponentImageResponses,
   ReadExtensionAssetData,
   ReadExtensionAssetErrors,
   ReadExtensionAssetResponses,
@@ -9228,6 +9231,30 @@ export class sessions extends HeyApiClient {
     >({
       responseStyle: "data",
       url: "/api/processes/terminate",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Read a public HTTPS image for the local transcript
+   *
+   * @stability experimental
+   */
+  public readComponentImage<ThrowOnError extends boolean = true>(
+    options: Options<ReadComponentImageData, ThrowOnError>
+  ): RequestResult<ReadComponentImageResponses, ReadComponentImageErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).post<
+      ReadComponentImageResponses,
+      ReadComponentImageErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/session-components/image",
       ...options,
       headers: {
         "Content-Type": "application/json",

@@ -66,7 +66,13 @@ func (h authRoutes) enroll(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h authRoutes) refresh(w http.ResponseWriter, r *http.Request) {
-	out, err := h.service.Refresh(r.Context(), auth.RequestDeviceProof(r))
+	var input remoteproto.DeviceRefreshRequest
+	if r.ContentLength != 0 && !decodeAuthRequest(w, r, &input) {
+		return
+	}
+	proof := auth.RequestDeviceProof(r)
+	proof.RotationID = input.RotationID
+	out, err := h.service.Refresh(r.Context(), proof)
 	writeAuthResult(w, out, err)
 }
 

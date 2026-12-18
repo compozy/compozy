@@ -329,8 +329,12 @@ func partitionIntegrationInvocations(
 		})
 	}
 	partitioned := partitionIntegrationShardItems(wholeItems, splitLayers, shard.total)
+	return integrationShardInvocations(partitioned[shard.index], tests)
+}
+
+func integrationShardInvocations(items []goShardItem, tests map[string][]string) []goUnitTestInvocation {
 	grouped := map[string][]string{}
-	for _, item := range partitioned[shard.index] {
+	for _, item := range items {
 		if item.splitTest {
 			pkg, test, _ := strings.Cut(item.name, "#")
 			grouped[pkg] = append(grouped[pkg], test)
@@ -345,8 +349,18 @@ func partitionIntegrationInvocations(
 	slices.Sort(names)
 	var result []goUnitTestInvocation
 	for _, name := range names {
-		slices.Sort(grouped[name])
-		result = append(result, goUnitTestInvocation{packages: []string{name}, tests: grouped[name]})
+		selected := grouped[name]
+		slices.Sort(selected)
+		// The first signed webhook starts a real Loop under a ten-second HTTP
+		// deadline. Keep its shard and parallel subtests, but give the suite a
+		// separate process from the other Cloud labs and their SQLite allocator.
+		if name == goIntegrationCloudAPIPackage && len(selected) > 1 {
+			if i := slices.Index(selected, "TestDaemonHostedRoute"); i >= 0 {
+				result = append(result, goUnitTestInvocation{packages: []string{name}, tests: []string{selected[i]}})
+				selected = slices.Delete(selected, i, i+1)
+			}
+		}
+		result = append(result, goUnitTestInvocation{packages: []string{name}, tests: selected})
 	}
 	return result
 }

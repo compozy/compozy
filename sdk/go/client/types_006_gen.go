@@ -28,6 +28,11 @@ type CompleteRequest struct {
 	PreparedReceiptDigest string `json:"prepared_receipt_digest"`
 }
 
+// ComponentImageRequest is a daemon API value.
+type ComponentImageRequest struct {
+	URL string `json:"url"`
+}
+
 // Computer is a daemon API value.
 type Computer struct {
 	ID                  ComputerID          `json:"id"`

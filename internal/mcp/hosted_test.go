@@ -1026,6 +1026,72 @@ func TestHostedServiceValidatesPeerAndBinaryFailClosed(t *testing.T) {
 func TestHostedServiceProjectionAndCallUseRegistryScope(t *testing.T) {
 	t.Parallel()
 
+	for _, outcome := range []string{"active", "released", "different run", "different generation", "revoked", "canceled", "aborted"} {
+		t.Run("Should revalidate the resumed terminal bind "+outcome, func(t *testing.T) {
+			t.Parallel()
+			executable := hostedTestExecutable(t, "compozy")
+			peer := hostedTestPeer(executable)
+			registry := &hostedRegistryStub{views: []tools.ToolView{hostedToolView(tools.ToolIDTerminalList)}}
+			service := newHostedTestService(t, executable, registry, time.Now)
+			bind := hostedTestBind(t, service, "session", peer)
+			if err := service.BindRun(t.Context(), "session", "origin", 1); err != nil {
+				t.Fatal(err)
+			}
+			if outcome != "active" {
+				service.ReleaseRun("session", "origin", 1)
+			}
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			var wantErr error
+			service.awaitResume = func(_ context.Context, sessionID, originRun string) (string, int64, bool) {
+				if sessionID != "session" || originRun != "origin" {
+					t.Fatalf("waiting on %q/%q", sessionID, originRun)
+				}
+				runID, generation := "successor", int64(2)
+				switch outcome {
+				case "revoked":
+					service.ReleaseBind(bind.BindID)
+					wantErr = ErrHostedBindNotFound
+				case "canceled":
+					cancel()
+					wantErr = context.Canceled
+				case "different run":
+					runID = "replacement"
+					wantErr = ErrHostedRunRequired
+				case "different generation":
+					generation++
+					wantErr = ErrHostedRunRequired
+				case "aborted":
+					wantErr = ErrHostedRunRequired
+					return "", 0, true
+				}
+				if err := service.BindRun(t.Context(), "session", runID, generation); err != nil {
+					t.Fatal(err)
+				}
+				return "successor", 2, true
+			}
+			_, err := service.Call(
+				ctx,
+				HostedCallRequest{BindID: bind.BindID, ToolName: tools.ToolIDTerminalList.String()},
+				peer,
+			)
+			if !errors.Is(err, wantErr) {
+				t.Fatalf("call error=%v want %v", err, wantErr)
+			}
+			if wantErr != nil {
+				if direct, bootstrap := registry.callCounts(); direct != 0 || bootstrap != 0 {
+					t.Fatal("rejected run reached the registry")
+				}
+				return
+			}
+			scope, call := registry.lastCall(t)
+			if scope.RunID != "successor" || call.RunID != "successor" || scope.Generation != 2 ||
+				call.Generation != 2 {
+				t.Fatalf("terminal ran in wrong scope %+v, call %+v", scope, call)
+			}
+		})
+	}
+
 	t.Run("Should project sorted tools and call the registry with hosted scope", func(t *testing.T) {
 		t.Parallel()
 
@@ -1043,6 +1109,7 @@ func TestHostedServiceProjectionAndCallUseRegistryScope(t *testing.T) {
 		launch, err := service.Launch(t.Context(), HostedLaunchRequest{
 			SessionID:   "sess-1",
 			WorkspaceID: "ws-1",
+			WorktreeID:  "tree-1",
 			AgentName:   "codex",
 			Automation:  true,
 		})
@@ -1092,6 +1159,9 @@ func TestHostedServiceProjectionAndCallUseRegistryScope(t *testing.T) {
 			t.Fatalf("Call(session tool before BindRun) error = %v", err)
 		}
 		preRunScope, preRunCall := registry.lastCall(t)
+		if preRunCall.TrustedWorktreeID != "tree-1" {
+			t.Fatalf("hosted call lost the launch worktree: %q", preRunCall.TrustedWorktreeID)
+		}
 		if preRunScope.RunID != "" || preRunScope.Generation != 0 ||
 			preRunCall.RunID != "" || preRunCall.Generation != 0 {
 			t.Fatalf("session call identity = scope:%#v call:%#v, want no active run", preRunScope, preRunCall)

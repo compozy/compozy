@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { operatorQuit, resolveBlockedUnload, UNLOAD_PROMPT } from "../unload-prompt";
+import { operatorQuit, resolveBlockedUnload, UNLOAD_PROMPT, updateRestart } from "../unload-prompt";
 
 // Invariant: a page that blocks its unload asks natively, and only Leave lets the close or reload go on.
 describe("blocked unload prompt", () => {
@@ -29,6 +29,26 @@ describe("blocked unload prompt", () => {
 
 // Invariant: an operator Quit quits only after the page lets it, and one Quit shows one prompt.
 describe("operator quit", () => {
+  it("Should defer the update on Stay and release the lock only after Leave", async () => {
+    const cleanup = vi.fn(async () => {});
+    const release = vi.fn();
+    const requestClose = vi.fn(async (_reason: "update"): Promise<boolean> => restart.ownsQuit());
+    const restart = updateRestart(() => ({ requestClose }), cleanup, release);
+    requestClose.mockResolvedValueOnce(false);
+    expect(await restart.confirmRestart()).toBe(false);
+    expect(requestClose).toHaveBeenCalledWith("update");
+    expect(restart.ownsQuit()).toBe(false);
+    expect(cleanup).not.toHaveBeenCalled();
+    expect(release).not.toHaveBeenCalled();
+
+    expect(await restart.confirmRestart()).toBe(true);
+    await restart.prepareForRestart(new AbortController().signal);
+    expect(cleanup).toHaveBeenCalledOnce();
+    expect(release).toHaveBeenCalledOnce();
+    expect(restart.releaseAfterError()).toBe(true);
+    expect(restart.ownsQuit()).toBe(false);
+  });
+
   it("Should keep the app open on Stay and ask again on the next Quit", async () => {
     const quit = vi.fn(async () => {});
     const answers = [false, true];

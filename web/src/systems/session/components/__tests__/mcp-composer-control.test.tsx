@@ -377,6 +377,34 @@ describe("SessionComposerMCPPanels", () => {
     );
   });
 
+  it.each(["auth", "response_too_large", "schema", "transport", "timeout", undefined])(
+    "Should use the failure class %s instead of the server text for key advice",
+    async failureClass => {
+      const row = {
+        ...sessionMCPFailedFixture.compozy_servers[0]!,
+        transport: "http",
+        failure_class: failureClass,
+        reason: "The response mentioned a key",
+      };
+      renderPanels(
+        panelActions({
+          panel: {
+            kind: "check",
+            target: { name: row.name, owner: row.owner },
+            row,
+            anchor: mcpPanelAnchor(rowButton()),
+          },
+        })
+      );
+      const panel = screen.getByTestId("mcp-issue-panel");
+      await waitFor(() => expect(panel).toBeVisible());
+      expect(within(panel).queryByText(/its key is set/) !== null).toBe(failureClass === "auth");
+      if (failureClass === "response_too_large") {
+        expect(within(panel).getByText(/number of tools/)).toBeVisible();
+      }
+    }
+  );
+
   it("Should say a failing server still fails and check it again by name and owner", async () => {
     const user = userEvent.setup();
     const row = { ...sessionMCPFailedFixture.compozy_servers[0]!, owner: "extension:ops" };

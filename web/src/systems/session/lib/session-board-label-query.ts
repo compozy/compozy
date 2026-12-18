@@ -283,7 +283,8 @@ export function evaluateBoardLabelHeadQueries(
       ) ||
       !validMissingAxisTotal
     ) {
-      const denied = decision !== "ok" || (query.isError && isBoardForbiddenError(query.error));
+      const denied =
+        decision === "validate_candidate" || (query.isError && isBoardForbiddenError(query.error));
       headStatusBySource.set(spec.sk, {
         settled: true,
         error: true,

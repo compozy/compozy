@@ -72,6 +72,8 @@ type resumeFakeStarter struct {
 	// between the admission top probe and the slot snapshot.
 	emptyFirstProbes int
 	probeCalls       int
+	watchedAnswer    string
+	beforeWatch      func()
 }
 
 // ActivePromptState implements activeTurnProbe so a test can simulate a live
@@ -85,6 +87,19 @@ func (f *resumeFakeStarter) ActivePromptState() (string, bool) {
 	}
 	f.probeCalls++
 	return f.activeTurnID, f.activeAdmission
+}
+
+func (f *resumeFakeStarter) WatchAsyncResume(turnID, answer string) bool {
+	if f.beforeWatch != nil {
+		f.beforeWatch()
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.activeAdmission || f.activeTurnID != turnID {
+		return false
+	}
+	f.watchedAnswer = answer
+	return true
 }
 
 type resumeBeginCall struct {
@@ -296,6 +311,9 @@ func TestHandleAsyncClarifyResumeSkipsLiveTurnSteer(t *testing.T) {
 		if err := h.manager.handleAsyncClarifyResume(t.Context(), sess.ID, starter, "answer"); err != nil {
 			t.Fatalf("handleAsyncClarifyResume() with a live turn error = %v, want nil", err)
 		}
+		if starter.watchedAnswer != "answer" {
+			t.Fatal("live turn did not register the answer before Accept")
+		}
 		if starter.beginCount() != 0 {
 			t.Fatalf("BeginExternalTurn calls = %d, want 0 for a live turn", starter.beginCount())
 		}
@@ -470,7 +488,7 @@ func TestWaitForAsyncResumeSlotDoesNotWaitForReplacementTurn(t *testing.T) {
 			// Interleave the A->B reclaim exactly while the wait is arming.
 			clearPromptState(sess, "turn-A")
 			sess.setCurrentTurnID("turn-B")
-		}, nil)
+		}, nil, "answer")
 		if err != nil {
 			t.Fatalf("waitForAsyncResumeSlot() error = %v, want nil after A released", err)
 		}
@@ -501,7 +519,7 @@ func TestWaitForAsyncResumeSlotYieldsToLiveReplacement(t *testing.T) {
 		ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
 		defer cancel()
 		start := time.Now()
-		err := waitForAsyncResumeSlot(ctx, sess, nil, starter)
+		err := waitForAsyncResumeSlot(ctx, sess, nil, starter, "answer")
 		if !errors.Is(err, errAsyncResumeLiveTurn) {
 			t.Fatalf("waitForAsyncResumeSlot() error = %v, want errAsyncResumeLiveTurn", err)
 		}
@@ -543,6 +561,9 @@ func TestHandleAsyncClarifyResumeBFlipsLiveBetweenProbeAndSnapshot(t *testing.T)
 
 			if err := h.manager.handleAsyncClarifyResume(t.Context(), sess.ID, starter, "answer"); err != nil {
 				t.Fatalf("handleAsyncClarifyResume() error = %v, want nil (steer into live B)", err)
+			}
+			if starter.watchedAnswer != "answer" {
+				t.Fatal("re-probe did not register the answer before Accept")
 			}
 			if starter.beginCount() != 0 {
 				t.Fatalf("BeginExternalTurn calls = %d, want 0 when B is live at snapshot", starter.beginCount())
@@ -1205,7 +1226,9 @@ func TestBindAndPublishAsyncResumeRejectsGenerationBump(t *testing.T) {
 		sess.RuntimeGeneration = 42
 		sess.mu.Unlock()
 
-		rollback := h.manager.asyncResumeRollback(sess, turnState, func() {})
+		rollback := func(release bool) {
+			h.manager.rollbackAsyncResume(sess, turnState, func() {}, release)
+		}
 		_, err := h.manager.bindAndPublishAsyncResume(t.Context(), sess, turnState, rollback)
 		if err == nil || !strings.Contains(err.Error(), "generation changed") {
 			t.Fatalf("bindAndPublishAsyncResume() error = %v, want generation-changed rejection", err)
@@ -1363,4 +1386,201 @@ func TestPublishAsyncResumeTransitionCannotInterleave(t *testing.T) {
 			t.Fatal("publication did not finish after barrier release")
 		}
 	})
+}
+
+// Both admission probes must revalidate the same owner before Accept. The
+// exclusive setup and hosted binding must have exactly one new identity.
+func TestHandleAsyncClarifyResumeProbeTeardown(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name  string
+		empty int
+	}{
+		{"Should attach after the initial probe loses the live sink", 0},
+		{"Should attach after the busy slot probe loses the live sink", 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			hosted := &resumeFakeHostedMCP{}
+			h := newHarness(t, WithHostedMCPLauncher(hosted))
+			sess := resumeTestSession(t, h)
+			if _, err := sess.beginExclusivePromptSetupForRequest(promptRequest{
+				target: sess.ID, turnID: "origin", turnSource: TurnSourceUser,
+			}, func() {}); err != nil {
+				t.Fatal(err)
+			}
+			sess.finishPromptSetup()
+			starter := &resumeFakeStarter{activeTurnID: "origin", emptyFirstProbes: tc.empty}
+			watched := false
+			starter.beforeWatch = func() {
+				if watched || starter.probeCalls != tc.empty+1 {
+					t.Fatalf("unexpected watcher on probe %d", starter.probeCalls)
+				}
+				watched = true
+				starter.mu.Lock()
+				starter.activeTurnID = ""
+				starter.mu.Unlock()
+				clearPromptState(sess, "origin")
+			}
+			t.Cleanup(func() {
+				starter.closeEvents()
+				ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+				defer cancel()
+				if err := h.manager.WaitForPromptDrains(ctx); err != nil {
+					t.Error(err)
+				}
+			})
+			ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+			defer cancel()
+			if err := h.manager.handleAsyncClarifyResume(ctx, sess.ID, starter, "continue"); err != nil {
+				t.Fatal(err)
+			}
+			if !watched || starter.beginCount() != 1 || sess.CurrentTurnID() == "origin" {
+				t.Fatal("expected a new external sink")
+			}
+			hosted.mu.Lock()
+			defer hosted.mu.Unlock()
+			if len(hosted.binds) != 1 || hosted.binds[0].runID != starter.begun[0].runID ||
+				starter.begun[0].turnID != sess.CurrentTurnID() || hosted.binds[0].generation != starter.begun[0].generation {
+				t.Fatalf("mismatched run and sink: %+v %+v", hosted.binds, starter.begun)
+			}
+		})
+	}
+}
+
+// A second submission can observe the old turn's completion synchronously.
+// It must never observe an idle slot while the adapter already has output.
+func TestHandleAsyncClarifyResumeBufferedAdmission(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name      string
+		stale     bool
+		failOpen  bool
+		late      bool
+		competing bool
+	}{
+		{name: "Should transfer the completed turn directly to the buffered resume"},
+		{name: "Should claim a released slot when late output wins", late: true},
+		{name: "Should keep a user prompt that wins while a late resume prepares", late: true, competing: true},
+		{name: "Should refuse late output after a different prompt has finished", late: true, stale: true},
+		{name: "Should preserve the current user turn when settlement is stale", stale: true},
+		{name: "Should release the reservation if the resumed sink fails", failOpen: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			h := newHarness(t)
+			sess := resumeTestSession(t, h)
+			starter := &resumeFakeStarter{}
+			t.Cleanup(func() {
+				starter.closeEvents()
+				ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+				defer cancel()
+				if err := h.manager.WaitForPromptDrains(ctx); err != nil {
+					t.Error(err)
+				}
+			})
+			claim := func(turn string) error {
+				_, err := sess.beginExclusivePromptSetupForRequest(promptRequest{
+					target: sess.ID, turnID: turn, turnSource: TurnSourceUser,
+				}, func() {})
+				if err == nil {
+					sess.finishPromptSetup()
+				}
+				return err
+			}
+			if err := claim("original"); err != nil {
+				t.Fatal(err)
+			}
+			defer clearPromptState(sess, "original")
+			done, _, _ := sess.asyncSlotSnapshot()
+			if tc.late {
+				if !clearPromptState(sess, "original") {
+					t.Fatal("missing original owner")
+				}
+				if tc.stale {
+					if err := claim("user"); err != nil {
+						t.Fatal(err)
+					}
+					if !clearPromptState(sess, "user") {
+						t.Fatal("missing competing owner")
+					}
+				}
+			}
+			// Stop also allocates a turn ID while holding the session lock.
+			// Limit the competing admission to this resume attempt.
+			newTurnID := h.manager.newTurnID
+			defer func() { h.manager.newTurnID = newTurnID }()
+			defer clearPromptState(sess, "user")
+			var compete sync.Once
+			h.manager.newTurnID = func() (string, error) {
+				if tc.competing {
+					if err := claim("user"); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if tc.late {
+					return newTurnID()
+				}
+				compete.Do(func() {
+					if err := claim("competitor"); !errors.Is(err, ErrPromptInProgress) {
+						t.Errorf("competing admission during setup returned %v", err)
+					}
+				})
+				return newTurnID()
+			}
+			predecessor := "original"
+			if tc.stale && !tc.late {
+				predecessor = "older"
+			}
+			events, unsubscribe, err := h.manager.SubscribeSessionCatalogEvents(t.Context(), CatalogScope{
+				ReadScope: store.ReadScope{AllProfiles: true}, AllWorkspaces: true,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer unsubscribe()
+			if tc.failOpen {
+				starter.err = errors.New("cannot open test sink")
+			}
+			err = h.manager.attachAsyncResume(t.Context(), sess, starter, "Continue", predecessor)
+			if tc.stale || tc.competing {
+				want := "original"
+				if tc.late {
+					want = ""
+				}
+				if tc.competing {
+					want = "user"
+				}
+				if !errors.Is(err, ErrPromptInProgress) || sess.CurrentTurnID() != want || starter.beginCount() != 0 {
+					t.Fatalf("stale handoff changed the current turn: %v", err)
+				}
+				return
+			}
+			select {
+			case <-done:
+			default:
+				t.Fatal("the completed turn retained its waiters")
+			}
+			if tc.failOpen {
+				if !errors.Is(err, starter.err) || sess.IsPrompting() {
+					t.Fatalf("sink error = %v, busy = %t", err, sess.IsPrompting())
+				}
+				select {
+				case event := <-events:
+					if event.Kind != CatalogEventUpserted || event.SessionID != sess.ID {
+						t.Fatalf("release event = %+v", event)
+					}
+				default:
+					t.Fatal("the failed resume left the catalog without a release event")
+				}
+				return
+			}
+			if err != nil || starter.beginCount() != 1 || sess.CurrentTurnID() != starter.begun[0].turnID {
+				t.Fatalf("buffered admission returned %v on turn %q", err, sess.CurrentTurnID())
+			}
+			if clearPromptState(sess, "original") || !errors.Is(claim("competitor"), ErrPromptInProgress) {
+				t.Fatal("late cleanup exposed the slot to a competing submission")
+			}
+		})
+	}
 }

@@ -258,6 +258,54 @@ func (q *Queries) ReadAuthDeviceSession(ctx context.Context, arg ReadAuthDeviceS
 	return i, err
 }
 
+const readAuthRefreshRotation = `-- name: ReadAuthRefreshRotation :one
+SELECT operation_sha256, security_epoch FROM device_refresh_rotations
+WHERE session_id = $1 AND successor_sha256 = $2
+`
+
+type ReadAuthRefreshRotationParams struct {
+	SessionID       string
+	SuccessorSha256 []byte
+}
+
+type ReadAuthRefreshRotationRow struct {
+	OperationSha256 []byte
+	SecurityEpoch   int64
+}
+
+func (q *Queries) ReadAuthRefreshRotation(ctx context.Context, arg ReadAuthRefreshRotationParams) (ReadAuthRefreshRotationRow, error) {
+	row := q.db.QueryRow(ctx, readAuthRefreshRotation, arg.SessionID, arg.SuccessorSha256)
+	var i ReadAuthRefreshRotationRow
+	err := row.Scan(&i.OperationSha256, &i.SecurityEpoch)
+	return i, err
+}
+
+const recordAuthRefreshRotation = `-- name: RecordAuthRefreshRotation :exec
+INSERT INTO device_refresh_rotations (session_id, successor_sha256, operation_sha256, security_epoch)
+VALUES ($1, $2, $3, $4)
+ON CONFLICT (session_id) DO UPDATE SET
+    successor_sha256 = excluded.successor_sha256,
+    operation_sha256 = excluded.operation_sha256,
+    security_epoch = excluded.security_epoch
+`
+
+type RecordAuthRefreshRotationParams struct {
+	SessionID       string
+	SuccessorSha256 []byte
+	OperationSha256 []byte
+	SecurityEpoch   int64
+}
+
+func (q *Queries) RecordAuthRefreshRotation(ctx context.Context, arg RecordAuthRefreshRotationParams) error {
+	_, err := q.db.Exec(ctx, recordAuthRefreshRotation,
+		arg.SessionID,
+		arg.SuccessorSha256,
+		arg.OperationSha256,
+		arg.SecurityEpoch,
+	)
+	return err
+}
+
 const rememberCloudProof = `-- name: RememberCloudProof :execrows
 INSERT INTO cloud_dpop_replays AS p (jkt, jti, expires_at) VALUES ($1, $2, $3)
 ON CONFLICT (jkt, jti) DO UPDATE SET expires_at = excluded.expires_at

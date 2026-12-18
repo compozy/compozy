@@ -41,6 +41,7 @@ func TestDaemonHostedRoute(t *testing.T) {
 	root := t.TempDir()
 	t.Run("Should enable the hosted route from the CLI and connect a controller through it", func(t *testing.T) {
 		t.Parallel()
+		reserveDaemonLab(t)
 		// IT-070. Safety Invariants 1, 2 and 15. The edge sees neither the mint nor any session proof.
 		f, fake := newHostedAuthFixture(t)
 		home := filepath.Join(root, "host")
@@ -112,6 +113,7 @@ func TestDaemonHostedRoute(t *testing.T) {
 
 	t.Run("Should report edge TLS failure until the assigned route serves the computer", func(t *testing.T) {
 		t.Parallel()
+		reserveDaemonLab(t)
 		f, _ := newHostedAuthFixture(t)
 		home := filepath.Join(root, "edge-tls")
 		var rejectTLS atomic.Bool
@@ -158,6 +160,7 @@ func TestDaemonHostedRoute(t *testing.T) {
 		"Should deliver scoped webhooks and require confirmation when the advertised base changes",
 		func(t *testing.T) {
 			t.Parallel()
+			reserveDaemonLab(t)
 			// IT-075 and IT-078. Use both operator transports to confirm a generation and the actual listeners to deliver it.
 			f, _ := newHostedAuthFixture(t)
 			home := filepath.Join(root, "ingress")

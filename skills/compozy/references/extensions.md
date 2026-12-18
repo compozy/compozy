@@ -73,6 +73,9 @@ not recorded. An upgrade preserves those markers without inferring authorship or
 
 Extensions declare required environment variable names. Bind an existing Vault reference with `compozy extension secrets bind <name> --env <key> --vault-ref <ref> --profile <profile>`, or set a value through stdin or a hidden prompt. Set, bind, list, and unset resolve and transport the selected profile; without `--profile`, they use the normal profile-resolution chain. Add `--remote-header <server>:<header>` to bind that value to one declared remote MCP header. Reads expose bound key, server, and header names only, never values or Vault references.
 
+A binding change restarts the affected subprocess, including a development link.
+Do not reload the extension to apply a binding. If you remove a required input, the instance stays inactive until configuration is complete.
+
 For client Agent Plugins, the same list and set commands accept optional secret inputs already
 referenced by MCP header templates. Use the listed key name and omit `--remote-header`. These
 credentials belong to the exact profile and extension instance. An unset input with an empty

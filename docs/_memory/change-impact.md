@@ -3,7 +3,7 @@
 The `always-on-unified` specification (`US-001`–`US-012`, `ADR-001`–`ADR-003`) unifies always-on agent main sessions into the Session List and Kanban Board, adds durable proposal dispositions (`pick`/`dismiss`/`snooze`/`unsnooze`), introduces scheduled `agent_instance` responsibilities with IANA timezones, weekday schedules (`active_days`), verified `required_reads`, and isolated read-only `read_preview` runs.
 
 - **User state & SQLite (SD-013 lossless):**
-  - Append-only Goose migration `00256_schema.sql` (with `atlas.sum` and sqlc regeneration) extends `automation_jobs` (`target_kind='agent_instance'`, `schedule.timezone`, `delivery_mode`, `expires_at`, `respect_quiet_window`, `required_reads`), `agent_instance_events` (`author_grant_ceiling`, `expires_at`, `respect_quiet_window`, `required_reads`), `agent_instance_reports` (`picks_tracked` backfilled `0` for legacy untracked reports and `1` for tracked reports), `agent_instance_check_tool_calls` (`matched_read_ids`), and `agent_heartbeat_wake_events` (`incomplete_read`, `scheduled_briefing`, `outside_active_days`, audit columns).
+  - Append-only Goose migration `00257_schema.sql` (with `atlas.sum` and sqlc regeneration) extends `automation_jobs` (`target_kind='agent_instance'`, `schedule.timezone`, `delivery_mode`, `expires_at`, `respect_quiet_window`, `required_reads`), `agent_instance_events` (`author_grant_ceiling`, `expires_at`, `respect_quiet_window`, `required_reads`), `agent_instance_reports` (`picks_tracked` backfilled `0` for legacy untracked reports and `1` for tracked reports), `agent_instance_check_tool_calls` (`matched_read_ids`), and `agent_heartbeat_wake_events` (`incomplete_read`, `scheduled_briefing`, `outside_active_days`, audit columns).
   - Adds side tables `agent_instance_proposal_dispositions`, `agent_instance_check_previews`, and `agent_instance_job_read_status`.
   - Atomic `PublishRotation` transfers `session_label_state` (and cascaded assignments), `(pinned_at, pin_position)` (clearing predecessor), and `session_placements` from predecessor to successor, rolling back all three on `ErrRotationChanged`.
   - Each instance retains the latest 200 consumed job events. Pending jobs and the separate trigger history remain intact.
@@ -30,6 +30,55 @@ The `always-on-unified` specification (`US-001`–`US-012`, `ADR-001`–`ADR-003
   - Ships Always-on Companion Panel (`SessionWindowRightRegion` kind `"companion"`, separated Action Proposals vs Pending Skill Reviews, per-job `last_read_status`, truthful Daily Budget Meter, live `Preview read`), in-chat `ShoulderTap` Snooze/Dismiss (`Later today` hidden >= 17:00, legacy untracked inference preserved), `scheduled_briefing` card, and honest tool-call error / `incomplete_read` audit UI on canonical `@compozy/ui` `<Alert>`.
   - Reorders Heartbeat & Schedules editor (`ActiveDaysPicker`, `TimePicker`, `SchedulePicker`, `DateTimePicker`, Paired Daily Budget editor, `Preview read`, `triage_remediation` banner, `<HelpTip>`/`<Disclosure>` declutter), updates shared Automations form preserving `agent_instance` + timezone + responsibility fields across Trigger <-> Schedule switches, and adds everyday onboarding starters (`User` scope), 1:1 `AgentProfileHome`, and `AlwaysOnEmptyChat`.
   - Updates `docs/_memory/glossary.md`, `skills/compozy/references/{agent-definitions,native-tools,runtime-operations}.md`, `packages/site/content/docs/{agents/heartbeat,automations/schedules,cli/*}`, and QA scenarios `docs/qa/scenarios/{always-on-unified,MS-web-stays-on-placement,ET-web-session-list-pinned,MS-web-stays-on-reports,RT-always-on-daily-spend}.md`.
+
+## Session recovery, providers and worktree execution — 2026-12-17
+
+[Issue coverage and verification](../qa/reports/2026-12-17-bugfix-verification.md) records the 29 reports and the additional account refresh report.
+
+- **Native tools.** Existing tool IDs and permissions stay the same. A hosted extension uses the trusted execution directory of its session.
+  A Loop supplies the worktree of the current run. Invalid design paths produce a tool input error.
+  A command gate starts its last child before it publishes the exit code. Group cleanup can then reach the child.
+  Session observers receive the released prompt state, including when a resumed sink cannot open.
+  An accepted Codex answer can continue after the old prompt ends. Only the resumed turn receives buffered output and errors.
+  A terminal request waits for the exact successor after the adapter announces a new turn.
+  The daemon checks the same authenticated bind, run ID and generation before dispatch.
+  An interrupted transfer preserves session commands and configuration in arrival order, including after buffer saturation.
+  A canceled successor rejects terminal calls. A retired batch cannot forward turn text on process exit.
+  Only the current prompt receives a process-wide triage failure.
+  Configuration and hosted approval metadata apply on receipt. Normal completion waits for accepted output and any failure.
+  Decoding preserves the original turn or its exact successor. User echoes consume no replay capacity.
+  A stalled replay releases the turn with a timeout after the existing two-minute attachment budget.
+- **Extensions and configuration.** A binding change restarts only the affected subprocess.
+  On Windows, Claude uses authenticated loopback HTTP for hosted tools unless the operator selects a transport.
+  Direct Node entry points for supported adapters keep the bind requirement. No hook or configuration key changes.
+- **Isolation and storage.** A worktree stays bound to its workspace and profile. Web discards protected rows when access ends.
+  Remote streams use the published lease. Expiry closes the stream before a pending session read can delay revocation.
+  The host checks the current lease again before it revokes stored sessions. The close codes and admission rules stay the same.
+  Selection and continuation checks use existing lineage records. User files keep their format.
+  Global migration 256 adds an optional reason code to dead runtime records. Existing records retain the diagnostic and timestamp.
+  A new MCP failure supplies the code. Cached reads and suppressed probes can then show the same advice after restart.
+  Cloud migration 14 adds one recovery record per rotating session. It stores two digests and the rotation epoch.
+  Deleting the session deletes the record. Legacy writes cannot reuse a record from a different successor.
+  Preserve a cold home backup before the 255 to 256 upgrade. Older daemons refuse the upgraded home.
+  The SQLite experiment authorizes only the isolated upgrade copy. Normal opens retain their migration checks.
+  A stable offset from the session ID spreads the first passive checkpoint across writes 65 through 128.
+  Each later interval stays at 128 writes until idle maintenance.
+  The process admits up to four optional session checkpoints at once. Workers wait without a database connection or family lease.
+  Shutdown cancels the wait. Writers, idle truncation and final close need no slot.
+  An idle session checks for truncation after one second. Smaller WALs spread passive backfill across the next second.
+  A new write cancels that delay and keeps the count toward the periodic checkpoint. Admission limits and durability stay the same.
+- **HTTP and clients.** The local session component image route accepts public HTTPS raster images with size and redirect limits.
+  App tokens cannot request images, including requests that omit the Origin header.
+  It does not forward credentials. MCP reads add an optional failure class. OpenAPI and both SDKs include these changes.
+  Device refresh accepts an optional `rotation_id`. A matching request can recover its immediate successor after sleep.
+  Existing clients retain the previous retry window. Deploy Cloud migration 14 and verify every replica before clients send the ID.
+  Keep rollback traffic on versions with rotation recovery. A delayed retry on a legacy replica can revoke the session.
+- **Web, Desktop and Docs.** The session views, palette, MCP panels, transcript and charts use current state.
+  The desktop reuses its initial loading view until the layout arrives or the 200 ms grace period expires.
+  Client commands start with the mounted controls. Setup and later project switches skip this wait.
+  Desktop checks for unsaved edits before update restart. Site guides cover providers, configuration, Loops, images and sign-in.
+  Settings and CLI distinguish a missing Antigravity command override from a missing CLI. Both use the existing login action field.
+  The official `skills/compozy/` references cover extension bindings, transport, Antigravity overrides and upgrade recovery.
 
 ## Session messaging and Swarm wakes — 2026-12-17
 

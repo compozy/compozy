@@ -126,6 +126,7 @@ type HostedMCPLaunchRequest struct {
 	SessionID   string
 	ProfileID   string
 	WorkspaceID string
+	WorktreeID  string
 	AgentName   string
 }
 

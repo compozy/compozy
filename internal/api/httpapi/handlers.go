@@ -109,6 +109,7 @@ type handlerConfig struct {
 	ingress               core.IngressService
 	migrationNotices      core.MigrationNoticeStore
 	ingressLimiter        *ingress.RateLimiter
+	componentImages       ComponentImageLimits
 	staticFS              fs.FS
 	homePaths             compozyconfig.HomePaths
 	config                compozyconfig.Config
@@ -135,6 +136,7 @@ type Handlers struct {
 	Extensions      ExtensionService
 	boundHost       string
 	ingressLimiter  *ingress.RateLimiter
+	componentImages ComponentImageLimits
 }
 
 func newHandlers(cfg *handlerConfig) *Handlers {
@@ -158,12 +160,13 @@ func newHandlers(cfg *handlerConfig) *Handlers {
 		)
 	}
 	return &Handlers{
-		BaseHandlers:   core.NewBaseHandlers(coreHandlerConfig(cfg, boundHost)),
-		staticFS:       cfg.staticFS,
-		resourceAuth:   append([]gin.HandlerFunc(nil), cfg.resourceAuth...),
-		Extensions:     cfg.extensions,
-		boundHost:      boundHost,
-		ingressLimiter: ingressLimiter,
+		BaseHandlers:    core.NewBaseHandlers(coreHandlerConfig(cfg, boundHost)),
+		staticFS:        cfg.staticFS,
+		resourceAuth:    append([]gin.HandlerFunc(nil), cfg.resourceAuth...),
+		Extensions:      cfg.extensions,
+		boundHost:       boundHost,
+		ingressLimiter:  ingressLimiter,
+		componentImages: cfg.componentImages,
 	}
 }
 

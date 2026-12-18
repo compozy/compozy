@@ -3,6 +3,8 @@ package acp
 import "github.com/compozy/compozy/internal/redact"
 
 const (
+	sessionUpdateAgentMessage   = "agent_message_chunk"
+	sessionUpdateAgentThought   = "agent_thought_chunk"
 	sessionUpdateToolCallUpdate = "tool_call_update"
 	sessionUpdateUserMessage    = "user_message_chunk"
 	sessionUpdateCurrentMode    = "current_mode_update"
@@ -12,7 +14,7 @@ const (
 
 func knownSessionUpdate(kind string) bool {
 	switch kind {
-	case sessionUpdateUserMessage, "agent_message_chunk", "agent_thought_chunk",
+	case sessionUpdateUserMessage, sessionUpdateAgentMessage, sessionUpdateAgentThought,
 		EventTypeToolCall, sessionUpdateToolCallUpdate, EventTypePlan, "plan_update", "plan_removed",
 		EventTypeAvailableCommands, sessionUpdateCurrentMode, sessionUpdateConfigOption,
 		sessionUpdateSessionInfo, sessionUpdateUsage:
@@ -22,7 +24,7 @@ func knownSessionUpdate(kind string) bool {
 	}
 }
 
-func (p *AgentProcess) emitUnknownSessionUpdate(raw wireSessionNotification, kind string) {
+func (p *AgentProcess) emitUnknownSessionUpdate(active *activePromptState, raw wireSessionNotification, kind string) {
 	p.compactionMu.Lock()
 	if p.unknownUpdates == nil {
 		p.unknownUpdates = make(map[string]struct{})
@@ -39,12 +41,12 @@ func (p *AgentProcess) emitUnknownSessionUpdate(raw wireSessionNotification, kin
 			redact.ClaimTokens(kind),
 		)
 	}
-	p.emitRawSystemUpdate(raw, kind)
+	p.emitRawSystemUpdate(active, raw, kind)
 }
 
-func (p *AgentProcess) emitRawSystemUpdate(raw wireSessionNotification, kind string) {
-	p.emitPromptEvent(AgentEvent{
-		Type: EventTypeSystem, SessionID: string(raw.SessionID), TurnID: p.activeTurnID(),
+func (p *AgentProcess) emitRawSystemUpdate(active *activePromptState, raw wireSessionNotification, kind string) {
+	p.emitToPrompt(active, AgentEvent{
+		Type: EventTypeSystem, SessionID: string(raw.SessionID), TurnID: active.id(),
 		Timestamp: timeNowUTC(), Title: redact.ClaimTokens(kind), Raw: redact.ClaimTokensJSON(raw.Update),
 	})
 }

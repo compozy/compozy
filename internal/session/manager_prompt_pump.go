@@ -225,6 +225,35 @@ func (m *Manager) releaseTurnEventSinks(turnState *promptTurnDispatchState) {
 	}
 }
 
+// releasePromptSlot detaches the completed turn before an accepted answer can take its place.
+func (m *Manager) releasePromptSlot(
+	session *Session,
+	turnState *promptTurnDispatchState,
+	failure *store.SessionFailure,
+) {
+	if turnState == nil {
+		return
+	}
+	m.releaseTurnEventSinks(turnState)
+	if proc := session.nativeACPProcess(); proc != nil {
+		if failure != nil {
+			proc.AbortAsyncResume(turnState.turnID)
+		} else {
+			// Reserve the current slot for buffered output. Late delivery
+			// competes with ordinary admission under the same session lock.
+			turnID := turnState.turnID
+			proc.SettleAsyncResume(turnID, func(ctx context.Context, owner *acp.AgentProcess, answer string) error {
+				return m.attachAsyncResume(ctx, session, owner, answer, turnID)
+			})
+		}
+	}
+	if clearPromptState(session, turnState.turnID) && failure == nil {
+		// The terminal event and attention wake can reach a fast observer while
+		// the slot still reports a running turn. Publish the released state too.
+		m.publishSessionCatalogEvent(sessionCatalogEventFromInfo(CatalogEventUpserted, session.Info()))
+	}
+}
+
 // finishPromptPump settles prompt activity and attention before publishing the final lifecycle edge.
 func (m *Manager) finishPromptPump(
 	lifecycleCtx context.Context,
@@ -269,10 +298,7 @@ func (m *Manager) finishPromptPump(
 		m.dispatchTurnEnd(lifecycleCtx, turnState, time.Time{})
 	}
 	m.finishManagedInputPrompt(lifecycleCtx, session, turnState)
-	if turnState != nil {
-		m.releaseTurnEventSinks(turnState)
-		clearPromptState(session, turnState.turnID)
-	}
+	m.releasePromptSlot(session, turnState, fatalPromptFailure)
 	if identityErr == nil {
 		if fatalPromptFailure == nil {
 			notifier := m.currentTurnEndNotifier()

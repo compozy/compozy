@@ -4478,11 +4478,11 @@ func memoryRetirementRows(t *testing.T, db *sql.DB, query string) string {
 
 func TestGlobalDBAlwaysOnUnifiedMigration(t *testing.T) {
 	t.Parallel()
-	t.Run("Should preserve populated 00255 rows and enforce the new constraints", func(t *testing.T) {
+	t.Run("Should preserve populated 00256 rows and enforce the new constraints", func(t *testing.T) {
 		t.Parallel()
 		ctx := globalMigrationTestContext(t)
 		path := filepath.Join(t.TempDir(), GlobalDatabaseName)
-		prior, err := openGlobalMigrationPrefixDatabase(t, path, globalMigrationPrefixBefore(t, "00256_schema.sql"))
+		prior, err := openGlobalMigrationPrefixDatabase(t, path, globalMigrationPrefixBefore(t, "00257_schema.sql"))
 		if err != nil {
 			t.Fatal(err)
 		}

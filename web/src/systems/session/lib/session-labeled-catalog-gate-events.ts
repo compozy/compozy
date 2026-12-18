@@ -5,6 +5,7 @@ import {
   defaultLabeledCatalogGateError,
   isEqualGateEntry,
   purgeLabeledCatalogQueryData,
+  resetStaleLabeledQuery,
   resolveLabeledCatalogErrorTransition,
   type LabeledCatalogDeniedSelectorMeta,
   type LabeledCatalogGateEntry,
@@ -87,6 +88,17 @@ export function applyLabeledCatalogErrorEvent(input: {
     return false;
   }
   if (!shouldGate) return false;
+  if (selectorDenied && nextKind === "denied") {
+    // Siblings already lost their old data on the first denial. Their pending
+    // responses can now establish recovery, even if this read failed again.
+    if (deniedNow && info.isMultiPage && !info.isHead) {
+      // A denied continuation still invalidates its own pagination chain.
+      recordAndPurgeFamily(info, err);
+    } else {
+      purgeLabeledCatalogQueryData(query, selectorDenied.error);
+    }
+    return false;
+  }
   recordAndPurgeFamily(info, err);
   if (staleContinuation) {
     state.entries.set(info.gateHash, {
@@ -181,8 +193,7 @@ export function applyLabeledCatalogSuccessEvent(input: {
         selectorDenied?.error ?? defaultLabeledCatalogGateError()
       );
     } else {
-      const targetHash = query.queryHash;
-      void queryClient.resetQueries({ predicate: q => q.queryHash === targetHash });
+      resetStaleLabeledQuery(queryClient, query);
     }
     return false;
   }
@@ -362,8 +373,16 @@ export function dispatchLabeledCatalogCacheEvent(input: {
       if (event.action.type === "fetch") {
         state.activeFetchEpoch.set(event.query.queryHash, nextEventEpoch());
       } else if (event.action.type === "success" && event.action.manual !== true) {
-        const started = state.activeFetchEpoch.get(event.query.queryHash) ?? 0;
-        if (started > (state.settledSuccessFetchEpoch.get(event.query.queryHash) ?? 0)) {
+        const hash = event.query.queryHash;
+        // An append retains older pages. Only a full fetch can advance the
+        // entire infinite list past a profile barrier. Zero means unknown age.
+        if (event.query.state.fetchMeta?.fetchMore) {
+          if (!state.settledSuccessFetchEpoch.has(hash))
+            state.settledSuccessFetchEpoch.set(hash, 0);
+          return false;
+        }
+        const started = state.activeFetchEpoch.get(hash) ?? 0;
+        if (started > (state.settledSuccessFetchEpoch.get(hash) ?? 0)) {
           state.settledSuccessFetchEpoch.set(event.query.queryHash, started);
         }
       }
@@ -400,7 +419,9 @@ export function dispatchLabeledCatalogCacheEvent(input: {
     // `#859-(2)` revert backstop: if a `cancel({ revert: true })` (from any caller, e.g. pinned
     // reorder or folder mutation) ever restores pre-purge data via `query.setState`, clear it at once.
     const restoredData = event.query.state.data;
-    if (restoredData !== undefined) {
+    if (restoredData === undefined) {
+      state.currentData.delete(event.query);
+    } else {
       const purgeTimeMs = Math.max(
         state.lastPurgeTimeMs.get(info.denialSelectorHash) ?? 0,
         state.lastFamilyPurgeTimeMs.get(info.gateHash) ?? 0,
@@ -408,7 +429,11 @@ export function dispatchLabeledCatalogCacheEvent(input: {
           ? 0
           : headDenials.getBarrierTimeMs(info.computerId, info.filters.profile)
       );
-      if (purgeTimeMs > 0 && event.query.state.dataUpdatedAt <= purgeTimeMs) {
+      const updated = event.query.state.dataUpdatedAt;
+      const restored =
+        updated < purgeTimeMs ||
+        (updated === purgeTimeMs && state.currentData.get(event.query) !== restoredData);
+      if (purgeTimeMs > 0 && restored) {
         if (
           selectorDenied ||
           existing?.kind === "denied" ||
@@ -421,7 +446,7 @@ export function dispatchLabeledCatalogCacheEvent(input: {
               defaultLabeledCatalogGateError()
           );
         } else {
-          event.query.reset();
+          resetStaleLabeledQuery(queryClient, event.query);
         }
       }
     }
@@ -445,6 +470,7 @@ export function dispatchLabeledCatalogCacheEvent(input: {
     });
   }
   if (event.action.type === "success") {
+    state.currentData.set(event.query, event.query.state.data);
     return applyLabeledCatalogSuccessEvent({
       queryClient,
       state,

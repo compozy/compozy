@@ -36,6 +36,15 @@ merge/release browser lanes exclude `@perf`; nightly and explicit `ci:full` PRs
 exercise the dedicated census. Validation receipts belong to the delivery PR; no local E2E
 walk is claimed under the overloaded-host restriction.
 
+### Initial desktop restoration (#1790)
+
+1. Reload a desktop with eleven tabs. Check all tab IDs and the active window.
+2. Run E2E-023 five times without retries. Each restore must take less than 500 ms after the snapshot response.
+3. Check the switch and peer medians. Each must stay at or below 50 ms.
+4. Delay the layout settings response. The shell waits up to 200 ms before it mounts controls without the layout.
+5. Release the response. Check the same desktop element and restored tabs. Repeat in both themes at 320 and 1,680 pixels.
+6. Verify that setup can display the desktop immediately. Switch projects and check that open editors retain unsaved changes.
+
 qa-impact: 2026-11-21 (#1790). On cold reload of the eleven-tab desktop, the
 registered client's layout configuration read starts as soon as registration
 is accepted. Restore still measures from the snapshot response to the tab

@@ -94,6 +94,8 @@ type AgentProcess struct {
 	triagePolicyErr         error // Protected by promptMu; a mode violation permanently fences new prompts.
 	promptMu                sync.RWMutex
 	activePrompt            *activePromptState
+	asyncResume             *asyncResumeHandoff // Protected by promptMu.
+	sessionStateTail        <-chan struct{}     // Last ordered session update. Protected by promptMu.
 
 	pendingPermissionMu    sync.Mutex
 	pendingPermissions     map[string]*pendingPermission

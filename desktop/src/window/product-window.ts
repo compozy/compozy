@@ -1,11 +1,4 @@
-import {
-  BrowserWindow,
-  clipboard,
-  dialog,
-  Menu,
-  screen,
-  type MessageBoxSyncOptions,
-} from "electron";
+import { BrowserWindow, clipboard, dialog, Menu, screen } from "electron";
 
 import { productDeepLink, productNavigationURL, type DeepLinkQueue } from "../deep-links/deep-link";
 import { writeWindowState, readWindowState, type StoredWindowState } from "./window-state-store";
@@ -18,7 +11,7 @@ import { MINIMUM_WINDOW_SIZE, restoreWindowBounds } from "./window-state-policy"
 import { nextZoomLevel, zoomDirectionForInput, type ZoomDirection } from "./zoom-policy";
 
 import { productContextMenu, type SpellcheckSettings } from "./context-menu";
-import { resolveBlockedUnload } from "./unload-prompt";
+import { askUpdateUnload, askUnload, resolveBlockedUnload } from "./unload-prompt";
 
 const REVEAL_DEADLINE_MS = 10_000;
 const SAVE_DEBOUNCE_MS = 250;
@@ -43,15 +36,6 @@ async function showCrashLoopDialog(window: BrowserWindow): Promise<void> {
     message: "CompozyOS keeps closing unexpectedly.",
     detail: "Quit and reopen the app. Your sessions remain in the runtime.",
   });
-}
-
-/** Shows the native unload prompt. A desktop E2E observer answers it instead of the operator. */
-function askUnload(window: BrowserWindow, options: MessageBoxSyncOptions): number {
-  const observer = Reflect.get(globalThis, "__compozyUnloadPromptObserver");
-  if (process.env.COMPOZY_DESKTOP_E2E === "1" && typeof observer === "function") {
-    return Number(observer(options));
-  }
-  return dialog.showMessageBoxSync(window, options);
 }
 
 function asError(value: unknown): Error {
@@ -83,6 +67,7 @@ export class ProductWindow {
   #shellLoadsInFlight = 0;
   /** Settles a pending `requestClose()`: the prompt answer, or `true` once the window closed. */
   #closeAnswer: ((leave: boolean) => void) | null = null;
+  #updateVeto: (() => void) | null = null;
   /** A state save that failed before a requested close. `close()` reports it. */
   #closeFailure: unknown = undefined;
 
@@ -271,9 +256,9 @@ export class ProductWindow {
    * Closes the window as its close button does, for an operator Quit. A page that holds unsaved
    * edits shows the unload prompt first. Resolves `false` when the operator chose Stay: the
    * window and its edits remain. Resolves `true` when the window closed, the operator chose
-   * Leave, or the page did not answer before its deadline.
+   * Leave, or a Quit reached its deadline. Updates defer if the page does not answer.
    */
-  async requestClose(): Promise<boolean> {
+  async requestClose(reason: "quit" | "update" = "quit"): Promise<boolean> {
     if (!this.current()) return true;
     let saveFailure: unknown;
     try {
@@ -288,7 +273,7 @@ export class ProductWindow {
       if (saveFailure !== undefined) this.#closeFailure = saveFailure;
       return true;
     }
-    const leave = await this.#askToClose(current.window);
+    const leave = await this.#askToClose(current.window, reason);
     if (!leave) {
       if (saveFailure !== undefined) this.#onError(asError(saveFailure));
       return false;
@@ -362,7 +347,12 @@ export class ProductWindow {
       // the main process until it is answered, so the operator must be able to see it.
       if (window.isMinimized()) window.restore();
       if (!window.isVisible() || !window.isFocused()) presentWindow(window, this.#presentation);
-      const leave = resolveBlockedUnload(event, options => askUnload(window, options));
+      if (this.#updateVeto) {
+        // Let the page cancel this close. The asynchronous sheet keeps lease renewal active.
+        this.#updateVeto();
+        return;
+      }
+      const leave = resolveBlockedUnload(event, options => askUnload(window, dialog, options));
       if (!leave) this.#unloadDeclined = true;
       this.#closeAnswer?.(leave);
     });
@@ -390,18 +380,38 @@ export class ProductWindow {
     });
   }
 
-  async #askToClose(window: BrowserWindow): Promise<boolean> {
+  async #askToClose(window: BrowserWindow, reason: "quit" | "update"): Promise<boolean> {
     return await new Promise<boolean>(resolve => {
       const settle = (leave: boolean) => {
         clearTimeout(deadline);
         window.off("closed", onClosed);
-        if (this.#closeAnswer === settle) this.#closeAnswer = null;
+        if (this.#closeAnswer === settle) {
+          this.#closeAnswer = null;
+          this.#updateVeto = null;
+        }
         resolve(leave);
       };
       const onClosed = () => settle(true);
-      const deadline = setTimeout(() => settle(true), CLOSE_ANSWER_DEADLINE_MS);
+      const deadline = setTimeout(() => settle(reason === "quit"), CLOSE_ANSWER_DEADLINE_MS);
       deadline.unref();
       this.#closeAnswer = settle;
+      if (reason === "update") {
+        let asking = false;
+        this.#updateVeto = () => {
+          if (asking) return;
+          asking = true;
+          clearTimeout(deadline);
+          void askUpdateUnload(window, dialog)
+            .then(leave => {
+              if (leave && !window.isDestroyed()) window.destroy();
+              settle(leave);
+            })
+            .catch(error => {
+              this.#onError(asError(error));
+              settle(false);
+            });
+        };
+      }
       window.once("closed", onClosed);
       window.close();
     });

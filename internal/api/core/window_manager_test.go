@@ -15,6 +15,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -1651,7 +1652,6 @@ func (windowManagerProfileServiceStub) Resolve(
 }
 
 func TestWindowManagerTabsCompatibility(t *testing.T) {
-	socketDir := t.TempDir()
 	for _, network := range []string{"tcp", "unix"} {
 		t.Run("Should stream migration acknowledgements and retry failures over "+network, func(t *testing.T) {
 			t.Parallel()
@@ -1669,6 +1669,16 @@ func TestWindowManagerTabsCompatibility(t *testing.T) {
 				if err := server.Listener.Close(); err != nil {
 					t.Fatal(err)
 				}
+				// The full test name in t.TempDir can exceed the Darwin socket limit.
+				socketDir, err := os.MkdirTemp("", "wm-")
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() {
+					if err := os.RemoveAll(socketDir); err != nil {
+						t.Errorf("remove socket directory: %v", err)
+					}
+				})
 				var listenConfig net.ListenConfig
 				listener, err := listenConfig.Listen(t.Context(), "unix", filepath.Join(socketDir, "s"))
 				if err != nil {

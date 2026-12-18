@@ -373,6 +373,9 @@ func providerMissingNativeCLIError(
 	provider compozyconfig.ProviderConfig,
 	nativeCLI *providerNativeCLIStatusRecord,
 ) error {
+	if hint := providerauth.StandaloneAgyCommandHint(providerName, nativeCLI); hint != "" {
+		return fmt.Errorf("cli: %s", hint)
+	}
 	executable := authproviders.DescribeProviderLogin(
 		provider,
 		nativeCLI,

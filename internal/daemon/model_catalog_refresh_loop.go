@@ -47,8 +47,8 @@ func (t *realModelCatalogRefreshTicker) C() <-chan time.Time {
 	return t.Ticker.C
 }
 
-// WithDisableModelCatalogBackgroundRefresh skips the periodic background model-catalog
-// refresh loop in tests that exercise unrelated subsystems and must stay hermetic.
+// WithDisableModelCatalogBackgroundRefresh disables automatic sweeps in isolated fixtures.
+// Explicit refresh requests still reach the configured sources.
 func WithDisableModelCatalogBackgroundRefresh() Option {
 	return func(d *Daemon) { d.disableModelCatalogBackgroundRefresh = true }
 }
@@ -122,6 +122,9 @@ func (r *modelCatalogRuntime) dynamicRefreshTargets() []modelCatalogRefreshTarge
 }
 
 func (r *modelCatalogRuntime) refreshDynamicSourcesInBackground() {
+	if r.disableBackgroundRefresh {
+		return
+	}
 	targets := r.dynamicRefreshTargets()
 	if len(targets) == 0 {
 		return

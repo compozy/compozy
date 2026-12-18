@@ -76,3 +76,18 @@ require its publication to retire on refresh; separately injected servers must r
 Tool listing and search must continue without the retired source, and unqualified lookup
 must allow a same-name extension when no manual declaration remains. The existing
 declaring-scope publication and MCP resolver suites own these regressions.
+
+## Windows 10 drive root
+
+On build 19045, start the app from a local drive with a private home. Check that the daemon reads the configuration.
+Use a junction in the test directory path. Check that private file access still rejects that path.
+
+## Recover a global schema upgrade
+
+1. Record a workspace ID. Stop the isolated schema 255 daemon.
+2. Follow the [complete backup procedure](../../../packages/site/content/docs/operations/database.mdx#back-up-the-complete-home-before-an-upgrade). Use a home path with spaces.
+3. Check hidden files, configuration, profiles, agents, skills, extension data, sessions, sidecars and symbolic links.
+4. Start the current binary. Verify schema 256, database integrity and the original workspace ID.
+5. Stop the daemon. Verify that a schema 255 binary refuses the upgraded home.
+6. Start the compatible binary again. Verify the same workspace and database integrity.
+7. Start the older binary with a separate copy of the cold backup. Verify the original workspace and schema 255.

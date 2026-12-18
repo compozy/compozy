@@ -2703,6 +2703,7 @@ func TestDocumentPreservesSchemaSemantics(t *testing.T) {
 		addRemoteToolInvokeResponses(baseline)
 		addComputerPlacementSchemas(t, baseline)
 		addSettingsMCPHeaderPresence(t, baseline)
+		addMCPFailureClass(t, baseline)
 		deprecateRetiredWindowManagerSettings(t, baseline)
 		deprecateRetiredWindowManagerWireFields(t, baseline)
 		addWindowManagerValidationDocument(t, baseline)

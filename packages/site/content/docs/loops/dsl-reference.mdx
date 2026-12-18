@@ -275,6 +275,9 @@ types fail validation before the child starts.
 
 An exact reference keeps the source JSON type: the token budget remains a number and runtime rules
 remain an array. See [Reference grammar](/docs/loops/reference-grammar#typed-direct-references).
+Extension tool nodes resolve relative paths under the selected worktree or directory. The workspace ID stays the same.
+A session bound to a worktree also uses that worktree for hosted extension calls. Pass paths relative to that root.
+
 `run-agent` sessions use the target agent definition plus workspace defaults for
 permission policy. `allowed_tools` is a narrowing override only: every listed value must be a
 canonical tool ID already allowed by the resolved agent profile. A widening or unknown tool

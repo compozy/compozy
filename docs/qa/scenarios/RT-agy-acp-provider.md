@@ -474,3 +474,13 @@ Automated coverage (2026-12-07): `internal/acp/handlers_test.go` (`TestAdvertise
 `internal/runtimemcp/read_test.go`, and
 `internal/providerusage/collector_agy_test.go`.
 
+## Missing standalone override
+
+1. In an isolated home, set `providers.agy.command` to `agy_acp_server.par`. Keep only `agy` available.
+2. Run `compozy provider auth login agy`. Confirm that the message identifies the obsolete setting and preserves account selection.
+3. Check `compozy provider auth status agy -o json` and the Settings API. Expect `missing_cli` and `login.recommended_action` set to `inspect`.
+4. In Settings, open Google Antigravity. Check that **Command unavailable** identifies the override.
+5. Reset the test provider to its default. Verify the built-in `agy acp` command under **Technical details**.
+6. Repeat the CLI and API checks with only an obsolete `providers.agy.auth_login_command` override. Verify the correct setting name.
+7. Remove the override. Confirm that inspect, readiness and login all resolve `agy acp` with `oauth-personal`.
+8. Remove the test CLI from the isolated path. Expect `install_cli` for the built-in command.
