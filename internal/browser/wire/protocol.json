@@ -2,12 +2,36 @@
     "permessage_deflate": false,
     "binary": { "server": "jpeg", "empty": "rtt_probe" },
     "server": [
-        "viewport", "control", "pointer", "dialog", "file_chooser", "select_menu",
-        "download", "clipboard", "popup", "login_request", "host_setup", "error", "gone"
+        "viewport",
+        "control",
+        "pointer",
+        "dialog",
+        "file_chooser",
+        "select_menu",
+        "download",
+        "clipboard",
+        "popup",
+        "login_request",
+        "host_setup",
+        "error",
+        "gone"
     ],
     "client": [
-        "ack", "pause", "resume", "frame_cap", "take_control", "release_control",
-        "mouse", "wheel", "key", "text", "resize", "navigate", "dialog", "select_menu", "probe"
+        "ack",
+        "pause",
+        "resume",
+        "frame_cap",
+        "take_control",
+        "release_control",
+        "mouse",
+        "wheel",
+        "key",
+        "text",
+        "resize",
+        "navigate",
+        "dialog",
+        "select_menu",
+        "probe"
     ],
     "read": ["ack", "pause", "resume", "frame_cap", "probe"],
     "limits": {

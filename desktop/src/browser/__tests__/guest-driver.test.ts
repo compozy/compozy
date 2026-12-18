@@ -9,7 +9,7 @@ function makeGuest(sendCommand: (method: string, params: unknown) => Promise<unk
     debugger: Object.assign(new EventEmitter(), {
       attach: vi.fn(),
       detach: vi.fn(),
-      isAttached: () => true,
+      isAttached: vi.fn<() => boolean>().mockReturnValue(true),
       sendCommand,
     }),
     isDestroyed: () => false,
@@ -81,7 +81,7 @@ it("pauses automation during DevTools and reattaches without a navigation", asyn
     request_id: "r",
     error: "browser_devtools_open",
   });
-  contents.debugger.isAttached = () => false;
+  contents.debugger.isAttached.mockReturnValue(false);
   contents.emit("devtools-closed");
   expect(contents.debugger.attach).toHaveBeenCalledTimes(2);
   expect(emit).toHaveBeenLastCalledWith("devtools", { open: false });
