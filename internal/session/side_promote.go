@@ -57,7 +57,11 @@ func (m *Manager) PromoteSide(ctx context.Context, workspace, profile, id string
 	return PromoteSideResult{Session: info, FormerParentSessionID: chain.ParentID}, nil
 }
 
-func (m *Manager) commitSidePromotion(ctx context.Context, repo store.SessionSidePromotionStore, chain store.OwnedSideChain) (store.SidePromotionRecord, error) {
+func (m *Manager) commitSidePromotion(
+	ctx context.Context,
+	repo store.SessionSidePromotionStore,
+	chain store.OwnedSideChain,
+) (store.SidePromotionRecord, error) {
 	var result store.SidePromotionRecord
 	if err := m.lifecycleMu.LockContext(ctx); err != nil {
 		return result, err
@@ -90,7 +94,11 @@ func (m *Manager) commitSidePromotion(ctx context.Context, repo store.SessionSid
 	return record, m.applySidePromotion(changes, &record)
 }
 
-func (m *Manager) promotionNodes(ctx context.Context, workspace, profile string, ids []string) ([]reparentChange, error) {
+func (m *Manager) promotionNodes(
+	ctx context.Context,
+	workspace, profile string,
+	ids []string,
+) ([]reparentChange, error) {
 	changes := make([]reparentChange, len(ids))
 	for i, id := range ids {
 		node, err := m.loadReparentNode(ctx, id, workspace)
@@ -126,7 +134,12 @@ func (m *Manager) applySidePromotion(changes []reparentChange, record *store.Sid
 	return failures
 }
 
-func syncPromotedMember(node *reparentNode, line *store.SessionLineage, p *store.SessionSidePromotion, dir string) error {
+func syncPromotedMember(
+	node *reparentNode,
+	line *store.SessionLineage,
+	p *store.SessionSidePromotion,
+	dir string,
+) error {
 	meta := node.meta
 	if node.active != nil {
 		node.active.mu.Lock()
@@ -187,8 +200,14 @@ func (m *Manager) appendSidePromotion(ctx context.Context, record *store.SidePro
 
 func (m *Manager) finishSidePromotion(record *store.SidePromotionRecord) {
 	owner := &record.Members[0]
-	m.publishSessionCatalogEvent(CatalogEvent{Name: CatalogEventNameSide, Kind: CatalogEventUpserted,
-		WorkspaceID: owner.WorkspaceID, ProfileID: owner.ProfileID, SessionID: record.Promotion.FormerParentSessionID, SideSessionID: owner.ID})
+	m.publishSessionCatalogEvent(CatalogEvent{
+		Name:          CatalogEventNameSide,
+		Kind:          CatalogEventUpserted,
+		WorkspaceID:   owner.WorkspaceID,
+		ProfileID:     owner.ProfileID,
+		SessionID:     record.Promotion.FormerParentSessionID,
+		SideSessionID: owner.ID,
+	})
 	visible := map[string]bool{owner.ID: true}
 	for i := range record.Members {
 		row := &record.Members[i]
@@ -283,7 +302,8 @@ func (m *Manager) consumePromotionNotice(s *Session, generation int64) {
 	s.persistMu.Lock()
 	defer s.persistMu.Unlock()
 	s.mu.Lock()
-	if s.sidePromotion == nil || s.RuntimeGeneration != generation || s.sidePromotion.GenerationAtPromotion != generation {
+	if s.sidePromotion == nil || s.RuntimeGeneration != generation ||
+		s.sidePromotion.GenerationAtPromotion != generation {
 		s.mu.Unlock()
 		return
 	}

@@ -52,7 +52,8 @@ func (m *Manager) deleteOwnedSideChain(ctx context.Context, owner *Info, opts se
 	if err != nil {
 		return true, err
 	}
-	if chain.ProfileID != owner.ProfileID || (isSideLineage(owner.Lineage) && chain.ParentID != owner.Lineage.ParentSessionID) {
+	if chain.ProfileID != owner.ProfileID ||
+		(isSideLineage(owner.Lineage) && chain.ParentID != owner.Lineage.ParentSessionID) {
 		return true, ErrSessionNotFound
 	}
 	if opts.sideFamily != nil && !opts.sideFamily.Equal(chain) {
@@ -95,7 +96,13 @@ func (m *Manager) deleteOwnedSideChain(ctx context.Context, owner *Info, opts se
 	return true, m.commitOwnedSideDelete(ctx, repo, chain, members, opts)
 }
 
-func (m *Manager) commitOwnedSideDelete(ctx context.Context, repo store.OwnedSideChainStore, chain store.OwnedSideChain, members []*Info, opts sessionDeleteOptions) (err error) {
+func (m *Manager) commitOwnedSideDelete(
+	ctx context.Context,
+	repo store.OwnedSideChainStore,
+	chain store.OwnedSideChain,
+	members []*Info,
+	opts sessionDeleteOptions,
+) (err error) {
 	if err = m.lifecycleMu.LockContext(ctx); err != nil {
 		return err
 	}
@@ -109,7 +116,12 @@ func (m *Manager) commitOwnedSideDelete(ctx context.Context, repo store.OwnedSid
 		if !committed {
 			err = errors.Join(err, m.rollbackStagedSessionDeletes(ctx, staged))
 			if opts.sideFamily != nil && !errors.Is(err, ErrSideFamilyChanged) {
-				err = &SideDeletePartialError{Phase: "rolled_back", DeletedIDs: []string{}, FailedID: failedID, Cause: err}
+				err = &SideDeletePartialError{
+					Phase:      "rolled_back",
+					DeletedIDs: []string{},
+					FailedID:   failedID,
+					Cause:      err,
+				}
 			}
 		}
 		if lease != nil {
@@ -148,7 +160,12 @@ func (m *Manager) commitOwnedSideDelete(ctx context.Context, repo store.OwnedSid
 	for i := range staged {
 		e := &staged[i]
 		failedID = e.info.ID
-		e.attachments, err = m.stageAttachmentDirectoryDelete(parent, e.info.ID, filepath.Base(e.stagedPath), filepath.Base(e.committedPath))
+		e.attachments, err = m.stageAttachmentDirectoryDelete(
+			parent,
+			e.info.ID,
+			filepath.Base(e.stagedPath),
+			filepath.Base(e.committedPath),
+		)
 		if err != nil {
 			return err
 		}
@@ -177,7 +194,10 @@ func (m *Manager) commitOwnedSideDelete(ctx context.Context, repo store.OwnedSid
 	}
 	var cleanupErr error
 	for i := range staged {
-		memberErr := errors.Join(m.commitStagedSessionDelete(cleanup, &staged[i]), releaseAttachmentDeleteCapabilities(staged[i].attachments))
+		memberErr := errors.Join(
+			m.commitStagedSessionDelete(cleanup, &staged[i]),
+			releaseAttachmentDeleteCapabilities(staged[i].attachments),
+		)
 		if memberErr != nil && cleanupErr == nil {
 			failedID = staged[i].info.ID
 		}
@@ -192,7 +212,12 @@ func (m *Manager) commitOwnedSideDelete(ctx context.Context, repo store.OwnedSid
 		}
 	}
 	if cleanupErr != nil && opts.sideFamily != nil {
-		return &SideDeletePartialError{Phase: "post_commit_cleanup", DeletedIDs: ids, FailedID: failedID, Cause: cleanupErr}
+		return &SideDeletePartialError{
+			Phase:      "post_commit_cleanup",
+			DeletedIDs: ids,
+			FailedID:   failedID,
+			Cause:      cleanupErr,
+		}
 	}
 	return nil
 }

@@ -53,19 +53,43 @@ func sessionSideListDescriptor() toolspkg.Descriptor {
 const sessionSideTargetSchema = `{"type":"object","required":["session_id"],"properties":{"workspace":{"type":"string"},"session_id":{"type":"string","minLength":1}},"additionalProperties":false}`
 
 func sessionSidePromoteDescriptor() toolspkg.Descriptor {
-	d := nativeDescriptor(toolspkg.ToolIDSessionSidePromote, "session_side_promote", "Session Side Promote",
+	d := nativeDescriptor(
+		toolspkg.ToolIDSessionSidePromote,
+		"session_side_promote",
+		"Session Side Promote",
 		"Promote an open side chat to an independent session. Keep its history, ID and delegated subagents.",
-		sessionSideTargetSchema, toolspkg.RiskMutating, false, false, false, []toolspkg.ToolsetID{toolspkg.ToolsetIDSessions},
-		[]string{sessionsSessionsKey, "side"}, []string{"promote side chat"})
-	d.OutputSchema = []byte(`{"type":"object","required":["session","former_parent_session_id"],"properties":{"session":{"type":"object"},"former_parent_session_id":{"type":"string"}},"additionalProperties":false}`)
+		sessionSideTargetSchema,
+		toolspkg.RiskMutating,
+		false,
+		false,
+		false,
+		[]toolspkg.ToolsetID{toolspkg.ToolsetIDSessions},
+		[]string{sessionsSessionsKey, "side"},
+		[]string{"promote side chat"},
+	)
+	d.OutputSchema = []byte(
+		`{"type":"object","required":["session","former_parent_session_id"],"properties":{"session":{"type":"object"},"former_parent_session_id":{"type":"string"}},"additionalProperties":false}`,
+	)
 	return d
 }
 
 func sessionSideDeleteDescriptor() toolspkg.Descriptor {
-	d := nativeDescriptor(toolspkg.ToolIDSessionSideDelete, "session_side_delete", "Session Side Delete",
+	d := nativeDescriptor(
+		toolspkg.ToolIDSessionSideDelete,
+		"session_side_delete",
+		"Session Side Delete",
 		"Permanently delete another side chat, its replaced predecessors and their delegated subagents. This operation requires approval.",
-		sessionSideTargetSchema, toolspkg.RiskDestructive, false, true, false, []toolspkg.ToolsetID{toolspkg.ToolsetIDSessions},
-		[]string{sessionsSessionsKey, "side"}, []string{"delete side chat"})
-	d.OutputSchema = []byte(`{"type":"object","required":["deleted_session_id","deleted_subagent_ids","deleted_predecessor_ids"],"properties":{"deleted_session_id":{"type":"string"},"deleted_subagent_ids":{"type":"array","items":{"type":"string"}},"deleted_predecessor_ids":{"type":"array","items":{"type":"string"}}},"additionalProperties":false}`)
+		sessionSideTargetSchema,
+		toolspkg.RiskDestructive,
+		false,
+		true,
+		false,
+		[]toolspkg.ToolsetID{toolspkg.ToolsetIDSessions},
+		[]string{sessionsSessionsKey, "side"},
+		[]string{"delete side chat"},
+	)
+	d.OutputSchema = []byte(
+		`{"type":"object","required":["deleted_session_id","deleted_subagent_ids","deleted_predecessor_ids"],"properties":{"deleted_session_id":{"type":"string"},"deleted_subagent_ids":{"type":"array","items":{"type":"string"}},"deleted_predecessor_ids":{"type":"array","items":{"type":"string"}}},"additionalProperties":false}`,
+	)
 	return d
 }

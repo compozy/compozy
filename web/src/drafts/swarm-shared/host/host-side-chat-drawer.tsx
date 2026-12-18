@@ -13,7 +13,10 @@ import {
   type SessionSidePanelBodyState,
 } from "@/systems/session/components/side-chat/session-side-panel-body";
 import { sideMainStatus } from "@/systems/session/lib/session-side";
-import { sideChatMainSessionFixture } from "@/systems/session/mocks/side-chat-fixtures";
+import {
+  sideChatItemFixture,
+  sideChatMainSessionFixture,
+} from "@/systems/session/mocks/side-chat-fixtures";
 
 import {
   AgentTurn,
@@ -26,39 +29,28 @@ import { alignIsoToWallClock } from "../swarm-time-format";
 import { HostComposer } from "./host-session-window";
 
 const HOST_SIDE_CHATS: readonly SessionSideItem[] = [
-  {
+  sideChatItemFixture({
     id: "sess-side-backfill",
     name: "Backfill index",
-    state: "active",
     prompting: true,
-    pending_permission_count: 0,
-    pending_clarify_count: 0,
-    archived_at: null,
+    badge: "running",
     created_at: isoAgo(14),
     updated_at: isoAgo(1),
-  },
-  {
+  }),
+  sideChatItemFixture({
     id: "sess-side-cutover",
     name: "Cutover lock window",
-    state: "active",
-    prompting: false,
-    pending_permission_count: 0,
-    pending_clarify_count: 0,
-    archived_at: null,
     created_at: isoAgo(32),
     updated_at: isoAgo(18),
-  },
-  {
+  }),
+  sideChatItemFixture({
     id: "sess-side-retries",
     name: "Retry queue cap",
     state: "stopped",
-    prompting: false,
-    pending_permission_count: 0,
-    pending_clarify_count: 0,
-    archived_at: null,
+    badge: "stopped",
     created_at: isoAgo(55),
     updated_at: isoAgo(40),
-  },
+  }),
 ];
 
 export interface HostSideChatDrawerProps {

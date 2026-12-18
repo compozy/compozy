@@ -93,7 +93,10 @@ func (n *daemonNativeTools) sessionSideOpen(
 	}, "Opened side chat "+result.ChildSessionID)
 }
 
-func (n *daemonNativeTools) sideAttachmentInputs(ctx context.Context, roots, values []string) ([]session.SideAttachmentInput, error) {
+func (n *daemonNativeTools) sideAttachmentInputs(
+	ctx context.Context,
+	roots, values []string,
+) ([]session.SideAttachmentInput, error) {
 	if len(values) == 0 {
 		return nil, nil
 	}
@@ -130,7 +133,13 @@ func (n *daemonNativeTools) sessionSideList(
 	if err != nil {
 		return toolspkg.ToolResult{}, err
 	}
-	if _, err := n.nativeReparentTarget(ctx, scope, req.ToolID, workspaceID, strings.TrimSpace(input.SessionID)); err != nil {
+	if _, err := n.nativeReparentTarget(
+		ctx,
+		scope,
+		req.ToolID,
+		workspaceID,
+		strings.TrimSpace(input.SessionID),
+	); err != nil {
 		return toolspkg.ToolResult{}, err
 	}
 	manager, ok := n.deps.Sessions.(core.SessionSideManager)
@@ -144,7 +153,11 @@ func (n *daemonNativeTools) sessionSideList(
 	return structuredResult(core.ProjectSideItems(sides), "Side chats")
 }
 
-func (n *daemonNativeTools) sessionSideMutation(ctx context.Context, scope toolspkg.Scope, req toolspkg.CallRequest) (toolspkg.ToolResult, error) {
+func (n *daemonNativeTools) sessionSideMutation(
+	ctx context.Context,
+	scope toolspkg.Scope,
+	req toolspkg.CallRequest,
+) (toolspkg.ToolResult, error) {
 	var input sessionSideInput
 	if err := decodeNativeInput(req, &input); err != nil {
 		return toolspkg.ToolResult{}, err
@@ -167,7 +180,10 @@ func (n *daemonNativeTools) sessionSideMutation(ctx context.Context, scope tools
 	}
 	if !scope.Operator {
 		if strings.TrimSpace(scope.SessionID) == "" {
-			return toolspkg.ToolResult{}, toolspkg.NewWorkspaceAccessDeniedError(req.ToolID, "A caller session is required.")
+			return toolspkg.ToolResult{}, toolspkg.NewWorkspaceAccessDeniedError(
+				req.ToolID,
+				"A caller session is required.",
+			)
 		}
 		ctx = session.WithActingSession(ctx, scope.SessionID)
 	}
@@ -184,7 +200,14 @@ func (n *daemonNativeTools) sessionSideMutation(ctx context.Context, scope tools
 	if target.Lineage == nil || target.Lineage.Kind != store.LineageKindSide {
 		return toolspkg.ToolResult{}, nativeSideMutationError(req.ToolID, session.ErrNotSide)
 	}
-	result, err := manager.DeleteSideFamily(ctx, workspace, target.ProfileID, target.Lineage.ParentSessionID, target.ID, "")
+	result, err := manager.DeleteSideFamily(
+		ctx,
+		workspace,
+		target.ProfileID,
+		target.Lineage.ParentSessionID,
+		target.ID,
+		"",
+	)
 	if err != nil {
 		return toolspkg.ToolResult{}, nativeSideMutationError(req.ToolID, err)
 	}

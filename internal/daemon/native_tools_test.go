@@ -27,6 +27,7 @@ import (
 	"github.com/compozy/compozy/internal/acp"
 	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/admission"
+	"github.com/compozy/compozy/internal/agentidentity"
 	"github.com/compozy/compozy/internal/agentinstance"
 	"github.com/compozy/compozy/internal/agentmemory"
 	"github.com/compozy/compozy/internal/api/contract"
@@ -18020,14 +18021,31 @@ type sideLifecycleManagerStub struct {
 	*apitest.StubSessionManager
 }
 
-func (m *sideLifecycleManagerStub) PromoteSide(ctx context.Context, ws, profile, id string) (session.PromoteSideResult, error) {
+func (m *sideLifecycleManagerStub) PromoteSide(
+	ctx context.Context,
+	ws, profile, id string,
+) (session.PromoteSideResult, error) {
 	if id == "restricted" {
-		return session.PromoteSideResult{}, &session.ReparentError{Reason: session.ReparentRefusalOperatorRequired, SessionID: id}
+		return session.PromoteSideResult{}, &session.ReparentError{
+			Reason:    session.ReparentRefusalOperatorRequired,
+			SessionID: id,
+		}
 	}
-	return session.PromoteSideResult{Session: &session.Info{ID: id, WorkspaceID: ws, ProfileID: profile, Type: session.SessionTypeUser}, FormerParentSessionID: "source"}, nil
+	return session.PromoteSideResult{
+		Session: &session.Info{
+			ID:          id,
+			WorkspaceID: ws,
+			ProfileID:   profile,
+			Type:        session.SessionTypeUser,
+		},
+		FormerParentSessionID: "source",
+	}, nil
 }
 
-func (m *sideLifecycleManagerStub) DeleteSideFamily(_ context.Context, ws, profile, parent, id, revision string) (session.DeleteSideFamilyResult, error) {
+func (m *sideLifecycleManagerStub) DeleteSideFamily(
+	_ context.Context,
+	ws, profile, parent, id, revision string,
+) (session.DeleteSideFamilyResult, error) {
 	if ws != "ws-side" || profile != store.DefaultProfileID || parent != "source" {
 		return session.DeleteSideFamilyResult{}, session.ErrSessionNotFound
 	}
@@ -18037,11 +18055,19 @@ func (m *sideLifecycleManagerStub) DeleteSideFamily(_ context.Context, ws, profi
 		if revision == "post_commit_cleanup" {
 			ids = []string{id, "child"}
 		}
-		return session.DeleteSideFamilyResult{}, &session.SideDeletePartialError{Phase: revision, FailedID: id, DeletedIDs: ids}
+		return session.DeleteSideFamilyResult{}, &session.SideDeletePartialError{
+			Phase:      revision,
+			FailedID:   id,
+			DeletedIDs: ids,
+		}
 	case "stale":
 		return session.DeleteSideFamilyResult{}, session.ErrSideFamilyChanged
 	}
-	return session.DeleteSideFamilyResult{DeletedSessionID: id, DeletedSubagentIDs: []string{"child"}, DeletedPredecessorIDs: []string{}}, nil
+	return session.DeleteSideFamilyResult{
+		DeletedSessionID:      id,
+		DeletedSubagentIDs:    []string{"child"},
+		DeletedPredecessorIDs: []string{},
+	}, nil
 }
 
 func sideLifecycleRouters(t *testing.T, manager core.SessionManager, ws apitest.StubWorkspaceService) []http.Handler {
@@ -18050,15 +18076,35 @@ func sideLifecycleRouters(t *testing.T, manager core.SessionManager, ws apitest.
 	cfg := testConfig(t, home)
 	httpEngine, udsEngine := gin.New(), gin.New()
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	if _, err := httpapi.New(httpapi.WithEngine(httpEngine), httpapi.WithHomePaths(home), httpapi.WithConfig(&cfg),
-		httpapi.WithHost("127.0.0.1"), httpapi.WithPort(2123), httpapi.WithLogger(logger),
-		httpapi.WithStartedAt(time.Now()), httpapi.WithSessionManager(manager), httpapi.WithObserver(apitest.StubObserver{}),
-		httpapi.WithWorkspaceResolver(ws)); err != nil {
+	if _, err := httpapi.New(
+		httpapi.WithEngine(httpEngine),
+		httpapi.WithHomePaths(home),
+		httpapi.WithConfig(&cfg),
+		httpapi.WithHost("127.0.0.1"),
+		httpapi.WithPort(2123),
+		httpapi.WithLogger(logger),
+		httpapi.WithStartedAt(
+			time.Now(),
+		),
+		httpapi.WithSessionManager(manager),
+		httpapi.WithObserver(apitest.StubObserver{}),
+		httpapi.WithWorkspaceResolver(ws),
+	); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := udsapi.New(udsapi.WithEngine(udsEngine), udsapi.WithHomePaths(home), udsapi.WithConfig(&cfg),
-		udsapi.WithLogger(logger), udsapi.WithSocketPath(shortSocketPath(t)), udsapi.WithStartedAt(time.Now()),
-		udsapi.WithSessionManager(manager), udsapi.WithObserver(apitest.StubObserver{}), udsapi.WithWorkspaceResolver(ws)); err != nil {
+	if _, err := udsapi.New(
+		udsapi.WithEngine(udsEngine),
+		udsapi.WithHomePaths(home),
+		udsapi.WithConfig(&cfg),
+		udsapi.WithLogger(logger),
+		udsapi.WithSocketPath(shortSocketPath(t)),
+		udsapi.WithStartedAt(time.Now()),
+		udsapi.WithSessionManager(
+			manager,
+		),
+		udsapi.WithObserver(apitest.StubObserver{}),
+		udsapi.WithWorkspaceResolver(ws),
+	); err != nil {
 		t.Fatal(err)
 	}
 	return []http.Handler{httpEngine, udsEngine}
@@ -18071,7 +18117,12 @@ func TestNativeSessionSideTools(t *testing.T) {
 		t.Parallel()
 		manager := &sideLifecycleManagerStub{StubSessionManager: nativeTestSessionManager("ws-side")}
 		manager.StatusFn = func(_ context.Context, id string) (*session.Info, error) {
-			info := &session.Info{ID: id, WorkspaceID: "ws-side", ProfileID: store.DefaultProfileID, Type: session.SessionTypeUser}
+			info := &session.Info{
+				ID:          id,
+				WorkspaceID: "ws-side",
+				ProfileID:   store.DefaultProfileID,
+				Type:        session.SessionTypeUser,
+			}
 			if id == "caller" {
 				info.State, info.AgentName, info.InstanceID = session.StateActive, "coder", "inst-always"
 			}
@@ -18079,7 +18130,12 @@ func TestNativeSessionSideTools(t *testing.T) {
 				info.ProfileID = "another-profile"
 			}
 			if id != "source" {
-				info.Lineage = &store.SessionLineage{Kind: store.LineageKindSide, ParentSessionID: "source", RootSessionID: "source", SpawnDepth: 1}
+				info.Lineage = &store.SessionLineage{
+					Kind:            store.LineageKindSide,
+					ParentSessionID: "source",
+					RootSessionID:   "source",
+					SpawnDepth:      1,
+				}
 			}
 			return info, nil
 		}
@@ -18092,7 +18148,10 @@ func TestNativeSessionSideTools(t *testing.T) {
 		native := &daemonNativeTools{deps: &daemonNativeToolsDeps{Sessions: manager, Workspaces: ws}}
 		scope := toolspkg.Scope{Operator: true, WorkspaceID: "ws-side", ProfileID: store.DefaultProfileID}
 		request := func(id toolspkg.ToolID, target string) toolspkg.CallRequest {
-			return toolspkg.CallRequest{ToolID: id, Input: json.RawMessage(fmt.Sprintf(`{"workspace":"ws-side","session_id":%q}`, target))}
+			return toolspkg.CallRequest{
+				ToolID: id,
+				Input:  json.RawMessage(fmt.Sprintf(`{"workspace":"ws-side","session_id":%q}`, target)),
+			}
 		}
 		listed, err := native.sessionSideList(t.Context(), scope, request(toolspkg.ToolIDSessionSideList, "source"))
 		if err != nil {
@@ -18119,12 +18178,22 @@ func TestNativeSessionSideTools(t *testing.T) {
 			}
 		}
 		_, err = native.sessionSideMutation(t.Context(), scope, request(toolspkg.ToolIDSessionSidePromote, "foreign"))
-		if denial, ok := errors.AsType[*toolspkg.ToolError](err); !ok || denial.Code != toolspkg.ErrorCodeDenied || !slices.Contains(denial.ReasonCodes, toolspkg.ReasonWorkspaceAccessDenied) {
+		if denial, ok := errors.AsType[*toolspkg.ToolError](
+			err,
+		); !ok || denial.Code != toolspkg.ErrorCodeDenied ||
+			!slices.Contains(denial.ReasonCodes, toolspkg.ReasonWorkspaceAccessDenied) {
 			t.Fatalf("foreign profile = %v", err)
 		}
 		agentScope := toolspkg.Scope{WorkspaceID: "ws-side", ProfileID: store.DefaultProfileID, SessionID: "caller"}
-		_, err = native.sessionSideMutation(t.Context(), agentScope, request(toolspkg.ToolIDSessionSidePromote, "restricted"))
-		if refusal, ok := errors.AsType[*toolspkg.ToolError](err); !ok || refusal.Code != "session_reparent_operator_required" || refusal.HTTPStatus != http.StatusConflict {
+		_, err = native.sessionSideMutation(
+			t.Context(),
+			agentScope,
+			request(toolspkg.ToolIDSessionSidePromote, "restricted"),
+		)
+		if refusal, ok := errors.AsType[*toolspkg.ToolError](
+			err,
+		); !ok || refusal.Code != "session_reparent_operator_required" ||
+			refusal.HTTPStatus != http.StatusConflict {
 			t.Fatalf("agent promotion = %v", err)
 		}
 		const base = "/api/workspaces/ws-side/sessions/"
@@ -18144,7 +18213,11 @@ func TestNativeSessionSideTools(t *testing.T) {
 				return res.Body.Bytes()
 			}
 			var got contract.SessionSidesResponse
-			if err := json.Unmarshal(call(http.MethodGet, "source/sides", 200), &got); err != nil || !reflect.DeepEqual(got, want) {
+			if err := json.Unmarshal(
+				call(http.MethodGet, "source/sides", 200),
+				&got,
+			); err != nil ||
+				!reflect.DeepEqual(got, want) {
 				t.Fatalf("projection = %+v, %v", got, err)
 			}
 			for id, code := range map[string]string{"foreign": "session_not_found", "restricted": "session_reparent_operator_required"} {
@@ -18157,16 +18230,34 @@ func TestNativeSessionSideTools(t *testing.T) {
 				}
 			}
 			path := "source/sides/side?expected_family_revision="
-			if body := call(http.MethodDelete, path+"stale", 409); !bytes.Contains(body, []byte("session_side_family_changed")) {
+			if body := call(
+				http.MethodDelete,
+				path+"stale",
+				409,
+			); !bytes.Contains(
+				body,
+				[]byte("session_side_family_changed"),
+			) {
 				t.Fatalf("stale = %s", body)
 			}
 			for _, phase := range []string{"rolled_back", "post_commit_cleanup"} {
 				var partial contract.DeleteSideFamilyPartialErrorPayload
-				if err := json.Unmarshal(call(http.MethodDelete, path+phase, 500), &partial); err != nil || partial.Phase != phase || partial.Code != "session_delete_partial" || partial.FailedID != "side" || partial.DeletedIDs == nil || (len(partial.DeletedIDs) == 0) != (phase == "rolled_back") {
+				if err := json.Unmarshal(
+					call(http.MethodDelete, path+phase, 500),
+					&partial,
+				); err != nil || partial.Phase != phase || partial.Code != "session_delete_partial" || partial.FailedID != "side" || partial.DeletedIDs == nil ||
+					(len(partial.DeletedIDs) == 0) != (phase == "rolled_back") {
 					t.Fatalf("partial = %+v, %v", partial, err)
 				}
 			}
-			if body := call(http.MethodDelete, "source/sides/side", 200); !bytes.Contains(body, []byte(`"deleted_session_id":"side"`)) {
+			if body := call(
+				http.MethodDelete,
+				"source/sides/side",
+				200,
+			); !bytes.Contains(
+				body,
+				[]byte(`"deleted_session_id":"side"`),
+			) {
 				t.Fatalf("delete = %s", body)
 			}
 		}

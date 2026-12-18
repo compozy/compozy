@@ -87,7 +87,9 @@ func (m *Manager) OpenSide(ctx context.Context, opts OpenSideOpts) (DeriveResult
 	if opts.Runtime != nil {
 		runtime = normalizeDeriveRuntime(new(DeriveRuntime(*opts.Runtime)))
 		if runtime != nil {
-			runtime.Speed, runtime.ACPOptions, err = normalizeCreateRuntimeOptions(&CreateOpts{Speed: runtime.Speed, ACPOptions: runtime.ACPOptions})
+			runtime.Speed, runtime.ACPOptions, err = normalizeCreateRuntimeOptions(
+				&CreateOpts{Speed: runtime.Speed, ACPOptions: runtime.ACPOptions},
+			)
 			if err != nil {
 				return DeriveResult{}, err
 			}

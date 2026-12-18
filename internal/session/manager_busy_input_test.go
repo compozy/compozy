@@ -9208,7 +9208,13 @@ func TestSideHumanPromptIngress(t *testing.T) {
 			h := newDeriveHarness(t, func(*globaldb.GlobalDB) Option { return WithAttachmentOpener(fs) })
 			source := h.newDeriveSource(t)
 			file := h.sideUpload(t, fs, source, "question")
-			opts := SendPromptOpts{Message: command, MessageID: "bare-question", IdempotencyKey: "bare-key", AllowCommands: true, Caller: PromptCaller{Kind: "human", ID: "operator", Source: "test"}}
+			opts := SendPromptOpts{
+				Message:        command,
+				MessageID:      "bare-question",
+				IdempotencyKey: "bare-key",
+				AllowCommands:  true,
+				Caller:         PromptCaller{Kind: "human", ID: "operator", Source: "test"},
+			}
 			if _, err := h.manager.SendPrompt(t.Context(), source.ID, opts); !errors.Is(err, ErrSideMessageRequired) {
 				t.Fatalf("bare command = %v", err)
 			}
@@ -9223,7 +9229,14 @@ func TestSideHumanPromptIngress(t *testing.T) {
 				t.Fatalf("first prompt = %+v", fp)
 			}
 			opts.Message = "/btw nested"
-			if _, err := h.manager.SendPrompt(t.Context(), result.Side.SessionID, opts); !errors.Is(err, ErrSideNested) {
+			if _, err := h.manager.SendPrompt(
+				t.Context(),
+				result.Side.SessionID,
+				opts,
+			); !errors.Is(
+				err,
+				ErrSideNested,
+			) {
 				t.Fatalf("nested question = %v", err)
 			}
 		})

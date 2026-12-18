@@ -44,7 +44,11 @@ func newSessionSideLifecycleCommand(deps commandDeps, verb string) *cobra.Comman
 				return writeCommandOutput(cmd, outputBundle{jsonValue: response,
 					human: func() (string, error) { return "Promoted side chat " + id + ".", nil },
 					toon: func() (string, error) {
-						return renderToonArray("sessions", []string{"id", "former_parent_session_id"}, [][]string{{id, response.FormerParentSessionID}}), nil
+						return renderToonArray(
+							"sessions",
+							[]string{"id", "former_parent_session_id"},
+							[][]string{{id, response.FormerParentSessionID}},
+						), nil
 					}})
 			}
 			result, err := sides.DeleteSessionSide(cmd.Context(), workspace, id)
@@ -61,7 +65,10 @@ func newSessionSideLifecycleCommand(deps commandDeps, verb string) *cobra.Comman
 	return cmd
 }
 
-func (c *daemonClient) PromoteSessionSide(ctx context.Context, workspace, id string) (contract.PromoteSessionSideResponse, error) {
+func (c *daemonClient) PromoteSessionSide(
+	ctx context.Context,
+	workspace, id string,
+) (contract.PromoteSessionSideResponse, error) {
 	var result contract.PromoteSessionSideResponse
 	path, err := c.sessionPathInWorkspace(ctx, workspace, id, "/promote")
 	if err != nil {
@@ -71,13 +78,17 @@ func (c *daemonClient) PromoteSessionSide(ctx context.Context, workspace, id str
 	return result, err
 }
 
-func (c *daemonClient) DeleteSessionSide(ctx context.Context, workspace, id string) (contract.DeleteSideFamilyResponse, error) {
+func (c *daemonClient) DeleteSessionSide(
+	ctx context.Context,
+	workspace, id string,
+) (contract.DeleteSideFamilyResponse, error) {
 	var result contract.DeleteSideFamilyResponse
 	record, err := c.GetSessionForRouting(ctx, id)
 	if err != nil {
 		return result, err
 	}
-	if record.Lineage == nil || record.Lineage.Kind != store.LineageKindSide || strings.TrimSpace(record.Lineage.ParentSessionID) == "" {
+	if record.Lineage == nil || record.Lineage.Kind != store.LineageKindSide ||
+		strings.TrimSpace(record.Lineage.ParentSessionID) == "" {
 		return result, &daemonAPIError{statusCode: http.StatusConflict, payload: contract.ErrorPayload{
 			Code: "session_not_side", Error: "This side chat was already promoted or is not a side chat."}}
 	}

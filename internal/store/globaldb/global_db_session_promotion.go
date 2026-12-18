@@ -13,7 +13,11 @@ import (
 
 var _ store.SessionSidePromotionStore = (*SessionRepo)(nil)
 
-func (g *SessionRepo) PromoteSessionSideTx(ctx context.Context, expected store.OwnedSideChain, generation int64) (store.SidePromotionRecord, error) {
+func (g *SessionRepo) PromoteSessionSideTx(
+	ctx context.Context,
+	expected store.OwnedSideChain,
+	generation int64,
+) (store.SidePromotionRecord, error) {
 	var result store.SidePromotionRecord
 	if err := g.checkReady(ctx, "promote side chat"); err != nil {
 		return result, err
@@ -43,7 +47,11 @@ func (g *SessionRepo) PromoteSessionSideTx(ctx context.Context, expected store.O
 		if !chain.Equal(expected) {
 			return store.ErrSessionSideFamilyChanged
 		}
-		promotion := store.SessionSidePromotion{FormerParentSessionID: chain.ParentID, PromotedAt: g.now().UTC(), GenerationAtPromotion: generation}
+		promotion := store.SessionSidePromotion{
+			FormerParentSessionID: chain.ParentID,
+			PromotedAt:            g.now().UTC(),
+			GenerationAtPromotion: generation,
+		}
 		if err := rewritePromotedFamily(ctx, exec, chain, promotion); err != nil {
 			return err
 		}
@@ -56,7 +64,12 @@ func (g *SessionRepo) PromoteSessionSideTx(ctx context.Context, expected store.O
 	return result, nil
 }
 
-func rewritePromotedFamily(ctx context.Context, exec globalSQLExecutor, chain store.OwnedSideChain, promotion store.SessionSidePromotion) error {
+func rewritePromotedFamily(
+	ctx context.Context,
+	exec globalSQLExecutor,
+	chain store.OwnedSideChain,
+	promotion store.SessionSidePromotion,
+) error {
 	q := sqlcgen.New(exec)
 	at := store.FormatTimestamp(promotion.PromotedAt)
 	// The chain lists each parent before its children. Carry its delta down its own subtree.
@@ -91,9 +104,16 @@ func rewritePromotedFamily(ctx context.Context, exec globalSQLExecutor, chain st
 			return fmt.Errorf("promote member %s: %w", id, err)
 		}
 		params = append(params, sqlcgen.UpdateSessionLineageHierarchyParams{
-			ID: id, WorkspaceID: chain.WorkspaceID, UpdatedAt: at, LineageKind: string(line.Kind),
-			ParentSessionID: nullableSessionString(line.ParentSessionID), RootSessionID: nullableSessionString(line.RootSessionID),
-			AutoStopOnParent: line.AutoStopOnParent, SpawnDepth: int64(line.SpawnDepth),
+			ID:          id,
+			WorkspaceID: chain.WorkspaceID,
+			UpdatedAt:   at,
+			LineageKind: string(line.Kind),
+			ParentSessionID: nullableSessionString(
+				line.ParentSessionID,
+			),
+			RootSessionID:    nullableSessionString(line.RootSessionID),
+			AutoStopOnParent: line.AutoStopOnParent,
+			SpawnDepth:       int64(line.SpawnDepth),
 		})
 	}
 	before, err := labelLineageRoots(ctx, exec, chain.WorkspaceID, params)
@@ -113,8 +133,10 @@ func rewritePromotedFamily(ctx context.Context, exec globalSQLExecutor, chain st
 		return err
 	}
 	n, err := q.RecordSessionSidePromotion(ctx, sqlcgen.RecordSessionSidePromotionParams{
-		ChildSessionID: chain.OwnerID, PromotedAt: nullableSessionString(at), PromotedFromParentID: nullableSessionString(chain.ParentID),
-		PromotedGeneration: sql.NullInt64{Int64: promotion.GenerationAtPromotion, Valid: true},
+		ChildSessionID:       chain.OwnerID,
+		PromotedAt:           nullableSessionString(at),
+		PromotedFromParentID: nullableSessionString(chain.ParentID),
+		PromotedGeneration:   sql.NullInt64{Int64: promotion.GenerationAtPromotion, Valid: true},
 	})
 	if err != nil {
 		return err
@@ -125,7 +147,12 @@ func rewritePromotedFamily(ctx context.Context, exec globalSQLExecutor, chain st
 	return reconcileLabelLineage(ctx, exec, chain.WorkspaceID, params, before)
 }
 
-func readPromotedMembers(ctx context.Context, exec globalSQLExecutor, chain store.OwnedSideChain, promotion store.SessionSidePromotion) (store.SidePromotionRecord, error) {
+func readPromotedMembers(
+	ctx context.Context,
+	exec globalSQLExecutor,
+	chain store.OwnedSideChain,
+	promotion store.SessionSidePromotion,
+) (store.SidePromotionRecord, error) {
 	result := store.SidePromotionRecord{Promotion: promotion}
 	for _, id := range slices.Concat([]string{chain.OwnerID}, chain.Predecessors, chain.Subagents) {
 		row, err := sessionInWorkspace(ctx, exec, chain.WorkspaceID, id)
@@ -159,7 +186,9 @@ func (g *SessionRepo) SessionSidePromotions(ctx context.Context, target string) 
 			return nil, err
 		}
 		record, err := readPromotedMembers(ctx, g.readDB, chain, store.SessionSidePromotion{
-			FormerParentSessionID: row.PromotedFromParentID.String, PromotedAt: at, GenerationAtPromotion: row.PromotedGeneration.Int64,
+			FormerParentSessionID: row.PromotedFromParentID.String,
+			PromotedAt:            at,
+			GenerationAtPromotion: row.PromotedGeneration.Int64,
 		})
 		if err != nil {
 			return nil, err
