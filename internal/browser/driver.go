@@ -1,0 +1,123 @@
+// Package browser owns browser tab state and driver contracts.
+package browser
+
+import (
+	"context"
+	"encoding/json"
+)
+
+type RuntimeKind string
+
+const (
+	RuntimeAuto     RuntimeKind = "auto"
+	RuntimeDesktop  RuntimeKind = "desktop"
+	RuntimeHeadless RuntimeKind = "headless"
+)
+
+type ActorKind string
+
+const (
+	ActorHuman     ActorKind = "human"
+	ActorAgent     ActorKind = "agent"
+	ActorExtension ActorKind = "extension"
+	ActorApp       ActorKind = "app"
+	ActorSystem    ActorKind = "system"
+)
+
+// Actor is derived strictly from authenticated transport credentials (see Actor Derivation Table).
+type Actor struct {
+	Kind          ActorKind
+	ID            string // client_id | "operator" | device_id | session_id | ext_id | app_token_id
+	ProfileID     string
+	WorkspaceID   string
+	RunID         string // active prompt run ID for ActorAgent (verified via Sessions.ActivePromptRun)
+	RunGeneration uint64 // active run generation for ActorAgent
+	LoopRunID     string // optional; set when called inside a Loop execution
+	IsOperator    bool   // true only for local human:operator/verified local client or remote:admin
+	AppAllowed    bool   // true for ActorApp only on explicitly permitted operations
+}
+
+func (a Actor) OwnerKey() string { return string(a.Kind) + ":" + a.ID }
+
+type CDPEvent struct {
+	SessionID string // empty for root page session; non-empty for flattened OOPIF child target
+	Method    string
+	Params    json.RawMessage
+}
+
+// PageDriver abstracts one browser page across headless Chromium (--remote-debugging-pipe)
+// and Electron <webview> (UDS desktop relay).
+type PageDriver interface {
+	Runtime() RuntimeKind
+	DriverGeneration() uint64
+	// Call sends one CDP command addressed to root (cdpSessionID=="") or a flattened child session.
+	// If expectedEpoch > 0, the driver rejects mutating calls (Input.*, Page.navigate,
+	// Runtime.evaluate, DOM.setFileInputFiles) whose epoch lags the driver's fencedEpoch.
+	Call(ctx context.Context, cdpSessionID string, expectedEpoch uint64, method string, params any, result any) error
+	// FenceTakeover immediately bumps the driver's fencedEpoch, cancels/drains submitted work
+	// (up to 250 ms), releases held mouse/key inputs, and invalidates generation on timeout/drop.
+	FenceTakeover(ctx context.Context, newEpoch uint64) error
+	// FillFocusedIfMatched atomically re-verifies active backendNodeId, document_gen, and origin
+	// inside the executing driver right before Input.insertText, aborting with zero input on drift.
+	FillFocusedIfMatched(ctx context.Context, cdpSessionID string, expectedEpoch uint64, binding FocusedReceiverBinding, plaintext string) error
+	SubscribeEvents(ctx context.Context) (<-chan CDPEvent, error)
+	ExportCookies(ctx context.Context) ([]Cookie, error)
+	// ImportCookies clears the target profile cookie store first (full-replace) before importing.
+	ImportCookies(ctx context.Context, cookies []Cookie) (CookieImportReport, error)
+	NotifyPointer(ctx context.Context, event PointerEvent) error
+	SetAgentTurnActive(ctx context.Context, active bool) error
+	Close(ctx context.Context) error
+}
+
+// Consumer-side bridge interfaces implemented in internal/daemon (keeping internal/browser decoupled):
+type CookieCipher interface {
+	Seal(plaintext []byte, aad []byte) ([]byte, error)
+	Open(ciphertext []byte, aad []byte) ([]byte, error)
+}
+
+type SessionAttachmentWriter interface {
+	StorePNG(ctx context.Context, profileID, workspaceID, sessionID, filename string, png []byte) (attachmentID string, err error)
+}
+
+type Service interface {
+	EngineStatus(ctx context.Context) (EngineStatus, error)
+	EnsureEngine(ctx context.Context, actor Actor) (EngineStatus, error)
+	Open(ctx context.Context, actor Actor, req OpenRequest) (TabSnapshot, error)
+	List(ctx context.Context, actor Actor, req ListRequest) (TabPage, error)
+	Get(ctx context.Context, actor Actor, tabID string) (TabSnapshot, error)
+	Close(ctx context.Context, actor Actor, tabID string) error
+	Navigate(ctx context.Context, actor Actor, tabID string, req NavigateRequest) (NavigateResult, error)
+	Snapshot(ctx context.Context, actor Actor, tabID string, req SnapshotRequest) (SnapshotResult, error)
+	SaveScreenshot(ctx context.Context, actor Actor, tabID string) (SaveScreenshotResult, error)
+	Act(ctx context.Context, actor Actor, tabID string, req ActRequest) (ActResult, error)
+	Wait(ctx context.Context, actor Actor, tabID string, req WaitRequest) (WaitResult, error)
+	Logs(ctx context.Context, actor Actor, tabID string, req LogsRequest) (LogsResult, error)
+	Evaluate(ctx context.Context, actor Actor, tabID string, req EvaluateRequest) (EvaluateResult, error)
+	SetControl(ctx context.Context, actor Actor, tabID string, action ControlAction) (ControlState, error)
+	SwitchRuntime(ctx context.Context, actor Actor, tabID string, req SwitchRuntimeRequest) (SwitchRuntimeResult, error)
+	StartAnnotation(ctx context.Context, actor Actor, tabID string) (AnnotationSession, error)
+	Pick(ctx context.Context, actor Actor, tabID string, req PickRequest) (PickedTarget, error)
+	PreviewAnnotationStyle(ctx context.Context, actor Actor, tabID, sessionID string, req StylePreviewRequest) error
+	CommitAnnotation(ctx context.Context, actor Actor, tabID, sessionID string, req CommitAnnotationRequest) (BrowserAnnotationRecord, error)
+	CancelAnnotation(ctx context.Context, actor Actor, tabID, sessionID string) error
+	RequestLogin(ctx context.Context, actor Actor, tabID string, req LoginRequest) (LoginRequestRecord, error)
+	ResolveLogin(ctx context.Context, actor Actor, tabID, reqID string, res LoginResolution) (LoginRequestRecord, error)
+	ListProfiles(ctx context.Context, actor Actor) ([]BrowserProfileSummary, error)
+	CreateProfile(ctx context.Context, actor Actor, req CreateProfileRequest) (BrowserProfileSummary, error)
+	ClearProfile(ctx context.Context, actor Actor, browserProfileID string) error
+	DeleteProfile(ctx context.Context, actor Actor, browserProfileID string) error
+	ListImportSources(ctx context.Context, actor Actor) ([]CookieImportSource, error)
+	ImportProfileCookies(ctx context.Context, actor Actor, browserProfileID string, req ImportCookiesRequest) (CookieImportReport, error)
+	ListVaultPolicies(ctx context.Context, actor Actor) ([]VaultBrowserPolicy, error)
+	SetVaultPolicy(ctx context.Context, actor Actor, req SetVaultPolicyRequest) (VaultBrowserPolicy, error)
+	DeleteVaultPolicy(ctx context.Context, actor Actor, ref string) error
+	ListJournal(ctx context.Context, actor Actor, req JournalListRequest) (JournalPage, error)
+	ExportJournal(ctx context.Context, actor Actor, req JournalExportRequest) (JournalExport, error)
+	GetArtifact(ctx context.Context, actor Actor, artifactID string) (ArtifactHandle, error)
+	ListDevServers(ctx context.Context, actor Actor) ([]DevServerInfo, error)
+	MintAttachTicket(ctx context.Context, actor Actor, binding AttachBinding) (AttachTicket, error)
+	PrepareWorkspaceRemoval(ctx context.Context, workspaceID string) (RemovalHandle, error)
+	CommitWorkspaceRemoval(ctx context.Context, handle RemovalHandle) error
+	RollbackWorkspaceRemoval(ctx context.Context, handle RemovalHandle) error
+	CloseLoopRunTabs(ctx context.Context, loopRunID string) error
+}
