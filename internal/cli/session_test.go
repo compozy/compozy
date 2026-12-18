@@ -6758,13 +6758,8 @@ func TestSessionSideCommands(t *testing.T) {
 		t.Parallel()
 		ctx, cancel := context.WithCancel(t.Context())
 		cancel()
-		if _, err := sideReplayAttachmentID(
-			ctx,
-			filepath.Join(t.TempDir(), "missing"),
-		); !errors.Is(
-			err,
-			context.Canceled,
-		) {
+		_, err := sideReplayAttachmentID(ctx, filepath.Join(t.TempDir(), "missing"))
+		if !errors.Is(err, context.Canceled) || !strings.HasPrefix(err.Error(), "cli: replay side attachment: ") {
 			t.Fatalf("canceled open = %v", err)
 		}
 		reader := sideReplayReader{ctx: ctx, file: strings.NewReader("body")}

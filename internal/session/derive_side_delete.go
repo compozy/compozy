@@ -82,29 +82,31 @@ func (m *Manager) deleteOwnedSideChain(ctx context.Context, owner *Info, opts se
 	if !chain.Equal(current) {
 		return true, ErrDeriveSourceBusy
 	}
-	members, err := m.prepareSideDeleteMembers(ctx, owner, ids)
-	if err != nil {
-		return true, err
+	members, accepted, err := m.prepareSideDeleteMembers(ctx, owner, ids)
+	if err == nil {
+		err = m.commitOwnedSideDelete(ctx, repo, chain, members, opts)
 	}
-	return true, m.commitOwnedSideDelete(ctx, repo, chain, members, opts)
+	return true, deleteStopError(accepted, err)
 }
 
-func (m *Manager) prepareSideDeleteMembers(ctx context.Context, owner *Info, ids []string) ([]*Info, error) {
+func (m *Manager) prepareSideDeleteMembers(ctx context.Context, owner *Info, ids []string) ([]*Info, bool, error) {
 	members := []*Info{owner}
+	var accepted bool
 	for _, id := range ids {
 		if err := m.refuseOpenProfileMove(ctx, id); err != nil {
-			return nil, err
+			return nil, accepted, err
 		}
-		info, accepted, err := m.prepareSessionDelete(ctx, id)
+		info, memberAccepted, err := m.prepareSessionDelete(ctx, id)
+		accepted = accepted || memberAccepted
 		if err != nil {
-			return nil, deleteStopError(accepted, err)
+			return nil, accepted, err
 		}
 		if err := m.reconcileBudgetSessionBeforeDeletion(ctx, id); err != nil {
-			return nil, err
+			return nil, accepted, err
 		}
 		members = append(members, info)
 	}
-	return members, nil
+	return members, accepted, nil
 }
 
 func (m *Manager) commitOwnedSideDelete(

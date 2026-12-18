@@ -306,6 +306,29 @@ func TestDeleteSideFamily(t *testing.T) {
 			t.Fatalf("retained side = %+v, %v", info, err)
 		}
 	})
+	t.Run("Should retain a delegate stop receipt when the stopped owner's deletion is canceled", func(t *testing.T) {
+		t.Parallel()
+		h := newDeriveHarness(t)
+		main := h.newDeriveSource(t)
+		side := h.openSide(t, main, "delegate-cancel")
+		child := h.sideDelegate(t, side)
+		if err := h.manager.Stop(t.Context(), side.ID); err != nil {
+			t.Fatal(err)
+		}
+		if child.Info().State != StateActive {
+			t.Fatal("expected an active delegate before deletion")
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		h.manager.sessionCatalog = &cancelSideCommitCatalog{GlobalDB: h.db, cancel: cancel}
+		deleted, err := h.manager.DeleteWithChildren(ctx, h.workspaceID, side.ID)
+		if len(deleted) != 0 || !errors.Is(err, context.Canceled) || !errors.Is(err, ErrDeleteStopAccepted) {
+			t.Fatalf("canceled family commit = %v, %v", deleted, err)
+		}
+		if child.Info().State != StateStopped {
+			t.Fatalf("delegate state = %s, want stopped", child.Info().State)
+		}
+	})
 	t.Run("Should reject a delegate turn that starts between review and stop admission", func(t *testing.T) {
 		t.Parallel()
 		h := newDeriveHarness(t)

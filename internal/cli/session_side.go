@@ -161,14 +161,14 @@ func sideSourceReplaced(err error) bool {
 // Reconstruct the same request without mutating the replaced source.
 func sideReplayAttachmentID(ctx context.Context, path string) (string, error) {
 	if err := ctx.Err(); err != nil {
-		return "", err
+		return "", fmt.Errorf("cli: replay side attachment: %w", err)
 	}
 	resolved, err := filepath.EvalSymlinks(path)
 	if err != nil {
 		return "", fmt.Errorf("cli: resolve side attachment: %w", err)
 	}
 	if err := ctx.Err(); err != nil {
-		return "", err
+		return "", fmt.Errorf("cli: replay side attachment: %w", err)
 	}
 	file, err := fileutil.OpenRegularFile(resolved)
 	if err != nil {
