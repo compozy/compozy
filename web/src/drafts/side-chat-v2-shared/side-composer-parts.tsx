@@ -125,7 +125,7 @@ export function SideComposerAttachmentsRail({
 
 export type SideShortcutPanel = "tools" | "commands" | "mentions" | null;
 
-function CommandList({ onPick }: { onPick: (command: string) => void }) {
+function SideComposerCommandList({ onPick }: { onPick: (command: string) => void }) {
   return (
     <>
       <p className="px-2 py-1.5 text-small-body font-medium text-fg">Side chat commands</p>
@@ -235,7 +235,7 @@ export function SideComposerShortcuts({
       >
         {showTools ? shortcutButtons : null}
         {panel === "commands" ? (
-          <CommandList
+          <SideComposerCommandList
             onPick={cmd => {
               onCommand(cmd);
               onChange(null);
