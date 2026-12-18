@@ -32,6 +32,7 @@ import {
 } from "../session-list-needs-you";
 import { normalizeSessionListFilters } from "../session-list-query";
 import { sessionListShelfFilters } from "../session-list-shelf";
+import type { SessionThreadModel } from "../session-list-threads";
 import { buildTogetherProjectGroups } from "../session-list-together";
 import { projectGroupsForView } from "../workspace-folders";
 
@@ -146,7 +147,7 @@ describe("Needs you | Pinned top tab policy (UT-010)", () => {
     const urgentChild = makeAlwaysOnSession({ id: "sess-urgent", board_column: "needs_you" });
     const lone = makeAlwaysOnSession({ id: "sess-lone", board_column: "needs_you" });
     const other = makeAlwaysOnSession({ id: "sess-other" });
-    const threads = [
+    const threads: SessionThreadModel[] = [
       { session: parent, childSessions: [quietChild, urgentChild, quietGrandchild] },
       { session: lone, childSessions: [] },
       { session: other, childSessions: [urgentChild] },
