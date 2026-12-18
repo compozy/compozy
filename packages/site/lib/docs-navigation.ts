@@ -7,7 +7,23 @@ type ApiSection = { label: string; ids: string[] };
 export const API_SECTIONS: ApiSection[] = [
   {
     label: "Workspace",
-    ids: ["sessions", "workspaces", "worktrees", "agents", "profiles", "skills"],
+    ids: [
+      "sessions",
+      "session-prompts",
+      "session-history",
+      "session-organization",
+      "session-lineage",
+      "session-processes",
+      "session-moves",
+      "session-components",
+      "session-tools",
+      "voice",
+      "workspaces",
+      "worktrees",
+      "agents",
+      "profiles",
+      "skills",
+    ],
   },
   {
     label: "Tools & automation",

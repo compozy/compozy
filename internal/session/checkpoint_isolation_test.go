@@ -309,7 +309,7 @@ func TestCheckpointChildEvidence(t *testing.T) {
 			assertConflict(true, history, nil)
 		})
 	}
-	t.Run("Should ignore a verdict-only title child without a live process", func(t *testing.T) {
+	t.Run("Should ignore a verdict-only title child without an open writer", func(t *testing.T) {
 		t.Parallel()
 		root := t.TempDir()
 		since := time.Date(2026, 12, 17, 12, 0, 0, 0, time.UTC)
@@ -326,8 +326,9 @@ func TestCheckpointChildEvidence(t *testing.T) {
 		if title.conflictsWith(target, root, since, history, nil) {
 			t.Fatal("a stopped verdict-only child blocked the file restore")
 		}
-		if !title.conflictsWith(target, root, since, history, map[string]bool{"title": true}) {
-			t.Fatal("a live process in the checkout did not block the file restore")
+		title.info.State = StateActive
+		if title.conflictsWith(target, root, since, history, map[string]bool{"title": true}) {
+			t.Fatal("a live verdict-only process blocked the file restore")
 		}
 		history[0].WriterOpen = true
 		if !title.conflictsWith(target, root, since, history, nil) {

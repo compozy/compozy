@@ -146,13 +146,16 @@ func (o checkoutOwner) conflictsWith(
 			overlap = true
 		}
 	}
+	// A verdict-only session, such as an automatic title child, has no provider tools
+	// or hosted MCP. Its process cannot change the checkout, even while it runs.
+	if o.info.VerdictOnly {
+		return false
+	}
 	processOverlaps, live := processes[o.info.ID]
 	if processOverlaps {
 		return true
 	}
-	// A verdict-only session, such as an automatic title child, has no tools.
-	// Without a live process it cannot read or change the checkout.
-	if !overlap || o.info.VerdictOnly {
+	if !overlap {
 		return false
 	}
 	return !o.childOf(target) || live || !o.tracked(history) || !o.idle()
