@@ -201,15 +201,19 @@ function SideDrawerBody({ viewer, workspace }: { viewer: boolean; workspace: Sid
     );
   }
 
-  if (workspace.selection?.kind === "draft") {
-    const activeDraft = workspace.draftTabs.find(item => item.id === workspace.selection?.draftId);
+  const { selection } = workspace;
+
+  if (selection?.kind === "draft") {
+    const { draftId } = selection;
+    const activeDraft = workspace.draftTabs.find(item => item.id === draftId);
     if (activeDraft) {
       return <SideDrawerDraftPane draft={activeDraft} viewer={viewer} workspace={workspace} />;
     }
   }
 
-  if (workspace.selection?.kind === "side") {
-    const activeSide = workspace.openSides.find(item => item.id === workspace.selection?.id);
+  if (selection?.kind === "side") {
+    const { id: sideId } = selection;
+    const activeSide = workspace.openSides.find(item => item.id === sideId);
     if (activeSide) {
       return <SideDrawerActivePane side={activeSide} viewer={viewer} workspace={workspace} />;
     }
