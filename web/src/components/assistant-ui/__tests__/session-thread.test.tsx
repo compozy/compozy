@@ -2959,10 +2959,13 @@ describe("SessionThread transcript states", () => {
           type: "data-compozy-attachment",
           data: {
             bytes: 1024,
+            height: 0,
             id: "att-rewind-only",
             kind: "file",
             mime_type: "text/plain",
             name: "explain-plan.sql",
+            sha256: "a".repeat(64),
+            width: 0,
           },
         },
       ],

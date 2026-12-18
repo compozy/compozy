@@ -1280,7 +1280,10 @@ describe("SessionRewindDialog [UT-026]", () => {
       "Rewind outcome unconfirmed"
     );
     // Recovery controls must be disabled while the rewind attempt is unresolved.
-    expect(screen.getByTestId("rewind-recovery-acknowledge-checkbox")).toBeDisabled();
+    const acknowledgeCheckbox = screen.getByTestId("rewind-recovery-acknowledge-checkbox");
+    expect(acknowledgeCheckbox).toHaveAttribute("aria-disabled", "true");
+    expect(screen.getByTestId("rewind-recover-checkout")).toBeDisabled();
+    fireEvent.click(acknowledgeCheckbox);
     expect(screen.getByTestId("rewind-recover-checkout")).toBeDisabled();
     fireEvent.click(screen.getByTestId("rewind-recover-checkout"));
     expect(recoverCalls).not.toHaveBeenCalled();
