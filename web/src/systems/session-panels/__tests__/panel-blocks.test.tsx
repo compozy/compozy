@@ -23,6 +23,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -49,7 +50,7 @@ import { SessionPanelLinksContext } from "../components/session-panel-links";
 import { SessionPanelHost } from "../components/session-panel-host";
 import type { PanelAttachmentSource } from "../hooks/use-panel-connection";
 import { usePanelHostView } from "../hooks/use-panel-host-view";
-import { useSessionPanelsHost } from "../hooks/use-session-panels-host";
+import { UNHEALTHY_PANEL_REASON, useSessionPanelsHost } from "../hooks/use-session-panels-host";
 import {
   feedItems,
   FIXTURE_PANEL,
@@ -588,10 +589,10 @@ describe("media blocks (US-034)", () => {
   });
 });
 
-function HostProbe() {
+function HostProbe({ sessionId = "sess-disable" }: { sessionId?: string }) {
   const host = useSessionPanelsHost({
     workspaceId: "ws-alpha",
-    sessionId: "sess-disable",
+    sessionId,
     enabled: true,
     attachment: { current: { token: "token", workspace: "ws-alpha" } },
   });
@@ -787,7 +788,60 @@ describe("panel list [UT-044]", () => {
     );
   });
 
-  it("Should remove the toggle and close the panel when its extension is disabled", async () => {
+  it("Should open, switch and close panels from one Extension panels menu", async () => {
+    const user = userEvent.setup();
+    const swarm = {
+      ...FIXTURE_PANEL,
+      id: "ext.swarm.board",
+      title: "Swarm",
+      extension: "swarm",
+      icon: "users",
+      badge: { count: 2, tone: "attention" },
+    };
+    const offline = { ...FIXTURE_PANEL, id: "ext.spec.board", title: "Spec", healthy: false };
+    vi.mocked(listSessionPanels).mockResolvedValueOnce({ panels: [FIXTURE_PANEL, swarm, offline] });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <UIProvider>
+        <QueryClientProvider client={client}>
+          <HostProbe sessionId="sess-menu" />
+        </QueryClientProvider>
+      </UIProvider>
+    );
+
+    const trigger = await screen.findByRole("button", { name: "Extension panels" });
+    expect(screen.queryByTestId(`session-panel-toggle-${FIXTURE_PANEL.id}`)).toBeNull();
+    expect(trigger).toHaveAttribute("data-attention", "true");
+    expect(trigger).toHaveAttribute("aria-pressed", "false");
+
+    await user.click(trigger);
+    const unavailable = await screen.findByRole("menuitemcheckbox", {
+      name: `Spec, unavailable: ${UNHEALTHY_PANEL_REASON}`,
+    });
+    expect(unavailable).toHaveAttribute("aria-disabled", "true");
+    expect(screen.getByRole("menuitemcheckbox", { name: "Swarm, 2, needs you" })).toHaveAttribute(
+      "aria-checked",
+      "false"
+    );
+    await user.click(screen.getByRole("menuitemcheckbox", { name: "Release checks" }));
+    expect(screen.getByTestId("open-panel")).toHaveTextContent("Release checks");
+    expect(trigger).toHaveAttribute("aria-pressed", "true");
+
+    await user.click(trigger);
+    expect(await screen.findByRole("menuitemcheckbox", { name: "Release checks" })).toHaveAttribute(
+      "aria-checked",
+      "true"
+    );
+    await user.click(screen.getByRole("menuitemcheckbox", { name: "Swarm, 2, needs you" }));
+    expect(screen.getByTestId("open-panel")).toHaveTextContent("Swarm");
+
+    await user.click(trigger);
+    await user.click(await screen.findByRole("menuitemcheckbox", { name: "Swarm, 2, needs you" }));
+    expect(screen.getByTestId("open-panel")).toHaveTextContent("none");
+    expect(trigger).toHaveAttribute("aria-pressed", "false");
+  });
+
+  it("Should remove the menu and close the panel when its extension is disabled", async () => {
     const list = vi.mocked(listSessionPanels);
     list.mockResolvedValueOnce({ panels: [FIXTURE_PANEL] });
     sessionRightRegionStore.trigger.opened({
@@ -804,17 +858,13 @@ describe("panel list [UT-044]", () => {
       </UIProvider>
     );
 
-    expect(
-      await screen.findByTestId(`session-panel-toggle-${FIXTURE_PANEL.id}`)
-    ).toBeInTheDocument();
+    expect(await screen.findByTestId("session-panels-menu")).toBeInTheDocument();
     expect(screen.getByTestId("open-panel")).toHaveTextContent("Release checks");
 
     list.mockResolvedValueOnce({ panels: [] });
     await act(() => client.refetchQueries());
 
-    await waitFor(() =>
-      expect(screen.queryByTestId(`session-panel-toggle-${FIXTURE_PANEL.id}`)).toBeNull()
-    );
+    await waitFor(() => expect(screen.queryByTestId("session-panels-menu")).toBeNull());
     expect(screen.getByTestId("open-panel")).toHaveTextContent("none");
     expect(sessionRightRegion("sess-disable")).toMatchObject({ kind: "none" });
   });
