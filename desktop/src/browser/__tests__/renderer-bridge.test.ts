@@ -15,6 +15,22 @@ describe("product browser IPC", () => {
     expect(invoke).toHaveBeenCalledTimes(2);
   });
 
+  it("exposes a tab-scoped DevTools toggle and allows only typed state events", async () => {
+    const invoke = vi.fn();
+    const on = vi.fn();
+    const bridge = createBrowserBridge({ invoke, on, removeListener: vi.fn() });
+    await bridge.toggleDevTools("tab_1");
+    expect(invoke).toHaveBeenCalledWith("browser:toggle-devtools", "tab_1");
+    await expect(bridge.toggleDevTools("../tab")).rejects.toThrow();
+    expect(invoke).toHaveBeenCalledOnce();
+    const listener = vi.fn();
+    bridge.on("devtools", listener);
+    const receive = on.mock.calls[0]?.[1] as (event: unknown, data: unknown) => void;
+    receive({}, { tab_id: "tab_1", open: 1 });
+    receive({}, { tab_id: "tab_1", open: true });
+    expect(listener).toHaveBeenCalledExactlyOnceWith({ tab_id: "tab_1", open: true });
+  });
+
   it("filters invalid picks and removes the listener", () => {
     const on = vi.fn();
     const removeListener = vi.fn();

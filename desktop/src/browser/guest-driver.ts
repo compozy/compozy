@@ -45,6 +45,7 @@ export class GuestDriver {
   #epoch = 1;
   #inputSeq = 0;
   #agentActive = false;
+  #devTools = false;
   #draining = false;
   #closed = false;
   #deadline: ReturnType<typeof setTimeout> | undefined;
@@ -58,11 +59,17 @@ export class GuestDriver {
       if (method === "Page.frameNavigated") this.#record(params.frame);
       this.#emit("cdp_event", { method, params, cdp_session_id: session });
     });
-    guest.on("devtools-opened", () => emit("devtools", { open: true }));
+    guest.on("devtools-opened", () => {
+      if (this.#closed || this.#devTools) return;
+      this.#devTools = true;
+      emit("devtools", { open: true });
+      if (guest.debugger.isAttached()) guest.debugger.detach();
+    });
     guest.on("devtools-closed", () => {
       if (this.#closed) return;
       try {
         if (!guest.debugger.isAttached()) guest.debugger.attach("1.3");
+        this.#devTools = false;
         emit("devtools", { open: false });
       } catch {
         this.close();
@@ -148,6 +155,7 @@ export class GuestDriver {
       /^(Input\.|Page\.navigate|DOM\.(focus|setFileInputFiles)|Runtime\.evaluate)/u.test(method);
     if (
       this.#closed ||
+      this.#devTools ||
       this.#guest.isDevToolsOpened() ||
       !method ||
       method.startsWith("Fetch.") ||
@@ -180,7 +188,10 @@ export class GuestDriver {
       }
     } catch {
       if (!this.#closed && (!this.#draining || !command.expected_epoch))
-        this.#emit("cdp_reply", { request_id, error: "Browser command failed." });
+        this.#emit("cdp_reply", {
+          request_id,
+          error: this.#devTools ? "browser_devtools_open" : "Browser command failed.",
+        });
     }
   }
 

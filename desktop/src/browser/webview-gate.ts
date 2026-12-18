@@ -169,6 +169,18 @@ export function installWebviewGate(
     pending.set(grant.attach_nonce, { grant, expires });
     return { src: attachURL(grant), partition: grant.partition };
   });
+  product.ipc.handle("browser:toggle-devtools", (event, tab: unknown) => {
+    if (!isProductMainFrame(event, { window, origin }) || !validBrowserID(tab)) {
+      throw new Error("Browser DevTools access denied.");
+    }
+    const guest = relays.get(product)?.guestForWindow(window, tab);
+    if (!guest) throw new Error("Browser guest unavailable.");
+    if (guest.isDevToolsOpened()) {
+      guest.closeDevTools();
+    } else {
+      guest.openDevTools({ mode: "detach" });
+    }
+  });
   const picks = new Map<string, () => void>();
   product.ipc.handle("browser:pick-mode", (event, tab: unknown, annotation: unknown) => {
     if (
@@ -177,12 +189,12 @@ export function installWebviewGate(
       (annotation !== null && !validBrowserID(annotation))
     )
       throw new Error("Browser pick denied.");
-    const guest = relays.get(product)?.guestForPick(window, tab);
+    const guest = relays.get(product)?.guestForWindow(window, tab);
     if (!guest) throw new Error("Browser guest unavailable.");
     picks.get(tab)?.();
     if (annotation === null) return;
     const stop = startGuestPick(guest, tab, annotation, (x, y) => {
-      if (picks.get(tab) !== cancel || relays.get(product)?.guestForPick(window, tab) !== guest)
+      if (picks.get(tab) !== cancel || relays.get(product)?.guestForWindow(window, tab) !== guest)
         return;
       cancel();
       if (!product.isDestroyed() && product.mainFrame.origin === new URL(origin).origin) {
