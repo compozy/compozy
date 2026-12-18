@@ -128,7 +128,7 @@ func TestCheckpointWriterSettlement(t *testing.T) {
 			}
 		}
 		repo := h.manager.checkpoints.recovery
-		row, found, err := repo.CheckoutRecovery(t.Context(), req.IdempotencyKey)
+		row, found, err := repo.CheckoutRecovery(t.Context(), s.ID, req.IdempotencyKey)
 		if err != nil || !found || row.Phase != checkoutRecoveryRestored {
 			t.Fatalf("pending journal = %+v, %v", row, err)
 		}
@@ -153,7 +153,7 @@ func verifySettledCheckpoint(t *testing.T, h *harness, s *Session, req Conversat
 	if _, err := h.manager.RecoverCheckpointRewinds(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	row, found, err := h.manager.checkpoints.recovery.CheckoutRecovery(t.Context(), req.IdempotencyKey)
+	row, found, err := h.manager.checkpoints.recovery.CheckoutRecovery(t.Context(), s.ID, req.IdempotencyKey)
 	if err != nil || !found || row.Phase != checkoutRecoveryCommitted || row.ReleasePending {
 		t.Fatalf("settled journal = %+v, %v", row, err)
 	}
@@ -203,7 +203,7 @@ func TestCheckpointCommittedRelease(t *testing.T) {
 		if err != nil || !replay.Replayed {
 			t.Fatalf("retry = %+v, %v", replay, err)
 		}
-		row, found, err := repo.CheckoutRecovery(t.Context(), req.IdempotencyKey)
+		row, found, err := repo.CheckoutRecovery(t.Context(), s.ID, req.IdempotencyKey)
 		if err != nil || !found || row.Phase != checkoutRecoveryCommitted || !row.ReleasePending ||
 			!strings.Contains(checkpointShadowRefs(t, h), row.SafetyRef) {
 			t.Fatalf("pending unpin = %+v, %v", row, err)
@@ -269,7 +269,7 @@ func TestCheckpointAcknowledgment(t *testing.T) {
 		}
 		checkPin := func(want bool) {
 			t.Helper()
-			got, found, err := h.manager.checkpoints.recovery.CheckoutRecovery(ctx, row.IdempotencyKey)
+			got, found, err := h.manager.checkpoints.recovery.CheckoutRecovery(ctx, row.SessionID, row.IdempotencyKey)
 			if err != nil || !found || got.Phase != checkoutRecoveryRolledBack || got.ReleasePending != want ||
 				strings.Contains(checkpointShadowRefs(t, h), row.SafetyRef) != want {
 				t.Fatalf("safety ref pending = %t, journal = %+v, %v", want, got, err)

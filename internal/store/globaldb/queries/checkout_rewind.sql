@@ -12,7 +12,7 @@ INSERT INTO checkout_rewind_recovery (
     sqlc.arg(safety_ref), sqlc.arg(planned_paths_json), sqlc.arg(applied_paths_json), sqlc.arg(pending_path),
     sqlc.arg(phase), sqlc.arg(last_error), sqlc.arg(release_pending), sqlc.arg(created_at), sqlc.arg(updated_at)
 )
-ON CONFLICT(idempotency_key) DO UPDATE SET
+ON CONFLICT(session_id, idempotency_key) DO UPDATE SET
     checkout_identity = excluded.checkout_identity,
     source_message_id = excluded.source_message_id,
     created_directories_json = excluded.created_directories_json,
@@ -42,15 +42,16 @@ WHERE checkout_rewind_recovery.session_id = excluded.session_id
                 OR checkout_rewind_recovery.phase = excluded.phase)));
 
 -- name: GetCheckoutRecovery :one
-SELECT * FROM checkout_rewind_recovery WHERE idempotency_key = sqlc.arg(idempotency_key);
+SELECT * FROM checkout_rewind_recovery
+WHERE session_id = sqlc.arg(session_id) AND idempotency_key = sqlc.arg(idempotency_key);
 
 -- name: ListPendingCheckoutRecoveries :many
 SELECT * FROM checkout_rewind_recovery WHERE phase NOT IN ('committed', 'rolled_back')
-ORDER BY checkout_root, idempotency_key;
+ORDER BY checkout_root, session_id, idempotency_key;
 
 -- name: ListPendingCheckoutRefReleases :many
 SELECT * FROM checkout_rewind_recovery WHERE phase IN ('committed', 'rolled_back') AND release_pending = 1
-ORDER BY checkout_root, idempotency_key;
+ORDER BY checkout_root, session_id, idempotency_key;
 
 -- name: RecordCheckoutActivity :exec
 INSERT INTO session_checkout_activity (session_id, checkout_root, last_turn_at, last_write_at, read_only_proven)

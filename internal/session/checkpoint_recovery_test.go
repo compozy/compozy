@@ -267,7 +267,7 @@ func TestDelayedCheckpointCompensation(t *testing.T) {
 			if !errors.Is(err, ErrRewindPlanChanged) {
 				t.Fatalf("changed plan = %v", err)
 			}
-			stored, found, err := m.checkpoints.recovery.CheckoutRecovery(ctx, row.IdempotencyKey)
+			stored, found, err := m.checkpoints.recovery.CheckoutRecovery(ctx, row.SessionID, row.IdempotencyKey)
 			if err != nil || !found || stored.PendingPath != "" || stored.Phase != checkoutRecoveryRolledBack {
 				t.Fatalf("pending recovery = %+v, %v", stored, err)
 			}
@@ -352,7 +352,7 @@ func TestDelayedCheckpointCompensation(t *testing.T) {
 
 func assertRecoveryPhase(t *testing.T, m *Manager, row store.CheckoutRecovery, phase string) {
 	t.Helper()
-	current, found, err := m.checkpoints.recovery.CheckoutRecovery(t.Context(), row.IdempotencyKey)
+	current, found, err := m.checkpoints.recovery.CheckoutRecovery(t.Context(), row.SessionID, row.IdempotencyKey)
 	if err != nil || !found || current.Phase != phase {
 		t.Fatalf("recovery = %+v, %v", current, err)
 	}

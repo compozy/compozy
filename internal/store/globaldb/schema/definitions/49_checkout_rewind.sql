@@ -1,6 +1,7 @@
 -- Recovery must survive removal of the session and its database.
+-- Idempotency keys are session-scoped, as in the per-session rewind receipts.
 CREATE TABLE checkout_rewind_recovery (
-    idempotency_key      TEXT PRIMARY KEY,
+    idempotency_key      TEXT NOT NULL,
     session_id           TEXT NOT NULL,
     workspace_id         TEXT NOT NULL,
     profile              TEXT NOT NULL,
@@ -20,7 +21,8 @@ CREATE TABLE checkout_rewind_recovery (
     last_error           TEXT NOT NULL DEFAULT '',
     release_pending      INTEGER NOT NULL DEFAULT 0 CHECK(release_pending IN (0, 1)),
     created_at           TEXT NOT NULL,
-    updated_at           TEXT NOT NULL
+    updated_at           TEXT NOT NULL,
+    PRIMARY KEY (session_id, idempotency_key)
 );
 
 CREATE INDEX idx_checkout_rewind_recovery_unresolved

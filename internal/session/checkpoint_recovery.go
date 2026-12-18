@@ -157,7 +157,7 @@ func (m *Manager) reconcileCheckoutLocked(ctx context.Context, row store.Checkou
 		return err
 	}
 	defer leave()
-	current, found, err := m.checkpoints.recovery.CheckoutRecovery(ctx, row.IdempotencyKey)
+	current, found, err := m.checkpoints.recovery.CheckoutRecovery(ctx, row.SessionID, row.IdempotencyKey)
 	if err != nil {
 		return err
 	}
@@ -324,7 +324,7 @@ func (m *Manager) rewindRequestReceipt(
 	if err != nil || !request.options.RestoreFiles || m.checkpoints == nil || m.checkpoints.recovery == nil {
 		return receipt, found, err
 	}
-	row, exists, err := m.checkpoints.recovery.CheckoutRecovery(ctx, key)
+	row, exists, err := m.checkpoints.recovery.CheckoutRecovery(ctx, id, key)
 	if err != nil && !found {
 		return receipt, false, ErrRewindOutcomeUnknown
 	}

@@ -130,16 +130,20 @@ func testCheckoutRecoveryAfterDelete(t *testing.T) {
 	) {
 		t.Fatalf("replacement checkout overwrote the journal: %v", err)
 	}
+	// Idempotency keys are session-scoped: another session keeps its own record under the same key.
 	other = r
 	other.SessionID = "different"
-	if err := journal.SaveCheckoutRecovery(
-		ctx,
-		other,
-	); !errors.Is(
-		err,
-		store.ErrConversationRewindIdempotencyConflict,
-	) {
-		t.Fatalf("different session overwrote journal: %v", err)
+	other.Phase = "committed"
+	if err := journal.SaveCheckoutRecovery(ctx, other); err != nil {
+		t.Fatalf("same key in another session = %v", err)
+	}
+	if got, found, err := journal.CheckoutRecovery(ctx, other.SessionID, other.IdempotencyKey); err != nil ||
+		!found || got != other {
+		t.Fatalf("other session recovery = %+v, %v, %v", got, found, err)
+	}
+	if got, found, err := journal.CheckoutRecovery(ctx, r.SessionID, r.IdempotencyKey); err != nil ||
+		!found || got != r {
+		t.Fatalf("original recovery after other session = %+v, %v, %v", got, found, err)
 	}
 	other = r
 	other.RequestHash = "different"
@@ -168,7 +172,7 @@ func testCheckoutRecoveryAfterDelete(t *testing.T) {
 	if err := journal.SaveCheckoutRecovery(ctx, r); err != nil {
 		t.Fatal(err)
 	}
-	got, found, err := journal.CheckoutRecovery(ctx, r.IdempotencyKey)
+	got, found, err := journal.CheckoutRecovery(ctx, r.SessionID, r.IdempotencyKey)
 	if err != nil || !found || got != r {
 		t.Fatalf("recovery = %+v, %v, %v", got, found, err)
 	}

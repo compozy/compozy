@@ -93,7 +93,7 @@ func TestCheckpointGC(t *testing.T) {
 			t.Fatal(err)
 		}
 		requireCheckpointFile(t, root, "tracked.txt", "after clear")
-		current, found, err := m.checkpoints.recovery.CheckoutRecovery(t.Context(), row.IdempotencyKey)
+		current, found, err := m.checkpoints.recovery.CheckoutRecovery(t.Context(), row.SessionID, row.IdempotencyKey)
 		requireRecoveryTrees(t, h, row, baseline)
 		if err != nil || !found || current.Phase != "recovery_incomplete" {
 			t.Fatalf("recovery after clear = %+v, %v", current, err)

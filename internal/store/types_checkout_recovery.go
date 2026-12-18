@@ -43,7 +43,7 @@ func (e *CheckoutRecoveryDecodeError) Unwrap() error { return e.Err }
 
 type CheckoutRecoveryRepository interface {
 	SaveCheckoutRecovery(context.Context, CheckoutRecovery) error
-	CheckoutRecovery(ctx context.Context, key string) (CheckoutRecovery, bool, error)
+	CheckoutRecovery(ctx context.Context, sessionID, key string) (CheckoutRecovery, bool, error)
 	PendingCheckoutRecoveries(context.Context) ([]CheckoutRecovery, error)
 	PendingCheckoutRefReleases(context.Context) ([]CheckoutRecovery, error)
 }

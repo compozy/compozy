@@ -358,7 +358,7 @@ func TestManagerCheckpointCommitRecovery(t *testing.T) {
 				t.Fatalf("restore failure = %v", err)
 			}
 			requireCheckpointFile(t, root, "tracked.txt", tc.content)
-			row, found, err := h.manager.checkpoints.recovery.CheckoutRecovery(t.Context(), req.IdempotencyKey)
+			row, found, err := h.manager.checkpoints.recovery.CheckoutRecovery(t.Context(), s.ID, req.IdempotencyKey)
 			if err != nil || !found || row.Phase != tc.phase {
 				t.Fatalf("journal = %+v, %v", row, err)
 			}
@@ -404,7 +404,7 @@ func TestRewindPreparedJournalRecovery(t *testing.T) {
 				tc.phase == "recovery_incomplete" && !errors.Is(err, ErrRewindRecoveryIncomplete) {
 				t.Fatalf("reconciliation = %v", err)
 			}
-			got, found, err := repo.CheckoutRecovery(t.Context(), row.IdempotencyKey)
+			got, found, err := repo.CheckoutRecovery(t.Context(), row.SessionID, row.IdempotencyKey)
 			if err != nil || !found || got.Phase != tc.phase {
 				t.Fatalf("recovery = %+v, %v", got, err)
 			}

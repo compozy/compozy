@@ -161,11 +161,16 @@ func (g *SessionRepo) SaveCheckoutRecovery(ctx context.Context, r store.Checkout
 	})
 }
 
-func (g *SessionRepo) CheckoutRecovery(ctx context.Context, key string) (store.CheckoutRecovery, bool, error) {
+func (g *SessionRepo) CheckoutRecovery(
+	ctx context.Context,
+	sessionID, key string,
+) (store.CheckoutRecovery, bool, error) {
 	if err := g.checkReady(ctx, "get checkout recovery"); err != nil {
 		return store.CheckoutRecovery{}, false, err
 	}
-	row, err := g.readQueries.GetCheckoutRecovery(ctx, key)
+	row, err := g.readQueries.GetCheckoutRecovery(ctx, sqlcgen.GetCheckoutRecoveryParams{
+		SessionID: sessionID, IdempotencyKey: key,
+	})
 	if errors.Is(err, sql.ErrNoRows) {
 		return store.CheckoutRecovery{}, false, nil
 	}

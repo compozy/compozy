@@ -283,7 +283,7 @@ func (m *Manager) retryRecoveryPin(ctx context.Context, previous store.CheckoutR
 		return err
 	}
 	defer release()
-	row, found, err := m.checkpoints.recovery.CheckoutRecovery(ctx, previous.IdempotencyKey)
+	row, found, err := m.checkpoints.recovery.CheckoutRecovery(ctx, previous.SessionID, previous.IdempotencyKey)
 	if err != nil || !found || !row.ReleasePending || row.CheckoutRoot != previous.CheckoutRoot ||
 		(row.Phase != checkoutRecoveryCommitted && row.Phase != checkoutRecoveryRolledBack) {
 		return err

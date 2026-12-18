@@ -29,11 +29,17 @@ func (q *Queries) CloseCheckoutWriter(ctx context.Context, arg CloseCheckoutWrit
 }
 
 const getCheckoutRecovery = `-- name: GetCheckoutRecovery :one
-SELECT idempotency_key, session_id, workspace_id, profile, request_hash, checkout_root, checkout_identity, source_message_id, created_directories_json, baseline_tree_oid, pre_restore_tree_oid, safety_ref, planned_paths_json, applied_paths_json, pending_path, phase, last_error, release_pending, created_at, updated_at FROM checkout_rewind_recovery WHERE idempotency_key = ?1
+SELECT idempotency_key, session_id, workspace_id, profile, request_hash, checkout_root, checkout_identity, source_message_id, created_directories_json, baseline_tree_oid, pre_restore_tree_oid, safety_ref, planned_paths_json, applied_paths_json, pending_path, phase, last_error, release_pending, created_at, updated_at FROM checkout_rewind_recovery
+WHERE session_id = ?1 AND idempotency_key = ?2
 `
 
-func (q *Queries) GetCheckoutRecovery(ctx context.Context, idempotencyKey string) (CheckoutRewindRecovery, error) {
-	row := q.db.QueryRowContext(ctx, getCheckoutRecovery, idempotencyKey)
+type GetCheckoutRecoveryParams struct {
+	SessionID      string `json:"session_id"`
+	IdempotencyKey string `json:"idempotency_key"`
+}
+
+func (q *Queries) GetCheckoutRecovery(ctx context.Context, arg GetCheckoutRecoveryParams) (CheckoutRewindRecovery, error) {
+	row := q.db.QueryRowContext(ctx, getCheckoutRecovery, arg.SessionID, arg.IdempotencyKey)
 	var i CheckoutRewindRecovery
 	err := row.Scan(
 		&i.IdempotencyKey,
@@ -137,7 +143,7 @@ func (q *Queries) ListOpenCheckoutWriters(ctx context.Context) ([]SessionCheckou
 
 const listPendingCheckoutRecoveries = `-- name: ListPendingCheckoutRecoveries :many
 SELECT idempotency_key, session_id, workspace_id, profile, request_hash, checkout_root, checkout_identity, source_message_id, created_directories_json, baseline_tree_oid, pre_restore_tree_oid, safety_ref, planned_paths_json, applied_paths_json, pending_path, phase, last_error, release_pending, created_at, updated_at FROM checkout_rewind_recovery WHERE phase NOT IN ('committed', 'rolled_back')
-ORDER BY checkout_root, idempotency_key
+ORDER BY checkout_root, session_id, idempotency_key
 `
 
 func (q *Queries) ListPendingCheckoutRecoveries(ctx context.Context) ([]CheckoutRewindRecovery, error) {
@@ -186,7 +192,7 @@ func (q *Queries) ListPendingCheckoutRecoveries(ctx context.Context) ([]Checkout
 
 const listPendingCheckoutRefReleases = `-- name: ListPendingCheckoutRefReleases :many
 SELECT idempotency_key, session_id, workspace_id, profile, request_hash, checkout_root, checkout_identity, source_message_id, created_directories_json, baseline_tree_oid, pre_restore_tree_oid, safety_ref, planned_paths_json, applied_paths_json, pending_path, phase, last_error, release_pending, created_at, updated_at FROM checkout_rewind_recovery WHERE phase IN ('committed', 'rolled_back') AND release_pending = 1
-ORDER BY checkout_root, idempotency_key
+ORDER BY checkout_root, session_id, idempotency_key
 `
 
 func (q *Queries) ListPendingCheckoutRefReleases(ctx context.Context) ([]CheckoutRewindRecovery, error) {
@@ -296,7 +302,7 @@ INSERT INTO checkout_rewind_recovery (
     ?12, ?13, ?14, ?15,
     ?16, ?17, ?18, ?19, ?20
 )
-ON CONFLICT(idempotency_key) DO UPDATE SET
+ON CONFLICT(session_id, idempotency_key) DO UPDATE SET
     checkout_identity = excluded.checkout_identity,
     source_message_id = excluded.source_message_id,
     created_directories_json = excluded.created_directories_json,

@@ -143,7 +143,7 @@ The `always-on-unified` specification (`US-001`–`US-012`, `ADR-001`–`ADR-003
   host API.
 - **User state and isolation.** Append-only session migrations `00014` (finalized rewind receipt
   columns backfilled from `events.id = 'rewind:' || key`) and `00015` (`session_checkpoints` side
-  table) plus global migrations `00258` and `00259` (`checkout_rewind_recovery`, `session_checkout_activity`)
+  table) plus global migrations `00258`–`00260` (`checkout_rewind_recovery` keyed by session and idempotency key, `session_checkout_activity`)
   upgrade losslessly. Shadow Git snapshots live under `$COMPOZY_HOME/checkpoints/<hash>.git`
   outside user `.git`. `CheckoutReservationRegistry` and fail-closed checkout isolation block
   file restoration when another session, archived live process, or unverified history shares the

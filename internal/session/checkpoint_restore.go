@@ -278,7 +278,7 @@ func (m *Manager) applyRewindPlan(
 		AppliedPathsJSON:       "[]",
 		CreatedAt:              m.now().UTC(),
 	}
-	old, found, err := journal.CheckoutRecovery(execCtx, cut.IdempotencyKey)
+	old, found, err := journal.CheckoutRecovery(execCtx, info.ID, cut.IdempotencyKey)
 	if err != nil {
 		return zero, ErrRewindRecoveryIncomplete
 	}

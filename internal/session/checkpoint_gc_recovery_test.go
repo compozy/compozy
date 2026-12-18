@@ -94,7 +94,7 @@ func TestCheckpointRecoveryRetention(t *testing.T) {
 			t.Fatal(err)
 		}
 		requireCheckpointFile(t, root, "tracked.txt", "before restore")
-		current, found, err := c.recovery.CheckoutRecovery(ctx, row.IdempotencyKey)
+		current, found, err := c.recovery.CheckoutRecovery(ctx, row.SessionID, row.IdempotencyKey)
 		if err != nil || !found || current.Phase != checkoutRecoveryRolledBack || current.ReleasePending {
 			t.Fatalf("rollback = %+v, %v", current, err)
 		}
