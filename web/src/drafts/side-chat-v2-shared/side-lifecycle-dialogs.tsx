@@ -1,4 +1,4 @@
-import { AlertTriangle, Trash2 } from "@compozy/ui/icons";
+import { AlertTriangle, Bot, CircleStop, FilePenLine, History, Trash2 } from "@compozy/ui/icons";
 
 import {
   Button,
@@ -12,99 +12,93 @@ import {
 
 import { SessionSideCloseDialog } from "@/systems/session/components/side-chat/session-side-close-dialog";
 
+import { HelpHint } from "./help-hint";
 import type { SideChatV2Item } from "./types";
-import type { SideChatDeleteConflict } from "./use-side-chat-workspace";
+import type { SideChatDeleteConflict } from "./hooks/use-side-chat-workspace";
 
 export interface SideChatDeleteDialogProps {
   side: SideChatV2Item | null;
-  unsentDraft: string;
+  hasDraft: boolean;
   conflict: SideChatDeleteConflict | null;
   onOpenChange: (open: boolean) => void;
   onConfirm: (sideId: string) => void;
-  onSimulateNotSide?: () => void;
 }
 
-/**
- * Permanent side-family delete confirmation dialog (`_uiux.md` S4, `US-003.AC-5`).
- * Names the side chat and lists exact losses computed from the full ownership set
- * (`owned_subagent_count`, running turn, unsent draft, history) and handles
- * `409 session_side_family_changed` preview refresh + `409 session_not_side`.
- */
+function DeleteEffect({
+  icon: Icon,
+  label,
+  effect,
+  hint,
+}: {
+  icon: typeof Bot;
+  label: string;
+  effect: string;
+  hint?: string;
+}) {
+  return (
+    <div className="flex min-h-10 items-center justify-between gap-3">
+      <dt className="flex min-w-0 items-center gap-2.5 text-fg-2">
+        <Icon aria-hidden="true" className="size-4 shrink-0 text-subtle" />
+        {label}
+        {hint ? <HelpHint content={hint} /> : null}
+      </dt>
+      <dd className="text-right text-fg tabular-nums">{effect}</dd>
+    </div>
+  );
+}
+
 export function SideChatDeleteDialog({
   side,
-  unsentDraft,
+  hasDraft,
   conflict,
   onOpenChange,
   onConfirm,
-  onSimulateNotSide,
 }: SideChatDeleteDialogProps) {
   if (!side) return null;
-
   const isRunning = side.prompting || (side.subagent_summary?.live ?? 0) > 0;
-  const subagentCount = conflict?.updatedSubagentCount ?? side.owned_subagent_count;
-  const hasDraft = unsentDraft.trim().length > 0;
+  const count = conflict?.updatedSubagentCount ?? side.owned_subagent_count;
+  const added = count - side.owned_subagent_count;
 
   return (
     <Dialog open onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-md" data-testid="side-chat-delete-dialog">
-        <DialogHeader>
-          <DialogTitle>Delete “{side.name}”?</DialogTitle>
-          <DialogDescription>
-            This permanently removes the side chat through the side-only delete endpoint. The main
-            session stays untouched.
+      <DialogContent className="gap-3 p-5 sm:max-w-md" data-testid="side-chat-delete-dialog">
+        <DialogHeader className="gap-1">
+          <DialogTitle className="wrap-anywhere">Delete “{side.name}”?</DialogTitle>
+          <DialogDescription className="flex items-center gap-1">
+            You can’t undo this action.
+            <HelpHint content="Your main session and other side chats stay unchanged." />
           </DialogDescription>
         </DialogHeader>
-
-        {conflict?.kind === "family_changed" ? (
-          <div
-            role="status"
-            data-testid="side-chat-delete-conflict-note"
-            className="flex items-start gap-2.5 border-l-2 border-warning bg-warning-tint/40 py-2.5 pr-3 pl-3 text-small-body text-fg"
-          >
-            <AlertTriangle aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-warning" />
-            <div className="flex min-w-0 flex-col gap-1">
-              <p className="font-medium text-fg-strong">Summary updated</p>
-              <p className="text-fg-2">{conflict.message}</p>
-            </div>
-          </div>
-        ) : null}
-
-        <div className="flex flex-col gap-2 rounded-md border border-line bg-canvas-soft px-3.5 py-3 text-small-body">
-          <p className="font-medium text-fg-strong">What will be lost</p>
-          <ul className="flex list-disc flex-col gap-1.5 pl-4 text-fg-2">
-            {isRunning ? <li>Stops the running turn and active subagents</li> : null}
-            {subagentCount > 0 ? (
-              <li>
-                Permanently deletes{" "}
-                <span className="font-medium text-fg tabular-nums">
-                  {subagentCount} {subagentCount === 1 ? "subagent" : "subagents"}
-                </span>{" "}
-                (including archived and predecessor subagents)
-              </li>
-            ) : null}
-            {hasDraft ? <li>Discards unsent draft in this tab</li> : null}
-            <li>Permanently deletes this side chat&apos;s conversation history</li>
-          </ul>
-          <p className="pt-1 font-mono text-micro text-subtle">
-            Revision:{" "}
-            {conflict?.kind === "family_changed"
-              ? "rev_a9f1c2e1 (refreshed)"
-              : side.delete_family_revision}
-          </p>
-        </div>
-
-        <DialogFooter className="flex-wrap gap-2">
-          {conflict?.kind === "family_changed" && onSimulateNotSide ? (
-            <Button
-              className="mr-auto"
-              onClick={onSimulateNotSide}
-              size="sm"
-              type="button"
-              variant="quiet"
-            >
-              Simulate 409 promoted
-            </Button>
+        <dl className="divide-y divide-line-soft text-small-body">
+          {isRunning ? (
+            <DeleteEffect icon={CircleStop} label="Active turn" effect="Stops now" />
           ) : null}
+          {count > 0 ? (
+            <DeleteEffect
+              icon={Bot}
+              label={count === 1 ? "Subagent" : "Subagents"}
+              effect={`${count} deleted`}
+              hint="This includes archived subagents and those from earlier agents in this tab. Active subagents stop first."
+            />
+          ) : null}
+          {hasDraft ? (
+            <DeleteEffect icon={FilePenLine} label="Unsent draft" effect="Discarded" />
+          ) : null}
+          <DeleteEffect icon={History} label="History" effect="Removed permanently" />
+        </dl>
+        {conflict ? (
+          <p
+            className="flex items-start gap-2 pb-1 pl-2 text-small-body text-pretty text-warning"
+            data-testid="side-chat-delete-conflict-note"
+            role="status"
+          >
+            <AlertTriangle aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+            {added > 0
+              ? `${added} new ${added === 1 ? "subagent" : "subagents"} started. Confirm to delete all ${count}.`
+              : "This side chat changed. Check the details and confirm again."}
+          </p>
+        ) : null}
+        <DialogFooter className="-mx-5 -mb-5 px-5 py-4">
           <Button onClick={() => onOpenChange(false)} type="button" variant="ghost">
             Cancel
           </Button>
@@ -115,7 +109,7 @@ export function SideChatDeleteDialog({
             variant="destructive"
           >
             <Trash2 aria-hidden="true" data-icon="inline-start" />
-            {conflict?.kind === "family_changed" ? "Confirm updated delete" : "Delete side chat"}
+            {conflict ? "Confirm delete" : "Delete side chat"}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -126,23 +120,21 @@ export function SideChatDeleteDialog({
 export function SideChatLifecycleDialogs({
   closeConfirmSide,
   deleteSide,
-  deleteUnsentDraft,
+  hasUnsentDraft,
   deleteConflict,
   onCloseConfirmOpenChange,
   onConfirmClose,
   onDeleteOpenChange,
   onConfirmDelete,
-  onSimulateNotSide,
 }: {
   closeConfirmSide: SideChatV2Item | null;
   deleteSide: SideChatV2Item | null;
-  deleteUnsentDraft: string;
+  hasUnsentDraft: boolean;
   deleteConflict: SideChatDeleteConflict | null;
   onCloseConfirmOpenChange: (open: boolean) => void;
   onConfirmClose: (sideId: string) => void;
   onDeleteOpenChange: (open: boolean) => void;
   onConfirmDelete: (sideId: string) => void;
-  onSimulateNotSide: () => void;
 }) {
   return (
     <>
@@ -158,9 +150,8 @@ export function SideChatLifecycleDialogs({
         conflict={deleteConflict}
         onConfirm={onConfirmDelete}
         onOpenChange={onDeleteOpenChange}
-        onSimulateNotSide={onSimulateNotSide}
         side={deleteSide}
-        unsentDraft={deleteUnsentDraft}
+        hasDraft={hasUnsentDraft}
       />
     </>
   );

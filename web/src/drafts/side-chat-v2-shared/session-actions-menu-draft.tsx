@@ -17,7 +17,7 @@ import {
 import { SessionPanelToggle } from "@/systems/session/components/session-panel-toggle";
 import { SIDE_CHAT_PANEL_TOGGLE } from "@/systems/session/lib/session-side";
 
-import type { SideChatWorkspace } from "./use-side-chat-workspace";
+import type { SideChatWorkspace } from "./hooks/use-side-chat-workspace";
 import { summarizeSideChats } from "./workspace-helpers";
 
 function SideChatsStatusIndicator({
@@ -121,7 +121,7 @@ export function SessionActionsMenuDraft({
             </DropdownMenuItem>
             <DropdownMenuItem>
               <Info aria-hidden="true" />
-              Session details · #948
+              Session details
             </DropdownMenuItem>
           </DropdownMenuGroup>
           {!viewer ? (

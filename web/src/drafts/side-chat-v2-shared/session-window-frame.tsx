@@ -12,7 +12,7 @@ import { MainSessionComposer } from "./main-session-composer";
 import { MainSessionTranscript } from "./main-session-transcript";
 import { SessionActionsMenuDraft } from "./session-actions-menu-draft";
 import { SideChatDrawer } from "./side-chat-drawer";
-import type { SideChatWorkspace } from "./use-side-chat-workspace";
+import type { SideChatWorkspace } from "./hooks/use-side-chat-workspace";
 import { summarizeSideChats } from "./workspace-helpers";
 
 const MIN_DRAWER_WIDTH = 360;
@@ -87,7 +87,7 @@ export function SideChatSessionWindow({
   showBtwCommandHint = false,
   extraOverlay,
 }: SideChatSessionWindowProps) {
-  const [drawerWidth, setDrawerWidth] = useState(460);
+  const [drawerWidth, setDrawerWidth] = useState(() => 460);
   useSideChatHotkeys(workspace);
 
   const stats = summarizeSideChats(workspace);
@@ -141,7 +141,7 @@ export function SideChatSessionWindow({
           </div>
 
           {workspace.panelOpen ? (
-            <div className="relative flex h-full shrink-0">
+            <div className="relative flex h-full max-w-full shrink-0">
               <DrawerResizeHandle onResize={setDrawerWidth} width={drawerWidth} />
               <SideChatDrawer
                 onMainStatusActivate={() => workspace.mainComposerRef.current?.focus()}

@@ -10,6 +10,7 @@ import {
   TooltipTrigger,
 } from "@compozy/ui";
 
+import { SessionComposerToolbar } from "@/components/assistant-ui/session-composer-toolbar";
 import { SessionAttachmentTile } from "@/components/assistant-ui/session-attachment-tile";
 import { RuntimeSelector } from "@/systems/runtime/components/runtime-selector";
 
@@ -20,7 +21,8 @@ import {
   SIDE_RUNTIME_MODELS,
   SIDE_RUNTIME_PROVIDERS,
 } from "./fixtures";
-import type { SideChatWorkspace } from "./use-side-chat-workspace";
+import { HelpHint } from "./help-hint";
+import type { SideChatWorkspace } from "./hooks/use-side-chat-workspace";
 import { formatAttachmentBytes } from "./workspace-helpers";
 
 /**
@@ -36,7 +38,7 @@ export function MainSessionComposer({
   viewer: boolean;
   showBtwCommandHint: boolean;
 }) {
-  const [mainRuntime, setMainRuntime] = useState(DEFAULT_MAIN_RUNTIME);
+  const [mainRuntime, setMainRuntime] = useState(() => DEFAULT_MAIN_RUNTIME);
   const disabled = viewer || workspace.mainReadOnly;
   const canSend =
     !disabled &&
@@ -55,18 +57,12 @@ export function MainSessionComposer({
       <div className="mx-auto flex w-full max-w-2xl flex-col gap-2">
         {showBtwCommandHint ? (
           <div
-            className="flex items-center justify-between gap-2 rounded-md border border-line-soft bg-canvas-soft px-3 py-1.5 text-small-body"
+            className="flex items-center gap-2 px-1 text-small-body text-fg-2"
             data-testid="main-btw-command-hint"
           >
-            <span className="flex items-center gap-2 text-fg-2">
-              <code className="rounded-xs bg-surface-2 px-1.5 py-0.5 font-mono text-micro text-fg-strong">
-                /btw
-              </code>
-              <span>
-                Alias for <code className="font-mono text-micro">/side</code> · forwards staged
-                attachments to a new side chat without touching this turn
-              </span>
-            </span>
+            <code className="font-mono text-fg">/btw</code>
+            Send this message and its files to a new side chat
+            <HelpHint content="Use /btw or /side to ask a question while the main session keeps working." />
           </div>
         ) : null}
 
@@ -117,8 +113,8 @@ export function MainSessionComposer({
               value={workspace.mainComposerDraft}
             />
 
-            <div className="flex min-h-(--size-button-icon-default) items-center justify-between gap-2">
-              <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1">
+            <SessionComposerToolbar
+              selectors={
                 <RuntimeSelector
                   disabled={disabled}
                   models={SIDE_RUNTIME_MODELS}
@@ -127,49 +123,55 @@ export function MainSessionComposer({
                   value={mainRuntime}
                   variant="composer"
                 />
-                <span
-                  className="inline-flex h-7 items-center gap-1.5 rounded-pill px-2 text-micro text-fg-2"
-                  data-testid="main-composer-worktree-chip"
+              }
+              action={
+                <InputGroupButton
+                  aria-label="Send to main session"
+                  data-testid="main-composer-send"
+                  disabled={!canSend}
+                  onClick={workspace.submitMainComposer}
+                  size="send"
+                  type="button"
                 >
-                  <GitBranch aria-hidden="true" className="size-3.5 text-subtle" />
-                  <span className="max-w-36 truncate font-mono">{MAIN_WORKTREE_NAME}</span>
-                </span>
-                <span
-                  className="inline-flex h-7 items-center gap-1 rounded-pill px-2 font-mono text-micro text-subtle tabular-nums"
-                  data-testid="main-composer-context-chip"
-                >
-                  <Gauge aria-hidden="true" className="size-3.5" />
-                  42%
-                </span>
-                <Tooltip>
-                  <TooltipTrigger
-                    render={
-                      <InputGroupButton
-                        aria-label="Attach files to main composer"
-                        disabled={disabled}
-                        onClick={addSampleMainAttachment}
-                        size="tool-icon"
-                        type="button"
-                      />
-                    }
-                  >
-                    <Paperclip aria-hidden="true" className="size-4" />
-                  </TooltipTrigger>
-                  <TooltipContent>Attach files</TooltipContent>
-                </Tooltip>
-              </div>
-
-              <InputGroupButton
-                aria-label="Send to main session"
-                data-testid="main-composer-send"
-                disabled={!canSend}
-                onClick={workspace.submitMainComposer}
-                size="send"
-                type="button"
+                  <ArrowUp aria-hidden="true" strokeWidth={2} />
+                </InputGroupButton>
+              }
+            >
+              <span
+                className="inline-flex h-7 items-center gap-1.5 rounded-pill px-2 text-micro text-fg-2"
+                title={MAIN_WORKTREE_NAME}
+                data-testid="main-composer-worktree-chip"
               >
-                <ArrowUp aria-hidden="true" strokeWidth={2} />
-              </InputGroupButton>
-            </div>
+                <GitBranch aria-hidden="true" className="size-3.5 text-subtle" />
+                <span className="max-w-36 truncate font-mono @max-[540px]/composer:sr-only">
+                  {MAIN_WORKTREE_NAME}
+                </span>
+              </span>
+              <span
+                className="inline-flex h-7 items-center gap-1 rounded-pill px-2 font-mono text-micro text-subtle tabular-nums"
+                title="42% of context used"
+                data-testid="main-composer-context-chip"
+              >
+                <Gauge aria-hidden="true" className="size-3.5" />
+                <span className="@max-[400px]/composer:sr-only">42%</span>
+              </span>
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <InputGroupButton
+                      aria-label="Attach files to main composer"
+                      disabled={disabled}
+                      onClick={addSampleMainAttachment}
+                      size="tool-icon"
+                      type="button"
+                    />
+                  }
+                >
+                  <Paperclip aria-hidden="true" className="size-4" />
+                </TooltipTrigger>
+                <TooltipContent>Attach files</TooltipContent>
+              </Tooltip>
+            </SessionComposerToolbar>
           </div>
         </InputGroup>
       </div>

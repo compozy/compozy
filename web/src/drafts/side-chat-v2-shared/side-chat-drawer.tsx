@@ -13,14 +13,14 @@ import { SideChatLifecycleDialogs } from "./side-lifecycle-dialogs";
 import { SideSubagentDrillIn } from "./side-subagent-drill-in";
 import { SideTabStrip } from "./side-tab-strip";
 import type { SideChatStagedAttachment, SideChatV2Item, SideDraftTab } from "./types";
-import type { SideChatWorkspace } from "./use-side-chat-workspace";
+import type { SideChatWorkspace } from "./hooks/use-side-chat-workspace";
 
 const EMPTY_ATTACHMENTS: readonly SideChatStagedAttachment[] = [];
 
 function PromotedBannerBar({ title, onDismiss }: { title: string; onDismiss: () => void }) {
   return (
     <div
-      className="flex shrink-0 items-center justify-between gap-2 border-b border-line-soft bg-canvas-soft px-3.5 py-2 text-small-body"
+      className="flex shrink-0 items-center justify-between gap-3 bg-surface-2 px-4 py-2.5 text-small-body"
       data-testid="side-chat-promoted-toast-banner"
       role="status"
     >
@@ -30,7 +30,7 @@ function PromotedBannerBar({ title, onDismiss }: { title: string; onDismiss: () 
       </span>
       <Button
         onClick={() => {
-          toast.message(`Opening top-level session "${title}"`);
+          toast.message(`Opening session "${title}"`);
           onDismiss();
         }}
         size="xs"
@@ -153,12 +153,12 @@ function SideDrawerActivePane({
             [side.id]: (prev[side.id] ?? []).filter(att => att.localId !== localId),
           }));
         }}
-        onRemoveQueuedPrompt={promptId => toast.message(`Removed queued prompt (${promptId})`)}
+        onRemoveQueuedPrompt={id => workspace.removeQueuedPrompt(side.id, id)}
         onRuntimeChange={(next, nextSpeed) => workspace.updateSideRuntime(side.id, next, nextSpeed)}
         onSend={() => workspace.sendActiveSideMessage(side.id)}
         onSpeedChange={nextSpeed => workspace.updateSideRuntime(side.id, side.runtime, nextSpeed)}
         onStop={() => workspace.stopSide(side.id)}
-        onStopSubagent={() => workspace.stopSide(side.id)}
+        onStopSubagent={subagent => workspace.stopSubagent(side.id, subagent.id)}
         onTextChange={nextText =>
           workspace.setSideDraftText(prev => ({ ...prev, [side.id]: nextText }))
         }
@@ -175,32 +175,6 @@ function SideDrawerActivePane({
 }
 
 function SideDrawerBody({ viewer, workspace }: { viewer: boolean; workspace: SideChatWorkspace }) {
-  const drillSide = workspace.subagentDrillIn
-    ? (workspace.openSides.find(item => item.id === workspace.subagentDrillIn?.sideId) ?? null)
-    : null;
-  const drillRecord = drillSide
-    ? (drillSide.subagents.find(item => item.view.id === workspace.subagentDrillIn?.subagentId) ??
-      null)
-    : null;
-
-  if (drillSide && drillRecord) {
-    return (
-      <SideSubagentDrillIn
-        onAnswerClarification={optionId =>
-          workspace.answerSubagentClarification(drillSide.id, drillRecord.view.id, optionId)
-        }
-        onBack={() => workspace.setSubagentDrillIn(null)}
-        onDecidePermission={decision =>
-          workspace.resolveSubagentPermission(drillSide.id, drillRecord.view.id, decision)
-        }
-        onStop={() => workspace.stopSide(drillSide.id)}
-        record={drillRecord}
-        sideTitle={drillSide.name}
-        viewer={viewer}
-      />
-    );
-  }
-
   const { selection } = workspace;
 
   if (selection?.kind === "draft") {
@@ -247,66 +221,92 @@ export function SideChatDrawer({
   viewer = false,
   onMainStatusActivate,
 }: SideChatDrawerProps) {
-  const deleteTargetSide = workspace.deleteDialogSideId
-    ? (workspace.openSides.find(item => item.id === workspace.deleteDialogSideId) ??
-      workspace.closedSides.find(item => item.id === workspace.deleteDialogSideId) ??
-      null)
-    : null;
-  const closeConfirmSide = workspace.closeConfirmSideId
-    ? (workspace.openSides.find(item => item.id === workspace.closeConfirmSideId) ?? null)
-    : null;
+  const { subagentDrillIn, openSides, closedSides, deleteDialogSideId, closeConfirmSideId } =
+    workspace;
+  const drillSide = openSides.find(item => item.id === subagentDrillIn?.sideId);
+  const drillRecord = drillSide?.subagents.find(
+    item => item.view.id === subagentDrillIn?.subagentId
+  );
+  const deleteTargetSide =
+    openSides.find(item => item.id === deleteDialogSideId) ??
+    closedSides.find(item => item.id === deleteDialogSideId) ??
+    null;
+  const closeConfirmSide = openSides.find(item => item.id === closeConfirmSideId) ?? null;
 
   return (
     <aside
       aria-label="Side chats"
-      className="flex h-full shrink-0 flex-col overflow-hidden border-l border-line bg-canvas"
+      className="flex h-full min-w-0 max-w-full shrink-0 flex-col overflow-hidden border-l border-line bg-canvas"
       data-side-chat-pane="true"
       data-testid="side-chat-v2-drawer"
       style={{ width: `${widthPx}px` }}
     >
-      <SideTabStrip
-        closedPopoverOpen={workspace.closedPopoverOpen}
-        closedSides={workspace.closedSides}
-        draftTabs={workspace.draftTabs}
-        mainStatusKind={workspace.mainStatusKind}
-        onCancelRename={() => workspace.setRenamingSideId(null)}
-        onCloseSide={workspace.requestCloseSide}
-        onClosedPopoverOpenChange={workspace.setClosedPopoverOpen}
-        onCommitRename={workspace.renameSide}
-        onDeleteSide={workspace.requestDeleteSide}
-        onDiscardDraft={workspace.discardDraft}
-        onHide={() => workspace.setPanelOpen(false)}
-        onMainStatusActivate={onMainStatusActivate}
-        onNewDraft={() => workspace.openNewDraft()}
-        onPromoteSide={workspace.promoteSide}
-        onReopenClosedSide={workspace.reopenClosedSide}
-        onSelectDraft={workspace.selectDraft}
-        onSelectSide={workspace.selectSide}
-        onStartRename={workspace.setRenamingSideId}
-        onStopSide={workspace.stopSide}
-        openSides={workspace.openSides}
-        renamingSideId={workspace.renamingSideId}
-        seenRevisions={workspace.seenRevisions}
-        selection={workspace.selection}
-        viewer={viewer}
-      />
-
-      {workspace.promotedBanner ? (
-        <PromotedBannerBar
-          onDismiss={() => workspace.setPromotedBanner(null)}
-          title={workspace.promotedBanner.title}
+      {drillSide && drillRecord ? (
+        <SideSubagentDrillIn
+          onAnswerClarification={optionId =>
+            workspace.answerSubagentClarification(drillSide.id, drillRecord.view.id, optionId)
+          }
+          mainStatusKind={workspace.mainStatusKind}
+          onMainStatusActivate={onMainStatusActivate}
+          onHide={() => workspace.setPanelOpen(false)}
+          onBack={() => workspace.setSubagentDrillIn(null)}
+          onDecidePermission={decision =>
+            workspace.resolveSubagentPermission(drillSide.id, drillRecord.view.id, decision)
+          }
+          onStop={() => workspace.stopSubagent(drillSide.id, drillRecord.view.id)}
+          record={drillRecord}
+          sideTitle={drillSide.name}
+          viewer={viewer}
         />
-      ) : null}
+      ) : (
+        <>
+          <SideTabStrip
+            closedPopoverOpen={workspace.closedPopoverOpen}
+            closedSides={workspace.closedSides}
+            draftTabs={workspace.draftTabs}
+            mainStatusKind={workspace.mainStatusKind}
+            onCancelRename={() => workspace.setRenamingSideId(null)}
+            onCloseSide={workspace.requestCloseSide}
+            onClosedPopoverOpenChange={workspace.setClosedPopoverOpen}
+            onCommitRename={workspace.renameSide}
+            onDeleteSide={workspace.requestDeleteSide}
+            onDiscardDraft={workspace.discardDraft}
+            onHide={() => workspace.setPanelOpen(false)}
+            onMainStatusActivate={onMainStatusActivate}
+            onNewDraft={() => workspace.openNewDraft()}
+            onPromoteSide={workspace.promoteSide}
+            onReopenClosedSide={workspace.reopenClosedSide}
+            onSelectDraft={workspace.selectDraft}
+            onSelectSide={workspace.selectSide}
+            onStartRename={workspace.setRenamingSideId}
+            onStopSide={workspace.stopSide}
+            openSides={workspace.openSides}
+            renamingSideId={workspace.renamingSideId}
+            seenRevisions={workspace.seenRevisions}
+            selection={workspace.selection}
+            viewer={viewer}
+          />
 
-      <SideDrawerBody viewer={viewer} workspace={workspace} />
+          {workspace.promotedBanner ? (
+            <PromotedBannerBar
+              onDismiss={() => workspace.setPromotedBanner(null)}
+              title={workspace.promotedBanner.title}
+            />
+          ) : null}
+
+          <SideDrawerBody viewer={viewer} workspace={workspace} />
+        </>
+      )}
 
       <SideChatLifecycleDialogs
         closeConfirmSide={closeConfirmSide}
         deleteConflict={workspace.deleteConflict}
         deleteSide={deleteTargetSide}
-        deleteUnsentDraft={
-          deleteTargetSide ? (workspace.sideDraftText[deleteTargetSide.id] ?? "") : ""
-        }
+        hasUnsentDraft={Boolean(
+          deleteTargetSide &&
+          (workspace.sideDraftText[deleteTargetSide.id]?.trim() ||
+            workspace.sideDraftAttachments[deleteTargetSide.id]?.length)
+        )}
         onCloseConfirmOpenChange={open => {
           if (!open) workspace.setCloseConfirmSideId(null);
         }}
@@ -315,7 +315,6 @@ export function SideChatDrawer({
         onDeleteOpenChange={open => {
           if (!open) workspace.setDeleteDialogSideId(null);
         }}
-        onSimulateNotSide={workspace.simulateNotSideConflict}
       />
     </aside>
   );

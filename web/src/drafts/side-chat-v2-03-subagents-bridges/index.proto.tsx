@@ -5,10 +5,10 @@ import { SideChatSessionWindow } from "../side-chat-v2-shared/session-window-fra
 import {
   useSideChatWorkspace,
   type SideChatWorkspaceInit,
-} from "../side-chat-v2-shared/use-side-chat-workspace";
+} from "../side-chat-v2-shared/hooks/use-side-chat-workspace";
 
 export const meta = definePrototype({
-  title: "Subagents & main bridges",
+  title: "Subagents and the main session",
   spec: "side-chat-v2",
   surface: "S5",
   route: "/sessions/$id",
@@ -16,15 +16,15 @@ export const meta = definePrototype({
   states: [
     {
       id: "subagent-delegated-approval",
-      label: "Delegated subagent drill-in (child-scoped approval)",
+      label: "Subagent awaiting approval",
     },
     {
       id: "subagent-provider-native",
-      label: "Provider-native subagent drill-in (read-only)",
+      label: "Read-only subagent activity",
     },
     { id: "selection-ask-in-side", label: "Main text selection → Ask in side chat" },
     { id: "send-to-main", label: "Side answer → Send to main composer" },
-    { id: "btw-with-attachments", label: "Main composer /btw alias + staged attachments" },
+    { id: "btw-with-attachments", label: "Ask with /btw and files" },
   ],
 });
 

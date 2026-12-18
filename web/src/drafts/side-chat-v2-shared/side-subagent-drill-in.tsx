@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowUpRight, Check, Eye, Square } from "@compozy/ui/icons";
+import { ArrowLeft, ArrowUpRight, Eye, Square } from "@compozy/ui/icons";
 import { useState } from "react";
 
 import {
@@ -17,11 +17,17 @@ import {
 } from "@compozy/ui";
 
 import { PermissionDockView } from "@/systems/session/components/permission-dock-view";
-import { isSubagentStoppable } from "@/systems/session/components/subagents/subagent-format";
-import { SubagentRowTrail } from "@/systems/session/components/subagents/subagent-row-trail";
+import { SessionSideMainStatus } from "@/systems/session/components/side-chat/session-side-main-status";
+import { sideMainStatusOf, type SideMainStatusKind } from "@/systems/session/lib/session-side";
+import {
+  isSubagentStoppable,
+  subagentDisplay,
+} from "@/systems/session/components/subagents/subagent-format";
 import { SubagentRuntimeMeta } from "@/systems/session/components/subagents/subagent-runtime-meta";
 
 import { agentDisplayLabel } from "./fixtures";
+import { HelpHint } from "./help-hint";
+import { SideChatHideButton } from "./side-tab-strip";
 import type {
   SideChatClarificationRequest,
   SideChatMessage,
@@ -30,43 +36,72 @@ import type {
 
 const EMPTY_OBSERVED_STEPS: NonNullable<SideChatSubagentRecord["observedSteps"]> = [];
 
+interface SubagentHeaderProps {
+  sideTitle: string;
+  record: SideChatSubagentRecord;
+  mainStatusKind: SideMainStatusKind;
+  onMainStatusActivate?: () => void;
+  onHide: () => void;
+  onBack: () => void;
+  onStop?: () => void;
+}
+
 function SubagentDrillInHeader({
   sideTitle,
   record,
-  isDelegated,
-  canStop,
+  mainStatusKind,
+  onMainStatusActivate,
+  onHide,
   onBack,
   onStop,
-}: {
-  sideTitle: string;
-  record: SideChatSubagentRecord;
-  isDelegated: boolean;
-  canStop: boolean;
-  onBack: () => void;
-  onStop?: () => void;
-}) {
+  isDelegated,
+}: SubagentHeaderProps & { isDelegated: boolean }) {
   const { view } = record;
+  const { glyph, word } = subagentDisplay(view);
   return (
-    <div className="flex shrink-0 flex-col gap-2 border-b border-line-soft px-3.5 py-2.5">
-      <div className="flex items-center gap-2">
+    <header className="flex shrink-0 flex-col gap-1.5 border-b border-line-soft px-3 pt-2.5 pb-3">
+      <div className="flex min-h-7 items-center gap-1.5">
         <Button
-          className="-ml-1.5 max-w-full"
+          className="min-w-0 shrink justify-start"
           data-testid="side-subagent-back"
           onClick={onBack}
-          size="xs"
+          size="sm"
           type="button"
           variant="quiet"
+          title={sideTitle}
         >
           <ArrowLeft aria-hidden="true" data-icon="inline-start" />
           <span className="truncate">Back to {sideTitle}</span>
         </Button>
-
         <div className="ml-auto flex shrink-0 items-center gap-1">
-          {canStop && onStop ? (
+          <SessionSideMainStatus
+            onActivate={onMainStatusActivate}
+            status={sideMainStatusOf(mainStatusKind)}
+          />
+          <SideChatHideButton onHide={onHide} />
+        </div>
+      </div>
+      <div className="flex min-h-8 items-center gap-2 pl-2">
+        <StateGlyph size="sm" state={glyph} label={word} />
+        <Tooltip>
+          <TooltipTrigger
+            render={<span className="min-w-0 truncate text-body font-medium text-fg-strong" />}
+          >
+            {view.title}
+          </TooltipTrigger>
+          <TooltipContent className="flex max-w-80 flex-col gap-1">
+            <span>
+              {view.title} · {word}
+            </span>
+            <SubagentRuntimeMeta subagent={view} />
+          </TooltipContent>
+        </Tooltip>
+        <div className="ml-auto flex shrink-0 items-center gap-1">
+          {onStop ? (
             <Button
               data-testid="side-subagent-stop"
               onClick={onStop}
-              size="xs"
+              size="sm"
               type="button"
               variant="secondary"
             >
@@ -75,44 +110,30 @@ function SubagentDrillInHeader({
             </Button>
           ) : null}
           {isDelegated ? (
-            <Tooltip>
-              <TooltipTrigger
-                render={
-                  <Button
-                    aria-label="Open subagent as session"
-                    data-testid="side-subagent-open"
-                    onClick={() => toast.message(`Opening subagent session "${view.title}"`)}
-                    size="xs"
-                    type="button"
-                    variant="quiet"
-                  />
-                }
-              >
-                Open
-                <ArrowUpRight aria-hidden="true" data-icon="inline-end" />
-              </TooltipTrigger>
-              <TooltipContent>Open subagent as session</TooltipContent>
-            </Tooltip>
+            <Button
+              aria-label="Open subagent as session"
+              data-testid="side-subagent-open"
+              onClick={() => toast.message(`Opening “${view.title}”`)}
+              size="sm"
+              type="button"
+              variant="quiet"
+            >
+              Open
+              <ArrowUpRight aria-hidden="true" data-icon="inline-end" />
+            </Button>
           ) : (
             <span
-              className="inline-flex items-center gap-1 text-micro text-subtle"
+              className="inline-flex items-center gap-1.5 text-small-body text-muted-foreground"
               data-testid="side-subagent-native-badge"
             >
-              <Eye aria-hidden="true" className="size-3" />
-              Observed only
+              <Eye aria-hidden="true" className="size-3.5" />
+              Read-only
+              <HelpHint content="You can follow this subagent’s activity here. The agent that started it controls the work." />
             </span>
           )}
         </div>
       </div>
-
-      <div className="flex flex-col gap-1">
-        <p className="text-body font-medium text-fg-strong">{view.title}</p>
-        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
-          <SubagentRuntimeMeta subagent={view} />
-          <SubagentRowTrail glyph subagent={view} />
-        </div>
-      </div>
-    </div>
+    </header>
   );
 }
 
@@ -143,7 +164,7 @@ function DelegatedSubagentBody({
         )
       )}
       {showResult ? (
-        <div className="rounded-md border border-line-soft bg-canvas-soft px-3.5 py-2.5 text-small-body text-fg-2">
+        <div className="text-small-body text-fg-2">
           <span className="font-medium text-fg-strong">Result: </span>
           {resultPreview}
         </div>
@@ -159,10 +180,6 @@ function NativeSubagentActivityBody({
 }) {
   return (
     <div className="flex flex-col gap-3" data-testid="side-subagent-native-activity">
-      <p className="text-small-body text-muted-foreground">
-        This subagent runs inside the provider&apos;s own runtime. CompozyOS observes its activity
-        read-only; stop, open, and approval controls are unavailable.
-      </p>
       <div className="flex flex-col gap-1.5">
         {steps.map(step => (
           <ToolCallRow
@@ -193,10 +210,8 @@ function SubagentClarificationDock({
     <Dock aria-label="Subagent question" role="region">
       <Dock.Head>
         <StateGlyph size="sm" state="attention" />
-        <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <Dock.Title>{clarification.question}</Dock.Title>
-          <span className="text-micro text-subtle">{clarification.description}</span>
-        </span>
+        <Dock.Title>{clarification.question}</Dock.Title>
+        <HelpHint content={clarification.description} />
       </Dock.Head>
       <Dock.Body>
         <ChoiceList>
@@ -255,7 +270,7 @@ function SubagentDecisionFooter({
   if (!viewer && (pendingPermission || openClarification)) {
     return (
       <div
-        className="flex shrink-0 flex-col gap-3 border-t border-line-soft bg-canvas px-3.5 py-3"
+        className="flex shrink-0 flex-col gap-3 bg-canvas px-3 pb-3"
         data-testid="side-subagent-decision-dock"
       >
         {pendingPermission ? (
@@ -265,11 +280,6 @@ function SubagentDecisionFooter({
             decide={onDecidePermission}
             decisionOptions={["allow-once", "allow-always", "reject-once", "reject-always"]}
             isSubmitting={false}
-            origin={
-              <span className="text-micro text-subtle">
-                Scoped to subagent · Main session untouched
-              </span>
-            }
             permission={pendingPermission}
             subject="sqlite3 .compozy/global.db 'EXPLAIN QUERY PLAN SELECT id, updated_at FROM ledger_entries WHERE invoice_id = ? ORDER BY created_at DESC LIMIT 50;'"
             terminalDetail={null}
@@ -284,20 +294,11 @@ function SubagentDecisionFooter({
     );
   }
 
-  return (
-    <div className="flex shrink-0 items-center gap-2 border-t border-line-soft px-4 py-2.5 text-small-body text-muted-foreground">
-      <Check aria-hidden="true" className="size-3.5 text-success" />
-      <span>Read-only subagent view · No pending approvals</span>
-    </div>
-  );
+  return null;
 }
 
-export interface SideSubagentDrillInProps {
-  sideTitle: string;
-  record: SideChatSubagentRecord;
+export interface SideSubagentDrillInProps extends SubagentHeaderProps {
   viewer?: boolean;
-  onBack: () => void;
-  onStop?: () => void;
   onDecidePermission: (decision: string) => void;
   onAnswerClarification: (optionId: string) => void;
 }
@@ -315,6 +316,9 @@ export function SideSubagentDrillIn({
   sideTitle,
   record,
   viewer = false,
+  mainStatusKind,
+  onMainStatusActivate,
+  onHide,
   onBack,
   onStop,
   onDecidePermission,
@@ -331,10 +335,12 @@ export function SideSubagentDrillIn({
       data-testid="side-subagent-drill-in"
     >
       <SubagentDrillInHeader
-        canStop={canStop}
+        mainStatusKind={mainStatusKind}
+        onMainStatusActivate={onMainStatusActivate}
+        onHide={onHide}
         isDelegated={isDelegated}
         onBack={onBack}
-        onStop={onStop}
+        onStop={canStop ? onStop : undefined}
         record={record}
         sideTitle={sideTitle}
       />
@@ -344,7 +350,7 @@ export function SideSubagentDrillIn({
           <DelegatedSubagentBody
             messages={messages}
             resultPreview={view.result_preview}
-            showResult={Boolean(view.result_preview) && !pendingPermission}
+            showResult={messages.length === 0 && Boolean(view.result_preview) && !pendingPermission}
           />
         ) : (
           <NativeSubagentActivityBody steps={observedSteps ?? EMPTY_OBSERVED_STEPS} />

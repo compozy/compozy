@@ -1,10 +1,10 @@
 import { toast } from "@compozy/ui";
 import { useCallback, type Dispatch, type RefObject, type SetStateAction } from "react";
 
-import { createEmptyDraftTab } from "./fixtures";
-import type { SideChatV2Item, SideDraftTab, SideTabSelection } from "./types";
+import { createEmptyDraftTab } from "../fixtures";
+import type { SideChatV2Item, SideDraftTab, SideTabSelection } from "../types";
 import type { SideChatDeleteConflict } from "./use-side-chat-workspace";
-import { buildStoppedSideItem } from "./workspace-helpers";
+import { buildStoppedSideItem, stopSideSubagent } from "../workspace-helpers";
 
 export interface UseSideChatLifecycleParams {
   openSides: readonly SideChatV2Item[];
@@ -97,19 +97,29 @@ export function useSideChatLifecycle({
     [setOpenSides]
   );
 
+  const stopSubagent = useCallback(
+    (sideId: string, subagentId: string) => {
+      setOpenSides(prev =>
+        prev.map(item => (item.id === sideId ? stopSideSubagent(item, subagentId) : item))
+      );
+    },
+    [setOpenSides]
+  );
+
   const archiveSideImmediate = useCallback(
     (sideId: string) => {
       const target = openSides.find(item => item.id === sideId);
       if (!target) return;
       const remaining = openSides.filter(item => item.id !== sideId);
       setOpenSides(remaining);
+      const archivedAt = new Date().toISOString();
       setClosedSides(prev => [
         {
           ...target,
           state: "stopped",
           badge: "stopped",
           prompting: false,
-          archived_at: new Date().toISOString(),
+          archived_at: archivedAt,
         },
         ...prev,
       ]);
@@ -186,12 +196,6 @@ export function useSideChatLifecycle({
     ]
   );
 
-  const simulateNotSideConflict = useCallback(() => {
-    setDeleteDialogSideId(null);
-    setDeleteConflict(null);
-    toast.error("This side chat was already promoted or is not a side chat.");
-  }, [setDeleteConflict, setDeleteDialogSideId]);
-
   const promoteSide = useCallback(
     (sideId: string) => {
       const target = openSides.find(item => item.id === sideId);
@@ -200,13 +204,6 @@ export function useSideChatLifecycle({
       setOpenSides(remaining);
       advanceAfterRemoval(sideId, remaining);
       setPromotedBanner({ title: target.name });
-      toast.message("Promoted to session", {
-        description: target.name,
-        action: {
-          label: "Open session",
-          onClick: () => toast.message(`Opening top-level session "${target.name}"`),
-        },
-      });
     },
     [advanceAfterRemoval, openSides, setOpenSides, setPromotedBanner]
   );
@@ -214,12 +211,12 @@ export function useSideChatLifecycle({
   return {
     renameSide,
     stopSide,
+    stopSubagent,
     requestCloseSide,
     archiveSideImmediate,
     reopenClosedSide,
     requestDeleteSide,
     confirmDeleteSide,
-    simulateNotSideConflict,
     promoteSide,
   };
 }
