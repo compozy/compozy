@@ -53,6 +53,7 @@ func sessionStartSpecFromMeta(
 		soulDigest:              strings.TrimSpace(meta.SoulDigest),
 		parentSoulDigest:        strings.TrimSpace(meta.ParentSoulDigest),
 		creationProfile:         cloneCreationProfile(meta.CreationProfile),
+		promptOverlay:           resolveEffectivePromptOverlay(meta),
 		creationOptions:         cloneCreationOptions(meta.CreationOptions),
 		creationIdentity:        creationIdentityFromMeta(meta),
 		creationIdentityPinned:  meta.CreationProfile != nil,
@@ -64,7 +65,6 @@ func sessionStartSpecFromMeta(
 	}
 	if spec.creationProfile != nil {
 		spec.runtimeMode = spec.creationProfile.RuntimeMode
-		spec.promptOverlay = spec.creationProfile.PromptOverlay
 		spec.allowedToolsOverride = append([]string(nil), spec.creationProfile.AllowedTools...)
 		spec.deniedToolsOverride = append([]string(nil), spec.creationProfile.DeniedTools...)
 	}

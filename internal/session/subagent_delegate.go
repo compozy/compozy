@@ -457,9 +457,6 @@ func (s *subagentService) delegationCaller(ctx context.Context, caller SubagentC
 	if err != nil {
 		return subagentSnapshot{}, err
 	}
-	if snap.Info != nil && isSideLineage(snap.Info.Lineage) {
-		return subagentSnapshot{}, ErrSideSpawnUnsupported
-	}
 	if snap.Info == nil || snap.Info.WorkspaceID != caller.WorkspaceID || !snap.Active ||
 		snap.Info.State != StateActive ||
 		snap.TurnID != caller.TurnID ||

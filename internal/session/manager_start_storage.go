@@ -128,6 +128,11 @@ func (m *Manager) normalizeCreateLineage(
 		return nil, err
 	}
 	if normalizedType == SessionTypeSpawned {
+		if !sideSpawnRoleAllowed(normalized.SpawnRole) {
+			if err := m.refuseSideOperation(ctx, normalized.ParentSessionID, ErrSideSpawnUnsupported); err != nil {
+				return nil, err
+			}
+		}
 		normalized, err = m.prepareSpawnedLineageReferences(ctx, normalized)
 		if err != nil {
 			return nil, fmt.Errorf("session: validate lineage references for %q: %w", sessionID, err)

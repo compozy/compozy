@@ -241,6 +241,10 @@ func (m *Manager) prepareSpawnWithPolicies(
 	return normalized, parent, lineage, parentPolicy, childPolicy, nil
 }
 
+func sideSpawnRoleAllowed(role string) bool {
+	return role == store.SubagentSpawnRole || IsInternalSpawnRole(role)
+}
+
 func (m *Manager) prepareSpawnParentAndWorkspace(
 	ctx context.Context, opts *SpawnOpts,
 ) (SpawnOpts, *Info, error) {
@@ -252,7 +256,7 @@ func (m *Manager) prepareSpawnParentAndWorkspace(
 	if err != nil {
 		return SpawnOpts{}, nil, err
 	}
-	if isSideLineage(parent.Lineage) && !IsInternalSpawnRole(normalized.SpawnRole) {
+	if isSideLineage(parent.Lineage) && !sideSpawnRoleAllowed(normalized.SpawnRole) {
 		return SpawnOpts{}, nil, ErrSideSpawnUnsupported
 	}
 	if parent.Type == SessionTypeTriage {
