@@ -58,6 +58,7 @@ export const sessionWindowTestIds = {
   permissionAllowOnce: "permission-allow-once",
   permissionPrompt: "permission-dock",
   processingIndicator: "processing-indicator",
+  sessionActionsTrigger: "session-actions-trigger",
   stopButton: "stop-button",
   viewToggle: "session-view-toggle",
   userMessageAttachmentFileCard: "user-message-attachment-file-card",
@@ -91,7 +92,24 @@ export interface SessionWindowSelectors {
   permissionAllowOnce: Locator;
   permissionPrompt: Locator;
   processingIndicator: Locator;
+  /** The head's `More session actions` button. */
+  sessionActionsTrigger: Locator;
+  /** The `Session actions` menu. It renders in the page portal only while open. */
+  sessionActionsMenu: Locator;
+  /** `Stop session`, the last item of the actions menu. Open the menu first. */
   stopButton: Locator;
+  /** Opens the actions menu when it is closed and returns the menu. */
+  openSessionActions(): Promise<Locator>;
+  /** Closes the actions menu when it is open. */
+  closeSessionActions(): Promise<void>;
+  /** Opens the actions menu and selects one item by its accessible name. */
+  selectSessionAction(name: string): Promise<void>;
+  /** Opens the actions menu, selects `Stop session`, and leaves the menu closed. */
+  stopSession(): Promise<void>;
+  /** Asserts that the actions menu offers `Stop session`, or not, then closes the menu. */
+  expectStopAvailable(available: boolean, options?: { timeout?: number }): Promise<void>;
+  /** Opens `Session details` from the actions menu and returns its dialog. */
+  openSessionDetails(): Promise<Locator>;
   viewToggle: Locator;
   /** The `…` trigger of one session's row in this window's sessions list. */
   sessionRowActions(sessionId: string): Locator;
@@ -535,9 +553,49 @@ export function sessionLifecycleSelectors(
  */
 export function sessionWindowSelectors(
   win: Locator,
-  portalRoot: Pick<Page, "getByTestId"> = win
+  portalRoot: Pick<Page, "getByRole" | "getByTestId" | "keyboard"> = win.page()
 ): SessionWindowSelectors {
+  const sessionActionsTrigger = win.getByTestId(sessionWindowTestIds.sessionActionsTrigger);
+  const sessionActionsMenu = portalRoot.getByRole("menu", { name: "Session actions" });
+  const stopButton = sessionActionsMenu.getByTestId(sessionWindowTestIds.stopButton);
+  const openSessionActions = async () => {
+    if (!(await sessionActionsMenu.isVisible())) await sessionActionsTrigger.click();
+    await sessionActionsMenu.waitFor({ state: "visible" });
+    return sessionActionsMenu;
+  };
+  const closeSessionActions = async () => {
+    if (!(await sessionActionsMenu.isVisible())) return;
+    await portalRoot.keyboard.press("Escape");
+    await sessionActionsMenu.waitFor({ state: "hidden" });
+  };
+  const selectSessionAction = async (name: string) => {
+    const menu = await openSessionActions();
+    await menu.getByRole("menuitem", { name, exact: true }).click();
+  };
   return {
+    sessionActionsTrigger,
+    sessionActionsMenu,
+    stopButton,
+    openSessionActions,
+    closeSessionActions,
+    selectSessionAction,
+    stopSession: async () => {
+      await openSessionActions();
+      await stopButton.click();
+    },
+    expectStopAvailable: async (available, options) => {
+      // The menu reads the live session, so an open menu converges when Stop appears or goes.
+      await openSessionActions();
+      if (available) await stopButton.waitFor({ state: "visible", ...options });
+      else await stopButton.waitFor({ state: "detached", ...options });
+      await closeSessionActions();
+    },
+    openSessionDetails: async () => {
+      await selectSessionAction("Session details");
+      const dialog = portalRoot.getByRole("dialog", { name: "Session details" });
+      await dialog.waitFor({ state: "visible" });
+      return dialog;
+    },
     chatView: win.getByTestId(sessionWindowTestIds.chatView),
     composerAttachButton: win.getByTestId(sessionWindowTestIds.composerAttachButton),
     composerAttachmentGate: win.getByTestId(sessionWindowTestIds.composerAttachmentGate),
@@ -557,7 +615,6 @@ export function sessionWindowSelectors(
     permissionAllowOnce: win.getByTestId(sessionWindowTestIds.permissionAllowOnce),
     permissionPrompt: win.getByTestId(sessionWindowTestIds.permissionPrompt),
     processingIndicator: win.getByTestId(sessionWindowTestIds.processingIndicator),
-    stopButton: win.getByTestId(sessionWindowTestIds.stopButton),
     viewToggle: win.getByTestId(sessionWindowTestIds.viewToggle),
     sessionRowActions: sessionId => win.getByTestId(`session-row-actions-${sessionId}`),
     sessionRowMenuItem: (verb, sessionId) =>

@@ -1,5 +1,15 @@
+import { useState, type ReactNode } from "react";
+
+import { Button, Eyebrow, Popover, PopoverContent, PopoverTrigger } from "@compozy/ui";
+import { ChevronDown, List, SquareKanban } from "@compozy/ui/icons";
+
 import { WindowScopeContext } from "@/hooks/use-window-scope";
-import { ComputerScopePicker, useComputers, type ComputerScopeCount } from "@/systems/computers";
+import {
+  ComputerScopePicker,
+  computerScopeName,
+  useComputers,
+  type ComputerScopeCount,
+} from "@/systems/computers";
 
 import { useSessionWindowComputerControls } from "../../hooks/use-session-window-computer-controls";
 import type { SessionWindowViewMode } from "../../lib/session-sidebar-scope";
@@ -11,26 +21,44 @@ export interface SessionWindowViewControlsProps {
   onValueChange: (next: SessionWindowViewMode) => void;
   /** Optional handler to open Settings → Computers from the scope picker footer. */
   onManageComputers?: () => void;
+  /**
+   * Fold the controls into one "Session view" menu that names the view and a narrowed
+   * computer scope. The default shows the List | Kanban toggle and the scope picker inline.
+   */
+  compact?: boolean | "icon";
 }
 
 /**
- * Shared Sessions window topbar controls: List | Kanban toggle plus the per-window
- * computer scope picker (`F8`). Mounted at all three Sessions window sites so they
- * stay identical; the picker hides when no remote computer is enabled (`N6`) without
- * firing workspace or profile reads.
+ * Shared Sessions window view controls: List | Kanban toggle plus the per-window
+ * computer scope picker (`F8`). Every Sessions window site mounts this one control so
+ * they stay identical; the picker hides when no remote computer is enabled (`N6`)
+ * without firing workspace or profile reads.
  */
 export function SessionWindowViewControls({
   windowScopeId,
+  compact = false,
   ...props
 }: SessionWindowViewControlsProps) {
   const { canRead, enabledComputers } = useComputers({ passive: true });
   if (!canRead || enabledComputers.length === 0) {
-    return <SessionViewToggle onValueChange={props.onValueChange} value={props.value} />;
+    return (
+      <SessionViewControlsFrame compact={compact} scopeName={null} value={props.value}>
+        {close => (
+          <SessionViewToggle
+            onValueChange={next => {
+              props.onValueChange(next);
+              close();
+            }}
+            value={props.value}
+          />
+        )}
+      </SessionViewControlsFrame>
+    );
   }
   // The topbar renders this slot outside the publishing window's context.
   return (
     <WindowScopeContext value={windowScopeId}>
-      <SessionWindowMultiComputerControls {...props} />
+      <SessionWindowMultiComputerControls compact={compact} {...props} />
     </WindowScopeContext>
   );
 }
@@ -39,35 +67,123 @@ function SessionWindowMultiComputerControls({
   value,
   onValueChange,
   onManageComputers,
+  compact,
 }: Omit<SessionWindowViewControlsProps, "windowScopeId">) {
   const { computerSources, handleReconnect, reconnectingIds, scopeState, upgradeSheet } =
     useSessionWindowComputerControls();
-
-  if (!computerSources.hasRemoteComputers) {
-    return <SessionViewToggle onValueChange={onValueChange} value={value} />;
-  }
-
+  const remote = computerSources.hasRemoteComputers;
   const countsByComputer = new Map<string, ComputerScopeCount>(
     computerSources.sources.map(source => [
       source.key,
       { count: source.count, needsYou: source.needsYou },
     ])
   );
+  const scopeName =
+    remote && scopeState.scope !== "all"
+      ? computerScopeName(scopeState.scope, computerSources.remoteComputers)
+      : null;
 
   return (
-    <span className="flex items-center gap-2">
-      <SessionViewToggle onValueChange={onValueChange} value={value} />
-      <ComputerScopePicker
-        computers={computerSources.remoteComputers}
-        countsByComputer={countsByComputer}
-        local={computerSources.local}
-        onChange={scopeState.setScope}
-        onManageComputers={onManageComputers}
-        onReconnect={handleReconnect}
-        onUpgrade={upgradeSheet ? () => upgradeSheet.openUpgradeSheet() : undefined}
-        reconnectingIds={reconnectingIds}
-        value={scopeState.scope}
-      />
-    </span>
+    <SessionViewControlsFrame compact={compact ?? false} scopeName={scopeName} value={value}>
+      {close => (
+        <>
+          <SessionViewToggle
+            onValueChange={next => {
+              onValueChange(next);
+              close();
+            }}
+            value={value}
+          />
+          {remote ? (
+            <ComputerScopePicker
+              computers={computerSources.remoteComputers}
+              countsByComputer={countsByComputer}
+              local={computerSources.local}
+              onChange={next => {
+                scopeState.setScope(next);
+                close();
+              }}
+              onManageComputers={onManageComputers}
+              onReconnect={handleReconnect}
+              onUpgrade={upgradeSheet ? () => upgradeSheet.openUpgradeSheet() : undefined}
+              reconnectingIds={reconnectingIds}
+              value={scopeState.scope}
+            />
+          ) : null}
+        </>
+      )}
+    </SessionViewControlsFrame>
+  );
+}
+
+/**
+ * Inline: the controls share one row, toggle first and scope picker at the far end.
+ * Compact: one quiet menu button names the current view and narrowed scope; the
+ * menu holds the same controls and closes after a choice.
+ */
+function SessionViewControlsFrame({
+  compact,
+  value,
+  scopeName,
+  children,
+}: {
+  compact: boolean | "icon";
+  value: SessionWindowViewMode;
+  /** The narrowed computer scope, or `null` while every computer shows. */
+  scopeName: string | null;
+  children: (close: () => void) => ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  if (!compact) {
+    return (
+      <div
+        className="flex min-w-0 flex-1 items-center justify-between gap-2"
+        data-testid="session-view-controls"
+      >
+        {children(() => undefined)}
+      </div>
+    );
+  }
+  const label = value === "list" ? "List" : "Kanban";
+  const iconOnly = compact === "icon";
+  const ViewIcon = value === "list" ? List : SquareKanban;
+  return (
+    <Popover onOpenChange={setOpen} open={open}>
+      <PopoverTrigger
+        render={
+          <Button
+            aria-label={`Session view: ${label}${scopeName !== null ? ` · ${scopeName}` : ""}`}
+            className="min-w-0 gap-1.5"
+            data-testid="session-view-controls-trigger"
+            size={iconOnly ? "icon-sm" : "sm"}
+            type="button"
+            variant="quiet"
+          />
+        }
+      >
+        <ViewIcon
+          aria-hidden="true"
+          className={iconOnly && scopeName !== null ? "text-brand-strong" : undefined}
+        />
+        {!iconOnly && (
+          <>
+            {label}
+            {scopeName !== null ? (
+              <span className="max-w-32 truncate text-muted-foreground">· {scopeName}</span>
+            ) : null}
+            <ChevronDown aria-hidden="true" className="size-3" />
+          </>
+        )}
+      </PopoverTrigger>
+      <PopoverContent
+        align="start"
+        aria-label="Session view"
+        className="flex w-auto flex-col items-start gap-3 p-3"
+        data-testid="session-view-controls-menu"
+      >
+        <Eyebrow>Session view</Eyebrow>
+        {children(() => setOpen(false))}
+      </PopoverContent>
+    </Popover>
   );
 }

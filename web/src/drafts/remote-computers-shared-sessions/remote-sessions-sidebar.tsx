@@ -35,6 +35,7 @@ export interface RemoteSessionsSidebarProps {
   failedComputers?: readonly PerComputerErrorBlock[];
   /** Per-computer paging controls (`Load more from <name>`). */
   perComputerMore?: readonly PerComputerPaginationBlock[];
+  canCreate?: boolean;
   onNewSession?: () => void;
   onOpenSearch?: () => void;
   /** Names this computer's group (a hosted tab's computer, or the Mac a screen shows). */
@@ -59,6 +60,7 @@ export function RemoteSessionsSidebar({
   loadingComputers = [],
   failedComputers = [],
   perComputerMore = [],
+  canCreate = true,
   onNewSession,
   localName,
   renderRowEnd,
@@ -80,6 +82,7 @@ export function RemoteSessionsSidebar({
       style={{ width: SESSION_SIDEBAR_DEFAULT_WIDTH }}
     >
       <SessionListToolbar
+        createMenu={canCreate ? undefined : false}
         foldAll={null}
         groupBy={sidebar.groupBy}
         groupByOptions={["none", "project"]}

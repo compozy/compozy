@@ -3,25 +3,6 @@ import { createCodeHighlightWorker } from "@compozy/ui/lib/code-highlight-worker
 
 import type { UseSessionReviewPanelStateResult } from "../hooks/use-session-review-panel-state";
 import { SessionChangesTab } from "./session-changes/session-changes-tab";
-import { SessionPanelToggle } from "./session-panel-toggle";
-import { sessionHasFileRoot } from "../lib/session-file-root";
-
-/**
- * The Review panel toggle; absent for a session without a file root (user scope,
- * US-001.EC-1), where there are no changes to review.
- */
-export function SessionReviewPanelToggle({
-  workspaceId,
-  open,
-  onToggle,
-}: {
-  workspaceId: string | null | undefined;
-  open: boolean;
-  onToggle: () => void;
-}) {
-  if (!sessionHasFileRoot(workspaceId)) return null;
-  return <SessionPanelToggle panel="review" open={open} onToggle={onToggle} />;
-}
 
 export interface SessionReviewPanelProps {
   sessionId: string;

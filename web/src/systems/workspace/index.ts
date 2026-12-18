@@ -351,7 +351,7 @@ export { WorkspaceBadge } from "./components/workspace-badge";
 export type { WorkspaceBadgeProps } from "./components/workspace-badge";
 export { unknownProjectIdentity, workspaceBadgeIdentity } from "./lib/workspace-badge-identity";
 export type { WorkspaceBadgeIdentity } from "./lib/workspace-badge-identity";
-export { workspaceWorkingLabel } from "./lib/workspace-working-label";
+export { workspaceWorkingLabel } from "./labels";
 export type { WorkspaceWorkingDotProps } from "./components/workspace-working-dot";
 export { WorktreeSubmenuPanel } from "./components/worktree-submenu-panel";
 export { WORKTREE_SUBMENU_FRAME_CLASS } from "./components/worktree-submenu-constants";

@@ -1,17 +1,8 @@
 import { workspaceDetailFixture } from "@/systems/workspace/mocks";
 import { ComputerScopeContext } from "@/lib/computer-scope-context";
 // Suite: session document topbar publisher
-// Invariant: one session publisher exposes self-title, state mark and the List | Kanban toggle
-// (no per-session `…` menu: those verbs live in the session list row menus), then the PR chip
-// first in the status zone (no agent, provider or time there), then lifecycle controls and the
-// Changes toggle; the chip menu offers only the actions the session allows. The sessions list
-// toggle leads every head, before the project, open or closed (#1487); the composer's context
-// control, not the head, opens and closes the inspector. Shown in the board drawer (#1052) the
-// head drops the rail toggle and the view toggle: the board is the list there, and the drawer
-// carries its own controls. A window whose composer has no context control (a read-only
-// superseded session) keeps the head's context toggle. An always-on agent's main session (#1303)
-// names the agent, groups the Always-on label with its `…` menu without a divider, and drops the
-// linked chip, Stop and the Changes toggle; a panel left open keeps its toggle as its close control.
+// Invariant: the view controls lead the head. The actions menu keeps Changes first and Stop last.
+// The title, origin and delivery status belong to the active session. Details retains clipped work.
 // Boundary IN: useSessionTopbarSlot and the real Topbar slot consumer.
 // Boundary OUT: daemon mutations and window manager behavior.
 
@@ -71,6 +62,15 @@ const NO_LINKED_WORK: SessionLinkedWorkModel = {
 
 const LINKED_WORK = { linkedWork: NO_LINKED_WORK } as const;
 
+function openActions() {
+  fireEvent.click(screen.getByTestId("session-actions-trigger"));
+  return within(screen.getByRole("menu", { name: "Session actions" }));
+}
+
+function stopFromMenu() {
+  fireEvent.click(openActions().getByRole("menuitem", { name: "Stop session" }));
+}
+
 function SessionPublisher({
   onStop,
   session = primarySessionFixture,
@@ -80,6 +80,7 @@ function SessionPublisher({
   onReviewToggle = vi.fn(),
   companionOpen = false,
   companionAttention,
+  sideChatsControl,
   companionCount,
   onCompanionToggle,
   sidebarOpen = false,
@@ -104,6 +105,7 @@ function SessionPublisher({
   reviewOpen?: boolean;
   onReviewToggle?: () => void;
   companionOpen?: boolean;
+  sideChatsControl?: Parameters<typeof useSessionTopbarSlot>[0]["sideChatsControl"];
   companionAttention?: boolean;
   companionCount?: number;
   onCompanionToggle?: () => void;
@@ -126,6 +128,7 @@ function SessionPublisher({
     onReviewToggle,
     companionOpen,
     companionAttention,
+    sideChatsControl,
     companionCount,
     onCompanionToggle,
     sidebarOpen,
@@ -173,12 +176,56 @@ const withPullRequest = (patch: Partial<SessionPayload> = {}): SessionPayload =>
 });
 
 describe("useSessionTopbarSlot", () => {
+  it("Keeps details open through a lifecycle change and shows a branch without a PR once", async () => {
+    const user = userEvent.setup();
+    const session = withPullRequest({ pull_request: null });
+    const publisher = (current: SessionPayload) => (
+      <SessionPublisher
+        session={current}
+        onStop={vi.fn()}
+        linkedWork={{ ...NO_LINKED_WORK, clipped: true }}
+      />
+    );
+    const view = renderWithTopbar(publisher(session));
+    await user.click(screen.getByTestId("session-actions-trigger"));
+    await user.click(await screen.findByRole("menuitem", { name: "Session details" }));
+    const dialog = await screen.findByRole("dialog", { name: "Session details" });
+    expect(within(dialog).getAllByText("feat/forge-gql")).toHaveLength(1);
+    view.rerender(publisher({ ...session, state: "stopped" }));
+    expect(dialog).toBeVisible();
+  });
+  it("Shows the open side chat count and attention in the session menu", async () => {
+    const user = userEvent.setup();
+    const onToggle = vi.fn();
+    renderWithTopbar(
+      <SessionPublisher
+        onStop={vi.fn()}
+        sideChatsControl={{
+          name: "Side chats",
+          testId: "session-side-toggle",
+          attention: true,
+          open: true,
+          count: 2,
+          onToggle,
+        }}
+      />
+    );
+    const trigger = screen.getByTestId("session-actions-trigger");
+    expect(trigger).toHaveAttribute("aria-description", "Needs attention");
+    await user.click(trigger);
+    const item = await screen.findByRole("menuitem", { name: "Side chats" });
+    expect(item).toHaveAttribute("data-state", "open");
+    expect(within(item).getByTestId("session-side-toggle-count")).toHaveTextContent("2");
+    expect(within(item).getByTestId("session-side-toggle-attention")).toBeInTheDocument();
+    await user.click(item);
+    expect(onToggle).toHaveBeenCalledTimes(1);
+  });
   // Invariant: stopping a Goal session explains its pause and requires confirmation before mutation.
   // Owner: session lifecycle header; canonical suite: use-session-topbar-slot.
   it("Should confirm session stop and explain that its Goal needs an explicit resume", () => {
     const onStop = vi.fn();
     renderWithTopbar(<SessionPublisher onStop={onStop} hasLiveGoal />);
-    fireEvent.click(screen.getByRole("button", { name: "Stop session" }));
+    stopFromMenu();
     const dialog = screen.getByRole("dialog", { name: "Stop this session?" });
     expect(dialog).toHaveTextContent("goal will be paused");
     expect(dialog).toHaveTextContent("Sending a message reopens the session");
@@ -193,7 +240,7 @@ describe("useSessionTopbarSlot", () => {
   it("Should require a new confirmation after a stopped session becomes active again", () => {
     const onStop = vi.fn();
     const { rerender } = renderWithTopbar(<SessionPublisher onStop={onStop} hasLiveGoal />);
-    fireEvent.click(screen.getByRole("button", { name: "Stop session" }));
+    stopFromMenu();
     expect(screen.getByRole("dialog", { name: "Stop this session?" })).toBeInTheDocument();
 
     rerender(
@@ -208,7 +255,7 @@ describe("useSessionTopbarSlot", () => {
     expect(screen.queryByRole("dialog", { name: "Stop this session?" })).not.toBeInTheDocument();
     expect(onStop).not.toHaveBeenCalled();
 
-    fireEvent.click(screen.getByRole("button", { name: "Stop session" }));
+    stopFromMenu();
     const dialog = screen.getByRole("dialog", { name: "Stop this session?" });
     fireEvent.click(within(dialog).getByRole("button", { name: "Stop session" }));
     expect(onStop).toHaveBeenCalledTimes(1);
@@ -237,7 +284,7 @@ describe("useSessionTopbarSlot", () => {
       return null;
     };
     renderWithTopbar(<UnknownGoalPublisher />);
-    fireEvent.click(screen.getByRole("button", { name: "Stop session" }));
+    stopFromMenu();
     const dialog = screen.getByRole("dialog", { name: "Stop this session?" });
     expect(dialog).toHaveTextContent("Any active goal will be paused");
     expect(dialog).toHaveTextContent("Sending a message reopens the session.");
@@ -254,7 +301,7 @@ describe("useSessionTopbarSlot", () => {
     const onStop = vi.fn();
     const session = withSessionProcessSummary(primarySessionFixture);
     const { rerender } = renderWithTopbar(<SessionPublisher onStop={onStop} session={session} />);
-    fireEvent.click(screen.getByRole("button", { name: "Stop session" }));
+    stopFromMenu();
     const dialog = screen.getByRole("dialog", { name: "Stop this session?" });
     expect(dialog).toHaveTextContent("This session started 3 processes that are still running.");
     expect(dialog).toHaveTextContent(
@@ -263,7 +310,7 @@ describe("useSessionTopbarSlot", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Keep processes running" }));
     expect(onStop).toHaveBeenLastCalledWith("keep");
 
-    fireEvent.click(screen.getByRole("button", { name: "Stop session" }));
+    stopFromMenu();
     fireEvent.click(
       within(screen.getByRole("dialog", { name: "Stop this session?" })).getByRole("button", {
         name: "Stop session and 3 processes",
@@ -272,7 +319,7 @@ describe("useSessionTopbarSlot", () => {
     expect(onStop).toHaveBeenLastCalledWith("terminate");
 
     rerender(<SessionPublisher onStop={onStop} session={primarySessionFixture} />);
-    fireEvent.click(screen.getByRole("button", { name: "Stop session" }));
+    stopFromMenu();
     expect(screen.queryByRole("dialog", { name: "Stop this session?" })).not.toBeInTheDocument();
     expect(onStop).toHaveBeenCalledTimes(3);
     expect(onStop).toHaveBeenLastCalledWith();
@@ -293,7 +340,7 @@ describe("useSessionTopbarSlot", () => {
     expect(screen.getByText("Session status: Working")).toHaveClass("sr-only");
     expect(document.querySelector('[data-slot="topbar-crumbs"]')).toBeNull();
 
-    fireEvent.click(screen.getByRole("button", { name: "Stop session" }));
+    stopFromMenu();
     expect(onStop).toHaveBeenCalledTimes(1);
   });
 
@@ -316,16 +363,12 @@ describe("useSessionTopbarSlot", () => {
     const actions = document.querySelector('[data-slot="topbar-actions"]')!;
     expect(status).toContainElement(chip);
     expect(status.querySelector("button, a")).toBe(chip);
-    const order = [
-      screen.getByRole("button", { name: "Stop session" }),
-      screen.getByTestId("session-review-toggle"),
-    ];
-    for (const control of order) expect(actions).toContainElement(control);
-    for (let index = 1; index < order.length; index += 1) {
-      expect(
-        order[index - 1]!.compareDocumentPosition(order[index]!) & Node.DOCUMENT_POSITION_FOLLOWING
-      ).toBeTruthy();
-    }
+    expect(actions).toContainElement(screen.getByTestId("session-actions-trigger"));
+    expect(screen.queryByTestId("stop-button")).toBeNull();
+    expect(screen.queryByTestId("session-review-toggle")).toBeNull();
+    const items = openActions().getAllByRole("menuitem");
+    expect(items[0]).toHaveTextContent("Changes");
+    expect(items.at(-1)).toHaveTextContent("Stop session");
   });
 
   it("Should render no chip for a session without a branch", () => {
@@ -421,12 +464,12 @@ describe("useSessionTopbarSlot", () => {
 
       expect(screen.getByRole("button", { name: "Open sessions sidebar" })).toBeInTheDocument();
       expect(screen.queryByRole("button", { name: "Stop session" })).not.toBeInTheDocument();
-      expect(screen.queryByRole("button", { name: "More actions" })).not.toBeInTheDocument();
+      expect(openActions().queryByTestId("stop-button")).toBeNull();
     }
   );
 
   // #1487: the list toggle is the head's first item, before the project and the title; the right
-  // side keeps only the run verbs and Changes, whether or not the inspector is open.
+  // side omits the context toggle when it is available in the composer.
   it.each([false, true])(
     "Should lead the head with the list toggle and keep the context toggle out (inspector open: %s)",
     inspectorOpen => {
@@ -442,21 +485,23 @@ describe("useSessionTopbarSlot", () => {
       ).toBeTruthy();
       expect(document.querySelector('[data-slot="topbar-actions"]')).not.toContainElement(toggle);
       expect(screen.queryByTestId("session-inspector-toggle")).toBeNull();
-      expect(document.querySelector('[data-slot="topbar-vsep"]')).toBeInTheDocument();
+      expect(openActions().queryByTestId("session-inspector-toggle")).toBeNull();
     }
   );
 
-  // #952: the per-session `…` menu left the head; its verbs live in the session
-  // list row menus, so no session type gets one and the view toggle always shows.
   it.each(["user", "spawned"] as const)(
-    "Should publish the List | Kanban toggle without a session overflow menu for a %s session",
+    "Should separate the view toggle from actions for a %s session",
     type => {
       renderWithTopbar(
-        <SessionPublisher onStop={vi.fn()} session={{ ...primarySessionFixture, type }} />
+        <SessionPublisher
+          sidebarOpen
+          onStop={vi.fn()}
+          session={{ ...primarySessionFixture, type }}
+        />
       );
       expect(screen.getByRole("group", { name: "View" })).toBeInTheDocument();
       expect(screen.getByRole("button", { name: "List" })).toHaveAttribute("aria-pressed", "true");
-      expect(screen.queryByRole("button", { name: "More actions" })).toBeNull();
+      expect(screen.getByRole("button", { name: "More session actions" })).toBeInTheDocument();
     }
   );
 
@@ -477,9 +522,9 @@ describe("useSessionTopbarSlot", () => {
           onStop={vi.fn()}
         />
       );
-      const toggle = screen.getByTestId("session-inspector-toggle");
+      const toggle = openActions().getByTestId("session-inspector-toggle");
       expect(toggle).toHaveAccessibleName(label);
-      expect(document.querySelector('[data-slot="topbar-actions"]')?.lastElementChild).toBe(toggle);
+      expect(toggle.closest('[role="menu"]')).toBeInTheDocument();
       fireEvent.click(toggle);
       expect(onInspectorToggle).toHaveBeenCalledTimes(1);
     }
@@ -517,7 +562,7 @@ describe("useSessionTopbarSlot", () => {
     expect(onSidebarToggle).toHaveBeenCalledTimes(1);
   });
 
-  it("Should keep an idle session to Stop as its one immediate action", () => {
+  it("Should stop an idle session without asking for confirmation", () => {
     const onStop = vi.fn();
 
     function IdlePublisher() {
@@ -541,7 +586,7 @@ describe("useSessionTopbarSlot", () => {
 
     renderWithTopbar(<IdlePublisher />);
 
-    fireEvent.click(screen.getByRole("button", { name: "Stop session" }));
+    stopFromMenu();
     expect(onStop).toHaveBeenCalledTimes(1);
   });
 
@@ -566,7 +611,7 @@ describe("useSessionTopbarSlot", () => {
       );
 
       expect(screen.getByText("Session status: Idle")).toBeInTheDocument();
-      expect(screen.getByRole("button", { name: "Stop session" })).toBeInTheDocument();
+      expect(openActions().getByRole("menuitem", { name: "Stop session" })).toBeInTheDocument();
     }
   );
 
@@ -620,7 +665,7 @@ describe("useSessionTopbarSlot", () => {
         }}
       />
     );
-    const markSeen = screen.getByRole("button", { name: "Mark as seen" });
+    const markSeen = openActions().getByRole("menuitem", { name: "Mark as seen" });
     expect(markSeen).toBeEnabled();
     expect(markSeen).toHaveAccessibleDescription(/Back from Later.*Stopped before delivering/);
     await user.hover(markSeen);
@@ -635,7 +680,7 @@ describe("useSessionTopbarSlot", () => {
       />
     );
     expect(screen.getByText("Session status: Done")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Mark as seen" })).toBeNull();
+    expect(screen.queryByRole("menuitem", { name: "Mark as seen" })).toBeNull();
 
     rerender(
       <SessionPublisher
@@ -647,7 +692,7 @@ describe("useSessionTopbarSlot", () => {
         }}
       />
     );
-    expect(screen.queryByRole("button", { name: "Mark as seen" })).toBeNull();
+    expect(screen.queryByRole("menuitem", { name: "Mark as seen" })).toBeNull();
   });
 
   // Invariant (task_06 VC-01..05, integration): the transport chip the window
@@ -677,6 +722,9 @@ describe("useSessionTopbarSlot", () => {
     );
     const chip = screen.getByTestId("session-transport-chip");
     expect(chip).toHaveTextContent(/Reconnecting/);
+    const stop = openActions().getByRole("menuitem", { name: "Stop session" });
+    expect(stop).not.toHaveAttribute("aria-disabled", "true");
+    fireEvent.keyDown(stop, { key: "Escape" });
     expect(screen.getByTestId("session-transport-chip-count")).toHaveTextContent("3");
 
     view.rerender(
@@ -723,23 +771,22 @@ describe("useSessionTopbarSlot", () => {
       agentInstances.rows = [agentInstanceFixture({ main_session_id: "sess-other" })];
       renderHead();
       expect(screen.getByTestId("session-links-summary")).toHaveTextContent(/^4 linked$/);
-      expect(screen.getByRole("button", { name: "Stop session" })).toBeInTheDocument();
+      expect(openActions().getByRole("menuitem", { name: "Stop session" })).toBeInTheDocument();
       expect(screen.getByTestId("session-review-toggle")).toBeInTheDocument();
       expect(screen.getByTestId("session-sidebar-toggle")).toBeInTheDocument();
       expect(screen.queryByText("Always-on")).toBeNull();
     });
 
-    // UT-044 (file-explorer). Invariant: the Review panel toggle trails the run verbs for a
-    // session with a file root and is absent in user scope, where there is no root.
+    // The file root determines whether Changes is available.
     it("Should offer the Review panel toggle only for a session with a file root (UT-044)", () => {
       agentInstances.rows = [];
       const onReviewToggle = vi.fn();
       const project = renderWithTopbar(
         <SessionPublisher onStop={vi.fn()} onReviewToggle={onReviewToggle} />
       );
-      const toggle = screen.getByRole("button", { name: "Changes" });
-      expect(toggle).toHaveAttribute("aria-pressed", "false");
-      expect(document.querySelector('[data-slot="topbar-actions"]')?.lastElementChild).toBe(toggle);
+      const toggle = openActions().getByRole("menuitem", { name: "Changes" });
+      expect(toggle).toHaveAttribute("data-state", "closed");
+      expect(toggle.closest('[role="menu"]')).toBeInTheDocument();
       fireEvent.click(toggle);
       expect(onReviewToggle).toHaveBeenCalledTimes(1);
       project.unmount();
@@ -750,7 +797,7 @@ describe("useSessionTopbarSlot", () => {
           session={{ ...primarySessionFixture, workspace_id: "" }}
         />
       );
-      expect(screen.getByRole("button", { name: "Stop session" })).toBeInTheDocument();
+      expect(openActions().getByRole("menuitem", { name: "Stop session" })).toBeInTheDocument();
       expect(screen.queryByTestId("session-review-toggle")).toBeNull();
     });
 
@@ -781,6 +828,7 @@ describe("useSessionTopbarSlot", () => {
       );
 
       expect(screen.getByRole("heading", { level: 1, name: "Remote main" })).toBeInTheDocument();
+      fireEvent.click(openActions().getByText("Session details"));
       expect(await screen.findByText("Remote project")).toBeInTheDocument();
       expect(screen.queryByText("Local project")).toBeNull();
     });
@@ -817,7 +865,7 @@ describe("useSessionTopbarSlot", () => {
         );
         const toggle = screen.getByTestId("session-sidebar-toggle");
         expect(document.querySelector('[data-slot="topbar-start"]')).toContainElement(toggle);
-        expect(toggle).toHaveAttribute("aria-pressed", "false");
+        expect(toggle).toHaveAttribute("data-state", "closed");
         expect(toggle).toHaveAccessibleName("Open sessions sidebar");
         fireEvent.click(toggle);
         expect(onSidebarToggle).toHaveBeenCalledTimes(1);
@@ -844,7 +892,7 @@ describe("useSessionTopbarSlot", () => {
       expect(screen.getByTestId("session-sidebar-toggle")).toHaveAccessibleName(
         "Close sessions sidebar"
       );
-      fireEvent.click(screen.getByRole("button", { name: "Close context sidebar" }));
+      fireEvent.click(openActions().getByRole("menuitem", { name: "Close context sidebar" }));
       expect(onInspectorToggle).toHaveBeenCalledTimes(1);
     });
 
@@ -862,9 +910,9 @@ describe("useSessionTopbarSlot", () => {
           onStop={vi.fn()}
         />
       );
-      const toggle = screen.getByTestId("session-companion-toggle");
-      expect(toggle).toHaveAttribute("aria-pressed", "false");
-      expect(toggle).toHaveAttribute("data-attention", "true");
+      const toggle = openActions().getByTestId("session-companion-toggle");
+      expect(toggle).toHaveAttribute("data-state", "closed");
+      expect(screen.getByTestId("session-companion-toggle-attention")).toBeInTheDocument();
       expect(screen.getByTestId("session-companion-toggle-count")).toHaveTextContent("2");
       fireEvent.click(toggle);
       expect(onCompanionToggle).toHaveBeenCalledTimes(1);
@@ -873,7 +921,7 @@ describe("useSessionTopbarSlot", () => {
       // Ordinary sessions never show the Companion toggle even if a handler is passed.
       agentInstances.rows = [agentInstanceFixture({ main_session_id: "sess-other" })];
       renderWithTopbar(<SessionPublisher onCompanionToggle={onCompanionToggle} onStop={vi.fn()} />);
-      expect(screen.queryByTestId("session-companion-toggle")).toBeNull();
+      expect(openActions().queryByTestId("session-companion-toggle")).toBeNull();
     });
   });
 
@@ -1193,10 +1241,10 @@ describe("useSessionTopbarSlot", () => {
       view.rerender(
         <SessionPublisher linkedWork={model(items, { clipped: true })} onStop={vi.fn()} />
       );
-      const entry = screen.getByRole("button", { name: "4 linked to this session" });
-      expect(entry.closest('[data-slot="topbar-actions"]')).not.toBeNull();
-      fireEvent.click(entry);
-      expect(await screen.findByRole("dialog")).toHaveTextContent("Linked work");
+      fireEvent.click(openActions().getByText("Session details"));
+      const details = await screen.findByRole("dialog", { name: "Session details" });
+      fireEvent.click(within(details).getByTestId("session-links-summary"));
+      expect(await screen.findByText("Checks failing")).toBeInTheDocument();
     });
   });
 });

@@ -28,7 +28,7 @@ import {
 } from "@/systems/session-panels/right-region";
 
 import { loadSessionInspector } from "./session-window-module-loader";
-import { useMeasuredWidth } from "./use-measured-width";
+import { useMeasuredWidth } from "@/hooks/use-measured-width";
 
 const SessionInspector = lazy(() =>
   loadSessionInspector().then(module => ({ default: module.SessionInspector }))

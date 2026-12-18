@@ -107,7 +107,7 @@ async function startAgentHarness(appPage: Page, runtime: BrowserRuntime): Promis
   await sessionUI.composerTextarea.fill("hold native approval");
   await sessionUI.composerTextarea.press("Enter");
   await expect(appPage.getByText("native approval ready")).toBeVisible({ timeout: 20_000 });
-  await expect(sessionUI.stopButton).toBeVisible({ timeout: 20_000 });
+  await sessionUI.expectStopAvailable(true, { timeout: 20_000 });
   const descriptor = await readHostedMcpDescriptor(
     path.join(runtime.paths.homeDir, "logs", "acpmock", `${MOCK_AGENT}.jsonl`)
   );
@@ -143,7 +143,7 @@ async function stopHoldingTurn(harness: AgentHarness, appPage: Page): Promise<vo
       (new URL(response.url()).pathname === `${sessionBase}/prompt/cancel` ||
         new URL(response.url()).pathname === `${sessionBase}/stop`)
   );
-  await harness.sessionUI.stopButton.click();
+  await harness.sessionUI.stopSession();
   // The background process scan may already count the agent's terminal shell, which turns
   // Stop into a confirm dialog. Keep the shell: the test still reads that terminal afterwards.
   const keepProcesses = appPage.getByTestId("stop-session-keep-processes");

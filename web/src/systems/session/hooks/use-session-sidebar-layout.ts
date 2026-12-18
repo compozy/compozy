@@ -6,6 +6,7 @@ import {
   SESSION_SIDEBAR_DEFAULT_WIDTH,
   SESSION_SIDEBAR_MIN_WIDTH,
 } from "../lib/session-sidebar-width";
+import { useSessionWindowPhone } from "./use-session-window-phone";
 import { useSessionSidebarState } from "./use-session-sidebar-state";
 
 /** Layout key of the rail panel inside its group. */
@@ -89,10 +90,12 @@ function useRailMinSize(groupRef: RefObject<HTMLDivElement | null>): number | st
  * the handle returns to the default width.
  */
 export function useSessionSidebarLayout() {
-  const { open, setOpen, width, setWidth, resetWidth } = useSessionSidebarState();
+  const { open: visible, setOpen, width, setWidth, resetWidth } = useSessionSidebarState();
   const panelRef = usePanelRef();
   const groupRef = useRef<HTMLDivElement>(null);
   const handleRef = useRef<HTMLDivElement>(null);
+  const phone = useSessionWindowPhone(groupRef);
+  const open = visible && !phone;
   const railMinSize = useRailMinSize(groupRef);
   // Mount geometry only: later widths reach the panel through its API, so a
   // drag in another session window never moves this one.
@@ -119,6 +122,9 @@ export function useSessionSidebarLayout() {
 
   return {
     open,
+    phone,
+    sheetOpen: phone && visible,
+    setOpen,
     panelRef,
     groupRef,
     handleRef,

@@ -1,6 +1,7 @@
 import http from "node:http";
 import { chromium, type BrowserContext, type Locator, type Page } from "@playwright/test";
 
+import { sessionWindowSelectors } from "../fixtures/selectors";
 import { appWindow, openCommandPalette, setGlobalScope, windowID } from "../fixtures/os-navigation";
 import {
   cliComputerStatus,
@@ -1511,10 +1512,16 @@ test.describe("Remote session terminal and files", () => {
     await expect(remoteRow).toBeVisible({ timeout: 20_000 });
     await remoteRow.click();
 
-    await expect(session.getByTestId(`session-computer-chip-${host.id}`)).toBeVisible();
+    const ui = sessionWindowSelectors(session);
+    const details = await ui.openSessionDetails();
+    await expect(details.getByTestId(`session-computer-chip-${host.id}`)).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(details).toBeHidden();
     const sessionWindowId = await windowID(session);
 
-    await session.getByTestId("session-remote-terminal-action").click();
+    const sessionActions = page.getByRole("menu", { name: "Session actions" });
+    await session.getByTestId("session-actions-trigger").click();
+    await sessionActions.getByTestId("session-remote-terminal-action").click();
     const terminal = appWindow(page, "terminal");
     await expect(terminal).toBeVisible();
     const log = terminal.locator('[role="log"]:visible').last();
@@ -1531,7 +1538,8 @@ test.describe("Remote session terminal and files", () => {
       .click();
     await expect(session).toBeVisible();
 
-    await session.getByTestId("session-remote-files-action").click();
+    await session.getByTestId("session-actions-trigger").click();
+    await sessionActions.getByTestId("session-remote-files-action").click();
     const files = appWindow(page, "files");
     await expect(files).toBeVisible();
     const tree = files.getByTestId("files-tree");

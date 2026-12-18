@@ -1,7 +1,7 @@
 // @vitest-environment node
 
 import { describe, expect, it, vi } from "vitest";
-import type { Locator } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 
 import {
   automationOperatorSelectors,
@@ -18,6 +18,12 @@ describe("session window selectors", () => {
     const portalGetByTestId = vi.fn(
       (testId: string) => `portal-locator:${testId}` as unknown as Locator
     );
+    const portalGetByRole = vi.fn(
+      (role: string, options?: { name: string }) =>
+        ({
+          getByTestId: (testId: string) => `portal-role:${role}:${options?.name}>${testId}`,
+        }) as unknown as Locator
+    );
     const getByRole = vi.fn(
       (role: string, options?: { name: string }) =>
         `win-role:${role}:${options?.name}` as unknown as Locator
@@ -27,7 +33,10 @@ describe("session window selectors", () => {
         getByRole,
         getByTestId,
       } as unknown as Locator,
-      { getByTestId: portalGetByTestId }
+      { getByRole: portalGetByRole, getByTestId: portalGetByTestId } as unknown as Pick<
+        Page,
+        "getByRole" | "getByTestId" | "keyboard"
+      >
     );
 
     expect(selectors.chatView).toBe(`win-locator:${sessionWindowTestIds.chatView}`);
@@ -46,7 +55,13 @@ describe("session window selectors", () => {
     expect(selectors.processingIndicator).toBe(
       `win-locator:${sessionWindowTestIds.processingIndicator}`
     );
-    expect(selectors.stopButton).toBe(`win-locator:${sessionWindowTestIds.stopButton}`);
+    expect(selectors.sessionActionsTrigger).toBe(
+      `win-locator:${sessionWindowTestIds.sessionActionsTrigger}`
+    );
+    // Stop lives in the `Session actions` menu, which renders in the page portal.
+    expect(selectors.stopButton).toBe(
+      `portal-role:menu:Session actions>${sessionWindowTestIds.stopButton}`
+    );
     expect(selectors.viewToggle).toBe(`win-locator:${sessionWindowTestIds.viewToggle}`);
     expect(selectors.sessionRowActions("sess-1")).toBe("win-locator:session-row-actions-sess-1");
     expect(selectors.sessionRowMenuItem("clear", "sess-1")).toBe(

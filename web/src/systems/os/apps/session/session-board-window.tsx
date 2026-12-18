@@ -1,4 +1,4 @@
-import { Plus, SquareKanban } from "@compozy/ui/icons";
+import { Plus } from "@compozy/ui/icons";
 import { lazy, Suspense, type ReactNode } from "react";
 
 import { Button, type TopbarSlotValue } from "@compozy/ui";
@@ -23,6 +23,7 @@ import { useOsAppLauncher } from "../../hooks/use-os-app-launcher";
 import { useSessionBoardWindow } from "./hooks/use-session-board-window";
 import { useSessionWindowRuntime } from "./hooks/use-session-window-runtime";
 import { SessionBoardDrawer } from "./session-board-drawer";
+import { useSessionWindowSize } from "./hooks/use-session-window-size";
 
 const SessionProcessChoiceDialog = lazy(() =>
   import("@/systems/session").then(module => ({
@@ -47,8 +48,9 @@ const SessionRenameDialog = lazy(() =>
 
 /**
  * The session window in Kanban mode (US-011): the body becomes the board for
- * the workspace / All projects scope and publishes its own head — "Sessions",
- * the view toggle, View options and "New session".
+ * the workspace / All projects scope and publishes its own head — the view controls
+ * at its start edge ("Session view" menu in a phone-width window), "Sessions",
+ * View options and "New session".
  * A card opens its session in the drawer beside the board (#1052): the window keeps
  * that session as its own, so List, a reload and a restore all show the same one. Its
  * context menu and `…` run the same verbs as a session list row. Cards select like list
@@ -84,6 +86,9 @@ export function SessionBoardWindow({
     openInDrawer,
     drawer,
   } = useSessionBoardWindow(windowId, sessionId, drawerOpen);
+  const { setBody, phone, width } = useSessionWindowSize();
+  // Leave room for the board actions and both split-window controls.
+  const iconOnly = width !== null && width < 560;
 
   const labelColumnsActive = labelState.view.columnGroup !== null;
   const labelSwimlanesActive = !labelColumnsActive && labelState.view.groupBy !== null;
@@ -117,16 +122,16 @@ export function SessionBoardWindow({
     : undefined;
 
   const topbar: TopbarSlotValue = {
-    glyph: <SquareKanban />,
-    crumb: "Sessions",
-    overflow: (
+    start: (
       <SessionWindowViewControls
+        compact={iconOnly ? "icon" : phone}
         onManageComputers={() => launcher.openSettingsSection("computers")}
         onValueChange={setView}
         value={view.view}
         windowScopeId={windowId}
       />
     ),
+    crumb: "Sessions",
     actions: (
       <>
         {labelBoardButtonOrFold(board, sidebar, labelColumnsActive, labelSwimlanesActive)}
@@ -167,6 +172,7 @@ export function SessionBoardWindow({
           testId="sessions-board"
         />
         <Button
+          aria-label="New session"
           data-testid="sessions-board-new-session"
           onClick={() =>
             openForAgent(
@@ -174,12 +180,12 @@ export function SessionBoardWindow({
               order.computerScope !== "all" ? { computerId: order.computerScope } : undefined
             )
           }
-          size="sm"
+          size={phone ? "icon-sm" : "sm"}
           type="button"
           variant="secondary"
         >
           <Plus aria-hidden="true" data-icon="inline-start" />
-          New session
+          {!phone && "New session"}
         </Button>
       </>
     ),
@@ -190,64 +196,66 @@ export function SessionBoardWindow({
     <OsSessionsDeriveHost workspaceId={scope?.kind === "project" ? scope.workspaceId : null}>
       {() => (
         <>
-          <SessionBoardDrawer
-            actions={actions}
-            computerId={runtime.computerId}
-            onClose={drawer.close}
-            onExpand={() => setView("list")}
-            onOpenSession={openInDrawer}
-            onStep={drawer.step}
-            onWidthChange={view.setDrawerWidth}
-            open={drawerOpen}
-            returnFocus={drawer.returnFocus}
-            session={session}
-            sessionId={sessionId}
-            width={view.drawerWidth}
-          >
-            <SessionsBoardSelection
-              paused={board.lanesLoading || board.lanesError !== undefined}
-              selectionKey={board.selectionKey}
-              sessionActions={actions}
-              topbar={topbar}
+          <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden" ref={setBody}>
+            <SessionBoardDrawer
+              actions={actions}
+              computerId={runtime.computerId}
+              onClose={drawer.close}
+              onExpand={() => setView("list")}
+              onOpenSession={openInDrawer}
+              onStep={drawer.step}
+              onWidthChange={view.setDrawerWidth}
+              open={drawerOpen}
+              returnFocus={drawer.returnFocus}
+              session={session}
+              sessionId={sessionId}
+              width={view.drawerWidth}
             >
-              <div
-                className="flex min-h-0 min-w-0 flex-1 flex-col"
-                ref={drawer.boardRef}
-                {...drawer.boardPointerHandlers}
+              <SessionsBoardSelection
+                paused={board.lanesLoading || board.lanesError !== undefined}
+                selectionKey={board.selectionKey}
+                sessionActions={actions}
+                topbar={topbar}
               >
-                {boardLabelFilter && labelState.hasFilters ? (
-                  <div className="pt-2">
-                    <SessionListFilterChips
-                      agents={[]}
-                      filters={DEFAULT_SESSION_LIST_FILTERS}
-                      labels={boardLabelFilter}
-                      onChange={() => undefined}
-                      projects={null}
-                      testIdPrefix="sessions-board"
-                    />
-                  </div>
-                ) : null}
-                <SessionsBoard
-                  actions={actions}
-                  board={board}
-                  labelBoard={{
-                    scope,
-                    lens: profile.params,
-                    labelView: labelState.view,
-                    labelSources,
-                    onLabelViewChange: labelState.setView,
-                    onToggleFold: labelState.toggleFold,
-                  }}
-                  currentSessionId={
-                    sessionId === null
-                      ? null
-                      : sessionRowKeyFor({ id: sessionId, computerId: runtime.computerId })
-                  }
-                  onOpen={onOpen}
-                />
-              </div>
-            </SessionsBoardSelection>
-          </SessionBoardDrawer>
+                <div
+                  className="flex min-h-0 min-w-0 flex-1 flex-col"
+                  ref={drawer.boardRef}
+                  {...drawer.boardPointerHandlers}
+                >
+                  {boardLabelFilter && labelState.hasFilters ? (
+                    <div className="pt-2">
+                      <SessionListFilterChips
+                        agents={[]}
+                        filters={DEFAULT_SESSION_LIST_FILTERS}
+                        labels={boardLabelFilter}
+                        onChange={() => undefined}
+                        projects={null}
+                        testIdPrefix="sessions-board"
+                      />
+                    </div>
+                  ) : null}
+                  <SessionsBoard
+                    actions={actions}
+                    board={board}
+                    labelBoard={{
+                      scope,
+                      lens: profile.params,
+                      labelView: labelState.view,
+                      labelSources,
+                      onLabelViewChange: labelState.setView,
+                      onToggleFold: labelState.toggleFold,
+                    }}
+                    currentSessionId={
+                      sessionId === null
+                        ? null
+                        : sessionRowKeyFor({ id: sessionId, computerId: runtime.computerId })
+                    }
+                    onOpen={onOpen}
+                  />
+                </div>
+              </SessionsBoardSelection>
+            </SessionBoardDrawer>
+          </div>
           {deleteDialog.session ? (
             <Suspense fallback={null}>
               <SessionDeleteDialog

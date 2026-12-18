@@ -2,6 +2,7 @@
 // Invariant: a principal without `terminal:operate` on `devbox` sees NO Terminal control on
 // `devbox` sessions (neither in the session header nor on supervised terminal tool rows), while a
 // principal WITH `terminal:operate` sees `Terminal on devbox` and opening it targets `/c/cmp_devbox`.
+import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -105,16 +106,23 @@ function stubRemoteComputer(scopes: string[], status = "connected") {
           local: { run_agents: true },
         });
       }
+      if (url.pathname.endsWith("/api/sessions/facets")) {
+        const count = url.pathname.startsWith(`/c/${DEVBOX_ID}/`) ? 1 : 0;
+        return Response.json({
+          facets: { all: count, needs_you: 0, working: count, idle: 0, archived: 0 },
+          later: 0,
+        });
+      }
       if (url.pathname === "/api/workspaces") {
         return Response.json({ workspaces: [] });
       }
       if (url.pathname === `/c/${DEVBOX_ID}/api/workspaces`) {
         return Response.json({ workspaces: [] });
       }
-      if (url.pathname === `/c/${DEVBOX_ID}/api/profiles`) {
+      if (url.pathname.endsWith("/api/profiles")) {
         return Response.json([defaultProfileFixture]);
       }
-      if (url.pathname === `/c/${DEVBOX_ID}/api/agent-instances`) {
+      if (url.pathname.endsWith("/api/agent-instances")) {
         return Response.json({
           instances: [],
           next_cursor: null,
@@ -201,7 +209,12 @@ describe("Remote session terminal & files scope gating (UT-089)", () => {
     await waitFor(() =>
       expect(screen.getByTestId(`session-computer-chip-${DEVBOX_ID}`)).toBeInTheDocument()
     );
-    expect(screen.getByTestId("session-remote-files-action")).toBeInTheDocument();
+    const user = userEvent.setup();
+    await user.click(screen.getByTestId("session-actions-trigger"));
+    expect(await screen.findByRole("menuitem", { name: "Files" })).toHaveAttribute(
+      "data-testid",
+      "session-remote-files-action"
+    );
     // No Terminal control anywhere for a principal without `terminal:operate`.
     expect(screen.queryByTestId("session-remote-terminal-action")).toBeNull();
     expect(screen.queryByRole("button", { name: /open terminal|terminal on devbox/i })).toBeNull();
@@ -229,8 +242,11 @@ describe("Remote session terminal & files scope gating (UT-089)", () => {
       </QueryClientProvider>
     );
 
-    const terminalButton = await screen.findByRole("button", { name: "Terminal on devbox" });
-    fireEvent.click(terminalButton);
+    await screen.findByTestId(`session-computer-chip-${DEVBOX_ID}`);
+    const user = userEvent.setup();
+    await user.click(screen.getByTestId("session-actions-trigger"));
+    const terminalButton = await screen.findByRole("menuitem", { name: "Terminal" });
+    await user.click(terminalButton);
     expect(userOpen).toHaveBeenCalledWith(
       expect.objectContaining({
         app: "terminal",

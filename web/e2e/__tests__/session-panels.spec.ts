@@ -330,6 +330,25 @@ async function activateWindow(page: Page, windowId: string): Promise<Locator> {
   return surface;
 }
 
+/** The head Extension panels menu trigger of a session window. */
+function panelsMenu(scope: Page | Locator): Locator {
+  return scope.getByTestId("session-panels-menu");
+}
+
+/** Opens the head Extension panels menu and returns the row of `id`. The menu renders in a portal. */
+async function panelRow(scope: Page | Locator, id: string): Promise<Locator> {
+  await panelsMenu(scope).click();
+  const page = "keyboard" in scope ? scope : scope.page();
+  const row = page.getByTestId(`session-panel-toggle-${id}`);
+  await expect(row).toBeVisible();
+  return row;
+}
+
+/** Selects the row of `id` in the head menu: a closed panel opens, the open panel closes. */
+async function togglePanel(scope: Page | Locator, id: string): Promise<void> {
+  await (await panelRow(scope, id)).click();
+}
+
 /** The panel's share of the split, so windows of one size compare without pixel rounding. */
 async function panelShare(surface: Locator): Promise<number> {
   const split = await surface.getByTestId("session-window-split").boundingBox();
@@ -404,19 +423,29 @@ test("E2E-004: an extension panel trades the right region with Review, keeps its
       sessionId,
       "e2e-panel-first"
     );
-    const toggle = first.getByTestId(`session-panel-toggle-${panelId}`);
-    const reviewToggle = first.getByTestId("session-review-toggle");
+    const toggle = panelsMenu(first);
+    const selectChanges = async () => {
+      await first.getByTestId("session-actions-trigger").click();
+      await page
+        .getByRole("menu", { name: "Session actions" })
+        .getByTestId("session-review-toggle")
+        .click();
+    };
     const review = first.getByTestId("session-review-panel");
     const slot = first.getByTestId("session-extension-panel-slot");
 
-    await test.step("the toggle shows for the annotated session", async () => {
+    await test.step("the panels menu lists the panel of the annotated session", async () => {
       await expect(toggle).toBeVisible();
-      await expect(toggle).toHaveAccessibleName(panelTitle);
       await expect(toggle).toHaveAttribute("aria-pressed", "false");
+      const row = await panelRow(first, panelId);
+      await expect(row).toHaveAccessibleName(panelTitle);
+      await expect(row).toHaveAttribute("aria-checked", "false");
+      await page.keyboard.press("Escape");
+      await expect(row).toHaveCount(0);
     });
 
     await test.step("Review takes a split diff mode before the panel opens", async () => {
-      await reviewToggle.click();
+      await selectChanges();
       await expect(review).toBeVisible();
       await review.getByTestId("changes-diff-mode").click();
       await expect(review.locator("[data-slot='diff-viewer']")).toHaveAttribute(
@@ -426,7 +455,7 @@ test("E2E-004: an extension panel trades the right region with Review, keeps its
     });
 
     await test.step("the panel opens in place of Review", async () => {
-      await toggle.click();
+      await togglePanel(first, panelId);
       await expect(toggle).toHaveAttribute("aria-pressed", "true");
       await expect(slot).toHaveAttribute("data-panel", panelId);
       await expect(review).toHaveCount(0);
@@ -442,7 +471,7 @@ test("E2E-004: an extension panel trades the right region with Review, keeps its
     });
 
     await test.step("the Review toggle closes the panel and keeps the diff mode", async () => {
-      await reviewToggle.click();
+      await selectChanges();
       await expect(slot).toHaveCount(0);
       await expect(toggle).toHaveAttribute("aria-pressed", "false");
       await expect(review).toBeVisible();
@@ -454,7 +483,7 @@ test("E2E-004: an extension panel trades the right region with Review, keeps its
 
     let share = 0;
     await test.step("the reopened panel takes a new size and the Details tab", async () => {
-      await toggle.click();
+      await togglePanel(first, panelId);
       await expect(review).toHaveCount(0);
       await expect(slot.getByText("Overview body")).toBeVisible();
       const before = await panelShare(first);
@@ -510,7 +539,7 @@ test("E2E-004: an extension panel trades the right region with Review, keeps its
       new URL(response.url()).pathname === panelOpenPath && response.request().method() === "POST";
 
     await test.step("the project panel reopens from the All projects desktop", async () => {
-      await second.getByTestId(`session-panel-toggle-${panelId}`).click();
+      await togglePanel(second, panelId);
       const globalRegistration = page.waitForResponse(
         response =>
           new URL(response.url()).pathname === "/api/workspaces/global/window-manager/clients" &&
@@ -538,7 +567,6 @@ test("E2E-004: an extension panel trades the right region with Review, keeps its
       const catalog = await openSessionsCatalog(page);
       await catalog.getByTestId(`os-sessions-modal-session-${sessionId}`).first().click();
       await expect(catalog).toBeHidden();
-      const globalToggle = page.getByTestId(`session-panel-toggle-${panelId}`);
       const globalSlot = page.getByTestId("session-extension-panel-slot");
       const firstOpen = page.waitForResponse(isPanelOpen);
       const streamOpened = page.waitForResponse(
@@ -547,17 +575,17 @@ test("E2E-004: an extension panel trades the right region with Review, keeps its
             new URL(response.url()).pathname
           ) && response.status() === 200
       );
-      await globalToggle.click();
+      await togglePanel(page, panelId);
       const firstResponse = await firstOpen;
       expect(firstResponse.status()).toBe(201);
       expect(firstResponse.request().headers()["x-compozy-client-workspace"]).toBe("global");
       await streamOpened;
       await expect(globalSlot.getByText("Details body")).toBeVisible();
 
-      await globalToggle.click();
+      await togglePanel(page, panelId);
       await expect(globalSlot).toHaveCount(0);
 
-      await globalToggle.click();
+      await togglePanel(page, panelId);
       await expect(globalSlot.getByText("Details body")).toBeVisible();
       await expect(page.getByTestId("os-global-scope-toggle")).toHaveAttribute(
         "aria-pressed",
@@ -577,8 +605,7 @@ test("E2E-004: an extension panel trades the right region with Review, keeps its
       await expectPanelOnDetails(second, share);
       const response = await registration;
       const { client_id: clientId } = await response.json();
-      const projectToggle = second.getByTestId(`session-panel-toggle-${panelId}`);
-      await projectToggle.click();
+      await togglePanel(second, panelId);
       await expect(second.getByTestId("session-extension-panel-slot")).toHaveCount(0);
       await runtime.requestJSON(workspaceRegistrationPath + new URL(response.url()).search, {
         method: "POST",
@@ -589,7 +616,7 @@ test("E2E-004: an extension panel trades the right region with Review, keeps its
       const recovered = page.waitForResponse(
         response => isPanelOpen(response) && response.status() === 201
       );
-      await projectToggle.click();
+      await togglePanel(second, panelId);
       const refusal = await rejected;
       expect(refusal.status()).toBe(401);
       expect(await refusal.json()).toMatchObject({ error: { code: "attachment_token_invalid" } });
@@ -782,7 +809,7 @@ test("a panel of rich visualization blocks draws every kind with its production 
     await reloadDaemonServedPage(page, runtime, "/", { readyTestId: "os-desktop" });
     await ensureProjectWorkspace(page, runtime);
     const surface = await openSessionWindow(page, runtime, workspace.id, sessionId, "e2e-viz");
-    await surface.getByTestId(`session-panel-toggle-${vizPanelId}`).click();
+    await togglePanel(surface, vizPanelId);
     const slot = surface.getByTestId("session-extension-panel-slot");
     await expect(slot).toHaveAttribute("data-panel", vizPanelId);
     const tabs = slot.getByRole("tablist", { name: `${vizPanelTitle} views` });
@@ -965,7 +992,7 @@ test.describe("swarm panel journey", () => {
       "e2e-swarm-lead",
       leadAgent
     );
-    const toggle = lead.getByTestId(`session-panel-toggle-${swarmPanelId}`);
+    const toggle = panelsMenu(lead);
     const slot = lead.getByTestId("session-extension-panel-slot");
     const leadThread = lead
       .getByTestId("session-sidebar")
@@ -983,9 +1010,10 @@ test.describe("swarm panel journey", () => {
     await test.step("a member question shows as 1 needs you on the toggle, header and List row", async () => {
       await expect(ask).toHaveCount(1, { timeout: 60_000 });
       await expect(ask).toContainText("Which API version should api target?");
-      await expect(toggle).toHaveAccessibleName(`${swarmTitle}, 1, needs you`, {
-        timeout: 30_000,
-      });
+      await expect(toggle).toHaveAttribute("data-attention", "true", { timeout: 30_000 });
+      const row = await panelRow(lead, swarmPanelId);
+      await expect(row).toHaveAccessibleName(`${swarmTitle}, 1, needs you`);
+      await page.keyboard.press("Escape");
       await expect(headerMetric(slot, "Needs you")).toHaveText("1");
       await expect(leadThread).toContainText("1 needs you");
       await browserArtifacts.captureScreenshot("swarm-panel-needs-you", page);
@@ -1000,7 +1028,10 @@ test.describe("swarm panel journey", () => {
         timeout: 60_000,
       });
       await expect(headerMetric(slot, "Needs you")).toHaveText("0");
-      await expect(toggle).toHaveAccessibleName(swarmTitle, { timeout: 30_000 });
+      await expect(toggle).not.toHaveAttribute("data-attention", "true", { timeout: 30_000 });
+      const row = await panelRow(lead, swarmPanelId);
+      await expect(row).toHaveAccessibleName(swarmTitle);
+      await page.keyboard.press("Escape");
       await expect(leadThread).not.toContainText("needs you");
     });
 
@@ -1059,7 +1090,7 @@ test.describe("swarm panel journey", () => {
     });
 
     await test.step("a closed panel stays closed when later events arrive", async () => {
-      await toggle.click();
+      await togglePanel(lead, swarmPanelId);
       await expect(slot).toHaveCount(0);
       await expect(toggle).toHaveAttribute("aria-pressed", "false");
       await promptSession(runtime, workspace.id, leadId, "Post the lead check-in");

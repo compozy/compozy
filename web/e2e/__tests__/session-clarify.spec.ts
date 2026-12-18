@@ -186,8 +186,8 @@ async function settleHeldSession(
       (new URL(response.url()).pathname === `${sessionBase}/prompt/cancel` ||
         new URL(response.url()).pathname === `${sessionBase}/stop`)
   );
-  await expect(held.sessionUI.stopButton).toBeVisible();
-  await held.sessionUI.stopButton.click();
+  await held.sessionUI.expectStopAvailable(true);
+  await held.sessionUI.stopSession();
   expect((await stopResponse).ok()).toBe(true);
   await held.sessionUI.sessionRowActions(held.sessionId).click();
   await expect(held.sessionUI.sessionRowMenuItem("clear", held.sessionId)).not.toHaveAttribute(

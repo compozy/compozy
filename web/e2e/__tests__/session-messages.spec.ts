@@ -224,7 +224,7 @@ test("an inbound card stays still as a grouped run starts its next tool", async 
   expect(Math.abs(after.gap)).toBeLessThanOrEqual(1);
   expect(Math.abs(after.top - before.top)).toBeLessThanOrEqual(1);
   await browserArtifacts.captureScreenshot("next-grouped-call", appPage);
-  await ui.stopButton.click();
+  await ui.stopSession();
   await expect(live).toHaveCount(0);
 });
 

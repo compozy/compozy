@@ -2,10 +2,12 @@
 // Invariant: SessionStatusLine forwards intrinsic span props while retaining its daemon-derived
 // content, and a continued/forked session shows its origin as a pill that opens the source only
 // while the source is readable; other lineage kinds show nothing. A moved copy is sealed: it shows
-// "Moved to {name}" and no runtime state.
+// "Moved to {name}" and no runtime state. The compact head origin keeps a short label, names the
+// source on hover or focus, and links only a readable source.
 // Boundary IN: SessionStatusLine public component props and the origin view model.
 // Boundary OUT: Topbar placement and daemon session-state derivation.
 import { fireEvent, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
 import { continuedSessionFixture } from "../../mocks/derive-fixtures";
@@ -67,6 +69,55 @@ describe("SessionStatusLine", () => {
     expect(pill).toHaveTextContent("Continued from Claude");
     expect(pill).toHaveAttribute("data-link", "false");
     expect(pill.tagName).toBe("SPAN");
+    fireEvent.click(pill);
+    expect(onOpenSource).not.toHaveBeenCalled();
+  });
+
+  it("Should shorten the head origin and name the source on keyboard focus", async () => {
+    const child = continuedSessionFixture();
+    const onOpenSource = vi.fn();
+    render(
+      <SessionStatusLine
+        compactOrigin
+        onOpenOriginSource={onOpenSource}
+        origin={sessionOriginView(child, { title: "Refactor flaky manager tests" })}
+        session={child}
+      />
+    );
+
+    const pill = screen.getByTestId("session-origin-pill");
+    expect(pill).toHaveAttribute("data-compact", "true");
+    expect(pill).toHaveTextContent(/^Continued$/);
+    expect(pill).toHaveAccessibleName("Continued from Claude. Open the source session");
+    await userEvent.setup().tab();
+    expect(pill).toHaveFocus();
+    expect(await screen.findByRole("tooltip")).toHaveTextContent("Continued from Claude");
+    fireEvent.click(pill);
+    expect(onOpenSource).toHaveBeenCalledExactlyOnceWith(child.lineage?.parent_session_id);
+  });
+
+  it("Should keep a focusable compact origin without a link once the source is gone", async () => {
+    const child = continuedSessionFixture();
+    const onOpenSource = vi.fn();
+    render(
+      <SessionStatusLine
+        compactOrigin
+        onOpenOriginSource={onOpenSource}
+        origin={sessionOriginView(child, null)}
+        session={child}
+      />
+    );
+
+    const pill = screen.getByTestId("session-origin-pill");
+    expect(pill).toHaveAttribute("data-link", "false");
+    expect(pill.tagName).toBe("SPAN");
+    expect(pill).toHaveAttribute("tabindex", "0");
+    expect(pill).toHaveAttribute("aria-label", "Continued from Claude");
+    await userEvent.setup().tab();
+    expect(pill).toHaveFocus();
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(
+      "Continued from Claude · Source unavailable"
+    );
     fireEvent.click(pill);
     expect(onOpenSource).not.toHaveBeenCalled();
   });

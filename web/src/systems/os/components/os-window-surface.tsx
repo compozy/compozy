@@ -13,7 +13,7 @@ import * as React from "react";
 
 import { cn } from "@/lib/utils";
 
-function OsWindowToolbar() {
+export function OsWindowToolbar() {
   const slot = useTopbarSlotValue();
   if (!slot?.toolbar) return null;
   return (

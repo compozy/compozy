@@ -4,7 +4,7 @@ area: ET
 title: Read and open an extension session panel
 persona: Bruno
 expected: An enabled panel follows its session annotation and resolves through the CLI, native tools, HTTP and UDS. Only the owning workspace and profile can reach the panel and its bound rows.
-entry_points: compozy session panel, compozy__session_panel_list, compozy__session_panel_read, session panel routes, GET/POST /c/{id}/api/workspaces/{workspace_id}/sessions/{session_id}/panels, web session head panel toggles
+entry_points: compozy session panel, compozy__session_panel_list, compozy__session_panel_read, session panel routes, GET/POST /c/{id}/api/workspaces/{workspace_id}/sessions/{session_id}/panels, Extension panels in the session header
 qa_status: untested
 ---
 
@@ -15,6 +15,15 @@ and a read-only source tool. Use the Go activity panel from the extension guide
 for SDK build and reload coverage. Configure an annotated lead and member in the test
 workspace. Add another workspace and profile with sessions whose IDs the fixture
 can use to exercise unavailable bound rows.
+
+## Header
+
+1. Open a session without panels. Confirm that the header omits **Extension panels**.
+2. Open a session with two panels. Confirm that one puzzle button lists both panels.
+3. Confirm that the button and the affected item show the attention mark.
+4. Select a panel. Open the menu again and select the other panel.
+5. Select the active panel to close it. Repeat with the keyboard.
+6. Stop one extension. Confirm that the menu identifies its panel as unavailable.
 
 ## Walk
 

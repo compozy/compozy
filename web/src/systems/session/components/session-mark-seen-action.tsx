@@ -1,4 +1,4 @@
-import { Button, Spinner, Tooltip, TooltipContent, TooltipTrigger } from "@compozy/ui";
+import { DropdownMenuItem, Spinner, Tooltip, TooltipContent, TooltipTrigger } from "@compozy/ui";
 import { CheckCheck } from "@compozy/ui/icons";
 
 import { useMarkSessionSeenAction } from "../hooks/use-mark-session-seen";
@@ -23,11 +23,7 @@ export function SessionMarkSeenAction({ session }: { session: SessionPayload }) 
     <Tooltip>
       <TooltipTrigger
         render={
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            className="focus-visible:shadow-focus-inset"
+          <DropdownMenuItem
             onClick={() => onMarkSeen(session)}
             disabled={pending}
             data-testid="session-mark-seen-button"
@@ -36,7 +32,7 @@ export function SessionMarkSeenAction({ session }: { session: SessionPayload }) 
           />
         }
       >
-        <Glyph aria-hidden="true" className="size-3.5" />
+        <Glyph aria-hidden /> Mark as seen
       </TooltipTrigger>
       <TooltipContent role="tooltip">
         <span>

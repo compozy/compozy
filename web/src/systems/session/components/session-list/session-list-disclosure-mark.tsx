@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 
 import { Icon, StateGlyph, cn } from "@compozy/ui";
 
-import { sessionListLeadingSignalLabel } from "../../lib/session-list-groups";
+import { sessionListLeadingSignalLabel } from "../../lib/session-toolbar-copy";
 
 /** What a collapsed header's rows still say in its leading column (#1926). */
 export interface SessionListLeadingSignal {

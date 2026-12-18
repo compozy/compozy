@@ -170,8 +170,8 @@ test("operator remembers a native-tool decision and revokes it end to end", asyn
         (new URL(response.url()).pathname === `${sessionBase}/prompt/cancel` ||
           new URL(response.url()).pathname === `${sessionBase}/stop`)
     );
-    await expect(sessionUI.stopButton).toBeVisible();
-    await sessionUI.stopButton.click();
+    await sessionUI.expectStopAvailable(true);
+    await sessionUI.stopSession();
     expect((await stopResponse).ok()).toBe(true);
     await sessionUI.sessionRowActions(sessionId).click();
     await expect(sessionUI.sessionRowMenuItem("clear", sessionId)).not.toHaveAttribute(

@@ -1,8 +1,10 @@
-import type { ReactNode } from "react";
+import { useRef, type ReactNode } from "react";
 
 import { cn } from "@/lib/utils";
 
+import { SessionWindowPhoneContext } from "../contexts/session-window-phone-context";
 import { useSessionSidebarState } from "../hooks/use-session-sidebar-state";
+import { useSessionWindowPhone } from "../hooks/use-session-window-phone";
 import { SESSION_SIDEBAR_PANE_FRAME, SESSION_SIDEBAR_SPLIT_FRAME } from "./session-sidebar-frame";
 
 /**
@@ -24,17 +26,28 @@ export function SessionSidebarStaticLayout({
   children: ReactNode;
 }) {
   const { open, width } = useSessionSidebarState();
+  const splitRef = useRef<HTMLDivElement>(null);
+  const phone = useSessionWindowPhone(splitRef);
 
   return (
-    <div
-      className={cn("flex h-full w-full", SESSION_SIDEBAR_SPLIT_FRAME)}
-      data-slot="session-sidebar-static-layout"
-    >
-      <div className="max-w-1/2 shrink-0 overflow-hidden" style={{ width: open ? width : 0 }}>
-        {sidebar}
+    <SessionWindowPhoneContext value={phone}>
+      <div
+        className={cn("flex h-full w-full", SESSION_SIDEBAR_SPLIT_FRAME)}
+        data-slot="session-sidebar-static-layout"
+        ref={splitRef}
+      >
+        <div
+          className="max-w-1/2 shrink-0 overflow-hidden"
+          style={{ width: open && !phone ? width : 0 }}
+        >
+          {sidebar}
+        </div>
+        <div
+          aria-hidden="true"
+          className={cn("w-px shrink-0 bg-border", (!open || phone) && "hidden")}
+        />
+        <div className={cn(SESSION_SIDEBAR_PANE_FRAME, "flex-1 overflow-hidden")}>{children}</div>
       </div>
-      <div aria-hidden="true" className={cn("w-px shrink-0 bg-border", !open && "hidden")} />
-      <div className={cn(SESSION_SIDEBAR_PANE_FRAME, "flex-1 overflow-hidden")}>{children}</div>
-    </div>
+    </SessionWindowPhoneContext>
   );
 }

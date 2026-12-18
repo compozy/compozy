@@ -2,7 +2,7 @@ import { useReducedMotionConfig } from "motion/react";
 
 import { cn, StatusDot } from "@compozy/ui";
 
-import { workspaceWorkingLabel } from "../lib/workspace-working-label";
+import { workspaceWorkingLabel } from "../labels";
 
 export interface WorkspaceWorkingDotProps {
   /** Sessions working in the workspace; `0` renders nothing. */

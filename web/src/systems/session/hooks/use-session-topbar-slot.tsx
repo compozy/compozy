@@ -1,26 +1,23 @@
-import { use } from "react";
-import { AgentAvatar, StateGlyph, useTopbarSlot } from "@compozy/ui";
+import { useCallback, useState } from "react";
+import { AgentAvatar, Pill, StateGlyph, useTopbarSlot } from "@compozy/ui";
 
 import { isRemoteComputerId } from "@/lib/computer-scope";
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import { useWorktreeScopeId } from "@/hooks/use-window-scope";
-import { useOptionalUpgradeSheetActions } from "@/systems/account";
-import { ComputerChip, findComputerById, toComputerView, useComputers } from "@/systems/computers";
-import { OsShellContext, useOpenProjectFiles } from "@/systems/os";
+import { computerCanOperateSessions } from "@/systems/computers";
+import { useRemoteSessionTopbar } from "./use-remote-session-topbar";
 import type { RemoteSessionHeaderControls } from "../components/session-remote-topbar-actions";
 import {
   agentAvatarAppearance,
   agentInstanceAvatarState,
   alwaysOnMainInstance,
   useAgentInstances,
-  type AgentInstancePayload,
 } from "@/systems/agent";
 import { useAgentIdentityView } from "@/systems/agent/hooks/use-agent-identity-view";
 import { PROFILE_SPRITE_URL } from "@/systems/profiles";
 import {
-  itemBindingSearch,
-  USER_SCOPE_SELECTOR,
   WorkspaceBadge,
+  toWorktreeDisplayState,
   useWorkspaces,
   workspaceBadgeIdentity,
 } from "@/systems/workspace";
@@ -30,28 +27,30 @@ import {
   type SessionLinkedWorkListProps,
   type SessionLinkedWorkStatusProps,
 } from "../components/session-linked-work/session-linked-work-header";
-import { SessionPanelToggle } from "../components/session-panel-toggle";
+import { useMeasuredWidth } from "@/hooks/use-measured-width";
+import { SessionListHeadStart } from "../components/session-board/session-list-head-start";
+import { SessionActionsMenu } from "../components/session-actions-menu";
+import { SessionOriginPill } from "../components/session-origin-pill";
+import { SessionPrimaryAction } from "../components/session-primary-action";
+import { SessionStatusLine } from "../components/session-status-line";
+import { isSessionWindowPhone } from "../lib/session-sidebar-width";
+import { sessionTransportChip } from "../lib/session-transport";
+import { useTransportGraceElapsed } from "./use-transport-grace-elapsed";
+import { useSessionMoveStatus } from "./use-session-move-status";
+import { useSessionSidebarState } from "./use-session-sidebar-state";
 
 import { useSessionDisplayTitle } from "./use-session-display-title";
-import {
-  alwaysOnMainActions,
-  sessionActions,
-  sessionTopbarActions,
-  type UseSessionTopbarSlotInput,
-} from "./session-topbar-actions";
+import { sessionTopbarActions, type UseSessionTopbarSlotInput } from "./session-topbar-actions";
 import { sessionBadgeOf, sessionBadgeSignal } from "../lib/session-badge";
 import { isOwnBranch } from "../lib/session-linked-work";
 import { sessionPullRequestFacts, sessionWaitingOn } from "../lib/session-pull-request";
 import { requestSessionLinkDialog } from "./use-session-link-dialog";
 import { requestSessionReviewChanges } from "./use-session-review-panel-state";
 import { sessionHasFileRoot } from "../lib/session-file-root";
-import type { SessionPayload } from "../types";
-import { SessionMoveStatusLine } from "../components/session-move-status-line";
 import { SessionWorktreeBindingChip } from "../components/session-worktree-binding-chip";
 import { SessionTransportContext } from "../lib/session-transcript-thread-context-value";
 import { useSessionTransportState } from "./use-session-transcript-thread-messages";
 import { SessionUnrestrictedBadge } from "../components/session-unrestricted-badge";
-import { SessionWindowViewControls } from "../components/session-board/session-window-view-controls";
 import { useSessionWindowViewState } from "./use-session-window-view-state";
 import { useSessionWindowPresentation } from "./use-session-window-presentation";
 import { sessionIsUnrestricted } from "../lib/session-unrestricted";
@@ -60,6 +59,7 @@ import { sessionIsUnrestricted } from "../lib/session-unrestricted";
 function useLinkedWorkList(
   input: UseSessionTopbarSlotInput,
   controllable: boolean,
+  canReview: boolean,
   workspaceNames: ReadonlyMap<string, string>
 ): SessionLinkedWorkListProps {
   const { session, worktreeBinding, linkedWork, pullRequestRefresh } = input;
@@ -97,7 +97,7 @@ function useLinkedWorkList(
       onPrompt: input.onSendPrompt,
       ...(input.worktreeAction ? { worktreeAction: input.worktreeAction } : {}),
       // The session's own branch diff (US-007.AC-8): Branch scope, absent in user scope.
-      ...(sessionHasFileRoot(session.workspace_id)
+      ...(canReview
         ? {
             onReviewChanges: () => requestSessionReviewChanges(session.id, { scope: "branch" }),
           }
@@ -107,14 +107,14 @@ function useLinkedWorkList(
 }
 
 /** The delivery actions a chip carries for the session's own branch. */
-function ownChipActions({
-  session,
-  pullRequestExit,
-  pullRequestRefresh,
-}: UseSessionTopbarSlotInput): SessionLinkedWorkStatusProps["ownChip"] {
+function ownChipActions(
+  { session, worktreeBinding, pullRequestExit, pullRequestRefresh }: UseSessionTopbarSlotInput,
+  canReview: boolean
+): SessionLinkedWorkStatusProps["ownChip"] {
   return {
     // The session's own branch diff (US-007.AC-8): Branch scope, absent in user scope.
-    onReviewChanges: sessionHasFileRoot(session.workspace_id)
+    onOpenWorktree: worktreeBinding?.onOpenContext,
+    onReviewChanges: canReview
       ? () => requestSessionReviewChanges(session.id, { scope: "branch" })
       : undefined,
     exitPlan: pullRequestExit?.plan,
@@ -125,162 +125,190 @@ function ownChipActions({
   };
 }
 
-function useRemoteSessionTopbar(session: SessionPayload) {
-  const shell = use(OsShellContext);
-  const openProjectFiles = useOpenProjectFiles();
-  const upgradeSheet = useOptionalUpgradeSheetActions();
-  const computerId = useCurrentComputerId();
-  const isRemote = isRemoteComputerId(computerId);
-  const computers = useComputers({ enabled: isRemote });
-  const remoteComputer = isRemote ? findComputerById(computers.computers, computerId) : undefined;
-  if (!remoteComputer) return { controls: null, chip: null };
+/** The window, including a split pane, owns its breakpoints independently of the desktop. */
+function useSessionHeadLayout(sidebarOpen: boolean) {
+  const [head, setHead] = useState<HTMLElement | null>(null);
+  const triggerRef = useCallback((button: HTMLButtonElement | null) => {
+    setHead(button?.closest("header") ?? null);
+  }, []);
+  const width = useMeasuredWidth(head);
+  const { width: savedWidth } = useSessionSidebarState();
+  const railWidth = width === null ? savedWidth : Math.min(savedWidth, width / 2);
+  const phone = isSessionWindowPhone(width);
+  const compact = width !== null && width < 1040;
+  const wide = width === null || width >= 1280;
+  const roomy = !compact && (!sidebarOpen || wide);
+  return { triggerRef, phone, compact, wide, roomy, railWidth };
+}
 
-  const openSettingsSection = (section: "computers" | "account") => {
-    void shell?.coordinator.userOpen({
-      app: "settings",
-      route: { pathname: `/settings/${section}`, search: {} },
+function sessionAccess(
+  { session, worktreeBinding }: UseSessionTopbarSlotInput,
+  remote: RemoteSessionHeaderControls | null,
+  isRemote: boolean
+) {
+  const remoteUnavailable = remote?.disabled ?? false;
+  const canOperate =
+    !remoteUnavailable && computerCanOperateSessions(remote?.computer.scopes, !isRemote);
+  const canReadFiles =
+    sessionHasFileRoot(session.workspace_id) &&
+    (!isRemote || Boolean(remote?.computer.scopes.includes("files:read")));
+  const worktreeBlocked = Boolean(
+    worktreeBinding &&
+    (!worktreeBinding.worktree || toWorktreeDisplayState(worktreeBinding.worktree) !== "ready")
+  );
+  return {
+    canReadFiles,
+    canOperate,
+    remoteUnavailable,
+    worktreeBlocked,
+    canReview: canReadFiles && !worktreeBlocked && !remoteUnavailable,
+  };
+}
+
+function useSessionNotices(
+  input: UseSessionTopbarSlotInput,
+  access: ReturnType<typeof sessionAccess>
+) {
+  const { session } = input;
+  const { remoteUnavailable, worktreeBlocked } = access;
+  const { move, movedTo } = useSessionMoveStatus(session);
+  const unrestricted = sessionIsUnrestricted(session);
+  const transport = useSessionTransportState();
+  const graceElapsed = useTransportGraceElapsed(transport.degradedAt);
+  const connection =
+    input.transportChip &&
+    sessionTransportChip(transport, {
+      graceElapsed,
+      windowLive: input.windowLive ?? true,
     });
+  const hasNotices = Boolean(
+    move ||
+    movedTo ||
+    unrestricted ||
+    worktreeBlocked ||
+    connection ||
+    session.archived_at !== null ||
+    remoteUnavailable
+  );
+
+  return { move, movedTo, unrestricted, transport, connection, hasNotices };
+}
+
+function sessionVisibility(
+  input: UseSessionTopbarSlotInput,
+  layout: ReturnType<typeof useSessionHeadLayout>,
+  access: ReturnType<typeof sessionAccess>,
+  signals: ReturnType<typeof useSessionNotices>,
+  alwaysOn: boolean
+) {
+  const { origin, session, linkedWork } = input;
+  const { connection, hasNotices } = signals;
+  const { remoteUnavailable, worktreeBlocked } = access;
+  const { phone, compact, wide, roomy } = layout;
+  const showOrigin = Boolean(origin) && !phone && (!connection || wide);
+  const showComputer = remoteUnavailable || (roomy && !origin && !hasNotices);
+  const hasWork =
+    !alwaysOn && Boolean(linkedWork.count.total || (session.branch && session.pull_request_lookup));
+  const inlineWork =
+    hasWork && !phone && !worktreeBlocked && !remoteUnavailable && (!compact || !hasNotices);
+
+  return { showOrigin, showComputer, inlineWork, hasWork };
+}
+
+function sessionNotices(
+  input: UseSessionTopbarSlotInput,
+  signals: ReturnType<typeof useSessionNotices>,
+  computer: React.ReactNode
+) {
+  const { session, worktreeBinding } = input;
+  const { move, movedTo, unrestricted, transport } = signals;
+  // The slot renders outside this window's runtime. Carry its own stream snapshot with the chip.
+  return (
+    <>
+      <SessionStatusLine session={session} move={move} movedTo={movedTo} showState={false} />
+      {unrestricted && <SessionUnrestrictedBadge data-testid="session-topbar-unrestricted" />}
+      {worktreeBinding && <SessionWorktreeBindingChip compact {...worktreeBinding} />}
+      {input.transportChip && (
+        <SessionTransportContext.Provider value={transport}>
+          {input.transportChip}
+        </SessionTransportContext.Provider>
+      )}
+      {computer}
+    </>
+  );
+}
+
+function sessionActionsAllowed(
+  input: UseSessionTopbarSlotInput,
+  canControl: boolean,
+  signals: ReturnType<typeof useSessionNotices>,
+  alwaysOn: boolean,
+  actions: ReturnType<typeof sessionTopbarActions>
+) {
+  const { move, movedTo } = signals;
+  const canStop =
+    !alwaysOn &&
+    canControl &&
+    actions.showStopAction &&
+    !movedTo &&
+    (!move || move.phase === "after-turn") &&
+    input.composerContextControl !== false;
+
+  return {
+    canStop,
+    canUnarchive: actions.showUnarchiveAction && canControl && !alwaysOn && !movedTo,
   };
-  const controls: RemoteSessionHeaderControls = {
-    computer: remoteComputer,
-    disabled: remoteComputer.status === "offline" || remoteComputer.status === "needs_pro",
-    onOpenTerminal: () => {
-      const workspaceTarget = session.workspace_id || USER_SCOPE_SELECTOR;
-      void shell?.coordinator.userOpen({
-        app: "terminal",
-        forceNewInstance: true,
-        route: {
-          pathname: "/terminal",
-          search: {
-            ...itemBindingSearch(workspaceTarget),
-            computer: computerId,
-            new: "1",
-          },
-        },
-      });
-    },
-    onOpenFiles: () => {
-      if (session.workspace_id) {
-        openProjectFiles?.(session.workspace_id, computerId);
-      }
-    },
-  };
-  const chip = (
-    <ComputerChip
-      computer={toComputerView(remoteComputer)}
-      onOpenDetails={shell ? () => openSettingsSection("computers") : undefined}
-      onReconnect={remoteComputer.status === "offline" ? () => void computers.refetch() : undefined}
-      onUpgrade={
-        upgradeSheet
-          ? () => upgradeSheet.openUpgradeSheet()
-          : remoteComputer.status === "needs_pro" && shell
-            ? () => openSettingsSection("account")
-            : undefined
-      }
+}
+
+function linkedWorkControl(
+  input: UseSessionTopbarSlotInput,
+  linkedList: SessionLinkedWorkListProps,
+  canReview: boolean,
+  inlineWork: boolean
+) {
+  const { session, linkedWork } = input;
+  return (
+    <SessionLinkedWorkStatus
+      key={session.id}
+      {...linkedList}
+      lead={linkedWork.lead}
+      count={linkedWork.count}
+      onClippedChange={inlineWork ? linkedWork.setClipped : undefined}
+      ownChip={ownChipActions(input, canReview)}
+      ownFacts={sessionPullRequestFacts(session)}
     />
   );
-  return { controls, chip };
 }
 
-function sessionTopbarStatus({
-  input,
-  instance,
-  linkedList,
-  remoteChip,
-  transport,
-}: {
-  input: UseSessionTopbarSlotInput;
-  instance: AgentInstancePayload | undefined;
-  linkedList: SessionLinkedWorkListProps;
-  remoteChip: React.ReactNode;
-  transport: ReturnType<typeof useSessionTransportState>;
-}) {
-  const { session, linkedWork, worktreeBinding, transportChip } = input;
-  return (
-    <span className="flex min-w-0 items-center gap-2">
-      {/* Keyed by session: the head outlives a session switch, and an open list must not. */}
-      {instance ? null : (
-        <SessionLinkedWorkStatus
-          key={session.id}
-          {...linkedList}
-          lead={linkedWork.lead}
-          count={linkedWork.count}
-          onClippedChange={linkedWork.setClipped}
-          ownChip={ownChipActions(input)}
-          ownFacts={sessionPullRequestFacts(session)}
-        />
-      )}
-      <SessionMoveStatusLine
-        onOpenOriginSource={input.onOpenOriginSource}
-        origin={input.origin}
-        session={session}
-        showState={false}
-      />
-      {remoteChip}
-      {sessionIsUnrestricted(session) ? (
-        <SessionUnrestrictedBadge data-testid="session-topbar-unrestricted" />
-      ) : null}
-      {/* OQ7, revised: the PR chip menu carries the next exit action; the binding
-          chip opens the full worktree context, and the split exit control stays there. */}
-      {worktreeBinding ? (
-        <SessionWorktreeBindingChip
-          onOpenContext={worktreeBinding.onOpenContext}
-          onResolve={worktreeBinding.onResolve}
-          worktree={worktreeBinding.worktree}
-          worktreeId={worktreeBinding.worktreeId}
-        />
-      ) : null}
-      {transportChip ? (
-        <SessionTransportContext.Provider value={transport}>
-          {transportChip}
-        </SessionTransportContext.Provider>
-      ) : null}
-    </span>
-  );
-}
-
-/** Publishes lifecycle actions into the owning session window's topbar. */
-export function useSessionTopbarSlot(input: UseSessionTopbarSlotInput): void {
-  const { session } = input;
-  const actions = sessionTopbarActions(input);
+function useSessionTitleSlot(
+  input: UseSessionTopbarSlotInput,
+  layout: ReturnType<typeof useSessionHeadLayout>,
+  inWindow: boolean,
+  instance: ReturnType<typeof alwaysOnMainInstance>,
+  identity: ReturnType<typeof workspaceBadgeIdentity>,
+  showOrigin: boolean,
+  title: string
+) {
+  const { session, origin } = input;
+  const { roomy, compact, phone } = layout;
   const view = useSessionWindowViewState();
   const windowScopeId = useWorktreeScopeId();
-  // Over the board the drawer owns its chrome: no rail to toggle, and the board is the view.
-  const inWindow = useSessionWindowPresentation() === "window";
-  // The slot consumer (the OS head) renders outside this window's session
-  // runtime provider, so a node that reads the transport — the chip — would
-  // see the default live snapshot there. The publisher runs inside the
-  // provider: it carries the window's own snapshot with the node, per window,
-  // no second stream (task_06 VC-01..05).
-  const transport = useSessionTransportState();
   const glyphState = sessionBadgeSignal(sessionBadgeOf(session), sessionWaitingOn(session)).state;
-
-  // A main session is the agent's own conversation, so the agent names it. It accumulates linked
-  // work indefinitely, so its head carries no linked chip (#1303).
-  const computerId = useCurrentComputerId();
-  const instance = alwaysOnMainInstance(useAgentInstances(computerId), session.id);
-  const workspaces = useWorkspaces({ computerId });
-  const workspaceNames = new Map((workspaces.data ?? []).map(row => [row.id, row.name]));
-  const linkedList = useLinkedWorkList(input, actions.lifecycleControllable, workspaceNames);
-  const remote = useRemoteSessionTopbar(session);
-  const title = useSessionDisplayTitle(session);
-
-  useTopbarSlot({
-    // The sessions list toggle leads every session head, open or closed (#1487); the board drawer
-    // has no rail to toggle.
+  return {
     start: inWindow ? (
-      <SessionPanelToggle
-        panel="sidebar"
-        open={input.sidebarOpen}
-        onToggle={input.onSidebarToggle}
+      <SessionListHeadStart
+        windowId={windowScopeId}
+        rail={{ open: input.sidebarOpen, toggle: input.onSidebarToggle, width: layout.railWidth }}
+        view={view.view}
+        onViewChange={view.setView}
+        phone={phone}
+        compact={compact}
       />
     ) : undefined,
-    leading: inWindow ? (
-      <WorkspaceBadge
-        identity={workspaceBadgeIdentity(session.workspace_id ?? "", workspaceNames)}
-        variant="chrome"
-      />
-    ) : undefined,
+    leading:
+      inWindow && roomy && !instance ? (
+        <WorkspaceBadge identity={identity} variant="chrome" />
+      ) : null,
     glyph: instance ? (
       <AgentAvatar
         appearance={agentAvatarAppearance(instance.resolved_appearance, instance.agent_name)}
@@ -293,27 +321,143 @@ export function useSessionTopbarSlot(input: UseSessionTopbarSlotInput): void {
     ) : (
       <StateGlyph size="sm" state={glyphState} />
     ),
-    glyphPresentation: "state",
-    crumb: instance?.label ?? title,
-    status: sessionTopbarStatus({
+    glyphPresentation: "state" as const,
+    crumb: title,
+    context:
+      showOrigin && origin ? (
+        <SessionOriginPill compact origin={origin} onOpenSource={input.onOpenOriginSource} />
+      ) : undefined,
+  };
+}
+
+function workInDetails(
+  { session, linkedWork }: UseSessionTopbarSlotInput,
+  inline: boolean,
+  work: React.ReactNode
+) {
+  const show = !inline || linkedWork.clipped;
+  return {
+    linkedWork: show ? work : null,
+    prNumber: show && work && !linkedWork.count.total ? session.pull_request?.number : undefined,
+  };
+}
+
+function useSessionHeader(input: UseSessionTopbarSlotInput) {
+  const { session } = input;
+  const actions = sessionTopbarActions(input);
+  const inWindow = useSessionWindowPresentation() === "window";
+  const layout = useSessionHeadLayout(inWindow && input.sidebarOpen);
+  const computerId = useCurrentComputerId();
+  const instance = alwaysOnMainInstance(useAgentInstances(computerId), session.id);
+  const workspaces = useWorkspaces({ computerId });
+  const workspaceNames = new Map((workspaces.data ?? []).map(row => [row.id, row.name]));
+  const identity = workspaceBadgeIdentity(session.workspace_id ?? "", workspaceNames);
+  const remote = useRemoteSessionTopbar(session);
+  const access = sessionAccess(input, remote.controls, isRemoteComputerId(computerId));
+  const { canReadFiles, worktreeBlocked, canOperate } = access;
+  const canControl = actions.lifecycleControllable && canOperate;
+  const { canReview } = access;
+  const linkedList = useLinkedWorkList(input, canControl, canReview, workspaceNames);
+  const displayTitle = useSessionDisplayTitle(session);
+  const title = instance?.label ?? displayTitle;
+  const signals = useSessionNotices(input, access);
+  const { phone } = layout;
+  const { hasNotices } = signals;
+  const { showOrigin, showComputer, inlineWork, hasWork } = sessionVisibility(
+    input,
+    layout,
+    access,
+    signals,
+    Boolean(instance)
+  );
+  const work = hasWork ? linkedWorkControl(input, linkedList, canReview, inlineWork) : null;
+  const notices = sessionNotices(input, signals, showComputer ? remote.chip : null);
+  const details = workInDetails(input, inlineWork, work);
+  const { canStop, canUnarchive } = sessionActionsAllowed(
+    input,
+    canControl,
+    signals,
+    Boolean(instance),
+    actions
+  );
+  const titleSlot = useSessionTitleSlot(
+    input,
+    layout,
+    inWindow,
+    instance,
+    identity,
+    showOrigin,
+    title
+  );
+  const statusSlot = noticeSlot(
+    phone,
+    hasNotices,
+    inlineWork,
+    Boolean(instance),
+    work,
+    notices,
+    Boolean(showComputer && remote.chip)
+  );
+  return {
+    statusSlot,
+    titleSlot,
+    canUnarchive,
+    actions,
+    menu: {
       input,
       instance,
-      linkedList,
-      remoteChip: remote.chip,
-      transport,
-    }),
-    // The run verbs lead; the Changes toggle trails as a quiet icon.
-    actions: instance
-      ? alwaysOnMainActions(input, instance, computerId)
-      : sessionActions(input, actions, linkedList, remote.controls),
-    actionsDivider: !instance,
-    // Per-session verbs live in the session list row menus; the head keeps only the view toggle.
-    overflow: inWindow ? (
-      <SessionWindowViewControls
-        onValueChange={view.setView}
-        value={view.view}
-        windowScopeId={windowScopeId}
-      />
-    ) : undefined,
+      computerId,
+      canStop,
+      canOperate,
+      canReadFiles,
+      worktreeBlocked,
+      title,
+      project: identity.name,
+      triggerRef: layout.triggerRef,
+      agent: instance?.label ?? linkedList.agentLabel,
+      computer: remote.chip ?? (isRemoteComputerId(computerId) ? computerId : "This computer"),
+      remote: remote.controls,
+      ...details,
+    },
+  };
+}
+
+/** Publish one header for the selected session. The board drawer has no list of its own. */
+export function useSessionTopbarSlot(input: UseSessionTopbarSlotInput): void {
+  const { statusSlot, titleSlot, actions, canUnarchive, menu } = useSessionHeader(input);
+  const { instance } = menu;
+  useTopbarSlot({
+    ...titleSlot,
+    ...statusSlot,
+    actions: (
+      <>
+        {instance && <Pill size="sm">{instance.state === "paused" ? "Paused" : "Always-on"}</Pill>}
+        {canUnarchive && <SessionPrimaryAction {...input} {...actions} showStopAction={false} />}
+        {input.panelsControl}
+        <SessionActionsMenu key={input.session.id} {...menu} />
+      </>
+    ),
   });
+}
+
+function noticeSlot(
+  phone: boolean,
+  hasNotices: boolean,
+  inlineWork: boolean,
+  alwaysOn: boolean,
+  work: React.ReactNode,
+  notices: React.ReactNode,
+  showComputer: boolean
+) {
+  return {
+    status:
+      phone && hasNotices ? undefined : (
+        <>
+          {inlineWork && work}
+          {notices}
+        </>
+      ),
+    toolbar: phone && hasNotices ? notices : undefined,
+    actionsDivider: !phone && !alwaysOn && Boolean(inlineWork || hasNotices || showComputer),
+  };
 }

@@ -70,7 +70,6 @@ function MainPane({ value, permission }: { value: SessionWindowSideChat; permiss
   Object.assign(chat, value);
   return (
     <div>
-      {value.control}
       <textarea
         aria-label="Session prompt"
         data-focus-target="session-composer"
@@ -330,7 +329,7 @@ describe("Side chat opening", () => {
     );
     renderWindow();
     await sidesLoaded();
-    fireEvent.click(screen.getByTestId("session-side-toggle"));
+    act(() => chat.control?.onToggle());
     fireEvent.change(await screen.findByTestId("side-chat-question-input"), {
       target: { value: "is this too early?" },
     });
@@ -353,7 +352,7 @@ describe("Side chat opening", () => {
         lineage: { kind: "spawn", parent_session_id: "sess-parent" },
       } as SessionPayload,
     });
-    expect(screen.queryByTestId("session-side-toggle")).not.toBeInTheDocument();
+    expect(chat.control).toBeUndefined();
 
     let cleared: boolean | undefined;
     await act(async () => {
@@ -371,47 +370,41 @@ describe("Side chat head toggle", () => {
   it("UT-053: Should open a new side chat with none, and the most recent one with some", async () => {
     const empty = renderWindow();
     await sidesLoaded();
-    expect(screen.getByTestId("session-side-toggle")).toHaveAccessibleName("Side chats");
-    fireEvent.click(screen.getByTestId("session-side-toggle"));
+    expect(chat.control?.name).toBe("Side chats");
+    act(() => chat.control?.onToggle());
     expect(await screen.findByTestId("side-chat-new-panel")).toBeVisible();
     empty.unmount();
 
     renderWindow({ sides: sideChatListFixture });
-    await waitFor(() =>
-      expect(screen.getByTestId("session-side-toggle-count")).toHaveTextContent(
-        String(sideChatListFixture.length)
-      )
-    );
-    fireEvent.click(screen.getByTestId("session-side-toggle"));
+    await waitFor(() => expect(chat.control?.count).toBe(sideChatListFixture.length));
+    act(() => chat.control?.onToggle());
     expect(await screen.findByTestId("side-thread-stub")).toHaveAttribute(
       "data-session",
       sideChatListFixture[0]!.id
     );
-    expect(screen.getByTestId("session-side-toggle")).toHaveAttribute("aria-pressed", "true");
+    expect(chat.control?.open).toBe(true);
   });
 
   it("UT-056: Should show the attention dot for a pending permission or answer, and clear it", async () => {
     const { queryClient } = renderWindow({ sides: [sideChatPermissionFixture] });
-    expect(await screen.findByTestId("session-side-toggle-attention")).toBeInTheDocument();
+    await waitFor(() => expect(chat.control?.attention).toBe(true));
 
     mocks.fetchSessionSides.mockResolvedValue({ sides: [sideChatClarifyFixture] });
     await act(async () => {
       await queryClient.invalidateQueries();
     });
-    expect(screen.getByTestId("session-side-toggle-attention")).toBeInTheDocument();
+    expect(chat.control?.attention).toBe(true);
 
     mocks.fetchSessionSides.mockResolvedValue({ sides: [sideChatIdleFixture] });
     await act(async () => {
       await queryClient.invalidateQueries();
     });
-    await waitFor(() =>
-      expect(screen.queryByTestId("session-side-toggle-attention")).not.toBeInTheDocument()
-    );
+    await waitFor(() => expect(chat.control?.attention).toBe(false));
   });
 
   it("Should offer no toggle on a session that can't hold side chats", async () => {
     renderWindow({ session: { ...sideChatMainSessionFixture, type: "spawned" } });
-    expect(screen.queryByTestId("session-side-toggle")).not.toBeInTheDocument();
+    expect(chat.control).toBeUndefined();
     expect(mocks.fetchSessionSides).not.toHaveBeenCalled();
   });
 
@@ -421,7 +414,7 @@ describe("Side chat head toggle", () => {
     renderWindow({ list: () => new Promise(resolve => (listed = resolve)) });
     await waitFor(() => expect(mocks.fetchSessionSides).toHaveBeenCalled());
 
-    fireEvent.click(screen.getByTestId("session-side-toggle"));
+    act(() => chat.control?.onToggle());
     expect(screen.queryByTestId("side-chat-new-panel")).not.toBeInTheDocument();
 
     await act(async () => listed({ sides: sideChatListFixture }));
@@ -444,7 +437,7 @@ describe("Side chat head toggle", () => {
     });
     await waitFor(() => expect(mocks.fetchSessionSides).toHaveBeenCalled());
 
-    fireEvent.click(screen.getByTestId("session-side-toggle"));
+    act(() => chat.control?.onToggle());
     expect(await screen.findByText("Couldn't load side chats.")).toBeVisible();
     expect(screen.queryByTestId("side-chat-new-panel")).not.toBeInTheDocument();
 
@@ -461,10 +454,8 @@ describe("Side chat head toggle", () => {
     const { queryClient } = renderWindow({
       sides: [sideChatAnsweringFixture, sideChatIdleFixture],
     });
-    await waitFor(() =>
-      expect(screen.getByTestId("session-side-toggle-count")).toHaveTextContent("2")
-    );
-    fireEvent.click(screen.getByTestId("session-side-toggle"));
+    await waitFor(() => expect(chat.control?.count).toBe(2));
+    act(() => chat.control?.onToggle());
     expect(await screen.findByTestId("side-thread-stub")).toHaveAttribute(
       "data-session",
       sideChatAnsweringFixture.id
@@ -486,13 +477,13 @@ describe("Side chat head toggle", () => {
       await queryClient.invalidateQueries();
     });
     await waitFor(() => expect(screen.queryByTestId("side-thread-stub")).not.toBeInTheDocument());
-    expect(screen.getByTestId("session-side-toggle")).toHaveAttribute("aria-pressed", "false");
+    expect(chat.control?.open).toBe(false);
   });
 
   it("UT-060: Should keep the new side chat's draft across hide and reopen", async () => {
     renderWindow();
     await sidesLoaded();
-    fireEvent.click(screen.getByTestId("session-side-toggle"));
+    act(() => chat.control?.onToggle());
     fireEvent.change(await screen.findByTestId("side-chat-question-input"), {
       target: { value: "half a question" },
     });
@@ -501,7 +492,7 @@ describe("Side chat head toggle", () => {
     await waitFor(() =>
       expect(screen.queryByTestId("side-chat-new-panel")).not.toBeInTheDocument()
     );
-    fireEvent.click(screen.getByTestId("session-side-toggle"));
+    act(() => chat.control?.onToggle());
 
     expect(await screen.findByTestId("side-chat-question-input")).toHaveValue("half a question");
   });
@@ -509,9 +500,7 @@ describe("Side chat head toggle", () => {
   // N-010: the draft lives beside the view, so switching to a side chat and back keeps it.
   it("UT-060: Should keep the new side chat's draft across switching to a side chat and back", async () => {
     renderWindow({ sides: [sideChatIdleFixture] });
-    await waitFor(() =>
-      expect(screen.getByTestId("session-side-toggle-count")).toHaveTextContent("1")
-    );
+    await waitFor(() => expect(chat.control?.count).toBe(1));
     act(() => chat.show({ kind: "new" }));
     fireEvent.change(await screen.findByTestId("side-chat-question-input"), {
       target: { value: "half a question" },
@@ -531,7 +520,7 @@ describe("Side chat head toggle", () => {
   it("Should hide the panel on Escape only while focus is inside it", async () => {
     renderWindow();
     await sidesLoaded();
-    fireEvent.click(screen.getByTestId("session-side-toggle"));
+    act(() => chat.control?.onToggle());
     const question = await screen.findByTestId("side-chat-question-input");
 
     const main = screen.getByTestId("composer-input");
@@ -613,7 +602,7 @@ describe("Side chat main status", () => {
     async (badge, state, label) => {
       renderWindow({ session: sideChatMainSession(badge, state) });
       await sidesLoaded();
-      fireEvent.click(screen.getByTestId("session-side-toggle"));
+      act(() => chat.control?.onToggle());
       expect(await screen.findByTestId("side-chat-main-status")).toHaveTextContent(label);
     }
   );
@@ -621,7 +610,7 @@ describe("Side chat main status", () => {
   it("UT-057: Should show no status while the main session's state is outside the vocabulary", async () => {
     renderWindow({ session: sideChatMainSession("hung") });
     await sidesLoaded();
-    fireEvent.click(screen.getByTestId("session-side-toggle"));
+    act(() => chat.control?.onToggle());
     await screen.findByTestId("side-chat-new-panel");
     expect(screen.getByTestId("side-chat-main-status")).toBeEmptyDOMElement();
   });
@@ -632,7 +621,7 @@ describe("Side chat main status", () => {
       permission: true,
     });
     await sidesLoaded();
-    fireEvent.click(screen.getByTestId("session-side-toggle"));
+    act(() => chat.control?.onToggle());
     fireEvent.click(await screen.findByRole("button", { name: /Main needs approval/ }));
     expect(screen.getByTestId("permission-allow-once")).toHaveFocus();
 
@@ -645,10 +634,8 @@ describe("Side chat main status", () => {
 describe("Side chat close", () => {
   it("UT-061: Should confirm before closing an answering side chat, then archive it with stop", async () => {
     renderWindow({ sides: [sideChatAnsweringFixture, sideChatIdleFixture] });
-    await waitFor(() =>
-      expect(screen.getByTestId("session-side-toggle-count")).toHaveTextContent("2")
-    );
-    fireEvent.click(screen.getByTestId("session-side-toggle"));
+    await waitFor(() => expect(chat.control?.count).toBe(2));
+    act(() => chat.control?.onToggle());
     await screen.findByTestId("side-thread-stub");
 
     fireEvent.click(screen.getByTestId("side-chat-close"));
@@ -683,10 +670,8 @@ describe("Side chat close", () => {
     const { queryClient } = renderWindow({
       sides: [sideChatAnsweringFixture, sideChatIdleFixture],
     });
-    await waitFor(() =>
-      expect(screen.getByTestId("session-side-toggle-count")).toHaveTextContent("2")
-    );
-    fireEvent.click(screen.getByTestId("session-side-toggle"));
+    await waitFor(() => expect(chat.control?.count).toBe(2));
+    act(() => chat.control?.onToggle());
     await screen.findByTestId("side-thread-stub");
     fireEvent.click(screen.getByTestId("side-chat-close"));
     expect(await screen.findByTestId("side-chat-close-dialog")).toBeVisible();
@@ -710,10 +695,8 @@ describe("Side chat close", () => {
 
   it("Should close an idle side chat without asking", async () => {
     renderWindow({ sides: [sideChatIdleFixture] });
-    await waitFor(() =>
-      expect(screen.getByTestId("session-side-toggle-count")).toHaveTextContent("1")
-    );
-    fireEvent.click(screen.getByTestId("session-side-toggle"));
+    await waitFor(() => expect(chat.control?.count).toBe(1));
+    act(() => chat.control?.onToggle());
     await screen.findByTestId("side-thread-stub");
 
     fireEvent.click(screen.getByTestId("side-chat-close"));
