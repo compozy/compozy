@@ -53,7 +53,7 @@ func (m *Manager) prepareAsyncResumeAdmission(
 	if predecessor != "" {
 		// The pump can finish before its submitter releases setup. Wait for
 		// that setup only. This pump still owns the turn until the transfer.
-		if _, _, count, done := sess.asyncSlotSnapshot(); count > 0 {
+		if _, count, done := sess.asyncSlotSnapshot(); count > 0 {
 			select {
 			case <-ctx.Done():
 				return nil, nil, nil, func() {}, ctx.Err()

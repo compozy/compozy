@@ -1485,7 +1485,7 @@ func TestHandleAsyncClarifyResumeBufferedAdmission(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer clearPromptState(sess, "original")
-			_, done, _, _ := sess.asyncSlotSnapshot()
+			done, _, _ := sess.asyncSlotSnapshot()
 			newTurnID := h.manager.newTurnID
 			var compete sync.Once
 			h.manager.newTurnID = func() (string, error) {

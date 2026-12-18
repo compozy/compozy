@@ -44,7 +44,7 @@ func waitForAsyncResumeSlot(
 		return errors.New("session: context is required")
 	}
 
-	_, done, setupCount, setupDone := sess.asyncSlotSnapshot()
+	done, setupCount, setupDone := sess.asyncSlotSnapshot()
 	if watchAsyncResume(starter, answerText) {
 		return errAsyncResumeLiveTurn
 	}
