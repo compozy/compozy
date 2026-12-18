@@ -38,14 +38,15 @@ func (s *Service) CheckoutSnapshot(ctx context.Context) (Snapshot, error) {
 	if err != nil {
 		return Snapshot{}, err
 	}
-	rows := scan.checkoutProcesses(groups)
+	rows, missingCWD := scan.checkoutProcesses(groups)
 	return Snapshot{
-		Supported: true, Incomplete: incomplete, ScannedAt: raw.ScannedAt,
+		Supported: true, Incomplete: incomplete || missingCWD, ScannedAt: raw.ScannedAt,
 		Duration: time.Since(raw.ScannedAt), Processes: rows,
 	}, ctx.Err()
 }
 
-func (scan *attributionScan) checkoutProcesses(terminals map[int]Terminal) []Process {
+func (scan *attributionScan) checkoutProcesses(terminals map[int]Terminal) ([]Process, bool) {
+	missingCWD := false
 	rows := make([]Process, 0, len(scan.next))
 	external := make(map[string]bool)
 	for _, p := range scan.byPID {
@@ -60,7 +61,7 @@ func (scan *attributionScan) checkoutProcesses(terminals map[int]Terminal) []Pro
 		if inTerminal {
 			owner = terminal.Owner
 		}
-		if owner.SessionID == "" {
+		if owner.SessionID == "" && !inTerminal {
 			// The filesystem root is the default directory for many system services.
 			if !external[p.CWD] && filepath.IsAbs(p.CWD) && filepath.Dir(p.CWD) != p.CWD {
 				external[p.CWD] = true
@@ -68,6 +69,8 @@ func (scan *attributionScan) checkoutProcesses(terminals map[int]Terminal) []Pro
 			}
 			continue
 		}
+		// A session or terminal can retain a child after it changes user.
+		missingCWD = missingCWD || p.CWD == ""
 		row := Process{PID: p.PID, CWD: p.CWD, Owner: owner}
 		if !leader && p.PID == owner.LeaderPID {
 			// A session marker cannot prove that a reused PID belongs to the active runtime.
@@ -80,7 +83,7 @@ func (scan *attributionScan) checkoutProcesses(terminals map[int]Terminal) []Pro
 		}
 		rows = append(rows, row)
 	}
-	return rows
+	return rows, missingCWD
 }
 
 // Read only working directories for this scan. General enrichment also reads arguments and ports.
@@ -102,12 +105,12 @@ func readCheckoutDirectories(
 			return os.Readlink("/proc/" + strconv.Itoa(pid) + "/cwd")
 		}
 		return directories[pid], nil
-	}, procutil.InspectProcess)
+	}, procutil.InspectProcess, procutil.ProcessOwnedByOtherUser)
 }
 
 func collectCheckoutDirectories(
 	ctx context.Context, rows []procutil.ScannedProcess,
-	read func(int) (string, error), inspect func(int) (procutil.ScannedProcess, error),
+	read func(int) (string, error), inspect func(int) (procutil.ScannedProcess, error), otherUser func(int) bool,
 ) ([]procutil.ScannedProcess, bool, error) {
 	verified := rows[:0]
 	incomplete := false
@@ -124,7 +127,7 @@ func collectCheckoutDirectories(
 			continue
 		}
 		cwd, readErr := read(p.PID)
-		err := verifyCheckoutDirectory(p, cwd, readErr, inspect)
+		err := verifyCheckoutDirectory(p, cwd, readErr, inspect, otherUser)
 		if err == nil {
 			verified = append(verified, *p)
 		} else if !errors.Is(err, procutil.ErrProcessIdentityGone) {
@@ -136,20 +139,29 @@ func collectCheckoutDirectories(
 
 var errCheckoutScanIncomplete = errors.New("session processes: incomplete checkout scan")
 
-// Only a confirmed exit can excuse an unreadable directory. A UID cannot prove checkout isolation.
+// Read credentials between identity checks. A reused PID cannot exempt a process.
 func verifyCheckoutDirectory(
 	p *procutil.ScannedProcess, cwd string, readErr error,
-	inspect func(int) (procutil.ScannedProcess, error),
+	inspect func(int) (procutil.ScannedProcess, error), otherUser func(int) bool,
 ) error {
+	unreadable := readErr != nil || !filepath.IsAbs(cwd)
+	foreign := unreadable && p.SessionID == "" && otherUser(p.PID)
 	current, err := inspect(p.PID)
 	if errors.Is(err, procutil.ErrProcessIdentityGone) || procutil.IsProcessMissingError(err) ||
 		errors.Is(err, os.ErrNotExist) || (err == nil && current.Zombie) {
 		return procutil.ErrProcessIdentityGone
 	}
-	if readErr != nil || err != nil || !filepath.IsAbs(cwd) || current.PID != p.PID ||
+	if err != nil || current.PID != p.PID ||
 		!current.StartedAt.Equal(p.StartedAt) || current.KernelToken != p.KernelToken ||
 		(p.StartedAt.IsZero() && p.KernelToken == "") {
 		return errCheckoutScanIncomplete
+	}
+	if unreadable {
+		if !foreign {
+			return errCheckoutScanIncomplete
+		}
+		// Retain the process until ancestry and terminal attribution can exclude it.
+		cwd = ""
 	}
 	p.CWD = cwd
 	return nil

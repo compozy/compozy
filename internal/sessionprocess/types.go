@@ -54,7 +54,7 @@ type Process struct {
 func (p *Process) IsTool() bool { return p.Kind == kindTool }
 
 type Snapshot struct {
-	// Incomplete prevents checkout safety decisions when a live process cannot be verified.
+	// Incomplete prevents checkout safety decisions when a relevant live process cannot be verified.
 	Incomplete bool
 	Supported  bool
 	ScannedAt  time.Time
