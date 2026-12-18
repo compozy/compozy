@@ -16,6 +16,7 @@ import (
 	"github.com/compozy/compozy/internal/acp"
 	compozycontract "github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/api/httpapi"
+	apitest "github.com/compozy/compozy/internal/api/testutil"
 	"github.com/compozy/compozy/internal/api/udsapi"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	hookspkg "github.com/compozy/compozy/internal/hooks"
@@ -290,7 +291,7 @@ func TestBootedDaemonWiresTelemetryThroughBothTransports(t *testing.T) {
 				recorder := httptest.NewRecorder()
 				engine.ServeHTTP(
 					recorder,
-					httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/status", http.NoBody),
+					apitest.NewRequest(t, http.MethodGet, "/api/status", http.NoBody),
 				)
 				if recorder.Code != http.StatusOK {
 					t.Fatalf(

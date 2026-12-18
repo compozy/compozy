@@ -10038,8 +10038,8 @@ func TestDaemonBootToolRegistry(t *testing.T) {
 			response := httptest.NewRecorder()
 			engine.ServeHTTP(
 				response,
-				httptest.NewRequestWithContext(
-					t.Context(),
+				apitest.NewRequest(
+					t,
 					http.MethodGet,
 					"/api/workspaces/@user/tool-artifacts/"+id,
 					nil,

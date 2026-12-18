@@ -170,6 +170,7 @@ func TestAuthoredContextTransportParity(t *testing.T) {
 		responses := make(map[string]transportResponse, len(engines))
 		for name, engine := range engines {
 			responses[name] = performAuthoredRequest(
+				t,
 				engine,
 				http.MethodGet,
 				"/api/agents/coder/soul?workspace_id=ws-1",
@@ -277,7 +278,7 @@ func TestAuthoredContextTransportParity(t *testing.T) {
 		} {
 			responses := make(map[string]transportResponse, len(engines))
 			for name, engine := range engines {
-				responses[name] = performAuthoredRequest(engine, http.MethodGet, test.path, "", nil)
+				responses[name] = performAuthoredRequest(t, engine, http.MethodGet, test.path, "", nil)
 			}
 			assertTransportParity(t, responses, test.status)
 			if !bytes.Contains(responses["http"].body, []byte(test.body)) {
@@ -341,6 +342,7 @@ func TestAuthoredContextTransportParity(t *testing.T) {
 		responses := make(map[string]transportResponse, len(engines))
 		for name, engine := range engines {
 			responses[name] = performAuthoredRequest(
+				t,
 				engine,
 				http.MethodPut,
 				"/api/agents/coder/soul",
@@ -405,6 +407,7 @@ func TestAuthoredContextCoreRouteBehavior(t *testing.T) {
 		engine := newUDSAuthoredContextEngine(t, fixture)
 		headers := map[string]string{"If-Match": `"stale"`}
 		response := performAuthoredRequest(
+			t,
 			engine,
 			http.MethodPut,
 			"/api/agents/coder/heartbeat",
@@ -428,6 +431,7 @@ func TestAuthoredContextCoreRouteBehavior(t *testing.T) {
 		fixture := newAuthoredContextFixture(t)
 		engine := newUDSAuthoredContextEngine(t, fixture)
 		response := performAuthoredRequest(
+			t,
 			engine,
 			http.MethodGet,
 			"/api/workspaces/ws-1/sessions/sess-1/health",
@@ -453,6 +457,7 @@ func TestAuthoredContextCoreRouteBehavior(t *testing.T) {
 		fixture := newAuthoredContextFixture(t)
 		engine := newUDSAuthoredContextEngine(t, fixture)
 		response := performAuthoredRequest(
+			t,
 			engine,
 			http.MethodPost,
 			"/api/agents/coder/heartbeat/wake",
@@ -666,19 +671,15 @@ func authoredContextSessionManager() *testutil.StubSessionManager {
 }
 
 func performAuthoredRequest(
+	t *testing.T,
 	engine http.Handler,
 	method string,
 	path string,
 	body string,
 	headers map[string]string,
 ) transportResponse {
-	var reader *strings.Reader
-	if body == "" {
-		reader = strings.NewReader("")
-	} else {
-		reader = strings.NewReader(body)
-	}
-	request := httptest.NewRequestWithContext(context.Background(), method, path, reader)
+	t.Helper()
+	request := testutil.NewRequest(t, method, path, strings.NewReader(body))
 	request.Header.Set("Content-Type", "application/json")
 	for key, value := range headers {
 		request.Header.Set(key, value)
