@@ -315,6 +315,7 @@ func New(opts ...Option) (*Server, error) {
 
 	server.ensureEngine()
 	server.handlers = newHandlers(server.handlerConfig())
+	server.handlers.Browser = server.browser
 	registerRoutes(server.engine, server.handlers)
 	server.routeTemplates = ginutil.RouteTemplates(server.engine)
 

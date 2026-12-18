@@ -10,6 +10,7 @@ type httpExtendedServices struct {
 	resources        core.ResourceService
 	extensions       ExtensionService
 	windowManager    core.WindowManagerProvider
+	browser          core.BrowserService
 	terminal         core.TerminalProvider
 	appTokens        core.AppTokenManager
 	openAPI          *core.OpenAPIDocument

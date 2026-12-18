@@ -265,4 +265,54 @@ var hostAPIMethodSpecsCore = []HostAPIMethodSpec{
 		Params: NamedType{Name: "ViewFrame", Value: ViewFrame{}},
 		Result: NamedType{Name: "EmptyResult", Value: EmptyResult{}},
 	},
+	{
+		Method: HostAPIMethod("browser/open"),
+		Params: NamedType{Name: "BrowserOpenParams", Value: BrowserOpenParams{}},
+		Result: NamedType{Name: "BrowserTabSnapshot", Value: apicontract.BrowserTabSnapshot{}},
+	},
+	{
+		Method: HostAPIMethod("browser/list"),
+		Params: NamedType{Name: "BrowserListParams", Value: BrowserListParams{}},
+		Result: NamedType{Name: "BrowserTabPage", Value: apicontract.BrowserTabPage{}},
+	},
+	{
+		Method: HostAPIMethod("browser/get"),
+		Params: NamedType{Name: "BrowserGetParams", Value: BrowserGetParams{}},
+		Result: NamedType{Name: "BrowserTabSnapshot", Value: apicontract.BrowserTabSnapshot{}},
+	},
+	{
+		Method: HostAPIMethod("browser/close"),
+		Params: NamedType{Name: "BrowserCloseParams", Value: BrowserCloseParams{}},
+		Result: NamedType{Name: "BrowserCloseResult", Value: apicontract.BrowserCloseResult{}},
+	},
+	{
+		Method: HostAPIMethod("browser/navigate"),
+		Params: NamedType{Name: "BrowserNavigateParams", Value: BrowserNavigateParams{}},
+		Result: NamedType{Name: "BrowserNavigateResult", Value: apicontract.BrowserNavigateResult{}},
+	},
+	{
+		Method: HostAPIMethod("browser/snapshot"),
+		Params: NamedType{Name: "BrowserSnapshotParams", Value: BrowserSnapshotParams{}},
+		Result: NamedType{Name: "BrowserSnapshotResult", Value: apicontract.BrowserSnapshotResult{}},
+	},
+	{
+		Method: HostAPIMethod("browser/save_screenshot"),
+		Params: NamedType{Name: "BrowserSaveScreenshotParams", Value: BrowserSaveScreenshotParams{}},
+		Result: NamedType{Name: "BrowserSaveScreenshotResult", Value: apicontract.BrowserSaveScreenshotResult{}},
+	},
+	{
+		Method: HostAPIMethod("browser/act"),
+		Params: NamedType{Name: "BrowserActParams", Value: BrowserActParams{}},
+		Result: NamedType{Name: "BrowserActResult", Value: apicontract.BrowserActResult{}},
+	},
+	{
+		Method: HostAPIMethod("browser/wait"),
+		Params: NamedType{Name: "BrowserWaitParams", Value: BrowserWaitParams{}},
+		Result: NamedType{Name: "BrowserWaitResult", Value: apicontract.BrowserWaitResult{}},
+	},
+	{
+		Method: HostAPIMethod("browser/logs"),
+		Params: NamedType{Name: "BrowserLogsParams", Value: BrowserLogsParams{}},
+		Result: NamedType{Name: "BrowserLogsResult", Value: apicontract.BrowserLogsResult{}},
+	},
 }

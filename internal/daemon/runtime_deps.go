@@ -110,6 +110,7 @@ type RuntimeDeps struct {
 	Resources           core.ResourceService
 	WindowManagers      *windowManagerRegistry
 	Terminals           *terminalpkg.Service
+	Browser             core.BrowserService
 	AppTokens           *apptoken.Service
 	Ingress             *ingress.Manager
 	MigrationNotices    core.MigrationNoticeStore

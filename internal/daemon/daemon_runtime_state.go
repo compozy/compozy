@@ -36,6 +36,7 @@ type daemonRuntimeState struct {
 	profiles          *profile.Manager
 	runtimeWorkers    daemonRuntimeWorkers
 	terminals         *terminalpkg.Service
+	browser           *browserRuntime
 	situationContext  *situation.Service
 	standingContext   *standingContextAugmenter
 	sessions          SessionManager

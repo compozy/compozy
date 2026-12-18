@@ -175,6 +175,7 @@ type extensionDevRuntime interface {
 }
 
 type extensionManagerDeps struct {
+	Browser           func() core.BrowserService
 	Registry          *extensionpkg.Registry
 	HomePaths         compozyconfig.HomePaths
 	Extensions        compozyconfig.ExtensionsConfig

@@ -33,6 +33,7 @@ func Operations() []OperationSpec {
 	ops = append(ops, settingsMCPApprovalOperations()...)
 	ops = append(ops, providerOperations()...)
 	ops = append(ops, windowManagerOperations()...)
+	ops = append(ops, browserOperations()...)
 	ops = append(ops, terminalOperations()...)
 	ops = append(ops, catalogAggregateOperations()...)
 	ops = append(ops, cmdPaletteOperations()...)

@@ -49,7 +49,7 @@ func (d *Daemon) bootTerminal(ctx context.Context, state *bootState, cleanup *bo
 	if state.notifier != nil {
 		state.notifier.setTerminalRuntime(manager)
 	}
-	return nil
+	return d.bootBrowser(ctx, state, cleanup, databasePool)
 }
 
 func newTerminalDatabasePool(homeDir string, state *bootState) (*workspacedb.Pool, error) {

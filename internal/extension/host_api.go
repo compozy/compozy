@@ -99,6 +99,7 @@ type HostAPIOption func(*HostAPIHandler)
 
 // HostAPIHandler handles extension -> Compozy Host API JSON-RPC requests.
 type HostAPIHandler struct {
+	browser               func() HostAPIBrowser
 	sessions              hostAPISessionManager
 	children              hostAPISessionChildren
 	childCreateMu         [32]sync.Mutex

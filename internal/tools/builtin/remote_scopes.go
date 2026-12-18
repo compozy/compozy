@@ -15,11 +15,23 @@ func RemoteToolScope(id string) (remoteproto.Scope, bool) {
 		return remoteproto.ScopeSessions, true
 	}
 	switch toolID {
-	case "compozy__browser_status", "compozy__browser_list", "compozy__browser_get", "compozy__browser_snapshot",
-		"compozy__browser_wait", "compozy__browser_logs", "compozy__browser_journal", "compozy__browser_profiles":
+	case toolspkg.ToolIDBrowserStatus,
+		toolspkg.ToolIDBrowserList,
+		toolspkg.ToolIDBrowserGet,
+		toolspkg.ToolIDBrowserSnapshot,
+		toolspkg.ToolIDBrowserWait,
+		toolspkg.ToolIDBrowserLogs,
+		"compozy__browser_journal",
+		"compozy__browser_profiles":
 		return remoteproto.ScopeBrowserR, true
-	case "compozy__browser_open", "compozy__browser_close", "compozy__browser_navigate", "compozy__browser_control",
-		"compozy__browser_save_screenshot", "compozy__browser_act", "compozy__browser_evaluate", "compozy__browser_request_login":
+	case toolspkg.ToolIDBrowserOpen,
+		toolspkg.ToolIDBrowserClose,
+		toolspkg.ToolIDBrowserNavigate,
+		toolspkg.ToolIDBrowserControl,
+		toolspkg.ToolIDBrowserSaveScreenshot,
+		toolspkg.ToolIDBrowserAct,
+		toolspkg.ToolIDBrowserEvaluate,
+		"compozy__browser_request_login":
 		return remoteproto.ScopeBrowserW, true
 	case toolspkg.ToolIDTerminalExec, toolspkg.ToolIDTerminalOpen, toolspkg.ToolIDTerminalRead,
 		toolspkg.ToolIDTerminalWrite, toolspkg.ToolIDTerminalSignal, toolspkg.ToolIDTerminalClose,

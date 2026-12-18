@@ -1,0 +1,95 @@
+package contract
+
+import "github.com/compozy/compozy/internal/browser"
+
+type BrowserOpenParams struct {
+	WorkspaceID    string            `json:"workspace_id"`
+	URL            string            `json:"url,omitempty"`
+	BrowserProfile string            `json:"browser_profile,omitempty"`
+	Ephemeral      bool              `json:"ephemeral,omitempty"`
+	Runtime        string            `json:"runtime,omitempty"`
+	Viewport       *browser.Viewport `json:"viewport,omitempty"`
+	Reveal         bool              `json:"reveal,omitempty"`
+	ReuseExisting  bool              `json:"reuse_existing,omitempty"`
+}
+
+type BrowserListParams struct {
+	WorkspaceID string `json:"workspace_id"`
+	Cursor      string `json:"cursor,omitempty"`
+	Limit       int    `json:"limit,omitempty"`
+}
+
+type BrowserGetParams struct {
+	WorkspaceID string `json:"workspace_id"`
+	TabID       string `json:"tab_id"`
+}
+
+type BrowserCloseParams struct {
+	WorkspaceID string `json:"workspace_id"`
+	TabID       string `json:"tab_id"`
+}
+
+type BrowserNavigateParams struct {
+	WorkspaceID string `json:"workspace_id"`
+	TabID       string `json:"tab_id"`
+	URL         string `json:"url,omitempty"`
+	Direction   string `json:"direction,omitempty"`
+	Reload      bool   `json:"reload,omitempty"`
+	Readiness   string `json:"readiness,omitempty"`
+	TimeoutMS   int    `json:"timeout_ms,omitempty"`
+}
+
+type BrowserSnapshotParams struct {
+	WorkspaceID  string `json:"workspace_id"`
+	TabID        string `json:"tab_id"`
+	IncludeImage bool   `json:"include_image,omitempty"`
+	MaxBytes     int    `json:"max_bytes,omitempty"`
+}
+
+type BrowserSaveScreenshotParams struct {
+	WorkspaceID string `json:"workspace_id"`
+	TabID       string `json:"tab_id"`
+}
+
+type BrowserActParams struct {
+	WorkspaceID string                  `json:"workspace_id"`
+	TabID       string                  `json:"tab_id"`
+	Action      string                  `json:"action"`
+	Ref         string                  `json:"ref,omitempty"`
+	Selector    string                  `json:"selector,omitempty"`
+	X           *float64                `json:"x,omitempty"`
+	Y           *float64                `json:"y,omitempty"`
+	Text        *string                 `json:"text,omitempty"`
+	Values      []string                `json:"values,omitempty"`
+	SourceRef   string                  `json:"source_ref,omitempty"`
+	TargetRef   string                  `json:"target_ref,omitempty"`
+	Key         string                  `json:"key,omitempty"`
+	Modifiers   []string                `json:"modifiers,omitempty"`
+	DeltaX      *float64                `json:"delta_x,omitempty"`
+	DeltaY      *float64                `json:"delta_y,omitempty"`
+	Viewport    *browser.Viewport       `json:"viewport,omitempty"`
+	ColorScheme string                  `json:"color_scheme,omitempty"`
+	Dialog      *browser.DialogResponse `json:"dialog,omitempty"`
+	TimeoutMS   int                     `json:"timeout_ms,omitempty"`
+}
+
+type BrowserWaitParams struct {
+	WorkspaceID string  `json:"workspace_id"`
+	TabID       string  `json:"tab_id"`
+	Selector    string  `json:"selector,omitempty"`
+	Ref         string  `json:"ref,omitempty"`
+	Text        *string `json:"text,omitempty"`
+	URLIncludes string  `json:"url_includes,omitempty"`
+	NetworkIdle bool    `json:"network_idle,omitempty"`
+	TimeoutMS   int     `json:"timeout_ms,omitempty"`
+}
+
+type BrowserLogsParams struct {
+	WorkspaceID string `json:"workspace_id"`
+	TabID       string `json:"tab_id"`
+	Kind        string `json:"kind,omitempty"`
+	Level       string `json:"level,omitempty"`
+	FailedOnly  bool   `json:"failed_only,omitempty"`
+	AfterSeq    uint64 `json:"after_seq,omitempty"`
+	Limit       int    `json:"limit,omitempty"`
+}

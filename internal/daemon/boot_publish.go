@@ -17,6 +17,7 @@ func (d *Daemon) publishBootState(state *bootState) {
 		registry:              state.registry,
 		profiles:              state.profiles,
 		runtimeWorkers:        state.runtimeWorkers,
+		browser:               state.browser,
 		terminals:             state.terminals,
 		situationContext:      state.situationContext,
 		standingContext:       state.standingContext,
