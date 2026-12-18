@@ -1081,7 +1081,13 @@ func TestCheckoutSnapshot(t *testing.T) {
 				func(int) (procutil.ScannedProcess, error) { return child, nil },
 				func(int) bool { return kind.otherUser })
 			if err != nil || incomplete || len(verified) != 1 {
-				t.Fatalf("%s before attribution = %+v, incomplete = %t, error = %v", kind.name, verified, incomplete, err)
+				t.Fatalf(
+					"%s before attribution = %+v, incomplete = %t, error = %v",
+					kind.name,
+					verified,
+					incomplete,
+					err,
+				)
 			}
 			raw := procutil.ProcessSnapshot{
 				Supported: true,
