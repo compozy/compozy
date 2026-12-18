@@ -36,7 +36,7 @@ type BrowserInstallingResponse struct {
 	Status BrowserStatusResult `json:"status"`
 }
 type BrowserProfilesResult struct {
-	Profiles []browser.BrowserProfileSummary `json:"profiles"`
+	Profiles []BrowserProfileSummary `json:"profiles"`
 }
 type BrowserLoginRequestRecord = browser.LoginResult
 type BrowserVaultDeleted struct {
@@ -57,7 +57,10 @@ type BrowserClearedProfile struct {
 	Cleared bool   `json:"cleared"`
 }
 type BrowserCreateProfileRequest = browser.CreateProfileRequest
-type BrowserProfileSummary = browser.BrowserProfileSummary
+
+// BrowserProfileSummary keeps the public schema name when generators inspect the Go type.
+type BrowserProfileSummary browser.ProfileSummary
+
 type BrowserCookieImportReport = browser.CookieImportReport
 type BrowserAnnotationSession = browser.AnnotationSession
 type BrowserPickRequest = browser.MediaPick
