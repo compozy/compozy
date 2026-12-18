@@ -326,8 +326,43 @@ func (b *sideDiscoveryBarrier) OwnedSideChain(ctx context.Context, ws, id string
 // IT-006 forces a stale discovery in either key order, without timing sleeps.
 func TestSidePromotionRaces(t *testing.T) {
 	t.Parallel()
+	t.Run("Should exclude promotion through the side pre-stop hook during parent archive", func(t *testing.T) {
+		t.Parallel()
+		h := newDeriveHarness(t)
+		main := h.newDeriveSource(t)
+		if err := h.manager.Stop(t.Context(), main.ID); err != nil {
+			t.Fatal(err)
+		}
+		side := h.openSide(t, main, "archive-stop")
+		var called atomic.Bool
+		h.manager.hooks = fullHookSet(&spyHookDispatcher{
+			dispatchSessionPreStopFn: func(_ context.Context, payload hookspkg.SessionPreStopPayload) (hookspkg.SessionPreStopPayload, error) {
+				if payload.SessionID == side.ID {
+					called.Store(true)
+					for _, id := range []string{main.ID, side.ID} {
+						_, release, err := h.manager.tryLockConversationOperation(t.Context(), id)
+						if release != nil {
+							release()
+						}
+						if !errors.Is(err, ErrPromptInProgress) {
+							t.Errorf("promotion lock for %s during stop = %v", id, err)
+						}
+					}
+				}
+				return payload, nil
+			},
+		})
+		if _, err := h.manager.Archive(t.Context(), h.workspaceID, main.ID); err != nil {
+			t.Fatal(err)
+		}
+		if !called.Load() {
+			t.Fatal("archive skipped the side pre-stop hook")
+		}
+	})
 	for _, reverse := range []bool{false, true} {
-		for _, op := range []string{"delete", "tree", "stop", "request-stop", "delete-first", "tree-first"} {
+		for _, op := range []string{
+			"delete", "tree", "stop", "request-stop", "delete-first", "tree-first", "archive", "archive-with-stop",
+		} {
 			t.Run(fmt.Sprintf("Should serialize %s reverse=%t", op, reverse), func(t *testing.T) {
 				ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 				defer cancel()
@@ -350,6 +385,11 @@ func TestSidePromotionRaces(t *testing.T) {
 					})
 				})
 				main := h.newDeriveSource(t)
+				if op == "archive" {
+					if err := h.manager.Stop(ctx, main.ID); err != nil {
+						t.Fatal(err)
+					}
+				}
 				side := h.openSide(t, main, "race")
 				child := h.sideDelegate(t, side)
 				if (main.ID > side.ID) != reverse {
@@ -357,6 +397,12 @@ func TestSidePromotionRaces(t *testing.T) {
 				}
 				parent := func() error {
 					switch op {
+					case "archive":
+						_, err := h.manager.Archive(ctx, h.workspaceID, main.ID)
+						return err
+					case "archive-with-stop":
+						_, err := h.manager.ArchiveWithStop(ctx, h.workspaceID, main.ID)
+						return err
 					case "stop":
 						return h.manager.Stop(ctx, main.ID)
 					case "request-stop":

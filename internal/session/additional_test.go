@@ -1624,7 +1624,7 @@ func TestSideLifecycle(t *testing.T) {
 		source := h.newDeriveSource(t)
 		side := h.openSide(t, source, "bounded-archive")
 		attempts := 0
-		err := h.manager.archiveStoppingSideMembers(t.Context(), source.ID, func() error {
+		err := h.manager.archiveStoppingSideMembers(t.Context(), source.ID, func(context.Context) error {
 			attempts++
 			return &archiveRequiresStoppedError{sessionID: source.ID, member: side.ID}
 		})

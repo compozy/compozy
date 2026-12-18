@@ -109,7 +109,7 @@ func (m *Manager) ArchiveWithChildren(
 		archiveTree = stoppedStore.ArchiveStoppedSessionTree
 	}
 	var archived store.SessionTreeArchive
-	archiveOnce := func() error {
+	archiveOnce := func(ctx context.Context) error {
 		var err error
 		archived, err = m.archiveTreeWithResumeGuard(
 			ctx,
@@ -121,24 +121,21 @@ func (m *Manager) ArchiveWithChildren(
 		)
 		return err
 	}
-	archiveWithIdleStop := func() error {
-		return m.archiveIdleSubagent(ctx, workspaceID, sessionID, archiveOnce)
-	}
-	attempt := func() error {
-		return m.archiveStoppingSideMembers(ctx, sessionID, archiveWithIdleStop)
+	archiveWithIdleStop := func(ctx context.Context) error {
+		return m.archiveIdleSubagent(ctx, workspaceID, sessionID, func() error { return archiveOnce(ctx) })
 	}
 	switch {
 	case opts.StoppedOnly:
-		err = archiveOnce()
+		err = archiveOnce(ctx)
 	case opts.Stop:
 		subagentRoot := m.isSubagentArchiveTarget(ctx, workspaceID, sessionID)
-		err = m.archiveStoppingLiveMembers(ctx, sessionID, attempt, func(member string) bool {
+		err = m.archiveStoppingLiveMembers(ctx, sessionID, archiveWithIdleStop, func(_ context.Context, member string) bool {
 			return !subagentRoot || member != sessionID
 		})
 	case m.isSubagentArchiveTarget(ctx, workspaceID, sessionID):
-		err = archiveWithIdleStop()
+		err = archiveWithIdleStop(ctx)
 	default:
-		err = attempt()
+		err = m.archiveStoppingSideMembers(ctx, sessionID, archiveWithIdleStop)
 	}
 	if err != nil {
 		return nil, err

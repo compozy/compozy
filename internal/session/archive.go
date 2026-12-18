@@ -23,6 +23,10 @@ var (
 
 // Archive hides stopped sessions and stops settled subagents whose child sessions are idle.
 func (m *Manager) Archive(ctx context.Context, workspaceID string, sessionID string) (*Info, error) {
+	return m.archive(ctx, workspaceID, sessionID, false)
+}
+
+func (m *Manager) archive(ctx context.Context, workspaceID, sessionID string, stop bool) (*Info, error) {
 	sessionID = strings.TrimSpace(sessionID)
 	ctx, releaseMove, err := m.guardMove(ctx, sessionID, moveWrite)
 	if err != nil {
@@ -30,14 +34,18 @@ func (m *Manager) Archive(ctx context.Context, workspaceID string, sessionID str
 	}
 	defer releaseMove()
 	var info *Info
-	attempt := func() error {
-		var err error
-		info, err = m.setArchived(ctx, workspaceID, sessionID, true)
-		return err
+	attempt := func(ctx context.Context) error {
+		return m.archiveIdleSubagent(ctx, workspaceID, sessionID, func() error {
+			var err error
+			info, err = m.setArchived(ctx, workspaceID, sessionID, true)
+			return err
+		})
 	}
-	err = m.archiveStoppingSideMembers(ctx, sessionID, func() error {
-		return m.archiveIdleSubagent(ctx, workspaceID, sessionID, attempt)
-	})
+	if stop && !m.isSubagentArchiveTarget(ctx, workspaceID, sessionID) {
+		err = m.archiveStoppingLiveMembers(ctx, sessionID, attempt, nil)
+	} else {
+		err = m.archiveStoppingSideMembers(ctx, sessionID, attempt)
+	}
 	return info, err
 }
 
@@ -71,38 +79,64 @@ func newArchiveRequiresStoppedError(sessionID string, cause error) error {
 // are stopped here too. A stopped family archives exactly as Archive does. A
 // failed stop leaves the session unarchived and reports ErrSessionArchiveStopFailed.
 func (m *Manager) ArchiveWithStop(ctx context.Context, workspaceID string, sessionID string) (*Info, error) {
-	sessionID = strings.TrimSpace(sessionID)
-	if m.isSubagentArchiveTarget(ctx, workspaceID, sessionID) {
-		return m.Archive(ctx, workspaceID, sessionID)
-	}
-	var info *Info
-	err := m.archiveStoppingLiveMembers(ctx, sessionID, func() error {
-		var archiveErr error
-		info, archiveErr = m.Archive(ctx, workspaceID, sessionID)
-		return archiveErr
-	}, nil)
-	return info, err
+	return m.archive(ctx, workspaceID, sessionID, true)
 }
 
-// archiveStoppingLiveMembers repeats archive, stopping the live member each
-// refusal names, until it stops refusing.
+// Repeat the archive under ordered conversation locks. A tree or a roster can
+// name a live member outside the side family. Include it in the next discovery
+// and let the store confirm membership again before any stop.
 func (m *Manager) archiveStoppingLiveMembers(
 	ctx context.Context,
 	sessionID string,
-	archive func() error,
-	mayStop func(string) bool,
+	archive func(context.Context) error,
+	mayStop func(context.Context, string) bool,
 ) error {
+	roots := []string{strings.TrimSpace(sessionID)}
 	stopped := make(map[string]bool)
-	for {
-		err := archive()
-		refusal, ok := errors.AsType[*archiveRequiresStoppedError](err)
-		if !ok || (mayStop != nil && !mayStop(refusal.member)) {
+	for len(roots) <= maxDeleteTreePasses {
+		before := len(stopped)
+		locked, release, err := m.lockArchiveFamilies(ctx, roots)
+		if err != nil {
 			return err
+		}
+		unowned, err := m.archiveStoppingOwnedMembers(locked, sessionID, archive, mayStop, stopped)
+		release()
+		if unowned == "" {
+			return err
+		}
+		if len(stopped) > before {
+			roots = roots[:1]
+		}
+		roots = append(roots, unowned)
+	}
+	return ErrSideFamilyChanged
+}
+
+// archiveStoppingOwnedMembers stops only members whose families ctx holds. It
+// returns the first refused member outside those families without stopping it.
+func (m *Manager) archiveStoppingOwnedMembers(
+	ctx context.Context,
+	sessionID string,
+	archive func(context.Context) error,
+	mayStop func(context.Context, string) bool,
+	stopped map[string]bool,
+) (string, error) {
+	for {
+		err := archive(ctx)
+		refusal, ok := errors.AsType[*archiveRequiresStoppedError](err)
+		if !ok {
+			return "", err
+		}
+		if refusal.member != sessionID && !ownsConversationOperation(ctx, refusal.member) {
+			return refusal.member, nil
+		}
+		if mayStop != nil && !mayStop(ctx, refusal.member) {
+			return "", err
 		}
 		// Each member is stopped at most once, so a member that stays live after
 		// its stop fails the request instead of looping.
 		if stopped[refusal.member] {
-			return fmt.Errorf("%w: %s: %w", ErrSessionArchiveStopFailed, sessionID, err)
+			return "", fmt.Errorf("%w: %s: %w", ErrSessionArchiveStopFailed, sessionID, err)
 		}
 		stopped[refusal.member] = true
 		// A member that finalized after the archive attempt is no longer live, so
@@ -113,7 +147,7 @@ func (m *Manager) archiveStoppingLiveMembers(
 			continue
 		}
 		if stopErr != nil && !errors.Is(stopErr, ErrSessionNotFound) && !errors.Is(stopErr, errStopDeclinedEnded) {
-			return fmt.Errorf("%w: %s: %w", ErrSessionArchiveStopFailed, sessionID, stopErr)
+			return "", fmt.Errorf("%w: %s: %w", ErrSessionArchiveStopFailed, sessionID, stopErr)
 		}
 	}
 }

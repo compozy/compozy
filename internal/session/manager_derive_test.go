@@ -2040,7 +2040,7 @@ func TestDeriveCommitBoundaries(t *testing.T) {
 		}
 		calls := hookCalls.Load()
 		// Simulate the live-member refusal from an archive attempt before the replacement committed.
-		err = h.manager.archiveStoppingLiveMembers(ctx, sourceID, func() error {
+		err = h.manager.archiveStoppingLiveMembers(ctx, sourceID, func(context.Context) error {
 			return &archiveRequiresStoppedError{sessionID: sourceID, member: sourceID}
 		}, nil)
 		replaced, ok := errors.AsType[*store.SessionReplacedError](err)

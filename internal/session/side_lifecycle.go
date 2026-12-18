@@ -25,6 +25,20 @@ func (m *Manager) stopSideSessions(ctx context.Context, sourceID string, wait bo
 	if err != nil {
 		return err
 	}
+	// A side can appear during a lone target's pre-stop hook. Read the
+	// cascade again under the same locks that serialize promotion.
+	if len(rows) > 0 && !ownsConversationOperation(ctx, sourceID) {
+		locked, release, err := m.lockLifecycleFamilies(ctx, sourceID, false)
+		if err != nil {
+			return err
+		}
+		defer release()
+		rows, err = sides.ListSessionSidesForLifecycle(locked, info.WorkspaceID, sourceID)
+		if err != nil {
+			return err
+		}
+		ctx = locked
+	}
 	var failures error
 	for i := range rows {
 		row := &rows[i]
@@ -49,8 +63,12 @@ func (m *Manager) stopSideSessions(ctx context.Context, sourceID string, wait bo
 	return failures
 }
 
-func (m *Manager) archiveStoppingSideMembers(ctx context.Context, rootID string, archive func() error) error {
-	return m.archiveStoppingLiveMembers(ctx, rootID, archive, func(member string) bool {
+func (m *Manager) archiveStoppingSideMembers(
+	ctx context.Context,
+	rootID string,
+	archive func(context.Context) error,
+) error {
+	return m.archiveStoppingLiveMembers(ctx, rootID, archive, func(ctx context.Context, member string) bool {
 		if member == strings.TrimSpace(rootID) {
 			return false
 		}

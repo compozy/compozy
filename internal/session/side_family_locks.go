@@ -60,11 +60,28 @@ func (m *Manager) lockLifecycleFamilies(
 	})
 }
 
+// lockArchiveFamilies holds the stable lifecycle families of every root, so an
+// archive pass checks and stops members while their side ownership is fixed.
+func (m *Manager) lockArchiveFamilies(ctx context.Context, roots []string) (context.Context, func(), error) {
+	if ctx == nil || len(roots) == 0 || roots[0] == "" {
+		return ctx, func() {}, nil
+	}
+	return m.lockStableFamily(ctx, func(ctx context.Context) ([]string, error) {
+		ids, err := m.lifecycleFamilyIDs(ctx, roots)
+		// A lone target has no membership to protect. Its pre-stop hook can
+		// still replace it, subject to the guard at stop admission.
+		if len(ids) == 1 {
+			return nil, err
+		}
+		return ids, err
+	})
+}
+
 func (m *Manager) lifecycleFamilyIDs(ctx context.Context, roots []string) ([]string, error) {
 	repo, ok := m.sessionCatalog.(store.OwnedSideChainStore)
 	sides, canList := m.sessionCatalog.(store.SessionSideStore)
 	if !ok || !canList {
-		return roots, nil
+		return slices.Clone(roots), nil
 	}
 	ids := slices.Clone(roots)
 	for _, id := range roots {
