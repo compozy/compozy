@@ -42,3 +42,11 @@ Project, Automation runs) the same way it owns its folds. It survives a reload a
 another window. A window stored before the Filter keeps its "Show automation runs" choice as the
 "Automation runs" filter. Owner: `use-session-sidebar-state.test.ts`. Not walked; verify in the next
 QA cycle.
+
+QA impact 2026-12-18 (phone-width windows, after #2353): below 720 px the sessions list is a
+sheet. A window that becomes narrower than 720 px closes its sidebar, so the sheet never covers
+the session without a request. Walk: at 1280 px, open a session beside another one with ⌘-click.
+Confirm that neither window shows the Sessions sheet and that the composer accepts clicks. Select
+the sidebar toggle in one window. Confirm that the sheet opens in that window only and that Escape
+closes it. Owner: `Issue 836` in `web/e2e/__tests__/os-shell-workspaces-rail.spec.ts`. Not walked;
+verify in the next QA cycle.

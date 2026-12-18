@@ -375,6 +375,7 @@ function SectionThreads({
             owner={ownerOf?.(thread.session)}
             ownerOf={ownerOf}
             childSessions={thread.childSessions}
+            childrenInNeedsYou={thread.childrenInNeedsYou}
             currentSessionId={currentSessionId}
             collapsed={threadCollapsed(thread, collapsedThreads)}
             foldsByDefault={thread.foldsByDefault}

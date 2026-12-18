@@ -84,6 +84,24 @@ function useRailMinSize(groupRef: RefObject<HTMLDivElement | null>): number | st
 }
 
 /**
+ * A window that becomes phone width closes its rail. In phone layout the rail is a modal sheet.
+ * An open rail from the wide layout must not cover the session when a split or a resize makes
+ * the window narrow. The operator opens the sheet with the rail toggle.
+ */
+function useCloseRailOnPhoneEntry(
+  phone: boolean,
+  visible: boolean,
+  setOpen: (open: boolean) => void
+): void {
+  const wasPhone = useRef(false);
+  useEffect(() => {
+    const entered = phone && !wasPhone.current;
+    wasPhone.current = phone;
+    if (entered && visible) setOpen(false);
+  }, [phone, visible, setOpen]);
+}
+
+/**
  * Binds one session window's resizable rail to that window's rail preference:
  * the topbar toggle opens and collapses the panel, operator resizes persist
  * the width, dragging past the floor closes the rail, and a double-click on
@@ -96,6 +114,7 @@ export function useSessionSidebarLayout() {
   const handleRef = useRef<HTMLDivElement>(null);
   const phone = useSessionWindowPhone(groupRef);
   const open = visible && !phone;
+  useCloseRailOnPhoneEntry(phone, visible, setOpen);
   const railMinSize = useRailMinSize(groupRef);
   // Mount geometry only: later widths reach the panel through its API, so a
   // drag in another session window never moves this one.

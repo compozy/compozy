@@ -28,11 +28,12 @@ proto <command> [positionals] [options] [--json] [--app <dir>] [--verbose]
   exits 2 with `This command does not support --remote`.
 
 Local authoring, human review in the gallery and static builds are Free. Local `comments *`,
-`screenshot`, `evidence`, the four References agent commands and every local MCP tool call are Pro
-operations. Proto Cloud checks each operation online before it runs. An Editor seat in a Pro
+`screenshot`, `evidence`, the four References agent commands and all local MCP calls require Pro access.
+The same applies to `proto audit run`, `proto audit except`, `proto audit review submit`, `proto audit review run` and `proto rules propose`.
+Proto Cloud checks each operation online before it runs. An Editor seat in a Pro
 workspace covers unlimited operations. Without a seat, the account has a one-time allowance of 100 free
-operations that never resets. If Proto Cloud cannot confirm access, the operation stops before
-reading or changing project data or writing captures. Starting `proto mcp` uses no operations.
+operations that never resets. Proto validates audit reports locally before the access check.
+If Proto Cloud cannot confirm access, Proto stops the operation. Starting `proto mcp` uses no operations.
 
 Interactive `proto dev`, `proto start`, `proto init` and `proto mcp` startup need a free
 account. Sign in with `proto login` using Google, GitHub or an email link. A stored login lets
@@ -80,13 +81,13 @@ Read and check:
 
 Write files:
 
-| Command                                                    | Result                                         |
-| ---------------------------------------------------------- | ---------------------------------------------- |
-| `proto new --in <view.tsx> [--spec <id>]`                  | `{ file, slug, url }` (component prototype)    |
-| `proto new <slug> --draft [--spec <id>]`                   | `{ file, slug, url }` (draft)                  |
-| `proto flow new <slug> [--spec <id>]`                      | `{ file, slug, url }`; the slug is the flow id |
-| `proto screenshot <slug> [--state --theme --width --role]` | `{ path, width, height }` (PNG)                |
-| `proto evidence <slug> [--state --theme --width --role]`   | `{ path }` (static HTML without scripts)       |
+| Command                                                                                   | Result                                                                         |
+| ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| `proto new --in <view.tsx> [--spec <id>]`                                                 | `{ file, slug, url }` (component prototype)                                    |
+| `proto new <slug> --draft [--spec <id>]`                                                  | `{ file, slug, url }` (draft)                                                  |
+| `proto flow new <slug> [--spec <id>]`                                                     | `{ file, slug, url }`; the slug is the flow id                                 |
+| `proto screenshot <slug> [--state --theme --width --height --scroll-x --scroll-y --role]` | `{ path, width, height }` (PNG, custom frames also return scrollX and scrollY) |
+| `proto evidence <slug> [--state --theme --width --role]`                                  | `{ path }` (static HTML without scripts)                                       |
 
 Captures default to the first state, `light` and a width of 1440, use a 900px tall viewport and
 write `<evidence.dir>/<slug>/<state>--<theme>--<width>.png` or `<evidence.dir>/<slug>/index.html`.
@@ -211,6 +212,181 @@ Process lifecycle:
 The seat may belong to another Pro workspace. If only the agent status read fails, the field
 is `null` and the rest of the response still describes the signed-in account.
 
+## Prototype audits
+
+Install the Playwright peer and Chromium in the app. Use `proto audit run <slug> --json` for one prototype.
+Without a slug, `proto audit run` checks missing and stale records. Use `--all` to include current records.
+
+- Read each result in `audits`. Check `incomplete`, `failedRenders`, `summary` and `findings` before you use the result.
+- Use `--state`, `--role`, `--width` or `--theme` for a partial run. It preserves the full record.
+- Use `--strict` to exit 1 for incomplete runs or open failures. Pending exceptions still count.
+- Read the last complete record with `proto audit show <slug> --json`. This CLI command works offline.
+- Propose an exception with `proto audit except <id> --reason <text> [--prototype <slug>]`. Omit `--prototype` for project scope.
+- Leave decisions to a person in the local Audit tab. Never edit the record or decisions file by hand.
+
+`proto check` warns about a stale record with `audit_stale`. Repeat the full audit to refresh it.
+`audit_review_pending` identifies a current packet that needs a report. Neither warning changes the exit code.
+The local MCP tools are `proto_audit_run`, `proto_audit_show`, `proto_audit_except` and `proto_audit_review_submit`.
+
+## Project rules
+
+Use `proto rules list --json` offline to read `rules` with their status, scope and origin.
+Use `proto rules propose --file <path> [--from <comment-id>]` to submit a JSON proposal.
+For example, save this proposal as `names.json` in the app root. Replace the source path with a file in the app.
+
+```json
+{
+  "id": "names",
+  "title": "Show full customer names",
+  "kind": "text-fits",
+  "scope": { "prototypes": ["*"] },
+  "textFits": { "source": "src/components/customer-name.tsx" }
+}
+```
+
+Use a unique lowercase slug of at most 64 characters for `id`. Set `title` to 1–120 characters.
+Use prototype slug patterns in `scope.prototypes`. An optional `reference` names a `prototype` and a `state`.
+Include only the fields for the selected kind.
+
+- `text-fits` requires `textFits.source`. Clipping in that file fails the audit. Neither a baseline nor an exception can waive the finding.
+- `container` requires `container.child` and `container.parent` file paths. Set `container.min` to 2–20 children. The default is 3.
+- `guidance` requires `guidance.text` of 1–500 characters. The rule supplies review instructions without an automatic finding.
+
+Use app-relative source paths. Proto checks the default state of each prototype in scope for measurable rules.
+Proto writes `proto/rules/<id>.json` with the status `proposed`. Omit `status`, `origin`, `proposedBy` and `impact` from the proposal.
+Only a person can approve or reject a proposal or retire an active rule in the gallery.
+
+The local MCP tools accept `proto_rules_list` with `{}` and `proto_rules_propose` with required `file` and optional `from`.
+Each call uses one agent operation. The CLI proposal also uses one operation. Invalid requests consume no operations.
+
+| Code                    | Action                                                                     |
+| ----------------------- | -------------------------------------------------------------------------- |
+| `invalid_rule`          | Correct the indicated proposal field.                                      |
+| `rule_exists`           | Inspect the existing rule before you choose another ID.                    |
+| `audit_unknown_comment` | Use an existing local comment ID for `--from`.                             |
+| `rule_invalid`          | Repair the stored rule file that caused `proto check` to exit 1.           |
+| `rule_target_missing`   | Check the missing source path. This warning does not change the exit code. |
+
+## Audit review
+
+1. Run `proto audit run <slug> --json`. A complete full audit writes a local packet unless `audit.review` is `false`.
+2. If the result includes a `review` object, read its `file` and each PNG in `shots`.
+   Check the resolved comments and known findings.
+3. Write a JSON report. Copy the packet's `id` to `packet` and copy its `revision`.
+4. Run `proto audit review submit <packet> --file <path> --json`. The MCP tool `proto_audit_review_submit` takes `packet` and the `report` object.
+
+```json
+{
+  "packet": "rp_3f9a1c0d22e4",
+  "revision": "c41f09d2",
+  "critique": [
+    {
+      "shot": 0,
+      "element": "e1",
+      "category": "hierarchy",
+      "note": "Increase the size of the total."
+    }
+  ],
+  "guidance": [{ "ruleId": "totals", "verdict": "fail", "shot": 0, "element": "e1" }]
+}
+```
+
+Use at most 10 critiques. Each critique needs a zero-based shot index, an element ID from that shot and a note of 1 to 300 characters.
+Use `hierarchy`, `composition`, `kit-use`, `consistency` or `content` for the category.
+
+Use the example verdict only if the packet includes the `totals` rule and shot 0 contains `e1`.
+Return one verdict for each rule you judge in the packet's `guidance` array. Use `[]` if you judge none.
+A `pass` counts toward rule usage. A `fail` or `unsure` requires a shot index and an element ID and creates a suggestion.
+You can add a `note` of 1–300 characters. Unknown or duplicate rule IDs cause `review_report_invalid`.
+Each valid report replaces the previous report for its packet. Only a person can confirm or dismiss suggestions in the gallery.
+Suggestions and the `audit_review_pending` warning do not change the strict result. If the packet expires, run the full audit again.
+
+## Connected agent
+
+A person manages providers with the Free CLI commands below. Append `--json` before the `--` separator for structured output.
+Proto stores personal settings in `~/.config/protohq/agent.json`.
+
+- `proto agent list` checks the PATH for providers. It starts no agent.
+- `proto agent check [id]` starts the provider for a handshake without a prompt. Inspect `status` and `fix`.
+- `proto agent use <id>` selects the provider. `proto agent use --none` clears the selection.
+- `proto agent add <id> [--name <text>] -- <command> [args...]` registers a custom ACP provider without a restricted mode.
+- `proto agent remove <id>` removes a custom provider.
+
+Only a person starts `proto audit review run <slug> [--agent <id>] [--ask]`. No MCP tool starts an agent.
+`--agent` selects a provider for one run. With `--ask`, an interactive terminal can request permission for one action.
+Without an interactive prompt, Proto denies requests that need a decision.
+The report costs one agent operation. A full audit to replace a missing or stale packet costs one more.
+Use `--json` to read `run` and `suggestions`. See [error codes](errors.md) for failures.
+
+## Review changes
+
+After verifying a fix, start from the open thread. Save the latest reviewer message ID before
+answering. This example uses `jq` and `uuidgen` to create one local delivery. Replace the
+comment ID and the note with the one you just verified.
+
+```sh
+original=$(proto comments show people-1 --json) &&
+printf '%s' "$original" | jq -e '.status=="open" and .thread[-1].author=="reviewer"' >/dev/null &&
+note="Added Clear filters to the empty state. Verified at 834 px." &&
+reply=$(proto comments resolve people-1 --note "$note" --json) &&
+delivery=$(printf '%s' "$reply" | jq -ce --argjson prior "$original" --arg note "$note" --arg id "$(uuidgen)" '
+  .comment
+  | select(.status=="resolved" and .thread[:-1]==$prior.thread)
+  | select(.thread[-1].author=="agent" and .thread[-1].body==$note)
+  | {id:$id,items:[{commentId:.id,requestId:$prior.thread[-1].id,replyId:.thread[-1].id}]}
+') &&
+printf '%s' "$delivery" | proto comments round create --delivery - --json
+```
+
+Send the returned `url` first. It opens the request, reply and original view. A local link
+renders the current working copy. Start `proto dev` in that app if it is offline, and
+restart an older server with the matching CLI. A hosted link opens the retained version.
+Reviewers can check, skip or request changes on the same thread. Personal checks are separate
+from resolution and human approval. Use **Comments → Rounds** for project history or
+**History** on one screen. J and K move between requests. C toggles pins and outlines without closing
+the discussion. To change this shortcut, remap `round.markers` in Settings → Shortcuts.
+When both captures are available, press B to compare, then hold B for Before. Release to
+return to After. Choose **Live preview** to interact with the result.
+
+Keep one fresh UUID and the exact input for each verified batch. Include 1–1,000 unique
+comments, up to 1,000 optional `affected` entries and at most 1 MiB of UTF-8 JSON.
+Each related screen needs a delivered prototype slug and a 1–280 character reason.
+Only include screens where you verified the same change. Direct requests take precedence.
+Leave questions open and report them separately. With zero verified fixes, omit the round.
+
+For hosted delivery, use `--remote --share <slug>` throughout. Include the exact numeric
+`version` and lowercase SHA-256 `snapshot` from the successful publication of the verified
+change. Publishing needs separate authority. Never substitute another version on
+`snapshot_stale` or send a hosted link after a failed publication. For example, given
+these IDs on the directory share and this publication receipt, run
+
+```sh
+cloud='{"id":"a708413d-96e1-41c3-a815-c2630709b4ec","version":7,"snapshot":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","items":[{"commentId":"people-1","requestId":"38e03dac-fa27-45e4-89bd-a8bf52535826","replyId":"f8f12788-9cd0-4803-bcf0-8b7730a8d140"}],"affected":[{"slug":"teams","reason":"Uses the same empty-state action."}]}'
+printf '%s' "$cloud" | proto comments round create --remote --share directory --delivery - --json
+```
+
+If the response is lost, use `proto comments round show <uuid> --json` or repeat create
+with the same payload and ID. Never resolve again to recover a link. On `round_conflict`,
+inspect the existing delivery. On `round_item_changed`, reread the thread and verify the
+answer. Use `proto comments round list --limit 50 --json` and pass `nextCursor` back as
+`--cursor` for older deliveries. The page size is 1–100. Add the same remote flags for
+hosted reads. A pruned preview leaves the discussion available.
+
+For an optional comparison, the reviewer first chooses **Include current frame** and sends
+the preview with the request. For a local After, match the original theme, role, state,
+dimensions and scroll in CSS pixels, for example
+`proto screenshot people --state empty --theme dark --role admin --width 834 --height 900 --scroll-x 0 --scroll-y 0`.
+Inspect the PNG and attach it to your verified answer with `proto comments attach <id> <png> --message <n>`
+using its one-based message number. Hosted After images must come from the authorized delivered
+preview or exact published artifact. Leave evidence out when either frame is unavailable or mismatched.
+
+Create returns `{id,createdAt,version,snapshot,counts,url}`. Local version and snapshot
+are null. Counts include items, screens, views, flows, stories and affected. Show adds
+ordered `items` and `affected`. Each item carries its one-based group, state, comment and
+message IDs and nullable evidence. An unavailable position contains only group and state.
+List returns `{rounds,nextCursor}`. Local MCP takes structured delivery JSON and never
+reads stdin or a file for this operation. Personal checks have no CLI or MCP operation.
+
 ## Project URLs and lifecycle JSON
 
 `proto dev` prints a project URL `http://127.0.0.1:4400/p/<label>/` and home
@@ -332,7 +508,7 @@ long before retrying. The CLI issues one check per operation. For `proto login -
 `proto mcp` (needs `@modelcontextprotocol/sdk`) serves the app selected at startup over stdio. Use
 `--app` in the server command. Stdout belongs to the protocol.
 
-- Tool names (generated from the catalog): `proto_list`, `proto_stories_list`, `proto_stories_run`, `proto_stories_url`, `proto_check`, `proto_url`, `proto_flow_list`, `proto_flow_show`, `proto_flow_coverage`, `proto_new`, `proto_flow_new`, `proto_refs_push`, `proto_refs_answers`, `proto_refs_list`, `proto_refs_show`, `proto_comments_list`, `proto_comments_show`, `proto_comments_add`, `proto_comments_reply`, `proto_comments_resolve`, `proto_comments_reopen`, `proto_comments_attach`, `proto_comments_detach`, `proto_comments_edit`, `proto_comments_attachments`, `proto_comments_delete`, `proto_review_status`, `proto_screenshot`, `proto_evidence`.
+- Tool names (generated from the catalog): `proto_list`, `proto_audit_run`, `proto_audit_show`, `proto_audit_except`, `proto_audit_review_submit`, `proto_rules_list`, `proto_rules_propose`, `proto_stories_list`, `proto_stories_run`, `proto_stories_url`, `proto_check`, `proto_url`, `proto_flow_list`, `proto_flow_show`, `proto_flow_coverage`, `proto_new`, `proto_flow_new`, `proto_refs_push`, `proto_refs_answers`, `proto_refs_list`, `proto_refs_show`, `proto_comments_round_create`, `proto_comments_round_show`, `proto_comments_round_list`, `proto_comments_list`, `proto_comments_show`, `proto_comments_add`, `proto_comments_reply`, `proto_comments_resolve`, `proto_comments_reopen`, `proto_comments_attach`, `proto_comments_detach`, `proto_comments_edit`, `proto_comments_attachments`, `proto_comments_delete`, `proto_review_status`, `proto_screenshot`, `proto_evidence`.
 - Inputs use the CLI flag names as fields, and positionals keep their catalog names: `slug`
   (also the flow id of `flow new`), `id` (a comment id, or the flow id of `flow show`), `key`,
   `file` and `attachment`. For example, `{ "id": "login-form-7", "note": "Fixed." }`. Store tools

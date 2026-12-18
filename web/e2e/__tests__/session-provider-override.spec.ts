@@ -533,7 +533,7 @@ test("operator selects an exact AGY catalog model and keeps agy session attribut
 
     await sessionUi.openSessionActions();
     if (await sessionUi.stopButton.isVisible().catch(() => false)) {
-      await sessionUi.stopButton.click();
+      await sessionUi.stopSession();
       await sessionUi.expectStopAvailable(false);
     } else {
       await sessionUi.closeSessionActions();
@@ -1111,7 +1111,7 @@ test("operator discovers, selects, and completes prompts on both native OpenCode
 
   await sessionUi.openSessionActions();
   if (await sessionUi.stopButton.isVisible()) {
-    await sessionUi.stopButton.click();
+    await sessionUi.stopSession();
     await sessionUi.expectStopAvailable(false);
   } else {
     await sessionUi.closeSessionActions();

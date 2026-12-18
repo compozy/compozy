@@ -17,11 +17,12 @@ project rules (which views exist, where fixtures live, which specs to use) in th
 `AGENTS.md` or `CLAUDE.md`, not in this file.
 
 Local authoring, human review in the gallery and static builds are Free. Local `comments *`,
-`screenshot`, `evidence`, the four References agent commands and every local MCP tool call are Pro
-operations. Proto Cloud checks each operation online before it runs. An Editor seat in a Pro
+`screenshot`, `evidence`, the four References agent commands and all local MCP calls require Pro access.
+The same applies to `proto audit run`, `proto audit except`, `proto audit review submit`, `proto audit review run` and `proto rules propose`.
+Proto Cloud checks each operation online before it runs. An Editor seat in a Pro
 workspace covers unlimited operations. Without a seat, the account has a one-time allowance of 100 free
-operations that never resets. If Proto Cloud cannot confirm access, the operation stops before
-reading or changing project data or writing captures. Starting `proto mcp` uses no operations.
+operations that never resets. Proto validates audit reports locally before the access check.
+If Proto Cloud cannot confirm access, Proto stops the operation. Starting `proto mcp` uses no operations.
 
 Interactive `proto dev`, `proto start`, `proto init` and `proto mcp` startup need a free
 account. Sign in with `proto login` using Google, GitHub or an email link. A stored login lets
@@ -133,8 +134,8 @@ Startup diagnostics: `~/.config/protohq/daemon/daemon.log`. Codes include `port_
    with `proto review approve <key>`. Chat approval and comment resolution do not count.
    To accept changed code, the person reopens the review, then approves it again. Agents never
    approve or reopen reviews or run `review unlock`. Delete comments only when a person asks.
-5. **Never read or edit `proto/review/**` directly or call the gallery's `/__proto/api`.**
-   Use supported CLI or MCP commands. Leave gallery review to people. Use the current CLI and
+5. **Use supported CLI or MCP commands for review data.** Leave `proto/review/**` and the
+   gallery's review API to Proto. Leave gallery review to people. Use the current CLI and
    follow `next` when access is denied. Pinning an older CLI or setting `CI` to bypass the
    paid check is prohibited.
 
@@ -158,6 +159,47 @@ with people.
 Invoke the binary the way the project does: `bunx proto`, `npx proto`, or a package script such as
 `bun run proto <command> --app app`.
 
+## Audit and agent review
+
+1. Run `proto audit run <slug> --json` for a full audit in Chromium.
+2. Use `proto audit show <slug>` to read the last complete record.
+3. Inspect each finding at its source. Verify repairs at the affected widths, roles, states and themes.
+4. To propose an eligible exception, use `proto audit except <id> --reason <text> --prototype <slug>`.
+5. For an agent review, open the packet at `file` in the audit's `review` object.
+6. Inspect every shot and its element map. Compare the shots with the resolved comments and known findings.
+7. Write the report in the [CLI reference format](references/cli.md#audit-review). Use only shot and element IDs from this packet.
+8. For each `guidance` rule you judge, include its `ruleId` and one verdict of `pass`, `fail` or `unsure`.
+9. For `fail` or `unsure`, include the zero-based `shot` index and an `element` ID from that shot.
+10. Submit the report with `proto audit review submit <packet> --file <path>` or the local MCP tool `proto_audit_review_submit`.
+
+Only a person can accept exceptions, set a baseline or confirm or dismiss suggestions.
+For a connected review, a person selects a provider with `proto agent use <id>` and starts `proto audit review run <slug>`.
+Do not start another agent to review your packet.
+
+## Project rules and Origin
+
+Read `proto rules list` offline before you change a prototype. Only `active` rules in scope apply.
+With `audit.owners` in `proto.config.ts`, select **Origin** in **Audit** to inspect kit, shared and local source files.
+
+- For a `container` finding, check the direct parent of the repeated components.
+- For a `text-fits` finding, fix the clipped text. No exception or baseline can waive this rule.
+- Read the active `guidance` rules in the review packet. They guide the review and produce no automatic findings.
+
+For a repeated correction, use `proto rules propose --file <path> [--from <comment-id>]` with a [JSON proposal](references/cli.md#project-rules).
+The local MCP tools are `proto_rules_list` and `proto_rules_propose`. Only a person can approve, reject or retire rules in **Rules**.
+In `proto check`, `rule_invalid` fails the check. The `rule_target_missing` warning identifies a missing source file.
+
+After `proto share`, inspect `audit` in the JSON result for failed assets and console errors from thumbnail renders.
+Findings do not block publication. A null summary means that no thumbnails rendered.
+
+## Review rounds
+
+Use `proto-apply-comments` to verify and answer feedback. End a batch of verified fixes with
+`proto comments round create --delivery <json> --json` and send the returned link first.
+Use [the round contract](references/cli.md#review-changes) for exact IDs, optional evidence,
+related screens and recovery. Use the same share and successful publication receipt on Cloud.
+Questions stay open. People own checks and approval.
+
 ## Drafts
 
 Name the extracted view and its component prototype after the draft slug to keep the review key.
@@ -175,7 +217,7 @@ rounds for one subject. The gallery is Free. The four agent commands require Pro
 - Use `proto refs show <reference-or-board>` to read provenance and history.
 
 **Never answer for the person.** Ask the person to record answers in the gallery. Use the
-supported CLI or MCP commands. Never edit board JSON or call the gallery API directly.
+supported CLI or MCP commands. Never edit board JSON or call the References API directly.
 
 Read the [References guide](references/references.md) before you curate or publish a round.
 
@@ -189,6 +231,8 @@ Read only the one you need:
   Storybook or Vitest (config keys and defaults, guards, the render origin, skills install).
 - `references/cli.md`: when you need a command's flags, JSON output, exit codes, error codes or
   the MCP tools.
+- [`references/shortcuts.md`](references/shortcuts.md) for command IDs, default keys and the
+  procedure to edit the keymap.
 - `references/troubleshooting.md`: when `check`, `build`, `dev`, Storybook or a capture fails,
   or the gallery renders something unexpected.
 
@@ -201,7 +245,8 @@ Add `stories.roots` to `proto.config.ts`: each root requires `id`, `stories` glo
 and `vite`; optional `dir` defaults to `.`, `title` to id, `themeGlobal` to `theme`, `static`
 and `guards.forbidRuntimeImports` to empty. Paths are relative to `dir`. The root Vite config
 installs React, CSS and aliases without `proto()`; `.storybook/main.ts` is never executed.
-Install `storybook` and `@storybook/react-vite` at `~10.6.0` in each root. Never rewrite CSF.
+In each root, install matching versions of `storybook` and `@storybook/react-vite` from the
+10.6.x or 11.x line. Never rewrite CSF.
 Each story root gets a separate reserved origin that stays with the project, independent of
 root ordering. Discover running addresses with `proto status --json`. Stories use their preview, not `proto.canvas.tsx`.
 `sb.mock` is inert (`story_mock_unsupported`); do not claim module mocking works.

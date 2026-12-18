@@ -514,6 +514,8 @@ test("Issue 843: each session window owns its sessions rail across ⌘B, reload,
   appPage,
   runtime,
 }) => {
+  // Each half of the split must stay above the 720px phone layout, where the rail is inline.
+  await appPage.setViewportSize({ width: 1680, height: 900 });
   const workspace = await prepareShell(appPage, runtime);
   await expect(appPage.getByRole("button", { name: /^Desktop 1 of 1:/ })).toBeEnabled();
   const left = await createNamedSession(runtime, workspace.id, "Left rail owner");

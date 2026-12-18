@@ -4,6 +4,15 @@ Generated from the shipped registry. A dash means the transport does not assign 
 
 | Code                        | CLI exit | HTTP | Message                                                                                                     |
 | --------------------------- | -------- | ---- | ----------------------------------------------------------------------------------------------------------- |
+| agent_unknown               | 1        | 400  | Unknown agent provider. Use proto agent add to add a provider.                                              |
+| agent_not_connected         | 1        | 400  | No agent is connected. Select one with proto agent use <id>.                                                |
+| agent_not_installed         | 1        | 400  | <name> is not installed.                                                                                    |
+| agent_auth_required         | 1        | 401  | <name> is not signed in.                                                                                    |
+| agent_start_failed          | 1        | 500  | <name> did not start.                                                                                       |
+| agent_stopped               | 1        | 500  | <name> stopped before the end of the run.                                                                   |
+| agent_run_busy              | 1        | 409  | An agent run is active for this project.                                                                    |
+| agent_no_report             | 1        | 409  | <name> ended without a report. The review is still pending.                                                 |
+| agent_run_timeout           | 1        | 408  | The agent run stopped after 10 minutes.                                                                     |
 | daemon_unavailable          | 1        | —    | Proto did not start. See ~/.config/protohq/daemon/daemon.log.                                               |
 | project_busy                | 1        | —    | <label> is busy with <command> (pid <n>). Try again when it finishes, or run proto dev to share one server. |
 | project_offline             | 1        | 503  | <label> is not running. Start it with: cd <folder> && proto dev                                             |
@@ -77,8 +86,11 @@ Generated from the shipped registry. A dash means the transport does not assign 
 | share_dirty_tree            | 1        | —    | The snapshot contains uncommitted changes.                                                                  |
 | share_target_not_found      | 1        | —    | No prototype or flow with that name.                                                                        |
 | storybook_missing           | 3        | —    | storybook is not installed in <root>; install storybook and @storybook/react-vite.                          |
-| storybook_unsupported       | 3        | —    | Storybook <version> is not supported; proto needs ~10.6.0.                                                  |
+| storybook_unsupported       | 3        | —    | Storybook <version> is not supported. Proto requires Storybook 10.6.x or 11.x.                              |
 | story_not_found             | 1        | 404  | No story matches <id>.                                                                                      |
+| round_item_changed          | 1        | 409  | A thread changed. Read it again and verify the reply.                                                       |
+| round_conflict              | 1        | 409  | This round ID is already in use. Inspect the saved round.                                                   |
+| round_progress_stale        | —        | 409  | Your progress changed. Reload and try again.                                                                |
 | invalid_input               | 2        | 400  | Invalid request input.                                                                                      |
 | refs_manifest_invalid       | 2        | —    | The manifest has <n> problems. Nothing was written.                                                         |
 | refs_import_source_invalid  | 2        | —    | No Ref Picker collections at <path>.                                                                        |
@@ -92,7 +104,7 @@ Generated from the shipped registry. A dash means the transport does not assign 
 | refs_not_enough_alive       | —        | 409  | Compare kept needs at least 2 kept candidates.                                                              |
 | refs_public_overlap         | 1        | —    | <path> is copied into the build and contains proto/refs. Move it or narrow the mount.                       |
 | review_has_open_comments    | 1        | 409  | Open comments remain; confirm before approving.                                                             |
-| snapshot_stale              | —        | 409  | A new version is live. Reload to review it.                                                                 |
+| snapshot_stale              | 1        | 409  | A new version is live. Reload to review it.                                                                 |
 | internal_error              | 1        | 500  | The review operation failed.                                                                                |
 | not_initialized             | 1        | —    | No proto.config.ts in <dir>. Run `proto init` (or pass --app <dir>).                                        |
 | invalid_config              | 1        | —    | proto.config.ts is invalid.                                                                                 |
@@ -107,6 +119,12 @@ Generated from the shipped registry. A dash means the transport does not assign 
 | attachment_limit            | 1        | 422  | At most 6 images per message.                                                                               |
 | attachment_expired          | 1        | 410  | The upload expired; attach it again.                                                                        |
 | key_busy                    | 1        | 409  | The review key is busy; retry.                                                                              |
+| keymap_invalid              | —        | 400  | The keymap is invalid.                                                                                      |
+| keymap_stale                | —        | 409  | Shortcuts changed in another window.                                                                        |
+| keymap_file_invalid         | —        | 409  | The shortcuts file is invalid. Reset it first.                                                              |
+| keymap_newer                | —        | 409  | Saved by a newer Proto.                                                                                     |
+| keymap_write_failed         | —        | 500  | Could not save shortcuts.                                                                                   |
+| keymap_busy                 | —        | 503  | Shortcuts are being saved in another window. Try again.                                                     |
 | cross_origin_write          | —        | 403  | Writes must come from the gallery's own origin.                                                             |
 | ambiguous_credentials       | 4        | 400  | Send a session or a bearer credential, not both.                                                            |
 | auth_required               | 4        | 401  | Sign in to review.                                                                                          |
@@ -114,6 +132,25 @@ Generated from the shipped registry. A dash means the transport does not assign 
 | scope_denied                | 4        | 403  | Approval happens in the browser; credentials cannot approve.                                                |
 | redirect_refused            | 4        | —    | The remote answered with a redirect; credentials are never re-sent.                                         |
 | schema_mismatch             | —        | 503  | The review database schema does not match; apply the server database migrations.                            |
+| invalid_rule                | 1        | 422  | The rule proposal is invalid.                                                                               |
+| rule_exists                 | 1        | 409  | This rule ID already exists.                                                                                |
+| rule_invalid                | 1        | 422  | The rule file is invalid.                                                                                   |
+| rule_dry_run_required       | 1        | 409  | Run the preview for this draft before you save it.                                                          |
+| rule_decision_changed       | 1        | 409  | The rule does not allow this change.                                                                        |
+| audit_unknown_comment       | 1        | 422  | This comment does not exist.                                                                                |
+| audit_unknown_prototype     | 1        | 404  | No such prototype in this project.                                                                          |
+| audit_browser_missing       | 1        | —    | The audit needs Chromium.                                                                                   |
+| audit_matrix_too_large      | 1        | 400  | The audit exceeds 2,000 renders.                                                                            |
+| audit_record_invalid        | 1        | 422  | The audit record is invalid.                                                                                |
+| audit_exceptions_invalid    | 1        | 422  | The audit exceptions file is invalid.                                                                       |
+| audit_unknown_finding       | 1        | 422  | No such finding in the audit records.                                                                       |
+| audit_not_waivable          | 1        | 422  | This rule does not allow an exception.                                                                      |
+| invalid_reason              | 1        | 422  | Give a reason of 1 to 500 characters.                                                                       |
+| audit_decision_changed      | —        | 409  | The record or decision changed. Reload the audit and try again.                                             |
+| review_packet_unknown       | 1        | 404  | No such review packet in this project.                                                                      |
+| review_packet_expired       | 1        | 409  | The review packet expired. Run the audit again.                                                             |
+| review_report_invalid       | 1        | 422  | The review report is invalid.                                                                               |
+| audit_record_missing        | 1        | 404  | No full audit record exists.                                                                                |
 | playwright_missing          | 3        | —    | Install Playwright and its Chromium browser to capture prototypes or run stories.                           |
 | migration_conflict          | 1        | —    | A target key exists with different content.                                                                 |
 | migration_unverified        | 1        | —    | Migration verification failed.                                                                              |

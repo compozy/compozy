@@ -146,7 +146,8 @@ test("E2E-003 / E2E-005 / IT-057: retired /tasks routes redirect to /sessions, d
 
 // Invariant: the sessions rail width is one persisted operator preference, set by
 // pointer or keyboard within 200–480 px, reset by double-click, and never wider
-// than half of a narrow session window.
+// than half of a narrow session window. Below 720 px the rail becomes a sheet
+// that opens only from the rail toggle.
 test("Issue 836: the sessions rail resizes by drag and keyboard, persists, and resets", async ({
   appPage,
   browserArtifacts,
@@ -223,31 +224,46 @@ test("Issue 836: the sessions rail resizes by drag and keyboard, persists, and r
   await railToggle.click();
   await expect.poll(railWidth).toBe(chosen);
 
-  // A narrow window keeps at least half its width for the session pane: split
-  // Loops beside the session, then move the seam toward the session.
+  // A narrow window keeps at least half its width for the session pane: at the
+  // widest rail, split Loops beside the session. The split stays above the
+  // 720px phone layout, so the rail is still inline and must yield to half.
+  await dragHandleBy(400);
+  await expect.poll(railWidth).toBe(480);
+  await appPage.setViewportSize({ width: 1920, height: 900 });
   const [loopsID] = await openFixtureWindows(runtime, workspace.id, ["loops"]);
   if (!loopsID) throw new Error("the narrowing fixture must open a Loops window");
   await splitWindowBeside(runtime, workspace.id, loopsID, windowId, "right");
-  await resizeSplitOf(runtime, workspace.id, windowId, -0.2);
+  const sessionWindowWidth = async () => (await sessionWin.boundingBox())?.width ?? 0;
+  await expect.poll(sessionWindowWidth).toBeLessThan(960);
+  expect(await sessionWindowWidth()).toBeGreaterThanOrEqual(720);
+  await expect(rail).toBeVisible();
   await expect
-    .poll(async () => {
-      const windowWidth = (await sessionWin.boundingBox())?.width ?? 0;
-      return (await railWidth()) <= Math.ceil(windowWidth / 2);
-    })
+    .poll(async () => (await railWidth()) <= Math.ceil((await sessionWindowWidth()) / 2))
     .toBe(true);
   await browserArtifacts.captureScreenshot("rail-narrow-window", appPage);
 
-  // Narrower than two rail floors (288px): the rail's floor yields, so the
-  // session pane still holds half the window instead of being squeezed.
+  // Below 720px the window uses the phone layout: the rail leaves the split and
+  // the session pane holds the whole window. The rail is a sheet there, and the
+  // window must not open it without the operator.
+  await resizeSplitOf(runtime, workspace.id, windowId, -0.2);
   await resizeSplitOf(runtime, workspace.id, windowId, -0.1);
   const panes = sessionWin.locator("[data-panel]");
   await expect
     .poll(async () => {
-      const windowWidth = (await sessionWin.boundingBox())?.width ?? 0;
+      const windowWidth = await sessionWindowWidth();
       const paneWidth = (await panes.last().boundingBox())?.width ?? 0;
       return windowWidth < 400 && paneWidth >= Math.floor(windowWidth / 2) - 2;
     })
     .toBe(true);
+  const sheet = appPage.getByRole("dialog", { name: "Sessions" });
+  await expect(rail).toBeHidden();
+  await expect(sheet).toBeHidden();
+  await expect(composer).toBeVisible();
+  await railToggle.click();
+  await expect(sheet.getByTestId("session-sidebar")).toBeVisible();
+  await browserArtifacts.captureScreenshot("rail-phone-sheet", appPage);
+  await appPage.keyboard.press("Escape");
+  await expect(sheet).toBeHidden();
 });
 
 // Invariant (#1923): the sessions rail is the window's, not the shown session's. Picking a row
