@@ -326,6 +326,65 @@ func (b *sideDiscoveryBarrier) OwnedSideChain(ctx context.Context, ws, id string
 // IT-006 forces a stale discovery in either key order, without timing sleeps.
 func TestSidePromotionRaces(t *testing.T) {
 	t.Parallel()
+	t.Run("Should preserve a promoted session detached during the archive pre-stop hook", func(t *testing.T) {
+		t.Parallel()
+		ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+		defer cancel()
+		barrier := &sideDiscoveryBarrier{entered: make(chan struct{}), release: make(chan struct{})}
+		var tipID string
+		hooks := &spyHookDispatcher{
+			dispatchSessionPreStopFn: func(
+				_ context.Context, payload hookspkg.SessionPreStopPayload,
+			) (hookspkg.SessionPreStopPayload, error) {
+				if barrier.armed.Load() && payload.SessionID == tipID {
+					payload.SessionName = "Stale archive hook"
+					return payload, barrier.pause(ctx)
+				}
+				return payload, nil
+			},
+		}
+		h := newDeriveHarness(t, func(*globaldb.GlobalDB) Option { return WithHookSet(fullHookSet(hooks)) })
+		parent := h.newDeriveSource(t)
+		if err := h.manager.Stop(ctx, parent.ID); err != nil {
+			t.Fatal(err)
+		}
+		side := h.openSide(t, h.newDeriveSource(t), "detach-during-archive")
+		tip := h.switchSide(t, h.switchSide(t, side, "b"), "coder")
+		h.promote(t, tip)
+		if _, err := h.manager.AdoptSession(ctx, h.workspaceID, tip.ID, parent.ID); err != nil {
+			t.Fatal(err)
+		}
+		name := tip.Info().Name
+		tipID = tip.ID
+		barrier.armed.Store(true)
+		done := make(chan error, 1)
+		go func() {
+			tree, err := h.manager.ArchiveWithChildren(ctx, h.workspaceID, parent.ID, ArchiveTreeOptions{Stop: true})
+			if err == nil && (tree.Root.ArchivedAt == nil || len(tree.Descendants) != 0) {
+				err = fmt.Errorf("archive result = %+v, want only the parent", tree)
+			}
+			done <- err
+		}()
+		awaitSideTestSignal(t, "archive pre-stop", barrier.entered)
+		_, detachErr := h.manager.DetachSession(ctx, h.workspaceID, tip.ID)
+		close(barrier.release)
+		select {
+		case err := <-done:
+			if detachErr != nil {
+				t.Fatal(detachErr)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		}
+		h.checkPromotedMember(t, tip, tip.ID, "", 0)
+		info, err := h.manager.Status(ctx, tip.ID)
+		if err != nil || info.State != StateActive || info.ArchivedAt != nil || info.Name != name {
+			t.Fatalf("detached session = %+v, %v, want active with its original name", info, err)
+		}
+	})
 	t.Run("Should exclude promotion through the side pre-stop hook during parent archive", func(t *testing.T) {
 		t.Parallel()
 		h := newDeriveHarness(t)

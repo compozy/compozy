@@ -119,6 +119,9 @@ func (m *Manager) ArchiveWithChildren(
 			sessionID,
 			opts.RefuseMember,
 		)
+		if refusal, ok := errors.AsType[*archiveRequiresStoppedError](err); ok && refusal.member != sessionID {
+			refusal.tree = treeStore
+		}
 		return err
 	}
 	archiveWithIdleStop := func(ctx context.Context) error {
@@ -129,9 +132,10 @@ func (m *Manager) ArchiveWithChildren(
 		err = archiveOnce(ctx)
 	case opts.Stop:
 		subagentRoot := m.isSubagentArchiveTarget(ctx, workspaceID, sessionID)
-		err = m.archiveStoppingLiveMembers(ctx, sessionID, archiveWithIdleStop, func(_ context.Context, member string) bool {
+		mayStop := func(_ context.Context, member string) bool {
 			return !subagentRoot || member != sessionID
-		})
+		}
+		err = m.archiveStoppingLiveMembers(ctx, sessionID, archiveWithIdleStop, mayStop)
 	case m.isSubagentArchiveTarget(ctx, workspaceID, sessionID):
 		err = archiveWithIdleStop(ctx)
 	default:

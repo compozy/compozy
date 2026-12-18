@@ -19,6 +19,7 @@ var (
 	// ErrSessionArchiveStopFailed reports that archive-with-stop could not stop
 	// the session, which therefore stays unarchived.
 	ErrSessionArchiveStopFailed = errors.New("session: stop before archiving failed")
+	errArchiveMemberDetached    = fmt.Errorf("%w: session left the archive tree", errStopDeclined)
 )
 
 // Archive hides stopped sessions and stops settled subagents whose child sessions are idle.
@@ -54,6 +55,7 @@ func (m *Manager) archive(ctx context.Context, workspaceID, sessionID string, st
 type archiveRequiresStoppedError struct {
 	sessionID string
 	member    string
+	tree      store.SessionTreeStore
 }
 
 func (e *archiveRequiresStoppedError) Error() string {
@@ -93,7 +95,7 @@ func (m *Manager) archiveStoppingLiveMembers(
 ) error {
 	roots := []string{strings.TrimSpace(sessionID)}
 	stopped := make(map[string]bool)
-	for len(roots) <= maxDeleteTreePasses {
+	for retries := 0; retries < maxDeleteTreePasses; retries++ {
 		before := len(stopped)
 		locked, release, err := m.lockArchiveFamilies(ctx, roots)
 		if err != nil {
@@ -101,10 +103,15 @@ func (m *Manager) archiveStoppingLiveMembers(
 		}
 		unowned, err := m.archiveStoppingOwnedMembers(locked, sessionID, archive, mayStop, stopped)
 		release()
+		if errors.Is(err, errArchiveMemberDetached) {
+			roots = roots[:1]
+			continue
+		}
 		if unowned == "" {
 			return err
 		}
 		if len(stopped) > before {
+			retries = 0
 			roots = roots[:1]
 		}
 		roots = append(roots, unowned)
@@ -138,11 +145,14 @@ func (m *Manager) archiveStoppingOwnedMembers(
 		if stopped[refusal.member] {
 			return "", fmt.Errorf("%w: %s: %w", ErrSessionArchiveStopFailed, sessionID, err)
 		}
-		stopped[refusal.member] = true
 		// A member that finalized after the archive attempt is no longer live, so
 		// its missing runtime is not a stop failure; the next attempt decides.
-		guard := &stopGuard{check: m.archiveStopGuard, guardHookPatch: true, tryRecoveredConversation: true}
+		guard := m.archiveMemberStopGuard(refusal)
 		_, stopErr := m.guardedStopWithCauseReceipt(ctx, refusal.member, CauseUserRequested, "", guard, nil)
+		if errors.Is(stopErr, errArchiveMemberDetached) {
+			return "", errArchiveMemberDetached
+		}
+		stopped[refusal.member] = true
 		if _, replaced := errors.AsType[*store.SessionReplacedError](stopErr); replaced && refusal.member != sessionID {
 			continue
 		}
@@ -150,6 +160,31 @@ func (m *Manager) archiveStoppingOwnedMembers(
 			return "", fmt.Errorf("%w: %s: %w", ErrSessionArchiveStopFailed, sessionID, stopErr)
 		}
 	}
+}
+
+// Detach can run during the pre-stop hook. Check the archive projection again
+// before applying the hook patch and under lifecycleMu at stop admission.
+func (m *Manager) archiveMemberStopGuard(refusal *archiveRequiresStoppedError) *stopGuard {
+	guard := &stopGuard{check: m.archiveStopGuard, guardHookPatch: true, tryRecoveredConversation: true}
+	if refusal.tree == nil {
+		return guard
+	}
+	guard.check = func(ctx context.Context, info *Info) error {
+		if err := m.archiveStopGuard(ctx, info); err != nil {
+			return err
+		}
+		rows, err := projectedSessionDescendants(ctx, refusal.tree, info.WorkspaceID, refusal.sessionID)
+		if err != nil {
+			return err
+		}
+		for i := range rows {
+			if rows[i].ID == info.ID {
+				return nil
+			}
+		}
+		return errArchiveMemberDetached
+	}
+	return guard
 }
 
 func (m *Manager) archiveStopGuard(ctx context.Context, info *Info) error {
