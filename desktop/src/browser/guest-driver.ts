@@ -119,7 +119,7 @@ export class GuestDriver {
     if (this.#closed || !Number.isSafeInteger(epoch) || epoch < this.#epoch) return;
     if (!this.#draining) this.#beginDrain(epoch);
     if (epoch !== this.#epoch) return this.close();
-    await Promise.allSettled([...this.#pending]);
+    await Promise.allSettled(this.#pending);
     if (this.#closed) return;
     try {
       for (const key of this.#keys.values()) {

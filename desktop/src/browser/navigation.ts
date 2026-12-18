@@ -18,7 +18,7 @@ function local(name: string): boolean {
     name === "::1" ||
     name === "::" ||
     name === "0.0.0.0" ||
-    /^127\./u.test(name) ||
+    name.startsWith("127.") ||
     /^::ffff:(?:7f[\da-f]{2}:|127\.|0:0$)/iu.test(name)
   );
 }
