@@ -17,10 +17,13 @@ func WithHostAPIBrowser(get func() HostAPIBrowser) HostAPIOption {
 }
 
 func registerBrowserMethods(h *HostAPIHandler, handlers map[string]hostAPIMethodFunc) {
-	for _, op := range []string{"open", "list", "get", "close", "navigate", "snapshot", "save_screenshot", "act", "wait", "logs", "profiles/list", "request_login", "journal/list", "journal/export"} {
+	for _, op := range []string{
+		"open", "list", "get", "close", "navigate", "snapshot", "save_screenshot", "act",
+		"wait", "logs", "profiles/list", "request_login", "journal/list", "journal/export",
+	} {
 		handlers["browser/"+op] = func(ctx context.Context, raw json.RawMessage) (any, error) {
 			if h.browser == nil || h.browser() == nil {
-				return nil, unavailableRPCError(errors.New("The browser service is disabled."))
+				return nil, unavailableRPCError(errors.New("browser service is disabled"))
 			}
 			ws, tab, body, err := browser.SplitInput(raw)
 			if err != nil {

@@ -82,7 +82,7 @@ func (p *Pool) ProfileDir(profile Profile) string {
 func (p *Pool) ReconcileSingletonLocks(ctx context.Context) error {
 	root := p.cfg.ProfileRoot
 	if !filepath.IsAbs(root) {
-		return errors.New("Chromium needs an absolute profile root")
+		return errors.New("expected an absolute Chromium profile root")
 	}
 	return filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {

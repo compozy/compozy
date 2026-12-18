@@ -11,6 +11,8 @@ import (
 	"github.com/compozy/compozy/internal/browser/cdp"
 )
 
+const targetAttachedEvent = "Target.attachedToTarget"
+
 type Driver struct {
 	control                 *cdp.Session
 	proc                    *process
@@ -112,7 +114,7 @@ func waitForPage(ctx context.Context, events <-chan cdp.Event, target string) (s
 			if !ok {
 				return "", cdp.ErrDisconnected
 			}
-			if e.SessionID != "" || e.Method != "Target.attachedToTarget" {
+			if e.SessionID != "" || e.Method != targetAttachedEvent {
 				continue
 			}
 			var a attachment
@@ -154,13 +156,13 @@ func (d *Driver) route(e cdp.Event) bool {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	_, owned := d.sessions[e.SessionID]
-	if e.Method == "Target.attachedToTarget" || e.Method == "Target.detachedFromTarget" {
+	if e.Method == targetAttachedEvent || e.Method == "Target.detachedFromTarget" {
 		var a attachment
 		if err := json.Unmarshal(e.Params, &a); err != nil {
 			return false
 		}
 		if e.SessionID == "" {
-			if e.Method == "Target.attachedToTarget" {
+			if e.Method == targetAttachedEvent {
 				for _, target := range d.sessions {
 					if target != "" && target == a.Target.Opener {
 						owned = true
@@ -174,7 +176,7 @@ func (d *Driver) route(e cdp.Event) bool {
 		if !owned {
 			return true
 		}
-		if e.Method == "Target.attachedToTarget" {
+		if e.Method == targetAttachedEvent {
 			d.sessions[a.Session] = a.Target.ID
 		} else {
 			if a.Session == d.root {
@@ -262,7 +264,7 @@ func (d *Driver) Navigate(ctx context.Context, id string, epoch uint64, url stri
 		return err
 	}
 	if nav.Error != "" {
-		return errors.New("Chromium could not navigate to the requested URL")
+		return errors.New("could not navigate to the requested URL in Chromium")
 	}
 	probe, cancel := context.WithTimeout(ctx, time.Second)
 	defer cancel()

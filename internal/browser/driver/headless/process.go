@@ -110,7 +110,8 @@ func launch(ctx context.Context, path, dir string, disableSandbox bool) (*proces
 		args = append(args, "--no-sandbox")
 	}
 	var log startupLog
-	cmd := exec.Command(path, args...)
+	// The pool owns the process after startup. Closing the first tab must not stop other tabs.
+	cmd := exec.CommandContext(context.WithoutCancel(ctx), path, args...)
 	cmd.Stderr = &log
 	cmd.Env = procutil.FilteredDaemonEnv(nil)
 	cmd.WaitDelay = time.Second

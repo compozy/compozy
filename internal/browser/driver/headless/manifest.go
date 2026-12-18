@@ -46,7 +46,7 @@ func VerifyManifest(ctx context.Context) (err error) {
 		ctx,
 		http.MethodGet,
 		"https://googlechromelabs.github.io/chrome-for-testing/"+Version+".json",
-		nil,
+		http.NoBody,
 	)
 	if err != nil {
 		return err
