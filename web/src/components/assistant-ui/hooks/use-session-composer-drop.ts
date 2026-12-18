@@ -5,13 +5,24 @@ function transferHasFiles(event: DragEvent): boolean {
   return Array.from(event.dataTransfer?.types ?? []).includes("Files");
 }
 
-export function useSessionComposerDrop({ disabled = false }: { disabled?: boolean } = {}) {
+/**
+ * Dropping files on a composer. Files go to the assistant-ui composer, or to `onFiles` when the
+ * composer stages its own files (a side chat draft).
+ */
+export function useSessionComposerDrop({
+  disabled = false,
+  onFiles,
+}: { disabled?: boolean; onFiles?: (files: readonly File[]) => void } = {}) {
   const aui = useAui();
   const [dragDepth, setDragDepth] = useState(0);
   if (disabled && dragDepth !== 0) setDragDepth(0);
   const isDragging = dragDepth > 0;
 
   const addFiles = (files: File[]) => {
+    if (onFiles) {
+      onFiles(files);
+      return;
+    }
     for (const file of files) {
       void aui.composer.addAttachment(file);
     }

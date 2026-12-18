@@ -23,6 +23,7 @@ import {
   sessionWindowDrawerLogic,
 } from "@/systems/session";
 import { SessionApiError } from "@/systems/session/adapters/session-api-errors";
+import { SessionSideDeletePartialError } from "@/systems/session/adapters/session-side-api";
 import type { SessionSideDraftComposerProps } from "@/systems/session/components/side-chat/session-side-draft-composer";
 import { subagentFixture } from "@/systems/session/components/subagents/stories/subagent-story-fixtures";
 import {
@@ -56,7 +57,8 @@ const mocks = vi.hoisted(() => ({
   toastSuccess: vi.fn<(message: string, options?: ToastOptions) => void>(),
 }));
 
-vi.mock("@/systems/session/adapters/session-side-api", () => ({
+vi.mock("@/systems/session/adapters/session-side-api", async importOriginal => ({
+  ...(await importOriginal<typeof import("@/systems/session/adapters/session-side-api")>()),
   openSessionSide: mocks.openSessionSide,
   fetchSessionSides: mocks.fetchSessionSides,
   deleteSessionSide: mocks.deleteSessionSide,
@@ -396,14 +398,55 @@ describe("Side chat opening", () => {
     );
   });
 
-  it("Should stage the main composer's files on a new draft for a bare `/side`, sending nothing", async () => {
+  // A bare `/side` or `/btw` with files sends the files alone (docs `side-chats.mdx`, ET step 4).
+  it.each(["/side", "/btw"])(
+    "Should send the main composer's files alone for a bare `%s` and consume them once opened",
+    async command => {
+      mocks.openSessionSide.mockResolvedValue(deriveResult("sess-side-files-only"));
+      renderWindow();
+      await sidesLoaded();
+      listsAfterOpen("sess-side-files-only");
+
+      let result: unknown;
+      await act(async () => {
+        result = await chat.submitInterceptor.submit({
+          text: command,
+          attachmentCount: 1,
+          attachments: [
+            {
+              localId: "l-1",
+              serverId: "att-1",
+              name: "run.log",
+              mimeType: "text/plain",
+              bytes: 12,
+            },
+          ],
+          attachmentBlocker: null,
+        });
+      });
+
+      expect(result).toEqual({ consumeAttachments: true });
+      expect(mocks.openSessionSide).toHaveBeenCalledOnce();
+      expect(mocks.openSessionSide.mock.calls[0]?.[2]).toEqual({
+        attachments: ["att-1"],
+        idempotency_key: expect.stringMatching(/^web-side-/),
+      });
+      expect(await screen.findByTestId("side-thread-stub")).toHaveAttribute(
+        "data-session",
+        "sess-side-files-only"
+      );
+    }
+  );
+
+  it("Should keep the main composer's files when a bare `/btw` with files fails to open", async () => {
+    mocks.openSessionSide.mockRejectedValue(new Error("network down"));
     renderWindow();
     await sidesLoaded();
 
     let result: unknown;
     await act(async () => {
       result = await chat.submitInterceptor.submit({
-        text: "/side",
+        text: "/btw",
         attachmentCount: 1,
         attachments: [
           { localId: "l-1", serverId: "att-1", name: "run.log", mimeType: "text/plain", bytes: 12 },
@@ -412,9 +455,9 @@ describe("Side chat opening", () => {
       });
     });
 
-    expect(result).toEqual({ consumeAttachments: true });
-    expect(mocks.openSessionSide).not.toHaveBeenCalled();
-    expect(await screen.findByTestId("side-chat-attachments")).toHaveTextContent("run.log:ready");
+    expect(result).toBe(false);
+    expect(mocks.openSessionSide).toHaveBeenCalledOnce();
+    expect(await screen.findByTestId("side-chat-failed")).toBeVisible();
   });
 
   it("Should keep a `/side` question in the composer while one of its files can't travel", async () => {
@@ -468,6 +511,63 @@ describe("Side chat opening", () => {
     expect(mocks.openSessionSide).toHaveBeenCalledTimes(2);
   });
 
+  // A lost response may have committed: Retry sends the frozen request, never the edited draft.
+  it("Should retry a failed draft's frozen request after the draft was edited", async () => {
+    mocks.openSessionSide
+      .mockRejectedValueOnce(new Error("network down"))
+      .mockResolvedValueOnce(deriveResult("sess-side-retried"));
+    renderWindow();
+    await sidesLoaded();
+    act(() => chat.control?.onToggle());
+    fireEvent.change(await screen.findByTestId("side-chat-question-input"), {
+      target: { value: "first wording" },
+    });
+    fireEvent.click(screen.getByTestId("side-chat-question-send"));
+    expect(await screen.findByTestId("side-chat-failed")).toBeVisible();
+    fireEvent.change(screen.getByTestId("side-chat-question-input"), {
+      target: { value: "edited wording" },
+    });
+    listsAfterOpen("sess-side-retried");
+
+    fireEvent.click(screen.getByTestId("side-chat-retry"));
+
+    await waitFor(() => expect(mocks.openSessionSide).toHaveBeenCalledTimes(2));
+    const [first, second] = mocks.openSessionSide.mock.calls;
+    expect(first?.[2]).toEqual({
+      message: "first wording",
+      idempotency_key: expect.stringMatching(/^web-side-/),
+    });
+    expect(second?.[2]).toEqual(first?.[2]);
+  });
+
+  it("Should send an edited draft after a failure as a new request with a new key", async () => {
+    mocks.openSessionSide
+      .mockRejectedValueOnce(new Error("network down"))
+      .mockResolvedValueOnce(deriveResult("sess-side-edited"));
+    renderWindow();
+    await sidesLoaded();
+    act(() => chat.control?.onToggle());
+    fireEvent.change(await screen.findByTestId("side-chat-question-input"), {
+      target: { value: "first wording" },
+    });
+    fireEvent.click(screen.getByTestId("side-chat-question-send"));
+    expect(await screen.findByTestId("side-chat-failed")).toBeVisible();
+    fireEvent.change(screen.getByTestId("side-chat-question-input"), {
+      target: { value: "edited wording" },
+    });
+    listsAfterOpen("sess-side-edited");
+
+    fireEvent.click(screen.getByTestId("side-chat-question-send"));
+
+    await waitFor(() => expect(mocks.openSessionSide).toHaveBeenCalledTimes(2));
+    const [first, second] = mocks.openSessionSide.mock.calls;
+    expect(second?.[2]).toEqual({
+      message: "edited wording",
+      idempotency_key: expect.stringMatching(/^web-side-/),
+    });
+    expect(second?.[2].idempotency_key).not.toBe(first?.[2].idempotency_key);
+  });
+
   it("UT-052: Should show only the question while the side chat starts, then bind the side session", async () => {
     let settle!: (value: unknown) => void;
     mocks.openSessionSide.mockReturnValue(new Promise(resolve => (settle = resolve)));
@@ -516,6 +616,40 @@ describe("Side chat opening", () => {
     expect(screen.queryByTestId("side-chat-opening")).not.toBeInTheDocument();
     expect(drafts()).toHaveLength(0);
     expect(chat.control?.open).toBe(false);
+  });
+
+  it("Should keep a side chat chosen meanwhile on screen when a `/side` refusal lands late", async () => {
+    let refuse: (error: unknown) => void = () => {};
+    mocks.openSessionSide.mockReturnValue(
+      new Promise((_resolve, reject) => {
+        refuse = reject;
+      })
+    );
+    renderWindow({ sides: [sideChatIdleFixture] });
+    await waitFor(() => expect(chat.control?.count).toBe(1));
+    let submission: Promise<unknown> = Promise.resolve();
+    act(() => {
+      submission = chat.submitInterceptor.submit({
+        text: "/side early?",
+        attachmentCount: 0,
+        attachments: [],
+        attachmentBlocker: null,
+      });
+    });
+    expect(await screen.findByTestId("side-chat-opening")).toBeVisible();
+    act(() => chat.show({ kind: "side", id: sideChatIdleFixture.id }));
+
+    await act(async () => {
+      refuse(refusal("Send a message first, then open a side chat.", "session_side_source_empty"));
+      await submission;
+    });
+
+    expect(drafts()).toHaveLength(0);
+    expect(chat.control?.open).toBe(true);
+    expect(screen.getByTestId("side-thread-stub")).toHaveAttribute(
+      "data-session",
+      sideChatIdleFixture.id
+    );
   });
 
   // B-010: a question typed in the panel stays in the panel, editable, when the daemon refuses it.
@@ -605,6 +739,67 @@ describe("Side chat drafts", () => {
       "data-session",
       "sess-side-agent"
     );
+  });
+
+  it("Should block Send while a file failed, and never bring back a file removed while it saved", async () => {
+    let finishUpload: (saved: { id: string }) => void = () => {};
+    mocks.uploadSessionAttachment.mockRejectedValueOnce(new Error("too large")).mockReturnValueOnce(
+      new Promise(resolve => {
+        finishUpload = resolve;
+      })
+    );
+    renderWindow();
+    await sidesLoaded();
+    act(() => chat.control?.onToggle());
+    fireEvent.change(await screen.findByTestId("side-chat-question-input"), {
+      target: { value: "audit this" },
+    });
+    const attach = screen.getByTestId("side-chat-attach");
+    fireEvent.change(attach, { target: { files: [new File(["x"], "big.bin")] } });
+    await waitFor(() =>
+      expect(screen.getByTestId("side-chat-attachments")).toHaveTextContent("big.bin:error")
+    );
+    expect(screen.getByTestId("side-chat-question-send")).toBeDisabled();
+    const failed = drafts()[0]!.attachments[0]!;
+    act(() =>
+      chat.store.trigger.sideDraftAttachmentsReleased({
+        draftId: drafts()[0]!.id,
+        localIds: [failed.localId],
+      })
+    );
+    expect(screen.getByTestId("side-chat-question-send")).toBeEnabled();
+
+    fireEvent.change(attach, { target: { files: [new File(["y"], "late.log")] } });
+    await waitFor(() =>
+      expect(screen.getByTestId("side-chat-attachments")).toHaveTextContent("late.log:uploading")
+    );
+    const pending = drafts()[0]!.attachments[0]!;
+    act(() =>
+      chat.store.trigger.sideDraftAttachmentsReleased({
+        draftId: drafts()[0]!.id,
+        localIds: [pending.localId],
+      })
+    );
+    await act(async () => {
+      finishUpload({ id: "att-late" });
+      await Promise.resolve();
+    });
+
+    expect(drafts()[0]!.attachments).toEqual([]);
+    expect(screen.getByTestId("side-chat-attachments").textContent).toBe("");
+  });
+
+  it("Should keep a draft whose agent was chosen instead of reusing it as empty", async () => {
+    renderWindow();
+    await sidesLoaded();
+    act(() => chat.openNewDraft());
+    fireEvent.click(await screen.findByTestId("side-chat-agent-pick"));
+
+    act(() => chat.openNewDraft());
+
+    expect(drafts()).toHaveLength(2);
+    expect(drafts()[0]).toMatchObject({ agentName: "gemini-auditor" });
+    expect(drafts()[1]).toMatchObject({ agentName: null });
   });
 
   it("Should reuse an empty draft, keep drafts with content independent, and discard one", async () => {
@@ -720,6 +915,21 @@ describe("Side chat head toggle", () => {
     act(() => chat.show({ kind: "side", id: idle.id }));
 
     await waitFor(() => expect(chat.control?.unreadCount).toBe(0));
+  });
+
+  it("Should mark a reply unread when its side chat appears after an empty first list", async () => {
+    const { queryClient } = renderWindow();
+    await sidesLoaded();
+    expect(chat.control?.count).toBe(0);
+
+    // A side chat opened in another window answered while this one never showed it.
+    server.sides = [{ ...sideChatIdleFixture, last_reply_revision: 2 }];
+    await act(async () => {
+      await queryClient.invalidateQueries();
+    });
+
+    await waitFor(() => expect(chat.control?.count).toBe(1));
+    expect(chat.control?.unreadCount).toBe(1);
   });
 
   it("Should offer no toggle on a session that can't hold side chats", async () => {
@@ -1001,6 +1211,144 @@ describe("Side chat actions", () => {
     );
   });
 
+  // The dialog authorizes what the operator reviewed: a list refresh never swaps the revision.
+  it("Should delete the revision the operator reviewed, even after the list refreshed", async () => {
+    const user = userEvent.setup();
+    const side = sideChatItemFixture({
+      id: "sess-frozen",
+      name: "Frozen",
+      owned_subagent_count: 1,
+    });
+    mocks.deleteSessionSide.mockRejectedValueOnce(
+      refusal("The side chat changed.", "session_side_family_changed")
+    );
+    const { queryClient } = renderWindow({ sides: [side] });
+    await waitFor(() => expect(chat.control?.count).toBe(1));
+    await showSide(side.id);
+    await pickAction(user, "side-chat-delete");
+    const dialog = await screen.findByTestId("side-chat-delete-dialog");
+    server.sides = [{ ...side, owned_subagent_count: 2, delete_family_revision: "family-grown" }];
+    await act(async () => {
+      await queryClient.invalidateQueries();
+    });
+    expect(within(dialog).getByText("1 deleted")).toBeVisible();
+
+    await user.click(within(dialog).getByTestId("side-chat-delete-confirm"));
+
+    await waitFor(() => expect(mocks.deleteSessionSide).toHaveBeenCalledOnce());
+    expect(mocks.deleteSessionSide.mock.calls[0]?.[3]).toEqual({
+      expectedFamilyRevision: "family-sess-frozen",
+      profile: PROFILE,
+    });
+    expect(await within(dialog).findByTestId("side-chat-delete-conflict-note")).toHaveTextContent(
+      "1 new subagent started. Confirm to delete all 2."
+    );
+    expect(within(dialog).getByTestId("side-chat-delete-confirm")).toBeEnabled();
+  });
+
+  // The Closed popover closes before Delete, so no mounted query rereads the closed list.
+  it("Should reread a closed side chat's preview after a family change, then delete it", async () => {
+    const user = userEvent.setup();
+    const closed = { ...sideChatArchivedFixture, owned_subagent_count: 1 };
+    mocks.deleteSessionSide
+      .mockImplementationOnce(async () => {
+        server.closed = [
+          { ...closed, owned_subagent_count: 2, delete_family_revision: "family-closed-grown" },
+        ];
+        throw refusal("The side chat changed.", "session_side_family_changed");
+      })
+      .mockImplementationOnce(async () => {
+        server.closed = [];
+        return {};
+      });
+    renderWindow({ sides: [sideChatIdleFixture], closed: [closed] });
+    await waitFor(() => expect(chat.control?.count).toBe(1));
+    await showSide(sideChatIdleFixture.id);
+    await user.click(screen.getByTestId("side-chat-closed-trigger"));
+    const row = await screen.findByTestId(`side-chat-closed-row-${closed.id}`);
+    await user.click(within(row).getByRole("button", { name: /^Delete/ }));
+    const dialog = await screen.findByTestId("side-chat-delete-dialog");
+
+    await user.click(within(dialog).getByTestId("side-chat-delete-confirm"));
+
+    expect(await within(dialog).findByTestId("side-chat-delete-conflict-note")).toHaveTextContent(
+      "1 new subagent started. Confirm to delete all 2."
+    );
+    await user.click(within(dialog).getByTestId("side-chat-delete-confirm"));
+    await waitFor(() => expect(mocks.deleteSessionSide).toHaveBeenCalledTimes(2));
+    expect(mocks.deleteSessionSide.mock.calls.map(call => call[3])).toEqual([
+      { expectedFamilyRevision: `family-${closed.id}`, profile: PROFILE },
+      { expectedFamilyRevision: "family-closed-grown", profile: PROFILE },
+    ]);
+    await waitFor(() =>
+      expect(screen.queryByTestId("side-chat-delete-dialog")).not.toBeInTheDocument()
+    );
+  });
+
+  it("Should dismiss a committed delete whose cleanup failed and report the failure", async () => {
+    const user = userEvent.setup();
+    mocks.deleteSessionSide.mockRejectedValueOnce(
+      new SessionSideDeletePartialError(
+        "cleanup of sess-sub-2 failed",
+        sideChatIdleFixture.id,
+        "post_commit_cleanup",
+        [sideChatIdleFixture.id],
+        "sess-sub-2"
+      )
+    );
+    renderWindow({ sides: [sideChatIdleFixture] });
+    await waitFor(() => expect(chat.control?.count).toBe(1));
+    await showSide(sideChatIdleFixture.id);
+    await pickAction(user, "side-chat-delete");
+
+    await user.click(await screen.findByTestId("side-chat-delete-confirm"));
+
+    await waitFor(() =>
+      expect(mocks.toastError).toHaveBeenCalledWith(
+        "The side chat was deleted, but some cleanup failed.",
+        { description: "cleanup of sess-sub-2 failed" }
+      )
+    );
+    await waitFor(() =>
+      expect(screen.queryByTestId("side-chat-delete-dialog")).not.toBeInTheDocument()
+    );
+  });
+
+  it("Should keep the delete confirmation open to retry a rolled-back delete", async () => {
+    const user = userEvent.setup();
+    mocks.deleteSessionSide
+      .mockRejectedValueOnce(
+        new SessionSideDeletePartialError(
+          "The side chat deletion failed.",
+          sideChatIdleFixture.id,
+          "rolled_back",
+          [],
+          sideChatIdleFixture.id
+        )
+      )
+      .mockImplementationOnce(async () => {
+        server.sides = [];
+        return {};
+      });
+    renderWindow({ sides: [sideChatIdleFixture] });
+    await waitFor(() => expect(chat.control?.count).toBe(1));
+    await showSide(sideChatIdleFixture.id);
+    await pickAction(user, "side-chat-delete");
+    const confirm = await screen.findByTestId("side-chat-delete-confirm");
+
+    await user.click(confirm);
+
+    await waitFor(() =>
+      expect(mocks.toastError).toHaveBeenCalledWith("The side chat deletion failed.")
+    );
+    await waitFor(() => expect(confirm).toBeEnabled());
+    await user.click(confirm);
+    await waitFor(() => expect(mocks.deleteSessionSide).toHaveBeenCalledTimes(2));
+    await waitFor(() =>
+      expect(screen.queryByTestId("side-chat-delete-dialog")).not.toBeInTheDocument()
+    );
+  });
+
   it("Should list closed side chats and reopen one into the panel", async () => {
     const user = userEvent.setup();
     mocks.unarchiveSession.mockImplementation(async () => {
@@ -1175,7 +1523,12 @@ describe("Side chat drawer store", () => {
       store.trigger.sideDraftEdited({ draftId: "draft-1", text: "a question" });
       store.trigger.sideDraftRequested({
         draftId: "draft-1",
-        opening: { key: "k-1", message: "a question", error: null },
+        opening: {
+          key: "k-1",
+          message: "a question",
+          request: { idempotency_key: "k-1", message: "a question" },
+          error: null,
+        },
       });
 
       if (kind === "subagent") {
@@ -1257,6 +1610,22 @@ describe("Side chat close", () => {
     await waitFor(() =>
       expect(screen.queryByTestId("side-chat-close-dialog")).not.toBeInTheDocument()
     );
+    expect(mocks.archiveSession).not.toHaveBeenCalled();
+  });
+
+  it("Should confirm before closing a side chat whose subagents still work", async () => {
+    const user = userEvent.setup();
+    const delegating = {
+      ...sideChatIdleFixture,
+      subagent_summary: { total: 1, live: 1, failed: 0, attention: 0, most_urgent: "sub-1" },
+    };
+    renderWindow({ sides: [delegating] });
+    await waitFor(() => expect(chat.control?.count).toBe(1));
+    await showSide(delegating.id);
+
+    await pickAction(user, "side-chat-close");
+
+    expect(await screen.findByTestId("side-chat-close-dialog")).toBeVisible();
     expect(mocks.archiveSession).not.toHaveBeenCalled();
   });
 

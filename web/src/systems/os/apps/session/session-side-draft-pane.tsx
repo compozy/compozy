@@ -55,7 +55,7 @@ export function SessionSideDraftPane({
         opening: draft.opening
           ? { message: draft.opening.message, error: draft.opening.error }
           : null,
-        onRetry: () => chat.opener.retry(draft.id, model.input()),
+        onRetry: () => chat.opener.retry(draft.id),
         retrying: chat.opener.pending,
         readOnly,
         composer: (

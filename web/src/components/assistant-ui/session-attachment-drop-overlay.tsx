@@ -7,11 +7,17 @@ import { useSessionComposerDrop } from "./hooks/use-session-composer-drop";
 export function SessionComposerDropRoot({
   children,
   disabled = false,
+  onFiles,
 }: {
   children: ReactNode;
   disabled?: boolean;
+  /** Takes the dropped files when the composer stages its own; else the assistant-ui composer. */
+  onFiles?: (files: readonly File[]) => void;
 }) {
-  const { isDragging, dropProps } = useSessionComposerDrop({ disabled });
+  const { isDragging, dropProps } = useSessionComposerDrop({
+    disabled,
+    ...(onFiles ? { onFiles } : {}),
+  });
   return (
     <div className="group/drop relative" data-dragging={isDragging || undefined} {...dropProps}>
       {children}

@@ -1,3 +1,4 @@
+import type { OpenSessionSideRequest } from "../adapters/session-side-api";
 import type { SubagentView } from "../components/subagents/types";
 import type { SessionContinueRuntimeOverride } from "../lib/session-continue-runtime";
 
@@ -13,10 +14,14 @@ export interface SessionSideDraftAttachment {
   error?: string;
 }
 
-/** The open request of a draft: the key makes Retry reach the same side chat (US-001.EC-5). */
+/**
+ * The open request of a draft, frozen when it was sent: Retry re-sends this exact request with
+ * its key, so it reaches the same side chat (US-001.EC-5) whatever the draft shows since.
+ */
 export interface SessionSideDraftOpening {
   key: string;
   message: string;
+  request: OpenSessionSideRequest;
   error: string | null;
 }
 
@@ -56,6 +61,8 @@ export interface SessionSidePanelState {
   drillIn: SessionSideDrillIn | null;
   /** The last completed reply the operator saw, per side chat (`last_reply_revision`). */
   seenReplyRevisionById: Record<string, number>;
+  /** The first successful list seeded `seenReplyRevisionById`; later side chats start at zero. */
+  repliesSeeded: boolean;
   renamingId: string | null;
 }
 
@@ -66,6 +73,7 @@ export const SESSION_SIDE_PANEL_INITIAL: SessionSidePanelState = {
   drafts: [],
   drillIn: null,
   seenReplyRevisionById: {},
+  repliesSeeded: false,
   renamingId: null,
 };
 
@@ -73,9 +81,18 @@ export function emptySideDraft(id: string, text = ""): SessionSideDraft {
   return { id, text, agentName: null, runtime: null, attachments: [], opening: null };
 }
 
-/** A draft holds nothing the operator would lose by discarding it. */
+/**
+ * A draft holds nothing the operator would lose by discarding it: no text, files, open request,
+ * or chosen agent or runtime.
+ */
 export function isSideDraftEmpty(draft: SessionSideDraft): boolean {
-  return draft.text.trim() === "" && draft.attachments.length === 0 && draft.opening === null;
+  return (
+    draft.text.trim() === "" &&
+    draft.attachments.length === 0 &&
+    draft.opening === null &&
+    draft.agentName === null &&
+    draft.runtime === null
+  );
 }
 
 export function findSideDraft(
@@ -163,6 +180,28 @@ export function stageSideDraftAttachment(
       ...draft.attachments.filter(item => item.localId !== attachment.localId),
       attachment,
     ],
+  }));
+}
+
+/**
+ * An upload of the draft finished: only a file still pending under `(draftId, localId)` takes the
+ * result. A file the operator removed meanwhile stays removed, so a late upload never returns it.
+ */
+export function settleSideDraftAttachment(
+  state: SessionSidePanelState,
+  draftId: string,
+  localId: string,
+  result: Pick<SessionSideDraftAttachment, "serverId" | "state" | "error">
+): SessionSidePanelState {
+  const pending = findSideDraft(state, draftId)?.attachments.some(
+    item => item.localId === localId && item.state === "uploading"
+  );
+  if (!pending) return state;
+  return updateDraft(state, draftId, draft => ({
+    ...draft,
+    attachments: draft.attachments.map(item =>
+      item.localId === localId ? { ...item, ...result } : item
+    ),
   }));
 }
 
@@ -272,16 +311,21 @@ export function seeSideReply(
   return seen === state.seenReplyRevisionById ? state : { ...state, seenReplyRevisionById: seen };
 }
 
-/** First list read: every reply already there counts as seen, so nothing starts unread. */
+/**
+ * The first successful list read, empty or not: every reply already there counts as seen, so
+ * nothing starts unread. It seeds once: a side chat first listed later starts at revision zero,
+ * so a reply it gave while hidden stays unread until the operator sees it.
+ */
 export function seedSideReplies(
   state: SessionSidePanelState,
   revisions: Readonly<Record<string, number>>
 ): SessionSidePanelState {
+  if (state.repliesSeeded) return state;
   let seen = state.seenReplyRevisionById;
   for (const [id, revision] of Object.entries(revisions)) {
     if (!(id in seen)) seen = { ...seen, [id]: revision };
   }
-  return seen === state.seenReplyRevisionById ? state : { ...state, seenReplyRevisionById: seen };
+  return { ...state, seenReplyRevisionById: seen, repliesSeeded: true };
 }
 
 /** An agent switch replaced side chat `fromId` with `toId`: the tab follows the new session. */

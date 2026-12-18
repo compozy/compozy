@@ -8,28 +8,37 @@ import {
   deleteSessionSide,
   type PromoteSessionSideResult,
   promoteSessionSide,
+  SessionSideDeletePartialError,
   type SessionSideItem,
 } from "../adapters/session-side-api";
 import { sessionKeys } from "../lib/query-keys";
-import { isSessionSidesQuery } from "../lib/session-side-query-options";
+import { isSessionSidesQuery, sessionSidesRawOptions } from "../lib/session-side-query-options";
 
 /**
  * How a side-only delete settled (`_uiux.md` S4): `deleted`; `changed` when the family grew since
- * the list was read (`409 session_side_family_changed`, the dialog re-confirms); `gone` when the
- * side chat was promoted or is no longer a side chat (`409 session_not_side`); `failed` otherwise,
- * including a partial cleanup (`500 session_delete_partial`).
+ * the dialog opened (`409 session_side_family_changed`), with the reread row the operator must
+ * confirm again (null when the reread failed); `gone` when the side chat was promoted, is no
+ * longer a side chat, or no longer exists; `cleanup-failed` when the family was deleted but its
+ * cleanup failed (`500 session_delete_partial`, `post_commit_cleanup`); `failed` otherwise,
+ * including a rolled-back delete the operator can retry.
  */
 export type SideChatDeleteOutcome =
   | { kind: "deleted" }
-  | { kind: "changed" }
+  | { kind: "changed"; side: SessionSideItem | null }
   | { kind: "gone" }
+  | { kind: "cleanup-failed"; message: string }
   | { kind: "failed"; message: string | null };
 
-function deleteOutcome(error: unknown): SideChatDeleteOutcome {
+/** The outcome of a refused delete; null when the family changed and the preview must be reread. */
+function deleteOutcome(error: unknown): SideChatDeleteOutcome | null {
+  if (error instanceof SessionSideDeletePartialError) {
+    return error.phase === "post_commit_cleanup"
+      ? { kind: "cleanup-failed", message: error.message }
+      : { kind: "failed", message: error.message };
+  }
   if (error instanceof SessionApiError) {
-    if (error.code === "session_side_family_changed") return { kind: "changed" };
-    if (error.code === "session_not_side") return { kind: "gone" };
-    if (error.code === "session_delete_partial") return { kind: "failed", message: error.message };
+    if (error.code === "session_side_family_changed") return null;
+    if (error.code === "session_not_side" || error.status === 404) return { kind: "gone" };
   }
   return { kind: "failed", message: null };
 }
@@ -57,11 +66,23 @@ export function useSideChatLifecycle({
     });
     void queryClient.invalidateQueries({ queryKey: keys.detail(workspaceId, sideId) });
   };
-  /** The side lists only: the delete preview refreshes before the operator re-confirms. */
-  const rereadSides = () =>
-    queryClient.refetchQueries({
-      predicate: query => isSessionSidesQuery(query.queryKey, parentSessionId, computerId),
-    });
+  /**
+   * The delete preview after a family change: one explicit read of the complete list (closed side
+   * chats included), so a side chat deleted from the Closed popover refreshes too, even when no
+   * mounted query watches that list. Null when the read fails: the dialog stays unconfirmable.
+   */
+  const rereadDeletePreview = async (sideId: string): Promise<SideChatDeleteOutcome> => {
+    try {
+      const { sides } = await queryClient.fetchQuery({
+        ...sessionSidesRawOptions(workspaceId, parentSessionId, { archived: true, computerId }),
+        staleTime: 0,
+      });
+      const side = sides.find(item => item.id === sideId);
+      return side ? { kind: "changed", side } : { kind: "gone" };
+    } catch {
+      return { kind: "changed", side: null };
+    }
+  };
 
   const rename = useMutation<unknown, Error, { sideId: string; name: string }>({
     mutationFn: ({ sideId, name }) =>
@@ -107,9 +128,8 @@ export function useSideChatLifecycle({
       return { kind: "deleted" };
     } catch (error) {
       const outcome = deleteOutcome(error);
-      if (outcome.kind === "changed") await rereadSides();
-      else reread(side.id);
-      return outcome;
+      reread(side.id);
+      return outcome ?? rereadDeletePreview(side.id);
     }
   };
 
