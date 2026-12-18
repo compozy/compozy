@@ -9,8 +9,13 @@ import {
   isAgentInstanceRouteMissing,
   runAgentInstanceCheck,
   setAgentInstanceChecks,
+  setAgentInstanceDailyBudget,
   type AgentInstanceRef,
 } from "../adapters/agent-instance-api";
+import {
+  runAgentInstanceReadPreview,
+  type RunReadPreviewParams,
+} from "../adapters/agent-instance-actions-api";
 import { checkInReason } from "../lib/agent-check-in-activity";
 import { agentKeys } from "../lib/query-keys";
 import {
@@ -51,6 +56,132 @@ export function useSetAgentInstanceChecks() {
       }),
   });
 }
+
+export function useSetAgentInstanceDailyBudget() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      instance,
+      dailyBudget,
+    }: {
+      instance: AgentInstanceRef;
+      dailyBudget: { tokens?: number | null; usd?: number | null };
+    }) => setAgentInstanceDailyBudget(instance, dailyBudget),
+    onSuccess: instance => applyAgentInstanceUpdate(queryClient, instance),
+  });
+}
+
+export type ReadPreviewState =
+  | { phase: "idle" }
+  | { phase: "running"; label?: string }
+  | { phase: "gated"; gate: string; sentence: string; label?: string }
+  | { phase: "finished"; occurrence: AgentInstanceOccurrence; label?: string }
+  | { phase: "error"; message: string; label?: string }
+  | { phase: "unavailable" };
+
+const PREVIEW_IDLE: ReadPreviewState = { phase: "idle" };
+
+function createReadPreviewStore() {
+  return createStore({
+    context: {
+      state: PREVIEW_IDLE as ReadPreviewState,
+      request: 0,
+      occurrence: undefined as string | undefined,
+      label: undefined as string | undefined,
+    },
+    on: {
+      started: (context, event: { label?: string }) => ({
+        state: { phase: "running", label: event.label } as ReadPreviewState,
+        request: context.request + 1,
+        occurrence: undefined,
+        label: event.label,
+      }),
+      settled: (
+        context,
+        event: { request: number; state: ReadPreviewState; occurrence?: string }
+      ) =>
+        event.request === context.request
+          ? { ...context, state: event.state, occurrence: event.occurrence }
+          : context,
+      reset: context => ({
+        state: PREVIEW_IDLE,
+        request: context.request + 1,
+        occurrence: undefined,
+        label: undefined,
+      }),
+    },
+  });
+}
+
+/**
+ * Isolated gateway-bound zero-write read preview (`mode: "read_preview"`).
+ * Never shares state with live `Run check` (`useTryCheck`).
+ */
+export function useReadPreview(ref: AgentInstanceRef | null) {
+  const id = ref?.id ?? null;
+  const key = `preview:${ref?.profile_name ?? ""}:${id ?? ""}`;
+  const { store } = useStoreBinding(key, createReadPreviewStore);
+  const current = useSelector(store, snapshot => snapshot.context);
+
+  const occurrence = useQuery({
+    ...agentInstanceOccurrenceOptions(ref ?? NO_INSTANCE, current.occurrence ?? ""),
+    enabled: Boolean(id && current.occurrence),
+  });
+
+  const run = async (params: RunReadPreviewParams & { label?: string } = {}) => {
+    if (!ref) return;
+    const { label, ...body } = params;
+    store.trigger.started({ label });
+    const request = store.getSnapshot().context.request;
+    try {
+      const response = await runAgentInstanceReadPreview(ref, body);
+      if (response.occurrence_id) {
+        store.trigger.settled({
+          request,
+          state: { phase: "running", label },
+          occurrence: response.occurrence_id,
+        });
+      } else {
+        const gate = response.gate ?? "skipped";
+        store.trigger.settled({
+          request,
+          state: { phase: "gated", gate, sentence: checkInReason(gate), label },
+        });
+      }
+    } catch (error) {
+      store.trigger.settled({
+        request,
+        state: isAgentInstanceRouteMissing(error)
+          ? { phase: "unavailable" }
+          : {
+              phase: "error",
+              label,
+              message: error instanceof Error ? error.message : "Couldn't run read preview.",
+            },
+      });
+    }
+  };
+
+  let state = current.state;
+  if (current.occurrence && occurrence.data?.state === "finished") {
+    state = { phase: "finished", occurrence: occurrence.data, label: current.label };
+  } else if (current.occurrence && occurrence.error) {
+    state = isAgentInstanceRouteMissing(occurrence.error)
+      ? { phase: "unavailable" }
+      : {
+          phase: "error",
+          label: current.label,
+          message:
+            occurrence.error instanceof Error
+              ? occurrence.error.message
+              : "Couldn't read preview result.",
+        };
+  }
+
+  return { state, run, reset: () => store.trigger.reset() };
+}
+
+export type ReadPreviewModel = ReturnType<typeof useReadPreview>;
 
 export type TryCheck =
   | { phase: "idle" }

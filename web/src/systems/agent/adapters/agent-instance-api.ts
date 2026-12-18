@@ -251,6 +251,19 @@ export async function setAgentInstanceChecks(ref: AgentInstanceRef, checksEnable
   return owned(instance, ref.profile_name);
 }
 
+/** One field per PATCH: sends the full `{ tokens, usd }` pair so unchanged caps stay intact. */
+export async function setAgentInstanceDailyBudget(
+  ref: AgentInstanceRef,
+  dailyBudget: { tokens?: number | null; usd?: number | null }
+) {
+  const { instance } = await request<{ instance: AgentInstanceWirePayload }>(instancePath(ref), {
+    method: "PATCH",
+    body: { daily_budget: dailyBudget },
+    fallback: "Failed to update daily budget",
+  });
+  return owned(instance, ref.profile_name);
+}
+
 /** One field per PATCH: never batched with checks or the daily budget. */
 export async function setAgentInstanceSkillAutoApprove(ref: AgentInstanceRef, enabled: boolean) {
   const { instance } = await request<{ instance: AgentInstanceWirePayload }>(instancePath(ref), {

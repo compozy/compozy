@@ -1,6 +1,6 @@
 import type { AgentHeartbeatPayload } from "../types";
-import type { DayCell, PastCheckIn } from "./agent-check-in-activity";
 import { serializeAgentHeartbeatSource } from "./agent-authored-file-source";
+import { formatClock } from "./agent-check-in-preview";
 import {
   EMPTY_AUTHORITY,
   composeCheckInAuthority,
@@ -95,18 +95,6 @@ export function blankCheckIns({ defaultStop, timezone }: CheckInDefaults): Check
       listsIncludes: false,
     },
   };
-}
-
-/** A half-hour step of the day as `09:30`. */
-export function formatClock(hour: number) {
-  const whole = Math.floor(hour);
-  return `${String(whole).padStart(2, "0")}:${hour % 1 === 0 ? "00" : "30"}`;
-}
-
-function formatMinutes(hour: number) {
-  const minutes = Math.round(hour * 60);
-  const mm = String(minutes % 60).padStart(2, "0");
-  return `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${mm}`;
 }
 
 /** A Go duration like `30m` or `1h30m`, in minutes; `null` when it isn't one. */
@@ -356,112 +344,14 @@ export function countCheckInChanges(a: CheckInSettings, b: CheckInSettings) {
   );
 }
 
-export function everyLabel(stop: number) {
-  return `Every ${HOW_OFTEN[stop]!.label}`;
-}
-
-export function scheduleSummary(settings: CheckInSettings, on: boolean) {
-  if (!on) return "Off";
-  const [start, end] = settings.hours;
-  if (start === ALL_DAY[0] && end === ALL_DAY[1]) return `${everyLabel(settings.stop)}, all day`;
-  return `${everyLabel(settings.stop)}, ${formatClock(start)} to ${formatClock(end)}`;
-}
-
-function resting(hour: number, settings: CheckInSettings) {
-  return settings.lunch && hour >= LUNCH[0] && hour < LUNCH[1];
-}
-
-function upcoming(settings: CheckInSettings, now: number) {
-  const step = HOW_OFTEN[settings.stop]!.minutes / 60;
-  const [start, end] = settings.hours;
-  const slots: number[] = [];
-  for (let hour = start; hour < end; hour += step) {
-    if (hour > now && !resting(hour, settings)) slots.push(hour);
-  }
-  return slots;
-}
-
-export interface NextCheckIn {
-  day: "Today" | "Tomorrow";
-  time: string;
-  /** Plain distance from now, for today only. */
-  distance?: string;
-}
-
-function distance(minutes: number) {
-  if (minutes < 60) return `in ${minutes} min`;
-  const whole = Math.floor(minutes / 60);
-  const rest = minutes % 60;
-  return rest === 0 ? `in ${whole} hr` : `in ${whole} hr ${rest} min`;
-}
-
-/** What the schedule on screen would do. `fresh`: just turned on, so one gap from now. */
-export function previewNextCheckIn(
-  settings: CheckInSettings,
-  now: number,
-  fresh = false
-): NextCheckIn {
-  const step = HOW_OFTEN[settings.stop]!.minutes / 60;
-  const wanted = fresh ? now + step : undefined;
-  const hour =
-    wanted !== undefined && wanted < settings.hours[1] ? wanted : upcoming(settings, now)[0];
-  if (hour === undefined) return { day: "Tomorrow", time: formatMinutes(settings.hours[0]) };
-  return {
-    day: "Today",
-    time: formatMinutes(hour),
-    distance: distance(Math.round((hour - now) * 60)),
-  };
-}
-
-function dayKey(date: Date) {
-  return `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`;
-}
-
-/** The server's `next_wake_at`, read the way the preview reads. */
-export function scheduledNextCheckIn(at: string, current: Date): NextCheckIn | null {
-  const date = new Date(at);
-  if (Number.isNaN(date.getTime())) return null;
-  const hour = date.getHours() + date.getMinutes() / 60;
-  const tomorrow = new Date(current);
-  tomorrow.setDate(current.getDate() + 1);
-  const today = dayKey(date) === dayKey(current);
-  if (!today && dayKey(date) !== dayKey(tomorrow)) return null;
-  return {
-    day: today ? "Today" : "Tomorrow",
-    time: formatMinutes(hour),
-    ...(today
-      ? {
-          distance: distance(
-            Math.max(1, Math.round((date.getTime() - current.getTime()) / 60_000))
-          ),
-        }
-      : {}),
-  };
-}
-
-/** Hours since midnight, on the file's wall clock. */
-export function hourInZone(date: Date, timezone: string) {
-  const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone: timezone,
-    hour: "numeric",
-    minute: "numeric",
-    hourCycle: "h23",
-  }).formatToParts(date);
-  const read = (type: string) => Number(parts.find(part => part.type === type)?.value ?? 0);
-  return read("hour") + read("minute") / 60;
-}
-
-/** Today's strip: what happened, then what's still ahead on the schedule on screen. */
-export function dayCells(
-  settings: CheckInSettings,
-  past: readonly PastCheckIn[],
-  now: number,
-  running: boolean
-) {
-  const ahead = running ? upcoming(settings, now) : [];
-  const cells: DayCell[] = [
-    ...past.map(item => item.cell),
-    ...ahead.map((_, index): DayCell => (index === 0 ? "next" : "later")),
-  ];
-  return { cells, done: past.length, total: cells.length };
-}
+export {
+  dayCells,
+  everyLabel,
+  formatClock,
+  hourInZone,
+  previewNextCheckIn,
+  scheduleSummary,
+  scheduledNextCheckIn,
+  weekdayInZone,
+  type NextCheckIn,
+} from "./agent-check-in-preview";

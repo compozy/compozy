@@ -20,14 +20,18 @@ const DEFAULT_EVERY_INTERVAL = "30m";
  * them for a one-shot `at`.
  */
 export function scheduleForMode(schedule: JobSchedule, next: AutomationScheduleMode): JobSchedule {
-  const { catch_up_policy, misfire_grace_seconds } = schedule;
-  const recurring = { catch_up_policy, misfire_grace_seconds };
+  const { catch_up_policy, misfire_grace_seconds, timezone } = schedule;
+  const carried = {
+    catch_up_policy,
+    misfire_grace_seconds,
+    ...(timezone ? { timezone } : {}),
+  };
   if (next === "cron")
-    return { mode: "cron", expr: schedule.expr || DEFAULT_CRON_EXPR, ...recurring };
+    return { mode: "cron", expr: schedule.expr || DEFAULT_CRON_EXPR, ...carried };
   if (next === "every") {
-    return { mode: "every", interval: schedule.interval ?? DEFAULT_EVERY_INTERVAL, ...recurring };
+    return { mode: "every", interval: schedule.interval ?? DEFAULT_EVERY_INTERVAL, ...carried };
   }
-  return { mode: "at", time: schedule.time ?? defaultAtLocal(), ...recurring };
+  return { mode: "at", time: schedule.time ?? defaultAtLocal(), ...carried };
 }
 
 /** Starts is fixed once created. */
@@ -39,15 +43,14 @@ export function canSwitchStart(
   return mode === "create" && next !== current;
 }
 
-/** Does is fixed once created or when a Loop page chose it; always-on is triggers-only. */
+/** Does is fixed once created or when a Loop page chose it; always-on works across all starts. */
 export function canSwitchDoes(
-  draft: Pick<AutomationFormDraft, "start">,
+  _draft: Pick<AutomationFormDraft, "start">,
   context: { mode: "create" | "edit"; lockedLoop?: string; current: AutomationFormDoes },
   next: AutomationFormDoes
 ): boolean {
   if (context.mode === "edit" || context.lockedLoop !== undefined) return false;
   if (next === context.current) return false;
-  if (next === "always-on") return draft.start !== "schedule";
   return true;
 }
 

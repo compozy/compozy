@@ -137,12 +137,25 @@ export const instanceHandlers: HttpHandler[] = [
     const body = (await request.json()) as {
       checks_enabled?: boolean;
       skill_auto_approve?: boolean;
+      daily_budget?: { tokens?: number | null; usd?: number | null } | null;
     };
+    if ("daily_budget" in body) {
+      const tokens = body.daily_budget?.tokens ?? undefined;
+      const usd = body.daily_budget?.usd ?? undefined;
+      const nextBudget =
+        tokens !== undefined || usd !== undefined
+          ? { ...(tokens !== undefined ? { tokens } : {}), ...(usd !== undefined ? { usd } : {}) }
+          : undefined;
+      return respond(params.id, { daily_budget: nextBudget });
+    }
     return respond(params.id, body);
   }),
   http.post("*/api/agent-instances/:id/check", async ({ request }) => {
-    const { dry_run } = (await request.json()) as { dry_run: boolean };
-    return dry_run
+    const body = (await request.json()) as { dry_run?: boolean; mode?: string };
+    if (body.mode === "read_preview") {
+      return HttpResponse.json({ occurrence_id: "occ-preview-1", preview: true }, { status: 202 });
+    }
+    return body.dry_run
       ? HttpResponse.json({ gate: "would_run", digest: digestState })
       : HttpResponse.json({ occurrence_id: "occ-3a91" }, { status: 202 });
   }),

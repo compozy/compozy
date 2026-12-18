@@ -76,6 +76,7 @@ export async function listAutomationJobs(
         workspace_ids: filters.workspace_ids,
         source: filters.source,
         target: filters.target,
+        agent_name: normalizeOptionalText(filters.agent_name),
         enabled: filters.enabled,
         q: normalizeOptionalText(filters.q),
         cursor: normalizeOptionalText(filters.cursor),

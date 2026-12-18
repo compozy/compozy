@@ -54,6 +54,11 @@ const REASON: Record<string, string> = {
   triage_failed: "It lost its connection partway through.",
   cooldown_active: "It checked in very recently, so it waited.",
   quiet_window: "It was outside its hours.",
+  outside_active_days: "It was outside its active days.",
+  daily_budget_paused: "Paused on daily budget, so this check did not run.",
+  instance_paused: "This agent is paused.",
+  incomplete_read: "Required external reads were incomplete, so no absence claim was made.",
+  scheduled_briefing: "Sent a scheduled briefing to its main chat.",
   session_not_found: "Its main chat is gone.",
   session_unhealthy: "Its main chat is having trouble.",
   session_not_attachable: "It couldn't reach its main chat.",
@@ -62,11 +67,6 @@ const REASON: Record<string, string> = {
   synthetic_prompt_failed: "It couldn't reach its main chat.",
   wake_coalesced: "It joined a check that was already running.",
   source_poll_in_flight: "A check is already running.",
-  incomplete_read: "Required external reads were incomplete, so no absence claim was made.",
-  scheduled_briefing: "Sent a scheduled briefing to its main chat.",
-  outside_active_days: "It was outside its active days.",
-  daily_budget_paused: "Paused on daily budget, so this check did not run.",
-  instance_paused: "The agent is paused.",
 };
 
 export function checkInReason(reason: string | null | undefined) {

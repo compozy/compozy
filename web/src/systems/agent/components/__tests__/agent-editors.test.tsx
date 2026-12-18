@@ -50,10 +50,12 @@ import {
   type AgentEditorProps,
 } from "../agent-editors/agent-what-it-does-editor";
 
+const navigateMock = vi.hoisted(() => vi.fn());
+
 vi.mock("@tanstack/react-router", async importOriginal => ({
   ...(await importOriginal<typeof import("@tanstack/react-router")>()),
   useBlocker: () => ({ status: "idle", proceed: undefined, reset: undefined }),
-  useNavigate: () => vi.fn(),
+  useNavigate: () => navigateMock,
 }));
 
 // The editors also read shell data: projects, tools, sessions, providers, models and Settings.
@@ -66,6 +68,9 @@ const shellHandlers = [
   ),
   compozyApiMock.get("/api/sessions", () =>
     HttpResponse.json({ sessions: [], page: { has_more: false, limit: 50, total: 0 } })
+  ),
+  compozyApiMock.get("/api/automation/jobs", () =>
+    HttpResponse.json({ jobs: [], page: { has_more: false, limit: 50, total: 0 } })
   ),
   compozyApiMock.get("/api/providers", () => HttpResponse.json({ providers: [] })),
   compozyApiMock.get("/api/settings/general", () =>
@@ -176,7 +181,10 @@ Prefer short status updates.
 `;
 
 beforeAll(() => server.listen({ onUnhandledFrame: "error" }));
-beforeEach(() => resetAgentMockState());
+beforeEach(() => {
+  resetAgentMockState();
+  navigateMock.mockReset();
+});
 afterEach(() => {
   cleanup();
   server.resetHandlers();
@@ -1399,6 +1407,7 @@ describe("Heartbeat", () => {
       const user = userEvent.setup();
       renderEditor(<AgentCheckInsEditor {...props()} />);
 
+      await user.click(await screen.findByRole("button", { name: "Advanced permissions" }));
       expect(await screen.findByText("Nothing, reads only")).toBeTruthy();
       await user.click(await screen.findByRole("switch", { name: "Add a label · github" }));
       await user.click(screen.getByRole("button", { name: "Save" }));
@@ -1421,6 +1430,7 @@ describe("Heartbeat", () => {
       const user = userEvent.setup();
       renderEditor(<AgentCheckInsEditor {...props()} />);
 
+      await user.click(await screen.findByRole("button", { name: "Advanced permissions" }));
       await user.click(await screen.findByRole("button", { name: "Add action" }));
       await user.type(screen.getByLabelText("Title"), "Triage new issues");
       await user.type(screen.getByLabelText("Instructions"), "Label each new issue.");
@@ -1484,6 +1494,10 @@ describe("Heartbeat", () => {
       const user = userEvent.setup();
       const { container, unmount } = renderEditor(<AgentCheckInsEditor {...props()} />);
 
+      const advancedToggle = await screen.findByRole("button", { name: "Advanced permissions" });
+      expect(advancedToggle).toHaveAttribute("aria-expanded", "false");
+      await user.click(advancedToggle);
+      expect(advancedToggle).toHaveAttribute("aria-expanded", "true");
       expect(await screen.findByRole("button", { name: "About what it can change" })).toBeVisible();
       expect(screen.getByRole("button", { name: "About check-in actions" })).toBeVisible();
       expect(screen.queryByText(/Check-ins run unattended\./)).toBeNull();
@@ -1510,6 +1524,306 @@ describe("Heartbeat", () => {
       expect(toggle).toHaveAttribute("aria-expanded", "true");
       expect(advanced.getByText("Nothing, reads only")).toBeVisible();
       expect(advanced.container.querySelectorAll('label [data-slot="help-tip"]')).toHaveLength(0);
+    });
+  });
+
+  describe("IT-008 schedules, active days, paired daily budget, read preview and remediation", () => {
+    it("Should edit active days and active hours via ActiveDaysPicker and TimePicker with zero native time inputs [IT-008]", async () => {
+      serveHeartbeat(heartbeatPayload());
+      seedAgentInstanceMock([
+        agentInstanceFixture({ agent_name: agent.name, last_wake_at: new Date().toISOString() }),
+      ]);
+      const bodies: string[] = [];
+      server.use(
+        http.put("*/api/agents/:name/heartbeat", async ({ request }) => {
+          const { body } = (await request.json()) as { body: string };
+          bodies.push(body);
+          return HttpResponse.json({ heartbeat: heartbeatPayload({ digest: "beat-2" }) });
+        })
+      );
+      const user = userEvent.setup();
+      const { container } = renderEditor(<AgentCheckInsEditor {...props()} />);
+
+      expect(await screen.findByTestId("check-ins-active-days-picker")).toBeInTheDocument();
+      expect(screen.getByTestId("check-ins-start-time-picker")).toBeInTheDocument();
+      expect(screen.getByTestId("check-ins-end-time-picker")).toBeInTheDocument();
+      expect(container.querySelectorAll('input[type="time"]')).toHaveLength(0);
+
+      await user.click(
+        within(screen.getByTestId("check-ins-active-days-picker")).getByRole("button", {
+          name: "Weekdays",
+        })
+      );
+      await user.click(screen.getByTestId("check-ins-start-time-picker"));
+      await user.click(screen.getByRole("button", { name: "09" }));
+      await user.click(screen.getByRole("button", { name: "Done" }));
+
+      await user.click(screen.getByRole("button", { name: "Save" }));
+      await waitFor(() => expect(bodies).toHaveLength(1));
+      expect(bodies[0]).toContain("active_days: [mon, tue, wed, thu, fri]");
+      expect(bodies[0]).toContain('start: "09:00"');
+    });
+
+    it("Should preserve unchanged token/USD caps on partial daily budget edits, show one canonical Alert for unpriced holds, and surface 409 uncertain history [IT-008]", async () => {
+      serveHeartbeat(heartbeatPayload());
+      seedAgentInstanceMock([
+        agentInstanceFixture({
+          agent_name: agent.name,
+          state: "paused",
+          pause_reason: "daily_budget",
+          daily_budget: { usd: 5, tokens: 250000 },
+          daily_budget_usage: {
+            day: "2026-10-07",
+            timezone: "UTC",
+            tokens: 180000,
+            known_usd: "4.60",
+            has_unpriced_usage: true,
+            unpriced_tokens: 15000,
+          },
+          last_wake_at: new Date().toISOString(),
+        }),
+      ]);
+      const patches: unknown[] = [];
+      let failConflict = false;
+      server.use(
+        http.patch("*/api/agent-instances/:id", async ({ request }) => {
+          const payload = (await request.json()) as Record<string, unknown>;
+          patches.push(payload);
+          if (failConflict) {
+            return HttpResponse.json(
+              { error: "Earlier usage rows from today are uncertain." },
+              { status: 409 }
+            );
+          }
+          return HttpResponse.json({
+            instance: agentInstanceFixture({
+              agent_name: agent.name,
+              daily_budget: payload.daily_budget as { usd?: number | null; tokens?: number | null },
+            }),
+          });
+        })
+      );
+      const user = userEvent.setup();
+      renderEditor(<AgentCheckInsEditor {...props()} />);
+
+      expect(await screen.findByTestId("daily-budget-card")).toBeInTheDocument();
+      // Single canonical Alert for unpriced/budget pause (right rail meter never duplicates Alert).
+      expect(screen.getAllByTestId("budget-hold-alert")).toHaveLength(1);
+      expect(screen.getByTestId("budget-hold-alert")).toHaveTextContent(
+        "unpriced model usage under a USD cap"
+      );
+
+      // Switching USD preset preserves existing token cap.
+      await user.click(screen.getByRole("button", { name: "$10/day" }));
+      await user.click(screen.getByRole("button", { name: "Save budget" }));
+      await waitFor(() => expect(patches).toHaveLength(1));
+      expect(patches[0]).toEqual({ daily_budget: { usd: 10, tokens: 250000 } });
+
+      // Remove all caps clears both dimensions together.
+      await user.click(screen.getByRole("button", { name: "Remove all caps" }));
+      await waitFor(() => expect(patches).toHaveLength(2));
+      expect(patches[1]).toEqual({ daily_budget: { usd: null, tokens: null } });
+
+      // 409 uncertain history renders dedicated conflict Alert without breaking state.
+      failConflict = true;
+      await user.click(screen.getByRole("button", { name: "$5/day" }));
+      await user.click(screen.getByRole("button", { name: "Save budget" }));
+      expect(await screen.findByTestId("budget-conflict-alert")).toHaveTextContent(
+        "Earlier usage rows from today are uncertain."
+      );
+    });
+
+    it("Should run isolated Preview read showing read_evidence, unsatisfied_reads, preview_summary, preview_proposals and Zero writes [IT-008]", async () => {
+      serveHeartbeat(heartbeatPayload());
+      seedAgentInstanceMock([
+        agentInstanceFixture({ agent_name: agent.name, last_wake_at: new Date().toISOString() }),
+      ]);
+      const checkPayloads: unknown[] = [];
+      server.use(
+        http.post("*/api/agent-instances/:id/check", async ({ request }) => {
+          const body = await request.json();
+          checkPayloads.push(body);
+          return HttpResponse.json({ gate: "would_run", occurrence_id: "occ-preview-1" });
+        }),
+        http.get("*/api/agent-instances/:id/occurrences/occ-preview-1", () =>
+          HttpResponse.json({
+            state: "finished",
+            result: "incomplete_read",
+            read_status: "incomplete_read",
+            read_evidence: [
+              {
+                read_id: "gcal-today",
+                tool_id: "mcp__gcal__list_events",
+                resource_ref: "primary calendar",
+                summary: "4 events today",
+                complete: true,
+                call_seq: 1,
+                baseline_ref: "2026-10-07T08:00:00Z",
+              },
+            ],
+            unsatisfied_reads: [
+              { read_id: "ana-thread", reason: "gmail read returned paginated partial page" },
+            ],
+            preview_summary: {
+              title: "Morning brief (draft)",
+              body: "4 meetings on primary calendar; Gmail thread incomplete.",
+            },
+            preview_proposals: [
+              {
+                title: "Send reminder",
+                body: "Follow up once Gmail completes.",
+              },
+            ],
+            tool_calls: [
+              {
+                seq: 1,
+                tool_id: "mcp__gcal__list_events",
+                mcp_server: "gcal",
+                access: "read",
+                decision: "allowed",
+                outcome: "ok",
+                duration_ms: 140,
+                matched_read_ids: ["gcal-today"],
+              },
+            ],
+          })
+        )
+      );
+      const user = userEvent.setup();
+      renderEditor(<AgentCheckInsEditor {...props()} />);
+
+      const verifyCard = await screen.findByTestId("test-and-verify-card");
+      expect(verifyCard).toBeInTheDocument();
+      await user.click(screen.getByRole("button", { name: "Preview read" }));
+
+      const result = await screen.findByTestId("preview-read-result");
+      expect(checkPayloads).toEqual([{ mode: "read_preview" }]);
+      expect(result).toHaveTextContent("Zero writes");
+      expect(result).toHaveTextContent("Incomplete read");
+      expect(result).toHaveTextContent("primary calendar");
+      expect(result).toHaveTextContent("4 events today");
+      expect(screen.getByTestId("preview-incomplete-read-alert")).toHaveTextContent("ana-thread");
+      expect(screen.getByTestId("preview-read-summary")).toHaveTextContent("Morning brief (draft)");
+      expect(screen.getByTestId("preview-read-proposals")).toHaveTextContent("Send reminder");
+    });
+
+    it("Should render triage_remediation Alert naming current and suggested providers and navigate to runtime settings [IT-008]", async () => {
+      serveHeartbeat(heartbeatPayload());
+      seedAgentInstanceMock([
+        agentInstanceFixture({
+          agent_name: agent.name,
+          workspace_id: "",
+          scope: "@user",
+          triage_remediation: {
+            code: "triage_unsupported",
+            current_provider: "cursor",
+            suggested_providers: ["claude", "codex"],
+          },
+          last_wake_at: new Date().toISOString(),
+        }),
+      ]);
+      const user = userEvent.setup();
+      renderEditor(<AgentCheckInsEditor {...props()} />);
+
+      const banner = await screen.findByTestId("triage-remediation-banner");
+      expect(banner).toHaveTextContent("Cursor cannot run read-only background check-ins");
+      expect(banner).toHaveTextContent("Claude, Codex");
+
+      // User-scoped instance collapses Workspace health checks by default.
+      expect(screen.getByTestId("workspace-health-checks-toggle")).toHaveAttribute(
+        "aria-expanded",
+        "false"
+      );
+
+      await user.click(within(banner).getByRole("button", { name: "Open runtime settings" }));
+      expect(navigateMock).toHaveBeenCalledWith({
+        to: "/agents/$name/settings",
+        params: { name: agent.name },
+        search: { section: "runtime" },
+      });
+    });
+
+    it("Should list scheduled agent_instance jobs with last_read_status and create a schedule from CheckInScheduleModal [IT-008]", async () => {
+      serveHeartbeat(heartbeatPayload());
+      seedAgentInstanceMock([
+        agentInstanceFixture({ agent_name: agent.name, last_wake_at: new Date().toISOString() }),
+      ]);
+      const createdJobs: unknown[] = [];
+      server.use(
+        http.get("*/api/automation/jobs", () =>
+          HttpResponse.json({
+            jobs: [
+              {
+                id: "job-morning",
+                name: "Morning calendar brief",
+                enabled: true,
+                source: "dynamic",
+                scope: "workspace",
+                workspace_id: "ws-compozy",
+                target_kind: "agent_instance",
+                agent_name: agent.name,
+                schedule: { mode: "cron", expr: "0 8 * * 1-5", timezone: "America/Sao_Paulo" },
+                delivery_mode: "report_always",
+                respect_quiet_window: false,
+                last_read_status: "incomplete_read",
+                prompt: "Summarize today's meetings.",
+                created_at: "2026-10-01T00:00:00Z",
+                updated_at: "2026-10-01T00:00:00Z",
+              },
+            ],
+            page: { has_more: false, limit: 50, total: 1 },
+          })
+        ),
+        http.post("*/api/automation/jobs", async ({ request }) => {
+          const payload = await request.json();
+          createdJobs.push(payload);
+          return HttpResponse.json(
+            {
+              job: {
+                id: "job-new",
+                enabled: true,
+                source: "dynamic",
+                created_at: "2026-10-07T00:00:00Z",
+                updated_at: "2026-10-07T00:00:00Z",
+                ...(payload as Record<string, unknown>),
+              },
+            },
+            { status: 201 }
+          );
+        })
+      );
+      const user = userEvent.setup();
+      renderEditor(<AgentCheckInsEditor {...props()} />);
+
+      const row = await screen.findByTestId("check-in-schedule-row-job-morning");
+      expect(row).toHaveTextContent("Morning calendar brief");
+      expect(screen.getByTestId("check-in-schedule-status-job-morning")).toHaveTextContent(
+        "Incomplete read"
+      );
+
+      await user.click(
+        within(screen.getByTestId("active-schedules-card")).getByRole("button", {
+          name: "Add schedule",
+        })
+      );
+      const modal = await screen.findByTestId("check-in-schedule-modal");
+      await user.type(within(modal).getByLabelText("Name"), "Ana reply watch");
+      await user.click(within(modal).getByRole("button", { name: "Add read" }));
+      await user.clear(within(modal).getByLabelText("Read ID"));
+      await user.type(within(modal).getByLabelText("Read ID"), "ana-thread");
+      await user.type(within(modal).getByLabelText("Read tool"), "mcp__gmail__get_thread");
+      await user.click(within(modal).getByRole("button", { name: "Save schedule" }));
+
+      await waitFor(() => expect(createdJobs).toHaveLength(1));
+      expect(createdJobs[0]).toMatchObject({
+        name: "Ana reply watch",
+        agent_name: agent.name,
+        target_kind: "agent_instance",
+        target_instance_scope: "ws-compozy",
+        required_reads: [
+          { id: "ana-thread", tool: "mcp__gmail__get_thread", require_complete: true },
+        ],
+      });
     });
   });
 });

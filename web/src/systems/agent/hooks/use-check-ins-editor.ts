@@ -18,6 +18,7 @@ import {
   parseCheckInsFile,
   previewNextCheckIn,
   scheduledNextCheckIn,
+  weekdayInZone,
 } from "../lib/agent-check-in-form";
 import { countAuthorityChanges } from "../lib/agent-check-in-authority";
 import type { CheckInSource } from "../lib/agent-check-in-sources";
@@ -28,9 +29,12 @@ import { buildAuthoredFileResourceKey } from "./use-agent-authored-file-editor";
 import { usePutAgentHeartbeat, useValidateAgentHeartbeat } from "./use-agent-heartbeat";
 import {
   useAgentInstanceDayCheckIns,
+  useReadPreview,
   useSetAgentInstanceChecks,
+  useSetAgentInstanceDailyBudget,
   useTryCheck,
 } from "./use-agent-instance-checks";
+import { useAgentInstanceSchedules } from "./use-agent-instance-schedules";
 import { useAgentInstanceActions, useAgentDefinitionInstances } from "./use-agent-instances";
 import { useEditorDocument } from "./use-editor-document";
 import { useApproveHeartbeatScript, useHeartbeatSourceCatalogQuery } from "./use-heartbeat-sources";
@@ -216,6 +220,7 @@ export function useCheckInsEditor(
     openScript
   );
 
+  const navigate = useNavigate();
   const instances = useAgentDefinitionInstances(agent);
   const [placeId, setPlaceId] = useState<string | null>(null);
   const instance = pickInstance(instances, placeId, workspace);
@@ -225,18 +230,30 @@ export function useCheckInsEditor(
   const now = useMinuteClock();
   const checkIns = useAgentInstanceDayCheckIns(instance);
   const setChecks = useSetAgentInstanceChecks();
+  const setDailyBudget = useSetAgentInstanceDailyBudget();
   const { resume } = useAgentInstanceActions();
   const tryCheck = useTryCheck(instance);
+  const readPreview = useReadPreview(instance);
+  const schedules = useAgentInstanceSchedules(agent.name, instance);
 
   const floor = floorStop(payload.config_provenance?.subset.min_interval);
   const settings = { ...document.form, stop: Math.max(document.form.stop, floor) };
   const interval = HOW_OFTEN[settings.stop]!.minutes;
   const facts = instanceFacts(instance, interval);
   const nowHour = hourInZone(now, settings.timezone);
+  const todayWeekday = weekdayInZone(now, settings.timezone);
   const scheduled =
     document.changes === 0 && !fresh && instance?.next_wake_at
       ? scheduledNextCheckIn(instance.next_wake_at, now)
       : null;
+
+  const openRuntimeSettings = () => {
+    void navigate({
+      to: "/agents/$name/settings",
+      params: { name: agent.name },
+      search: workspace ? { section: "runtime", workspace } : { section: "runtime" },
+    });
+  };
 
   const turnOn = (on: boolean) => {
     if (!instance) return;
@@ -264,9 +281,17 @@ export function useCheckInsEditor(
     ...facts,
     nowhere: instance === null,
     paused: facts.standing === "paused" || facts.standing === "failed",
-    next: scheduled ?? previewNextCheckIn(settings, nowHour, fresh),
+    next: scheduled ?? previewNextCheckIn(settings, nowHour, fresh, todayWeekday),
     activity: checkIns === null ? null : checkInActivity(checkIns, now),
     tryCheck,
+    readPreview,
+    schedules,
+    saveDailyBudget: async (dailyBudget: { tokens?: number | null; usd?: number | null }) => {
+      if (!instance) return null;
+      return setDailyBudget.mutateAsync({ instance, dailyBudget });
+    },
+    savingDailyBudget: setDailyBudget.isPending,
+    openRuntimeSettings,
     catalog: sources.catalog,
     authority: {
       ...authority,

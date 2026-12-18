@@ -3,9 +3,10 @@ import type { ComponentProps, ReactNode } from "react";
 import { Archive, Repeat2 } from "@compozy/ui/icons";
 import { Link } from "@tanstack/react-router";
 
-import { cn } from "@compozy/ui";
+import { Pill, cn } from "@compozy/ui";
 
 import { isAutomationTrigger, type AutomationEntity } from "../../lib/automation-entity";
+import { automationReadStatusBadge } from "../../lib/automation-read-status";
 import { formatAutomationInputValue, projectAutomationTarget } from "../../lib/automation-target";
 import type { LoopTargetProjection } from "../../lib/automation-target";
 import { tokenizeTemplate } from "../../lib/trigger-template";
@@ -249,9 +250,20 @@ export function AutomationRuleDoes({
 
   const templated = view.start !== "schedule";
   const noun = view.start === "webhook" ? "request" : "event";
+  const alwaysOn = view.does === "always-on";
+  const job = isAutomationTrigger(entity) ? null : entity;
+  const readBadge = job ? automationReadStatusBadge(job.last_read_status) : null;
+  const deliveryLabel =
+    job?.delivery_mode === "report_always"
+      ? "Always brief"
+      : alwaysOn && job
+        ? "Quiet check"
+        : null;
+  const requiredCount = job?.required_reads?.length ?? 0;
+
   return (
     <>
-      <span className="flex min-w-0 items-center gap-2">
+      <span className="flex min-w-0 flex-wrap items-center gap-2">
         <AgentIdentityMark
           name={target.agentName}
           agentScope={{ workspace: entity.workspace_id || null, profile: entity.profile_name }}
@@ -259,7 +271,7 @@ export function AutomationRuleDoes({
           size={20}
         />
         <span className="min-w-0 wrap-anywhere text-form-input text-fg">
-          Ask{" "}
+          {alwaysOn ? "Check with " : "Ask "}
           <b className="font-medium text-fg-strong">
             <AgentIdentityLabel
               name={target.agentName}
@@ -267,11 +279,26 @@ export function AutomationRuleDoes({
             />
           </b>
         </span>
+        {readBadge ? (
+          <Pill data-testid="automation-detail-read-status" size="xs" tone={readBadge.tone}>
+            {readBadge.label}
+          </Pill>
+        ) : null}
       </span>
       <RuleSub>
-        {templated
-          ? `The message is filled in from each ${noun}.`
-          : "The agent gets this message, word for word, in a new session."}
+        {alwaysOn && job
+          ? [
+              deliveryLabel,
+              job.respect_quiet_window === false ? "Runs during quiet hours" : null,
+              requiredCount > 0
+                ? `${requiredCount} required ${requiredCount === 1 ? "read" : "reads"}`
+                : null,
+            ]
+              .filter(Boolean)
+              .join(" · ")
+          : templated
+            ? `The message is filled in from each ${noun}.`
+            : "The agent gets this message, word for word, in a new session."}
       </RuleSub>
       {target.prompt.trim() === "" ? null : (
         <PromptPreview prompt={target.prompt} templated={templated} />

@@ -11,17 +11,20 @@ import {
 } from "@compozy/ui";
 
 import type { AutomationFormModel } from "../../../hooks/use-automation-form";
+import type { AutomationFormDraft } from "../../../lib/automation-form-draft";
 import {
   alwaysOnTargetModel,
   type AlwaysOnTargetStatus,
 } from "../../../lib/automation-always-on-target";
+import { AlwaysOnScheduleFields } from "./always-on-schedule-fields";
 import { useAgentInstancesState } from "@/systems/agent";
 import { useProfileReadScope } from "@/systems/profiles";
 
 interface AlwaysOnTargetProps {
   agent: string;
+  draft: AutomationFormDraft;
   prompt: string;
-  /** The trigger's own scope: `""` for User. */
+  /** The trigger's or job's own scope: `""` for User. */
   workspaceId: string;
   locked: boolean;
   form: AutomationFormModel;
@@ -56,7 +59,14 @@ function StatusNote({ status }: { status: AlwaysOnTargetStatus }) {
  * Tell an always-on agent (S10): the event waits for the agent's next check, which reads it and
  * proposes what to do. Nothing runs on its own; unattended work stays with Ask an agent.
  */
-export function AlwaysOnTarget({ agent, prompt, workspaceId, locked, form }: AlwaysOnTargetProps) {
+export function AlwaysOnTarget({
+  agent,
+  draft,
+  prompt,
+  workspaceId,
+  locked,
+  form,
+}: AlwaysOnTargetProps) {
   const { instances, settled } = useAgentInstancesState();
   const { destination } = useProfileReadScope();
   const profile = form.profile || destination;
@@ -66,12 +76,14 @@ export function AlwaysOnTarget({ agent, prompt, workspaceId, locked, form }: Alw
     workspaceId,
   });
   const missing = model.status.kind === "missing";
+  const isSchedule = draft.start === "schedule";
   return (
     <div className="flex flex-col gap-4" data-testid="automation-always-on-target">
       <Alert variant="info">
         <AlertDescription>
-          The agent reads the event at its next check and proposes what to do. It doesn't act on its
-          own. For work that should run unattended, choose Ask an agent.
+          {isSchedule
+            ? "Runs an isolated read-only check on this always-on agent and proposes actions or posts a briefing. Writes always stay gated for your review."
+            : "The agent reads the event at its next check and proposes what to do. It doesn't act on its own. For work that should run unattended, choose Ask an agent."}
         </AlertDescription>
       </Alert>
       <div className="grid grid-cols-1 gap-3 @lg/automation:grid-cols-2">
@@ -124,8 +136,11 @@ export function AlwaysOnTarget({ agent, prompt, workspaceId, locked, form }: Alw
         </Field>
       </div>
       {settled ? <StatusNote status={model.status} /> : null}
+      {isSchedule ? <AlwaysOnScheduleFields draft={draft} form={form} /> : null}
       <Field>
-        <FieldLabel htmlFor="automation-always-on-prompt">What to look for</FieldLabel>
+        <FieldLabel htmlFor="automation-always-on-prompt">
+          {isSchedule ? "What to look for (optional)" : "What to look for"}
+        </FieldLabel>
         <Textarea
           className="min-h-20"
           data-testid="automation-always-on-prompt"
@@ -134,7 +149,9 @@ export function AlwaysOnTarget({ agent, prompt, workspaceId, locked, form }: Alw
           value={prompt}
         />
         <FieldDescription>
-          The agent reads this with the event. The event itself is only data.
+          {isSchedule
+            ? "Optional focus instructions for this scheduled check."
+            : "The agent reads this with the event. The event itself is only data."}
         </FieldDescription>
       </Field>
     </div>

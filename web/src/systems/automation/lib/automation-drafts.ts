@@ -91,6 +91,15 @@ export function automationJobToDraft(job: AutomationJob): CreateAutomationJobReq
       max: job.fire_limit.max,
       window: job.fire_limit.window,
     },
+    ...(job.expires_at ? { expires_at: job.expires_at } : {}),
+    ...(job.target_kind === AGENT_INSTANCE_TARGET_KIND
+      ? {
+          target_instance_scope: job.target_instance_scope ?? "",
+          delivery_mode: job.delivery_mode ?? "check",
+          respect_quiet_window: job.respect_quiet_window ?? true,
+          required_reads: job.required_reads ? [...job.required_reads] : [],
+        }
+      : {}),
   };
 }
 
@@ -103,9 +112,13 @@ export function automationJobUpdateFromDraft(
     scope: _scope,
     target_kind: _targetKind,
     workspace_id: _workspaceId,
+    expires_at: expiresAt,
     ...request
   } = draft;
-  return request;
+  if (expiresAt === null) {
+    return { ...request, clear_expires_at: true };
+  }
+  return expiresAt !== undefined ? { ...request, expires_at: expiresAt } : request;
 }
 
 export function createAutomationTriggerDraft(
@@ -130,7 +143,7 @@ export function createAutomationTriggerDraft(
 
 /** The `target_kind` discriminator value marking a loop-target automation. */
 export const LOOP_TARGET_KIND = "loop";
-/** A trigger that stores its event for an always-on agent's next check (S10); triggers only. */
+/** A scheduled job or trigger targeting an always-on agent instance. */
 export const AGENT_INSTANCE_TARGET_KIND = "agent_instance";
 /** A preserved legacy `job.task` automation that can no longer run (S10). */
 export const RETIRED_TARGET_KIND = "retired_target";

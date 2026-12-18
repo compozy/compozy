@@ -66,6 +66,7 @@ export function useCheckInAuthority(
   return {
     current,
     writeTools: (tools.data ?? []).filter(tool => isCheckInWritableTool(tool)),
+    readTools: (tools.data ?? []).filter(tool => tool.access === "read"),
     toolsState: tools.isError
       ? ("error" as const)
       : tools.data

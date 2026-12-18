@@ -15,7 +15,6 @@ import type { AgentPayload } from "@/systems/agent";
 import { LoopTargetFields } from "@/systems/loops";
 
 const FROM_LOOP_PAGE = "Chosen from the Loop page";
-const ALWAYS_ON_TRIGGER_ONLY = "Only events and links can reach an always-on agent";
 
 const DOES_CHOICES: readonly AutomationChoice<AutomationFormDoes>[] = [
   {
@@ -28,7 +27,7 @@ const DOES_CHOICES: readonly AutomationChoice<AutomationFormDoes>[] = [
     value: "always-on",
     icon: Radar,
     title: "Tell an always-on agent",
-    description: "Its next check reads the event and proposes what to do.",
+    description: "Runs a read-only check on the always-on agent and proposes what to do.",
   },
   {
     value: "loop",
@@ -79,9 +78,6 @@ export function DoesSection({
         ? { ...choice, description: <AutomationLockLine>{name}</AutomationLockLine> }
         : choice;
     }
-    if (choice.value === "always-on" && draft.start === "schedule") {
-      return { ...choice, lockedReason: ALWAYS_ON_TRIGGER_ONLY };
-    }
     return choice;
   });
 
@@ -124,9 +120,10 @@ export function DoesSection({
         {form.does === "always-on" ? (
           <AlwaysOnTarget
             agent={draft.agent_name}
+            draft={draft}
             form={form}
             locked={mode === "edit"}
-            prompt={draft.prompt}
+            prompt={draft.prompt ?? ""}
             workspaceId={form.effectiveScope === "workspace" ? (draft.workspace_id ?? "") : ""}
           />
         ) : null}
