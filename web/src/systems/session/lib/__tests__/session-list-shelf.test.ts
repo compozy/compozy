@@ -133,14 +133,21 @@ describe("Needs you | Pinned top tab policy (UT-010)", () => {
     expect(filters.pinned).toBeUndefined();
   });
 
-  it("Should deduplicate lower rows per row and keep children that the Needs you tab omits", () => {
+  it("Should render each row once and promote the children the Needs you tab omits", () => {
     const parent = makeAlwaysOnSession({ id: "sess-parent", board_column: "needs_you" });
-    const quietChild = makeAlwaysOnSession({ id: "sess-quiet" });
+    const quietChild = makeAlwaysOnSession({
+      id: "sess-quiet",
+      tree_parent_session_id: "sess-parent",
+    });
+    const quietGrandchild = makeAlwaysOnSession({
+      id: "sess-grandchild",
+      tree_parent_session_id: "sess-quiet",
+    });
     const urgentChild = makeAlwaysOnSession({ id: "sess-urgent", board_column: "needs_you" });
     const lone = makeAlwaysOnSession({ id: "sess-lone", board_column: "needs_you" });
     const other = makeAlwaysOnSession({ id: "sess-other" });
     const threads = [
-      { session: parent, childSessions: [quietChild, urgentChild] },
+      { session: parent, childSessions: [quietChild, urgentChild, quietGrandchild] },
       { session: lone, childSessions: [] },
       { session: other, childSessions: [urgentChild] },
     ];
@@ -148,9 +155,12 @@ describe("Needs you | Pinned top tab policy (UT-010)", () => {
 
     const visible = sessionListThreadsWithoutExcluded(threads, excluded);
 
-    expect(visible.map(thread => thread.session.id)).toEqual(["sess-parent", "sess-other"]);
-    expect(visible[0]?.childSessions.map(child => child.id)).toEqual(["sess-quiet"]);
+    // The parent leaves the lower list. Its quiet child leads its own thread with its descendant.
+    expect(visible.map(thread => thread.session.id)).toEqual(["sess-quiet", "sess-other"]);
+    expect(visible[0]?.childSessions.map(child => child.id)).toEqual(["sess-grandchild"]);
     expect(visible[1]?.childSessions).toEqual([]);
+    const rendered = visible.flatMap(thread => [thread.session, ...thread.childSessions]);
+    expect(rendered.some(session => excluded.has(session.id))).toBe(false);
     expect(sessionListThreadsWithoutExcluded(threads, null)).toBe(threads);
   });
 

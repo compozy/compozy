@@ -7337,6 +7337,53 @@ describe("Always-on unified session list (IT-006)", () => {
     expect(screen.getByTestId("session-sidebar-pinned")).toBeInTheDocument();
   });
 
+  // The folder list renders the lower rows too: a Needs you row stays out of it, and a child
+  // the tab omits becomes its own row instead of keeping the parent there.
+  it("Should render a Needs you row once in the folder list and promote the children the tab omits", () => {
+    const needsRow: SessionPayload = {
+      ...primarySessionFixture,
+      id: "needs-parent",
+      name: "Needs parent",
+      board_column: "needs_you",
+    };
+    const quietChild: SessionPayload = {
+      ...primarySessionFixture,
+      id: "quiet-child",
+      name: "Quiet child",
+      tree_parent_session_id: "needs-parent",
+    };
+    renderList({
+      sessions: [needsRow, quietChild],
+      view: sessionListViewFixture({
+        sort: "last_activity",
+        needsYou: { sessions: [needsRow], loading: false, more: false },
+        layout: {
+          folders: [],
+          createFolder: vi.fn(),
+          renameFolder: vi.fn(async () => undefined),
+          deleteFolder: vi.fn(async () => undefined),
+          moveFolder: vi.fn(),
+          reorderFolders: vi.fn(),
+          moveSession: vi.fn(),
+          moveSessions: vi.fn(async () => undefined),
+          reorderSessions: vi.fn(),
+        },
+      }),
+    });
+
+    expect(screen.getAllByTestId("session-sidebar-session-needs-parent")).toHaveLength(1);
+    expect(
+      within(screen.getByTestId("session-sidebar-needs-you")).getByTestId(
+        "session-sidebar-session-needs-parent"
+      )
+    ).toBeInTheDocument();
+    expect(
+      within(screen.getByTestId("session-sidebar-root")).getByTestId(
+        "session-sidebar-session-quiet-child"
+      )
+    ).toBeInTheDocument();
+  });
+
   it("Should render archived always-on agents with inline Restore and surface 409 agent_instance_conflict errors", async () => {
     const user = userEvent.setup();
     const errorToast = vi.spyOn(toast, "error").mockImplementation(() => "");
