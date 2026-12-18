@@ -14,7 +14,6 @@ func TestGlobalDBDeadEntityMigration(t *testing.T) {
 	t.Parallel()
 	t.Run("Should preserve dead marks without inventing a reason code on upgrade", func(t *testing.T) {
 		t.Parallel()
-		ctx := globalMigrationTestContext(t)
 		path := filepath.Join(t.TempDir(), GlobalDatabaseName)
 		prior, err := openGlobalMigrationPrefixDatabase(t, path, globalMigrationPrefixBefore(t, "00256_schema.sql"))
 		if err != nil {
@@ -29,7 +28,7 @@ func TestGlobalDBDeadEntityMigration(t *testing.T) {
 			"profile_id": key.ProfileID, "workspace_id": key.WorkspaceID, "kind": string(key.Kind),
 			"entity_id": key.EntityID, "reason": "login required", "marked_at": store.FormatTimestamp(at),
 		})
-		if err := bindGlobalMigrationFixtureTelemetry(ctx, prior, path); err != nil {
+		if err := bindGlobalMigrationFixtureTelemetry(globalMigrationTestContext(t), prior, path); err != nil {
 			t.Fatal(err)
 		}
 		if err := prior.Close(); err != nil {
@@ -44,6 +43,7 @@ func TestGlobalDBDeadEntityMigration(t *testing.T) {
 				t.Error(err)
 			}
 		})
+		ctx := testutil.Context(t)
 		old, found, err := db.FindDeadEntity(ctx, key)
 		if err != nil || !found || old.ReasonCode != "" || old.Reason != "login required" || !old.MarkedAt.Equal(at) {
 			t.Fatalf("upgraded mark = %+v, %t, %v", old, found, err)

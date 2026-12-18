@@ -92,6 +92,10 @@ In a PostgreSQL upgrade check, migration 14 preserved the existing session and c
 Deleting the session also deleted its recovery record. The account and daemon checks passed 49 / 0 / 0.
 Apply Cloud migration 14 before the server rollout. Long interruptions require the new server on all replicas.
 
+A separate test on `2398806cd` closed the HTTP connection after the server committed the refresh.
+The client recovered after 18 hours with and without a daemon restart. It also recovered after 48 hours with a restart.
+All three cases retained the device and verified the next refresh. The test overlay passed 4 / 0 / 0 including its parent.
+
 ### Upgrade and rollback
 
 A Cloud test used the previous server at `557d2dabf` and the current server with the same PostgreSQL database.
@@ -441,6 +445,17 @@ The Linux-only SSH suite requires the Linux runner in both layouts.
 On `41967412a`, the [Linux integration job](https://github.com/compozy/compozy/actions/runs/50223926460/job/154897964945) ran the hosted route separately.
 The route passed 4 / 0 / 0 in 49.750 seconds. The remaining Cloud invocation passed 84 / 0 / 0 in 773.437 seconds.
 The [retry census](https://github.com/compozy/compozy/actions/runs/50223926460/job/154910614828) collected zero recovery reports.
+
+### Migration checks under load
+
+The [migration shard](https://github.com/compozy/compozy/actions/runs/50228429581/job/154912591656) on `2398806cd` recorded one retry for the schema 256 test.
+The first attempt failed on the read after 401.64 seconds. The retry took 2.54 seconds.
+The test started a five-minute context before setup. The wait for an upgrade slot could consume that context before the read.
+
+A local comparison held the only slot for 302 seconds. Both builds finished the upgrade.
+The previous test failed on the read with `context deadline exceeded`. The corrected test passed 2 / 0 / 0 including its parent.
+The test now starts the telemetry context when it binds the fixture. It starts a normal read context after the database opens.
+The comparison used a temporary overlay. The shipped migration, assertions, timeouts and retry policy did not change.
 
 ## Desktop restore and switching
 
