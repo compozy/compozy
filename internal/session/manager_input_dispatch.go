@@ -17,48 +17,50 @@ import (
 )
 
 type queuedInput struct {
-	origin            json.RawMessage
-	syntheticPrompt   *store.SessionInputSyntheticPrompt
-	id                string
-	promptAdmissionID string
-	messageID         string
-	idempotencyKey    string
-	turnID            string
-	eventID           string
-	mode              string
-	status            string
-	text              string
-	runtime           store.SessionInputRuntime
-	skillInvocations  []commandpkg.Invocation
-	mentions          []mention.Mention
-	humanIngress      bool
-	appIngress        bool
-	attachments       []AttachmentMeta
-	sessionGeneration int64
+	origin                 json.RawMessage
+	syntheticPrompt        *store.SessionInputSyntheticPrompt
+	id                     string
+	promptAdmissionID      string
+	messageID              string
+	idempotencyKey         string
+	turnID                 string
+	eventID                string
+	mode                   string
+	status                 string
+	text                   string
+	runtime                store.SessionInputRuntime
+	skillInvocations       []commandpkg.Invocation
+	mentions               []mention.Mention
+	browserAnnotationsJSON string
+	humanIngress           bool
+	appIngress             bool
+	attachments            []AttachmentMeta
+	sessionGeneration      int64
 	// batch holds the consecutive agent and reply entries claimed to run in this entry's turn.
 	batch []queuedInput
 }
 
 func queuedInputFromEntry(entry *store.SessionInputQueueEntry) queuedInput {
 	return queuedInput{
-		id:                entry.ID,
-		syntheticPrompt:   entry.SyntheticPrompt,
-		origin:            entry.Origin,
-		promptAdmissionID: entry.PromptAdmissionID,
-		messageID:         entry.MessageID,
-		idempotencyKey:    entry.IdempotencyKey,
-		turnID:            entry.TurnID,
-		eventID:           entry.EventID,
-		mode:              entry.Mode,
-		status:            entry.Status,
-		text:              entry.Text,
-		runtime:           entry.Runtime,
-		skillInvocations:  append([]commandpkg.Invocation(nil), entry.SkillInvocations...),
-		mentions:          storedMentions(entry.MentionsJSON),
-		humanIngress:      entry.HumanIngress,
-		appIngress:        entry.AppIngress,
-		attachments:       attachmentMetaFromStore(entry.Attachments),
-		sessionGeneration: entry.SessionGeneration,
+		id:                     entry.ID,
+		syntheticPrompt:        entry.SyntheticPrompt,
+		origin:                 entry.Origin,
+		promptAdmissionID:      entry.PromptAdmissionID,
+		messageID:              entry.MessageID,
+		idempotencyKey:         entry.IdempotencyKey,
+		turnID:                 entry.TurnID,
+		eventID:                entry.EventID,
+		mode:                   entry.Mode,
+		status:                 entry.Status,
+		text:                   entry.Text,
+		runtime:                entry.Runtime,
+		skillInvocations:       append([]commandpkg.Invocation(nil), entry.SkillInvocations...),
+		mentions:               storedMentions(entry.MentionsJSON),
+		browserAnnotationsJSON: entry.BrowserAnnotationsJSON,
+		humanIngress:           entry.HumanIngress,
+		appIngress:             entry.AppIngress,
+		attachments:            attachmentMetaFromStore(entry.Attachments),
+		sessionGeneration:      entry.SessionGeneration,
 	}
 }
 
@@ -277,22 +279,23 @@ func (m *Manager) newQueuedInputPromptRequest(
 	entry queuedInput,
 ) (promptRequest, error) {
 	req := promptRequest{
-		target:           target,
-		message:          entry.text,
-		authoredMessage:  entry.text,
-		messageID:        entry.messageID,
-		idempotencyKey:   entry.idempotencyKey,
-		eventID:          entry.eventID,
-		turnSource:       TurnSourceUser,
-		meta:             acp.PromptMeta{TurnSource: string(TurnSourceUser)},
-		runtime:          runtimeSelectionFromStore(entry.runtime),
-		skillInvocations: append([]commandpkg.Invocation(nil), entry.skillInvocations...),
-		mentions:         cloneMentions(entry.mentions),
-		humanIngress:     entry.humanIngress,
-		appIngress:       entry.appIngress,
-		attachments:      cloneAttachmentMeta(entry.attachments),
-		queueEntryID:     entry.id,
-		batch:            entry.batch,
+		target:                 target,
+		message:                entry.text,
+		authoredMessage:        entry.text,
+		messageID:              entry.messageID,
+		idempotencyKey:         entry.idempotencyKey,
+		eventID:                entry.eventID,
+		turnSource:             TurnSourceUser,
+		meta:                   acp.PromptMeta{TurnSource: string(TurnSourceUser)},
+		runtime:                runtimeSelectionFromStore(entry.runtime),
+		skillInvocations:       append([]commandpkg.Invocation(nil), entry.skillInvocations...),
+		mentions:               cloneMentions(entry.mentions),
+		browserAnnotationsJSON: entry.browserAnnotationsJSON,
+		humanIngress:           entry.humanIngress,
+		appIngress:             entry.appIngress,
+		attachments:            cloneAttachmentMeta(entry.attachments),
+		queueEntryID:           entry.id,
+		batch:                  entry.batch,
 	}
 	origin, err := decodePromptOrigin(entry.origin)
 	if err != nil {

@@ -70,7 +70,7 @@ func (m *Manager) applyQueuedInputInstancePause(ctx context.Context, session *Se
 // slash commands or mentions. Only those may share a turn; human input is never merged.
 func batchableQueuedInput(entry *store.SessionInputQueueEntry) bool {
 	if entry.Delivery != store.SessionInputDeliveryAfterTurn || len(entry.SkillInvocations) > 0 ||
-		hasStoredMentions(entry.MentionsJSON) {
+		hasStoredMentions(entry.MentionsJSON) || entry.BrowserAnnotationsJSON != "" {
 		return false
 	}
 	if entry.Mode != store.SessionInputQueueModeQueue && entry.Mode != store.SessionInputQueueModeSteer {
@@ -275,7 +275,11 @@ func (m *Manager) requestDispatchMessage(
 	if err != nil {
 		return preparedPromptInput{}, err
 	}
-	prepared.message = batchedPromptMessage(prepared.message, batched)
+	projected, err := projectBrowserAnnotations(prepared.message, req.browserAnnotationsJSON)
+	if err != nil {
+		return preparedPromptInput{}, err
+	}
+	prepared.message = batchedPromptMessage(projected, batched)
 	prepared.batched = batched
 	return prepared, nil
 }

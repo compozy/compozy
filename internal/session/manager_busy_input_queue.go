@@ -24,16 +24,17 @@ func (m *Manager) enqueueBusyPrompt(
 	entry, position, err := m.inputQueue.Enqueue(
 		ctx,
 		inputqueue.InputRequest{
-			SessionID:        session.ID,
-			TargetTurnID:     session.CurrentTurnID(),
-			Text:             req.message,
-			Generation:       generation,
-			Runtime:          storeRuntimeSelection(req.runtime),
-			SkillInvocations: req.skillInvocations,
-			Mentions:         req.mentions,
-			HumanIngress:     req.humanIngress,
-			AppIngress:       req.appIngress,
-			Attachments:      storeAttachments(req.attachments),
+			SessionID:              session.ID,
+			TargetTurnID:           session.CurrentTurnID(),
+			Text:                   req.message,
+			Generation:             generation,
+			Runtime:                storeRuntimeSelection(req.runtime),
+			SkillInvocations:       req.skillInvocations,
+			Mentions:               req.mentions,
+			BrowserAnnotationsJSON: req.browserAnnotationsJSON,
+			HumanIngress:           req.humanIngress,
+			AppIngress:             req.appIngress,
+			Attachments:            storeAttachments(req.attachments),
 		},
 	)
 	if err != nil {
