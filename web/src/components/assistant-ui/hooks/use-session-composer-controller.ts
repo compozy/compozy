@@ -189,8 +189,11 @@ export function useSessionComposerController({
   // busy, so it never lands in this session's thread. It clears the field only once it was taken.
   // A second press (Enter, ⌘Enter, Send) of the same submission before it settles is swallowed,
   // since each submission opens its own side chat. A different submission (another command, or
-  // the field rewritten) is a new one and goes through.
+  // the field rewritten) is a new one and goes through. Only the latest submission clears its
+  // text: an earlier one that settles later takes its files only, so it never cuts its shared
+  // prefix out of a newer question still on its way.
   const interceptsInFlight = useRef(new Set<string>());
+  const latestIntercept = useRef<object | null>(null);
   const intercepting = !edit?.active && submitInterceptor?.claims(composerText) === true;
   const submitIntercepted = (): boolean => {
     if (!submitInterceptor || edit?.active || !submitInterceptor.claims(composerText)) return false;
@@ -198,6 +201,8 @@ export function useSessionComposerController({
     const submission = JSON.stringify([submitted, composerAttachments.map(item => item.id)]);
     if (interceptsInFlight.current.has(submission)) return true;
     interceptsInFlight.current.add(submission);
+    const token = {};
+    latestIntercept.current = token;
     const staged = composerAttachments.flatMap(attachment =>
       attachmentsFromPromptMessageParts(attachment.content).map(saved => ({
         localId: attachment.id,
@@ -218,7 +223,9 @@ export function useSessionComposerController({
       .then(result => {
         if (result === false) return;
         const attachmentIds = result === true ? [] : staged.map(item => item.localId);
-        consumeSubmittedDraft({ composerText: submitted, attachmentIds });
+        // An empty prefix leaves the whole field to the operator.
+        const consumedText = latestIntercept.current === token ? submitted : "";
+        consumeSubmittedDraft({ composerText: consumedText, attachmentIds });
       })
       .finally(() => {
         interceptsInFlight.current.delete(submission);

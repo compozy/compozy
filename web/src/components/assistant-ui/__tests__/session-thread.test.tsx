@@ -6795,6 +6795,51 @@ describe("SessionThread composer running semantics", () => {
       });
     });
 
+    // An earlier submission that settles later never cuts its prefix out of a newer question.
+    it.each([
+      ["opens", true, ""],
+      ["is refused", false, "/side ping with details"],
+    ] as const)(
+      "Should leave a newer `/side` intact when an earlier one with the same prefix opens first and the newer one %s",
+      async (_label, newerResult, expectedText) => {
+        const promptCalls: string[] = [];
+        vi.stubGlobal("fetch", createPromptRecordingFetchMock(promptCalls));
+        const answers: ((result: boolean) => void)[] = [];
+        const interceptor = {
+          claims: (text: string) => parseSideCommand(text) !== null,
+          submit: vi.fn(
+            () =>
+              new Promise<boolean>(resolve => {
+                answers.push(resolve);
+              })
+          ),
+        };
+        renderComposer({ isSessionRunning: false, submitInterceptor: interceptor });
+
+        const editable = await findComposerEditable();
+        await setComposerText("/side ping");
+        await act(async () => {
+          fireEvent.keyDown(editable, { key: "Enter" });
+        });
+        await setComposerText("/side ping with details");
+        await act(async () => {
+          fireEvent.keyDown(editable, { key: "Enter" });
+        });
+        await waitFor(() => expect(interceptor.submit).toHaveBeenCalledTimes(2));
+
+        await act(async () => {
+          answers[0]?.(true);
+        });
+        expect(composerText()).toBe("/side ping with details");
+        await act(async () => {
+          answers[1]?.(newerResult);
+        });
+
+        await waitFor(() => expect(composerText()).toBe(expectedText));
+        expect(promptCalls).toHaveLength(0);
+      }
+    );
+
     it("Should keep the `/side` text where it was typed when the side chat is refused", async () => {
       const promptCalls: string[] = [];
       vi.stubGlobal("fetch", createPromptRecordingFetchMock(promptCalls));
