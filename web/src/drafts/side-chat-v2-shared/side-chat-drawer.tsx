@@ -60,9 +60,11 @@ function SideDrawerDraftPane({
         onRetry={() => workspace.submitDraft(draft.id)}
         viewer={viewer}
       />
+      {/* Keyed per draft: dictation and panel state never carry to another draft. */}
       <SideChatComposer
         agentName={draft.agentName}
         attachments={draft.attachments}
+        key={draft.id}
         disabled={viewer}
         mcpData={SIDE_MCP_DATA_HEALTHY}
         mcpSummary={SIDE_MCP_SUMMARY_HEALTHY}

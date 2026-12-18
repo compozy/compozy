@@ -40,6 +40,7 @@ function readSelection(host: HTMLElement | null): TranscriptSelection | null {
 /**
  * Follows the document selection while `enabled` (S6 "Ask in side chat"): it reports a selection
  * only inside a main transcript within `hostRef`, never inside the side chat panel or an input.
+ * A scroll or a window resize rereads where it sits.
  */
 export function useTranscriptSelection(
   hostRef: RefObject<HTMLElement | null>,
@@ -51,11 +52,15 @@ export function useTranscriptSelection(
     const document = hostRef.current?.ownerDocument;
     if (!document) return;
     const update = () => setSelection(readSelection(hostRef.current));
+    const view = document.defaultView ?? window;
     document.addEventListener("selectionchange", update);
-    window.addEventListener("scroll", update, true);
+    view.addEventListener("scroll", update, true);
+    // A resize moves the selection and the viewport edge: the toolbar re-measures from both.
+    view.addEventListener("resize", update);
     return () => {
       document.removeEventListener("selectionchange", update);
-      window.removeEventListener("scroll", update, true);
+      view.removeEventListener("scroll", update, true);
+      view.removeEventListener("resize", update);
       setSelection(null);
     };
   }, [enabled, hostRef]);

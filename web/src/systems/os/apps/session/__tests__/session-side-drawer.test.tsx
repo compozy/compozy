@@ -355,13 +355,14 @@ describe("Side chat opening", () => {
     expect(chat.onCommandAction("/worktree")).toBe(false);
   });
 
-  it("Should ask about a main transcript selection from a toolbar kept on screen near its edge", async () => {
+  it("Should ask about a main transcript selection from a toolbar kept on screen near its edge, also after a resize", async () => {
     const user = userEvent.setup();
     // jsdom lays out nothing: the viewport, the toolbar and the selection get their sizes here.
+    let viewportWidth = 1000;
     const viewport = vi.spyOn(Element.prototype, "clientWidth", "get").mockImplementation(function (
       this: Element
     ) {
-      return this === document.documentElement ? 1000 : 0;
+      return this === document.documentElement ? viewportWidth : 0;
     });
     const width = vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(160);
     const rects = Range.prototype.getClientRects;
@@ -383,6 +384,13 @@ describe("Side chat opening", () => {
       expect(toolbar.parentElement).toBe(document.body);
       await waitFor(() => expect(toolbar.style.left).toBe(`${1000 - 160 - 8}px`));
       expect(toolbar.style.top).toBe("260px");
+
+      // A narrower window moves the trailing edge: the toolbar re-measures on resize.
+      viewportWidth = 700;
+      act(() => {
+        window.dispatchEvent(new Event("resize"));
+      });
+      await waitFor(() => expect(toolbar.style.left).toBe(`${700 - 160 - 8}px`));
 
       await user.click(screen.getByTestId("ask-in-side-chat-button"));
       expect(await screen.findByTestId("side-chat-new-panel")).toBeVisible();
@@ -1895,10 +1903,12 @@ describe("Side chat subagent drill-in", () => {
     expect(screen.queryByTestId("side-subagent-open")).not.toBeInTheDocument();
   });
 
+  // A confirmed absence holds through a reread that fails: only a roster that lists the
+  // subagent again brings its controls back.
   it("Should offer no control for a subagent the side chat's roster no longer lists", async () => {
     mocks.fetchSessionSubagents.mockResolvedValue({ subagents: [], next_cursor: null });
     const subagent = subagentFixture({ id: "sub-gone", child_session_id: "sess-child-gone" });
-    renderWindow({ sides: [sideChatIdleFixture] });
+    const { queryClient } = renderWindow({ sides: [sideChatIdleFixture] });
     await waitFor(() => expect(chat.control?.count).toBe(1));
     await showSide(sideChatIdleFixture.id);
 
@@ -1907,6 +1917,17 @@ describe("Side chat subagent drill-in", () => {
     expect(await screen.findByTestId("side-subagent-drill-in")).toBeVisible();
     await waitFor(() => expect(mocks.fetchSessionSubagents).toHaveBeenCalled());
     await waitFor(() => expect(screen.queryByTestId("side-subagent-stop")).not.toBeInTheDocument());
+    expect(screen.queryByTestId("side-subagent-open")).not.toBeInTheDocument();
+    expect(screen.getByTestId("subagent-content-stub")).toHaveAttribute("data-decisions", "false");
+
+    const reads = mocks.fetchSessionSubagents.mock.calls.length;
+    mocks.fetchSessionSubagents.mockRejectedValue(new Error("unavailable"));
+    await act(() => queryClient.invalidateQueries());
+    await waitFor(() =>
+      expect(mocks.fetchSessionSubagents.mock.calls.length).toBeGreaterThan(reads)
+    );
+    await act(async () => {});
+    expect(screen.queryByTestId("side-subagent-stop")).not.toBeInTheDocument();
     expect(screen.queryByTestId("side-subagent-open")).not.toBeInTheDocument();
     expect(screen.getByTestId("subagent-content-stub")).toHaveAttribute("data-decisions", "false");
   });

@@ -1,4 +1,5 @@
 import {
+  isSubagentLive,
   isSubagentStoppable,
   subagentCounts,
 } from "@/systems/session/components/subagents/subagent-format";
@@ -179,6 +180,10 @@ export function buildDraftSideItem(id: string, draft: SideDraftTab): SideChatV2I
 
 function stopDelegatedRecord(record: SideChatSubagentRecord): SideChatSubagentRecord {
   if (!isSubagentStoppable(record.view)) return record;
+  return settleRecord(record);
+}
+
+function settleRecord(record: SideChatSubagentRecord): SideChatSubagentRecord {
   return {
     ...record,
     pendingPermission: null,
@@ -212,7 +217,11 @@ export function buildStoppedSideItem(item: SideChatV2Item): SideChatV2Item {
     subagent_summary: item.subagent_summary
       ? { ...item.subagent_summary, live: 0, attention: 0 }
       : null,
-    subagents: item.subagents.map(stopDelegatedRecord),
+    // Stopping the whole side chat stops every live subagent, provider-native ones included;
+    // an individual Stop stays delegated-only (`stopSideSubagent`).
+    subagents: item.subagents.map(record =>
+      isSubagentLive(record.view.status) ? settleRecord(record) : record
+    ),
   };
 }
 
