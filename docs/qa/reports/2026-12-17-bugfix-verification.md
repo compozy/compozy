@@ -37,7 +37,7 @@ The [impact audit](../../_memory/change-impact.md) lists the affected contracts.
 | [#2012] Always-on roots | The existing filter excludes the instance main session by ID. A new browser test checks another root in List and Kanban. |
 | [#1813] CI retry ledger | Observers now receive the released turn state. Move and provider tests wait for the correct response and model. The timed hosted route runs in a separate process on its assigned shard. |
 | [#1790] Performance census | [PR #2304] deferred secondary views. This branch also avoids mounting an empty desktop before the first layout. The original restore and median limits apply. |
-| [#1433] SQLite controls | The paired experiment now authorizes its isolated upgrade copy. Original acceptance limits still apply. The historical COMMIT remains unattributed. |
+| [#1433] SQLite controls | The experiment upgrades only an isolated copy. Session writers stagger their first passive checkpoints. The historical core COMMIT still lacks a trace. |
 
 ## Checks on the changed paths
 
@@ -676,6 +676,61 @@ The [recorded comparison](2026-11-03-sqlite-contention.md#unusable-transcript-co
 The [original attempts](https://github.com/compozy/compozy/actions/runs/42710409599) lacked a simultaneous trace of the 1,030 ms core COMMIT.
 The [previous investigation](2026-11-03-sqlite-contention.md#current-main-acceptance-follow-up-for-1433-2026-11-21) located a later telemetry delay in `fsync`.
 Neither that measurement nor the new controls explain the historical core delay. No acceptance limit changed.
+
+### Session checkpoint timing under synchronized writes
+
+The [first uninstrumented run](https://github.com/compozy/compozy/actions/runs/50250131150) on `6201cd0a5` failed.
+Control 0 missed 20 transcript writes. Its maximum could not set a budget.
+The candidate took 1,090.622 ms against the absolute limit of 1,000 ms for that pair.
+The candidate had no operation failures. Four session or telemetry warnings fit their complete controls in pairs 1 and 2.
+The upgrade preserved all 830,020 rows and the digest across 28 columns.
+
+A separate diagnostic in that run recorded two session commits of 1,159 and 1,163 ms.
+During that interval, 20 session checkpoints had overlapping `fsync` calls. Three writer calls to `pwrite` took 897 to 902 ms.
+The [traced comparison](https://github.com/compozy/compozy/actions/runs/50252900526) captured all eight trials on the same commit.
+In each candidate trial, all 30 session checkpoint workers overlapped during the slowest transcript write.
+The corresponding maxima were 888.3, 871.0, 862.4 and 869.9 ms.
+Control 1 missed two transcript writes while waiting for the writer. Its incomplete maximum could not calibrate the pair.
+Neither diagnostic counts as an acceptance pass. Neither recorded the original core commit.
+
+Each session previously requested its first passive checkpoint after 128 writes.
+The writer now uses the session ID to select the first threshold from 65 through 128 after open or idle maintenance.
+Subsequent requests retain the 128-write interval. A batch that crosses a threshold still finishes before the request.
+The checkpoint worker, admission deadline, idle truncation and close sequence stay the same.
+
+Two local experiments used Linux arm64, `GOMAXPROCS=2`, 30 sessions, 1,000 turns per session and the same upgraded fixture.
+Each arm used a five-second warmup and 30 seconds of measured load.
+The first experiment recorded checkpoint entry and exit. Each row below shows the peak concurrent calls for one pair.
+
+| Pair | Original | Staggered |
+| --- | ---: | ---: |
+| 1 | 30 | 2 |
+| 2 | 30 | 2 |
+| 3 | 30 | 1 |
+| 4 | 26 | 2 |
+
+The second experiment removed that instrumentation. An initial setup attempt refused an upgrade while a fixture reader held the source.
+The measured runs used the harness's isolated copy, a fresh synchronized copy for each trial and alternating order.
+Both arms used the same code except for the checkpoint schedule. This comparison isolates the change from the older GitHub baseline.
+
+| Transcript writes | Original | Staggered |
+| --- | ---: | ---: |
+| Pair 1 maximum, ms | 111.931 | 89.893 |
+| Pair 2 maximum, ms | 185.424 | 106.970 |
+| Pair 3 maximum, ms | 136.188 | 127.413 |
+| Pair 4 maximum, ms | 134.478 | 79.881 |
+| Median maximum, ms | 135.333 | 98.431 |
+| Median p95, ms | 13.115 | 14.001 |
+| Median p99, ms | 17.943 | 21.312 |
+
+The maximum decreased in all four pairs. The median p95 and p99 increased.
+All eight trials completed without failures or warnings. Each sweep deleted 43,169 rows. The lowest median throughput ratio was 1.0036.
+This comparison isolates a checkpoint burst. It does not establish the cause of the historical core delay.
+
+The regression case reserved the maintenance connection and observed actual checkpoint requests against SQLite.
+It failed in three of three runs with the old writer. It passed 20 / 0 / 0 repetitions with the new writer under the race detector.
+The session database and load harness suites passed 234 / 0 / 0 with race detection and integration tags.
+Three Linux runs of the checkpoint suite passed 45 / 0 / 0.
 
 [#2339]: https://github.com/compozy/compozy/issues/2339
 [#2333]: https://github.com/compozy/compozy/issues/2333

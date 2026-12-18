@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"hash/crc32"
 	"log/slog"
 	"os"
 	"time"
@@ -29,8 +30,17 @@ const (
 
 var errSessionCheckpointDeferred = errors.New("store: session checkpoint admission deferred")
 
+// Start the first checkpoint in the second half of the interval. Sessions that
+// resume together then spread their syncs across different writes. Subsequent
+// checkpoints keep the full interval until the next idle checkpoint.
+func firstSessionCheckpoint(sessionID string) int {
+	offset := crc32.ChecksumIEEE([]byte(sessionID)) % (sessionPassiveCheckpointEvery / 2)
+	return sessionPassiveCheckpointEvery - int(offset)
+}
+
 func (s *SessionDB) writerLoop() {
-	writesSinceCheckpoint := 0
+	firstCheckpoint := firstSessionCheckpoint(s.owner.SessionID)
+	writesUntilCheckpoint := firstCheckpoint
 	var pending *sessionWriteRequest
 	// Truncation can wait on readers while it holds the SQLite writer lock, so it runs only
 	// after the writer has been idle; every write pushes the maintenance timer back.
@@ -40,8 +50,8 @@ func (s *SessionDB) writerLoop() {
 	var retryDelay time.Duration
 	idleDelay := func() time.Duration { return max(retryDelay, s.walMaintenanceDelay()) }
 	for {
-		if writesSinceCheckpoint >= sessionPassiveCheckpointEvery {
-			writesSinceCheckpoint = 0
+		if writesUntilCheckpoint <= 0 {
+			writesUntilCheckpoint = sessionPassiveCheckpointEvery
 			select {
 			case s.checkpointWake <- struct{}{}:
 			default:
@@ -51,7 +61,7 @@ func (s *SessionDB) writerLoop() {
 			request := *pending
 			var weight int
 			pending, weight = s.writePendingChunks(request)
-			writesSinceCheckpoint += weight
+			writesUntilCheckpoint -= weight
 			if weight > 0 {
 				maintenance.Reset(idleDelay())
 			}
@@ -61,12 +71,12 @@ func (s *SessionDB) writerLoop() {
 		case req := <-s.writeCh:
 			var weight int
 			pending, weight = s.writePendingChunks(req)
-			writesSinceCheckpoint += weight
+			writesUntilCheckpoint -= weight
 			if weight > 0 {
 				maintenance.Reset(idleDelay())
 			}
 		case <-maintenance.C:
-			writesSinceCheckpoint = 0
+			writesUntilCheckpoint = firstCheckpoint
 			if !s.checkpointWAL() {
 				retryDelay = 0
 				continue

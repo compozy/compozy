@@ -101,3 +101,10 @@ attempt uses the writer with the bounded reader wait.
 `TestSessionDBPassiveCheckpoint/Should_complete_periodic` covers real SQLite I/O
 beyond admission expiry; the existing blocked-I/O cases own writer/shutdown
 isolation. The paired-load and thirty-session daemon jobs own the CI walk.
+
+QA impact 2026-12-18 (session checkpoint timing, #1433). Start several session writers together.
+Use the same write rate. Verify that their first passive checkpoint requests occur at different counts.
+The first threshold must stay between 65 and 128 writes. Subsequent thresholds stay 128 writes apart until idle maintenance.
+Keep the 200 ms admission limit. Confirm that the active writer still persists events while a checkpoint waits for storage.
+Run `TestSessionDBPassiveCheckpoint` and the thirty-session restart exercise. Compare the transcript prefixes after restart.
+The [checkpoint measurements](../reports/2026-12-17-bugfix-verification.md#session-checkpoint-timing-under-synchronized-writes) include the original failure and both local comparisons.

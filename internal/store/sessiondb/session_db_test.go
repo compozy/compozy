@@ -21,6 +21,7 @@ import (
 	"sync/atomic"
 	"testing"
 	"testing/fstest"
+	"testing/synctest"
 	"time"
 
 	atlasmigrate "ariga.io/atlas/sql/migrate"
@@ -592,6 +593,60 @@ func TestSessionDBPassiveCheckpoint(t *testing.T) {
 		}
 	})
 
+	checkpointEvents := make([]SessionEvent, sessionPassiveCheckpointEvery)
+	for i := range checkpointEvents {
+		checkpointEvents[i] = SessionEvent{
+			TurnID:    "checkpoint",
+			Type:      "session.stop_escalated",
+			AgentName: "coder",
+			Content:   `{}`,
+		}
+	}
+
+	// A group of sessions can resume together. Their maintenance workers must
+	// reach SQLite at different write counts within the same 128-write bound.
+	t.Run("Should spread the first passive checkpoint across equally busy sessions", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			sessions := []string{"sess-schedule-a", "sess-schedule-b", "sess-schedule-c", "sess-schedule-d"}
+			early := 0
+			for _, id := range sessions {
+				db := openTestSessionDB(t, id)
+				// Reserve the maintenance connection so a checkpoint request increments WaitCount.
+				conn, err := db.checkpointDB.Conn(t.Context())
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() {
+					if err := conn.Close(); err != nil {
+						t.Error(err)
+					}
+				})
+				waits := db.checkpointDB.Stats().WaitCount
+				requestedAfter := func(n int) bool {
+					t.Helper()
+					if _, err := db.RecordPersistedBatch(t.Context(), checkpointEvents[:n]); err != nil {
+						t.Fatal(err)
+					}
+					synctest.Wait()
+					return db.checkpointDB.Stats().WaitCount > waits
+				}
+				if requestedAfter(sessionPassiveCheckpointEvery / 2) {
+					t.Fatalf("%s requested a checkpoint in the first half of the interval", id)
+				}
+				if requestedAfter(sessionPassiveCheckpointEvery / 4) {
+					early++
+				}
+				if !requestedAfter(sessionPassiveCheckpointEvery / 4) {
+					t.Fatalf("%s missed its first checkpoint", id)
+				}
+			}
+			if early == 0 || early == len(sessions) {
+				t.Fatalf("%d of %d sessions requested an early checkpoint, want both groups", early, len(sessions))
+			}
+		})
+	})
+
 	// Invariant: a checkpoint blocked in filesystem I/O cannot reserve the session
 	// writer. Close bounds caller waiting and joins maintenance before releasing the database family.
 	// Owner: SessionDB maintenance lifecycle; canonical passive-checkpoint suite.
@@ -619,16 +674,7 @@ func TestSessionDBPassiveCheckpoint(t *testing.T) {
 				t.Fatal(err)
 			}
 			db.walMaintenanceDelayOverride.Store(int64(time.Hour))
-			events := make([]SessionEvent, sessionPassiveCheckpointEvery)
-			for i := range events {
-				events[i] = SessionEvent{
-					TurnID:    "checkpoint",
-					Type:      "session.stop_escalated",
-					AgentName: "coder",
-					Content:   `{}`,
-				}
-			}
-			if _, err := db.RecordPersistedBatch(t.Context(), events); err != nil {
+			if _, err := db.RecordPersistedBatch(t.Context(), checkpointEvents); err != nil {
 				t.Fatal(err)
 			}
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
