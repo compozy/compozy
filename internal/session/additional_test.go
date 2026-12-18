@@ -236,11 +236,16 @@ func TestResumeCleansUpOnStartFailure(t *testing.T) {
 	}
 
 	recorder := &stubRecorder{}
+	var opens int
 	h.driver.startHook = func(_ acp.StartOpts, _ int) (*fakeProcess, error) {
+		if recorder.closeCalls != 0 {
+			t.Errorf("recorder closed before provider start")
+		}
 		return nil, errors.New("resume failed")
 	}
 	h.manager = newManagerWithHarness(t, h,
 		WithStore(func(context.Context, store.SessionDBOwner, string) (EventRecorder, error) {
+			opens++
 			return recorder, nil
 		}),
 	)
@@ -251,6 +256,9 @@ func TestResumeCleansUpOnStartFailure(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "resume failed") {
 		t.Fatalf("Resume() error = %v, want resume failure", err)
+	}
+	if opens != 1 {
+		t.Fatalf("recorder open calls = %d, want 1", opens)
 	}
 	if recorder.closeCalls != 1 {
 		t.Fatalf("recorder close calls = %d, want 1", recorder.closeCalls)

@@ -234,9 +234,13 @@ func (m *Manager) pendingRewind(
 		return receipt, false, err
 	}
 	defer func() { retErr = errors.Join(retErr, cleanup()) }()
+	return readPendingRewind(ctx, r)
+}
+
+func readPendingRewind(ctx context.Context, r EventReadCloser) (store.ConversationRewindResult, bool, error) {
 	reader, ok := r.(store.CheckpointReader)
 	if !ok {
-		return receipt, false, nil
+		return store.ConversationRewindResult{}, false, nil
 	}
 	return reader.PendingRewind(ctx)
 }
@@ -246,6 +250,12 @@ func (m *Manager) reconcilePendingRewind(ctx context.Context, id string) (*Sessi
 	if err != nil || !found {
 		return nil, err
 	}
+	return m.reconcileRewindReceipt(ctx, id, receipt)
+}
+
+func (m *Manager) reconcileRewindReceipt(
+	ctx context.Context, id string, receipt store.ConversationRewindResult,
+) (*Session, error) {
 	if err := m.beginConversationFinalization(id); err != nil {
 		return nil, err
 	}
@@ -256,11 +266,7 @@ func (m *Manager) reconcilePendingRewind(ctx context.Context, id string) (*Sessi
 
 // A failed final receipt write can leave a live replacement runtime.
 func (m *Manager) reconcilePromptRewind(ctx context.Context, s *Session) (*Session, error) {
-	reader, ok := s.recorderHandle().(store.CheckpointReader)
-	if !ok {
-		return s, nil
-	}
-	_, pending, err := reader.PendingRewind(ctx)
+	_, pending, err := readPendingRewind(ctx, s.recorderHandle())
 	if err != nil || !pending {
 		return s, err
 	}

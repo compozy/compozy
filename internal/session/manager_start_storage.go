@@ -51,10 +51,16 @@ func (m *Manager) openSessionStartRecorder(
 	if spec.creationProfile != nil {
 		ownerWorkspace = spec.creationProfile.WorkspaceID
 	}
-	recorder, err := m.openStore(ctx, store.SessionDBOwner{
-		SessionID:   spec.sessionID,
-		WorkspaceID: ownerWorkspace,
-	}, storage.dbPath)
+	owner := store.SessionDBOwner{SessionID: spec.sessionID, WorkspaceID: ownerWorkspace}
+	if prepared := spec.resumeRecorder; prepared != nil {
+		if prepared.target.owner != owner || prepared.target.dbPath != storage.dbPath {
+			return storage, store.ErrSessionWorkspaceMismatch
+		}
+		storage.recorder, prepared.recorder = prepared.recorder, nil
+		spec.resumeRecorder = nil
+		return storage, nil
+	}
+	recorder, err := m.openStore(ctx, owner, storage.dbPath)
 	if err != nil {
 		return storage, fmt.Errorf("session: open session store %q: %w", storage.dbPath, err)
 	}

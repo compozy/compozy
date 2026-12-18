@@ -122,12 +122,49 @@ func (m *Manager) resumeAfterSettlement(ctx context.Context, target string, mode
 	if err := m.validateEventStore(&meta); err != nil {
 		return nil, err
 	}
-	if recovered, err := m.reconcilePendingRewind(ctx, target); err != nil {
+	return m.resumeFromRecorder(ctx, target, mode)
+}
+
+// Resume owns the recorder until the accepted start takes it for the same database.
+type resumeRecorder struct {
+	target   storedRecorderTarget
+	recorder EventRecorder
+}
+
+func (m *Manager) resumeFromRecorder(ctx context.Context, id string, mode resumeMode) (_ *Session, retErr error) {
+	target, err := m.resolveRecorderOpenTarget(ctx, id, false)
+	if err != nil {
 		return nil, err
-	} else if recovered != nil && recovered.Info().State == StateActive {
-		return recovered, nil
 	}
-	return m.resumeSession(ctx, target, mode)
+	recorder, cleanup, err := m.openResolvedMutationRecorder(ctx, target)
+	if err != nil {
+		return nil, err
+	}
+	receipt, pending, err := readPendingRewind(ctx, recorder)
+	if err != nil {
+		return nil, errors.Join(err, cleanup())
+	}
+	if pending {
+		// Recovery restarts from sanitized metadata and needs its own recorder.
+		if err := cleanup(); err != nil {
+			return nil, err
+		}
+		recovered, err := m.reconcileRewindReceipt(ctx, id, receipt)
+		if err != nil || (recovered != nil && recovered.Info().State == StateActive) {
+			return recovered, err
+		}
+		return m.resumeSession(ctx, id, mode, nil)
+	}
+	if target.active != nil {
+		return m.resumeSession(ctx, id, mode, nil)
+	}
+	prepared := &resumeRecorder{target: *target.stored, recorder: recorder}
+	defer func() {
+		if prepared.recorder != nil {
+			retErr = errors.Join(retErr, cleanup())
+		}
+	}()
+	return m.resumeSession(ctx, id, mode, prepared)
 }
 
 func resumeMoveOperation(ctx context.Context, target string, mode resumeMode) moveOperation {
@@ -148,7 +185,9 @@ func (m *Manager) afterSessionResumed(ctx context.Context, id string) {
 	m.dispatchResumedInputs(ctx, id)
 }
 
-func (m *Manager) resumeSession(ctx context.Context, target string, mode resumeMode) (*Session, error) {
+func (m *Manager) resumeSession(
+	ctx context.Context, target string, mode resumeMode, prepared *resumeRecorder,
+) (*Session, error) {
 	if session, ok := m.Get(target); ok {
 		return m.waitForResumedSession(ctx, target, session)
 	}
@@ -192,6 +231,7 @@ func (m *Manager) resumeSession(ctx context.Context, target string, mode resumeM
 	if err != nil {
 		return nil, err
 	}
+	spec.resumeRecorder = prepared
 	var resumed *Session
 	if isUnboundLogicalResume(&meta) {
 		resumed, err = m.resumeAcceptedLogicalSession(ctx, &spec)
