@@ -133,18 +133,7 @@ func runWorkload(
 	}
 
 	repeat("catalog_read", 50*time.Millisecond, func(ctx context.Context, _ int) error {
-		page, err := g.PageSessions(
-			ctx,
-			store.SessionCatalogPageQuery{
-				ReadScope: store.ReadScope{ProfileID: store.DefaultProfileID},
-				Sort:      "recent",
-				Limit:     30,
-			},
-		)
-		if err == nil && len(page.Sessions) == 0 {
-			return errors.New("empty catalog page")
-		}
-		return err
+		return readCatalog(ctx, g)
 	})
 	repeat(
 		"catalog_refresh",
@@ -192,6 +181,21 @@ func runRetention(
 		return err
 	})
 	return result
+}
+
+func readCatalog(ctx context.Context, g *globaldb.GlobalDB) error {
+	page, err := g.PageSessions(
+		ctx,
+		store.SessionCatalogPageQuery{
+			ReadScope: store.ReadScope{ProfileID: store.DefaultProfileID},
+			Sort:      "recent",
+			Limit:     30,
+		},
+	)
+	if err == nil && len(page.Sessions) == 0 {
+		return errors.New("empty catalog page")
+	}
+	return err
 }
 
 func refreshCatalog(ctx context.Context, g *globaldb.GlobalDB, generation int) error {
