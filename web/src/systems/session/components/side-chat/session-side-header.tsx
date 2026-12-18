@@ -24,7 +24,14 @@ export function SessionSideHeaderButton({
   children: ReactNode;
 }) {
   return (
-    <Tooltip>
+    // Keyboard focus opens the tooltip, and its Escape handler stops the event at the trigger.
+    // Escape belongs to the panel too (rename, drill-in, then hide), so it closes the tooltip and
+    // still reaches the drawer.
+    <Tooltip
+      onOpenChange={(open, details) => {
+        if (!open && details.reason === "escape-key") details.allowPropagation();
+      }}
+    >
       <TooltipTrigger
         render={
           <Button
