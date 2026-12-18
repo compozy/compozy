@@ -488,6 +488,21 @@ A separate run also put billing in the same slot. This serialized an unrelated t
 No local run reached the four-second limit. The local timings cannot prove the exact cause of the delay on the runner.
 The production code, timeouts, test selection and retry limits did not change.
 
+### Terminal detach timing under a scheduling pause
+
+The [Linux CLI job](https://github.com/compozy/compozy/actions/runs/50235822452/job/154936626388) on `946ffaa95` retried two cases.
+The single-byte read reached its deadline. The client sent input instead of the detach frame for the second case.
+Both initial attempts took 1.09 seconds. Both retries passed.
+
+A temporary Go overlay set a 45 ms timer after the first byte. It then paused only the test process for 1.15 seconds.
+The original tests passed 1 / 6 runs. The other five reproduced both errors. The runner did not record a scheduler trace.
+All six runs passed with a controlled clock. The tests still send real WebSocket frames and check their contents.
+They check the first write at 500 ms before EOF and a second key press at 250 ms.
+Two overlays changed the timer to 490 ms and 501 ms. The test rejected both values.
+
+With race detection, 100 shuffled repetitions on each platform passed 700 / 0 / 0 on macOS and 700 / 0 / 0 on Linux.
+The full CLI terminal selection passed 62 / 0 / 0 on macOS. The production timeout and retry policy did not change.
+
 ## Desktop restore and switching
 
 The [December 16 census](https://github.com/compozy/compozy/actions/runs/49734963476/job/153209898109)
