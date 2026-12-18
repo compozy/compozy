@@ -296,7 +296,12 @@ func (m *Manager) writeReparentLineage(change *reparentChange, now time.Time) (f
 		if err := store.WriteSessionMeta(active.metaPath, &meta); err != nil {
 			active.Lineage = previousLineage
 			active.UpdatedAt = previousUpdatedAt
-			return nil, fmt.Errorf("session: persist reparent for %q: %w", node.id, err)
+			// A directory sync can fail after the new file is visible.
+			return nil, fmt.Errorf(
+				"session: persist reparent for %q: %w",
+				node.id,
+				errors.Join(err, store.WriteSessionMeta(active.metaPath, &previousMeta)),
+			)
 		}
 		return func() error {
 			active.mu.Lock()
@@ -315,15 +320,15 @@ func (m *Manager) writeReparentLineage(change *reparentChange, now time.Time) (f
 		node.sessionType = change.sessionType
 	}
 	metaPath := store.SessionMetaFile(filepath.Join(m.homePaths.SessionsDir, node.id))
-	if err := store.WriteSessionMeta(metaPath, &node.meta); err != nil {
-		node.meta = previousMeta
-		return nil, fmt.Errorf("session: persist reparent for %q: %w", node.id, err)
-	}
-	return func() error {
+	restore := func() error {
 		node.meta = previousMeta
 		node.sessionType = normalizeSessionType(Type(previousMeta.SessionType))
 		return store.WriteSessionMeta(metaPath, &previousMeta)
-	}, nil
+	}
+	if err := store.WriteSessionMeta(metaPath, &node.meta); err != nil {
+		return nil, fmt.Errorf("session: persist reparent for %q: %w", node.id, errors.Join(err, restore()))
+	}
+	return restore, nil
 }
 
 func reparentNodeInfo(node *reparentNode) *Info {

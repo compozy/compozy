@@ -79,6 +79,19 @@ func classifyUserRequestedStopReason(detail string) store.StopReason {
 	}
 }
 
+// Resume owns the conversation lock until the provider returns. Admit cancellation
+// first, then rediscover the family under lock before any cascade.
+func (m *Manager) lockUserStopFamily(ctx context.Context, id, detail string) (context.Context, func(), error) {
+	if m != nil && ctx != nil {
+		if _, start := m.startingStopTarget(strings.TrimSpace(id)); start != nil {
+			if _, err := m.requestSessionStop(ctx, id, CauseUserRequested, detail); err != nil {
+				return nil, nil, err
+			}
+		}
+	}
+	return m.lockLifecycleFamilies(ctx, id, false)
+}
+
 // RequestStopWithCause persists stopping and starts the shared escalation operation.
 func (m *Manager) RequestStopWithCause(ctx context.Context, id string, cause StopCause, detail string) error {
 	if cause == CauseNone {
@@ -91,7 +104,7 @@ func (m *Manager) RequestStopWithCause(ctx context.Context, id string, cause Sto
 		}
 		defer releaseMove()
 		var releaseFamily func()
-		ctx, releaseFamily, err = m.lockLifecycleFamilies(moveCtx, id, false)
+		ctx, releaseFamily, err = m.lockUserStopFamily(moveCtx, id, detail)
 		if err != nil {
 			return err
 		}
@@ -124,7 +137,7 @@ func (m *Manager) StopWithCause(ctx context.Context, id string, cause StopCause,
 		}
 		defer releaseMove()
 		var releaseFamily func()
-		ctx, releaseFamily, err = m.lockLifecycleFamilies(moveCtx, id, false)
+		ctx, releaseFamily, err = m.lockUserStopFamily(moveCtx, id, detail)
 		if err != nil {
 			return err
 		}

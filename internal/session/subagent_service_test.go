@@ -7475,6 +7475,47 @@ func TestSideSubagentDelegation(t *testing.T) {
 		}
 	})
 
+	t.Run(
+		"Should retire nested live delegates even if their last settlement recorded stopped activity",
+		func(t *testing.T) {
+			t.Parallel()
+			s, db, runtime := newSubagentTestService(t)
+			runtime.snapshots["parent"].Info.Lineage = &store.SessionLineage{
+				Kind:            store.LineageKindSide,
+				ParentSessionID: "main",
+			}
+			parent := "parent"
+			for _, id := range []string{"first", "nested"} {
+				db.rows[id] = store.SessionSubagent{
+					ID:              id,
+					WorkspaceID:     "ws",
+					ParentSessionID: parent,
+					ChildSessionID:  &id,
+					Origin:          store.SubagentOriginDelegated,
+					Status:          store.SubagentStatusCompleted,
+					ChildActivity:   store.SubagentChildActivityStopped,
+				}
+				runtime.snapshots[id] = subagentSnapshot{Info: &Info{
+					ID:          id,
+					WorkspaceID: "ws",
+					State:       StateActive,
+					Lineage: &store.SessionLineage{
+						Kind:            store.LineageKindSpawn,
+						SpawnRole:       store.SubagentSpawnRole,
+						ParentSessionID: parent,
+					},
+				}}
+				parent = id
+			}
+			if err := s.OnParentStopped(t.Context(), "parent"); err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Equal(runtime.stopped, []string{"nested", "first"}) {
+				t.Fatalf("stopped = %v", runtime.stopped)
+			}
+		},
+	)
+
 	t.Run("Should publish side changes when a delegate needs attention and when it settles", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()

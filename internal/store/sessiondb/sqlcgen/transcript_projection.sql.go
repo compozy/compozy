@@ -232,7 +232,9 @@ FROM events AS e
 JOIN transcript_entries AS t ON t.entry_key = e.transcript_entry_key
 WHERE e.archived = 0 AND e.type = 'agent_message'
   AND t.kind = 'assistant' AND t.complete = 1 AND t.message_json IS NOT NULL
-  AND CASE WHEN json_valid(e.content) THEN
+  AND CASE WHEN json_valid(e.content) = 0 THEN trim(e.content, ?1) <> ''
+    WHEN json_type(e.content) = 'null' THEN 0
+    WHEN json_type(e.content) = 'object' THEN
     trim(COALESCE(json_extract(e.content, '$.text'), json_extract(e.content, '$.Text'), ''), ?1) <> ''
     AND trim(COALESCE(json_extract(e.content, '$.parent_tool_call_id'), '')) = ''
     ELSE trim(e.content, ?1) <> '' END

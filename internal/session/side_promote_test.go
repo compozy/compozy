@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -85,6 +87,61 @@ func (h *deriveHarness) checkPromotionEvent(t *testing.T, tip *Session) {
 // UT-010 and IT-005 exercise both durable boundaries independently.
 func TestSidePromotionRecovery(t *testing.T) {
 	t.Parallel()
+	t.Run("Should preserve an adoption committed after promotion discovery", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		h := newDeriveHarness(t)
+		main, parent := h.newDeriveSource(t), h.newDeriveSource(t)
+		side := h.openSide(t, main, "adopt")
+		h.promote(t, side)
+		records, err := h.db.SessionSidePromotions(ctx, side.ID)
+		if err != nil || len(records) != 1 {
+			t.Fatalf("promotion = %+v, %v", records, err)
+		}
+		if _, err := h.manager.AdoptSession(ctx, h.workspaceID, side.ID, parent.ID); err != nil {
+			t.Fatal(err)
+		}
+		if err := h.manager.repairPromotionMetadata(ctx, h.db, &records[0]); err != nil {
+			t.Fatal(err)
+		}
+		h.checkPromotedMember(t, side, parent.ID, parent.ID, 1)
+	})
+	t.Run("Should defer a broken promotion and recover the other sessions", func(t *testing.T) {
+		t.Parallel()
+		h := newDeriveHarness(t)
+		main := h.newDeriveSource(t)
+		broken, healthy := h.openSide(t, main, "missing"), h.openSide(t, main, "healthy")
+		if err := h.manager.Shutdown(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		for _, side := range []*Session{broken, healthy} {
+			chain, err := h.db.OwnedSideChain(t.Context(), h.workspaceID, side.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := h.db.PromoteSessionSideTx(
+				t.Context(),
+				chain,
+				readMeta(t, side.MetaPath()).RuntimeGeneration,
+			); err != nil {
+				t.Fatal(err)
+			}
+		}
+		path := broken.MetaPath()
+		if err := os.Rename(path, path+".missing"); err != nil {
+			t.Fatal(err)
+		}
+		h.restartManager(t)
+		h.checkPromotionEvent(t, healthy)
+		if err := os.Rename(path+".missing", path); err != nil {
+			t.Fatal(err)
+		}
+		info, err := h.manager.Status(t.Context(), broken.ID)
+		if err != nil || isSideLineage(info.Lineage) {
+			t.Fatalf("repaired = %+v, %v", info, err)
+		}
+		h.checkPromotionEvent(t, broken)
+	})
 	for _, switched := range []bool{false, true} {
 		for _, metadata := range []bool{false, true} {
 			t.Run(fmt.Sprintf("Should recover switched=%t metadata=%t", switched, metadata), func(t *testing.T) {
@@ -132,8 +189,8 @@ func TestSidePromotionRecovery(t *testing.T) {
 				}
 				h.restartManager(t)
 				h.checkPromotionEvent(t, tip)
-				if err := h.manager.reconcilePromotedSide(ctx, tip.ID); err != nil {
-					t.Fatal(err)
+				if result := h.promote(t, tip); result.FormerParentSessionID != source.ID {
+					t.Fatalf("retry = %+v", result)
 				}
 				h.checkPromotionEvent(t, tip)
 				h.checkPromotedMember(t, tip, tip.ID, "", 0)
@@ -209,10 +266,11 @@ func TestSidePromotion(t *testing.T) {
 	t.Run("Should consume the notice on the first accepted turn only", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
+		denied := errors.New("refused by hook")
 		hooks := &spyHookDispatcher{}
 		hooks.dispatchInputPreSubmitFn = func(_ context.Context, payload hookspkg.InputPreSubmitPayload) (hookspkg.InputPreSubmitPayload, error) {
 			if payload.Message == "deny" {
-				return payload, errors.New("refused by hook")
+				return payload, denied
 			}
 			return payload, nil
 		}
@@ -248,8 +306,8 @@ func TestSidePromotion(t *testing.T) {
 		h.checkPromotedMember(t, side, side.ID, "", 0)
 		h.checkPromotedMember(t, child, side.ID, side.ID, 1)
 		h.checkPromotionEvent(t, side)
-		if _, err := h.manager.Prompt(ctx, side.ID, "deny"); err == nil {
-			t.Fatal("hook did not refuse")
+		if _, err := h.manager.Prompt(ctx, side.ID, "deny"); !errors.Is(err, denied) {
+			t.Fatalf("hook refusal = %v", err)
 		}
 		if notice := readMeta(
 			t,
@@ -323,6 +381,15 @@ func (b *sideDiscoveryBarrier) OwnedSideChain(ctx context.Context, ws, id string
 	return chain, err
 }
 
+func (b *sideDiscoveryBarrier) run(t *testing.T, cancel context.CancelFunc, op func() error) (<-chan error, func()) {
+	t.Helper()
+	release := sync.OnceFunc(func() { close(b.release) })
+	done := make(chan error, 1)
+	t.Cleanup(func() { cancel(); release(); <-done })
+	go func() { defer close(done); done <- op() }()
+	return done, release
+}
+
 // IT-006 forces a stale discovery in either key order, without timing sleeps.
 func TestSidePromotionRaces(t *testing.T) {
 	t.Parallel()
@@ -357,17 +424,16 @@ func TestSidePromotionRaces(t *testing.T) {
 		name := tip.Info().Name
 		tipID = tip.ID
 		barrier.armed.Store(true)
-		done := make(chan error, 1)
-		go func() {
+		done, release := barrier.run(t, cancel, func() error {
 			tree, err := h.manager.ArchiveWithChildren(ctx, h.workspaceID, parent.ID, ArchiveTreeOptions{Stop: true})
 			if err == nil && (tree.Root.ArchivedAt == nil || len(tree.Descendants) != 0) {
 				err = fmt.Errorf("archive result = %+v, want only the parent", tree)
 			}
-			done <- err
-		}()
+			return err
+		})
 		awaitSideTestSignal(t, "archive pre-stop", barrier.entered)
 		_, detachErr := h.manager.DetachSession(ctx, h.workspaceID, tip.ID)
-		close(barrier.release)
+		release()
 		select {
 		case err := <-done:
 			if detachErr != nil {
@@ -482,11 +548,10 @@ func TestSidePromotionRaces(t *testing.T) {
 					paused, winner = winner, paused
 				}
 				b.armed.Store(true)
-				done := make(chan error, 1)
-				go func() { done <- paused() }()
+				done, release := b.run(t, cancel, paused)
 				awaitSideTestSignal(t, "discovery", b.entered)
 				err := winner()
-				close(b.release)
+				release()
 				if err != nil {
 					t.Fatal(err)
 				}

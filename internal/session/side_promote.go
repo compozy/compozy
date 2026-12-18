@@ -34,11 +34,15 @@ func (m *Manager) PromoteSide(ctx context.Context, workspace, profile, id string
 		return result, err
 	}
 	defer releaseMove()
-	ctx, release, chain, err := m.lockSideTarget(ctx, workspace, profile, "", id)
+	locked, release, chain, err := m.lockSideTarget(ctx, workspace, profile, "", id)
+	if errors.Is(err, ErrNotSide) {
+		return m.retrySidePromotion(ctx, repo, workspace, profile, id)
+	}
 	if err != nil {
 		return result, err
 	}
 	defer release()
+	ctx = locked
 	if err := m.requireReparentActor(ctx, id, chain.ParentID); err != nil {
 		return result, err
 	}
@@ -222,6 +226,47 @@ func (m *Manager) finishSidePromotion(record *store.SidePromotionRecord) {
 	}
 }
 
+func (m *Manager) retrySidePromotion(
+	ctx context.Context, repo store.SessionSidePromotionStore, workspace, profile, id string,
+) (PromoteSideResult, error) {
+	var result PromoteSideResult
+	records, err := repo.SessionSidePromotions(ctx, id)
+	if err != nil {
+		return result, err
+	}
+	if len(records) != 1 || len(records[0].Members) == 0 || records[0].Members[0].ID != id {
+		return result, ErrNotSide
+	}
+	record := &records[0]
+	owner := &record.Members[0]
+	if owner.WorkspaceID != workspace || owner.ProfileID != profile {
+		return result, ErrSessionNotFound
+	}
+	parent := record.Promotion.FormerParentSessionID
+	ctx, release, err := m.lockConversationOperations(ctx, []string{id, parent})
+	if err != nil {
+		return result, err
+	}
+	defer release()
+	if err := m.refuseReplacedSession(ctx, id, false); err != nil {
+		return result, err
+	}
+	if err := m.refuseOpenProfileMove(ctx, id); err != nil {
+		return result, err
+	}
+	if err := m.requireReparentActor(ctx, id, parent); err != nil {
+		return result, err
+	}
+	if err := m.recoverSidePromotion(ctx, repo, record, true); err != nil {
+		return result, err
+	}
+	info, err := m.StoredStatus(ctx, id)
+	if err != nil {
+		return result, err
+	}
+	return PromoteSideResult{Session: info, FormerParentSessionID: parent}, nil
+}
+
 func (m *Manager) reconcilePromotedSide(ctx context.Context, id string) error {
 	repo, ok := m.sessionCatalog.(store.SessionSidePromotionStore)
 	if !ok {
@@ -233,25 +278,56 @@ func (m *Manager) reconcilePromotedSide(ctx context.Context, id string) error {
 	}
 	for i := range records {
 		record := &records[i]
-		if err := m.repairPromotionMetadata(ctx, record); err != nil {
-			return err
+		if err := m.recoverSidePromotion(ctx, repo, record, id != ""); err != nil {
+			if id != "" || ctx.Err() != nil {
+				return err
+			}
+			owner := record.Members[0].ID
+			for _, member := range record.Members {
+				m.pendingSidePromotions.Store(member.ID, owner)
+			}
+			m.logger.WarnContext(ctx, "session: deferred side promotion recovery", "session_id", owner, "error", err)
 		}
-		// AppendEventIfAbsent checks the durable event independently of the metadata.
-		if err := m.appendSidePromotion(ctx, record); err != nil {
-			return err
-		}
-		if id != "" {
-			m.finishSidePromotion(record)
-		}
+	}
+	return ctx.Err()
+}
+
+func (m *Manager) recoverSidePromotion(ctx context.Context, repo store.SessionSidePromotionStore,
+	record *store.SidePromotionRecord, publish bool,
+) error {
+	if err := m.repairPromotionMetadata(ctx, repo, record); err != nil {
+		return err
+	}
+	if err := m.appendSidePromotion(ctx, record); err != nil {
+		return err
+	}
+	if publish {
+		m.finishSidePromotion(record)
 	}
 	return nil
 }
 
-func (m *Manager) repairPromotionMetadata(ctx context.Context, record *store.SidePromotionRecord) error {
+func (m *Manager) repairPromotionMetadata(
+	ctx context.Context,
+	repo store.SessionSidePromotionStore,
+	record *store.SidePromotionRecord,
+) error {
 	if err := m.lifecycleMu.LockContext(ctx); err != nil {
 		return err
 	}
 	defer m.lifecycleMu.Unlock()
+	// Adoption can change the lineage after discovery. Only apply the current catalog snapshot.
+	expected := &record.Members[0]
+	current, err := repo.SessionSidePromotions(ctx, expected.ID)
+	if err != nil {
+		return err
+	}
+	if len(current) != 1 || len(current[0].Members) == 0 || current[0].Members[0].ID != expected.ID ||
+		current[0].Members[0].WorkspaceID != expected.WorkspaceID || current[0].Members[0].ProfileID != expected.ProfileID ||
+		current[0].Promotion.FormerParentSessionID != record.Promotion.FormerParentSessionID {
+		return ErrSessionNotFound
+	}
+	*record = current[0]
 	ids := make([]string, len(record.Members))
 	for i := range record.Members {
 		ids[i] = record.Members[i].ID
