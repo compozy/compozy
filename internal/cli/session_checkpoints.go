@@ -257,7 +257,7 @@ func checkpointFileSummary(row contract.SessionCheckpoint) string {
 	if row.FilesChanged == 0 {
 		return "0 files"
 	}
-	unit := "files"
+	unit := cliFilesKey
 	if row.FilesChanged == 1 {
 		unit = "file"
 	}
@@ -319,12 +319,12 @@ func sessionCheckpointBundle(page contract.SessionCheckpointsResponse) outputBun
 				"checkpoints",
 				[]string{
 					"checkpoint_index",
-					"message_id",
-					"created_at",
+					cliOutputMessageIDKey,
+					automationCreatedAtKey,
 					"file_state",
 					"files_changed",
-					"insertions",
-					"deletions",
+					cliInsertionsKey,
+					cliDeletionsKey,
 					"prompt_preview",
 					"attachment_count",
 				},

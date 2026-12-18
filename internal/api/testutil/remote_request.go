@@ -27,36 +27,7 @@ func RemoteRequestContext(t *testing.T, scopes ...remoteproto.Scope) context.Con
 	}
 	now := time.Date(2026, 11, 23, 12, 0, 0, 0, time.UTC)
 	ctx := t.Context()
-	db, err := globaldb.OpenGlobalDB(ctx, filepath.Join(t.TempDir(), "compozy.db"))
-	must(err)
-	t.Cleanup(func() {
-		if err := db.Close(context.Background()); err != nil {
-			t.Errorf("close remote database: %v", err)
-		}
-	})
-	identity := remotehost.Identity{
-		ComputerID:      "cmp_fixture",
-		AccountID:       "acc_fixture",
-		LinkedAt:        now,
-		TLSLeafNotAfter: now.Add(time.Hour),
-	}
-	must(db.SaveRemoteIdentity(ctx, identity))
-	_, key, err := ed25519.GenerateKey(rand.Reader)
-	must(err)
-	signer, err := remoteproto.NewSigner("fixture", key)
-	must(err)
-	verifier, err := remoteproto.NewJWSVerifier(remoteproto.CloudIssuer, remoteproto.JWKS{
-		Keys: []remoteproto.JWK{signer.PublicJWK()},
-	}, nil)
-	must(err)
-	sessions, err := remotehost.NewSessions(
-		ctx,
-		db,
-		identity,
-		verifier,
-		remotehost.SessionOptions{Now: func() time.Time { return now }},
-	)
-	must(err)
+	sessions, identity, signer := remoteRequestSessions(t, now, must)
 	device, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	must(err)
 	jwk, err := remoteproto.NewPublicJWK(device.Public())
@@ -111,4 +82,42 @@ func RemoteRequestContext(t *testing.T, scopes ...remoteproto.Scope) context.Con
 	must(err)
 	t.Cleanup(release)
 	return requestCtx
+}
+
+func remoteRequestSessions(
+	t *testing.T, now time.Time, must func(error),
+) (*remotehost.Sessions, remotehost.Identity, *remoteproto.Signer) {
+	t.Helper()
+	ctx := t.Context()
+	db, err := globaldb.OpenGlobalDB(ctx, filepath.Join(t.TempDir(), "compozy.db"))
+	must(err)
+	t.Cleanup(func() {
+		if err := db.Close(context.Background()); err != nil {
+			t.Errorf("close remote database: %v", err)
+		}
+	})
+	identity := remotehost.Identity{
+		ComputerID:      "cmp_fixture",
+		AccountID:       "acc_fixture",
+		LinkedAt:        now,
+		TLSLeafNotAfter: now.Add(time.Hour),
+	}
+	must(db.SaveRemoteIdentity(ctx, identity))
+	_, key, err := ed25519.GenerateKey(rand.Reader)
+	must(err)
+	signer, err := remoteproto.NewSigner("fixture", key)
+	must(err)
+	verifier, err := remoteproto.NewJWSVerifier(remoteproto.CloudIssuer, remoteproto.JWKS{
+		Keys: []remoteproto.JWK{signer.PublicJWK()},
+	}, nil)
+	must(err)
+	sessions, err := remotehost.NewSessions(
+		ctx,
+		db,
+		identity,
+		verifier,
+		remotehost.SessionOptions{Now: func() time.Time { return now }},
+	)
+	must(err)
+	return sessions, identity, signer
 }

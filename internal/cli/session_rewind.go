@@ -192,7 +192,7 @@ func sessionRewindBundle(record *SessionRewindRecord) outputBundle {
 				"discarded_messages",
 				"stopped_active_turn",
 				"files_restored",
-				"replayed",
+				cliReplayedKey,
 			}, []string{
 				record.Session.ID,
 				record.Rewind.TargetMessageID,

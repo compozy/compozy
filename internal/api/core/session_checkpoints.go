@@ -23,6 +23,15 @@ const (
 	DefaultRewindFileLimit = 200
 )
 
+// RegisterSessionConversationRoutes keeps the same conversation mutations and previews on HTTP and UDS.
+func RegisterSessionConversationRoutes(sessions gin.IRouter, handlers *BaseHandlers) {
+	sessions.POST("/:session_id/compact", handlers.CompactSession)
+	sessions.POST("/:session_id/clear", handlers.ClearSessionConversation)
+	sessions.GET("/:session_id/checkpoints", handlers.ListSessionCheckpoints)
+	sessions.POST("/:session_id/rewind/preview", handlers.PreviewSessionRewind)
+	sessions.POST("/:session_id/rewind", handlers.RewindSessionConversation)
+}
+
 // SessionCheckpointReader reads a session and its checkpoint pages without repairing session state.
 type SessionCheckpointReader interface {
 	SessionOwnerReader
@@ -58,7 +67,7 @@ func (h *BaseHandlers) checkpointRoute(c *gin.Context) (checkpointRoute, bool) {
 	}
 	reader, ok := h.Sessions.(SessionCheckpointReader)
 	if !ok {
-		h.respondError(c, http.StatusServiceUnavailable, errors.New("Session checkpoints are unavailable."))
+		h.respondError(c, http.StatusServiceUnavailable, errors.New("session checkpoints are unavailable"))
 		return checkpointRoute{}, false
 	}
 	selection, err := h.resolveProfileReadSelectionForWorkspace(c, scope.SessionWorkspaceID())
@@ -279,7 +288,7 @@ func (h *BaseHandlers) RecoverCheckoutRewind(c *gin.Context) {
 	}
 	recoverer, ok := h.Sessions.(CheckoutRewindRecoverer)
 	if !ok {
-		h.respondError(c, http.StatusServiceUnavailable, errors.New("Checkout recovery is unavailable."))
+		h.respondError(c, http.StatusServiceUnavailable, errors.New("checkout recovery is unavailable"))
 		return
 	}
 	result, err := recoverer.RecoverCheckoutRewind(

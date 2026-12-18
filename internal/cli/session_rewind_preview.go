@@ -225,7 +225,7 @@ func rewindPreviewBundle(p contract.SessionRewindPreviewResponse) outputBundle {
 				values,
 			) + "\n" + renderToonArray(
 				"files_to_restore",
-				[]string{"path", "action", "insertions", "deletions"},
+				[]string{"path", "action", cliInsertionsKey, cliDeletionsKey},
 				rows,
 			), nil
 		},

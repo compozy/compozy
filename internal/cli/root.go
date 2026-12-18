@@ -318,8 +318,8 @@ func marshalWorktreeRemovalExecutionError(
 			[]string{
 				cliCodeKey,
 				"changed_files",
-				"insertions",
-				"deletions",
+				cliInsertionsKey,
+				cliDeletionsKey,
 				"unpushed_commits",
 				"exists_on_remote",
 				"leftover_files",
