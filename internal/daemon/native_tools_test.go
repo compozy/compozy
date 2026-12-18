@@ -1334,6 +1334,7 @@ func nativeTestSessionManager(workspaceID string, profileIDs ...string) *apitest
 // TestDaemonNativeTools exercises native tool dispatch, authorization, and resource ownership through the daemon registry.
 func TestDaemonNativeTools(t *testing.T) {
 	t.Parallel()
+	t.Run("Should preserve checkpoint visibility and remote scopes", testNativeCheckpointTools)
 	t.Run("Should preserve retryable boot rejection for session prompts", func(t *testing.T) {
 		t.Parallel()
 		err := nativeSessionOrchestrationError(toolspkg.ToolIDSessionPrompt, admission.ErrStarting)
@@ -8573,7 +8574,8 @@ func TestDaemonNativeTools(t *testing.T) {
 		if submittedRewind.MessageID != "msg-native-rewind" ||
 			submittedRewind.IdempotencyKey != "idem-native-rewind" ||
 			submittedRewind.ExpectedEpoch != 3 || submittedRewind.ExpectedGeneration != 6 ||
-			submittedRewind.ExpectedMaxSequence != 26 {
+			submittedRewind.ExpectedMaxSequence != 26 || submittedRewind.StopIfRunning ||
+			submittedRewind.RestoreFiles || submittedRewind.ExpectedTurnID != "" || submittedRewind.ExpectedRestorePlanDigest != "" {
 			t.Fatalf("session_rewind opts = %#v", submittedRewind)
 		}
 		requireNativeStructuredContains(t, rewindResult, []byte(`"draft_text":"try another path"`))

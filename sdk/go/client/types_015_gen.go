@@ -7,6 +7,61 @@ import (
 	"time"
 )
 
+// MCPAuthNoticeTarget is a daemon API value.
+type MCPAuthNoticeTarget struct {
+	Owner      string `json:"owner"`
+	ServerName string `json:"server_name"`
+	Scope      string `json:"scope"`
+	ScopeID    string `json:"scope_id,omitempty"`
+}
+
+// MCPAuthSummary is a daemon API value.
+type MCPAuthSummary struct {
+	Method       string   `json:"method"`
+	Registration string   `json:"registration,omitempty"`
+	IssuerURL    string   `json:"issuer_url,omitempty"`
+	Scopes       []string `json:"scopes,omitempty"`
+}
+
+// MCPReloadRecord is a daemon API value.
+type MCPReloadRecord struct {
+	At      time.Time `json:"at"`
+	Outcome string    `json:"outcome"`
+	Reason  string    `json:"reason"`
+}
+
+// MCPServerApproval is a daemon API value.
+type MCPServerApproval struct {
+	Reason           string `json:"reason,omitempty"`
+	DefinitionDigest string `json:"definition_digest"`
+}
+
+// MCPServerRow is a daemon API value.
+type MCPServerRow struct {
+	Scope         string             `json:"scope,omitempty"`
+	WorkspaceID   string             `json:"workspace_id,omitempty"`
+	Profile       string             `json:"profile,omitempty"`
+	Transport     string             `json:"transport,omitempty"`
+	Command       string             `json:"command,omitempty"`
+	Args          []string           `json:"args,omitempty"`
+	URL           string             `json:"url,omitempty"`
+	Source        MCPServerSource    `json:"source"`
+	Approval      *MCPServerApproval `json:"approval,omitempty"`
+	Name          string             `json:"name"`
+	Owner         string             `json:"owner"`
+	State         string             `json:"state"`
+	ToolCount     int                `json:"tool_count"`
+	CallableCount int                `json:"callable_count"`
+	Reason        string             `json:"reason"`
+	FailureClass  string             `json:"failure_class,omitempty"`
+}
+
+// MCPServerSource is a daemon API value.
+type MCPServerSource struct {
+	Kind string `json:"kind"`
+	Path string `json:"path,omitempty"`
+}
+
 // MCPServerStatusPayload is a daemon API value.
 type MCPServerStatusPayload struct {
 	Name          string `json:"name"`
@@ -387,62 +442,4 @@ type MoveComputer struct {
 type MoveDifferingFile struct {
 	Path   string
 	Change string
-}
-
-// MoveEstimate is a daemon API value.
-type MoveEstimate struct {
-	Branch          string
-	Head            string
-	Bytes           int64
-	Candidates      []string
-	ShallowRoots    []string            `json:",omitempty"`
-	ShallowParents  map[string][]string `json:",omitempty"`
-	UnpushedCommits int
-	Staged          int
-	Unstaged        int
-}
-
-// MoveGit is a daemon API value.
-type MoveGit struct {
-	Branch          string   `json:"branch"`
-	TargetBranch    string   `json:"target_branch"`
-	Head            string   `json:"head"`
-	Index           string   `json:"index"`
-	Worktree        string   `json:"worktree"`
-	Prerequisites   []string `json:"prerequisites"`
-	SelfContained   bool     `json:"self_contained"`
-	UnpushedCommits int      `json:"unpushed_commits"`
-	Staged          int      `json:"staged"`
-	Unstaged        int      `json:"unstaged"`
-}
-
-// MoveIdentity is a daemon API value.
-type MoveIdentity struct {
-	ComputerID string `json:"computer_id"`
-	Name       string `json:"computer_name,omitempty"`
-	SessionID  string `json:"session_id,omitempty"`
-}
-
-// MoveManifest is a daemon API value.
-type MoveManifest struct {
-	Protocol           string               `json:"protocol"`
-	MoveID             string               `json:"move_id"`
-	AccountID          string               `json:"account_id"`
-	Attempt            int64                `json:"attempt"`
-	Generation         int64                `json:"generation"`
-	ChainRoot          MoveIdentity         `json:"chain_root"`
-	Source             MoveIdentity         `json:"source"`
-	Target             MoveTarget           `json:"target"`
-	SourceSigningKID   string               `json:"source_signing_kid"`
-	Session            MoveSessionSummary   `json:"session"`
-	RepositoryKey      string               `json:"repository_key"`
-	OriginURL          string               `json:"origin_url"`
-	Git                MoveGit              `json:"git"`
-	Parts              []MovePart           `json:"parts"`
-	Monitors           []MoveMonitor        `json:"monitors"`
-	ContinuationPrompt string               `json:"continuation_prompt"`
-	StoppedWriters     []MoveWriter         `json:"stopped_writers"`
-	ReleaseRetained    *MoveReleaseRetained `json:"release_retained,omitempty"`
-	SetupAllowanceMS   int64                `json:"setup_allowance_ms"`
-	PolicyDigest       string               `json:"policy_digest"`
 }

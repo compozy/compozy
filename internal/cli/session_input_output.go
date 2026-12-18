@@ -97,7 +97,8 @@ func sessionInputRows(input SessionInputRecord) []keyValue {
 
 func sessionInputFields() []string {
 	return []string{
-		"id", cliOutputSessionIDKey, "message_id", "idempotency_key", "target_turn_id", automationStatusKey,
+		"id", cliOutputSessionIDKey, cliOutputMessageIDKey,
+		"idempotency_key", "target_turn_id", automationStatusKey,
 		cliOutputModeKey, cliDeliveryKey,
 		sessionClarifyTextFlag, "queue_generation", "enqueued_at", cliRuntimeKey,
 	}

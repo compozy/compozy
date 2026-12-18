@@ -45,6 +45,15 @@ A durable managed agent run: saved history, resumable state, and the same view f
 
 ---
 
+### Checkpoint (session checkpoint)
+
+A durable user-turn boundary in a session that records transcript coordinates and, in eligible Git checkouts, a shadow working-tree snapshot for rewind.
+
+Rewind archives the selected user message and every later active event. File restoration is optional.
+The snapshot is independent of the user's Git history.
+
+---
+
 ### Session annotation
 
 Optional metadata owned by an extension. A session can have one annotation containing the

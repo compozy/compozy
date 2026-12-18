@@ -72,6 +72,9 @@ func (m *Manager) recoverSpawnShutdownWakes(ctx context.Context, infos []*Info) 
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
+		if RestartResumeBlocked(ctx, info.Lineage.ParentSessionID) {
+			continue
+		}
 		// The stop event owns this notification even if the worker has resumed.
 		// Its durable admission ID prevents duplicate delivery across restarts.
 		if err := m.recoverSpawnShutdownWake(ctx, info); err != nil && ctx.Err() == nil {

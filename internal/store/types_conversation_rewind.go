@@ -16,11 +16,13 @@ var (
 )
 
 type ConversationRewindTarget struct {
-	MessageID     string
-	StartSequence int64
-	DraftText     string
-	Generation    int64
-	MaxSequence   int64
+	MessageID         string
+	StartSequence     int64
+	DiscardedTurns    int64
+	DiscardedMessages int64
+	DraftText         string
+	Generation        int64
+	MaxSequence       int64
 }
 
 type ConversationRewindState struct {
@@ -39,6 +41,10 @@ type ConversationRewindRequest struct {
 	ExpectedMaxSequence int64
 	TranscriptEpoch     int64
 	BaselineJSON        string
+	StoppedActiveTurn   bool
+	FilesRestored       bool
+	RestorePlanDigest   string
+	RestoredFilesJSON   string
 }
 
 func (r ConversationRewindRequest) Validate() error {
@@ -78,6 +84,13 @@ type ConversationRewindResult struct {
 	DraftText            string
 	CreatedAt            time.Time
 	Replayed             bool
+	DiscardedTurns       int64
+	DiscardedMessages    int64
+	StoppedActiveTurn    bool
+	FilesRestored        bool
+	RestorePlanDigest    string
+	RestoredFilesJSON    string
+	Finalized            bool
 }
 
 type ConversationRewindReader interface {

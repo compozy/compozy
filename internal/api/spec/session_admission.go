@@ -6,7 +6,8 @@ const specNewWorkAdmissionUnavailableDescription = "New-work admission is unavai
 	"the daemon is draining"
 
 func sessionAdmissionOperations() []OperationSpec {
-	return append(sessionConversationAdmissionOperations(), sessionDeriveOperations()...)
+	operations := append(sessionConversationAdmissionOperations(), sessionCheckpointOperations()...)
+	return append(operations, sessionDeriveOperations()...)
 }
 
 // sessionConversationAdmissionOperations describes clear and owner-scoped rewind admission.
@@ -37,7 +38,7 @@ func sessionConversationAdmissionOperations() []OperationSpec {
 			Path:        "/api/workspaces/{workspace_id}/sessions/{session_id}/rewind",
 			AppAccess:   AppAccessAllowed,
 			OperationID: "rewindSessionConversation",
-			Summary:     "Rewind a conversation before one durable user message",
+			Summary:     "Rewind a conversation. File restore requires the preview digest and files:write.",
 			Tags:        []string{specSessionsKey},
 			Transports:  []Transport{TransportHTTP, TransportUDS},
 			Parameters: withProfileSelector(
@@ -48,9 +49,14 @@ func sessionConversationAdmissionOperations() []OperationSpec {
 			Responses: []ResponseSpec{
 				{Status: 200, Description: "OK", Body: contract.SessionConversationRewindResponse{}},
 				{Status: 400, Description: "Invalid rewind request", Body: contract.ErrorPayload{}},
+				{Status: 403, Description: specDeviceScopeRequired, Body: contract.ErrorPayload{}},
 				{Status: 404, Description: specSessionNotFoundDescription, Body: contract.ErrorPayload{}},
 				{Status: 409, Description: "Session conversation cannot be rewound", Body: contract.ErrorPayload{}},
-				{Status: 503, Description: specNewWorkAdmissionUnavailableDescription, Body: contract.ErrorPayload{}},
+				{
+					Status:      503,
+					Description: "Admission unavailable or rewind outcome unknown. Retry the identical request with the same key.",
+					Body:        contract.ErrorPayload{},
+				},
 				{Status: 500, Description: specInternalServerErrorDescription, Body: contract.ErrorPayload{}},
 			},
 		},
@@ -128,7 +134,7 @@ func forkSessionOperationSpec() OperationSpec {
 			{Status: 201, Description: specCreatedDescription, Body: contract.SessionDeriveResponse{}},
 			{Status: 200, Description: "Recorded outcome replayed", Body: contract.SessionDeriveResponse{}},
 			{Status: 400, Description: "Invalid fork request", Body: contract.SessionDeriveErrorPayload{}},
-			{Status: 404, Description: "Session or message not found", Body: contract.SessionDeriveErrorPayload{}},
+			{Status: 404, Description: specSessionOrMessageNotFound, Body: contract.SessionDeriveErrorPayload{}},
 			{
 				Status:      409,
 				Description: "Session cannot be forked or the source is busy",
@@ -170,7 +176,7 @@ func previewSessionDeriveOperationSpec() OperationSpec {
 		Responses: []ResponseSpec{
 			{Status: 200, Description: "OK", Body: contract.SessionDerivePreviewResponse{}},
 			{Status: 400, Description: "Session cannot be continued or forked", Body: contract.ErrorPayload{}},
-			{Status: 404, Description: "Session or message not found", Body: contract.ErrorPayload{}},
+			{Status: 404, Description: specSessionOrMessageNotFound, Body: contract.ErrorPayload{}},
 			{Status: 409, Description: "Session is archived or the source is busy", Body: contract.ErrorPayload{}},
 			{Status: 500, Description: specInternalServerErrorDescription, Body: contract.ErrorPayload{}},
 		},

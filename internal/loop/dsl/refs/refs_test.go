@@ -1139,6 +1139,12 @@ func TestBuiltinResultViewSchemaPaths(t *testing.T) {
 			if err := json.Unmarshal(raw, &root); err != nil {
 				t.Fatal(err)
 			}
+			switch descriptor.ID.String() {
+			case "compozy__session_checkpoints":
+				requireCheckpointViewPath(t, root, view, "checkpoints", "message_id")
+			case "compozy__session_rewind_preview":
+				requireCheckpointViewPath(t, root, view, "recovery_checkout_root")
+			}
 			var walk func(map[string]any, []string, int)
 			walk = func(schema map[string]any, path []string, depth int) {
 				if depth > 8 {
@@ -1212,10 +1218,21 @@ func TestBuiltinResultViewSchemaPaths(t *testing.T) {
 			walk(root, nil, 0)
 		}
 	}
-	if count != 92 {
+	if count != 94 {
 		t.Fatalf("view-bearing tools = %d", count)
 	}
 	t.Logf("tools=%d paths=%d forms=%v", count, paths, forms)
+}
+
+func requireCheckpointViewPath(t *testing.T, root map[string]any, view string, path ...string) {
+	t.Helper()
+	node := refs.NodeSchema{
+		Output: refs.Schema(root), ResultViewOutput: true, OutputJSONSchema: true,
+		HasOutput: true, AllowOpenOutput: view == "full",
+	}
+	if unproven, err := node.CheckOutputPath(path, path); err != nil || unproven {
+		t.Fatalf("%s %s: unproven=%v err=%v", view, strings.Join(path, "."), unproven, err)
+	}
 }
 
 func TestNamespaceComposedSchemaProof(t *testing.T) {

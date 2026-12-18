@@ -102,7 +102,7 @@ func (s *ReadOnlySessionDB) ConversationRewindTarget(
 	if s == nil {
 		return store.ConversationRewindTarget{}, errors.New("store: read-only session database is required")
 	}
-	return conversationRewindTarget(ctx, s.db, messageID)
+	return readConversationRewindTarget(ctx, s.db, messageID)
 }
 
 func (s *ReadOnlySessionDB) ConversationRewindState(

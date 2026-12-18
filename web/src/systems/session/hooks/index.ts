@@ -147,6 +147,16 @@ export {
 } from "./use-invoke-session-command";
 export { useSessionRewind, type SessionRewindVariables } from "./use-session-rewind";
 export {
+  useRecoverCheckoutRewind,
+  useSessionCheckpoints,
+  useSessionRewindPreview,
+  type UseSessionCheckpointsOptions,
+  type UseSessionRewindPreviewOptions,
+} from "./use-session-checkpoints";
+export { useSessionMessageActionGate } from "./use-session-message-action-gate";
+export { useSessionRewindOffered } from "./use-session-rewind-offered";
+export { useSessionWindowRewind, withRewindCommandCatalog } from "./use-session-window-rewind";
+export {
   useSessionLifecycleActions,
   type SessionDeleteConfirmation,
   type SessionLifecycleAction,

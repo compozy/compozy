@@ -52,6 +52,14 @@ Use local HTTP or UDS on the computer to call `POST /api/remote/link` or `DELETE
 | `settings:write`   | Manage configuration, providers, extensions, MCP, Vault entries, hooks, and agents                                                    |
 | `remote:admin`     | Manage remote access, devices, ingress bindings, and app tokens                                                                       |
 
+For [session checkpoints](/docs/sessions/checkpoints), `sessions:operate` allows listing, previewing
+conversation impact and rewinding the conversation. Add `files:read` to preview paths and the plan
+digest. Without it, preview returns `200` and `files_read_scope_required` with neither paths nor digest.
+Restoring files requires `sessions:operate` and `files:write`. Missing write access returns
+`403 remote_scope_required` before the daemon stops a turn or changes files.
+Only an operator with `files:write` can acknowledge incomplete recovery remotely.
+Use `files:read` to obtain `recovery_checkout_root` and `recovery_token` from the preview before inspection.
+
 A device with terminal access can run commands as the daemon's OS user. Across a connection drop, a live terminal replays retained output from the client's last received byte cursor. The shell and the provider sign-in command run on this computer.
 
 ## Hosted route

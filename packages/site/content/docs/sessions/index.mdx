@@ -14,6 +14,9 @@ durable record after the session stops. Read it with
 CompozyOS never summarizes a session's history, and only a conversation rewind that you request
 archives events. [Context compaction](/docs/sessions/compaction) describes what it does observe and bound.
 
+Use [session checkpoints](/docs/sessions/checkpoints) to discard one or more prompts in the same
+session. In an isolated Git checkout, you can preview and restore the affected files.
+
 Session-scoped Vault refs use `vault:sessions/<session_id>/<name>`. They are ordinary encrypted
 Vault records filtered by the session prefix, and the session inspector shows only redacted metadata
 for those refs.

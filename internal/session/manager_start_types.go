@@ -16,6 +16,7 @@ import (
 )
 
 type sessionStartSpec struct {
+	resumeRecorder            *resumeRecorder
 	resumeMeta                *store.SessionMeta
 	checkInToolsStatus        string
 	initiatorKind             string

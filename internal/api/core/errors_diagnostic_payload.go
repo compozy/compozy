@@ -48,6 +48,9 @@ func checkDiagnosticCode(err error) string {
 func errorPayloadForMessage(message string, err error) contract.ErrorPayload {
 	message = diagnosticspkg.Redact(actorpkg.RedactClaimTokens(message))
 	payload := contract.ErrorPayload{Error: message}
+	if enrichConversationRewindError(&payload, err) {
+		return payload
+	}
 	if code := checkDiagnosticCode(err); code != "" {
 		payload.Code = code
 		return payload

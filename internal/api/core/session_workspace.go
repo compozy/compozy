@@ -198,6 +198,12 @@ func statusForSessionError(err error) int {
 }
 
 func statusForSessionEarlyError(err error) (int, bool) {
+	if typed, ok := errors.AsType[*session.RewindError](err); ok {
+		if refusal, known := rewindRefusals[typed.Code]; known {
+			return refusal.status, true
+		}
+		return http.StatusInternalServerError, true
+	}
 	if status, ok := statusForSideError(err); ok {
 		return status, true
 	}

@@ -22,6 +22,7 @@ import (
 	"github.com/compozy/compozy/internal/store/globaldb"
 	"github.com/compozy/compozy/internal/testutil"
 	"github.com/compozy/compozy/internal/transcript"
+	"github.com/compozy/compozy/internal/worktree"
 )
 
 type recordingSpawnWakeNotifier struct {
@@ -255,8 +256,12 @@ func TestManagerDispatchSpawnWake(t *testing.T) {
 	for _, tc := range []struct {
 		name          string
 		parentStopped bool
+		blockedParent bool
+		blockedChild  bool
 		err           error
 	}{
+		{name: "Should keep a blocked parent stopped when its child wakes from another worktree", blockedParent: true},
+		{name: "Should deliver a durable wake from a blocked child to an eligible parent", blockedChild: true, err: ErrSpawnWakeRetryable},
 		{name: "Should recover shutdown wake after retryable error", err: ErrSpawnWakeRetryable},
 		{name: "Should recover shutdown wake after uncertain delivery", err: errors.New("delivery outcome unknown")},
 		{name: "Should suppress shutdown wake for an explicitly stopped parent", parentStopped: true, err: ErrSpawnWakeRetryable},
@@ -264,14 +269,28 @@ func TestManagerDispatchSpawnWake(t *testing.T) {
 		t.Run(
 			tc.name,
 			func(t *testing.T) {
-				parentStopped := tc.parentStopped
 				db := openManagerInputQueueStore(t)
 				notifier := &recordingSpawnWakeNotifier{}
 				opts := []Option{WithSessionCatalog(db), WithSessionInputQueueStore(db),
 					WithSessionPromptAdmissionStore(db), WithSpawnWakeNotifier(notifier),
 					WithSessionStopConfig(compozyconfig.SessionStopConfig{CooperativeGrace: time.Millisecond})}
+				var childTree fakeSessionWorktreeResolver
+				if tc.blockedParent || tc.blockedChild {
+					childTree.id, childTree.root = "wt-wake-child", t.TempDir()
+					opts = append(opts, WithWorktreeResolver(&childTree))
+				}
 				h := newHarness(t, opts...)
 				registerManagerInputQueueWorkspace(t, db, h)
+				if tc.blockedParent || tc.blockedChild {
+					now := h.manager.now()
+					if err := db.Worktrees.Insert(t.Context(), worktree.Worktree{
+						ID: childTree.id, WorkspaceID: h.workspaceID, ProfileID: store.DefaultProfileID,
+						Name: "Wake child", Path: childTree.root, Branch: "wake-child", State: worktree.StateReady,
+						Origin: worktree.OriginManual, SetupState: worktree.SetupNone, CreatedAt: now, UpdatedAt: now,
+					}); err != nil {
+						t.Fatal(err)
+					}
+				}
 				parent := createSession(t, h)
 				stream, err := h.manager.Prompt(t.Context(), parent.ID, "wait for the child")
 				if err != nil {
@@ -279,7 +298,8 @@ func TestManagerDispatchSpawnWake(t *testing.T) {
 				}
 				collectEvents(t, stream)
 				child, err := h.manager.Spawn(t.Context(), &SpawnOpts{ParentSessionID: parent.ID,
-					AgentName: "coder", TTL: time.Hour, NotifyCreator: true, AutoStopOnParent: true})
+					AgentName: "coder", TTL: time.Hour, NotifyCreator: true, AutoStopOnParent: true,
+					IsolatedWorktreeID: childTree.id})
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -287,7 +307,7 @@ func TestManagerDispatchSpawnWake(t *testing.T) {
 					t.Fatal(err)
 				}
 				cause := CauseShutdown
-				if parentStopped {
+				if tc.parentStopped {
 					cause = CauseUserRequested
 				}
 				if err := h.manager.StopWithCause(t.Context(), parent.ID, cause, ""); err != nil {
@@ -302,8 +322,22 @@ func TestManagerDispatchSpawnWake(t *testing.T) {
 				h.manager = newManagerWithHarness(t, h, opts...)
 				t.Cleanup(func() { reportSessionStop(t, h, parent.ID) })
 				notifier.err = tc.err
+				filter := CheckpointResumeFilter{lookup: h.manager.sessionCheckoutRoot}
+				if tc.blockedChild {
+					filter.blockCheckout(child.CWD, child.ID)
+					if !filter.blocks(t.Context(), child.ID) || filter.blocks(t.Context(), parent.ID) {
+						t.Fatal("the recovery filter must block only the child checkout")
+					}
+				}
+				if tc.blockedParent {
+					filter.blockCheckout(parent.CWD, parent.ID)
+					if !filter.blocks(t.Context(), parent.ID) ||
+						filter.blocks(t.Context(), child.ID) {
+						t.Fatal("the recovery filter must block only the parent checkout")
+					}
+				}
 				for attempt := range 3 {
-					if err := h.manager.ResumeInterruptedSessions(t.Context()); err != nil {
+					if err := h.manager.ResumeInterruptedSessions(t.Context(), filter); err != nil {
 						t.Fatal(err)
 					}
 					if attempt == 0 {
@@ -328,7 +362,8 @@ func TestManagerDispatchSpawnWake(t *testing.T) {
 				}
 				parents, wakes := notifier.calls()
 				wantCalls := 2
-				if parentStopped {
+				keepStopped := tc.parentStopped || tc.blockedParent
+				if keepStopped {
 					wantCalls = 0
 				}
 				if len(wakes) != wantCalls {
@@ -341,10 +376,10 @@ func TestManagerDispatchSpawnWake(t *testing.T) {
 					}
 				}
 				_, live := h.manager.Get(parent.ID)
-				if live == parentStopped {
-					t.Fatalf("parent live = %t after explicit stop %t", live, parentStopped)
+				if live == keepStopped {
+					t.Fatalf("parent live = %t, want %t", live, !keepStopped)
 				}
-				if !parentStopped {
+				if !keepStopped {
 					if err := h.manager.StopWithCause(
 						t.Context(),
 						parent.ID,
@@ -358,7 +393,7 @@ func TestManagerDispatchSpawnWake(t *testing.T) {
 					}
 					h.manager = newManagerWithHarness(t, h, opts...)
 					starts := len(h.driver.startCalls)
-					if err := h.manager.ResumeInterruptedSessions(t.Context()); err != nil {
+					if err := h.manager.ResumeInterruptedSessions(t.Context(), CheckpointResumeFilter{}); err != nil {
 						t.Fatal(err)
 					}
 					if len(h.driver.startCalls) != starts {
@@ -921,7 +956,7 @@ func TestAlwaysOnChildSettleWake(t *testing.T) {
 		h.manager = newManagerWithHarness(t, h, WithSessionCatalog(db), WithSessionInputQueueStore(queue),
 			WithSpawnWakeNotifier(next))
 		cleanupTestManager(t, h.manager)
-		if err := h.manager.ResumeInterruptedSessions(t.Context()); err != nil {
+		if err := h.manager.ResumeInterruptedSessions(t.Context(), CheckpointResumeFilter{}); err != nil {
 			t.Fatal(err)
 		}
 		if _, wakes := next.calls(); len(wakes) != 0 {
@@ -957,8 +992,19 @@ func TestAlwaysOnChildSettleWake(t *testing.T) {
 			h.manager = newManagerWithHarness(t, h, WithSessionCatalog(db),
 				WithSessionInputQueueStore(h.manager.inputQueueStore), WithSpawnWakeNotifier(next))
 			cleanupTestManager(t, h.manager)
+			if outcome == "undelivered" {
+				if err := h.manager.ResumeInterruptedSessions(
+					t.Context(),
+					*NewCheckpointResumeFilter(child.ID),
+				); err != nil {
+					t.Fatal(err)
+				}
+				if _, wakes := next.calls(); len(wakes) != 1 || wakes[0].ChildSessionID != child.ID {
+					t.Fatalf("expected one pending wake from the blocked child, got %+v", wakes)
+				}
+			}
 			for range 2 {
-				if err := h.manager.ResumeInterruptedSessions(t.Context()); err != nil {
+				if err := h.manager.ResumeInterruptedSessions(t.Context(), CheckpointResumeFilter{}); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -1228,7 +1274,7 @@ func TestAlwaysOnChildSettleWake(t *testing.T) {
 		h.manager = newManagerWithHarness(t, h, WithSessionCatalog(h.manager.sessionCatalog),
 			WithSessionInputQueueStore(h.manager.inputQueueStore), WithSpawnWakeNotifier(next))
 		cleanupTestManager(t, h.manager)
-		if err := h.manager.ResumeInterruptedSessions(t.Context()); err != nil {
+		if err := h.manager.ResumeInterruptedSessions(t.Context(), CheckpointResumeFilter{}); err != nil {
 			t.Fatal(err)
 		}
 		if _, wakes := next.calls(); len(wakes) != 1 || wakes[0].Reason != SpawnWakeReasonStopped {
@@ -1912,7 +1958,7 @@ func TestManagerEarlyStopSupervision(t *testing.T) {
 					WithSessionInputQueueStore(queue), WithSpawnWakeNotifier(notifier))
 				cleanupTestManager(t, h.manager)
 				h.manager.SetWorkSignalSources(earlyStopWorkSources("")...)
-				if err := h.manager.ResumeInterruptedSessions(t.Context()); err != nil {
+				if err := h.manager.ResumeInterruptedSessions(t.Context(), CheckpointResumeFilter{}); err != nil {
 					t.Fatal(err)
 				}
 				resumed, ok := h.manager.Get(child.ID)

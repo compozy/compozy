@@ -21,6 +21,7 @@ const (
 )
 
 type stagedSessionDelete struct {
+	checkpointRefs              []store.SessionCheckpoint
 	info                        *Info
 	replacementSourceID         string
 	owner                       store.SessionDBOwner
@@ -323,6 +324,10 @@ func (m *Manager) stageSessionDirectoryDeleteWithAttachmentStaging(
 	if err != nil {
 		return stagedSessionDelete{}, fmt.Errorf("session: resolve catalog owner for delete %q: %w", target, err)
 	}
+	refs, err := m.checkpointRefs(ctx, target)
+	if err != nil {
+		m.logger.WarnContext(ctx, "session.checkpoint.read_failed", "session_id", target)
+	}
 	info = m.deletedExtensionSessionInfo(ctx, info)
 	capabilities, err := m.acquireSessionDeleteCapabilities(ctx, owner, originalPath)
 	if err != nil {
@@ -335,7 +340,8 @@ func (m *Manager) stageSessionDirectoryDeleteWithAttachmentStaging(
 		return stagedSessionDelete{}, err
 	}
 	entry := stagedSessionDelete{
-		info: info, owner: owner, originalPath: originalPath, stagedPath: stagedPath,
+		checkpointRefs: refs,
+		info:           info, owner: owner, originalPath: originalPath, stagedPath: stagedPath,
 		committedPath: committedPath, capabilities: capabilities,
 	}
 	if !stageAttachments {

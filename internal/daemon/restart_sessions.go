@@ -3,6 +3,7 @@ package daemon
 import (
 	"context"
 	"fmt"
+	"math"
 	"time"
 
 	"github.com/compozy/compozy/internal/session"
@@ -11,7 +12,7 @@ import (
 type restartSessionManager interface {
 	CaptureRestartInterruptions(context.Context, []*session.Info) error
 	PrepareDaemonShutdown(context.Context, bool) error
-	ResumeInterruptedSessions(context.Context) error
+	ResumeInterruptedSessions(context.Context, session.CheckpointResumeFilter) error
 }
 
 type sessionPromptStateReader interface {
@@ -36,9 +37,56 @@ func captureBootRestartInterruptions(ctx context.Context, sessions SessionManage
 	return nil
 }
 
-func resumeBootInterruptedSessions(ctx context.Context, sessions SessionManager) error {
+// WithCheckpointBootRetry sets the attempt limit and exponential backoff base.
+// Nonpositive settings use the default of four attempts and a 50 ms base.
+func WithCheckpointBootRetry(attempts int, baseDelay time.Duration) Option {
+	return func(d *Daemon) {
+		d.checkpointBootAttempts = attempts
+		d.checkpointBootBaseDelay = baseDelay
+	}
+}
+
+// Retry only when no checkout filter is available. Both recovery passes stay
+// behind this step, including when sign-in defers the entire boot sequence.
+func (d *Daemon) recoverBootCheckpointRewinds(ctx context.Context, state *bootState) *session.CheckpointResumeFilter {
+	manager, ok := state.sessions.(interface {
+		RecoverCheckpointRewinds(context.Context) (*session.CheckpointResumeFilter, error)
+	})
+	if !ok {
+		return &session.CheckpointResumeFilter{}
+	}
+	attempts, delay := d.checkpointBootAttempts, d.checkpointBootBaseDelay
+	if attempts <= 0 {
+		attempts = 4
+	}
+	if delay <= 0 {
+		delay = 50 * time.Millisecond
+	}
+	for attempt := range attempts {
+		if attempt > 0 {
+			delay = min(delay, time.Duration(math.MaxInt64/2)) * 2
+			select {
+			case <-ctx.Done():
+				return nil
+			case <-time.After(delay):
+			}
+		}
+		blocked, err := manager.RecoverCheckpointRewinds(ctx)
+		if err != nil {
+			state.logger.ErrorContext(ctx, "session checkpoint recovery failed", "attempt", attempt+1, "error", err)
+		}
+		if blocked != nil {
+			return blocked
+		}
+	}
+	return nil
+}
+
+func resumeBootInterruptedSessions(
+	ctx context.Context, sessions SessionManager, blocked session.CheckpointResumeFilter,
+) error {
 	if recoverer, ok := sessions.(restartSessionManager); ok {
-		return recoverer.ResumeInterruptedSessions(ctx)
+		return recoverer.ResumeInterruptedSessions(ctx, blocked)
 	}
 	return nil
 }

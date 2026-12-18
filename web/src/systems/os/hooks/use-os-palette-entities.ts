@@ -1,7 +1,4 @@
-import {
-  sessionIdOfWindowInstanceKey,
-  sessionWindowRouteComputer,
-} from "../lib/session-window-identity";
+import { sessionWindowRouteComputer } from "../lib/session-window-identity";
 import { isRemoteComputerId } from "@/lib/computer-scope";
 import { shallowEqual } from "@xstate/store";
 import { useEffect, useSyncExternalStore } from "react";
@@ -14,8 +11,6 @@ import {
   linkNumber,
   useRemoteSessionsFanout,
   useSessionCatalog,
-  useSessionMoveToComputerOffered,
-  useSessionSameSetupOffered,
   type SessionPayload,
 } from "@/systems/session";
 import { type ProfileOwner, useProfileReadScope } from "@/systems/profiles";
@@ -39,12 +34,7 @@ import {
   windowSlotSnapshot,
 } from "../lib/window-slot-registry";
 import { composePaletteSessionPage, keepServerSessions } from "../lib/palette-session-filters";
-import {
-  LINK_COMMAND,
-  MOVE_TO_COMPUTER_COMMAND,
-  MOVE_UNDER_COMMAND,
-  SAME_SETUP_COMMAND,
-} from "../lib/palette-session-commands";
+import { usePaletteFocusedSessionCommands } from "./use-os-palette-focused-session-commands";
 import {
   groupWorktreeAggregate,
   mergeRemotePaletteSessions,
@@ -91,14 +81,11 @@ export interface OsPaletteEntities {
   readonly worktrees: readonly OsPaletteWorktreeResult[];
   readonly worktreeTotal: number;
   selectWorktree(entry: OsPaletteWorktreeResult): void;
-  /** The focused session, when the query reaches its link command. */
   readonly linkSessionId?: string | null;
-  /** The focused session, when the query reaches its Move under… command. */
   readonly moveSessionId?: string | null;
-  /** The focused session, when the query reaches its New session with same setup command. */
   readonly sameSetupSessionId?: string | null;
-  /** The focused session, when the query reaches its Continue on another computer command. */
   readonly moveToComputerSessionId?: string | null;
+  readonly rewindSessionId?: string | null;
 }
 
 export interface OsPaletteWorktreeResult extends WorktreeNestEntry {
@@ -210,14 +197,7 @@ function paletteFocusedSessionCommand(
   return ranked.rows[0] ?? null;
 }
 
-/**
- * Entity rows the palette has always carried — sessions, open tabs and ready
- * worktrees — sourced for the projection.
- *
- * They are entities, not commands: the registry describes what the OS can *do*,
- * while these describe what it currently *holds*. The personalization slice
- * generalises this to every daemon domain; the shape here is what it grows from.
- */
+/** Entity rows the palette carries — sessions, open tabs, ready worktrees, and focused-session commands. */
 export function useOsPaletteEntities({
   open,
   activeWorkspaceId,
@@ -277,21 +257,19 @@ export function useOsPaletteEntities({
     }),
     remoteSessions.remoteSessions
   );
-  const focusedCommand = (command: { label: string; keywords: string[] }) =>
-    paletteFocusedSessionCommand(focus?.sessionId ?? null, command, query, destination, signals);
-  const linkSessionId = focusedCommand(LINK_COMMAND);
-  const moveSessionId = focus?.remote ? null : focusedCommand(MOVE_UNDER_COMMAND);
-  // Only a focused window that can start it listens (a live, local user session).
-  const sameSetupCandidate = focus?.remote ? null : focusedCommand(SAME_SETUP_COMMAND);
-  const sameSetupOffered = useSessionSameSetupOffered(sameSetupCandidate);
-  const sameSetupSessionId = sameSetupOffered ? sameSetupCandidate : null;
-  // Only a focused window whose host can start the move listens (`_uiux.md` S1).
-  const moveToComputerCandidate = sessionIdOfWindowInstanceKey(
-    focusedCommand(MOVE_TO_COMPUTER_COMMAND),
-    focus?.computerId
-  );
-  const moveToComputerOffered = useSessionMoveToComputerOffered(moveToComputerCandidate);
-  const moveToComputerSessionId = moveToComputerOffered ? moveToComputerCandidate : null;
+  const {
+    linkSessionId,
+    moveSessionId,
+    sameSetupSessionId,
+    moveToComputerSessionId,
+    rewindSessionId,
+  } = usePaletteFocusedSessionCommands({
+    focus,
+    query,
+    destination,
+    signals,
+    matchFocusedCommand: paletteFocusedSessionCommand,
+  });
   const tabs = usePaletteTabs(open, destinationWindowId, sessions.sessions);
 
   const worktrees = projectPaletteWorktrees(
@@ -341,6 +319,7 @@ export function useOsPaletteEntities({
     moveSessionId,
     sameSetupSessionId,
     moveToComputerSessionId,
+    rewindSessionId,
     selectWorktree: entry =>
       applyPaletteWorktreeSelection({
         worktreeScopeId,

@@ -11,6 +11,10 @@ const (
 	sessionWriteArchive
 	sessionWriteConversationRewindBaselineRefresh
 	sessionWriteConversationRewind
+	sessionWriteRewindFinalization
+	sessionWriteRewindBarrier
+	sessionWriteSaveCheckpoint
+	sessionWritePruneCheckpoints
 	sessionWriteClear
 	sessionWriteComponentClaim
 	sessionWriteComponentFinalize

@@ -297,6 +297,9 @@ func (m *Manager) finishPromptPump(
 		m.finishPromptMessage(lifecycleCtx, turnState, time.Time{})
 		m.dispatchTurnEnd(lifecycleCtx, turnState, time.Time{})
 	}
+	if turnState != nil {
+		m.finalizeTurnCheckpoint(turnState.checkpoint)
+	}
 	m.finishManagedInputPrompt(lifecycleCtx, session, turnState)
 	m.releasePromptSlot(session, turnState, fatalPromptFailure)
 	if identityErr == nil {

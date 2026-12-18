@@ -80,7 +80,15 @@ func (m *Manager) ClearConversation(ctx context.Context, id string) (_ *Session,
 		return nil, err
 	}
 	spec.clearEventStoreOnOpen = true
-	return m.clearStoppedConversation(ctx, target, owner, &meta, &sanitized, &spec)
+	refs, err := m.checkpointRefs(ctx, target)
+	if err != nil {
+		return nil, err
+	}
+	cleared, err := m.clearStoppedConversation(ctx, target, owner, &meta, &sanitized, &spec)
+	if err == nil {
+		m.forgetCheckpoints(ctx, target, refs)
+	}
+	return cleared, err
 }
 
 // prepareClearedConversationStart prepares readable storage and commits the new epoch.

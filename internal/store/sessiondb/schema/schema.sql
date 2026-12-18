@@ -99,6 +99,15 @@ CREATE TABLE conversation_rewind_receipts (
 		transcript_epoch INTEGER NOT NULL,
 		draft_text TEXT NOT NULL,
 		created_at TEXT NOT NULL,
+		discarded_turns INTEGER NOT NULL DEFAULT 0 CHECK(discarded_turns >= 0),
+		discarded_messages INTEGER NOT NULL DEFAULT 0 CHECK(discarded_messages >= 0),
+		stopped_active_turn INTEGER NOT NULL DEFAULT 0 CHECK(stopped_active_turn IN (0, 1)),
+		finalized INTEGER NOT NULL DEFAULT 0 CHECK(finalized IN (0, 1)),
+		final_generation INTEGER NOT NULL DEFAULT 0 CHECK(final_generation >= 0),
+		final_max_sequence INTEGER NOT NULL DEFAULT 0 CHECK(final_max_sequence >= 0),
+		files_restored INTEGER NOT NULL DEFAULT 0 CHECK(files_restored IN (0, 1)),
+		restore_plan_digest TEXT NOT NULL DEFAULT '',
+		restored_files_json TEXT NOT NULL DEFAULT '[]' CHECK(json_valid(restored_files_json)),
 		CHECK(archived_from_sequence > 0),
 		CHECK(archived_to_sequence >= archived_from_sequence),
 		CHECK(archived_event_count >= 0),
@@ -219,3 +228,31 @@ CREATE TABLE component_blocks (
 
 CREATE INDEX idx_component_blocks_pending ON component_blocks(claim_owner)
 		WHERE status = 'pending';
+
+CREATE TABLE session_checkpoints (
+    message_id                 TEXT PRIMARY KEY,
+    turn_id                    TEXT NOT NULL,
+    sequence                   INTEGER NOT NULL,
+    checkout_root              TEXT NOT NULL DEFAULT '',
+    head_sha                   TEXT NOT NULL DEFAULT '',
+    baseline_tree_oid          TEXT NOT NULL DEFAULT '',
+    baseline_ref               TEXT NOT NULL DEFAULT '',
+    after_tree_oid             TEXT NOT NULL DEFAULT '',
+    after_ref                  TEXT NOT NULL DEFAULT '',
+    file_state                 TEXT NOT NULL DEFAULT 'unavailable'
+                               CHECK(file_state IN ('ready', 'unavailable', 'failed', 'pruned')),
+    unavailable_reason         TEXT NOT NULL DEFAULT '',
+    skipped_paths_json         TEXT NOT NULL DEFAULT '[]' CHECK(json_valid(skipped_paths_json)),
+    baseline_ignore_rules_json TEXT NOT NULL DEFAULT '[]' CHECK(json_valid(baseline_ignore_rules_json)),
+    files_changed              INTEGER NOT NULL DEFAULT 0 CHECK(files_changed >= 0),
+    insertions                 INTEGER NOT NULL DEFAULT 0 CHECK(insertions >= 0),
+    deletions                  INTEGER NOT NULL DEFAULT 0 CHECK(deletions >= 0),
+    changed_files_json         TEXT NOT NULL DEFAULT '[]' CHECK(json_valid(changed_files_json)),
+    rewound                    INTEGER NOT NULL DEFAULT 0 CHECK(rewound IN (0, 1)),
+    created_at                 TEXT NOT NULL,
+    updated_at                 TEXT NOT NULL,
+    checkout_identity_json     TEXT NOT NULL DEFAULT ''
+);
+
+CREATE INDEX idx_session_checkpoints_active_sequence
+    ON session_checkpoints(sequence DESC) WHERE rewound = 0;

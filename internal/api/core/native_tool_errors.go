@@ -83,6 +83,9 @@ func NativeToolError(id toolspkg.ToolID, err error) error {
 		mapped.Retryable = payload.Retryable
 		mapped.ClientMessageID = payload.ClientMessageID
 		mapped.ProviderError = payload.ProviderError
+		if err := setNativeRewindDetails(mapped, cause, payload.Details); err != nil {
+			return err
+		}
 	}
 	if mapped.ToolID == "" {
 		mapped.ToolID = id
@@ -90,6 +93,21 @@ func NativeToolError(id toolspkg.ToolID, err error) error {
 	mapped.PublicMessage = nativePublicToolErrorMessage(mapped, payload.Code, payload.Error)
 	mapped.Message = mapped.PublicMessage
 	return mapped
+}
+
+func setNativeRewindDetails(mapped *toolspkg.ToolError, cause error, details map[string]string) error {
+	if rewindCode(cause) == "" || len(details) == 0 {
+		return nil
+	}
+	mapped.RemoteDetails = make(map[string]json.RawMessage, len(details))
+	for key, value := range details {
+		encoded, err := json.Marshal(value)
+		if err != nil {
+			return err
+		}
+		mapped.RemoteDetails[key] = encoded
+	}
+	return nil
 }
 
 func nativePublicToolErrorMessage(mapped *toolspkg.ToolError, code, fallback string) string {

@@ -5,7 +5,7 @@
 // Canonical suite: this file (split from the dispatch seam suite).
 import { describe, expect, it, vi } from "vitest";
 
-import { subscribeSessionSideToggle } from "@/systems/session";
+import { subscribeSessionSideToggle, subscribeWindowSessionRewindPicker } from "@/systems/session";
 import { subscribeSessionPanelToggle } from "@/systems/session-panels/right-region";
 
 import { paletteClientOp } from "../cmd-palette-client-ops";
@@ -217,6 +217,23 @@ describe("cmd-palette client-op table — navigation v2", () => {
     try {
       void run("session.side.toggle", opContext(tabBarFixture(), "w-2"));
       void run("session.side.toggle", opContext(null, null));
+
+      expect(focused).toHaveBeenCalledOnce();
+      expect(other).not.toHaveBeenCalled();
+    } finally {
+      stopFocused();
+      stopOther();
+    }
+  });
+
+  it("Should open the checkpoint rewind picker in the focused session window only [S5]", () => {
+    const focused = vi.fn();
+    const other = vi.fn();
+    const stopFocused = subscribeWindowSessionRewindPicker("w-2", focused);
+    const stopOther = subscribeWindowSessionRewindPicker("w-3", other);
+    try {
+      void run("session.rewind", opContext(tabBarFixture(), "w-2"));
+      void run("session.rewind", opContext(null, null));
 
       expect(focused).toHaveBeenCalledOnce();
       expect(other).not.toHaveBeenCalled();

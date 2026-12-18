@@ -113,6 +113,12 @@ export function sessionKeysFor(computerId: ComputerId = LOCAL_COMPUTER_ID) {
     history: (ws: string, id: string) => [...detail(ws, id), "history"] as const,
     clearConversation: (ws: string) => [...workspace(ws), "clear-conversation"] as const,
     rewindConversation: (ws: string) => [...workspace(ws), "rewind-conversation"] as const,
+    checkpointsRoot: (ws: string, id: string) => [...detail(ws, id), "checkpoints"] as const,
+    checkpoints: (ws: string, id: string, query = "", limit = 50) =>
+      [...detail(ws, id), "checkpoints", { limit, q: query.trim() }] as const,
+    rewindPreviewRoot: (ws: string, id: string) => [...detail(ws, id), "rewind-preview"] as const,
+    rewindPreview: (ws: string, id: string, messageId: string) =>
+      [...detail(ws, id), "rewind-preview", messageId.trim()] as const,
     transcript: (ws: string, id: string) => [...detail(ws, id), "transcript"] as const,
     /** A derived child's source transcript through the derive cut (#1885). */
     inheritedTranscript: (ws: string, id: string) =>

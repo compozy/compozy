@@ -52,6 +52,7 @@ Before the first upgrade from global schema 255 to 256, [back up the complete ho
 | `[session.auth_recovery]`            | How long a turn waits for a lost provider sign-in before it fails.                     | enabled, 10-minute window, 15-second first retry, 1-minute cap                                        |
 | `[session]`                          | OpenUI authoring catalog in the startup prompt.                                        | `component_catalog = true`                                                                            |
 | `[session.derive]`                   | Size bounds of every transcript replay into a new agent session.                       | `max_replay_bytes = 131072`, `max_message_bytes = 16384`                                              |
+| `[session.checkpoints]`              | Working tree capture and retention for session rewind.                                 | Enabled, 5 seconds, 2 MiB per untracked file, 100 checkpoints per session, 14 days                    |
 | `[session.move]`                     | Limits and time-outs for moving a session to another computer.                         | 200 MiB bundle, 8 MiB transcript, 14-day retention, 10m phase timeout                                 |
 | `[subagents]`                        | Size cap of the answer a subagent returns to its parent session.                       | `result_max_chars = 60000`                                                                            |
 | `[agents.soul]`                      | Optional `SOUL.md` parsing, body limits, and compact projection budget.                | enabled, 32 KiB body, 2 KiB compact projection                                                        |
@@ -363,6 +364,14 @@ max_delay = "1m"
 max_replay_bytes = 131072
 # Per-message cap on replayed message bodies; longer bodies end with " [content truncated]".
 max_message_bytes = 16384
+
+[session.checkpoints]
+# Global only. These limits apply live to file snapshots.
+enabled = true
+capture_timeout = "5s"
+max_untracked_file_bytes = 2097152
+max_checkpoints_per_session = 100
+retention = "336h"
 
 [session.move]
 # Global-only. Limits for "Continue on another computer". Each key is read on the computer that uses it.
@@ -1514,6 +1523,33 @@ max_message_bytes = 4096
 ```
 
 A workspace `.compozy/config.toml` may override either key for sessions in that workspace.
+
+## `[session.checkpoints]`
+
+Set these keys in `$COMPOZY_HOME/config.toml`. They apply live. The daemon rejects workspace
+overrides and values outside the allowed ranges. They control file snapshots for
+[session checkpoints](/docs/sessions/checkpoints). Conversation rewind remains available when
+file capture is disabled.
+
+| Key                           | Default   | Valid values                | Effect                                                               |
+| ----------------------------- | --------- | --------------------------- | -------------------------------------------------------------------- |
+| `enabled`                     | `true`    | `true` or `false`           | Capture files before and after a turn in an eligible Git checkout.   |
+| `capture_timeout`             | `"5s"`    | `500ms` to `30s`            | Limit the total wait for the checkout lock and the initial snapshot. |
+| `max_untracked_file_bytes`    | `2097152` | `65536` to `67108864` bytes | Skip larger untracked files and protect them during restore.         |
+| `max_checkpoints_per_session` | `100`     | `10` to `1000`              | Prune older file snapshots above the per-session limit.              |
+| `retention`                   | `"336h"`  | `1h` to `2160h`             | Set how long the daemon retains unpinned snapshots.                  |
+
+A timeout records `file_state: "failed"` and `unavailable_reason: "capture_timeout"`. The daemon
+dispatches the prompt without further delay. A pruned snapshot has `file_state: "pruned"`.
+Both messages remain available for conversation rewind. Cleanup preserves pinned recovery snapshots.
+
+Use `compozy config get`, `set` and `unset` or the corresponding `compozy__config_*` tools.
+For example, allow eight seconds for capture and read the value again.
+
+```bash
+compozy config set session.checkpoints.capture_timeout 8s
+compozy config get session.checkpoints.capture_timeout -o json
+```
 
 ## `[session.move]`
 

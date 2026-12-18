@@ -564,6 +564,8 @@ cannot be validated fail closed.
     compozy session events <session-id> --after 42
     compozy session history <session-id>
     compozy session history <session-id> --last 20 --after 42
+    compozy session checkpoints <session-id> --query <text> --limit 50 -o json
+    compozy session rewind <session-id> --message-id <message-id> --preview -o json
     compozy session rewind <session-id> --message-id <message-id>
     compozy session continue <session-id> --agent <name> --message "Carry on; run the tests first." -o json
     compozy session fork <session-id> --message-id <message-id> -o json
@@ -667,16 +669,44 @@ reports the existing repair guidance instead of dropping or remapping the mode.
 Both commands use `runtime.selection_revision` as a compare-and-swap fence; omit
 `--expected-revision` to let the CLI read the current value, or pass it for an explicitly fenced write.
 
-`session rewind` cuts the active conversation immediately before one durable user message, returns
-that message as `draft_text`, and starts a fresh ACP context under the same CompozyOS session ID. The
-CLI reads the current transcript fences; pass all three `--expected-*` values only when retrying a
-previously fenced request. HTTP, UDS, and the native tool require the epoch, generation, and maximum
-sequence returned by the transcript API. Stale values return a conflict without changing the session.
-Rewind is available only for idle ordinary user sessions; parented children (`lineage.kind`
-`provenance`, `recovery`, `continue`, `fork`) rewind too, and only `spawn` sessions are refused.
-It archives the removed suffix for audit. It does not undo file changes, tool or network effects,
-or external provider actions. Use `--archive archived` or `--archive all` on events
-and history to inspect the discarded suffix.
+`session checkpoints` lists active user messages, newest first. Select the earliest unwanted
+`message_id`. A rewind archives that message and all later active events immediately. The same
+session keeps the earlier history and imported context. A fresh ACP context receives bounded
+replay. No replacement prompt is sent. Use `--archive archived` or `--archive all` on `events` or
+`history` to inspect discarded events. Later active messages and earlier surviving messages remain
+valid targets after each rewind. Attachment-only messages have no text to copy.
+
+User sessions with `provenance`, `recovery`, `continue` or `fork` lineage can rewind their own turns.
+Governed `spawn` sessions, Goals and other managed sessions cannot. Check session eligibility first.
+Queued inputs block rewind. The default command reads transcript coordinates and rewinds only the
+conversation. It refuses an active turn. Preview before requesting either optional action.
+
+    compozy session rewind <session-id> --message-id <message-id> --preview --restore-files -o json
+
+Read all file pages with `--files-cursor` from `files_next_cursor`. Check the full plan against
+the operator's intent. Restore can overwrite manual edits or remove files created since the target.
+The snapshot covers the session directory in its original Git checkout. Ignored paths, nested
+repositories and oversized untracked files stay protected. Shared directories, unavailable snapshots
+and messages injected mid-turn can restrict rewind to the conversation. Check `head_moved` before
+confirmation. Rewind preserves Git HEAD, the index, commits and external effects.
+
+For scripted restoration, submit the preview's `--expected-epoch`, `--expected-generation`,
+`--expected-max-sequence` and `--restore-plan-digest` with `--restore-files`. To stop a running
+turn and cancel its open decision, add `--stop-if-running --expected-turn-id <active-turn-id>`.
+Use one `--idempotency-key` per confirmed request. Repeat the exact request after a lost response.
+A confirmed refusal for stale coordinates or files requires a new preview and confirmation.
+See `references/native-tools.md` for the same workflow with managed tools.
+
+For `rewind_file_restore_failed`, inspect `details.rolled_back`. If rollback is incomplete, preserve
+the checkout and the pinned safety snapshot. The daemon blocks overlapping file restores across
+restarts, including after session deletion. Tell the operator to inspect and reconcile the files
+before using `compozy session checkpoints recover` or
+`POST /api/workspaces/{workspace_id}/checkpoints/recover` with `checkout_root` and `acknowledge: true`.
+Use only the exact affected root. A preview can supply `recovery_checkout_root`.
+A refusal can supply `details.recovery_checkout_root`. Do not infer the path from the session directory.
+Acknowledgment releases the block. It does not repair files. Check `acknowledged_records` and `unpinned_refs` separately.
+The daemon retries removal of `pending_cleanup_refs` at startup and during checkpoint cleanup. Remote recovery requires
+`files:write`. Never acknowledge recovery on the operator's behalf.
 
 `session continue` starts a **new** user session for another agent (optionally with an explicit
 runtime via `--provider/--model/--reasoning-effort/--speed/--acp-option`, or one declared route of the
@@ -1011,6 +1041,16 @@ cancellation path used by HTTP, UDS, and `compozy__session_prompt_cancel`. The C
 cancel and `66` for nothing in flight.
 
 If a CompozyOS-native session tool is visible, prefer the tool because it is policy-aware and easier for the daemon to audit. Use the CLI when the tool is denied, absent, or explicitly requested.
+
+### Confirm checkout recovery
+
+Only an operator can acknowledge recovery. Inspect the original checkout and its safety refs first.
+Use `recovery_checkout_root` and `recovery_token` from the same preview or refusal.
+
+    compozy session checkpoints recover --workspace <workspace> --checkout-root <path> --recovery-token <token> --acknowledge
+
+If the records change, the daemon returns `409 rewind_plan_changed`. Inspect the records again before you use the updated token.
+Check `acknowledged_recovery_ids` in the receipt. The daemon retries cleanup for `pending_cleanup_refs`.
 
 ## Background Roles
 

@@ -1719,6 +1719,21 @@ export type CheckTargetRequest = {
   target: MoveComputer;
 };
 
+export type CheckoutRewindRecoverRequest = {
+  acknowledge: boolean;
+  checkout_root: string;
+  recovery_token: string;
+};
+
+export type CheckoutRewindRecoverResponse = {
+  acknowledged_records: number;
+  acknowledged_recovery_ids?: Array<string>;
+  checkout_root: string;
+  pending_cleanup_refs: number;
+  recovered: boolean;
+  unpinned_refs: number;
+};
+
 export type Chip = {
   count?: number | null;
   fallback?: string;
@@ -9387,6 +9402,45 @@ export type SessionChangesResponse = {
   truncated: boolean;
 };
 
+export type SessionCheckpoint = {
+  attachment_count: number;
+  checkout_root?: string;
+  checkpoint_index: number;
+  created_at: string;
+  deletions: number;
+  file_state: string;
+  files_changed: number;
+  head_sha?: string;
+  insertions: number;
+  message_id: string;
+  prompt_preview: string;
+  sequence: number;
+  turn_id: string;
+  unavailable_reason: string;
+};
+
+export type SessionCheckpointConflict = {
+  session_id: string;
+  state: string;
+  title: string;
+};
+
+export type SessionCheckpointsResponse = {
+  checkpoints: Array<SessionCheckpoint>;
+  conflicting_sessions: Array<SessionCheckpointConflict>;
+  file_restore_eligible: boolean;
+  file_restore_ineligible_reason: string;
+  file_restore_supported: boolean;
+  generation: number;
+  has_hidden_conflicts: boolean;
+  max_sequence: number;
+  next_cursor: string;
+  rewind_eligible: boolean;
+  rewind_ineligible_reason: string;
+  session_id: string;
+  transcript_epoch: number;
+};
+
 export type SessionChildrenPayload = {
   done: number;
   in_review: number;
@@ -9623,10 +9677,16 @@ export type SessionConversationRewindPayload = {
   archived_event_count: number;
   archived_from_sequence: number;
   archived_through_sequence: number;
+  discarded_messages: number;
+  discarded_turns: number;
   draft_text: string;
+  files_restored: boolean;
   generation: number;
   max_sequence: number;
   replayed: boolean;
+  restore_plan_digest?: string;
+  restored_files?: Array<SessionRewindRestoredFile>;
+  stopped_active_turn: boolean;
   target_message_id: string;
   transcript_epoch: number;
 };
@@ -9635,8 +9695,12 @@ export type SessionConversationRewindRequest = {
   expected_epoch: number | null;
   expected_generation: number | null;
   expected_max_sequence: number | null;
+  expected_restore_plan_digest?: string;
+  expected_turn_id?: string;
   idempotency_key: string;
   message_id: string;
+  restore_files?: boolean;
+  stop_if_running?: boolean;
 };
 
 export type SessionConversationRewindResponse = {
@@ -10547,6 +10611,53 @@ export type SessionRepairResponse = {
 export type SessionResponse = {
   computer_id?: string;
   session: SessionPayload;
+};
+
+export type SessionRewindFileChange = {
+  action: string;
+  deletions: number;
+  insertions: number;
+  path: string;
+};
+
+export type SessionRewindPreviewRequest = {
+  files_cursor?: string;
+  files_limit?: number;
+  message_id: string;
+};
+
+export type SessionRewindPreviewResponse = {
+  active_turn_id: string;
+  active_turn_running: boolean;
+  checkpoint_head_sha?: string;
+  conflicting_sessions: Array<SessionCheckpointConflict>;
+  current_head_sha?: string;
+  discarded_messages: number;
+  discarded_turns: number;
+  file_restore_eligible: boolean;
+  file_restore_ineligible_reason: string;
+  files_next_cursor: string;
+  files_to_restore?: Array<SessionRewindFileChange>;
+  files_truncated: boolean;
+  generation: number;
+  has_hidden_conflicts: boolean;
+  has_open_decision: boolean;
+  head_moved: boolean;
+  max_sequence: number;
+  pending_inputs: number;
+  recovery_checkout_root?: string;
+  recovery_token?: string;
+  restore_plan_digest?: string;
+  target_attachment_count: number;
+  target_message_id: string;
+  target_prompt_preview: string;
+  total_files_to_restore: number;
+  transcript_epoch: number;
+};
+
+export type SessionRewindRestoredFile = {
+  action: string;
+  path: string;
 };
 
 export type SessionRuntimeMCP = {
@@ -38773,6 +38884,62 @@ export type DismissAutomationSuggestionResponses = {
 export type DismissAutomationSuggestionResponse =
   DismissAutomationSuggestionResponses[keyof DismissAutomationSuggestionResponses];
 
+export type RecoverCheckoutRewindData = {
+  /**
+   * JSON request body
+   */
+  body: CheckoutRewindRecoverRequest;
+  path: {
+    /**
+     * Workspace id
+     */
+    workspace_id: string;
+  };
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/workspaces/{workspace_id}/checkpoints/recover";
+};
+
+export type RecoverCheckoutRewindErrors = {
+  /**
+   * Invalid checkout, recovery token or acknowledgment
+   */
+  400: ErrorPayload | ProfileErrorPayload;
+  /**
+   * Only an operator with files:write can acknowledge recovery
+   */
+  403: ErrorPayload;
+  /**
+   * Workspace or recovery record not found
+   */
+  404: ErrorPayload | ProfileErrorPayload;
+  /**
+   * The recovery records changed or recovery remains incomplete
+   */
+  409: ErrorPayload | ProfileErrorPayload;
+  /**
+   * Internal server error
+   */
+  500: ErrorPayload;
+};
+
+export type RecoverCheckoutRewindError =
+  RecoverCheckoutRewindErrors[keyof RecoverCheckoutRewindErrors];
+
+export type RecoverCheckoutRewindResponses = {
+  /**
+   * OK
+   */
+  200: CheckoutRewindRecoverResponse;
+};
+
+export type RecoverCheckoutRewindResponse =
+  RecoverCheckoutRewindResponses[keyof RecoverCheckoutRewindResponses];
+
 export type ReadExtensionAssetData = {
   body?: never;
   path: {
@@ -43685,6 +43852,75 @@ export type GetSessionChangePatchesResponses = {
 export type GetSessionChangePatchesResponse =
   GetSessionChangePatchesResponses[keyof GetSessionChangePatchesResponses];
 
+export type ListSessionCheckpointsData = {
+  body?: never;
+  path: {
+    /**
+     * Workspace id
+     */
+    workspace_id: string;
+    /**
+     * Session id
+     */
+    session_id: string;
+  };
+  query?: {
+    /**
+     * Search the full prompt before pagination
+     */
+    q?: string;
+    /**
+     * Checkpoints per page (default 50, maximum 200)
+     */
+    limit?: number;
+    /**
+     * Cursor from the previous page for the same query
+     */
+    cursor?: string;
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/workspaces/{workspace_id}/sessions/{session_id}/checkpoints";
+};
+
+export type ListSessionCheckpointsErrors = {
+  /**
+   * Invalid checkpoint query
+   */
+  400: ErrorPayload | ProfileErrorPayload;
+  /**
+   * The device lacks a required scope
+   */
+  403: ErrorPayload;
+  /**
+   * Session not found
+   */
+  404: ErrorPayload | ProfileErrorPayload;
+  /**
+   * The checkpoint cursor expired
+   */
+  409: ErrorPayload | ProfileErrorPayload;
+  /**
+   * Internal server error
+   */
+  500: ErrorPayload;
+};
+
+export type ListSessionCheckpointsError =
+  ListSessionCheckpointsErrors[keyof ListSessionCheckpointsErrors];
+
+export type ListSessionCheckpointsResponses = {
+  /**
+   * OK
+   */
+  200: SessionCheckpointsResponse;
+};
+
+export type ListSessionCheckpointsResponse =
+  ListSessionCheckpointsResponses[keyof ListSessionCheckpointsResponses];
+
 export type ListSessionClarificationsData = {
   body?: never;
   path: {
@@ -47293,6 +47529,10 @@ export type RewindSessionConversationErrors = {
    */
   400: ErrorPayload;
   /**
+   * The device lacks a required scope
+   */
+  403: ErrorPayload;
+  /**
    * Session not found
    */
   404: ErrorPayload;
@@ -47305,7 +47545,7 @@ export type RewindSessionConversationErrors = {
    */
   500: ErrorPayload;
   /**
-   * New-work admission is unavailable while the daemon is draining
+   * Admission unavailable or rewind outcome unknown. Retry the identical request with the same key.
    */
   503: ErrorPayload;
 };
@@ -47322,6 +47562,66 @@ export type RewindSessionConversationResponses = {
 
 export type RewindSessionConversationResponse =
   RewindSessionConversationResponses[keyof RewindSessionConversationResponses];
+
+export type PreviewSessionRewindData = {
+  /**
+   * JSON request body
+   */
+  body: SessionRewindPreviewRequest;
+  path: {
+    /**
+     * Workspace id
+     */
+    workspace_id: string;
+    /**
+     * Session id
+     */
+    session_id: string;
+  };
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/workspaces/{workspace_id}/sessions/{session_id}/rewind/preview";
+};
+
+export type PreviewSessionRewindErrors = {
+  /**
+   * Invalid rewind target or file page
+   */
+  400: ErrorPayload | ProfileErrorPayload;
+  /**
+   * The device lacks a required scope
+   */
+  403: ErrorPayload;
+  /**
+   * Session or message not found
+   */
+  404: ErrorPayload | ProfileErrorPayload;
+  /**
+   * The session is ineligible or the plan changed
+   */
+  409: ErrorPayload | ProfileErrorPayload;
+  /**
+   * Internal server error
+   */
+  500: ErrorPayload;
+};
+
+export type PreviewSessionRewindError =
+  PreviewSessionRewindErrors[keyof PreviewSessionRewindErrors];
+
+export type PreviewSessionRewindResponses = {
+  /**
+   * OK
+   */
+  200: SessionRewindPreviewResponse;
+};
+
+export type PreviewSessionRewindResponse =
+  PreviewSessionRewindResponses[keyof PreviewSessionRewindResponses];
 
 export type ClearSessionRuntimeData = {
   body?: never;

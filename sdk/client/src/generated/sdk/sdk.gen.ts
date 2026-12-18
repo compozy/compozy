@@ -1105,6 +1105,9 @@ import type {
   ListSessionChangeBasesData,
   ListSessionChangeBasesErrors,
   ListSessionChangeBasesResponses,
+  ListSessionCheckpointsData,
+  ListSessionCheckpointsErrors,
+  ListSessionCheckpointsResponses,
   ListSessionClarificationsData,
   ListSessionClarificationsErrors,
   ListSessionClarificationsResponses,
@@ -1342,6 +1345,9 @@ import type {
   PreviewSessionDeriveData,
   PreviewSessionDeriveErrors,
   PreviewSessionDeriveResponses,
+  PreviewSessionRewindData,
+  PreviewSessionRewindErrors,
+  PreviewSessionRewindResponses,
   PreviewWindowManagerCommandData,
   PreviewWindowManagerCommandErrors,
   PreviewWindowManagerCommandResponses,
@@ -1444,6 +1450,9 @@ import type {
   RecordCmdPaletteUsageData,
   RecordCmdPaletteUsageErrors,
   RecordCmdPaletteUsageResponses,
+  RecoverCheckoutRewindData,
+  RecoverCheckoutRewindErrors,
+  RecoverCheckoutRewindResponses,
   RefreshMarketplaceCatalogData,
   RefreshMarketplaceCatalogErrors,
   RefreshMarketplaceCatalogResponses,
@@ -10731,6 +10740,33 @@ export class sessions extends HeyApiClient {
   }
 
   /**
+   * Acknowledge inspected records with the recovery token and report refs pending cleanup
+   */
+  public recoverCheckoutRewind<ThrowOnError extends boolean = true>(
+    options: Options<RecoverCheckoutRewindData, ThrowOnError>
+  ): RequestResult<
+    RecoverCheckoutRewindResponses,
+    RecoverCheckoutRewindErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      RecoverCheckoutRewindResponses,
+      RecoverCheckoutRewindErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/checkpoints/recover",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
    * Read a registered extension image
    *
    * @stability experimental
@@ -11092,6 +11128,29 @@ export class sessions extends HeyApiClient {
     >({
       responseStyle: "data",
       url: "/api/workspaces/{workspace_id}/sessions/{session_id}/attachments/{attachment_id}/bytes",
+      ...options,
+    });
+  }
+
+  /**
+   * List active user checkpoints from newest to oldest
+   */
+  public listSessionCheckpoints<ThrowOnError extends boolean = true>(
+    options: Options<ListSessionCheckpointsData, ThrowOnError>
+  ): RequestResult<
+    ListSessionCheckpointsResponses,
+    ListSessionCheckpointsErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).get<
+      ListSessionCheckpointsResponses,
+      ListSessionCheckpointsErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/sessions/{session_id}/checkpoints",
       ...options,
     });
   }
@@ -12223,7 +12282,7 @@ export class sessions extends HeyApiClient {
   }
 
   /**
-   * Rewind a conversation before one durable user message
+   * Rewind a conversation. File restore requires the preview digest and files:write.
    */
   public rewindSessionConversation<ThrowOnError extends boolean = true>(
     options: Options<RewindSessionConversationData, ThrowOnError>
@@ -12241,6 +12300,33 @@ export class sessions extends HeyApiClient {
     >({
       responseStyle: "data",
       url: "/api/workspaces/{workspace_id}/sessions/{session_id}/rewind",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Preview discarded messages. Only the file plan and recovery details require files:read.
+   */
+  public previewSessionRewind<ThrowOnError extends boolean = true>(
+    options: Options<PreviewSessionRewindData, ThrowOnError>
+  ): RequestResult<
+    PreviewSessionRewindResponses,
+    PreviewSessionRewindErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      PreviewSessionRewindResponses,
+      PreviewSessionRewindErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/sessions/{session_id}/rewind/preview",
       ...options,
       headers: {
         "Content-Type": "application/json",

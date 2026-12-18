@@ -17,6 +17,13 @@ import {
   windowID,
 } from "../fixtures/os-navigation";
 import {
+  connectHostedMcpClient,
+  readHostedMcpDescriptor,
+  teardownHostedMcp,
+  type HostedMcpConnection,
+} from "../fixtures/hosted-mcp";
+import {
+  sessionClarifySelectors,
   sessionLifecycleSelectors,
   sessionWindowSelectors,
   settingsOperatorSelectors,
@@ -2546,5 +2553,595 @@ test.describe("native compaction E2E-005 / E2E-006", () => {
     await expect(settingsWin.getByRole("button", { name: "Edit Urgent" })).toBeVisible();
     await expect(appPage).toHaveURL(/\/settings\/labels/);
     await browserArtifacts.captureScreenshot("e2e-empty-sessions-manage-labels", appPage);
+  });
+});
+
+const rewindFixture = path.resolve(
+  path.dirname(fileURLToPath(import.meta.url)),
+  "..",
+  "fixtures",
+  "session-checkpoint-rewind.fixture.json"
+);
+const rewindCheckpointAgent = "rewind-checkpoint-agent";
+const rewindClarifyAgent = "rewind-clarify-agent";
+
+async function sendCompletedTurnViaAPI(
+  runtime: BrowserRuntime,
+  workspaceID: string,
+  sessionID: string,
+  message: string
+): Promise<void> {
+  const response = await fetch(runtime.url(sessionAPIPath(workspaceID, sessionID, "/prompt")), {
+    headers: { "content-type": "application/json" },
+    method: "POST",
+    body: JSON.stringify({ idempotency_key: randomUUID(), message, message_id: randomUUID() }),
+  });
+  if (!response.ok) {
+    throw new Error(`prompt failed (${response.status}): ${await response.text()}`);
+  }
+  await response.text();
+  await expect
+    .poll(
+      async () => {
+        const envelope = await runtime.requestJSON<SessionEnvelope>(
+          sessionAPIPath(workspaceID, sessionID)
+        );
+        return (envelope.session as { activity?: { turn_id?: string } }).activity?.turn_id ?? "";
+      },
+      { timeout: 30_000 }
+    )
+    .toBe("");
+}
+
+async function sendCompletedTurn(
+  ui: ReturnType<typeof sessionWindowSelectors>,
+  runtime: BrowserRuntime,
+  workspaceID: string,
+  sessionID: string,
+  prompt: string,
+  expectedAssistantText = "Checkpoint turn complete."
+): Promise<void> {
+  const beforeHistory = await runtime.requestJSON<SessionHistoryEnvelope>(
+    sessionAPIPath(workspaceID, sessionID, "/history")
+  );
+  const accepted = promptResponse(ui.composerTextarea.page(), workspaceID, sessionID);
+  await ui.composerTextarea.fill(prompt);
+  await ui.composerTextarea.press("Enter");
+  expect((await accepted).status()).toBe(200);
+  await expect(ui.chatView).toContainText(prompt);
+  await expect
+    .poll(
+      async () => {
+        const [sessionRes, historyRes] = await Promise.all([
+          runtime.requestJSON<SessionEnvelope>(sessionAPIPath(workspaceID, sessionID)),
+          runtime.requestJSON<SessionHistoryEnvelope>(
+            sessionAPIPath(workspaceID, sessionID, "/history")
+          ),
+        ]);
+        const activeTurn =
+          (sessionRes.session as { activity?: { turn_id?: string } }).activity?.turn_id ?? "";
+        return activeTurn === "" && historyRes.history.length > beforeHistory.history.length;
+      },
+      { timeout: 30_000 }
+    )
+    .toBe(true);
+  await expect(ui.chatView).toContainText(expectedAssistantText);
+}
+
+async function gitInDir(cwd: string, ...args: string[]): Promise<void> {
+  await execFileAsync(
+    "git",
+    [
+      "-c",
+      "user.name=e2e",
+      "-c",
+      "user.email=e2e@example.com",
+      "-c",
+      "commit.gpgsign=false",
+      ...args,
+    ],
+    { cwd }
+  );
+}
+
+test.describe("session checkpoint rewind E2E-001..E2E-006", () => {
+  test.use({
+    runtimeOptions: {
+      seed: {
+        mockAgents: [
+          {
+            fixturePath: rewindFixture,
+            fixtureAgent: rewindCheckpointAgent,
+          },
+          {
+            fixturePath: rewindFixture,
+            fixtureAgent: rewindClarifyAgent,
+          },
+        ],
+      },
+    },
+  });
+
+  test("E2E-001 & E2E-002: direct multi-turn rewind, attachment-only row without Copy, Edit coexistence, and repeated rewind after archived gap", async ({
+    appPage,
+    runtime,
+  }) => {
+    const workspace = await prepareSessionRuntime(runtime, appPage);
+    const session = await createSession(runtime, rewindCheckpointAgent, workspace.id);
+    await appPage.goto(runtime.url(sessionPath(rewindCheckpointAgent, session.id)), {
+      waitUntil: "domcontentloaded",
+    });
+    const sessionWin = sessionWindow(appPage, session.id);
+    const ui = sessionWindowSelectors(sessionWin, appPage);
+    await expect(sessionWin).toBeVisible();
+
+    await sendCompletedTurn(ui, runtime, workspace.id, session.id, "Turn one baseline request");
+    await sendCompletedTurn(ui, runtime, workspace.id, session.id, "Turn two mistaken prompt");
+    await sendCompletedTurn(ui, runtime, workspace.id, session.id, "Turn three follow-up mistake");
+
+    // Leave an unsent composer draft; direct Rewind to here must leave it untouched (`US-007.AC-3`).
+    await ui.composerTextarea.fill("Keep my unsent draft");
+
+    const rewindButtons = sessionWin.getByTestId("user-message-rewind-to-here");
+    await expect(rewindButtons).toHaveCount(3);
+    await rewindButtons.nth(1).click();
+
+    const dialog = appPage.getByTestId("session-rewind-dialog");
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByTestId("rewind-impact-summary")).toContainText("Discard 2 turns");
+    await dialog.getByTestId("rewind-mode-conversation").click();
+    await dialog.getByTestId("session-rewind-confirm").click();
+
+    await expect(dialog).toHaveCount(0);
+    await expect(ui.chatView).toContainText("Turn one baseline request");
+    await expect(ui.chatView).not.toContainText("Turn two mistaken prompt");
+    await expect(ui.chatView).not.toContainText("Turn three follow-up mistake");
+    await expect(ui.composerTextarea).toHaveText("Keep my unsent draft");
+    await expect(appPage.getByRole("button", { name: "Copy discarded prompt" })).toBeVisible();
+
+    // Clear composer and send a real attachment-only user message (`CR-011`, `US-007.EC-2`):
+    // Rewind to here must appear (without Edit) and rewinding it must omit Copy discarded prompt.
+    await ui.composerTextarea.fill("");
+    await sessionWin.getByLabel("Choose attachments").setInputFiles({
+      name: "rewind-attachment-only.txt",
+      mimeType: "text/plain",
+      buffer: Buffer.from("Attachment-only rewind fixture payload.\n"),
+    });
+    const attachmentTile = sessionWin.getByTestId("composer-attachment-tile");
+    await expect(attachmentTile).toBeVisible();
+    await expect(attachmentTile).toHaveAttribute("data-state", "ready", { timeout: 15_000 });
+    const attachmentBeforeHistory = await runtime.requestJSON<SessionHistoryEnvelope>(
+      sessionAPIPath(workspace.id, session.id, "/history")
+    );
+    const attachmentAccepted = promptResponse(appPage, workspace.id, session.id);
+    await sessionWin.getByTestId("composer-send-button").click();
+    expect((await attachmentAccepted).status()).toBe(200);
+    await expect
+      .poll(
+        async () => {
+          const [sessionRes, historyRes] = await Promise.all([
+            runtime.requestJSON<SessionEnvelope>(sessionAPIPath(workspace.id, session.id)),
+            runtime.requestJSON<SessionHistoryEnvelope>(
+              sessionAPIPath(workspace.id, session.id, "/history")
+            ),
+          ]);
+          const activeTurn =
+            (sessionRes.session as { activity?: { turn_id?: string } }).activity?.turn_id ?? "";
+          return (
+            activeTurn === "" && historyRes.history.length > attachmentBeforeHistory.history.length
+          );
+        },
+        { timeout: 30_000 }
+      )
+      .toBe(true);
+
+    // 2 user messages (text turn 1 + attachment-only turn 2): 2 Rewind buttons, only 1 Edit button.
+    await expect(sessionWin.getByTestId("user-message-rewind-to-here")).toHaveCount(2);
+    await expect(sessionWin.getByTestId("user-message-rewind")).toHaveCount(1);
+
+    // Dismiss any prior toast before rewinding the attachment-only turn.
+    await sessionWin.getByTestId("user-message-rewind-to-here").nth(1).click();
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByTestId("rewind-target-quote")).toContainText("[1 attachment]");
+    await dialog.getByTestId("rewind-mode-conversation").click();
+    await dialog.getByTestId("session-rewind-confirm").click();
+
+    await expect(dialog).toHaveCount(0);
+    await expect(sessionWin.getByTestId("user-message-rewind-to-here")).toHaveCount(1);
+    const attachmentRewindToast = appPage
+      .locator("[data-sonner-toast]", { hasText: "Rewound 1 turn" })
+      .last();
+    await expect(attachmentRewindToast).toBeVisible();
+    await expect(
+      attachmentRewindToast.getByRole("button", { name: "Copy discarded prompt" })
+    ).toHaveCount(0);
+
+    // E2E-002: repeated rewind after archived gap (`BUG-20260929`).
+    await sendCompletedTurn(ui, runtime, workspace.id, session.id, "Turn four after archived gap");
+    await sendCompletedTurn(ui, runtime, workspace.id, session.id, "Turn five second mistake");
+
+    await expect(sessionWin.getByTestId("user-message-rewind-to-here")).toHaveCount(3);
+    await sessionWin.getByTestId("user-message-rewind-to-here").nth(2).click();
+    await expect(dialog).toBeVisible();
+    await dialog.getByTestId("rewind-mode-conversation").click();
+    await dialog.getByTestId("session-rewind-confirm").click();
+
+    await expect(dialog).toHaveCount(0);
+    await expect(ui.chatView).toContainText("Turn four after archived gap");
+    await expect(ui.chatView).not.toContainText("Turn five second mistake");
+
+    // Edit message on turn 1 still edits and resends cleanly alongside Rewind to here (`US-007`).
+    const editButtons = sessionWin.getByTestId("user-message-rewind");
+    await editButtons.first().click();
+    await expect(ui.composerTextarea).toHaveText("Turn one baseline request");
+    await ui.composerTextarea.fill("Turn one edited cleanly");
+    const editedAccepted = promptResponse(appPage, workspace.id, session.id);
+    await ui.composerTextarea.press("Enter");
+    expect((await editedAccepted).status()).toBe(200);
+    await expect(ui.chatView).toContainText("Turn one edited cleanly");
+  });
+
+  test("E2E-003: Stop and rewind during blocking turn, open tool approval, and open clarification", async ({
+    appPage,
+    runtime,
+  }) => {
+    const workspace = await prepareSessionRuntime(runtime, appPage);
+
+    // (a) Active blocking turn
+    await test.step("Stop and rewind during active streaming turn", async () => {
+      const session = await createSession(runtime, rewindCheckpointAgent, workspace.id);
+      await appPage.goto(runtime.url(sessionPath(rewindCheckpointAgent, session.id)), {
+        waitUntil: "domcontentloaded",
+      });
+      const sessionWin = sessionWindow(appPage, session.id);
+      const ui = sessionWindowSelectors(sessionWin, appPage);
+      await expect(sessionWin).toBeVisible();
+
+      await sendCompletedTurn(ui, runtime, workspace.id, session.id, "Retained turn one");
+      await startBlockingTurn(ui, runtime, workspace.id, session.id, "block until canceled");
+      await expect(ui.chatView).toContainText("Blocking turn started.");
+
+      const rewindBtn = sessionWin.getByTestId("user-message-rewind-to-here").nth(1);
+      await expect(rewindBtn).toBeEnabled();
+      await rewindBtn.click();
+
+      const dialog = appPage.getByTestId("session-rewind-dialog");
+      await expect(dialog).toBeVisible();
+      await expect(dialog.getByTestId("rewind-stop-notice")).toBeVisible();
+      await expect(dialog.getByTestId("session-rewind-confirm")).toHaveText(/Stop and rewind/);
+      await dialog.getByTestId("rewind-mode-conversation").click();
+      await dialog.getByTestId("session-rewind-confirm").click();
+
+      await expect(dialog).toHaveCount(0);
+      await expect(ui.chatView).toContainText("Retained turn one");
+      await expect(ui.chatView).not.toContainText("block until canceled");
+    });
+
+    // (b) Open tool approval prompt
+    await test.step("Stop and rewind during open tool approval", async () => {
+      const session = await createSession(runtime, rewindCheckpointAgent, workspace.id);
+      await appPage.goto(runtime.url(sessionPath(rewindCheckpointAgent, session.id)), {
+        waitUntil: "domcontentloaded",
+      });
+      const sessionWin = sessionWindow(appPage, session.id);
+      const ui = sessionWindowSelectors(sessionWin, appPage);
+      await expect(sessionWin).toBeVisible();
+
+      await sendCompletedTurn(ui, runtime, workspace.id, session.id, "Retained before approval");
+      const accepted = promptResponse(appPage, workspace.id, session.id);
+      await ui.composerTextarea.fill("exercise rewind approval");
+      await ui.composerTextarea.press("Enter");
+      expect((await accepted).status()).toBe(200);
+      await expect(ui.chatView).toContainText("Approval turn started.");
+      await expect(ui.permissionPrompt).toBeVisible({ timeout: 30_000 });
+      await expect
+        .poll(async () => {
+          const envelope = await runtime.requestJSON<{
+            session: { pending_interactions?: unknown[] };
+          }>(sessionAPIPath(workspace.id, session.id));
+          return envelope.session.pending_interactions?.length ?? 0;
+        })
+        .toBeGreaterThan(0);
+
+      const rewindBtn = sessionWin.getByTestId("user-message-rewind-to-here").nth(1);
+      await expect(rewindBtn).toBeEnabled();
+      await rewindBtn.click();
+
+      const dialog = appPage.getByTestId("session-rewind-dialog");
+      await expect(dialog).toBeVisible();
+      await expect(dialog.getByTestId("rewind-stop-notice")).toBeVisible();
+      await expect(dialog.getByTestId("session-rewind-confirm")).toHaveText(/Stop and rewind/);
+      await dialog.getByTestId("rewind-mode-conversation").click();
+      await dialog.getByTestId("session-rewind-confirm").click();
+
+      await expect(dialog).toHaveCount(0);
+      await expect(ui.permissionPrompt).toHaveCount(0);
+      await expect(ui.chatView).toContainText("Retained before approval");
+      await expect(ui.chatView).not.toContainText("exercise rewind approval");
+    });
+
+    // (c) Open clarification prompt via hosted MCP on dedicated isolated agent (`CR-007`, `CR-008`)
+    await test.step("Stop and rewind during open clarification", async () => {
+      if (!runtime.paths?.homeDir) {
+        throw new Error("clarification E2E requires launch-mode runtime paths.");
+      }
+      const session = await createSession(runtime, rewindClarifyAgent, workspace.id);
+      const diagnosticsPath = path.join(
+        runtime.paths.homeDir,
+        "logs",
+        "acpmock",
+        `${rewindClarifyAgent}.jsonl`
+      );
+      await appPage.goto(runtime.url(sessionPath(rewindClarifyAgent, session.id)), {
+        waitUntil: "domcontentloaded",
+      });
+      const sessionWin = sessionWindow(appPage, session.id);
+      const ui = sessionWindowSelectors(sessionWin, appPage);
+      const clarifyUI = sessionClarifySelectors(appPage);
+      await expect(sessionWin).toBeVisible();
+
+      await sendCompletedTurn(
+        ui,
+        runtime,
+        workspace.id,
+        session.id,
+        "Retained before clarify",
+        "Clarify baseline turn complete."
+      );
+      await startBlockingTurn(ui, runtime, workspace.id, session.id, "hold clarify turn");
+      await expect(ui.chatView).toContainText("Clarify turn ready.");
+
+      let connection: HostedMcpConnection | null = null;
+      let toolCall: ReturnType<HostedMcpConnection["client"]["callTool"]> | undefined;
+      try {
+        const descriptor = await readHostedMcpDescriptor(diagnosticsPath);
+        connection = await connectHostedMcpClient(descriptor);
+        toolCall = connection.client.callTool({
+          name: "compozy__clarify",
+          arguments: {
+            question: "Proceed with rollback target?",
+            choices: ["Yes", "No"],
+          },
+          _meta: { toolCallId: "e2e-rewind-clarify-1" },
+        });
+
+        await expect(clarifyUI.card).toBeVisible({ timeout: 30_000 });
+        await expect
+          .poll(async () => {
+            const list = await runtime.requestJSON<{ clarifications: unknown[] }>(
+              sessionAPIPath(workspace.id, session.id, "/clarifications")
+            );
+            return list.clarifications.length;
+          })
+          .toBeGreaterThan(0);
+
+        const rewindBtn = sessionWin.getByTestId("user-message-rewind-to-here").nth(1);
+        await expect(rewindBtn).toBeEnabled();
+        await rewindBtn.click();
+
+        const dialog = appPage.getByTestId("session-rewind-dialog");
+        await expect(dialog).toBeVisible();
+        await expect(dialog.getByTestId("rewind-stop-notice")).toBeVisible();
+        await dialog.getByTestId("rewind-mode-conversation").click();
+        await dialog.getByTestId("session-rewind-confirm").click();
+
+        await expect(dialog).toHaveCount(0);
+        await expect(clarifyUI.card).toHaveCount(0);
+        await expect(ui.chatView).toContainText("Retained before clarify");
+        await expect(ui.chatView).not.toContainText("hold clarify turn");
+      } finally {
+        await teardownHostedMcp(connection, toolCall);
+      }
+    });
+  });
+
+  test("E2E-004: 201-file paged restore, changed-digest conflict recovery, isolated Git checkout restore, and CLI checkpoints parity", async ({
+    appPage,
+    runtime,
+  }) => {
+    if (!runtime.paths) {
+      throw new Error("E2E-004 requires launch-mode runtime paths.");
+    }
+    const workspace = await prepareSessionRuntime(runtime, appPage);
+    const repoRoot = workspace.root_dir;
+    await writeFile(path.join(repoRoot, "tracked.txt"), "baseline-v0\n");
+    await gitInDir(repoRoot, "init", "-q", "-b", "main");
+    await gitInDir(repoRoot, "add", "tracked.txt");
+    await gitInDir(repoRoot, "commit", "-q", "-m", "initial commit");
+
+    const session = await createSession(runtime, rewindCheckpointAgent, workspace.id);
+    await appPage.goto(runtime.url(sessionPath(rewindCheckpointAgent, session.id)), {
+      waitUntil: "domcontentloaded",
+    });
+    const sessionWin = sessionWindow(appPage, session.id);
+    const ui = sessionWindowSelectors(sessionWin, appPage);
+    await expect(sessionWin).toBeVisible();
+
+    await sendCompletedTurn(ui, runtime, workspace.id, session.id, "Turn one keeps baseline");
+    await writeFile(path.join(repoRoot, "tracked.txt"), "after-turn-1\n");
+
+    await sendCompletedTurn(ui, runtime, workspace.id, session.id, "Turn two mutates 201 files");
+    await writeFile(path.join(repoRoot, "tracked.txt"), "after-turn-2-mistake\n");
+    const bulkDir = path.join(repoRoot, "bulk-rewind");
+    await mkdir(bulkDir, { recursive: true });
+    await Promise.all(
+      Array.from({ length: 200 }, (_, index) =>
+        writeFile(
+          path.join(bulkDir, `file-${String(index + 1).padStart(3, "0")}.txt`),
+          `generated-in-turn-2-${index + 1}\n`
+        )
+      )
+    );
+
+    await sessionWin.getByTestId("user-message-rewind-to-here").nth(1).click();
+    const dialog = appPage.getByTestId("session-rewind-dialog");
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByTestId("rewind-mode-files")).toHaveAttribute("aria-pressed", "true");
+    // 201 files exceeds page size (200): confirm stays disabled until all remaining files load (`CR-011`).
+    await expect(dialog.getByTestId("session-rewind-confirm")).toBeDisabled();
+    await expect(dialog.getByTestId("rewind-load-remaining-files")).toBeVisible();
+
+    await dialog.getByTestId("rewind-load-remaining-files").click();
+    await expect(dialog).toContainText("All 201 files loaded");
+    await expect(dialog.getByTestId("session-rewind-confirm")).toBeEnabled();
+
+    // Mutate workspace on disk before confirming so the daemon refuses with 409 rewind_plan_changed.
+    await writeFile(path.join(repoRoot, "tracked.txt"), "mutated-after-preview\n");
+    await dialog.getByTestId("session-rewind-confirm").click();
+    await expect(dialog.getByTestId("rewind-error-alert")).toContainText(
+      "Workspace files changed since the preview"
+    );
+
+    // Reload the refreshed 201-file plan and confirm cleanly.
+    await expect(dialog.getByTestId("rewind-load-remaining-files")).toBeVisible();
+    await dialog.getByTestId("rewind-load-remaining-files").click();
+    await expect(dialog).toContainText("All 201 files loaded");
+    await expect(dialog.getByTestId("session-rewind-confirm")).toBeEnabled();
+    await dialog.getByTestId("session-rewind-confirm").click();
+    await expect(dialog).toHaveCount(0);
+
+    expect(await readFile(path.join(repoRoot, "tracked.txt"), "utf8")).toBe("after-turn-1\n");
+    await expect(readFile(path.join(bulkDir, "file-001.txt"), "utf8")).rejects.toThrow();
+    await expect(readFile(path.join(bulkDir, "file-200.txt"), "utf8")).rejects.toThrow();
+
+    const { stdout } = await execFileAsync(
+      runtime.paths.cliShim,
+      ["session", "checkpoints", session.id, "-o", "json"],
+      { env: cliEnv(runtime.paths) }
+    );
+    const cliCheckpoints = JSON.parse(stdout) as { checkpoints: Array<{ prompt_preview: string }> };
+    expect(cliCheckpoints.checkpoints.map(c => c.prompt_preview)).toEqual([
+      "Turn one keeps baseline",
+    ]);
+  });
+
+  test("E2E-005: shared workspace disables Conversation and files, names sibling session, and allows Conversation only", async ({
+    appPage,
+    runtime,
+  }) => {
+    const workspace = await prepareSessionRuntime(runtime, appPage);
+    await writeFile(path.join(workspace.root_dir, "shared.txt"), "initial\n");
+    await gitInDir(workspace.root_dir, "init", "-q", "-b", "main");
+    await gitInDir(workspace.root_dir, "add", "shared.txt");
+    await gitInDir(workspace.root_dir, "commit", "-q", "-m", "initial");
+
+    const sessionA = await createSession(runtime, rewindCheckpointAgent, workspace.id);
+    const siblingRes = await runtime.requestJSON<SessionEnvelope>("/api/sessions", {
+      method: "POST",
+      body: JSON.stringify({
+        agent_name: rewindCheckpointAgent,
+        workspace: workspace.id,
+        name: "Sibling Shared Checkout",
+      }),
+    });
+    expect(siblingRes.session.id).toBeTruthy();
+
+    await appPage.goto(runtime.url(sessionPath(rewindCheckpointAgent, sessionA.id)), {
+      waitUntil: "domcontentloaded",
+    });
+    const sessionWin = sessionWindow(appPage, sessionA.id);
+    const ui = sessionWindowSelectors(sessionWin, appPage);
+    await expect(sessionWin).toBeVisible();
+
+    await sendCompletedTurn(ui, runtime, workspace.id, sessionA.id, "Shared turn one");
+    await sendCompletedTurn(ui, runtime, workspace.id, sessionA.id, "Shared turn two");
+
+    await sessionWin.getByTestId("user-message-rewind-to-here").nth(1).click();
+    const dialog = appPage.getByTestId("session-rewind-dialog");
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByTestId("rewind-mode-files")).toBeDisabled();
+    await expect(dialog.getByTestId("rewind-file-ineligible-alert")).toContainText(
+      "Sibling Shared Checkout"
+    );
+    await expect(dialog.getByTestId("rewind-mode-conversation")).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    );
+
+    await dialog.getByTestId("session-rewind-confirm").click();
+    await expect(dialog).toHaveCount(0);
+    await expect(ui.chatView).toContainText("Shared turn one");
+    await expect(ui.chatView).not.toContainText("Shared turn two");
+  });
+
+  test("E2E-006: /rewind slash command and command palette search server-side beyond page one and preview truncation", async ({
+    appPage,
+    runtime,
+  }) => {
+    const workspace = await prepareSessionRuntime(runtime, appPage);
+    const session = await createSession(runtime, rewindCheckpointAgent, workspace.id);
+
+    // Seed 52 turns so checkpoint #1 sits outside page 1 (50 items) and its unique search token
+    // sits past the 120-char prompt_preview truncation (`CR-011`).
+    const uniqueToken = "needle-beyond-page-and-preview-9942";
+    const turnOnePrompt =
+      "First checkpoint baseline " +
+      "padding-text-to-push-needle-past-preview-truncation ".repeat(3) +
+      uniqueToken;
+    await sendCompletedTurnViaAPI(runtime, workspace.id, session.id, "Zero anchor turn keep me");
+    await sendCompletedTurnViaAPI(runtime, workspace.id, session.id, turnOnePrompt);
+    for (let index = 3; index <= 52; index += 1) {
+      await sendCompletedTurnViaAPI(
+        runtime,
+        workspace.id,
+        session.id,
+        `Filler checkpoint turn ${index}`
+      );
+    }
+
+    await appPage.goto(runtime.url(sessionPath(rewindCheckpointAgent, session.id)), {
+      waitUntil: "domcontentloaded",
+    });
+    const sessionWin = sessionWindow(appPage, session.id);
+    const ui = sessionWindowSelectors(sessionWin, appPage);
+    await expect(sessionWin).toBeVisible();
+
+    // 1. Open via command palette (`This session` -> "Rewind to checkpoint…") and dismiss with Escape.
+    await appPage.keyboard.press("ControlOrMeta+K");
+    const palette = appPage.getByTestId("os-command-palette");
+    await expect(palette).toBeVisible();
+    await palette.getByPlaceholder("Search apps, sessions, and actions…").fill("rewind");
+    const rewindRow = palette.getByTestId("os-palette-session-rewind");
+    await expect(rewindRow).toBeVisible();
+    await rewindRow.click();
+
+    const picker = appPage.getByTestId("session-checkpoint-picker-dialog");
+    await expect(picker).toBeVisible();
+    await appPage.keyboard.press("Escape");
+    await expect(picker).toHaveCount(0);
+
+    // 2. Open via `/rewind` in the composer: checkpoint #2 is outside initial 50-item page.
+    await ui.composerTextarea.fill("/rewind");
+    await ui.composerTextarea.press("Enter");
+    await expect(picker).toBeVisible();
+    await expect(picker.getByTestId("checkpoint-picker-load-more")).toBeVisible();
+    await expect(picker.getByTestId("checkpoint-picker-row-2")).toHaveCount(0);
+
+    // Wait explicitly for the server-side search response (`CR-010`) before pressing Enter.
+    const filteredResponse = appPage.waitForResponse(response => {
+      const url = new URL(response.url());
+      return (
+        response.request().method() === "GET" &&
+        url.pathname.endsWith(sessionAPIPath(workspace.id, session.id, "/checkpoints")) &&
+        url.searchParams.get("q") === uniqueToken
+      );
+    });
+    const searchInput = picker.getByTestId("checkpoint-picker-search");
+    await searchInput.fill(uniqueToken);
+    expect((await filteredResponse).status()).toBe(200);
+    await expect(picker.getByTestId("checkpoint-picker-row-2")).toBeVisible();
+    await expect(picker.getByTestId("checkpoint-picker-row-52")).toHaveCount(0);
+    await searchInput.press("Enter");
+
+    const dialog = appPage.getByTestId("session-rewind-dialog");
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByTestId("rewind-target-quote")).toContainText("#2");
+    await expect(dialog.getByTestId("rewind-impact-summary")).toContainText("Discard 51 turns");
+    await dialog.getByTestId("rewind-mode-conversation").click();
+    await dialog.getByTestId("session-rewind-confirm").click();
+
+    await expect(dialog).toHaveCount(0);
+    await expect(ui.chatView).toContainText("Zero anchor turn keep me");
+    await expect(ui.chatView).not.toContainText("Filler checkpoint turn 52");
   });
 });

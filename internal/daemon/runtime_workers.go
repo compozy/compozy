@@ -25,6 +25,7 @@ type daemonRuntimeWorkers struct {
 	proactiveChecks       *heartbeat.CheckService
 	loopMaintenance       *retention.PeriodicWorker
 	instanceMaintenance   *retention.PeriodicWorker
+	checkpoints           *retention.PeriodicWorker
 	supervision           *retention.PeriodicWorker
 	replacementStops      *retention.PeriodicWorker
 	autoTitle             *autoTitleRuntime
@@ -79,6 +80,9 @@ func (w daemonRuntimeWorkers) shutdown(ctx context.Context, errs *[]error) {
 	}
 	if w.replacementStops != nil {
 		appendWrappedError(errs, "daemon: stop replacement settlement", w.replacementStops.Shutdown(ctx))
+	}
+	if w.checkpoints != nil {
+		appendWrappedError(errs, "daemon: shutdown checkpoint retention", w.checkpoints.Shutdown(ctx))
 	}
 	if w.supervision != nil {
 		appendWrappedError(errs, "daemon: shutdown supervision", w.supervision.Shutdown(ctx))

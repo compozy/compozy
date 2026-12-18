@@ -5,6 +5,7 @@ import {
   Link2,
   MessageSquarePlus,
   MonitorUp,
+  RotateCcw,
 } from "@compozy/ui/icons";
 
 import { CommandGroup, CommandItem, MonoId } from "@compozy/ui";
@@ -40,6 +41,8 @@ export interface OsPaletteEntitySectionsProps {
   onNewSessionSameSetup?: (sessionId: string) => void;
   /** Opens the Continue on another computer dialog for the focused session. */
   onMoveToComputer?: (sessionId: string) => void;
+  /** Opens the checkpoint rewind picker for the focused session (`session.rewind`). */
+  onRewindSession?: (sessionId: string) => void;
 }
 
 interface ThisSessionCommand {
@@ -57,14 +60,27 @@ function ThisSessionCommands({
   onMoveSession,
   onNewSessionSameSetup,
   onMoveToComputer,
+  onRewindSession,
 }: Pick<
   OsPaletteEntitySectionsProps,
-  "entities" | "onLinkSession" | "onMoveSession" | "onNewSessionSameSetup" | "onMoveToComputer"
+  | "entities"
+  | "onLinkSession"
+  | "onMoveSession"
+  | "onNewSessionSameSetup"
+  | "onMoveToComputer"
+  | "onRewindSession"
 >) {
   const candidates: (Omit<ThisSessionCommand, "sessionId" | "run"> & {
     sessionId: string | null | undefined;
     run: ((sessionId: string) => void) | undefined;
   })[] = [
+    {
+      row: "session-rewind",
+      label: "Rewind to checkpoint…",
+      icon: RotateCcw,
+      sessionId: entities.rewindSessionId,
+      run: onRewindSession,
+    },
     {
       row: "session-link",
       label: "Link a pull request or branch…",
@@ -140,6 +156,7 @@ export function OsPaletteEntitySections({
   onMoveSession,
   onNewSessionSameSetup,
   onMoveToComputer,
+  onRewindSession,
 }: OsPaletteEntitySectionsProps) {
   return (
     <>
@@ -149,6 +166,7 @@ export function OsPaletteEntitySections({
         onMoveSession={onMoveSession}
         onMoveToComputer={onMoveToComputer}
         onNewSessionSameSetup={onNewSessionSameSetup}
+        onRewindSession={onRewindSession}
       />
       {entities.sessions.length > 0 ? (
         <CommandGroup

@@ -120,6 +120,47 @@ The `always-on-unified` specification (`US-001`–`US-012`, `ADR-001`–`ADR-003
   See the site guides for orchestration, monitors and Swarm, and the official native tool and Swarm references.
   QA covers session message origin, replies, monitor wakes, spawn wakes and Swarm.
 
+## Session checkpoint rewind — 2026-12-17
+
+- **Native tools and transports.** Added `compozy__session_checkpoints` (read) and
+  `compozy__session_rewind_preview` (read), and extended `compozy__session_rewind` with
+  `restore_files`, `stop_if_running`, `expected_turn_id`, and `expected_restore_plan_digest`.
+  HTTP and UDS add `GET /api/workspaces/{workspace_id}/sessions/{id}/checkpoints` (paged on
+  `start_sequence` with server-side full-prompt search `q`),
+  `POST /api/workspaces/{workspace_id}/sessions/{id}/rewind/preview` (versioned paged file diff
+  with `files_cursor` and `restore_plan_digest`), and
+  `POST /api/workspaces/{workspace_id}/checkpoints/recover` (operator checkout recovery).
+  Extended `POST .../rewind` preserves legacy 5-field request hashes via `omitempty`, removes the
+  archived-gap block (`BUG-20260929`), and supports repeatable multi-turn rewinds, expected-turn
+  stop-and-rewind, crossing steer-entry reconstruction, and missing-worktree conversation cuts.
+  CLI adds `compozy session checkpoints` (plus `recover`) and updates `compozy session rewind`.
+  OpenAPI, Go SDK, TypeScript SDK, native catalog, and generated CLI docs are co-shipped via
+  `make codegen`.
+- **Extensibility, hooks, and config.** Added `[session.checkpoints]` configuration keys
+  (`enabled`, `capture_timeout`, `max_untracked_file_bytes`, `max_checkpoints_per_session`,
+  `retention`) exposed through config surfaces. Additive `conversation_rewound` audit fields
+  record discarded counts, stop state, and restored files. No new veto hook or extension SDK
+  host API.
+- **User state and isolation.** Append-only session migrations `00014` (finalized rewind receipt
+  columns backfilled from `events.id = 'rewind:' || key`) and `00015` (`session_checkpoints` side
+  table) plus global migrations `00258`–`00260` (`checkout_rewind_recovery` keyed by session and idempotency key, `session_checkout_activity`)
+  upgrade losslessly. Shadow Git snapshots live under `$COMPOZY_HOME/checkpoints/<hash>.git`
+  outside user `.git`. `CheckoutReservationRegistry` and fail-closed checkout isolation block
+  file restoration when another session, archived live process, or unverified history shares the
+  checkout (allowing conversation-only rewind). Conflict disclosures filter by caller workspace
+  and profile visibility and redact unreadable peers behind `has_hidden_conflicts`; remote file
+  previews and restores enforce `files:read` and `files:write` scopes.
+- **Web, docs, official skill, and QA.** Web adds **Rewind to here** on durable user messages
+  (including attachment-only rows, coexisting with **Edit message**), `SessionRewindDialog`
+  (immutable preview lock, paged >200 file list, Conversation vs Conversation + Files, Stop and
+  rewind, shared-checkout/hidden-conflict/recovery states, clean composer with conditional
+  **Copy discarded prompt** toast), `/rewind` checkpoint picker with server-side search and
+  stale-cursor reset, composer `/rewind` interceptor, and command palette `session.rewind`.
+  Updated `COPY.md`, `docs/_memory/glossary.md`, `skills/compozy/references/{configuration,native-tools,runtime-operations}.md`,
+  `packages/site/content/docs/sessions/checkpoints.mdx` (and related CLI/API/config/SDK/tools
+  docs), `docs/qa/journeys/J-rewind-conversation.md`, `docs/qa/scenarios/RT-conversation-rewind.md`,
+  and `docs/qa/bugs/BUG-20260929-rewind-offered-after-rewind.md`.
+
 ## Session labels — 2026-12-15
 
 The session-labels specification's impact table owns the design. Delivery adds the following

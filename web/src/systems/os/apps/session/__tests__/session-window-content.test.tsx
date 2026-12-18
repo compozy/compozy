@@ -90,7 +90,7 @@ vi.mock("../use-session-window-controller", async () => {
       alwaysOnInstance: mocks.alwaysOnInstance,
       alwaysOnMainKnown: true,
       clearDialog: { open: false },
-      commandCatalog: [],
+      commandCatalog: { standaloneSections: [], inlineSkills: [] },
       commandCatalogStatus: "ready",
       controls: mocks.controls,
       successorId: sessionSuccessorId(session, []),
@@ -821,5 +821,36 @@ describe("SessionWindowContent", () => {
         workspaceId: "ws-alpha",
       })
     );
+  });
+
+  // Regression test for CR-009: eligible user windows receive `/rewind` in the command catalog,
+  // while ineligible (managed/archived) sessions omit it cleanly.
+  it("CR-009: Should expose /rewind in the command catalog for eligible sessions and omit it for ineligible sessions", async () => {
+    const { rerender } = render(renderContent(quietSession));
+    await waitFor(() => expect(mocks.sessionThreadProps).toHaveBeenCalled());
+    const eligibleProps = mocks.sessionThreadProps.mock.lastCall?.[0] as {
+      commandCatalog?: {
+        standaloneSections: Array<{ commands: Array<{ token: string }> }>;
+        inlineSkills: unknown[];
+      };
+    };
+    const eligibleTokens = (eligibleProps.commandCatalog?.standaloneSections ?? []).flatMap(
+      section => section.commands.map(cmd => cmd.token)
+    );
+    expect(eligibleTokens).toContain("/rewind");
+
+    mocks.sessionThreadProps.mockReset();
+    rerender(renderContent({ ...quietSession, type: "system" }));
+    await waitFor(() => expect(mocks.sessionThreadProps).toHaveBeenCalled());
+    const ineligibleProps = mocks.sessionThreadProps.mock.lastCall?.[0] as {
+      commandCatalog?: {
+        standaloneSections: Array<{ commands: Array<{ token: string }> }>;
+        inlineSkills: unknown[];
+      };
+    };
+    const ineligibleTokens = (ineligibleProps.commandCatalog?.standaloneSections ?? []).flatMap(
+      section => section.commands.map(cmd => cmd.token)
+    );
+    expect(ineligibleTokens).not.toContain("/rewind");
   });
 });

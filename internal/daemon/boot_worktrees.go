@@ -229,6 +229,7 @@ func (d *Daemon) bootWorktrees(ctx context.Context, state *bootState, cleanup *b
 	}
 	options := []worktree.Option{
 		worktree.WithWorkspaceResolver(workspaceResolver),
+		worktree.WithCheckoutReservations(state.checkoutReservations),
 		worktree.WithPullRequests(pulls),
 		worktree.WithConfig(state.cfg.Worktrees, root),
 		worktree.WithHooks(daemonWorktreeHookDispatcher{hooks: state.hookDispatcher, now: d.now}),

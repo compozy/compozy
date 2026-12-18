@@ -22,6 +22,7 @@ func defaultSessionConfig() SessionConfig {
 		Messaging:        DefaultSessionMessagingConfig(),
 		Derive:           DefaultSessionDeriveConfig(),
 		Move:             DefaultSessionMoveConfig(),
+		Checkpoints:      DefaultSessionCheckpointsConfig(),
 		Attachments:      DefaultSessionAttachmentsConfig(),
 		Voice:            DefaultSessionVoiceConfig(),
 	}

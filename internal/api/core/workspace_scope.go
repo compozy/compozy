@@ -130,7 +130,8 @@ func allowsMissingWorkspace(c *gin.Context) bool {
 		return true
 	}
 	return routeSessionID(c) != "" && c.Request.Method == http.MethodPost &&
-		(strings.HasSuffix(c.FullPath(), "/stop") || strings.HasSuffix(c.FullPath(), "/archive"))
+		(strings.HasSuffix(c.FullPath(), "/stop") || strings.HasSuffix(c.FullPath(), "/archive") ||
+			strings.HasSuffix(c.FullPath(), "/rewind") || strings.HasSuffix(c.FullPath(), "/rewind/preview"))
 }
 
 const workspaceRootMissingCode = "workspace_root_missing"

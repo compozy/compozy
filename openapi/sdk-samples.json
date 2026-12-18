@@ -2563,6 +2563,13 @@
             "resource": "workspaces",
             "app_access": "allowed"
         },
+        "listSessionCheckpoints": {
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.sessions.listSessionCheckpoints({ path: { \"workspace_id\": \"workspace_id\", \"session_id\": \"session_id\" } });",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.ListSessionCheckpoints(ctx, client.ListSessionCheckpointsParams{WorkspaceID: \"workspace_id\", SessionID: \"session_id\"})\nif err != nil { return err }\nfmt.Println(result)",
+            "kind": "json",
+            "resource": "sessions",
+            "app_access": "allowed"
+        },
         "listSessionClarifications": {
             "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.sessions.listSessionClarifications({ path: { \"workspace_id\": \"workspace_id\", \"session_id\": \"session_id\" } });",
             "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.ListSessionClarifications(ctx, client.ListSessionClarificationsParams{WorkspaceID: \"workspace_id\", SessionID: \"session_id\"})\nif err != nil { return err }\nfmt.Println(result)",
@@ -3116,6 +3123,13 @@
             "resource": "sessions",
             "app_access": "allowed"
         },
+        "previewSessionRewind": {
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.sessions.previewSessionRewind({ path: { \"workspace_id\": \"workspace_id\", \"session_id\": \"session_id\" }, body: { /* request fields */ } });",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.PreviewSessionRewind(ctx, client.PreviewSessionRewindParams{WorkspaceID: \"workspace_id\", SessionID: \"session_id\"}, client.SessionRewindPreviewRequest{ /* request fields */ })\nif err != nil { return err }\nfmt.Println(result)",
+            "kind": "json",
+            "resource": "sessions",
+            "app_access": "allowed"
+        },
         "previewWindowManagerCommand": {
             "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.workspaces.previewWindowManagerCommand({ path: { \"workspace_id\": \"workspace_id\" }, body: { /* request fields */ } });",
             "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.PreviewWindowManagerCommand(ctx, client.PreviewWindowManagerCommandParams{WorkspaceID: \"workspace_id\"}, client.WindowManagerCommandRequest{ /* request fields */ })\nif err != nil { return err }\nfmt.Println(result)",
@@ -3352,6 +3366,13 @@
             "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nerr = c.RecordCmdPaletteUsage(ctx, client.RecordCmdPaletteUsageParams{}, client.CmdPaletteUsageRequest{ /* request fields */ })\nif err != nil { return err }",
             "kind": "json",
             "resource": "cmdPalette",
+            "app_access": "denied"
+        },
+        "recoverCheckoutRewind": {
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.sessions.recoverCheckoutRewind({ path: { \"workspace_id\": \"workspace_id\" }, body: { /* request fields */ } });",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.RecoverCheckoutRewind(ctx, client.RecoverCheckoutRewindParams{WorkspaceID: \"workspace_id\"}, client.CheckoutRewindRecoverRequest{ /* request fields */ })\nif err != nil { return err }\nfmt.Println(result)",
+            "kind": "json",
+            "resource": "sessions",
             "app_access": "denied"
         },
         "refreshMarketplaceCatalog": {

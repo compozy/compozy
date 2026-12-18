@@ -82,6 +82,7 @@ type HomePaths struct {
 	ProfilesDir           string
 	DefaultProfileDir     string
 	SessionsDir           string
+	CheckpointsDir        string
 	ToolArtifactsDir      string
 	SessionAttachmentsDir string
 	RestartsDir           string
@@ -253,6 +254,7 @@ func ResolveHomePathsFrom(homeDir string) (HomePaths, error) {
 		ProfilesDir:           filepath.Join(root, ProfilesDirName),
 		DefaultProfileDir:     filepath.Join(root, ProfilesDirName, DefaultProfileDirName),
 		SessionsDir:           filepath.Join(root, SessionsDirName),
+		CheckpointsDir:        filepath.Join(root, "checkpoints"),
 		ToolArtifactsDir:      filepath.Join(root, ToolArtifactsDirName),
 		SessionAttachmentsDir: filepath.Join(root, SessionAttachmentsDirName),
 		RestartsDir:           filepath.Join(root, RestartsDirName),

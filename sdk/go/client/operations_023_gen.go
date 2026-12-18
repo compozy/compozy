@@ -430,10 +430,12 @@ func (c *Client) ListSessionChangeBases(ctx context.Context, params ListSessionC
 	return &out, nil
 }
 
-// ListSessionClarificationsParams carries the path, query, and header parameters.
-type ListSessionClarificationsParams struct {
+// ListSessionCheckpointsParams carries the path, query, and header parameters.
+type ListSessionCheckpointsParams struct {
 	WorkspaceID string  `url:"workspace_id"`
 	SessionID   string  `url:"session_id"`
+	Q           *string `url:"q"`
+	Limit       *int    `url:"limit"`
+	Cursor      *string `url:"cursor"`
 	Profile     *string `url:"profile"`
-	AllProfiles *bool   `url:"all_profiles"`
 }

@@ -10,6 +10,7 @@ import {
   requestSessionLinkDialog,
   requestSessionParentPicker,
   requestSessionMoveToComputer,
+  requestSessionRewindPicker,
   requestSessionSameSetup,
   sessionRowKey,
 } from "@/systems/session";
@@ -182,6 +183,10 @@ export function useOsPaletteLandingActions({
     moveToComputer: (sessionId: string) => {
       close();
       requestSessionMoveToComputer(sessionId);
+    },
+    rewindSession: (sessionId: string) => {
+      close();
+      requestSessionRewindPicker(sessionId);
     },
     pickDestination,
     selectWorktree: (entry: OsPaletteWorktreeResult) => {
