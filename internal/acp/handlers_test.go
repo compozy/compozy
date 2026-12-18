@@ -2734,7 +2734,7 @@ func TestSessionUpdateDefensiveDiscriminator(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		err = p.handleBoundSessionUpdate(old, mustMarshalJSON(raw), raw, sessionUpdateCurrentMode)
+		err = p.handleSessionUpdate(mustMarshalJSON(raw))
 		events := drainObservedPrompt(p, active)
 		if !errors.Is(err, ErrTriageUnsupported) || !canceled || len(events) != 1 || events[0].Type != EventTypeError ||
 			events[0].TurnID != "new" {

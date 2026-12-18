@@ -6,8 +6,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"time"
-
-	acpsdk "github.com/coder/acp-go-sdk"
 )
 
 // asyncResumeHandoff bridges Accept and the adapter's decision to steer or
@@ -166,9 +164,11 @@ func (h *asyncResumeHandoff) startsTurn(owner *activePromptState, status, kind s
 
 // Stage notifications for a new turn without blocking the origin RPC.
 // The SDK waits for earlier notifications before it returns that RPC.
-func (p *AgentProcess) routeBoundSessionUpdate(
-	params json.RawMessage, raw wireSessionNotification, kind string,
-) error {
+func (p *AgentProcess) routeBoundSessionUpdate(update *boundSessionUpdate) error {
+	if err := p.observeBoundSessionState(update); err != nil {
+		return err
+	}
+	params, raw, kind := update.params, update.raw, update.kind
 	p.promptMu.Lock()
 	active, pending := p.activePrompt, p.asyncResume
 	if pending == nil || !pending.shouldStage(active, raw.Update, kind) {
@@ -181,12 +181,11 @@ func (p *AgentProcess) routeBoundSessionUpdate(
 			defer close(order.done)
 			order.wait()
 		}
-		return p.handleBoundSessionUpdate(active, params, raw, kind)
+		return p.handleBoundSessionUpdate(active, update)
 	}
 	if !pending.hasOutput() && !pending.delivering {
 		// Reject malformed notifications before they can create a run.
-		var notification acpsdk.SessionNotification
-		if err := json.Unmarshal(params, &notification); err != nil {
+		if _, err := update.decode(); err != nil {
 			p.promptMu.Unlock()
 			return fmt.Errorf("acp: decode async resume notification: %w", err)
 		}
@@ -342,8 +341,12 @@ func (p *AgentProcess) drainAsyncResume(pending *asyncResumeHandoff) {
 		p.promptMu.Lock()
 		if len(pending.updates) == 0 {
 			if p.asyncResume == pending {
-				if sink := pending.sink; sink != nil && p.activePrompt == sink && pending.failure != nil {
-					sink.failIngest(pending.failure)
+				if sink := pending.sink; sink != nil && p.activePrompt == sink {
+					if pending.failure != nil {
+						sink.failIngest(pending.failure)
+					} else {
+						sink.externalBoundary.Load().replaying.Store(false)
+					}
 				}
 				p.clearAsyncResumeLocked()
 			}

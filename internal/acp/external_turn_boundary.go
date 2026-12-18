@@ -104,6 +104,9 @@ type externalTurnBoundary struct {
 	armed               atomic.Bool
 	idleSeen            atomic.Bool
 	finished            atomic.Bool
+	// A resumed turn owns the whole accepted batch, including any failure.
+	// Only normal settlement waits. Cancellation and process exit still close the gate.
+	replaying atomic.Bool
 }
 
 func storeBoundaryTime(p *atomic.Pointer[time.Time], t time.Time) {
@@ -325,6 +328,9 @@ func (b *externalTurnBoundary) evaluate(now time.Time) bool {
 // open-tool count. openTools must be read under active.sendMu when the caller
 // is about to commit, so the decision and the tool projection cannot diverge.
 func (b *externalTurnBoundary) settleReason(now time.Time, openTools int) externalSettleReason {
+	if b.replaying.Load() {
+		return settleNone
+	}
 	last := loadBoundaryTime(&b.lastActivity)
 	quiet := now.Sub(last)
 	if b.idleSeen.Load() && b.armed.Load() && quiet >= b.cfg.settle {

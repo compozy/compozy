@@ -247,3 +247,7 @@ In a narrow pane, focus an expanded multi-line question, scroll its full text wi
 21. Replace the prompt during retirement. Verify that the previous mode cannot replace the new selection.
 22. Fill the resume queue. Send command snapshots at the limit and after saturation. Verify the final snapshot and the ingest failure.
 23. Exit during attachment. Retain command and configuration changes. Verify that the retired turn emits no text.
+24. Buffer a configuration update. Apply a newer control response. Verify the resumed event preserves the newer selection.
+25. Announce a hosted tool before attachment. Cancel the handoff. Verify that the approval retains the tool identity.
+26. Pause replay after the idle signal. Verify that accepted output precedes completion and a full queue reports failure.
+27. Exit the process during the pause. Verify the sink closes without waiting for replay.
