@@ -12,6 +12,7 @@
   An interrupted transfer preserves session commands and configuration in arrival order, including after buffer saturation.
   A canceled successor rejects terminal calls. A retired batch cannot forward turn text on process exit.
   Only the current prompt receives a process-wide triage failure.
+  Configuration and hosted approval metadata apply on receipt. Normal completion waits for accepted output and any failure.
 - **Extensions and configuration.** A binding change restarts only the affected subprocess.
   On Windows, Claude uses authenticated loopback HTTP for hosted tools unless the operator selects a transport.
   Direct Node entry points for supported adapters keep the bind requirement. No hook or configuration key changes.
@@ -30,6 +31,8 @@
   Existing clients retain the previous retry window. Deploy Cloud migration 14 and verify every replica before clients send the ID.
   Keep rollback traffic on versions with rotation recovery. A delayed retry on a legacy replica can revoke the session.
 - **Web, Desktop and Docs.** The session views, palette, MCP panels, transcript and charts use current state.
+  The desktop reuses its initial loading view until the layout arrives or the 200 ms grace period expires.
+  Client commands start with the mounted controls. Setup and later project switches skip this wait.
   Desktop checks for unsaved edits before update restart. Site guides cover providers, configuration, Loops, images and sign-in.
   Settings and CLI distinguish a missing Antigravity command override from a missing CLI. Both use the existing login action field.
   The official `skills/compozy/` references cover extension bindings, transport, Antigravity overrides and upgrade recovery.

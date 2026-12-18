@@ -35,8 +35,8 @@ The [impact audit](../../_memory/change-impact.md) lists the affected contracts.
 | [#2171] Worker lifetime | [PR #2182] removed the Tasks starvation worker. Loop workers renew action leases. The former 15-minute reaper no longer owns these sessions. |
 | [#2142] Daemon CPU | [PR #2143], [PR #2149], [PR #2255] and [PR #2299] covered workspace registration reads and hosted index reuse. The branch keeps these paths. |
 | [#2012] Always-on roots | The existing filter excludes the instance main session by ID. A new browser test checks another root in List and Kanban. |
-| [#1813] CI retry ledger | Observers now receive the released turn state. Move and provider tests wait for the correct response and model. |
-| [#1790] Performance census | [PR #2304] deferred secondary views. Two consecutive nightly runs met both original median budgets. |
+| [#1813] CI retry ledger | Observers now receive the released turn state. Move and provider tests wait for the correct response and model. The timed hosted route runs in a separate process on its assigned shard. |
+| [#1790] Performance census | [PR #2304] deferred secondary views. This branch also avoids mounting an empty desktop before the first layout. The original restore and median limits apply. |
 | [#1433] SQLite controls | The paired experiment now authorizes its isolated upgrade copy. Original acceptance limits still apply. The historical COMMIT remains unattributed. |
 
 ## Checks on the changed paths
@@ -111,6 +111,11 @@ Two local upgrade runs each passed 1 / 0 / 0. Both used isolated homes, real dae
 The database passed the integrity check before and after migration 256. This path created no automatic backup.
 The older daemon refused the upgraded database. The compatible binary retained the workspace.
 The older binary served the same workspace from the complete cold copy at schema 255.
+
+The complete backup example also passed twice on macOS with paths that contained spaces.
+It preserved hidden files, configuration, profiles, agents, skills, extension data, session files and symbolic links.
+Each run started a schema 255 daemon on a separate copy and verified the workspace ID.
+Three Linux file checks covered the private destination, sidecars and refusal of a destination under the source.
 
 ### Antigravity command selection
 
@@ -222,6 +227,13 @@ The repeated race checks passed 420 / 0 / 0. The session and daemon checks passe
 The broader ACP, MCP and provider checks passed 1,819 / 0 / 2.
 The skipped checks were the registry check and a subprocess helper. The separate registry run passed 2 / 0 / 0.
 The final normal and delayed builds each passed 8 / 0 / 0. The 12 journeys repeated all 96 expected terminal outcomes.
+
+Configuration and mode changes now apply on receipt. Replaying a notification cannot replace a later control response.
+A hosted approval retains the announced tool identity even if the handoff aborts.
+Tests paused replay after the idle signal. Accepted output and any saturation failure reached the consumer before normal completion.
+Process exit still closed the sink during the pause.
+Ten race runs passed 300 / 0 / 0. The ACP suite passed 1,212 / 0 / 2.
+The two skips were a subprocess helper and an optional registry check. The isolated registry run passed 2 / 0 / 0.
 
 ### Linux credential storage
 
@@ -398,10 +410,37 @@ The macOS shard included both dependencies and passed 76 / 0 / 0 with timing pro
 After the approval change, the same shard passed 76 / 0 / 0 without probes or retries.
 The two macOS runs took 379 and 404 seconds respectively. The shared slot can delay other database tests.
 
+The [next retry report](https://github.com/compozy/compozy/actions/runs/50216916834/job/154874969600) still recorded one hosted webhook recovery.
+Four affected Linux runs started other daemon labs during the signed request. The delay did not reproduce locally.
+The integration runner now starts the hosted route in its own process on the same shard.
+The subtests still run in parallel with the ten-second client deadline. The retry policy stays unchanged.
+
+The scheduling suite passed 297 / 0 / 0. On macOS, the separate invocations passed 4 / 0 / 0 and 72 / 0 / 0.
+Their test names matched the previous 76 exactly. No test ran twice. The invocations took 42 and 373 seconds.
+The Linux-only SSH suite requires the Linux runner in both layouts.
+
+## Desktop restore and switching
+
 The [December 16 census](https://github.com/compozy/compozy/actions/runs/49734963476/job/153209898109)
 and the [December 17 census](https://github.com/compozy/compozy/actions/runs/49992148236/job/154098302987)
 each recorded five samples without retries. Both medians were 0 ms against the 50 ms limits.
 The [earlier failure](https://github.com/compozy/compozy/actions/runs/49659382779) remains in the history for [#1790].
+
+A [later reload](https://github.com/compozy/compozy/actions/runs/50216916834/job/154874969191) took 505 ms.
+The test requires each of the five reloads to take less than 500 ms.
+The desktop now retains its loading view during the initial layout read. Slow reads release the controls after 200 ms.
+Setup, failed reads and later workspace switches do not wait. The command stream starts with its handler.
+
+In Chromium, six paired reloads per version used fourfold CPU throttling and alternated which version ran first.
+Median time from snapshot response to eleven tabs fell from 305.5 to 254.0 ms.
+Median time from navigation to those tabs fell from 1,049 to 895 ms. These are diagnostic samples.
+The existing E2E-023 suite passed 5 / 0 / 0 without throttling or retries.
+The restores took 56.4, 47.2, 48.2, 47.9 and 46.8 ms. Both long-task medians were 0 ms.
+
+The chrome hook suite passed 25 / 0 / 0. A separate browser test held the settings response until the controls appeared.
+The same desktop element displayed all three tabs after release. A reload restored them in both themes at 320 and 1,680 pixels.
+Two early probes tried to continue a browser request that Playwright had already handled. Starting interception on a blank document isolated the new navigation.
+The isolated probe and a repeat with saved theme preferences each passed 1 / 0 / 0.
 
 ## Real daemon under SQLite load
 
@@ -470,6 +509,35 @@ The control reported 1,096 operation failures and 1,335 warnings. All four trans
 The candidate had zero operation failures, invalid trials or throughput regressions. One session transcript commit produced a warning.
 The slowest transcript write took 1,091.834 ms, within its paired limit of 1,521.371 ms. The traces do not support a byte comparison.
 
+The [fifth GitHub run](https://github.com/compozy/compozy/actions/runs/50216937137) on `cb8a37e5e` preserved 830,020 rows and their digest.
+The control had 181 operation failures and 290 warnings. All four transcript write controls completed.
+The candidate had zero operation failures, warnings, invalid trials or throughput regressions.
+Its maximum transcript write took 247.620 ms. Each sweep removed 43,169 rows.
+
+### Simultaneous traces on the same commit
+
+The [separate diagnostic](https://github.com/compozy/compozy/actions/runs/50217124716) recorded Go execution traces during all four pairs.
+The diagnostic cannot establish acceptance. Four transcript writes in the last control exceeded their deadline while waiting for session writes.
+The candidate reported zero operation failures and warnings.
+
+The following observations use `UpdateSessionState` stacks. The Go trace clock snapshots align goroutine transitions with the transaction logs.
+For each hold, subtract `elapsed_ms` from the log time and inspect syscall intervals on that goroutine.
+Each listed `fsync` appears under `_walCheckpoint`. The last column counts retry failures that name the same transaction as owner.
+
+| Control trace | Transaction | Goroutine | Hold (ms) | Checkpoint syncs (ms) | Retry failures |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `baseline-0.trace` | 24938 | 72810 | 1,916 | 723.7 and 1,121.9 | 81 |
+| `baseline-2.trace` | 20264 | 72946 | 1,344 | 300.2 and 1,037.2 | 21 |
+| `baseline-3.trace` | 22352 | 72917 | 1,026 | 341.6 and 673.1 | 17 |
+
+The fixed control performed automatic checkpoints in the writer. The original issue commit and this branch disable those checkpoints.
+The candidate had 37 system calls of at least 25 ms in the same operation. None was a checkpoint sync.
+The longest was a 536.319 ms `pwrite` under `_walWriteToLog`. The longest admission wait was 560.258 ms.
+On local Linux arm64, no candidate syscall in that operation reached 25 ms. Twelve control calls did.
+These runs show variation between hosts. They cannot establish write volume or isolate the effect of runner hardware.
+
+GitHub returned 404 for the original artifacts `13716188062` and `13717033637` on December 18.
+The [recorded comparison](2026-11-03-sqlite-contention.md#unusable-transcript-controls-and-absolute-budget-proof-2026-11-12) and [issue evidence][#1433] preserve the failures.
 The [original attempts](https://github.com/compozy/compozy/actions/runs/42710409599) lacked a simultaneous trace of the 1,030 ms core COMMIT.
 The [previous investigation](2026-11-03-sqlite-contention.md#current-main-acceptance-follow-up-for-1433-2026-11-21) located a later telemetry delay in `fsync`.
 Neither that measurement nor the new controls explain the historical core delay. No acceptance limit changed.
