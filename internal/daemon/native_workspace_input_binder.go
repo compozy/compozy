@@ -79,8 +79,9 @@ func (b *nativeWorkspaceInputBinder) BindCallInput(
 			return nil, core.NativeToolError(descriptor.ID, err)
 		}
 	}
-	if descriptor.ID == toolspkg.ToolIDSessionRewind && bytes.Equal(payload["restore_files"], []byte("true")) {
-		if err := core.CheckRewindFileWrite(ctx); err != nil {
+	if descriptor.ID == toolspkg.ToolIDSessionRewind {
+		req := toolspkg.CallRequest{ToolID: descriptor.ID, Input: input}
+		if _, _, err := nativeRewindInput(ctx, req); err != nil {
 			return nil, core.NativeToolError(descriptor.ID, err)
 		}
 	}

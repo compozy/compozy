@@ -113,29 +113,39 @@ func (n *daemonNativeTools) sessionRewindPreview(
 	return structuredResult(core.SessionRewindPreviewPayload(result, route.access), result.TargetMessageID)
 }
 
-func (n *daemonNativeTools) sessionRewind(
-	ctx context.Context, scope toolspkg.Scope, req toolspkg.CallRequest,
-) (toolspkg.ToolResult, error) {
+func nativeRewindInput(
+	ctx context.Context, req toolspkg.CallRequest,
+) (nativeCheckpointTarget, session.ConversationRewindOptions, error) {
 	var input struct {
 		nativeCheckpointTarget
 		contract.SessionConversationRewindRequest
 	}
 	if err := decodeNativeInput(req, &input); err != nil {
-		return toolspkg.ToolResult{}, err
+		return nativeCheckpointTarget{}, session.ConversationRewindOptions{}, err
 	}
 	if input.RestoreFiles {
 		if err := core.CheckRewindFileWrite(ctx); err != nil {
-			return toolspkg.ToolResult{}, err
+			return nativeCheckpointTarget{}, session.ConversationRewindOptions{}, err
 		}
-	}
-	route, err := n.checkpointRoute(ctx, scope, req.ToolID, input.nativeCheckpointTarget)
-	if err != nil {
-		return toolspkg.ToolResult{}, err
 	}
 	opts, err := core.RewindOptions(input.SessionConversationRewindRequest)
 	if errors.Is(err, session.ErrValidation) {
-		return toolspkg.ToolResult{}, nativeInputError(req.ToolID, err)
+		return nativeCheckpointTarget{}, session.ConversationRewindOptions{}, nativeInputError(req.ToolID, err)
 	}
+	if err != nil {
+		return nativeCheckpointTarget{}, session.ConversationRewindOptions{}, err
+	}
+	return input.nativeCheckpointTarget, opts, nil
+}
+
+func (n *daemonNativeTools) sessionRewind(
+	ctx context.Context, scope toolspkg.Scope, req toolspkg.CallRequest,
+) (toolspkg.ToolResult, error) {
+	target, opts, err := nativeRewindInput(ctx, req)
+	if err != nil {
+		return toolspkg.ToolResult{}, err
+	}
+	route, err := n.checkpointRoute(ctx, scope, req.ToolID, target)
 	if err != nil {
 		return toolspkg.ToolResult{}, err
 	}

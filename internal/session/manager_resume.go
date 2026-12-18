@@ -81,7 +81,8 @@ func (m *Manager) resume(ctx context.Context, id string, mode resumeMode) (resum
 		}
 	}
 	if session, ok := m.Get(target); ok && session.Info().State == StateActive {
-		if err := m.reconcilePromptRewind(ctx, session); err != nil {
+		session, err = m.reconcilePromptRewind(ctx, session)
+		if err != nil {
 			return nil, err
 		}
 		return m.waitForResumedSession(ctx, target, session)
@@ -115,6 +116,10 @@ func (m *Manager) resumeAfterSettlement(ctx context.Context, target string, mode
 		return nil, err
 	}
 	if err := m.rejectDeadSessionAttachment(ctx, target, &meta); err != nil {
+		return nil, err
+	}
+	// Validate the file before the pending receipt query opens the session database.
+	if err := m.validateEventStore(&meta); err != nil {
 		return nil, err
 	}
 	if recovered, err := m.reconcilePendingRewind(ctx, target); err != nil {

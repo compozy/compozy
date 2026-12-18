@@ -232,6 +232,7 @@ var nativeEntries = map[string]Entry{
 	"compozy__session_worktree_unbind":                nativeEntry("Unbinding", " ", false, "💬", "auto"),
 	"compozy__session_health":                         nativeEntry("Reading", " ", false, "💬", "auto"),
 	"compozy__session_checkpoints":                    nativeEntry("Reading", " ", false, "💬", "auto"),
+	"compozy__session_checkpoints_recover":            nativeEntry("Recovering", " ", false, "💬", "auto"),
 	"compozy__session_history":                        nativeEntry("Reading", " ", false, "💬", "auto"),
 	"compozy__session_input_cancel":                   nativeEntry("Canceling", " ", false, "💬", "auto"),
 	"compozy__session_input_promote":                  nativeEntry("Promoting", " ", false, "💬", "auto"),

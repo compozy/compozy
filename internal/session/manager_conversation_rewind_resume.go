@@ -255,23 +255,30 @@ func (m *Manager) reconcilePendingRewind(ctx context.Context, id string) (*Sessi
 }
 
 // A failed final receipt write can leave a live replacement runtime.
-func (m *Manager) reconcilePromptRewind(ctx context.Context, s *Session) error {
+func (m *Manager) reconcilePromptRewind(ctx context.Context, s *Session) (*Session, error) {
 	reader, ok := s.recorderHandle().(store.CheckpointReader)
 	if !ok {
-		return nil
+		return s, nil
 	}
 	_, pending, err := reader.PendingRewind(ctx)
 	if err != nil || !pending {
-		return err
+		return s, err
 	}
 	if !ownsConversationOperation(ctx, s.ID) {
 		locked, unlock, lockErr := m.lockConversationOperation(ctx, s.ID)
 		if lockErr != nil {
-			return lockErr
+			return nil, lockErr
 		}
 		defer unlock()
 		ctx = locked
 	}
-	_, err = m.reconcilePendingRewind(ctx, s.ID)
-	return err
+	replacement, err := m.reconcilePendingRewind(ctx, s.ID)
+	if err != nil || replacement != nil {
+		return replacement, err
+	}
+	// Another caller can finish reconciliation while this caller waits for the lock.
+	if current, ok := m.Get(s.ID); ok {
+		return current, nil
+	}
+	return nil, ErrSessionNotActive
 }
