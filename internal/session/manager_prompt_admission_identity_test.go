@@ -260,8 +260,25 @@ func TestPromptOriginAdmissionIdentity(t *testing.T) {
 			if _, _, err := database.ClaimSessionPromptAdmission(t.Context(), first); err != nil {
 				t.Fatal(err)
 			}
+			status := func() PromptAdmissionStatus {
+				t.Helper()
+				got, err := h.manager.PromptAdmissionStatus(t.Context(), h.workspaceID, sess.ID, first.IdempotencyKey)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return got
+			}
+			if got := status(); got.State != PromptAdmissionUnknown || got.ReceiptMissing || !got.ReservationRetryable {
+				t.Fatalf("reserved receipt = %+v", got)
+			}
 			req.meta.Origin, req.humanIngress, req.appIngress = acp.ExtensionPromptOrigin("swarm"), false, false
 			retry := makeRequest()
+			if tc.initial != nil && !tc.conflict {
+				adopted, created, err := database.ClaimSessionPromptAdmission(t.Context(), retry)
+				if err != nil || created || adopted.TurnID != first.TurnID || adopted.ID != first.ID {
+					t.Fatalf("reservation adoption = %+v, created %v, %v", adopted, created, err)
+				}
+			}
 			if tc.initial == nil || tc.conflict {
 				if _, _, err := database.ReplaySessionPromptAdmission(
 					t.Context(),
@@ -281,6 +298,9 @@ func TestPromptOriginAdmissionIdentity(t *testing.T) {
 				h.manager.now(),
 			); err != nil {
 				t.Fatal(err)
+			}
+			if got := status(); got.ReceiptMissing || got.ReservationRetryable || got.TurnID != req.turnID {
+				t.Fatalf("committed dispatch = %+v", got)
 			}
 			if _, err := database.CompleteSessionPromptAdmission(
 				t.Context(),

@@ -290,7 +290,10 @@ func (h *HostAPIHandler) handleSessionsPromptStatus(ctx context.Context, raw jso
 	if err != nil {
 		return nil, err
 	}
-	result.ReceiptMissing = result.ReceiptMissing && !overlapped
+	if overlapped {
+		result.ReceiptMissing = false
+		result.ReservationRetryable = false
+	}
 	return extensioncontract.SessionPromptStatusResult(result), nil
 }
 

@@ -130,10 +130,12 @@ type SessionPromptStatusParams struct {
 // SessionPromptStatusResult reports the state of the prompt identified by the admission.
 type SessionPromptStatusResult struct {
 	// ReceiptMissing distinguishes an absent key from an admission that can still commit.
-	ReceiptMissing bool                         `json:"receipt_missing,omitempty"`
-	State          session.PromptAdmissionState `json:"state"`
-	TurnID         string                       `json:"turn_id,omitempty"`
-	QueueEntryID   string                       `json:"queue_entry_id,omitempty"`
+	ReceiptMissing bool `json:"receipt_missing,omitempty"`
+	// ReservationRetryable permits the same request to reclaim a reservation before dispatch.
+	ReservationRetryable bool                         `json:"reservation_retryable,omitempty"`
+	State                session.PromptAdmissionState `json:"state"`
+	TurnID               string                       `json:"turn_id,omitempty"`
+	QueueEntryID         string                       `json:"queue_entry_id,omitempty"`
 }
 
 // SessionRuntimeSetParams durably selects the default runtime for future prompts.

@@ -208,6 +208,10 @@ means Swarm could not confirm delivery. A recipient in `woken` can still have
 a prompt waiting in the queue. Check the feed for a later report before
 sending a fresh mention.
 
+After a restart, Swarm can retry a wake if the host confirms a missing receipt or an abandoned reservation.
+The retry uses the original key. The host refuses a different sender or message.
+If the original request can still commit, Swarm waits for confirmation.
+
 Use the workspace and profile where the swarm started. Agents in that scope
 can also inspect a swarm they haven't joined by supplying `swarm_id`. Select a
 lead or member with `--session` to infer the ID. List returns 50 swarms by default.

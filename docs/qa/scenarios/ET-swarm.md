@@ -391,6 +391,9 @@ and Retire. Check themes, keyboard navigation and recovery in the live walk.
    Read the feed before a delayed queue receipt arrives. Verify the host cancels the queued prompt.
    Repeat with Pause. Verify the lead receives no stale notice for the canceled prompt.
    Simulate a timeout without admission. When the host returns `receipt_missing: true`, verify bounded retries with the same key.
+   Interrupt the daemon after it reserves an operator notice and before dispatch. Restart the isolated daemon.
+   Expect `reservation_retryable: true` and one delivery under the original key.
+   Repeat with a live request and a committed dispatch. Verify neither permits a second delivery.
 6. If a retry conflicts, check the original receipt. A confirmed queue entry must keep its identity.
 7. Fail the member turn before it reads the feed. Return a provider rate limit with a retry delay.
 8. Verify the lead notice includes the member, feed number, delay, and retry instructions without raw provider details.

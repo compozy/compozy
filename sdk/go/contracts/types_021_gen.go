@@ -196,10 +196,11 @@ type SessionPromptStatusParams struct {
 }
 
 type SessionPromptStatusResult struct {
-	ReceiptMissing bool                 `json:"receipt_missing,omitempty"`
-	State          PromptAdmissionState `json:"state"`
-	TurnID         string               `json:"turn_id,omitempty"`
-	QueueEntryID   string               `json:"queue_entry_id,omitempty"`
+	ReceiptMissing       bool                 `json:"receipt_missing,omitempty"`
+	ReservationRetryable bool                 `json:"reservation_retryable,omitempty"`
+	State                PromptAdmissionState `json:"state"`
+	TurnID               string               `json:"turn_id,omitempty"`
+	QueueEntryID         string               `json:"queue_entry_id,omitempty"`
 }
 
 type SessionQueueSummaryPayload struct {

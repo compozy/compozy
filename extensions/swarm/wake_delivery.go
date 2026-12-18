@@ -148,6 +148,12 @@ func isMissingWakeSession(err error) bool {
 	return jsonv2.Unmarshal(rpc.Data, &info) == nil && info.Resource == hostResourceSession
 }
 
+// Only the original request can reclaim a reservation. The host still verifies
+// the fingerprint and refuses a second dispatch under the same key.
+func canRetryWake(status contracts.SessionPromptStatusResult) bool {
+	return status.State == promptStateUnknown && (status.ReceiptMissing || status.ReservationRetryable)
+}
+
 func recoverWakeAttempt(ctx context.Context, c call, w wake, code string) (wakeSettlement, error) {
 	checkCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), wakeHostTimeout)
 	defer cancel()
@@ -164,7 +170,7 @@ func recoverWakeAttempt(ctx context.Context, c call, w wake, code string) (wakeS
 	if status.State != promptStateUnknown {
 		return admissionSettlement(status), nil
 	}
-	if (code == wakeUncertain || code == wakeIdentityConflict) && !status.ReceiptMissing {
+	if (code == wakeUncertain || code == wakeIdentityConflict) && !canRetryWake(status) {
 		// A timeout ends the host call, but the daemon may still be committing
 		// the admission. The next status refresh resolves the same reservation.
 		return wakeSettlement{state: promptSending, reason: wakeUncertain}, nil
@@ -175,13 +181,13 @@ func recoverWakeAttempt(ctx context.Context, c call, w wake, code string) (wakeS
 	if code == "invocation_not_found" {
 		return wakeSettlement{state: promptPending, reason: wakeInvocationExpired}, nil
 	}
-	if ctx.Err() != nil && !status.ReceiptMissing {
+	if ctx.Err() != nil && !canRetryWake(status) {
 		return wakeSettlement{state: wakeLost, reason: wakeLost}, nil
 	}
-	return retryMissingWake(w), nil
+	return retryUnsentWake(w), nil
 }
 
-func retryMissingWake(w wake) wakeSettlement {
+func retryUnsentWake(w wake) wakeSettlement {
 	if w.attempt >= maxWakeAttempts {
 		return wakeSettlement{state: wakeLost, reason: wakeLost}
 	}
@@ -264,7 +270,7 @@ func refreshWakeStatus(ctx context.Context, c call, w wake) error {
 		}
 		result = terminalStatusSettlement(w, status)
 	case status.State == promptStateUnknown:
-		return refreshUnknownWake(ctx, c, w, status.ReceiptMissing)
+		return refreshUnknownWake(ctx, c, w, canRetryWake(status))
 	case w.state == promptSending:
 		result = admissionSettlement(status)
 	case status.State == promptStateQueued || status.State == turnStateRunning:
@@ -286,19 +292,19 @@ func refreshWakeStatus(ctx context.Context, c call, w wake) error {
 	return err
 }
 
-func refreshUnknownWake(ctx context.Context, c call, w wake, missing bool) error {
+func refreshUnknownWake(ctx context.Context, c call, w wake, retryable bool) error {
 	if w.state != promptSending || w.lastError != wakeUncertain {
 		return nil
 	}
 	// A read alone cannot release a reservation. The host can still
 	// return a queued receipt that the reader no longer needs.
-	if !missing {
+	if !retryable {
 		return reportUnconfirmedWake(ctx, c.db, w)
 	}
 	if read, err := withdrawReadWake(ctx, c, w, ""); read || err != nil {
 		return err
 	}
-	result := retryMissingWake(w)
+	result := retryUnsentWake(w)
 	updated, err := settleWake(ctx, c.db, w, result)
 	if err != nil || !updated || result.state != promptPending {
 		return err

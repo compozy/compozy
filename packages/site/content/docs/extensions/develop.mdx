@@ -591,7 +591,9 @@ Declare `sessions/prompt/status` to look up a prompt by its `workspace_id`, `ses
 (`queued`, `running`, `completed`, `failed`, `canceled`, or `unknown`) and includes `turn_id`
 and `queue_entry_id` when available. After a transport failure, read the receipt.
 If `state` is `unknown` and `receipt_missing` is true, the host found no reservation or active request.
-You can retry with the same key and request. Otherwise, keep the key and check again.
+If `reservation_retryable` is true, the host found a reservation without a dispatch or an active handler.
+In either case, retry only the original request with the same sender and key.
+If neither flag is true, keep the key and check again.
 An active request can still commit after a timeout.
 
 During v0.9.x, a background retry can reuse a retained `session-prompt/v5` receipt

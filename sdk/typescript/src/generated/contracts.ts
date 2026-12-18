@@ -4928,6 +4928,7 @@ export type PromptAdmissionState =
 
 export interface SessionPromptStatusResult {
   receipt_missing?: boolean;
+  reservation_retryable?: boolean;
   state: PromptAdmissionState;
   turn_id?: string;
   queue_entry_id?: string;

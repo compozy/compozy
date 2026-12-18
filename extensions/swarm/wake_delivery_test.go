@@ -755,31 +755,53 @@ func testWakeReceipt(t *testing.T) {
 			t.Fatalf("missing receipt stayed reserved after %d sends: %+v", len(host.prompts), post)
 		}
 	})
-	t.Run("Should retry an absent receipt with the same key after host recovery", func(t *testing.T) {
-		t.Parallel()
-		c, id, host := messageFixture(t, "api")
-		host.onPrompt = func(contracts.SessionsPromptParams) (contracts.SessionPromptResult, error) {
-			return contracts.SessionPromptResult{}, context.DeadlineExceeded
-		}
-		requirePost(t, c, postInput{Text: "@api Work", RequestID: "missing"})
-		host.onPromptStatus = func(contracts.SessionPromptStatusParams) (contracts.SessionPromptStatusResult, error) {
-			return contracts.SessionPromptStatusResult{State: promptStateUnknown, ReceiptMissing: true}, nil
-		}
-		if err := refreshWakeStatuses(t.Context(), c, id, "sess-api"); err != nil {
-			t.Fatal(err)
-		}
-		host.onPrompt = func(contracts.SessionsPromptParams) (contracts.SessionPromptResult, error) {
-			return contracts.SessionPromptResult{Disposition: "queued", QueueEntryID: "recovered"}, nil
-		}
-		c.invocation = ""
-		if err := recoverAbandonedWakes(t.Context(), c, id, nil); err != nil {
-			t.Fatal(err)
-		}
-		if len(host.prompts) != 2 || host.prompts[0].IdempotencyKey != host.prompts[1].IdempotencyKey ||
-			number(t, c.db, "SELECT COUNT(*) FROM outbox WHERE state='admitted' AND queue_entry_id='recovered'") != 1 {
-			t.Fatalf("missing receipt was not recovered once: %+v", host.prompts)
-		}
-	})
+	for _, tc := range []struct {
+		name   string
+		status contracts.SessionPromptStatusResult
+	}{
+		{"an absent receipt", contracts.SessionPromptStatusResult{State: promptStateUnknown, ReceiptMissing: true}},
+		{"an abandoned reservation", contracts.SessionPromptStatusResult{State: promptStateUnknown, ReservationRetryable: true}},
+	} {
+		t.Run("Should retry "+tc.name+" with the same key after host recovery", func(t *testing.T) {
+			t.Parallel()
+			c, id, host := messageFixture(t, "api")
+			host.onPrompt = func(contracts.SessionsPromptParams) (contracts.SessionPromptResult, error) {
+				return contracts.SessionPromptResult{}, context.DeadlineExceeded
+			}
+			sender := c
+			if tc.status.ReservationRetryable {
+				sender.caller, sender.subject, sender.invocation = sdk.ToolCaller{
+					Kind: "human",
+				}, "sess-lead", "operator"
+			}
+			requirePost(t, sender, postInput{Text: "@api Work", RequestID: "missing"})
+			if err := recoverWakeReservations(t.Context(), c.db); err != nil {
+				t.Fatal(err)
+			}
+			host.onPromptStatus = func(contracts.SessionPromptStatusParams) (contracts.SessionPromptStatusResult, error) {
+				return tc.status, nil
+			}
+			if err := refreshWakeStatuses(t.Context(), c, id, "sess-api"); err != nil {
+				t.Fatal(err)
+			}
+			host.onPrompt = func(contracts.SessionsPromptParams) (contracts.SessionPromptResult, error) {
+				return contracts.SessionPromptResult{Disposition: "queued", QueueEntryID: "recovered"}, nil
+			}
+			c.invocation = ""
+			if err := recoverAbandonedWakes(t.Context(), c, id, nil); err != nil {
+				t.Fatal(err)
+			}
+			if len(host.prompts) != 2 || host.prompts[0].IdempotencyKey != host.prompts[1].IdempotencyKey ||
+				host.prompts[0].MessageID != host.prompts[1].MessageID || host.prompts[0].Message != host.prompts[1].Message ||
+				number(
+					t,
+					c.db,
+					"SELECT COUNT(*) FROM outbox WHERE state='admitted' AND queue_entry_id='recovered'",
+				) != 1 {
+				t.Fatalf("wake was not recovered once: %+v", host.prompts)
+			}
+		})
+	}
 	for _, action := range []string{"read", "pause"} {
 		t.Run("Should withdraw a late queued receipt after "+action, func(t *testing.T) {
 			t.Parallel()

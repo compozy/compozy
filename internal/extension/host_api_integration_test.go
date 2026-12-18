@@ -659,13 +659,16 @@ func TestHostAPIIntegrationPromptInvocationOrigin(t *testing.T) {
 type overlappingPromptStatus struct {
 	hostAPISessionManager
 	duringLookup func()
+	reserved     bool
 }
 
 func (s overlappingPromptStatus) PromptAdmissionStatus(
 	context.Context, string, string, string,
 ) (session.PromptAdmissionStatus, error) {
 	s.duringLookup()
-	return session.PromptAdmissionStatus{State: session.PromptAdmissionUnknown, ReceiptMissing: true}, nil
+	return session.PromptAdmissionStatus{
+		State: session.PromptAdmissionUnknown, ReceiptMissing: !s.reserved, ReservationRetryable: s.reserved,
+	}, nil
 }
 
 func TestHostAPIIntegrationPromptAdmissionStatus(t *testing.T) {
@@ -688,7 +691,7 @@ func TestHostAPIIntegrationPromptAdmissionStatus(t *testing.T) {
 			}
 			return release
 		}
-		status := func(wantMissing bool) {
+		status := func(wantMissing, wantRetryable bool) {
 			t.Helper()
 			value, err := env.call(t, promptTestExtension, "sessions/prompt/status",
 				extensioncontract.SessionPromptStatusParams{
@@ -699,20 +702,31 @@ func TestHostAPIIntegrationPromptAdmissionStatus(t *testing.T) {
 			}
 			var got extensioncontract.SessionPromptStatusResult
 			decodeResult(t, value, &got)
-			if got.State != session.PromptAdmissionUnknown || got.ReceiptMissing != wantMissing {
-				t.Fatalf("receipt = %+v, want missing %v", got, wantMissing)
+			if got.State != session.PromptAdmissionUnknown || got.ReceiptMissing != wantMissing ||
+				got.ReservationRetryable != wantRetryable {
+				t.Fatalf("receipt = %+v, want missing %v, retryable %v", got, wantMissing, wantRetryable)
 			}
 		}
 		first, second := register(), register()
 		first()
-		status(false)
+		status(false, false)
 		second()
-		status(true)
-		env.handler.sessions = overlappingPromptStatus{env.handler.sessions, func() {
+		status(true, false)
+		source := overlappingPromptStatus{hostAPISessionManager: env.handler.sessions, duringLookup: func() {
 			release := register()
 			release()
 		}}
-		status(false)
+		env.handler.sessions = source
+		status(false, false)
+		source.reserved = true
+		env.handler.sessions = source
+		status(false, false)
+		source.duringLookup = func() {}
+		env.handler.sessions = source
+		release := register()
+		status(false, false)
+		release()
+		status(false, true)
 	})
 	t.Run("Should return admission early and read the queued, running, and completed receipt", func(t *testing.T) {
 		t.Parallel()
