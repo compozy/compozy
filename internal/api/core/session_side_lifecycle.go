@@ -100,7 +100,10 @@ func (h *BaseHandlers) DeleteSessionSide(c *gin.Context) {
 			FailedID:   id,
 		}
 		if partial, ok := errors.AsType[*session.SideDeletePartialError](err); ok {
-			payload.Message, payload.Phase, payload.DeletedIDs, payload.FailedID = partial.Error(), partial.Phase, partial.DeletedIDs, partial.FailedID
+			payload.Message = partial.Error()
+			payload.Phase = partial.Phase
+			payload.DeletedIDs = partial.DeletedIDs
+			payload.FailedID = partial.FailedID
 		}
 		c.JSON(http.StatusInternalServerError, payload)
 		return

@@ -4504,10 +4504,11 @@ func TestDaemonNativeTools(t *testing.T) {
 		if err := json.Unmarshal(result.Structured, &payload); err != nil {
 			t.Fatalf("json.Unmarshal(command_list) error = %v", err)
 		}
-		if payload.Revision != catalog.Revision || len(payload.Commands) != 4 ||
-			payload.Commands[2].CanonicalToken != "/worktree" || payload.Commands[2].Available ||
-			payload.Commands[2].UnavailableReason != "Wait for the current turn to finish." ||
-			payload.Commands[3].CanonicalToken != "/review" {
+		if payload.Revision != catalog.Revision || len(payload.Commands) != 5 ||
+			payload.Commands[0].ID != "builtin:btw" || payload.Commands[0].CanonicalToken != "/btw" ||
+			payload.Commands[3].CanonicalToken != "/worktree" || payload.Commands[3].Available ||
+			payload.Commands[3].UnavailableReason != "Wait for the current turn to finish." ||
+			payload.Commands[4].CanonicalToken != "/review" {
 			t.Fatalf("command_list payload = %#v", payload)
 		}
 	})
