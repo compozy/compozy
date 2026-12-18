@@ -214,6 +214,7 @@ type Session struct {
 	goalStopMu                 sync.Mutex // Orders Goal pause persistence before interrupted setup recovery.
 	conversationRewindReserved bool
 	replacementReserved        bool
+	sideDeleteReserved         bool
 	replacedBySessionID        string
 
 	ID                string

@@ -90,6 +90,16 @@ func (h *deriveHarness) archivedSideDelegate(t *testing.T, parent *Session) *Ses
 	return child
 }
 
+type cancelSideCommitCatalog struct {
+	*globaldb.GlobalDB
+	cancel context.CancelFunc
+}
+
+func (c *cancelSideCommitCatalog) DeleteOwnedSideChainTx(ctx context.Context, _ store.OwnedSideChain, _ bool) error {
+	c.cancel()
+	return ctx.Err()
+}
+
 type obstructedSideRollbackCatalog struct {
 	*globaldb.GlobalDB
 	original string
@@ -270,6 +280,70 @@ func TestDeleteSideFamily(t *testing.T) {
 		}
 	})
 
+	t.Run("Should mark a canceled side tree deletion only after stop acceptance", func(t *testing.T) {
+		t.Parallel()
+		h := newDeriveHarness(t)
+		main := h.newDeriveSource(t)
+		side := h.openSide(t, main, "tree-cancel")
+		early, cancelEarly := context.WithCancel(t.Context())
+		cancelEarly()
+		if _, err := h.manager.DeleteWithChildren(
+			early,
+			h.workspaceID,
+			side.ID,
+		); !errors.Is(err, context.Canceled) ||
+			errors.Is(err, ErrDeleteStopAccepted) {
+			t.Fatalf("before admission = %v", err)
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		h.manager.sessionCatalog = &cancelSideCommitCatalog{GlobalDB: h.db, cancel: cancel}
+		deleted, err := h.manager.DeleteWithChildren(ctx, h.workspaceID, side.ID)
+		if len(deleted) != 0 || !errors.Is(err, context.Canceled) || !errors.Is(err, ErrDeleteStopAccepted) {
+			t.Fatalf("after admission = %v, %v", deleted, err)
+		}
+		if info, err := h.manager.Status(t.Context(), side.ID); err != nil || info.State != StateStopped {
+			t.Fatalf("retained side = %+v, %v", info, err)
+		}
+	})
+	t.Run("Should reject a delegate turn that starts between review and stop admission", func(t *testing.T) {
+		t.Parallel()
+		h := newDeriveHarness(t)
+		main := h.newDeriveSource(t)
+		side := h.openSide(t, main, "reviewed")
+		child := h.sideDelegate(t, side)
+		preview := h.sidePreview(t, main, side, false)
+		ctx, unlock, chain, err := h.manager.lockSideTarget(
+			t.Context(),
+			h.workspaceID,
+			store.DefaultProfileID,
+			main.ID,
+			side.ID,
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer unlock()
+		if h.manager.sideFamilyRevision(chain, nil) != preview.DeleteFamilyRevision {
+			t.Fatal("initial revision mismatch")
+		}
+		if _, err := child.beginExclusivePromptSetup(); err != nil {
+			t.Fatal(err)
+		}
+		defer child.finishPromptSetup()
+		err = h.manager.deleteSession(
+			ctx,
+			side.ID,
+			sessionDeleteOptions{sideFamily: &chain, expectedFamilyRevision: preview.DeleteFamilyRevision},
+		)
+		if !errors.Is(err, ErrSideFamilyChanged) || side.Info().State != StateActive || !child.Info().Prompting {
+			t.Fatalf("delete with a new delegate turn = %v", err)
+		}
+		if _, err := side.beginExclusivePromptSetup(); err != nil {
+			t.Fatalf("reservation after refusal = %v", err)
+		}
+		side.finishPromptSetup()
+	})
 	t.Run("Should distinguish failed restoration from a completed rollback", func(t *testing.T) {
 		t.Parallel()
 		h := newDeriveHarness(t)

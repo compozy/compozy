@@ -95,9 +95,9 @@ func (m *Manager) prepareSideDeleteMembers(ctx context.Context, owner *Info, ids
 		if err := m.refuseOpenProfileMove(ctx, id); err != nil {
 			return nil, err
 		}
-		info, err := m.prepareSessionDelete(ctx, id)
+		info, accepted, err := m.prepareSessionDelete(ctx, id)
 		if err != nil {
-			return nil, err
+			return nil, deleteStopError(accepted, err)
 		}
 		if err := m.reconcileBudgetSessionBeforeDeletion(ctx, id); err != nil {
 			return nil, err

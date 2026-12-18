@@ -71,13 +71,34 @@ func (m *Manager) deleteSideFamily(
 	if err := m.deleteSession(
 		ctx,
 		target,
-		sessionDeleteOptions{sideFamily: &chain, onSideCommit: onCommit},
+		sessionDeleteOptions{sideFamily: &chain, onSideCommit: onCommit, expectedFamilyRevision: expected},
 	); err != nil {
 		return result, err
 	}
 	return DeleteSideFamilyResult{DeletedSessionID: target,
 		DeletedSubagentIDs:    append([]string{}, chain.Subagents...),
 		DeletedPredecessorIDs: append([]string{}, chain.Predecessors...)}, nil
+}
+
+// Conversation locks stabilize membership and resume. Reserve prompt admission
+// under each session mutex before checking the reviewed activity a second time.
+func (m *Manager) reserveSideDeletePrompts(chain *store.OwnedSideChain) func() {
+	var reserved []*Session
+	for _, id := range chain.MemberIDs() {
+		if live, ok := m.Get(id); ok {
+			live.mu.Lock()
+			live.sideDeleteReserved = true
+			live.mu.Unlock()
+			reserved = append(reserved, live)
+		}
+	}
+	return func() {
+		for _, live := range reserved {
+			live.mu.Lock()
+			live.sideDeleteReserved = false
+			live.mu.Unlock()
+		}
+	}
 }
 
 // The same catalog ownership set drives the preview, confirmation and transaction.
