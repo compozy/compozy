@@ -58,7 +58,7 @@ func (e *CallExecutor) DiscoverTools(
 	}
 	ctx, cancel := e.callContext(ctx)
 	defer cancel()
-	ctx = context.WithValue(ctx, mcpDiscoveryHTTPStatusKey{}, new(discoveryHTTPObservation))
+	ctx = withDiscoveryHTTPObservation(ctx)
 	ctx, releaseRedactions := withMCPRequestRedactions(ctx)
 	defer releaseRedactions()
 	defer func() {
@@ -112,7 +112,9 @@ func (e *CallExecutor) CallTool(
 	defer func() {
 		e.recordBearerRejection(ctx, &resolved, runtimeHealthErr)
 		if runtimeHealthErr != nil {
-			e.runtimeHealth.RecordFailure(healthObservation, runtimeHealthErr)
+			// The SDK error identifies bearer rejection. The returned error
+			// also carries the normalized reason for the operator.
+			e.runtimeHealth.RecordFailure(healthObservation, err)
 			return
 		}
 		e.runtimeHealth.RecordSuccess(healthObservation)

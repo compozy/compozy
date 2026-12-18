@@ -196,7 +196,7 @@ func (e *CallExecutor) listAuthorizedTools(
 			return
 		}
 		if runtimeHealthErr != nil {
-			e.runtimeHealth.RecordFailure(healthObservation, runtimeHealthErr)
+			e.runtimeHealth.RecordFailure(healthObservation, err)
 			return
 		}
 		e.runtimeHealth.RecordSuccess(healthObservation)
@@ -277,6 +277,7 @@ func (e *CallExecutor) listToolsWithCatalogClient(
 	client, err := e.openToolListingClient(ctx, resolved, authorizationHeader)
 	if err != nil && ctx.Err() == nil && e.catalogHTTP != nil &&
 		resolved.Server.EffectiveTransport() == compozyconfig.MCPServerTransportHTTP && !catalogAuthError(err) {
+		ctx = withDiscoveryHTTPObservation(ctx)
 		client, err = e.openRenderedClient(ctx, resolved, authorizationHeader)
 	}
 	if err != nil {
@@ -303,6 +304,7 @@ func (e *CallExecutor) listToolsWithCatalogClient(
 		if ctx.Err() != nil || catalogAuthError(err) || background {
 			return discovery, healthErr, errors.Join(err, retireErr)
 		}
+		ctx = withDiscoveryHTTPObservation(ctx)
 		replacement, openErr := e.openRenderedClient(ctx, resolved, authorizationHeader)
 		if openErr != nil {
 			return ToolDiscovery{}, openErr, errors.Join(

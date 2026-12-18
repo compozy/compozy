@@ -19,6 +19,12 @@ type discoveryHTTPObservation struct {
 	tooLarge atomic.Bool
 }
 
+// Each client attempt owns a distinct observation. A borrowed client's body
+// can report its result after a replacement has started initialization.
+func withDiscoveryHTTPObservation(ctx context.Context) context.Context {
+	return context.WithValue(ctx, mcpDiscoveryHTTPStatusKey{}, new(discoveryHTTPObservation))
+}
+
 func mcpDiscoveryHTTPStatus(ctx context.Context) *discoveryHTTPObservation {
 	observation, ok := ctx.Value(mcpDiscoveryHTTPStatusKey{}).(*discoveryHTTPObservation)
 	if !ok {

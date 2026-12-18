@@ -147,3 +147,4 @@ At 320px, 480px and 960px of window width, compare loading and loaded lists. Dis
 2. Retry with a valid credential and an invalid tool schema. The panel suggests checking the schema.
 3. Return an oversized tool list or a connection failure. The panel must omit key advice in both cases.
 4. Reject a static key and check again. Verify that the panel now suggests checking the key.
+5. Exceed the response limit on a reused connection. Make the replacement time out. Verify that the panel shows a timeout.

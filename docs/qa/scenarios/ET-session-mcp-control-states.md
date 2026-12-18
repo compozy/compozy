@@ -171,3 +171,4 @@ In a narrow composer, check stale and pending server changes. Read the full upda
 2. Open Not working. Check that the panel recommends fewer tools per page and omits key advice.
 3. Check again with an unreachable server. Verify that the advice changes with the current failure.
 4. Reject a static key. Check that only the authentication failure shows key advice.
+5. Let a tool call time out. Verify timeout advice when you open its status from the composer.

@@ -193,6 +193,58 @@ func TestMCPCallExecutor(t *testing.T) {
 		}
 	})
 
+	t.Run("Should retain a tool call timeout in the server health observation", func(t *testing.T) {
+		t.Parallel()
+		peer := newFakeSDKServer(nil)
+		called := make(chan struct{})
+		unblock := make(chan struct{})
+		peer.AddTool(&mcpsdk.Tool{Name: "slow", InputSchema: json.RawMessage(`{"type":"object"}`)},
+			func(ctx context.Context, _ *mcpsdk.CallToolRequest) (*mcpsdk.CallToolResult, error) {
+				close(called)
+				select {
+				case <-ctx.Done():
+				case <-unblock:
+				}
+				return nil, context.DeadlineExceeded
+			})
+		server := newTestMCPHTTPServer(peer)
+		t.Cleanup(server.Close)
+		defer close(unblock)
+		health := NewRuntimeHealthRegistry()
+		key := RuntimeHealthKey{InstanceName: "kit", BundleGeneration: "generation-timeout", ServerName: "fixture"}
+		executor, err := NewMCPCallExecutor(
+			ServerResolverFunc(func(context.Context, toolspkg.SourceRef, string) (ResolvedServer, error) {
+				return ResolvedServer{
+					Server: compozyconfig.MCPServer{
+						Name: "fixture", Transport: compozyconfig.MCPServerTransportHTTP, URL: server.URL,
+					},
+					Target: userMCPExecutorTarget("fixture"), HealthKey: key,
+				}, nil
+			}),
+			WithDefinitionDigestKey([]byte("test installation key")),
+			WithRuntimeHealthRegistry(health),
+			WithTimeout(2*time.Second),
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = executor.CallTool(t.Context(), toolspkg.SourceRef{
+			Kind: toolspkg.SourceMCP, Owner: "fixture", RawServerName: "fixture",
+		}, toolspkg.MCPToolCallRequest{
+			ToolID: "mcp__fixture__slow", RawToolName: "slow", Input: json.RawMessage(`{}`),
+		})
+		requireReason(t, err, toolspkg.ReasonCallTimedOut)
+		select {
+		case <-called:
+		default:
+			t.Fatal("the timeout occurred before the tool call")
+		}
+		entries := health.Entries(key.InstanceName, "", key.BundleGeneration)
+		if len(entries) != 1 || entries[0].Reason != toolspkg.ReasonCallTimedOut {
+			t.Fatalf("timeout health = %+v", entries)
+		}
+	})
+
 	t.Run("Should distinguish an oversized HTTP discovery response from authentication failure", func(t *testing.T) {
 		t.Parallel()
 		peer := newFakeSDKServer(nil)
@@ -3166,6 +3218,50 @@ func TestMCPToolListCache(t *testing.T) {
 			},
 		)
 	}
+
+	t.Run("Should isolate replacement initialization from an oversized borrowed listing", func(t *testing.T) {
+		t.Parallel()
+		peer := mcpsdk.NewServer(&mcpsdk.Implementation{Name: "fixture"}, &mcpsdk.ServerOptions{
+			Capabilities: &mcpsdk.ServerCapabilities{Tools: &mcpsdk.ToolCapabilities{ListChanged: true}},
+		})
+		server := newTestMCPHTTPServer(peer)
+		t.Cleanup(server.Close)
+		var fail atomic.Bool
+		var attempts atomic.Int32
+		client := &http.Client{Transport: mcpRoundTripperFunc(func(req *http.Request) (*http.Response, error) {
+			if req.Method != http.MethodPost || !fail.Load() {
+				return server.Client().Transport.RoundTrip(req)
+			}
+			if err := req.Body.Close(); err != nil {
+				return nil, err
+			}
+			if attempts.Add(1) == 1 {
+				return &http.Response{
+					Request: req, Header: http.Header{"Content-Type": []string{"application/json"}},
+					StatusCode: http.StatusOK,
+					Body:       &scriptedMCPResponseBody{readErr: securehttp.ErrResponseBodyTooLarge},
+				}, nil
+			}
+			return nil, context.DeadlineExceeded
+		})}
+		executor := newTestMCPExecutor(t, compozyconfig.MCPServer{
+			Name: "fixture", Transport: compozyconfig.MCPServerTransportHTTP, URL: server.URL,
+		}, WithToolCatalogNotifications(), WithHTTPClient(client))
+		t.Cleanup(func() {
+			if err := executor.CloseCatalogConnections(context.WithoutCancel(t.Context())); err != nil {
+				t.Error(err)
+			}
+		})
+		source := toolspkg.SourceRef{Kind: toolspkg.SourceMCP, Owner: "fixture", RawServerName: "fixture"}
+		ctx := testContext(t)
+		establishTestCatalogSubscription(ctx, t, executor, source)
+		fail.Store(true)
+		_, err := executor.ListTools(toolspkg.WithFreshMCPDiscovery(ctx), source)
+		if attempts.Load() < 2 {
+			t.Fatalf("attempts = %d, want a borrowed listing and a replacement", attempts.Load())
+		}
+		requireReason(t, err, toolspkg.ReasonCallTimedOut)
+	})
 
 	// Invariant: an explicit refresh must perform upstream I/O even on a live subscription within its TTL.
 	// Owner: executor discovery cache; canonical suite: TestMCPToolListCache.
