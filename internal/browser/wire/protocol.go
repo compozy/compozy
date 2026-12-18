@@ -8,8 +8,10 @@ import (
 	"slices"
 )
 
+// ProtocolManifest supplies the same contract to the runtime and browser-wire generator.
+//
 //go:embed protocol.json
-var protocolJSON []byte
+var ProtocolManifest []byte
 
 type protocol struct {
 	Server, Client, Read []string
@@ -23,7 +25,7 @@ type protocol struct {
 
 var spec = func() protocol {
 	var p protocol
-	if err := json.Unmarshal(protocolJSON, &p); err != nil {
+	if err := json.Unmarshal(ProtocolManifest, &p); err != nil {
 		panic("invariant: invalid embedded browser protocol")
 	}
 	return p
