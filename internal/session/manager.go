@@ -406,7 +406,11 @@ func (m *Manager) registerStarting(session *Session) error {
 	if session.Info().State != StateStarting {
 		return fmt.Errorf("session: register starting %q: %w", session.ID, ErrInvalidStateTransition)
 	}
-	return m.activate(session)
+	if err := m.activate(session); err != nil {
+		return err
+	}
+	m.startLifecycle.notifyStopWaiters(session.ID)
+	return nil
 }
 
 func (m *Manager) pendingSessionForWorkspace(workspaceID string) (string, bool) {

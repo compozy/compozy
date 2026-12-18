@@ -143,7 +143,7 @@ func sideOpenAttachments(
 			}
 			replayOnly = true
 		}
-		id, err := sideReplayAttachmentID(value)
+		id, err := sideReplayAttachmentID(ctx, value)
 		if err != nil {
 			return nil, err
 		}
@@ -159,10 +159,16 @@ func sideSourceReplaced(err error) bool {
 
 // The upload store identifies source attachments by their SHA-256 digest.
 // Reconstruct the same request without mutating the replaced source.
-func sideReplayAttachmentID(path string) (string, error) {
+func sideReplayAttachmentID(ctx context.Context, path string) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
 	resolved, err := filepath.EvalSymlinks(path)
 	if err != nil {
 		return "", fmt.Errorf("cli: resolve side attachment: %w", err)
+	}
+	if err := ctx.Err(); err != nil {
+		return "", err
 	}
 	file, err := fileutil.OpenRegularFile(resolved)
 	if err != nil {
@@ -173,11 +179,23 @@ func sideReplayAttachmentID(path string) (string, error) {
 		return "", errors.Join(err, file.Close())
 	}
 	hash := sha256.New()
-	_, err = io.CopyN(hash, file, info.Size())
+	_, err = io.CopyN(hash, sideReplayReader{ctx: ctx, file: file}, info.Size())
 	if err := errors.Join(err, file.Close()); err != nil {
 		return "", fmt.Errorf("cli: read side attachment: %w", err)
 	}
 	return fmt.Sprintf("att_%x", hash.Sum(nil)), nil
+}
+
+type sideReplayReader struct {
+	ctx  context.Context
+	file io.Reader
+}
+
+func (r sideReplayReader) Read(p []byte) (int, error) {
+	if err := r.ctx.Err(); err != nil {
+		return 0, err
+	}
+	return r.file.Read(p)
 }
 
 func bindSideRuntimeFlags(cmd *cobra.Command, flags *sessionContinueFlags) {

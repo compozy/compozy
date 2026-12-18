@@ -301,7 +301,7 @@ func (m *Manager) tryDeleteTree(
 	}
 	if isSideLineage(root.Lineage) {
 		if err := deleteOne(ctx, sessionID); err != nil {
-			return nil, false, err
+			return nil, errors.Is(err, ErrDeleteStopAccepted), err
 		}
 		return []string{sessionID}, true, nil
 	}

@@ -43,6 +43,7 @@ import (
 	"github.com/compozy/compozy/internal/diagnosticcontract"
 	"github.com/compozy/compozy/internal/diagnostics"
 	extensionpkg "github.com/compozy/compozy/internal/extension"
+	"github.com/compozy/compozy/internal/fileutil"
 	"github.com/compozy/compozy/internal/heartbeat"
 	hookspkg "github.com/compozy/compozy/internal/hooks"
 	looppkg "github.com/compozy/compozy/internal/loop"
@@ -2640,8 +2641,8 @@ func TestDaemonNativeTools(t *testing.T) {
 			workspaceRoot,
 			math.MaxInt64,
 		)
-		if err == nil || !strings.Contains(err.Error(), "regular file") {
-			t.Fatalf("readNativeAttachmentPath(directory) error = %v, want regular-file error", err)
+		if !errors.Is(err, fileutil.ErrDirectory) {
+			t.Fatalf("readNativeAttachmentPath(directory) error = %v, want ErrDirectory", err)
 		}
 	})
 

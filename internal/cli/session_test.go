@@ -6754,6 +6754,24 @@ func TestSessionSideCommands(t *testing.T) {
 			t.Fatalf("empty side TOON = %q, %v", empty, err)
 		}
 	})
+	t.Run("Should cancel side attachment replay before opening or reading the file", func(t *testing.T) {
+		t.Parallel()
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		if _, err := sideReplayAttachmentID(
+			ctx,
+			filepath.Join(t.TempDir(), "missing"),
+		); !errors.Is(
+			err,
+			context.Canceled,
+		) {
+			t.Fatalf("canceled open = %v", err)
+		}
+		reader := sideReplayReader{ctx: ctx, file: strings.NewReader("body")}
+		if n, err := reader.Read(make([]byte, 4)); n != 0 || !errors.Is(err, context.Canceled) {
+			t.Fatalf("canceled read = %d, %v", n, err)
+		}
+	})
 	t.Run("Should replay a local attachment by content ID after source replacement", func(t *testing.T) {
 		t.Parallel()
 		path := filepath.Join(t.TempDir(), "question.txt")

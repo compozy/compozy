@@ -5110,6 +5110,32 @@ func TestSideDerivation(t *testing.T) {
 			t.Fatalf("omitted override = %v", err)
 		}
 	})
+	t.Run("Should inherit effort only for the same Claude model", func(t *testing.T) {
+		t.Parallel()
+		h := newHarness(t)
+		meta := &store.SessionMeta{
+			AgentName:       "coder",
+			Provider:        "claude",
+			Model:           "claude-sonnet-4-5",
+			ReasoningEffort: "high",
+			Speed:           "normal",
+		}
+		agent := compozyconfig.AgentDef{
+			Name:            meta.AgentName,
+			Provider:        meta.Provider,
+			Model:           meta.Model,
+			ReasoningEffort: meta.ReasoningEffort,
+		}
+		for _, tc := range []struct{ model, effort string }{
+			{meta.Model, "high"}, {"claude-haiku-4-5", ""},
+		} {
+			spec := deriveSpec{kind: store.LineageKindSide, runtime: &DeriveRuntime{Model: tc.model}}
+			got, _, err := deriveChildRuntime(spec, meta, meta.AgentName, agent, &h.cfg)
+			if err != nil || got == nil || got.Model != tc.model || got.ReasoningEffort != tc.effort {
+				t.Fatalf("model %s = %+v, %v, want effort %q", tc.model, got, err, tc.effort)
+			}
+		}
+	})
 	t.Run("Should bypass the source route for a different agent or effort", func(t *testing.T) {
 		t.Parallel()
 		h, source := newNativeForkHarness(t)

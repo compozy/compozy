@@ -7516,6 +7516,49 @@ func TestSideSubagentDelegation(t *testing.T) {
 		},
 	)
 
+	for _, failed := range []string{"child", "parent"} {
+		t.Run("Should report a failed "+failed+" snapshot without stopping an unverified delegate", func(t *testing.T) {
+			t.Parallel()
+			s, db, runtime := newSubagentTestService(t)
+			runtime.snapshots["parent"].Info.Lineage = &store.SessionLineage{
+				Kind:            store.LineageKindSide,
+				ParentSessionID: "main",
+			}
+			for _, id := range []string{"child", "sibling"} {
+				db.rows[id] = store.SessionSubagent{
+					ID:              id,
+					WorkspaceID:     "ws",
+					ParentSessionID: "parent",
+					ChildSessionID:  &id,
+					Origin:          store.SubagentOriginDelegated,
+					Status:          store.SubagentStatusCompleted,
+				}
+				runtime.snapshots[id] = subagentSnapshot{Info: &Info{
+					ID:          id,
+					WorkspaceID: "ws",
+					State:       StateActive,
+					Lineage: &store.SessionLineage{
+						Kind:            store.LineageKindSpawn,
+						SpawnRole:       store.SubagentSpawnRole,
+						ParentSessionID: "parent",
+					},
+				}}
+			}
+			failure := errors.New("cannot read queued inputs")
+			var once sync.Once
+			runtime.afterSnapshot = func(snapshot subagentSnapshot) error {
+				var err error
+				if snapshot.Info.ID == failed {
+					once.Do(func() { err = failure })
+				}
+				return err
+			}
+			err := s.OnParentStopped(t.Context(), "parent")
+			if !errors.Is(err, failure) || !slices.Equal(runtime.stopped, []string{"sibling"}) {
+				t.Fatalf("stop = %v, %v", runtime.stopped, err)
+			}
+		})
+	}
 	t.Run("Should publish side changes when a delegate needs attention and when it settles", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()

@@ -69,7 +69,9 @@ func deriveChildRuntime(
 	}
 	if r.Provider == base.Provider {
 		r.Model = firstTrimmedNonEmpty(r.Model, base.Model)
-		r.ReasoningEffort = firstTrimmedNonEmpty(r.ReasoningEffort, base.ReasoningEffort)
+		if r.Model == base.Model {
+			r.ReasoningEffort = firstTrimmedNonEmpty(r.ReasoningEffort, base.ReasoningEffort)
+		}
 		options, err := MergeRuntimeACPOptions(base.ACPOptions, r.ACPOptions)
 		if err != nil {
 			return nil, false, err
