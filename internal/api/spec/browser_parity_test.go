@@ -18,10 +18,10 @@ func TestCrossSurfaceParityAudit(t *testing.T) {
 	t.Run("Should bind every native browser tool to its remote scope", func(t *testing.T) {
 		t.Parallel()
 		want := map[string]remoteproto.Scope{}
-		for _, key := range strings.Fields("status list get snapshot wait logs journal profiles") {
+		for key := range strings.FieldsSeq("status list get snapshot wait logs journal profiles") {
 			want[key] = remoteproto.ScopeBrowserR
 		}
-		for _, key := range strings.Fields("open close navigate control save_screenshot act evaluate request_login") {
+		for key := range strings.FieldsSeq("open close navigate control save_screenshot act evaluate request_login") {
 			want[key] = remoteproto.ScopeBrowserW
 		}
 		got := map[string]remoteproto.Scope{}
@@ -44,10 +44,10 @@ func TestCrossSurfaceParityAudit(t *testing.T) {
 	t.Run("Should expose only consented browser methods to extensions", func(t *testing.T) {
 		t.Parallel()
 		want := map[string]string{}
-		for _, key := range strings.Fields("list get snapshot logs wait profiles/list journal/list journal/export") {
+		for key := range strings.FieldsSeq("list get snapshot logs wait profiles/list journal/list journal/export") {
 			want[key] = "browser.read"
 		}
-		for _, key := range strings.Fields("open close navigate save_screenshot act request_login") {
+		for key := range strings.FieldsSeq("open close navigate save_screenshot act request_login") {
 			want[key] = "browser.write"
 		}
 		got := map[string]string{}
@@ -99,7 +99,10 @@ func TestCrossSurfaceParityAudit(t *testing.T) {
 		if len(seen) != len(allowed)+len(denied) {
 			t.Fatalf("Found %d browser operations", len(seen))
 		}
-		for _, op := range strings.Fields("control evaluate runtime request-login login-resolve vault-put vault-policies profile-create profile-delete cookie-batch import-sources relay-ticket desktop-relay annotation-start") {
+		for op := range strings.FieldsSeq(
+			"control evaluate runtime request-login login-resolve vault-put vault-policies " +
+				"profile-create profile-delete cookie-batch import-sources relay-ticket desktop-relay annotation-start",
+		) {
 			if browser.AllowsApp(op) {
 				t.Errorf("App can call %s", op)
 			}

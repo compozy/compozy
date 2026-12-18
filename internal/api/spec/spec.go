@@ -29,6 +29,8 @@ const (
 	specParameterInQuery       = openapi3.ParameterInQuery
 	specArrayKind              = "array"
 	specWorkspaceIDKey         = "workspace_id"
+	specSessionIDKey           = "session_id"
+	specKindKey                = "kind"
 	specAggregateDeniedText    = "Agent aggregate access denied"
 )
 

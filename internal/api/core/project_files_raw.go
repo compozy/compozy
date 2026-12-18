@@ -42,7 +42,7 @@ func (h *BaseHandlers) readProjectFileBytes(c *gin.Context, worktreeID string) {
 	if inline {
 		disposition = "inline"
 	}
-	if named := mime.FormatMediaType(disposition, map[string]string{"filename": path.Base(file.Path)}); named != "" {
+	if named := mime.FormatMediaType(disposition, map[string]string{filenameKey: path.Base(file.Path)}); named != "" {
 		disposition = named
 	}
 	headers := c.Writer.Header()

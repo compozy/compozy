@@ -25,7 +25,7 @@ func terminalReadOperation(transports []Transport, workspace, id ParameterSpec) 
 		workspace, id,
 		enumQueryParam("view", "Terminal read view", []string{"screen", "tail", "lines"}),
 		intQueryParam("max_bytes", "Maximum returned bytes"), queryParam("grep", "Optional regular expression", false),
-		decimalUint64QueryParam("since_seq", "Decimal uint64 after the last consumed sequence", false),
+		decimalUint64QueryParam("since_seq", "Decimal uint64 after the last consumed sequence"),
 		intQueryParam("from", "First scrollback line"),
 		intQueryParam("to", "Last scrollback line"),
 	)

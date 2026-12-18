@@ -12,6 +12,13 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+const (
+	filenameKey              = "filename"
+	fileField                = "file"
+	cacheControlHeader       = "Cache-Control"
+	contentTypeOptionsHeader = "X-Content-Type-Options"
+)
+
 type browserMediaService interface {
 	Upload(
 		context.Context,
@@ -54,10 +61,10 @@ func (h *BaseHandlers) BrowserMedia(op string) gin.HandlerFunc {
 			}
 			defer func() {
 				if err := file.Body.Close(); err != nil {
-					c.Error(err)
+					_ = c.Error(err)
 				}
 			}()
-			disposition := mime.FormatMediaType("attachment", map[string]string{"filename": file.Filename})
+			disposition := mime.FormatMediaType("attachment", map[string]string{filenameKey: file.Filename})
 			c.DataFromReader(
 				http.StatusOK,
 				file.Bytes,
@@ -65,8 +72,8 @@ func (h *BaseHandlers) BrowserMedia(op string) gin.HandlerFunc {
 				file.Body,
 				map[string]string{
 					"Content-Disposition":    disposition,
-					"Cache-Control":          "no-store",
-					"X-Content-Type-Options": "nosniff",
+					cacheControlHeader:       "no-store",
+					contentTypeOptionsHeader: "nosniff",
 				},
 			)
 		case "pdf":
@@ -82,8 +89,8 @@ func (h *BaseHandlers) BrowserMedia(op string) gin.HandlerFunc {
 				doc.Content,
 				map[string]string{
 					"Content-Security-Policy": doc.ContentSecurityPolicy,
-					"Cache-Control":           "no-store",
-					"X-Content-Type-Options":  "nosniff",
+					cacheControlHeader:        "no-store",
+					contentTypeOptionsHeader:  "nosniff",
 				},
 			)
 		default:
@@ -125,7 +132,7 @@ func handleMediaUpload(c *gin.Context, svc browserMediaService, a browser.Actor,
 		if err == io.EOF {
 			return browser.UploadFile{}, io.EOF
 		}
-		if err != nil || part.FileName() == "" || (part.FormName() != "files" && part.FormName() != "file") {
+		if err != nil || part.FileName() == "" || (part.FormName() != "files" && part.FormName() != fileField) {
 			return browser.UploadFile{}, mediaUploadError(err)
 		}
 		return browser.UploadFile{Name: part.FileName(), Size: -1, Content: part}, nil

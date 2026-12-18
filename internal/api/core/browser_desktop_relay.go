@@ -33,7 +33,11 @@ func (h *BaseHandlers) DesktopRelay(c *gin.Context) {
 	if err != nil {
 		return
 	}
-	defer ws.CloseNow()
+	defer func() {
+		if err := ws.CloseNow(); err != nil {
+			_ = c.Error(err)
+		}
+	}()
 	conn := websocket.NetConn(ctx, ws, websocket.MessageText)
 	ws.SetReadLimit(64 << 20)
 	if err := svc.ServeDesktopRelay(ctx, actor, c.Query("ticket"), conn); err != nil {

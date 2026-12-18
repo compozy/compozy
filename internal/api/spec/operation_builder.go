@@ -64,7 +64,7 @@ func buildRequestBody(schemas openapi3.Schemas, spec OperationSpec) (*openapi3.R
 			WithoutAdditionalProperties()
 		formSchema.Required = []string{"file"}
 		description := "Multipart upload with one required binary file field"
-		if spec.OperationID == "browserUploads" {
+		if spec.OperationID == browserUploadsID {
 			formSchema = openapi3.NewObjectSchema().
 				WithProperty("files", openapi3.NewArraySchema().WithItems(fileSchema)).
 				WithProperty("chooser_id", openapi3.NewStringSchema()).

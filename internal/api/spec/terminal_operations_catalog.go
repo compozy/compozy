@@ -138,7 +138,7 @@ func terminalTicketOperation(transports []Transport, workspace, id ParameterSpec
 }
 
 func terminalStreamOperation(transports []Transport, workspace, id ParameterSpec) OperationSpec {
-	after := decimalUint64QueryParam("after_seq", "Decimal uint64 after the last parsed terminal sequence", false)
+	after := decimalUint64QueryParam("after_seq", "Decimal uint64 after the last parsed terminal sequence")
 	return terminalOperation(
 		httpMethodGet,
 		terminalPath+"/{id}/stream",

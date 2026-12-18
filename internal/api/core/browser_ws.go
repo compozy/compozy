@@ -49,7 +49,7 @@ func (h *BaseHandlers) StreamBrowser(c *gin.Context) {
 	}
 	defer func() {
 		if err := stream.Close(context.WithoutCancel(ctx)); err != nil {
-			c.Error(err)
+			_ = c.Error(err)
 		}
 	}()
 	limits, err := remotehost.BindBrowserViewer(
@@ -79,7 +79,7 @@ func (h *BaseHandlers) StreamBrowser(c *gin.Context) {
 	defer func() {
 		cancel()
 		if err := conn.Close(); err != nil {
-			c.Error(err)
+			_ = c.Error(err)
 		}
 		<-done
 	}()

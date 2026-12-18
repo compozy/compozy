@@ -143,7 +143,7 @@ func (h *BaseHandlers) sessionRootLabels(c *gin.Context) {
 	}
 	target := workspace.SessionWorkspaceID()
 	if target == "" {
-		target = "@user"
+		target = userScopeWorkspaceRef
 	}
 	sel, err := h.resolveProfileMutationSelectionForWorkspace(c, target)
 	if err != nil {

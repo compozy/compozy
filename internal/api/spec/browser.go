@@ -15,6 +15,7 @@ const (
 	browserStreamID      = "browserStream"
 	browserExportID      = "browserJournalExport"
 	browserPDFID         = "browserPdf"
+	browserUploadsID     = "browserUploads"
 )
 
 type browserRoute struct {
@@ -45,7 +46,7 @@ func browserOperations() []OperationSpec {
 			Parameters:  browserParameters(entry.path, entry.id),
 			Responses:   browserResponses(entry.id, entry.out),
 		}
-		if entry.id == "browserUploads" {
+		if entry.id == browserUploadsID {
 			spec.RequestContentType = RequestUploadForm
 		}
 		if entry.id == browserRelayID || entry.id == "browserRelayTicket" {
@@ -220,7 +221,7 @@ func browserAnnotationAndFileRoutes() []browserRoute {
 			AppAccessAllowed, nil, contract.BrowserServersResult{},
 		},
 		{
-			httpMethodPost, browserTabPath + "/uploads", "browserUploads", "Browser uploads",
+			httpMethodPost, browserTabPath + "/uploads", browserUploadsID, "Browser uploads",
 			AppAccessAllowed, nil, contract.BrowserActResult{},
 		},
 		{
@@ -295,7 +296,7 @@ func browserParameters(path, operationID string) []ParameterSpec {
 	case "browserVaultDelete":
 		params = append(params, queryParam("ref", "Vault reference", true))
 	case "browserJournalList", browserExportID:
-		for _, key := range []string{"kind", "tab_id", "session_id", "since", "until", "cursor"} {
+		for _, key := range []string{specKindKey, "tab_id", specSessionIDKey, "since", "until", "cursor"} {
 			params = append(params, queryParam(key, "Journal filter", false))
 		}
 		params = append(params, limit)
@@ -316,10 +317,10 @@ func browserParameters(path, operationID string) []ParameterSpec {
 	case "browserLogs":
 		params = append(
 			params,
-			queryParam("kind", "Log type", false),
+			queryParam(specKindKey, "Log type", false),
 			queryParam("level", "Log level", false),
 			boolQueryParam("failed_only", "Only failed requests"),
-			decimalUint64QueryParam("after_seq", "Exclusive event sequence", false),
+			decimalUint64QueryParam("after_seq", "Exclusive event sequence"),
 			limit,
 		)
 	}

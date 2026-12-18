@@ -20,7 +20,7 @@ func browserDenied(code browser.ErrorCode) error {
 func (h *BaseHandlers) browserActor(c *gin.Context, op string) (browser.Actor, error) {
 	ctx := c.Request.Context()
 	ws := strings.TrimSpace(c.Param("workspace_id"))
-	if op == "status" {
+	if op == statusKey {
 		ws = strings.TrimSpace(c.Query("workspace_id"))
 	}
 	credentials := agentCallerCredentialsFromRequest(c)
@@ -58,14 +58,14 @@ func (h *BaseHandlers) browserActor(c *gin.Context, op string) (browser.Actor, e
 }
 
 func browserAppAllowed(token apptoken.Token, op, ws string) bool {
-	if op == "status" && ws != "" {
+	if op == statusKey && ws != "" {
 		return false
 	}
 	return browser.AllowsApp(op) && token.RevokedAt.IsZero() && token.ID != ""
 }
 
 func (h *BaseHandlers) browserActorScope(c *gin.Context, ws string) (browser.Actor, error) {
-	if ws != "" && ws != "@user" && h.Workspaces != nil {
+	if ws != "" && ws != userScopeWorkspaceRef && h.Workspaces != nil {
 		resolved, err := h.Workspaces.Resolve(c.Request.Context(), ws)
 		if err != nil {
 			return browser.Actor{}, browserDenied(browser.ErrorCodePermissionDenied)
@@ -111,7 +111,7 @@ func (h *BaseHandlers) browserAgentActor(
 	run, err := h.Sessions.ActivePromptRun(ctx, caller.Session.ID)
 	if err != nil || run.SessionID != caller.Session.ID || run.Generation <= 0 || run.RunID == "" ||
 		run.ProfileID != a.ProfileID ||
-		ws != "" && run.WorkspaceID != ws && !(ws == "@user" && run.WorkspaceID == "") {
+		ws != "" && run.WorkspaceID != ws && (ws != userScopeWorkspaceRef || run.WorkspaceID != "") {
 		return a, browserDenied(browser.ErrorCodePermissionDenied)
 	}
 	a.Kind = browser.ActorAgent

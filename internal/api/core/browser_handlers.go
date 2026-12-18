@@ -15,6 +15,11 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+const (
+	errorCodeKey = "code"
+	limitKey     = "limit"
+)
+
 type BrowserService interface {
 	Execute(context.Context, browser.Actor, string, string, []byte) (any, error)
 	GetArtifact(context.Context, browser.Actor, string) (browser.ArtifactHandle, error)
@@ -30,14 +35,16 @@ func browserError(c *gin.Context, err error) {
 		if e.Code == browser.ErrorCodeHostSetupRequired {
 			c.JSON(
 				http.StatusServiceUnavailable,
-				gin.H{"code": e.Code, "message": e.Message, "remediation_command": "compozy browser setup"},
+				gin.H{errorCodeKey: e.Code, "message": e.Message, "remediation_command": "compozy browser setup"},
 			)
 			return
 		}
 		c.JSON(browser.HTTPStatus(e.Code), e)
 		return
 	}
-	c.JSON(http.StatusInternalServerError, gin.H{"code": "browser_failed", "message": "The browser operation failed."})
+	c.JSON(http.StatusInternalServerError, gin.H{
+		errorCodeKey: "browser_failed", "message": "The browser operation failed.",
+	})
 }
 
 func browserInput(c *gin.Context) ([]byte, error) {
@@ -49,7 +56,7 @@ func browserInput(c *gin.Context) ([]byte, error) {
 	}
 	fields := map[string]any{}
 	for _, key := range []string{
-		"kind", "level", "cursor", "failed_only", "limit", "after_seq",
+		"kind", "level", "cursor", "failed_only", limitKey, "after_seq",
 		"tab_id", "session_id", "since", "until", "format",
 	} {
 		value, ok := c.GetQuery(key)
@@ -58,7 +65,7 @@ func browserInput(c *gin.Context) ([]byte, error) {
 		}
 		var err error
 		switch key {
-		case "limit", "after_seq":
+		case limitKey, "after_seq":
 			fields[key], err = strconv.ParseUint(value, 10, 64)
 		case "failed_only":
 			fields[key], err = strconv.ParseBool(value)
@@ -99,7 +106,7 @@ func (h *BaseHandlers) BrowserOperation(op string) gin.HandlerFunc {
 			}
 			defer func() {
 				if err := artifact.Body.Close(); err != nil {
-					c.Error(err)
+					_ = c.Error(err)
 				}
 			}()
 			c.DataFromReader(
@@ -107,7 +114,7 @@ func (h *BaseHandlers) BrowserOperation(op string) gin.HandlerFunc {
 				artifact.Bytes,
 				artifact.MIMEType,
 				artifact.Body,
-				map[string]string{"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"},
+				map[string]string{cacheControlHeader: "no-store", contentTypeOptionsHeader: "nosniff"},
 			)
 			return
 		}
@@ -136,9 +143,9 @@ func (h *BaseHandlers) BrowserOperation(op string) gin.HandlerFunc {
 		value, err := h.Browser.Execute(ctx, actor, op, id, raw)
 		if err != nil {
 			if e, ok := errors.AsType[*browser.Error](err); ok && e.Code == browser.ErrorCodeEngineInstalling {
-				status, statusErr := h.Browser.Execute(ctx, actor, "status", "", nil)
+				status, statusErr := h.Browser.Execute(ctx, actor, statusKey, "", nil)
 				if statusErr == nil {
-					c.JSON(202, gin.H{"code": e.Code, "status": status})
+					c.JSON(202, gin.H{errorCodeKey: e.Code, statusKey: status})
 					return
 				}
 			}
@@ -147,7 +154,7 @@ func (h *BaseHandlers) BrowserOperation(op string) gin.HandlerFunc {
 		}
 		if archive, ok := value.(browser.JournalExport); ok {
 			c.Header("Content-Disposition", `attachment; filename="journal.zip"`)
-			c.Header("Cache-Control", "no-store")
+			c.Header(cacheControlHeader, "no-store")
 			c.Data(http.StatusOK, "application/zip", archive.Content)
 			return
 		}

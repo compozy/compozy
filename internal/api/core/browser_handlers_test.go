@@ -17,7 +17,7 @@ type browserHandlerStub struct {
 	actor browser.Actor
 }
 
-func (s *browserHandlerStub) Execute(_ context.Context, a browser.Actor, op, id string, raw []byte) (any, error) {
+func (s *browserHandlerStub) Execute(_ context.Context, a browser.Actor, _, id string, _ []byte) (any, error) {
 	s.actor = a
 	return browser.TabSnapshot{TabID: id}, nil
 }
