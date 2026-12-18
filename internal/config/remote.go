@@ -40,7 +40,8 @@ type RemoteIngressConfig struct {
 }
 
 func DefaultRemoteConfig() RemoteConfig {
-	return RemoteConfig{Listener: DefaultRemoteListener, HostedListener: DefaultHostedListener}
+	return RemoteConfig{Listener: DefaultRemoteListener, HostedListener: DefaultHostedListener,
+		MaxScopes: remoteproto.DefaultScopes(true)}
 }
 
 func (r RemoteConfig) Clone() RemoteConfig {

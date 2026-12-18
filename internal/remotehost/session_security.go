@@ -151,7 +151,8 @@ func (s *Sessions) Reconfigure(ctx context.Context, requireApproval bool, maximu
 	s.serial.Lock()
 	defer s.serial.Unlock()
 	policy := sessionPolicy{requireApproval, slices.Clone(maximum)}
-	if s.policy.requireApproval == policy.requireApproval && slices.Equal(s.policy.maxScopes, policy.maxScopes) {
+	if s.policy.requireApproval == policy.requireApproval && (s.policy.maxScopes == nil) == (policy.maxScopes == nil) &&
+		slices.Equal(s.policy.maxScopes, policy.maxScopes) {
 		return nil
 	}
 	blocked, err := s.blockPolicyCommits(ctx)
