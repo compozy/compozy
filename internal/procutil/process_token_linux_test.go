@@ -55,6 +55,24 @@ func TestProcessToken(t *testing.T) {
 // Owning layer and canonical suite: procutil Linux process inspection at the filesystem boundary.
 func TestLinuxProcessTree(t *testing.T) {
 	t.Parallel()
+	t.Run("Should distinguish kernel threads by flags even with identical command names", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct {
+			flags           string
+			kernel, invalid bool
+		}{
+			{flags: "2097153", kernel: true},
+			{flags: "1"},
+			{flags: "invalid", invalid: true},
+		} {
+			stat := "2 (kworker/0:1) S 0 0 0 0 0 " + tc.flags + " " + strings.Repeat("0 ", 12) + "98765 0"
+			proc := fstest.MapFS{"2/stat": {Data: []byte(stat)}}
+			p, err := readLinuxProcessStat(proc, 2, linuxClock{boot: 100, ticks: 100})
+			if (err != nil) != tc.invalid || p.KernelThread != tc.kernel {
+				t.Fatalf("flags %q gave kernel thread %v, error %v", tc.flags, p.KernelThread, err)
+			}
+		}
+	})
 	t.Run(
 		"Should read grandchildren across threads and keep watched PIDs without scanning the host",
 		func(t *testing.T) {

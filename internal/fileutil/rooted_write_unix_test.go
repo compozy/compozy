@@ -16,6 +16,61 @@ import (
 func TestDirectoryRootedMutationsKeepTheHeldParentAfterPathReplacement(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should resolve nested files relative to the original checkout after a rename", func(t *testing.T) {
+		t.Parallel()
+		base := t.TempDir()
+		live, moved := filepath.Join(base, "checkout"), filepath.Join(base, "moved")
+		local := filepath.Join("src", "file")
+		write := func(data string) {
+			t.Helper()
+			if err := os.MkdirAll(filepath.Join(live, "src"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(live, local), []byte(data), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		write("original")
+		root, err := os.OpenRoot(live)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() {
+			if err := root.Close(); err != nil {
+				t.Error(err)
+			}
+		}()
+		if err := os.Rename(live, moved); err != nil {
+			t.Fatal(err)
+		}
+		write("replacement")
+		dir, leaf, err := OpenParentDirectoryAt(root, local)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() {
+			if err := dir.Close(); err != nil {
+				t.Error(err)
+			}
+		}()
+		file, err := OpenRegularFileAt(root, local)
+		if err != nil {
+			t.Fatal(err)
+		}
+		removeErr := dir.RemoveBoundRegularFile(file, leaf)
+		if err := errors.Join(removeErr, file.Close()); err != nil {
+			t.Fatal(err)
+		}
+		if err := dir.AtomicWriteFile(leaf, []byte("created"), 0o600, false); err != nil {
+			t.Fatal(err)
+		}
+		if err := dir.AtomicWriteFile(leaf, []byte("updated"), 0o600, true); err != nil {
+			t.Fatal(err)
+		}
+		assertRootedSentinelUnchanged(t, filepath.Join(live, local), []byte("replacement"))
+		assertRootedSentinelUnchanged(t, filepath.Join(moved, local), []byte("updated"))
+	})
+
 	t.Run("Should publish into the held directory after its path becomes a symlink", func(t *testing.T) {
 		t.Parallel()
 

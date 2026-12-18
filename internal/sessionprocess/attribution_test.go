@@ -1135,6 +1135,19 @@ func TestCheckoutSnapshot(t *testing.T) {
 
 func TestCheckoutDirectoryIdentity(t *testing.T) {
 	t.Parallel()
+	t.Run("Should exclude kernel threads before reading the working directory", func(t *testing.T) {
+		t.Parallel()
+		kernel := procutil.ScannedProcess{PID: os.Getpid() + 1, KernelThread: true, StartedAt: time.Unix(11, 0)}
+		verified, incomplete, err := collectCheckoutDirectories(t.Context(), []procutil.ScannedProcess{kernel},
+			func(int) (string, error) {
+				t.Error("read the working directory of a kernel thread")
+				return "", os.ErrNotExist
+			},
+			func(int) (procutil.ScannedProcess, error) { return kernel, nil }, func(int) bool { return false })
+		if err != nil || incomplete || len(verified) != 0 {
+			t.Fatalf("verified = %v, incomplete = %t, error = %v", verified, incomplete, err)
+		}
+	})
 	t.Run("Should refuse a live process with unreadable cwd when foreign ownership is unproven", func(t *testing.T) {
 		t.Parallel()
 		p := procutil.ScannedProcess{PID: os.Getpid() + 1, StartedAt: time.Unix(11, 0)}

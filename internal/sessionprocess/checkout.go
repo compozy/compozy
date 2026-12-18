@@ -123,7 +123,7 @@ func collectCheckoutDirectories(
 			return nil, true, err
 		}
 		p := &rows[i]
-		if p.Zombie || p.PID <= 0 {
+		if p.Zombie || p.KernelThread || p.PID <= 0 {
 			continue
 		}
 		if p.PID == os.Getpid() {

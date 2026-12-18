@@ -16,6 +16,15 @@ type CheckpointResumeFilter struct {
 	lookup   func(context.Context, string) (string, error)
 }
 
+// NewCheckpointResumeFilter blocks the specified sessions while their recovery is pending.
+func NewCheckpointResumeFilter(ids ...string) *CheckpointResumeFilter {
+	f := &CheckpointResumeFilter{sessions: make(map[string]bool, len(ids))}
+	for _, id := range ids {
+		f.sessions[id] = true
+	}
+	return f
+}
+
 // WithContext applies the same boot admission decision to delegated recovery and parent wakes.
 func (f CheckpointResumeFilter) WithContext(ctx context.Context) context.Context {
 	return context.WithValue(ctx, checkpointResumeFilterKey{}, f)
@@ -67,6 +76,32 @@ func (f *CheckpointResumeFilter) blocksRoot(root string) bool {
 	return false
 }
 
+// A worker in another checkout can depend on a parent outside the restart plan.
+func (m *Manager) restartAncestorBlocked(ctx context.Context, lineage *store.SessionLineage) bool {
+	filter, ok := ctx.Value(checkpointResumeFilterKey{}).(CheckpointResumeFilter)
+	if !ok || (len(filter.sessions) == 0 && len(filter.roots) == 0) {
+		return false
+	}
+	seen := make(map[string]bool)
+	for lineage != nil {
+		id := strings.TrimSpace(lineage.ParentSessionID)
+		if id == "" || seen[id] {
+			break
+		}
+		if filter.blocks(ctx, id) {
+			return true
+		}
+		seen[id] = true
+		meta, err := m.readSessionMetaReadOnly(ctx, id)
+		if err != nil {
+			// An unreadable lineage cannot prove that the stop is permanent.
+			return !errors.Is(err, ErrSessionNotFound)
+		}
+		lineage = meta.Lineage
+	}
+	return false
+}
+
 func (m *Manager) sessionCheckoutRoot(ctx context.Context, id string) (string, error) {
 	meta, err := m.readSessionMetaReadOnly(ctx, id)
 	if err != nil {
@@ -96,7 +131,8 @@ func (f *CheckpointResumeFilter) scopeDecodeFailure(err error) bool {
 // RecoverCheckpointRewinds returns nil only if the journal cannot identify affected checkouts.
 // A partial recovery returns both its errors and the filter for the remaining boot work.
 func (m *Manager) RecoverCheckpointRewinds(ctx context.Context) (*CheckpointResumeFilter, error) {
-	blocked := &CheckpointResumeFilter{sessions: make(map[string]bool), lookup: m.sessionCheckoutRoot}
+	blocked := NewCheckpointResumeFilter()
+	blocked.lookup = m.sessionCheckoutRoot
 	if m.checkpoints == nil {
 		return blocked, nil
 	}

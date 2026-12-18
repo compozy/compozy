@@ -2,7 +2,6 @@ package sessioncheckpoint
 
 import (
 	"context"
-	"crypto/rand"
 	"crypto/sha1" // #nosec G505 -- Git uses SHA-1 IDs in repositories with the original object format.
 	"crypto/sha256"
 	"encoding/hex"
@@ -253,11 +252,15 @@ func workingEntry(ctx context.Context, root *os.Root, local string, width int) (
 	if !info.Mode().IsRegular() {
 		return treeEntry{}, ErrSkippedPathConflict
 	}
-	file, err := fileutil.OpenRegularFile(filepath.Join(root.Name(), local))
+	file, err := fileutil.OpenRegularFileAt(root, local)
 	if err != nil {
 		return treeEntry{}, err
 	}
-	entry, err := blobIdentity(ctx, file, info.Size(), width, gitMode(info))
+	opened, err := file.Stat()
+	if err != nil || !os.SameFile(info, opened) {
+		return treeEntry{}, errors.Join(ErrPreimageChanged, err, file.Close())
+	}
+	entry, err := blobIdentity(ctx, file, opened.Size(), width, gitMode(opened))
 	return entry, errors.Join(err, file.Close())
 }
 
@@ -369,93 +372,4 @@ func RemoveCreatedDirectories(ctx context.Context, checkoutRoot string, dirs []s
 		}
 	}
 	return nil
-}
-
-func (t transition) publish(ctx context.Context) (state publicationState, err error) {
-	dir, leaf, err := fileutil.OpenParentDirectory(filepath.Join(t.root.Name(), t.local))
-	if err != nil {
-		return notPublished, err
-	}
-	defer func() { err = errors.Join(err, dir.Close()) }()
-	if t.after.mode == "" {
-		if t.before.mode == symlink {
-			if err := t.root.Remove(t.local); err != nil {
-				return publicationUncertain, err
-			}
-			return published, dir.Sync()
-		}
-		return t.remove(ctx, dir, leaf)
-	}
-	if t.after.mode == symlink {
-		return t.publishLink(ctx, dir)
-	}
-	mode := os.FileMode(0o600)
-	if t.before.mode == regular || t.before.mode == executable {
-		info, err := t.root.Lstat(t.local)
-		if err != nil {
-			return notPublished, err
-		}
-		mode = info.Mode().Perm() &^ 0o111
-	}
-	if t.after.mode == executable {
-		mode |= (mode&0o444)>>2 | 0o100
-	}
-	if t.before.mode == "" {
-		err = dir.AtomicWriteFile(leaf, t.data, mode, false)
-	} else {
-		// The precondition is the last operation before the atomic replacement.
-		verified := false
-		err = dir.AtomicWriteFileIf(leaf, t.data, mode, func() error {
-			if err := t.verify(ctx); err != nil {
-				return err
-			}
-			verified = true
-			return nil
-		})
-		if !verified {
-			return notPublished, err
-		}
-	}
-	if err == nil || errors.Is(err, fileutil.ErrPublishedNotDurable) {
-		return published, err
-	}
-	return publicationUncertain, err
-}
-
-func (t transition) remove(
-	ctx context.Context, dir *fileutil.Directory, leaf string,
-) (state publicationState, err error) {
-	file, err := dir.OpenRegularFile(leaf)
-	if err != nil {
-		return notPublished, err
-	}
-	defer func() { err = errors.Join(err, file.Close()) }()
-	if err := t.verify(ctx); err != nil {
-		return notPublished, err
-	}
-	if err := dir.RemoveBoundRegularFile(file, leaf); err != nil {
-		// Absence alone cannot identify which writer removed the file.
-		return publicationUncertain, err
-	}
-	return published, nil
-}
-
-func (t transition) publishLink(ctx context.Context, dir *fileutil.Directory) (publicationState, error) {
-	if t.before.mode == "" {
-		if err := t.root.Symlink(string(t.data), t.local); err != nil {
-			return publicationUncertain, err
-		}
-	} else {
-		temp := filepath.Join(filepath.Dir(t.local), ".checkpoint-"+rand.Text())
-		if err := t.root.Symlink(string(t.data), temp); err != nil {
-			return notPublished, err
-		}
-		if err := t.verify(ctx); err != nil {
-			return notPublished, errors.Join(err, t.root.Remove(temp))
-		}
-		if err := t.root.Rename(temp, t.local); err != nil {
-			return publicationUncertain, errors.Join(err, t.root.Remove(temp))
-		}
-	}
-	return published, dir.Sync()
 }

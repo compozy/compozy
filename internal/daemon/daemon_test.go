@@ -2482,10 +2482,9 @@ func TestBootWaitsForSignInToRecoverWork(t *testing.T) {
 			}
 		}
 		d.newSessionManager = func(context.Context, SessionManagerDeps) (SessionManager, error) {
-			return &signInRecoverySessionManager{
-				fakeSessionManager: &fakeSessionManager{},
-				resumed:            resumed,
-			}, nil
+			manager := &signInRecoverySessionManager{resumed: resumed}
+			manager.fakeSessionManager = &fakeSessionManager{}
+			return manager, nil
 		}
 		d.newObserver = func(context.Context, RuntimeDeps) (Observer, error) { return &fakeObserver{}, nil }
 		d.httpFactory = func(context.Context, RuntimeDeps) (Server, error) {
@@ -2538,10 +2537,11 @@ func (m *signInRecoverySessionManager) ResumeInterruptedSessions(
 }
 
 type failedCheckpointBoot struct {
-	signInRecoverySessionManager
-	attempts int
-	failures int
-	partial  bool
+	checkpointRecordingSessionManager
+	attempts    int
+	failures    int
+	partial     bool
+	interrupted checkpointBootPass
 }
 
 func (m *failedCheckpointBoot) RecoverCheckpointRewinds(context.Context) (*session.CheckpointResumeFilter, error) {
@@ -2550,55 +2550,118 @@ func (m *failedCheckpointBoot) RecoverCheckpointRewinds(context.Context) (*sessi
 		return nil, errors.New("cannot enumerate checkout recovery records")
 	}
 	if m.partial {
-		return &session.CheckpointResumeFilter{}, errors.New("one checkout requires inspection")
+		return session.NewCheckpointResumeFilter("blocked"), errors.New("one checkout requires inspection")
 	}
-	return &session.CheckpointResumeFilter{}, nil
+	return session.NewCheckpointResumeFilter(), nil
+}
+
+func (m *failedCheckpointBoot) ResumeInterruptedSessions(
+	ctx context.Context,
+	blocked session.CheckpointResumeFilter,
+) error {
+	m.interrupted.resume(blocked.WithContext(ctx))
+	return nil
+}
+
+type checkpointBootPass struct {
+	calls   int
+	resumed []string
+	pending []string
+}
+
+func (p *checkpointBootPass) resume(ctx context.Context) {
+	p.calls++
+	for _, id := range []string{"blocked", "other"} {
+		if session.RestartResumeBlocked(ctx, id) {
+			p.pending = append(p.pending, id)
+		} else {
+			p.resumed = append(p.resumed, id)
+		}
+	}
 }
 
 type checkpointBootDelegations struct {
 	session.SubagentService
-	calls int
+	pass checkpointBootPass
 }
 
-func (s *checkpointBootDelegations) Recover(context.Context) error {
-	s.calls++
+func (s *checkpointBootDelegations) Recover(ctx context.Context) error {
+	s.pass.resume(ctx)
 	return nil
 }
 
 func TestBootCheckpointRecoveryFence(t *testing.T) {
 	t.Parallel()
+	filtered := checkpointBootPass{calls: 1, resumed: []string{"other"}, pending: []string{"blocked"}}
 	for _, tc := range []struct {
-		name      string
-		failures  int
-		partial   bool
-		wantCalls int
+		name                   string
+		failures               int
+		partial, deferRecovery bool
+		want                   checkpointBootPass
 	}{
-		{"Should withhold both passes while the journal is unreadable", checkpointBootAttempts, false, 0},
-		{"Should admit filtered sessions after a checkout failure", 0, true, 1},
-		{"Should resume both passes once after a transient journal failure", 1, false, 1},
+		{name: "Should withhold both passes after the configured retry limit", failures: 2},
+		{name: "Should admit filtered sessions after a checkout failure", partial: true, want: filtered},
+		{
+			name: "Should resume both passes once after a transient journal failure", failures: 1,
+			want: checkpointBootPass{calls: 1, resumed: []string{"blocked", "other"}},
+		},
+		{
+			name:     "Should preserve recovery order when sign-in completes between boot steps",
+			failures: 1, partial: true, deferRecovery: true, want: filtered,
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			resumed := make(chan struct{}, checkpointBootAttempts)
 			manager := &failedCheckpointBoot{partial: tc.partial, failures: tc.failures}
-			manager.resumed = resumed
 			delegated := &checkpointBootDelegations{}
 			state := &bootState{sessions: manager, subagents: delegated, logger: slog.New(slog.DiscardHandler)}
+			if tc.deferRecovery {
+				service, err := account.New(t.Context(), openDaemonTestGlobalDB(t), nil, t.TempDir(),
+					account.WithSignInRequired(true))
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(service.Close)
+				state.runtimeWorkers.account = service
+			}
 			d := &Daemon{}
-			visited := 0
+			WithCheckpointBootRetry(2, time.Nanosecond)(d)
 			for _, step := range d.servingBootSteps(t.Context(), state, &bootCleanup{}, time.Now()) {
 				switch step.name {
-				case "recoverCheckpointRewinds", "recoverBootDelegatedSessions", "resumeBootInterruptedSessions":
+				case "recoverCheckpointRewinds", "reconcileBootInstances",
+					"recoverBootDelegatedSessions", "resumeBootInterruptedSessions":
 					if err := step.run(); err != nil {
 						t.Fatal(err)
 					}
-					visited++
+				}
+				if tc.deferRecovery && step.name == "recoverCheckpointRewinds" {
+					service := state.runtimeWorkers.account
+					if err := service.CommitHostLink(
+						t.Context(),
+						"account-boot",
+						"owner@example.test",
+						nil,
+					); err != nil {
+						t.Fatal(err)
+					}
+					if err := service.AdmitNewWork(); err != nil {
+						t.Fatal(err)
+					}
 				}
 			}
-			if visited != 3 || manager.attempts != tc.failures+tc.wantCalls ||
-				len(resumed) != tc.wantCalls || delegated.calls != tc.wantCalls {
-				t.Fatalf("steps=%d attempts=%d resumed=%d delegated=%d", visited, manager.attempts,
-					len(resumed), delegated.calls)
+			if tc.deferRecovery &&
+				(manager.attempts != 0 || manager.interrupted.calls != 0 || delegated.pass.calls != 0) {
+				t.Fatal("a recovery pass ran before the deferred journal read")
+			}
+			for _, work := range state.signInDeferred {
+				if err := work(t.Context()); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if manager.attempts != tc.failures+tc.want.calls ||
+				!reflect.DeepEqual(manager.interrupted, tc.want) || !reflect.DeepEqual(delegated.pass, tc.want) {
+				t.Fatalf("attempts=%d interrupted=%+v delegated=%+v, want %+v", manager.attempts,
+					manager.interrupted, delegated.pass, tc.want)
 			}
 		})
 	}

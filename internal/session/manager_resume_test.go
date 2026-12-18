@@ -273,31 +273,36 @@ func TestResumeInterruptedSession(t *testing.T) {
 		}
 	})
 	for _, tc := range []struct {
-		name        string
-		restart     bool
-		disabled    bool
-		changed     string
-		interaction string
-		queued      bool
-		maintenance bool
-		permissions compozyconfig.PermissionMode
-		batched     bool
-		completed   bool
-		canceled    bool
-		cancelRace  bool
-		instance    string
-		wantResume  bool
-		spawned     bool
-		expired     bool
-		parentStop  bool
-		userStop    bool
-		archived    bool
-		noParent    bool
-		independent bool
-		budget      bool
-		idleParent  bool
+		name          string
+		restart       bool
+		disabled      bool
+		changed       string
+		interaction   string
+		queued        bool
+		maintenance   bool
+		permissions   compozyconfig.PermissionMode
+		batched       bool
+		completed     bool
+		canceled      bool
+		cancelRace    bool
+		instance      string
+		wantResume    bool
+		spawned       bool
+		expired       bool
+		parentStop    bool
+		userStop      bool
+		archived      bool
+		noParent      bool
+		independent   bool
+		budget        bool
+		idleParent    bool
+		blockedParent bool
 	}{
 		{name: "Should continue a spawned worker after restart", restart: true, spawned: true, wantResume: true},
+		{
+			name:    "Should retain an interrupted worker until its parent checkout recovers",
+			restart: true, spawned: true, idleParent: true, blockedParent: true, wantResume: true,
+		},
 		{name: "Should reopen an idle shutdown parent before its worker", restart: true, spawned: true, idleParent: true, wantResume: true},
 		{name: "Should leave an idle parent stopped when its worker completed during drain", restart: true, spawned: true, idleParent: true, completed: true},
 		{name: "Should leave an idle parent stopped when its worker exhausted its budget", restart: true, spawned: true, idleParent: true, budget: true},
@@ -537,6 +542,17 @@ func TestResumeInterruptedSession(t *testing.T) {
 			if tc.parentStop {
 				if err := h.manager.Stop(t.Context(), parent.ID); err != nil {
 					t.Fatal(err)
+				}
+			}
+			if tc.blockedParent {
+				// Only the parent belongs to the blocked checkout.
+				blocked := NewCheckpointResumeFilter(parent.ID)
+				if err := h.manager.ResumeInterruptedSessions(t.Context(), *blocked); err != nil {
+					t.Fatal(err)
+				}
+				meta := readMeta(t, target.MetaPath())
+				if _, pending, err := h.manager.pendingRestartCheckpoint(t.Context(), &meta); err != nil || !pending {
+					t.Fatalf("worker interruption after parent deferral = %t, %v", pending, err)
 				}
 			}
 			starts := len(h.driver.startCalls)
