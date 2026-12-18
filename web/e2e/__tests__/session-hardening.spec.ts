@@ -2060,6 +2060,34 @@ test.describe("native compaction E2E-005 / E2E-006", () => {
         await expect(trigger).toHaveAttribute("aria-expanded", "false");
       };
 
+      await openViewOptions(win1Sidebar);
+      await appPage.getByTestId("session-sidebar-group-by-label-area").click();
+      await closeViewOptions(win1Sidebar);
+      const areaRow = (value: string) =>
+        win1Sidebar
+          .getByTestId(`session-sidebar-label-section-${labelIds[value]}`)
+          .getByTestId(`session-sidebar-session-${crowdedRoot}`);
+      for (const value of ["Frontend", "Backend API"]) {
+        await expect(areaRow(value)).toBeVisible();
+        await expect(
+          win1Sidebar.getByTestId(`session-sidebar-label-section-count-${labelIds[value]}`)
+        ).toHaveText("2");
+      }
+      await expect(win1Sidebar.getByTestId("session-sidebar-label-section-count-none")).toHaveText(
+        "4"
+      );
+      const secondMarks = win1Sidebar
+        .getByTestId(`session-sidebar-label-section-${labelIds["Backend API"]}`)
+        .getByTestId(`session-sidebar-labels-marks-${crowdedRoot}`);
+      await secondMarks.click();
+      await expect(appPage.getByTestId("session-label-picker")).toBeVisible();
+      await appPage.keyboard.press("Escape");
+      await expect(secondMarks).toBeFocused();
+      await areaRow("Backend API").click({ modifiers: ["ControlOrMeta"] });
+      await expect(areaRow("Backend API")).toHaveAttribute("aria-pressed", "true");
+      await expect(areaRow("Frontend")).toHaveAttribute("aria-pressed", "false");
+      await areaRow("Backend API").click();
+
       // Sort by → Labels → Priority AND Group by → Priority in All projects.
       await openViewOptions(win1Sidebar);
       const sortLabelsTrigger = appPage.getByTestId("session-sidebar-sort-labels");
@@ -2090,7 +2118,7 @@ test.describe("native compaction E2E-005 / E2E-006", () => {
         const url = new URL(response.url());
         return (
           url.pathname === "/api/sessions" &&
-          Boolean(url.searchParams.get("label_group_by")) &&
+          url.searchParams.get("label_group_by") === prioGrp.group.id &&
           !url.searchParams.get("label_bucket") &&
           url.searchParams.get("limit") === "1" &&
           response.ok()

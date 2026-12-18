@@ -15,7 +15,6 @@ import {
   findFacetByGroupRef,
   formatSharedGroupTitle,
   namedLabelGroupFacets,
-  singleLabelGroupFacets,
   type SharedLabelFacet,
 } from "../../lib/session-labels-model";
 import type { SessionLabelRef } from "../../lib/session-labels-types";
@@ -25,10 +24,10 @@ export interface SessionViewLabelOptions {
   facets: readonly SharedLabelFacet[];
   sortGroup: SessionLabelRef | null;
   onSortGroupChange: (group: SessionLabelRef | null) => void;
-  /** List grouping by a Single label group (`_uiux.md` §E). */
+  /** List grouping by a named label group (`_uiux.md` §E). */
   groupByGroup?: SessionLabelRef | null;
   onGroupByGroupChange?: (group: SessionLabelRef | null) => void;
-  /** Kanban column mode: Status (`null`) or a Single label group (`_uiux.md` §F). */
+  /** Kanban column mode: Status (`null`) or a named label group (`_uiux.md` §F). */
   columnGroup?: SessionLabelRef | null;
   onColumnGroupChange?: (group: SessionLabelRef | null) => void;
 }
@@ -93,7 +92,7 @@ export function LabelGroupRadioItems({
   onGroupByGroupChange: (group: SessionLabelRef | null) => void;
   testId: string;
 }) {
-  const groups = singleLabelGroupFacets(facets);
+  const groups = namedLabelGroupFacets(facets);
   if (groups.length === 0) return null;
   const activeKey = findFacetByGroupRef(groups, groupByGroup)?.key ?? "";
 
@@ -131,7 +130,7 @@ export function LabelColumnsSection({
   onColumnGroupChange: (group: SessionLabelRef | null) => void;
   testId: string;
 }) {
-  const groups = singleLabelGroupFacets(facets);
+  const groups = namedLabelGroupFacets(facets);
   const activeValue = columnGroup
     ? (findFacetByGroupRef(groups, columnGroup)?.key ?? "__status__")
     : "__status__";

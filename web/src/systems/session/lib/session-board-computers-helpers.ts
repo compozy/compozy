@@ -17,7 +17,6 @@ import {
   gatedBoardColumns,
   gatedBoardShelf,
   hasStatusBoardLabelConstraints,
-  isBoardSingleLabelGroup,
   type BoardLabelStatusGate,
 } from "./session-board-label-status";
 import type { SessionLabelViewState } from "./session-labels-types";
@@ -120,8 +119,7 @@ export function deriveBoardMultiReadMode(input: {
     multiLabelSources,
     enabled,
   } = input;
-  const labelGroupByActive =
-    !labelColumnsActive && isBoardSingleLabelGroup(labelView?.groupBy, multiLabelSources);
+  const labelGroupByActive = !labelColumnsActive && Boolean(labelView?.groupBy);
   const effectiveGroupBy: SessionListGroupBy =
     labelColumnsActive || labelGroupByActive ? "none" : groupBy;
   const hasRemote = sourcesResult.hasRemoteComputers;

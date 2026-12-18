@@ -28,7 +28,9 @@ import {
 import type { SessionRowLayoutMenu } from "../../lib/session-menu-tree";
 import { sessionWaitingOn } from "../../lib/session-pull-request";
 import { rowMeta } from "../../lib/session-row-meta";
-import { sessionComputerOf, sessionRowKey, withSessionComputer } from "../../lib/session-row-ref";
+import { SessionListRowOccurrenceContext } from "../../contexts/session-list-row-occurrence-context-value";
+import { sessionListOccurrenceRowKey } from "../../lib/session-list-label-occurrence";
+import { sessionComputerOf, withSessionComputer } from "../../lib/session-row-ref";
 import type { SessionPayload } from "../../types";
 import { SessionLaterDetails } from "../session-later-details";
 import { SessionListAgentMark } from "./session-list-agent-mark";
@@ -180,7 +182,12 @@ function SessionRowMarks({
 export function SessionListRowView(props: SessionListRowViewProps) {
   const { session, wrapRow } = props;
   const effectiveComputerId = props.computerId ?? sessionComputerOf(session);
-  const rowKey = sessionRowKey({ computerId: effectiveComputerId, sessionId: session.id });
+  // A Multiple label section gives its copy of the row its own selection key.
+  const rowKey = sessionListOccurrenceRowKey(
+    session,
+    effectiveComputerId,
+    useContext(SessionListRowOccurrenceContext)
+  );
   const computer = lookupSessionComputer(
     useContext(SessionListComputerContext),
     session.id,

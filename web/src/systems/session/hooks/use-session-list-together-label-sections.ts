@@ -44,7 +44,7 @@ export function useSessionListTogetherLabelSections({
 
   const invalidation =
     groupRef && labelSources
-      ? labelSources.confirmedGroupInvalidation(groupRef, true)
+      ? labelSources.confirmedGroupInvalidation(groupRef)
       : { invalid: false as const };
   const facet =
     groupRef && labelSources ? findFacetByGroupRef(labelSources.facets, groupRef) : undefined;

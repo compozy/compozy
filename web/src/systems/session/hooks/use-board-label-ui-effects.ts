@@ -5,6 +5,7 @@ import type { ComputerId } from "@/lib/computer-scope";
 
 import type { useSessionRootLabelsMutation } from "./use-session-label-catalog";
 import { sessionKeys } from "../lib/query-keys";
+import { boardLabelMovePatch } from "../lib/session-board-label-move-plan";
 import type {
   BoardLabelDropPlan,
   SessionBoardLabelColumnIdentity,
@@ -93,11 +94,12 @@ export function useBoardLabelUiEffects(options: {
     if (!target || ui.pendingCardId !== null) return;
     if (handledMoveFocusRef.current === target.seq) return;
     handledMoveFocusRef.current = target.seq;
-    const button = document.querySelector<HTMLElement>(
-      `[data-testid="board-label-card-move-${target.cardId}"]`
-    );
-    button?.focus();
-  }, [ui.focusMoveCard, ui.pendingCardId]);
+    focusMovedBoardLabelTarget({
+      ...target,
+      targetBucketId: target.sourceBucketId,
+      bandComputerId,
+    });
+  }, [bandComputerId, ui.focusMoveCard, ui.pendingCardId]);
 
   useEffect(() => {
     const target = ui.successFocus;
@@ -126,6 +128,8 @@ export async function runDirectBoardLabelMove(options: {
   card: SessionPayload;
   plan: Exclude<BoardLabelDropPlan, { kind: "noop" | "refuse" | "remote_create" }>;
   targetColumn?: SessionBoardLabelColumnIdentity;
+  /** Column the card leaves; a Multiple-group root shows in one column per value. */
+  sourceColumn?: SessionBoardLabelColumnIdentity;
   normalizedComputer: ComputerId;
   activeSources: readonly SessionLabelSourceCatalog[];
   isSourceAccessible: boolean;
@@ -152,6 +156,7 @@ export async function runDirectBoardLabelMove(options: {
     card,
     plan,
     targetColumn,
+    sourceColumn,
     normalizedComputer,
     activeSources,
     isSourceAccessible,
@@ -172,13 +177,15 @@ export async function runDirectBoardLabelMove(options: {
     setBoardNotice({ tone: "error", text: "Cannot update labels for this session owner." });
     return;
   }
-  const sourceBucketId = resolveBoardSourceBucketId({
-    card,
-    cardComputer,
-    fallbackProfileId: cardProfile,
-    facet,
-    columns,
-  });
+  const sourceBucketId = sourceColumn
+    ? sourceColumn.bucketId
+    : resolveBoardSourceBucketId({
+        card,
+        cardComputer,
+        fallbackProfileId: cardProfile,
+        facet,
+        columns,
+      });
   const targetBucketId = resolveBoardTargetBucketId({
     card,
     cardComputer,
@@ -191,17 +198,7 @@ export async function runDirectBoardLabelMove(options: {
   try {
     await mutations.patchRoot(
       { workspaceId: card.workspace_id ?? "", sessionId: card.id, profile: cardProfile },
-      plan.kind === "clear"
-        ? {
-            expected_revision: card.label_revision ?? "r0",
-            catalog_revision: plan.catalogRevision,
-            clear_group: plan.groupId,
-          }
-        : {
-            expected_revision: card.label_revision ?? "r0",
-            catalog_revision: plan.catalogRevision,
-            add: [plan.labelId],
-          },
+      boardLabelMovePatch(plan, card.label_revision ?? "r0"),
       cardComputer
     );
     if (!isSameEpoch()) return;
@@ -218,7 +215,7 @@ export async function runDirectBoardLabelMove(options: {
     const message = err instanceof Error ? err.message : "Couldn't move session.";
     updateUi({
       boardNotice: { tone: "error", text: message },
-      focusMoveCard: { seq: nextFocusSeq(), cardId: card.id },
+      focusMoveCard: { seq: nextFocusSeq(), cardId: card.id, cardComputer, sourceBucketId },
     });
     void queryClient.invalidateQueries({
       queryKey: sessionKeys.forComputer(cardComputer).lists(),

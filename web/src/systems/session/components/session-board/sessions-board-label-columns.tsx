@@ -8,6 +8,7 @@ import type { SessionLabelSourcesModel } from "../../hooks/use-session-label-sou
 import { useSessionsBoardLabelColumns } from "../../hooks/use-sessions-board-label-columns";
 import type { SessionBoardPayload } from "../../lib/session-board-contract";
 import { getSessionDisplayTitle } from "../../lib/session-display-title";
+import { boardOccurrenceSectionKey } from "../../lib/session-board-occurrence";
 import { formatSharedGroupTitle, sourceCatalogKey } from "../../lib/session-labels-model";
 import type { SessionLabelViewState } from "../../lib/session-labels-types";
 import { sessionLabelFoldKey } from "../../lib/session-labels-view-state";
@@ -23,6 +24,7 @@ export interface SessionsBoardLabelColumnsProps {
   lens: ProfileScopeParams;
   computerId?: ComputerId;
   bandComputerId?: ComputerId;
+  bandIndex?: number;
   together?: boolean;
   labelView: SessionLabelViewState;
   labelSources: SessionLabelSourcesModel;
@@ -214,14 +216,17 @@ function BoardLabelColumnsNoticeBanners({
 
 /**
  * Kanban label-column mode (`_uiux.md` §F, §H, UT-007): renders one horizontal row of dynamic columns
- * for the active Single label group, with exact counts, drag & keyboard transitions, linked child
+ * for the active label group, with exact counts, drag & keyboard transitions, linked child
  * disclosure trees, focus recovery, and explicit remote `Create and move` confirmation.
+ * In a Multiple group a root shows in each column of its labels, and each copy is its own
+ * occurrence for selection, keyboard steps and focus.
  */
 export function SessionsBoardLabelColumns({
   scope,
   lens,
   computerId = LOCAL_COMPUTER_ID,
   bandComputerId,
+  bandIndex = 0,
   together = false,
   labelView,
   labelSources,
@@ -253,7 +258,7 @@ export function SessionsBoardLabelColumns({
 
   if (!model.groupRef) return null;
 
-  const invalidation = labelSources.confirmedGroupInvalidation(model.groupRef, true);
+  const invalidation = labelSources.confirmedGroupInvalidation(model.groupRef);
   if (invalidation.invalid) {
     return (
       <div className="p-4">
@@ -288,6 +293,7 @@ export function SessionsBoardLabelColumns({
 
   const groupRef = model.groupRef;
   const groupTitle = formatSharedGroupTitle(model.facet, labelSources.facets);
+  const multiple = model.facet?.mode === "multiple";
   const { remoteCreate } = model;
 
   return (
@@ -307,7 +313,7 @@ export function SessionsBoardLabelColumns({
       />
 
       <div className="flex min-h-0 flex-1 gap-3 overflow-x-auto px-4 pb-3">
-        {model.columns.map(column => {
+        {model.columns.map((column, index) => {
           const foldKey = sessionLabelFoldKey(
             "board-column",
             groupRef,
@@ -359,11 +365,23 @@ export function SessionsBoardLabelColumns({
                 model.setDraggingCard(null);
                 model.setHoverColumnKey(null);
               }}
-              planMoveForCard={model.planFor}
+              planMoveForCard={(card, target) => model.planFor(card, target, column)}
               onMoveCard={(card, target) =>
-                void model.executeTransition(card, model.planFor(card, target), target, column)
+                void model.executeTransition(
+                  card,
+                  model.planFor(card, target, column),
+                  target,
+                  column
+                )
               }
               onDeniedSourcesChange={model.reportPaneDeniedSources}
+              selectionRank={[bandIndex, index]}
+              occurrenceKey={boardOccurrenceSectionKey(
+                multiple,
+                "column",
+                bandComputerId,
+                column.key
+              )}
             />
           );
         })}
