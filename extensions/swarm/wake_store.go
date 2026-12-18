@@ -22,6 +22,7 @@ type wake struct {
 	swarmID, target, sessionID    string
 	key, state, author, lastError string
 	origin                        string
+	resumed                       bool
 	refuseHumanStop               bool
 	operatorStopped               bool
 }
@@ -42,7 +43,7 @@ func reserveWake(
 		state = wakeHeld
 	}
 	// The operator writes the feed post. Swarm writes the pointer delivered to the session.
-	origin := "invocation"
+	origin := invocationWakeOrigin
 	if source.role == roleOperator {
 		origin = extensionWakeOrigin
 	}
@@ -251,6 +252,19 @@ func recoverWakeReservations(ctx context.Context, db *swarmStore) error {
 			WHERE outstanding_wake_id IN (SELECT id FROM outbox WHERE state = 'lost')`)
 		if err != nil {
 			return err
+		}
+		// An unsent pointer without coverage can predate sender tracking. Only
+		// recover it as a system notice if no other session could have sent it.
+		_, err = tx.ExecContext(ctx, `UPDATE outbox AS o SET origin = 'extension'
+			WHERE o.state = 'pending' AND o.reason = 'mention' AND o.origin = 'invocation'
+			AND o.attempt = 0 AND o.send_epoch = 0 AND o.covered_seq = 0 AND o.refuse_human_stop = 0
+			AND EXISTS (SELECT 1 FROM messages f WHERE f.swarm_id = o.swarm_id
+				AND f.seq = o.first_unread_seq AND f.author_kind = 'system')
+			AND NOT EXISTS (SELECT 1 FROM messages f WHERE f.swarm_id = o.swarm_id
+				AND f.seq >= o.first_unread_seq AND f.author_name <> o.target_name
+				AND f.author_kind NOT IN ('system', 'operator'))`)
+		if err != nil {
+			return fmt.Errorf("recover unsent system notices: %w", err)
 		}
 		_, err = tx.ExecContext(ctx, `UPDATE outbox SET last_error = 'uncertain'
 			WHERE state = 'sending' AND reason IN ('mention','report')`)

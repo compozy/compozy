@@ -213,7 +213,10 @@ The host restores the sender and hop count. It refuses a different extension ins
 If the original request can still commit, Swarm waits for confirmation.
 If the host confirms there is no receipt for an interrupted session wake, Swarm marks the wake `lost`.
 Swarm releases the slot and notifies the lead. The message stays in the feed.
-Swarm can retry an operator notice without a sender reservation.
+When the lead resumes a paused swarm, its hop and rate limits apply to the notices it sends to members.
+If delivery stops, the host must recover that sender before it can retry the notice.
+An operator can resume delivery without a session reservation.
+After a restart, Swarm can also deliver an unsent system notice that has no session sender.
 
 Use the workspace and profile where the swarm started. Agents in that scope
 can also inspect a swarm they haven't joined by supplying `swarm_id`. Select a

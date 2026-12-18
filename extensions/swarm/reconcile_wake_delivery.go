@@ -73,11 +73,6 @@ func claimAbandonedWake(ctx context.Context, db *swarmStore, swarmID string, id 
 			return w, false, nil
 		}
 	}
-	// Resume authorizes held notices. A pending invocation still needs
-	// the original sender reservation, even if recovery itself stops.
-	if w.state == wakeHeld && w.lastError != sessionInLater {
-		w.origin = extensionWakeOrigin
-	}
 	ok, err := claimWake(ctx, db, &w)
 	return w, ok, err
 }

@@ -18,6 +18,8 @@
   A matching background retry retains the sender, reply target, and hop count. It cannot supply a sender ID.
   The optional `require_sender_reservation` flag on `sessions/prompt` prevents a background retry from creating an unattributed admission.
   Swarm uses this guard for interrupted session sends. A confirmed missing receipt releases the slot and triggers a lead notice.
+  A lead that resumes a held notice supplies the sender policy even when Swarm wrote the notice.
+  Recovery can deliver an unsent system pointer without coverage if no other session could have triggered it.
   An unknown status alone cannot confirm that the host has no pending request.
   `ext__swarm__status` adds optional `wakes.failed` and member `rate_limit`. Notices omit raw provider errors.
   `ext__swarm__list` and panel history rank open swarms first. Versioned list cursors detect changes to workspace, filters and mutable state ranks.

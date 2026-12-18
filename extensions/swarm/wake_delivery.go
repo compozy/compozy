@@ -21,10 +21,18 @@ const (
 	wakeRefusalStopped    = "stopped"
 	hostResourceSession   = "session"
 	extensionWakeOrigin   = "extension"
+	invocationWakeOrigin  = "invocation"
 	wakeInvocationExpired = "invocation_expired"
 	wakeIdentityConflict  = "session_prompt_idempotency_conflict"
 	sessionInLater        = "session_in_later"
 )
+
+func resumeWakeOrigin(c call) string {
+	if c.caller.Kind == callerHuman {
+		return extensionWakeOrigin
+	}
+	return invocationWakeOrigin
+}
 
 func deliverWake(ctx context.Context, c call, id int64, from string) error {
 	w, err := loadWake(ctx, c.db, id)
@@ -34,9 +42,10 @@ func deliverWake(ctx context.Context, c call, id int64, from string) error {
 	if err != nil || w.state != from {
 		return err
 	}
-	// Resuming a swarm authorizes delivery. The resumer did not write the pending notice.
+	// Swarm writes the notice. Persist the resumer's sender policy with the claim.
 	if from == wakeHeld {
-		w.origin = extensionWakeOrigin
+		w.resumed = true
+		w.origin = resumeWakeOrigin(c)
 	}
 	for {
 		claimed, err := claimWake(ctx, c.db, &w)
@@ -75,7 +84,7 @@ func sendWake(ctx context.Context, c call, w wake) (wakeSettlement, error) {
 	params := contracts.SessionsPromptParams{
 		WorkspaceID: c.workspace, SessionID: w.sessionID, MessageID: w.key, IdempotencyKey: w.key,
 		InvocationID: c.invocation, Wait: waitForAdmission, WhenBusy: whenBusyQueue,
-		ExtensionNotice:          w.origin == extensionWakeOrigin && c.invocation != "",
+		ExtensionNotice:          (w.resumed || w.origin == extensionWakeOrigin) && c.invocation != "",
 		RequireSenderReservation: c.invocation == "" && w.origin != extensionWakeOrigin,
 		Message: fmt.Sprintf("[swarm %s] New messages from #%d (from: %s). Read them with ext__swarm__read.",
 			w.swarmID, w.firstUnread, w.author),

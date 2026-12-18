@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io/fs"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -24,6 +25,7 @@ type testHost struct {
 	creates                            []contracts.SessionsChildCreateParams
 	prompts                            []contracts.SessionsPromptParams
 	admitted                           map[string]bool
+	senderReservations                 map[string]contracts.SessionsPromptParams
 	retired                            []sdk.HostAPIMethod
 	annotateErr                        error
 	onCreate                           func()
@@ -94,6 +96,21 @@ func (h *testHost) CreateChildSession(
 	return child, nil
 }
 
+// A guarded retry must match a request that the original session authorized.
+func (h *testHost) reserveSender(t testing.TB, original contracts.SessionsPromptParams) {
+	t.Helper()
+	if original.InvocationID == "" || original.RequireSenderReservation || original.IdempotencyKey == "" {
+		t.Fatalf("expected an invocation-bound request, got %+v", original)
+	}
+	original.InvocationID, original.ExtensionNotice, original.RequireSenderReservation = "", false, true
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.senderReservations == nil {
+		h.senderReservations = make(map[string]contracts.SessionsPromptParams)
+	}
+	h.senderReservations[original.IdempotencyKey] = original
+}
+
 func (h *testHost) PromptSession(
 	_ context.Context,
 	p contracts.SessionsPromptParams,
@@ -105,6 +122,9 @@ func (h *testHost) PromptSession(
 		return contracts.SessionPromptResult{}, errInterrupted
 	}
 	h.prompts = append(h.prompts, p)
+	if p.RequireSenderReservation && !reflect.DeepEqual(h.senderReservations[p.IdempotencyKey], p) {
+		return contracts.SessionPromptResult{}, hostFailure(wakeIdentityConflict, "")
+	}
 	if h.onPrompt != nil {
 		return h.onPrompt(p)
 	}
@@ -122,6 +142,10 @@ func (h *testHost) SessionPromptStatus(
 	}
 	if h.admitted[p.IdempotencyKey] {
 		return contracts.SessionPromptStatusResult{State: "completed", TurnID: "turn-1"}, nil
+	}
+	if original, ok := h.senderReservations[p.IdempotencyKey]; ok &&
+		original.SessionID == p.SessionID && original.WorkspaceID == p.WorkspaceID {
+		return contracts.SessionPromptStatusResult{State: promptStateUnknown, ReservationRetryable: true}, nil
 	}
 	return contracts.SessionPromptStatusResult{State: "unknown"}, nil
 }

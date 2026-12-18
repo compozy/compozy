@@ -396,6 +396,12 @@ and Retire. Check themes, keyboard navigation and recovery in the live walk.
    Verify each feed message remains readable and each target can receive a new mention.
    Retry a rate refusal without the invocation and with `require_sender_reservation: true`.
    Expect `session_prompt_idempotency_conflict`, no new admission and no provider call.
+   Post an operator mention while the swarm is paused. Resume as the lead.
+   Interrupt delivery before the first claim and again after the claim, before the host creates a receipt.
+   Restart the isolated daemon for each case. Expect no new member turn and one lost wake.
+   Repeat with a sender reservation. Expect one delivery under the original key with the lead's limits.
+   Recover an unsent system notice without a session sender after restart and after extension reactivation.
+   Expect one prompt with `extension:swarm` provenance in each run.
    Interrupt the daemon after it reserves an operator notice and before dispatch. Restart the isolated daemon.
    Expect `reservation_retryable: true` and one delivery under the original key.
    Repeat with a member mention and a blocked report. Verify the original sender, hop count, and stop policy.
