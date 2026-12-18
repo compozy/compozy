@@ -80,7 +80,7 @@ function evaluateMultiProfileHeadQueries(input: {
       }
       if (q.isLoading) anyLoading = true;
       if (q.isError) {
-        if (decision !== "ok" || isDeniedLabelQueryError(q.error)) {
+        if (decision === "validate_candidate" || isDeniedLabelQueryError(q.error)) {
           deniedHeadProfiles.push(issue);
         } else {
           failedHeadProfiles.push(issue);
