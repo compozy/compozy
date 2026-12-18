@@ -60,7 +60,7 @@ export function useSideChatBridges({
       setOpenSides(prev =>
         prev.map(item => (item.id === sideId ? applyMcpCheckToSide(item, serverName) : item))
       );
-      toast(`Checked ${serverName}: server is ready`);
+      toast.message(`Checked ${serverName}: server is ready`);
     },
     [setOpenSides]
   );
@@ -72,7 +72,7 @@ export function useSideChatBridges({
           side.id === sideId ? applySubagentPermissionToSide(side, subagentId, decision) : side
         )
       );
-      toast(
+      toast.message(
         decision.startsWith("allow")
           ? "Approved subagent action (main session untouched)"
           : "Declined subagent action"
@@ -88,7 +88,7 @@ export function useSideChatBridges({
           side.id === sideId ? applySubagentClarificationToSide(side, subagentId, optionId) : side
         )
       );
-      toast("Sent answer to subagent");
+      toast.message("Sent answer to subagent");
     },
     [setOpenSides]
   );
@@ -114,7 +114,7 @@ export function useSideChatBridges({
       if (mainReadOnly) return;
       setMainComposerDraft(prev => (prev.trim() ? `${prev.trimEnd()}\n\n${text}` : text));
       mainComposerRef.current?.focus();
-      toast("Added to main composer");
+      toast.message("Added to main composer");
     },
     [mainComposerRef, mainReadOnly, setMainComposerDraft]
   );
@@ -123,7 +123,7 @@ export function useSideChatBridges({
     const trimmed = mainComposerDraft.trim();
     const match = /^\/(side|btw)(?:\s+([\s\S]*))?$/i.exec(trimmed);
     if (!match) {
-      if (trimmed) toast("Sent to main session");
+      if (trimmed) toast.message("Sent to main session");
       setMainComposerDraft("");
       return;
     }
@@ -154,7 +154,7 @@ export function useSideChatBridges({
     setSubagentDrillIn(null);
     setMainComposerDraft("");
     setMainComposerAttachments([]);
-    toast(`Opened side chat via /${match[1]?.toLowerCase()}`);
+    toast.message(`Opened side chat via /${match[1]?.toLowerCase()}`);
   }, [
     mainComposerAttachments,
     mainComposerDraft,

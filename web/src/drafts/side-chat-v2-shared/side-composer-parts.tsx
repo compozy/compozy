@@ -1,4 +1,4 @@
-import { ArrowUp, AtSign, Slash, Square, X } from "@compozy/ui/icons";
+import { ArrowUp, AtSign, Square, SquareSlash, X } from "@compozy/ui/icons";
 
 import {
   Button,
@@ -146,7 +146,7 @@ export function SideComposerCommandMenu({
           />
         }
       >
-        <Slash aria-hidden="true" className="size-3.5" />
+        <SquareSlash aria-hidden="true" className="size-3.5" />
       </PopoverTrigger>
       <PopoverContent align="start" className="w-76 p-1.5" side="top">
         <p className="px-2 py-1 text-micro font-medium text-subtle">Side chat commands</p>

@@ -164,7 +164,7 @@ export function SideTabOverflowMenu({
         <div className="border-b border-line-soft p-2">
           <SearchInput
             aria-label="Filter open side chats"
-            onChange={event => setQuery(event.target.value)}
+            onChange={setQuery}
             placeholder="Filter open side chats…"
             value={query}
           />

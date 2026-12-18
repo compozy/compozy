@@ -92,7 +92,7 @@ export function useSideChatLifecycle({
       setOpenSides(prev =>
         prev.map(item => (item.id === sideId ? buildStoppedSideItem(item) : item))
       );
-      toast("Side chat stopped");
+      toast.message("Side chat stopped");
     },
     [setOpenSides]
   );
@@ -174,7 +174,7 @@ export function useSideChatLifecycle({
       setClosedSides(prev => prev.filter(item => item.id !== sideId));
       setDeleteDialogSideId(null);
       advanceAfterRemoval(sideId, remaining);
-      toast("Side chat permanently deleted");
+      toast.message("Side chat permanently deleted");
     },
     [
       advanceAfterRemoval,
@@ -200,11 +200,11 @@ export function useSideChatLifecycle({
       setOpenSides(remaining);
       advanceAfterRemoval(sideId, remaining);
       setPromotedBanner({ title: target.name });
-      toast("Promoted to session", {
+      toast.message("Promoted to session", {
         description: target.name,
         action: {
           label: "Open session",
-          onClick: () => toast(`Opening top-level session "${target.name}"`),
+          onClick: () => toast.message(`Opening top-level session "${target.name}"`),
         },
       });
     },

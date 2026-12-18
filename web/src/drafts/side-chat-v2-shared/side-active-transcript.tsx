@@ -184,7 +184,7 @@ export function ActiveSideTranscript({
             <div className="flex items-center gap-1 pt-0.5">
               <Button
                 className="text-muted-foreground hover:text-fg"
-                onClick={() => toast("Copied side chat reply")}
+                onClick={() => toast.message("Copied side chat reply")}
                 size="xs"
                 type="button"
                 variant="quiet"
