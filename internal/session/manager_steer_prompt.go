@@ -28,7 +28,7 @@ func (m *Manager) SteerPrompt(ctx context.Context, id string, opts SteerPromptOp
 		return SendPromptResult{}, err
 	}
 	req, err := m.parseSendPromptRequest(ctx, id, SendPromptOpts{
-		Message: opts.Message, Attachments: opts.Attachments, BrowserAnnotations: opts.BrowserAnnotations, Caller: opts.Caller,
+		Message: opts.Message, Attachments: opts.Attachments, BrowserAnnotations: opts.BrowserAnnotations,
 	})
 	if err != nil {
 		return SendPromptResult{}, err

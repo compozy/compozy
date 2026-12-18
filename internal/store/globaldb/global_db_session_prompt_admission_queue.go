@@ -462,6 +462,7 @@ func bindQueueAdmission(
 	req.Runtime = admission.Runtime
 	req.SkillInvocations = append([]commandpkg.Invocation(nil), admission.SkillInvocations...)
 	req.MentionsJSON = admission.MentionsJSON
+	req.BrowserAnnotationsJSON = admission.BrowserAnnotationsJSON
 	req.HumanIngress = admission.HumanIngress
 	req.AppIngress = admission.AppIngress
 	req.Origin = append(req.Origin[:0:0], admission.Origin...)

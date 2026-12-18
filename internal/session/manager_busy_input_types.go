@@ -13,29 +13,30 @@ import (
 
 // PendingInput is one durable input waiting for dispatch.
 type PendingInput struct {
-	HeldReason       string
-	HeldInstanceID   string
-	Held             bool
-	Origin           json.RawMessage
-	SyntheticKind    string
-	ID               string
-	SessionID        string
-	OwnerKind        string
-	OwnerID          string
-	MessageID        string
-	IdempotencyKey   string
-	TargetTurnID     string
-	Status           string
-	Mode             BusyInputMode
-	Delivery         string
-	SteerDelivery    store.SteerDeliveryMode
-	Text             string
-	QueueGeneration  int64
-	EnqueuedAt       time.Time
-	Runtime          *RuntimeSelection
-	SkillInvocations []commandpkg.Invocation
-	Mentions         []mention.Mention
-	Attachments      []AttachmentMeta
+	BrowserAnnotations []PromptBrowserAnnotation
+	HeldReason         string
+	HeldInstanceID     string
+	Held               bool
+	Origin             json.RawMessage
+	SyntheticKind      string
+	ID                 string
+	SessionID          string
+	OwnerKind          string
+	OwnerID            string
+	MessageID          string
+	IdempotencyKey     string
+	TargetTurnID       string
+	Status             string
+	Mode               BusyInputMode
+	Delivery           string
+	SteerDelivery      store.SteerDeliveryMode
+	Text               string
+	QueueGeneration    int64
+	EnqueuedAt         time.Time
+	Runtime            *RuntimeSelection
+	SkillInvocations   []commandpkg.Invocation
+	Mentions           []mention.Mention
+	Attachments        []AttachmentMeta
 	// CoalescedWakes counts the wakes a coalesced row carries; zero for any other row.
 	CoalescedWakes int
 }

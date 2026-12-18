@@ -18,6 +18,7 @@ CASE
         'schema', 'compozy.session.event.v1',
         'type', json_extract(content, '$.type'),
         'text', ` + replayTextShape + `,
+        'browser_annotations', json(CASE WHEN json_array_length(content, '$.browser_annotations') > 0 THEN '[{}]' END),
         'attachments', json(CASE WHEN json_array_length(content, '$.attachments') > 0 THEN '[{}]' ELSE '[]' END)
       )
       ELSE content END

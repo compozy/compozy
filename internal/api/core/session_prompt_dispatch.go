@@ -42,7 +42,6 @@ func (h *BaseHandlers) DispatchSessionPrompt(c *gin.Context) (*PromptDispatch, b
 		return nil, false
 	}
 
-	request.Attachments = promptAnnotationRefs(request.BrowserAnnotations, request.Attachments)
 	input, err := contract.ExtractPromptInputWithAttachmentLimit(
 		request,
 		h.Config.Session.Attachments.MaxFilesPerPrompt,
@@ -71,7 +70,7 @@ func (h *BaseHandlers) DispatchSessionPrompt(c *gin.Context) (*PromptDispatch, b
 		context.WithoutCancel(c.Request.Context()),
 		sessionID,
 		session.SendPromptOpts{
-			BrowserAnnotations: request.BrowserAnnotations,
+			BrowserAnnotations: input.BrowserAnnotations,
 			Message:            input.Message,
 			MessageID:          input.MessageID,
 			IdempotencyKey:     input.IdempotencyKey,
@@ -194,7 +193,7 @@ func (h *BaseHandlers) DispatchSessionSteer(c *gin.Context) (session.SendPromptR
 		h.respondError(c, http.StatusBadRequest, invalidPromptRequestError{cause: err})
 		return session.SendPromptResult{}, false
 	}
-	request.Attachments = promptAnnotationRefs(request.BrowserAnnotations, request.Attachments)
+	request.Attachments = request.PromptAttachments()
 	if err := request.Validate(); err != nil {
 		h.respondError(c, http.StatusBadRequest, err)
 		return session.SendPromptResult{}, false
@@ -230,13 +229,4 @@ func (h *BaseHandlers) DispatchSessionSteer(c *gin.Context) (session.SendPromptR
 		return session.SendPromptResult{}, false
 	}
 	return result, true
-}
-
-// Count implicit crops against the same limit as explicit attachments.
-func promptAnnotationRefs(items []contract.PromptBrowserAnnotation, refs []contract.PromptAttachmentRef) []contract.PromptAttachmentRef {
-	if len(items) == 0 {
-		return refs
-	}
-	linked := session.LinkBrowserAttachments(items, contract.AttachmentMetaFromRefs(refs))
-	return contract.PromptAttachmentRefsFromMeta(linked)
 }

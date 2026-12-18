@@ -8,6 +8,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/compozy/compozy/internal/attachments"
+	"github.com/compozy/compozy/internal/redact"
 )
 
 type BrowserAnnotationStyleChange struct {
@@ -16,12 +17,14 @@ type BrowserAnnotationStyleChange struct {
 	Before   string `json:"before"`
 	After    string `json:"after"`
 }
+
 type BrowserAnnotationElementDetail struct {
 	Selector  string `json:"selector"`
 	TagName   string `json:"tag_name"`
 	Text      string `json:"text,omitempty"`
 	OuterHTML string `json:"outer_html,omitempty"`
 }
+
 type PromptBrowserAnnotation struct {
 	ID            string                           `json:"id"`
 	Kind          string                           `json:"kind"` // must equal "browser-annotation"
@@ -37,32 +40,51 @@ type PromptBrowserAnnotation struct {
 	AttachmentID  string                           `json:"attachment_id,omitempty"` // validated att_<64hex>
 }
 
+func ValidateBrowserAnnotations(items []PromptBrowserAnnotation) error {
+	seen := make(map[string]bool, len(items))
+	for _, item := range items {
+		if item.Kind != "browser-annotation" || strings.TrimSpace(item.ID) == "" || seen[item.ID] ||
+			strings.TrimSpace(item.TabID) == "" || item.StrokeCount < 0 || item.RegionCount < 0 {
+			return fmt.Errorf("%w: invalid browser annotation", ErrValidation)
+		}
+		seen[item.ID] = true
+		if len(item.Elements) > 50 || len(item.StyleChanges) > 200 || utf8.RuneCountInString(item.Comment) > 8000 {
+			return fmt.Errorf("%w: browser annotation exceeds the size limit", ErrValidation)
+		}
+		if item.AttachmentID != "" {
+			if _, err := attachments.ParseAttachmentID(item.AttachmentID); err != nil {
+				return fmt.Errorf("%w: invalid browser annotation attachment ID", ErrValidation)
+			}
+		}
+	}
+	return nil
+}
+
 // Keep annotation data separate from authored text until provider dispatch.
 func encodeBrowserAnnotations(items []PromptBrowserAnnotation) (string, error) {
 	if len(items) == 0 {
 		return "", nil
 	}
-	seen := make(map[string]bool, len(items))
-	for _, item := range items {
-		if item.Kind != "browser-annotation" || strings.TrimSpace(item.ID) == "" || seen[item.ID] ||
-			strings.TrimSpace(item.TabID) == "" || item.StrokeCount < 0 || item.RegionCount < 0 {
-			return "", fmt.Errorf("%w: invalid browser annotation", ErrValidation)
-		}
-		seen[item.ID] = true
-		if len(item.Elements) > 50 || len(item.StyleChanges) > 200 || utf8.RuneCountInString(item.Comment) > 8000 {
-			return "", fmt.Errorf("%w: browser annotation exceeds the size limit", ErrValidation)
-		}
-		if item.AttachmentID != "" {
-			if _, err := attachments.ParseAttachmentID(item.AttachmentID); err != nil {
-				return "", fmt.Errorf("%w: invalid browser annotation attachment ID", ErrValidation)
-			}
-		}
+	if err := ValidateBrowserAnnotations(items); err != nil {
+		return "", err
 	}
 	data, err := json.Marshal(items)
 	if err != nil {
 		return "", fmt.Errorf("session: encode browser annotations: %w", err)
 	}
 	return string(data), nil
+}
+
+// Hash the original input before redaction so different secret values cannot replay the same receipt.
+func redactBrowserAnnotations(raw string) (string, error) {
+	if raw == "" {
+		return "", nil
+	}
+	safe, err := redact.DisplayJSON([]byte(raw))
+	if err != nil {
+		return "", fmt.Errorf("session: redact browser annotations: %w", err)
+	}
+	return string(safe), nil
 }
 
 func decodeBrowserAnnotations(raw string) ([]PromptBrowserAnnotation, error) {
@@ -121,8 +143,17 @@ func projectBrowserAnnotations(message, raw string) (string, error) {
 		if label == "" {
 			label = item.TabID
 		}
-		data, err := json.Marshal(item)
-		if err != nil {
+		for i := range item.Elements {
+			item.Elements[i].OuterHTML = annotationPreview(item.Elements[i].OuterHTML)
+		}
+		for i := range item.StyleChanges {
+			style := &item.StyleChanges[i]
+			style.Before, style.After = annotationPreview(style.Before), annotationPreview(style.After)
+		}
+		var data strings.Builder
+		encoder := json.NewEncoder(&data)
+		encoder.SetEscapeHTML(false)
+		if err := encoder.Encode(item); err != nil {
 			return "", fmt.Errorf("session: project browser annotation: %w", err)
 		}
 		if out.Len() != 0 {
@@ -130,10 +161,18 @@ func projectBrowserAnnotations(message, raw string) (string, error) {
 		}
 		fmt.Fprintf(&out, "[Browser annotation: %s; ref=%s]\n", annotationMarkerText(label), annotationMarkerText(item.ID))
 		out.WriteString(`<compozy_context kind="browser-annotation">`)
-		out.WriteString(html.EscapeString(string(data)))
+		out.WriteString(html.EscapeString(strings.TrimSuffix(data.String(), "\n")))
 		out.WriteString("</compozy_context>")
 	}
 	return out.String(), nil
+}
+
+func annotationPreview(text string) string {
+	const limit = 4000
+	if utf8.RuneCountInString(text) <= limit {
+		return text
+	}
+	return string([]rune(text)[:limit])
 }
 
 func annotationMarkerText(text string) string {

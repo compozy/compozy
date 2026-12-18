@@ -86,9 +86,16 @@ func (m *Manager) newPromptAdmissionRequest(
 	if err != nil {
 		return store.SessionPromptAdmissionRequest{}, err
 	}
-	legacyFingerprint, err := promptAdmissionFingerprintVersion(operation, mode, req, "session-prompt/v4")
+	annotations, err := redactBrowserAnnotations(req.browserAnnotationsJSON)
 	if err != nil {
 		return store.SessionPromptAdmissionRequest{}, err
+	}
+	var legacyFingerprint string
+	if annotations == "" {
+		legacyFingerprint, err = promptAdmissionFingerprintVersion(operation, mode, req, "session-prompt/v4")
+		if err != nil {
+			return store.SessionPromptAdmissionRequest{}, err
+		}
 	}
 	var unattributedFingerprint string
 	if req.meta.Origin.IsExtension() && req.meta.Origin.InvocationSessionID == "" {
@@ -142,6 +149,7 @@ func (m *Manager) newPromptAdmissionRequest(
 		Runtime:                  storeRuntimeSelection(req.runtime),
 		SkillInvocations:         append([]commandpkg.Invocation(nil), req.skillInvocations...),
 		MentionsJSON:             mentionsJSON,
+		BrowserAnnotationsJSON:   annotations,
 		HumanIngress:             req.humanIngress,
 		AppIngress:               req.appIngress,
 		Attachments:              storeAttachments(req.attachments),
@@ -199,7 +207,7 @@ func promptAdmissionFingerprintVersion(
 		ExpectedTurnID:     strings.TrimSpace(req.expectedTurnID),
 		SkillInvocations:   append([]commandpkg.Invocation(nil), req.skillInvocations...),
 		AttachmentIDs:      attachmentIdentities,
-		BrowserAnnotations: json.RawMessage(req.browserAnnotationsJSON),
+		BrowserAnnotations: json.RawMessage(store.NormalizeBrowserAnnotationsJSON(req.browserAnnotationsJSON)),
 	}
 	if version == sessionPromptFingerprintVersion {
 		switch {
@@ -270,6 +278,7 @@ func bindPromptAdmissionRequest(req promptRequest, admission store.SessionPrompt
 		return req, fmt.Errorf("session: restore admitted mentions: %w", err)
 	}
 	req.mentions = mentions
+	req.browserAnnotationsJSON = admission.BrowserAnnotationsJSON
 	req.humanIngress = admission.HumanIngress
 	req.appIngress = admission.AppIngress
 	req.attachments = attachmentMetaFromStore(admission.Attachments)

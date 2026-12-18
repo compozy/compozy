@@ -96,6 +96,9 @@ func (m *Manager) recordPromptInputEvent(
 	event = event.WithPromptRuntime(promptRuntimeFromSelectionPointer(req.runtime))
 	event = event.WithSkillInvocations(req.skillInvocations)
 	event = event.WithMentions(req.mentions)
+	if req.browserAnnotationsJSON != "" {
+		event = event.WithBrowserAnnotations([]byte(req.browserAnnotationsJSON))
+	}
 	event = event.WithAttachments(promptEventAttachments(req.attachments))
 	if messageID := strings.TrimSpace(req.messageID); messageID != "" {
 		event = event.WithMessageID(messageID)

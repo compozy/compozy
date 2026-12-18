@@ -4,14 +4,17 @@ import (
 	"errors"
 	"slices"
 	"strings"
+
+	"github.com/compozy/compozy/internal/session"
 )
 
 // PromptInput is the canonical authored prompt extracted from one transport request.
 type PromptInput struct {
-	Message        string
-	MessageID      string
-	IdempotencyKey string
-	Attachments    []PromptAttachmentRef
+	BrowserAnnotations []PromptBrowserAnnotation
+	Message            string
+	MessageID          string
+	IdempotencyKey     string
+	Attachments        []PromptAttachmentRef
 }
 
 // ExtractPromptInput validates explicit command identity and AI SDK message correlation.
@@ -29,20 +32,24 @@ func ExtractPromptInputWithAttachmentLimit(req SendPromptRequest, maxAttachments
 	if idempotencyKey == "" {
 		return PromptInput{}, errors.New("idempotency_key is required")
 	}
-	attachments := append([]PromptAttachmentRef(nil), req.Attachments...)
+	if err := session.ValidateBrowserAnnotations(req.BrowserAnnotations); err != nil {
+		return PromptInput{}, err
+	}
+	attachments := promptAnnotationRefs(req.BrowserAnnotations, req.Attachments)
 	if err := ValidatePromptAttachments(attachments, maxAttachments); err != nil {
 		return PromptInput{}, err
 	}
 	topLevelMessage := strings.TrimSpace(req.Message)
 	if len(req.Messages) == 0 {
-		if topLevelMessage == "" && len(attachments) == 0 && req.Mode != PromptModeInterrupt {
+		if topLevelMessage == "" && len(attachments) == 0 && len(req.BrowserAnnotations) == 0 && req.Mode != PromptModeInterrupt {
 			return PromptInput{}, errors.New("message is required")
 		}
 		return PromptInput{
-			Message:        topLevelMessage,
-			MessageID:      messageID,
-			IdempotencyKey: idempotencyKey,
-			Attachments:    attachments,
+			Message:            topLevelMessage,
+			MessageID:          messageID,
+			IdempotencyKey:     idempotencyKey,
+			Attachments:        attachments,
+			BrowserAnnotations: req.BrowserAnnotations,
 		}, nil
 	}
 
@@ -54,20 +61,34 @@ func ExtractPromptInputWithAttachmentLimit(req SendPromptRequest, maxAttachments
 			return PromptInput{}, errors.New("latest user message id must equal message_id")
 		}
 		authored := promptUIMessageText(message)
-		if authored == "" && len(attachments) == 0 && req.Mode != PromptModeInterrupt {
+		if authored == "" && len(attachments) == 0 && len(req.BrowserAnnotations) == 0 && req.Mode != PromptModeInterrupt {
 			return PromptInput{}, errors.New("message is required")
 		}
 		if topLevelMessage != "" && topLevelMessage != authored {
 			return PromptInput{}, errors.New("message must equal the latest user message text")
 		}
 		return PromptInput{
-			Message:        authored,
-			MessageID:      messageID,
-			IdempotencyKey: idempotencyKey,
-			Attachments:    attachments,
+			Message:            authored,
+			MessageID:          messageID,
+			IdempotencyKey:     idempotencyKey,
+			Attachments:        attachments,
+			BrowserAnnotations: req.BrowserAnnotations,
 		}, nil
 	}
 	return PromptInput{}, errors.New("latest user message is required")
+}
+
+// Count implicit crops against the same limit as explicit attachments.
+func promptAnnotationRefs(items []PromptBrowserAnnotation, refs []PromptAttachmentRef) []PromptAttachmentRef {
+	if len(items) == 0 {
+		return append([]PromptAttachmentRef(nil), refs...)
+	}
+	linked := session.LinkBrowserAttachments(items, AttachmentMetaFromRefs(refs))
+	return PromptAttachmentRefsFromMeta(linked)
+}
+
+func (r SteerPromptRequest) PromptAttachments() []PromptAttachmentRef {
+	return promptAnnotationRefs(r.BrowserAnnotations, r.Attachments)
 }
 
 func promptUIMessageText(message PromptUIMessage) string {
@@ -89,7 +110,10 @@ func promptUIMessageText(message PromptUIMessage) string {
 
 // Validate checks the required identity and authored text for steering input.
 func (r SteerPromptRequest) Validate() error {
-	if strings.TrimSpace(r.Text) == "" && len(r.Attachments) == 0 {
+	if err := session.ValidateBrowserAnnotations(r.BrowserAnnotations); err != nil {
+		return err
+	}
+	if strings.TrimSpace(r.Text) == "" && len(r.Attachments) == 0 && len(r.BrowserAnnotations) == 0 {
 		return errors.New("text is required")
 	}
 	if strings.TrimSpace(r.MessageID) == "" {

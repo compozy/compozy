@@ -331,16 +331,17 @@ func (m *Manager) stageSteerPrompt(
 	entry, err := m.inputQueue.StageSteer(
 		ctx,
 		inputqueue.InputRequest{
-			SessionID:        session.ID,
-			Text:             req.message,
-			TargetTurnID:     targetTurnID,
-			Generation:       generation,
-			Runtime:          storeRuntimeSelection(req.runtime),
-			SkillInvocations: req.skillInvocations,
-			Mentions:         req.mentions,
-			HumanIngress:     req.humanIngress,
-			AppIngress:       req.appIngress,
-			Attachments:      storeAttachments(req.attachments),
+			SessionID:              session.ID,
+			Text:                   req.message,
+			TargetTurnID:           targetTurnID,
+			Generation:             generation,
+			Runtime:                storeRuntimeSelection(req.runtime),
+			SkillInvocations:       req.skillInvocations,
+			Mentions:               req.mentions,
+			BrowserAnnotationsJSON: req.browserAnnotationsJSON,
+			HumanIngress:           req.humanIngress,
+			AppIngress:             req.appIngress,
+			Attachments:            storeAttachments(req.attachments),
 		},
 	)
 	if err != nil {
@@ -372,15 +373,16 @@ func (m *Manager) interruptAndSubmitPrompt(
 	entry, canceled, err := m.inputQueue.EnqueueInterrupt(
 		ctx,
 		inputqueue.InputRequest{
-			SessionID:        session.ID,
-			Text:             req.message,
-			TargetTurnID:     previousTurnID,
-			Runtime:          storeRuntimeSelection(req.runtime),
-			SkillInvocations: req.skillInvocations,
-			Mentions:         req.mentions,
-			HumanIngress:     req.humanIngress,
-			AppIngress:       req.appIngress,
-			Attachments:      storeAttachments(req.attachments),
+			SessionID:              session.ID,
+			Text:                   req.message,
+			TargetTurnID:           previousTurnID,
+			Runtime:                storeRuntimeSelection(req.runtime),
+			SkillInvocations:       req.skillInvocations,
+			Mentions:               req.mentions,
+			BrowserAnnotationsJSON: req.browserAnnotationsJSON,
+			HumanIngress:           req.humanIngress,
+			AppIngress:             req.appIngress,
+			Attachments:            storeAttachments(req.attachments),
 		},
 	)
 	if err != nil {

@@ -90,6 +90,12 @@ func (m *Manager) canonicalizePromptRequestAttachments(
 	if err := validateBrowserCrops(req.browserAnnotationsJSON, attachments); err != nil {
 		return err
 	}
+	if !req.hasPromptAdmissionIdentity() {
+		req.browserAnnotationsJSON, err = redactBrowserAnnotations(req.browserAnnotationsJSON)
+		if err != nil {
+			return err
+		}
+	}
 	req.attachments = attachments
 	return nil
 }
