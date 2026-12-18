@@ -1,0 +1,9 @@
+{
+    "title": "Integrated Browser",
+    "icon": "Globe",
+    "pages": [
+        "index",
+        "automation",
+        "settings"
+    ]
+}

@@ -28,6 +28,7 @@ Also read the applicable references below before the operation. Paths are relati
 - Background roles, builtin identities and fallback routing: references/runtime-operations.md; references/agent-definitions.md.
 - Virtual desktops, windows and layouts: references/window-management.md.
 - Terminals, command execution, input and journal: references/terminal.md.
+- Browser tabs, page actions, login handoff, browser monitors and evidence: [references/browser.md](references/browser.md).
 - Skill proposals, installation scope and operator review: references/skill-authoring.md.
 - Explicit always-on notes/memory: references/agent-memory.md.
 - Loop executions, quarantine recovery, scheduler controls, session orchestration, subagent delegation, safe spawn, and archived Task export: references/tasks-and-orchestration.md.
