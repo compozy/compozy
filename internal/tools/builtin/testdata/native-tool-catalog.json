@@ -923,6 +923,246 @@
     "full_output_schema_digest": "a2c799262a3ce3c19ef5cdd983bf3d12b43ab3c426227091b909dcb7054738c0"
   },
   {
+    "tool_id": "compozy__browser_act",
+    "native_name": "browser_act",
+    "toolsets": [
+      "compozy__browser"
+    ],
+    "risk": "open_world",
+    "read_only": false,
+    "destructive": false,
+    "open_world": true,
+    "input_schema_digest": "811e386939140f0fedf91ac7c482619a6a2cbdfd3d742efa31ff5eb2f146c423",
+    "output_schema_digest": "0068b366de968ab440bbd062ee65b1090d29ac65870e74fa98a073ec0ce6b1a5",
+    "result_contract": "single",
+    "single_result_reason": "minimal"
+  },
+  {
+    "tool_id": "compozy__browser_close",
+    "native_name": "browser_close",
+    "toolsets": [
+      "compozy__browser"
+    ],
+    "risk": "mutating",
+    "read_only": false,
+    "destructive": false,
+    "open_world": false,
+    "input_schema_digest": "41cb6947437f53638277c5177e42abff1a18d8b8d3b6c0e35112189bde84b60b",
+    "output_schema_digest": "4d3a45f2e0cba3dbaa3d5c3083c8128b5388e4aca97aa4023d27eef2c1a09486",
+    "result_contract": "single",
+    "single_result_reason": "minimal"
+  },
+  {
+    "tool_id": "compozy__browser_control",
+    "native_name": "browser_control",
+    "toolsets": [
+      "compozy__browser"
+    ],
+    "risk": "mutating",
+    "read_only": false,
+    "destructive": false,
+    "open_world": false,
+    "input_schema_digest": "25cf5d4f482f0102be9be4ec1b7b3c5c7b778a749ffc7ea38cc1bb76253483fd",
+    "output_schema_digest": "03cda917c6acf30dd35b5c7bbf2cbbe11eaf65cc89b4eb460cc5cc57a00ab3bb",
+    "result_contract": "single",
+    "single_result_reason": "minimal"
+  },
+  {
+    "tool_id": "compozy__browser_evaluate",
+    "native_name": "browser_evaluate",
+    "toolsets": [
+      "compozy__browser"
+    ],
+    "risk": "open_world",
+    "read_only": false,
+    "destructive": false,
+    "open_world": true,
+    "input_schema_digest": "6f03d7c6744eab427bf23e2fa832021b848c3cbf19833ae573fdfd7489781121",
+    "output_schema_digest": "b099fc4201781bf66738eca185f4fd7bbde635ae1932a551a0a35e8faae8780c",
+    "result_contract": "single",
+    "single_result_reason": "content"
+  },
+  {
+    "tool_id": "compozy__browser_get",
+    "native_name": "browser_get",
+    "toolsets": [
+      "compozy__browser"
+    ],
+    "risk": "read",
+    "read_only": true,
+    "destructive": false,
+    "open_world": false,
+    "input_schema_digest": "41cb6947437f53638277c5177e42abff1a18d8b8d3b6c0e35112189bde84b60b",
+    "output_schema_digest": "76f9a4a165bf06db77d570a45f8ee49f80444a3590c4f25ba99b17e8af2d6ad0",
+    "result_contract": "single",
+    "single_result_reason": "minimal"
+  },
+  {
+    "tool_id": "compozy__browser_journal",
+    "native_name": "browser_journal",
+    "toolsets": [
+      "compozy__browser"
+    ],
+    "risk": "read",
+    "read_only": true,
+    "destructive": false,
+    "open_world": false,
+    "input_schema_digest": "3a88a109713c56ad129430bd18abfe7f8fc16048e83c5afac81ad83a905c81ac",
+    "output_schema_digest": "069b9fab8189e5c235988230923e34a2676fb8795c74933794da3c2bcdf191f1",
+    "result_contract": "single",
+    "single_result_reason": "content"
+  },
+  {
+    "tool_id": "compozy__browser_list",
+    "native_name": "browser_list",
+    "toolsets": [
+      "compozy__browser"
+    ],
+    "risk": "read",
+    "read_only": true,
+    "destructive": false,
+    "open_world": false,
+    "input_schema_digest": "020a8a205e431d911648cbc83f78218360bf86af111e1ef6e246ebe8c71a71c9",
+    "output_schema_digest": "23b21dfdadab4352968a6fa78dbda40b8a9caeef09702148a8dc232f3edaafdb",
+    "result_contract": "single",
+    "single_result_reason": "minimal"
+  },
+  {
+    "tool_id": "compozy__browser_logs",
+    "native_name": "browser_logs",
+    "toolsets": [
+      "compozy__browser"
+    ],
+    "risk": "read",
+    "read_only": true,
+    "destructive": false,
+    "open_world": false,
+    "input_schema_digest": "d0c77d9b2af94d3b1c660aea9090642f8f0f7cd4160474818b3c10c43944fb72",
+    "output_schema_digest": "342dcf6bfe36bce67d0beb7f6d56b1b527e63356e76e901cd5173786a39ddbf1",
+    "result_contract": "single",
+    "single_result_reason": "content"
+  },
+  {
+    "tool_id": "compozy__browser_navigate",
+    "native_name": "browser_navigate",
+    "toolsets": [
+      "compozy__browser"
+    ],
+    "risk": "open_world",
+    "read_only": false,
+    "destructive": false,
+    "open_world": true,
+    "input_schema_digest": "7b28cb5dcbb3a14b8a64f9acd8d275628e958874870988dee9db80cf64e954c4",
+    "output_schema_digest": "9be49ef6ff95817b5b5ac7a9b93dec8267dc982c9701d13563b795694ccc46c4",
+    "result_contract": "single",
+    "single_result_reason": "minimal"
+  },
+  {
+    "tool_id": "compozy__browser_open",
+    "native_name": "browser_open",
+    "toolsets": [
+      "compozy__browser"
+    ],
+    "risk": "mutating",
+    "read_only": false,
+    "destructive": false,
+    "open_world": false,
+    "input_schema_digest": "beed5539697941c5ed7fae5ecbdf4235bd79ae5463fed0ac01241d2b8ca4e530",
+    "output_schema_digest": "76f9a4a165bf06db77d570a45f8ee49f80444a3590c4f25ba99b17e8af2d6ad0",
+    "result_contract": "single",
+    "single_result_reason": "minimal"
+  },
+  {
+    "tool_id": "compozy__browser_profiles",
+    "native_name": "browser_profiles",
+    "toolsets": [
+      "compozy__browser"
+    ],
+    "risk": "read",
+    "read_only": true,
+    "destructive": false,
+    "open_world": false,
+    "input_schema_digest": "99334726611ccf58a148b0814696bfa6fe08c1b2d027e946beccf5a74331c9aa",
+    "output_schema_digest": "0c9a926a9580175f2be34a0d8348655054bb996c5bc1860bee3224742319304a",
+    "result_contract": "single",
+    "single_result_reason": "minimal"
+  },
+  {
+    "tool_id": "compozy__browser_request_login",
+    "native_name": "browser_request_login",
+    "toolsets": [
+      "compozy__browser"
+    ],
+    "risk": "mutating",
+    "read_only": false,
+    "destructive": false,
+    "open_world": false,
+    "input_schema_digest": "25d79b1358f1ce404834ba020a8dc6896d16d44ef270b3254cd55314c05dd319",
+    "output_schema_digest": "2772bfd3d32b162c72a89afee54d73d4499bf9f551720006badd37fdc4fb70da",
+    "result_contract": "single",
+    "single_result_reason": "minimal"
+  },
+  {
+    "tool_id": "compozy__browser_save_screenshot",
+    "native_name": "browser_save_screenshot",
+    "toolsets": [
+      "compozy__browser"
+    ],
+    "risk": "mutating",
+    "read_only": false,
+    "destructive": false,
+    "open_world": false,
+    "input_schema_digest": "41cb6947437f53638277c5177e42abff1a18d8b8d3b6c0e35112189bde84b60b",
+    "output_schema_digest": "e7c91b36adaf7092ab0124375372012c37d1b06e96591a3ff112739507bcc126",
+    "result_contract": "single",
+    "single_result_reason": "minimal"
+  },
+  {
+    "tool_id": "compozy__browser_snapshot",
+    "native_name": "browser_snapshot",
+    "toolsets": [
+      "compozy__browser"
+    ],
+    "risk": "read",
+    "read_only": true,
+    "destructive": false,
+    "open_world": false,
+    "input_schema_digest": "9594b3bdd948f8b52a40b30a48ac8722b783bc9a6fa9995fc4262595490d12b6",
+    "output_schema_digest": "f35e443e0e3f3736d95845902ae4dafe73508011159e64d03300812729993fa9",
+    "result_contract": "single",
+    "single_result_reason": "content"
+  },
+  {
+    "tool_id": "compozy__browser_status",
+    "native_name": "browser_status",
+    "toolsets": [
+      "compozy__browser"
+    ],
+    "risk": "read",
+    "read_only": true,
+    "destructive": false,
+    "open_world": false,
+    "input_schema_digest": "99334726611ccf58a148b0814696bfa6fe08c1b2d027e946beccf5a74331c9aa",
+    "output_schema_digest": "4ab3a80f9fe1d6ff2129863ff631a89179ea8b5eb037d25382bba033bf2f628f",
+    "result_contract": "single",
+    "single_result_reason": "minimal"
+  },
+  {
+    "tool_id": "compozy__browser_wait",
+    "native_name": "browser_wait",
+    "toolsets": [
+      "compozy__browser"
+    ],
+    "risk": "read",
+    "read_only": true,
+    "destructive": false,
+    "open_world": false,
+    "input_schema_digest": "a27c3df630c8d006716da498fcbc2b2631d553e75995aa41b2e372e0208d5a03",
+    "output_schema_digest": "00d0d295d24e85a8403c8b37c652ec99e13eab197a77dac26a5c4591a9435530",
+    "result_contract": "single",
+    "single_result_reason": "minimal"
+  },
+  {
     "tool_id": "compozy__clarify",
     "native_name": "clarify",
     "toolsets": [
