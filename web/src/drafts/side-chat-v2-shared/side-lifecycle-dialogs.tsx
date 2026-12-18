@@ -47,6 +47,49 @@ function DeleteEffect({
   );
 }
 
+function DeleteSummary({
+  isRunning,
+  count,
+  hasDraft,
+}: {
+  isRunning: boolean;
+  count: number;
+  hasDraft: boolean;
+}) {
+  return (
+    <dl className="divide-y divide-line-soft text-small-body">
+      {isRunning ? <DeleteEffect icon={CircleStop} label="Active turn" effect="Stops now" /> : null}
+      {count > 0 ? (
+        <DeleteEffect
+          icon={Bot}
+          label={count === 1 ? "Subagent" : "Subagents"}
+          effect={`${count} deleted`}
+          hint="This includes archived subagents and those from earlier agents in this tab. Active subagents stop first."
+        />
+      ) : null}
+      {hasDraft ? (
+        <DeleteEffect icon={FilePenLine} label="Unsent draft" effect="Discarded" />
+      ) : null}
+      <DeleteEffect icon={History} label="History" effect="Removed permanently" />
+    </dl>
+  );
+}
+
+function DeleteConflictNote({ added, count }: { added: number; count: number }) {
+  return (
+    <p
+      className="flex items-start gap-2 pb-1 pl-2 text-small-body text-pretty text-warning"
+      data-testid="side-chat-delete-conflict-note"
+      role="status"
+    >
+      <AlertTriangle aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+      {added > 0
+        ? `${added} new ${added === 1 ? "subagent" : "subagents"} started. Confirm to delete all ${count}.`
+        : "This side chat changed. Check the details and confirm again."}
+    </p>
+  );
+}
+
 export function SideChatDeleteDialog({
   side,
   hasDraft,
@@ -69,35 +112,8 @@ export function SideChatDeleteDialog({
             <HelpHint content="Your main session and other side chats stay unchanged." />
           </DialogDescription>
         </DialogHeader>
-        <dl className="divide-y divide-line-soft text-small-body">
-          {isRunning ? (
-            <DeleteEffect icon={CircleStop} label="Active turn" effect="Stops now" />
-          ) : null}
-          {count > 0 ? (
-            <DeleteEffect
-              icon={Bot}
-              label={count === 1 ? "Subagent" : "Subagents"}
-              effect={`${count} deleted`}
-              hint="This includes archived subagents and those from earlier agents in this tab. Active subagents stop first."
-            />
-          ) : null}
-          {hasDraft ? (
-            <DeleteEffect icon={FilePenLine} label="Unsent draft" effect="Discarded" />
-          ) : null}
-          <DeleteEffect icon={History} label="History" effect="Removed permanently" />
-        </dl>
-        {conflict ? (
-          <p
-            className="flex items-start gap-2 pb-1 pl-2 text-small-body text-pretty text-warning"
-            data-testid="side-chat-delete-conflict-note"
-            role="status"
-          >
-            <AlertTriangle aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-            {added > 0
-              ? `${added} new ${added === 1 ? "subagent" : "subagents"} started. Confirm to delete all ${count}.`
-              : "This side chat changed. Check the details and confirm again."}
-          </p>
-        ) : null}
+        <DeleteSummary isRunning={isRunning} count={count} hasDraft={hasDraft} />
+        {conflict ? <DeleteConflictNote added={added} count={count} /> : null}
         <DialogFooter className="-mx-5 -mb-5 px-5 py-4">
           <Button onClick={() => onOpenChange(false)} type="button" variant="ghost">
             Cancel
