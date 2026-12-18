@@ -25,7 +25,7 @@ func (m *Service) launchTerminal(
 	ctx context.Context,
 	launch *terminalLaunch,
 ) (*session, terminalKey, error) {
-	release, err := m.prepareEnvironment(ctx, launch.info.WS, launch.origin, &launch.spec)
+	release, err := m.prepareEnvironment(ctx, launch.info.WS, launch.origin, launch.settings, &launch.spec)
 	if err != nil {
 		releaseWorktreeNow(launch.worktreeRelease)
 		return nil, terminalKey{}, err

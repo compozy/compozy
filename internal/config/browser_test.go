@@ -2,6 +2,7 @@ package config
 
 import (
 	"errors"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -13,6 +14,9 @@ func TestBrowserConfigLifecycle(t *testing.T) {
 	t.Parallel()
 
 	defaults := BrowserConfig{
+		DefaultViewport: "fill", DefaultZoom: 1, DefaultAppearance: "system", SearchEngine: "duckduckgo", LinkTarget: "app",
+		JournalRetentionDays: 30, CookieImportEnabled: true, VaultAllowedOrigins: []string{},
+		Remote:  BrowserRemoteConfig{Enabled: true, MaxFPS: 15, MaxQuality: 60, MaxWidth: 1440},
 		Enabled: true, Sandbox: true, DefaultRuntime: "auto",
 		MaxTabsPerWorkspace: 16, MaxTabsDaemon: 32, MaxBrowserProcesses: 8,
 		IdleTabTimeout: 30 * time.Minute, IdleBrowserTimeout: 5 * time.Minute,
@@ -26,6 +30,9 @@ func TestBrowserConfigLifecycle(t *testing.T) {
 			name:   "Should clamp the workspace default to a lower daemon limit",
 			global: "max_tabs_daemon = 1",
 			want: BrowserConfig{
+				DefaultViewport: "fill", DefaultZoom: 1, DefaultAppearance: "system", SearchEngine: "duckduckgo", LinkTarget: "app",
+				JournalRetentionDays: 30, CookieImportEnabled: true, VaultAllowedOrigins: []string{},
+				Remote:  BrowserRemoteConfig{Enabled: true, MaxFPS: 15, MaxQuality: 60, MaxWidth: 1440},
 				Enabled: true, Sandbox: true, DefaultRuntime: "auto",
 				MaxTabsPerWorkspace: 1, MaxTabsDaemon: 1, MaxBrowserProcesses: 8,
 				IdleTabTimeout: 30 * time.Minute, IdleBrowserTimeout: 5 * time.Minute,
@@ -44,6 +51,9 @@ max_tabs_per_workspace = 4`,
 			workspace: `idle_browser_timeout = "45s"
 max_tabs_per_workspace = 32`,
 			want: BrowserConfig{
+				DefaultViewport: "fill", DefaultZoom: 1, DefaultAppearance: "system", SearchEngine: "duckduckgo", LinkTarget: "app",
+				JournalRetentionDays: 30, CookieImportEnabled: true, VaultAllowedOrigins: []string{},
+				Remote:  BrowserRemoteConfig{Enabled: true, MaxFPS: 15, MaxQuality: 60, MaxWidth: 1440},
 				Enabled: false, ExecutablePath: "/bin/chrome", Sandbox: false, DefaultRuntime: "headless",
 				MaxTabsPerWorkspace: 12, MaxTabsDaemon: 12, MaxBrowserProcesses: 16,
 				IdleTabTimeout: 9 * time.Minute, IdleBrowserTimeout: 45 * time.Second,
@@ -70,7 +80,7 @@ max_tabs_per_workspace = 32`,
 			if err != nil {
 				t.Fatal(err)
 			}
-			if cfg.Browser != tc.want {
+			if !reflect.DeepEqual(cfg.Browser, tc.want) {
 				t.Fatalf("Browser = %+v, want %+v", cfg.Browser, tc.want)
 			}
 		})
@@ -80,6 +90,9 @@ max_tabs_per_workspace = 32`,
 		key, value string
 	}{
 		{"default_runtime", `"desktop"`},
+		{"default_zoom", "5.1"}, {"default_appearance", `"blue"`}, {"default_viewport", `"4097x100"`},
+		{"link_target", `"external"`}, {"search_engine", `"unknown"`}, {"remote.max_fps", "31"}, {"remote.max_width", "319"},
+		{"remote.max_quality", "9"}, {"journal_retention_days", "-1"}, {"vault_allowed_origins", `["https://example.org/path"]`},
 		{"max_tabs_per_workspace", "0"},
 		{"max_tabs_per_workspace", "33"},
 		{"max_tabs_daemon", "0"},
@@ -115,6 +128,7 @@ func TestBrowserConfigScopes(t *testing.T) {
 	}{
 		{"executable_path", `""`},
 		{"sandbox", "false"},
+		{"vault_allowed_origins", "[]"}, {"cookie_import_enabled", "false"},
 		{"max_tabs_daemon", "32"},
 		{"max_browser_processes", "8"},
 	} {
@@ -151,4 +165,50 @@ func TestBrowserConfigScopes(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestBrowserRemoteOverlay(t *testing.T) {
+	t.Parallel()
+	t.Run("Should deny nested remote limits at both overlay levels", func(t *testing.T) {
+		t.Parallel()
+		for _, doc := range []string{"[browser.remote]\nmax_fps=20", "browser.remote.enabled=false", "browser={remote={max_quality=20}}"} {
+			_, err := loadProfileConfigOverlayBytes([]byte(doc), "p.toml")
+			if v, ok := errors.AsType[ValidationError](err); !ok || v.Code != profileConfigKeyDeniedCode {
+				t.Fatalf("profile accepted %s: %v", doc, err)
+			}
+			if _, err = loadWorkspaceConfigOverlayBytes([]byte(doc), "w.toml"); err == nil || !strings.Contains(err.Error(), "global-only") {
+				t.Fatalf("workspace accepted %s: %v", doc, err)
+			}
+		}
+	})
+	t.Run("Should merge presentation preferences without changing global remote caps", func(t *testing.T) {
+		t.Parallel()
+		cfg := DefaultWithHome(HomePaths{})
+		for _, doc := range []string{`[browser.remote]
+max_width=1800`, `[browser]
+default_viewport="preset:iphone-14-pro-max"
+default_zoom=1.25
+default_appearance="dark"
+search_engine="custom"
+custom_search_url="https://example.org/?q=%s"
+terminal_open=true
+link_target="system"
+journal_retention_days=14`} {
+			o, err := loadConfigOverlayBytes([]byte(doc), "user.toml")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err = o.Apply(&cfg); err != nil {
+				t.Fatal(err)
+			}
+		}
+		b := cfg.Browser
+		if err := b.Validate(); err != nil || b.Remote.MaxWidth != 1800 || b.Remote.MaxFPS != 15 || !b.TerminalOpen || b.JournalRetentionDays != 14 || b.DefaultZoom != 1.25 {
+			t.Fatalf("merged browser = %+v, error = %v", b, err)
+		}
+		b.CustomSearchURL = "https://example.org/"
+		if b.Validate() == nil {
+			t.Fatal("accepted custom search without a query placeholder")
+		}
+	})
 }
