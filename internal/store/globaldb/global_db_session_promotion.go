@@ -13,6 +13,22 @@ import (
 
 var _ store.SessionSidePromotionStore = (*SessionRepo)(nil)
 
+func (g *GlobalDB) SessionSidePromotions(ctx context.Context, target string) ([]store.SidePromotionRecord, error) {
+	if !g.hasSideStore() {
+		return nil, nil
+	}
+	return g.SessionRepo.SessionSidePromotions(ctx, target)
+}
+
+func (g *GlobalDB) PromoteSessionSideTx(
+	ctx context.Context, expected store.OwnedSideChain, generation int64,
+) (store.SidePromotionRecord, error) {
+	if !g.hasSideStore() {
+		return store.SidePromotionRecord{}, store.ErrSessionSideUnavailable
+	}
+	return g.SessionRepo.PromoteSessionSideTx(ctx, expected, generation)
+}
+
 func (g *SessionRepo) PromoteSessionSideTx(
 	ctx context.Context,
 	expected store.OwnedSideChain,

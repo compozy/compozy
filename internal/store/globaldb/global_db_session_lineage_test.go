@@ -322,6 +322,51 @@ func TestGlobalDBUpdateSessionLineages(t *testing.T) {
 func TestGlobalDBSessionDerivationReceipts(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should skip side recovery and refuse family changes before the catalog opens", func(t *testing.T) {
+		t.Parallel()
+
+		ctx := t.Context()
+		chain := store.OwnedSideChain{WorkspaceID: "workspace", OwnerID: "side"}
+		for _, db := range []*GlobalDB{nil, {}} {
+			catalog := struct{ *GlobalDB }{db}
+			if rows, err := catalog.SessionSidePromotions(ctx, ""); err != nil || len(rows) != 0 {
+				t.Fatalf("SessionSidePromotions() = %v, %v", rows, err)
+			}
+			sides, err := catalog.ListSessionSides(ctx, chain.WorkspaceID, "main", false)
+			if err != nil || len(sides) != 0 {
+				t.Fatalf("ListSessionSides() = %v, %v", sides, err)
+			}
+			family, err := catalog.ListSessionSidesForLifecycle(ctx, chain.WorkspaceID, "main")
+			if err != nil || len(family) != 0 {
+				t.Fatalf("ListSessionSidesForLifecycle() = %v, %v", family, err)
+			}
+			_, err = catalog.OwnedSideChain(ctx, chain.WorkspaceID, chain.OwnerID)
+			if !errors.Is(err, store.ErrSessionSideUnavailable) {
+				t.Fatalf("OwnedSideChain() error = %v", err)
+			}
+			_, err = catalog.PromoteSessionSideTx(ctx, chain, 1)
+			if !errors.Is(err, store.ErrSessionSideUnavailable) {
+				t.Fatalf("PromoteSessionSideTx() error = %v", err)
+			}
+			err = catalog.DeleteOwnedSideChainTx(ctx, chain, false)
+			if !errors.Is(err, store.ErrSessionSideUnavailable) {
+				t.Fatalf("DeleteOwnedSideChainTx() error = %v", err)
+			}
+		}
+	})
+
+	t.Run("Should report a closed database during side recovery", func(t *testing.T) {
+		t.Parallel()
+
+		db := openTestGlobalDB(t)
+		if err := db.Close(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.SessionSidePromotions(t.Context(), ""); !errors.Is(err, store.ErrClosed) {
+			t.Fatalf("SessionSidePromotions() error = %v, want ErrClosed", err)
+		}
+	})
+
 	t.Run("Should register a derived child with its receipt atomically and tombstone it on delete", func(t *testing.T) {
 		t.Parallel()
 

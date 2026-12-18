@@ -228,6 +228,20 @@ func (g *SessionRepo) ReplacementStopEligible(ctx context.Context, sourceID, chi
 
 var _ store.OwnedSideChainStore = (*SessionRepo)(nil)
 
+func (g *GlobalDB) OwnedSideChain(ctx context.Context, workspaceID, ownerID string) (store.OwnedSideChain, error) {
+	if !g.hasSideStore() {
+		return store.OwnedSideChain{}, store.ErrSessionSideUnavailable
+	}
+	return g.SessionRepo.OwnedSideChain(ctx, workspaceID, ownerID)
+}
+
+func (g *GlobalDB) DeleteOwnedSideChainTx(ctx context.Context, expected store.OwnedSideChain, archivedOnly bool) error {
+	if !g.hasSideStore() {
+		return store.ErrSessionSideUnavailable
+	}
+	return g.SessionRepo.DeleteOwnedSideChainTx(ctx, expected, archivedOnly)
+}
+
 func (g *SessionRepo) OwnedSideChain(ctx context.Context, workspaceID, ownerID string) (store.OwnedSideChain, error) {
 	if err := g.checkReady(ctx, "read side chain"); err != nil {
 		return store.OwnedSideChain{}, err

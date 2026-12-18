@@ -26,6 +26,30 @@ const sessionSideHiddenIDs = `WITH RECURSIVE side_family(id, workspace_id, profi
 ) SELECT id FROM side_family`
 const sessionSideVisible = `id NOT IN (` + sessionSideHiddenIDs + `)`
 
+// Catalogs can embed a nil *GlobalDB during startup. Explicit methods guard the
+// receiver before Go resolves SessionRepo. An initialized repo still checks for closure.
+func (g *GlobalDB) hasSideStore() bool {
+	return g != nil && g.db != nil && g.SessionRepo != nil
+}
+
+func (g *GlobalDB) ListSessionSides(
+	ctx context.Context, workspaceID, sourceID string, archived bool,
+) ([]store.SessionInfo, error) {
+	if !g.hasSideStore() {
+		return nil, nil
+	}
+	return g.SessionRepo.ListSessionSides(ctx, workspaceID, sourceID, archived)
+}
+
+func (g *GlobalDB) ListSessionSidesForLifecycle(
+	ctx context.Context, workspaceID, sourceID string,
+) ([]store.SessionInfo, error) {
+	if !g.hasSideStore() {
+		return nil, nil
+	}
+	return g.SessionRepo.ListSessionSidesForLifecycle(ctx, workspaceID, sourceID)
+}
+
 // SessionSideAncestry reads a scoped hierarchy edge when its metadata is unavailable.
 func (g *SessionRepo) SessionSideAncestry(
 	ctx context.Context, sessionID, workspaceID, profileID string,

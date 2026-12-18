@@ -15,7 +15,7 @@ import (
 )
 
 var (
-	ErrSideUnavailable            = errors.New("session: side chat store is unavailable")
+	ErrSideUnavailable            = store.ErrSessionSideUnavailable
 	ErrSideMessageRequired        = errors.New("write a question for the side chat")
 	ErrSideAttachmentsUnsupported = errors.New("the session attachment store is unavailable")
 	ErrSideSourceEmpty            = errors.New("send a message first, then open a side chat")

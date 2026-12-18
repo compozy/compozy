@@ -10,6 +10,7 @@ import (
 var ErrSessionSideParentArchived = errors.New("session: side chat parent is archived")
 
 var (
+	ErrSessionSideUnavailable   = errors.New("session: side chat store is unavailable")
 	ErrSessionNotSide           = errors.New("session: target is not a side chat")
 	ErrSessionSideFamilyChanged = errors.New("session: side chat family changed")
 )
