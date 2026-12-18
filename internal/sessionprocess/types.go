@@ -54,10 +54,12 @@ type Process struct {
 func (p *Process) IsTool() bool { return p.Kind == kindTool }
 
 type Snapshot struct {
-	Supported bool
-	ScannedAt time.Time
-	Duration  time.Duration
-	Processes []Process
+	// Incomplete prevents checkout safety decisions when a live process cannot be verified.
+	Incomplete bool
+	Supported  bool
+	ScannedAt  time.Time
+	Duration   time.Duration
+	Processes  []Process
 }
 
 type Summary struct {

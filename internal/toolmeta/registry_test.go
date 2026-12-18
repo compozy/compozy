@@ -295,6 +295,7 @@ func expectedNativeEntries() map[string]toolmeta.Entry {
 		"compozy__session_worktree_unbind":       expectedNativeEntry("Unbinding", " ", false, "💬", "auto"),
 		"compozy__session_health":                expectedNativeEntry("Reading", " ", false, "💬", "auto"),
 		"compozy__session_checkpoints":           expectedNativeEntry("Reading", " ", false, "💬", "auto"),
+		"compozy__session_checkpoints_recover":   expectedNativeEntry("Recovering", " ", false, "💬", "auto"),
 		"compozy__session_history":               expectedNativeEntry("Reading", " ", false, "💬", "auto"),
 		"compozy__session_input_cancel":          expectedNativeEntry("Canceling", " ", false, "💬", "auto"),
 		"compozy__session_input_promote":         expectedNativeEntry("Promoting", " ", false, "💬", "auto"),

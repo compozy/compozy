@@ -12,6 +12,9 @@ import (
 	"github.com/compozy/compozy/internal/session"
 )
 
+const checkpointPreviewPath = "/rewind/preview"
+const sensitiveCheckoutRoot = "/tmp/token=super-secret"
+
 type remoteRewindCase struct {
 	name        string
 	read, write bool
@@ -94,11 +97,15 @@ func (tc remoteRewindCase) stubReads(t *testing.T, manager *StubSessionManager) 
 			opts.Access.CanReadSession("hidden") {
 			t.Fatal("preview received incorrect access")
 		}
-		if opts.MessageID == "blocked" {
+		if opts.MessageID == "blocked" || opts.MessageID == "sensitive" {
+			root := "/private/checkout"
+			if opts.MessageID == "sensitive" {
+				root = sensitiveCheckoutRoot
+			}
 			return session.RewindPreview{
-				TargetMessageID:             "blocked",
+				TargetMessageID:             opts.MessageID,
 				FileRestoreIneligibleReason: "recovery_incomplete",
-				RecoveryCheckoutRoot:        "/private/checkout",
+				RecoveryCheckoutRoot:        root,
 				RecoveryToken:               checkpointToken,
 			}, nil
 		}
@@ -158,8 +165,8 @@ func (tc remoteRewindCase) requireReadAccess(t *testing.T, request checkpointReq
 		strings.Contains(rec.Body.String(), "Secret title") {
 		t.Fatalf("remote checkpoints = %d %s", rec.Code, rec.Body)
 	}
-	requireCheckpointPreview(t, request(http.MethodPost, "/rewind/preview", `{"message_id":"msg"}`), tc.read)
-	rec = request(http.MethodPost, "/rewind/preview", `{"message_id":"blocked"}`)
+	requireCheckpointPreview(t, request(http.MethodPost, checkpointPreviewPath, `{"message_id":"msg"}`), tc.read)
+	rec = request(http.MethodPost, checkpointPreviewPath, `{"message_id":"blocked"}`)
 	var blocked contract.SessionRewindPreviewResponse
 	DecodeJSONResponse(t, rec, &blocked)
 	if rec.Code != http.StatusOK || (blocked.RecoveryCheckoutRoot == "/private/checkout") != tc.read ||
@@ -167,6 +174,13 @@ func (tc remoteRewindCase) requireReadAccess(t *testing.T, request checkpointReq
 		strings.Contains(rec.Body.String(), "recovery_token") != tc.read ||
 		strings.Contains(rec.Body.String(), "recovery_checkout_root") != tc.read {
 		t.Fatalf("recovery preview = %d %s", rec.Code, rec.Body)
+	}
+	rec = request(http.MethodPost, checkpointPreviewPath, `{"message_id":"sensitive"}`)
+	var sensitive contract.SessionRewindPreviewResponse
+	DecodeJSONResponse(t, rec, &sensitive)
+	if rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), "recovery_checkout_root") ||
+		(sensitive.RecoveryToken == checkpointToken) != tc.read || (!tc.read && sensitive.RecoveryToken != "") {
+		t.Fatalf("redacted recovery preview = %d %s", rec.Code, rec.Body)
 	}
 	rec = request(http.MethodPost, "/rewind", `{`+checkpointFences+`}`)
 	var conversation contract.SessionConversationRewindResponse

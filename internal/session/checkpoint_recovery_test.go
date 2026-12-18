@@ -16,6 +16,14 @@ import (
 
 func TestCheckpointRecoveryTarget(t *testing.T) {
 	t.Parallel()
+	t.Run("Should cancel identity inspection before probing a missing checkout", func(t *testing.T) {
+		t.Parallel()
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		if _, err := checkoutIdentity(ctx, filepath.Join(t.TempDir(), "missing")); !errors.Is(err, context.Canceled) {
+			t.Fatalf("identity probe = %v", err)
+		}
+	})
 	for _, tc := range []struct {
 		name   string
 		change func(*store.CheckoutRecovery)
@@ -81,7 +89,7 @@ func checkpointJournalFixture(t *testing.T, h *harness, s *Session, key string) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	identity, err := checkoutIdentity(cp.CheckoutRoot)
+	identity, err := checkoutIdentity(t.Context(), cp.CheckoutRoot)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -174,8 +182,50 @@ func TestCheckpointInspectionEvidence(t *testing.T) {
 	})
 }
 
+type changedAfterIntent struct {
+	store.CheckoutRecoveryRepository
+}
+
+func (r changedAfterIntent) SaveCheckoutRecovery(ctx context.Context, row store.CheckoutRecovery) error {
+	if err := r.CheckoutRecoveryRepository.SaveCheckoutRecovery(ctx, row); err != nil {
+		return err
+	}
+	if row.Phase == checkoutRecoveryPrepared && row.PendingPath != "" {
+		return os.WriteFile(filepath.Join(row.CheckoutRoot, row.PendingPath), []byte("uncertain"), 0o600)
+	}
+	return nil
+}
+
 func TestDelayedCheckpointCompensation(t *testing.T) {
 	t.Parallel()
+	t.Run("Should keep a pending path when the write result cannot be proven", func(t *testing.T) {
+		t.Parallel()
+		h, s, root := newCheckpointHarness(t)
+		stopCheckpointHarness(t, h, s.ID)
+		checkpointPrompts(t, h, s.ID, "ambiguous write")
+		ctx := t.Context()
+		m := h.manager
+		row := checkpointJournalFixture(t, h, s, "pending-write")
+		if err := m.persistRecovery(ctx, &row); err != nil {
+			t.Fatal(err)
+		}
+		m.checkpoints.recovery = changedAfterIntent{m.checkpoints.recovery}
+		release, err := m.checkpoints.shadow.AcquireCheckoutLock(ctx, root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer release()
+		err = m.applyJournalPaths(ctx, &row, []string{"tracked.txt"}, row.SourceMessageID)
+		failure, ok := errors.AsType[*RewindError](err)
+		if !ok || failure.Code != "rewind_file_restore_failed" || failure.Details["rolled_back"] != "false" {
+			t.Fatalf("uncertain restore = %v", err)
+		}
+		stored, found, err := m.checkpoints.recovery.CheckoutRecovery(ctx, row.IdempotencyKey)
+		if err != nil || !found || stored.PendingPath != "tracked.txt" || stored.Phase != checkoutRecoveryIncomplete {
+			t.Fatalf("pending recovery = %+v, %v", stored, err)
+		}
+		requireCheckpointFile(t, root, "tracked.txt", "uncertain")
+	})
 	for _, tc := range []struct {
 		name           string
 		replace, write bool
@@ -279,13 +329,13 @@ func TestCheckpointCleanupRetry(t *testing.T) {
 			}
 			retryCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
 			defer cancel()
-			err = m.retryRecoveryPins(retryCtx)
+			err = m.retryRecoveryPins(retryCtx, nil)
 			release()
 			pending, readErr := repo.PendingCheckoutRefReleases(ctx)
 			if err != nil || readErr != nil || len(pending) != 1 {
 				t.Fatalf("busy cleanup = %+v, %v, %v", pending, err, readErr)
 			}
-			if err := m.retryRecoveryPins(ctx); err != nil {
+			if err := m.retryRecoveryPins(ctx, nil); err != nil {
 				t.Fatal(err)
 			}
 			pending, err = repo.PendingCheckoutRefReleases(ctx)

@@ -36,7 +36,7 @@ type inventory struct {
 
 // Relaxed stat checks can hide edits with the same size and modification time.
 func (c checkout) trustsIndex(ctx context.Context) (bool, error) {
-	const keys = `^core\.(autocrlf|trustctime|checkstat|ignorestat)$`
+	const keys = `^core\.(autocrlf|trustctime|checkstat|ignorestat|symlinks)$`
 	data, err := c.source.run(ctx, "config", "--null", "--get-regexp", keys)
 	if err != nil {
 		if ctx.Err() == nil && exited(err, 1) {
@@ -46,7 +46,8 @@ func (c checkout) trustsIndex(ctx context.Context) (bool, error) {
 	}
 	for setting := range strings.SplitSeq(string(data), "\x00") {
 		switch strings.ToLower(setting) {
-		case "", "core.autocrlf\nfalse", "core.trustctime\ntrue", "core.checkstat\ndefault", "core.ignorestat\nfalse":
+		case "", "core.autocrlf\nfalse", "core.trustctime\ntrue", "core.checkstat\ndefault", "core.ignorestat\nfalse",
+			"core.symlinks\ntrue":
 			continue
 		default:
 			return false, nil

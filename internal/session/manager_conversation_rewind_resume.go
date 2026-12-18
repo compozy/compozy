@@ -234,9 +234,13 @@ func (m *Manager) pendingRewind(
 		return receipt, false, err
 	}
 	defer func() { retErr = errors.Join(retErr, cleanup()) }()
+	return readPendingRewind(ctx, r)
+}
+
+func readPendingRewind(ctx context.Context, r EventReadCloser) (store.ConversationRewindResult, bool, error) {
 	reader, ok := r.(store.CheckpointReader)
 	if !ok {
-		return receipt, false, nil
+		return store.ConversationRewindResult{}, false, nil
 	}
 	return reader.PendingRewind(ctx)
 }
@@ -246,6 +250,12 @@ func (m *Manager) reconcilePendingRewind(ctx context.Context, id string) (*Sessi
 	if err != nil || !found {
 		return nil, err
 	}
+	return m.reconcileRewindReceipt(ctx, id, receipt)
+}
+
+func (m *Manager) reconcileRewindReceipt(
+	ctx context.Context, id string, receipt store.ConversationRewindResult,
+) (*Session, error) {
 	if err := m.beginConversationFinalization(id); err != nil {
 		return nil, err
 	}
@@ -255,23 +265,26 @@ func (m *Manager) reconcilePendingRewind(ctx context.Context, id string) (*Sessi
 }
 
 // A failed final receipt write can leave a live replacement runtime.
-func (m *Manager) reconcilePromptRewind(ctx context.Context, s *Session) error {
-	reader, ok := s.recorderHandle().(store.CheckpointReader)
-	if !ok {
-		return nil
-	}
-	_, pending, err := reader.PendingRewind(ctx)
+func (m *Manager) reconcilePromptRewind(ctx context.Context, s *Session) (*Session, error) {
+	_, pending, err := readPendingRewind(ctx, s.recorderHandle())
 	if err != nil || !pending {
-		return err
+		return s, err
 	}
 	if !ownsConversationOperation(ctx, s.ID) {
 		locked, unlock, lockErr := m.lockConversationOperation(ctx, s.ID)
 		if lockErr != nil {
-			return lockErr
+			return nil, lockErr
 		}
 		defer unlock()
 		ctx = locked
 	}
-	_, err = m.reconcilePendingRewind(ctx, s.ID)
-	return err
+	replacement, err := m.reconcilePendingRewind(ctx, s.ID)
+	if err != nil || replacement != nil {
+		return replacement, err
+	}
+	// Another caller can finish reconciliation while this caller waits for the lock.
+	if current, ok := m.Get(s.ID); ok {
+		return current, nil
+	}
+	return nil, ErrSessionNotActive
 }

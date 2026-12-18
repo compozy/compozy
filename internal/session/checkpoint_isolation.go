@@ -172,7 +172,7 @@ func (m *Manager) checkoutProcesses(
 		return nil, true
 	}
 	snapshot, err := m.checkpoints.liveProcesses(ctx)
-	if err != nil || !snapshot.Supported {
+	if err != nil || !snapshot.Supported || snapshot.Incomplete {
 		return nil, true
 	}
 	return checkoutProcessOwners(scope, target, snapshot.Processes)

@@ -1,6 +1,9 @@
 package core
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+
 	"github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/diagnostics"
@@ -92,10 +95,9 @@ func SessionRewindPreviewPayload(
 		response.FileRestoreIneligibleReason = "files_read_scope_required"
 		return response
 	}
-	if visibleRecoveryEvidence(result.RecoveryCheckoutRoot, result.RecoveryToken) {
-		response.RecoveryCheckoutRoot = result.RecoveryCheckoutRoot
-		response.RecoveryToken = result.RecoveryToken
-	}
+	response.RecoveryCheckoutRoot, response.RecoveryToken = recoveryEvidence(
+		result.RecoveryCheckoutRoot, result.RecoveryToken,
+	)
 	response.HeadMoved = result.HeadMoved
 	response.CheckpointHeadSHA, response.CurrentHeadSHA = result.CheckpointHeadSHA, result.CurrentHeadSHA
 	response.RestorePlanDigest = result.RestorePlanDigest
@@ -135,8 +137,18 @@ func SessionRewindPayload(
 	return response
 }
 
-func visibleRecoveryEvidence(root, token string) bool {
-	return root != "" && token != "" && checkpointText(root) == root && checkpointText(token) == token
+// A redacted path is not a valid recovery target. The operator can still supply the exact path.
+func recoveryEvidence(root, token string) (string, string) {
+	if len(token) != 2*sha256.Size || checkpointText(token) != token {
+		return "", ""
+	}
+	if _, err := hex.DecodeString(token); err != nil {
+		return "", ""
+	}
+	if checkpointText(root) != root {
+		return "", token
+	}
+	return root, token
 }
 
 func CheckoutRecoveryPayload(

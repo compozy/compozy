@@ -53,24 +53,28 @@ func TestSessionCheckpointsConfig(t *testing.T) {
 	t.Run("Should enforce bounds even when capture is disabled", func(t *testing.T) {
 		t.Parallel()
 		for _, tc := range []struct {
-			field string
-			edit  func(*SessionCheckpointsConfig)
+			bound, field string
+			edit         func(*SessionCheckpointsConfig)
 		}{
-			{"capture_timeout", func(c *SessionCheckpointsConfig) { c.CaptureTimeout = 499 * time.Millisecond }},
-			{"capture_timeout", func(c *SessionCheckpointsConfig) { c.CaptureTimeout = 31 * time.Second }},
-			{"retention", func(c *SessionCheckpointsConfig) { c.Retention = 0 }},
-			{"retention", func(c *SessionCheckpointsConfig) { c.Retention = 2161 * time.Hour }},
-			{"max_untracked_file_bytes", func(c *SessionCheckpointsConfig) { c.MaxUntrackedFileBytes = 65535 }},
-			{"max_untracked_file_bytes", func(c *SessionCheckpointsConfig) { c.MaxUntrackedFileBytes = 65 << 20 }},
-			{"max_checkpoints_per_session", func(c *SessionCheckpointsConfig) { c.MaxCheckpointsPerSession = 9 }},
-			{"max_checkpoints_per_session", func(c *SessionCheckpointsConfig) { c.MaxCheckpointsPerSession = 1001 }},
+			{"below", "capture_timeout", func(c *SessionCheckpointsConfig) { c.CaptureTimeout = 499 * time.Millisecond }},
+			{"above", "capture_timeout", func(c *SessionCheckpointsConfig) { c.CaptureTimeout = 31 * time.Second }},
+			{"below", "retention", func(c *SessionCheckpointsConfig) { c.Retention = 0 }},
+			{"above", "retention", func(c *SessionCheckpointsConfig) { c.Retention = 2161 * time.Hour }},
+			{"below", "max_untracked_file_bytes", func(c *SessionCheckpointsConfig) { c.MaxUntrackedFileBytes = 65535 }},
+			{"above", "max_untracked_file_bytes", func(c *SessionCheckpointsConfig) { c.MaxUntrackedFileBytes = 65 << 20 }},
+			{"below", "max_checkpoints_per_session", func(c *SessionCheckpointsConfig) { c.MaxCheckpointsPerSession = 9 }},
+			{"above", "max_checkpoints_per_session", func(c *SessionCheckpointsConfig) { c.MaxCheckpointsPerSession = 1001 }},
 		} {
-			cfg := defaultSessionConfig()
-			cfg.Checkpoints.Enabled = false
-			tc.edit(&cfg.Checkpoints)
-			if err := cfg.Validate(); err == nil || !strings.Contains(err.Error(), "session.checkpoints."+tc.field) {
-				t.Fatalf("bounds error for %s = %v", tc.field, err)
-			}
+			t.Run("Should reject values "+tc.bound+" the "+tc.field+" bound", func(t *testing.T) {
+				t.Parallel()
+				cfg := defaultSessionConfig()
+				cfg.Checkpoints.Enabled = false
+				tc.edit(&cfg.Checkpoints)
+				if err := cfg.Validate(); err == nil ||
+					!strings.Contains(err.Error(), "session.checkpoints."+tc.field) {
+					t.Fatalf("bounds error for %s = %v", tc.field, err)
+				}
+			})
 		}
 	})
 }

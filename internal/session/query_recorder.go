@@ -103,15 +103,21 @@ func (m *Manager) UpgradeSessionDatabase(ctx context.Context, id string) error {
 }
 
 func (m *Manager) openMutationRecorder(ctx context.Context, id string) (EventRecorder, func() error, error) {
-	if m.openStore == nil {
-		return nil, nil, errors.New("session: mutable recorder opener is required")
-	}
 	target, err := m.resolveRecorderOpenTarget(ctx, id, false)
 	if err != nil {
 		return nil, nil, err
 	}
+	return m.openResolvedMutationRecorder(ctx, target)
+}
+
+func (m *Manager) openResolvedMutationRecorder(
+	ctx context.Context, target recorderOpenTarget,
+) (EventRecorder, func() error, error) {
 	if target.active != nil {
 		return target.active, func() error { return nil }, nil
+	}
+	if m.openStore == nil {
+		return nil, nil, errors.New("session: mutable recorder opener is required")
 	}
 	if target.stored == nil {
 		return nil, nil, errors.New("session: resolved mutable recorder target is empty")

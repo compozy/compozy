@@ -260,7 +260,7 @@ func TestManagerDispatchSpawnWake(t *testing.T) {
 				t.Cleanup(func() { reportSessionStop(t, h, parent.ID) })
 				notifier.err = tc.err
 				for attempt := range 3 {
-					if err := h.manager.ResumeInterruptedSessions(t.Context()); err != nil {
+					if err := h.manager.ResumeInterruptedSessions(t.Context(), CheckpointResumeFilter{}); err != nil {
 						t.Fatal(err)
 					}
 					if attempt == 0 {
@@ -315,7 +315,7 @@ func TestManagerDispatchSpawnWake(t *testing.T) {
 					}
 					h.manager = newManagerWithHarness(t, h, opts...)
 					starts := len(h.driver.startCalls)
-					if err := h.manager.ResumeInterruptedSessions(t.Context()); err != nil {
+					if err := h.manager.ResumeInterruptedSessions(t.Context(), CheckpointResumeFilter{}); err != nil {
 						t.Fatal(err)
 					}
 					if len(h.driver.startCalls) != starts {
@@ -878,7 +878,7 @@ func TestAlwaysOnChildSettleWake(t *testing.T) {
 		h.manager = newManagerWithHarness(t, h, WithSessionCatalog(db), WithSessionInputQueueStore(queue),
 			WithSpawnWakeNotifier(next))
 		cleanupTestManager(t, h.manager)
-		if err := h.manager.ResumeInterruptedSessions(t.Context()); err != nil {
+		if err := h.manager.ResumeInterruptedSessions(t.Context(), CheckpointResumeFilter{}); err != nil {
 			t.Fatal(err)
 		}
 		if _, wakes := next.calls(); len(wakes) != 0 {
@@ -915,7 +915,7 @@ func TestAlwaysOnChildSettleWake(t *testing.T) {
 				WithSessionInputQueueStore(h.manager.inputQueueStore), WithSpawnWakeNotifier(next))
 			cleanupTestManager(t, h.manager)
 			for range 2 {
-				if err := h.manager.ResumeInterruptedSessions(t.Context()); err != nil {
+				if err := h.manager.ResumeInterruptedSessions(t.Context(), CheckpointResumeFilter{}); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -1185,7 +1185,7 @@ func TestAlwaysOnChildSettleWake(t *testing.T) {
 		h.manager = newManagerWithHarness(t, h, WithSessionCatalog(h.manager.sessionCatalog),
 			WithSessionInputQueueStore(h.manager.inputQueueStore), WithSpawnWakeNotifier(next))
 		cleanupTestManager(t, h.manager)
-		if err := h.manager.ResumeInterruptedSessions(t.Context()); err != nil {
+		if err := h.manager.ResumeInterruptedSessions(t.Context(), CheckpointResumeFilter{}); err != nil {
 			t.Fatal(err)
 		}
 		if _, wakes := next.calls(); len(wakes) != 1 || wakes[0].Reason != SpawnWakeReasonStopped {

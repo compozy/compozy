@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -263,7 +264,11 @@ func TestRewindTurnFences(t *testing.T) {
 			if running {
 				stream := make(chan acp.AgentEvent, 2)
 				h.driver.promptHook = func(*fakeProcess, acp.PromptRequest) (<-chan acp.AgentEvent, error) { return stream, nil }
-				h.driver.cancelHook = func(*fakeProcess) error { close(stream); return nil }
+				closeStream := sync.OnceFunc(func() { close(stream) })
+				h.driver.cancelHook = func(*fakeProcess) error {
+					closeStream()
+					return nil
+				}
 				if _, err := h.manager.Prompt(t.Context(), s.ID, "in flight"); err != nil {
 					t.Fatal(err)
 				}
@@ -391,6 +396,9 @@ func TestRewindEligibility(t *testing.T) {
 		h := newDeriveHarness(t)
 		s := h.newDeriveSource(t)
 		req := h.rewindOpts(t, s.ID, "Start the migration", "archive")
+		if err := h.manager.Stop(t.Context(), s.ID); err != nil {
+			t.Fatal(err)
+		}
 		if _, err := h.manager.Archive(t.Context(), h.workspaceID, s.ID); err != nil {
 			t.Fatal(err)
 		}
@@ -413,6 +421,7 @@ func TestRewindEligibility(t *testing.T) {
 			case "goal":
 				_, _, err := h.manager.appendDurableSessionEvent(t.Context(), s.ID, store.SessionEvent{
 					ID:        "goal",
+					AgentName: s.AgentName,
 					SessionID: s.ID,
 					TurnID:    "goal-turn",
 					Type:      EventTypeGoalSnapshotChanged,

@@ -50,7 +50,8 @@ func (m *Manager) submitPromptRequest(ctx context.Context, req promptRequest) (<
 	if err != nil {
 		return nil, err
 	}
-	if err := m.reconcilePromptRewind(ctx, session); err != nil {
+	session, err = m.reconcilePromptRewind(ctx, session)
+	if err != nil {
 		return nil, err
 	}
 	if req.deliveryCtx == nil {

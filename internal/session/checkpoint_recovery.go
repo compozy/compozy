@@ -86,7 +86,7 @@ func (m *Manager) requireCheckoutInspection(ctx context.Context, row *store.Chec
 func (m *Manager) compensateRewind(ctx context.Context, row *store.CheckoutRecovery) error {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), defaultLifecycleTimeout)
 	defer cancel()
-	identity, err := checkoutIdentity(row.CheckoutRoot)
+	identity, err := checkoutIdentity(ctx, row.CheckoutRoot)
 	var paths, directories []string
 	if err != nil || identity != row.CheckoutIdentity || row.PendingPath != "" ||
 		json.Unmarshal([]byte(row.AppliedPathsJSON), &paths) != nil ||
@@ -161,18 +161,18 @@ func (m *Manager) reconcileCheckoutLocked(ctx context.Context, row store.Checkou
 	if err != nil {
 		return err
 	}
-	if !found || current.Phase == checkoutRecoveryCommitted || current.Phase == checkoutRecoveryRolledBack ||
-		current.Phase == checkoutRecoveryIncomplete {
+	if !found || current.Phase == checkoutRecoveryCommitted || current.Phase == checkoutRecoveryRolledBack {
 		return nil
 	}
-	if current.CheckoutRoot != row.CheckoutRoot || current.RequestHash != row.RequestHash {
+	if current.Phase == checkoutRecoveryIncomplete || current.CheckoutRoot != row.CheckoutRoot ||
+		current.RequestHash != row.RequestHash {
 		return ErrRewindRecoveryIncomplete
 	}
 	row = current
 	_, committed, err := m.confirmRewindCommit(ctx, row)
 	if errors.Is(err, ErrSessionNotFound) {
 		// A committed deletion no longer has a receipt to prove the outcome.
-		return m.markRecoveryIncomplete(ctx, &row)
+		return m.requireCheckoutInspection(ctx, &row)
 	}
 	if err != nil {
 		return ErrRewindOutcomeUnknown

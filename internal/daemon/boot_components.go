@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/api/contract"
+	"github.com/compozy/compozy/internal/session"
 )
 
 // bootStep names one serial boot step so its duration and the current step are observable.
@@ -89,7 +90,7 @@ func (d *Daemon) bootComponents(ctx context.Context, state *bootState, cleanup *
 func (d *Daemon) servingBootSteps(
 	ctx context.Context, state *bootState, cleanup *bootCleanup, bootStarted time.Time,
 ) []bootStep {
-	var checkpointsReady atomic.Bool
+	var resumeFilter atomic.Pointer[session.CheckpointResumeFilter]
 	return []bootStep{
 		// Everything below runs in the serving phase: the read model is reachable, and only now may
 		// recovery start providers, whose hosted MCP proxies need the listeners.
@@ -101,17 +102,19 @@ func (d *Daemon) servingBootSteps(
 			return reconcileBootDailyBudgetReceipts(ctx, state)
 		}},
 		{name: "recoverCheckpointRewinds", run: func() error {
-			manager, ok := state.sessions.(interface{ RecoverCheckpointRewinds(context.Context) error })
+			manager, ok := state.sessions.(interface {
+				RecoverCheckpointRewinds(context.Context) (*session.CheckpointResumeFilter, error)
+			})
 			if !ok {
-				checkpointsReady.Store(true)
+				resumeFilter.Store(&session.CheckpointResumeFilter{})
 				return nil
 			}
 			return state.admitBootWork(ctx, func(ctx context.Context) error {
-				if err := manager.RecoverCheckpointRewinds(ctx); err != nil {
+				blocked, err := manager.RecoverCheckpointRewinds(ctx)
+				if err != nil {
 					state.logger.ErrorContext(ctx, "session checkpoint recovery failed", "error", err)
-					return ctx.Err()
 				}
-				checkpointsReady.Store(true)
+				resumeFilter.Store(blocked)
 				return ctx.Err()
 			})
 		}},
@@ -130,14 +133,15 @@ func (d *Daemon) servingBootSteps(
 		{name: "resumeBootInterruptedSessions",
 			run: func() error {
 				return state.admitBootWork(ctx, func(ctx context.Context) error {
-					if !checkpointsReady.Load() {
+					blocked := resumeFilter.Load()
+					if blocked == nil {
 						state.logger.WarnContext(
 							ctx,
 							"Skipped interrupted session resume because checkpoint recovery did not finish",
 						)
 						return ctx.Err()
 					}
-					return resumeBootInterruptedSessions(ctx, state.sessions)
+					return resumeBootInterruptedSessions(ctx, state.sessions, *blocked)
 				})
 			},
 		},

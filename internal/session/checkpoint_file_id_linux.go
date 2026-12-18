@@ -17,7 +17,7 @@ func checkoutFileID(path string) (string, error) {
 	); err != nil {
 		return "", err
 	}
-	if stat.Mask&unix.STATX_INO == 0 {
+	if stat.Mask&unix.STATX_INO == 0 || stat.Mask&unix.STATX_BTIME == 0 {
 		return "", ErrRewindCheckoutUnavailable
 	}
 	return fmt.Sprintf("%d:%d:%d:%d:%d", stat.Dev_major, stat.Dev_minor, stat.Ino, stat.Btime.Sec, stat.Btime.Nsec), nil

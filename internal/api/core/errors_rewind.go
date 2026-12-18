@@ -165,9 +165,12 @@ func enrichConversationRewindError(payload *contract.ErrorPayload, err error) bo
 	switch code {
 	case rewindRecoveryIncomplete, rewindPlanChanged:
 		const rootKey, tokenKey = "recovery_checkout_root", "recovery_token"
-		root, token := details[rootKey], details[tokenKey]
-		if visibleRecoveryEvidence(root, token) {
-			payload.Details = map[string]string{rootKey: root, tokenKey: token}
+		root, token := recoveryEvidence(details[rootKey], details[tokenKey])
+		if token != "" {
+			payload.Details = map[string]string{tokenKey: token}
+			if root != "" {
+				payload.Details[rootKey] = root
+			}
 		}
 		if code == rewindPlanChanged {
 			if payload.Details == nil {

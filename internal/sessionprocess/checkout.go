@@ -3,6 +3,7 @@ package sessionprocess
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -28,7 +29,9 @@ func (s *Service) CheckoutSnapshot(ctx context.Context) (Snapshot, error) {
 	if err != nil || !raw.Supported {
 		return Snapshot{}, err
 	}
-	if err := readCheckoutDirectories(ctx, raw.Processes); err != nil {
+	var incomplete bool
+	raw.Processes, incomplete, err = readCheckoutDirectories(ctx, raw.Processes)
+	if err != nil {
 		return Snapshot{}, err
 	}
 	scan, groups, err := s.attribute(ctx, raw, owners, terminals, true)
@@ -37,7 +40,8 @@ func (s *Service) CheckoutSnapshot(ctx context.Context) (Snapshot, error) {
 	}
 	rows := scan.checkoutProcesses(groups)
 	return Snapshot{
-		Supported: true, ScannedAt: raw.ScannedAt, Duration: time.Since(raw.ScannedAt), Processes: rows,
+		Supported: true, Incomplete: incomplete, ScannedAt: raw.ScannedAt,
+		Duration: time.Since(raw.ScannedAt), Processes: rows,
 	}, ctx.Err()
 }
 
@@ -45,7 +49,7 @@ func (scan *attributionScan) checkoutProcesses(terminals map[int]Terminal) []Pro
 	rows := make([]Process, 0, len(scan.next))
 	external := make(map[string]bool)
 	for _, p := range scan.byPID {
-		if p.PID <= 1 || p.PID == scan.selfPID {
+		if p.PID <= 0 || p.PID == scan.selfPID {
 			continue
 		}
 		owner, leader := scan.leaders[p.PID]
@@ -80,43 +84,70 @@ func (scan *attributionScan) checkoutProcesses(terminals map[int]Terminal) []Pro
 }
 
 // Read only working directories for this scan. General enrichment also reads arguments and ports.
-func readCheckoutDirectories(ctx context.Context, rows []procutil.ScannedProcess) error {
+func readCheckoutDirectories(
+	ctx context.Context, rows []procutil.ScannedProcess,
+) ([]procutil.ScannedProcess, bool, error) {
 	var directories map[int]string
 	if runtime.GOOS == "darwin" {
 		lookup, cancel := context.WithTimeout(ctx, CaptureTimeout)
 		defer cancel()
 		output, err := execabs.CommandContext(lookup, "/usr/sbin/lsof", "-nP", "-d", "cwd", "-F0pn").Output()
 		if err != nil {
-			return fmt.Errorf("session processes: read working directories: %w", err)
+			return nil, true, fmt.Errorf("session processes: read working directories: %w", err)
 		}
 		directories = parseCheckoutDirectories(output)
 	}
+	verified := rows[:0]
+	incomplete := false
 	for i := range rows {
 		if err := ctx.Err(); err != nil {
-			return err
+			return nil, true, err
 		}
 		p := &rows[i]
-		if p.Zombie || p.PID <= 1 || p.PID == os.Getpid() {
+		if p.Zombie || p.PID <= 0 {
+			continue
+		}
+		if p.PID == os.Getpid() {
+			verified = append(verified, *p) // Keep the daemon group protected during attribution.
 			continue
 		}
 		cwd := directories[p.PID]
+		var readErr error
 		if runtime.GOOS == "linux" {
-			path, err := os.Readlink("/proc/" + strconv.Itoa(p.PID) + "/cwd")
-			if err != nil {
-				continue
-			}
-			cwd = path
+			cwd, readErr = os.Readlink("/proc/" + strconv.Itoa(p.PID) + "/cwd")
 		}
-		if cwd == "" {
-			continue
-		}
-		current, err := procutil.InspectProcess(p.PID)
-		if err == nil && !current.Zombie && current.StartedAt.Equal(p.StartedAt) &&
-			current.KernelToken == p.KernelToken {
-			p.CWD = cwd
+		err := verifyCheckoutDirectory(p, cwd, readErr, procutil.InspectProcess)
+		if err == nil {
+			verified = append(verified, *p)
+		} else if !errors.Is(err, procutil.ErrProcessIdentityGone) {
+			incomplete = true
 		}
 	}
-	return ctx.Err()
+	return verified, incomplete, ctx.Err()
+}
+
+var errCheckoutScanIncomplete = errors.New("session processes: incomplete checkout scan")
+
+// A missing lsof entry alone cannot prove that the process exited.
+func verifyCheckoutDirectory(
+	p *procutil.ScannedProcess, cwd string, readErr error,
+	inspect func(int) (procutil.ScannedProcess, error),
+) error {
+	if errors.Is(readErr, os.ErrNotExist) || procutil.IsProcessMissingError(readErr) {
+		return procutil.ErrProcessIdentityGone
+	}
+	current, err := inspect(p.PID)
+	if errors.Is(err, procutil.ErrProcessIdentityGone) || procutil.IsProcessMissingError(err) ||
+		errors.Is(err, os.ErrNotExist) || (err == nil && current.Zombie) {
+		return procutil.ErrProcessIdentityGone
+	}
+	if readErr != nil || err != nil || !filepath.IsAbs(cwd) || current.PID != p.PID ||
+		!current.StartedAt.Equal(p.StartedAt) || current.KernelToken != p.KernelToken ||
+		(p.StartedAt.IsZero() && p.KernelToken == "") {
+		return errCheckoutScanIncomplete
+	}
+	p.CWD = cwd
+	return nil
 }
 
 // lsof terminates fields with NUL and separates records with a newline.
@@ -137,7 +168,7 @@ func parseCheckoutDirectories(output []byte) map[int]string {
 			}
 			pid = id
 		case 'n':
-			if pid > 1 {
+			if pid > 0 {
 				directories[pid] = string(field[1:])
 			}
 		}

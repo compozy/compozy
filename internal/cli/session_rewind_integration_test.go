@@ -388,6 +388,24 @@ func TestCheckpointCommands(t *testing.T) {
 			}
 		}
 	})
+	t.Run("Should accept a confirmation from a pipe and keep the input open", func(t *testing.T) {
+		t.Parallel()
+		reader, writer, err := os.Pipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := errors.Join(reader.Close(), writer.Close()); err != nil {
+				t.Error(err)
+			}
+		})
+		if _, err := io.WriteString(writer, "y\n"); err != nil {
+			t.Fatal(err)
+		}
+		if err := readRewindConfirmation(t.Context(), reader); err != nil {
+			t.Fatal(err)
+		}
+	})
 	t.Run("Should cancel a pending terminal confirmation without a rewind", func(t *testing.T) {
 		t.Parallel()
 		deps := rewindDaemonDeps(t, func(w http.ResponseWriter, r *http.Request) {
@@ -451,43 +469,56 @@ func TestCheckpointCommands(t *testing.T) {
 			return nil, nil
 		}
 		deps.inputIsTerminal = func(io.Reader) bool { return false }
-		for _, args := range [][]string{
-			{"session", "checkpoints", "sess-1", "--limit", "0"},
-			{"session", "checkpoints", "recover", "--workspace", "ws-1", "--checkout-root", "/workspace",
-				"--recovery-token", token},
-			{"session", "checkpoints", "recover", "--workspace", "ws-1", "--checkout-root", "/workspace",
-				"--acknowledge"},
+		const missingRecovery = "--recovery-token and --acknowledge"
+		recoverArgs := []string{
+			"session",
+			"checkpoints",
+			"recover",
+			"--workspace",
+			"ws-1",
+			"--checkout-root",
+			"/workspace",
+		}
+		rewindArgs := []string{"session", "rewind", "sess-1", "--message-id", "msg-1"}
+		for _, tc := range []struct {
+			name string
+			args []string
+			want string
+		}{
+			{"a zero page size", []string{"session", "checkpoints", "sess-1", "--limit", "0"},
+				"--limit must be between 1 and 200"},
+			{"a missing acknowledgment", append(recoverArgs, "--recovery-token", token), missingRecovery},
+			{"a missing token", append(recoverArgs, "--acknowledge"), missingRecovery},
+			{"a missing file plan", append(rewindArgs, "--restore-files"), "--restore-plan-digest"},
+			{"a missing turn ID", append(rewindArgs, "--stop-if-running"), "rewind_expected_turn_required"},
 		} {
-			if code, _, stderr := executeRootCommandWithExit(t, deps, args...); code != 65 {
-				t.Fatalf("%v exited with %d: %s", args, code, stderr)
-			}
-		}
-		for _, format := range []string{"jsonl", "bogus"} {
-			for _, args := range [][]string{
-				{"session", "checkpoints", "sess-1"},
-				{"session", "checkpoints", "recover", "--workspace", "ws-1", "--checkout-root", "/workspace",
-					"--acknowledge", "--recovery-token", token},
-				{"session", "rewind", "sess-1", "--message-id", "msg-1"},
-			} {
-				_, _, err := executeRootCommand(t, deps, append(args, "-o", format)...)
-				if err == nil || !strings.Contains(err.Error(), "output") {
-					t.Fatalf("%v -o %s = %v", args, format, err)
+			t.Run("Should refuse "+tc.name, func(t *testing.T) {
+				code, _, stderr := executeRootCommandWithExit(t, deps, tc.args...)
+				if code != 65 || !strings.Contains(stderr, tc.want) {
+					t.Fatalf("%v exited with %d: %s", tc.args, code, stderr)
 				}
-			}
+			})
 		}
-		for _, flag := range []string{"--restore-files", "--stop-if-running"} {
-			code, _, stderr := executeRootCommandWithExit(
-				t,
-				deps,
-				"session",
-				"rewind",
-				"sess-1",
-				"--message-id",
-				"msg-1",
-				flag,
-			)
-			if code != 65 || !strings.Contains(stderr, "--preview") {
-				t.Fatalf("exit=%d, stderr=%s", code, stderr)
+		for _, tc := range []struct {
+			format, want string
+		}{
+			{"jsonl", "use human, json or toon output for checkpoints and rewind"},
+			{"bogus", "invalid output format"},
+		} {
+			for _, command := range []struct {
+				name string
+				args []string
+			}{
+				{"list", []string{"session", "checkpoints", "sess-1"}},
+				{"recover", append(recoverArgs, "--acknowledge", "--recovery-token", token)},
+				{"rewind", rewindArgs},
+			} {
+				t.Run("Should reject "+tc.format+" output for "+command.name, func(t *testing.T) {
+					_, _, err := executeRootCommand(t, deps, append(command.args, "-o", tc.format)...)
+					if err == nil || !strings.Contains(err.Error(), tc.want) {
+						t.Fatalf("%v -o %s = %v", command.args, tc.format, err)
+					}
+				})
 			}
 		}
 	})

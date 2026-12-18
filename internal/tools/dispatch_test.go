@@ -1267,33 +1267,38 @@ func TestRuntimeRegistryDispatchResultLimitingAndRedaction(t *testing.T) {
 		t.Parallel()
 		const digest = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 		for _, tc := range []struct {
+			name   string
 			id     ToolID
 			token  string
 			fields []string
 			want   string
 		}{
-			{ToolIDSessionRewindPreview, digest, nil, digest},
-			{ToolIDSessionRewindPreview, "secret", nil, redactedJSONValue},
-			{ToolIDSessionRewindPreview, strings.Repeat("z", 64), nil, redactedJSONValue},
-			{ToolIDSessionRewindPreview, digest, []string{"recovery_token"}, redactedJSONValue},
-			{ToolIDSessionStatus, digest, nil, redactedJSONValue},
+			{"Should keep the inspection digest", ToolIDSessionRewindPreview, digest, nil, digest},
+			{"Should redact a plain secret", ToolIDSessionRewindPreview, "secret", nil, redactedJSONValue},
+			{"Should redact a nonhex digest", ToolIDSessionRewindPreview, strings.Repeat("z", 64), nil, redactedJSONValue},
+			{"Should honor explicitly sensitive fields", ToolIDSessionRewindPreview, digest,
+				[]string{"recovery_token"}, redactedJSONValue},
+			{"Should redact a digest on another tool", ToolIDSessionStatus, digest, nil, redactedJSONValue},
 		} {
-			body := fmt.Sprintf(`{"recovery_token":%q,"nested":{"recovery_token":%q}}`, tc.token, digest)
-			processor := NewResultProcessor(4096, nil, tc.fields...)
-			result, err := processor.Sanitize(
-				t.Context(), Descriptor{ID: tc.id}, ToolResult{Structured: json.RawMessage(body)},
-			)
-			if err != nil {
-				t.Fatal(err)
-			}
-			var got struct {
-				Token  string            `json:"recovery_token"`
-				Nested map[string]string `json:"nested"`
-			}
-			if err := json.Unmarshal(result.Structured, &got); err != nil || got.Token != tc.want ||
-				got.Nested["recovery_token"] != redactedJSONValue {
-				t.Fatalf("%s recovery digest = %s, %v", tc.id, result.Structured, err)
-			}
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				body := fmt.Sprintf(`{"recovery_token":%q,"nested":{"recovery_token":%q}}`, tc.token, digest)
+				processor := NewResultProcessor(4096, nil, tc.fields...)
+				result, err := processor.Sanitize(
+					t.Context(), Descriptor{ID: tc.id}, ToolResult{Structured: json.RawMessage(body)},
+				)
+				if err != nil {
+					t.Fatal(err)
+				}
+				var got struct {
+					Token  string            `json:"recovery_token"`
+					Nested map[string]string `json:"nested"`
+				}
+				if err := json.Unmarshal(result.Structured, &got); err != nil || got.Token != tc.want ||
+					got.Nested["recovery_token"] != redactedJSONValue {
+					t.Fatalf("%s recovery digest = %s, %v", tc.id, result.Structured, err)
+				}
+			})
 		}
 	})
 
