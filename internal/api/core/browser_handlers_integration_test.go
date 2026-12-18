@@ -69,7 +69,15 @@ func browserHTTP(t *testing.T, m core.BrowserService, opts ...httpapi.Option) st
 }
 func browserSocket(t *testing.T, m core.BrowserService) *http.Client {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "api.sock")
+	// Keep the socket below the 103-byte limit regardless of TMPDIR and the subtest name.
+	socketDir, err := os.MkdirTemp("/tmp", "cz-br-")
+	browserCheck(t, err)
+	t.Cleanup(func() {
+		if err := os.RemoveAll(socketDir); err != nil {
+			t.Errorf("remove browser socket directory: %v", err)
+		}
+	})
+	path := filepath.Join(socketDir, "api.sock")
 	srv, err := udsapi.New(
 		udsapi.WithSocketPath(path),
 		udsapi.WithSessionManager(browserSessions{}),
