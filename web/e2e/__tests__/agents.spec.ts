@@ -368,12 +368,14 @@ test.describe("always-on agent vocabulary", () => {
       const view = win.getByRole("group", { name: "View" });
       await view.getByRole("button", { name: "List" }).click();
       const row = (id: string) => win.locator(`[data-testid$="-session-${id}"]`);
+      // Always-on mains are first-class rows and cards (always-on-unified US-001, US-003).
+      // The second root and the main each render once.
       await expect(row(session.id)).toBeVisible();
-      await expect(row(instance.main_session_id)).toHaveCount(0);
+      await expect(row(instance.main_session_id)).toHaveCount(1);
       await view.getByRole("button", { name: "Kanban" }).click();
       await expect(win.getByTestId(`session-board-card-${session.id}`)).toBeVisible();
       await expect(win.getByTestId(`session-board-card-${instance.main_session_id}`)).toHaveCount(
-        0
+        1
       );
     });
   });

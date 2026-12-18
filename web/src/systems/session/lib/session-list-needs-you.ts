@@ -1,5 +1,11 @@
 import type { SessionListFilters, SessionPayload } from "../types";
 import type { SessionListSort } from "./session-list-preferences";
+import { foldsByDefault } from "./session-annotated-fold";
+import {
+  activeChildSessionsFirst,
+  buildSessionTree,
+  filterThreadSessions,
+} from "./session-hierarchy";
 import { buildSessionListThreads } from "./session-list-threads";
 import { sessionListHasPinnedRows } from "./session-list-pinned";
 import type { SessionListShelf } from "./session-list-shelf";
@@ -95,19 +101,25 @@ export function sessionListActiveTopExcludedKeys(input: {
 }
 
 /**
- * Removes the rows that the expanded `Needs you` tab already shows from the lower list. A child
- * row in the tab leaves its thread. An excluded root stays as context while other children remain.
+ * Removes the rows that the expanded `Needs you` tab already shows from the lower list, so no row
+ * renders twice. A child row in the tab leaves its thread. When the tab shows a root, its other
+ * children stay visible as standalone threads: each top child leads its own descendants.
  */
 export function sessionListThreadsWithoutExcluded<
-  Thread extends { session: SessionPayload; childSessions: SessionPayload[] },
+  Thread extends {
+    session: SessionPayload;
+    childSessions: SessionPayload[];
+    foldsByDefault?: boolean;
+  },
 >(threads: readonly Thread[], excludedRowKeys: ReadonlySet<string> | null): readonly Thread[] {
-  if (!excludedRowKeys) return threads;
+  if (!excludedRowKeys || excludedRowKeys.size === 0) return threads;
   const visible: Thread[] = [];
   for (const thread of threads) {
     const childSessions = thread.childSessions.filter(
       child => !excludedRowKeys.has(sessionRowKeyFor(child))
     );
-    if (excludedRowKeys.has(sessionRowKeyFor(thread.session)) && childSessions.length === 0) {
+    if (excludedRowKeys.has(sessionRowKeyFor(thread.session))) {
+      visible.push(...promotedChildThreads(thread, childSessions));
       continue;
     }
     visible.push(
@@ -115,4 +127,25 @@ export function sessionListThreadsWithoutExcluded<
     );
   }
   return visible;
+}
+
+/** The remaining children of a root the tab shows, as threads in their original order. */
+function promotedChildThreads<
+  Thread extends {
+    session: SessionPayload;
+    childSessions: SessionPayload[];
+    foldsByDefault?: boolean;
+  },
+>(thread: Thread, childSessions: readonly SessionPayload[]): Thread[] {
+  if (childSessions.length === 0) return [];
+  const tree = buildSessionTree(childSessions);
+  return tree.roots.map(root => {
+    const descendants = filterThreadSessions(root, tree.childrenByParent, () => true) ?? [];
+    return {
+      ...thread,
+      session: root,
+      childSessions: activeChildSessionsFirst(descendants),
+      foldsByDefault: foldsByDefault(descendants),
+    };
+  });
 }

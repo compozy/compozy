@@ -4,6 +4,7 @@ import { Icon, StateGlyph, cn } from "@compozy/ui";
 
 import { isRemoteComputerId } from "@/lib/computer-scope";
 
+import { SessionListExcludedLabelGroupContext } from "../../contexts/session-list-excluded-label-group-context";
 import { SessionListExcludedRowKeysContext } from "../../contexts/session-list-excluded-row-keys-context";
 import type { MultiComputerPinnedRead } from "../../hooks/use-multi-computer-pinned";
 import { usePinnedSessionLocations } from "../../hooks/use-pinned-session-locations";
@@ -195,6 +196,20 @@ function PriorityTabPanel({
 }
 
 /**
+ * The top tabs sit outside every lower-list section, so their rows show every assigned label and
+ * no row the lower list hides from them.
+ */
+export function SessionListPriorityTabs(props: SessionListPriorityTabsProps) {
+  return (
+    <SessionListExcludedLabelGroupContext value={null}>
+      <SessionListExcludedRowKeysContext value={null}>
+        <SessionListPriorityTabsContent {...props} />
+      </SessionListExcludedRowKeysContext>
+    </SessionListExcludedLabelGroupContext>
+  );
+}
+
+/**
  * Mutually exclusive `Needs you` | `Pinned` top tabbed section (`_uiux.md` S1, `US-003` AC-3.2):
  * - When `Needs you` has no rows (or is suppressed under `Sort by: Attention first`, or on the
  *   dedicated `Pinned` shelf), delegates directly to `SessionListPinned` so existing Pinned header
@@ -202,7 +217,7 @@ function PriorityTabPanel({
  * - When `Needs you` has rows, renders a side-by-side mutually exclusive tab bar (`Needs you` |
  *   `Pinned`) with tabular counts and a trailing collapse chevron, fitting cleanly at `240px`.
  */
-export function SessionListPriorityTabs(props: SessionListPriorityTabsProps) {
+function SessionListPriorityTabsContent(props: SessionListPriorityTabsProps) {
   const {
     view,
     pinnedOverride,
@@ -230,46 +245,44 @@ export function SessionListPriorityTabs(props: SessionListPriorityTabsProps) {
   const pinnedCount = pinned ? sessionListPinnedCount(pinned, filtering) : null;
 
   return (
-    <SessionListExcludedRowKeysContext value={null}>
-      <section
-        aria-label={effectiveTab === "needs_you" ? "Needs you" : "Pinned"}
-        className={cn(
-          "flex shrink-0 flex-col gap-0.5",
-          collapsed ? "pb-1" : "mb-1 border-b border-line pb-2"
-        )}
-        data-active-tab={effectiveTab}
-        data-collapsed={collapsed ? "true" : undefined}
-        data-testid={`${testIdPrefix}-priority-tabs`}
-      >
-        <PriorityTabsBar
-          collapsed={collapsed}
-          effectiveTab={effectiveTab}
-          hasPinned={hasPinned}
-          needsYouCount={needsYouCount}
-          onSelectTab={onSelectTab}
-          onToggleCollapse={() => view.toggleGroup(SESSION_LIST_PINNED_FOLD_KEY)}
-          pinnedCount={pinnedCount}
-          testIdPrefix={testIdPrefix}
-        />
+    <section
+      aria-label={effectiveTab === "needs_you" ? "Needs you" : "Pinned"}
+      className={cn(
+        "flex shrink-0 flex-col gap-0.5",
+        collapsed ? "pb-1" : "mb-1 border-b border-line pb-2"
+      )}
+      data-active-tab={effectiveTab}
+      data-collapsed={collapsed ? "true" : undefined}
+      data-testid={`${testIdPrefix}-priority-tabs`}
+    >
+      <PriorityTabsBar
+        collapsed={collapsed}
+        effectiveTab={effectiveTab}
+        hasPinned={hasPinned}
+        needsYouCount={needsYouCount}
+        onSelectTab={onSelectTab}
+        onToggleCollapse={() => view.toggleGroup(SESSION_LIST_PINNED_FOLD_KEY)}
+        pinnedCount={pinnedCount}
+        testIdPrefix={testIdPrefix}
+      />
 
-        {!collapsed ? (
-          <div
-            className="flex flex-col gap-0.5 pt-0.5"
-            data-testid={
-              effectiveTab === "pinned" ? `${testIdPrefix}-pinned` : `${testIdPrefix}-needs-you`
-            }
-            role="tabpanel"
-          >
-            <PriorityTabPanel
-              effectiveTab={effectiveTab}
-              needsYou={needsYou}
-              pinned={pinned}
-              props={props}
-            />
-          </div>
-        ) : null}
-      </section>
-    </SessionListExcludedRowKeysContext>
+      {!collapsed ? (
+        <div
+          className="flex flex-col gap-0.5 pt-0.5"
+          data-testid={
+            effectiveTab === "pinned" ? `${testIdPrefix}-pinned` : `${testIdPrefix}-needs-you`
+          }
+          role="tabpanel"
+        >
+          <PriorityTabPanel
+            effectiveTab={effectiveTab}
+            needsYou={needsYou}
+            pinned={pinned}
+            props={props}
+          />
+        </div>
+      ) : null}
+    </section>
   );
 }
 

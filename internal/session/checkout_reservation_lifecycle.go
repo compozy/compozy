@@ -86,10 +86,12 @@ func (m *Manager) beginCheckoutTurn(ctx context.Context, sid, cwd string) (func(
 		return func() {}, nil
 	}
 	// Approve-reads can still authorize an interactive write.
+	// A verdict-only session has no provider tools, so it cannot write the checkout.
 	readOnly := false
 	if live, ok := m.Get(sid); ok {
 		info := live.Info()
-		readOnly = !info.PermissionModeDegraded && info.EffectivePermissions == string(config.PermissionModeDenyAll)
+		readOnly = info.VerdictOnly ||
+			!info.PermissionModeDegraded && info.EffectivePermissions == string(config.PermissionModeDenyAll)
 	}
 	root, err := checkoutPath(cwd)
 	if err != nil {

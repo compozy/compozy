@@ -4,6 +4,8 @@
  * grammar with server-side search (`shouldFilter={false}`) and incremental
  * pagination for 100+ turn sessions.
  */
+import { useState } from "react";
+
 import { ChevronDown, Paperclip, RefreshCw, RotateCcw, TriangleAlert } from "@compozy/ui/icons";
 
 import {
@@ -27,6 +29,7 @@ import type { SessionCheckpointItem } from "../lib/session-rewind-types";
 const PICKER_INPUT_RAIL_CLASS = "[&_[data-slot=command-input-group]]:px-3";
 const PICKER_HEAD_CLASS = "border-b border-line pb-2";
 const PICKER_LIST_CLASS = "max-h-88 px-1 pt-3 pb-3";
+const LOAD_MORE_VALUE = "__load_older_checkpoints__";
 const PICKER_GROUP_CLASS =
   "p-0 **:[[cmdk-group-heading]]:px-3 **:[[cmdk-group-heading]]:py-1 **:[[cmdk-group-heading]]:text-faint";
 
@@ -175,7 +178,7 @@ function CheckpointPickerLoadMore({
       disabled={loadingMore}
       forceMount
       onSelect={onLoadMore}
-      value="__load_older_checkpoints__"
+      value={LOAD_MORE_VALUE}
     >
       {loadingMore ? (
         <Spinner aria-hidden="true" className="size-3.5" />
@@ -341,6 +344,21 @@ function CheckpointPickerFooter({ showNavigation }: { showNavigation: boolean })
 }
 
 /**
+ * Server-side search replaces every row, so cmdk can keep the value of a row that
+ * no longer exists and Enter then selects nothing. Keep the selection on a rendered
+ * row and fall back to the first result.
+ */
+function resolvePickerSelection(
+  selected: string,
+  checkpoints: readonly SessionCheckpointItem[],
+  showLoadMore: boolean
+): string {
+  if (showLoadMore && selected === LOAD_MORE_VALUE) return selected;
+  if (checkpoints.some(checkpoint => checkpoint.messageId === selected)) return selected;
+  return checkpoints[0]?.messageId ?? (showLoadMore ? LOAD_MORE_VALUE : "");
+}
+
+/**
  * `/rewind` and command palette checkpoint picker.
  * Filters server-side (`shouldFilter={false}`) so searching matches full prompt
  * text across 100+ turn sessions before pagination.
@@ -366,6 +384,13 @@ export function SessionCheckpointPickerDialogView({
   const isFiltered = query.trim().length > 0;
   const resolvedTotal = totalCount ?? checkpoints.length;
   const showResults = !loading && !searching;
+  const [selectedValue, setSelectedValue] = useState("");
+  const renderedRows = showResults && !errorMessage ? checkpoints : [];
+  const selection = resolvePickerSelection(
+    selectedValue,
+    renderedRows,
+    renderedRows.length > 0 && hasMore && onLoadMore !== undefined
+  );
 
   return (
     <CommandDialog
@@ -378,7 +403,9 @@ export function SessionCheckpointPickerDialogView({
       <Command
         className={PICKER_INPUT_RAIL_CLASS}
         data-testid="session-checkpoint-picker-dialog"
+        onValueChange={setSelectedValue}
         shouldFilter={false}
+        value={selection}
       >
         <div className={`${PICKER_HEAD_CLASS} flex items-center gap-2`}>
           <div className="min-w-0 flex-1">

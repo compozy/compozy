@@ -150,7 +150,9 @@ func (o checkoutOwner) conflictsWith(
 	if processOverlaps {
 		return true
 	}
-	if !overlap {
+	// A verdict-only session, such as an automatic title child, has no tools.
+	// Without a live process it cannot read or change the checkout.
+	if !overlap || o.info.VerdictOnly {
 		return false
 	}
 	return !o.childOf(target) || live || !o.tracked(history) || !o.idle()
