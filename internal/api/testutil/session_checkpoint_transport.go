@@ -121,7 +121,7 @@ func runCheckpointPagination(t *testing.T, router checkpointRouter) {
 			t,
 			engine,
 			http.MethodPost,
-			checkpointBase+"/rewind/preview",
+			checkpointBase+checkpointPreviewPath,
 			[]byte(`{"message_id":"msg","files_cursor":"files","files_limit":1}`),
 		)
 		requireCheckpointPreview(t, rec, true)

@@ -248,12 +248,12 @@ func (m *Manager) applyRewindPlan(
 	defer cancel()
 	shadow, journal := m.checkpoints.shadow, m.checkpoints.recovery
 	ref := sessioncheckpoint.RecoveryRef(info.ID, cut.IdempotencyKey)
-	paths := make([]string, 0, len(plan.Diff.Files))
-	for _, f := range plan.Diff.Files {
-		paths = append(paths, f.Path)
-	}
-	identity, err := checkoutIdentity(plan.CheckoutRoot)
+	paths := rewindJournalPaths(plan.Diff.Files)
+	identity, err := checkoutIdentity(ctx, plan.CheckoutRoot)
 	if err != nil {
+		if ctx.Err() != nil {
+			return zero, ctx.Err()
+		}
 		return zero, ErrRewindCheckoutUnavailable
 	}
 	row := store.CheckoutRecovery{
@@ -316,6 +316,14 @@ func (m *Manager) applyRewindPlan(
 	return stored, nil
 }
 
+func rewindJournalPaths(files []sessioncheckpoint.FileChange) []string {
+	paths := make([]string, len(files))
+	for i := range files {
+		paths[i] = files[i].Path
+	}
+	return paths
+}
+
 func (m *Manager) applyJournalPaths(
 	ctx context.Context,
 	row *store.CheckoutRecovery,
@@ -334,7 +342,11 @@ func (m *Manager) applyJournalPaths(
 			sessioncheckpoint.ApplyHooks{
 				Intent: func() error {
 					row.PendingPath = path
-					return m.persistRecovery(ctx, row)
+					if err := m.persistRecovery(ctx, row); err != nil {
+						row.PendingPath = "" // Apply stops before publication if the intent fails.
+						return err
+					}
+					return nil
 				},
 				CreatedDirectory: func(directory string) {
 					created = append(created, directory)
@@ -349,7 +361,7 @@ func (m *Manager) applyJournalPaths(
 			},
 		)
 		if err != nil {
-			row.PendingPath = ""
+			// Only Complete proves that the published path is in the compensation list.
 			rolledBack := m.compensateRewind(ctx, row) == nil
 			m.logger.WarnContext(
 				ctx,

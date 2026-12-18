@@ -1,6 +1,7 @@
 package session
 
 import (
+	"errors"
 	"fmt"
 	"os"
 
@@ -14,8 +15,7 @@ func checkoutFileID(path string) (string, error) {
 	}
 	var info windows.ByHandleFileInformation
 	if err := windows.GetFileInformationByHandle(windows.Handle(f.Fd()), &info); err != nil {
-		_ = f.Close()
-		return "", err
+		return "", errors.Join(err, f.Close())
 	}
 	return fmt.Sprintf(
 		"%d:%d:%d:%d",

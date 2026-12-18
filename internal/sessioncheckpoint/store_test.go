@@ -10,6 +10,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -211,7 +212,8 @@ func TestStore(t *testing.T) {
 		if err := os.WriteFile(file, []byte("broken\n"), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if removed, err := f.store.UnpinRecoveryRef(t.Context(), f.root, ref, base.TreeOID); err == nil || removed {
+		removed, err := f.store.UnpinRecoveryRef(t.Context(), f.root, ref, base.TreeOID)
+		if err == nil || err.Error() != "checkpoint recovery ref is unreadable" || removed {
 			t.Fatalf("broken ref = %t, %v", removed, err)
 		}
 		if data, err := os.ReadFile(file); err != nil || string(data) != "broken\n" {
@@ -306,6 +308,22 @@ func TestStore(t *testing.T) {
 		base := f.capture("")
 		if got := f.git(f.store.shadow(f.root).dir, "show", base.RefName+":a"); got != "edited" {
 			t.Fatalf("captured stale index bytes = %q", got)
+		}
+	})
+
+	t.Run("Should capture a regular symlink placeholder when Git disables symlinks", func(t *testing.T) {
+		t.Parallel()
+		f := newFixture(t)
+		f.git(f.root, "config", "core.symlinks", "false")
+		f.write("link", "target")
+		f.git(f.root, "add", "link")
+		oid := f.git(f.root, "rev-parse", ":link")
+		f.git(f.root, "update-index", "--cacheinfo", symlink+","+oid+",link")
+		f.git(f.root, "commit", "--quiet", "-m", "link placeholder")
+		base := f.capture("")
+		entry := f.git(f.store.shadow(f.root).dir, "ls-tree", base.TreeOID, "link")
+		if !strings.HasPrefix(entry, regular+" blob "+oid) {
+			t.Fatalf("placeholder tree entry = %q", entry)
 		}
 	})
 
@@ -483,7 +501,8 @@ func TestStore(t *testing.T) {
 			t.Fatal(err)
 		}
 		f.write("keep/new/deep/other", "concurrent")
-		if err := RemoveCreatedDirectories(t.Context(), f.root, failure.CreatedDirectories); err == nil ||
+		err = RemoveCreatedDirectories(t.Context(), f.root, failure.CreatedDirectories)
+		if !errors.Is(err, syscall.ENOTEMPTY) && !errors.Is(err, os.ErrExist) ||
 			f.read("keep/new/deep/other") != "concurrent" {
 			t.Fatalf("cleanup of a nonempty directory = %v", err)
 		}

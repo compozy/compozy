@@ -14,16 +14,25 @@ import (
 
 // A linked worktree can be replaced at the same canonical path. Bind the
 // selected directory and its nearest Git metadata entry to the recovery.
-func checkoutIdentity(root string) (string, error) {
+func checkoutIdentity(ctx context.Context, root string) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
 	canonical, err := fileutil.CanonicalExistingDirectoryExact(root)
 	if err != nil || canonical != root {
 		return "", ErrRewindCheckoutUnavailable
+	}
+	if err := ctx.Err(); err != nil {
+		return "", err
 	}
 	dirID, err := checkoutFileID(root)
 	if err != nil {
 		return "", err
 	}
 	for dir := root; ; dir = filepath.Dir(dir) {
+		if err := ctx.Err(); err != nil {
+			return "", err
+		}
 		marker := filepath.Join(dir, ".git")
 		info, err := os.Lstat(marker)
 		if errors.Is(err, os.ErrNotExist) && filepath.Dir(dir) != dir {
@@ -31,6 +40,9 @@ func checkoutIdentity(root string) (string, error) {
 		}
 		if err != nil || (!info.IsDir() && !info.Mode().IsRegular()) {
 			return "", ErrRewindCheckoutUnavailable
+		}
+		if err := ctx.Err(); err != nil {
+			return "", err
 		}
 		gitID, err := checkoutFileID(marker)
 		if err != nil {

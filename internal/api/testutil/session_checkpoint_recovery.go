@@ -98,9 +98,11 @@ func runStaleRecovery(t *testing.T, router checkpointRouter) {
 	for _, tc := range []struct {
 		name string
 		read bool
+		root string
 	}{
-		{"Should return the new recovery token to a file reader", true},
-		{"Should hide recovery details from a writer without read access", false},
+		{"Should return the new recovery token to a file reader", true, fixtureWorkspace},
+		{"Should omit a sensitive path and preserve the recovery token", true, sensitiveCheckoutRoot},
+		{"Should hide recovery details from a writer without read access", false, fixtureWorkspace},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -113,7 +115,7 @@ func runStaleRecovery(t *testing.T, router checkpointRouter) {
 			manager.RecoverCheckoutRewindFn = func(
 				_ context.Context, _, _, root, token string, acknowledge bool,
 			) (session.CheckoutRecoveryResult, error) {
-				if token != checkpointStaleValue || !acknowledge || root != fixtureWorkspace {
+				if token != checkpointStaleValue || !acknowledge || root != tc.root {
 					t.Fatalf("recovery request = %q %q %t", root, token, acknowledge)
 				}
 				return session.CheckoutRecoveryResult{}, &session.RewindError{
@@ -124,16 +126,20 @@ func runStaleRecovery(t *testing.T, router checkpointRouter) {
 				}
 			}
 			body := MustJSONBody(t, contract.CheckoutRewindRecoverRequest{
-				CheckoutRoot: fixtureWorkspace, RecoveryToken: checkpointStaleValue, Acknowledge: true,
+				CheckoutRoot: tc.root, RecoveryToken: checkpointStaleValue, Acknowledge: true,
 			})
 			req := httptest.NewRequestWithContext(ctx, http.MethodPost, checkoutRecoveryPath, bytes.NewReader(body))
 			req.Header.Set("Content-Type", "application/json")
 			rec := httptest.NewRecorder()
 			router(t, manager, true).ServeHTTP(rec, req)
 			failure := requireCheckpointError(t, rec, http.StatusConflict, checkpointPlanChanged)
+			wantRoot := ""
+			if tc.read && tc.root == fixtureWorkspace {
+				wantRoot = fixtureWorkspace
+			}
 			if failure.Details["refresh_preview"] != checkpointTrue ||
 				(failure.Details["recovery_token"] == checkpointToken) != tc.read ||
-				(failure.Details["recovery_checkout_root"] == fixtureWorkspace) != tc.read ||
+				failure.Details["recovery_checkout_root"] != wantRoot ||
 				(!tc.read && len(failure.Details) != 1) {
 				t.Fatalf("stale recovery details = %#v", failure.Details)
 			}

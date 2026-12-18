@@ -86,7 +86,7 @@ func (m *Manager) requireCheckoutInspection(ctx context.Context, row *store.Chec
 func (m *Manager) compensateRewind(ctx context.Context, row *store.CheckoutRecovery) error {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), defaultLifecycleTimeout)
 	defer cancel()
-	identity, err := checkoutIdentity(row.CheckoutRoot)
+	identity, err := checkoutIdentity(ctx, row.CheckoutRoot)
 	var paths, directories []string
 	if err != nil || identity != row.CheckoutIdentity || row.PendingPath != "" ||
 		json.Unmarshal([]byte(row.AppliedPathsJSON), &paths) != nil ||
