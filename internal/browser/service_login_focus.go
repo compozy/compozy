@@ -184,7 +184,7 @@ func (r loginReceiver) inspectDesktop(ctx context.Context, target VaultTarget) (
 		return b, originMismatch()
 	}
 	var active struct{ Result struct{ ObjectID string } }
-	eval := map[string]any{"contextId": world.ExecutionContextID, fieldExpression: loginFocusedNode, "silent": true}
+	eval := map[string]any{"contextId": world.ExecutionContextID, fieldExpression: loginFocusedNode, fieldSilent: true}
 	if err = r.Call(
 		ctx,
 		session,

@@ -104,7 +104,7 @@ func (g NavGuard) CheckURL(ctx context.Context, raw string, topLevel bool) error
 			return navigationBlocked()
 		}
 		return g.CheckURL(ctx, u.Opaque, topLevel)
-	case schemeHTTP, "https", "ws", "wss":
+	case schemeHTTP, schemeHTTPS, "ws", "wss":
 	default:
 		return navigationBlocked()
 	}
@@ -143,7 +143,7 @@ func endpoint(u *url.URL) (string, string) {
 	port := u.Port()
 	if port == "" {
 		switch u.Scheme {
-		case "https", "wss":
+		case schemeHTTPS, "wss":
 			port = "443"
 		case schemeHTTP, "ws":
 			port = "80"

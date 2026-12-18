@@ -130,12 +130,12 @@ func (m *Manager) execute(ctx context.Context, a Actor, op, id string, raw []byt
 
 func (m *Manager) executeWorkspace(ctx context.Context, a Actor, op, id string, raw []byte) (any, error) {
 	switch op {
-	case opRuntime, opProfiles, opProfileCreate, opProfileClear, "profile-delete", "profile-import", opCookieBatch:
+	case opRuntime, opProfiles, opProfileCreate, opProfileClear, opProfileDelete, opProfileImport, opCookieBatch:
 		if err := m.authorize(ctx, a); err != nil {
 			return nil, err
 		}
 		return m.executeRuntime(ctx, a, op, id, raw)
-	case opRequestLogin, "login-get", opLoginResolve, opLoginAck, "vault-policies", "vault-put", opVaultDelete:
+	case opRequestLogin, "login-get", opLoginResolve, opLoginAck, opVaultPolicies, "vault-put", opVaultDelete:
 		if err := m.authorize(ctx, a); err != nil {
 			return nil, err
 		}
@@ -242,11 +242,11 @@ func OperatorOperation(op string) bool {
 		"desktop-relay",
 		opProfileCreate,
 		opProfileClear,
-		"profile-delete",
+		opProfileDelete,
 		opImportSources,
-		"profile-import",
+		opProfileImport,
 		opCookieBatch,
-		"vault-policies",
+		opVaultPolicies,
 		"vault-put",
 		opVaultDelete,
 		"install":
@@ -333,18 +333,21 @@ func (s *Stream) Next(ctx context.Context, now time.Time) ([]wire.Message, error
 	}
 	return s.window.Next(now)
 }
+
+type streamInput struct {
+	Username, Password, URL, Text, Key, Code, Button, Action, Event string
+	X, Y, DeltaX, DeltaY                                            float64
+	Width, Height, Modifiers, Buttons, ClickCount                   int
+	Accept                                                          bool
+	PromptText                                                      string `json:"prompt_text"`
+}
+
 func (s *Stream) Handle(ctx context.Context, raw []byte) error {
 	kind, _, err := wire.DecodeClient(raw)
 	if err != nil {
 		return err
 	}
-	var msg struct {
-		Username, Password, URL, Text, Key, Code, Button, Action, Event string
-		X, Y, DeltaX, DeltaY                                            float64
-		Width, Height, Modifiers, Buttons, ClickCount                   int
-		Accept                                                          bool
-		PromptText                                                      string `json:"prompt_text"`
-	}
+	var msg streamInput
 	if err := json.Unmarshal(raw, &msg); err != nil {
 		return err
 	}
@@ -366,23 +369,7 @@ func (s *Stream) Handle(ctx context.Context, raw []byte) error {
 		call := func(method string, p any) error { return t.driver.Call(ctx, "", epoch, method, p, nil) }
 		switch kind {
 		case "mouse", inputWheel:
-			params := map[string]any{
-				fieldType:      msg.Action,
-				"x":            msg.X,
-				"y":            msg.Y,
-				"buttons":      msg.Buttons,
-				"clickCount":   msg.ClickCount,
-				fieldModifiers: msg.Modifiers,
-			}
-			if msg.Button != "" {
-				params["button"] = msg.Button
-			}
-			if kind == inputWheel {
-				params[fieldType] = "mouseWheel"
-				params["deltaX"] = msg.DeltaX
-				params["deltaY"] = msg.DeltaY
-			}
-			return call("Input.dispatchMouseEvent", params)
+			return call("Input.dispatchMouseEvent", msg.mouseParams(kind))
 		case "key":
 			return call(
 				"Input.dispatchKeyEvent",
@@ -417,6 +404,26 @@ func (s *Stream) Handle(ctx context.Context, raw []byte) error {
 		}
 	})
 	return t.finishInput(kind, err)
+}
+
+func (msg streamInput) mouseParams(kind string) map[string]any {
+	params := map[string]any{
+		fieldType:      msg.Action,
+		"x":            msg.X,
+		"y":            msg.Y,
+		"buttons":      msg.Buttons,
+		"clickCount":   msg.ClickCount,
+		fieldModifiers: msg.Modifiers,
+	}
+	if msg.Button != "" {
+		params["button"] = msg.Button
+	}
+	if kind == inputWheel {
+		params[fieldType] = "mouseWheel"
+		params["deltaX"] = msg.DeltaX
+		params["deltaY"] = msg.DeltaY
+	}
+	return params
 }
 
 func (t *liveTab) finishInput(kind string, err error) error {
@@ -465,5 +472,4 @@ func (m *Manager) engineResult(ctx context.Context, a Actor, op string) (StatusR
 	}
 	m.mu.Unlock()
 	return out, err
-
 }

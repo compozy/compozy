@@ -29,6 +29,8 @@ const (
 	opOpen             = "open"
 	opProfileClear     = "profile-clear"
 	opProfileCreate    = "profile-create"
+	opProfileDelete    = "profile-delete"
+	opProfileImport    = "profile-import"
 	opProfiles         = "profiles"
 	opRelayTicket      = "relay-ticket"
 	opRequestLogin     = "request-login"
@@ -36,6 +38,7 @@ const (
 	opSaveScreenshot   = "save_screenshot"
 	opStatus           = "status"
 	opVaultDelete      = "vault-delete"
+	opVaultPolicies    = "vault-policies"
 )
 
 const (
@@ -49,10 +52,14 @@ const (
 	fieldObjectGroup         = "objectGroup"
 	fieldObjectID            = "objectId"
 	fieldRequestID           = "requestId"
+	fieldResponse            = "response"
+	fieldReturnByValue       = "returnByValue"
+	fieldSilent              = "silent"
 	fieldTabID               = "tab_id"
 	fieldText                = "text"
 	fieldType                = "type"
 	fieldValue               = "value"
+	fieldViewport            = "viewport"
 	fieldWidth               = "width"
 )
 
@@ -98,6 +105,7 @@ const (
 	userWorkspace    = "@user"
 	daemonID         = "daemon"
 	schemeHTTP       = "http"
+	schemeHTTPS      = "https"
 	blankURL         = "about:blank"
 	targetIFrame     = "iframe"
 	resourceDocument = "Document"

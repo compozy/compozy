@@ -257,7 +257,7 @@ func (t *liveTab) read(ctx context.Context, expression string, out any) error {
 		"",
 		0,
 		"Runtime.evaluate",
-		map[string]any{fieldExpression: expression, "returnByValue": true, "silent": true},
+		map[string]any{fieldExpression: expression, fieldReturnByValue: true, fieldSilent: true},
 		&reply,
 	)
 	if err != nil {

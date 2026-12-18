@@ -36,11 +36,11 @@ func (m *Manager) executeRuntime(ctx context.Context, a Actor, op, id string, ra
 			return nil, err
 		}
 		return m.CreateProfile(ctx, a, req)
-	case "profile-delete", opProfileClear:
+	case opProfileDelete, opProfileClear:
 		if err := decodeInput(raw, &struct{}{}); err != nil {
 			return nil, err
 		}
-		remove := op == "profile-delete"
+		remove := op == opProfileDelete
 		if err := m.clearRuntimeProfile(ctx, a, id, remove); err != nil {
 			return nil, err
 		}
@@ -51,7 +51,7 @@ func (m *Manager) executeRuntime(ctx context.Context, a Actor, op, id string, ra
 		}
 		sources, err := m.importSources(ctx, a)
 		return map[string]any{"sources": sources}, err
-	case "profile-import", opCookieBatch:
+	case opProfileImport, opCookieBatch:
 		var r RuntimeImportRequest
 		if err := decodeInput(raw, &r); err != nil {
 			return nil, err
@@ -229,5 +229,4 @@ func (m *Manager) switchRuntimeResult(ctx context.Context, a Actor, id string, r
 		"migrated_tabs": result.MigratedTabs,
 		"warnings":      result.Warnings,
 	}, nil
-
 }

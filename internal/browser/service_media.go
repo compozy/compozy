@@ -113,11 +113,11 @@ func (t *liveTab) resizeMedia(ctx context.Context, epoch uint64, v Viewport) err
 		t.mu.Unlock()
 		t.broadcastMedia(
 			map[string]any{
-				fieldType:   "viewport",
-				"viewport":  v,
-				"revision":  rev,
-				fieldWidth:  v.Width,
-				fieldHeight: v.Height,
+				fieldType:     fieldViewport,
+				fieldViewport: v,
+				"revision":    rev,
+				fieldWidth:    v.Width,
+				fieldHeight:   v.Height,
 			},
 		)
 		return nil
@@ -229,7 +229,10 @@ func (t *liveTab) mediaEvent(ctx context.Context, e CDPEvent) (bool, error) {
 			e.SessionID,
 			0,
 			"Fetch.continueWithAuth",
-			map[string]any{fieldRequestID: auth, "authChallengeResponse": map[string]string{"response": "CancelAuth"}},
+			map[string]any{
+				fieldRequestID:          auth,
+				"authChallengeResponse": map[string]string{fieldResponse: "CancelAuth"},
+			},
 			nil,
 		)
 	}
@@ -261,12 +264,12 @@ func (t *liveTab) answerDialog(ctx context.Context, a Actor, epoch uint64, answe
 			nil,
 		)
 	}
-	response := map[string]string{"response": "CancelAuth"}
+	response := map[string]string{fieldResponse: "CancelAuth"}
 	if answer.Accept {
 		response = map[string]string{
-			"response": "ProvideCredentials",
-			"username": answer.Username,
-			"password": answer.Password,
+			fieldResponse: "ProvideCredentials",
+			"username":    answer.Username,
+			"password":    answer.Password,
 		}
 		t.values.Register(answer.Password)
 	}
@@ -312,5 +315,4 @@ func (t *liveTab) invalidateMedia(e CDPEvent) (bool, error) {
 	}
 	t.mu.Unlock()
 	return false, nil
-
 }

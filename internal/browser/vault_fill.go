@@ -36,7 +36,7 @@ func browserSecretRef(ref string) bool {
 }
 func exactVaultOrigin(origin string) bool {
 	u, err := url.Parse(origin)
-	return err == nil && (u.Scheme == "https" || u.Scheme == schemeHTTP) && u.User == nil && u.Hostname() != "" &&
+	return err == nil && (u.Scheme == schemeHTTPS || u.Scheme == schemeHTTP) && u.User == nil && u.Hostname() != "" &&
 		!strings.Contains(u.Host, "*") &&
 		u.Scheme+"://"+u.Host == origin
 }

@@ -397,7 +397,7 @@ func (s CDPAnnotationStyles) style(
 		ExceptionDetails *struct{}
 	}
 	params = map[string]any{fieldObjectID: id, fieldFunctionDeclaration: inlineStyleFunction,
-		fieldArguments: []map[string]any{{fieldValue: property}, {fieldValue: replacement}}, "returnByValue": true}
+		fieldArguments: []map[string]any{{fieldValue: property}, {fieldValue: replacement}}, fieldReturnByValue: true}
 	if err := s.Driver.Call(ctx, target.SessionID, s.Epoch, "Runtime.callFunctionOn", params, &reply); err != nil {
 		return old, err
 	}

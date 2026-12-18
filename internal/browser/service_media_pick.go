@@ -163,7 +163,12 @@ func (t *liveTab) describePick(ctx context.Context, node NodeRef) (element Media
 			Result           struct{ Value map[string]any }
 			ExceptionDetails *struct{}
 		}
-		args := map[string]any{fieldObjectID: obj, fieldFunctionDeclaration: fn, "returnByValue": true, "silent": true}
+		args := map[string]any{
+			fieldObjectID:            obj,
+			fieldFunctionDeclaration: fn,
+			fieldReturnByValue:       true,
+			fieldSilent:              true,
+		}
 		if err := t.driver.Call(ctx, sid, state.epoch, "Runtime.callFunctionOn", args, &reply); err != nil {
 			return nil, err
 		}

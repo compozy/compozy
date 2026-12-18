@@ -24,7 +24,7 @@ var actionFields = map[string]string{
 	actionDrag:          "source_ref target_ref",
 	actionPress:         "ref selector key modifiers",
 	actionScroll:        targetFields + " delta_x delta_y",
-	actionResize:        "viewport",
+	actionResize:        fieldViewport,
 	actionSetAppearance: "color_scheme",
 	actionUpload:        "ref selector paths chooser_id",
 	actionDialog:        actionDialog,
