@@ -15,7 +15,7 @@ type browserHostStub struct {
 	operation string
 }
 
-func (s *browserHostStub) Execute(_ context.Context, a browser.Actor, op, id string, raw []byte) (any, error) {
+func (s *browserHostStub) Execute(_ context.Context, a browser.Actor, op, _ string, _ []byte) (any, error) {
 	s.actor = a
 	s.operation = op
 	return browser.TabSnapshot{TabID: "brw_test"}, nil

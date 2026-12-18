@@ -10,6 +10,7 @@ import (
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/workspace"
+	"github.com/compozy/compozy/internal/workspaceaccess"
 	"github.com/compozy/compozy/internal/worktree"
 )
 
@@ -324,7 +325,7 @@ func (a sessionPullRequestAdapter) workspaceRoots(
 		}
 		roots := make(map[string]string, len(workspaces))
 		for _, ws := range workspaces {
-			if ws.ID != "" && ws.ID != "@user" {
+			if ws.ID != "" && ws.ID != workspaceaccess.UserSelector {
 				roots[ws.ID] = ws.Root
 			}
 		}
@@ -332,7 +333,7 @@ func (a sessionPullRequestAdapter) workspaceRoots(
 	}
 	roots := make(map[string]string, len(workspaceIDs))
 	for _, id := range workspaceIDs {
-		if id == "" || id == "@user" {
+		if id == "" || id == workspaceaccess.UserSelector {
 			continue
 		}
 		if _, ok := roots[id]; ok {

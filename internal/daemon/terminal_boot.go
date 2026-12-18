@@ -115,7 +115,7 @@ func terminalManagerOptions(
 			terminalpkg.WithSettingsProvider(terminalSettingsProvider(state, d.homePaths.HomeDir)),
 		)
 	} else {
-		settings := browserTerminalSettings(state.cfg, d.homePaths.HomeDir)
+		settings := browserTerminalSettings(&state.cfg, d.homePaths.HomeDir)
 		options = append(options, terminalpkg.WithSettingsProvider(
 			func(context.Context, string, string) (terminalpkg.Settings, error) { return settings, nil },
 		))
@@ -123,7 +123,7 @@ func terminalManagerOptions(
 	return options
 }
 
-func browserTerminalSettings(cfg compozyconfig.Config, home string) terminalpkg.Settings {
+func browserTerminalSettings(cfg *compozyconfig.Config, home string) terminalpkg.Settings {
 	settings := terminalSettings(cfg.Terminal)
 	if cfg.Browser.Enabled && cfg.Browser.TerminalOpen {
 		settings.BrowserOpenHome = home
@@ -140,7 +140,7 @@ func terminalSettingsProvider(state *bootState, home string) terminalpkg.Setting
 			if err != nil {
 				return terminalpkg.Settings{}, err
 			}
-			return browserTerminalSettings(resolved.Config, home), nil
+			return browserTerminalSettings(&resolved.Config, home), nil
 		}
 		profileName, err := state.profiles.ProfileName(ctx, profileID)
 		if err != nil {
@@ -154,7 +154,7 @@ func terminalSettingsProvider(state *bootState, home string) terminalpkg.Setting
 				err,
 			)
 		}
-		return browserTerminalSettings(resolved.Config, home), nil
+		return browserTerminalSettings(&resolved.Config, home), nil
 	}
 }
 

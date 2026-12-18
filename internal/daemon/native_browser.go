@@ -7,6 +7,7 @@ import (
 
 	"github.com/compozy/compozy/internal/browser"
 	toolspkg "github.com/compozy/compozy/internal/tools"
+	"github.com/compozy/compozy/internal/workspaceaccess"
 )
 
 func (n *daemonNativeTools) browserToolBindings() map[toolspkg.ToolID]nativeToolBinding {
@@ -40,72 +41,20 @@ func (n *daemonNativeTools) browserCall(
 	if n.deps.Browser == nil || n.deps.Browser() == nil {
 		return empty, &browser.Error{Code: browser.ErrorCodeDisabled, Message: "The browser service is disabled."}
 	}
-	denied := &browser.Error{
-		Code:    browser.ErrorCodePermissionDenied,
-		Message: "This operation requires a matching active session.",
-	}
-	if scope.AllProfiles || scope.ProfileID == "" {
-		return empty, denied
-	}
-	a := browser.Actor{ProfileID: scope.ProfileID, WorkspaceID: scope.WorkspaceID}
-	if a.WorkspaceID == "" {
-		a.WorkspaceID = "@user"
-	}
-	switch {
-	case scope.Operator && req.SessionID == "":
-		a.Kind, a.ID, a.IsOperator = browser.ActorHuman, "operator", true
-	case req.SessionID != "" && req.RunID != "" && req.Generation > 0 && n.deps.Sessions != nil:
-		run, err := n.deps.Sessions.ActivePromptRun(ctx, req.SessionID)
-		if err != nil || run.SessionID != req.SessionID || run.ProfileID != scope.ProfileID ||
-			run.WorkspaceID != scope.WorkspaceID ||
-			run.RunID != req.RunID ||
-			run.Generation != req.Generation ||
-			scope.SessionID != "" && scope.SessionID != req.SessionID {
-			return empty, denied
-		}
-		a.LoopRunID = run.LoopRunID
-		a.Kind, a.ID, a.RunID, a.RunGeneration = browser.ActorAgent, run.SessionID, run.RunID, uint64(run.Generation)
-	default:
-		return empty, denied
+	a, err := n.browserActor(ctx, scope, req)
+	if err != nil {
+		return empty, err
 	}
 	ws, id, raw, err := browser.SplitInput(req.Input)
 	if err != nil {
 		return empty, err
 	}
 	if ws != "" && ws != a.WorkspaceID {
-		return empty, denied
+		return empty, browserSessionDenied()
 	}
-	op := strings.TrimPrefix(req.ToolID.String(), "compozy__browser_")
-	if op == "request_login" {
-		op = "request-login"
-	}
-	if op == "journal" || op == "control" {
-		var params map[string]json.RawMessage
-		if err := json.Unmarshal(raw, &params); err != nil {
-			return empty, err
-		}
-		var action string
-		if err := json.Unmarshal(params["action"], &action); err != nil {
-			return empty, denied
-		}
-		switch {
-		case op == "control" && action == "switch_runtime":
-			op = "runtime"
-		case op == "control":
-		case action == "list":
-			op = "journal-list"
-		case action == "export":
-			op = "journal-export"
-		default:
-			return empty, denied
-		}
-		if op != "control" {
-			delete(params, "action")
-			raw, err = json.Marshal(params)
-			if err != nil {
-				return empty, err
-			}
-		}
+	op, raw, err := browserToolOperation(req.ToolID, raw)
+	if err != nil {
+		return empty, err
 	}
 	value, err := n.deps.Browser().Execute(ctx, a, op, id, raw)
 	if err != nil {
@@ -126,4 +75,81 @@ func (n *daemonNativeTools) browserCall(
 		result.Content = append(result.Content, toolspkg.ToolContent{Type: "image", Data: image, MIMEType: "image/png"})
 	}
 	return result, err
+}
+
+func browserSessionDenied() error {
+	return &browser.Error{
+		Code:    browser.ErrorCodePermissionDenied,
+		Message: "This operation requires a matching active session.",
+	}
+}
+
+func (n *daemonNativeTools) browserActor(
+	ctx context.Context,
+	scope toolspkg.Scope,
+	req toolspkg.CallRequest,
+) (browser.Actor, error) {
+	if scope.AllProfiles || scope.ProfileID == "" {
+		return browser.Actor{}, browserSessionDenied()
+	}
+	a := browser.Actor{ProfileID: scope.ProfileID, WorkspaceID: scope.WorkspaceID}
+	if a.WorkspaceID == "" {
+		a.WorkspaceID = workspaceaccess.UserSelector
+	}
+	if scope.Operator && req.SessionID == "" {
+		a.Kind, a.ID, a.IsOperator = browser.ActorHuman, nativeOperatorActor, true
+		return a, nil
+	}
+	if req.SessionID == "" || req.RunID == "" || n.deps.Sessions == nil {
+		return browser.Actor{}, browserSessionDenied()
+	}
+	generation := req.Generation
+	if generation <= 0 {
+		return browser.Actor{}, browserSessionDenied()
+	}
+	run, err := n.deps.Sessions.ActivePromptRun(ctx, req.SessionID)
+	if err != nil || run.SessionID != req.SessionID || run.ProfileID != scope.ProfileID ||
+		run.WorkspaceID != scope.WorkspaceID || run.RunID != req.RunID || run.Generation != generation ||
+		scope.SessionID != "" && scope.SessionID != req.SessionID {
+		return browser.Actor{}, browserSessionDenied()
+	}
+	a.LoopRunID = run.LoopRunID
+	a.Kind, a.ID, a.RunID, a.RunGeneration = browser.ActorAgent, run.SessionID, run.RunID, uint64(generation)
+	return a, nil
+}
+
+const browserControlOperation = "control"
+
+func browserToolOperation(toolID toolspkg.ToolID, raw []byte) (string, []byte, error) {
+	op := strings.TrimPrefix(toolID.String(), "compozy__browser_")
+	switch op {
+	case "request_login":
+		return "request-login", raw, nil
+	case "journal", browserControlOperation:
+	default:
+		return op, raw, nil
+	}
+	var params map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &params); err != nil {
+		return "", nil, err
+	}
+	var action string
+	if err := json.Unmarshal(params["action"], &action); err != nil {
+		return "", nil, browserSessionDenied()
+	}
+	switch {
+	case op == browserControlOperation && action == "switch_runtime":
+		op = "runtime"
+	case op == browserControlOperation:
+		return op, raw, nil
+	case action == nativeListAction:
+		op = "journal-list"
+	case action == "export":
+		op = "journal-export"
+	default:
+		return "", nil, browserSessionDenied()
+	}
+	delete(params, "action")
+	body, err := json.Marshal(params)
+	return op, body, err
 }

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"time"
@@ -32,12 +33,15 @@ func newBrowserSetupCommand(deps commandDeps) *cobra.Command {
 				return err
 			}
 			if runtime.GOOS == "linux" {
-				if status.ExecutablePath == "" {
-					return errors.New("Run compozy browser engine install before the Linux dependency check.")
+				if filepath.Base(status.ExecutablePath) != "chrome-headless-shell" {
+					return errors.New("run compozy browser engine install before the Linux dependency check")
 				}
 				ctx, cancel := context.WithTimeout(cmd.Context(), 5*time.Second)
 				defer cancel()
-				output, err := exec.CommandContext(ctx, "ldd", status.ExecutablePath).CombinedOutput()
+				// Inspect only the pinned executable in the installer directory.
+				check := exec.CommandContext(ctx, "ldd", "./chrome-headless-shell")
+				check.Dir = filepath.Dir(status.ExecutablePath)
+				output, err := check.CombinedOutput()
 				if failure := headless.ClassifyHostFailure(
 					runtime.GOOS,
 					runtime.GOARCH,
@@ -56,7 +60,7 @@ func newBrowserSetupCommand(deps commandDeps) *cobra.Command {
 				}
 				if strings.TrimSpace(string(policy)) == "1" {
 					return errors.New(
-						"AppArmor restricts user namespaces. Ask the host administrator to permit the Chromium executable in its AppArmor profile.",
+						"ask the host administrator to permit user namespaces for Chromium in its AppArmor profile",
 					)
 				}
 			}

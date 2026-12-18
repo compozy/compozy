@@ -19,6 +19,8 @@ import (
 	"time"
 )
 
+const stateInstalled = "installed"
+
 type InstallStatus struct {
 	State, Version, ExecutablePath string
 	BytesDownloaded, BytesTotal    int64
@@ -52,7 +54,7 @@ func NewInstaller(cacheDir, executablePath string) *Installer {
 		client: &http.Client{Timeout: 5 * time.Minute}, state: "idle",
 	}
 	if path, err := i.path(); err == nil && executable(path) {
-		i.state = "installed"
+		i.state = stateInstalled
 	}
 	return i
 }
@@ -65,14 +67,14 @@ func (i *Installer) Status() InstallStatus {
 		total = 0
 	}
 	n := i.progress.Load()
-	if i.state == "installed" {
+	if i.state == stateInstalled {
 		n = total
 	}
 	status := InstallStatus{State: i.state, Version: Version, BytesDownloaded: n, BytesTotal: total}
 	if i.override != "" {
 		status.Version = ""
 	}
-	if i.state == "installed" {
+	if i.state == stateInstalled {
 		if path, err := i.path(); err == nil {
 			status.ExecutablePath = path
 		}
@@ -83,7 +85,7 @@ func (i *Installer) Status() InstallStatus {
 func (i *Installer) path() (string, error) {
 	if i.override != "" {
 		if !filepath.IsAbs(i.override) {
-			return "", errors.New("Chromium requires an absolute executable path")
+			return "", errors.New("expected an absolute Chromium executable path")
 		}
 		return i.override, nil
 	}
@@ -146,7 +148,7 @@ func (i *Installer) run(ctx context.Context, f *flight) {
 	f.path, f.err = i.install(ctx)
 	i.mu.Lock()
 	defer i.mu.Unlock()
-	i.state = "installed"
+	i.state = stateInstalled
 	if f.err != nil {
 		i.state = "failed"
 	}
@@ -180,7 +182,7 @@ func (i *Installer) install(ctx context.Context) (_ string, err error) {
 		return path, nil
 	}
 	if i.override != "" {
-		return "", errors.New("Chromium executable is missing or has no execute permission")
+		return "", errors.New("missing Chromium executable or execute permission")
 	}
 	target := filepath.Dir(path)
 	base := filepath.Dir(target)
@@ -197,7 +199,7 @@ func (i *Installer) install(ctx context.Context) (_ string, err error) {
 		return "", err
 	}
 	err = download(ctx, i.client, i.archive, i.url, io.MultiWriter(file, progressWriter{&i.progress}))
-	if err = errors.Join(err, file.Close()); err != nil {
+	if err := errors.Join(err, file.Close()); err != nil {
 		return "", err
 	}
 	unpacked := filepath.Join(staging, "unpacked")
@@ -218,7 +220,7 @@ type progressWriter struct{ count *atomic.Int64 }
 func (w progressWriter) Write(p []byte) (int, error) { w.count.Add(int64(len(p))); return len(p), nil }
 
 func download(ctx context.Context, client *http.Client, a archive, url string, dst io.Writer) (err error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, http.NoBody)
 	if err != nil {
 		return err
 	}
@@ -229,7 +231,7 @@ func download(ctx context.Context, client *http.Client, a archive, url string, d
 	defer func() { err = errors.Join(err, resp.Body.Close()) }()
 	if resp.StatusCode != http.StatusOK {
 		_, drainErr := io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
-		return errors.Join(fmt.Errorf("Chromium download HTTP status %d", resp.StatusCode), drainErr)
+		return errors.Join(fmt.Errorf("unexpected HTTP status %d for Chromium download", resp.StatusCode), drainErr)
 	}
 	if resp.ContentLength >= 0 && resp.ContentLength != a.size {
 		return errors.New("incorrect Chromium archive length")
@@ -254,7 +256,8 @@ func extract(ctx context.Context, path, dir string, a archive) (err error) {
 		return err
 	}
 	defer func() { err = errors.Join(err, z.Close()) }()
-	remaining := uint64(1 << 30)
+	const maxUnpackedBytes = 1 << 30
+	remaining := int64(maxUnpackedBytes)
 	for _, entry := range z.File {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -268,21 +271,26 @@ func extract(ctx context.Context, path, dir string, a archive) (err error) {
 		if entry.FileInfo().IsDir() {
 			continue
 		}
-		if name == "" || !entry.Mode().IsRegular() || entry.UncompressedSize64 > remaining {
+		unpackedSize := entry.UncompressedSize64
+		if name == "" || !entry.Mode().IsRegular() || unpackedSize > maxUnpackedBytes {
 			return errors.New("invalid Chromium archive entry")
 		}
-		remaining -= entry.UncompressedSize64
-		if err := extractFile(entry, filepath.Join(dir, name)); err != nil {
+		size := int64(unpackedSize)
+		if size > remaining {
+			return errors.New("unpacked Chromium archive exceeds the size limit")
+		}
+		remaining -= size
+		if err := extractFile(entry, filepath.Join(dir, name), size); err != nil {
 			return err
 		}
 	}
 	if !executable(filepath.Join(dir, a.binary())) {
-		return errors.New("Chromium archive has no executable")
+		return errors.New("missing executable in Chromium archive")
 	}
 	return nil
 }
 
-func extractFile(entry *zip.File, path string) (err error) {
+func extractFile(entry *zip.File, path string, size int64) (err error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		return err
 	}
@@ -295,6 +303,9 @@ func extractFile(entry *zip.File, path string) (err error) {
 	if err != nil {
 		return err
 	}
-	_, err = io.Copy(file, in)
+	n, err := io.Copy(file, io.LimitReader(in, size+1))
+	if err == nil && n != size {
+		err = zip.ErrFormat
+	}
 	return errors.Join(err, file.Close())
 }

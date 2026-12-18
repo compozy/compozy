@@ -252,7 +252,7 @@ func (d *browserDesktop) Serve(
 		tabs:    make(map[string]*browserRelayBinding),
 		notices: make(chan desktoprelay.Envelope, 128),
 	}
-	if err = d.connect(ctx, s); err != nil {
+	if err := d.connect(ctx, s); err != nil {
 		return err
 	}
 	worker, cancel := context.WithCancel(ctx)

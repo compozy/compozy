@@ -27,7 +27,7 @@ func newBrowserCookieCipher(home string) browser.CookieCipher {
 func (c browserCookieCipher) aead() (cipher.AEAD, error) {
 	master, err := c.keys.Key()
 	if err != nil {
-		return nil, errors.New("Cannot read the browser encryption key.")
+		return nil, errors.New("cannot read the browser encryption key")
 	}
 	defer clear(master)
 	key, err := hkdf.Key(sha256.New, master, nil, "compozy/browser/cookie-sync/v1", 32)

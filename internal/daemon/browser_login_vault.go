@@ -34,8 +34,7 @@ func browserVaultRef(ref string) bool {
 }
 
 func browserVaultPolicy(row globaldb.BrowserVaultPolicy) (browser.VaultBrowserPolicy, error) {
-	p := browser.VaultBrowserPolicy{ProfileID: row.ProfileID, WorkspaceID: row.WorkspaceID}
-	p.Ref = row.Ref
+	p := browser.VaultBrowserPolicy{ProfileID: row.ProfileID, WorkspaceID: row.WorkspaceID, Ref: row.Ref}
 	if err := json.Unmarshal([]byte(row.AllowedOriginsJSON), &p.AllowedOrigins); err != nil {
 		return browser.VaultBrowserPolicy{}, browserVaultDenied()
 	}

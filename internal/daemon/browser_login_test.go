@@ -79,11 +79,11 @@ func TestBrowserLoginBridge(t *testing.T) {
 		var cfg browser.ServiceConfig
 		state.configureLogin(&cfg)
 		r := browser.LoginRequestRecord{
-			ID:           "blr_request",
-			TabID:        "brw_login",
-			SessionID:    a.ID,
-			DeadlineAt:   now.Add(time.Minute),
-			LoginRequest: browser.LoginRequest{Reason: "Complete MFA"},
+			ID:         "blr_request",
+			TabID:      "brw_login",
+			SessionID:  a.ID,
+			DeadlineAt: now.Add(time.Minute),
+			Reason:     "Complete MFA",
 		}
 		if err := cfg.Login.Attention.NotifyLogin(ctx, a, r); err != nil {
 			t.Fatal(err)

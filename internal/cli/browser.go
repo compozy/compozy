@@ -7,18 +7,38 @@ import (
 	"github.com/spf13/cobra"
 )
 
+const (
+	browserProfileCreateOp  = "profile-create"
+	browserProfileClearOp   = "profile-clear"
+	browserImportSourcesOp  = "import-sources"
+	browserProfileImportOp  = "profile-import"
+	browserJournalExportOp  = "journal-export"
+	browserLoginResolveOp   = "login-resolve"
+	browserVaultPutOp       = "vault-put"
+	browserVaultDeleteOp    = "vault-delete"
+	browserUploadsOp        = "uploads"
+	browserDownloadOp       = "download"
+	browserNavigateOp       = "navigate"
+	browserControlOp        = "control"
+	browserArtifactOp       = "artifact"
+	browserVaultPolicyPath  = "/api/workspaces/:workspace_id/browser-vault-policies"
+	browserTabField         = "tab"
+	browserProfileField     = "browser_profile"
+	browserAllowOriginField = "allow_origin"
+)
+
 type browserCommandSpec struct {
 	op, use, short, method, path, fields string
 }
 
 var browserCommands = []browserCommandSpec{
 	{
-		"runtime",
+		cliRuntimeKey,
 		"runtime <tab_id> <runtime>",
 		"Switch the browser runtime for a profile.",
 		http.MethodPost,
 		"/api/workspaces/:workspace_id/browsers/:tab_id/runtime",
-		"scope",
+		cliOutputScopeKey,
 	},
 	{
 		"servers",
@@ -29,11 +49,11 @@ var browserCommands = []browserCommandSpec{
 		"",
 	},
 	{
-		"profiles", "list", "List browser profiles.", http.MethodGet,
+		"profiles", cliListVerb, "List browser profiles.", http.MethodGet,
 		"/api/workspaces/:workspace_id/browser-profiles", "",
 	},
 	{
-		"profile-create",
+		browserProfileCreateOp,
 		"create",
 		"Create a named browser profile.",
 		http.MethodPost,
@@ -41,12 +61,12 @@ var browserCommands = []browserCommandSpec{
 		"browser_profile name",
 	},
 	{
-		"profile-clear",
+		browserProfileClearOp,
 		"clear",
 		"Clear data for a browser profile.",
 		http.MethodPost,
 		"/api/workspaces/:workspace_id/browser-profiles/:id/clear",
-		"browser_profile",
+		browserProfileField,
 	},
 	{
 		"profile-delete",
@@ -54,18 +74,18 @@ var browserCommands = []browserCommandSpec{
 		"Delete a named browser profile.",
 		http.MethodDelete,
 		"/api/workspaces/:workspace_id/browser-profiles/:id",
-		"browser_profile",
+		browserProfileField,
 	},
 	{
-		"import-sources",
-		"import-sources",
+		browserImportSourcesOp,
+		browserImportSourcesOp,
 		"List available browser import sources.",
 		http.MethodGet,
 		"/api/browser/import-sources",
 		"",
 	},
 	{
-		"profile-import",
+		browserProfileImportOp,
 		"import",
 		"Confirm a browser cookie selection or redeem its consent.",
 		http.MethodPost,
@@ -74,14 +94,14 @@ var browserCommands = []browserCommandSpec{
 	},
 	{
 		"journal-list",
-		"list",
+		cliListVerb,
 		"List browser journal entries.",
 		http.MethodGet,
 		"/api/workspaces/:workspace_id/browser-journal",
 		"tab session_id kind since until cursor limit",
 	},
 	{
-		"journal-export",
+		browserJournalExportOp,
 		"export",
 		"Save a browser journal archive.",
 		http.MethodGet,
@@ -113,39 +133,39 @@ var browserCommands = []browserCommandSpec{
 		"",
 	},
 	{
-		"login-resolve",
+		browserLoginResolveOp,
 		"resolve <tab_id> <request_id>",
 		"Resolve a login request.",
 		http.MethodPost,
 		"/api/workspaces/:workspace_id/browsers/:tab_id/login-requests/:req_id/resolve",
-		"outcome",
+		cliOutcomeKey,
 	},
 	{
 		"vault-policies",
-		"list",
+		cliListVerb,
 		"List Vault origin policies.",
 		http.MethodGet,
-		"/api/workspaces/:workspace_id/browser-vault-policies",
+		browserVaultPolicyPath,
 		"",
 	},
 	{
-		"vault-put",
+		browserVaultPutOp,
 		"set <ref>",
 		"Allow a Vault reference on specific origins.",
 		http.MethodPut,
-		"/api/workspaces/:workspace_id/browser-vault-policies",
-		"allow_origin",
+		browserVaultPolicyPath,
+		browserAllowOriginField,
 	},
 	{
-		"vault-delete",
+		browserVaultDeleteOp,
 		"delete <ref>",
 		"Delete a Vault origin policy.",
 		http.MethodDelete,
-		"/api/workspaces/:workspace_id/browser-vault-policies",
+		browserVaultPolicyPath,
 		"",
 	},
 	{
-		"uploads",
+		browserUploadsOp,
 		"upload <tab_id> <file> [files...]",
 		"Upload files to a pending file chooser.",
 		http.MethodPost,
@@ -153,7 +173,7 @@ var browserCommands = []browserCommandSpec{
 		"chooser_id",
 	},
 	{
-		"download",
+		browserDownloadOp,
 		"download <tab_id> <download_id>",
 		"Save a browser download.",
 		http.MethodGet,
@@ -161,15 +181,15 @@ var browserCommands = []browserCommandSpec{
 		"",
 	},
 	{
-		"status",
-		"status",
+		statusCommandKey,
+		statusCommandKey,
 		"Read the Chromium installation state and active tab count.",
 		http.MethodGet,
 		"/api/browser/engine",
 		"",
 	},
 	{
-		"open",
+		openCommandKey,
 		"open [url]",
 		"Open a browser tab in this workspace. Use ephemeral for a private tab.",
 		http.MethodPost,
@@ -177,8 +197,8 @@ var browserCommands = []browserCommandSpec{
 		"browser_profile ephemeral runtime viewport reveal reuse_existing",
 	},
 	{
-		"list",
-		"list",
+		cliListVerb,
+		cliListVerb,
 		"List browser tabs in this workspace and profile.",
 		http.MethodGet,
 		"/api/workspaces/:workspace_id/browsers",
@@ -201,7 +221,7 @@ var browserCommands = []browserCommandSpec{
 		"",
 	},
 	{
-		"navigate",
+		browserNavigateOp,
 		"navigate <tab_id> [url]",
 		"Navigate a tab, reload it, or move through its history.",
 		http.MethodPost,
@@ -209,7 +229,7 @@ var browserCommands = []browserCommandSpec{
 		"direction reload readiness timeout_ms",
 	},
 	{
-		"control",
+		browserControlOp,
 		"control <take|release> <tab_id>",
 		"Take or release control of this tab.",
 		http.MethodPost,
@@ -265,9 +285,16 @@ var browserCommands = []browserCommandSpec{
 		"/api/workspaces/:workspace_id/browsers/:tab_id/evaluate",
 		"await_promise timeout_ms",
 	},
-	{"install", "install", "Install the pinned Chromium version.", http.MethodPost, "/api/browser/engine/install", ""},
 	{
-		"artifact",
+		installCommandKey,
+		installCommandKey,
+		"Install the pinned Chromium version.",
+		http.MethodPost,
+		"/api/browser/engine/install",
+		"",
+	},
+	{
+		browserArtifactOp,
 		"get <id>",
 		"Save the artifact to a new local file.",
 		http.MethodGet,
@@ -279,7 +306,7 @@ var browserCommands = []browserCommandSpec{
 func newBrowserCommand(deps commandDeps) *cobra.Command {
 	root := &cobra.Command{Use: "browser", Short: "Manage integrated browser tabs"}
 	engine := &cobra.Command{Use: "engine", Short: "Manage Chromium"}
-	artifact := &cobra.Command{Use: "artifact", Short: "Retrieve saved browser artifacts"}
+	artifact := &cobra.Command{Use: browserArtifactOp, Short: "Retrieve saved browser artifacts"}
 	root.AddCommand(engine, artifact, newBrowserSetupCommand(deps))
 	groups := map[string]*cobra.Command{}
 	for _, name := range []string{"profiles", "journal", "login", "vault-policy"} {
@@ -289,17 +316,18 @@ func newBrowserCommand(deps commandDeps) *cobra.Command {
 	for _, spec := range browserCommands {
 		cmd := newBrowserOperation(deps, spec)
 		switch spec.op {
-		case "profiles", "profile-create", "profile-clear", "profile-delete", "profile-import", "import-sources":
+		case "profiles", browserProfileCreateOp, browserProfileClearOp, "profile-delete",
+			browserProfileImportOp, browserImportSourcesOp:
 			groups["profiles"].AddCommand(cmd)
-		case "request-login", "login-get", "login-ack", "login-resolve":
+		case "request-login", "login-get", "login-ack", browserLoginResolveOp:
 			groups["login"].AddCommand(cmd)
-		case "vault-policies", "vault-put", "vault-delete":
+		case "vault-policies", browserVaultPutOp, browserVaultDeleteOp:
 			groups["vault-policy"].AddCommand(cmd)
-		case "journal-list", "journal-export":
+		case "journal-list", browserJournalExportOp:
 			groups["journal"].AddCommand(cmd)
-		case "install":
+		case installCommandKey:
 			engine.AddCommand(cmd)
-		case "artifact":
+		case browserArtifactOp:
 			artifact.AddCommand(cmd)
 		default:
 			root.AddCommand(cmd)
@@ -311,19 +339,19 @@ func newBrowserCommand(deps commandDeps) *cobra.Command {
 func newBrowserOperation(deps commandDeps, spec browserCommandSpec) *cobra.Command {
 	args := cobra.ExactArgs(strings.Count(spec.use, "<"))
 	switch spec.op {
-	case "navigate":
+	case browserNavigateOp:
 		args = cobra.RangeArgs(1, 2)
-	case "uploads":
+	case browserUploadsOp:
 		args = cobra.RangeArgs(2, 21)
-	case "open":
+	case openCommandKey:
 		args = cobra.MaximumNArgs(1)
 	}
 	cmd := &cobra.Command{Use: spec.use, Short: spec.short, Args: args}
 	var workspace, out string
-	if strings.Contains(spec.path, ":workspace_id") || spec.op == "status" {
+	if strings.Contains(spec.path, ":workspace_id") || spec.op == statusCommandKey {
 		cmd.Flags().StringVar(&workspace, workspaceFlagName, "", "Workspace ID, name or path")
 	}
-	if spec.op == "artifact" || spec.op == "journal-export" || spec.op == "download" {
+	if spec.op == browserArtifactOp || spec.op == browserJournalExportOp || spec.op == browserDownloadOp {
 		cmd.Flags().StringVar(&out, "out", "", "New file for the artifact")
 	}
 	addBrowserFlags(cmd, spec.fields)
@@ -334,7 +362,7 @@ func newBrowserOperation(deps commandDeps, spec browserCommandSpec) *cobra.Comma
 }
 
 func addBrowserFlags(cmd *cobra.Command, fields string) {
-	for _, name := range strings.Fields(fields) {
+	for name := range strings.FieldsSeq(fields) {
 		flag := strings.ReplaceAll(name, "_", "-")
 		hint := strings.ReplaceAll(name, "_", " ")
 		switch name {
@@ -352,7 +380,7 @@ func addBrowserFlags(cmd *cobra.Command, fields string) {
 			"failed_only",
 			"await_promise":
 			cmd.Flags().Bool(flag, false, hint)
-		case "values", "modifiers", "paths", "allow_origin":
+		case "values", "modifiers", "paths", browserAllowOriginField:
 			cmd.Flags().StringArray(flag, nil, hint+" (repeat for each value)")
 		case "viewport", "dialog":
 			cmd.Flags().String(flag, "", hint+" as JSON")
