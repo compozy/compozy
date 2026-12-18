@@ -129,7 +129,7 @@ export class CdpRelay {
     return reply;
   }
 
-  guestForPick(window: BrowserWindow, tab: string): WebContents | undefined {
+  guestForWindow(window: BrowserWindow, tab: string): WebContents | undefined {
     const guest = this.#guests.get(tab);
     if (!guest || guest.window !== window || guest.contents.isDestroyed()) return undefined;
     return guest.contents;
@@ -150,6 +150,9 @@ export class CdpRelay {
     const identity = { tab_id, driver_gen, guest_wc_id: contents.id };
     const emit = (type: string, data?: Record<string, unknown>) => {
       if (type === "detached") this.#guests.delete(tab_id);
+      if (type === "devtools" && !window.isDestroyed()) {
+        window.webContents.send("browser:devtools", { tab_id, open: data?.open });
+      }
       this.#send({ type, ...identity, ...data });
     };
     try {

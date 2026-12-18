@@ -1,6 +1,6 @@
 import type { IpcRenderer } from "electron";
 
-const channels = ["popup", "crash", "turn", "pointer", "viewer_size", "pick"] as const;
+const channels = ["popup", "crash", "turn", "pointer", "viewer_size", "pick", "devtools"] as const;
 type BrowserEvent = (typeof channels)[number];
 
 export function validBrowserID(value: unknown): value is string {
@@ -40,6 +40,8 @@ function validEvent(event: BrowserEvent, data: unknown): data is Record<string, 
       return typeof value.url === "string" && /^https?:\/\//iu.test(value.url);
     case "crash":
       return typeof value.exhausted === "boolean" && Number.isSafeInteger(value.delay);
+    case "devtools":
+      return typeof value.open === "boolean";
     case "turn":
       return typeof value.active === "boolean";
     case "viewer_size":
@@ -55,6 +57,10 @@ export function createBrowserBridge(ipc: Pick<IpcRenderer, "invoke" | "on" | "re
       const result: unknown = await ipc.invoke("browser:authorize", tab);
       if (!validAttachReply(result, tab)) throw new Error("Browser authorization failed.");
       return { src: result.src, partition: result.partition };
+    },
+    async toggleDevTools(tab: string): Promise<void> {
+      if (!validBrowserID(tab)) throw new TypeError("Invalid browser tab.");
+      await ipc.invoke("browser:toggle-devtools", tab);
     },
     async pick(tab: string, annotation: string | null): Promise<void> {
       if (!validBrowserID(tab) || (annotation !== null && !validBrowserID(annotation))) {

@@ -1,8 +1,13 @@
+import { createHash } from "node:crypto";
 import { once } from "node:events";
+import { mkdtemp, rm } from "node:fs/promises";
+import { createServer } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { Duplex } from "node:stream";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
-import { relayStream } from "../uds-transport";
+import { openBrowserTransport, relayStream } from "../uds-transport";
 
 function fixture(head = Buffer.alloc(0)) {
   const sent: Buffer[] = [];
@@ -66,3 +71,65 @@ describe("local browser relay", () => {
     expect(socket.destroyed).toBe(true);
   });
 });
+
+it.skipIf(process.platform === "win32")(
+  "exchanges one local ticket and verifies the WebSocket upgrade",
+  async () => {
+    const home = await mkdtemp(join(tmpdir(), "cy-uds-"));
+    const paths: string[] = [];
+    const peers = new Set<Duplex>();
+    let posted = "";
+    let relay: Duplex | undefined;
+    const server = createServer((req, res) => {
+      paths.push(req.method + " " + req.url);
+      req.setEncoding("utf8");
+      req.on("data", (chunk: string) => {
+        posted += chunk;
+      });
+      req.once("end", () => {
+        res.end(
+          JSON.stringify({ ticket: "rtkt-fixture", protected_origins: ["https://host.invalid"] })
+        );
+      });
+    });
+    server.on("upgrade", (req, socket) => {
+      peers.add(socket);
+      socket.once("error", () => socket.destroy());
+      paths.push(req.method + " " + req.url);
+      const accept = createHash("sha1")
+        .update(String(req.headers["sec-websocket-key"]) + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11")
+        .digest("base64");
+      socket.write(
+        "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: " +
+          accept +
+          "\r\n\r\n"
+      );
+      socket.write(Buffer.from([0x81, 2, 123, 125]));
+    });
+    try {
+      vi.stubEnv("COMPOZY_HOME", home);
+      server.listen(join(home, "daemon.sock"));
+      await once(server, "listening");
+      const connection = await openBrowserTransport(42, AbortSignal.timeout(3000));
+      relay = connection.stream;
+      const [data] = await once(relay, "data");
+      expect(data.toString()).toBe("{}\n");
+      expect(JSON.parse(posted)).toEqual({
+        desktop_client_id: expect.any(String),
+        product_wc_id: 42,
+      });
+      expect(paths).toEqual([
+        "POST /api/browser/desktop-relay/ticket",
+        "GET /api/browser/desktop-relay?ticket=rtkt-fixture",
+      ]);
+      expect(connection.origins).toEqual(["https://host.invalid"]);
+    } finally {
+      vi.unstubAllEnvs();
+      relay?.destroy();
+      for (const peer of peers) peer.destroy();
+      server.closeAllConnections();
+      if (server.listening) await new Promise<void>(resolve => server.close(() => resolve()));
+      await rm(home, { recursive: true, force: true });
+    }
+  }
+);

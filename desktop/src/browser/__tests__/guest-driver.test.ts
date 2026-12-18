@@ -68,3 +68,23 @@ it("invalidates a stalled guest without acknowledging a timed out fence", async 
     vi.useRealTimers();
   }
 });
+
+it("pauses automation during DevTools and reattaches without a navigation", async () => {
+  const sendCommand = vi.fn().mockResolvedValue({});
+  const { contents, emit, driver } = makeGuest(sendCommand);
+  contents.emit("devtools-opened");
+  expect(contents.debugger.detach).toHaveBeenCalledOnce();
+  expect(emit).toHaveBeenCalledWith("devtools", { open: true });
+  await driver.call(command);
+  expect(sendCommand).not.toHaveBeenCalled();
+  expect(emit).toHaveBeenLastCalledWith("cdp_reply", {
+    request_id: "r",
+    error: "browser_devtools_open",
+  });
+  contents.debugger.isAttached = () => false;
+  contents.emit("devtools-closed");
+  expect(contents.debugger.attach).toHaveBeenCalledTimes(2);
+  expect(emit).toHaveBeenLastCalledWith("devtools", { open: false });
+  await driver.call(command);
+  expect(sendCommand).toHaveBeenCalledExactlyOnceWith(command.method, command.params, undefined);
+});
