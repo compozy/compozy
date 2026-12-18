@@ -19,7 +19,7 @@ func earlyStopSnapshot(info *Info) (*Info, bool) {
 	state := CloneSupervisionState(info.Supervision)
 	state.WorkSignals = slices.DeleteFunc(state.WorkSignals, held)
 	state.Sources = slices.DeleteFunc(state.Sources, func(source SignalSourceState) bool {
-		return source.Kind == WorkSignalHeldInput && source.State == "attention"
+		return source.Kind == WorkSignalHeldInput && source.State == signalSourceAttention
 	})
 	candidate.Supervision = state
 	return &candidate, true
