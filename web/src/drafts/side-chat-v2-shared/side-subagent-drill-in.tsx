@@ -81,7 +81,7 @@ function SubagentDrillInHeader({
                   <Button
                     aria-label="Open subagent as session"
                     data-testid="side-subagent-open"
-                    onClick={() => toast(`Opening subagent session "${view.title}"`)}
+                    onClick={() => toast.message(`Opening subagent session "${view.title}"`)}
                     size="xs"
                     type="button"
                     variant="quiet"
@@ -167,9 +167,9 @@ function NativeSubagentActivityBody({
         {steps.map(step => (
           <ToolCallRow
             key={step.id}
-            name={step.tool}
             preview={step.detail}
-            status={step.status === "running" ? "running" : "completed"}
+            status={step.status === "running" ? "running" : "success"}
+            toolName={step.tool}
           />
         ))}
       </div>
@@ -202,7 +202,7 @@ function SubagentClarificationDock({
         <ChoiceList>
           {clarification.options.map((opt, idx) => (
             <ChoiceRow
-              active={selectedChoice === opt.id}
+              aria-pressed={selectedChoice === opt.id}
               key={opt.id}
               onClick={() => setSelectedChoice(opt.id)}
             >

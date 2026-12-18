@@ -53,7 +53,7 @@ export const SIDE_RUNTIME_MODELS: RuntimeModelOption[] = [
     availability: "live",
     curated: true,
     supports_tools: true,
-    supports_fast: true,
+    configurations: [{ fast: true }],
   },
   {
     id: "claude-sonnet-5-5",
@@ -65,7 +65,7 @@ export const SIDE_RUNTIME_MODELS: RuntimeModelOption[] = [
     availability: "live",
     curated: true,
     supports_tools: true,
-    supports_fast: true,
+    configurations: [{ fast: true }],
   },
   {
     id: "gpt-6-astra",
@@ -77,7 +77,7 @@ export const SIDE_RUNTIME_MODELS: RuntimeModelOption[] = [
     availability: "live",
     curated: true,
     supports_tools: true,
-    supports_fast: true,
+    configurations: [{ fast: true }],
   },
   {
     id: "cursor-composer-2",

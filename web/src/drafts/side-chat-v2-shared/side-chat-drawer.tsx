@@ -30,7 +30,7 @@ function PromotedBannerBar({ title, onDismiss }: { title: string; onDismiss: () 
       </span>
       <Button
         onClick={() => {
-          toast(`Opening top-level session "${title}"`);
+          toast.message(`Opening top-level session "${title}"`);
           onDismiss();
         }}
         size="xs"
@@ -153,7 +153,7 @@ function SideDrawerActivePane({
             [side.id]: (prev[side.id] ?? []).filter(att => att.localId !== localId),
           }));
         }}
-        onRemoveQueuedPrompt={promptId => toast(`Removed queued prompt (${promptId})`)}
+        onRemoveQueuedPrompt={promptId => toast.message(`Removed queued prompt (${promptId})`)}
         onRuntimeChange={(next, nextSpeed) => workspace.updateSideRuntime(side.id, next, nextSpeed)}
         onSend={() => workspace.sendActiveSideMessage(side.id)}
         onSpeedChange={nextSpeed => workspace.updateSideRuntime(side.id, side.runtime, nextSpeed)}
