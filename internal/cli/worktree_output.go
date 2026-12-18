@@ -216,7 +216,7 @@ func worktreeRemovalBatchBundle(response contract.RemoveWorktreesResponse) outpu
 			"unpushed_commits",
 			"leftover_files",
 			"code",
-			"error",
+			automationErrorKey,
 			worktreeBranchKey,
 		},
 		row,

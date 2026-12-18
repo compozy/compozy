@@ -34,6 +34,7 @@ type InstanceStore interface {
 	Pause(context.Context, string, string) (PauseResult, error)
 	Resume(context.Context, string, int, bool) (Instance, error)
 	Archive(context.Context, string) (Instance, error)
+	Unarchive(context.Context, string, int, bool) (Instance, error)
 	List(context.Context, ListQuery) ([]Instance, error)
 }
 
@@ -168,11 +169,7 @@ func (s *Service) Resume(ctx context.Context, id string, actor workspaceaccess.A
 		resumed, err = s.store.Resume(ctx, id, s.limit, actor.Operator)
 		return err
 	}
-	if s.withResume == nil {
-		err = commit(ctx)
-	} else {
-		err = s.withResume(ctx, id, commit)
-	}
+	err = s.commitActivation(ctx, id, commit)
 	if err == nil && instance.State != resumed.State {
 		s.notifyLifecycle(ctx, hooks.HookAgentInstanceResumed, resumed)
 	}
@@ -181,6 +178,40 @@ func (s *Service) Resume(ctx context.Context, id string, actor workspaceaccess.A
 	}
 	return resumed, err
 }
+
+func (s *Service) commitActivation(ctx context.Context, id string, commit func(context.Context) error) error {
+	if s.withResume != nil {
+		return s.withResume(ctx, id, commit)
+	}
+	return commit(ctx)
+}
+
+// Unarchive reactivates the instance without starting a new main or restoring its pin.
+func (s *Service) Unarchive(ctx context.Context, id string, actor workspaceaccess.ActorRef) (Instance, error) {
+	s.reconcileMu.Lock()
+	defer s.reconcileMu.Unlock()
+	instance, err := s.store.Get(ctx, id)
+	if err != nil || instance.ArchivedAt == nil {
+		return instance, err
+	}
+	if err := s.admission.ValidateResume(ctx, instance); err != nil {
+		return Instance{}, err
+	}
+	var restored Instance
+	err = s.commitActivation(ctx, id, func(ctx context.Context) error {
+		var err error
+		restored, err = s.store.Unarchive(ctx, id, s.limit, actor.Operator)
+		return err
+	})
+	if err != nil {
+		return Instance{}, err
+	}
+	if s.changed != nil {
+		s.changed(restored)
+	}
+	return restored, s.reconcileEffects(ctx, id)
+}
+
 func (s *Service) Archive(ctx context.Context, id string) error {
 	s.reconcileMu.Lock()
 	defer s.reconcileMu.Unlock()

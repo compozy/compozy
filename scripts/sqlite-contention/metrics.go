@@ -68,10 +68,10 @@ func (m *measurements) install() error {
 	})
 	return nil
 }
-func (m *measurements) call(name string, fn func() error) {
+func (m *measurements) call(ctx context.Context, name string, fn func() error) {
 	active := m.active.Load()
 	start := time.Now()
-	region := trace.StartRegion(context.Background(), name)
+	region := trace.StartRegion(ctx, name)
 	err := fn()
 	region.End()
 	elapsed := float64(time.Since(start)) / float64(time.Millisecond)

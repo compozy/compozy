@@ -14,6 +14,8 @@ func registerSessionCommandRoutes(routes gin.IRouter, handlers *Handlers) {
 func registerSessionRoutes(api operatorRouteGroups, handlers *Handlers) {
 	sessionOperations := api.group("", remoteproto.ScopeSessions)
 	core.RegisterExtensionAssetRoutes(sessionOperations, handlers.BaseHandlers)
+	api.group("", remoteproto.ScopeFilesW).
+		POST("/workspaces/:workspace_id/checkpoints/recover", handlers.RecoverCheckoutRewind)
 	registerSessionProcessRoutes(sessionOperations, handlers)
 	sessions := sessionOperations.Group("/sessions")
 	sessions.GET("", handlers.ListSessions)
@@ -32,6 +34,7 @@ func registerSessionRoutes(api operatorRouteGroups, handlers *Handlers) {
 
 	registerSubagentRoutes(sessionOperations, handlers)
 	registerSessionLayoutRoutes(sessionOperations, handlers)
+	core.RegisterSessionLabelRoutes(sessionOperations, handlers.BaseHandlers)
 	const path = "/workspaces/:workspace_id/sessions"
 	workspaceSessions := sessionOperations.Group(path)
 	workspaceSessions.GET("", handlers.ListSessions)
@@ -45,8 +48,7 @@ func registerSessionRoutes(api operatorRouteGroups, handlers *Handlers) {
 	registerSessionMCPRoutes(api.group(path, remoteproto.ScopeSettings), handlers)
 	workspaceSessions.PATCH("/:session_id", handlers.RenameSession)
 	registerSessionParentRoutes(workspaceSessions, handlers)
-	workspaceSessions.GET("/:session_id/goal", handlers.GetSessionGoal)
-	workspaceSessions.POST("/:session_id/goal", handlers.MutateSessionGoal)
+	registerSessionGoalRoutes(workspaceSessions, handlers)
 	registerSessionCommandRoutes(workspaceSessions, handlers)
 	registerSessionFileRoutes(api, path, handlers)
 	workspaceSessions.POST("/:session_id/soul/refresh", handlers.RefreshSessionSoul)
@@ -63,9 +65,7 @@ func registerSessionRoutes(api operatorRouteGroups, handlers *Handlers) {
 	workspaceSessions.PUT("/:session_id/worktree", handlers.BindSessionWorktree)
 	workspaceSessions.DELETE("/:session_id/worktree", handlers.UnbindSessionWorktree)
 	workspaceSessions.POST("/:session_id/repair", handlers.RepairSession)
-	workspaceSessions.POST("/:session_id/compact", handlers.CompactSession)
-	workspaceSessions.POST("/:session_id/clear", handlers.ClearSessionConversation)
-	workspaceSessions.POST("/:session_id/rewind", handlers.RewindSessionConversation)
+	core.RegisterSessionConversationRoutes(workspaceSessions, handlers.BaseHandlers)
 	registerSessionDeriveRoutes(workspaceSessions, handlers)
 	workspaceSessions.PUT("/:session_id/runtime", handlers.SetSessionRuntime)
 	workspaceSessions.DELETE("/:session_id/runtime", handlers.ClearSessionRuntime)
@@ -243,4 +243,9 @@ func registerSessionComponentRoutes(sessions gin.IRouter, handlers *Handlers) {
 		handlers.privilegedMutationGuard(),
 		handlers.CloseSessionComponentLive,
 	)
+}
+
+func registerSessionGoalRoutes(workspaceSessions gin.IRouter, handlers *Handlers) {
+	workspaceSessions.GET("/:session_id/goal", handlers.GetSessionGoal)
+	workspaceSessions.POST("/:session_id/goal", handlers.MutateSessionGoal)
 }

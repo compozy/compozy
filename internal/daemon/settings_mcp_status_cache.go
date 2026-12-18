@@ -11,6 +11,7 @@ import (
 	mcppkg "github.com/compozy/compozy/internal/mcp"
 	mcpauth "github.com/compozy/compozy/internal/mcp/auth"
 	settingspkg "github.com/compozy/compozy/internal/settings"
+	toolspkg "github.com/compozy/compozy/internal/tools"
 )
 
 const defaultSettingsMCPStatusMaxAge = 30 * time.Second
@@ -48,6 +49,9 @@ func (s *settingsRuntimeSurface) MCPServerRuntimeStatus(
 	sequence := s.mcpStatusCache.sequence
 	s.mcpStatusCache.mu.Unlock()
 	status, err := s.probeMCPServerRuntimeStatus(ctx, target, server)
+	if status.FailureClass == "" {
+		status.FailureClass = mcpFailureClass(toolspkg.ReasonCode(status.Reason), server.EffectiveTransport())
+	}
 	if err == nil && ctx.Err() == nil && keyErr == nil && status.Probe != settingspkg.MCPServerProbeSkipped {
 		if current, currentErr := s.mcpStatusKey(ctx, target, server); currentErr == nil && current == key {
 			now := s.mcpStatusNow()
@@ -99,7 +103,7 @@ func (s *settingsRuntimeSurface) MCPServerCachedRuntimeStatus(
 			return unknown, err
 		}
 		if dead.Dead {
-			return deadMCPRuntimeStatus(dead.Reason), nil
+			return deadMCPRuntimeStatus(dead.Reason, dead.ReasonCode, server.EffectiveTransport()), nil
 		}
 	}
 	if err := server.Validate("mcp_server"); err != nil {
@@ -116,6 +120,7 @@ func (s *settingsRuntimeSurface) MCPServerCachedRuntimeStatus(
 		if state, ok := runtimeStateFromMCPAuthStatus(auth); ok {
 			unknown.State = state
 			unknown.Reason = runtimeReasonFromMCPAuthState(state)
+			unknown.FailureClass = mcpFailureAuth
 			unknown.Diagnostic = diagnostics.Redact(auth.Diagnostic)
 			return unknown, nil
 		}
@@ -124,7 +129,7 @@ func (s *settingsRuntimeSurface) MCPServerCachedRuntimeStatus(
 	if err != nil {
 		return unknown, err
 	}
-	if status, failed := s.mcpRuntimeFailureStatus(key); failed {
+	if status, failed := s.mcpRuntimeFailureStatus(key, server.EffectiveTransport()); failed {
 		return status, nil
 	}
 
@@ -192,7 +197,7 @@ func (s *settingsRuntimeSurface) mcpStatusKey(
 }
 
 func (s *settingsRuntimeSurface) mcpRuntimeFailureStatus(
-	key settingsMCPStatusKey,
+	key settingsMCPStatusKey, transport compozyconfig.MCPServerTransport,
 ) (settingspkg.MCPServerRuntimeStatus, bool) {
 	if s.mcpHealthRegistry == nil {
 		return settingspkg.MCPServerRuntimeStatus{}, false
@@ -202,10 +207,15 @@ func (s *settingsRuntimeSurface) mcpRuntimeFailureStatus(
 	)
 	for _, failure := range failures {
 		if failure.Key.ServerName == key.runtime.ServerName && failure.Key.ResourceID == key.runtime.ResourceID {
+			reason := failure.Reason
+			if reason == "" {
+				reason = toolspkg.ReasonMCPUnreachable
+			}
 			return settingspkg.MCPServerRuntimeStatus{
 				Configured: true, State: settingspkg.MCPServerRuntimeStateRuntimeUnavailable,
 				Probe: settingspkg.MCPServerProbeSkipped, Reason: "mcp_unreachable",
-				Diagnostic: diagnostics.Redact(failure.Message),
+				FailureClass: mcpFailureClass(reason, transport),
+				Diagnostic:   diagnostics.Redact(failure.Message),
 			}, true
 		}
 	}

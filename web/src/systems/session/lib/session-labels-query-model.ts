@@ -1,0 +1,350 @@
+import { normalizeComputerId } from "@/lib/computer-scope";
+
+import type { SessionPayload } from "../types";
+import {
+  findChoiceByLabelRef,
+  findFacetByGroupRef,
+  sourceCatalogKey,
+  UNGROUPED_LABEL_GROUP_ID,
+  type SharedLabelFacet,
+} from "./session-labels-model";
+import type {
+  SessionLabelQueryParams,
+  SessionLabelRef,
+  SessionLabelSourceCatalog,
+  SessionLabelViewState,
+} from "./session-labels-types";
+import { sessionLabelRefKey } from "./session-labels-view-state";
+
+export interface CompiledSourceLabelRead {
+  /** True when a required positive predicate has zero matching definitions on this source. */
+  impossible: boolean;
+  /** True when this source's catalog is not ready/confirmed so a label query cannot safely run. */
+  blockedByCatalog: boolean;
+  /** Wire query params for this source's `/api/sessions` and `/api/sessions/facets` calls. */
+  params: SessionLabelQueryParams;
+  /** Source's own group ID for the active `groupBy` / `columnGroup`, or `null` if absent. */
+  sourceGroupId: string | null;
+  /** True when source is confirmed to lack the active grouping axis (contributes only to Missing). */
+  missingGroupingAxis: boolean;
+  /** Source's own group ID for `sortGroup`, or `null` when confirmed absent (`label_sort_group=none`). */
+  sourceSortGroupId: string | null;
+}
+
+/**
+ * Compiles per-window label view selections (`include`, `exclude`, `withoutGroups`, `unlabeled`,
+ * `sortGroup`, `groupBy`/`columnGroup`) into one source's exact wire parameters (`_spec.md` §Combined reads).
+ */
+export function compileLabelReadForSource(options: {
+  view: SessionLabelViewState;
+  facets: readonly SharedLabelFacet[];
+  source: SessionLabelSourceCatalog;
+  mode: "list" | "board";
+  useCommonSortOrder: boolean;
+  bucketId?: string | null;
+  isPinnedQuery?: boolean;
+}): CompiledSourceLabelRead {
+  const {
+    view,
+    facets,
+    source,
+    mode,
+    useCommonSortOrder,
+    bucketId,
+    isPinnedQuery = false,
+  } = options;
+  const activeAxisGroup = mode === "board" ? view.columnGroup : view.groupBy;
+  const hasAnyLabelConstraint =
+    view.unlabeled ||
+    view.include.length > 0 ||
+    view.exclude.length > 0 ||
+    view.withoutGroups.length > 0 ||
+    view.sortGroup !== null ||
+    activeAxisGroup !== null;
+
+  const catalogReady =
+    source.status === "ok" || (source.status === "offline" && source.revision !== "");
+
+  if (!hasAnyLabelConstraint) {
+    return {
+      impossible: false,
+      blockedByCatalog: false,
+      params: catalogReady ? { include_labels: true } : {},
+      sourceGroupId: null,
+      missingGroupingAxis: false,
+      sourceSortGroupId: null,
+    };
+  }
+
+  // An unconfirmed/loading/failed/unsupported catalog (or offline with no cached revision) never
+  // proves absence or allows unfiltered fallback.
+  if (!catalogReady) {
+    return {
+      impossible: false,
+      blockedByCatalog: true,
+      params: {},
+      sourceGroupId: null,
+      missingGroupingAxis: false,
+      sourceSortGroupId: null,
+    };
+  }
+
+  const sk = sourceCatalogKey(source.computerId, source.profileId);
+  const params: SessionLabelQueryParams = {
+    include_labels: true,
+    label_catalog_revision: source.revision,
+  };
+  if (!isPinnedQuery) {
+    params.label_view = mode === "list" || view.columnGroup !== null ? "threads" : "rows";
+  }
+
+  if (view.unlabeled) {
+    params.unlabeled = true;
+  }
+
+  // Group positive selections by facet key: OR within each facet, AND across facets.
+  const positiveByFacet = new Map<string, SessionLabelRef[]>();
+  for (const ref of view.include) {
+    const resolved = findChoiceByLabelRef(facets, ref);
+    const facetKey = resolved?.facet.key ?? `unresolved:${sessionLabelRefKey(ref)}`;
+    const list = positiveByFacet.get(facetKey) ?? [];
+    list.push(ref);
+    positiveByFacet.set(facetKey, list);
+  }
+
+  const isSameSourceRef = (ref: SessionLabelRef) =>
+    normalizeComputerId(ref.computerId) === normalizeComputerId(source.computerId) &&
+    ref.profileId === source.profileId;
+
+  const includeIds = new Set<string>();
+  for (const refs of positiveByFacet.values()) {
+    let matchedInGroup = 0;
+    for (const ref of refs) {
+      const resolved = findChoiceByLabelRef(facets, ref);
+      if (resolved?.choice.archived) {
+        // Archived references stay source- and ID-specific without cross-computer name equivalence.
+        if (isSameSourceRef(ref)) {
+          includeIds.add(ref.id);
+          matchedInGroup++;
+        }
+        continue;
+      }
+      const localMatch = resolved?.choice.bySource.get(sk);
+      if (localMatch) {
+        includeIds.add(localMatch.label.id);
+        matchedInGroup++;
+      } else if (isSameSourceRef(ref)) {
+        // Preserve historical same-source ID even while archived catalogs are pending/failed or
+        // after a new active label reuses the same name.
+        includeIds.add(ref.id);
+        matchedInGroup++;
+      }
+    }
+    if (matchedInGroup === 0) {
+      return {
+        impossible: true,
+        blockedByCatalog: false,
+        params,
+        sourceGroupId: null,
+        missingGroupingAxis: false,
+        sourceSortGroupId: null,
+      };
+    }
+  }
+  if (includeIds.size > 0) {
+    params.label = [...includeIds].sort();
+  }
+
+  // Missing exclusions remove nothing on this source; historical same-source archived IDs stay excluded.
+  const excludeIds = new Set<string>();
+  for (const ref of view.exclude) {
+    const resolved = findChoiceByLabelRef(facets, ref);
+    if (resolved?.choice.archived) {
+      if (isSameSourceRef(ref)) excludeIds.add(ref.id);
+      continue;
+    }
+    const localMatch = resolved?.choice.bySource.get(sk);
+    if (localMatch) {
+      excludeIds.add(localMatch.label.id);
+    } else if (isSameSourceRef(ref)) {
+      excludeIds.add(ref.id);
+    }
+  }
+  if (excludeIds.size > 0) {
+    params.exclude_label = [...excludeIds].sort();
+  }
+
+  // Known absent group satisfies withoutGroups automatically (reduces to true, guarded by revision).
+  const withoutGroupIds = new Set<string>();
+  for (const ref of view.withoutGroups) {
+    const facet = findFacetByGroupRef(facets, ref);
+    const localGroup = facet?.bySource.get(sk)?.group;
+    if (localGroup) {
+      withoutGroupIds.add(localGroup.id);
+    }
+  }
+  if (withoutGroupIds.size > 0) {
+    params.without_label_group = [...withoutGroupIds].sort();
+  }
+
+  // Sort group & common order projection.
+  let sourceSortGroupId: string | null = null;
+  if (view.sortGroup && !isPinnedQuery) {
+    const sortFacet = findFacetByGroupRef(facets, view.sortGroup);
+    const localSortGroup = sortFacet?.bySource.get(sk)?.group ?? null;
+    if (localSortGroup) {
+      sourceSortGroupId = localSortGroup.id;
+      params.label_sort_group = localSortGroup.id;
+      if (useCommonSortOrder && sortFacet) {
+        const orderedIds = projectSortOrderForSource(sortFacet, source, localSortGroup.id);
+        if (orderedIds.length > 0) {
+          params.label_sort_order = orderedIds;
+        }
+      }
+    } else {
+      params.label_sort_group = "none";
+    }
+  }
+
+  // Grouping / Kanban column axis.
+  let sourceGroupId: string | null = null;
+  let missingGroupingAxis = false;
+  if (activeAxisGroup && !isPinnedQuery) {
+    const groupFacet = findFacetByGroupRef(facets, activeAxisGroup);
+    const localGroup = groupFacet?.bySource.get(sk)?.group ?? null;
+    if (localGroup) {
+      sourceGroupId = localGroup.id;
+      params.label_group_by = localGroup.id;
+      if (bucketId !== undefined) {
+        params.label_bucket = bucketId === null ? "none" : bucketId;
+      }
+    } else {
+      missingGroupingAxis = true;
+      if (bucketId !== undefined && bucketId !== null) {
+        return {
+          impossible: true,
+          blockedByCatalog: false,
+          params,
+          sourceGroupId: null,
+          missingGroupingAxis: true,
+          sourceSortGroupId,
+        };
+      }
+    }
+  }
+
+  return {
+    impossible: false,
+    blockedByCatalog: false,
+    params,
+    sourceGroupId,
+    missingGroupingAxis,
+    sourceSortGroupId,
+  };
+}
+
+/**
+ * Projects a shared facet's common active order onto one source's exact active label IDs
+ * in `localGroupId` (`_dx.md` §Combined reads). Preserves every active ID exactly once.
+ */
+export function projectSortOrderForSource(
+  facet: SharedLabelFacet,
+  source: SessionLabelSourceCatalog,
+  localGroupId: string
+): string[] {
+  const sk = sourceCatalogKey(source.computerId, source.profileId);
+  const activeIds = new Set<string>();
+  for (const label of source.labels) {
+    if (!label.archived && label.group_id === localGroupId) activeIds.add(label.id);
+  }
+  if (activeIds.size === 0) return [];
+  const ordered: string[] = [];
+  const seen = new Set<string>();
+  for (const choice of facet.options) {
+    if (choice.archived) continue;
+    const match = choice.bySource.get(sk);
+    if (match && activeIds.has(match.label.id) && !seen.has(match.label.id)) {
+      seen.add(match.label.id);
+      ordered.push(match.label.id);
+    }
+  }
+  const remaining = source.labels
+    .filter(label => !label.archived && label.group_id === localGroupId && !seen.has(label.id))
+    .sort((a, b) => a.position - b.position || a.id.localeCompare(b.id));
+  for (const label of remaining) {
+    ordered.push(label.id);
+  }
+  return ordered;
+}
+
+export {
+  buildCommonLabelRankMap,
+  commonLabelSortTuple,
+  compareCommonLabelSortTuples,
+  parseTimestampNanos,
+  type CommonLabelSortTuple,
+} from "./session-labels-sort-tuple";
+
+/**
+ * Evaluates cached offline label predicates (`_spec.md` §Combined reads #6).
+ * Unknown membership (`session_labels === undefined`) NEVER satisfies `unlabeled`,
+ * `without_label_group`, or `exclude_label`!
+ */
+export function matchesOfflineLabelPredicates(
+  rootSession: SessionPayload | undefined,
+  params: SessionLabelQueryParams,
+  catalog: SessionLabelSourceCatalog | undefined
+): boolean {
+  const hasPredicates =
+    params.unlabeled === true ||
+    (params.label?.length ?? 0) > 0 ||
+    (params.exclude_label?.length ?? 0) > 0 ||
+    (params.without_label_group?.length ?? 0) > 0 ||
+    params.label_bucket !== undefined;
+  if (!hasPredicates) return true;
+  if (!rootSession || !Array.isArray(rootSession.session_labels)) return false;
+
+  const assigned = rootSession.session_labels;
+  const assignedIds = new Set(assigned.map(label => label.id));
+
+  if (params.unlabeled && assigned.length > 0) return false;
+  if (params.exclude_label?.length && params.exclude_label.some(id => assignedIds.has(id))) {
+    return false;
+  }
+  if (params.without_label_group?.length) {
+    for (const groupId of params.without_label_group) {
+      if (assigned.some(label => label.group_id === groupId)) return false;
+    }
+  }
+  if (params.label?.length) {
+    const groupOf = new Map<string, string | null>();
+    for (const label of catalog?.labels ?? []) groupOf.set(label.id, label.group_id);
+    for (const label of catalog?.archivedLabels ?? []) groupOf.set(label.id, label.group_id);
+    const byGroup = new Map<string, string[]>();
+    for (const id of params.label) {
+      const gid = groupOf.get(id) ?? UNGROUPED_LABEL_GROUP_ID;
+      const list = byGroup.get(gid) ?? [];
+      list.push(id);
+      byGroup.set(gid, list);
+    }
+    for (const ids of byGroup.values()) {
+      if (!ids.some(id => assignedIds.has(id))) return false;
+    }
+  }
+  if (params.label_group_by && params.label_bucket !== undefined) {
+    const inGroup = assigned.filter(label => label.group_id === params.label_group_by);
+    if (params.label_bucket === "none") {
+      if (inGroup.length > 0) return false;
+    } else if (!inGroup.some(label => label.id === params.label_bucket)) {
+      return false;
+    }
+  }
+
+  return true;
+}
+
+export {
+  stripLabelQueryParams,
+  translateLabelFiltersForTarget,
+  type LabelSourcesLookup,
+} from "./session-labels-target-query";

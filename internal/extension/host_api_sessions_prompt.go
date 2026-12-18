@@ -3,8 +3,11 @@ package extensionpkg
 import (
 	"cmp"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 
 	"github.com/compozy/compozy/internal/store"
@@ -13,8 +16,94 @@ import (
 	apicontract "github.com/compozy/compozy/internal/api/contract"
 	extensioncontract "github.com/compozy/compozy/internal/extension/contract"
 	"github.com/compozy/compozy/internal/session"
+	"github.com/compozy/compozy/internal/subprocess"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 )
+
+type promptReceiptKey struct {
+	instance     InstanceKey
+	session, key string
+}
+
+func promptHostInstance(ctx context.Context) InstanceKey {
+	instance, _ := hostAPIInstanceKeyFromContext(ctx)
+	instance.Name = hostAPIExtensionNameFromContext(ctx)
+	instance.ProfileID = hostAPIProfileID(ctx)
+	return instance
+}
+
+func newPromptReceiptKey(instance InstanceKey, sessionID, key string) promptReceiptKey {
+	return promptReceiptKey{
+		instance: ProfileInstanceKey(instance.Name, instance.ProfileID, instance.WorkspaceID),
+		session:  strings.TrimSpace(sessionID), key: strings.TrimSpace(key),
+	}
+}
+
+type promptReceiptActivity struct {
+	active, readers int
+	revision        uint64
+}
+
+// Register on the transport reader before the next frame can start a status lookup.
+// The launcher supplies the instance, including its profile and workspace.
+func (h *HostAPIHandler) inboundPromptTracker(instance InstanceKey) subprocess.InboundTracker {
+	return func(method string, raw json.RawMessage) func() {
+		if method != string(extensioncontract.HostAPIMethodSessionsPrompt) {
+			return nil
+		}
+		var params extensioncontract.SessionPromptStatusParams
+		if err := json.Unmarshal(raw, &params); err != nil {
+			return nil
+		}
+		return h.trackPromptAdmission(instance, params.SessionID, params.IdempotencyKey)
+	}
+}
+
+func (h *HostAPIHandler) promptActivityLocked(id promptReceiptKey) *promptReceiptActivity {
+	if h.promptReceipts == nil {
+		h.promptReceipts = make(map[promptReceiptKey]*promptReceiptActivity)
+	}
+	if h.promptReceipts[id] == nil {
+		h.promptReceipts[id] = &promptReceiptActivity{}
+	}
+	return h.promptReceipts[id]
+}
+
+func (h *HostAPIHandler) trackPromptAdmission(instance InstanceKey, sessionID, key string) func() {
+	id := newPromptReceiptKey(instance, sessionID, key)
+	h.promptMu.Lock()
+	entry := h.promptActivityLocked(id)
+	entry.active++
+	entry.revision++
+	h.promptMu.Unlock()
+	return func() {
+		h.promptMu.Lock()
+		defer h.promptMu.Unlock()
+		entry.active--
+		if entry.active == 0 && entry.readers == 0 {
+			delete(h.promptReceipts, id)
+		}
+	}
+}
+
+// Keep the revision until the last reader exits, including when an entire
+// concurrent admission starts and finishes during the durable lookup.
+func (h *HostAPIHandler) observePromptAdmission(id promptReceiptKey) func() bool {
+	h.promptMu.Lock()
+	entry := h.promptActivityLocked(id)
+	entry.readers++
+	active, revision := entry.active, entry.revision
+	h.promptMu.Unlock()
+	return func() bool {
+		h.promptMu.Lock()
+		defer h.promptMu.Unlock()
+		entry.readers--
+		if entry.active == 0 && entry.readers == 0 {
+			delete(h.promptReceipts, id)
+		}
+		return active > 0 || revision != entry.revision
+	}
+}
 
 func (h *HostAPIHandler) handleSessionsPrompt(ctx context.Context, raw json.RawMessage) (any, error) {
 	var params hostAPISessionPromptParams
@@ -24,6 +113,10 @@ func (h *HostAPIHandler) handleSessionsPrompt(ctx context.Context, raw json.RawM
 	if err := validateHostAPIPrompt(params); err != nil {
 		return nil, invalidParamsRPCError(err)
 	}
+	if subprocess.InboundRequestID(ctx) == "" {
+		// In-process callers do not pass through the subprocess reader.
+		defer h.trackPromptAdmission(promptHostInstance(ctx), params.SessionID, params.IdempotencyKey)()
+	}
 	info, err := h.requireHostAPISessionWorkspace(ctx, params.WorkspaceID, params.SessionID)
 	if err != nil {
 		return nil, err
@@ -32,22 +125,58 @@ func (h *HostAPIHandler) handleSessionsPrompt(ctx context.Context, raw json.RawM
 	if err != nil {
 		return nil, hostAPIPromptRPCError(err)
 	}
+	binding, err := hostAPIPromptReplayBinding(ctx, params, origin)
+	if err != nil {
+		return nil, hostAPIPromptRPCError(err)
+	}
 	submission, err := h.submitPrompt(ctx, info.ID, hostAPIPromptRequest{
-		Message:           params.Message,
-		MessageID:         params.MessageID,
-		IdempotencyKey:    params.IdempotencyKey,
-		Mode:              session.BusyInputMode(strings.TrimSpace(string(params.Mode))),
-		ExpectedTurnID:    params.ExpectedTurnID,
-		Runtime:           hostAPIPromptRuntimeSelection(params.Runtime),
-		Origin:            origin,
-		AdmissionOnly:     params.Wait == extensioncontract.PromptWaitAdmission,
-		RefuseIfStoppedBy: params.RefuseIfStoppedBy,
-		WhenBusyQueue:     params.WhenBusy == extensioncontract.PromptWhenBusyQueue,
+		RequireSenderReservation: params.RequireSenderReservation,
+		ReplayBinding:            binding,
+		Message:                  params.Message,
+		MessageID:                params.MessageID,
+		IdempotencyKey:           params.IdempotencyKey,
+		Mode:                     session.BusyInputMode(strings.TrimSpace(string(params.Mode))),
+		ExpectedTurnID:           params.ExpectedTurnID,
+		Runtime:                  hostAPIPromptRuntimeSelection(params.Runtime),
+		Origin:                   origin,
+		AdmissionOnly:            params.Wait == extensioncontract.PromptWaitAdmission,
+		RefuseIfStoppedBy:        params.RefuseIfStoppedBy,
+		WhenBusyQueue:            params.WhenBusy == extensioncontract.PromptWhenBusyQueue,
 	})
 	if err != nil {
 		return nil, hostAPIPromptRPCError(err)
 	}
 	return hostAPISessionPromptResultFromSubmission(submission), nil
+}
+
+// The host identifies the extension instance. A restarted instance can repeat
+// the same request without the expired invocation. The receipt owns attribution.
+func hostAPIPromptReplayBinding(
+	ctx context.Context, params hostAPISessionPromptParams, origin *acp.PromptOriginMeta,
+) (string, error) {
+	if params.InvocationID != "" && origin.DeliverySessionID() == "" {
+		return "", nil
+	}
+	if !usesQueuedAdmission(params) {
+		return "", nil
+	}
+	instance := promptHostInstance(ctx)
+	// The recovery guard restricts admission and does not change the original request.
+	params.InvocationID, params.ExtensionNotice, params.RequireSenderReservation = "", false, false
+	payload, err := json.Marshal(struct {
+		Instance InstanceKey
+		Request  hostAPISessionPromptParams
+	}{instance, params})
+	if err != nil {
+		return "", fmt.Errorf("extension: encode prompt replay identity: %w", err)
+	}
+	digest := sha256.Sum256(payload)
+	return hex.EncodeToString(digest[:]), nil
+}
+
+func usesQueuedAdmission(params hostAPISessionPromptParams) bool {
+	return params.Wait == extensioncontract.PromptWaitAdmission &&
+		params.WhenBusy == extensioncontract.PromptWhenBusyQueue
 }
 
 func validateHostAPIPrompt(params hostAPISessionPromptParams) error {
@@ -59,6 +188,12 @@ func validateHostAPIPrompt(params hostAPISessionPromptParams) error {
 	} {
 		if strings.TrimSpace(field.value) == "" {
 			return errors.New(field.name + " is required")
+		}
+	}
+	if params.RequireSenderReservation {
+		background := params.InvocationID == "" && !params.ExtensionNotice
+		if !background || !usesQueuedAdmission(params) {
+			return errors.New("require_sender_reservation requires a background admission with when_busy set to queue")
 		}
 	}
 	for _, actor := range params.RefuseIfStoppedBy {
@@ -208,12 +343,18 @@ func (h *HostAPIHandler) handleSessionsPromptStatus(ctx context.Context, raw jso
 	if !ok {
 		return nil, unavailableRPCError(ErrPromptAdmissionStatusUnsupported)
 	}
+	finish := h.observePromptAdmission(newPromptReceiptKey(promptHostInstance(ctx), info.ID, key))
 	result, err := manager.PromptAdmissionStatus(ctx, info.WorkspaceID, info.ID, key)
+	overlapped := finish()
 	if errors.Is(err, ErrPromptAdmissionStatusUnsupported) {
 		return nil, unavailableRPCError(err)
 	}
 	if err != nil {
 		return nil, err
+	}
+	if overlapped {
+		result.ReceiptMissing = false
+		result.ReservationRetryable = false
 	}
 	return extensioncontract.SessionPromptStatusResult(result), nil
 }

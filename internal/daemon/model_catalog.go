@@ -43,8 +43,9 @@ type modelCatalogRuntime struct {
 	workers        *ownedWorkerGroup
 	refreshCancels modelCatalogRefreshCancels
 
-	refreshLoopOnce  sync.Once
-	newRefreshTicker func(time.Duration) modelCatalogRefreshTicker
+	refreshLoopOnce          sync.Once
+	disableBackgroundRefresh bool
+	newRefreshTicker         func(time.Duration) modelCatalogRefreshTicker
 
 	backgroundRefreshMu      sync.Mutex
 	backgroundRefreshRunning bool
@@ -419,6 +420,7 @@ func (d *Daemon) bootModelCatalog(ctx context.Context, state *bootState, cleanup
 	runtime.liveSourceFactory = func(providers map[string]compozyconfig.ProviderConfig) ([]modelcatalog.Source, error) {
 		return d.modelCatalogLiveSources(state, providers, modelcatalog.DefaultLiveDiscoveryTimeout)
 	}
+	runtime.disableBackgroundRefresh = d.disableModelCatalogBackgroundRefresh
 	state.modelCatalog = runtime
 	runtime.startDynamicRefreshLoop()
 	if cleanup != nil {

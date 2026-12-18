@@ -224,6 +224,12 @@ func reopenSwarm(ctx context.Context, c call, id string) error {
 		if err != nil {
 			return err
 		}
+		// Recovery can run after this commit and before the first delivery claim.
+		if _, err := tx.ExecContext(ctx, `UPDATE outbox SET origin = ?
+			WHERE swarm_id = ? AND state = 'held' AND reason IN ('mention', 'report')
+			AND (attempt = 0 OR origin = 'extension')`, resumeWakeOrigin(c), id); err != nil {
+			return fmt.Errorf("swarm %s: record sender policy on resume: %w", id, err)
+		}
 		// Resume acknowledges this lead stop. The host still guards a stopped or stopping session.
 		if _, err := tx.ExecContext(ctx, `UPDATE members SET operator_stopped = 0, last_stop_seq = ?
 			WHERE swarm_id = ? AND kind = 'lead' AND last_stop_seq <= ?`, leadStopSeq, id, leadStopSeq); err != nil {

@@ -6,6 +6,7 @@ import (
 
 	"github.com/compozy/compozy/internal/agentinstance"
 	"github.com/compozy/compozy/internal/api/core"
+	"github.com/compozy/compozy/internal/heartbeat"
 	"github.com/compozy/compozy/internal/store"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 	"github.com/compozy/compozy/internal/workspaceaccess"
@@ -19,7 +20,8 @@ func (n *daemonNativeTools) authorizeNativeInstanceApproval(
 	action string,
 ) error {
 	if !scope.Operator &&
-		(action == "create" || action == "archive" || (action == nativeInstanceActionCheck && !input.DryRun)) &&
+		(action == "create" || action == "archive" || action == nativeInstanceActionUnarchive ||
+			(action == nativeInstanceActionCheck && input.Mode == heartbeat.CheckModeRun)) &&
 		!req.ApprovalGranted {
 		approved := false
 		if n.deps.Sessions != nil {
@@ -78,6 +80,14 @@ func (n *daemonNativeTools) createNativeInstance(
 	return agentInstanceCreateViews.result(req.View, payload)
 }
 
+func validateNativeUnarchive(scope toolspkg.Scope, input *nativeInstanceInput) error {
+	if scope.AllProfiles || input.AllWorkspaces || input.DryRun || (input.Agent == "" && input.ID == "") {
+		return nativeInputError(toolspkg.ToolIDAgentInstanceUnarchive,
+			errors.New("specify one agent or instance in one profile and workspace without dry_run"))
+	}
+	return nil
+}
+
 func (n *daemonNativeTools) nativeInstanceQuery(
 	ctx context.Context,
 	scope toolspkg.Scope,
@@ -85,6 +95,11 @@ func (n *daemonNativeTools) nativeInstanceQuery(
 	actor workspaceaccess.ActorRef,
 	action string,
 ) (agentinstance.ListQuery, error) {
+	if action == nativeInstanceActionUnarchive {
+		if err := validateNativeUnarchive(scope, input); err != nil {
+			return agentinstance.ListQuery{}, err
+		}
+	}
 	if input.Limit == 0 {
 		input.Limit = 50
 	}
@@ -100,6 +115,9 @@ func (n *daemonNativeTools) nativeInstanceQuery(
 	if input.Workspace == workspaceaccess.UserSelector {
 		workspaceID = ""
 	} else if input.Workspace != "" {
+		if n.deps.WorkspaceResolver == nil {
+			return agentinstance.ListQuery{}, errors.New("daemon: workspace resolver is unavailable")
+		}
 		resolved, err := n.deps.WorkspaceResolver.Resolve(ctx, input.Workspace)
 		if err != nil {
 			return agentinstance.ListQuery{}, err
@@ -138,6 +156,11 @@ func (n *daemonNativeTools) nativeInstanceQuery(
 	if action == "list" {
 		query.AfterID = input.Cursor
 		query.State = input.State
+		query.IncludeArchived = !input.Peers && input.State == nativeInstanceStateArchived
+	}
+	if action == nativeInstanceActionUnarchive {
+		query.IncludeArchived = true
+		query.State = nativeInstanceStateArchived
 	}
 	return query, nil
 }
@@ -177,11 +200,10 @@ func (n *daemonNativeTools) authorizeNativeInstanceAction(
 		decision, accessErr := n.deps.WorkspaceAccess.Authorize(
 			ctx,
 			workspaceaccess.Request{
-				Actor:  actor,
-				Target: workspaceaccess.ScopeTarget(instance.WorkspaceID, instance.ProfileID),
-				ReadOnly: action == nativeInstanceActionReports || action == nativeInstanceActionGet ||
-					action == nativeInstanceActionCheckIns,
-				Seam: workspaceaccess.SeamTool,
+				Actor:    actor,
+				Target:   workspaceaccess.ScopeTarget(instance.WorkspaceID, instance.ProfileID),
+				ReadOnly: nativeInstanceReadOnly(verb, action),
+				Seam:     workspaceaccess.SeamTool,
 			},
 		)
 		if accessErr != nil {
@@ -193,6 +215,12 @@ func (n *daemonNativeTools) authorizeNativeInstanceAction(
 		markNativeCrossing(ctx, decision)
 	}
 	return nil
+}
+
+func nativeInstanceReadOnly(verb, action string) bool {
+	return verb == "check_dry_run" || verb == "occurrence" || action == nativeInstanceActionReports ||
+		action == nativeInstanceActionGet ||
+		action == nativeInstanceActionCheckIns
 }
 
 // nativeInstanceAuthorityVerb maps a native instance action to the authority verb it must hold.
@@ -216,7 +244,8 @@ func nativeInstanceAuthorityVerb(input nativeInstanceInput, action string) (stri
 			return action, nil // operator only: no agent verb turns it on
 		}
 		return "skill_auto_approve_off", nil
-	case action == nativeInstanceActionCheck && input.DryRun:
+	case action == nativeInstanceActionCheck &&
+		(input.Mode == heartbeat.CheckModeDryRun || input.Mode == heartbeat.CheckModeReadPreview):
 		return "check_dry_run", nil
 	default:
 		return action, nil
@@ -246,8 +275,13 @@ func nativeInstanceTarget(
 	query agentinstance.ListQuery,
 ) (agentinstance.Instance, error) {
 	if id != "" {
-		return api.Store.Get(ctx, id)
+		target, err := api.Store.Get(ctx, id)
+		if err == nil && query.IncludeArchived && target.WorkspaceID != query.WorkspaceID {
+			return agentinstance.Instance{}, agentinstance.ErrNotFound
+		}
+		return target, err
 	}
+	var match agentinstance.Instance
 	for {
 		rows, err := api.Store.List(ctx, query)
 		if err != nil {
@@ -260,9 +294,26 @@ func nativeInstanceTarget(
 				}
 				return agentinstance.Instance{}, err
 			}
-			return row, nil
+			if !query.IncludeArchived {
+				return row, nil
+			}
+			if match.ID != "" {
+				return agentinstance.Instance{}, nativeInputError(
+					toolspkg.ToolIDAgentInstanceUnarchive,
+					errors.New("multiple archives match. Specify an instance ID"),
+				)
+			}
+			match = row
 		}
 		if len(rows) != query.Limit {
+			if match.ID != "" {
+				return match, nil
+			}
+			if query.IncludeArchived {
+				query.IncludeArchived = false
+				query.State, query.AfterID = "", ""
+				continue
+			}
 			return agentinstance.Instance{}, agentinstance.ErrNotFound
 		}
 		query.AfterID = rows[len(rows)-1].ID

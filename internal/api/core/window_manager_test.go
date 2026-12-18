@@ -15,6 +15,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -964,6 +965,107 @@ func TestWindowManagerHandlers(t *testing.T) {
 		}
 	})
 
+	t.Run(
+		"Should reject empty desktops in validate and PUT layout without advancing revision then apply renamed desktop atomically",
+		func(t *testing.T) {
+			t.Parallel()
+			fixture := newWindowManagerHandlerFixture(t)
+			path := windowManagerTestPath("workspace-a")
+
+			beforeSnap, err := fixture.manager.Snapshot(t.Context(), "workspace-a")
+			if err != nil {
+				t.Fatalf("Snapshot() error = %v", err)
+			}
+			exported := performWindowManagerTestRequest(t, fixture.router, http.MethodGet, path+"/layout", "")
+			requireWindowManagerStatus(t, exported, http.StatusOK)
+			var baseDoc contract.WindowManagerLayoutDocument
+			decodeWindowManagerTestBody(t, exported, &baseDoc)
+
+			invalidDoc := baseDoc
+			invalidDoc.Desktops = []contract.WindowManagerDesktop{}
+			invalidValidate := performWindowManagerTestRequest(
+				t,
+				fixture.router,
+				http.MethodPost,
+				path+"/layout/validate",
+				marshalWindowManagerTestJSON(t, contract.WindowManagerLayoutValidationRequest{
+					WorkspaceID: "workspace-a", Document: invalidDoc,
+				}),
+			)
+			requireWindowManagerStatus(t, invalidValidate, http.StatusOK)
+			var invalidResult contract.WindowManagerLayoutValidationResponse
+			decodeWindowManagerTestBody(t, invalidValidate, &invalidResult)
+			if invalidResult.Valid || len(invalidResult.Diagnostics) == 0 {
+				t.Fatalf("invalid validate = %+v, want valid=false with diagnostics", invalidResult)
+			}
+
+			invalidApply := performWindowManagerTestRequest(
+				t,
+				fixture.router,
+				http.MethodPut,
+				path+"/layout",
+				marshalWindowManagerTestJSON(t, map[string]any{
+					"workspace_id":      "workspace-a",
+					"expected_revision": beforeSnap.Revision,
+					"document":          invalidDoc,
+				}),
+			)
+			requireWindowManagerError(
+				t,
+				invalidApply,
+				http.StatusUnprocessableEntity,
+				contract.WindowManagerErrorInvalidTopology,
+			)
+			unchanged, err := fixture.manager.Snapshot(t.Context(), "workspace-a")
+			if err != nil || unchanged.Revision != beforeSnap.Revision {
+				t.Fatalf(
+					"revision after rejected layout = %d (err=%v), want unchanged %d",
+					unchanged.Revision,
+					err,
+					beforeSnap.Revision,
+				)
+			}
+
+			validDoc := baseDoc
+			validDoc.Desktops = append([]contract.WindowManagerDesktop(nil), baseDoc.Desktops...)
+			validDoc.Desktops[0].Name = "Applied layout"
+			validValidate := performWindowManagerTestRequest(
+				t,
+				fixture.router,
+				http.MethodPost,
+				path+"/layout/validate",
+				marshalWindowManagerTestJSON(t, contract.WindowManagerLayoutValidationRequest{
+					WorkspaceID: "workspace-a", Document: validDoc,
+				}),
+			)
+			requireWindowManagerStatus(t, validValidate, http.StatusOK)
+			var validResult contract.WindowManagerLayoutValidationResponse
+			decodeWindowManagerTestBody(t, validValidate, &validResult)
+			if !validResult.Valid {
+				t.Fatalf("valid validate = %+v, want valid=true", validResult)
+			}
+
+			applied := performWindowManagerTestRequest(
+				t,
+				fixture.router,
+				http.MethodPut,
+				path+"/layout",
+				marshalWindowManagerTestJSON(t, map[string]any{
+					"workspace_id":      "workspace-a",
+					"expected_revision": beforeSnap.Revision,
+					"document":          validDoc,
+				}),
+			)
+			requireWindowManagerStatus(t, applied, http.StatusOK)
+			var applyResult contract.WindowManagerResult
+			decodeWindowManagerTestBody(t, applied, &applyResult)
+			if !applyResult.Applied || uint64(applyResult.Snapshot.Revision) != uint64(beforeSnap.Revision)+1 ||
+				len(applyResult.Snapshot.Desktops) == 0 || applyResult.Snapshot.Desktops[0].Name != "Applied layout" {
+				t.Fatalf("apply result = %+v, want applied revision+1 and Applied layout", applyResult)
+			}
+		},
+	)
+
 	// Invariant: the shared validate response returns only valid canonical input, never live routes.
 	for _, version := range []uint32{5, 6} {
 		t.Run(
@@ -1550,7 +1652,6 @@ func (windowManagerProfileServiceStub) Resolve(
 }
 
 func TestWindowManagerTabsCompatibility(t *testing.T) {
-	socketDir := t.TempDir()
 	for _, network := range []string{"tcp", "unix"} {
 		t.Run("Should stream migration acknowledgements and retry failures over "+network, func(t *testing.T) {
 			t.Parallel()
@@ -1568,6 +1669,16 @@ func TestWindowManagerTabsCompatibility(t *testing.T) {
 				if err := server.Listener.Close(); err != nil {
 					t.Fatal(err)
 				}
+				// The full test name in t.TempDir can exceed the Darwin socket limit.
+				socketDir, err := os.MkdirTemp("", "wm-")
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() {
+					if err := os.RemoveAll(socketDir); err != nil {
+						t.Errorf("remove socket directory: %v", err)
+					}
+				})
 				var listenConfig net.ListenConfig
 				listener, err := listenConfig.Listen(t.Context(), "unix", filepath.Join(socketDir, "s"))
 				if err != nil {

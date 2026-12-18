@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/compozy/compozy/internal/remoteproto"
 	"github.com/compozy/compozy/internal/store"
 )
 
@@ -102,6 +103,8 @@ func (s *Sessions) acquireCommit(ctx context.Context) (func(), error) {
 }
 
 func (s *Sessions) validateCommit(ctx context.Context) error {
+	s.serial.Lock()
+	defer s.serial.Unlock()
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return s.commitError(ctx)
@@ -111,31 +114,118 @@ func (s *Sessions) commitError(ctx context.Context) error {
 	if err := context.Cause(ctx); err != nil {
 		return err
 	}
-	p, ok := PrincipalFromContext(ctx)
-	if !ok || p.epoch != s.admission.snapshot.SecurityEpoch || s.admission.blocked {
+	live, ok := ctx.Value(requestKey{}).(*liveRequest)
+	if !ok || live == nil {
 		return ErrDeviceRevoked
 	}
-	return s.admission.check(p.session, s.now())
+	if reason := live.closedReason(); reason != nil {
+		return reason
+	}
+	if revoked, ok := s.revokedSessions[live.session.ID]; ok {
+		return revoked.reason
+	}
+	if s.locallyRevoked[live.session.DeviceID] ||
+		s.retiredSigningKeys[live.session.SigningKeyID] ||
+		(live.session.SigningKeyID == "" && len(s.retiredSigningKeys) != 0) {
+		return ErrDeviceRevoked
+	}
+	if live.principal.epoch <= s.minCommitEpoch || live.principal.epoch > s.admission.snapshot.SecurityEpoch {
+		return ErrDeviceRevoked
+	}
+	return s.admission.checkCommit(live.session, s.now())
+}
+
+type closedRequest struct {
+	live        *liveRequest
+	reason      error
+	closeStream func(int, string)
 }
 
 func (s *Sessions) endRequests(match func(Session) error) int {
-	type closedRequest struct {
-		live   *liveRequest
-		reason error
+	s.mu.Lock()
+	closed := s.detachRequestsLocked(match)
+	s.mu.Unlock()
+	finishClosedRequests(closed)
+	return len(closed)
+}
+
+func (s *Sessions) pruneRevokedSessionsLocked(now time.Time) {
+	for id, entry := range s.revokedSessions {
+		if !entry.expiresAt.IsZero() && !now.Before(entry.expiresAt) {
+			delete(s.revokedSessions, id)
+		}
+	}
+}
+
+func (s *Sessions) recordRevokedSessionLocked(id string, entry revokedSession, now time.Time) {
+	if id == "" {
+		return
+	}
+	if s.revokedSessions == nil {
+		s.revokedSessions = make(map[string]revokedSession)
+	}
+	s.pruneRevokedSessionsLocked(now)
+	if entry.expiresAt.IsZero() || now.Before(entry.expiresAt) {
+		s.revokedSessions[id] = entry
+	}
+}
+
+func (s *Sessions) recordRevokedAndEndRequests(revoked map[string]revokedSession, now time.Time) {
+	if len(revoked) == 0 {
+		return
 	}
 	s.mu.Lock()
+	if s.revokedSessions == nil {
+		s.revokedSessions = make(map[string]revokedSession, len(revoked))
+	}
+	s.pruneRevokedSessionsLocked(now)
+	for id, entry := range revoked {
+		if id != "" && (entry.expiresAt.IsZero() || now.Before(entry.expiresAt)) {
+			s.revokedSessions[id] = entry
+		}
+	}
+	closed := s.detachRequestsLocked(func(session Session) error {
+		return revoked[session.ID].reason
+	})
+	s.mu.Unlock()
+	finishClosedRequests(closed)
+}
+
+func (s *Sessions) blockAndEndRequests(pending *remoteproto.SecuritySnapshot, match func(Session) error) {
+	s.mu.Lock()
+	if pending != nil && !s.admission.blocked && s.admission.snapshot.Linked && pending.Linked {
+		s.admission.pending = new(*pending)
+	} else {
+		s.admission.pending = nil
+	}
+	s.admission.blocked = true
+	closed := s.detachRequestsLocked(match)
+	s.mu.Unlock()
+	finishClosedRequests(closed)
+}
+
+func (s *Sessions) detachRequestsLocked(match func(Session) error) []closedRequest {
 	var closed []closedRequest
 	for live := range s.live {
 		if reason := match(live.session); reason != nil {
-			closed = append(closed, closedRequest{live, reason})
+			closed = append(closed, closedRequest{
+				live:        live,
+				reason:      reason,
+				closeStream: live.beginEnd(reason),
+			})
 			delete(s.live, live)
 		}
 	}
-	s.mu.Unlock()
+	return closed
+}
+
+func finishClosedRequests(closed []closedRequest) {
 	for _, entry := range closed {
-		entry.live.end(entry.reason)
+		if entry.closeStream != nil {
+			entry.closeStream(streamClose(entry.reason))
+		}
+		entry.live.cancel(entry.reason)
 	}
-	return len(closed)
 }
 
 func (s *Sessions) renewTunnelRequests(ctx context.Context, session Session, now time.Time) {
@@ -155,16 +245,19 @@ func (s *Sessions) renewTunnelRequests(ctx context.Context, session Session, now
 	}
 }
 
-func (r *liveRequest) end(reason error) {
+func (r *liveRequest) beginEnd(reason error) func(int, string) {
 	r.mu.Lock()
+	defer r.mu.Unlock()
 	r.reason = reason
 	closeStream := r.onClose
 	r.onClose = nil
-	r.mu.Unlock()
-	if closeStream != nil {
-		closeStream(streamClose(reason))
-	}
-	r.cancel(reason)
+	return closeStream
+}
+
+func (r *liveRequest) closedReason() error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.reason
 }
 
 func streamClose(err error) (int, string) {

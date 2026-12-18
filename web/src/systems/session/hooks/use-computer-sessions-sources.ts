@@ -1,24 +1,8 @@
-import { agentInstancesOptions } from "@/systems/agent";
-import { hasCachedRowsForComputer } from "../lib/session-offline-catalog";
-import {
-  QueryClient,
-  QueryClientContext,
-  useQueries,
-  useQuery,
-  type UseQueryResult,
-} from "@tanstack/react-query";
+import { QueryClient, QueryClientContext, useQueries, useQuery } from "@tanstack/react-query";
 import { useContext } from "react";
 
-import { isRemoteComputerId, LOCAL_COMPUTER_ID, type ComputerId } from "@/lib/computer-scope";
-import {
-  computerCanOperateSessions,
-  computerReadDetail,
-  isComputerCounted,
-  mapComputerRead,
-  uncountedComputerNames,
-  useComputers,
-  type ComputerRead,
-} from "@/systems/computers";
+import { LOCAL_COMPUTER_ID, type ComputerId } from "@/lib/computer-scope";
+import { uncountedComputerNames, useComputers, type ComputerRead } from "@/systems/computers";
 import type {
   ComputerFixture,
   LocalComputerFixture,
@@ -27,28 +11,42 @@ import {
   profilesListOptions,
   useProfilePerProfileScope,
   type ProfileOwner,
-  type ProfilePayload,
   type ProfileScopeParams,
 } from "@/systems/profiles";
 import {
   computerWorkspacesOptions,
-  workspacesListOptions,
   type DataScope,
   type WorkspacePayload,
 } from "@/systems/workspace";
 
 import type { fetchSessionFacets } from "../adapters/session-catalog-api";
+import {
+  buildLocalSource,
+  buildRemoteDenialRecoveryQuerySpec,
+  buildRemoteFacetsQuerySpec,
+  buildRemoteSource,
+  enabledComputerViews,
+  residentQueryOptions,
+  residentWorkspaceIds,
+  resolveProfilesDiscovery,
+  sourceWorkspaces,
+} from "../lib/computer-sessions-source-helpers";
 import { sessionFacetsOptions } from "../lib/session-catalog-options";
 import { sessionCatalogScopedFilters } from "../lib/session-catalog-scope";
-import { computerReadFilters } from "../lib/session-list-filter";
 import {
   buildComputerPopulationFilters,
-  matchRemoteWorkspaceIds,
+  isRemoteSessionScopeDenied,
 } from "../lib/session-list-computer-filter";
 import type { SessionListShelf } from "../lib/session-list-shelf";
 import type { SessionListFilters } from "../types";
+import {
+  useRemoteSessionEviction,
+  useUnlabeledCatalogDenialStore,
+} from "./use-unlabeled-catalog-denial";
 
 export type SessionCatalogFacetsPayload = Awaited<ReturnType<typeof fetchSessionFacets>>;
+
+export type ProfilesDiscoveryStatus = "ok" | "loading" | "error" | "forbidden";
 
 export interface ComputerSessionsSource {
   /** `"local"` or the remote computer id. */
@@ -71,8 +69,14 @@ export interface ComputerSessionsSource {
   workspaces: readonly WorkspacePayload[];
   workspacesLoading: boolean;
   workspacesError: boolean;
-  /** Profiles catalog for this computer when Group by Profile is active. */
+  /** Profiles catalog for this computer when profile discovery is enabled. */
   profiles?: readonly ProfileOwner[];
+  /** Real discovery status of `profiles` when `includeProfiles` is enabled. */
+  profilesStatus?: ProfilesDiscoveryStatus;
+  /** Error message when `profilesStatus` is `"error"` or `"forbidden"`. */
+  profilesError?: string;
+  /** Retries only the profiles discovery query when `profilesStatus === "error"`. */
+  retryProfiles?: () => void;
   residentWorkspaceIds?: readonly string[];
   /**
    * When the topbar focuses one project (`Q5`), the workspace ids on this computer
@@ -98,232 +102,6 @@ const NOOP_QUERY_CLIENT = new QueryClient({
   defaultOptions: { queries: { enabled: false, retry: false } },
 });
 
-function toProfileOwners(rows: readonly ProfilePayload[] | undefined): ProfileOwner[] {
-  return (rows ?? []).map(row => ({
-    id: row.id,
-    name: row.name,
-    color: row.color,
-    icon: row.icon,
-    emoji: row.emoji,
-    archived: row.archived_at != null,
-  }));
-}
-
-function buildRemoteFacetsQuerySpec(input: {
-  computer: ComputerFixture;
-  remoteWorkspaces: readonly WorkspacePayload[];
-  focusedRepoKey: string | null;
-  scope: DataScope | null;
-  basePopulation: SessionListFilters;
-  enabled: boolean;
-}) {
-  const { computer, remoteWorkspaces, focusedRepoKey, scope, enabled } = input;
-  const basePopulation = computerReadFilters(input.basePopulation, false);
-  const matched =
-    scope?.kind === "project" ? matchRemoteWorkspaceIds(focusedRepoKey, remoteWorkspaces) : null;
-  const remoteFilters: SessionListFilters =
-    scope?.kind === "user"
-      ? sessionCatalogScopedFilters(scope, basePopulation, { all_profiles: true })
-      : scope?.kind === "project"
-        ? {
-            ...basePopulation,
-            all_profiles: true,
-            ...(matched && matched.length > 0 ? { workspace_ids: [...matched] } : {}),
-          }
-        : sessionCatalogScopedFilters({ kind: "all" }, basePopulation, {
-            all_profiles: true,
-          });
-  const canQuery =
-    enabled &&
-    scope !== null &&
-    computer.status === "connected" &&
-    (scope?.kind !== "project" || (matched !== null && matched.length > 0));
-  return {
-    ...sessionFacetsOptions(remoteFilters, computer.id),
-    enabled: canQuery,
-  };
-}
-
-function buildLocalSource(input: {
-  localView: LocalComputerFixture;
-  localFacetsQuery: UseQueryResult<SessionCatalogFacetsPayload> | undefined;
-  registeredWorkspaces: readonly WorkspacePayload[];
-  profiles: readonly ProfileOwner[];
-  scope: DataScope | null;
-}): ComputerSessionsSource {
-  const { localView, localFacetsQuery, registeredWorkspaces, profiles, scope } = input;
-  const localRead = mapComputerRead({
-    status: "connected",
-    queryStatus: localFacetsQuery?.status,
-    hasCachedRows: localFacetsQuery?.data !== undefined,
-    isLocal: true,
-  });
-  return {
-    key: LOCAL_COMPUTER_ID,
-    isLocal: true,
-    name: localView.name,
-    computer: localView,
-    read: localRead,
-    detail: computerReadDetail(null, localRead, true),
-    canOperate: true,
-    canCreate: localView.localRunAgents,
-    facets: localFacetsQuery?.data,
-    count: isComputerCounted(localRead) ? (localFacetsQuery?.data?.facets.all ?? null) : null,
-    needsYou: localFacetsQuery?.data?.facets.needs_you ?? 0,
-    working: localFacetsQuery?.data?.facets.working ?? 0,
-    laterCount: localFacetsQuery?.data?.later ?? 0,
-    workspaces: registeredWorkspaces,
-    workspacesLoading: false,
-    workspacesError: false,
-    profiles,
-    matchedWorkspaceIds: scope?.kind === "project" ? [scope.workspaceId] : null,
-    retry: () => void localFacetsQuery?.refetch(),
-  };
-}
-
-function resolveRemoteSourceRead({
-  computer,
-  facetsQuery,
-  hasCached,
-  noRepoMatch,
-  workspacesPending,
-  workspacesFailed,
-}: {
-  computer: ComputerFixture;
-  facetsQuery: UseQueryResult<SessionCatalogFacetsPayload> | undefined;
-  hasCached: boolean;
-  noRepoMatch: boolean;
-  workspacesPending: boolean;
-  workspacesFailed: boolean;
-}): ComputerRead {
-  if (computer.status === "connected" && workspacesPending) {
-    return workspacesFailed ? "failed" : "connecting";
-  }
-  if (noRepoMatch) return "ok";
-  return mapComputerRead({
-    status: computer.status,
-    queryStatus: facetsQuery?.status,
-    hasCachedRows: hasCached,
-    isLocal: false,
-  });
-}
-
-function buildRemoteSource(input: {
-  computer: ComputerFixture;
-  facetsQuery: UseQueryResult<SessionCatalogFacetsPayload> | undefined;
-  wsQuery: UseQueryResult<WorkspacePayload[]> | undefined;
-  profiles: readonly ProfileOwner[];
-  scope: DataScope | null;
-  focusedRepoKey: string | null;
-  queryClient: QueryClient;
-}): ComputerSessionsSource {
-  const { computer, facetsQuery, wsQuery, profiles, scope, focusedRepoKey, queryClient } = input;
-  const workspaces = wsQuery?.data ?? [];
-  const matchedWorkspaceIds =
-    scope?.kind === "project" ? matchRemoteWorkspaceIds(focusedRepoKey, workspaces) : null;
-  const noRepoMatch =
-    computer.status === "connected" &&
-    scope?.kind === "project" &&
-    wsQuery?.isSuccess === true &&
-    matchedWorkspaceIds !== null &&
-    matchedWorkspaceIds.length === 0;
-  const facets =
-    scope === null || matchedWorkspaceIds?.length === 0 ? undefined : facetsQuery?.data;
-  const hasCached = facets !== undefined || hasCachedRowsForComputer(queryClient, computer.id);
-  const read = resolveRemoteSourceRead({
-    computer,
-    facetsQuery,
-    hasCached,
-    noRepoMatch,
-    workspacesPending: scope?.kind === "project" && wsQuery?.data === undefined,
-    workspacesFailed: wsQuery?.isError === true,
-  });
-  const counted = isComputerCounted(read);
-  const count = noRepoMatch ? 0 : counted && facets !== undefined ? facets.facets.all : null;
-  const canOperate =
-    read === "ok" && computerCanOperateSessions(computer.scopes, !isRemoteComputerId(computer.id));
-  return {
-    key: computer.id,
-    isLocal: false,
-    name: computer.name,
-    computer,
-    read,
-    detail: computerReadDetail(computer, read, false),
-    canOperate,
-    canCreate: canOperate,
-    facets,
-    count,
-    needsYou: noRepoMatch ? 0 : (facets?.facets.needs_you ?? 0),
-    working: noRepoMatch ? 0 : (facets?.facets.working ?? 0),
-    laterCount: noRepoMatch ? 0 : (facets?.later ?? 0),
-    workspaces,
-    workspacesLoading: wsQuery?.isLoading ?? false,
-    workspacesError: wsQuery?.isError ?? false,
-    profiles,
-    matchedWorkspaceIds,
-    retry: () => {
-      void wsQuery?.refetch();
-      if (scope !== null && matchedWorkspaceIds?.length !== 0) void facetsQuery?.refetch();
-    },
-  };
-}
-
-function residentWorkspaceIds(
-  source: ComputerSessionsSource,
-  instances: readonly { workspace_id: string }[] | undefined
-) {
-  if (!instances) return undefined;
-  const matched = source.matchedWorkspaceIds && new Set(source.matchedWorkspaceIds);
-  return instances.flatMap(instance =>
-    !matched || matched.has(instance.workspace_id) ? [instance.workspace_id] : []
-  );
-}
-
-function residentQueryOptions(input: {
-  enabled: boolean;
-  remoteViews: readonly ComputerFixture[];
-  profiles: readonly (readonly ProfilePayload[] | undefined)[];
-  localProfiles: ReturnType<typeof useProfilePerProfileScope>;
-}) {
-  if (!input.enabled) return [];
-  const { key, names } = input.localProfiles;
-  return [
-    agentInstancesOptions(key, names),
-    ...input.remoteViews.map((computer, index) => {
-      const names = input.profiles[index + 1]?.map(profile => profile.name) ?? [];
-      return {
-        ...agentInstancesOptions("remote-all", names, computer.id),
-        enabled:
-          names.length > 0 &&
-          computer.status === "connected" &&
-          computer.scopes.includes("settings:write"),
-      };
-    }),
-  ];
-}
-
-function enabledComputerViews(registry: ReturnType<typeof useComputers>): ComputerFixture[] {
-  if (!registry.canRead) return [];
-  const ids = new Set(registry.enabledComputers.map(computer => computer.id));
-  return registry.computerViews.filter(computer => ids.has(computer.id));
-}
-
-function sourceWorkspaces(
-  options: { scope: DataScope | null; workspaces?: readonly WorkspacePayload[] },
-  queryClient: QueryClient,
-  hasRemoteComputers: boolean
-) {
-  const workspaces =
-    options.workspaces ??
-    (hasRemoteComputers ? (queryClient.getQueryData(workspacesListOptions().queryKey) ?? []) : []);
-  const scope = options.scope;
-  const project =
-    scope?.kind === "project"
-      ? workspaces.find(workspace => workspace.id === scope.workspaceId)
-      : undefined;
-  return { workspaces, focusedRepoKey: project?.repository_key?.trim() || null };
-}
-
 /**
  * One facets + workspace-metadata source per enabled computer: this computer
  * first, then registry order (`O4`). A folded or offline section costs at most
@@ -344,6 +122,10 @@ export function useComputerSessionsSources(options: {
   includeResidents?: boolean;
   workspaces?: readonly WorkspacePayload[];
   enabled?: boolean;
+  /** Suppresses the unfiltered `all_profiles` parent denial probe while a label filter is active (`#669`). */
+  hasLabelFilter?: boolean;
+  /** Disables the parent denial recovery probe for non-view consumers such as the topbar selector (`#689`). */
+  disableDenialRecoveryProbe?: boolean;
 }): ComputerSessionsSourcesResult {
   const contextClient = useContext(QueryClientContext);
   const queryClient = contextClient ?? NOOP_QUERY_CLIENT;
@@ -356,6 +138,7 @@ export function useComputerSessionsSources(options: {
   const { localView } = registry;
   const remoteViews = enabledComputerViews(registry);
   const hasRemoteComputers = remoteViews.length > 0;
+  const denialStore = useUnlabeledCatalogDenialStore(contextClient, enabled && hasRemoteComputers);
   const { workspaces: registeredWorkspaces, focusedRepoKey } = sourceWorkspaces(
     options,
     queryClient,
@@ -404,13 +187,37 @@ export function useComputerSessionsSources(options: {
     queryClient
   );
 
-  // Per-computer profile catalogs when Group by Profile is active across computers.
+  // Keep a lightweight head `/api/sessions` recovery probe mounted while a connected remote
+  // computer is denied in `UnlabeledCatalogDenialStore` so an authorized 200 clears denial.
+  useQueries(
+    {
+      queries: remoteViews.map((computer, index) =>
+        buildRemoteDenialRecoveryQuerySpec({
+          computer,
+          remoteWorkspaces: remoteWorkspaceQueries[index]?.data ?? [],
+          focusedRepoKey,
+          scope,
+          basePopulation,
+          enabled: enabled && !options.disableDenialRecoveryProbe,
+          facetsError: remoteFacetsQueries[index]?.error,
+          queryClient,
+          hasLabelFilter: options.hasLabelFilter,
+        })
+      ),
+    },
+    queryClient
+  );
+
+  // Per-computer profile discovery catalogs for label reads and Group by Profile.
   const profileOptions: ReturnType<typeof profilesListOptions>[] =
     hasRemoteComputers && includeProfiles
       ? [
           profilesListOptions(enabled),
           ...remoteViews.map(computer =>
-            profilesListOptions(enabled && computer.status === "connected", computer.id)
+            profilesListOptions(
+              enabled && computer.status === "connected" && !isRemoteSessionScopeDenied(computer),
+              computer.id
+            )
           ),
         ]
       : [];
@@ -421,12 +228,14 @@ export function useComputerSessionsSources(options: {
       queries: residentQueryOptions({
         enabled: enabled && hasRemoteComputers && options.includeResidents === true,
         remoteViews,
-        profiles: profileQueries.map(query => query.data),
+        profiles: profileQueries.map(query => (query.isError ? undefined : query.data)),
         localProfiles,
       }),
     },
     queryClient
   );
+
+  useRemoteSessionEviction(remoteViews, denialStore, remoteFacetsQueries);
 
   if (!hasRemoteComputers) {
     return {
@@ -438,11 +247,18 @@ export function useComputerSessionsSources(options: {
     };
   }
 
+  const localProfilesDiscovery = resolveProfilesDiscovery({
+    query: profileQueries[0],
+    includeProfiles,
+    offline: false,
+    denied: false,
+  });
+
   const localSource = buildLocalSource({
     localView,
     localFacetsQuery,
     registeredWorkspaces,
-    profiles: toProfileOwners(profileQueries[0]?.data),
+    profilesDiscovery: localProfilesDiscovery,
     scope,
   });
 
@@ -451,7 +267,8 @@ export function useComputerSessionsSources(options: {
       computer,
       facetsQuery: remoteFacetsQueries[index],
       wsQuery: remoteWorkspaceQueries[index],
-      profiles: toProfileOwners(profileQueries[index + 1]?.data),
+      profilesQuery: profileQueries[index + 1],
+      includeProfiles,
       scope,
       focusedRepoKey,
       queryClient,

@@ -11,6 +11,8 @@ import (
 	"github.com/compozy/compozy/internal/store/globaldb/sqlcgen"
 )
 
+const userSessionType = "user"
+
 // UpdateSessionLineages rewrites the hierarchy columns of every listed session in
 // one transaction. A missing session aborts the whole batch.
 func (g *SessionRepo) UpdateSessionLineages(
@@ -63,7 +65,17 @@ func (g *SessionRepo) UpdateSessionLineages(
 				}
 			}
 		}
+		before, err := labelLineageRoots(ctx, exec, workspaceID, params)
+		if err != nil {
+			return err
+		}
 		for i := range params {
+			if takeOver := updates[i].TakeOver; takeOver != nil {
+				if err := g.projectWorkerTakeOver(ctx, exec, &params[i], takeOver); err != nil {
+					return fmt.Errorf("store: project take-over of %q: %w", params[i].ID, err)
+				}
+				continue
+			}
 			affected, err := q.UpdateSessionLineageHierarchy(ctx, params[i])
 			if err != nil {
 				return fmt.Errorf("update lineage for %q: %w", params[i].ID, err)
@@ -72,8 +84,33 @@ func (g *SessionRepo) UpdateSessionLineages(
 				return fmt.Errorf("%w: %s", store.ErrSessionNotFound, params[i].ID)
 			}
 		}
-		return nil
+		return reconcileLabelLineage(ctx, exec, workspaceID, params, before)
 	})
+}
+
+func (g *SessionRepo) projectWorkerTakeOver(
+	ctx context.Context,
+	exec globalSQLExecutor,
+	update *sqlcgen.UpdateSessionLineageHierarchyParams,
+	takeOver *store.SessionTakeOver,
+) error {
+	row := takeOver.Row
+	if row.ID != update.ID || row.WorkspaceID != update.WorkspaceID || row.SessionType != userSessionType ||
+		update.LineageKind != string(store.LineageKindRoot) || update.RootSessionID.String != row.ID {
+		return errors.New("invalid worker take-over target")
+	}
+	row.Lineage = &store.SessionLineage{RootSessionID: row.ID, Kind: store.LineageKindRoot}
+	if err := row.Validate(); err != nil {
+		return err
+	}
+	if takeOver.Identity == nil {
+		return g.admitSessionRegistration(ctx, exec, &row)
+	}
+	if err := takeOver.Identity.Validate(); err != nil {
+		return err
+	}
+	_, err := g.registerSessionCreationTx(ctx, exec, &row, *takeOver.Identity)
+	return err
 }
 
 func guardLineageSession(ctx context.Context, q *sqlcgen.Queries, workspaceID, id string) error {

@@ -1,9 +1,16 @@
 "use client";
 
-import { LazyMotion, domMax } from "motion/react";
+import { LazyMotion, MotionConfig, domMax } from "motion/react";
 import type { ReactNode } from "react";
 
-/** Loads the motion features the marketing `m.*` components use. */
+import { useReducedMotionSafe } from "@/components/site/hooks/use-reduced-motion-safe";
+
+/** Keep UI controls on the server motion setting until React hydrates them. */
 export function SiteMotionProvider({ children }: { children: ReactNode }) {
-  return <LazyMotion features={domMax}>{children}</LazyMotion>;
+  const reduced = useReducedMotionSafe();
+  return (
+    <LazyMotion features={domMax}>
+      <MotionConfig reducedMotion={reduced ? "always" : "never"}>{children}</MotionConfig>
+    </LazyMotion>
+  );
 }

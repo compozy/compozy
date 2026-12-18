@@ -10,11 +10,13 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -45,7 +47,9 @@ import (
 // Invariant (IT-005, IT-016): pause, counters and held inputs survive a daemon restart;
 // a real ACP process receives the retained row once after resume. Owning layer: daemon admission.
 func TestInstancePausedRuntimeIntegration(t *testing.T) {
+	t.Parallel()
 	t.Run("Should retain the stopped main queue and counter across a daemon restart", func(t *testing.T) {
+		t.Parallel()
 		home, deps, resolved, diagnostics, daemon := newBoundedRebuildFixture(t, true, false)
 		db := daemon.registry.(*globaldb.GlobalDB)
 		now := time.Now().UTC()
@@ -187,6 +191,7 @@ func TestInstancePausedRuntimeIntegration(t *testing.T) {
 	// failure. Repeated instance maintenance tries the stored provider thread once, leaves one failure
 	// row, and a real ACP process receives the held input once on a fresh thread with replayed context.
 	t.Run("Should rotate the main provider thread once and drain its held input", func(t *testing.T) {
+		t.Parallel()
 		home, deps, resolved, diagnostics, daemon := newBoundedRebuildFixture(t, true, false)
 		db := daemon.registry.(*globaldb.GlobalDB)
 		now := time.Now().UTC()
@@ -320,7 +325,9 @@ func (d *providerMismatchLoadDriver) Start(ctx context.Context, opts acp.StartOp
 // lesson and evidence read identically over HTTP and UDS, then a real new session offers it.
 // Owning layer: daemon skill lifecycle, using the canonical catalog and ACP driver.
 func TestInstanceSkillApprovalIntegration(t *testing.T) {
+	t.Parallel()
 	t.Run("Should offer only the operator approved native proposal in a new session", func(t *testing.T) {
+		t.Parallel()
 		d, manager, workspace := newSubagentDaemonWithSetup(t, nil, "", func(d *Daemon) {
 			path := filepath.Join(d.homePaths.AgentsDir, "subagent-test", "AGENT.md")
 			body, err := os.ReadFile(path)
@@ -579,6 +586,7 @@ func TestInstanceSkillApprovalIntegration(t *testing.T) {
 // Invariant (IT-014): an install interrupted by a crash is rolled back from its on-disk journal by
 // daemon startup, before the API serves. Owning layer: daemon boot composition, real SQLite and disk.
 func TestInstanceSkillInstallStartupReconcileIntegration(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name        string
 		removeAgent bool
@@ -591,6 +599,7 @@ func TestInstanceSkillInstallStartupReconcileIntegration(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			runSkillInstallStartupReconcile(t, tc.removeAgent)
 		})
 	}
@@ -683,10 +692,12 @@ func runSkillInstallStartupReconcile(t *testing.T, removeAgent bool) {
 // Invariant (IT-023): signed events reach only a read-only check, producing attributable proposals.
 // Owner: daemon automation/check integration; real HTTP, SQLite, ACP and provider permissions.
 func TestInstanceWebhookCheckIntegration(t *testing.T) {
+	t.Parallel()
 	for _, policy := range []string{"enabled", "heartbeat_disabled", "workspace_disabled"} {
 		t.Run(
 			fmt.Sprintf("Should retain a signed event with effective policy %s [UT-073]", policy),
 			func(t *testing.T) {
+				t.Parallel()
 				d, manager, workspace := newSubagentDaemonWithSetup(
 					t,
 					func(cfg *compozyconfig.Config) { cfg.Automation.Enabled = true },
@@ -967,12 +978,18 @@ func TestInstanceWebhookCheckIntegration(t *testing.T) {
 	}
 }
 
-// Invariant (IT-004, IT-007, IT-015): 300 real monitor turns trip once, the next wake is held,
-// a human can work without resuming autonomy, and an operator resume delivers the held wake once.
+// Invariant (IT-004, IT-007, IT-015): reaching UnattendedTurnLimit real monitor turns trips once,
+// the next wake is held, a human can work without resuming autonomy, and an operator resume
+// delivers the held wake once. The default limit of 300 is verified in unit tests
+// TestAlwaysOnTriageConfiguration (internal/config/config_test.go) and
+// TestAgentInstanceReadFacets (internal/api/core/agent_instances_test.go).
 // Owning layer: daemon admission, using the real monitor service, SQLite and ACP process.
-
 func TestInstanceUnattendedRuntimeIntegration(t *testing.T) {
-	d, manager, workspace := newSubagentDaemonWithSetup(t, nil, "", func(d *Daemon) {
+	t.Parallel()
+	const unattendedTurnLimit = int64(3)
+	d, manager, workspace := newSubagentDaemonWithSetup(t, func(cfg *compozyconfig.Config) {
+		cfg.Agents.AlwaysOn.UnattendedTurnLimit = unattendedTurnLimit
+	}, "", func(d *Daemon) {
 		path := filepath.Join(d.homePaths.AgentsDir, "subagent-test", "AGENT.md")
 		body, err := os.ReadFile(path)
 		if err != nil {
@@ -1014,7 +1031,7 @@ func TestInstanceUnattendedRuntimeIntegration(t *testing.T) {
 	}()
 	waker := monitorSessionWaker{sessions: func() monitorSessionManager { return manager }}
 
-	for count := int64(1); count <= 300; count++ {
+	for count := int64(1); count <= unattendedTurnLimit; count++ {
 		if err := waker.WakeSession(t.Context(), monitorpkg.Notification{
 			Monitor: monitorpkg.Monitor{ID: fmt.Sprintf("mon-%012d", count), SessionID: main.ID,
 				Kind:        monitorpkg.KindTimer,
@@ -1100,6 +1117,7 @@ func TestInstanceUnattendedRuntimeIntegration(t *testing.T) {
 // permission requests retain their rule, level and operator decision sources.
 // Owning layer: daemon permission integration using the existing deterministic ACP fixture.
 func TestInstancePermissionRuntimeIntegration(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, level, reviewer, want string
 		advertise, rules, approve   bool
@@ -1112,6 +1130,7 @@ func TestInstancePermissionRuntimeIntegration(t *testing.T) {
 		{name: "configured approve all", level: "approve-all", want: "approve-all"},
 	} {
 		t.Run("Should enforce "+tc.name, func(t *testing.T) {
+			t.Parallel()
 			_, manager, workspace := newSubagentDaemonWithSetup(t, func(cfg *compozyconfig.Config) {
 				provider := cfg.Providers[acpmock.ProviderName]
 				provider.ReviewerMode = tc.reviewer
@@ -1260,6 +1279,7 @@ func configureInstancePermissionFixture(
 // Invariant (IT-012, IT-013): an unanswered request creates one expiry report and notification;
 // the same request in the same autonomous turn is rejected without another pending interval.
 func TestInstancePermissionExpiryIntegration(t *testing.T) {
+	t.Parallel()
 	d, manager, workspace := newSubagentDaemonWithSetup(t, func(cfg *compozyconfig.Config) {
 		cfg.Agents.AlwaysOn.ApprovalTimeout = time.Minute
 	}, "", func(d *Daemon) {
@@ -1345,8 +1365,10 @@ func TestInstancePermissionExpiryIntegration(t *testing.T) {
 // Invariant (UT-083, IT-001): pause permits an in-flight turn to finish. A child first
 // prompt from a human turn runs without counting; the same spawn from an autonomous turn is held.
 func TestInstancePausedChildRuntimeIntegration(t *testing.T) {
+	t.Parallel()
 	// Invariant: a definition pause releases dispatched child wakes; safety holds remain visible and resumable.
 	t.Run("Should release child monitor work after a definition pause and explain safety holds", func(t *testing.T) {
+		t.Parallel()
 		var definitionSync core.AgentDefinitionSync
 		d, manager, workspace := newSubagentDaemonWithSetup(t, func(cfg *compozyconfig.Config) {
 			cfg.Session.Supervision.IdleReleaseAfter = time.Second
@@ -1572,9 +1594,43 @@ func TestInstancePausedChildRuntimeIntegration(t *testing.T) {
 
 	for _, human := range []bool{true, false} {
 		t.Run(fmt.Sprintf("Should classify first child prompt with human parent=%v", human), func(t *testing.T) {
+			t.Parallel()
+			// Gate the parent turn deterministically on an in-process HTTP barrier rather than
+			// racing a fixed 3s delay against child ACP subprocess startup under parallel -race load.
+			parentEntered := make(chan struct{})
+			var enteredOnce sync.Once
+			releaseCh := make(chan struct{})
+			var releaseOnce sync.Once
+			releaseParent := func() {
+				releaseOnce.Do(func() { close(releaseCh) })
+			}
+			gateServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				enteredOnce.Do(func() { close(parentEntered) })
+				select {
+				case <-releaseCh:
+					w.WriteHeader(http.StatusOK)
+				case <-r.Context().Done():
+				}
+			}))
+			t.Cleanup(gateServer.Close)
 			d, manager, workspace := newSubagentDaemonWithSetup(t, nil, "", func(d *Daemon) {
-				configureInstancePermissionFixture(t, d, "approve-all", "", func(*acpmock.AgentFixture) {})
+				configureInstancePermissionFixture(t, d, "approve-all", "", func(agent *acpmock.AgentFixture) {
+					agent.Turns = append([]acpmock.TurnFixture{{
+						Name:  "gated-parent",
+						Match: acpmock.TurnMatch{RawUserTextContains: "gated parent"},
+						Steps: []acpmock.Step{
+							{
+								Kind:           acpmock.StepKindCommand,
+								Command:        "curl",
+								Args:           []string{"-fsS", gateServer.URL},
+								ExpectExitCode: new(0),
+							},
+							{Kind: acpmock.StepKindAssistant, Text: "parent finished"},
+						},
+					}}, agent.Turns...)
+				})
 			})
+			defer releaseParent()
 			main, err := manager.Create(
 				t.Context(),
 				&session.CreateOpts{AgentName: "subagent-test", Workspace: workspace},
@@ -1591,7 +1647,7 @@ func TestInstancePausedChildRuntimeIntegration(t *testing.T) {
 				t.Fatal(err)
 			}
 			opts := session.SendPromptOpts{
-				Message:        "slow child",
+				Message:        "gated parent",
 				MessageID:      "parent-turn",
 				IdempotencyKey: "parent-turn",
 			}
@@ -1617,6 +1673,15 @@ func TestInstancePausedChildRuntimeIntegration(t *testing.T) {
 					}
 				}()
 			}
+			barrierTimer := time.NewTimer(testutil.Scaled(t, 15*time.Second))
+			defer barrierTimer.Stop()
+			select {
+			case <-parentEntered:
+			case <-t.Context().Done():
+				t.Fatalf("gated parent turn canceled: %v", t.Context().Err())
+			case <-barrierTimer.C:
+				t.Fatal("gated parent turn did not reach HTTP barrier")
+			}
 			testutil.Eventually(
 				t,
 				"parent work started",
@@ -1640,22 +1705,27 @@ func TestInstancePausedChildRuntimeIntegration(t *testing.T) {
 				Mode:    "wait",
 				Timeout: testutil.Scaled(t, 10*time.Second),
 			})
+			childErr := ""
+			if child.Error != nil {
+				childErr = *child.Error
+			}
 			if err != nil || child.ChildSessionID == nil {
-				t.Fatalf("child=%+v error=%v", child, err)
+				t.Fatalf("child=%+v childErr=%q error=%v", child, childErr, err)
 			}
 			if human {
 				if child.Status != "completed" || child.Delivery == "held" {
-					t.Fatalf("human child=%+v", child)
+					t.Fatalf("human child=%+v childErr=%q", child, childErr)
 				}
 			} else {
 				if child.Delivery != "held" {
-					t.Fatalf("autonomous child=%+v", child)
+					t.Fatalf("autonomous child=%+v childErr=%q", child, childErr)
 				}
 				rows, err := manager.ListPendingInputs(t.Context(), *child.ChildSessionID)
 				if err != nil || len(rows) != 1 || !rows[0].Held || manager.IsPrompting(*child.ChildSessionID) {
 					t.Fatalf("held child=%+v error=%v", rows, err)
 				}
 			}
+			releaseParent()
 			testutil.Eventually(
 				t,
 				"in-flight parent finished after pause",
@@ -1678,8 +1748,10 @@ func TestInstancePausedChildRuntimeIntegration(t *testing.T) {
 // active ACP check, settle it as cancelled, and preserve its failure streak.
 // Owning layer and canonical suite: daemon instance admission integration.
 func TestInstanceRunningCheckPauseIntegration(t *testing.T) {
+	t.Parallel()
 	for _, trip := range []bool{false, true} {
 		t.Run(fmt.Sprintf("Should cancel the running check with spend brake=%v", trip), func(t *testing.T) {
+			t.Parallel()
 			pauseHookCapture := filepath.Join(t.TempDir(), "pause-hooks.jsonl")
 			d, manager, workspace := newSubagentDaemonWithSetup(t, func(cfg *compozyconfig.Config) {
 				cfg.Agents.AlwaysOn.UnattendedTurnLimit = 1
@@ -1827,6 +1899,7 @@ func TestInstanceRunningCheckPauseIntegration(t *testing.T) {
 // frozen lineage grant before looking up an approval or clarification request.
 // Owning layer: daemon instance admission integration, using real session identity.
 func TestInstanceApprovalTransportBoundaryIntegration(t *testing.T) {
+	t.Parallel()
 	d, manager, workspace := newSubagentDaemonWithSetup(t, nil, "", func(d *Daemon) {
 		configureInstancePermissionFixture(t, d, "approve-all", "", func(f *acpmock.AgentFixture) {
 			var steps []acpmock.Step
@@ -2147,7 +2220,9 @@ func TestInstanceApprovalTransportBoundaryIntegration(t *testing.T) {
 // recovers a committed instance pause and resumes only its own paused runs.
 // Owning layer and canonical suite: daemon instance admission integration.
 func TestInstanceManagedGoalPauseIntegration(t *testing.T) {
+	t.Parallel()
 	t.Run("Should recover an instance pause and resume only owned Goals", func(t *testing.T) {
+		t.Parallel()
 		d, manager, workspace := newSubagentDaemonWithSetup(t, func(cfg *compozyconfig.Config) {
 			cfg.Session.Supervision.ActivityHeartbeatInterval = time.Second
 			cfg.Loops.Defaults.Delivery.RuntimeDefaults.Judge.Model = "goal-test-judge"
@@ -2395,7 +2470,9 @@ func requireSessionPromptOutputSchemaAccepts(t *testing.T, structured []byte) {
 // unrelated bytes (#1618; shim removal: v0.7.0).
 // Owner: daemon resource publication/discovery. Canonical suite: admission integration.
 func TestAgentKindAliasBootIntegration(t *testing.T) {
+	t.Parallel()
 	t.Run("Should migrate persisted definitions on boot and discovery", func(t *testing.T) {
+		t.Parallel()
 		var paths []string
 		seed := func(path string) {
 			t.Helper()
@@ -2440,6 +2517,91 @@ func TestAgentKindAliasBootIntegration(t *testing.T) {
 			if err != nil || string(body) != "---\nname: retired\nkind: always_on\n---\nWatch.\n" {
 				t.Fatalf("definition changed: %q %v", body, err)
 			}
+		}
+	})
+}
+
+// IT-004 uses both daemon listeners and the same persisted report.
+func TestInstanceProposalTransportIntegration(t *testing.T) {
+	t.Parallel()
+	t.Run("Should enforce operator decisions on HTTP and UDS", func(t *testing.T) {
+		t.Parallel()
+		d, manager, workspace := newSubagentDaemonWithSetup(t, nil, "", func(d *Daemon) {
+			configureInstancePermissionFixture(t, d, "approve-all", "", func(*acpmock.AgentFixture) {})
+		})
+		ctx := t.Context()
+		main, err := manager.Create(ctx, &session.CreateOpts{AgentName: "subagent-test", Workspace: workspace})
+		if err != nil {
+			t.Fatal(err)
+		}
+		db := d.registry.(*globaldb.GlobalDB)
+		instance, err := db.Instances().
+			Adopt(ctx, agentinstance.Instance{ProfileID: main.ProfileID, AgentName: main.AgentName, WorkspaceID: workspace, PermissionCeiling: string(mustWorkLogCeiling(t, main.Info().Workspace)), CreatedByKind: "human"}, main.ID, 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		uds := daemonIntegrationUDSClient(d.homePaths.DaemonSocket)
+		t.Cleanup(uds.CloseIdleConnections)
+		for _, transport := range []struct {
+			name, base string
+			client     *http.Client
+		}{
+			{"http", fmt.Sprintf("http://127.0.0.1:%d", d.info.Port), http.DefaultClient},
+			{"uds", "http://unix", uds},
+		} {
+			report, err := db.InstanceReports().AppendReport(ctx, instance.ID, agentinstance.ReportInput{
+				SourceKey: "occ:" + transport.name,
+				Kind:      "proposal",
+				Payload: []byte(
+					`{"proposals":[{"title":"Review","body":"Inspect changes"},{"title":"Check","body":"Inspect tests"}]}`,
+				),
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			endpoint := transport.base + "/api/agent-instances/" + instance.ID + "/reports/" + report.ID + "/"
+			post := func(verb, body string, agent bool, status int, expected string) {
+				t.Helper()
+				req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint+verb, strings.NewReader(body))
+				if err != nil {
+					t.Fatal(err)
+				}
+				req.Header.Set("Content-Type", "application/json")
+				if agent {
+					req.Header.Set(agentidentity.HeaderSessionID, main.ID)
+					req.Header.Set(agentidentity.HeaderAgent, main.AgentName)
+				}
+				response, err := transport.client.Do(req)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer response.Body.Close()
+				data, err := io.ReadAll(response.Body)
+				if err != nil || response.StatusCode != status || !bytes.Contains(data, []byte(expected)) {
+					t.Fatalf(
+						"%s %s: got %d %s err=%v, want %d %s",
+						transport.name,
+						verb,
+						response.StatusCode,
+						data,
+						err,
+						status,
+						expected,
+					)
+				}
+			}
+			const first = `{"proposal":0}`
+			snooze := fmt.Sprintf(`{"proposal":0,"until":%q}`, time.Now().Add(time.Hour).UTC().Format(time.RFC3339))
+			for _, verb := range []string{"dismiss", "snooze", "unsnooze"} {
+				post(verb, first, true, 403, "proposal_disposition_operator_only")
+			}
+			post("pick", first, true, 403, "proposal_pick_operator_only")
+			post("snooze", snooze, false, 200, `"state":"snoozed"`)
+			post("unsnooze", first, false, 200, `"cleared":true`)
+			post("dismiss", `{"proposal":1}`, false, 200, `"state":"dismissed"`)
+			post("pick", `{"proposal":1}`, false, 409, "proposal_already_dismissed")
+			post("pick", first, false, 200, `"queue_entry_id"`)
+			post("dismiss", first, false, 409, "proposal_already_picked")
 		}
 	})
 }

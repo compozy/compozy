@@ -98,6 +98,10 @@ func New(ctx context.Context, store Store, cloud Cloud, home string, opts ...Opt
 		return nil, err
 	}
 	if installation.State == SignedIn {
+		// An enrolled session already has a credential backend, even on a cold start.
+		if installation.Source == SourceSession {
+			s.credentials.fallback = nil
+		}
 		// An in-memory event cursor from an earlier daemon cannot resume this ring.
 		installation.AuthGeneration++
 		if err := store.SaveInstallationAccount(ctx, installation.AuthGeneration-1, installation); err != nil {
@@ -200,7 +204,7 @@ func (s *Service) signedOutLocked(ctx context.Context, state State, reason strin
 	}
 	s.sendProgressLocked(SignInEvent{State: string(state), SignedOutReason: reason})
 	if previous.Source == SourceSession && previous.AccountID != "" {
-		if err := s.credentials.remove(refreshEntry, previous.AccountID); err != nil {
+		if err := s.credentials.removeSession(ctx, previous.AccountID); err != nil {
 			s.logger.WarnContext(ctx, "Signed-out account credential could not be removed", "error", err)
 		}
 	}
@@ -355,6 +359,13 @@ func (s *Service) refresh(g *generation, forAccess bool) (cloudclient.Credential
 			s.postponeRefreshLocked(stateErr)
 			return cloudclient.Credentials{}, stateErr
 		}
+		s.logger.Warn(
+			"Account refresh requires sign-in",
+			"signed_out_reason",
+			reason,
+			"code",
+			cloudclient.FailureCode(err),
+		)
 		return cloudclient.Credentials{}, err
 	}
 	if err == nil {
@@ -376,7 +387,16 @@ func (s *Service) rotateSession(current Installation, session deviceSession, now
 	if err != nil || session.unsaved {
 		return session, err
 	}
-	tokens, err := s.cloud.Refresh(s.ctx, session.refresh, session.key)
+	rotationID, err := s.credentials.refreshRotation(s.ctx, current.AccountID, session.refresh)
+	if err != nil {
+		return session, err
+	}
+	tokens, err := s.cloud.Refresh(
+		s.ctx,
+		session.refresh,
+		session.key,
+		remoteproto.DeviceRefreshRequest{RotationID: rotationID},
+	)
 	if err != nil {
 		return session, err
 	}

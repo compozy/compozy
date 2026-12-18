@@ -11,9 +11,18 @@ const TokenEnv = "COMPOZY_ACCOUNT_TOKEN" // #nosec G101 -- environment variable 
 // TakeLauncherToken consumes the one-shot credential before the daemon can
 // start providers, terminals, hooks, or extensions.
 func TakeLauncherToken(internal string) (string, error) {
-	token := cmp.Or(os.Getenv(internal), os.Getenv(TokenEnv))
-	if err := errors.Join(os.Unsetenv(internal), os.Unsetenv(TokenEnv)); err != nil {
-		return "", err
+	internalToken, hasInternal := os.LookupEnv(internal)
+	envToken, hasEnv := os.LookupEnv(TokenEnv)
+	token := cmp.Or(internalToken, envToken)
+	var unsetErr error
+	if hasInternal {
+		unsetErr = errors.Join(unsetErr, os.Unsetenv(internal))
+	}
+	if hasEnv {
+		unsetErr = errors.Join(unsetErr, os.Unsetenv(TokenEnv))
+	}
+	if unsetErr != nil {
+		return "", unsetErr
 	}
 	return token, nil
 }

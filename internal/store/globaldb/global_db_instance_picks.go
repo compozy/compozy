@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"encoding/json/v2"
 
-	"errors"
 	"fmt"
 	"time"
 
@@ -20,7 +19,7 @@ func (r *InstanceRepo) PickProposal(ctx context.Context, req agentinstance.PickR
 		return agentinstance.Pick{}, err
 	}
 	if req.Actor != pickActorOperator {
-		return agentinstance.Pick{}, errors.New("proposal_pick_operator_only")
+		return agentinstance.Pick{}, agentinstance.ErrProposalPickOperatorOnly
 	}
 	var pick agentinstance.Pick
 	err := store.ExecuteWriteOperation(
@@ -29,37 +28,24 @@ func (r *InstanceRepo) PickProposal(ctx context.Context, req agentinstance.PickR
 		"pick instance proposal",
 		func(ctx context.Context, tx *store.WriteTx) error {
 			q := sqlcgen.New(tx)
-			row, err := q.GetInstanceReportForPick(
-				ctx,
-				sqlcgen.GetInstanceReportForPickParams{ID: req.ReportID, InstanceID: req.InstanceID},
-			)
-			if errors.Is(err, sql.ErrNoRows) {
-				return agentinstance.ErrReportNotFound
+			key := sqlcgen.GetProposalDispositionParams{
+				InstanceID:    req.InstanceID,
+				ReportID:      req.ReportID,
+				ProposalIndex: int64(req.ProposalIndex),
 			}
+			proposal, current, err := proposalForMutation(ctx, q, key, req.Actions)
 			if err != nil {
 				return err
 			}
-			if row.Kind != instanceReportProposal {
-				return agentinstance.ErrReportNotProposal
+			switch agentinstance.ProposalDispositionState(current.State) {
+			case agentinstance.ProposalDispositionDismissed:
+				return agentinstance.ErrAlreadyDismissed
+			case agentinstance.ProposalDispositionSnoozed:
+				if _, err := q.ClearProposalSnooze(ctx, sqlcgen.ClearProposalSnoozeParams(key)); err != nil {
+					return err
+				}
 			}
-			proposals, err := pickProposals([]byte(row.Payload), req.Actions)
-			if err != nil {
-				return err
-			}
-			if req.ProposalIndex < 0 || req.ProposalIndex >= len(proposals) {
-				return agentinstance.ErrProposalRange
-			}
-			_, err = q.GetProposalPick(
-				ctx,
-				sqlcgen.GetProposalPickParams{ReportID: req.ReportID, ProposalIndex: int64(req.ProposalIndex)},
-			)
-			if err == nil {
-				return agentinstance.ErrAlreadyPicked
-			}
-			if !errors.Is(err, sql.ErrNoRows) {
-				return err
-			}
-			pick, err = insertInstancePick(ctx, tx, req, proposals[req.ProposalIndex], r.now())
+			pick, err = insertInstancePick(ctx, tx, req, proposal, r.now())
 			return err
 		},
 	)

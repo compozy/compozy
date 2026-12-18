@@ -7,6 +7,9 @@
 import { describe, expect, it } from "vitest";
 
 import { sessionKeys } from "../query-keys";
+import { buildSharedLabelFacets, compileLabelReadForSource } from "../session-labels-model";
+import { DEFAULT_SESSION_LABEL_VIEW_STATE } from "../session-labels-view-state";
+import type { SessionLabelSourceCatalog } from "../session-labels-types";
 import {
   DEFAULT_SESSION_LIST_FILTERS,
   computerFilterParams,
@@ -169,5 +172,114 @@ describe("session list Filter", () => {
       exclude_instance_main: false,
     });
     expect(group).not.toHaveProperty("exclude_automation");
+  });
+
+  // UT-002: Permutations of Web/API and Release yield the same stable selectors; removing Release
+  // preserves the other set; missing-value choice cannot emit a contradictory positive set;
+  // independent List filters stay intact across a board switch.
+  it("Should compile stable label filter selectors, drop contradictions, and keep List filters independent across board switches (UT-002)", () => {
+    const source: SessionLabelSourceCatalog = {
+      computerId: "local",
+      computerName: "This computer",
+      profileId: "default",
+      profileName: "default",
+      revision: "c4",
+      status: "ok",
+      canManage: true,
+      groups: [
+        { id: "g-prio", name: "Priority", name_key: "priority", mode: "single", position: 0 },
+        { id: "g-area", name: "Area", name_key: "area", mode: "multiple", position: 1 },
+      ],
+      labels: [
+        {
+          id: "l-web",
+          name: "Web",
+          name_key: "web",
+          color: "#3B82F6",
+          group_id: "g-area",
+          position: 0,
+          archived: false,
+        },
+        {
+          id: "l-api",
+          name: "API",
+          name_key: "api",
+          color: "#06B6D4",
+          group_id: "g-area",
+          position: 1,
+          archived: false,
+        },
+        {
+          id: "l-rel",
+          name: "Release",
+          name_key: "release",
+          color: "#22C55E",
+          group_id: null,
+          position: 0,
+          archived: false,
+        },
+      ],
+      archivedLabels: [],
+    };
+    const facets = buildSharedLabelFacets([source]);
+    const ref = (id: string) => ({ computerId: "local" as const, profileId: "default", id });
+
+    const permA = compileLabelReadForSource({
+      view: {
+        ...DEFAULT_SESSION_LABEL_VIEW_STATE,
+        include: [ref("l-web"), ref("l-api"), ref("l-rel")],
+      },
+      facets,
+      source,
+      mode: "list",
+      useCommonSortOrder: false,
+    });
+    const permB = compileLabelReadForSource({
+      view: {
+        ...DEFAULT_SESSION_LABEL_VIEW_STATE,
+        include: [ref("l-rel"), ref("l-api"), ref("l-web")],
+      },
+      facets,
+      source,
+      mode: "list",
+      useCommonSortOrder: false,
+    });
+    expect(sessionKeys.list(normalizeSessionListFilters(permA.params))).toEqual(
+      sessionKeys.list(normalizeSessionListFilters(permB.params))
+    );
+    expect(permA.params.label).toEqual(["l-api", "l-rel", "l-web"]);
+    expect(permA.params.label_view).toBe("threads");
+
+    const withoutRelease = compileLabelReadForSource({
+      view: { ...DEFAULT_SESSION_LABEL_VIEW_STATE, include: [ref("l-web"), ref("l-api")] },
+      facets,
+      source,
+      mode: "list",
+      useCommonSortOrder: false,
+    });
+    expect(withoutRelease.params.label).toEqual(["l-api", "l-web"]);
+
+    const missingOnly = compileLabelReadForSource({
+      view: { ...DEFAULT_SESSION_LABEL_VIEW_STATE, unlabeled: true },
+      facets,
+      source,
+      mode: "list",
+      useCommonSortOrder: false,
+    });
+    expect(missingOnly.params.unlabeled).toBe(true);
+    expect(missingOnly.params.label).toBeUndefined();
+
+    // Switching to board mode preserves List-only filters while using board label_view semantics.
+    const listOnly = filters({ type: { match: "is", values: ["root"] }, automation: true });
+    const boardRead = compileLabelReadForSource({
+      view: { ...DEFAULT_SESSION_LABEL_VIEW_STATE, include: [ref("l-web")] },
+      facets,
+      source,
+      mode: "board",
+      useCommonSortOrder: false,
+    });
+    expect(boardRead.params.label).toEqual(["l-web"]);
+    expect(boardRead.params.label_view).toBe("rows");
+    expect(sessionListFacetParams(listOnly)).toMatchObject({ kind: ["root"] });
   });
 });

@@ -62,12 +62,31 @@ export function reportClock(iso: string) {
 
 function beatOf(report: AgentInstanceReport): AwayBeat {
   if (report.kind === "proposal") return "needs-you";
-  if (report.kind === "rotation_deferred" || report.kind === "activity") return "reported";
+  if (
+    report.kind === "rotation_deferred" ||
+    report.kind === "activity" ||
+    report.kind === "scheduled_briefing"
+  ) {
+    return "reported";
+  }
   return "failed";
 }
 
-/** A check-in that changed things with its tools, told the way its own report card is. */
+/** A check-in that changed things with its tools (or sent a scheduled briefing). */
 function activityEvent(report: AgentInstanceReport, time: string): AwayEvent {
+  if (
+    report.kind === "scheduled_briefing" ||
+    report.reason === "scheduled_briefing" ||
+    report.summary
+  ) {
+    return {
+      id: report.id,
+      tone: "reported",
+      title: report.summary?.title || "Scheduled briefing",
+      description: report.summary?.body || report.detail || "A scheduled briefing was delivered.",
+      time,
+    };
+  }
   const done = report.tool_calls?.writes_done ?? 0;
   const maybe = report.tool_calls?.writes_maybe ?? 0;
   return {
@@ -87,7 +106,9 @@ function activityEvent(report: AgentInstanceReport, time: string): AwayEvent {
 
 function eventOf(report: AgentInstanceReport): AwayEvent {
   const time = reportClock(report.created_at);
-  if (report.kind === "activity") return activityEvent(report, time);
+  if (report.kind === "activity" || report.kind === "scheduled_briefing") {
+    return activityEvent(report, time);
+  }
   if (report.kind === "approval_expired") {
     return {
       id: report.id,

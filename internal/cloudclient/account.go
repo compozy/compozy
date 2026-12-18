@@ -38,10 +38,10 @@ func (c *Client) Enroll(ctx context.Context, token string, key crypto.Signer, in
 	return result, err
 }
 
-func (c *Client) Refresh(ctx context.Context, token string, key crypto.Signer) (
+func (c *Client) Refresh(ctx context.Context, token string, key crypto.Signer, input remoteproto.DeviceRefreshRequest) (
 	result remoteproto.DeviceSessionTokens, err error,
 ) {
-	err = c.json(ctx, http.MethodPost, "/v1/session/refresh", nil, &result, token, key, false)
+	err = c.json(ctx, http.MethodPost, "/v1/session/refresh", input, &result, token, key, false)
 	return result, err
 }
 

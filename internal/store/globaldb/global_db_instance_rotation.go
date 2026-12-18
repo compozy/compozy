@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"log/slog"
 	"time"
 
 	"github.com/compozy/compozy/internal/agentinstance"
@@ -15,30 +16,39 @@ func (r *InstanceRepo) RotationAdmissionCount(ctx context.Context, sessionID str
 	return r.readQueries.InstanceRotationAdmissionCount(ctx, sessionID)
 }
 
+func validateRotationAdmission(ctx context.Context, q *sqlcgen.Queries, req agentinstance.RotationPublication) error {
+	ready, err := q.InstanceRotationPersistenceReady(ctx, req.PredecessorID)
+	if err != nil {
+		return err
+	}
+	if !ready.Valid || !ready.Bool {
+		return agentinstance.ErrRotationChanged
+	}
+	count, err := q.InstanceRotationAdmissionCount(ctx, req.PredecessorID)
+	if err != nil {
+		return err
+	}
+	if count != req.AdmissionCount {
+		return agentinstance.ErrRotationChanged
+	}
+	return nil
+}
+
 // PublishRotation checks persisted dependencies while the caller holds admission against monitors and turns.
 func (r *InstanceRepo) PublishRotation(ctx context.Context, req agentinstance.RotationPublication) error {
 	if req.PredecessorID == "" || req.SuccessorID == "" || req.PredecessorID == req.SuccessorID {
 		return agentinstance.ErrRotationChanged
 	}
-	return store.ExecuteWriteOperation(
+	var labels, pins, placements int64
+	now := store.FormatTimestamp(r.now())
+	err := store.ExecuteWriteOperation(
 		ctx,
 		r.db,
 		"publish instance rotation",
 		func(ctx context.Context, tx *store.WriteTx) error {
 			q := sqlcgen.New(tx)
-			ready, err := q.InstanceRotationPersistenceReady(ctx, req.PredecessorID)
-			if err != nil {
+			if err := validateRotationAdmission(ctx, q, req); err != nil {
 				return err
-			}
-			if !ready.Valid || !ready.Bool {
-				return agentinstance.ErrRotationChanged
-			}
-			count, err := q.InstanceRotationAdmissionCount(ctx, req.PredecessorID)
-			if err != nil {
-				return err
-			}
-			if count != req.AdmissionCount {
-				return agentinstance.ErrRotationChanged
 			}
 			stamped, err := q.StampInstanceMainSession(
 				ctx,
@@ -59,7 +69,7 @@ func (r *InstanceRepo) PublishRotation(ctx context.Context, req agentinstance.Ro
 					InstanceID:    req.InstanceID,
 					PredecessorID: sql.NullString{String: req.PredecessorID, Valid: true},
 					SuccessorID:   sql.NullString{String: req.SuccessorID, Valid: true},
-					UpdatedAt:     store.FormatTimestamp(r.now()),
+					UpdatedAt:     now,
 				},
 			)
 			if err != nil {
@@ -68,12 +78,42 @@ func (r *InstanceRepo) PublishRotation(ctx context.Context, req agentinstance.Ro
 			if updated != 1 {
 				return agentinstance.ErrRotationChanged
 			}
+			labels, err = q.TransferRootSelection(ctx, sqlcgen.TransferRootSelectionParams{
+				SourceID: req.PredecessorID, ChildID: req.SuccessorID,
+			})
+			if err != nil {
+				return err
+			}
+			pins, err = q.TransferInstancePin(ctx, sqlcgen.TransferInstancePinParams{
+				PredecessorID: req.PredecessorID, SuccessorID: req.SuccessorID,
+			})
+			if err != nil {
+				return err
+			}
+			if err := q.ClearInstancePin(ctx, req.PredecessorID); err != nil {
+				return err
+			}
+			if err := q.DeleteRotationPlacement(ctx, req.SuccessorID); err != nil {
+				return err
+			}
+			placements, err = q.TransferInstancePlacement(ctx, sqlcgen.TransferInstancePlacementParams{
+				PredecessorID: req.PredecessorID, SuccessorID: req.SuccessorID, UpdatedAt: now,
+			})
+			if err != nil {
+				return err
+			}
 			return q.ClearInstanceRotationDue(
 				ctx,
 				sqlcgen.ClearInstanceRotationDueParams{InstanceID: req.InstanceID, SessionID: req.PredecessorID},
 			)
 		},
 	)
+	if err == nil {
+		slog.InfoContext(ctx, "instance.rotation.metadata_transferred",
+			"instance_id", req.InstanceID, "predecessor_id", req.PredecessorID, "successor_id", req.SuccessorID,
+			"pinned", pins > 0, "labels_transferred", labels > 0, "placement_transferred", placements > 0)
+	}
+	return err
 }
 
 func (r *InstanceRepo) RotationPersistenceReady(ctx context.Context, sessionID string) (bool, error) {

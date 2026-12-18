@@ -54,37 +54,27 @@ var (
 
 // ListQuery describes one public session catalog page.
 type ListQuery struct {
+	InstanceSignals  store.SessionInstanceSignals
+	InstanceCaller   string
+	Labels           *store.LabelQuery
 	AnnotationFilter *store.SessionAnnotationFilter
 	Facets           *store.SessionListFacets
-	// ExcludeInstanceMain hides InstanceMainIDs from pages and facets.
-	ExcludeInstanceMain bool
-	InstanceMainIDs     []string
-	// ExcludeFinishedAutomation hides settled automation-run sessions from a
-	// default read; normalizeListQuery clears it for an explicit lookup.
-	ExcludeFinishedAutomation bool
-	// ExcludeAutomation hides every automation job or trigger run family the
-	// operator has not prompted; normalizeListQuery clears it for an explicit lookup.
-	ExcludeAutomation bool
-	Columns           []string
-	HideChildren      bool
-	Subagents         string
-	ReadScope         store.ReadScope
-	WorkspaceID       string
-	WorkspaceIDs      []string
-	AllWorkspaces     bool
-	WorktreeID        string
-	Folder            string
-	State             string
-	SessionType       Type
-	AgentName         string
-	ParentSessionID   string
-	RootSessionID     string
+	Columns          []string
+	Subagents        string
+	ReadScope        store.ReadScope
+	WorkspaceID      string
+	WorkspaceIDs     []string
+	WorktreeID       string
+	Folder           string
+	State            string
+	SessionType      Type
+	AgentName        string
+	ParentSessionID  string
+	RootSessionID    string
 	// ExcludeRootSessionID leaves out that session and every session rooted at it.
 	ExcludeRootSessionID string
 	SearchFields         string
 	Search               string
-	Resumable            bool
-	AttentionOnly        bool
 	Badges               []Badge
 	Archive              store.SessionArchiveFilter
 	Later                store.SessionLaterFilter
@@ -93,16 +83,30 @@ type ListQuery struct {
 	Sort            string
 	Cursor          string
 	Limit           int
-	SkipTotal       bool
-	SkipDecorations bool
+	AncestorScope   AncestorScope
+	catalogMains    map[string]store.SessionCatalogMainOwner
+	InstanceMainIDs []string
+	HideChildren    bool
+	AllWorkspaces   bool
+	Resumable       bool
+	AttentionOnly   bool
+	// ExcludeInstanceMain hides InstanceMainIDs from pages and facets.
+	ExcludeInstanceMain bool
+	// ExcludeFinishedAutomation hides settled automation-run sessions from a
+	// default read; normalizeListQuery clears it for an explicit lookup.
+	ExcludeFinishedAutomation bool
+	// ExcludeAutomation hides every automation job or trigger run family the
+	// operator has not prompted; normalizeListQuery clears it for an explicit lookup.
+	ExcludeAutomation bool
+	SkipTotal         bool
+	SkipDecorations   bool
 	// IncludeAncestors adds hierarchy context to a decorated page.
 	IncludeAncestors bool
-	AncestorScope    AncestorScope
-	catalogMains     map[string]store.SessionCatalogMainOwner
 }
 
 // ListPage contains one bounded public session catalog result.
 type ListPage struct {
+	Labels   store.LabelPage
 	Sessions []*Info
 	// Ancestors provides missing parents outside the ranked page.
 	Ancestors  []*Info
@@ -122,6 +126,8 @@ type ListPage struct {
 }
 
 type sessionListFingerprint struct {
+	InstanceCaller  string                     `json:"instance_caller,omitempty"`
+	Labels          *store.LabelQuery          `json:"labels,omitzero"`
 	Facets          *store.SessionListFacets   `json:"facets,omitempty"`
 	Columns         []string                   `json:"columns,omitempty"`
 	HideChildren    bool                       `json:"hide_children,omitempty"`
@@ -212,11 +218,28 @@ func (m *Manager) ListPage(ctx context.Context, query ListQuery) (ListPage, erro
 	durableQuery := sessionCatalogPageQuery(normalized, after, nil)
 	durableQuery.RepositoryKeys = repositoryKeys
 	durableQuery.DefaultBranches = defaultBranches
+	if normalized.Labels.Enabled() {
+		return m.labelListPage(ctx, pager, normalized, durableQuery, fingerprint)
+	}
 	durable, activeByID, activeMatches, err := m.readCatalogPageRows(ctx, pager, normalized, durableQuery)
 	if err != nil {
 		return ListPage{}, err
 	}
 
+	return m.mergeCatalogPage(ctx, normalized, durableQuery, fingerprint, durable, activeByID, activeMatches)
+}
+
+func (m *Manager) mergeCatalogPage(
+	ctx context.Context,
+	normalized ListQuery,
+	durableQuery store.SessionCatalogPageQuery,
+	fingerprint string,
+	durable store.SessionCatalogPage,
+	activeByID map[string]*Info,
+	activeMatches []store.SessionInfo,
+) (ListPage, error) {
+	after := durableQuery.After
+	var err error
 	var placements map[string]store.SessionPlacement
 	if catalogPageNeedsPlacement(normalized) {
 		placements, err = m.sessionCatalogPlacements(ctx, durable.Sessions, activeMatches)
@@ -323,6 +346,8 @@ func sessionCatalogPageQuery(
 	excludedIDs []string,
 ) store.SessionCatalogPageQuery {
 	query := store.SessionCatalogPageQuery{
+		InstanceSignals:      normalized.InstanceSignals,
+		Labels:               normalized.Labels,
 		AnnotationFilter:     normalized.AnnotationFilter,
 		Facets:               normalized.Facets,
 		Columns:              normalized.Columns,
@@ -384,7 +409,7 @@ func (m *Manager) activeSessionCatalogRowsFromInfos(
 		info = normalizeExpiredSessionAttach(info, now)
 		activeByID[info.ID] = info
 		activeIDs = append(activeIDs, info.ID)
-		if sessionMatchesListQuery(info, query, now) {
+		if sessionMatchesListQuery(info, &query, now) {
 			activeMatches = append(activeMatches, sessionCatalogInfoFromRuntime(info))
 		}
 	}
@@ -393,6 +418,8 @@ func (m *Manager) activeSessionCatalogRowsFromInfos(
 
 func sessionListFingerprintForQuery(query ListQuery) (string, error) {
 	fingerprint, err := listcursor.Fingerprint(sessionListFingerprint{
+		InstanceCaller:  query.InstanceCaller,
+		Labels:          query.Labels,
 		Facets:          query.Facets,
 		Columns:         query.Columns,
 		HideChildren:    query.HideChildren,
@@ -452,7 +479,7 @@ func (m *Manager) projectSessionCatalogPage(
 
 func normalizeSubagentListFilter(value string) (string, error) {
 	switch value {
-	case "", "include":
+	case "", childrenInclude:
 		return "", nil
 	case childrenExclude, "only":
 		return value, nil

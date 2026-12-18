@@ -75,6 +75,7 @@ const (
 
 // MCPServerRuntimeStatus is one daemon-backed MCP server probe result.
 type MCPServerRuntimeStatus struct {
+	FailureClass    string
 	Configured      bool
 	Initialized     bool
 	State           MCPServerRuntimeState

@@ -251,6 +251,7 @@ func (g *SessionRepo) DeliverReplyWatch(
 	id string,
 	entry store.SessionInputQueueInsert,
 	interim bool,
+	peers ...string,
 ) (delivered bool, err error) {
 	entry = entry.Normalize()
 	if err := validateReplyWakeInput(id, entry); err != nil {
@@ -297,9 +298,18 @@ func (g *SessionRepo) DeliverReplyWatch(
 		if err := checkSessionInputQueueCap(ctx, exec, entry); err != nil {
 			return err
 		}
-		n, err := g.finishReplyWatchDelivery(ctx, q, watch, entry.ID)
-		if err != nil || n == 0 {
+		group, err := loadReplyDeliveryGroup(ctx, q, watch, peers)
+		if err != nil || len(group) == 0 {
 			return err
+		}
+		for _, member := range group {
+			n, err := g.finishReplyWatchDelivery(ctx, q, member, entry.ID)
+			if err != nil {
+				return err
+			}
+			if n != 1 {
+				return errors.New("store: reply group changed during delivery")
+			}
 		}
 		if _, err := insertSessionInputQueueEntry(ctx, exec, entry); err != nil {
 			return err
@@ -308,6 +318,31 @@ func (g *SessionRepo) DeliverReplyWatch(
 		return nil
 	})
 	return delivered && err == nil, err
+}
+
+// Validate the full group under the write lock before consuming any watch.
+// A stale group must leave all remaining watches available for reconciliation.
+func loadReplyDeliveryGroup(
+	ctx context.Context, q *sqlcgen.Queries, watch store.ReplyWatch, peers []string,
+) ([]store.ReplyWatch, error) {
+	group := make([]store.ReplyWatch, 1, 1+len(peers))
+	group[0] = watch
+	for _, id := range peers {
+		row, err := q.GetReplyWatch(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		other, err := replyWatchFromSQL(row)
+		if err != nil {
+			return nil, err
+		}
+		if other.State != store.ReplyWatchFired || other.InterimWait != "" || !watch.SameRoute(other) ||
+			other.TurnID == "" || other.TurnID != watch.TurnID || other.Outcome != watch.Outcome {
+			return nil, nil
+		}
+		group = append(group, other)
+	}
+	return group, nil
 }
 
 func validateReplyWakeInput(id string, entry store.SessionInputQueueInsert) error {

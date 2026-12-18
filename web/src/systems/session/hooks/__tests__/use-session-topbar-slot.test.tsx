@@ -78,6 +78,10 @@ function SessionPublisher({
   onInspectorToggle = vi.fn(),
   reviewOpen = false,
   onReviewToggle = vi.fn(),
+  companionOpen = false,
+  companionAttention,
+  companionCount,
+  onCompanionToggle,
   sidebarOpen = false,
   onSidebarToggle = vi.fn(),
   composerContextControl,
@@ -99,6 +103,10 @@ function SessionPublisher({
   onInspectorToggle?: () => void;
   reviewOpen?: boolean;
   onReviewToggle?: () => void;
+  companionOpen?: boolean;
+  companionAttention?: boolean;
+  companionCount?: number;
+  onCompanionToggle?: () => void;
   sidebarOpen?: boolean;
   onSidebarToggle?: () => void;
   composerContextControl?: boolean;
@@ -116,6 +124,10 @@ function SessionPublisher({
     inspectorOpen,
     reviewOpen,
     onReviewToggle,
+    companionOpen,
+    companionAttention,
+    companionCount,
+    onCompanionToggle,
     sidebarOpen,
     onInspectorToggle,
     onSidebarToggle,
@@ -834,6 +846,34 @@ describe("useSessionTopbarSlot", () => {
       );
       fireEvent.click(screen.getByRole("button", { name: "Close context sidebar" }));
       expect(onInspectorToggle).toHaveBeenCalledTimes(1);
+    });
+
+    it("Should show the Companion toggle with attention and count only on always-on main sessions [IT-007]", () => {
+      const onCompanionToggle = vi.fn();
+      agentInstances.rows = [
+        agentInstanceFixture({ main_session_id: primarySessionFixture.id, needs_attention: true }),
+      ];
+      const view = renderWithTopbar(
+        <SessionPublisher
+          companionAttention
+          companionCount={2}
+          companionOpen={false}
+          onCompanionToggle={onCompanionToggle}
+          onStop={vi.fn()}
+        />
+      );
+      const toggle = screen.getByTestId("session-companion-toggle");
+      expect(toggle).toHaveAttribute("aria-pressed", "false");
+      expect(toggle).toHaveAttribute("data-attention", "true");
+      expect(screen.getByTestId("session-companion-toggle-count")).toHaveTextContent("2");
+      fireEvent.click(toggle);
+      expect(onCompanionToggle).toHaveBeenCalledTimes(1);
+      view.unmount();
+
+      // Ordinary sessions never show the Companion toggle even if a handler is passed.
+      agentInstances.rows = [agentInstanceFixture({ main_session_id: "sess-other" })];
+      renderWithTopbar(<SessionPublisher onCompanionToggle={onCompanionToggle} onStop={vi.fn()} />);
+      expect(screen.queryByTestId("session-companion-toggle")).toBeNull();
     });
   });
 

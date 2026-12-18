@@ -19,39 +19,55 @@ func deriveSubagentWorkState(active bool, queued, live int) string {
 	return store.SubagentWorkStateResultAvailable
 }
 
+// childSettlementReporter lets the stop path distinguish completed settlement
+// from an intentional deferral (delete suppression, delivery fence, or pending
+// cleanup) without expanding the exported SubagentService interface.
+type childSettlementReporter interface {
+	onChildSettled(ctx context.Context, child string) (settled bool, err error)
+}
+
 func (s *subagentService) OnChildSettled(ctx context.Context, child string) error {
+	_, err := s.onChildSettled(ctx, child)
+	return err
+}
+
+func (s *subagentService) onChildSettled(ctx context.Context, child string) (bool, error) {
 	// Deleting a child session settles it through the manager. That delete owns the
 	// row's removal, so it must not finalize the row or dispatch its settled hook.
 	if s.childSettlementSuppressed(child) {
-		return nil
+		return false, nil
 	}
 	row, err := s.store.GetSubagentByChild(ctx, child)
 	if errors.Is(err, store.ErrSubagentNotFound) {
-		return nil
+		return true, nil
 	}
 	if err != nil {
-		return err
+		return false, err
 	}
 	observed := s.observeSettledWorktree(ctx, &row)
 	unlock := s.lock(observed.ParentSessionID)
-	err = s.finalize(ctx, observed)
+	settled, err := s.finalize(ctx, observed)
 	unlock()
 	if err != nil {
-		return err
+		return false, err
 	}
-	return s.OnChildSettled(ctx, observed.ParentSessionID)
+	parentSettled, err := s.onChildSettled(ctx, observed.ParentSessionID)
+	if err != nil {
+		return false, err
+	}
+	return settled && parentSettled, nil
 }
 
-func (s *subagentService) finalize(ctx context.Context, row *store.SessionSubagent) error {
+func (s *subagentService) finalize(ctx context.Context, row *store.SessionSubagent) (bool, error) {
 	current, err := s.store.GetSubagent(ctx, row.WorkspaceID, row.ID)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if current.WorktreeState().Cleanup == subagentCheckoutCleanupPending {
-		return nil
+		return false, nil
 	}
 	if store.IsSubagentStatusTerminal(current.Status) {
-		return s.refreshTerminalSubagent(ctx, row, &current)
+		return true, s.refreshTerminalSubagent(ctx, row, &current)
 	}
 	facts := row.WorktreeState().Facts
 	row = &current
@@ -62,18 +78,18 @@ func (s *subagentService) finalize(ctx context.Context, row *store.SessionSubage
 	}
 	child, err := s.runtime.Snapshot(ctx, *row.ChildSessionID)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if child.Delivering || child.Info.State == StateStopping || child.Info.State == StateStarting ||
 		(child.Info.State == StateStopped && child.Info.StopReason == store.StopShutdown) {
-		return nil
+		return false, nil
 	}
 	if row.PendingTask != nil && child.Info.State != StateStopped {
-		return nil
+		return false, nil
 	}
 	summary, err := s.store.Summaries(ctx, []string{*row.ChildSessionID})
 	if err != nil {
-		return err
+		return false, err
 	}
 	work := deriveSubagentWorkState(child.Active, child.Queued, summary[*row.ChildSessionID].Live)
 	status := store.SubagentStatusRunning
@@ -82,9 +98,9 @@ func (s *subagentService) finalize(ctx context.Context, row *store.SessionSubage
 		status = store.SubagentStatusWaiting
 	}
 	if work != store.SubagentWorkStateResultAvailable && child.Info.State != StateStopped {
-		return s.updateSubagentWorkState(ctx, row, status, work)
+		return false, s.updateSubagentWorkState(ctx, row, status, work)
 	}
-	return s.finalizeAvailable(ctx, row, child, badge)
+	return true, s.finalizeAvailable(ctx, row, child, badge)
 }
 
 func (s *subagentService) updateSubagentWorkState(

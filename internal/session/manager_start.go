@@ -100,6 +100,10 @@ func (m *Manager) prepareResumeStart(ctx context.Context, source *store.SessionM
 	if spec.acpSessionID != "" {
 		spec.acceptedRoute = store.CloneSessionAcceptedRoute(meta.AcceptedRoute)
 	}
+	spec.transcriptEpoch, err = m.storedTranscriptEpoch(ctx, meta.ID)
+	if err != nil {
+		return sessionStartSpec{}, err
+	}
 	spec.restartBoundary = store.CloneSessionRestartCheckpoint(meta.RestartBoundary)
 	spec.stopReason = sessionMetaStopReason(&meta)
 	spec.stopDetail = strings.TrimSpace(meta.StopDetail)

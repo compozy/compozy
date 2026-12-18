@@ -78,7 +78,7 @@ type Suggestion struct {
 }
 
 // Validate ensures persisted suggestion metadata and resolution state are coherent.
-func (s Suggestion) Validate(path string) error {
+func (s *Suggestion) Validate(path string) error {
 	if strings.TrimSpace(s.ID) == "" {
 		return errors.New(nestedPath(path, "id") + " is required")
 	}

@@ -96,7 +96,7 @@ function HeatmapTooltip({
 }: {
   labels: readonly string[];
   series: readonly ChartSeries[];
-  active: HeatmapCell;
+  active: HeatmapCell | null;
   tipRef: RefObject<HTMLDivElement | null>;
   xPercent: number;
   format: (n: number) => string;
@@ -104,23 +104,31 @@ function HeatmapTooltip({
   return (
     <div
       ref={tipRef}
+      aria-atomic="true"
       aria-live="polite"
-      className="pointer-events-none absolute z-20 w-[min(12rem,calc(100cqw-8px))] wrap-anywhere rounded-lg bg-popover px-2.5 py-2 text-transcript-caption shadow-pop"
+      className={cn(
+        "pointer-events-none absolute z-20 w-[min(12rem,calc(100cqw-8px))] wrap-anywhere rounded-lg bg-popover px-2.5 py-2 text-transcript-caption shadow-pop",
+        !active && "opacity-0"
+      )}
       data-slot="chart-tooltip"
-      role="status"
+      role={active ? "status" : undefined}
       style={{
         left: `${xPercent}%`,
-        top: `${((active.row + 0.5) / Math.max(1, series.length)) * 100}%`,
+        top: `${(((active?.row ?? 0) + 0.5) / Math.max(1, series.length)) * 100}%`,
         transform: `translate(calc(${xPercent > 50 ? "-100% - 14px" : "14px"} + var(--chart-tip-nudge, 0px)), -50%)`,
       }}
     >
-      <div className="font-medium text-fg-strong">{series[active.row]?.label}</div>
-      <div className="mt-0.5 flex items-center justify-between gap-3 text-muted-foreground">
-        <span>{labels[active.column]}</span>
-        <span className="font-medium text-fg tabular-nums">
-          {format(cellValue(series[active.row], active.column))}
-        </span>
-      </div>
+      {active ? (
+        <>
+          <div className="font-medium text-fg-strong">{series[active.row]?.label}</div>
+          <div className="mt-0.5 flex items-center justify-between gap-3 text-muted-foreground">
+            <span>{labels[active.column]}</span>
+            <span className="font-medium text-fg tabular-nums">
+              {format(cellValue(series[active.row], active.column))}
+            </span>
+          </div>
+        </>
+      ) : null}
     </div>
   );
 }
@@ -206,7 +214,7 @@ export function HeatmapChart({
           onPointerMove={cursor.onPointer}
         >
           <HeatmapMatrix active={active} labels={labels} series={series} />
-          {tooltip && active ? (
+          {tooltip ? (
             <HeatmapTooltip
               xPercent={xPercent}
               tipRef={tipRef}

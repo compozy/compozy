@@ -86,6 +86,16 @@ export function SessionListComputerStateNotice({
           onRetry={onRetry}
         />
       );
+    case "denied":
+      return (
+        <ScopedComputerError
+          className="mx-1"
+          computerId={computerId}
+          computerName={name}
+          denied
+          onRetry={onRetry}
+        />
+      );
     case "offline_empty":
       return (
         <SessionListComputerNote

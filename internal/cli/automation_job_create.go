@@ -3,10 +3,12 @@ package cli
 import (
 	"strings"
 
+	automationpkg "github.com/compozy/compozy/internal/automation"
 	"github.com/spf13/cobra"
 )
 
 type automationJobCreateInput struct {
+	responsibilityFlags
 	automationCreateTargetInput
 	Name                string
 	ScopeRaw            string
@@ -37,18 +39,8 @@ func runAutomationJobsCreate(
 	if err != nil {
 		return err
 	}
-	schedule, err := parseAutomationScheduleFlag(input.ScheduleRaw)
+	schedule, err := input.schedule(cmd)
 	if err != nil {
-		return err
-	}
-	if err := applyAutomationScheduleReliability(
-		cmd,
-		&schedule,
-		automationScheduleReliabilityInput{
-			CatchUpPolicyRaw:    input.CatchUpPolicyRaw,
-			MisfireGraceSeconds: input.MisfireGraceSeconds,
-		},
-	); err != nil {
 		return err
 	}
 	retry, err := parseAutomationRetryFlag(input.RetryRaw)
@@ -68,7 +60,17 @@ func runAutomationJobsCreate(
 		return err
 	}
 
+	expiry, err := input.expiry(cmd)
+	if err != nil {
+		return err
+	}
+	reads, err := parseRequiredReads(input.Reads)
+	if err != nil {
+		return withCommandExitCode(2, err)
+	}
 	request := AutomationJobCreateRequest{
+		RequiredReads:       reads,
+		TargetInstanceScope: target.InstanceScope, DeliveryMode: input.DeliveryMode, ExpiresAt: expiry,
 		Scope:       scope,
 		Name:        strings.TrimSpace(input.Name),
 		TargetKind:  target.Kind,
@@ -77,6 +79,9 @@ func runAutomationJobsCreate(
 		Prompt:      target.Prompt,
 		Schedule:    schedule,
 		LoopTarget:  target.LoopTarget,
+	}
+	if cmd.Flags().Changed("ignore-quiet-window") {
+		request.RespectQuietWindow = new(!input.IgnoreQuietWindow)
 	}
 	if cmd.Flags().Changed(automationEnabledKey) {
 		request.Enabled = new(input.Enabled)
@@ -90,4 +95,23 @@ func runAutomationJobsCreate(
 		return err
 	}
 	return writeCommandOutput(cmd, automationJobBundle(created))
+}
+
+func (input *automationJobCreateInput) schedule(cmd *cobra.Command) (automationpkg.ScheduleSpec, error) {
+	schedule, err := parseAutomationScheduleFlag(input.ScheduleRaw)
+	if err != nil {
+		return schedule, err
+	}
+	schedule.Timezone = input.Timezone
+	if err := applyAutomationScheduleReliability(
+		cmd,
+		&schedule,
+		automationScheduleReliabilityInput{
+			CatchUpPolicyRaw:    input.CatchUpPolicyRaw,
+			MisfireGraceSeconds: input.MisfireGraceSeconds,
+		},
+	); err != nil {
+		return schedule, err
+	}
+	return schedule, nil
 }

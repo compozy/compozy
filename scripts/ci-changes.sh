@@ -39,6 +39,11 @@ classify() {
       echo "desktop"
       return
       ;;
+    packages/ui/src/tokens.css | packages/ui/src/tokens-light.css | packages/ui/src/lib/agent-avatar-tones.ts | packages/brand/public/brand/*)
+      # Shared UI tokens, avatar tones, and brand boot assets read by desktop/scripts and window-theme tests.
+      echo "web desktop"
+      return
+      ;;
     Makefile)
       echo "backend desktop"
       return
@@ -55,8 +60,12 @@ classify() {
       return
       ;;
     .bun-version | .oxfmtrc.json | .oxlintrc.json | bun.lock | package.json | tsconfig.json | tsconfig.base.json | \
-      turbo.json | vitest.config.ts | knip.json | README.md | \
-      web/* | packages/* | scripts/* | sdk/* | lint-plugins/* | patches/* | catalog/icons/* | docs/release/*)
+      turbo.json | patches/*)
+      echo "web desktop"
+      return
+      ;;
+    vitest.config.ts | knip.json | README.md | \
+      web/* | packages/* | scripts/* | sdk/* | lint-plugins/* | catalog/icons/* | docs/release/*)
       echo "web"
       return
       ;;
@@ -93,7 +102,7 @@ require_lanes() {
       changes: true, preflight: true, frontend: $web,
       "go-static": $backend, "go-test": $backend, "sdk-go-test": $backend,
       "go-build": $backend, "go-peer-darwin": $backend,
-      desktop: ($desktop or $web),
+      desktop: $desktop,
       # Release owns the identical reusable lane and gates its dry-run on it.
       "go-integration": ($heavy and $backend and ($o.release_pr != "true")),
       "go-terminal-windows": ($heavy and $backend),
@@ -159,9 +168,16 @@ openapi/compozy.yaml|backend web
 Makefile|backend desktop
 desktop/src/main.ts|desktop
 web/src/app.tsx|web
+packages/site/app/page.tsx|web
 packages/ui/src/index.ts|web
+packages/ui/src/tokens.css|web desktop
+packages/ui/src/tokens-light.css|web desktop
+packages/ui/src/lib/agent-avatar-tones.ts|web desktop
+packages/brand/public/brand/png/compozy-symbol-192.png|web desktop
+packages/brand/public/brand/visuals/horizon-1280.jpg|web desktop
 packages/brand/src/routes/index.tsx|web
-bun.lock|web
+bun.lock|web desktop
+package.json|web desktop
 catalog/icons/github.svg|web
 catalog/marketplaces.json|backend web desktop unclassified
 some-new-dir/file.txt|backend web desktop unclassified
@@ -172,8 +188,12 @@ EOF
   fi
   local projection
   projection='{"changes":{"result":"success","outputs":{"backend":"false","web":"true","desktop":"false","heavy":"false"}},"preflight":{"result":"success"},"frontend":{"result":"success"}}'
-  projection=$(jq '. + {"go-static":{"result":"skipped"},"go-test":{"result":"skipped"},"sdk-go-test":{"result":"skipped"},"go-build":{"result":"skipped"},"go-peer-darwin":{"result":"skipped"},"desktop":{"result":"success"}}' <<<"$projection")
+  projection=$(jq '. + {"go-static":{"result":"skipped"},"go-test":{"result":"skipped"},"sdk-go-test":{"result":"skipped"},"go-build":{"result":"skipped"},"go-peer-darwin":{"result":"skipped"},"desktop":{"result":"skipped"}}' <<<"$projection")
   require_lanes <<<"$projection"
+  if jq '.changes.outputs.desktop = "true"' <<<"$projection" | require_lanes; then
+    echo "required desktop skip was accepted" >&2; return 1
+  fi
+  jq '.changes.outputs.desktop = "true" | .desktop.result = "success"' <<<"$projection" | require_lanes
   if jq 'del(.frontend)' <<<"$projection" | require_lanes; then
     echo "missing frontend was accepted" >&2; return 1
   fi
@@ -289,12 +309,15 @@ with tempfile.TemporaryDirectory() as directory:
             (root / '.turbo/runs/current.json').write_text(json.dumps({'tasks': [{
                 'taskId': '@compozy/lint-plugins#test', 'package': '@compozy/lint-plugins',
                 'task': 'test', 'cache': {'status': 'HIT'}}]}))
-            with patch('subprocess.run') as audit:
+            with patch.dict(os.environ, GITHUB_EVENT_NAME='pull_request', CI_TURBO_COLD_AUDIT=''), patch('subprocess.run') as audit:
+                runpy.run_path(report)
+                audit.assert_not_called()
+            with patch.dict(os.environ, GITHUB_EVENT_NAME='push', CI_TURBO_COLD_AUDIT=''), patch('subprocess.run') as audit:
                 runpy.run_path(report)
                 audit.assert_called_once_with(['bunx', '--no-install', 'turbo', 'run', 'test',
                     '--filter=@compozy/lint-plugins', '--cache=', '--concurrency=2'], check=True)
             failure = subprocess.CalledProcessError(7, ['turbo', 'test'])
-            with patch('subprocess.run', side_effect=failure):
+            with patch.dict(os.environ, GITHUB_EVENT_NAME='push', CI_TURBO_COLD_AUDIT=''), patch('subprocess.run', side_effect=failure):
                 try:
                     runpy.run_path(report)
                     raise AssertionError('failed cold audit was accepted')
@@ -327,13 +350,14 @@ with tempfile.TemporaryDirectory() as directory:
                 assert not any('test' in command and '--filter=compozy-web' in command for command in commands)
                 assert any('typecheck' in command and '--filter=compozy-web' in command for command in commands)
                 assert len(json.loads((root / '.turbo/ci-receipts.json').read_text())) == 3
+            audited_shards = []
             for shard in ['1/4', '2/4', '3/4', '4/4']:
-                with patch.dict(os.environ, CI_WEB_SHARD=shard), patch('sys.argv', [frontend, 'web-tests']):
+                with patch.dict(os.environ, CI_WEB_SHARD=shard, GITHUB_SHA='abc123', GITHUB_EVENT_NAME='push'), patch('sys.argv', [frontend, 'web-tests']):
                     with patch('subprocess.run', side_effect=write_fresh_receipt) as execute:
                         runpy.run_path(frontend)
                     execute.assert_called_once_with(('bunx', '--no-install', 'turbo', 'run', 'test',
                         '--filter=compozy-web', '--concurrency=2', '--log-order=stream', '--summarize',
-                        '--', '--shard=' + shard, '--maxWorkers=75%', '--retry=2'), check=True)
+                        '--', '--shard=' + shard, '--maxWorkers=75%'), check=True)
                     receipts = json.loads((root / '.turbo/ci-receipts.json').read_text())
                     assert len(receipts) == 1
                     Path(receipts[0]).write_text(json.dumps({'tasks': [{
@@ -341,9 +365,14 @@ with tempfile.TemporaryDirectory() as directory:
                         'task': 'test', 'cache': {'status': 'HIT'}}]}))
                     with patch('subprocess.run') as audit:
                         runpy.run_path(report)
-                    audit.assert_called_once_with(['bunx', '--no-install', 'turbo', 'run', 'test',
-                        '--filter=compozy-web', '--cache=', '--concurrency=2',
-                        '--', '--shard=' + shard, '--maxWorkers=75%', '--retry=2'], check=True)
+                    if audit.called:
+                        audited_shards.append(shard)
+                        audit.assert_called_once_with(['bunx', '--no-install', 'turbo', 'run', 'test',
+                            '--filter=compozy-web', '--cache=', '--concurrency=2',
+                            '--', '--shard=' + shard, '--maxWorkers=75%'], check=True)
+                    with patch.dict(os.environ, GITHUB_EVENT_NAME='pull_request', CI_TURBO_COLD_AUDIT=''), patch('subprocess.run') as pr_audit:
+                        runpy.run_path(report)
+                        pr_audit.assert_not_called()
                     for effect in [None, subprocess.CalledProcessError(7, ['turbo', 'test'])]:
                         with patch('subprocess.run', side_effect=effect):
                             try:
@@ -360,6 +389,7 @@ with tempfile.TemporaryDirectory() as directory:
                             raise AssertionError('multiple shard receipts were accepted')
                         except RuntimeError:
                             pass
+            assert len(audited_shards) == 1, f'expected exactly 1 cold-audited shard, got {audited_shards}'
         with patch.dict(os.environ, CI_WORKSPACES='["@compozy/lint-plugins"]'), patch('sys.argv', [frontend, 'web-tests']):
             with patch('subprocess.run') as execute:
                 runpy.run_path(frontend)

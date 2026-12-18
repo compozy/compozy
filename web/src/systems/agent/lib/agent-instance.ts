@@ -13,7 +13,7 @@ export const GLOBAL_SCOPE = "@user";
 const DERIVED_APPEARANCE_COLOR = "#7c5cff";
 
 export function agentScopeLabel(scope: string) {
-  return scope === GLOBAL_SCOPE ? "Global" : scope;
+  return scope === GLOBAL_SCOPE ? "User" : scope;
 }
 
 type CountedReason = "" | "fatigue" | "unattended";

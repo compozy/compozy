@@ -105,7 +105,8 @@ export function useSessionWindowSidebar({
     disconnected:
       sidebar.open &&
       worktree.resolved &&
-      (view.catalog?.failed || (transportDisconnected && transportGraceElapsed)),
+      ((!view.labelView?.groupBy && view.catalog?.failed) ||
+        (transportDisconnected && transportGraceElapsed)),
     collapsedThreadIds: sidebar.collapsedThreadIds,
     subagentThreadIds: sidebar.subagentThreadIds,
     view,

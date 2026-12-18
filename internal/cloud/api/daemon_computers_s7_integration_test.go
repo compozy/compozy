@@ -24,11 +24,13 @@ const (
 )
 
 func TestDaemonComputersS7(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 
 	t.Run(
 		"Should isolate keyring keys, computer lists, and bridge routes across an account switch",
 		func(t *testing.T) {
+			t.Parallel()
 			f := newAuthFixtureWithReplica(t, remotetest.StartLocalReplica)
 
 			// IT-026. On one controller installation, sign in as A (first trusted device),
@@ -152,6 +154,7 @@ func TestDaemonComputersS7(t *testing.T) {
 	)
 
 	t.Run("Should store and run a remote automation job on devbox while the controller is stopped", func(t *testing.T) {
+		t.Parallel()
 		f := newAuthFixtureWithReplica(t, remotetest.StartLocalReplica)
 		devbox, _ := startSessionComputerForEmail(
 			t, f, filepath.Join(root, "automation-devbox"), registryTestEmail, true, true,

@@ -183,7 +183,7 @@ func extensionScaffoldBundle(result *extensionpkg.ScaffoldResult) outputBundle {
 			{Label: "Files", Value: strconv.Itoa(len(result.Files))},
 		},
 		"extension_init",
-		[]string{automationNameKey, "template", "directory", "files"},
+		[]string{automationNameKey, "template", "directory", cliFilesKey},
 		[]string{result.Name, string(result.Template), result.Directory, strconv.Itoa(len(result.Files))},
 	)
 }

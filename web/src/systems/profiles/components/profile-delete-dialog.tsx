@@ -2,6 +2,7 @@ import {
   AppWindow,
   Archive,
   Blocks,
+  Tag,
   Trash2,
   TriangleAlert,
   UserRound,
@@ -45,11 +46,13 @@ const REMOVAL_ROWS: readonly RemovalRow[] = [
   { key: "config_keys", label: "Config overrides", icon: Wrench },
   { key: "credential_overrides", label: "Credential overrides", icon: Wrench },
   { key: "desktop_partitions", label: "Saved desktops", icon: AppWindow },
+  { key: "session_labels", label: "Session labels", icon: Tag },
+  { key: "session_label_groups", label: "Label groups", icon: Tag },
   { key: "archived_task_records", label: "Archived task records", icon: Archive },
 ];
 
 function Enumeration({ removed }: { removed: ProfileRemovalSummary }) {
-  const rows = REMOVAL_ROWS.filter(row => removed[row.key] > 0);
+  const rows = REMOVAL_ROWS.filter(row => (removed[row.key] ?? 0) > 0);
   return (
     <div
       className="mt-2 overflow-hidden rounded-md border border-line"

@@ -105,6 +105,10 @@ func nativeAllowsMissingWorkspace(id toolspkg.ToolID) bool {
 	case toolspkg.ToolIDWorktreeRemove,
 		toolspkg.ToolIDSessionStatus,
 		toolspkg.ToolIDSessionDescribe,
+		toolspkg.ToolIDSessionCheckpoints,
+		toolspkg.ToolIDSessionCheckpointsRecover,
+		toolspkg.ToolIDSessionRewindPreview,
+		toolspkg.ToolIDSessionRewind,
 		toolspkg.ToolIDSessionArchive,
 		toolspkg.ToolIDSessionUnarchive,
 		toolspkg.ToolIDSubagentArchive,
@@ -112,6 +116,7 @@ func nativeAllowsMissingWorkspace(id toolspkg.ToolID) bool {
 		toolspkg.ToolIDSessionCleanup,
 		toolspkg.ToolIDSessionLater,
 		toolspkg.ToolIDSessionResumeLater,
+		toolspkg.ToolIDSessionPin, toolspkg.ToolIDSessionUnpin,
 		toolspkg.ToolIDSessionMarkSeen:
 		return true
 	default:

@@ -102,6 +102,8 @@ type HostAPIHandler struct {
 	sessions              hostAPISessionManager
 	children              hostAPISessionChildren
 	childCreateMu         [32]sync.Mutex
+	promptMu              sync.Mutex
+	promptReceipts        map[promptReceiptKey]*promptReceiptActivity
 	automation            HostAPIAutomationManager
 	loopExecutions        execution.Reader
 	observer              hostAPIObserver

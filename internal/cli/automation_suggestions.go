@@ -89,7 +89,7 @@ func newAutomationSuggestionDismissCommand(deps commandDeps, workspaceRef *strin
 			if err != nil {
 				return err
 			}
-			return writeCommandOutput(cmd, automationSuggestionBundle(dismissed.Suggestion))
+			return writeCommandOutput(cmd, automationSuggestionBundle(&dismissed.Suggestion))
 		},
 	}
 }

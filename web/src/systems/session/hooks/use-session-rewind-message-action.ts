@@ -12,8 +12,9 @@ export function useSessionRewindMessageAction() {
   );
 
   // Selecting text is local. Only submission asks the daemon to validate and rewind.
+  // Attachment-only messages (empty text) omit Edit message while keeping Fork and Rewind to here.
   return {
-    available: gate.durable && edit !== null,
+    available: gate.durable && edit !== null && text.trim().length > 0,
     busy: edit?.pending ?? false,
     trigger: () => edit?.start(gate.messageId, text),
   };

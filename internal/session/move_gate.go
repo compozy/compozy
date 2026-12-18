@@ -40,6 +40,8 @@ const (
 	moveWriter
 )
 
+const sessionMovedCode = "session_moved"
+
 const moveAdmissionPrefix = "\x00session-move\x00"
 
 func (m *Manager) moveReader() store.SessionMoveReader {
@@ -340,7 +342,7 @@ func MoveErrorCode(err error) string {
 		}
 	}
 	if _, ok := errors.AsType[*ErrSessionMoved](err); ok {
-		return "session_moved"
+		return sessionMovedCode
 	}
 	if errors.Is(err, ErrSessionMoveInProgress) {
 		return "session_move_in_progress"

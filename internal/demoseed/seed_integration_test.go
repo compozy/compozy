@@ -51,7 +51,7 @@ func TestSeed(t *testing.T) {
 		}
 	})
 
-	t.Run("Should reject a conflicting project before deleting any other project", func(t *testing.T) {
+	t.Run("Should refuse replace before deleting when project markers or manifests conflict", func(t *testing.T) {
 		t.Parallel()
 
 		ctx := t.Context()
@@ -61,27 +61,68 @@ func TestSeed(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Seed(first) error = %v", err)
 		}
-		// The docs project is cleaned last, so without validation the others would already be gone.
-		docsRoot := filepath.Join(homeDir, "workspaces", "northstar-pay", workspaceKeyDocs)
-		if err := writeSeedMarker(docsRoot, "someone-elses-project"); err != nil {
-			t.Fatalf("writeSeedMarker() error = %v", err)
+
+		for _, fixture := range []struct{ key, file string }{
+			{workspaceKeyRisk, riskAlertsFeed},
+			{workspaceKeyCheckout, "captures/pix-baseline.png"},
+		} {
+			t.Run("Should preserve an unowned project file in "+fixture.key, func(t *testing.T) {
+				root := filepath.Join(homeDir, "workspaces", "northstar-pay", fixture.key)
+				markerPath := filepath.Join(root, filepath.FromSlash(seedMarkerRelative))
+				original, err := os.ReadFile(markerPath)
+				if err != nil {
+					t.Fatalf("ReadFile(original marker) error = %v", err)
+				}
+				t.Cleanup(func() {
+					if err := os.WriteFile(markerPath, original, 0o600); err != nil {
+						t.Errorf("restore marker %s: %v", markerPath, err)
+					}
+				})
+				marker, err := readSeedMarker(root)
+				if err != nil {
+					t.Fatalf("readSeedMarker() error = %v", err)
+				}
+				marker.Manifest = slices.DeleteFunc(
+					marker.Manifest,
+					func(path string) bool { return path == fixture.file },
+				)
+				raw, err := json.Marshal(marker)
+				if err != nil {
+					t.Fatalf("Marshal(marker) error = %v", err)
+				}
+				if err := os.WriteFile(markerPath, raw, 0o600); err != nil {
+					t.Fatalf("WriteFile(marker) error = %v", err)
+				}
+				_, err = Seed(ctx, Options{HomeDir: homeDir, Replace: true, Now: now})
+				if err == nil || !strings.Contains(err.Error(), "unowned project file") {
+					t.Fatalf("Seed(replace) error = %v, want the unowned project file refusal", err)
+				}
+			})
 		}
-		_, err = Seed(ctx, Options{HomeDir: homeDir, Replace: true, Now: now})
-		if err == nil || !strings.Contains(err.Error(), "does not match") {
-			t.Fatalf("Seed(replace) error = %v, want the marker conflict", err)
-		}
-		db, err := globaldb.OpenGlobalDB(ctx, first.DatabaseFile)
-		if err != nil {
-			t.Fatalf("OpenGlobalDB() error = %v", err)
-		}
-		defer func() {
-			if err := db.Close(context.WithoutCancel(ctx)); err != nil {
-				t.Errorf("Close() error = %v", err)
+
+		t.Run("Should reject a conflicting project before deleting any other project", func(t *testing.T) {
+			// The docs project is cleaned last, so without validation the others would already be gone.
+			docsRoot := filepath.Join(homeDir, "workspaces", "northstar-pay", workspaceKeyDocs)
+			if err := writeSeedMarker(docsRoot, "someone-elses-project"); err != nil {
+				t.Fatalf("writeSeedMarker() error = %v", err)
 			}
-		}()
-		if _, err := db.GetWorkspace(ctx, first.WorkspaceIDs[0]); err != nil {
-			t.Fatalf("GetWorkspace(first project) after refused replace error = %v", err)
-		}
+			_, err = Seed(ctx, Options{HomeDir: homeDir, Replace: true, Now: now})
+			if err == nil || !strings.Contains(err.Error(), "does not match") {
+				t.Fatalf("Seed(replace) error = %v, want the marker conflict", err)
+			}
+			db, err := globaldb.OpenGlobalDB(ctx, first.DatabaseFile)
+			if err != nil {
+				t.Fatalf("OpenGlobalDB() error = %v", err)
+			}
+			defer func() {
+				if err := db.Close(context.WithoutCancel(ctx)); err != nil {
+					t.Errorf("Close() error = %v", err)
+				}
+			}()
+			if _, err := db.GetWorkspace(ctx, first.WorkspaceIDs[0]); err != nil {
+				t.Fatalf("GetWorkspace(first project) after refused replace error = %v", err)
+			}
+		})
 	})
 
 	t.Run("Should roll back only the captures created by a failed write", func(t *testing.T) {
@@ -109,77 +150,26 @@ func TestSeed(t *testing.T) {
 		}
 	})
 
-	for _, fixture := range []struct{ key, file string }{
-		{workspaceKeyRisk, riskAlertsFeed},
-		{workspaceKeyCheckout, "captures/pix-baseline.png"},
-	} {
-		t.Run("Should preserve an unowned project file in "+fixture.key, func(t *testing.T) {
-			t.Parallel()
-
-			ctx := t.Context()
-			now := time.Date(2026, 7, 27, 20, 0, 0, 0, time.UTC)
-			homeDir := filepath.Join(t.TempDir(), "home")
-			if _, err := Seed(ctx, Options{HomeDir: homeDir, Now: now}); err != nil {
-				t.Fatalf("Seed(first) error = %v", err)
-			}
-			root := filepath.Join(homeDir, "workspaces", "northstar-pay", fixture.key)
-			marker, err := readSeedMarker(root)
-			if err != nil {
-				t.Fatalf("readSeedMarker() error = %v", err)
-			}
-			marker.Manifest = slices.DeleteFunc(marker.Manifest, func(path string) bool { return path == fixture.file })
-			raw, err := json.Marshal(marker)
-			if err != nil {
-				t.Fatalf("Marshal(marker) error = %v", err)
-			}
-			if err := os.WriteFile(
-				filepath.Join(root, filepath.FromSlash(seedMarkerRelative)),
-				raw,
-				0o600,
-			); err != nil {
-				t.Fatalf("WriteFile(marker) error = %v", err)
-			}
-			_, err = Seed(ctx, Options{HomeDir: homeDir, Replace: true, Now: now})
-			if err == nil || !strings.Contains(err.Error(), "unowned project file") {
-				t.Fatalf("Seed(replace) error = %v, want the unowned project file refusal", err)
-			}
-		})
-	}
-
 	t.Run("Should persist one coherent scenario and replace it without duplication", func(t *testing.T) {
 		t.Parallel()
 
 		ctx := t.Context()
-		now := time.Date(2026, 7, 27, 20, 0, 0, 0, time.UTC)
-		homeDir := filepath.Join(t.TempDir(), "home")
+		fx := getSharedReplacedSeed(t)
+		first := fx.first
+		replaced := fx.replaced
+		replacedAgain := fx.replacedAgain
 
-		first, err := Seed(ctx, Options{HomeDir: homeDir, Now: now})
-		if err != nil {
-			t.Fatalf("Seed(first) error = %v", err)
-		}
-		wantExecutions := len(scenarioLoopExecutions(newTimeline(now)))
+		wantExecutions := len(scenarioLoopExecutions(newTimeline(fx.now)))
 		if first.Counts.Workspaces != 6 || first.Counts.Sessions != len(first.SessionIDs) ||
 			first.Counts.LoopExecutions != wantExecutions ||
 			first.Counts.GoalTurns != 2 ||
 			first.Counts.Worktrees != 2 {
 			t.Fatalf("Seed(first).Counts = %#v, want the complete multi-surface scenario", first.Counts)
 		}
-		obsoleteFixture := filepath.Join(first.WorkspaceRoot, "obsolete-seed-fixture.md")
-		if err := os.WriteFile(obsoleteFixture, []byte("obsolete\n"), 0o644); err != nil {
-			t.Fatalf("WriteFile(obsolete fixture) error = %v", err)
+		if !errors.Is(fx.repeatErr, ErrScenarioExists) {
+			t.Fatalf("Seed(repeat without replace) error = %v, want ErrScenarioExists", fx.repeatErr)
 		}
-		if err := writeSeedMarker(first.WorkspaceRoot, workspaceKeyLaunch); err != nil {
-			t.Fatalf("writeSeedMarker(obsolete fixture) error = %v", err)
-		}
-
-		if _, err := Seed(ctx, Options{HomeDir: homeDir, Now: now}); !errors.Is(err, ErrScenarioExists) {
-			t.Fatalf("Seed(repeat without replace) error = %v, want ErrScenarioExists", err)
-		}
-		replaced, err := Seed(ctx, Options{HomeDir: homeDir, Replace: true, Now: now.Add(time.Hour)})
-		if err != nil {
-			t.Fatalf("Seed(replace) error = %v", err)
-		}
-		checkout := filepath.Join(homeDir, "workspaces", "northstar-pay", workspaceKeyCheckout)
+		checkout := filepath.Join(fx.homeDir, "workspaces", "northstar-pay", workspaceKeyCheckout)
 		for _, name := range []string{"pix-baseline.png", "pix-revised.png", "pix-route-incident.png",
 			"pix-route-replay.png", "pix-ledger.png", "pix-gates.png"} {
 			raw, err := os.ReadFile(filepath.Join(checkout, "captures", name))
@@ -193,12 +183,8 @@ func TestSeed(t *testing.T) {
 		if replaced.WorkspaceID != first.WorkspaceID {
 			t.Fatalf("Seed(replace).WorkspaceID = %q, want stable %q", replaced.WorkspaceID, first.WorkspaceID)
 		}
-		if _, err := os.Stat(obsoleteFixture); !errors.Is(err, os.ErrNotExist) {
+		if _, err := os.Stat(fx.obsoleteFixture); !errors.Is(err, os.ErrNotExist) {
 			t.Fatalf("Stat(obsolete fixture) error = %v, want removed by the seed manifest", err)
-		}
-		replacedAgain, err := Seed(ctx, Options{HomeDir: homeDir, Replace: true, Now: now.Add(2 * time.Hour)})
-		if err != nil {
-			t.Fatalf("Seed(second replace) error = %v", err)
 		}
 		if replacedAgain.WorkspaceID != first.WorkspaceID || replacedAgain.Counts != first.Counts {
 			t.Fatalf(
@@ -210,29 +196,13 @@ func TestSeed(t *testing.T) {
 			)
 		}
 
-		paths, err := config.ResolveHomePathsFrom(homeDir)
-		if err != nil {
-			t.Fatalf("ResolveHomePathsFrom() error = %v", err)
-		}
-		db, err := globaldb.OpenGlobalDB(ctx, paths.DatabaseFile)
-		if err != nil {
-			t.Fatalf("OpenGlobalDB(reopen) error = %v", err)
-		}
-		t.Cleanup(func() {
-			closeCtx, cancel := context.WithTimeout(context.Background(), cleanupTimeout)
-			defer cancel()
-			if err := db.Close(closeCtx); err != nil {
-				t.Errorf("GlobalDB.Close() error = %v", err)
-			}
-		})
+		assertWorkspaceRecords(t, ctx, fx.db, replacedAgain)
+		assertLoopExecutionStory(t, ctx, fx.db, replacedAgain.WorkspaceID, replacedAgain.WorkspaceIDs[1])
 
-		assertWorkspaceRecords(t, ctx, db, replacedAgain)
-		assertLoopExecutionStory(t, ctx, db, replacedAgain.WorkspaceID, replacedAgain.WorkspaceIDs[1])
-
-		assertAutomationStory(t, ctx, db)
-		assertLaunchTranscript(t, ctx, paths, replacedAgain.WorkspaceID)
+		assertAutomationStory(t, ctx, fx.db)
+		assertLaunchTranscript(t, ctx, fx.paths, replacedAgain.WorkspaceID)
 		assertLoopDefinition(t, replacedAgain.WorkspaceRoot)
-		assertCompleteSeedSurfaces(t, ctx, db, paths, replacedAgain)
+		assertCompleteSeedSurfaces(t, ctx, fx.db, fx.paths, replacedAgain)
 	})
 
 	t.Run("Should resolve an existing workspace through a filesystem alias", func(t *testing.T) {

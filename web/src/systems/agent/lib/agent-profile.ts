@@ -143,7 +143,7 @@ export function agentCostView(activity: AgentActivityPayload) {
       const amount = unpriced ? row.tokens : row.usd_estimate;
       return {
         id: row.workspace_id || row.scope,
-        label: row.scope === "@user" ? "Global" : row.scope,
+        label: row.scope === "@user" ? "User" : row.scope,
         value: total > 0 ? amount / total : 0,
         // The headline says tokens; the narrow value column holds the count alone.
         formattedValue: unpriced ? compactCount(row.tokens) : `$${row.usd_estimate.toFixed(2)}`,

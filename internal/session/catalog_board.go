@@ -52,7 +52,8 @@ func (m *Manager) projectActiveCatalogRows(
 	}
 	visible := make([]*Info, 0, len(infos))
 	for _, info := range infos {
-		if catalogRelationVisible(info, query) && (decorate == nil || info.Annotation != nil || decorate(info)) {
+		overlayCatalogInstance(info, query.InstanceSignals)
+		if catalogRelationVisible(info, &query) && (decorate == nil || info.Annotation != nil || decorate(info)) {
 			visible = append(visible, info)
 		}
 	}
@@ -75,6 +76,9 @@ func (m *Manager) projectActiveCatalogRows(
 		state := linked[info.ID].Own
 		if pr := views[info.ID].PullRequest; pr != nil {
 			state = pr.State
+		}
+		if info.CatalogInstance != nil {
+			continue
 		}
 		info.BoardColumn = BoardColumnWithLinkedWork(
 			BadgeForInfo(info),
@@ -169,7 +173,7 @@ func (m *Manager) activeCatalogSnapshotsWithSides(
 	for _, target := range sessions {
 		target.mu.RLock()
 		identity := Info{ProfileID: target.ProfileID, WorkspaceID: target.WorkspaceID, Lineage: target.Lineage}
-		if (!includeSides && target.replacedBySessionID != "") || !catalogRelationScopeMatches(&identity, query) ||
+		if (!includeSides && target.replacedBySessionID != "") || !catalogRelationScopeMatches(&identity, &query) ||
 			target.Type == SessionTypeTriage ||
 			(identity.Lineage != nil && IsInternalSpawnRole(identity.Lineage.SpawnRole)) ||
 			(!includeSides && isSideLineage(identity.Lineage)) {
@@ -227,7 +231,7 @@ func (m *Manager) PopulateSessionRelations(ctx context.Context, info *Info) erro
 	active := make(map[string]*Info)
 	children := make([]*Info, 0)
 	for _, candidate := range m.activeSessionFamily(info) {
-		if !catalogRelationVisible(candidate, query) {
+		if !catalogRelationVisible(candidate, &query) {
 			continue
 		}
 		if info.Lineage != nil && candidate.ID == info.Lineage.ParentSessionID {
@@ -265,7 +269,7 @@ func (m *Manager) PopulateSessionRelations(ctx context.Context, info *Info) erro
 		}
 	}
 	repositories, defaults := m.catalogRepositories(ctx, query)
-	return m.populateCatalogRelations(ctx, query, []*Info{info}, active, repositories, defaults, false)
+	return m.populateCatalogRelations(ctx, &query, []*Info{info}, active, repositories, defaults, false)
 }
 
 func (m *Manager) activeSessionFamily(info *Info) []*Info {

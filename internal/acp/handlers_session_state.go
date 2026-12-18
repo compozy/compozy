@@ -9,6 +9,10 @@ import (
 )
 
 func (p *AgentProcess) handleSessionUpdate(params json.RawMessage) error {
+	return p.routeSessionNotification(params, nil)
+}
+
+func (p *AgentProcess) routeSessionNotification(params json.RawMessage, replay *asyncResumeHandoff) error {
 	var raw wireSessionNotification
 	if err := json.Unmarshal(params, &raw); err != nil {
 		return fmt.Errorf("acp: decode session/update notification: %w", err)
@@ -26,57 +30,136 @@ func (p *AgentProcess) handleSessionUpdate(params json.RawMessage) error {
 		return nil
 	case sessionUpdateRouteBound:
 	}
-	if sessionContentUpdate(envelope.SessionUpdate) && p.currentPrompt() == nil {
-		p.observeIdleHostedToolCall(params, envelope.SessionUpdate)
-		p.dropIdleSessionUpdate(envelope.SessionUpdate)
+	kind := envelope.SessionUpdate
+	update := &boundSessionUpdate{params: params, raw: raw, kind: kind}
+	if replay != nil {
+		// Process exit can retire a handoff before its sink detaches.
+		state := persistentSessionUpdate(kind)
+		p.promptMu.RLock()
+		sink := replay.sink
+		live := p.asyncResume == replay && sink != nil && p.activePrompt == sink && (!state || replay.failure == nil)
+		p.promptMu.RUnlock()
+		if live {
+			return p.handleBoundSessionUpdate(sink, update)
+		}
+		if state {
+			return p.handleBoundSessionUpdate(nil, update)
+		}
 		return nil
 	}
-	if envelope.SessionUpdate == sessionUpdateUserMessage {
+	return p.routeBoundSessionUpdate(p.captureSessionTarget(update), update)
+}
+
+// Keep the decoded notification only during this dispatch. The bounded handoff
+// retains the wire bytes alone and decodes them again for event delivery.
+type boundSessionUpdate struct {
+	params  json.RawMessage
+	raw     wireSessionNotification
+	kind    string
+	decoded *acpsdk.SessionNotification
+}
+
+func (u *boundSessionUpdate) decode() (*acpsdk.SessionNotification, error) {
+	if u.decoded == nil {
+		var notification acpsdk.SessionNotification
+		if err := json.Unmarshal(u.params, &notification); err != nil {
+			return nil, fmt.Errorf("acp: decode session notification: %w", err)
+		}
+		u.decoded = &notification
+	}
+	return u.decoded, nil
+}
+
+// Control responses and approval requests can arrive before a resumed turn
+// attaches. Observe their inputs once, on receipt. Replay owns only the event.
+func (p *AgentProcess) observeBoundSessionState(update *boundSessionUpdate) error {
+	switch update.kind {
+	case sessionUpdateConfigOption, sessionUpdateCurrentMode, EventTypeToolCall, sessionUpdateToolCallUpdate:
+		notification, err := update.decode()
+		if err != nil {
+			return err
+		}
+		switch update.kind {
+		case sessionUpdateConfigOption:
+			if config := notification.Update.ConfigOptionUpdate; config != nil {
+				p.setConfigOptions(sessionConfigOptionsFromSDK(config.ConfigOptions))
+			}
+		case sessionUpdateCurrentMode:
+			return p.applySessionModeUpdate(*notification)
+		default:
+			p.observeHostedToolCall(notification.Update)
+		}
+	}
+	return nil
+}
+
+func persistentSessionUpdate(kind string) bool {
+	return kind == EventTypeAvailableCommands || kind == sessionUpdateCurrentMode || kind == sessionUpdateConfigOption
+}
+
+// Assign one place in arrival order to each state update or entire resume batch.
+// No callback or channel wait runs under promptMu.
+type sessionStateOrder struct {
+	before <-chan struct{}
+	done   chan struct{}
+}
+
+func (p *AgentProcess) orderSessionStateLocked() sessionStateOrder {
+	order := sessionStateOrder{before: p.sessionStateTail, done: make(chan struct{})}
+	p.sessionStateTail = order.done
+	return order
+}
+
+func (o sessionStateOrder) wait() {
+	if o.before != nil {
+		<-o.before
+	}
+}
+
+func (p *AgentProcess) handleBoundSessionUpdate(active *activePromptState, update *boundSessionUpdate) error {
+	raw, kind := update.raw, update.kind
+	if sessionContentUpdate(kind) && active == nil {
+		p.dropIdleSessionUpdate(kind)
+		return nil
+	}
+	if kind == sessionUpdateUserMessage {
 		return nil
 	}
 
-	if envelope.SessionUpdate == sessionUpdateUsage {
-		return p.handleSessionUsageUpdate(raw, envelope.SessionUpdate)
+	if kind == sessionUpdateUsage {
+		return p.handleSessionUsageUpdate(active, raw, kind)
 	}
 
-	if envelope.SessionUpdate == "compaction_update" || envelope.SessionUpdate == "compaction_summary_chunk" {
-		return p.handleCompactionUpdate(raw, envelope.SessionUpdate)
+	if kind == "compaction_update" || kind == "compaction_summary_chunk" {
+		return p.handleCompactionUpdate(active, raw, kind)
 	}
-	if !knownSessionUpdate(envelope.SessionUpdate) {
-		p.emitUnknownSessionUpdate(raw, envelope.SessionUpdate)
+	if !knownSessionUpdate(kind) {
+		p.emitUnknownSessionUpdate(active, raw, kind)
 		return nil
 	}
 
-	var notification acpsdk.SessionNotification
-	if err := json.Unmarshal(params, &notification); err != nil {
-		return fmt.Errorf("acp: decode session notification: %w", err)
+	notification, err := update.decode()
+	if err != nil {
+		return err
 	}
 	// Feed the codex thread idle report to an adapter-started external turn so
 	// it can synthesize its missing terminal Done on ACP v1 (#2170). This runs
 	// only after the typed notification decode succeeds: an update whose SDK
 	// fields are invalid (e.g. a numeric title) must not mark the boundary idle
 	// and settle a turn the SDK rejects (#2220 review).
-	if envelope.SessionUpdate == sessionUpdateSessionInfo {
-		p.observeCodexThreadStatus(raw.Update)
+	if kind == sessionUpdateSessionInfo {
+		p.observeCodexThreadStatus(active, raw.Update)
 	}
-	if notification.Update.ConfigOptionUpdate != nil {
-		p.setConfigOptions(sessionConfigOptionsFromSDK(notification.Update.ConfigOptionUpdate.ConfigOptions))
-	}
-	if err := p.applySessionModeUpdate(notification); err != nil {
-		return err
-	}
-
-	p.observeHostedToolCall(notification.Update)
-	event, err := p.translateSessionUpdate(notification, raw.Update, p.activeTurnID())
+	event, err := p.translateSessionUpdate(*notification, raw.Update, active)
 	if err != nil {
 		return err
 	}
-	if sessionStateUpdate(envelope.SessionUpdate) {
-		return p.emitSessionStateEvent(envelope.SessionUpdate, event)
+	if sessionStateUpdate(kind) {
+		return p.emitSessionStateEvent(active, kind, event)
 	}
 	event = p.markToolEventPrechecked(event)
-	if !p.emitPromptEvent(event) {
-		p.dropIdleSessionUpdate(envelope.SessionUpdate)
+	if !p.emitToPrompt(active, event) {
+		p.dropIdleSessionUpdate(kind)
 	}
 	return nil
 }
@@ -101,8 +184,8 @@ func (p *AgentProcess) captureForkSessionUpdate(params json.RawMessage, id acpsd
 func sessionContentUpdate(kind string) bool {
 	switch kind {
 	case sessionUpdateUserMessage,
-		"agent_message_chunk",
-		"agent_thought_chunk",
+		sessionUpdateAgentMessage,
+		sessionUpdateAgentThought,
 		EventTypeToolCall,
 		sessionUpdateToolCallUpdate,
 		EventTypePlan,
@@ -127,11 +210,11 @@ func sessionStateUpdate(kind string) bool {
 	}
 }
 
-func (p *AgentProcess) emitSessionStateEvent(kind string, event AgentEvent) error {
+func (p *AgentProcess) emitSessionStateEvent(active *activePromptState, kind string, event AgentEvent) error {
 	if event.Type == EventTypeAvailableCommands {
 		p.storeAdvertisedCommands(acpsdk.SessionId(event.SessionID), event.AvailableCommandSet().Values())
 	}
-	if p.emitPromptEvent(event) {
+	if p.emitToPrompt(active, event) {
 		return nil
 	}
 	if event.Type == EventTypeAvailableCommands && p.boundSessionRoute() == acpsdk.SessionId(event.SessionID) {
@@ -144,36 +227,27 @@ func (p *AgentProcess) emitSessionStateEvent(kind string, event AgentEvent) erro
 	return nil
 }
 
-// observeIdleHostedToolCall keeps the hosted approval announcement of a tool call that
-// arrives after its turn settled, because the approval request can still follow it.
-func (p *AgentProcess) observeIdleHostedToolCall(params json.RawMessage, kind string) {
-	if kind != EventTypeToolCall && kind != sessionUpdateToolCallUpdate {
-		return
-	}
-	var notification acpsdk.SessionNotification
-	if err := json.Unmarshal(params, &notification); err != nil {
-		return
-	}
-	p.observeHostedToolCall(notification.Update)
-}
-
 func (p *AgentProcess) dropIdleSessionUpdate(kind string) {
 	dropped := p.idleUpdatesDropped.Add(1)
 	p.usageLogger().Debug("acp: dropped session update without an active prompt",
 		"session_update", redact.ClaimTokens(kind), "provider", p.providerName, "dropped_total", dropped)
 }
 
-func (p *AgentProcess) handleSessionUsageUpdate(raw wireSessionNotification, kind string) error {
+func (p *AgentProcess) handleSessionUsageUpdate(
+	active *activePromptState,
+	raw wireSessionNotification,
+	kind string,
+) error {
 	var update wireUsageUpdate
 	if err := json.Unmarshal(raw.Update, &update); err != nil {
 		return fmt.Errorf("acp: decode usage_update: %w", err)
 	}
-	usage := p.validatedUsage(tokenUsageFromUsageUpdate(p.activeTurnID(), update))
+	usage := p.validatedUsage(tokenUsageFromUsageUpdate(active.id(), update))
 	if usage.IsZero() {
 		return nil
 	}
-	merged := p.mergePromptUsage(usage)
-	return p.emitSessionStateEvent(kind, AgentEvent{
+	merged := active.mergePromptUsage(usage)
+	return p.emitSessionStateEvent(active, kind, AgentEvent{
 		Type: EventTypeUsage, SessionID: string(raw.SessionID), TurnID: merged.TurnID,
 		Timestamp: usage.Timestamp, Usage: &merged, Raw: redact.ClaimTokensJSON(raw.Update),
 	})

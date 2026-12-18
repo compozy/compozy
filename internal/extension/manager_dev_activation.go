@@ -227,3 +227,25 @@ func (m *Manager) restartLastGood(
 	m.mu.Unlock()
 	return m.cloneExtension(current), activationErr
 }
+
+// Restart the linked generation with its new bindings. The generation did not
+// change, so leave the other profiles and the durable development link intact.
+func (m *Manager) restartDevelopmentBase(ctx context.Context, key InstanceKey) error {
+	link, err := m.registry.GetDevLink(key.Name, key.WorkspaceID)
+	if err != nil {
+		return err
+	}
+	verified, err := m.resolveDevGeneration(ctx, key, link.OriginPath, link.BundleGeneration)
+	if err != nil {
+		return err
+	}
+	candidate, err := m.startVerifiedDevCandidate(ctx, key, verified)
+	if err != nil {
+		return err
+	}
+	candidate.lastGoodGeneration = verified.GenerationHash
+	return m.commitPreparedExtensionWithPublish(ctx, candidate, candidate.startup, func() {
+		m.devExtensions[key] = candidate
+		candidate.deferSupervision = false
+	})
+}

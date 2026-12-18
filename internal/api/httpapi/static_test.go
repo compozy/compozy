@@ -1,9 +1,15 @@
 package httpapi
 
 import (
+	"bytes"
+	"context"
+	"fmt"
+	"io"
 	"io/fs"
 	"log/slog"
+	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path"
 	"path/filepath"
@@ -13,6 +19,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/compozy/compozy/internal/extensionassets"
 	"github.com/compozy/compozy/internal/remoteproto"
 )
 
@@ -371,4 +378,215 @@ func writeLocalStaticDist(t *testing.T, indexMarker string, assets map[string]st
 		}
 	}
 	return distDir
+}
+
+// The local renderer can read only public raster images. The peer, the image
+// host and redirect targets never receive the operator's request headers.
+func TestComponentImageRoute(t *testing.T) {
+	const path = "/api/session-components/image"
+	engine := newTestRouter(t, newTestHandlers(t, &stubSessionManager{}, stubObserver{}, newTestHomePaths(t)))
+	for _, raw := range []string{
+		"http://images.example/a", "file:///tmp/a", "https://localhost/a",
+		"https://name:pass@images.example/a", "https://10.0.0.1/a",
+		"https://[::1]/a", "https://[::ffff:127.0.0.1]/a", "https://169.254.1.2/a",
+	} {
+		body := mustJSONBody(t, map[string]string{"url": raw})
+		res := performRequest(t, engine, http.MethodPost, path, body)
+		if res.Code != http.StatusBadRequest || strings.Contains(res.Body.String(), raw) {
+			t.Errorf("destination %q: got %d %s", raw, res.Code, res.Body.String())
+		}
+	}
+	raw := "https://images.example/a?token=private"
+	payload := mustJSONBody(t, map[string]string{"url": raw})
+	res := performRequestWithHeaders(
+		t,
+		engine,
+		http.MethodPost,
+		path,
+		payload,
+		map[string]string{"Sec-Fetch-Site": "cross-site"},
+	)
+	if res.Code != http.StatusForbidden {
+		t.Fatalf("cross-site image: got %d", res.Code)
+	}
+	png := []byte("\x89PNG\r\n\x1a\n")
+	t.Run("Should release the last image slot when the browser stops reading", func(t *testing.T) {
+		t.Parallel()
+		checkStalledComponentImage(t, path, png)
+	})
+	t.Run("Should honor smaller server limits and retain the production ceilings", func(t *testing.T) {
+		server := &Server{}
+		WithComponentImageLimits(ComponentImageLimits{
+			MaxRequestBytes: 14, MaxImageBytes: 7, MaxConcurrent: 1, MaxRedirects: 2,
+			Timeout: time.Second, IdleConnTimeout: time.Second, MaxResponseHeaderBytes: 1024,
+		})(server)
+		config := server.handlerConfig(nil)
+		limits := newHandlers(config).componentImages.bounded()
+		if limits != server.componentImages {
+			t.Fatalf("lost configured image limits: %+v", limits)
+		}
+		if (ComponentImageLimits{MaxConcurrent: -1, MaxImageBytes: 100 << 20, Timeout: time.Hour}).bounded() !=
+			(ComponentImageLimits{}).bounded() {
+			t.Fatal("invalid options bypassed the image resource limits")
+		}
+		router := gin.New()
+		calls := 0
+		rt := componentImageTransport(func(*http.Request) (*http.Response, error) {
+			calls++
+			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(bytes.NewReader(png))}, nil
+		})
+		router.POST(path, serveComponentImage(limits, rt))
+		if got := performRequest(
+			t,
+			router,
+			http.MethodPost,
+			path,
+			payload,
+		); got.Code != http.StatusBadRequest ||
+			calls != 0 {
+			t.Fatalf("oversized image request: status %d, upstream requests %d", got.Code, calls)
+		}
+		limits.MaxRequestBytes = 1024
+		router = gin.New()
+		router.POST(path, serveComponentImage(limits, rt))
+		got := performRequest(t, router, http.MethodPost, path, payload)
+		if got.Code != http.StatusUnsupportedMediaType || calls != 1 {
+			t.Fatalf("oversized upstream image: status %d, upstream requests %d", got.Code, calls)
+		}
+	})
+	for _, tc := range []struct {
+		name, location, media string
+		data                  []byte
+		want, requests        int
+	}{
+		{"no CORS", "", "image/png", png, 200, 1},
+		{"binary delivery", "", "application/octet-stream", png, 200, 1},
+		{"redirect", "https://cdn.example/b", "image/png", png, 200, 2},
+		{"private redirect", "https://192.168.0.1/b", "", nil, 502, 1},
+		{"insecure redirect", "http://example.org/b", "", nil, 502, 1},
+		{"loop", raw, "", nil, 502, 4},
+		{"error", "", "", nil, 502, 1},
+		{"markup", "", "image/png", []byte("<svg/>"), 415, 1},
+		{"declared HTML", "", "text/html", png, 415, 1},
+		{"large stream", "", "image/png", bytes.Repeat(png, extensionassets.MaxImageBytes/len(png)+1), 415, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			count := 0
+			rt := componentImageTransport(func(req *http.Request) (*http.Response, error) {
+				count++
+				for _, key := range []string{"Cookie", "Authorization", "Referer", "Origin"} {
+					if req.Header.Get(key) != "" {
+						t.Errorf("sent %s", key)
+					}
+				}
+				if _, bounded := req.Context().Deadline(); !bounded || req.Method != http.MethodGet {
+					t.Error("expected a GET with a deadline")
+				}
+				result := &http.Response{
+					Request:       req,
+					StatusCode:    200,
+					Header:        make(http.Header),
+					Body:          io.NopCloser(bytes.NewReader(tc.data)),
+					ContentLength: -1,
+				}
+				result.Header.Set("Content-Type", tc.media)
+				result.Header.Set("Set-Cookie", "destination=cookie")
+				if tc.location != "" && req.URL.String() == raw {
+					result.StatusCode = http.StatusFound
+					result.Header.Set("Location", tc.location)
+				} else if tc.data == nil {
+					result.StatusCode = http.StatusNotFound
+				}
+				return result, nil
+			})
+			router := gin.New()
+			router.POST(path, serveComponentImage(ComponentImageLimits{}, rt))
+			response := performRequestWithHeaders(t, router, http.MethodPost, path, payload, map[string]string{
+				"Cookie": "private=session", "Referer": "https://app.example/", "Authorization": "Bearer private",
+			})
+			if response.Code != tc.want || count != tc.requests || response.Header().Get("Set-Cookie") != "" ||
+				strings.Contains(response.Body.String(), "private") {
+				t.Errorf("got status %d after %d requests", response.Code, count)
+			}
+			if tc.want == http.StatusOK &&
+				(!bytes.Equal(response.Body.Bytes(), png) || response.Header().Get("Content-Type") != "image/png") {
+				t.Error("image or media type changed")
+			}
+		})
+	}
+}
+
+type componentImageTransport func(*http.Request) (*http.Response, error)
+
+func (rt componentImageTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	return rt(req)
+}
+
+// A real TCP peer must stop reading. A response recorder cannot exercise the
+// server write deadline or prove that a queued request can take the slot.
+func checkStalledComponentImage(t *testing.T, path string, png []byte) {
+	t.Helper()
+	writing := make(chan struct{})
+	finished := make(chan struct{})
+	large := bytes.Repeat(png, (2<<20)/len(png))
+	rt := componentImageTransport(func(req *http.Request) (*http.Response, error) {
+		data := png
+		if req.URL.Path == "/large" {
+			data = large
+			close(writing)
+		}
+		return &http.Response{
+			StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(bytes.NewReader(data)),
+		}, nil
+	})
+	router := gin.New()
+	handler := serveComponentImage(ComponentImageLimits{Timeout: time.Second, MaxConcurrent: 1}, rt)
+	router.POST(path, func(c *gin.Context) {
+		handler(c)
+		if c.Request.Header.Get("X-Slow-Reader") != "" {
+			close(finished)
+		}
+	})
+	server := httptest.NewUnstartedServer(router)
+	server.Config.ConnContext = func(ctx context.Context, conn net.Conn) context.Context {
+		if tcp, ok := conn.(*net.TCPConn); ok {
+			if err := tcp.SetWriteBuffer(4096); err != nil {
+				t.Errorf("reduce write buffer: %v", err)
+			}
+		}
+		return ctx
+	}
+	server.Start()
+	defer server.Close()
+	dialer := &net.Dialer{}
+	peer, err := dialer.DialContext(t.Context(), "tcp", server.Listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer peer.Close()
+	if tcp, ok := peer.(*net.TCPConn); ok {
+		if err := tcp.SetReadBuffer(1024); err != nil {
+			t.Fatal(err)
+		}
+	}
+	body := `{"url":"https://images.example/large"}`
+	const request = "POST %s HTTP/1.1\r\nHost: localhost\r\nX-Slow-Reader: true\r\nContent-Length: %d\r\n\r\n%s"
+	if _, err := fmt.Fprintf(peer, request, path, len(body), body); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-writing:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the slow peer did not acquire the image slot")
+	}
+	select {
+	case <-finished:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the slow peer retained the image slot past the deadline")
+	}
+	payload := mustJSONBody(t, map[string]string{"url": "https://images.example/small"})
+	rec := performRequest(t, router, http.MethodPost, path, payload)
+	if rec.Code != http.StatusOK || !bytes.Equal(rec.Body.Bytes(), png) {
+		t.Fatalf("second image returned status %d", rec.Code)
+	}
 }

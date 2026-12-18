@@ -19,6 +19,7 @@ const (
 )
 
 type automationCreateTargetInput struct {
+	TargetKind            string
 	TargetInstance        string
 	AgentName             string
 	Prompt                string
@@ -103,9 +104,18 @@ func buildAutomationCreateTarget(
 	input automationCreateTargetInput,
 	allowInputMapping bool,
 ) (automationCreateTarget, error) {
+	if err := validateJobTargetFlags(input); err != nil {
+		return automationCreateTarget{}, err
+	}
+	if input.TargetKind == string(automationpkg.TargetKindAgentInstance) {
+		input.TargetInstance = input.AgentName
+		return buildAutomationInstanceTarget(scope, scopeWorkspaceID, input)
+	}
 	if input.TargetInstance != "" {
 		if !allowInputMapping {
-			return automationCreateTarget{}, errors.New("cli: scheduled jobs cannot target an instance")
+			return automationCreateTarget{}, errors.New(
+				"cli: use --target-kind agent_instance and --agent for a scheduled job",
+			)
 		}
 		if input.AgentName != "" {
 			return automationCreateTarget{}, errors.New("cli: --target-instance cannot be combined with --agent")
@@ -138,6 +148,30 @@ func buildAutomationCreateTarget(
 	default:
 		return automationCreateTarget{}, errors.New("cli: either --agent or --loop is required")
 	}
+}
+
+func validateJobTargetFlags(input automationCreateTargetInput) error {
+	switch automationpkg.TargetKind(input.TargetKind) {
+	case "":
+		return nil
+	case automationpkg.TargetKindAgentInstance:
+		if strings.TrimSpace(input.AgentName) == "" || input.LoopName != "" || input.TargetInstance != "" {
+			return errors.New(
+				"cli: --target-kind agent_instance requires --agent and excludes --loop and --target-instance",
+			)
+		}
+	case automationpkg.TargetKindAgent:
+		if input.AgentName == "" {
+			return errors.New("cli: --target-kind agent requires --agent")
+		}
+	case automationpkg.TargetKindLoop:
+		if input.LoopName == "" {
+			return errors.New("cli: --target-kind loop requires --loop")
+		}
+	default:
+		return errors.New("cli: --target-kind must be agent, agent_instance or loop")
+	}
+	return nil
 }
 
 // buildAutomationInstanceTarget targets an always-on agent by name. The prompt is an optional

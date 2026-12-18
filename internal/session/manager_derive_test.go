@@ -2820,34 +2820,45 @@ func measureLegacyDeriveReplay(t *testing.T, db *sessiondb.SessionDB, config com
 func TestDeriveCarriedContextSurvivesRewind(t *testing.T) {
 	t.Parallel()
 
-	t.Run("Should begin the rewind restart's replay with the imported context", func(t *testing.T) {
-		t.Parallel()
-		h := newDeriveHarness(t)
-		source := h.newDeriveSource(t)
-		result, err := h.manager.ContinueSession(testutil.Context(t), h.continueOpts(source, "idem_rewind_child"))
-		if err != nil {
-			t.Fatalf("ContinueSession() error = %v", err)
-		}
-		childID := result.Child.ID
-		sendDeriveChildPrompt(t, h, childID, "child first ask", "msg_child_first", "idem_child_first")
-		rewind := h.rewindOpts(t, childID, "child first ask", "idem_child_rewind")
-		if _, err := h.manager.RewindConversation(testutil.Context(t), childID, rewind); err != nil {
-			t.Fatalf("RewindConversation(child) error = %v", err)
-		}
-		before := len(h.promptMessages())
-		sendDeriveChildPrompt(t, h, childID, "child second ask", "msg_child_second", "idem_child_second")
-		prompts := h.promptMessages()
-		if len(prompts) != before+1 {
-			t.Fatalf("prompt calls = %d, want %d", len(prompts), before+1)
-		}
-		replay := prompts[before]
-		if !strings.HasPrefix(replay, contextRebuiltMarkerSummary) ||
-			strings.Count(replay, resumeReplayOpenTag) != 1 ||
-			!strings.Contains(replay, "Start the migration") || strings.Contains(replay, "child first ask") ||
-			!strings.HasSuffix(replay, "child second ask") {
-			t.Fatalf("post-rewind prompt = %q, want the imported context replayed before the new ask", replay)
-		}
-	})
+	for _, kind := range []string{"fork", "continue"} {
+		t.Run("Should begin the rewind replay with the imported context of a "+kind+" child", func(t *testing.T) {
+			t.Parallel()
+			h := newDeriveHarness(t)
+			source := h.newDeriveSource(t)
+			var childID string
+			if kind == "fork" {
+				result, err := h.manager.ForkSession(t.Context(), h.forkOpts(source, "idem_rewind_fork"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				childID = result.Child.ID
+			} else {
+				result, err := h.manager.ContinueSession(t.Context(), h.continueOpts(source, "idem_rewind_child"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				childID = result.Child.ID
+			}
+			sendDeriveChildPrompt(t, h, childID, "child first ask", "msg_child_first", "idem_child_first")
+			rewind := h.rewindOpts(t, childID, "child first ask", "idem_child_rewind")
+			if _, err := h.manager.RewindConversation(testutil.Context(t), childID, rewind); err != nil {
+				t.Fatalf("RewindConversation(child) error = %v", err)
+			}
+			before := len(h.promptMessages())
+			sendDeriveChildPrompt(t, h, childID, "child second ask", "msg_child_second", "idem_child_second")
+			prompts := h.promptMessages()
+			if len(prompts) != before+1 {
+				t.Fatalf("prompt calls = %d, want %d", len(prompts), before+1)
+			}
+			replay := prompts[before]
+			if !strings.HasPrefix(replay, contextRebuiltMarkerSummary) ||
+				strings.Count(replay, resumeReplayOpenTag) != 1 ||
+				!strings.Contains(replay, "Start the migration") || strings.Contains(replay, "child first ask") ||
+				!strings.HasSuffix(replay, "child second ask") {
+				t.Fatalf("post-rewind prompt = %q, want the imported context replayed before the new ask", replay)
+			}
+		})
+	}
 }
 
 func TestDeriveReceiptScope(t *testing.T) {
@@ -3504,11 +3515,6 @@ func TestForkSession(t *testing.T) {
 			t.Fatalf("ArchiveEvents(prefix) error = %v", err)
 		}
 		third := h.rewindOpts(t, source.ID, "Third step", "idem_rewind_compacted")
-		if _, err := h.manager.RewindConversation(testutil.Context(t), source.ID, third); !errors.Is(
-			err, store.ErrConversationRewindTargetInvalid,
-		) {
-			t.Fatalf("RewindConversation(after compaction) error = %v, want ErrConversationRewindTargetInvalid", err)
-		}
 		opts := h.forkOpts(source, "idem_fork_compacted")
 		opts.MessageID = third.MessageID
 		result, err := h.manager.ForkSession(testutil.Context(t), opts)
@@ -3516,6 +3522,14 @@ func TestForkSession(t *testing.T) {
 			t.Fatalf("ForkSession(after compaction) = %+v, %v, want the anchor accepted", result, err)
 		}
 
+		third = h.rewindOpts(t, source.ID, "Third step", "idem_rewind_compacted")
+		if _, err := h.manager.RewindConversation(testutil.Context(t), source.ID, third); err != nil {
+			t.Fatalf("RewindConversation(after archived prefix) error = %v", err)
+		}
+		retained := checkpointPage(t, h.manager, source.ID, 1)
+		if retained.Checkpoints[0].PromptPreview != "Now run the tests" {
+			t.Fatalf("retained prompt after compaction and rewind = %+v", retained.Checkpoints)
+		}
 		h2 := newDeriveHarness(t)
 		rewound := h2.newDeriveSource(t)
 		rewind := h2.rewindOpts(t, rewound.ID, "Now run the tests", "idem_rewind_then_turns")
@@ -4936,6 +4950,99 @@ func TestSideCommitRecoveryAndRaces(t *testing.T) {
 		rows, err := h.db.ListSessionSides(t.Context(), h.workspaceID, source.ID, true)
 		if err != nil || len(rows) != 0 {
 			t.Fatalf("orphan side after delete: %+v %v open=%+v/%v", rows, err, result, openErr)
+		}
+	})
+}
+
+func TestSessionLabelReplacement(t *testing.T) {
+	t.Parallel()
+	t.Run("Should transfer the selection twice and leave a replayed receipt inert", func(t *testing.T) {
+		t.Parallel()
+		h := newDeriveHarness(t)
+		ctx := testutil.Context(t)
+		source := h.newDeriveSource(t)
+		child := h.stoppedReplacementWorker(ctx, t, source.ID)
+		owner := store.LabelOwner{SessionID: source.ID, ProfileID: store.DefaultProfileID, WorkspaceID: h.workspaceID}
+		label, err := h.manager.EditLabelCatalog(
+			ctx,
+			owner.ProfileID,
+			store.SessionLabelEdit{Op: "create_label", Name: new("Release"), ExpectedRevision: "c0"},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := h.manager.ChangeRootLabels(
+			ctx,
+			owner,
+			store.RootLabelChange{
+				ExpectedRevision: "r0",
+				CatalogRevision:  label.Revision,
+				Add:              []string{label.Label.ID},
+			},
+		); err != nil {
+			t.Fatal(err)
+		}
+		first := h.continueOpts(source, "replace-once")
+		first.ReplaceSource = true
+		opts := first
+		for i := range 2 {
+			next, err := h.manager.ContinueSession(ctx, opts)
+			if err != nil || next.Child == nil {
+				t.Fatalf("replace %d: %+v %v", i, next, err)
+			}
+			if _, err := h.manager.RootLabels(ctx, owner); err == nil {
+				t.Fatal("replaced source remained writable")
+			}
+			owner.SessionID = next.Child.ID
+			result, err := h.manager.RootLabels(ctx, owner)
+			if err != nil || len(result.LabelIDs) != 1 || result.LabelIDs[0] != label.Label.ID {
+				t.Fatalf("successor %+v %v", result, err)
+			}
+			if i == 0 {
+				opts.SourceSessionID = owner.SessionID
+				opts.AgentName = "coder"
+				opts.IdempotencyKey = "replace-twice"
+			}
+		}
+		page, err := h.manager.ListPage(
+			ctx,
+			ListQuery{
+				WorkspaceID: h.workspaceID,
+				ReadScope:   store.ReadScope{ProfileID: owner.ProfileID},
+				Labels:      &store.LabelQuery{View: "threads", Positive: []string{label.Label.ID}},
+				Limit:       1,
+			},
+		)
+		if err != nil || page.Total != 1 || page.Labels.Members[child.ID].RootID != owner.SessionID {
+			t.Fatalf("carried child %+v %v", page, err)
+		}
+		broad, err := h.manager.ListPage(ctx, ListQuery{
+			WorkspaceID: h.workspaceID, ReadScope: store.ReadScope{ProfileID: owner.ProfileID},
+			Labels: &store.LabelQuery{View: "threads"}, Limit: 1,
+		})
+		if err != nil || broad.Total != 1 || broad.Labels.Members[child.ID].RootID != owner.SessionID ||
+			broad.Labels.Members[owner.SessionID].Revision != page.Labels.Members[owner.SessionID].Revision {
+			t.Fatalf("all-thread replacement projection %+v %v", broad, err)
+		}
+		updated, err := h.manager.ChangeRootLabels(
+			ctx,
+			owner,
+			store.RootLabelChange{
+				ExpectedRevision: page.Labels.Members[owner.SessionID].Revision,
+				CatalogRevision:  label.Revision,
+				Remove:           []string{label.Label.ID},
+			},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		replay, err := h.manager.ContinueSession(ctx, first)
+		if err != nil || !replay.Replayed {
+			t.Fatalf("receipt %+v %v", replay, err)
+		}
+		got, err := h.manager.RootLabels(ctx, owner)
+		if err != nil || got.Revision != updated.Revision || len(got.LabelIDs) != 0 {
+			t.Fatalf("replay changed selection %+v %v", got, err)
 		}
 	})
 }

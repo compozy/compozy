@@ -193,6 +193,80 @@ func TestMCPCallExecutor(t *testing.T) {
 		}
 	})
 
+	t.Run("Should retain a tool call timeout in the server health observation", func(t *testing.T) {
+		t.Parallel()
+		peer := newFakeSDKServer(nil)
+		called := make(chan struct{})
+		unblock := make(chan struct{})
+		peer.AddTool(&mcpsdk.Tool{Name: "slow", InputSchema: json.RawMessage(`{"type":"object"}`)},
+			func(ctx context.Context, _ *mcpsdk.CallToolRequest) (*mcpsdk.CallToolResult, error) {
+				close(called)
+				select {
+				case <-ctx.Done():
+				case <-unblock:
+				}
+				return nil, context.DeadlineExceeded
+			})
+		server := newTestMCPHTTPServer(peer)
+		t.Cleanup(server.Close)
+		defer close(unblock)
+		health := NewRuntimeHealthRegistry()
+		key := RuntimeHealthKey{InstanceName: "kit", BundleGeneration: "generation-timeout", ServerName: "fixture"}
+		executor, err := NewMCPCallExecutor(
+			ServerResolverFunc(func(context.Context, toolspkg.SourceRef, string) (ResolvedServer, error) {
+				return ResolvedServer{
+					Server: compozyconfig.MCPServer{
+						Name: "fixture", Transport: compozyconfig.MCPServerTransportHTTP, URL: server.URL,
+					},
+					Target: userMCPExecutorTarget("fixture"), HealthKey: key,
+				}, nil
+			}),
+			WithDefinitionDigestKey([]byte("test installation key")),
+			WithRuntimeHealthRegistry(health),
+			WithTimeout(2*time.Second),
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = executor.CallTool(t.Context(), toolspkg.SourceRef{
+			Kind: toolspkg.SourceMCP, Owner: "fixture", RawServerName: "fixture",
+		}, toolspkg.MCPToolCallRequest{
+			ToolID: "mcp__fixture__slow", RawToolName: "slow", Input: json.RawMessage(`{}`),
+		})
+		requireReason(t, err, toolspkg.ReasonCallTimedOut)
+		select {
+		case <-called:
+		default:
+			t.Fatal("the timeout occurred before the tool call")
+		}
+		entries := health.Entries(key.InstanceName, "", key.BundleGeneration)
+		if len(entries) != 1 || entries[0].Reason != toolspkg.ReasonCallTimedOut {
+			t.Fatalf("timeout health = %+v", entries)
+		}
+	})
+
+	t.Run("Should distinguish an oversized HTTP discovery response from authentication failure", func(t *testing.T) {
+		t.Parallel()
+		peer := newFakeSDKServer(nil)
+		peer.AddTool(&mcpsdk.Tool{
+			Name: "too_large", Description: strings.Repeat("x", int(mcpTransportResponseBodySize)+1),
+			InputSchema: json.RawMessage(`{"type":"object"}`),
+		}, func(context.Context, *mcpsdk.CallToolRequest) (*mcpsdk.CallToolResult, error) {
+			return &mcpsdk.CallToolResult{}, nil
+		})
+		remote := newTestMCPHTTPServer(peer)
+		t.Cleanup(remote.Close)
+		executor := newTestMCPExecutor(t, compozyconfig.MCPServer{
+			Name: "huge", Transport: compozyconfig.MCPServerTransportHTTP, URL: remote.URL,
+		})
+		_, err := executor.DiscoverTools(t.Context(), toolspkg.SourceRef{
+			Kind: toolspkg.SourceMCP, Owner: "huge", RawServerName: "huge",
+		})
+		if reason, ok := toolspkg.ReasonOf(err); !ok || reason != toolspkg.ReasonResultBudgetExceeded {
+			t.Fatalf("oversized discovery reason = %q, error = %v", reason, err)
+		}
+	})
+
 	// Invariant: one tools/list page above the 1 MiB OAuth response cap still discovers every tool.
 	// Owner: outbound MCP discovery; canonical suite: TestMCPCallExecutor.
 	t.Run("Should discover a catalog whose tools/list response exceeds one MiB", func(t *testing.T) {
@@ -2179,6 +2253,187 @@ func TestMCPToolListCache(t *testing.T) {
 		})
 	})
 
+	// Invariant: failed initial discovery backs off exponentially instead of waiting the full healthy
+	// TTL, and healthy listings retain their normal TTL after recovery.
+	// Owner: MCP executor fallback discovery; canonical suite: TestMCPToolListCache.
+	t.Run(
+		"Should back off failed initial discovery exponentially and preserve the healthy TTL after recovery",
+		func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				executor := newTestMCPExecutor(t, compozyconfig.MCPServer{Name: "fixture", Command: "fixture"})
+				const key = "initial-poll-key"
+				attemptKey := catalogPollAttemptKey(key)
+				wantDelays := []time.Duration{
+					2 * time.Second,
+					4 * time.Second,
+					8 * time.Second,
+					16 * time.Second,
+					32 * time.Second,
+					64 * time.Second,
+					defaultMCPToolListTTL,
+					defaultMCPToolListTTL,
+				}
+				for idx, wantDelay := range wantDelays {
+					before := time.Now()
+					previous := executor.catalogPoll(key)
+					attempt := executor.beginToolList(attemptKey, false)
+					executor.recordCatalogPollFailure(key, previous, attempt, errors.New("startup timed out"))
+					executor.finishToolList(attemptKey)
+
+					poll := executor.catalogPoll(key)
+					if poll.interval != 0 {
+						t.Fatalf("failure %d interval = %v, want 0", idx+1, poll.interval)
+					}
+					if poll.failures != idx+1 {
+						t.Fatalf("failure %d count = %d, want %d", idx+1, poll.failures, idx+1)
+					}
+					if got, want := poll.expiresAt, before.Add(wantDelay); !got.Equal(want) {
+						t.Fatalf("failure %d expiry = %v, want %v (%v delay)", idx+1, got, want, wantDelay)
+					}
+					time.Sleep(wantDelay)
+				}
+
+				recoveredAt := time.Now()
+				listingAttempt := executor.beginToolList("listing-key", true)
+				executor.publishToolList(
+					"listing-key",
+					key,
+					listingAttempt,
+					true,
+					mcpToolListCacheEntry{discovery: ToolDiscovery{ProtocolVersion: mcpfixture.ModernProtocolVersion}},
+					0,
+					"projection-key",
+					false,
+					false,
+					nil,
+					nil,
+				)
+				executor.finishToolList("listing-key")
+
+				recovered := executor.catalogPoll(key)
+				if recovered.interval != defaultMCPToolListTTL || recovered.failures != 0 || recovered.failure != "" {
+					t.Fatalf("recovered poll = %+v, want healthy %v interval", recovered, defaultMCPToolListTTL)
+				}
+				if got, want := recovered.expiresAt, recoveredAt.Add(defaultMCPToolListTTL); !got.Equal(want) {
+					t.Fatalf("recovered expiry = %v, want %v", got, want)
+				}
+
+				time.Sleep(defaultMCPToolListTTL)
+				failedAfterHealthyAt := time.Now()
+				attempt := executor.beginToolList(attemptKey, false)
+				executor.recordCatalogPollFailure(key, recovered, attempt, errors.New("post-recovery failure"))
+				executor.finishToolList(attemptKey)
+
+				afterHealthy := executor.catalogPoll(key)
+				if afterHealthy.interval != defaultMCPToolListTTL || afterHealthy.failures != 0 {
+					t.Fatalf("post-recovery failure poll = %+v, want healthy interval retained", afterHealthy)
+				}
+				if got, want := afterHealthy.expiresAt, failedAfterHealthyAt.Add(
+					defaultMCPToolListTTL,
+				); !got.Equal(
+					want,
+				) {
+					t.Fatalf("post-recovery failure expiry = %v, want %v", got, want)
+				}
+
+				custom := newTestMCPExecutor(
+					t,
+					compozyconfig.MCPServer{Name: "custom"},
+					WithInitialCatalogPollBackoff(500*time.Millisecond),
+				)
+				if got, count := custom.catalogPollFailureDelay(mcpCatalogPoll{}); got != 500*time.Millisecond ||
+					count != 1 {
+					t.Fatalf("custom initial failure delay = %v (count=%d), want 500ms (count=1)", got, count)
+				}
+				if got, count := custom.catalogPollFailureDelay(mcpCatalogPoll{failures: 1}); got != time.Second ||
+					count != 2 {
+					t.Fatalf("custom second failure delay = %v (count=%d), want 1s (count=2)", got, count)
+				}
+			})
+		},
+	)
+
+	// Invariant: ClearCatalogPolls drops cached failure deferrals immediately and fences in-flight
+	// failures so newly admitted servers can discover without waiting for backoff.
+	// Owner: MCP executor fallback discovery; canonical suite: TestMCPToolListCache.
+	t.Run("Should clear cached poll deferrals and fence in-flight failures on ClearCatalogPolls", func(t *testing.T) {
+		t.Parallel()
+		var lists atomic.Int32
+		upstream := newFakeSDKServer(nil)
+		upstream.AddReceivingMiddleware(func(next mcpsdk.MethodHandler) mcpsdk.MethodHandler {
+			return func(ctx context.Context, method string, request mcpsdk.Request) (mcpsdk.Result, error) {
+				if method != mcpToolsListMethod {
+					return next(ctx, method, request)
+				}
+				if lists.Add(1) == 1 {
+					return nil, &jsonrpc.Error{Code: -32000, Message: "startup unavailable"}
+				}
+				return &mcpsdk.ListToolsResult{Tools: syntheticMCPTools(1)}, nil
+			}
+		})
+		server := newTestMCPHTTPServer(upstream)
+		t.Cleanup(server.Close)
+		executor := newTestMCPExecutor(t, compozyconfig.MCPServer{Name: "fixture", URL: server.URL})
+		source := toolspkg.SourceRef{Kind: toolspkg.SourceMCP, Owner: "fixture", ProfileID: "first"}
+		ctx := testContext(t)
+
+		if _, err := executor.listResolvedTools(ctx, source, true); err == nil {
+			t.Fatal("first background poll succeeded, want failure")
+		} else {
+			requireReason(t, err, toolspkg.ReasonMCPUnreachable)
+			if !strings.Contains(err.Error(), "startup unavailable") {
+				t.Fatalf("first background poll error = %q, want substring %q", err.Error(), "startup unavailable")
+			}
+		}
+		if _, err := executor.listResolvedTools(ctx, source, true); err == nil {
+			t.Fatal("deferred background poll succeeded, want deferral")
+		} else if _, deferred := errors.AsType[*toolspkg.MCPCatalogPollDeferred](err); !deferred || lists.Load() != 1 {
+			t.Fatalf("deferred poll = %v, lists = %d, want deferral after 1 list", err, lists.Load())
+		}
+
+		executor.ClearCatalogPolls()
+		discovery, err := executor.listResolvedTools(ctx, source, true)
+		if err != nil || len(discovery.Descriptors) != 1 || lists.Load() != 2 {
+			t.Fatalf("post-clear discovery = %d tools, %v, lists = %d", len(discovery.Descriptors), err, lists.Load())
+		}
+		discovery, err = executor.listResolvedTools(ctx, source, true)
+		if err != nil || len(discovery.Descriptors) != 1 || lists.Load() != 2 {
+			t.Fatalf(
+				"cached post-clear discovery = %d tools, %v, lists = %d",
+				len(discovery.Descriptors),
+				err,
+				lists.Load(),
+			)
+		}
+
+		resolved, err := executor.servers.ResolveMCPServer(ctx, source, "")
+		if err != nil {
+			t.Fatalf("ResolveMCPServer() error = %v", err)
+		}
+		healthyKey, err := executor.toolPollKey(ctx, &resolved, "")
+		if err != nil {
+			t.Fatalf("toolPollKey() error = %v", err)
+		}
+		healthyBefore := executor.catalogPoll(healthyKey)
+		if healthyBefore.interval != defaultMCPToolListTTL || healthyBefore.failure != "" {
+			t.Fatalf("healthy poll before ClearCatalogPolls = %+v", healthyBefore)
+		}
+
+		const inFlightKey = "in-flight-approval-key"
+		attemptKey := catalogPollAttemptKey(inFlightKey)
+		attempt := executor.beginToolList(attemptKey, false)
+		defer executor.finishToolList(attemptKey)
+		executor.ClearCatalogPolls()
+		if healthyAfter := executor.catalogPoll(healthyKey); healthyAfter != healthyBefore {
+			t.Fatalf("healthy poll after ClearCatalogPolls = %+v, want %+v", healthyAfter, healthyBefore)
+		}
+		executor.recordCatalogPollFailure(inFlightKey, mcpCatalogPoll{}, attempt, errors.New("stale failure"))
+		if poll := executor.catalogPoll(inFlightKey); !poll.expiresAt.IsZero() {
+			t.Fatalf("fenced failure installed expiry %v", poll.expiresAt)
+		}
+	})
+
 	// Invariant: retired subscriptions cannot invalidate an active binding, even on the first failed poll.
 	// Owner: executor HTTP catalog cache; canonical suite: TestMCPToolListCache.
 	t.Run("Should fence subscription callbacks and failed polls across replacement", func(t *testing.T) {
@@ -2963,6 +3218,50 @@ func TestMCPToolListCache(t *testing.T) {
 			},
 		)
 	}
+
+	t.Run("Should isolate replacement initialization from an oversized borrowed listing", func(t *testing.T) {
+		t.Parallel()
+		peer := mcpsdk.NewServer(&mcpsdk.Implementation{Name: "fixture"}, &mcpsdk.ServerOptions{
+			Capabilities: &mcpsdk.ServerCapabilities{Tools: &mcpsdk.ToolCapabilities{ListChanged: true}},
+		})
+		server := newTestMCPHTTPServer(peer)
+		t.Cleanup(server.Close)
+		var fail atomic.Bool
+		var attempts atomic.Int32
+		client := &http.Client{Transport: mcpRoundTripperFunc(func(req *http.Request) (*http.Response, error) {
+			if req.Method != http.MethodPost || !fail.Load() {
+				return server.Client().Transport.RoundTrip(req)
+			}
+			if err := req.Body.Close(); err != nil {
+				return nil, err
+			}
+			if attempts.Add(1) == 1 {
+				return &http.Response{
+					Request: req, Header: http.Header{"Content-Type": []string{"application/json"}},
+					StatusCode: http.StatusOK,
+					Body:       &scriptedMCPResponseBody{readErr: securehttp.ErrResponseBodyTooLarge},
+				}, nil
+			}
+			return nil, context.DeadlineExceeded
+		})}
+		executor := newTestMCPExecutor(t, compozyconfig.MCPServer{
+			Name: "fixture", Transport: compozyconfig.MCPServerTransportHTTP, URL: server.URL,
+		}, WithToolCatalogNotifications(), WithHTTPClient(client))
+		t.Cleanup(func() {
+			if err := executor.CloseCatalogConnections(context.WithoutCancel(t.Context())); err != nil {
+				t.Error(err)
+			}
+		})
+		source := toolspkg.SourceRef{Kind: toolspkg.SourceMCP, Owner: "fixture", RawServerName: "fixture"}
+		ctx := testContext(t)
+		establishTestCatalogSubscription(ctx, t, executor, source)
+		fail.Store(true)
+		_, err := executor.ListTools(toolspkg.WithFreshMCPDiscovery(ctx), source)
+		if attempts.Load() < 2 {
+			t.Fatalf("attempts = %d, want a borrowed listing and a replacement", attempts.Load())
+		}
+		requireReason(t, err, toolspkg.ReasonCallTimedOut)
+	})
 
 	// Invariant: an explicit refresh must perform upstream I/O even on a live subscription within its TTL.
 	// Owner: executor discovery cache; canonical suite: TestMCPToolListCache.

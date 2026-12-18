@@ -108,7 +108,9 @@ func applyPullRequestProjections(
 		if view.PullRequest != nil {
 			state = view.PullRequest.State
 		}
-		payloads[i].BoardColumn = session.BoardColumnFor(payloads[i].Badge, state)
+		if payloads[i].InstanceSummary == nil {
+			payloads[i].BoardColumn = session.BoardColumnFor(payloads[i].Badge, state)
+		}
 	}
 }
 

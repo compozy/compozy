@@ -1,5 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
-import { type ComponentPropsWithoutRef, useRef } from "react";
+import { type ComponentPropsWithoutRef, type ReactNode, useRef } from "react";
 
 import { cn } from "@/lib/utils";
 
@@ -12,7 +11,7 @@ import { ThreadMessages } from "./session-thread-messages";
 import { SessionFindBar } from "@/systems/session/components/session-find-bar";
 import { SessionMessageTrail } from "@/systems/session/components/session-message-trail";
 import { TRAIL_MIN_ENTRIES } from "@/systems/session/lib/session-navigation";
-import { sessionTranscriptOutlineOptions } from "@/systems/session/lib/query-options";
+import { useSessionTranscriptOutline } from "@/systems/session/hooks/use-session-navigation";
 import type { SessionFailurePayload, SessionState } from "@/systems/session";
 
 type ThreadViewportProps = ComponentPropsWithoutRef<"div">;
@@ -33,6 +32,7 @@ export function ThreadViewport({
   failure,
   startupFailed,
   messageTrail = true,
+  emptyState,
   className,
   ...props
 }: ThreadViewportProps & {
@@ -45,6 +45,8 @@ export function ThreadViewport({
   startupFailed: boolean;
   /** Off for an always-on agent's main: the trail and its outline read never mount. */
   messageTrail?: boolean;
+  /** Optional empty-state content for zero-message sessions (e.g. always-on kickoff). */
+  emptyState?: ReactNode;
 }) {
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const contentRef = useRef<HTMLDivElement | null>(null);
@@ -60,9 +62,11 @@ export function ThreadViewport({
   const trailEnabled = messageTrail && Boolean(workspaceId) && navigation.trail.enabled;
   // Reads the trail's own cached outline: the gutter opens only when the trail
   // actually renders, so short sessions keep a centred transcript.
-  const outline = useQuery(
-    sessionTranscriptOutlineOptions(workspaceId ?? "", sessionId, trailEnabled)
-  );
+  const outline = useSessionTranscriptOutline({
+    workspaceId: workspaceId ?? "",
+    sessionId,
+    enabled: trailEnabled,
+  });
   const trailVisible = trailEnabled && (outline.data?.entries.length ?? 0) >= TRAIL_MIN_ENTRIES;
 
   return (
@@ -115,6 +119,7 @@ export function ThreadViewport({
                 sessionState={sessionState}
                 failure={failure}
                 startupFailed={startupFailed}
+                emptyState={emptyState}
                 onJumpToMessage={threadMessageId => {
                   void scroll.scrollToMessage(threadMessageId, NAVIGATION_LANDING_OFFSET_PX);
                 }}

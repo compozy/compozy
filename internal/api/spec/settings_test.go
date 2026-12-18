@@ -13,10 +13,7 @@ import (
 func TestSettingsRoutesAndSchemas(t *testing.T) {
 	t.Parallel()
 
-	doc, err := Document()
-	if err != nil {
-		t.Fatalf("Document() error = %v", err)
-	}
+	doc := sharedSpecDocument(t)
 
 	t.Run("Should register settings routes and HTTP extension parity", func(t *testing.T) {
 		t.Parallel()
@@ -1052,6 +1049,25 @@ func assertParameterEnumValues(t *testing.T, operation *openapi3.Operation, name
 	}
 
 	t.Fatalf("parameter %q not found", name)
+}
+
+// The optional failure class leaves the historical reason and diagnostic unchanged.
+func addMCPFailureClass(t *testing.T, baseline map[string]any) {
+	t.Helper()
+	signature := []string{
+		"configured",
+		"diagnostic",
+		"initialized",
+		"probe",
+		"protocol_version",
+		"reason",
+		"state",
+		"tool_count",
+	}
+	field := map[string]any{"failure_class": map[string]any{"type": "string"}}
+	if addSchemaPropertiesBySignature(baseline, signature, len(signature), []string{"failure_class"}, field, nil) == 0 {
+		t.Fatal("no historical MCP runtime status schemas found")
+	}
 }
 
 // #1305: optional presence and preservation flags; values and existing required sets stay unchanged.

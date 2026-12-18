@@ -27,3 +27,15 @@ QA impact 2026-11-10 (review fixes R1–R4): the hero above the fold is visible 
 QA result 2026-11-10 (R4 walk, `next start` on the production build, 1440×900 and 390×844, dark): partial. Held: section order and headings equal the draft outline at both widths; header links, `aria-current="page"` on every marketing route, compaction with the progress hairline, the menu below md (Escape closes it) and the one-line footer; the hero equals the COPY.md Hero Lock; provider count 15 and release count 78 come from live data (the release count is baked into the build HTML), the star count shows a dash when the anonymous GitHub call is refused; every install tab copies exactly the command shown; no overflow and no console error besides the documented noise. Two draft deviations are deliberate: the Supervise panels keep their height below `lg` (the draft collapses them to empty rows through `basis-0` in a column), and the install section has the three steps above. Not verified: the comparison table still shows "to verify" cells and a literal `<date>` that wait on the owner's decision; the landing cannot be marked passed until that content lands. Defects fixed during the walk: release count baked as a dash by local Turbo builds (token not passed through), face chips 5px taller than the draft. See the dated report.
 
 QA result 2026-11-10 (comparison table filled, dev server at 1440 and 390, dark): pass. Every competitor cell carries a verdict taken from that product's public documentation, checked on November 10, 2026: Synara (trysynara.com/docs), T3 Code (github.com/pingdotgg/t3code docs), Hermes Agent (hermes-agent.nousresearch.com/docs) and OpenClaw (docs.openclaw.ai); each verdict's reason is recorded beside `COMPARE_VERDICTS` in `packages/site/components/landing/content.ts`, and the source page of every cell is in `.compozy/tasks/site-redesign/qa/R6/comparison/sources.md`. "Partial" is defined under the table; the footnote names the date and links each product's docs. The DIY stack column is a stated judgment, not a documented product. No "to verify" cell or `<date>` remains; the six CompozyOS checks settle; no overflow and no console error at either width (the table scrolls sideways at 390, as in the draft). Evidence: `.compozy/tasks/site-redesign/qa/R6/comparison/compare-{1440,390}.jpg`.
+
+### Session labels
+
+1. Open `/` at 1440 × 900 and 390 × 844. Find **Session labels** between **Supervise** and **Orchestrate**.
+2. Check that **Kanban** starts with two sessions in **Urgent** and two in **High**.
+3. At mobile width, press Tab from the **Kanban** tab. Check that the board has visible focus.
+   Press the right arrow key to reach **High**. The page must keep its horizontal position.
+4. Select **List**. Check the priority and area labels on all four sessions.
+5. On desktop, check that the picker shows **Urgent** and **Web** beside the list.
+6. Press the right arrow key. **Filter** must show only the sign-in and payment sessions.
+7. Press the right arrow key again. Check that **Kanban** returns with one visible panel.
+8. Reload with reduced motion. Check that the heading and tabs remain visible without hydration errors.

@@ -1,4 +1,4 @@
-//go:build !windows
+//go:build integration && !windows
 
 // Suite: Development process readiness integration.
 // Invariant: Dev uses project-local Air and starts daemon-backed config resolution and Vite only after readiness.

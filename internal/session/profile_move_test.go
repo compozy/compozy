@@ -414,6 +414,78 @@ func (h *profileMoveHarness) archivedAt(t *testing.T, sessionID string) bool {
 func TestManagerMoveToProfile(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should preserve source labels and start the profile copy with an independent selection", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t)
+		h := newProfileMoveHarness(t)
+		source := h.stoppedSource(t, h.worktrees.add(t, store.DefaultProfileID), "")
+		original := store.LabelOwner{
+			SessionID:   source.ID,
+			WorkspaceID: h.workspaceID,
+			ProfileID:   store.DefaultProfileID,
+		}
+		create := store.SessionLabelEdit{Op: "create_label", ExpectedRevision: "c0", Name: new("Release")}
+		label, err := h.manager.EditLabelCatalog(ctx, original.ProfileID, create)
+		if err != nil {
+			t.Fatal(err)
+		}
+		other, err := h.manager.EditLabelCatalog(ctx, profileMoveTargetID, create)
+		if err != nil {
+			t.Fatal(err)
+		}
+		change := store.RootLabelChange{
+			ExpectedRevision: "r0",
+			CatalogRevision:  label.Revision,
+			Add:              []string{label.Label.ID},
+		}
+		if _, err := h.manager.ChangeRootLabels(ctx, original, change); err != nil {
+			t.Fatal(err)
+		}
+		result, err := h.move(ctx, source.ID)
+		if err != nil || result.Copy == nil {
+			t.Fatalf("move %+v %v", result, err)
+		}
+		copyOwner := store.LabelOwner{
+			SessionID:   result.Copy.ID,
+			WorkspaceID: h.workspaceID,
+			ProfileID:   profileMoveTargetID,
+		}
+		v, err := h.manager.RootLabels(ctx, copyOwner)
+		if err != nil || v.Revision != "r0" || len(v.LabelIDs) != 0 {
+			t.Fatalf("copy selection %+v %v", v, err)
+		}
+		_, err = h.manager.ChangeRootLabels(ctx, copyOwner, change)
+		if e, ok := errors.AsType[*store.LabelError](
+			err,
+		); !ok || e.Code != "session_label_not_found" ||
+			len(e.Details) != 0 {
+			t.Fatalf("foreign selection %v", err)
+		}
+		change.Add = []string{other.Label.ID}
+		if _, err := h.manager.ChangeRootLabels(ctx, copyOwner, change); err != nil {
+			t.Fatal(err)
+		}
+		query := ListQuery{
+			WorkspaceID: h.workspaceID,
+			ReadScope:   store.ReadScope{AllProfiles: true},
+			Archive:     ArchiveInclude,
+			Labels:      &store.LabelQuery{Include: true},
+		}
+		page, err := h.manager.ListPage(ctx, query)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for id, want := range map[string]string{source.ID: label.Label.ID, result.Copy.ID: other.Label.ID} {
+			if got := page.Labels.Members[id]; got.RootID != id || len(got.Labels) != 1 || got.Labels[0].ID != want {
+				t.Fatalf("aggregate member %s %+v", id, got)
+			}
+		}
+		query.Labels.Positive = []string{label.Label.ID}
+		if _, err := h.manager.ListPage(ctx, query); err == nil {
+			t.Fatal("accepted one profile's selector on an aggregate read")
+		}
+	})
+
 	// Invariant: profile move preserves the ownership of replacement history.
 	// Owner: profile move admission. Suite: TestManagerMoveToProfile.
 	t.Run("Should refuse moving a cleared replacement successor", func(t *testing.T) {

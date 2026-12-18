@@ -48,7 +48,7 @@ func parseSessionEventArchive(raw string) (store.EventArchiveFilter, error) {
 	switch strings.TrimSpace(raw) {
 	case "", queryFilterActiveValue:
 		return store.EventArchiveUnarchived, nil
-	case "archived":
+	case queryFilterArchivedValue:
 		return store.EventArchiveArchived, nil
 	case queryFilterAllValue:
 		return store.EventArchiveAll, nil

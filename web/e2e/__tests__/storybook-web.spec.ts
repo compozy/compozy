@@ -1,0 +1,371 @@
+// Suite: Web Storybook browser contracts (shared Storybook dev server)
+// Invariant: all pure-Storybook web browser suites share one Storybook dev server while preserving
+// fresh per-test Playwright page/context isolation:
+//   - preview MSW worker guards local APIs and route stories honor cold deep links without
+//     publishing cross-component state during render;
+//   - pinned row location lines truncate project folder, then session folder, then project (#2136);
+//   - OS menubar fits 390 px / 320 px viewports without compressing indicators or clipping controls (#2214).
+// Boundary IN: Web Storybook dev server, preview iframe, Service Worker/MSW, and real Chromium layout.
+// Boundary OUT: daemon/API behavior and app shell routes, owned by daemon-backed E2E and unit suites.
+import { expect, test, type Locator, type Page } from "@playwright/test";
+
+import {
+  spawnStorybook,
+  stopStorybook,
+  storyURL,
+  waitForStorybook,
+  waitForStoryModule,
+  type StorybookServer,
+} from "../fixtures/storybook-server";
+
+const STORYBOOK_PORT = 6106;
+
+const BOOTSTRAP_STORY_MODULE_PATH =
+  "/src/systems/design-system/components/stories/design-system-showcase.stories.tsx";
+
+const PINNED_STORY_MODULE_PATH =
+  "/src/systems/session/components/stories/session-sidebar-pinned.stories.tsx";
+const PINNED_STORY_ID = "systems-session-components-sessionsidebar-pinned--pinned-location";
+
+const MENUBAR_POPULATED_STORY = "systems-os-components-osmenubar--populated";
+const MENUBAR_LONG_NAMES_STORY = "systems-os-components-osmenubar--narrow-long-names";
+const LONG_PROJECT = "customer-support-workflows-platform";
+const LONG_WORKTREE = "feature/customer-support-workflows";
+
+test.setTimeout(180_000);
+
+interface SegmentBox {
+  width: number;
+  cut: boolean;
+}
+
+type LineGeometry = Record<"workspaceFolder" | "project" | "sessionFolder", SegmentBox> & {
+  width: number;
+};
+
+interface NameStackMetrics {
+  projectHeight: number;
+  worktreeHeight: number;
+  // True only when both name boxes have a nonzero height and the worktree line begins at or
+  // below the project line's bottom edge. A single collapsed/truncated row fails this.
+  stacked: boolean;
+}
+
+interface BarMetrics {
+  docScrollWidth: number;
+  rowClientWidth: number;
+  rowScrollWidth: number;
+  indicatorsClientWidth: number;
+  indicatorsScrollWidth: number;
+  activeIndicatorVisible: boolean;
+  commandRight: number;
+  commandWidth: number;
+  commandVisible: boolean;
+  names: NameStackMetrics;
+}
+
+function requireStorybook(server: StorybookServer | null): StorybookServer {
+  if (!server) throw new Error("Web Storybook server did not start in beforeAll.");
+  return server;
+}
+
+/** Narrows the line to `width` px and reads each segment's width and whether its text is cut. */
+async function measurePinnedLineAt(line: Locator, width: number): Promise<LineGeometry> {
+  return line.evaluate((element, px) => {
+    // Isolate segment truncation from the space the parent allocates to activity.
+    const style = (element as HTMLElement).style;
+    style.flex = "none";
+    style.width = String(px) + "px";
+    const box = (segment: string, textSelector?: string) => {
+      const node = element.querySelector<HTMLElement>(`[data-segment="${segment}"]`)!;
+      const text = textSelector ? node.querySelector<HTMLElement>(textSelector)! : node;
+      return {
+        width: node.getBoundingClientRect().width,
+        cut: text.scrollWidth > text.clientWidth + 1,
+      };
+    };
+    return {
+      width: element.getBoundingClientRect().width,
+      workspaceFolder: box("workspace-folder"),
+      project: box("project", ".truncate"),
+      sessionFolder: box("session-folder"),
+    };
+  }, width);
+}
+
+async function measureMenubar(page: Page): Promise<BarMetrics> {
+  return page.evaluate(() => {
+    const doc = document.documentElement;
+    const row = document.querySelector<HTMLElement>('[data-slot="os-menubar-safe-area"]')
+      ?.firstElementChild as HTMLElement | null;
+    const indicators = document.querySelector<HTMLElement>('[data-slot="desktop-indicators"]');
+    const active = indicators?.querySelector<HTMLElement>('[aria-current="page"]');
+    const command = document.querySelector<HTMLElement>('[data-slot="os-menubar-command"]');
+    const worktreeName = document.querySelector<HTMLElement>('[data-slot="os-menubar-worktree"]');
+    // The project name is the first sibling inside the shared flex stack that also holds the
+    // worktree line; deriving it from the worktree node avoids assumptions about trigger wrappers.
+    const projectName =
+      worktreeName?.parentElement?.firstElementChild instanceof HTMLElement
+        ? (worktreeName.parentElement.firstElementChild as HTMLElement)
+        : null;
+    const strip = indicators?.getBoundingClientRect();
+    const activeBox = active?.getBoundingClientRect();
+    const activeIndicatorVisible =
+      strip !== undefined &&
+      activeBox !== undefined &&
+      activeBox.left >= strip.left - 1 &&
+      activeBox.right <= strip.right + 1;
+    const commandBox = command?.getBoundingClientRect();
+    const projectBox = projectName?.getBoundingClientRect();
+    const worktreeBox = worktreeName?.getBoundingClientRect();
+    const commandWidth = commandBox ? Math.round(commandBox.width) : 0;
+    const commandVisible =
+      command !== null &&
+      commandBox !== undefined &&
+      commandBox.width > 0 &&
+      commandBox.height > 0 &&
+      getComputedStyle(command).display !== "none" &&
+      getComputedStyle(command).visibility !== "hidden";
+    const projectHeight = projectBox ? Math.round(projectBox.height) : 0;
+    const worktreeHeight = worktreeBox ? Math.round(worktreeBox.height) : 0;
+    const namesStacked =
+      projectBox !== undefined &&
+      worktreeBox !== undefined &&
+      projectBox.height > 0 &&
+      worktreeBox.height > 0 &&
+      worktreeBox.top >= projectBox.bottom - 1;
+    return {
+      docScrollWidth: doc.scrollWidth,
+      rowClientWidth: row?.clientWidth ?? 0,
+      rowScrollWidth: row?.scrollWidth ?? 0,
+      indicatorsClientWidth: indicators?.clientWidth ?? 0,
+      indicatorsScrollWidth: indicators?.scrollWidth ?? 0,
+      activeIndicatorVisible,
+      commandRight: commandBox ? Math.round(commandBox.right) : 0,
+      commandWidth,
+      commandVisible,
+      names: { projectHeight, worktreeHeight, stacked: namesStacked },
+    };
+  });
+}
+
+test.describe("Web Storybook", () => {
+  let storybook: StorybookServer | null = null;
+
+  test.beforeAll(async () => {
+    storybook = spawnStorybook(STORYBOOK_PORT);
+    await waitForStorybook(storybook);
+  });
+
+  test.afterAll(async () => {
+    if (!storybook) return;
+    const server = storybook;
+    storybook = null;
+    await stopStorybook(server);
+  });
+
+  test.describe("Web Storybook browser bootstrap", () => {
+    test("registers the MSW worker, guards local APIs, and renders route-story deep links", async ({
+      page,
+    }) => {
+      const server = requireStorybook(storybook);
+      const browserConsole: string[] = [];
+
+      try {
+        await waitForStoryModule(server, BOOTSTRAP_STORY_MODULE_PATH, "DesignSystemShowcase");
+
+        page.on("console", message => {
+          browserConsole.push(message.text());
+        });
+
+        await page.goto(
+          storyURL(
+            server.baseURL,
+            "systems-design-system-components-designsystemshowcase--default"
+          ),
+          { waitUntil: "domcontentloaded" }
+        );
+        await expect(page.getByTestId("design-system-showcase")).toBeVisible();
+        await expect(page.getByText("CompozyOS design system")).toBeVisible();
+
+        await expect
+          .poll(() => browserConsole.find(entry => entry.includes("[MSW]")), {
+            timeout: 15_000,
+          })
+          .toBeTruthy();
+
+        const unknownRequest = await page.evaluate(async () => {
+          try {
+            const response = await fetch("/api/storybook-unhandled-request");
+            return {
+              ok: response.ok,
+              rejected: false,
+              status: response.status,
+            };
+          } catch (error) {
+            return {
+              message: error instanceof Error ? error.message : String(error),
+              rejected: true,
+            };
+          }
+        });
+
+        expect(unknownRequest).toMatchObject({
+          message: expect.stringMatching(/fetch|network/i),
+          rejected: true,
+        });
+        expect(
+          browserConsole.some(entry => entry.includes("without a matching request handler"))
+        ).toBe(true);
+
+        await page.goto(storyURL(server.baseURL, "systems-loops-routes-loopruns--run-detail"), {
+          waitUntil: "domcontentloaded",
+        });
+        const loopsWindow = page.getByRole("region", { name: "Loops window" });
+        await expect(loopsWindow).toBeVisible();
+        await expect(loopsWindow).toHaveAttribute("data-shown", "");
+        const catalogFrame = await page.evaluate(
+          () =>
+            new Promise<string>((resolve, reject) => {
+              const url = new URL(
+                "/api/sessions/catalog-stream?all_workspaces=true&profile=default",
+                location.href
+              );
+              url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
+              const socket = new WebSocket(url);
+              socket.onmessage = event => {
+                socket.close();
+                resolve(String(event.data));
+              };
+              socket.onerror = () => {
+                socket.close();
+                reject(new Error("Storybook session catalog stream failed"));
+              };
+            })
+        );
+        expect(catalogFrame).toContain("event: session_catalog_changed");
+        expect(catalogFrame).toContain("data: ");
+
+        await expect(page.getByTestId("loop-run-status-pill")).toBeVisible();
+        expect(browserConsole.filter(entry => entry.includes("Cannot update a component"))).toEqual(
+          []
+        );
+      } finally {
+        await test.info().attach("browser-console", {
+          body: browserConsole.join("\n"),
+          contentType: "text/plain",
+        });
+      }
+    });
+  });
+
+  test.describe("Pinned row location line geometry (#2136)", () => {
+    test("a pinned row's location line cuts the project folder, then the session folder, then the project", async ({
+      page,
+    }) => {
+      const server = requireStorybook(storybook);
+      await waitForStoryModule(server, PINNED_STORY_MODULE_PATH, "PinnedLocation");
+
+      await page.goto(storyURL(server.baseURL, PINNED_STORY_ID), { waitUntil: "domcontentloaded" });
+      const line = page.getByTestId("session-row-location-pin-deep");
+      // The folder names arrive from the story's folder reads.
+      await expect(line.locator("[data-segment]")).toHaveCount(3, { timeout: 30_000 });
+
+      const seen = { workspaceCut: false, sessionCut: false, projectCut: false };
+      for (const width of [640, 560, 480, 420, 360, 300, 240, 200, 160, 120, 90, 60, 40]) {
+        const geometry = await measurePinnedLineAt(line, width);
+        const context = `at ${width}px: ${JSON.stringify(geometry)}`;
+        expect(geometry.width, context).toBeCloseTo(width, 0);
+        if (geometry.project.cut) {
+          expect(geometry.workspaceFolder.width, context).toBeLessThan(1);
+          expect(geometry.sessionFolder.width, context).toBeLessThan(1);
+          seen.projectCut = true;
+        }
+        if (geometry.sessionFolder.cut && geometry.sessionFolder.width >= 1) {
+          expect(geometry.workspaceFolder.width, context).toBeLessThan(1);
+          seen.sessionCut = true;
+        }
+        if (geometry.workspaceFolder.cut && geometry.workspaceFolder.width >= 1) {
+          expect(geometry.project.cut, context).toBe(false);
+          seen.workspaceCut = true;
+        }
+      }
+      // The widths walk through every stage, so each rule above was exercised.
+      expect(seen).toEqual({ workspaceCut: true, sessionCut: true, projectCut: true });
+    });
+  });
+
+  test.describe("OS menubar narrow fit", () => {
+    test("fits the default bar at 390 px without squeezing the indicator strip", async ({
+      page,
+    }) => {
+      const server = requireStorybook(storybook);
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.goto(storyURL(server.baseURL, MENUBAR_POPULATED_STORY), {
+        waitUntil: "domcontentloaded",
+      });
+      await page.waitForSelector('[data-slot="os-menubar"]');
+      await page.evaluate(() => document.fonts.ready);
+
+      await expect
+        .poll(async () => (await measureMenubar(page)).indicatorsClientWidth, { timeout: 15_000 })
+        .toBeGreaterThan(0);
+
+      const metrics = await measureMenubar(page);
+      expect(metrics.docScrollWidth).toBeLessThanOrEqual(390);
+      expect(metrics.rowScrollWidth).toBeLessThanOrEqual(metrics.rowClientWidth + 1);
+      // The reported reproduction: the desktop dots keep their full strip instead of being
+      // compressed into the bar's own overflow scroller.
+      expect(metrics.indicatorsScrollWidth).toBeLessThanOrEqual(metrics.indicatorsClientWidth + 1);
+      expect(metrics.activeIndicatorVisible).toBe(true);
+      // The command/palette control must actually be rendered with a nonzero box; a missing or
+      // display:none control yields commandRight 0 and would otherwise pass the bound check.
+      expect(metrics.commandVisible).toBe(true);
+      expect(metrics.commandWidth).toBeGreaterThan(0);
+      expect(metrics.commandRight).toBeLessThanOrEqual(390);
+    });
+
+    test("keeps long stacked names and the active indicator reachable at 390 and 320 px", async ({
+      page,
+    }) => {
+      const server = requireStorybook(storybook);
+      for (const width of [390, 320]) {
+        await page.setViewportSize({ width, height: 844 });
+        await page.goto(storyURL(server.baseURL, MENUBAR_LONG_NAMES_STORY), {
+          waitUntil: "domcontentloaded",
+        });
+        await page.waitForSelector('[data-slot="os-menubar"]');
+        await page.evaluate(() => document.fonts.ready);
+
+        const workspace = page.locator('[data-slot="os-menubar-workspace"]');
+        await expect(workspace).toContainText(LONG_PROJECT);
+        await expect(workspace).toContainText(LONG_WORKTREE);
+        await expect(workspace).toHaveAccessibleName(
+          new RegExp(LONG_PROJECT.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
+        );
+        await expect(workspace).toHaveAccessibleName(
+          new RegExp(LONG_WORKTREE.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
+        );
+
+        await expect
+          .poll(async () => (await measureMenubar(page)).activeIndicatorVisible, {
+            timeout: 15_000,
+          })
+          .toBe(true);
+
+        const metrics = await measureMenubar(page);
+        expect(metrics.docScrollWidth).toBeLessThanOrEqual(width);
+        expect(metrics.rowScrollWidth).toBeLessThanOrEqual(metrics.rowClientWidth + 1);
+        expect(metrics.activeIndicatorVisible).toBe(true);
+        expect(metrics.commandVisible).toBe(true);
+        expect(metrics.commandWidth).toBeGreaterThan(0);
+        expect(metrics.commandRight).toBeLessThanOrEqual(width);
+        // The two names must occupy stacked lines at every narrow width, not collapse into one
+        // truncated row whose text/accessible-name assertions would still pass.
+        expect(metrics.names.projectHeight).toBeGreaterThan(0);
+        expect(metrics.names.worktreeHeight).toBeGreaterThan(0);
+        expect(metrics.names.stacked).toBe(true);
+      }
+    });
+  });
+});

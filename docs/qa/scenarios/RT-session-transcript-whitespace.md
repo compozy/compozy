@@ -39,3 +39,12 @@ The browser scenario compares the two code spans' rendered widths; retaining the
 alone is insufficient. Keep nested lists free of phantom blank lines and fenced code unchanged.
 An isolated Chromium probe using the real `StreamMarkdown` and compiled project CSS verifies the
 component behavior; the full send/reload scenario remains a CI check.
+
+Interleaved `session.mcp_changed` regression: background MCP summary refreshes (`RecordMCPChanged`)
+share the active turn ID and can land between streamed Markdown chunks (for example between
+```` ```mermaid ```` and `"\n"`, or between `"flowchart LR"` and `"\n"`). Transcript projection
+(`internal/transcript/ui_messages.go`, `ProjectionVersion = 5`) appends `session.mcp_changed`
+without closing the active text or reasoning part, preserving following whitespace-only chunks.
+Existing version-4 session databases upgrade affected entries in place via
+`internal/store/sessiondb/transcript_projection_upgrade.go` without altering raw event bytes or
+unrelated entries.

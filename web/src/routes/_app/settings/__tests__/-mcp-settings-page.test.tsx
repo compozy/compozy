@@ -767,7 +767,8 @@ describe("MCP Settings page", () => {
           ...broken,
           runtime_status: {
             ...broken.runtime_status!,
-            diagnostic: "spawn npx ENOENT again",
+            failure_class: "response_too_large",
+            diagnostic: "Response exceeds the size limit",
           },
         },
         {
@@ -807,6 +808,9 @@ describe("MCP Settings page", () => {
       expect(await within(panel).findByTestId("mcp-issue-panel-still")).toHaveTextContent(
         "Still not working after the check."
       );
+      expect(within(panel).queryByText(/its key is set/)).toBeNull();
+      expect(within(panel).queryByText(/its command runs/)).toBeNull();
+      expect(within(panel).getByText(/number of tools/)).toBeVisible();
       expect(checks[0]?.pathname).toMatch(/\/api\/settings\/mcp-servers\/github\/check$/);
       expect(checks[0]?.searchParams.get("scope")).toBe(broken.scope);
 

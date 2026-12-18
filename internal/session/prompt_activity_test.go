@@ -1304,7 +1304,7 @@ func TestSupervisionIgnoresSessionWaitingForOperator(t *testing.T) {
 // Owner: session supervision and runtime binding; canonical activity/supervision suite.
 func TestSupervisionReleasesIdleRuntime(t *testing.T) {
 	idleReleaseHarness := func(
-		t *testing.T, startHook func(acp.StartOpts, int) (*fakeProcess, error), opts ...Option,
+		t *testing.T, configure func(*harness, *CreateOpts), opts ...Option,
 	) (
 		*harness, *Session, func() time.Time, func(time.Duration),
 	) {
@@ -1316,11 +1316,17 @@ func TestSupervisionReleasesIdleRuntime(t *testing.T) {
 		cfg := testSupervisionConfig()
 		cfg.QuietAfter, cfg.StopGrace, cfg.IdleReleaseAfter = time.Second, time.Second, time.Minute
 		h := newHarness(t, append([]Option{WithNow(clock), WithSessionSupervision(cfg)}, opts...)...)
-		h.driver.startHook = startHook
+		start := &CreateOpts{AgentName: "coder", Name: "session", Workspace: h.workspaceID}
+		if configure != nil {
+			configure(h, start)
+		}
 		h.driver.promptHook = func(_ *fakeProcess, req acp.PromptRequest) (<-chan acp.AgentEvent, error) {
 			return completedSyntheticPromptEvents(req.TurnID), nil
 		}
-		target := createSession(t, h)
+		target, err := h.manager.Create(testutil.Context(t), start)
+		if err != nil {
+			t.Fatal(err)
+		}
 		t.Cleanup(func() { reportSessionStop(t, h, target.ID) })
 		installAbsentWorkSources(h.manager)
 		return h, target, clock, advance
@@ -1458,16 +1464,20 @@ func TestSupervisionReleasesIdleRuntime(t *testing.T) {
 			loadTimeout     bool
 			replayFails     bool
 			wantRebindError bool
+			worktreeID      string
 		}{
 			{name: "timed out load replays with a re-minted hosted launch", loadTimeout: true},
+			{name: "failed load retains the worktree during replay", worktreeID: "wt-replay"},
 			{name: "timed out load reports a typed error when replay startup fails",
 				loadTimeout: true, replayFails: true, wantRebindError: true},
 			{name: "non-timeout load failure re-mints the hosted launch before replay"},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				hosted := newRecordingReplayLauncher()
-				h, target, clock, advance := idleReleaseHarness(t, nil, WithHostedMCPLauncher(hosted))
-				t.Cleanup(func() { reportSessionStop(t, h, target.ID) })
+				resolver := &fakeSessionWorktreeResolver{id: tc.worktreeID, root: t.TempDir()}
+				h, target, clock, advance := idleReleaseHarness(t, func(_ *harness, start *CreateOpts) {
+					start.Worktree = tc.worktreeID
+				}, WithHostedMCPLauncher(hosted), WithWorktreeResolver(resolver))
 				acpSessionID := target.Info().ACPSessionID
 				superviseFor(t, h, clock, advance, 3)
 				requestsBefore := len(hosted.launchRequests())
@@ -1516,11 +1526,14 @@ func TestSupervisionReleasesIdleRuntime(t *testing.T) {
 					t.Fatalf("hosted launch request count = %d, want %d; requests = %+v",
 						len(requests), wantRequests, requests)
 				}
-				if last := requests[len(requests)-1]; last != (HostedMCPLaunchRequest{
+				want := HostedMCPLaunchRequest{
 					EagerTools: true, SessionID: target.ID, ProfileID: store.DefaultProfileID,
-					WorkspaceID: h.workspaceID, AgentName: "coder",
-				}) {
-					t.Fatalf("replay launch request = %+v, want same session launch identity", last)
+					WorkspaceID: h.workspaceID, WorktreeID: tc.worktreeID, AgentName: "coder",
+				}
+				for index, request := range requests {
+					if request != want {
+						t.Fatalf("hosted launch %d = %+v, want %+v", index, request, want)
+					}
 				}
 				hosted.mu.Lock()
 				canceled := slices.Clone(hosted.cancels[cancelsBefore:])
@@ -1878,7 +1891,9 @@ func TestSupervisionReleasesIdleRuntime(t *testing.T) {
 			}
 			return newFakeProcess(opts.AgentName, opts.Command, opts.Cwd, fmt.Sprintf("acp-%d", sequence)), nil
 		}
-		h, target, clock, advance := idleReleaseHarness(t, loadFails)
+		h, target, clock, advance := idleReleaseHarness(t, func(h *harness, _ *CreateOpts) {
+			h.driver.startHook = loadFails
+		})
 		acpSessionID := target.Info().ACPSessionID
 		superviseFor(t, h, clock, advance, 3)
 		if info := target.Info(); info.RuntimeStatus != RuntimeStatusUnbound {

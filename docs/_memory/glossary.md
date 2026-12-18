@@ -45,6 +45,15 @@ A durable managed agent run: saved history, resumable state, and the same view f
 
 ---
 
+### Checkpoint (session checkpoint)
+
+A durable user-turn boundary in a session that records transcript coordinates and, in eligible Git checkouts, a shadow working-tree snapshot for rewind.
+
+Rewind archives the selected user message and every later active event. File restoration is optional.
+The snapshot is independent of the user's Git history.
+
+---
+
 ### Session annotation
 
 Optional metadata owned by an extension. A session can have one annotation containing the
@@ -703,7 +712,15 @@ An action flag (`auto_accept: true`; UI "Do it without asking me"). The daemon p
 
 ### Pick
 
-The recorded choice of one proposal, by the operator or by auto-accept, which queues one prompt to the instance's main session. Each proposal is picked at most once. Operator picks are operator-only (CLI index is 1-based, wire index 0-based); there is no native pick tool. UI: "Pick", "You picked", "Auto-accepted".
+A pick queues one prompt to the instance's main session. The operator or auto-accept can pick each proposal once.
+Only the operator can use `compozy__agent_instance_proposal_pick`. The CLI counts from one. Native tools, HTTP and UDS count from zero.
+The UI shows “You picked” or “Auto-accepted”.
+
+### Proposal disposition
+
+An operator decision that changes attention without execution. Dismiss permanently closes a tracked action proposal.
+Snooze defers attention until a future time within 90 days. Unsnooze restores attention immediately.
+Picking a snoozed proposal clears its snooze. Dispositions do not consume the daily auto-accept limit.
 
 ## Result view
 

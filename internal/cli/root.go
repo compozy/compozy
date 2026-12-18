@@ -117,6 +117,7 @@ type commandDeps struct {
 	// closures, so shell completion can rebuild them with warning output suppressed.
 	defaultLoadConfig bool
 	defaultNewClient  bool
+	homeOverride      string
 }
 
 // NewRootCommand constructs the CompozyOS v1 CLI command tree.
@@ -193,7 +194,29 @@ func newVersionCommand() *cobra.Command {
 }
 
 func ExecuteContext(ctx context.Context, args []string, stdout io.Writer, stderr io.Writer) int {
-	cmd := NewRootCommand()
+	return executeContextWithDeps(ctx, commandDeps{}, args, stdout, stderr)
+}
+
+// ExecuteContextInHome runs the CLI command tree against an explicit CompozyOS home
+// directory without mutating process-wide COMPOZY_HOME.
+func ExecuteContextInHome(
+	ctx context.Context,
+	home string,
+	args []string,
+	stdout io.Writer,
+	stderr io.Writer,
+) int {
+	return executeContextWithDeps(ctx, commandDeps{homeOverride: home}, args, stdout, stderr)
+}
+
+func executeContextWithDeps(
+	ctx context.Context,
+	deps commandDeps,
+	args []string,
+	stdout io.Writer,
+	stderr io.Writer,
+) int {
+	cmd := newRootCommand(deps)
 	cmd.SetArgs(args)
 	cmd.SetOut(stdout)
 	cmd.SetErr(stderr)
@@ -295,8 +318,8 @@ func marshalWorktreeRemovalExecutionError(
 			[]string{
 				cliCodeKey,
 				"changed_files",
-				"insertions",
-				"deletions",
+				cliInsertionsKey,
+				cliDeletionsKey,
 				"unpushed_commits",
 				"exists_on_remote",
 				"leftover_files",
@@ -387,7 +410,8 @@ func marshalDaemonAPIExecutionError(args []string, payload contract.ErrorPayload
 		}{Type: automationErrorKey, Error: payload})
 		return append(encoded, '\n'), err == nil
 	case OutputToon:
-		return []byte(renderToonObject("error", []string{clientMessageKey}, []string{payload.Error})), true
+		message := payload.Error + checkpointErrorHint(payload)
+		return []byte(renderToonObject("error", []string{clientMessageKey}, []string{message})), true
 	default:
 		return nil, false
 	}

@@ -2,7 +2,6 @@ import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import { chmod, copyFile, mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { promisify } from "node:util";
 
 export function linuxDesktopEntry(executable: string, version: string): string {
   if (/[\r\n]/u.test(executable + version)) throw new Error("Invalid desktop entry value.");
@@ -17,12 +16,20 @@ export function linuxDesktopIconTarget(dataHome: string): string {
   return join(dataHome, "icons", "hicolor", "512x512", "apps", "compozyos.png");
 }
 
+export const LINUX_MIME_REGISTRATION_TIMEOUT_MS = 5_000;
+
+export interface LinuxDesktopRegistrationOptions {
+  timeoutMs?: number;
+  onSpawn?: (pid: number) => void;
+}
+
 export async function registerLinuxDesktop(
   executable: string,
   version: string,
   dataHome: string,
   iconSourcePath?: string,
-  onIconError?: (error: unknown) => void
+  onIconError?: (error: unknown) => void,
+  options: LinuxDesktopRegistrationOptions = {}
 ): Promise<void> {
   const applications = join(dataHome, "applications");
   await mkdir(applications, { recursive: true });
@@ -40,9 +47,19 @@ export async function registerLinuxDesktop(
       onIconError?.(error);
     }
   }
-  await promisify(execFile)(
-    "xdg-mime",
-    ["default", "compozyos.desktop", "x-scheme-handler/compozyos"],
-    { timeout: 5_000, killSignal: "SIGKILL" }
-  );
+  const timeout = options.timeoutMs ?? LINUX_MIME_REGISTRATION_TIMEOUT_MS;
+  await new Promise<void>((resolve, reject) => {
+    const child = execFile(
+      "xdg-mime",
+      ["default", "compozyos.desktop", "x-scheme-handler/compozyos"],
+      { timeout, killSignal: "SIGKILL" },
+      error => {
+        if (error) reject(error);
+        else resolve();
+      }
+    );
+    if (child.pid !== undefined) {
+      options.onSpawn?.(child.pid);
+    }
+  });
 }

@@ -45,7 +45,7 @@ if lane == 'lint':
 elif lane == 'web-tests':
     if 'compozy-web' in names:
         turbo(['test'], ['compozy-web'],
-              ['--shard=' + os.environ['CI_WEB_SHARD'], '--maxWorkers=75%', '--retry=2'])
+              ['--shard=' + os.environ['CI_WEB_SHARD'], '--maxWorkers=75%'])
 else:
     turbo(['typecheck', 'test'], [name for name in names if name != 'compozy-web'])
     turbo(['typecheck'], [name for name in names if name == 'compozy-web'])

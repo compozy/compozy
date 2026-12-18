@@ -19,6 +19,7 @@ func newBootLoopActionRegistry(
 	judgeExecutions *loopJudgeExecutionRegistry,
 ) (*looppkg.ActionRegistry, error) {
 	worktrees := executionWorktreesForState(state)
+	roots := &loopActionToolWorkspaceRootResolver{worktrees: worktrees, workspaces: state.workspaceResolver}
 	traces := installLoopRunTraces(state)
 	actionBinder := &loopActionSessionBinder{
 		sessions: state.sessions,
@@ -30,9 +31,7 @@ func newBootLoopActionRegistry(
 	actionOptions := []looppkg.ActionRegistryOption{
 		looppkg.WithActionDefaultMaxResultBytes(state.cfg.Tools.DefaultMaxResultBytes),
 		looppkg.WithActionSessionBinder(actionBinder),
-		looppkg.WithActionToolWorkspaceRootResolver(&loopActionToolWorkspaceRootResolver{
-			worktrees: worktrees,
-		}),
+		looppkg.WithActionToolWorkspaceRootResolver(roots),
 		looppkg.WithActionLoopStarter(lazyLoopStarter{current: func() looppkg.ActionLoopStarter {
 			if state == nil {
 				return nil
@@ -77,7 +76,7 @@ func newBootLoopActionRegistry(
 			goalRuntime,
 			gateEvaluator,
 			judgeExecutions,
-			&loopActionToolWorkspaceRootResolver{worktrees: worktrees},
+			roots,
 		)
 		if err != nil {
 			return nil, fmt.Errorf("daemon: compose Goal executor: %w", err)

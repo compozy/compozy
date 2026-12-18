@@ -61,6 +61,7 @@ type moveDaemonLab struct {
 	origin                           *httptest.Server
 	originRepo                       string
 	sourceKeys                       *daemonAccountKeyring
+	sourcePromptIdle                 func(string) bool
 	sourceDevice                     remoteproto.DeviceID
 	targetProject                    string
 	source, target                   daemonAccountFixture
@@ -88,6 +89,7 @@ func newMoveDaemonLab(
 	options ...moveLabOptions,
 ) moveDaemonLab {
 	t.Helper()
+	reserveDaemonLab(t)
 	var settings moveLabOptions
 	if len(options) != 0 {
 		settings = options[0]
@@ -112,6 +114,8 @@ func newMoveDaemonLab(
 		targetOptions = append(targetOptions, daemon.WithRemoteTunnelMiddleware(wrap))
 	}
 	phaseEdit := movePhaseEdit(settings.phaseTimeout)
+	// Register project cleanup first so both daemons stop before their workspaces disappear.
+	sourceProject, targetProject, origin, originRepo := newMoveGitProjects(t)
 	targetHome := filepath.Join(root, "target")
 	target, _ := startMoveComputer(t, fixture, targetHome, true, daemonAccountBoot{
 		options: targetOptions, edit: func(editor *config.OverlayEditor) error {
@@ -127,8 +131,10 @@ func newMoveDaemonLab(
 	provisionRegistryPro(t, fixture)
 	sourceHome := filepath.Join(root, "source")
 	var sourceAccount *account.Service
+	var sourcePromptIdle func(string) bool
 	sourceOptions := append([]daemon.Option{daemon.WithMoveLoopbackHTTP(),
 		clockOption,
+		func(d *daemon.Daemon) { sourcePromptIdle = d.MoveFixturePromptIdle },
 		daemon.WithAccountOptions(func(a *account.Service) { sourceAccount = a })}, settings.daemonOptions...)
 	if settings.sourceACP != nil {
 		settings.sourceACP(sourceHome)
@@ -147,13 +153,13 @@ func newMoveDaemonLab(
 		addAccountComputer(t, source, targetID)
 		waitComputerRoute(t, source, targetID, remoteproto.RouteDirect)
 	}
-	sourceProject, targetProject, origin, originRepo := newMoveGitProjects(t)
 	var targetWorkspace string
 	if !settings.targetUnregistered {
 		targetWorkspace = registerOperatorWorkspace(t, target, targetProject)
 	}
 	return moveDaemonLab{cloud: fixture, clock: clock, directory: directory, origin: origin, originRepo: originRepo,
-		sourceKeys: sourceKeys, sourceID: sourceID, sourceDevice: sourceDevice, targetProject: targetProject,
+		sourcePromptIdle: sourcePromptIdle,
+		sourceKeys:       sourceKeys, sourceID: sourceID, sourceDevice: sourceDevice, targetProject: targetProject,
 		source: source, target: target, sourceHome: sourceHome, targetID: targetID, sourceProject: sourceProject,
 		sourceWorkspace: registerOperatorWorkspace(t, source, sourceProject),
 		targetWorkspace: targetWorkspace}
@@ -369,6 +375,7 @@ func (lab moveDaemonLab) wait(t *testing.T, id, phase string) contract.ComputerM
 }
 
 func TestDaemonSessionComputerMove(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	// IT-001. The account, links, source and target are the existing real daemon fixtures.
 	t.Run("Should continue a dirty session through the CLI and bridge", func(t *testing.T) {
@@ -452,14 +459,20 @@ func TestDaemonSessionComputerMove(t *testing.T) {
 		if otherWorkspace < wantWorkspace {
 			wantWorkspace, wantPath = otherWorkspace, other
 		}
+		// Registration stores the canonical root, including on systems with a symlinked temp directory.
+		wantPath, err := filepath.EvalSymlinks(wantPath)
+		if err != nil {
+			t.Fatal(err)
+		}
 		if project := preview.Targets[0].Project; project == nil || project.WorkspaceID != wantWorkspace ||
 			project.Path != wantPath {
 			t.Fatalf("matched target = %+v, want %s at %s", project, wantWorkspace, wantPath)
 		}
 		lab.targetWorkspace = wantWorkspace
 		var stdout, stderr bytes.Buffer
-		code := cli.ExecuteContext(
+		code := cli.ExecuteContextInHome(
 			t.Context(),
+			lab.source.home,
 			[]string{"session", "move-to-computer", id, "--to", string(lab.targetID), "--yes", "--json"},
 			&stdout,
 			&stderr,
@@ -652,8 +665,12 @@ func TestDaemonSessionComputerMove(t *testing.T) {
 			return len(items) == 1 && items[0].Status == "fired" &&
 				bytes.Contains(log.body, []byte("Wake deferred by the move"))
 		})
-		// The wake starts a turn. A prompt sent during that turn is queued with 202, so wait for idle.
-		waitMoveIdle(t, lab.source, lab.sourceWorkspace, id, "Wake deferred by the move")
+		// The monitor input can be visible before dispatch. Require the agent's reply
+		// and a settled turn before testing immediate source admission.
+		waitMoveIdle(t, lab.source, lab.sourceWorkspace, id, "The deferred terminal wake arrived.")
+		testutil.Eventually(t, "the monitor releases the prompt slot", 15*time.Second, func() bool {
+			return lab.sourcePromptIdle(id)
+		})
 		assertMoveSourceWritable(t, lab, id)
 		lab.target.uds(t, http.MethodGet, controllerSessions+"/"+target.Row.TargetSessionID, nil).
 			expect(t, http.StatusNotFound, "")
@@ -668,6 +685,7 @@ func TestDaemonSessionComputerMove(t *testing.T) {
 
 // IT-003. A signed abort fences an in-flight payload even when Cloud is temporarily unavailable.
 func TestDaemonSessionMoveAbortBeforePrepare(t *testing.T) {
+	t.Parallel()
 	for _, scenario := range []struct {
 		name         string
 		cloudOffline bool
@@ -739,8 +757,11 @@ func holdMoveFixturePrepare(t *testing.T, arrived chan<- moveWirePayload) func(h
 func assertMoveSourceWritable(t *testing.T, lab moveDaemonLab, id string) {
 	t.Helper()
 	path := "/api/workspaces/" + lab.sourceWorkspace + "/sessions/" + id + "/prompt"
-	lab.source.uds(t, http.MethodPost, path, fixturePrompt("The source can accept a new message.")).
-		expect(t, http.StatusOK, `"type":"finish"`)
+	reply := lab.source.uds(t, http.MethodPost, path, fixturePrompt("hello reviewer"))
+	reply.expect(t, http.StatusOK, `"type":"finish"`)
+	if !bytes.Contains(reply.body, []byte("Ready to review.")) {
+		t.Fatal("source finished without the expected assistant reply")
+	}
 }
 
 type moveFixtureForge struct{}
@@ -925,6 +946,7 @@ func readMovePeer(
 
 // IT-002. Exercise the target's real object store and the source's immutable attempts over the bridge.
 func TestDaemonSessionMoveBundlePrerequisites(t *testing.T) {
+	t.Parallel()
 	for _, scenario := range []struct {
 		name        string
 		fetch       string
@@ -1121,6 +1143,7 @@ func writeMoveFixtureResponse(w http.ResponseWriter, reply *httptest.ResponseRec
 
 // IT-011. Each surface controls its own move of the same idle session.
 func TestDaemonSessionMoveSurfaceParity(t *testing.T) {
+	t.Parallel()
 	arrived := make(chan moveWirePayload, 8)
 	lab := newMoveDaemonLab(t, t.TempDir(), holdMoveFixturePrepare(t, arrived))
 	id := lab.session(t, "Compare controller surfaces")
@@ -1151,7 +1174,7 @@ func TestDaemonSessionMoveSurfaceParity(t *testing.T) {
 				reply.expect(t, http.StatusAccepted, "move_id")
 				accepted = authJSON[contract.StartComputerMoveResponse](t, reply)
 			case "CLI":
-				readMoveCLI(t, &accepted, id, "--to", string(lab.targetID), "--yes", "--no-wait")
+				readMoveCLI(t, lab.source.home, &accepted, id, "--to", string(lab.targetID), "--yes", "--no-wait")
 			case "native tool":
 				raw := invokeMoveTool(t, lab.source, "session_computer_move_start", "", "", req)
 				if err := json.Unmarshal(raw, &native); err != nil {
@@ -1195,7 +1218,7 @@ func TestDaemonSessionMoveSurfaceParity(t *testing.T) {
 				reply.expect(t, http.StatusOK, "aborted")
 				cancelled = authJSON[contract.CancelComputerMoveResponse](t, reply)
 			case "CLI":
-				readMoveCLI(t, &cancelled, "cancel", accepted.MoveID)
+				readMoveCLI(t, lab.source.home, &cancelled, "cancel", accepted.MoveID)
 			case "native tool":
 				raw := invokeMoveTool(
 					t,
@@ -1227,12 +1250,12 @@ func TestDaemonSessionMoveSurfaceParity(t *testing.T) {
 	assertMoveSourceWritable(t, lab, id)
 }
 
-func readMoveCLI(t *testing.T, result any, args ...string) {
+func readMoveCLI(t *testing.T, home string, result any, args ...string) {
 	t.Helper()
 	var stdout, stderr bytes.Buffer
 	command := append([]string{"session", "move-to-computer"}, args...)
 	command = append(command, "--json")
-	if code := cli.ExecuteContext(t.Context(), command, &stdout, &stderr); code != 0 {
+	if code := cli.ExecuteContextInHome(t.Context(), home, command, &stdout, &stderr); code != 0 {
 		t.Fatalf("move CLI %v: exit %d, stdout %s, stderr %s", args, code, &stdout, &stderr)
 	}
 	if err := json.Unmarshal(stdout.Bytes(), result); err != nil {
@@ -1242,6 +1265,7 @@ func readMoveCLI(t *testing.T, result any, args ...string) {
 
 // IT-005. After the source records commitment, boot is allowed to deliver only that decision.
 func TestDaemonSessionMoveCommitRecovery(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	t.Run("Should activate the prepared target after controller restart", func(t *testing.T) {
 		var allowActivation atomic.Bool
@@ -1280,6 +1304,7 @@ func TestDaemonSessionMoveCommitRecovery(t *testing.T) {
 
 // UT-127. A controller device with sessions:operate does not gain file or terminal authority.
 func TestDaemonSessionMovePeerScopes(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	t.Run("Should require the file and terminal scopes on their own peer operations", func(t *testing.T) {
 		lab := newMoveDaemonLab(t, root, nil)
@@ -1339,6 +1364,7 @@ func waitMoveFixtureScopes(t *testing.T, lab moveDaemonLab, scope remoteproto.Sc
 
 // IT-015. The controller checkpoints the signed commit before attempting activation.
 func TestDaemonSessionMoveActivatesWithSourceOffline(t *testing.T) {
+	t.Parallel()
 	for _, scenario := range []struct {
 		name    string
 		offline bool
@@ -1409,6 +1435,7 @@ func TestDaemonSessionMoveActivatesWithSourceOffline(t *testing.T) {
 
 // IT-015. Only preparation consults the current source signing key.
 func TestDaemonSessionMoveRefusesInvalidSigningKey(t *testing.T) {
+	t.Parallel()
 	for _, rotate := range []bool{false, true} {
 		name := "Should refuse a revoked source key before prepare"
 		if rotate {
@@ -1474,6 +1501,7 @@ func newMoveFixtureSigningKey(t *testing.T) *remoteproto.JWK {
 
 // IT-013. The independent source, target and controller own their respective deadlines.
 func TestDaemonSessionMoveSourceDeadline(t *testing.T) {
+	t.Parallel()
 	t.Run("Should resume the source at its deadline after the controller dies before setup", func(t *testing.T) {
 		root := t.TempDir()
 		arrived := make(chan moveWirePayload, 1)
@@ -1619,7 +1647,7 @@ func TestDaemonSessionMoveSourceDeadline(t *testing.T) {
 		lab.clock.Advance(2*time.Minute + time.Second)
 		before := deliveries.Load()
 		var result contract.ComputerMoveListResponse
-		readMoveCLI(t, &result, "list", "--open")
+		readMoveCLI(t, replacement.home, &result, "list", "--open")
 		if len(result.Moves) != 1 || result.Moves[0].MoveID != move.MoveID || result.Moves[0].Controller != "none" ||
 			result.Moves[0].Phase != "committed" {
 			t.Fatalf("replacement's read-only list = %+v", result.Moves)

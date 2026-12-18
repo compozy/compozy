@@ -87,7 +87,8 @@ func writeAggregateCatalog(cmd *cobra.Command, deps commandDeps, kind string) er
 			return err
 		}
 		bundle = automationSuggestionListBundle(response)
-		for _, item := range response.Suggestions {
+		for i := range response.Suggestions {
+			item := &response.Suggestions[i]
 			rows = append(rows, []string{label(item.WorkspaceID), item.Payload.Name, string(item.Status)})
 		}
 	default:

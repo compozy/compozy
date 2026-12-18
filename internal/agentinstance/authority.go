@@ -2,6 +2,7 @@ package agentinstance
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strings"
 
@@ -67,8 +68,7 @@ func (a Authority) Authorize(
 	if verb == "peers" && caller.InstanceID != "" && caller.ProfileID == instance.ProfileID {
 		return nil // The catalog owner still applies workspace access before pagination.
 	}
-	if caller.InstanceID != instance.ID || caller.AgentName != instance.AgentName ||
-		caller.ProfileID != instance.ProfileID {
+	if !caller.owns(instance) {
 		return ErrForbidden
 	}
 	switch verb {
@@ -85,12 +85,41 @@ func (a Authority) Authorize(
 		"checks_off",
 		"skill_auto_approve_off":
 		return nil
+	case "unarchive":
+		if instance.State != instanceStatePaused || !OperatorOnlyResume(instance.PauseReason) {
+			return nil
+		}
 	case "resume":
 		if !OperatorOnlyResume(instance.PauseReason) {
 			return nil
 		}
 	}
 	return ErrForbidden
+}
+
+func (c Caller) owns(instance Instance) bool {
+	return c.InstanceID != "" && c.InstanceID == instance.ID && c.AgentName == instance.AgentName &&
+		c.ProfileID == instance.ProfileID
+}
+
+// CatalogFilter resolves the authenticated lineage once for the whole catalog.
+func (a Authority) CatalogFilter(ctx context.Context, actor workspaceaccess.ActorRef) (func(Instance) bool, error) {
+	if actor.Operator {
+		return func(Instance) bool { return true }, nil
+	}
+	if actor.Kind != workspaceaccess.ActorAgentSession || actor.SessionID == "" || a.Callers == nil {
+		return func(Instance) bool { return false }, nil
+	}
+	caller, err := a.Callers.InstanceCaller(ctx, actor.SessionID)
+	if errors.Is(err, ErrForbidden) {
+		return func(Instance) bool { return false }, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return func(i Instance) bool {
+		return caller.owns(i) && actor.WorkspaceID == i.WorkspaceID
+	}, nil
 }
 
 func IntersectPermissions(a, b store.SessionPermissionPolicy) store.SessionPermissionPolicy {

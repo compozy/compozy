@@ -216,10 +216,11 @@ func TestInstanceSkillInstallConflictIntegration(t *testing.T) {
 		}
 		skillsRoot := filepath.Join(rootDir, compozyconfig.DirName, compozyconfig.SkillsDirName)
 		opID := seedSkillInstallConflict(t, skillsRoot)
-		if _, err := db.Instances().Archive(t.Context(), instance.ID); err != nil {
-			t.Fatal(err)
+		status, raw := instanceIntegrationHTTP(t, d, http.MethodDelete, "/api/agent-instances/"+instance.ID, nil, nil)
+		if status != http.StatusNoContent {
+			t.Fatalf("archive instance = %d %s", status, raw)
 		}
-		status, raw := instanceIntegrationHTTP(t, d, http.MethodGet,
+		status, raw = instanceIntegrationHTTP(t, d, http.MethodGet,
 			"/api/agent-skill-install-conflicts?workspace="+workspace, nil, nil)
 		var conflicts contract.AgentSkillInstallConflictsResponse
 		if status != http.StatusOK || json.Unmarshal(raw, &conflicts) != nil || len(conflicts.Conflicts) != 1 ||

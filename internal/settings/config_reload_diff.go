@@ -21,6 +21,9 @@ func classifyReloadLifecycle(current *compozyconfig.Config, desired *compozyconf
 
 func reloadChangedPaths(current *compozyconfig.Config, desired *compozyconfig.Config) []string {
 	var changed []string
+	if current.Session.Checkpoints != desired.Session.Checkpoints {
+		changed = append(changed, "session.checkpoints.*")
+	}
 	if current.UserScope.WorkDir != desired.UserScope.WorkDir {
 		changed = append(changed, "user_scope.work_dir")
 	}

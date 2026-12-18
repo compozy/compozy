@@ -15,3 +15,7 @@ export const SAME_SETUP_COMMAND = {
   label: "New session with same setup",
   keywords: ["new", "clear", "clean", "fresh", "empty", "same agent", "same worktree"],
 };
+export const REWIND_COMMAND = {
+  label: "Rewind to checkpoint…",
+  keywords: ["rewind", "checkpoint", "rollback", "undo", "restore", "earlier"],
+};

@@ -55,3 +55,8 @@ A collapsed project folder sums its projects' needs-you and working counts and l
 5. With one profile and **Group by → Project**, create a project folder from the remote computer's **+**.
 6. Delete both remote folders. Confirm the target daemon preserves their sessions and projects.
 7. Confirm the toolbar explains the folder owner when the window shows several computers.
+
+
+QA impact 2026-12-15 (session labels): Grouping the List by a Single or Multiple label group presents ordered label sections (hiding empty sections, showing used archived values and `No {group}` last) instead of folder partitions while preserving saved manual order and folds; confirmed invalidation of a selected group offers "Restore grouping" to recover prior manual order and folds without pruning while catalogs load. Owning coverage: UT-006 (`use-session-sidebar-state.test.ts`, `use-session-list-groups.test.tsx`), E2E-004 (`session-hardening.spec.ts`).
+
+Select both copies of one root. Move the selection to a folder. Clear grouping and verify one placement.

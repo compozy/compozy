@@ -201,6 +201,9 @@ func TestRegisterRoutesCoversTechSpecEndpoints(t *testing.T) {
 			"POST /api/agents/:name/heartbeat/authority/approve",
 			"DELETE /api/agents/:name/heartbeat/authority/approve",
 			"POST /api/agent-instances/:id/reports/:report_id/pick",
+			"POST /api/agent-instances/:id/reports/:report_id/dismiss",
+			"POST /api/agent-instances/:id/reports/:report_id/snooze",
+			"POST /api/agent-instances/:id/reports/:report_id/unsnooze",
 			"POST /api/agents/:name/heartbeat/scripts/:script/approve",
 			"DELETE /api/agents/:name/heartbeat/scripts/:script/approve",
 			"GET /api/agents/:name/heartbeat/history",
@@ -297,6 +300,7 @@ func TestRegisterRoutesCoversTechSpecEndpoints(t *testing.T) {
 			"POST /api/agent-instances/:id/ensure-main",
 			"POST /api/agent-instances/:id/pause",
 			"POST /api/agent-instances/:id/resume",
+			"POST /api/agent-instances/:id/unarchive",
 			"POST /api/agent-instances/adopt",
 			"DELETE /api/agents/:name/memory/entries",
 			"PATCH /api/agent-instances/:id",
@@ -576,6 +580,9 @@ func TestRegisterRoutesCoversTechSpecEndpoints(t *testing.T) {
 			"POST /api/workspaces/:workspace_id/sessions/:session_id/clarifications/:request_id/answer",
 			"POST /api/workspaces/:workspace_id/sessions/:session_id/compact",
 			"POST /api/workspaces/:workspace_id/sessions/:session_id/clear",
+			"GET /api/workspaces/:workspace_id/sessions/:session_id/checkpoints",
+			"POST /api/workspaces/:workspace_id/sessions/:session_id/rewind/preview",
+			"POST /api/workspaces/:workspace_id/checkpoints/recover",
 			"POST /api/workspaces/:workspace_id/sessions/:session_id/rewind",
 			"POST /api/workspaces/:workspace_id/sessions/:session_id/continue",
 			"POST /api/workspaces/:workspace_id/sessions/:session_id/fork",
@@ -608,6 +615,10 @@ func TestRegisterRoutesCoversTechSpecEndpoints(t *testing.T) {
 			"POST /api/workspaces/:workspace_id/sessions/:session_id/mark-seen",
 			"POST /api/workspaces/:workspace_id/sessions/:session_id/move",
 			"POST /api/workspaces/:workspace_id/sessions/:session_id/move-to-profile",
+			"GET /api/session-labels",
+			"POST /api/session-labels/edits",
+			"GET /api/workspaces/:workspace_id/sessions/:session_id/labels",
+			"PATCH /api/workspaces/:workspace_id/sessions/:session_id/labels",
 			"GET /api/workspaces/:workspace_id/session-folders",
 			"POST /api/workspaces/:workspace_id/session-folders",
 			"PATCH /api/workspaces/:workspace_id/session-folders/:folder_id",
@@ -1442,6 +1453,22 @@ func TestCreateSessionHandlerAllowsMissingAgent(t *testing.T) {
 	if recorder.Code != http.StatusCreated {
 		t.Fatalf("status = %d, want %d; body=%s", recorder.Code, http.StatusCreated, recorder.Body.String())
 	}
+}
+
+func TestSessionLabelCapability(t *testing.T) {
+	t.Parallel()
+	t.Run("Should report unavailable label storage separately from an empty catalog", func(t *testing.T) {
+		t.Parallel()
+		router := newTestRouter(t, newTestHandlers(t, &stubSessionManager{}, stubObserver{}, newTestHomePaths(t)))
+		resp := performRequest(t, router, http.MethodGet, "/api/session-labels", nil)
+		var failure struct {
+			Code string `json:"code"`
+		}
+		decodeJSONResponse(t, resp, &failure)
+		if resp.Code != http.StatusServiceUnavailable || failure.Code != "session_labels_unavailable" {
+			t.Fatalf("response %d %+v", resp.Code, failure)
+		}
+	})
 }
 
 func TestListSessionsHandlerReturnsAllSessions(t *testing.T) {
@@ -3689,5 +3716,14 @@ func TestComputerMoveUDSRouteParity(t *testing.T) {
 				t.Errorf("missing UDS route %s", route)
 			}
 		}
+	})
+}
+
+func TestSessionCheckpointTransport(t *testing.T) {
+	apitestutil.RunCheckpointTransportTests(t, func(t *testing.T, manager *stubSessionManager, _ bool) http.Handler {
+		t.Helper()
+		handlers := newTestHandlers(t, manager, stubObserver{}, newTestHomePaths(t))
+
+		return newTestRouter(t, handlers)
 	})
 }

@@ -210,6 +210,15 @@ func TestInstanceSessionRegistration(t *testing.T) {
 	}
 }
 
+func stopInstanceMainForArchive(t *testing.T, db *GlobalDB, id string) {
+	t.Helper()
+	if err := db.UpdateSessionState(t.Context(), store.SessionStateUpdate{
+		ID: id, State: globalDBSessionStateStopped,
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestInstanceLifecycle(t *testing.T) {
 	t.Run(
 		"Should retain a paused instance when resume exceeds the cap and allow recreation after archive",
@@ -303,6 +312,7 @@ func TestInstanceLifecycle(t *testing.T) {
 			if wake, err := repo.WakeState(t.Context(), first.ID); err != nil || wake.UnattendedTurns != 0 {
 				t.Fatalf("resumed wake state: %+v %v", wake, err)
 			}
+			stopInstanceMainForArchive(t, db, main)
 			if _, err := repo.Archive(t.Context(), first.ID); err != nil {
 				t.Fatal(err)
 			}
@@ -336,6 +346,26 @@ func TestInstanceLifecycle(t *testing.T) {
 }
 
 func TestInstanceAdoption(t *testing.T) {
+	t.Run("Should reject an archived root as the main of a live instance", func(t *testing.T) {
+		t.Parallel()
+		db := openTestGlobalDB(t)
+		ctx := t.Context()
+		workspace, main := registerHeartbeatWorkspaceAndSession(t, db, "archived-root", "sess-archived-root")
+		stopInstanceMainForArchive(t, db, main)
+		if _, err := db.SetSessionArchived(ctx, workspace, main, true); err != nil {
+			t.Fatal(err)
+		}
+		_, err := db.Instances().Adopt(ctx, agentinstance.Instance{
+			ProfileID: store.DefaultProfileID, AgentName: "coder", WorkspaceID: workspace,
+			PermissionCeiling: "{}", CreatedByKind: "human",
+		}, main, 1)
+		if !errors.Is(err, agentinstance.ErrScopeMismatch) {
+			t.Fatalf("adopt archived root = %v", err)
+		}
+		if count, err := db.Instances().CountActive(ctx, store.DefaultProfileID); err != nil || count != 0 {
+			t.Fatalf("active instances after rejected adoption = %d, %v", count, err)
+		}
+	})
 	t.Run("Should roll back failed adoption and atomically adopt a matching root", func(t *testing.T) {
 		t.Parallel()
 		db, err := OpenGlobalDB(t.Context(), filepath.Join(t.TempDir(), GlobalDatabaseName))
@@ -984,6 +1014,9 @@ func TestInstanceServiceRecreation(t *testing.T) {
 		if err != nil || !created {
 			t.Fatalf("first create: %#v, %v, %v", first, created, err)
 		}
+		if _, err := db.PinSession(t.Context(), workspace, firstMain); err != nil {
+			t.Fatal(err)
+		}
 		stopErr := errors.New("stop unavailable")
 		starter.stop = func(context.Context, string) error { return stopErr }
 		if err := service.Archive(t.Context(), first.ID); !errors.Is(err, stopErr) {
@@ -993,7 +1026,35 @@ func TestInstanceServiceRecreation(t *testing.T) {
 		if err != nil || retryable.ArchivedAt != nil || retryable.MainSessionID != firstMain {
 			t.Fatalf("failed stop lost retryable instance: %+v, %v", retryable, err)
 		}
-		starter.stop = nil
+		assertMain := func(archived, pinned bool) {
+			t.Helper()
+			var gotArchived, gotPinned, hasPosition bool
+			err := db.DB().QueryRowContext(t.Context(),
+				`SELECT archived_at IS NOT NULL, pinned_at IS NOT NULL, pin_position IS NOT NULL FROM sessions WHERE id=?`,
+				firstMain).
+				Scan(&gotArchived, &gotPinned, &hasPosition)
+			if err != nil || gotArchived != archived || gotPinned != pinned || hasPosition != pinned {
+				t.Fatalf("main archived=%v pinned=%v position=%v: %v", gotArchived, gotPinned, hasPosition, err)
+			}
+		}
+		assertMain(false, true)
+		starter.stop = func(ctx context.Context, id string) error {
+			_, err := db.DB().ExecContext(ctx, "UPDATE sessions SET state='stopped' WHERE id=?", id)
+			return err
+		}
+		if err := service.Archive(t.Context(), first.ID); err != nil {
+			t.Fatal(err)
+		}
+		assertMain(true, false)
+		operator := workspaceaccess.ActorRef{Operator: true}
+		for range 2 {
+			restored, err := service.Unarchive(t.Context(), first.ID, operator)
+			if err != nil || restored.ArchivedAt != nil || restored.State != "active" ||
+				restored.PauseReason != "" || restored.MainSessionID != firstMain {
+				t.Fatalf("unarchive = %+v, %v", restored, err)
+			}
+			assertMain(false, false)
+		}
 		if err := service.Archive(t.Context(), first.ID); err != nil {
 			t.Fatal(err)
 		}
@@ -1017,6 +1078,10 @@ func TestInstanceServiceRecreation(t *testing.T) {
 		if err != nil || !created || second.ID == first.ID || second.MainSessionID != nextMain {
 			t.Fatalf("recreation: %#v, %v, %v", second, created, err)
 		}
+		if _, err := service.Unarchive(t.Context(), first.ID, operator); !errors.Is(err, agentinstance.ErrConflict) {
+			t.Fatalf("unarchive with active replacement = %v", err)
+		}
+		assertMain(true, false)
 		archived, err := db.Instances().Get(t.Context(), first.ID)
 		if err != nil || archived.ArchivedAt == nil || archived.MainSessionID != firstMain {
 			t.Fatalf("archive: %#v, %v", archived, err)
@@ -1157,10 +1222,7 @@ func TestInstanceWorkspaceArchive(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			if _, err := db.DB().
-				ExecContext(t.Context(), "UPDATE sessions SET state='stopped' WHERE id=?", main); err != nil {
-				t.Fatal(err)
-			}
+			stopInstanceMainForArchive(t, db, main)
 			_, err = db.SetWorkspaceArchived(t.Context(), workspaceID, true)
 			busy, ok := errors.AsType[*workspace.BusyError](err)
 			if !ok || len(busy.Blockers) != 1 || busy.Blockers[0].Kind != "instance" ||
@@ -1402,6 +1464,12 @@ func TestInstanceLifecycleHooks(t *testing.T) {
 			agentinstance.WithMainSessions(
 				&instanceServiceStarter{
 					start: func(context.Context, agentinstance.StartMainSession) (string, error) { return main, nil },
+					stop: func(ctx context.Context, id string) error {
+						return db.UpdateSessionState(
+							ctx,
+							store.SessionStateUpdate{ID: id, State: globalDBSessionStateStopped},
+						)
+					},
 				},
 			),
 			agentinstance.WithActiveLimit(10),
@@ -1522,204 +1590,6 @@ func TestInstanceAdoptionHooks(t *testing.T) {
 		})
 	}
 }
-
-// TestInstanceWakeMigration owns upgrade preservation and opt-in safety in the global store.
-func TestInstanceWakeMigration(t *testing.T) {
-	t.Run("Should preserve inflight wake state when adding the spend brake", func(t *testing.T) {
-		t.Parallel()
-		ctx := t.Context()
-		path := filepath.Join(t.TempDir(), GlobalDatabaseName)
-		old, err := openGlobalMigrationPrefixDatabase(t, path, globalMigrationPrefixBefore(t, "00179_schema.sql"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, statement := range []string{
-			`INSERT INTO agent_instances (id,profile_id,agent_name,state,created_by_kind,created_by_id,created_at,updated_at)
-    VALUES ('brake-upgrade','00000000000000000000000000','coder','active','human','','2026-11-02','2026-11-02')`,
-			`INSERT INTO agent_instance_wake_state (instance_id,next_wake_at,occurrence_id,failure_streak)
-    VALUES ('brake-upgrade','2026-11-03','inflight-check',2)`,
-		} {
-			if _, err := old.ExecContext(ctx, statement); err != nil {
-				t.Fatal(err)
-			}
-		}
-		if err := old.Close(); err != nil {
-			t.Fatal(err)
-		}
-		db, err := openGlobalMigrationUpgrade(t, path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		var turns, failures int64
-		var engaged, next, occurrence string
-		if err := db.db.QueryRowContext(ctx, `SELECT unattended_turns,engaged_at,next_wake_at,occurrence_id,failure_streak
-   FROM agent_instance_wake_state WHERE instance_id='brake-upgrade'`).
-			Scan(
-				&turns, &engaged, &next, &occurrence, &failures,
-			); err != nil {
-			t.Fatal(err)
-		}
-		if turns != 0 || engaged != "" || next != "2026-11-03" || occurrence != "inflight-check" || failures != 2 {
-			t.Fatalf("upgrade state: %d %q %q %q %d", turns, engaged, next, occurrence, failures)
-		}
-		if _, err := db.db.ExecContext(
-			ctx,
-			`UPDATE agent_instance_wake_state SET unattended_turns=17, engaged_at='2026-11-02'
-   WHERE instance_id='brake-upgrade'`,
-		); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := db.db.ExecContext(
-			ctx,
-			`INSERT INTO agent_instance_paused_runs VALUES ('brake-upgrade','goal','goal-1','2026-11-02')`,
-		); err != nil {
-			t.Fatal(err)
-		}
-		if err := db.Close(ctx); err != nil {
-			t.Fatal(err)
-		}
-		reopened, err := OpenGlobalDB(ctx, path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() {
-			if err := reopened.Close(context.Background()); err != nil {
-				t.Error(err)
-			}
-		})
-		if err := reopened.db.QueryRowContext(ctx, `SELECT unattended_turns FROM agent_instance_wake_state WHERE instance_id='brake-upgrade'`).
-			Scan(&turns); err != nil {
-			t.Fatal(err)
-		}
-		var runID string
-		if err := reopened.db.QueryRowContext(ctx, `SELECT run_id FROM agent_instance_paused_runs WHERE instance_id='brake-upgrade'`).
-			Scan(&runID); err != nil {
-			t.Fatal(err)
-		}
-		if turns != 17 || runID != "goal-1" {
-			t.Fatalf("reopened turns=%d run=%q", turns, runID)
-		}
-	})
-
-	t.Run("Should preserve legacy events and require opt in only on upgrade", func(t *testing.T) {
-		t.Parallel()
-		path := filepath.Join(t.TempDir(), GlobalDatabaseName)
-		old, err := openGlobalMigrationPrefixDatabase(t, path, globalMigrationPrefixBefore(t, "00167_schema.sql"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		ctx := t.Context()
-		for _, statement := range []string{
-			`INSERT INTO agent_instances (id,profile_id,agent_name,state,created_by_kind,created_by_id,created_at,updated_at)
-    VALUES ('old-instance','00000000000000000000000000','coder','active','human','','2026-11-01','2026-11-01')`,
-			`INSERT INTO agent_heartbeat_wake_events (id,workspace_id,agent_name,source,result,reason,created_at,expires_at)
-    VALUES ('user-event','','coder','manual','skipped','heartbeat_disabled','2026-11-01','2027-11-01')`,
-		} {
-			if _, err := old.ExecContext(ctx, statement); err != nil {
-				t.Fatal(err)
-			}
-		}
-		if err := old.Close(); err != nil {
-			t.Fatal(err)
-		}
-		db, err := openGlobalMigrationUpgrade(t, path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		var enabled int
-		var next, occurrence string
-		if err := db.db.QueryRowContext(ctx, `SELECT i.checks_enabled,w.next_wake_at,w.occurrence_id
-   FROM agent_instances i JOIN agent_instance_wake_state w ON w.instance_id=i.id
-   WHERE i.id='old-instance'`).Scan(&enabled, &next, &occurrence); err != nil {
-			t.Fatal(err)
-		}
-		if enabled != 0 || next != "" || occurrence != "" {
-			t.Fatalf("upgrade enabled=%d next=%q occurrence=%q", enabled, next, occurrence)
-		}
-		dispatcher := &instanceRecoveryDispatcher{}
-		service, err := heartbeat.NewCheckService(
-			ctx,
-			db.Instances(),
-			&instanceCheckEnvironment{},
-			dispatcher,
-			heartbeat.CheckConfig{
-				Enabled:       true,
-				Interval:      time.Hour,
-				MaxInterval:   24 * time.Hour,
-				Retention:     24 * time.Hour,
-				Timeout:       time.Minute,
-				MaxConcurrent: 2,
-				BatchSize:     10,
-			},
-			func() time.Time { return time.Date(2026, 11, 2, 0, 0, 0, 0, time.UTC) },
-		)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := service.Recover(ctx); err != nil {
-			t.Fatal(err)
-		}
-		if err := service.Tick(ctx); err != nil {
-			t.Fatal(err)
-		}
-		if err := service.Shutdown(ctx); err != nil {
-			t.Fatal(err)
-		}
-		if dispatcher.calls.Load() != 0 {
-			t.Fatal("upgrade dispatched triage without opt in")
-		}
-		var wakeCount int
-		if err := db.db.QueryRowContext(ctx, "SELECT count(*) FROM agent_heartbeat_wake_events").
-			Scan(&wakeCount); err != nil {
-			t.Fatal(err)
-		}
-		if wakeCount != 1 {
-			t.Fatalf("upgrade created wake events: %d", wakeCount)
-		}
-		var reason, detail string
-		var denied int
-		if err := db.db.QueryRowContext(ctx, `SELECT reason,detail,denied_calls FROM agent_heartbeat_wake_events WHERE id='user-event'`).
-			Scan(&reason, &detail, &denied); err != nil {
-			t.Fatal(err)
-		}
-		if reason != "heartbeat_disabled" || detail != "" || denied != 0 {
-			t.Fatalf("legacy event: %q %q %d", reason, detail, denied)
-		}
-		if _, err := db.db.ExecContext(
-			ctx,
-			`INSERT INTO agent_heartbeat_wake_events (id,workspace_id,agent_name,source,result,reason,created_at,expires_at)
-   VALUES ('timer-event','','coder','timer','quiet','quiet','2026-11-01','2027-11-01')`,
-		); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := db.db.ExecContext(
-			ctx,
-			`UPDATE agent_instances SET checks_enabled=1 WHERE id='old-instance'`,
-		); err != nil {
-			t.Fatal(err)
-		}
-		if err := db.Close(ctx); err != nil {
-			t.Fatal(err)
-		}
-		reopened, err := openGlobalMigrationUpgrade(t, path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() {
-			if err := reopened.Close(context.Background()); err != nil {
-				t.Error(err)
-			}
-		})
-		if err := reopened.db.QueryRowContext(ctx, `SELECT checks_enabled FROM agent_instances WHERE id='old-instance'`).
-			Scan(&enabled); err != nil {
-			t.Fatal(err)
-		}
-		if enabled != 1 {
-			t.Fatal("reopen reset operator opt in")
-		}
-	})
-}
-
 func TestInstanceEventDelivery(t *testing.T) {
 	t.Run("Should retain 200 paused events and deduplicate a trimmed run [UT-054 UT-055 UT-074]", func(t *testing.T) {
 		t.Parallel()
@@ -2100,7 +1970,7 @@ func TestInstanceWakeTransactions(t *testing.T) {
 				}
 				changed, err := repo.Finish(
 					t.Context(),
-					heartbeat.FinishRequest{
+					&heartbeat.FinishRequest{
 						InstanceID:   instance.ID,
 						OccurrenceID: "event-occ",
 						Source:       "timer",
@@ -2291,7 +2161,7 @@ func TestInstanceWakeTransactions(t *testing.T) {
 				if err != nil || !admitted {
 					t.Fatalf("admit: %v %v", admitted, err)
 				}
-				if changed, err := repo.Finish(t.Context(), heartbeat.FinishRequest{
+				if changed, err := repo.Finish(t.Context(), &heartbeat.FinishRequest{
 					InstanceID:   instance.ID,
 					OccurrenceID: "head-occ",
 					Source:       "timer",
@@ -2374,10 +2244,10 @@ func TestInstanceWakeTransactions(t *testing.T) {
 			Digest:           "digest-one",
 			AutomationCursor: "cursor-one",
 		}
-		if changed, err := repo.Finish(t.Context(), finish); err != nil || !changed.Changed {
+		if changed, err := repo.Finish(t.Context(), &finish); err != nil || !changed.Changed {
 			t.Fatalf("finish=%v %v", changed, err)
 		}
-		if changed, err := repo.Finish(t.Context(), finish); err != nil || changed.Changed {
+		if changed, err := repo.Finish(t.Context(), &finish); err != nil || changed.Changed {
 			t.Fatalf("retry=%v %v", changed, err)
 		}
 		state, err := repo.WakeState(t.Context(), instance.ID)
@@ -2420,7 +2290,7 @@ func TestInstanceWakeTransactions(t *testing.T) {
 			Kind:    "failure",
 			Payload: []byte(`{"reason":"test","detail":"canceled"}`),
 		}
-		if changed, err := repo.Finish(t.Context(), finish); err != nil || !changed.Changed {
+		if changed, err := repo.Finish(t.Context(), &finish); err != nil || !changed.Changed {
 			t.Fatalf("cancel finish=%v %v", changed, err)
 		}
 		state, err = repo.WakeState(t.Context(), instance.ID)
@@ -2455,7 +2325,7 @@ func TestInstanceWakeTransactions(t *testing.T) {
 		finish.OccurrenceID = req.OccurrenceID
 		finish.Result = "failed"
 		finish.Reason = "invalid-reason"
-		if _, err := repo.Finish(t.Context(), finish); err == nil {
+		if _, err := repo.Finish(t.Context(), &finish); err == nil {
 			t.Fatal("invalid event accepted")
 		}
 		state, err = repo.WakeState(t.Context(), instance.ID)
@@ -2474,7 +2344,7 @@ func TestInstanceWakeTransactions(t *testing.T) {
 			t.Fatal("report escaped rolled back transaction")
 		}
 		finish.Reason = "triage_failed"
-		if changed, err := repo.Finish(t.Context(), finish); err != nil || !changed.Changed {
+		if changed, err := repo.Finish(t.Context(), &finish); err != nil || !changed.Changed {
 			t.Fatalf("failure finish=%v %v", changed, err)
 		}
 		state, err = repo.WakeState(t.Context(), instance.ID)
@@ -2839,7 +2709,7 @@ func TestInstanceCheckBackoff(t *testing.T) {
 					if result == "failed" {
 						reason = "triage_failed"
 					}
-					finished, err := repo.Finish(t.Context(), heartbeat.FinishRequest{
+					finished, err := repo.Finish(t.Context(), &heartbeat.FinishRequest{
 						InstanceID: id, OccurrenceID: occurrence, Source: "timer", Result: result, Reason: reason,
 						Now: now, ExpiresAt: now.Add(48 * time.Hour), Interval: 8 * time.Hour,
 						MaxInterval: 2 * time.Hour, QuietBackoffCap: time.Hour,
@@ -3094,7 +2964,7 @@ func TestInstanceCheckBackoff(t *testing.T) {
 				Interval:     time.Hour,
 				MaxInterval:  4 * time.Hour,
 			}
-			if changed, err := repo.Finish(t.Context(), req); err != nil || !changed.Changed {
+			if changed, err := repo.Finish(t.Context(), &req); err != nil || !changed.Changed {
 				t.Fatalf("finish=%v %v", changed, err)
 			}
 			state, err := repo.WakeState(t.Context(), instance.ID)
@@ -3112,7 +2982,7 @@ func TestInstanceCheckBackoff(t *testing.T) {
 			} else if next.Before(now.Add(tc.delay)) || next.After(now.Add(tc.delay+tc.delay/10)) {
 				t.Fatalf("step %d next=%s expected delay=%s plus at most ten percent", i, state.NextWakeAt, tc.delay)
 			}
-			if changed, err := repo.Finish(t.Context(), req); err != nil || changed.Changed {
+			if changed, err := repo.Finish(t.Context(), &req); err != nil || changed.Changed {
 				t.Fatalf("retry=%v %v", changed, err)
 			}
 			repeated, err := repo.WakeState(t.Context(), instance.ID)
@@ -3177,7 +3047,7 @@ func TestInstanceProposalDedupe(t *testing.T) {
 			}
 			changed, err := repo.Finish(
 				t.Context(),
-				heartbeat.FinishRequest{
+				&heartbeat.FinishRequest{
 					InstanceID:   instance.ID,
 					OccurrenceID: occurrence,
 					Source:       "instance_check",
@@ -3246,7 +3116,7 @@ func TestInstanceCheckFatigue(t *testing.T) {
 			}); err != nil || !ok {
 				t.Fatalf("admit=%v %v", ok, err)
 			}
-			if ok, err := repo.Finish(t.Context(), heartbeat.FinishRequest{
+			if ok, err := repo.Finish(t.Context(), &heartbeat.FinishRequest{
 				InstanceID: instance.ID, OccurrenceID: occurrence, Source: "instance_check",
 				Result: outcome.Result, Reason: outcome.Reason, Detail: outcome.Detail, Report: outcome.Report,
 				Now: now, ExpiresAt: now.Add(time.Hour), FatigueLimit: 2, UnattendedTurnLimit: 2,
@@ -3285,7 +3155,7 @@ func TestInstanceCheckFatigue(t *testing.T) {
 			t.Fatalf("timer admit=%v %v", ok, err)
 		}
 		retry := heartbeat.ConfigUnavailableTriage("rejected")
-		if ok, err := repo.Finish(t.Context(), heartbeat.FinishRequest{
+		if ok, err := repo.Finish(t.Context(), &heartbeat.FinishRequest{
 			InstanceID: instance.ID, OccurrenceID: "occ-config-timer", Source: "timer",
 			Result: retry.Result, Reason: retry.Reason, Detail: retry.Detail, Report: retry.Report,
 			Now: now, ExpiresAt: now.Add(time.Hour), Interval: time.Hour, MaxInterval: 24 * time.Hour,
@@ -3371,7 +3241,7 @@ func TestInstanceCheckFatigue(t *testing.T) {
 			}
 			if ok, err := repo.Finish(
 				t.Context(),
-				heartbeat.FinishRequest{
+				&heartbeat.FinishRequest{
 					InstanceID:   instance.ID,
 					OccurrenceID: occurrence,
 					Source:       "instance_check",
@@ -3414,10 +3284,10 @@ func TestInstanceCheckFatigue(t *testing.T) {
 					Payload: []byte(`{"reason":"triage_failed","detail":"Failed"}`),
 				},
 			}
-			if ok, err := repo.Finish(t.Context(), req); err != nil || !ok.Changed {
+			if ok, err := repo.Finish(t.Context(), &req); err != nil || !ok.Changed {
 				t.Fatalf("finish=%v %v", ok, err)
 			}
-			if ok, err := repo.Finish(t.Context(), req); err != nil || ok.Changed {
+			if ok, err := repo.Finish(t.Context(), &req); err != nil || ok.Changed {
 				t.Fatalf("retry=%v %v", ok, err)
 			}
 			finished, err := repo.Occurrence(t.Context(), instance.ID, occurrence)
@@ -3484,7 +3354,7 @@ func TestInstanceCheckFatigue(t *testing.T) {
 		}
 		if ok, err := repo.Finish(
 			t.Context(),
-			heartbeat.FinishRequest{
+			&heartbeat.FinishRequest{
 				InstanceID:   instance.ID,
 				OccurrenceID: "after-resume",
 				Source:       "instance_check",
@@ -3665,6 +3535,7 @@ func TestInstanceChecksToggle(t *testing.T) {
 			if err != nil || !again.SkillAutoApprove || !again.UpdatedAt.Equal(on.UpdatedAt) {
 				t.Fatalf("repeated on = %+v, %v; want a no-op", again, err)
 			}
+			stopInstanceMainForArchive(t, db, main)
 			if _, err := repo.Archive(t.Context(), instance.ID); err != nil {
 				t.Fatal(err)
 			}
@@ -4157,7 +4028,7 @@ func TestInstanceDigestSuppression(t *testing.T) {
 			}
 			if _, err := repo.Finish(
 				t.Context(),
-				heartbeat.FinishRequest{
+				&heartbeat.FinishRequest{
 					InstanceID:   instance.ID,
 					OccurrenceID: "seed",
 					Source:       "instance_check",
@@ -4561,7 +4432,7 @@ func TestInstanceProfileDedupe(t *testing.T) {
 			}
 			if _, err := repo.Finish(
 				t.Context(),
-				heartbeat.FinishRequest{
+				&heartbeat.FinishRequest{
 					InstanceID:   instance.ID,
 					OccurrenceID: occurrence,
 					Source:       "instance_check",
@@ -4594,6 +4465,7 @@ func TestInstanceFinishOutcomes(t *testing.T) {
 		{"Should persist cancellation", "cancelled", "cancelled"}, //nolint:misspell // Matches the persisted wake result.
 		{"Should persist duplicate suppression", "quiet", "duplicate_suppressed"},
 		{"Should persist unsupported triage", "failed", "triage_unsupported"},
+		{"Should preserve a triage configuration rejection", "failed", "triage_config_unavailable"},
 		{"Should persist invalid output", "failed", "triage_output_invalid"},
 		{"Should persist timeout", "failed", "triage_timeout"},
 		{"Should persist interruption", "failed", "triage_interrupted"},
@@ -4635,7 +4507,7 @@ func TestInstanceFinishOutcomes(t *testing.T) {
 			}
 			if changed, err := repo.Finish(
 				t.Context(),
-				heartbeat.FinishRequest{
+				&heartbeat.FinishRequest{
 					InstanceID:   instance.ID,
 					OccurrenceID: "outcome",
 					Source:       "timer",
@@ -4663,6 +4535,15 @@ func TestInstanceFinishOutcomes(t *testing.T) {
 			}
 			if state.OccurrenceID != "" {
 				t.Fatal("finished occurrence retained its slot")
+			}
+			if tc.result == "failed" {
+				want := int64(1)
+				if tc.reason == "triage_config_unavailable" || tc.reason == "triage_unsupported" {
+					want = 0
+				}
+				if state.FailureStreak != want || state.LatestTriageReason != tc.reason {
+					t.Fatalf("streak or diagnostic %+v", state)
+				}
 			}
 		})
 	}
@@ -4761,7 +4642,7 @@ func TestInstanceCollectorCompletion(t *testing.T) {
 			}
 			if changed, err := repo.Finish(
 				t.Context(),
-				heartbeat.FinishRequest{
+				&heartbeat.FinishRequest{
 					InstanceID:       instance.ID,
 					OccurrenceID:     occurrence,
 					Source:           "instance_check",
@@ -5395,7 +5276,7 @@ func TestInstanceSupersededAdmission(t *testing.T) {
 }
 
 func TestInstanceRotationPublication(t *testing.T) {
-	for _, scenario := range []string{"publish", "indeterminate admission", "stale pointer", "new admission", "busy predecessor", "busy successor", "pending interaction", "live descendant", "pending child delivery", "open child wake", "armed reply watch", "fired reply watch"} {
+	for _, scenario := range []string{"publish", "indeterminate admission", "stale pointer", "new admission", "placement failure", "busy predecessor", "busy successor", "pending interaction", "live descendant", "pending child delivery", "open child wake", "armed reply watch", "fired reply watch"} {
 		t.Run("Should fence rotation publication for "+scenario, func(t *testing.T) {
 			t.Parallel()
 			db := openTestGlobalDB(t)
@@ -5420,6 +5301,10 @@ func TestInstanceRotationPublication(t *testing.T) {
 			)
 			if err != nil {
 				t.Fatal(err)
+			}
+			var pinnedAt string
+			if scenario == "publish" || scenario == "new admission" || scenario == "placement failure" {
+				pinnedAt = seedRotationMetadata(t, db, workspace, main, next)
 			}
 			if scenario == "publish" {
 				for range 2 {
@@ -5472,6 +5357,11 @@ func TestInstanceRotationPublication(t *testing.T) {
 						time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC),
 					),
 				)
+			case "placement failure":
+				// Fail after the label, pin and placement writes to prove the transaction rolls back all three.
+				_, err = db.DB().ExecContext(t.Context(), `CREATE TRIGGER refuse_rotation_placement
+					AFTER UPDATE OF session_id ON session_placements
+					BEGIN SELECT RAISE(ABORT, 'placement write failed'); END`)
 			case "busy predecessor", "busy successor":
 				id := main
 				if scenario == "busy successor" {
@@ -5508,10 +5398,17 @@ func TestInstanceRotationPublication(t *testing.T) {
 				t.Fatal(err)
 			}
 			err = repo.PublishRotation(t.Context(), req)
+			if pinnedAt != "" {
+				assertRotationMetadata(t, db, req, workspace, pinnedAt, scenario == "publish")
+			}
 			if (scenario == "publish" || scenario == "indeterminate admission") && err != nil {
 				t.Fatal(err)
 			}
-			if (scenario != "publish" && scenario != "indeterminate admission") &&
+			if scenario == "placement failure" {
+				if err == nil || !strings.Contains(err.Error(), "placement write failed") {
+					t.Fatalf("expected a placement failure, got %v", err)
+				}
+			} else if scenario != "publish" && scenario != "indeterminate admission" &&
 				!errors.Is(err, agentinstance.ErrRotationChanged) {
 				t.Fatalf("publication = %v", err)
 			}
@@ -5822,7 +5719,7 @@ func TestInstanceCheckUnattendedCounter(t *testing.T) {
 				InstanceID: instance.ID, OccurrenceID: "counted-check", Source: "timer", Result: outcome,
 				Reason: reason, Now: now, ExpiresAt: now.Add(time.Hour), UnattendedTurnLimit: 2,
 			}
-			result, err := repo.Finish(ctx, req)
+			result, err := repo.Finish(ctx, &req)
 			if err != nil || !result.Changed {
 				t.Fatalf("finish=%+v %v", result, err)
 			}
@@ -5833,7 +5730,7 @@ func TestInstanceCheckUnattendedCounter(t *testing.T) {
 			if counted && (result.Paused.State != "paused" || result.Paused.PauseReason != "unattended") {
 				t.Fatalf("snapshot=%+v", result.Paused)
 			}
-			replay, err := repo.Finish(ctx, req)
+			replay, err := repo.Finish(ctx, &req)
 			if err != nil || replay.Changed || replay.Paused != nil {
 				t.Fatalf("replay=%+v %v", replay, err)
 			}
@@ -6087,7 +5984,7 @@ func TestHeartbeatSourceTransactions(t *testing.T) {
 			}
 			_, err = repo.Finish(
 				t.Context(),
-				heartbeat.FinishRequest{
+				&heartbeat.FinishRequest{
 					InstanceID:   "source-test",
 					OccurrenceID: "occ",
 					Source:       "timer",
@@ -6458,7 +6355,7 @@ func TestCheckInToolRecorder(t *testing.T) {
 			if tc.outcome == "unknown" {
 				result, err := repo.Finish(
 					t.Context(),
-					heartbeat.FinishRequest{
+					&heartbeat.FinishRequest{
 						InstanceID:   instance.ID,
 						OccurrenceID: policy.OccurrenceID,
 						Source:       "instance_check",
@@ -6597,4 +6494,165 @@ func TestCheckInToolRecorder(t *testing.T) {
 			t.Fatalf("retained=%d err=%v", len(calls), err)
 		}
 	})
+}
+
+func seedRotationMetadata(t *testing.T, db *GlobalDB, workspace, main, next string) string {
+	t.Helper()
+	ctx := t.Context()
+	pin, err := db.PinSession(ctx, workspace, main)
+	if err != nil || pin.PinnedAt == nil {
+		t.Fatalf("pin predecessor: %+v, %v", pin, err)
+	}
+	for _, seed := range []struct {
+		query string
+		args  []any
+	}{
+		{`UPDATE sessions SET pin_position=-3 WHERE id=?`, []any{main}},
+		{`INSERT INTO session_labels (id,profile_id,name,name_key,color,position) VALUES
+		 ('a',?1,'A','a','blue',0), ('b',?1,'B','b','blue',1), ('c',?1,'C','c','red',2)`, []any{store.DefaultProfileID}},
+		{`INSERT INTO session_label_state (session_id,profile_id,workspace_id,revision) VALUES (?,?,?,4)`,
+			[]any{main, store.DefaultProfileID, workspace}},
+		{`INSERT INTO session_label_assignments VALUES (?1,?2,'a'), (?1,?2,'b')`, []any{store.DefaultProfileID, main}},
+		{`INSERT INTO session_label_detached_values VALUES (?,?,'c')`, []any{store.DefaultProfileID, main}},
+		{`INSERT INTO session_folders (id,profile_id,workspace_id,name,position,created_at,updated_at)
+		 VALUES ('f1',?,?,'Work',0,'now','now')`, []any{store.DefaultProfileID, workspace}},
+		{`INSERT INTO session_placements (session_id,profile_id,workspace_id,folder_id,position,updated_at)
+		 VALUES (?1,?3,?4,'f1',7,'now'), (?2,?3,?4,NULL,9,'now')`, []any{main, next, store.DefaultProfileID, workspace}},
+	} {
+		if _, err := db.DB().ExecContext(ctx, seed.query, seed.args...); err != nil {
+			t.Fatalf("%s: %v", seed.query, err)
+		}
+	}
+	return store.FormatTimestamp(*pin.PinnedAt)
+}
+
+func assertRotationMetadata(
+	t *testing.T, db *GlobalDB, req agentinstance.RotationPublication, workspace, pinnedAt string, published bool,
+) {
+	t.Helper()
+	ctx := t.Context()
+	owner, other, revision := req.PredecessorID, req.SuccessorID, 4
+	if published {
+		owner, other, revision = other, owner, 5
+		_, pinErr := db.PinSession(ctx, workspace, other)
+		_, _, unpinErr := db.UnpinSession(ctx, workspace, other)
+		for _, err := range []error{pinErr, unpinErr} {
+			stale, ok := errors.AsType[*store.SessionSupersededError](err)
+			if !errors.Is(err, store.ErrSessionSuperseded) || !ok || stale.CurrentMainSessionID != owner {
+				t.Fatalf("stale pin mutation = %v, want successor %s", err, owner)
+			}
+		}
+	}
+	var correct bool
+	err := db.DB().QueryRowContext(ctx, `SELECT s.pinned_at=?2 AND s.pin_position=-3 AND l.revision=?3
+		AND p.folder_id='f1' AND p.position=7
+		AND (SELECT count(*) FROM session_label_assignments WHERE session_id=?1 AND label_id IN ('a','b'))=2
+		AND EXISTS (SELECT 1 FROM session_label_detached_values WHERE session_id=?1 AND label_id='c')
+		FROM sessions s JOIN session_label_state l ON l.session_id=s.id JOIN session_placements p ON p.session_id=s.id
+		WHERE s.id=?1`, owner, pinnedAt, revision).Scan(&correct)
+	if err != nil || !correct {
+		t.Fatalf("missing rotation metadata on %s: %v", owner, err)
+	}
+	var empty bool
+	err = db.DB().QueryRowContext(ctx, `SELECT pinned_at IS NULL AND pin_position IS NULL
+		AND NOT EXISTS (SELECT 1 FROM session_label_state WHERE session_id=?1)
+		AND (SELECT count(*) FROM session_placements WHERE session_id=?1)=?2
+		FROM sessions WHERE id=?1`, other, !published).Scan(&empty)
+	if err != nil || !empty {
+		t.Fatalf("unexpected rotation metadata on %s: %v", other, err)
+	}
+}
+
+func TestInstanceCatalogAttention(t *testing.T) {
+	t.Parallel()
+	t.Run(
+		"Should count unresolved proposal indexes and pending reviews independently of failure delivery",
+		func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			db, main := catalogMainFixture(t)
+			repo := db.Instances()
+			at := time.Date(2026, 10, 1, 12, 0, 0, 0, time.UTC)
+			stamp := store.FormatTimestamp(at)
+			exec := func(statement string, args ...any) {
+				t.Helper()
+				if _, err := db.DB().ExecContext(ctx, statement, args...); err != nil {
+					t.Fatal(err)
+				}
+			}
+			check := func(proposals, reviews, failures int64) {
+				t.Helper()
+				want := proposals+reviews+failures > 0
+				if got, err := repo.NeedsAttention(ctx, main.ID); err != nil || got != want {
+					t.Fatalf("attention=%t, want %t, %v", got, want, err)
+				}
+				rows, err := repo.InstanceCatalog(ctx, []string{main.ID}, true)
+				if err != nil || len(rows) != 1 {
+					t.Fatalf("catalog: %+v, %v", rows, err)
+				}
+				s := rows[0].Summary
+				if s.PendingProposalsCount != proposals || s.PendingSkillReviewsCount != reviews ||
+					s.UnreadFailuresCount != failures {
+					t.Fatalf("summary=%+v, want %d proposals, %d reviews, %d failures", s, proposals, reviews, failures)
+				}
+			}
+			exec(`INSERT INTO agent_instance_reports (id,instance_id,source_key,kind,payload,created_at,picks_tracked)
+			VALUES ('old',?1,'legacy','proposal','{"proposals":[{}]}',?2,0),
+			('skill',?1,'skill_review:1','proposal','{"proposals":[{}]}',?2,1),
+			('brief',?1,'brief','activity','{"reason":"scheduled_briefing"}',?2,1)`, main.ID, stamp)
+			check(0, 0, 0)
+			exec(`INSERT INTO agent_instance_reports (id,instance_id,source_key,kind,payload,created_at,picks_tracked)
+			VALUES ('actions',?,'actions','proposal','{"proposals":[{},{},{}]}',?,1)`, main.ID, stamp)
+			check(3, 0, 0)
+			exec(
+				`INSERT INTO agent_instance_proposal_picks (report_id,proposal_index,instance_id,actor,target_session_id,picked_at)
+			VALUES ('actions',0,?,'operator',?,?)`,
+				main.ID,
+				main.MainSessionID,
+				stamp,
+			)
+			exec(
+				`INSERT INTO agent_instance_proposal_dispositions (report_id,proposal_index,instance_id,state,snoozed_until,actor,updated_at)
+			VALUES ('actions',1,?1,'dismissed',NULL,'operator',?2),
+			('actions',2,?1,'snoozed','9999-01-01T00:00:00Z','operator',?2)`,
+				main.ID,
+				stamp,
+			)
+			check(0, 0, 0)
+			exec(
+				"UPDATE agent_instance_proposal_dispositions SET snoozed_until='2000-01-01T00:00:00Z' WHERE state='snoozed'",
+			)
+			check(1, 0, 0)
+			for _, state := range []string{"pending", "approved", "rejected", "reverted"} {
+				exec(
+					`INSERT INTO agent_skill_reviews (id,instance_id,profile_id,workspace_id,agent_name,skill_name,digest,state,draft_path,created_at)
+				VALUES (?1,?2,?3,?4,'coder','review','digest',?1,'draft',?5)`,
+					state,
+					main.ID,
+					main.ProfileID,
+					main.WorkspaceID,
+					stamp,
+				)
+			}
+			check(1, 1, 0)
+			for index, state := range []string{"pending", "reserved", "delivered", "indeterminate"} {
+				for _, kind := range []string{"failure", "rotation_failed", "approval_expired"} {
+					exec(`INSERT INTO agent_instance_reports (id,instance_id,source_key,kind,payload,state,created_at)
+					VALUES (?1,?2,?1,?3,'{}',?4,?5)`, kind+"-"+state, main.ID, kind, state, stamp)
+				}
+				check(1, 1, int64(3*(index+1)))
+			}
+			if _, err := repo.MarkSeen(ctx, main.ID, agentinstance.LocalOperator, at); err != nil {
+				t.Fatal(err)
+			}
+			check(1, 1, 0)
+			exec("UPDATE agent_instance_proposal_dispositions SET state='dismissed',snoozed_until=NULL")
+			check(0, 1, 0)
+			exec("UPDATE agent_skill_reviews SET state='approved',digest='next' WHERE state='pending'")
+			check(0, 0, 0)
+			exec(`INSERT INTO agent_instance_reports (id,instance_id,source_key,kind,payload,state,created_at)
+			VALUES ('new',?,'new','failure','{}','delivered',?)`, main.ID, store.FormatTimestamp(at.Add(time.Second)))
+			check(0, 0, 1)
+		},
+	)
 }

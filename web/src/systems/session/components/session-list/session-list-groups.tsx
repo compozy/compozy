@@ -3,10 +3,9 @@ import { emptyForScope } from "@/systems/profiles";
 import type { SessionFolderDialogState } from "../../hooks/use-session-list-folder-layout";
 import type { WorkspaceFolderPayload } from "../../types";
 import { SessionListBadgeContext } from "../../lib/session-list-row-badge";
-import { sessionListGroupTarget, type SessionListGroupSpec } from "../../lib/session-list-groups";
+import type { SessionListGroupSpec } from "../../lib/session-list-groups";
 import { sessionListShelfNoun } from "../../lib/session-list-shelf";
-import { sessionListHasPinnedRows } from "../../lib/session-list-pinned";
-import { AlwaysOnProjectRow } from "../always-on/always-on-signals";
+import { sessionListHasPriorityRows } from "../../lib/session-list-needs-you";
 import { SessionListGroupBody, type GroupRowProps } from "./session-list-group-body";
 import { GroupLoadFailure } from "./session-list-group-note";
 import { SessionListGroupHeader, type SessionListGroupArrange } from "./session-list-group-header";
@@ -36,7 +35,6 @@ export function SessionListGroupSection({
 }) {
   const { view, testIdPrefix } = props;
   const collapsed = view.collapsedGroupKeys.has(group.key);
-  const alwaysOnScope = group.kind === "project" ? sessionListGroupTarget(group).workspaceId : null;
   return (
     <section data-collapsed={collapsed ? "true" : undefined} data-group-key={group.key}>
       <SessionListGroupHeader
@@ -48,16 +46,6 @@ export function SessionListGroupSection({
         arrange={arrange}
         readOnly={readOnly || view.readOnly || group.offline}
       />
-      {collapsed || !alwaysOnScope ? null : (
-        <AlwaysOnProjectRow
-          className="px-1 pt-1 pb-1.5 pl-3.5"
-          computerId={group.computerId}
-          currentSessionId={props.currentSessionId}
-          name={group.badge?.name ?? "this project"}
-          onOpenSession={props.onSelectSession}
-          workspaceId={alwaysOnScope}
-        />
-      )}
       {collapsed ? null : (
         <SessionListBadgeContext
           value={nested || group.kind === "project" ? undefined : view.badgeOf}
@@ -128,7 +116,7 @@ export function SessionListGroups(
           />
         )}
         emptyMessage={
-          sessionListHasPinnedRows(view)
+          sessionListHasPriorityRows(view)
             ? null
             : `${emptyForScope(sessionListShelfNoun(view.shelf), view.scopeLabel)}.`
         }
@@ -137,7 +125,7 @@ export function SessionListGroups(
     );
   }
   if (view.groups.length === 0) {
-    if (sessionListHasPinnedRows(view)) return null;
+    if (sessionListHasPriorityRows(view)) return null;
     return (
       <p className="px-3 py-8 text-center text-small-body text-muted-foreground">
         {emptyForScope(sessionListShelfNoun(view.shelf), view.scopeLabel)}.

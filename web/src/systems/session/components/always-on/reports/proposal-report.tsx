@@ -11,15 +11,19 @@ import type { ComputerId } from "@/lib/computer-scope";
 import {
   ReportToolCalls,
   checkInSourceRefTitle,
+  proposalDispositionFailure,
   proposalPickFailure,
   useHeartbeatSourceCatalog,
+  useProposalDispositions,
   useProposalPick,
   type AgentInstancePayload,
+  type AgentInstanceProposalDisposition,
 } from "@/systems/agent";
 
 import { countWord, reportClock } from "../../../lib/session-away";
 import { SessionReportSendContext } from "../../../lib/session-report-send";
 import {
+  activeProposalDisposition,
   pickedProposal,
   reportPayload,
   type ReportPick,
@@ -42,15 +46,26 @@ const WAITING_NOTE: Record<string, string> = {
   unapproved: "Waiting for your approval of check-in changes",
 };
 
-function proposalChoice(proposal: ReportProposal, index: number, picks: readonly ReportPick[]) {
+function proposalChoice(
+  proposal: ReportProposal,
+  index: number,
+  picks: readonly ReportPick[],
+  dispositions: readonly AgentInstanceProposalDisposition[]
+) {
   const auto =
     picks.some(pick => pick.index === index && pick.actor === "auto_accept") ||
     proposal.autoAcceptStatus === "picked";
   const choice: ProposalChoice = { title: proposal.title, body: proposal.body };
-  if (auto)
+  if (auto) {
     return { ...choice, autoAccepted: { action: proposal.action?.title ?? proposal.title } };
+  }
+  const disposition = activeProposalDisposition(dispositions, index);
   const note = WAITING_NOTE[proposal.autoAcceptStatus ?? ""];
-  return note ? { ...choice, note } : choice;
+  return {
+    ...choice,
+    ...(note ? { note } : {}),
+    ...(disposition ? { disposition } : {}),
+  };
 }
 
 /** Where a proposal came from: the event behind it, or the check-in source items it cites. */
@@ -102,6 +117,7 @@ function ProposalFailure({ failure }: { failure: ReturnType<typeof proposalPickF
 }
 
 type ProposalPick = ReturnType<typeof useProposalPick>;
+type ProposalDispositions = ReturnType<typeof useProposalDispositions>;
 
 /** This report's own pick on this computer: its pending index, its success title, or its failure. */
 function reportPickState(
@@ -122,11 +138,68 @@ function reportPickState(
   };
 }
 
+function reportDispositionState(
+  dispositions: ProposalDispositions,
+  computerId: ComputerId,
+  reportId: string
+) {
+  for (const mutation of [dispositions.dismiss, dispositions.snooze, dispositions.unsnooze]) {
+    const vars = mutation.variables;
+    if (vars?.computerId !== computerId || vars.reportId !== reportId) continue;
+    if (mutation.isPending) return { disposing: vars.proposal, failure: null };
+    if (mutation.isError) {
+      return { disposing: undefined, failure: proposalDispositionFailure(mutation.error) };
+    }
+  }
+  return { disposing: undefined, failure: null };
+}
+
 function proposalFootnote(unsure: boolean, allDone: boolean, label: string) {
   if (unsure) return MAYBE_NOT_PICKED(label);
   if (allDone)
     return "Auto-accepted actions run in the agent's main session with its own permissions.";
   return undefined;
+}
+
+function buildProposalActionCallbacks({
+  live,
+  picksTracked,
+  instance,
+  computerId,
+  reportId,
+  pick,
+  dispositions,
+}: {
+  live: boolean;
+  picksTracked: boolean;
+  instance: AgentInstancePayload | undefined;
+  computerId: ComputerId;
+  reportId: string;
+  pick: ReturnType<typeof useProposalPick>;
+  dispositions: ProposalDispositions;
+}) {
+  if (!live || !instance) {
+    return {
+      onChoose: undefined,
+      onDismiss: undefined,
+      onSnooze: undefined,
+      onUnsnooze: undefined,
+    };
+  }
+  const onChoose = (_choice: unknown, index: number) =>
+    pick.mutate({ computerId, instance, reportId, proposal: index });
+  if (!picksTracked) {
+    return { onChoose, onDismiss: undefined, onSnooze: undefined, onUnsnooze: undefined };
+  }
+  return {
+    onChoose,
+    onDismiss: (index: number) =>
+      dispositions.dismiss.mutate({ computerId, instance, reportId, proposal: index }),
+    onSnooze: (index: number, until: string) =>
+      dispositions.snooze.mutate({ computerId, instance, reportId, proposal: index, until }),
+    onUnsnooze: (index: number) =>
+      dispositions.unsnooze.mutate({ computerId, instance, reportId, proposal: index }),
+  };
 }
 
 export function ProposalReport({
@@ -149,37 +222,56 @@ export function ProposalReport({
   );
   const computerId = useCurrentComputerId();
   const pick = useProposalPick();
-  const { picking, justPicked, failure } = reportPickState(
-    pick,
+  const dispositions = useProposalDispositions();
+  const {
+    picking,
+    justPicked,
+    failure: pickFailure,
+  } = reportPickState(pick, computerId, data.report_id, proposals);
+  const { disposing, failure: dispositionFailure } = reportDispositionState(
+    dispositions,
     computerId,
-    data.report_id,
-    proposals
+    data.report_id
   );
+  const failure = pickFailure ?? dispositionFailure;
   const operatorPick = picks.find(item => item.actor === "operator");
   const chosen = operatorPick ? proposals[operatorPick.index]?.title : (justPicked ?? inferred);
-  const choices = proposals.map((proposal, index) => proposalChoice(proposal, index, picks));
+  const choices = proposals.map((proposal, index) =>
+    proposalChoice(proposal, index, picks, payload.dispositions)
+  );
   const allDone = choices.length > 0 && choices.every(choice => choice.autoAccepted);
+  const callbacks = buildProposalActionCallbacks({
+    live,
+    picksTracked,
+    instance,
+    computerId,
+    reportId: data.report_id,
+    pick,
+    dispositions,
+  });
   return (
     <ShoulderTap
       agent={agent}
       ask={ask(proposals.length, allDone)}
       choices={choices}
       chosen={chosen}
+      disposing={disposing}
       error={failure ? <ProposalFailure failure={failure} /> : undefined}
       footer={
         <ReportToolCalls
           instance={instance}
           occurrence={payload.occurrenceId}
+          readEvidence={payload.readEvidence}
+          readStatus={payload.readStatus}
           summary={payload.toolCalls}
+          unsatisfiedReads={payload.unsatisfiedReads}
         />
       }
       footnote={proposalFootnote(unsure, allDone, agent.label)}
-      onChoose={
-        live && instance
-          ? (_choice, index) =>
-              pick.mutate({ computerId, instance, reportId: data.report_id, proposal: index })
-          : undefined
-      }
+      onChoose={callbacks.onChoose}
+      onDismiss={callbacks.onDismiss}
+      onSnooze={callbacks.onSnooze}
+      onUnsnooze={callbacks.onUnsnooze}
       picking={picking}
       source={
         payload.source || payload.itemSources.length > 0 ? (
@@ -206,7 +298,8 @@ export function ActivityReport({
   data: SessionReportData;
   instance: AgentInstancePayload | undefined;
 }) {
-  const { toolCalls, occurrenceId } = reportPayload(data);
+  const { toolCalls, occurrenceId, readStatus, readEvidence, unsatisfiedReads } =
+    reportPayload(data);
   const maybe = toolCalls?.writes_maybe ?? 0;
   return (
     <Notice
@@ -221,7 +314,10 @@ export function ActivityReport({
           defaultOpen
           instance={instance}
           occurrence={occurrenceId}
+          readEvidence={readEvidence}
+          readStatus={readStatus}
           summary={toolCalls}
+          unsatisfiedReads={unsatisfiedReads}
         />
       }
       title={toolCalls ? activityTitle(toolCalls.writes_done) : "The check-in made changes"}

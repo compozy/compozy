@@ -18,31 +18,39 @@ import (
 // Only an active pin carries, and only within its own workspace and profile: an archived or
 // parked pin still lists as pinned itself, but it and a child spawned into another project never
 // pull rows out of a list that cannot show the pin above them.
+// A deleted continuation can bridge two carried links. Its receipt is never a
+// member and cannot stand in for a deleted parent of a spawned child.
 const sessionPinScopeCTE = `WITH RECURSIVE pin_walk(pin_seed, pin_member, pin_carried, pin_workspace, pin_profile,
- pin_active) AS (
- SELECT id, id, 0, workspace_id, profile_id, archived_at IS NULL AND parked_at IS NULL
+ pin_active, pin_receipt) AS (
+ SELECT id, id, 0, workspace_id, profile_id, archived_at IS NULL AND parked_at IS NULL, 0
  FROM sessions WHERE pinned_at IS NOT NULL AND ` + sessionNotReplaced + `
  UNION
- SELECT pin_walk.pin_seed, pin_child.id, 1, pin_walk.pin_workspace, pin_walk.pin_profile, 1
+ SELECT pin_walk.pin_seed, pin_child.id, 1, pin_walk.pin_workspace, pin_walk.pin_profile, 1, 0
  FROM sessions AS pin_child
  JOIN pin_walk ON pin_child.parent_session_id = pin_walk.pin_member
  WHERE pin_walk.pin_active = 1
  AND pin_child.workspace_id = pin_walk.pin_workspace AND pin_child.profile_id = pin_walk.pin_profile
- AND (pin_child.lineage_kind NOT IN ('continue', 'fork')
+ AND ((pin_walk.pin_receipt = 0 AND pin_child.lineage_kind NOT IN ('continue', 'fork'))
  OR (pin_child.lineage_kind = 'continue' AND pin_walk.pin_carried = 1))
  UNION
- SELECT pin_walk.pin_seed, predecessor.id, pin_walk.pin_carried, pin_walk.pin_workspace, pin_walk.pin_profile, 1
+ SELECT w.pin_seed, d.child_session_id, 1, w.pin_workspace, w.pin_profile, 1, 1
+ FROM pin_walk w JOIN session_derivations d ON d.source_session_id = w.pin_member
+ WHERE w.pin_active = 1 AND w.pin_carried = 1
+ AND d.workspace_id = w.pin_workspace AND d.profile_id = w.pin_profile
+ AND d.kind = 'continue' AND d.child_deleted_at IS NOT NULL
+ UNION
+ SELECT pin_walk.pin_seed, predecessor.id, pin_walk.pin_carried, pin_walk.pin_workspace, pin_walk.pin_profile, 1, 0
  FROM pin_walk
  JOIN session_replacements AS replacement ON replacement.child_session_id = pin_walk.pin_member
  JOIN sessions AS predecessor ON predecessor.id = replacement.source_session_id
- WHERE pin_walk.pin_active = 1
+ WHERE pin_walk.pin_active = 1 AND pin_walk.pin_receipt = 0
  AND predecessor.workspace_id = pin_walk.pin_workspace AND predecessor.profile_id = pin_walk.pin_profile
 ), pin_scope(pin_member, pin_root, pin_root_position) AS (
  SELECT DISTINCT pin_walk.pin_member, pin_walk.pin_seed, COALESCE(pin_root_row.pin_position, 0)
  FROM pin_walk JOIN sessions AS pin_root_row ON pin_root_row.id = pin_walk.pin_seed
- WHERE pin_walk.pin_seed NOT IN (
+ WHERE pin_walk.pin_receipt = 0 AND pin_walk.pin_seed NOT IN (
  SELECT carried.pin_member FROM pin_walk AS carried
- WHERE carried.pin_carried = 1 AND carried.pin_seed <> carried.pin_member)
+ WHERE carried.pin_receipt = 0 AND carried.pin_carried = 1 AND carried.pin_seed <> carried.pin_member)
 ) `
 
 // sessionPinScopeMembers is the set of sessions a pin carries, pins included.

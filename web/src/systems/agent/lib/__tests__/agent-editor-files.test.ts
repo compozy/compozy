@@ -535,7 +535,12 @@ describe("check-in activity", () => {
   const at = (hour: number, minute = 0) => new Date(2026, 10, 1, hour, minute).toISOString();
   type Row = Omit<
     AgentInstanceCheckIn,
-    "occurrence_id" | "tool_calls" | "tools_status" | "proposals"
+    | "occurrence_id"
+    | "tool_calls"
+    | "tools_status"
+    | "proposals"
+    | "read_evidence"
+    | "unsatisfied_reads"
   > &
     Partial<AgentInstanceCheckIn>;
   const rows = (items: readonly Row[]): AgentInstanceCheckIn[] =>
@@ -544,6 +549,8 @@ describe("check-in activity", () => {
       proposals: { auto_accepted: 0, waiting: 0 },
       tool_calls: [],
       tools_status: "enabled",
+      read_evidence: [],
+      unsatisfied_reads: [],
       ...item,
     }));
 
@@ -618,6 +625,7 @@ describe("check-in activity", () => {
       outcome: "ok",
       effect: "done",
       duration_ms: 420,
+      matched_read_ids: [],
     };
     const { recent } = checkInActivity(
       rows([

@@ -10,8 +10,10 @@ import (
 
 	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/api/contract"
+	automationpkg "github.com/compozy/compozy/internal/automation"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	diagnosticspkg "github.com/compozy/compozy/internal/diagnostics"
+	"github.com/compozy/compozy/internal/heartbeat"
 	looppkg "github.com/compozy/compozy/internal/loop"
 	"github.com/compozy/compozy/internal/runtimemcp"
 	"github.com/compozy/compozy/internal/session"
@@ -23,11 +25,43 @@ import (
 
 const successorSessionIDKey = "successor_session_id"
 
+func checkDiagnosticCode(err error) string {
+	for _, sentinel := range []error{
+		automationpkg.ErrInvalidRequiredRead, heartbeat.ErrConflictingCheckMode,
+		heartbeat.ErrPreviewFields, heartbeat.ErrInvalidCheckMode,
+		automationpkg.ErrJobExpired, automationpkg.ErrInvalidScheduleTimezone, automationpkg.ErrInvalidExpiresAt,
+	} {
+		if errors.Is(err, sentinel) {
+			return sentinel.Error()
+		}
+	}
+	if invalid, ok := errors.AsType[*heartbeat.DiagnosticError](err); ok {
+		for _, diag := range invalid.Diagnostics {
+			if diag.Code == "invalid_active_days" {
+				return diag.Code
+			}
+		}
+	}
+	return ""
+}
+
 func errorPayloadForMessage(message string, err error) contract.ErrorPayload {
 	message = diagnosticspkg.Redact(actorpkg.RedactClaimTokens(message))
 	payload := contract.ErrorPayload{Error: message}
+	if enrichConversationRewindError(&payload, err) {
+		return payload
+	}
+	if code := checkDiagnosticCode(err); code != "" {
+		payload.Code = code
+		return payload
+	}
 	if code := session.MoveErrorCode(err); code != "" {
 		payload.Code = code
+		return payload
+	}
+	if rotated, ok := errors.AsType[*store.SessionSupersededError](err); ok {
+		payload.Code = "session_superseded"
+		payload.Details = map[string]string{currentMainSessionIDKey: rotated.CurrentMainSessionID}
 		return payload
 	}
 	if replaced, ok := errors.AsType[*store.SessionReplacedError](err); ok {

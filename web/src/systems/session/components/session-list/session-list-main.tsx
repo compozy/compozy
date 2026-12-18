@@ -2,6 +2,10 @@
  * The session list's main area and footer: the Filter's empty state, the Pinned shelf, the
  * multi-computer body or the one-computer body, then the totals and the selection's folders.
  */
+import { Ban } from "@compozy/ui/icons";
+
+import { ScopedComputerError } from "@/systems/computers";
+
 import type { SessionListGroupSelection } from "../../contexts/session-list-group-selection-context-value";
 import type { ComputerSessionsSource } from "../../hooks/use-computer-sessions-sources";
 import type { useSessionListBulkSelection } from "../../hooks/use-session-list-bulk-selection";
@@ -17,7 +21,12 @@ import {
   SessionListSingleBody,
   type SessionListSingleBodyProps,
 } from "./session-list-body";
-import { listComputerCounts } from "./session-list-computer-counts";
+import {
+  listComputerCounts,
+  scopedUncountedNames,
+  selectFacetStatusNotices,
+} from "./session-list-computer-counts";
+import { SessionListComputerNote } from "./session-list-computer-note";
 import { SessionListFilterEmpty } from "./session-list-filter";
 import { SessionListSelectionFolders } from "./session-list-selection-folders";
 import { SessionListTotals } from "./session-list-totals";
@@ -60,7 +69,10 @@ export function SessionListMain({
   if (filterMatchesNothing) {
     return (
       <SessionListFilterEmpty
-        onClear={() => view.setListFilters(DEFAULT_SESSION_LIST_FILTERS)}
+        onClear={() => {
+          view.setListFilters(DEFAULT_SESSION_LIST_FILTERS);
+          view.clearLabelFilters?.();
+        }}
         testIdPrefix={testIdPrefix}
       />
     );
@@ -123,11 +135,46 @@ export function SessionListFooter({
   const { effectiveTotals } = listComputerCounts(view, multi, scopedRemoteSource);
   const multiVisible = multi?.multiComputerVisible === true;
   const oneLocalComputer = !multiVisible && scopedRemoteSource === null;
+  const uncountedNames = scopedUncountedNames(multi, scopedRemoteSource);
+  const facetNotices = selectFacetStatusNotices(multi, scopedRemoteSource);
+  const hasFacetNotices = facetNotices.failed.length > 0 || facetNotices.denied.length > 0;
   return (
     <>
+      {hasFacetNotices ? (
+        <div
+          className="flex flex-col gap-1 px-2 pb-1"
+          data-testid={`${testIdPrefix}-label-facet-notices`}
+          role="region"
+          aria-label="Label count status"
+        >
+          {facetNotices.failed.map(item => (
+            <div
+              key={`facet-failed:${item.sourceKey}`}
+              data-testid={`${testIdPrefix}-label-facet-failed-${item.computerId}${item.profileId ? `-${item.profileId}` : ""}`}
+            >
+              <ScopedComputerError
+                className="mx-1"
+                computerId={item.computerId}
+                computerName={item.name}
+                onRetry={item.retry}
+              />
+            </div>
+          ))}
+          {facetNotices.denied.map(item => (
+            <SessionListComputerNote
+              key={`facet-denied:${item.sourceKey}`}
+              icon={Ban}
+              testId={`${testIdPrefix}-label-facet-denied-${item.computerId}${item.profileId ? `-${item.profileId}` : ""}`}
+              tone="warning"
+            >
+              Label access on {item.name} was denied. Its sessions are hidden from this label view.
+            </SessionListComputerNote>
+          ))}
+        </div>
+      ) : null}
       <SessionListTotals
         totals={effectiveTotals}
-        uncountedNames={multiVisible ? multi?.computerSources.uncountedNames : undefined}
+        uncountedNames={uncountedNames}
         testIdPrefix={testIdPrefix}
       />
       {oneLocalComputer ? <ArchivedCleanup view={view} testIdPrefix={testIdPrefix} /> : null}

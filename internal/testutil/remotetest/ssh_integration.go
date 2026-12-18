@@ -3,9 +3,6 @@
 package remotetest
 
 import (
-	"archive/tar"
-	"bytes"
-	"compress/gzip"
 	"context"
 	"crypto/rand"
 	"fmt"
@@ -42,83 +39,25 @@ type SSHAssets struct {
 
 func PrepareSSHAssets(t Fixture, repo string) SSHAssets {
 	t.Helper()
-	image := "compozy-ssh-fixture-" + strings.ToLower(rand.Text())
-	t.Cleanup(func() { cleanDocker(t, "image", "rm", image) })
-	dockerOutput(
-		t,
-		4*time.Minute,
-		"build",
-		"--quiet",
-		"-t",
-		image,
-		filepath.Join(repo, "internal/cloud/api/testdata/sshsetup"),
-	)
+	contextDir := filepath.Join(repo, "internal/cloud/api/testdata/sshsetup")
+	image := ensureSSHFixtureImage(t, contextDir)
 	gateway := dockerOutput(t, 10*time.Second, "network", "inspect", "bridge",
 		"--format", "{{(index .IPAM.Config 0).Gateway}}")
 	if net.ParseIP(gateway) == nil {
 		t.Fatalf("invalid fixture network gateway %q", gateway)
 	}
-	binary := buildSSHBinary(t, repo, false)
+	binary, archive := prepareSSHBinaryAndArchive(t, repo, false)
 	archiveName, err := update.ArchiveAssetName("linux", runtime.GOARCH)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return SSHAssets{image, gateway, binary, archiveName, fixtureReleaseArchive(t, binary)}
+	return SSHAssets{image, gateway, binary, archiveName, archive}
 }
 
 func WithRequiredSignInSSHBinary(t Fixture, repo string, assets SSHAssets) SSHAssets {
 	t.Helper()
-	assets.Binary = buildSSHBinary(t, repo, true)
-	assets.Archive = fixtureReleaseArchive(t, assets.Binary)
+	assets.Binary, assets.Archive = prepareSSHBinaryAndArchive(t, repo, true)
 	return assets
-}
-
-func buildSSHBinary(t Fixture, repo string, requiredSignIn bool) string {
-	t.Helper()
-	binary := filepath.Join(t.TempDir(), "compozy")
-	ctx, cancel := context.WithTimeout(t.Context(), 4*time.Minute)
-	defer cancel()
-	args := []string{"build", "-ldflags",
-		"-X github.com/compozy/compozy/internal/version.Version=" + SSHFixtureVersion, "-o", binary}
-	if requiredSignIn {
-		args = append(args, "-tags", "integration", "./internal/testutil/remotetest/cmd/remotetest")
-	} else {
-		args = append(args, "./cmd/compozy")
-	}
-	cmd := exec.CommandContext(ctx, "go", args...)
-	cmd.Dir = repo
-	cmd.Env = append(os.Environ(), "CGO_ENABLED=0", "GOOS=linux")
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("build the fixture release binary: %v\n%s", err, out)
-	}
-	return binary
-}
-
-func fixtureReleaseArchive(t Fixture, binary string) []byte {
-	t.Helper()
-	data, err := os.ReadFile(binary)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var compressed bytes.Buffer
-	zipper, err := gzip.NewWriterLevel(&compressed, gzip.BestSpeed)
-	if err != nil {
-		t.Fatal(err)
-	}
-	archive := tar.NewWriter(zipper)
-	if err := archive.WriteHeader(&tar.Header{Name: "compozy", Mode: 0o755, Size: int64(len(data))}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := archive.Write(data); err != nil {
-		t.Fatal(err)
-	}
-	if err := archive.Close(); err != nil {
-		t.Fatal(err)
-	}
-	if err := zipper.Close(); err != nil {
-		t.Fatal(err)
-	}
-	return compressed.Bytes()
 }
 
 type SSHHost struct {

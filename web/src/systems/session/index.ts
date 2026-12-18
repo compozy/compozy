@@ -126,7 +126,6 @@ export {
   repairSession,
   renameSession,
   replaceSessionInput,
-  rewindSession,
   sendSessionPrompt,
   setSessionRuntime,
   SessionApiError,
@@ -134,7 +133,8 @@ export {
   stopSession,
   unarchiveSession,
 } from "./adapters/session-api";
-export type { SessionRewindRequest, SessionRewindResult } from "./adapters/session-api";
+// Checkpoint rewind surface — API, preview, dialogs, picker, and palette routing (./rewind).
+export * from "./rewind";
 export { sessionPromptCapability } from "./lib/session-prompt-capability";
 export { resetSessionPromptRecovery, sessionPromptRecovery } from "./lib/session-prompt-recovery";
 export type { SessionPromptCapability } from "./lib/session-prompt-capability";
@@ -481,3 +481,4 @@ export { useRemoteSessionsFanout } from "./hooks/use-remote-sessions-fanout";
 export { markSessionDraftSent, setSessionDraftComputer } from "./lib/session-create-draft";
 export { RemoteOfflineComposerBanner } from "./components/remote-offline-composer-banner";
 export * from "./transcript-components";
+export * from "./labels";

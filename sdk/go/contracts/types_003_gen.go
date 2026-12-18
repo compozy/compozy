@@ -144,18 +144,23 @@ type AutomationFirePatch struct {
 }
 
 type AutomationJobCreateParams struct {
-	Scope       Scope            `json:"scope"`
-	Name        string           `json:"name"`
-	TargetKind  TargetKind       `json:"target_kind,omitempty"`
-	AgentName   string           `json:"agent_name"`
-	WorkspaceID string           `json:"workspace_id,omitempty"`
-	Prompt      string           `json:"prompt"`
-	Schedule    ScheduleSpec     `json:"schedule"`
-	Task        *JobTaskConfig   `json:"task,omitempty"`
-	LoopTarget  *LoopTarget      `json:"loop_target,omitempty"`
-	Enabled     *bool            `json:"enabled,omitempty"`
-	Retry       *RetryConfig     `json:"retry,omitempty"`
-	FireLimit   *FireLimitConfig `json:"fire_limit,omitempty"`
+	TargetInstanceScope string             `json:"target_instance_scope,omitempty"`
+	ExpiresAt           *time.Time         `json:"expires_at,omitempty"`
+	DeliveryMode        string             `json:"delivery_mode,omitempty"`
+	RequiredReads       []RequiredReadSpec `json:"required_reads,omitempty"`
+	RespectQuietWindow  *bool              `json:"respect_quiet_window,omitempty"`
+	Scope               Scope              `json:"scope"`
+	Name                string             `json:"name"`
+	TargetKind          TargetKind         `json:"target_kind,omitempty"`
+	AgentName           string             `json:"agent_name"`
+	WorkspaceID         string             `json:"workspace_id,omitempty"`
+	Prompt              string             `json:"prompt,omitempty"`
+	Schedule            ScheduleSpec       `json:"schedule"`
+	Task                *JobTaskConfig     `json:"task,omitempty"`
+	LoopTarget          *LoopTarget        `json:"loop_target,omitempty"`
+	Enabled             *bool              `json:"enabled,omitempty"`
+	Retry               *RetryConfig       `json:"retry,omitempty"`
+	FireLimit           *FireLimitConfig   `json:"fire_limit,omitempty"`
 }
 
 type AutomationJobPostFirePayload struct {
@@ -192,16 +197,22 @@ type AutomationJobTriggerParams struct {
 }
 
 type AutomationJobUpdateParams struct {
-	ID               string           `json:"id"`
-	Name             *string          `json:"name,omitempty"`
-	Prompt           *string          `json:"prompt,omitempty"`
-	Schedule         *ScheduleSpec    `json:"schedule,omitempty"`
-	Task             *JobTaskConfig   `json:"task,omitempty"`
-	LoopTarget       *LoopTarget      `json:"loop_target,omitempty"`
-	LoopInputCommand *string          `json:"loop_input_command,omitempty"`
-	Enabled          *bool            `json:"enabled,omitempty"`
-	Retry            *RetryConfig     `json:"retry,omitempty"`
-	FireLimit        *FireLimitConfig `json:"fire_limit,omitempty"`
+	ID                  string              `json:"id"`
+	TargetInstanceScope *string             `json:"target_instance_scope,omitempty"`
+	ExpiresAt           *time.Time          `json:"expires_at,omitempty"`
+	ClearExpiresAt      bool                `json:"clear_expires_at,omitempty"`
+	DeliveryMode        *string             `json:"delivery_mode,omitempty"`
+	RequiredReads       *[]RequiredReadSpec `json:"required_reads,omitzero"`
+	RespectQuietWindow  *bool               `json:"respect_quiet_window,omitempty"`
+	Name                *string             `json:"name,omitempty"`
+	Prompt              *string             `json:"prompt,omitempty"`
+	Schedule            *ScheduleSpec       `json:"schedule,omitempty"`
+	Task                *JobTaskConfig      `json:"task,omitempty"`
+	LoopTarget          *LoopTarget         `json:"loop_target,omitempty"`
+	LoopInputCommand    *string             `json:"loop_input_command,omitempty"`
+	Enabled             *bool               `json:"enabled,omitempty"`
+	Retry               *RetryConfig        `json:"retry,omitempty"`
+	FireLimit           *FireLimitConfig    `json:"fire_limit,omitempty"`
 }
 
 type AutomationJobsParams struct {

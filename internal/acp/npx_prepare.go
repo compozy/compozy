@@ -12,6 +12,7 @@ import (
 
 	contract "github.com/compozy/compozy/internal/diagnosticcontract"
 	"github.com/compozy/compozy/internal/diagnostics"
+	"github.com/compozy/compozy/internal/providerexec"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/subprocess"
 )
@@ -21,8 +22,37 @@ const (
 	npxResolutionStage       = "resolve"
 )
 
-// npm owns cache repair; serialize preparation so session starts do not race installs.
-var npxPrepareSlot = make(chan struct{}, 1)
+// Model probes, authentication and sessions can use different launchers.
+// The process owns one npm cache gate until the last installer has drained.
+var processInstallations = newNPXInstallations()
+
+type npxInstallations struct {
+	slot     chan struct{}
+	lifetime context.Context
+	stop     context.CancelFunc
+}
+
+func newNPXInstallations() *npxInstallations {
+	lifetime, stop := context.WithCancel(context.Background())
+	return &npxInstallations{slot: make(chan struct{}, 1), lifetime: lifetime, stop: stop}
+}
+
+// ShutdownAdapterInstallations cancels outstanding npm work before process exit.
+func ShutdownAdapterInstallations(ctx context.Context) error {
+	return processInstallations.shutdown(ctx)
+}
+
+func (n *npxInstallations) shutdown(ctx context.Context) error {
+	n.stop()
+	// The owner releases this slot only after subprocess shutdown and output drain.
+	select {
+	case n.slot <- struct{}{}:
+		<-n.slot
+		return nil
+	case <-ctx.Done():
+		return fmt.Errorf("acp: wait for adapter installation: %w", ctx.Err())
+	}
+}
 
 // Recognize resolved runner paths on Unix and Windows.
 func isNPX(command string) bool {
@@ -31,14 +61,14 @@ func isNPX(command string) bool {
 }
 
 // A no-op call resolves packages without starting the adapter or its ACP deadline.
-func npxPrepareArgs(args []string) ([]string, string) {
+func npxPrepareArgs(args []string) ([]string, string, bool) {
 	var positional string
 	var flags []string
-	hasPackage := false
+	hasPackage, bridge := false, false
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
 		if slices.Contains([]string{"--no-install", "--no", "--yes=false"}, arg) {
-			return nil, ""
+			return nil, "", false
 		}
 		if arg == "--" {
 			if !hasPackage && i+1 < len(args) {
@@ -56,50 +86,43 @@ func npxPrepareArgs(args []string) ([]string, string) {
 		}
 		if arg == "-c" || arg == "--call" || strings.HasPrefix(arg, "--call=") {
 			if !hasPackage {
-				return nil, ""
+				return nil, "", false
 			}
 			break
 		}
-		flags = append(flags, arg)
-		name, _, hasValue := strings.Cut(arg, "=")
+		name, value, width := npxPrepareFlag(args[i:])
+		if width == 0 {
+			return nil, "", false
+		}
 		if name == "-p" || name == "--package" {
 			hasPackage = true
+			bridge = bridge || providerexec.IsNativeBridgePackage(value)
 		}
-		if !hasValue {
-			switch name {
-			case "-y",
-				"--yes",
-				"--no",
-				"--no-install",
-				"--quiet",
-				"-q",
-				"--offline",
-				"--prefer-offline",
-				"--prefer-online":
-			case "-p",
-				"--package",
-				"--cache",
-				"--registry",
-				"--userconfig",
-				"--prefix",
-				"--script-shell",
-				"--loglevel",
-				"-w",
-				"--workspace":
-				i++
-				if i >= len(args) {
-					return nil, ""
-				}
-				flags = append(flags, args[i])
-			default:
-				return nil, ""
-			}
-		}
+		flags = append(flags, args[i:i+width]...)
+		i += width - 1
 	}
 	if len(flags) == 0 {
-		return nil, ""
+		return nil, "", false
 	}
-	return append(flags, "--call", "exit 0"), positional
+	return append(flags, "--call", "exit 0"), positional, bridge || providerexec.IsNativeBridgePackage(positional)
+}
+
+// A zero width means that preparation cannot safely separate this option from the command.
+func npxPrepareFlag(args []string) (name, value string, width int) {
+	name, value, inline := strings.Cut(args[0], "=")
+	if inline {
+		return name, value, 1
+	}
+	switch name {
+	case "-y", "--yes", "--quiet", "-q", "--offline", "--prefer-offline", "--prefer-online":
+		return name, "", 1
+	case "-p", "--package", "--cache", "--registry", "--userconfig", "--prefix", "--script-shell",
+		"--loglevel", "-w", "--workspace":
+		if len(args) > 1 {
+			return name, args[1], 2
+		}
+	}
+	return "", "", 0
 }
 
 // A binary name can be supplied by a differently named local package.
@@ -166,32 +189,79 @@ func (l *localLauncher) prepareNPX(ctx context.Context, spec LaunchSpec) error {
 	if !isNPX(spec.ResolvedExecutable) {
 		return nil
 	}
-	args, positional := npxPrepareArgs(spec.Args)
+	args, positional, bridge := npxPrepareArgs(spec.Args)
 	if args == nil || npxLocalBinary(positional, spec) {
 		return nil
 	}
 	prepareCtx, cancel := context.WithTimeout(ctx, defaultNPXPrepareTimeout)
 	defer cancel()
 	select {
-	case npxPrepareSlot <- struct{}{}:
-		defer func() { <-npxPrepareSlot }()
+	case l.installations.slot <- struct{}{}:
+	case <-l.installations.lifetime.Done():
+		return l.installations.lifetime.Err()
 	case <-prepareCtx.Done():
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
 		return npxDiagnostic("prepare", prepareCtx.Err())
 	}
-	started := time.Now()
-	err := l.runNPXPreparation(prepareCtx, spec, args)
-	l.logger.Info("acp.start.stage", "stage", "adapter_prepare", "outcome", stageOutcome(err, false),
-		"duration_ms", time.Since(started).Milliseconds())
+	if err := errors.Join(prepareCtx.Err(), l.installations.lifetime.Err()); err != nil {
+		<-l.installations.slot
+		return err
+	}
+	var err error
+	if bridge {
+		err = l.installBridge(ctx, spec, args)
+	} else {
+		defer func() { <-l.installations.slot }()
+		err = l.installNPX(prepareCtx, spec, args)
+	}
+	if ctx.Err() != nil || l.installations.lifetime.Err() != nil {
+		return errors.Join(ctx.Err(), l.installations.lifetime.Err(), err)
+	}
 	if err != nil {
-		if ctx.Err() != nil {
-			return errors.Join(ctx.Err(), err)
-		}
 		return npxDiagnostic("prepare", err)
 	}
 	return nil
+}
+
+// A probe deadline must not interrupt npm while it replaces a bridge package.
+// The installer retains the slot until it exits. Explicit cancellation still
+// shuts the process tree down and joins it before returning.
+func (l *localLauncher) installBridge(ctx context.Context, spec LaunchSpec, args []string) error {
+	installCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), defaultNPXPrepareTimeout)
+	done := make(chan error, 1)
+	spec = cloneLaunchSpec(spec)
+	go func() {
+		defer func() { <-l.installations.slot }()
+		defer cancel()
+		done <- l.installNPX(installCtx, spec, args)
+	}()
+	select {
+	case err := <-done:
+		return err
+	case <-ctx.Done():
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			return ctx.Err()
+		}
+		cancel()
+		return <-done
+	}
+}
+
+func (l *localLauncher) installNPX(ctx context.Context, spec LaunchSpec, args []string) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	stop := context.AfterFunc(l.installations.lifetime, cancel)
+	defer stop()
+	if err := l.installations.lifetime.Err(); err != nil {
+		return err
+	}
+	started := time.Now()
+	err := l.runNPXPreparation(ctx, spec, args)
+	l.logger.Info("acp.start.stage", "stage", "adapter_prepare", "outcome", stageOutcome(err, false),
+		"duration_ms", time.Since(started).Milliseconds())
+	return err
 }
 
 // Managed shutdown owns the installer tree and joins its output drain.
@@ -219,7 +289,9 @@ func (l *localLauncher) runNPXPreparation(ctx context.Context, spec LaunchSpec, 
 	case <-process.Done():
 		return process.Wait()
 	case <-ctx.Done():
-		stopCtx, cancel := context.WithTimeout(context.Background(), l.stopTimeout)
+		// The supervisor uses stopTimeout for its cooperative phase. Leave
+		// time for process group termination and the final wait as well.
+		stopCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), l.stopTimeout+defaultStopTimeout)
 		defer cancel()
 		return errors.Join(ctx.Err(), process.Shutdown(stopCtx))
 	}

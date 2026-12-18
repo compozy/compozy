@@ -82,7 +82,7 @@ export function SessionListSubagentRow({
           selectable={bulk !== undefined}
           selecting={rowSelection.selecting}
         />
-        <span className="flex min-w-0 flex-col">
+        <span className="flex min-w-0 flex-col gap-1">
           <span className="truncate">{subagent.title}</span>
           <SubagentRowWho
             display={display}
@@ -220,7 +220,7 @@ function SubagentRowWho({
   const { modelLabel, label } = runtime;
   const needsYou = display.tone === "attention" || display.tone === "destructive";
   return (
-    <span className="flex min-w-0 items-center gap-1 text-transcript-meta text-muted-foreground">
+    <span className="flex min-w-0 items-center gap-1.5 text-eyebrow text-muted-foreground">
       {agent ? (
         <SessionListAgentMark
           appearance={identity.appearance}

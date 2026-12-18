@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/compozy/compozy/internal/api/contract"
 	automationpkg "github.com/compozy/compozy/internal/automation"
@@ -105,7 +106,15 @@ func (h *BaseHandlers) CreateAutomationJob(c *gin.Context) {
 	}
 
 	var req contract.CreateJobRequest
-	if err := decodeStrictJSONBody(c, &req); err != nil {
+	if err := decodeRequiredReadBody(c, &req); err != nil {
+		if errors.Is(err, automationpkg.ErrInvalidRequiredRead) {
+			h.respondError(c, http.StatusUnprocessableEntity, automationpkg.ErrInvalidRequiredRead)
+			return
+		}
+		if _, ok := errors.AsType[*time.ParseError](err); ok {
+			h.respondError(c, http.StatusUnprocessableEntity, automationpkg.ErrInvalidExpiresAt)
+			return
+		}
 		h.respondError(
 			c,
 			http.StatusBadRequest,
@@ -119,7 +128,8 @@ func (h *BaseHandlers) CreateAutomationJob(c *gin.Context) {
 	job := jobFromCreateRequest(req)
 	job.ProfileID = mutationScope.ProfileID
 	if err := job.Validate("job"); err != nil {
-		h.respondError(c, http.StatusBadRequest, NewAutomationValidationError(err))
+		err = NewAutomationValidationError(err)
+		h.respondError(c, StatusForAutomationError(err), err)
 		return
 	}
 	if err := automationpkg.ValidateJobAgentName(job, "job"); err != nil {
@@ -208,7 +218,15 @@ func (h *BaseHandlers) UpdateAutomationJob(c *gin.Context) {
 	}
 
 	var req contract.UpdateJobRequest
-	if err := decodeStrictJSONBody(c, &req); err != nil {
+	if err := decodeRequiredReadBody(c, &req); err != nil {
+		if errors.Is(err, automationpkg.ErrInvalidRequiredRead) {
+			h.respondError(c, http.StatusUnprocessableEntity, automationpkg.ErrInvalidRequiredRead)
+			return
+		}
+		if _, ok := errors.AsType[*time.ParseError](err); ok {
+			h.respondError(c, http.StatusUnprocessableEntity, automationpkg.ErrInvalidExpiresAt)
+			return
+		}
 		h.respondError(
 			c,
 			http.StatusBadRequest,

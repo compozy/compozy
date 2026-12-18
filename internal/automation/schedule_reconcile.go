@@ -16,6 +16,9 @@ func (s *Scheduler) reconcileSchedulerState(
 	plan schedulePlan,
 ) (SchedulerState, error) {
 	now := s.now()
+	if isJobExpired(job, now) {
+		return SchedulerState{JobID: job.ID}, expireJob(ctx, s.store, job, now)
+	}
 	defaultPolicy, err := s.defaultCatchUpPolicy(ctx, job)
 	if err != nil {
 		return SchedulerState{}, err

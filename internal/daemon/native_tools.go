@@ -229,7 +229,11 @@ func newDaemonExtensionToolProvider(state *bootState) (toolspkg.Provider, error)
 	if err != nil {
 		return nil, err
 	}
-	return newDaemonScopedExtensionToolProvider(provider, state.workspaceResolver), nil
+	return newDaemonScopedExtensionToolProvider(
+		provider,
+		executionWorktreesForState(state),
+		state.workspaceResolver,
+	), nil
 }
 
 func (n *daemonNativeTools) loopService() core.LoopService {

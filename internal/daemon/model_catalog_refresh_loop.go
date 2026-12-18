@@ -47,8 +47,14 @@ func (t *realModelCatalogRefreshTicker) C() <-chan time.Time {
 	return t.Ticker.C
 }
 
+// WithDisableModelCatalogBackgroundRefresh disables automatic sweeps in isolated fixtures.
+// Explicit refresh requests still reach the configured sources.
+func WithDisableModelCatalogBackgroundRefresh() Option {
+	return func(d *Daemon) { d.disableModelCatalogBackgroundRefresh = true }
+}
+
 func (r *modelCatalogRuntime) startDynamicRefreshLoop() {
-	if r == nil || len(r.dynamicRefreshTargets()) == 0 || r.workers == nil {
+	if r == nil || r.disableBackgroundRefresh || len(r.dynamicRefreshTargets()) == 0 || r.workers == nil {
 		return
 	}
 	r.refreshLoopOnce.Do(func() {
@@ -116,6 +122,9 @@ func (r *modelCatalogRuntime) dynamicRefreshTargets() []modelCatalogRefreshTarge
 }
 
 func (r *modelCatalogRuntime) refreshDynamicSourcesInBackground() {
+	if r.disableBackgroundRefresh {
+		return
+	}
 	targets := r.dynamicRefreshTargets()
 	if len(targets) == 0 {
 		return

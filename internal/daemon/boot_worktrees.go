@@ -229,6 +229,7 @@ func (d *Daemon) bootWorktrees(ctx context.Context, state *bootState, cleanup *b
 	}
 	options := []worktree.Option{
 		worktree.WithWorkspaceResolver(workspaceResolver),
+		worktree.WithCheckoutReservations(state.checkoutReservations),
 		worktree.WithPullRequests(pulls),
 		worktree.WithConfig(state.cfg.Worktrees, root),
 		worktree.WithHooks(daemonWorktreeHookDispatcher{hooks: state.hookDispatcher, now: d.now}),
@@ -246,7 +247,8 @@ func (d *Daemon) bootWorktrees(ctx context.Context, state *bootState, cleanup *b
 		return fmt.Errorf("daemon: recover worktree lifecycle: %w", err)
 	}
 	service.StartTrashCollector(ctx, func() bool {
-		return state.runtimeWorkers.hostLoad != nil && state.runtimeWorkers.hostLoad.Snapshot().Pressured
+		source := d.hostLoadSnapshotSource(state.runtimeWorkers.hostLoad)
+		return source != nil && source.Snapshot().Pressured
 	})
 	cleanup.add(func(context.Context) error { service.Close(); return nil })
 	if branchStore, ok := state.registry.(sessionBranchStore); ok && pulls != nil {

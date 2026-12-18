@@ -11,6 +11,8 @@ import { createStreamEventSource } from "@/lib/ticketed-event-source";
 import { defaultEventSourceFactory } from "@/systems/session/hooks/session-stream-source";
 
 class FakeEventSource {
+  static readonly CLOSED = 2;
+  readyState = 0;
   static opened = createEventRecorder<FakeEventSource>();
 
   static get instances() {
@@ -119,6 +121,37 @@ describe("ticketed event source", () => {
 
     expect(fetchMock).not.toHaveBeenCalled();
     source.close();
+  });
+
+  it("Should replace a closed local stream only after native retry stops", async () => {
+    vi.useFakeTimers();
+    const source = createStreamEventSource("/api/computers/stream", {
+      retryClosedEventSource: true,
+      resumeWithLastEventId: true,
+    });
+    const listener: EventListener = vi.fn();
+    source.addEventListener("computer.changed", listener);
+    const first = FakeEventSource.instances[0];
+    const frame = new MessageEvent("computer.changed", { data: "{}" });
+    Object.defineProperty(frame, "lastEventId", { value: "41" });
+    first.emit("computer.changed", frame);
+    first.onerror?.(new Event("error"));
+    await vi.advanceTimersByTimeAsync(500);
+    expect(FakeEventSource.instances).toHaveLength(1);
+    first.readyState = FakeEventSource.CLOSED;
+    first.onerror?.(new Event("error"));
+    expect(first.closed).toBe(true);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(FakeEventSource.instances).toHaveLength(2);
+    const second = FakeEventSource.instances[1];
+    expect(second.url).toBe("/api/computers/stream?after_sequence=41");
+    second.emit("computer.changed", frame);
+    expect(listener).toHaveBeenCalledTimes(2);
+    second.readyState = FakeEventSource.CLOSED;
+    second.onerror?.(new Event("error"));
+    source.close();
+    await vi.runAllTimersAsync();
+    expect(FakeEventSource.instances).toHaveLength(2);
   });
 
   it.each(["local", "hosted"] as const)(

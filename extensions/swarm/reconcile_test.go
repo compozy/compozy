@@ -735,6 +735,76 @@ func testReconcileExpiredCheckout(t *testing.T) {
 
 func TestReconcileTurnSpans(t *testing.T) {
 	t.Parallel()
+	t.Run("Should report a current provider rate limit once without forwarding raw errors", func(t *testing.T) {
+		t.Parallel()
+		c, id, _ := messageFixture(t, "api")
+		applySQL(t, c.db, "UPDATE members SET latest_turn_id = 'current' WHERE name = 'api'")
+		data := map[string]any{
+			"provider_error": map[string]any{"code": "provider_rate_limited"},
+			"error":          "private details (429) (retry after 6m36s)",
+		}
+		events := []contracts.SessionEvent{
+			{Sequence: 1, Type: sdk.SessionEventError, TurnID: "previous", Data: map[string]any{
+				"provider_error": data["provider_error"],
+				"error":          "historical details (429) (retry after 22m)",
+			}},
+			{Sequence: 2, Type: sdk.SessionEventError, TurnID: "current", Data: data},
+		}
+		for range 2 {
+			if err := storeTurnEventPage(t.Context(), c.db, id, "api", 0, events); err != nil {
+				t.Fatal(err)
+			}
+		}
+		status, err := readStatus(t.Context(), c.db, id)
+		if err != nil || !strings.Contains(status.Members[1].RateLimit, "6m36s") {
+			t.Fatalf("missing rate limit in status: %+v, %v", status.Members, err)
+		}
+		var count int
+		var message string
+		err = c.db.QueryRowContext(t.Context(),
+			"SELECT COUNT(*), COALESCE(MAX(message), '') FROM provider_notice_events").Scan(&count, &message)
+		if err != nil || count != 1 || !strings.Contains(message, "api") || !strings.Contains(message, "6m36s") ||
+			strings.Contains(message, "private") {
+			t.Fatalf("provider notices = %d, %q, %v", count, message, err)
+		}
+	})
+	t.Run("Should reconcile a rate limit that arrived before its catalog snapshot", func(t *testing.T) {
+		t.Parallel()
+		c, id, _ := messageFixture(t, "api")
+		ctx := t.Context()
+		row := contracts.AnnotatedSessionSummary{
+			Activity: "idle", Turn: &contracts.ExtensionSessionTurn{ID: "older", State: "completed"},
+		}
+		if err := saveMemberSnapshot(ctx, c.db, id, "api", row); err != nil {
+			t.Fatal(err)
+		}
+		events := []contracts.SessionEvent{
+			{Sequence: 1, Type: sdk.SessionEventUserMessage, TurnID: "next"},
+			{Sequence: 2, Type: sdk.SessionEventError, TurnID: "next", Data: map[string]any{
+				"provider_error": map[string]any{"code": "provider_rate_limited"},
+				"error":          "private details (retry after 7m)",
+			}},
+		}
+		if err := storeTurnEventPage(ctx, c.db, id, "api", 0, events); err != nil {
+			t.Fatal(err)
+		}
+		if number(t, c.db, "SELECT events_cursor FROM members WHERE name = 'api'") != 2 ||
+			number(t, c.db, "SELECT COUNT(*) FROM provider_notice_events") != 0 {
+			t.Fatal("advanced events must wait for the matching snapshot")
+		}
+		row.Turn.ID = "next"
+		for range 2 {
+			if err := saveMemberSnapshot(ctx, c.db, id, "api", row); err != nil {
+				t.Fatal(err)
+			}
+		}
+		status, err := readStatus(ctx, c.db, id)
+		if err != nil || !strings.Contains(status.Members[1].RateLimit, "7m") ||
+			strings.Contains(status.Members[1].RateLimit, "private") ||
+			number(t, c.db, "SELECT COUNT(*) FROM provider_notice_events") != 1 {
+			t.Fatalf("expected one safe notice for the current turn: %+v, %v", status.Members, err)
+		}
+	})
 	t.Run("Should persist a completed turn and its cursor between snapshots", func(t *testing.T) {
 		t.Parallel()
 		_, c, id, _ := reconciliationFixture(t)

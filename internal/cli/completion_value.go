@@ -22,6 +22,9 @@ const (
 	kindAutomation
 	kindWorktree
 	kindSessionFolder
+	kindSessionLabel
+	kindArchivedSessionLabel
+	kindSessionLabelGroup
 	kindWorkspaceFolder
 	kindExtension
 	kindExtensionComponent

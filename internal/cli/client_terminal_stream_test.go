@@ -13,8 +13,8 @@ import (
 	"net/url"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/compozy/compozy/internal/api/contract"
@@ -51,18 +51,8 @@ func TestTerminalClientStreamShouldDetachWithoutReconnect(t *testing.T) {
 	})
 	t.Run("Should preserve detach when the server closes before the input writer returns", func(t *testing.T) {
 		t.Parallel()
-		var transport *terminalDelayedWriteConn
-		dialer := *websocket.DefaultDialer
-		dialer.NetDialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
-			conn, err := (&net.Dialer{}).DialContext(ctx, network, address)
-			if err != nil {
-				return nil, err
-			}
-			transport = &terminalDelayedWriteConn{Conn: conn, closed: make(chan struct{})}
-			return transport, nil
-		}
-		client, server := newTerminalClientTestPairWithDialer(t, &dialer)
-		transport.delay.Store(true)
+		client, server, transport := newTerminalClientWritePair(t)
+		transport.afterWrite = func() { <-transport.closed }
 		done := make(chan error, 1)
 		go func() {
 			input := strings.NewReader(string([]byte{terminalDetachByte, terminalDetachByte}))
@@ -303,39 +293,36 @@ func TestTerminalClientInputDetachTiming(t *testing.T) {
 	t.Parallel()
 	t.Run("Should pass one detach byte through after the chord timeout", func(t *testing.T) {
 		t.Parallel()
-		client, server := newTerminalClientTestPair(t)
-		reader, writer := io.Pipe()
-		ctx, cancel := context.WithCancel(t.Context())
-		t.Cleanup(cancel)
-		done := make(chan error, 1)
-		var writes sync.Mutex
-		go func() {
-			done <- copyTerminalInput(ctx, client, &writes, terminalInputReads(ctx, reader), true)
-		}()
-		started := time.Now()
-		if _, err := writer.Write([]byte{terminalDetachByte}); err != nil {
-			t.Fatalf("write input pipe: %v", err)
-		}
+		client, server, transport := newTerminalClientWritePair(t)
+		// Observe the first write on the copier's clock. Read the real WebSocket
+		// outside the bubble so a network read cannot hold back the virtual timer.
+		synctest.Test(t, func(t *testing.T) {
+			written := make(chan struct{})
+			transport.afterWrite = sync.OnceFunc(func() { close(written) })
+			writer, done := startTerminalDetachInput(t, client)
+			started := time.Now()
+			if _, err := writer.Write([]byte{terminalDetachByte}); err != nil {
+				t.Fatalf("write input pipe: %v", err)
+			}
+			select {
+			case <-written:
+				if elapsed := time.Since(started); elapsed != terminalDetachTimeout {
+					t.Fatalf("single chord sent after %s, want %s", elapsed, terminalDetachTimeout)
+				}
+			case <-time.After(time.Second):
+				t.Fatal("input copier did not forward the single byte before EOF")
+			}
+			if err := writer.Close(); err != nil {
+				t.Fatalf("close input pipe: %v", err)
+			}
+			waitForTerminalDetach(t, done)
+		})
 		frame := readTerminalClientTestFrame(t, server)
 		if frame.Op != terminalwire.ClientOpInput || !bytes.Equal(frame.Payload, []byte{terminalDetachByte}) {
 			t.Fatalf("single chord frame = %#v", frame)
 		}
-		if elapsed := time.Since(started); elapsed < terminalDetachTimeout-(25*time.Millisecond) {
-			t.Fatalf("single chord sent after %s, want about %s", elapsed, terminalDetachTimeout)
-		}
-		if err := writer.Close(); err != nil {
-			t.Fatalf("close input pipe: %v", err)
-		}
 		if frame := readTerminalClientTestFrame(t, server); frame.Op != terminalwire.ClientOpDetach {
 			t.Fatalf("EOF opcode = %d, want DETACH", frame.Op)
-		}
-		select {
-		case err := <-done:
-			if !errors.Is(err, errTerminalDetached) {
-				t.Fatalf("copyTerminalInput() error = %v", err)
-			}
-		case <-time.After(time.Second):
-			t.Fatal("input copier did not finish after EOF")
 		}
 	})
 
@@ -359,33 +346,51 @@ func TestTerminalClientInputDetachTiming(t *testing.T) {
 	t.Run("Should recognize a human detach chord across moderate reader delay", func(t *testing.T) {
 		t.Parallel()
 		client, server := newTerminalClientTestPair(t)
-		reader, writer := io.Pipe()
-		ctx, cancel := context.WithCancel(t.Context())
-		t.Cleanup(cancel)
-		done := make(chan error, 1)
-		var writes sync.Mutex
-		go func() {
-			done <- copyTerminalInput(ctx, client, &writes, terminalInputReads(ctx, reader), true)
-		}()
-		if _, err := writer.Write([]byte{terminalDetachByte}); err != nil {
-			t.Fatalf("write first detach byte: %v", err)
-		}
-		time.Sleep(250 * time.Millisecond)
-		if _, err := writer.Write([]byte{terminalDetachByte}); err != nil {
-			t.Fatalf("write second detach byte: %v", err)
-		}
+		synctest.Test(t, func(t *testing.T) {
+			writer, done := startTerminalDetachInput(t, client)
+			if _, err := writer.Write([]byte{terminalDetachByte}); err != nil {
+				t.Fatalf("write first detach byte: %v", err)
+			}
+			synctest.Wait()
+			time.Sleep(250 * time.Millisecond)
+			if _, err := writer.Write([]byte{terminalDetachByte}); err != nil {
+				t.Fatalf("write second detach byte: %v", err)
+			}
+			waitForTerminalDetach(t, done)
+		})
 		if frame := readTerminalClientTestFrame(t, server); frame.Op != terminalwire.ClientOpDetach {
 			t.Fatalf("delayed chord opcode = %d, want DETACH", frame.Op)
 		}
-		select {
-		case err := <-done:
-			if !errors.Is(err, errTerminalDetached) {
-				t.Fatalf("copyTerminalInput() error = %v", err)
-			}
-		case <-time.After(time.Second):
-			t.Fatal("input copier did not finish after delayed detach chord")
+	})
+}
+
+func startTerminalDetachInput(t *testing.T, client *websocket.Conn) (*io.PipeWriter, <-chan error) {
+	t.Helper()
+	reader, writer := io.Pipe()
+	t.Cleanup(func() {
+		if err := writer.Close(); err != nil {
+			t.Errorf("close input pipe: %v", err)
 		}
 	})
+	done := make(chan error, 1)
+	ctx := t.Context()
+	go func() {
+		var writes sync.Mutex
+		done <- copyTerminalInput(ctx, client, &writes, terminalInputReads(ctx, reader), true)
+	}()
+	return writer, done
+}
+
+func waitForTerminalDetach(t *testing.T, done <-chan error) {
+	t.Helper()
+	select {
+	case err := <-done:
+		if !errors.Is(err, errTerminalDetached) {
+			t.Fatalf("copyTerminalInput() error = %v", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("input copier did not finish after detach")
+	}
 }
 
 func TestTerminalClientStreamShouldAckOnlyWrittenOutput(t *testing.T) {
@@ -592,22 +597,38 @@ type terminalFDTestReader struct {
 
 func (r terminalFDTestReader) Fd() uintptr { return r.fd }
 
-type terminalDelayedWriteConn struct {
-	net.Conn
-	delay     atomic.Bool
-	closed    chan struct{}
-	closeOnce sync.Once
+func newTerminalClientWritePair(t *testing.T) (*websocket.Conn, *websocket.Conn, *terminalTestWriteConn) {
+	t.Helper()
+	var transport *terminalTestWriteConn
+	dialer := *websocket.DefaultDialer
+	dialer.NetDialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
+		conn, err := (&net.Dialer{}).DialContext(ctx, network, address)
+		if err != nil {
+			return nil, err
+		}
+		transport = &terminalTestWriteConn{Conn: conn, closed: make(chan struct{})}
+		return transport, nil
+	}
+	client, server := newTerminalClientTestPairWithDialer(t, &dialer)
+	return client, server, transport
 }
 
-func (c *terminalDelayedWriteConn) Write(payload []byte) (int, error) {
+type terminalTestWriteConn struct {
+	net.Conn
+	afterWrite func()
+	closed     chan struct{}
+	closeOnce  sync.Once
+}
+
+func (c *terminalTestWriteConn) Write(payload []byte) (int, error) {
 	count, err := c.Conn.Write(payload)
-	if c.delay.Load() {
-		<-c.closed
+	if c.afterWrite != nil {
+		c.afterWrite()
 	}
 	return count, err
 }
 
-func (c *terminalDelayedWriteConn) Close() error {
+func (c *terminalTestWriteConn) Close() error {
 	c.closeOnce.Do(func() { close(c.closed) })
 	return c.Conn.Close()
 }
@@ -684,5 +705,170 @@ func closeTerminalClientTestSocket(t *testing.T, conn *websocket.Conn) {
 	}
 	if err := conn.Close(); err != nil && !errors.Is(err, http.ErrServerClosed) && !errors.Is(err, net.ErrClosed) {
 		t.Errorf("close test WebSocket: %v", err)
+	}
+}
+
+func TestTerminalCLIStructuredFailureExitCodes(t *testing.T) {
+	t.Parallel()
+
+	testCases := []struct {
+		name         string
+		args         []string
+		statusCode   int
+		responseBody string
+		wantExitCode int
+		wantCode     string
+	}{
+		{
+			name: "Should reject conflicting profile selectors with exit 1",
+			args: []string{
+				"terminal",
+				"list",
+				"--workspace",
+				"ws-a",
+				"--profile",
+				"default",
+				"--all-profiles",
+				"-o",
+				"json",
+			},
+			wantExitCode: 1,
+			wantCode:     "profile_selection_conflict",
+		},
+		{
+			name: "Should map invalid_cwd 422 to exit 78",
+			args: []string{
+				"terminal",
+				"open",
+				"--workspace",
+				"ws-a",
+				"--cwd",
+				"services/gone",
+				"--detach",
+				"-o",
+				"json",
+			},
+			statusCode:   http.StatusUnprocessableEntity,
+			responseBody: `{"error":{"code":"invalid_cwd","message":"cwd does not exist"}}`,
+			wantExitCode: 78,
+			wantCode:     "invalid_cwd",
+		},
+		{
+			name: "Should reject out-of-range yield with exit 1",
+			args: []string{
+				"terminal",
+				"exec",
+				"--workspace",
+				"ws-a",
+				"--yield",
+				"100ms",
+				"-o",
+				"json",
+				"--",
+				"true",
+			},
+			wantExitCode: 1,
+			wantCode:     "timeout_out_of_range",
+		},
+		{
+			name:         "Should map terminal_not_found 404 to exit 69",
+			args:         []string{"terminal", "get", "term-doesnotexist", "--workspace", "ws-a", "-o", "json"},
+			statusCode:   http.StatusNotFound,
+			responseBody: `{"error":{"code":"terminal_not_found","message":"terminal not found"}}`,
+			wantExitCode: 69,
+			wantCode:     "terminal_not_found",
+		},
+		{
+			name:         "Should map recording_already_started 409 to exit 65",
+			args:         []string{"terminal", "record", "start", "term-a", "--workspace", "ws-a", "-o", "json"},
+			statusCode:   http.StatusConflict,
+			responseBody: `{"error":{"code":"recording_already_started","message":"recording already started"}}`,
+			wantExitCode: 65,
+			wantCode:     "recording_already_started",
+		},
+		{
+			name:         "Should map recording_not_active 409 to exit 65",
+			args:         []string{"terminal", "record", "stop", "term-a", "--workspace", "ws-a", "-o", "json"},
+			statusCode:   http.StatusConflict,
+			responseBody: `{"error":{"code":"recording_not_active","message":"recording not active"}}`,
+			wantExitCode: 65,
+			wantCode:     "recording_not_active",
+		},
+		{
+			name: "Should map terminal_exited 409 on signal to exit 65",
+			args: []string{
+				"terminal",
+				"signal",
+				"term-a",
+				"--signal",
+				"INT",
+				"--workspace",
+				"ws-a",
+				"-o",
+				"json",
+			},
+			statusCode:   http.StatusConflict,
+			responseBody: `{"error":{"code":"terminal_exited","message":"terminal has exited"}}`,
+			wantExitCode: 65,
+			wantCode:     "terminal_exited",
+		},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+			client := &daemonClient{
+				target: LocalClientTarget("/tmp/compozy.sock"),
+				httpClient: &http.Client{
+					Transport: roundTripperFunc(func(req *http.Request) (*http.Response, error) {
+						if req.Method == http.MethodGet && req.URL.Path == "/api/profiles" {
+							return newHTTPResponse(
+								http.StatusOK,
+								`[{"id":"00000000000000000000000000","name":"default","status":"active"}]`,
+							), nil
+						}
+						if req.Method == http.MethodGet && req.URL.Path == "/api/profiles/selection" {
+							return newHTTPResponse(http.StatusOK, `[]`), nil
+						}
+						if req.Method == http.MethodGet && req.URL.Path == "/api/workspaces/ws-a" {
+							return newHTTPResponse(
+								http.StatusOK,
+								`{"workspace":{"id":"ws-a","name":"ws-a","root_dir":"/tmp/ws-a"}}`,
+							), nil
+						}
+						if testCase.statusCode == 0 {
+							t.Fatalf("unexpected HTTP request %s %s", req.Method, req.URL.String())
+						}
+						return newHTTPResponse(testCase.statusCode, testCase.responseBody), nil
+					}),
+				},
+			}
+			exitCode, stdout, stderr := executeRootCommandWithExit(t, newTestDeps(t, client), testCase.args...)
+			if exitCode != testCase.wantExitCode || stdout != "" {
+				t.Fatalf(
+					"exit/stdout = %d/%q, want %d/empty; stderr=%s",
+					exitCode,
+					stdout,
+					testCase.wantExitCode,
+					stderr,
+				)
+			}
+			var envelope struct {
+				Code  string `json:"code"`
+				Error struct {
+					Code string `json:"code"`
+				} `json:"error"`
+			}
+			if err := json.Unmarshal([]byte(stderr), &envelope); err != nil {
+				t.Fatalf("json.Unmarshal(stderr) error = %v; stderr=%s", err, stderr)
+			}
+			gotCode := envelope.Code
+			if gotCode == "" {
+				gotCode = envelope.Error.Code
+			}
+			if gotCode != testCase.wantCode {
+				t.Fatalf("structured error code = %q, want %q; stderr=%s", gotCode, testCase.wantCode, stderr)
+			}
+		})
 	}
 }

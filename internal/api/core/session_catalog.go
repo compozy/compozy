@@ -45,17 +45,22 @@ func (h *BaseHandlers) ListSessions(c *gin.Context) {
 		h.respondError(c, http.StatusBadRequest, err)
 		return
 	}
-	if query.ExcludeInstanceMain {
-		instances, err := h.instanceFacets(c, query, false)
-		if err != nil {
+	if query.Labels.Enabled() && !h.requireLabelListGrant(c) {
+		return
+	}
+	if _, err := h.instanceFacets(c, &query, false); err != nil {
+		if !c.Writer.Written() {
 			h.instanceError(c, err)
-			return
 		}
-		query.InstanceMainIDs = instances.mainIDs
+		return
 	}
 	query.Folder = strings.TrimSpace(c.Query("folder"))
-	page, err := pager.ListPage(c.Request.Context(), query)
+	page, err := h.AgentInstances.CatalogPage(c.Request.Context(), pager, &query)
 	if err != nil {
+		if _, ok := errors.AsType[*store.LabelError](err); ok {
+			respondLabelError(c, err)
+			return
+		}
 		status := http.StatusInternalServerError
 		if errors.Is(err, session.ErrListQueryInvalid) || errors.Is(err, session.ErrListCursorInvalid) {
 			status = http.StatusBadRequest
@@ -76,34 +81,43 @@ func (h *BaseHandlers) sessionCatalogPageResponse(
 	page session.ListPage,
 	skipTotal, includeHealth bool,
 ) (contract.SessionCatalogResponse, error) {
-	payloads, err := h.sessionPayloadsWithOptionalHealth(ctx, page.Sessions, includeHealth)
+	project := func(infos []*session.Info) ([]contract.SessionPayload, error) {
+		result := make([]contract.SessionPayload, 0, len(infos))
+		for chunk := range slices.Chunk(infos, session.MaxListLimit) {
+			rows, err := h.sessionPayloadsWithOptionalHealth(ctx, chunk, includeHealth)
+			if err != nil {
+				return nil, err
+			}
+			ApplySessionPlacements(rows, page.Placements)
+			result = append(result, rows...)
+		}
+		return result, nil
+	}
+	payloads, err := project(page.Sessions)
 	if err != nil {
 		return contract.SessionCatalogResponse{}, err
 	}
-	ApplySessionPlacements(payloads, page.Placements)
-	var ancestors []contract.SessionPayload
-	for chunk := range slices.Chunk(page.Ancestors, session.MaxListLimit) {
-		rows, err := h.sessionPayloadsWithOptionalHealth(ctx, chunk, includeHealth)
-		if err != nil {
-			return contract.SessionCatalogResponse{}, err
-		}
-		ApplySessionPlacements(rows, page.Placements)
-		ancestors = append(ancestors, rows...)
+	ancestors, err := project(page.Ancestors)
+	if err != nil {
+		return contract.SessionCatalogResponse{}, err
 	}
 	var total *int
 	if !skipTotal {
 		total = &page.Total
 	}
+	ApplySessionLabels(payloads, page.Labels)
+	ApplySessionLabels(ancestors, page.Labels)
 	return contract.SessionCatalogResponse{
+		LabelCatalogRevision: page.Labels.Revision, LabelBuckets: page.Labels.Buckets,
 		Sessions:  payloads,
 		Ancestors: ancestors,
 		Page: contract.SessionCatalogPagePayload{
-			NextCursor: page.NextCursor,
-			HasMore:    page.HasMore,
-			Total:      total,
-			Working:    page.Working,
-			NeedsYou:   page.NeedsYou,
-			Limit:      page.Limit,
+			Unit: page.Labels.Unit, NextCursor: page.NextCursor,
+			HasMore:  page.HasMore,
+			Total:    total,
+			Working:  page.Working,
+			NeedsYou: page.NeedsYou,
+			Limit:    page.Limit,
 		},
 	}, nil
 }
@@ -152,6 +166,7 @@ func (h *BaseHandlers) parseSessionListQuery(c *gin.Context) (session.ListQuery,
 		return session.ListQuery{}, false, err
 	}
 	query := session.ListQuery{
+		Folder:                    strings.TrimSpace(c.Query("folder")),
 		ExcludeFinishedAutomation: board.excludeFinishedAutomation,
 		ExcludeAutomation:         board.excludeAutomation,
 
@@ -194,6 +209,13 @@ func (h *BaseHandlers) parseSessionListQuery(c *gin.Context) (session.ListQuery,
 }
 
 func (h *BaseHandlers) applySessionListFacets(c *gin.Context, query *session.ListQuery) error {
+	labels, err := parseLabelQuery(c)
+	if err != nil {
+		return err
+	}
+	if labels.Enabled() {
+		query.Labels = &labels
+	}
 	params := c.Request.URL.Query()
 	if params.Has("agent") && params.Has("agents") {
 		return fmt.Errorf("%w: agent and agents cannot be combined", session.ErrListQueryInvalid)

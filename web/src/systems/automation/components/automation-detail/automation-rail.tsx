@@ -1,7 +1,7 @@
 import { CalendarClock, Globe, Hash, Info, KeyRound, Search, ShieldCheck } from "@compozy/ui/icons";
 import type { ComponentProps } from "react";
 
-import { Button, MonoId, PropertyRow, StatusDot, Time, cn } from "@compozy/ui";
+import { Button, MonoId, Pill, PropertyRow, StatusDot, Time, cn } from "@compozy/ui";
 
 import {
   automationCliHint,
@@ -14,6 +14,7 @@ import {
   describeFireLimit,
   describeRetryPlain,
 } from "../../lib/automation-formatters";
+import { automationReadStatusBadge } from "../../lib/automation-read-status";
 import { describeTriggerWhen } from "../../lib/automation-rule";
 import { describeSchedule, type SentenceContext } from "../../lib/automation-sentence";
 import { projectAutomationTarget } from "../../lib/automation-target";
@@ -46,7 +47,7 @@ function DetailsSection({
     <RailSection data-testid="automation-rail-details" icon={Info} title="Details">
       <PropertyRow label="Starts">{starts}</PropertyRow>
       <PropertyRow label="Does">{automationDoesWord(view.does)}</PropertyRow>
-      {view.does === "agent" && target.kind === "agent" ? (
+      {(view.does === "agent" || view.does === "always-on") && target.kind === "agent" ? (
         <PropertyRow label="Agent">
           <AgentIdentityChip
             name={target.agentName}
@@ -76,10 +77,27 @@ function ScheduleSection({
   lastRanAt: string | null;
 }) {
   const policy = job.scheduler?.catch_up_policy ?? job.schedule?.catch_up_policy;
+  const effectiveZone = job.schedule?.timezone?.trim() || sentenceContext.timeZone?.trim() || "UTC";
+  const effectiveContext = job.schedule?.timezone?.trim()
+    ? { ...sentenceContext, timeZone: effectiveZone }
+    : sentenceContext;
+  const readBadge = automationReadStatusBadge(job.last_read_status);
   return (
     <RailSection data-testid="automation-rail-schedule" icon={CalendarClock} title="Schedule">
-      <PropertyRow label="Repeats">{describeSchedule(job.schedule, sentenceContext)}</PropertyRow>
-      <PropertyRow label="Time zone">{sentenceContext.timeZone?.trim() || "UTC"}</PropertyRow>
+      <PropertyRow label="Repeats">{describeSchedule(job.schedule, effectiveContext)}</PropertyRow>
+      <PropertyRow label="Time zone">{effectiveZone}</PropertyRow>
+      {job.expires_at ? (
+        <PropertyRow label="Expires">
+          <Time iso={job.expires_at} />
+        </PropertyRow>
+      ) : null}
+      {readBadge ? (
+        <PropertyRow label="Last read">
+          <Pill data-testid="automation-rail-read-status" size="xs" tone={readBadge.tone}>
+            {readBadge.label}
+          </Pill>
+        </PropertyRow>
+      ) : null}
       <PropertyRow label="Missed runs">{catchUpPolicyLabel(policy)}</PropertyRow>
       <PropertyRow label="Last run">{lastRanAt ? <Time iso={lastRanAt} /> : "—"}</PropertyRow>
     </RailSection>

@@ -48,11 +48,14 @@ export interface SessionListToolbarProps {
   computerLayout?: SessionViewOptionsMenuProps["computerLayout"];
   /** "Archive stopped" over the list's scope, in View options. */
   archiveStopped?: SessionViewOptionsMenuProps["archiveStopped"];
+  /** Label sort and label grouping options in View options. */
+  labelOptions?: SessionViewOptionsMenuProps["labelOptions"];
   /**
    * The list's Filter control, after the fold menu. It owns the filters, so View options keeps
    * only order, grouping and computers.
    */
   filter?: ReactNode;
+  viewOptions?: ReactNode;
   testIdPrefix: string;
 }
 
@@ -88,7 +91,9 @@ export function SessionListToolbar({
   createMenu,
   computerLayout,
   archiveStopped,
+  labelOptions,
   filter,
+  viewOptions,
   testIdPrefix,
 }: SessionListToolbarProps) {
   // A toggle that turns off because another shelf turned on stays quiet: only the destination speaks.
@@ -124,18 +129,21 @@ export function SessionListToolbar({
         testId={testIdPrefix}
       />
       {filter}
-      <SessionViewOptionsMenu
-        archiveStopped={archiveStopped}
-        computerLayout={computerLayout}
-        groupBy={groupBy}
-        groupByOptions={groupByOptions}
-        onGroupByChange={onGroupByChange}
-        onShowEmptyProjectsChange={onShowEmptyProjectsChange}
-        onSortChange={onSortChange}
-        showEmptyProjects={showEmptyProjects}
-        sort={sort}
-        testId={testIdPrefix}
-      />
+      {viewOptions ?? (
+        <SessionViewOptionsMenu
+          archiveStopped={archiveStopped}
+          computerLayout={computerLayout}
+          groupBy={groupBy}
+          groupByOptions={groupByOptions}
+          labelOptions={labelOptions}
+          onGroupByChange={onGroupByChange}
+          onShowEmptyProjectsChange={onShowEmptyProjectsChange}
+          onSortChange={onSortChange}
+          showEmptyProjects={showEmptyProjects}
+          sort={sort}
+          testId={testIdPrefix}
+        />
+      )}
       {createMenu ?? (
         <SessionListCreateMenu
           onNewSession={onNewSession}

@@ -103,11 +103,18 @@ export function agentInstanceDayCheckInsOptions(ref: AgentInstanceRef) {
   });
 }
 
-/** Polls a check started by Run it for real until the daemon says it finished. */
-export function agentInstanceOccurrenceOptions(ref: AgentInstanceRef, occurrence: string) {
+/** Polls a check started by Run it for real or Preview read until the daemon says it finished. */
+export function agentInstanceOccurrenceOptions(
+  ref: AgentInstanceRef,
+  occurrence: string,
+  computerId?: ComputerId
+) {
   return queryOptions({
-    queryKey: agentKeys.instanceOccurrence(ref.id, occurrence),
-    queryFn: ({ signal }) => fetchAgentInstanceOccurrence(ref, occurrence, signal),
+    queryKey: agentKeys.forComputer(computerId).instanceOccurrence(ref.id, occurrence),
+    queryFn: ({ signal }) =>
+      isRemoteComputerId(computerId)
+        ? fetchAgentInstanceOccurrence(ref, occurrence, signal, computerId)
+        : fetchAgentInstanceOccurrence(ref, occurrence, signal),
     retry: false,
     refetchInterval: query =>
       query.state.data?.state === "finished" || query.state.error ? false : OCCURRENCE_POLL_MS,

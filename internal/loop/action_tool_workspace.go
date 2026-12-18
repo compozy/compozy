@@ -26,7 +26,7 @@ func (e *ToolCallActionExecutor) acquireTrustedWorkspaceRoot(
 	in ActionExecutionInput,
 ) (string, func(), error) {
 	environment := in.EnvironmentValue()
-	if environment.Mode != dsl.EnvironmentWorktree {
+	if environment.Mode != dsl.EnvironmentWorktree && environment.Mode != dsl.EnvironmentDirectory {
 		return "", nil, nil
 	}
 	if e.workspaceRootResolver == nil {

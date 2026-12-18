@@ -341,6 +341,7 @@ export {
   Store,
   Strikethrough,
   Sun,
+  Tag,
   Target,
   TargetIcon,
   Terminal,

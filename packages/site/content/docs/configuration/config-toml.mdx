@@ -25,6 +25,8 @@ CompozyOS archives them on load instead of failing; see
   chosen.
 </OperatorNote>
 
+Before the first upgrade from global schema 255 to 256, [back up the complete home](/docs/operations/database#upgrade-from-global-schema-255-to-256).
+
 ## Quick Reference
 
 | Section                              | Purpose                                                                                | Default                                                                                               |
@@ -50,6 +52,7 @@ CompozyOS archives them on load instead of failing; see
 | `[session.auth_recovery]`            | How long a turn waits for a lost provider sign-in before it fails.                     | enabled, 10-minute window, 15-second first retry, 1-minute cap                                        |
 | `[session]`                          | OpenUI authoring catalog in the startup prompt.                                        | `component_catalog = true`                                                                            |
 | `[session.derive]`                   | Size bounds of every transcript replay into a new agent session.                       | `max_replay_bytes = 131072`, `max_message_bytes = 16384`                                              |
+| `[session.checkpoints]`              | Working tree capture and retention for session rewind.                                 | Enabled, 5 seconds, 2 MiB per untracked file, 100 checkpoints per session, 14 days                    |
 | `[session.move]`                     | Limits and time-outs for moving a session to another computer.                         | 200 MiB bundle, 8 MiB transcript, 14-day retention, 10m phase timeout                                 |
 | `[subagents]`                        | Size cap of the answer a subagent returns to its parent session.                       | `result_max_chars = 60000`                                                                            |
 | `[agents.soul]`                      | Optional `SOUL.md` parsing, body limits, and compact projection budget.                | enabled, 32 KiB body, 2 KiB compact projection                                                        |
@@ -361,6 +364,14 @@ max_delay = "1m"
 max_replay_bytes = 131072
 # Per-message cap on replayed message bodies; longer bodies end with " [content truncated]".
 max_message_bytes = 16384
+
+[session.checkpoints]
+# Global only. These limits apply live to file snapshots.
+enabled = true
+capture_timeout = "5s"
+max_untracked_file_bytes = 2097152
+max_checkpoints_per_session = 100
+retention = "336h"
 
 [session.move]
 # Global-only. Limits for "Continue on another computer". Each key is read on the computer that uses it.
@@ -1513,6 +1524,33 @@ max_message_bytes = 4096
 
 A workspace `.compozy/config.toml` may override either key for sessions in that workspace.
 
+## `[session.checkpoints]`
+
+Set these keys in `$COMPOZY_HOME/config.toml`. They apply live. The daemon rejects workspace
+overrides and values outside the allowed ranges. They control file snapshots for
+[session checkpoints](/docs/sessions/checkpoints). Conversation rewind remains available when
+file capture is disabled.
+
+| Key                           | Default   | Valid values                | Effect                                                               |
+| ----------------------------- | --------- | --------------------------- | -------------------------------------------------------------------- |
+| `enabled`                     | `true`    | `true` or `false`           | Capture files before and after a turn in an eligible Git checkout.   |
+| `capture_timeout`             | `"5s"`    | `500ms` to `30s`            | Limit the total wait for the checkout lock and the initial snapshot. |
+| `max_untracked_file_bytes`    | `2097152` | `65536` to `67108864` bytes | Skip larger untracked files and protect them during restore.         |
+| `max_checkpoints_per_session` | `100`     | `10` to `1000`              | Prune older file snapshots above the per-session limit.              |
+| `retention`                   | `"336h"`  | `1h` to `2160h`             | Set how long the daemon retains unpinned snapshots.                  |
+
+A timeout records `file_state: "failed"` and `unavailable_reason: "capture_timeout"`. The daemon
+dispatches the prompt without further delay. A pruned snapshot has `file_state: "pruned"`.
+Both messages remain available for conversation rewind. Cleanup preserves pinned recovery snapshots.
+
+Use `compozy config get`, `set` and `unset` or the corresponding `compozy__config_*` tools.
+For example, allow eight seconds for capture and read the value again.
+
+```bash
+compozy config set session.checkpoints.capture_timeout 8s
+compozy config get session.checkpoints.capture_timeout -o json
+```
+
 ## `[session.move]`
 
 `[session.move]` sets the limits and time-outs of
@@ -1727,6 +1765,9 @@ invoke` loop through canonical discovery tools.
 | `enabled`                  | boolean | `true`   | `true` or `false`.      | When false, disables CompozyOS-owned registry dispatch and hosted MCP exposure.  |
 | `hosted_mcp_enabled`       | boolean | `true`   | `true` or `false`.      | Allows CompozyOS to expose the local hosted MCP proxy for session-visible tools. |
 | `default_max_result_bytes` | integer | `262144` | `0` through `16777216`. | Outer cap for tool results and Loop action results; a smaller descriptor wins.   |
+
+The daemon reads `tools.hosted_mcp_enabled` at startup. Change the setting in the user configuration and restart the daemon.
+A workspace override alone does not stop the running proxy.
 
 The effective tool-result cap is the lower positive value of this setting and the tool descriptor.
 A descriptor can tighten the configured bound but cannot raise it. Loop action completion uses the
@@ -1954,7 +1995,7 @@ here with their own `command` to keep using them. See
 | `auth_status_command`   | string                      | empty.                                                                            | Shell-style command string.                                | Optional status probe run by `compozy provider auth status <provider>`.                                                                                                                                                                                                                                                                                   |
 | `auth_login_command`    | string                      | empty unless a built-in provider defines one.                                     | Shell-style command string.                                | Write-only login command executed locally by `compozy provider auth login <provider>`. Reads return only its safe login descriptor.                                                                                                                                                                                                                       |
 | `session_mcp`           | boolean                     | `true` unless a provider disables it.                                             | `true`, `false`.                                           | Enables CompozyOS session MCP injection for providers that support it.                                                                                                                                                                                                                                                                                    |
-| `session_mcp_transport` | string                      | empty (`stdio`); `http` for `copilot`.                                            | `stdio`, `http`.                                           | How per-session stdio MCP servers reach an ACP provider. `http` serves each on a loopback endpoint with a per-session bearer token; agents on MCP protocol versions before 2026-07-28 get no tool-list change notifications through it. Requires `harness = "acp"`.                                                                                       |
+| `session_mcp_transport` | string                      | `stdio` by default. `http` for `copilot` and hosted Claude tools on Windows.      | `stdio`, `http`.                                           | How per-session stdio MCP servers reach an ACP provider. `http` serves each on a loopback endpoint with a per-session bearer token; agents on MCP protocol versions before 2026-07-28 get no tool-list change notifications through it. Requires `harness = "acp"`.                                                                                       |
 | `runtime_mcp`           | string                      | `load`.                                                                           | `load`, `off`.                                             | Whether the runtime CLI loads its own MCP servers (from its own files) in CompozyOS sessions. `off` is accepted for `claude`, `copilot` and `qwen-code` only; other providers fail with `runtime_mcp_unsupported`. Applies live, on each session's next message. See [Runtime servers](/docs/mcp/runtime-servers#step-3-turn-a-runtimes-own-servers-off). |
 | `enabled`               | boolean                     | `true`.                                                                           | `true`, `false`.                                           | Set `false` to turn the provider off. Global and profile config only; workspace layers are rejected. Applies live. See [Turn off a provider](#turn-off-a-provider).                                                                                                                                                                                       |
 | `credential_slots`      | array                       | empty.                                                                            | See below.                                                 | Bound secret refs injected into provider subprocess environment variables at launch.                                                                                                                                                                                                                                                                      |
@@ -2534,7 +2575,7 @@ requires positive `requests` and `window`, and a non-negative `queue`.
 | `max_concurrent_jobs` | integer | `5`                             | Positive integer.                                                   | Global automation concurrency cap.                                                  |
 | `default_fire_limit`  | object  | `{ max = 12, window = "1h" }`   | `max` positive, `window` positive Go duration.                      | Default rolling fire limit copied into jobs and triggers that omit their own limit. |
 
-Schedules use `automation.timezone` when it is set, otherwise `defaults.timezone`, otherwise `UTC`.
+Cron uses `schedule.timezone` for the job, then `automation.timezone`, then `defaults.timezone`, then `UTC`.
 New user configs persist the detected IANA time zone of the machine running CompozyOS in
 `defaults.timezone` (or `UTC` if detection fails) and leave `automation.timezone` unset, so schedules
 follow your time zone. Existing configs without either key continue using `UTC`, and configs with an
@@ -2570,27 +2611,34 @@ restart action through structured config apply history.
 
 ## `[[automation.jobs]]`
 
-Jobs are appended by overlays; they do not replace earlier jobs with the same name.
+Overlays append jobs. Use a unique name for each job in its scope.
+See [scheduled checks](/docs/automation/schedules#schedule-a-check-for-an-always-on-agent) for a CLI example.
 
-| Field               | Type    | Default                                                              | Valid values                                                         | Description                                                                       |
-| ------------------- | ------- | -------------------------------------------------------------------- | -------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
-| `scope`             | string  | required                                                             | `global` or `workspace`                                              | Binding scope.                                                                    |
-| `name`              | string  | required                                                             | Non-empty.                                                           | Job name.                                                                         |
-| `agent`             | string  | required for an Agent target without `task`; empty for a Loop target | After trimming, `^[a-z][a-z0-9_-]{0,105}$` (maximum 106 characters). | Agent that handles the scheduled prompt.                                          |
-| `workspace`         | string  | required when `scope = "workspace"`, empty when `scope = "global"`   | Workspace ID or root accepted by the automation resolver.            | Workspace binding.                                                                |
-| `prompt`            | string  | required unless `task` is configured                                 | Non-empty.                                                           | Prompt submitted when the job fires.                                              |
-| `schedule.mode`     | string  | required                                                             | `cron`, `every`, `at`                                                | Schedule mode.                                                                    |
-| `schedule.expr`     | string  | empty                                                                | Required only for `cron`; standard five-field cron.                  | Cron expression.                                                                  |
-| `schedule.interval` | string  | empty                                                                | Required only for `every`; positive Go duration.                     | Repeating interval.                                                               |
-| `schedule.time`     | string  | empty                                                                | Required only for `at`; RFC3339 timestamp.                           | One-shot fire time.                                                               |
-| `task.title`        | string  | empty                                                                | Any string.                                                          | Task title when the job materializes a task instead of starting an agent session. |
-| `task.description`  | string  | empty                                                                | Any string.                                                          | Task description.                                                                 |
-| `task.owner`        | object  | empty                                                                | Task ownership object.                                               | Owner metadata validated by the task package.                                     |
-| `enabled`           | boolean | `true`                                                               | `true` or `false`                                                    | Enables this job.                                                                 |
-| `retry.strategy`    | string  | `none`                                                               | `none` or `backoff`                                                  | Retry behavior. Must be `none` when `task` is configured.                         |
-| `retry.max_retries` | integer | `0`                                                                  | `0` for `none`; positive for `backoff`.                              | Maximum retry count.                                                              |
-| `retry.base_delay`  | string  | empty                                                                | Empty for `none`; positive Go duration for `backoff`.                | Base backoff delay.                                                               |
-| `fire_limit`        | object  | `[automation].default_fire_limit`                                    | `max` positive, `window` positive Go duration.                       | Per-job fire limit.                                                               |
+| Field                   | Type    | Default                                                              | Valid values                                                         | Description                                                                       |
+| ----------------------- | ------- | -------------------------------------------------------------------- | -------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| `scope`                 | string  | required                                                             | `global` or `workspace`                                              | Binding scope.                                                                    |
+| `name`                  | string  | required                                                             | Non-empty.                                                           | Job name.                                                                         |
+| `agent`                 | string  | required for an Agent target without `task`; empty for a Loop target | After trimming, `^[a-z][a-z0-9_-]{0,105}$` (maximum 106 characters). | Agent that handles the scheduled prompt.                                          |
+| `workspace`             | string  | required when `scope = "workspace"`, empty when `scope = "global"`   | Workspace ID or root accepted by the automation resolver.            | Workspace binding.                                                                |
+| `target_kind`           | string  | `agent`                                                              | `agent`, `agent_instance`, `loop`                                    | Execution target.                                                                 |
+| `target_instance_scope` | string  | inherited                                                            | `global` or the job workspace                                        | Optional scope for an instance.                                                   |
+| `prompt`                | string  | required for `agent`                                                 | Text                                                                 | Optional instruction for `agent_instance`.                                        |
+| `delivery_mode`         | string  | `check`                                                              | `check` or `report_always`                                           | Use `report_always` for an informational briefing.                                |
+| `respect_quiet_window`  | boolean | `true`                                                               | `true` or `false`                                                    | Set to `false` to override inactive weekdays and quiet hours.                     |
+| `expires_at`            | string  | none                                                                 | RFC3339                                                              | Stop new fires and pending checks at this time.                                   |
+| `schedule.timezone`     | string  | inherited                                                            | IANA time zone                                                       | Local time zone for this job's cron expression.                                   |
+| `schedule.mode`         | string  | required                                                             | `cron`, `every`, `at`                                                | Schedule mode.                                                                    |
+| `schedule.expr`         | string  | empty                                                                | Required only for `cron`; standard five-field cron.                  | Cron expression.                                                                  |
+| `schedule.interval`     | string  | empty                                                                | Required only for `every`; positive Go duration.                     | Repeating interval.                                                               |
+| `schedule.time`         | string  | empty                                                                | Required only for `at`; RFC3339 timestamp.                           | One-shot fire time.                                                               |
+| `task.title`            | string  | empty                                                                | Any string.                                                          | Task title when the job materializes a task instead of starting an agent session. |
+| `task.description`      | string  | empty                                                                | Any string.                                                          | Task description.                                                                 |
+| `task.owner`            | object  | empty                                                                | Task ownership object.                                               | Owner metadata validated by the task package.                                     |
+| `enabled`               | boolean | `true`                                                               | `true` or `false`                                                    | Enables this job.                                                                 |
+| `retry.strategy`        | string  | `none`                                                               | `none` or `backoff`                                                  | Retry behavior. Must be `none` when `task` is configured.                         |
+| `retry.max_retries`     | integer | `0`                                                                  | `0` for `none`; positive for `backoff`.                              | Maximum retry count.                                                              |
+| `retry.base_delay`      | string  | empty                                                                | Empty for `none`; positive Go duration for `backoff`.                | Base backoff delay.                                                               |
+| `fire_limit`            | object  | `[automation].default_fire_limit`                                    | `max` positive, `window` positive Go duration.                       | Per-job fire limit.                                                               |
 
 ## `[[automation.triggers]]`
 

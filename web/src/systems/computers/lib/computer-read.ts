@@ -9,6 +9,7 @@ export type ComputerRead =
   | "ok"
   | "connecting"
   | "failed"
+  | "denied"
   | "offline"
   | "offline_empty"
   | "needs_pro"
@@ -59,6 +60,7 @@ export function mapComputerRead({
 
 const READ_DETAIL: Partial<Record<ComputerRead, string>> = {
   connecting: "Connecting…",
+  denied: "Access denied",
   needs_pro: "Needs Pro",
   incompatible: "Update needed",
 };

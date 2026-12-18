@@ -38,7 +38,7 @@ func (q *Queries) DeleteDeadEntity(ctx context.Context, arg DeleteDeadEntityPara
 }
 
 const getDeadEntity = `-- name: GetDeadEntity :one
-SELECT profile_id, workspace_id, kind, entity_id, reason, marked_at
+SELECT profile_id, workspace_id, kind, entity_id, reason, marked_at, reason_code
 FROM dead_entities
 WHERE workspace_id = ?1
 	AND profile_id = ?2
@@ -68,12 +68,13 @@ func (q *Queries) GetDeadEntity(ctx context.Context, arg GetDeadEntityParams) (D
 		&i.EntityID,
 		&i.Reason,
 		&i.MarkedAt,
+		&i.ReasonCode,
 	)
 	return i, err
 }
 
 const listDeadEntities = `-- name: ListDeadEntities :many
-SELECT profile_id, workspace_id, kind, entity_id, reason, marked_at
+SELECT profile_id, workspace_id, kind, entity_id, reason, marked_at, reason_code
 FROM dead_entities
 WHERE workspace_id = ?1
 ORDER BY marked_at DESC, kind, entity_id
@@ -95,6 +96,7 @@ func (q *Queries) ListDeadEntities(ctx context.Context, workspaceID string) ([]D
 			&i.EntityID,
 			&i.Reason,
 			&i.MarkedAt,
+			&i.ReasonCode,
 		); err != nil {
 			return nil, err
 		}
@@ -112,14 +114,15 @@ func (q *Queries) ListDeadEntities(ctx context.Context, workspaceID string) ([]D
 const upsertDeadEntity = `-- name: UpsertDeadEntity :exec
 INSERT INTO dead_entities (
   profile_id,
-  workspace_id, kind, entity_id, reason, marked_at
+  workspace_id, kind, entity_id, reason, marked_at, reason_code
 ) VALUES (
   ?1,
-  ?2, ?3, ?4, ?5, ?6
+  ?2, ?3, ?4, ?5, ?6, ?7
 )
 ON CONFLICT(profile_id, workspace_id, kind, entity_id) DO UPDATE SET
   reason = excluded.reason,
-  marked_at = excluded.marked_at
+  marked_at = excluded.marked_at,
+  reason_code = excluded.reason_code
 WHERE dead_entities.profile_id = excluded.profile_id
 `
 
@@ -130,6 +133,7 @@ type UpsertDeadEntityParams struct {
 	EntityID    string `json:"entity_id"`
 	Reason      string `json:"reason"`
 	MarkedAt    string `json:"marked_at"`
+	ReasonCode  string `json:"reason_code"`
 }
 
 func (q *Queries) UpsertDeadEntity(ctx context.Context, arg UpsertDeadEntityParams) error {
@@ -140,6 +144,7 @@ func (q *Queries) UpsertDeadEntity(ctx context.Context, arg UpsertDeadEntityPara
 		arg.EntityID,
 		arg.Reason,
 		arg.MarkedAt,
+		arg.ReasonCode,
 	)
 	return err
 }

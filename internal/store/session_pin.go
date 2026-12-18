@@ -7,14 +7,9 @@ import (
 	"time"
 )
 
-var (
-	// ErrSubagentPinFollowsParent reports a pin request for a subagent session,
-	// which lives in its parent's subagent roster rather than in the session list.
-	ErrSubagentPinFollowsParent = errors.New("store: subagent sessions follow their parent and cannot be pinned")
-	// ErrSessionPinInstanceMain reports a pin request for an always-on agent's main
-	// session, which lives in its avatar rather than in the session list.
-	ErrSessionPinInstanceMain = errors.New("store: an always-on agent's main session cannot be pinned")
-)
+// ErrSubagentPinFollowsParent reports a pin request for a subagent session,
+// which lives in its parent's subagent roster rather than in the session list.
+var ErrSubagentPinFollowsParent = errors.New("store: subagent sessions follow their parent and cannot be pinned")
 
 // SessionPinnedFilter controls whether pinned rows participate in a catalog read.
 type SessionPinnedFilter string

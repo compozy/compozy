@@ -19,6 +19,17 @@ func variadicArgSpec(kind completionKind) completionCommandSpec {
 }
 
 var completionCommandTable = map[string]completionCommandSpec{
+	// Session labels
+	"session labels get":          singleArgSpec(kindSession),
+	"session labels update":       singleArgSpec(kindSession),
+	"session label update":        singleArgSpec(kindSessionLabel),
+	"session label archive":       singleArgSpec(kindSessionLabel),
+	"session label restore":       singleArgSpec(kindArchivedSessionLabel),
+	"session label reorder":       variadicArgSpec(kindSessionLabel),
+	"session label-group update":  singleArgSpec(kindSessionLabelGroup),
+	"session label-group delete":  singleArgSpec(kindSessionLabelGroup),
+	"session label-group reorder": variadicArgSpec(kindSessionLabelGroup),
+
 	// Session commands
 	"session stop":               singleArgSpec(kindSession),
 	"session remove":             singleArgSpec(kindSession),
@@ -147,6 +158,7 @@ var completionCommandTable = map[string]completionCommandSpec{
 	"agent instance show":               singleArgSpec(kindAgent),
 	"agent instance pause":              singleArgSpec(kindAgent),
 	"agent instance resume":             singleArgSpec(kindAgent),
+	"agent instance unarchive":          singleArgSpec(kindAgent),
 	"agent instance archive":            singleArgSpec(kindAgent),
 	"agent instance adopt":              singleArgSpec(kindAgent),
 	"agent instance ensure-main":        singleArgSpec(kindAgent),
@@ -159,6 +171,9 @@ var completionCommandTable = map[string]completionCommandSpec{
 	"agent instance budget":             singleArgSpec(kindAgent),
 	"agent instance checks on":          singleArgSpec(kindAgent),
 	"agent instance checks off":         singleArgSpec(kindAgent),
+	"agent instance dismiss":            singleArgSpec(kindAgent),
+	"agent instance snooze":             singleArgSpec(kindAgent),
+	"agent instance unsnooze":           singleArgSpec(kindAgent),
 	"agent instance pick":               singleArgSpec(kindAgent),
 
 	"agent instance skill-auto-approve on":  singleArgSpec(kindAgent),
@@ -259,16 +274,18 @@ var completionCommandOptOut = map[string]struct{}{
 	"session move-to-computer dismiss": {}, // move request ID
 	"session move-to-computer status":  {}, // move ID
 	// New values / user-authored strings
-	"agent create":            {}, // new agent name
-	"agent draft":             {}, // natural-language goal
-	"app-token create":        {}, // new app token name
-	"extension init":          {}, // new extension name
-	"notify":                  {}, // notification title
-	"profile create":          {}, // new profile name
-	"session folder create":   {}, // new folder name
-	"skill create":            {}, // new skill name
-	"workspace folder create": {}, // new folder name
-	"worktree create":         {}, // new worktree name
+	"agent create":               {}, // new agent name
+	"agent draft":                {}, // natural-language goal
+	"app-token create":           {}, // new app token name
+	"extension init":             {}, // new extension name
+	"notify":                     {}, // notification title
+	"profile create":             {}, // new profile name
+	"session label create":       {}, // new label name
+	"session label-group create": {}, // new group name
+	"session folder create":      {}, // new folder name
+	"skill create":               {}, // new skill name
+	"workspace folder create":    {}, // new folder name
+	"worktree create":            {}, // new worktree name
 
 	// File/directory arguments (keep Cobra default file completion)
 	"app open":           {}, // file or directory path

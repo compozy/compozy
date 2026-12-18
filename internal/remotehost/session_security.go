@@ -75,26 +75,37 @@ func (s *Sessions) ApplyLease(ctx context.Context, lease remoteproto.Entitlement
 }
 
 func (s *Sessions) reconcileSnapshot(ctx context.Context, next remoteproto.SecuritySnapshot) error {
-	s.blockCommits()
 	s.snapshotBlocked = true
 	if !next.Linked {
-		s.endRequests(func(Session) error { return ErrDeviceRevoked })
-		return s.store.WriteRemote(ctx, func(ctx context.Context, tx Tx) error { return tx.ClearLink(ctx) })
+		s.blockAndEndRequests(nil, func(Session) error { return ErrDeviceRevoked })
+		err := s.store.WriteRemote(ctx, func(ctx context.Context, tx Tx) error { return tx.ClearLink(ctx) })
+		if err == nil {
+			s.mu.Lock()
+			s.minCommitEpoch = max(s.minCommitEpoch, next.SecurityEpoch)
+			s.mu.Unlock()
+		}
+		return err
 	}
 	policy := s.policy
 	state := admissionState{snapshot: next, policy: policy}
-	s.endRequests(func(session Session) error {
+	s.blockAndEndRequests(&next, func(session Session) error {
 		if !state.allows(session) {
 			return ErrDeviceRevoked
 		}
 		return nil
 	})
-	return s.revokeMatching(ctx, func(_ context.Context, _ Tx, session Session) (error, error) {
+	err := s.revokeMatching(ctx, func(_ context.Context, _ Tx, session Session) (error, error) {
 		if !state.allows(session) {
 			return ErrDeviceRevoked, nil
 		}
 		return nil, nil
 	}, func(ctx context.Context, tx Tx) error { return tx.SaveSnapshot(ctx, next, s.now()) })
+	if err != nil {
+		s.mu.Lock()
+		s.admission.pending = nil
+		s.mu.Unlock()
+	}
+	return err
 }
 
 func (s *Sessions) applyEntitlement(ctx context.Context) error {
@@ -192,13 +203,19 @@ func (s *Sessions) blockPolicyCommits(ctx context.Context) (bool, error) {
 	}
 	blocked := s.admission.blocked
 	s.admission.blocked = true
+	s.admission.pending = nil
 	return blocked, nil
 }
 
 func (s *Sessions) RevokeDevice(ctx context.Context, device remoteproto.DeviceID) (int, error) {
 	s.serial.Lock()
 	defer s.serial.Unlock()
+	s.mu.Lock()
+	if s.locallyRevoked == nil {
+		s.locallyRevoked = make(map[remoteproto.DeviceID]bool)
+	}
 	s.locallyRevoked[device] = true
+	s.mu.Unlock()
 	return s.revokeLocked(ctx, ErrDeviceRevoked, func(session Session) bool { return session.DeviceID == device })
 }
 
@@ -207,27 +224,40 @@ func (s *Sessions) RevokeAll(ctx context.Context, reason string) error {
 	if reason == ErrEntitlement.Code {
 		err = ErrEntitlement
 	}
-	return s.revoke(ctx, err, func(Session) bool { return true })
-}
-
-func (s *Sessions) RevokeSession(ctx context.Context, id string) error {
-	return s.revoke(ctx, ErrDeviceRevoked, func(session Session) bool { return session.ID == id })
-}
-
-func (s *Sessions) revoke(ctx context.Context, reason error, match func(Session) bool) error {
 	s.serial.Lock()
 	defer s.serial.Unlock()
-	_, err := s.revokeLocked(ctx, reason, match)
-	return err
-}
-
-func (s *Sessions) revokeLocked(ctx context.Context, reason error, match func(Session) bool) (int, error) {
-	blocked := s.blockCommits()
+	s.mu.Lock()
+	blocked := s.admission.blocked
+	s.admission.blocked = true
+	s.admission.pending = nil
+	closed := s.detachRequestsLocked(func(Session) error { return err })
+	s.mu.Unlock()
+	finishClosedRequests(closed)
 	defer func() {
 		s.mu.Lock()
 		s.admission.blocked = blocked
 		s.mu.Unlock()
 	}()
+	return s.revokeMatching(ctx, func(_ context.Context, _ Tx, _ Session) (error, error) {
+		return err, nil
+	}, nil)
+}
+
+func (s *Sessions) RevokeSession(ctx context.Context, id string) error {
+	s.serial.Lock()
+	defer s.serial.Unlock()
+	now := s.now()
+	s.mu.Lock()
+	s.recordRevokedSessionLocked(id, revokedSession{
+		reason:    ErrDeviceRevoked,
+		expiresAt: now.Add(SessionTTL),
+	}, now)
+	s.mu.Unlock()
+	_, err := s.revokeLocked(ctx, ErrDeviceRevoked, func(session Session) bool { return session.ID == id })
+	return err
+}
+
+func (s *Sessions) revokeLocked(ctx context.Context, reason error, match func(Session) bool) (int, error) {
 	closed := s.endRequests(func(session Session) error {
 		if match(session) {
 			return reason
@@ -248,10 +278,10 @@ func (s *Sessions) revokeMatching(
 	match func(context.Context, Tx, Session) (error, error),
 	finish func(context.Context, Tx) error,
 ) error {
-	var revoked map[string]error
+	var revoked map[string]revokedSession
 	now := s.now()
 	err := s.store.WriteRemote(ctx, func(ctx context.Context, tx Tx) error {
-		revoked = make(map[string]error)
+		revoked = make(map[string]revokedSession)
 		sessions, err := tx.ActiveSessions(ctx, now)
 		if err != nil {
 			return err
@@ -267,7 +297,7 @@ func (s *Sessions) revokeMatching(
 			if err := tx.RevokeSession(ctx, session.ID, now); err != nil {
 				return err
 			}
-			revoked[session.ID] = reason
+			revoked[session.ID] = revokedSession{reason: reason, expiresAt: session.ExpiresAt}
 		}
 		if finish != nil {
 			return finish(ctx, tx)
@@ -275,24 +305,28 @@ func (s *Sessions) revokeMatching(
 		return nil
 	})
 	if err == nil {
-		s.endRequests(func(session Session) error { return revoked[session.ID] })
+		s.recordRevokedAndEndRequests(revoked, now)
 	}
 	return err
 }
 
-func (s *Sessions) Expire(ctx context.Context) error {
-	s.serial.Lock()
-	defer s.serial.Unlock()
+func (s *Sessions) expireLiveRequests() {
 	now := s.now()
+	// endRequests checks the published lease and detaches streams under mu.
+	// A session read can hold serial past the deadline for the stream close.
 	s.endRequests(func(session Session) error {
 		if !now.Before(session.ExpiresAt) {
 			return ErrSessionExpired
 		}
-		if _, available := s.security.CurrentLease(now); !available {
-			return ErrEntitlement
-		}
-		return nil
+		return s.admission.entitled(session.Route, now)
 	})
+}
+
+func (s *Sessions) expireLease(ctx context.Context) error {
+	s.serial.Lock()
+	defer s.serial.Unlock()
+	// A renewal can publish a new lease while this tick waits for storage.
+	now := s.now()
 	s.mu.RLock()
 	lease := s.admission.lease
 	s.mu.RUnlock()
@@ -316,18 +350,18 @@ func (s *Sessions) Stop() {
 	s.signalSnapshotLocked()
 }
 
-func (s *Sessions) blockCommits() bool {
+func (s *Sessions) blockCommits() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	blocked := s.admission.blocked
 	s.admission.blocked = true
-	return blocked
+	s.admission.pending = nil
 }
 
 func (s *Sessions) publishLocked() {
 	lease, _ := s.security.CurrentLease(s.now())
 	s.mu.Lock()
 	s.admission.snapshot = s.security.Snapshot()
+	s.admission.pending = nil
 	s.admission.lease = lease
 	s.admission.policy = s.policy
 	s.admission.blocked = false
@@ -360,12 +394,14 @@ func (s *Sessions) ApplySigningKeys(
 	if len(keys.Retired) == 0 {
 		return nil
 	}
+	s.mu.Lock()
 	if s.retiredSigningKeys == nil {
 		s.retiredSigningKeys = make(map[string]bool, len(keys.Retired))
 	}
 	for _, kid := range keys.Retired {
 		s.retiredSigningKeys[kid] = true
 	}
+	s.mu.Unlock()
 	_, err := s.revokeLocked(ctx, ErrDeviceRevoked, func(session Session) bool {
 		return session.SigningKeyID == "" || s.retiredSigningKeys[session.SigningKeyID]
 	})

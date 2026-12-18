@@ -44,6 +44,7 @@ function compozySpecs(webRoot: string) {
 /** Prototype gallery of the web app: `bun run proto dev` (contract: docs/design/prototyping.md). */
 export default defineProtoConfig({
   title: "CompozyOS",
+  roles: { operator: "Operator", viewer: "Read-only" },
   specs: compozySpecs,
   // A screen review can run without loading the optional Storybook peers.
   stories:

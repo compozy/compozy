@@ -1,4 +1,4 @@
-import type { MessageBoxSyncOptions } from "electron";
+import type { BrowserWindow, Dialog, MessageBoxSyncOptions } from "electron";
 
 const LEAVE = 0;
 const STAY = 1;
@@ -54,5 +54,62 @@ export function operatorQuit(
         pending = null;
       });
     return pending;
+  };
+}
+
+/** Shows the native unload prompt. A desktop E2E observer answers it instead of the operator. */
+export function askUnload(
+  window: BrowserWindow,
+  dialog: Dialog,
+  options: MessageBoxSyncOptions
+): number {
+  const observer = Reflect.get(globalThis, "__compozyUnloadPromptObserver");
+  if (process.env.COMPOZY_DESKTOP_E2E === "1" && typeof observer === "function") {
+    return Number(observer(options));
+  }
+  return dialog.showMessageBoxSync(window, options);
+}
+
+export async function askUpdateUnload(window: BrowserWindow, dialog: Dialog): Promise<boolean> {
+  const observer = Reflect.get(globalThis, "__compozyUnloadPromptObserver");
+  const answer =
+    process.env.COMPOZY_DESKTOP_E2E === "1" && typeof observer === "function"
+      ? await observer(UNLOAD_PROMPT)
+      : (await dialog.showMessageBox(window, UNLOAD_PROMPT)).response;
+  return answer === LEAVE;
+}
+
+/** Own the final window close while the installer holds the update lease. */
+export function updateRestart(
+  product: () => { requestClose(reason: "update"): Promise<boolean> } | null,
+  cleanup: () => Promise<void>,
+  releaseLock: () => void
+) {
+  let ownsQuit = false;
+  let accepted = false;
+  return {
+    ownsQuit: () => ownsQuit,
+    async confirmRestart(): Promise<boolean> {
+      // Even a clean page can emit window-all-closed before requestClose returns.
+      ownsQuit = true;
+      try {
+        accepted = (await product()?.requestClose("update")) ?? true;
+        return accepted;
+      } finally {
+        ownsQuit = accepted;
+      }
+    },
+    async prepareForRestart(signal: AbortSignal): Promise<void> {
+      signal.throwIfAborted();
+      await cleanup();
+      signal.throwIfAborted();
+      releaseLock();
+    },
+    releaseAfterError(): boolean {
+      if (!accepted) return false;
+      ownsQuit = false;
+      accepted = false;
+      return true;
+    },
   };
 }

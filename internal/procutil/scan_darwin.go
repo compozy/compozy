@@ -265,6 +265,17 @@ func darwinSetCommandFromArgs(p *ScannedProcess, argsBytes []byte, argc int) {
 	p.Command = builder.String()
 }
 
+// ProcessOwnedByOtherUser requires every kernel UID to exclude the daemon user.
+func ProcessOwnedByOtherUser(pid int) bool {
+	row, err := unix.SysctlKinfoProc("kern.proc.pid", pid)
+	return err == nil && row != nil && int(row.Proc.P_pid) == pid && darwinOtherProcessUser(row, os.Geteuid())
+}
+
+func darwinOtherProcessUser(row *unix.KinfoProc, uid int) bool {
+	return int(row.Eproc.Ucred.Uid) != uid && int(row.Eproc.Pcred.P_ruid) != uid &&
+		int(row.Eproc.Pcred.P_svuid) != uid
+}
+
 func scanProcessIdentity(pid int) (ScannedProcess, error) {
 	row, err := unix.SysctlKinfoProc("kern.proc.pid", pid)
 	if errors.Is(err, unix.ESRCH) || (err != nil && errors.Is(unix.Kill(pid, 0), unix.ESRCH)) ||

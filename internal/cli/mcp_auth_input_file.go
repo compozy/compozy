@@ -65,7 +65,11 @@ func readManualMCPAuthDeadlineFileContext(
 	value, readErr := readInput(file)
 	close(readComplete)
 	interruptErr := wrapMCPAuthInputDeadlineError("interrupt", <-interruptResult)
-	resetErr := wrapMCPAuthInputDeadlineError("reset", file.SetReadDeadline(time.Time{}))
+	resetErr := file.SetReadDeadline(time.Time{})
+	if errors.Is(resetErr, os.ErrNoDeadline) {
+		resetErr = nil
+	}
+	resetErr = wrapMCPAuthInputDeadlineError("reset", resetErr)
 	if ctxErr := ctx.Err(); ctxErr != nil {
 		return "", errors.Join(
 			mcpAuthorizationTimeoutError(ctxErr),

@@ -9,6 +9,8 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -279,6 +281,106 @@ func TestAccountSignIn(t *testing.T) {
 
 func TestAccountRefresh(t *testing.T) {
 	t.Parallel()
+
+	t.Run("Should retain a pending refresh across sleep and replace its ID after rotation", func(t *testing.T) {
+		t.Parallel()
+		var rotations []string
+		cloud := &accountCloudStub{
+			rotate: func(input remoteproto.DeviceRefreshRequest) (remoteproto.DeviceSessionTokens, error) {
+				rotations = append(rotations, input.RotationID)
+				if len(rotations) == 1 {
+					return remoteproto.DeviceSessionTokens{}, context.DeadlineExceeded
+				}
+				return remoteproto.DeviceSessionTokens{RefreshToken: "after", AccessToken: "access"}, nil
+			},
+		}
+		s, _, clock := newAccountTest(t, cloud, signedInInstallation())
+		if _, err := s.refresh(
+			s.generation,
+			true,
+		); !errors.Is(err, context.DeadlineExceeded) ||
+			s.Status().State != SignedIn {
+			t.Fatalf("lost refresh response: %v, state %v", err, s.Status().State)
+		}
+		for range 2 {
+			clock.Advance(18 * time.Hour)
+			if _, err := s.refresh(s.generation, true); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if len(rotations) != 3 || rotations[0] == "" || rotations[0] != rotations[1] || rotations[1] == rotations[2] {
+			t.Fatal("a retry must keep its operation ID until the next rotation")
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		if _, err := s.credentials.refreshRotation(ctx, testAccountID, "next"); !errors.Is(err, context.Canceled) {
+			t.Fatalf("canceled rotation returned %v", err)
+		}
+		if err := s.credentials.removeSession(ctx, testAccountID); err != nil {
+			t.Fatal(err)
+		}
+		for _, entry := range []string{refreshEntry, rotationEntry} {
+			if _, err := s.credentials.read(entry, testAccountID); !errors.Is(err, keyring.ErrNotFound) {
+				t.Fatalf("entry %s survived sign-out: %v", entry, err)
+			}
+		}
+	})
+
+	t.Run("Should keep a pending operation on the original credential store during an outage", func(t *testing.T) {
+		t.Parallel()
+		system := &accountKeyringStub{}
+		file := &sealedKeyring{dir: filepath.Join(t.TempDir(), "account")}
+		c := &credentials{ring: system, fallback: file, scope: "session"}
+		if err := c.write(refreshEntry, testAccountID, "token"); err != nil {
+			t.Fatal(err)
+		}
+		first, err := c.refreshRotation(t.Context(), testAccountID, "token")
+		if err != nil || first == "" {
+			t.Fatalf("prepare rotation: %v", err)
+		}
+		system.readErr = os.ErrNotExist
+		if _, err := c.refreshRotation(t.Context(), testAccountID, "token"); !errors.Is(err, errKeyring) {
+			t.Fatalf("keyring outage returned %v", err)
+		}
+		system.readErr = nil
+		if retry, err := c.refreshRotation(t.Context(), testAccountID, "token"); err != nil || retry != first {
+			t.Fatalf("lost pending operation after recovery: %v", err)
+		}
+		system.writeErr = os.ErrNotExist
+		if _, err := c.refreshRotation(t.Context(), testAccountID, "next"); !errors.Is(err, errKeyring) {
+			t.Fatalf("rotation write outage returned %v", err)
+		}
+		if err := c.write(refreshEntry, testAccountID, "next"); !errors.Is(err, errKeyring) {
+			t.Fatalf("successor write outage returned %v", err)
+		}
+		if _, err := os.Stat(filepath.Join(file.dir, sealedCredentialsFile)); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("outage created a second credential file: %v", err)
+		}
+	})
+
+	t.Run("Should keep sealed storage available for first enrollment without Secret Service", func(t *testing.T) {
+		t.Parallel()
+		file := &sealedKeyring{dir: filepath.Join(t.TempDir(), "account")}
+		system := &accountKeyringStub{readErr: os.ErrNotExist}
+		c := &credentials{ring: system, fallback: file, scope: "fresh"}
+		if _, err := c.deviceKey(testAccountID, true); err != nil {
+			t.Fatal(err)
+		}
+		if err := c.write(refreshEntry, testAccountID, "token"); err != nil {
+			t.Fatal(err)
+		}
+		first, err := c.refreshRotation(t.Context(), testAccountID, "token")
+		if err != nil {
+			t.Fatal(err)
+		}
+		reopened := &credentials{ring: file, scope: c.scope}
+		if _, err := reopened.deviceKey(testAccountID, false); err != nil {
+			t.Fatal(err)
+		}
+		if retry, err := reopened.refreshRotation(t.Context(), testAccountID, "token"); err != nil || retry != first {
+			t.Fatalf("lost sealed operation after restart: %v", err)
+		}
+	})
 
 	t.Run("Should keep a cold signed-in state and respect transient retry deadlines (UT-116)", func(t *testing.T) {
 		t.Parallel()
@@ -671,11 +773,16 @@ func (s *accountStoreStub) SaveInstallationAccount(_ context.Context, _ int64, s
 }
 
 type accountKeyringStub struct {
-	entries sync.Map
-	locked  bool
+	entries  sync.Map
+	locked   bool
+	readErr  error
+	writeErr error
 }
 
 func (s *accountKeyringStub) Get(service, user string) (string, error) {
+	if s.readErr != nil {
+		return "", s.readErr
+	}
 	if s.locked {
 		return "", errors.New("fixture keyring locked")
 	}
@@ -687,6 +794,9 @@ func (s *accountKeyringStub) Get(service, user string) (string, error) {
 }
 
 func (s *accountKeyringStub) Set(service, user, value string) error {
+	if s.writeErr != nil {
+		return s.writeErr
+	}
 	s.entries.Store([2]string{service, user}, value)
 	return nil
 }
@@ -724,6 +834,7 @@ type accountCloudStub struct {
 	profile     func() (remoteproto.AccountSummary, error)
 	patchEmail  func(cloudclient.Credentials, remoteproto.AccountEmailPatch) (remoteproto.AccountSummary, error)
 	logout      func() error
+	rotate      func(remoteproto.DeviceRefreshRequest) (remoteproto.DeviceSessionTokens, error)
 	refresh     func() (remoteproto.DeviceSessionTokens, error)
 }
 
@@ -753,6 +864,9 @@ func (s *accountCloudStub) Enroll(
 }
 
 func (s *accountCloudStub) Account(context.Context, cloudclient.Credentials) (remoteproto.AccountSummary, error) {
+	if s.profile == nil {
+		return remoteproto.AccountSummary{}, errors.New("test stub: cloud profile unavailable")
+	}
 	return s.profile()
 }
 
@@ -762,8 +876,27 @@ func (s *accountCloudStub) PatchAccountEmail(
 	return s.patchEmail(creds, patch)
 }
 
-func (s *accountCloudStub) Refresh(context.Context, string, crypto.Signer) (remoteproto.DeviceSessionTokens, error) {
+func (s *accountCloudStub) Refresh(
+	_ context.Context, _ string, _ crypto.Signer, input remoteproto.DeviceRefreshRequest,
+) (remoteproto.DeviceSessionTokens, error) {
+	if s.rotate != nil {
+		return s.rotate(input)
+	}
+	if s.refresh == nil {
+		return remoteproto.DeviceSessionTokens{}, errors.New("test stub: cloud refresh unavailable")
+	}
 	return s.refresh()
+}
+
+func (*accountCloudStub) OpenAccountEvents(context.Context, cloudclient.Credentials) (io.ReadCloser, error) {
+	return nil, errors.New("test stub: cloud account events unavailable")
+}
+
+func (*accountCloudStub) Approvals(
+	context.Context,
+	cloudclient.Credentials,
+) ([]remoteproto.AccountApproval, error) {
+	return nil, errors.New("test stub: cloud approvals unavailable")
 }
 
 func (s *accountCloudStub) Logout(context.Context, string, crypto.Signer) error {

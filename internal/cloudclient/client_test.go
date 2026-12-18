@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -77,7 +78,7 @@ func testCloudProxyTransport(t *testing.T, mode string) {
 		}
 		return dial(ctx, network, address)
 	}
-	if _, err := client.Refresh(t.Context(), "refresh", nil); err == nil {
+	if _, err := client.Refresh(t.Context(), "refresh", nil, remoteproto.DeviceRefreshRequest{}); err == nil {
 		t.Fatal("expected stubbed refresh failure")
 	}
 	if _, err := client.PollDeviceFlow(t.Context(), "grant"); err == nil {
@@ -134,6 +135,27 @@ func TestCloudOrigin(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestCloudClientWithBaseURL(t *testing.T) {
+	t.Parallel()
+	t.Run("Should override origin explicitly without mutating environment", func(t *testing.T) {
+		t.Parallel()
+		client, err := newClient(true, WithBaseURL("http://127.0.0.1:48481"))
+		if err != nil {
+			t.Fatalf("newClient(WithBaseURL) error = %v", err)
+		}
+		if got := client.Origin(); got != "http://127.0.0.1:48481" {
+			t.Fatalf("client.Origin() = %q, want %q", got, "http://127.0.0.1:48481")
+		}
+	})
+	t.Run("Should reject invalid explicit base URLs", func(t *testing.T) {
+		t.Parallel()
+		_, err := newClient(false, WithBaseURL("https://cloud.test/path?q=1"))
+		if err == nil || !strings.Contains(err.Error(), "COMPOZY_CLOUD_URL must be an HTTP or HTTPS origin") {
+			t.Fatalf("newClient(invalid base URL) error = %v, want HTTP/HTTPS origin validation error", err)
+		}
+	})
 }
 
 func TestCloudBackoff(t *testing.T) {

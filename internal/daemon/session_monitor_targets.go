@@ -88,6 +88,9 @@ func readMonitorTarget(
 			status.Name = redact.CrossScopeString(status.Name)
 		}
 		status.State = monitorTargetState(info)
+		if slices.Contains(spec.States, monitorpkg.TargetStateNextIdle) {
+			status.SettledRevision = info.LastSettledRevision
+		}
 		status.OccurrenceID = monitorAttentionOccurrence(info, session.Badge(status.State))
 		if !settledBadgeState(status.State) {
 			return status

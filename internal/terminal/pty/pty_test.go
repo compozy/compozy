@@ -768,10 +768,7 @@ func TestShellIntegrationContract(t *testing.T) {
 
 	t.Run("Should isolate children launched between zsh startup bridges", func(t *testing.T) {
 		t.Parallel()
-		zshPath, err := exec.LookPath("zsh")
-		if err != nil {
-			t.Skipf("zsh is not available: %v", err)
-		}
+		zshPath := requireZshPath(t)
 		for _, custom := range []bool{false, true} {
 			t.Run(fmt.Sprintf("Should preserve early children with custom directory %t", custom), func(t *testing.T) {
 				t.Parallel()
@@ -795,10 +792,7 @@ source "${ZDOTDIR-$HOME}/.zshenv"
 
 	t.Run("Should ignore stale bridge state while preserving inherited ZDOTDIR", func(t *testing.T) {
 		// not parallel: this case exercises the inherited daemon environment.
-		zshPath, err := exec.LookPath("zsh")
-		if err != nil {
-			t.Skipf("zsh is not available: %v", err)
-		}
+		zshPath := requireZshPath(t)
 		env := zshStartupFixture(t, false, "")
 		t.Setenv("ZDOTDIR", env["HOME"])
 		t.Setenv("__compozy_zdotdir_child", "/stale-user-directory")
@@ -813,10 +807,7 @@ source "${ZDOTDIR-$HOME}/.zshenv"
 
 	t.Run("Should preserve noninteractive and empty ZDOTDIR semantics", func(t *testing.T) {
 		t.Parallel()
-		zshPath, err := exec.LookPath("zsh")
-		if err != nil {
-			t.Skipf("zsh is not available: %v", err)
-		}
+		zshPath := requireZshPath(t)
 		for _, empty := range []bool{false, true} {
 			t.Run(
 				fmt.Sprintf("Should match native noninteractive startup with empty directory %t", empty),
@@ -837,10 +828,7 @@ source "${ZDOTDIR-$HOME}/.zshenv"
 	})
 
 	t.Run("Should preserve native zsh startup and plugin paths with authenticated markers", func(t *testing.T) {
-		zshPath, err := exec.LookPath("zsh")
-		if err != nil {
-			t.Skipf("zsh is not available: %v", err)
-		}
+		zshPath := requireZshPath(t)
 		for _, test := range []struct {
 			name   string
 			custom bool
@@ -875,10 +863,7 @@ source "${ZDOTDIR-$HOME}/.zshenv"
 	})
 
 	t.Run("Should emit clean start and finish markers for one human zsh command [UT-123]", func(t *testing.T) {
-		zshPath, err := exec.LookPath("zsh")
-		if err != nil {
-			t.Skipf("zsh is not available: %v", err)
-		}
+		zshPath := requireZshPath(t)
 		home := t.TempDir()
 		proc := startTestProc(t, ProcSpec{
 			Argv: []string{zshPath}, Env: map[string]string{"HOME": home}, MarkerNonce: "nonce-zsh",
@@ -910,6 +895,20 @@ source "${ZDOTDIR-$HOME}/.zshenv"
 			t.Fatalf("zsh hooks errored on a read-only variable: output=%q", output)
 		}
 	})
+}
+
+// requireZshPath fails in Linux CI when zsh is missing so shell-integration
+// contracts never silently skip; local machines without zsh still skip.
+func requireZshPath(t *testing.T) string {
+	t.Helper()
+	zshPath, err := exec.LookPath("zsh")
+	if err != nil {
+		if runtime.GOOS == "linux" && os.Getenv("CI") == "true" {
+			t.Fatalf("CI must install zsh for zsh shell integration contracts: %v", err)
+		}
+		t.Skipf("zsh is not available: %v", err)
+	}
+	return zshPath
 }
 
 func shellShimRoot(shell string, setup shellSetup, shimPath string) string {

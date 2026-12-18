@@ -352,7 +352,13 @@ overrides them.
 
 ## Automation Schedules
 
-Schedules use `automation.timezone` when it is set, else `defaults.timezone`, else `UTC`. The key is
+Use `[[automation.jobs]]` with `target_kind = "agent_instance"` and `agent` to schedule a read-only
+check for the matching always-on agent. The prompt is optional. Set `delivery_mode = "report_always"`
+for a briefing. Set `respect_quiet_window = false` only for an explicit exception to active days and hours.
+Use an RFC3339 `expires_at` to stop execution at a deadline.
+
+Cron uses the job's `schedule.timezone` first. Otherwise schedules use `automation.timezone`,
+then `defaults.timezone`, then `UTC`. The shared automation key is
 an optional override; Settings → Automation shows the inherited zone and can clear an override.
 Existing configs without either key retain UTC schedules on upgrade and reinstall, and an explicit
 `automation.timezone` written by an earlier release keeps its schedules. Set an override with
@@ -400,8 +406,26 @@ with `auto_compact_window` in an agent definition taking precedence. Omission pr
 default; the value is forwarded on new, load and resume. This is independent of retired
 `session.compaction` keys, which remain archived on load until v0.7.0. Manual compaction is
 requested through the surfaces in
-`references/runtime-operations.md`. Changes to `session.*` keys are restart-required and do not mutate
-the policy bound to the running daemon.
+`references/runtime-operations.md`. Changes to `session.derive.*` require a daemon restart.
+
+## Session Checkpoints
+
+Set `[session.checkpoints]` in the user `config.toml` only. Workspace overrides are invalid.
+All five keys apply live. Use `compozy config get|set|unset` or the corresponding `compozy__config_*`
+tools. After a write, read the same key with `compozy__config_get` and confirm the active value.
+
+| Key                           | Default   | Effect and bounds                                                                      |
+| ----------------------------- | --------- | -------------------------------------------------------------------------------------- |
+| `enabled`                     | `true`    | Enables shadow Git snapshots. Conversation checkpoints remain available when disabled. |
+| `capture_timeout`             | `"5s"`    | Allows `500ms` to `30s` for the checkout lock and baseline capture together.           |
+| `max_untracked_file_bytes`    | `2097152` | Skips larger untracked files. Accepts 64 KiB to 64 MiB in bytes.                       |
+| `max_checkpoints_per_session` | `100`     | Retains 10 to 1000 file checkpoints per session.                                       |
+| `retention`                   | `"336h"`  | Allows `1h` to `2160h` before unpinned snapshots expire.                               |
+
+A timeout permits prompt dispatch and records `file_state: "failed"` with `capture_timeout`.
+A pruned snapshot leaves the user message available for conversation rewind. The daemon keeps
+shadow Git data under `$COMPOZY_HOME/checkpoints`. It protects pinned recovery refs from cleanup.
+See `references/runtime-operations.md` before a rewind.
 
 ## Session Moves
 

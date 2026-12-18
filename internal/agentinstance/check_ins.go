@@ -6,10 +6,12 @@ import (
 )
 
 type CheckInProposalSummary struct {
-	AutoAccepted int64 `json:"auto_accepted"`
-	Waiting      int64 `json:"waiting"`
+	Dispositions []ProposalDisposition `json:"dispositions,omitempty"`
+	AutoAccepted int64                 `json:"auto_accepted"`
+	Waiting      int64                 `json:"waiting"`
 }
 type CheckIn struct {
+	ReadAudit
 	Proposals    CheckInProposalSummary
 	OccurrenceID string
 	ToolsStatus  string

@@ -19,6 +19,7 @@ type ScannedProcess struct {
 	AttributionUnreadable               bool
 	Ports                               []int
 	Zombie                              bool
+	KernelThread                        bool
 }
 
 type ProcessSnapshot struct {

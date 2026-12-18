@@ -20,7 +20,9 @@ export interface StreamEventSource {
 interface StreamEventSourceOptions {
   /** Keep document-wide streams out of the browser's HTTP/1.1 request pool. */
   transport?: "websocket";
-  /** Re-seed a freshly ticketed socket from the last durable SSE event id. */
+  /** Use the shared backoff only after the browser stops retrying this local SSE stream. */
+  retryClosedEventSource?: boolean;
+  /** Resume a new connection from the last durable SSE event ID. */
   resumeWithLastEventId?: boolean;
 }
 
@@ -33,7 +35,8 @@ const RECONNECT_STABLE_MS = RECONNECT_MAX_MS;
  * Opens a live event stream for the page's own origin.
  *
  * On a local same-origin session this is a native `EventSource` with its native
- * reconnect behaviour left untouched. On a hosted browser session the ticket is
+ * reconnect behaviour. A caller can opt into recovery after a terminal error.
+ * On a hosted browser session the ticket is
  * single-use, so native reconnect would replay a spent credential and be
  * rejected: the facade closes the socket on error and reopens it with a freshly
  * minted ticket instead. Consumers see the same `open` / `error` sequence
@@ -195,7 +198,10 @@ class TicketedEventSource implements StreamEventSource {
       this.close();
       return;
     }
-    if (this.options.transport !== "websocket" && !isTicketedUrl(native.url)) return;
+    if (this.options.transport !== "websocket" && !isTicketedUrl(native.url)) {
+      if (!this.options.retryClosedEventSource || !(native instanceof EventSource)) return;
+      if (native.readyState !== EventSource.CLOSED) return;
+    }
     this.teardownNative();
     this.scheduleReconnect();
   }

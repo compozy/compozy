@@ -54,7 +54,7 @@ func TestDaemonSwarmWakes(t *testing.T) {
 		sendSwarmFixturePrompt(t, ctx, h, member, "Prime the cursor")
 		db := openSwarmIntegrationDB(t, h)
 
-		waitForExtensionSessionIdle(t, ctx, h, member)
+		waitSwarmIdle(t, ctx, h, member)
 		sendSwarmFixturePrompt(t, ctx, h, lead.ID, "Send the idle member a message")
 		assertDeliveredWake(t, ctx, h, db, id, lead.ID, member, idleWakeMessage, 3)
 
@@ -103,7 +103,7 @@ func assertSwarmLeadReply(
 
 	const pointer = "New messages from #8 (from: api)"
 	waitSwarmUserPrompt(t, ctx, h, lead, pointer)
-	waitForExtensionSessionIdle(t, ctx, h, lead)
+	waitSwarmIdle(t, ctx, h, lead)
 	page, err := h.SessionTranscript(ctx, lead)
 	if err != nil {
 		t.Fatal(err)
@@ -171,6 +171,7 @@ func testDaemonSwarmPause(t *testing.T) {
 		t.Fatalf("resume = %#v", paused)
 	}
 	assertFeedResult(t, ctx, h, member, busyWakeMessage)
+	waitSwarmIdle(t, ctx, h, member)
 	assertResumedSwarmWake(t, h)
 }
 
@@ -299,7 +300,10 @@ func swarmWakeTurns(fifo string) []acpmock.TurnFixture {
 		},
 		{
 			Name: "wake", Match: acpmock.TurnMatch{RawUserTextContains: "Read them with ext__swarm__read."},
-			Steps: []acpmock.Step{native("read", "feed", "{}")},
+			Steps: []acpmock.Step{
+				native("read", "feed", "{}"),
+				{Kind: acpmock.StepKindAssistant, Text: "Feed read."},
+			},
 		},
 	}
 }
@@ -308,7 +312,7 @@ func sendSwarmFixturePrompt(t *testing.T, ctx context.Context, h *e2etest.Runtim
 	t.Helper()
 	// Each scripted command needs its own turn. Busy sessions can accept a steer
 	// without streaming the tool calls that the next assertion depends on.
-	waitForExtensionSessionIdle(t, ctx, h, session)
+	waitSwarmIdle(t, ctx, h, session)
 	stream, err := h.PromptSession(ctx, session, text)
 	if err != nil {
 		t.Fatal(err)
@@ -324,17 +328,21 @@ func waitSwarmReply(t *testing.T, ctx context.Context, h *e2etest.RuntimeHarness
 	})
 }
 
-func waitSwarmIdle(t *testing.T, ctx context.Context, h *e2etest.RuntimeHarness, member string) {
+func waitSwarmIdle(t *testing.T, ctx context.Context, h *e2etest.RuntimeHarness, sessionID string) {
 	t.Helper()
-	testutil.Eventually(t, "swarm member has no active turn", 30*time.Second, func() bool {
-		session, err := h.GetSession(ctx, member)
-		return err == nil && (session.Activity == nil || session.Activity.TurnID == "")
+	path := swarmSessionPath(h, sessionID) + "/status"
+	testutil.Eventually(t, "swarm session has no active turn or queued input", 30*time.Second, func() bool {
+		var status contract.SessionStatusResponse
+		if err := h.HTTPJSON(ctx, http.MethodGet, path, nil, &status); err != nil {
+			return false
+		}
+		return !status.ActivePrompt && (status.Queue == nil || status.Queue.Entries == 0)
 	})
 }
 
 func startHeldSwarmTurn(t *testing.T, ctx context.Context, h *e2etest.RuntimeHarness, member, fifo string) func() {
 	t.Helper()
-	waitForExtensionSessionIdle(t, ctx, h, member)
+	waitSwarmIdle(t, ctx, h, member)
 	finished := make(chan error, 1)
 	go func() {
 		_, err := h.PromptSession(ctx, member, "Keep the older turn open")
@@ -410,6 +418,9 @@ func assertDeliveredWake(
 	if err != nil || state != "consumed" {
 		t.Fatalf("wake #%d = %q, %v", seq, state, err)
 	}
+	// Wait for the member's wake turn to finish finishPromptPump (including any
+	// synchronous creator-wake settlement) before the caller drives the next turn.
+	waitSwarmIdle(t, ctx, h, member)
 }
 
 func assertFeedResult(t *testing.T, ctx context.Context, h *e2etest.RuntimeHarness, member, body string) {

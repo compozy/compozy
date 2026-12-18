@@ -3,7 +3,10 @@ package model
 import (
 	"context"
 	"errors"
+	"time"
 )
+
+var ErrInstanceEventQueueFull = errors.New("instance_event_queue_full")
 
 var ErrTriggerTargetInstanceNotFound = errors.New("trigger_target_instance_not_found")
 
@@ -15,10 +18,14 @@ type InstanceTarget struct {
 }
 
 type InstanceEvent struct {
-	TriggerName, Event, Instruction string
-	RunID                           string
-	TriggerID                       string
-	Summary                         string
+	RequiredReads                           []RequiredReadSpec
+	JobID, AuthorGrantCeiling, DeliveryMode string
+	ExpiresAt                               *time.Time
+	RespectQuietWindow                      bool
+	TriggerName, Event, Instruction         string
+	RunID                                   string
+	TriggerID                               string
+	Summary                                 string
 }
 
 type InstanceEventDelivery struct {

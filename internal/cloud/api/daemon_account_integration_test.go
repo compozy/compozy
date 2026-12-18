@@ -27,6 +27,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -35,8 +36,10 @@ import (
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/automation"
 	"github.com/compozy/compozy/internal/cli"
+	"github.com/compozy/compozy/internal/cloud"
 	"github.com/compozy/compozy/internal/cloud/auth"
 	cloudstore "github.com/compozy/compozy/internal/cloud/store"
+	"github.com/compozy/compozy/internal/cloudclient"
 	"github.com/compozy/compozy/internal/computers"
 	"github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/daemon"
@@ -48,6 +51,7 @@ import (
 	"github.com/compozy/compozy/internal/testutil"
 	"github.com/compozy/compozy/internal/testutil/acpmock"
 	"github.com/compozy/compozy/internal/testutil/remotetest"
+	"github.com/compozy/compozy/internal/testutil/storeseed"
 	"github.com/compozy/compozy/internal/version"
 	"github.com/compozy/compozy/internal/workspaceaccess"
 	"github.com/zalando/go-keyring"
@@ -56,13 +60,15 @@ import (
 const accountStreamPath = contract.AccountPath + "/stream"
 
 func TestDaemonCloudAccount(t *testing.T) {
+	t.Parallel()
 	// Create the home before the descriptive subtest name can lengthen the Unix socket path.
 	home := t.TempDir()
 	t.Run(
 		"Should sign in, isolate approval streams, sign out, and admit local work during an outage",
 		func(t *testing.T) {
+			t.Parallel()
 			f := newAuthFixtureWithReplica(t, remotetest.StartLocalReplica)
-			d, ring := startDaemonAccountFixture(t, f, home)
+			d, ring := startDaemonAccountFixture(t, f, filepath.Join(home, "account"))
 
 			// IT-010, IT-099. The daemon owns the grant and the device credential.
 			progress := d.stream(t, contract.AccountSignInEventsPath, "")
@@ -148,6 +154,8 @@ func TestDaemonCloudAccount(t *testing.T) {
 	t.Run(
 		"Should delete a Free account from the daemon while other installations revalidate (IT-098)",
 		func(t *testing.T) {
+			t.Parallel()
+			reserveDaemonLab(t)
 			// Safety Invariants 14, 26, 35 and 36. The daemon signs out while the cloud retries independently.
 			f, resend := newAccountEmailFixture(t, true)
 			const address = "free-delete@example.test"
@@ -413,11 +421,12 @@ func recordAccountApproval(
 }
 
 type daemonAccountFixture struct {
-	httpClient, udsClient *http.Client
-	httpBase              string
-	socket                string
-	databasePath          string
-	stop                  func()
+	httpClient, streamClient, udsClient *http.Client
+	httpBase                            string
+	home                                string
+	socket                              string
+	databasePath                        string
+	stop                                func()
 }
 
 func startDaemonAccountFixture(t *testing.T, f authFixture, home string) (daemonAccountFixture, *daemonAccountKeyring) {
@@ -434,16 +443,85 @@ type daemonAccountBoot struct {
 	edit           func(*config.OverlayEditor) error
 }
 
+// Multi-daemon tests compete for the SQLite allocator under the race detector.
+// Reserve one slot through shutdown for these tests and the timed webhook delivery.
+// Independent account tests still run in parallel.
+var daemonLabSlots = make(chan struct{}, 1)
+
+func reserveDaemonLab(t *testing.T) {
+	t.Helper()
+	daemonLabSlots <- struct{}{}
+	t.Cleanup(func() { <-daemonLabSlots })
+}
+
+var (
+	daemonAccountGlobalSeedMu sync.Mutex
+	daemonAccountGlobalSeed   *storeseed.Seed
+)
+
+func closeDaemonAccountGlobalSeed() {
+	daemonAccountGlobalSeedMu.Lock()
+	seed := daemonAccountGlobalSeed
+	daemonAccountGlobalSeed = nil
+	daemonAccountGlobalSeedMu.Unlock()
+	if seed != nil {
+		// Best-effort process-exit cleanup of shared integration seed in TestMain.
+		_ = seed.Close()
+	}
+}
+
+func seedFreshDaemonAccountDB(t *testing.T, databasePath string) {
+	t.Helper()
+	if _, err := os.Stat(databasePath); err == nil {
+		return
+	} else if !errors.Is(err, os.ErrNotExist) {
+		t.Fatal(err)
+	}
+	daemonAccountGlobalSeedMu.Lock()
+	seed := daemonAccountGlobalSeed
+	if seed == nil {
+		setupCtx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
+		built, buildErr := storeseed.NewGlobal(setupCtx)
+		cancel()
+		if buildErr != nil {
+			daemonAccountGlobalSeedMu.Unlock()
+			t.Fatal(buildErr)
+		}
+		daemonAccountGlobalSeed = built
+		seed = built
+	}
+	daemonAccountGlobalSeedMu.Unlock()
+	if err := os.MkdirAll(filepath.Dir(databasePath), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := seed.Clone(databasePath); err != nil {
+		t.Fatal(err)
+	}
+	// Assign a fresh installation_id so independent cloned homes do not collide
+	// in installation-scoped cloud queries and admin exports.
+	db, err := store.OpenSQLiteDatabase(t.Context(), databasePath, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, execErr := db.ExecContext(
+		t.Context(),
+		"UPDATE installation_account SET installation_id = 'ins_' || lower(hex(randomblob(16))) WHERE id = 1",
+	)
+	closeErr := db.Close()
+	if err := errors.Join(execErr, closeErr); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func startConfiguredDaemonAccount(
 	t *testing.T, f authFixture, home string, boot daemonAccountBoot,
 ) (daemonAccountFixture, *daemonAccountKeyring) {
 	t.Helper()
-	t.Setenv("COMPOZY_HOME", home)
-	t.Setenv("COMPOZY_CLOUD_URL", f.replica.Server.URL)
 	paths, err := config.ResolveHomePathsFrom(home)
 	if err != nil {
 		t.Fatal(err)
 	}
+	seedFreshDaemonAccountDB(t, paths.DatabaseFile)
 	sockDir, err := os.MkdirTemp("", "cysock-")
 	if err != nil {
 		t.Fatal(err)
@@ -469,9 +547,9 @@ func startConfiguredDaemonAccount(
 		if err := editor.SetValue([]string{"daemon", "socket"}, paths.DaemonSocket); err != nil {
 			return err
 		}
-		// Keep the advertised direct endpoint stable when this daemon restarts.
+		// Give every fixture daemon its own listener port so parallel tests never contend on the default port.
 		listenerPath := []string{"remote", "listener"}
-		if boot.direct && !editor.HasPath(listenerPath) {
+		if !editor.HasPath(listenerPath) {
 			listener := fmt.Sprintf("127.0.0.1:%d", testutil.FreeTCPPort(t))
 			if err := editor.SetValue(listenerPath, listener); err != nil {
 				return err
@@ -494,6 +572,8 @@ func startConfiguredDaemonAccount(
 		t.Fatal(err)
 	}
 	cfg.Automation.Enabled = boot.automation
+	cfg.App.UpdateCheck = false
+	cfg.ModelCatalog.Sources.ModelsDev.Enabled = new(false)
 	cfg.HTTP.Host, cfg.HTTP.Port = "127.0.0.1", testutil.FreeTCPPort(t)
 	ring := boot.keyring
 	if ring == nil {
@@ -504,6 +584,8 @@ func startConfiguredDaemonAccount(
 		daemon.WithConfig(&cfg),
 		daemon.WithLogger(slog.New(slog.NewTextHandler(t.Output(), &slog.HandlerOptions{Level: slog.LevelWarn}))),
 		daemon.WithNow(f.clock.Now),
+		daemon.WithDisableModelCatalogBackgroundRefresh(),
+		daemon.WithCloudClientOptions(cloudclient.WithBaseURL(f.replica.Server.URL)),
 		daemon.WithAccountOptions(account.WithClock(f.clock), account.WithKeyring(ring)),
 		daemon.WithComputersOptions(computers.WithClock(f.clock)),
 		daemon.WithRemoteHostClock(f.clock),
@@ -517,11 +599,16 @@ func startConfiguredDaemonAccount(
 	transport := &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 		return (&net.Dialer{}).DialContext(ctx, "unix", paths.DaemonSocket)
 	}}
+	streamTransport := http.DefaultTransport.(*http.Transport).Clone()
+	streamTransport.ResponseHeaderTimeout = 20 * time.Second
 	t.Cleanup(transport.CloseIdleConnections)
+	t.Cleanup(streamTransport.CloseIdleConnections)
 	return daemonAccountFixture{
 		httpBase:     fmt.Sprintf("http://%s:%d", cfg.HTTP.Host, cfg.HTTP.Port),
 		httpClient:   &http.Client{Timeout: 20 * time.Second},
+		streamClient: &http.Client{Transport: streamTransport},
 		udsClient:    &http.Client{Timeout: 10 * time.Second, Transport: transport},
+		home:         home,
 		socket:       paths.DaemonSocket,
 		databasePath: paths.DatabaseFile,
 		stop:         stop,
@@ -530,7 +617,9 @@ func startConfiguredDaemonAccount(
 
 func runAccountDaemon(t *testing.T, daemonInstance *daemon.Daemon) func() {
 	t.Helper()
-	ctx, cancel := context.WithCancel(t.Context())
+	// The test context ends before Cleanup runs. Let each stop callback cancel
+	// its own daemon so sibling databases checkpoint in cleanup order.
+	ctx, cancel := context.WithCancel(context.WithoutCancel(t.Context()))
 	var runErr error
 	stopped := make(chan struct{})
 	go func() {
@@ -622,7 +711,14 @@ func (d daemonAccountFixture) stream(t *testing.T, path, after string) accountIn
 		t.Fatal(err)
 	}
 	req.Header.Set("Last-Event-ID", after)
-	res, err := d.httpClient.Do(req)
+	streamClient := d.streamClient
+	if streamClient == nil {
+		fallbackTransport := http.DefaultTransport.(*http.Transport).Clone()
+		fallbackTransport.ResponseHeaderTimeout = 20 * time.Second
+		t.Cleanup(fallbackTransport.CloseIdleConnections)
+		streamClient = &http.Client{Transport: fallbackTransport}
+	}
+	res, err := streamClient.Do(req)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -759,7 +855,10 @@ func TestRequiredSignInDaemon(t *testing.T) {
 	t.Run("Should preserve a pre-account installation after release upgrade and sign-in (IT-097)", func(t *testing.T) {
 		f := newAuthFixtureWithReplica(t, remotetest.StartLocalReplica)
 		home := filepath.Join(root, "upgrade")
-		project := t.TempDir()
+		project, err := filepath.EvalSymlinks(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
 		paths, err := config.ResolveHomePathsFrom(home)
 		if err != nil {
 			t.Fatal(err)
@@ -852,11 +951,11 @@ func TestRequiredSignInDaemon(t *testing.T) {
 			t.Fatal("webhook refusal omitted Retry-After")
 		}
 		enableAccountFixtureCLI(t)
-		status, _, stderr := runAccountFixtureCLI(t, "session", "list")
+		status, _, stderr := runAccountFixtureCLI(t, d.home, "session", "list")
 		if status != 1 || !strings.Contains(stderr, "Sign in to use CompozyOS: compozy account login") {
 			t.Fatalf("signed-out CLI exit = %d, stderr = %q", status, stderr)
 		}
-		status, stdout, stderr := runAccountFixtureCLI(t, "status", "--json")
+		status, stdout, stderr := runAccountFixtureCLI(t, d.home, "status", "--json")
 		var runtimeStatus contract.StatusPayload
 		if status != 0 || json.Unmarshal([]byte(stdout), &runtimeStatus) != nil ||
 			runtimeStatus.Daemon.PID != os.Getpid() {
@@ -876,6 +975,49 @@ func TestRequiredSignInDaemon(t *testing.T) {
 		if err != nil || len(runs) != 0 {
 			t.Fatalf("refused webhook persisted a delivery run: %v, %v", runs, err)
 		}
+	})
+
+	t.Run("Should keep the same device after a refresh reply is lost during sleep", func(t *testing.T) {
+		var interrupted atomic.Bool
+		wrap := func(app *cloud.App) http.Handler {
+			return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path != refreshPath || !interrupted.CompareAndSwap(false, true) {
+					app.ServeHTTP(w, r)
+					return
+				}
+				// The cloud commits the rotation. The proxy loses the reply.
+				reply := httptest.NewRecorder()
+				app.ServeHTTP(reply, r)
+				if reply.Code != http.StatusOK {
+					t.Errorf("first refresh returned %d", reply.Code)
+				}
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusServiceUnavailable)
+				if _, err := io.WriteString(w, `{"code":"unavailable","message":"Refresh reply lost."}`); err != nil {
+					t.Error(err)
+				}
+			})
+		}
+		f := newAuthFixtureWithReplica(
+			t,
+			func(t *testing.T, cfg cloud.Config, register func(*cloud.App)) *remotetest.Replica {
+				return remotetest.StartLocalReplicaWithHandler(t, cfg, register, wrap)
+			},
+		)
+		d, _ := startConfiguredDaemonAccount(t, f, filepath.Join(root, "wake"), daemonAccountBoot{signInRequired: true})
+		progress := d.stream(t, contract.AccountSignInEventsPath, "")
+		signedIn := signInDaemonAccount(t, f, d, progress, "wake@example.test")
+		progress.cancel()
+
+		f.clock.Advance(remoteproto.DeviceAccessTTL)
+		d.request(t, http.MethodGet, contract.AccountDevicesPath, nil).expect(t, http.StatusServiceUnavailable, "")
+		assertAuthRow(t, f, "SELECT count(*) FROM security_events WHERE type = 'device_session_refreshed'", 1)
+		d.uds(t, http.MethodGet, "/api/settings/shell", nil).expect(t, http.StatusOK, "")
+
+		f.clock.Advance(18 * time.Hour)
+		d.request(t, http.MethodGet, contract.AccountDevicesPath, nil).expect(t, http.StatusOK, signedIn.Device.ID)
+		d.uds(t, http.MethodGet, "/api/settings/shell", nil).expect(t, http.StatusOK, "")
+		assertAuthRow(t, f, "SELECT count(*) FROM security_events WHERE type = 'device_session_refreshed'", 1)
 	})
 
 	t.Run("Should keep a signed-in installation working after an offline restart (IT-095)", func(t *testing.T) {
@@ -955,11 +1097,11 @@ func TestRequiredSignInDaemon(t *testing.T) {
 			d.request(t, http.MethodGet, "/api/sessions?all_workspaces=true", nil).expect(t, http.StatusOK, "sessions")
 			d.request(t, http.MethodGet, "/api/computers", nil).expect(t, http.StatusUnauthorized, "sign_in_required")
 			enableAccountFixtureCLI(t)
-			status, _, stderr := runAccountFixtureCLI(t, "session", "list")
+			status, _, stderr := runAccountFixtureCLI(t, d.home, "session", "list")
 			if status != 0 || !strings.Contains(stderr, "CompozyOS keeps working without sign-in until ") {
 				t.Fatalf("session list exit = %d, stderr = %q", status, stderr)
 			}
-			status, _, stderr = runAccountFixtureCLI(t, "computer", "list")
+			status, _, stderr = runAccountFixtureCLI(t, d.home, "computer", "list")
 			if status != 1 || !strings.Contains(stderr, "Sign in to use CompozyOS: compozy account login") {
 				t.Fatalf("computer list exit = %d, stderr = %q", status, stderr)
 			}
@@ -1038,16 +1180,16 @@ func TestRequiredSignInDaemon(t *testing.T) {
 		f := newAuthFixtureWithReplica(t, remotetest.StartLocalReplica)
 		d, _ := startConfiguredDaemonAccount(t, f, filepath.Join(root, "cli"), daemonAccountBoot{signInRequired: true})
 		enableAccountFixtureCLI(t)
-		status, _, stderr := runAccountFixtureCLI(t, "connect", "list")
+		status, _, stderr := runAccountFixtureCLI(t, d.home, "connect", "list")
 		if status != 2 || !strings.Contains(stderr, "compozy connect was removed in 0.8.0; use compozy computer") {
 			t.Fatalf("removed command exit = %d, stderr = %q", status, stderr)
 		}
-		status, _, stderr = runAccountFixtureCLI(t, "session", "list")
+		status, _, stderr = runAccountFixtureCLI(t, d.home, "session", "list")
 		if status != 1 || !strings.Contains(stderr, "Sign in to use CompozyOS: compozy account login") {
 			t.Fatalf("signed-out CLI exit = %d, stderr = %q", status, stderr)
 		}
 		testCLIAccountLogin(t, f, d)
-		status, _, stderr = runAccountFixtureCLI(t, "session", "list")
+		status, _, stderr = runAccountFixtureCLI(t, d.home, "session", "list")
 		if status != 0 {
 			t.Fatalf("signed-in CLI exit = %d, stderr = %q", status, stderr)
 		}
@@ -1166,7 +1308,13 @@ func testCLIAccountLogin(t *testing.T, f authFixture, d daemonAccountFixture) {
 	done := make(chan result, 1)
 	go func() {
 		var stderr bytes.Buffer
-		code := cli.ExecuteContext(ctx, []string{"account", "login", "--no-browser", "--news"}, writer, &stderr)
+		code := cli.ExecuteContextInHome(
+			ctx,
+			d.home,
+			[]string{"account", "login", "--no-browser", "--news"},
+			writer,
+			&stderr,
+		)
 		if err := writer.Close(); err != nil {
 			t.Error(err)
 		}
@@ -1221,10 +1369,10 @@ func enableAccountFixtureCLI(t *testing.T) {
 	}
 }
 
-func runAccountFixtureCLI(t *testing.T, args ...string) (int, string, string) {
+func runAccountFixtureCLI(t *testing.T, home string, args ...string) (int, string, string) {
 	t.Helper()
 	var out, errOut bytes.Buffer
-	code := cli.ExecuteContext(t.Context(), args, &out, &errOut)
+	code := cli.ExecuteContextInHome(t.Context(), home, args, &out, &errOut)
 	return code, out.String(), errOut.String()
 }
 
@@ -1272,8 +1420,10 @@ func runDetachedAccountFixtureProcess() int {
 }
 
 func TestDetachedDaemonAccountToken(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	t.Run("Should sign in two detached installations with one token and revoke both (IT-096)", func(t *testing.T) {
+		t.Parallel()
 		if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
 			t.Skip("detached CLI process fixture runs on Unix")
 		}

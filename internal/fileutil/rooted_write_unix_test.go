@@ -4,6 +4,7 @@ package fileutil
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"net"
 	"os"
@@ -15,6 +16,74 @@ import (
 
 func TestDirectoryRootedMutationsKeepTheHeldParentAfterPathReplacement(t *testing.T) {
 	t.Parallel()
+
+	t.Run("Should reject canceled creation before the staging precondition", func(t *testing.T) {
+		t.Parallel()
+		dir := openMoveTestRoot(t, t.TempDir())
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		err := dir.AtomicCreateFileIf(ctx, "target", nil, 0o600, func() error {
+			return errors.New("unexpected staging")
+		})
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("canceled creation = %v", err)
+		}
+	})
+
+	t.Run("Should resolve nested files relative to the original checkout after a rename", func(t *testing.T) {
+		t.Parallel()
+		base := t.TempDir()
+		live, moved := filepath.Join(base, "checkout"), filepath.Join(base, "moved")
+		local := filepath.Join("src", "file")
+		write := func(data string) {
+			t.Helper()
+			if err := os.MkdirAll(filepath.Join(live, "src"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(live, local), []byte(data), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		write("original")
+		root, err := os.OpenRoot(live)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() {
+			if err := root.Close(); err != nil {
+				t.Error(err)
+			}
+		}()
+		if err := os.Rename(live, moved); err != nil {
+			t.Fatal(err)
+		}
+		write("replacement")
+		dir, leaf, err := OpenParentDirectoryAt(t.Context(), root, local)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() {
+			if err := dir.Close(); err != nil {
+				t.Error(err)
+			}
+		}()
+		file, err := OpenRegularFileAt(t.Context(), root, local)
+		if err != nil {
+			t.Fatal(err)
+		}
+		removeErr := dir.RemoveBoundRegularFile(file, leaf)
+		if err := errors.Join(removeErr, file.Close()); err != nil {
+			t.Fatal(err)
+		}
+		if err := dir.AtomicWriteFile(leaf, []byte("created"), 0o600, false); err != nil {
+			t.Fatal(err)
+		}
+		if err := dir.AtomicWriteFile(leaf, []byte("updated"), 0o600, true); err != nil {
+			t.Fatal(err)
+		}
+		assertRootedSentinelUnchanged(t, filepath.Join(live, local), []byte("replacement"))
+		assertRootedSentinelUnchanged(t, filepath.Join(moved, local), []byte("updated"))
+	})
 
 	t.Run("Should publish into the held directory after its path becomes a symlink", func(t *testing.T) {
 		t.Parallel()
@@ -792,6 +861,34 @@ func TestDirectoryMoveToBindsTheHeldSourceIdentity(t *testing.T) {
 // Canonical suite: fileutil rooted-write filesystem unit tests.
 func TestRegularFileMutationBindsTheHeldSourceIdentity(t *testing.T) {
 	t.Parallel()
+	t.Run("Should retain the committed removal when parent sync fails", func(t *testing.T) {
+		t.Parallel()
+		rootPath := t.TempDir()
+		path := filepath.Join(rootPath, "source")
+		if err := os.WriteFile(path, []byte("held"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		root := openMoveTestRoot(t, rootPath)
+		source, info := openMoveTestRegularFile(t, root, "source")
+		move, err := prepareRegularFileMoveCandidate(root, source, info, "source")
+		if err != nil {
+			t.Fatal(err)
+		}
+		// The private candidate remains open, but the final parent sync will fail.
+		if err := root.Close(); err != nil {
+			t.Fatal(err)
+		}
+		err = removePreparedRegularFile(root, info, move)
+		if !errors.Is(err, ErrPublishedNotDurable) || !errors.Is(err, ErrInvalidPath) {
+			t.Fatalf("post-removal failure = %v", err)
+		}
+		if _, err := source.Stat(); err != nil {
+			t.Fatal(err)
+		}
+		if links, err := unixFileLinkCount(source); err != nil || links != 0 {
+			t.Fatalf("links after confirmed removal = %d, %v", links, err)
+		}
+	})
 
 	t.Run("Should reject a substituted move source without changing either file", func(t *testing.T) {
 		t.Parallel()

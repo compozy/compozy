@@ -7,9 +7,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/compozy/compozy/internal/store"
-
 	"github.com/compozy/compozy/internal/agentinstance"
+	"github.com/compozy/compozy/internal/store"
 )
 
 func (s *CheckService) dispatch(
@@ -19,8 +18,17 @@ func (s *CheckService) dispatch(
 	occurrence, source string,
 ) {
 	defer s.releaseCheck(target.Instance.ID, occurrence)
+	started := s.now()
 	outcome, err := s.dispatcher.Dispatch(ctx, target, digest, func(sessionID string) error {
-		bound, err := s.store.BindTriage(ctx, target.Instance.ID, occurrence, sessionID)
+		bind := s.store.BindTriage
+		if target.Preview {
+			repo, ok := s.store.(CheckPreviewStore)
+			if !ok {
+				return errors.New("heartbeat: preview storage is unavailable")
+			}
+			bind = repo.BindCheckPreviewSession
+		}
+		bound, err := bind(ctx, target.Instance.ID, occurrence, sessionID)
 		if err != nil {
 			return err
 		}
@@ -29,29 +37,26 @@ func (s *CheckService) dispatch(
 		}
 		return nil
 	})
-	if err != nil {
-		reason := "triage_failed"
-		if errors.Is(err, context.DeadlineExceeded) || errors.Is(ctx.Err(), context.DeadlineExceeded) {
-			reason = "triage_timeout"
-		}
-		if errors.Is(ctx.Err(), context.Canceled) {
-			reason = "triage_interrupted"
-		}
-		deniedCalls := outcome.DeniedCalls
-		toolsStatus := outcome.ToolsStatus
-		outcome = failedTriage(reason)
-		outcome.DeniedCalls = deniedCalls
-		outcome.ToolsStatus = toolsStatus
+	if err != nil || ctx.Err() != nil {
+		outcome = dispatchFailure(ctx, err, outcome)
 	}
 	now := s.now()
 	authorityDigest, digestErr := AuthorityDigest(
 		target.Policy.Frontmatter.CheckIns,
 		AuthorityActions(target.Policy.Frontmatter.Actions), target.ReadOnlyTools,
 	)
-	if digestErr != nil {
+	if digestErr != nil && outcome.Result != string(WakeResultFailed) {
 		outcome = failedTriage("triage_failed")
 	}
-	req := FinishRequest{
+	settleCtx, settleCancel := context.WithTimeout(context.WithoutCancel(s.ctx), s.config.Timeout)
+	defer settleCancel()
+	outcome = s.auditReads(settleCtx, target, occurrence, outcome)
+	req := &FinishRequest{
+		Preview:             target.Preview,
+		Duration:            now.Sub(started),
+		ReadAudit:           outcome.ReadAudit,
+		Preferences:         target.Policy.Preferences,
+		Scheduled:           target.Scheduled != nil,
 		Actions:             target.Policy.Frontmatter.Actions,
 		AuthorityDigest:     authorityDigest,
 		DefinitionDir:       target.DefinitionDir,
@@ -79,13 +84,25 @@ func (s *CheckService) dispatch(
 		ExpiresAt:           now.Add(s.config.Retention),
 		Report:              outcome.Report,
 	}
-	settleCtx, settleCancel := context.WithTimeout(context.WithoutCancel(s.ctx), s.config.Timeout)
-	defer settleCancel()
 	if err := s.finish(settleCtx, req); err != nil {
 		s.mu.Lock()
 		s.pending[occurrence] = req
 		s.mu.Unlock()
 	}
+}
+
+func dispatchFailure(ctx context.Context, err error, outcome TriageOutcome) TriageOutcome {
+	reason := "triage_failed"
+	if errors.Is(err, context.DeadlineExceeded) || errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		reason = "triage_timeout"
+	}
+	if errors.Is(ctx.Err(), context.Canceled) {
+		reason = string(WakeReasonTriageInterrupted)
+	}
+	failure := failedTriage(reason)
+	failure.DeniedCalls = outcome.DeniedCalls
+	failure.ToolsStatus = outcome.ToolsStatus
+	return failure
 }
 
 // ReasonTriageConfigUnavailable marks a check whose provider rejected the configured
@@ -116,7 +133,7 @@ func ConfigUnavailableTriage(detail string) TriageOutcome {
 		Result: string(WakeResultFailed),
 		Reason: ReasonTriageConfigUnavailable,
 		Detail: detail,
-		Report: &agentinstance.ReportInput{Kind: "failure", Payload: payload},
+		Report: &agentinstance.ReportInput{Kind: reportKindFailure, Payload: payload},
 	}
 }
 
@@ -129,13 +146,13 @@ func failedTriage(reason string) TriageOutcome {
 		payload = `{"reason":"triage_unsupported","detail":"The provider does not support read-only triage."}`
 	case "triage_timeout":
 		payload = `{"reason":"triage_timeout","detail":"The proactive check timed out."}`
-	case "triage_interrupted":
+	case string(WakeReasonTriageInterrupted):
 		payload = `{"reason":"triage_interrupted","detail":"The proactive check was interrupted."}`
 	}
 	return TriageOutcome{
-		Result: "failed",
+		Result: string(WakeResultFailed),
 		Reason: reason,
-		Report: &agentinstance.ReportInput{Kind: "failure", Payload: []byte(payload)},
+		Report: &agentinstance.ReportInput{Kind: reportKindFailure, Payload: []byte(payload)},
 	}
 }
 
@@ -153,6 +170,14 @@ func (s *CheckService) Recover(ctx context.Context) error {
 		return nil
 	}
 	s.mu.Unlock()
+	if s.config.WakeSnoozes != nil {
+		if err := s.config.WakeSnoozes(ctx, s.now()); err != nil {
+			return err
+		}
+	}
+	if err := s.recoverPreviews(ctx); err != nil {
+		return err
+	}
 	inflight, err := s.store.Inflight(ctx)
 	if err != nil {
 		return err
@@ -176,8 +201,9 @@ func (s *CheckService) Recover(ctx context.Context) error {
 				return err
 			}
 		}
-		outcome := failedTriage("triage_interrupted")
-		if err := s.finish(ctx, FinishRequest{
+		outcome := failedTriage(string(WakeReasonTriageInterrupted))
+		if err := s.finish(ctx, &FinishRequest{
+			ReadStatus:          string(WakeResultFailed),
 			UnattendedTurnLimit: s.config.UnattendedTurnLimit,
 			QuietBackoffCap:     s.config.QuietBackoffCap,
 			FatigueLimit:        int64(s.config.FatigueLimit),
@@ -213,6 +239,7 @@ func (s *CheckService) admitCheck(
 	}
 	request.OccurrenceID = occurrence
 	request.EventIDs = digest.EventIDs
+	request.Scheduled = target.Scheduled != nil
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.closed {
@@ -234,6 +261,9 @@ func (s *CheckService) admitCheck(
 // CancelInstance stops the check owned by the instance after its pause commits.
 func (s *CheckService) CancelInstance(ctx context.Context, id string) error {
 	s.mu.Lock()
+	if run := s.running[id]; run.preview {
+		run.cancel()
+	}
 	if cancel := s.collecting[id]; cancel != nil {
 		cancel()
 	}

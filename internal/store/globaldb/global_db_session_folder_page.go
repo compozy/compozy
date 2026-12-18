@@ -49,12 +49,17 @@ func appendSessionCatalogFolderFilter(
 	if query.Folder == "" {
 		return where, args
 	}
+	predicate, folderArgs := sessionCatalogFolderPredicate(query, "id")
+	return append(where, predicate), append(args, folderArgs...)
+}
+
+func sessionCatalogFolderPredicate(query store.SessionCatalogPageQuery, column string) (string, []any) {
 	walk, folderArgs := sessionCatalogFolderWalk(query)
-	predicate := "id IN ("
+	predicate := " IN ("
 	if query.Folder == store.SessionCatalogRootFolder {
-		predicate = "id NOT IN ("
+		predicate = " NOT IN ("
 	}
-	return append(where, predicate+walk+")"), append(args, folderArgs...)
+	return column + predicate + walk + ")", folderArgs
 }
 
 // The same transaction and membership query partition both SQLite rows and

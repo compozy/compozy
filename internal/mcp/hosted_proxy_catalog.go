@@ -2,7 +2,9 @@ package mcp
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
+	"maps"
 	"sync"
 	"time"
 
@@ -27,6 +29,7 @@ type hostedProxyCatalog struct {
 	pendingDiscoveryTTL     time.Duration
 
 	catalog          tools.AdvertisedCatalog
+	freshness        *hostedListFreshness
 	search           *tools.Descriptor
 	listed           map[string]string
 	listedAt         map[string]uint64
@@ -36,6 +39,7 @@ type hostedProxyCatalog struct {
 	pending          map[tools.ToolID]time.Time
 	changed          chan struct{}
 	delivery         hostedListDelivery
+	subscriptions    *hostedSubscriptionGate
 }
 
 func newHostedProxyCatalog(opts HostedProxyOptions) *hostedProxyCatalog {
@@ -50,6 +54,8 @@ func newHostedProxyCatalog(opts HostedProxyOptions) *hostedProxyCatalog {
 		deferBuiltins:           opts.DeferBuiltins,
 		discoveryRefreshTimeout: opts.DiscoveryRefreshTimeout,
 		pendingDiscoveryTTL:     opts.PendingDiscoveryTTL,
+		freshness:               newHostedListFreshness(),
+		subscriptions:           newHostedSubscriptionGate(),
 	}
 }
 
@@ -63,10 +69,16 @@ func (c *hostedProxyCatalog) apply(
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	full := tools.NewAdvertisedCatalog(projection.Tools)
+	changed := false
 	if !c.budgeted() {
-		applyHostedTools(server, client, bindID, projection.Tools)
+		changed = applyHostedTools(server, client, bindID, projection.Tools)
 	} else {
+		before := c.delivery.revision
 		c.applyBudgetedListing(server, client, bindID, projection.Tools, full.Digest)
+		changed = c.delivery.revision != before
+	}
+	if changed || full.Digest != c.catalog.Digest || full.NativeDigest != c.catalog.NativeDigest {
+		c.freshness.advanceCatalog()
 	}
 	c.catalog = full
 }
@@ -77,10 +89,13 @@ func (c *hostedProxyCatalog) middleware(client HostedProxyClient, bindID string)
 			if method != mcpToolsListMethod {
 				return next(ctx, method, req)
 			}
+			if err := c.subscriptions.wait(ctx); err != nil {
+				return nil, fmt.Errorf("mcp: wait for hosted subscription acknowledgment: %w", err)
+			}
 			// Serialize snapshots and receipts so an older digest cannot overwrite a newer one.
 			c.listMu.Lock()
 			defer c.listMu.Unlock()
-			result, digest, err := c.listSnapshot(ctx, next, method, req)
+			result, digest, version, err := c.listSnapshot(ctx, next, method, req)
 			if err != nil {
 				return result, err
 			}
@@ -90,9 +105,43 @@ func (c *hostedProxyCatalog) middleware(client HostedProxyClient, bindID string)
 			); err != nil {
 				slog.WarnContext(ctx, "mcp.hosted.served_receipt_failed", "bind_id", bindID, "error", err)
 			}
+			// A newer projection applied while the receipt was in flight may already have
+			// emitted tools/list_changed; omit TTL so MCP 2026 clients do not cache stale data.
+			if c.freshness.stale(version) {
+				result = uncachedHostedListResult(result)
+			}
 			return result, nil
 		}
 	}
+}
+
+func hostedToolFingerprintsChanged(previous, next map[string]string) bool {
+	if !maps.Equal(previous, next) {
+		return true
+	}
+	for _, fingerprint := range next {
+		if fingerprint == "" {
+			return true
+		}
+	}
+	return false
+}
+
+func hostedListRequestID(req sdkmcp.Request) string {
+	if req == nil || req.GetExtra() == nil {
+		return ""
+	}
+	return req.GetExtra().Header.Get(hostedListRequestHeader)
+}
+
+func uncachedHostedListResult(result sdkmcp.Result) sdkmcp.Result {
+	list, ok := result.(*sdkmcp.ListToolsResult)
+	if !ok || list == nil || list.TTLMs <= 0 {
+		return result
+	}
+	uncached := *list
+	uncached.TTLMs = 0
+	return &uncached
 }
 
 // callMiddleware reads the current projection once when a call names a tool that this proxy does not serve.
@@ -138,14 +187,17 @@ func (c *hostedProxyCatalog) refresh(
 
 func (c *hostedProxyCatalog) listSnapshot(
 	ctx context.Context, next sdkmcp.MethodHandler, method string, req sdkmcp.Request,
-) (sdkmcp.Result, string, error) {
+) (sdkmcp.Result, string, hostedListVersion, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	result, err := next(ctx, method, req)
-	if err == nil && c.budgeted() {
+	if err != nil {
+		return result, c.catalog.Digest, hostedListVersion{}, err
+	}
+	if c.budgeted() {
 		c.delivery.record(req, result)
 	}
-	return result, c.catalog.Digest, err
+	return result, c.catalog.Digest, c.freshness.snapshot(hostedListRequestID(req)), nil
 }
 
 func (c *hostedProxyCatalog) signal() {

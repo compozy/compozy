@@ -27,6 +27,11 @@ import {
   test,
   type DesktopInstance,
 } from "../fixtures";
+import {
+  installAcpMockDriver,
+  installRuntimeFixture,
+  installRuntimeUpdateCoordinator,
+} from "../go-fixtures";
 import { runCommand, startCommand, type RunningCommand } from "../process";
 import { completeOnboarding } from "../helpers";
 import { executableSha256File } from "../../../src/bootstrap/executable-digest";
@@ -317,15 +322,7 @@ async function prepareLoginPathProvider(
     mkdir(fixtureDir, { recursive: true, mode: 0o700 }),
     mkdir(agentDir, { recursive: true, mode: 0o700 }),
   ]);
-  const build = await runCommand(
-    "go",
-    ["build", "-o", driver, "./internal/testutil/acpmock/cmd/acpmock-driver"],
-    { cwd: repositoryRoot, env: process.env }
-  );
-  if (build.exitCode !== 0) {
-    throw new Error(build.stderr.trim() || "ACP provider fixture build failed.");
-  }
-  if (process.platform !== "win32") await chmod(driver, 0o700);
+  await installAcpMockDriver(driver);
 
   context.environment.COMPOZY_DESKTOP_TEST_DRIVER = driver;
   context.environment.COMPOZY_DESKTOP_TEST_FIXTURE = fixture;
@@ -397,27 +394,8 @@ async function corruptRuntimeBundle(context: {
   context.environment.COMPOZY_DESKTOP_BUNDLE_ROOT = bundleRoot;
 }
 
-async function buildRuntimeFixture(
-  output: string,
-  version: string,
-  environment: NodeJS.ProcessEnv
-): Promise<void> {
-  await mkdir(resolve(output, ".."), { recursive: true, mode: 0o700 });
-  const ldflags = [
-    `-X github.com/compozy/compozy/internal/version.Version=${version}`,
-    "-X github.com/compozy/compozy/internal/version.Commit=e2e",
-    "-X github.com/compozy/compozy/internal/version.BuildDate=2026-08-16T00:00:00Z",
-    "-X github.com/compozy/compozy/internal/version.MinAppVersion=0.0.0",
-  ].join(" ");
-  const build = await runCommand(
-    "go",
-    ["build", "-trimpath", "-ldflags", ldflags, "-o", output, "./cmd/compozy"],
-    { cwd: repositoryRoot, env: environment }
-  );
-  if (build.exitCode !== 0) {
-    throw new Error(build.stderr.trim() || "Fixture build failed.");
-  }
-  if (process.platform !== "win32") await chmod(output, 0o700);
+async function buildRuntimeFixture(output: string, version: string): Promise<void> {
+  await installRuntimeFixture(output, version);
 }
 
 async function prepareRuntimeBundle(
@@ -430,7 +408,7 @@ async function prepareRuntimeBundle(
   const bundleRoot = join(context.home, `runtime-bundle-${version}`);
   const runtimeName = process.platform === "win32" ? "compozy.exe" : "compozy";
   const runtime = join(bundleRoot, runtimeName);
-  await buildRuntimeFixture(runtime, version, context.environment);
+  await buildRuntimeFixture(runtime, version);
   const digest = (await executableSha256File(runtime)).toString("hex");
   await writeFile(
     join(bundleRoot, "runtime-manifest.json"),
@@ -447,19 +425,8 @@ async function startRuntimeFixture(runtime: string, environment: NodeJS.ProcessE
   }
 }
 
-async function buildRuntimeUpdateCoordinator(
-  output: string,
-  environment: NodeJS.ProcessEnv
-): Promise<void> {
-  const build = await runCommand(
-    "go",
-    ["build", "-tags", "e2e", "-o", output, "./desktop/e2e/fixtures/runtimeupdate"],
-    { cwd: repositoryRoot, env: environment }
-  );
-  if (build.exitCode !== 0) {
-    throw new Error(build.stderr.trim() || "Update coordinator fixture build failed.");
-  }
-  if (process.platform !== "win32") await chmod(output, 0o700);
+async function buildRuntimeUpdateCoordinator(output: string): Promise<void> {
+  await installRuntimeUpdateCoordinator(output);
 }
 
 async function seedRuntimeUpdateCache(home: string): Promise<void> {
@@ -580,7 +547,7 @@ test("E2E-003: runtime below the minimum stays on version-skew guidance", async 
   const desktop = await launchDesktop({
     prepare: async ({ environment, home }) => {
       const runtime = join(home, "bin", process.platform === "win32" ? "compozy.exe" : "compozy");
-      await buildRuntimeFixture(runtime, "0.3.0-beta.1", environment);
+      await buildRuntimeFixture(runtime, "0.3.0-beta.1");
       await startRuntimeFixture(runtime, environment);
     },
   });
@@ -1297,6 +1264,7 @@ test("E2E-011: the daemon-served shell preserves Settings, Chromium effects, and
       "Appearance",
       "Layouts",
       "Profiles",
+      "Labels",
       "Providers",
       "Provider usage",
       "Account",
@@ -1618,8 +1586,8 @@ test("E2E-018: the real Settings API projects a journaled runtime swap through r
       replacement = join(context.home, "bin", "compozy-next");
       coordinator = join(context.home, "runtime-update-fixture");
       await Promise.all([
-        buildRuntimeFixture(replacement, "0.3.1", context.environment),
-        buildRuntimeUpdateCoordinator(coordinator, context.environment),
+        buildRuntimeFixture(replacement, "0.3.1"),
+        buildRuntimeUpdateCoordinator(coordinator),
         seedRuntimeUpdateCache(context.home),
       ]);
     },

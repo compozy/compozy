@@ -1,5 +1,7 @@
 // Suite: desktop chrome boot
 // Invariant: useDesktopChrome owns OsShellHandle and mounts without OsShellContext;
+// the first restore holds client commands until chrome can mount, without blocking
+// setup or remounting an open desk after a slow read, failure or switch;
 // the settings read that names this client waits for its registration and reads no
 // workspace overlay on a reserved partition (`global`, `user`); per-window
 // sessions-rail state and worktree picks are pruned only against a snapshot fresh
@@ -182,6 +184,7 @@ import type { OsShellHandle } from "../../contexts/os-shell-context";
 import type { OsDesktopRuntimeStore, OsWindow } from "../../lib/os-types";
 import type { WindowManagerSnapshot } from "../../lib/window-manager-types";
 import { useDesktopChrome } from "../use-desktop-chrome";
+import { useWindowManagerStream } from "../use-window-manager-stream";
 import { useProfileSwitchWindowSweep } from "../use-profile-switch-window-sweep";
 import {
   useRestoredClientFocus,
@@ -217,6 +220,57 @@ describe("useDesktopChrome", () => {
     expect(result.current.shell.manager).toBeDefined();
     expect(result.current.shell.projection).toBeDefined();
     expect(result.current.client).toBeNull();
+  });
+
+  afterEach(() => vi.useRealTimers());
+
+  it("Should accept client commands only once the first desk can render", () => {
+    vi.useFakeTimers();
+    registration.status = "registered";
+    const { result, rerender } = renderHook((id: string) => useDesktopChrome(id), {
+      wrapper: wrapper(),
+      initialProps: "workspace:one",
+    });
+
+    expect(result.current.restoring).toBe(true);
+    expect(settingsReads().at(-1)?.enabled).toBe(true);
+    expect(useWindowManagerStream).toHaveBeenLastCalledWith(
+      expect.objectContaining({ enabled: false })
+    );
+    act(() => result.current.shell.manager.setLoadError(new Error("unavailable")));
+    expect(result.current.restoring).toBe(false);
+    expect(useWindowManagerStream).toHaveBeenLastCalledWith(
+      expect.objectContaining({ enabled: true })
+    );
+
+    act(() => result.current.shell.manager.setLoadError(null));
+    rerender("workspace:two");
+    expect(result.current.restoring).toBe(false);
+  });
+
+  it("Should expose the controls when the initial layout stalls", () => {
+    vi.useFakeTimers();
+    registration.status = "registered";
+    const { result } = renderHook(() => useDesktopChrome("global"), { wrapper: wrapper() });
+    expect(result.current.restoring).toBe(true);
+    act(() => vi.advanceTimersByTime(200));
+    expect(result.current.restoring).toBe(false);
+    expect(useWindowManagerStream).toHaveBeenLastCalledWith(
+      expect.objectContaining({ enabled: true })
+    );
+  });
+
+  it("Should present the desktop during setup without a layout", () => {
+    const { result, rerender } = renderHook(
+      (firstRun: boolean) => useDesktopChrome("global", null, firstRun),
+      {
+        wrapper: wrapper(),
+        initialProps: true,
+      }
+    );
+    expect(result.current.restoring).toBe(false);
+    rerender(false);
+    expect(result.current.restoring).toBe(false);
   });
 
   it("Should hold the client-scoped settings read until the client is registered", () => {

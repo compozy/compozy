@@ -29,12 +29,24 @@ const (
 	goTestUncachedEnvVar     = "COMPOZY_GO_TEST_UNCACHED"
 	goTestJSONFileDirEnvVar  = "COMPOZY_GO_TEST_JSONFILE_DIR"
 	goSplitTestPackage       = "github.com/compozy/compozy/internal/store/globaldb"
+	goUnitSplitSessionPkg    = "github.com/compozy/compozy/internal/session"
+	goUnitSplitDaemonPkg     = "github.com/compozy/compozy/internal/daemon"
 	goAllPackagesPattern     = "./..."
 	goUnitTestParallelism    = 4
 	goTestRetryCount         = 1
 	goTestRetryFailureCap    = 5
 	moderncCheckptrFlag      = "modernc.org/...=-d=checkptr=0"
 )
+
+var goUnitSplitPackages = []string{
+	goUnitSplitDaemonPkg,
+	goUnitSplitSessionPkg,
+	goSplitTestPackage,
+}
+
+func isGoUnitSplitPackage(packagePath string) bool {
+	return slices.Contains(goUnitSplitPackages, packagePath)
+}
 
 type goTestShard struct {
 	index int
@@ -154,9 +166,15 @@ func goUnitTestInvocations(ctx context.Context) ([]goUnitTestInvocation, error) 
 		return nil, err
 	}
 
-	splitTests, err := listGoTopLevelTests(ctx, goSplitTestPackage)
-	if err != nil {
-		return nil, err
+	splitTestsByPackage := make(map[string][]string, len(goUnitSplitPackages))
+	totalSplitTests := 0
+	for _, splitPkg := range goUnitSplitPackages {
+		tests, listErr := listGoTopLevelTests(ctx, splitPkg)
+		if listErr != nil {
+			return nil, listErr
+		}
+		splitTestsByPackage[splitPkg] = tests
+		totalSplitTests += len(tests)
 	}
 	census, err := loadGoTestCensus(goTestCensusPath)
 	if err != nil {
@@ -171,7 +189,7 @@ func goUnitTestInvocations(ctx context.Context) ([]goUnitTestInvocation, error) 
 			goTestCensusPath,
 		)
 	}
-	invocations, err := shardGoUnitTestInvocations(packages, splitTests, census, shard)
+	invocations, err := shardGoMultiPackageUnitTestInvocations(packages, splitTestsByPackage, census, shard)
 	if err != nil {
 		return nil, err
 	}
@@ -181,13 +199,13 @@ func goUnitTestInvocations(ctx context.Context) ([]goUnitTestInvocation, error) 
 		selectedTestCount += len(invocation.tests)
 	}
 	fmt.Printf(
-		"Go unit-test shard %d/%d selected %d package invocations and %d of %d %s tests\n",
+		"Go unit-test shard %d/%d selected %d package invocations and %d of %d split tests across %d packages\n",
 		shard.index+1,
 		shard.total,
 		selectedPackageCount,
 		selectedTestCount,
-		len(splitTests),
-		goSplitTestPackage,
+		totalSplitTests,
+		len(goUnitSplitPackages),
 	)
 	return invocations, nil
 }
@@ -227,53 +245,56 @@ func shardGoUnitTestInvocations(
 func shardGoPackageTestInvocations(
 	packages []string, splitPackage string, splitTests []string, census *goTestCensus, shard goTestShard,
 ) ([]goUnitTestInvocation, error) {
-	regularPackages := make([]string, 0, len(packages)-1)
-	foundSplitPackage := false
-	for _, packagePath := range packages {
-		if packagePath == splitPackage {
-			foundSplitPackage = true
-			continue
-		}
-		regularPackages = append(regularPackages, packagePath)
-	}
-	if !foundSplitPackage {
-		return nil, fmt.Errorf("split Go unit-test package %q was not listed", splitPackage)
-	}
-	if len(splitTests) == 0 {
-		return nil, fmt.Errorf("split Go unit-test package %q listed no tests", splitPackage)
-	}
+	return shardGoMultiPackageUnitTestInvocations(
+		packages,
+		map[string][]string{splitPackage: splitTests},
+		census,
+		shard,
+	)
+}
 
-	items := make([]goShardItem, 0, len(regularPackages)+len(splitTests))
-	for _, packagePath := range regularPackages {
-		items = append(items, goShardItem{name: packagePath, weight: census.packageWeight(packagePath)})
-	}
-	for _, testName := range splitTests {
-		items = append(items, goShardItem{
-			name:      testName,
-			weight:    census.splitTestWeight(testName),
-			splitTest: true,
-		})
+// shardGoMultiPackageUnitTestInvocations partitions regular packages and every
+// top-level test in splitPackageTests into duration-weighted (LPT) bins so each
+// regular package and split test runs on exactly one shard.
+func shardGoMultiPackageUnitTestInvocations(
+	packages []string,
+	splitPackageTests map[string][]string,
+	census *goTestCensus,
+	shard goTestShard,
+) ([]goUnitTestInvocation, error) {
+	splitPackages, regularPackages, totalSplitTests, layers, err := buildGoUnitShardLayers(
+		packages,
+		splitPackageTests,
+		census,
+	)
+	if err != nil {
+		return nil, err
 	}
 
 	selectedPackages := make([]string, 0, len(regularPackages))
-	selectedTests := make([]string, 0, len(splitTests))
-	for _, item := range partitionGoShardItems(items, shard.total)[shard.index] {
+	selectedTestsByPkg := make(map[string][]string, len(splitPackages))
+	for _, item := range partitionLayeredGoShardItems(layers, shard.total)[shard.index] {
 		if item.splitTest {
-			selectedTests = append(selectedTests, item.name)
+			pkg, testName, _ := strings.Cut(item.name, "#")
+			selectedTestsByPkg[pkg] = append(selectedTestsByPkg[pkg], testName)
 			continue
 		}
 		selectedPackages = append(selectedPackages, item.name)
 	}
 	slices.Sort(selectedPackages)
-	slices.Sort(selectedTests)
 
-	invocations := make([]goUnitTestInvocation, 0, 2)
+	invocations := make([]goUnitTestInvocation, 0, 1+len(selectedTestsByPkg))
 	if len(selectedPackages) > 0 {
 		invocations = append(invocations, goUnitTestInvocation{packages: selectedPackages})
 	}
-	if len(selectedTests) > 0 {
+	for _, splitPkg := range splitPackages {
+		selectedTests := selectedTestsByPkg[splitPkg]
+		if len(selectedTests) == 0 {
+			continue
+		}
+		slices.Sort(selectedTests)
 		invocations = append(invocations, goUnitTestInvocation{
-			packages: []string{splitPackage},
+			packages: []string{splitPkg},
 			tests:    selectedTests,
 		})
 	}
@@ -283,10 +304,67 @@ func shardGoPackageTestInvocations(
 			shard.index+1,
 			shard.total,
 			len(regularPackages),
-			len(splitTests),
+			totalSplitTests,
 		)
 	}
 	return invocations, nil
+}
+
+func buildGoUnitShardLayers(
+	packages []string,
+	splitPackageTests map[string][]string,
+	census *goTestCensus,
+) ([]string, []string, int, [][]goShardItem, error) {
+	splitPackages := make([]string, 0, len(splitPackageTests))
+	for pkg := range splitPackageTests {
+		splitPackages = append(splitPackages, pkg)
+	}
+	slices.Sort(splitPackages)
+
+	foundSplit := make(map[string]bool, len(splitPackages))
+	regularPackages := make([]string, 0, len(packages))
+	for _, packagePath := range packages {
+		if _, isSplit := splitPackageTests[packagePath]; isSplit {
+			foundSplit[packagePath] = true
+			continue
+		}
+		regularPackages = append(regularPackages, packagePath)
+	}
+	totalSplitTests := 0
+	for _, splitPkg := range splitPackages {
+		if !foundSplit[splitPkg] {
+			return nil, nil, 0, nil, fmt.Errorf("split Go unit-test package %q was not listed", splitPkg)
+		}
+		if len(splitPackageTests[splitPkg]) == 0 {
+			return nil, nil, 0, nil, fmt.Errorf("split Go unit-test package %q listed no tests", splitPkg)
+		}
+		totalSplitTests += len(splitPackageTests[splitPkg])
+	}
+
+	layers := make([][]goShardItem, 0, 1+len(splitPackages))
+	if len(regularPackages) > 0 {
+		regularItems := make([]goShardItem, 0, len(regularPackages))
+		for _, packagePath := range regularPackages {
+			regularItems = append(
+				regularItems,
+				goShardItem{name: packagePath, weight: census.packageWeight(packagePath)},
+			)
+		}
+		layers = append(layers, regularItems)
+	}
+	for _, splitPkg := range splitPackages {
+		pkgTests := splitPackageTests[splitPkg]
+		splitItems := make([]goShardItem, 0, len(pkgTests))
+		for _, testName := range pkgTests {
+			splitItems = append(splitItems, goShardItem{
+				name:      splitPkg + "#" + testName,
+				weight:    census.unitSplitTestWeight(splitPkg, testName),
+				splitTest: true,
+			})
+		}
+		layers = append(layers, splitItems)
+	}
+	return splitPackages, regularPackages, totalSplitTests, layers, nil
 }
 
 func parseGoTestShard(indexRaw, totalRaw string) (goTestShard, bool, error) {

@@ -13,6 +13,11 @@ var standardCronParser = cron.NewParser(cron.Minute | cron.Hour | cron.Dom | cro
 
 // Validate ensures the schedule spec matches the selected mode and has a valid expression payload.
 func (s ScheduleSpec) Validate(path string) error {
+	if s.Timezone != "" {
+		if _, err := time.LoadLocation(s.Timezone); err != nil || s.Timezone == "Local" {
+			return fmt.Errorf("%w: %s", ErrInvalidScheduleTimezone, nestedPath(path, "timezone"))
+		}
+	}
 	if err := s.Mode.Validate(nestedPath(path, "mode")); err != nil {
 		return err
 	}

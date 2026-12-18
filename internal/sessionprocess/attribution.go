@@ -39,6 +39,20 @@ func (s *Service) reconcile(
 	terminals []Terminal,
 	full bool,
 ) (map[Identity]Observation, []Process, error) {
+	scan, groups, err := s.attribute(ctx, snap, owners, terminals, full)
+	if err != nil {
+		return nil, nil, err
+	}
+	return scan.next, scan.processes(groups), nil
+}
+
+func (s *Service) attribute(
+	ctx context.Context,
+	snap procutil.ProcessSnapshot,
+	owners []Owner,
+	terminals []Terminal,
+	full bool,
+) (*attributionScan, map[int]Terminal, error) {
 	scan := newAttributionScan(snap, owners)
 	if err := scan.retain(ctx, s.source, s.observations); err != nil {
 		return nil, nil, err
@@ -49,8 +63,8 @@ func (s *Service) reconcile(
 		}
 	}
 	scan.linkGroups()
-	terminalGroups := scan.addTerminals(terminals, snap.ScannedAt)
-	return scan.next, scan.processes(terminalGroups), nil
+	groups := scan.addTerminals(terminals, snap.ScannedAt)
+	return scan, groups, nil
 }
 
 func newAttributionScan(snap procutil.ProcessSnapshot, owners []Owner) *attributionScan {

@@ -153,6 +153,19 @@ func (m *Manager) persistSessionCatalogSnapshot(
 	if meta == nil || info == nil {
 		return nil
 	}
+	if err := m.recoverCatalogWorktree(ctx, meta, info); err != nil {
+		return err
+	}
+	if identity := creationIdentityFromMeta(meta); identity != nil && m.creationStore != nil {
+		return m.registerAnnotatedSessionCreation(ctx, info, meta, *identity, nil, "", nil)
+	}
+	if err := m.sessionCatalog.RegisterSession(ctx, new(sessionCatalogInfoFromRuntime(info))); err != nil {
+		return fmt.Errorf("session: register catalog state from metadata for %q: %w", meta.ID, err)
+	}
+	return nil
+}
+
+func (m *Manager) recoverCatalogWorktree(ctx context.Context, meta *store.SessionMeta, info *Info) error {
 	if meta.WorktreeTransition != nil && meta.WorktreeTransition.Pending {
 		bindingStore, ok := m.sessionCatalog.(store.SessionWorktreeBindingStore)
 		if !ok {
@@ -164,27 +177,26 @@ func (m *Manager) persistSessionCatalogSnapshot(
 		}
 		info.WorktreeID = meta.WorktreeIDValue()
 	}
-	if identity := creationIdentityFromMeta(meta); identity != nil && m.creationStore != nil {
-		return m.registerSessionCreation(ctx, info, meta, *identity)
-	}
-	if err := m.sessionCatalog.RegisterSession(ctx, new(sessionCatalogInfoFromRuntime(info))); err != nil {
-		return fmt.Errorf("session: register catalog state from metadata for %q: %w", meta.ID, err)
-	}
 	return nil
-}
-
-func (m *Manager) registerSessionCreation(
-	ctx context.Context,
-	info *Info,
-	meta *store.SessionMeta,
-	identity store.SessionCreationIdentity,
-) error {
-	return m.registerAnnotatedSessionCreation(ctx, info, meta, identity, nil, "", nil)
 }
 
 func (m *Manager) registerAnnotatedSessionCreation(
 	ctx context.Context, info *Info, meta *store.SessionMeta, identity store.SessionCreationIdentity,
 	annotation *store.SessionAnnotation, intent string, grant *store.ChildToolGrant,
+) error {
+	if err := m.persistCreationProfile(ctx, meta, identity); err != nil {
+		return err
+	}
+	row := sessionCatalogInfoFromRuntime(info)
+	row.Annotation, row.AnnotationIntent, row.ChildToolGrant = annotation, intent, grant
+	if _, err := m.creationStore.RegisterSessionWithCreationIdentity(ctx, &row, identity); err != nil {
+		return fmt.Errorf("session: register creation identity for %q: %w", meta.ID, err)
+	}
+	return nil
+}
+
+func (m *Manager) persistCreationProfile(
+	ctx context.Context, meta *store.SessionMeta, identity store.SessionCreationIdentity,
 ) error {
 	if meta == nil {
 		return errors.New("session: creation metadata is required")
@@ -199,11 +211,6 @@ func (m *Manager) registerAnnotatedSessionCreation(
 	if profileRef != identity.CreationProfileRef {
 		return fmt.Errorf("session: creation profile ref changed for %q", meta.ID)
 	}
-	row := sessionCatalogInfoFromRuntime(info)
-	row.Annotation, row.AnnotationIntent, row.ChildToolGrant = annotation, intent, grant
-	if _, err := m.creationStore.RegisterSessionWithCreationIdentity(ctx, &row, identity); err != nil {
-		return fmt.Errorf("session: register creation identity for %q: %w", meta.ID, err)
-	}
 	return nil
 }
 
@@ -212,8 +219,10 @@ func sessionCatalogInfoFromRuntime(info *Info) store.SessionInfo {
 		return store.SessionInfo{}
 	}
 	result := store.SessionInfo{
-		Annotation:    info.Annotation,
-		InitiatorKind: info.InitiatorKind, InitiatorID: info.InitiatorID,
+		CatalogInstance: info.CatalogInstance,
+		InstanceID:      info.InstanceID,
+		Annotation:      info.Annotation,
+		InitiatorKind:   info.InitiatorKind, InitiatorID: info.InitiatorID,
 		EffectiveWorkspaceAccess: info.EffectiveWorkspaceAccess,
 		VerdictOnly:              info.VerdictOnly,
 		ID:                       info.ID,

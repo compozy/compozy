@@ -154,10 +154,7 @@ func TestValidateOperationRegistry(t *testing.T) {
 func TestDocumentDescribesAgentNameRequestConstraints(t *testing.T) {
 	t.Parallel()
 
-	doc, err := Document()
-	if err != nil {
-		t.Fatalf("Document() error = %v", err)
-	}
+	doc := sharedSpecDocument(t)
 
 	t.Run("Should describe strict authored and required agent identities", func(t *testing.T) {
 		t.Parallel()
@@ -267,10 +264,7 @@ func TestDocumentDescribesWorkspaceProfileHints(t *testing.T) {
 	t.Run("Should describe workspace profile hints", func(t *testing.T) {
 		t.Parallel()
 
-		doc, err := Document()
-		if err != nil {
-			t.Fatalf("Document() error = %v", err)
-		}
+		doc := sharedSpecDocument(t)
 		workspace := jsonResponseSchema(t, operationFor(t, doc, "/api/workspaces/{id}", http.MethodGet), http.StatusOK)
 		hints := propertySchema(t, workspace, "profile_hints")
 		if hints.Type == nil || !hints.Type.Is("array") || hints.Items == nil || hints.Items.Value == nil {
@@ -284,10 +278,7 @@ func TestDocumentDescribesWorkspaceProfileHints(t *testing.T) {
 func TestDocumentDescribesSessionAttachmentContracts(t *testing.T) {
 	t.Parallel()
 
-	doc, err := Document()
-	if err != nil {
-		t.Fatalf("Document() error = %v", err)
-	}
+	doc := sharedSpecDocument(t)
 
 	t.Run("Should describe multipart upload, binary attachment reads, and deletion", func(t *testing.T) {
 		t.Parallel()
@@ -357,10 +348,7 @@ func validRegistryOperation() OperationSpec {
 func TestDocumentTracksRequiredFieldsAndEnums(t *testing.T) {
 	t.Parallel()
 
-	doc, err := Document()
-	if err != nil {
-		t.Fatalf("Document() error = %v", err)
-	}
+	doc := sharedSpecDocument(t)
 
 	tests := []struct {
 		name  string
@@ -641,6 +629,12 @@ func TestDocumentTracksRequiredFieldsAndEnums(t *testing.T) {
 				}{
 					{path: "/api/workspaces/{workspace_id}/sessions/{session_id}/stop", method: http.MethodPost},
 					{path: "/api/workspaces/{workspace_id}/sessions/{session_id}/archive", method: http.MethodPost},
+					{path: "/api/workspaces/{workspace_id}/sessions/{session_id}/checkpoints", method: http.MethodGet},
+					{
+						path:   "/api/workspaces/{workspace_id}/sessions/{session_id}/rewind/preview",
+						method: http.MethodPost,
+					},
+					{path: "/api/workspaces/{workspace_id}/checkpoints/recover", method: http.MethodPost},
 					{path: "/api/workspaces/{workspace_id}/sessions/{session_id}/rewind", method: http.MethodPost},
 					{path: "/api/workspaces/{workspace_id}/sessions/{session_id}/unarchive", method: http.MethodPost},
 					{path: "/api/workspaces/{workspace_id}/sessions/{session_id}", method: http.MethodPatch},
@@ -655,6 +649,35 @@ func TestDocumentTracksRequiredFieldsAndEnums(t *testing.T) {
 					assertParameter(t, operation, "profile", openapi3.ParameterInQuery, false)
 					assertParameterAbsent(t, operation, "all_profiles", openapi3.ParameterInQuery)
 				}
+			},
+		},
+		{
+			name: "Should describe checkpoint profile errors and recovery evidence",
+			check: func(t *testing.T, doc *openapi3.T) {
+				t.Helper()
+				const workspace = "/api/workspaces/{workspace_id}"
+				const sessionPath = workspace + "/sessions/{session_id}"
+				list := operationFor(t, doc, sessionPath+"/checkpoints", http.MethodGet)
+				preview := operationFor(t, doc, sessionPath+"/rewind/preview", http.MethodPost)
+				recoverOp := operationFor(t, doc, workspace+"/checkpoints/recover", http.MethodPost)
+				for _, op := range []*openapi3.Operation{list, preview, recoverOp} {
+					for _, status := range []int{http.StatusBadRequest, http.StatusNotFound, http.StatusConflict} {
+						variants := jsonResponseSchema(t, op, status).OneOf
+						if len(variants) != 2 || variants[0].Ref != "#/components/schemas/ErrorPayload" ||
+							variants[1].Ref != "#/components/schemas/ProfileErrorPayload" {
+							t.Fatalf("%s HTTP %d error variants = %v", op.OperationID, status, variants)
+						}
+					}
+				}
+				plan := jsonResponseSchema(t, preview, http.StatusOK)
+				assertNotRequired(t, plan, "recovery_token")
+				assertSchemaIncludesType(t, propertySchema(t, plan, "recovery_token"), "string")
+				assertRequired(t, jsonRequestSchema(t, recoverOp), "checkout_root", "acknowledge", "recovery_token")
+				receipt := jsonResponseSchema(t, recoverOp, http.StatusOK)
+				assertNotRequired(t, receipt, "acknowledged_recovery_ids")
+				ids := propertySchema(t, receipt, "acknowledged_recovery_ids")
+				assertSchemaIncludesType(t, ids, "array")
+				assertSchemaIncludesType(t, ids.Items.Value, "string")
 			},
 		},
 		{
@@ -731,6 +754,16 @@ func TestDocumentTracksRequiredFieldsAndEnums(t *testing.T) {
 				assertParameter(t, listSessions, "skip_total", openapi3.ParameterInQuery, false)
 				assertParameter(t, listSessions, "search_fields", openapi3.ParameterInQuery, false)
 				facetsOperation := operationFor(t, doc, "/api/sessions/facets", "GET")
+				workspaceList := operationFor(t, doc, "/api/workspaces/{workspace_id}/sessions", http.MethodGet)
+				for _, op := range []*openapi3.Operation{listSessions, workspaceList, facetsOperation} {
+					forbidden := jsonResponseSchema(t, op, http.StatusForbidden)
+					assertRequired(t, forbidden, "error")
+					assertNotRequired(t, forbidden, "code")
+					response := op.Responses.Status(http.StatusForbidden).Value
+					if response.Content.Get("application/json").Schema.Ref != "#/components/schemas/ErrorPayload" {
+						t.Fatalf("%s: expected a 403 ErrorPayload", op.OperationID)
+					}
+				}
 				assertParameter(t, facetsOperation, "parent", openapi3.ParameterInQuery, false)
 				assertParameter(t, facetsOperation, "root", openapi3.ParameterInQuery, false)
 				assertParameter(t, facetsOperation, "resumable", openapi3.ParameterInQuery, false)
@@ -1445,7 +1478,14 @@ func TestDocumentTracksRequiredFieldsAndEnums(t *testing.T) {
 
 				createJob := operationFor(t, doc, "/api/automation/jobs", "POST")
 				createJobSchema := jsonRequestSchema(t, createJob)
-				assertRequired(t, createJobSchema, "scope", "name", "agent_name", "prompt", "schedule")
+				assertRequired(t, createJobSchema, "scope", "name", "agent_name", "schedule")
+				assertNotRequired(t, createJobSchema, "prompt", "required_reads", "target_kind")
+				propertySchema(t, createJobSchema, "prompt")
+				propertySchema(t, createJobSchema, "required_reads")
+				jobs := operationFor(t, doc, "/api/automation/jobs", "GET")
+				assertParameter(t, jobs, "agent_name", openapi3.ParameterInQuery, false)
+				assertEnumValues(t, parameterSchema(t, jobs, "target", openapi3.ParameterInQuery),
+					"agent", "loop", "task", "agent_instance")
 				assertNotRequired(t, createJobSchema, "workspace_id", "enabled", "retry", "fire_limit")
 				assertEnumValues(
 					t,
@@ -2230,10 +2270,7 @@ func TestExtensionAuthoringComponentSchemas(t *testing.T) {
 	t.Run("Should expose closed validation contracts", func(t *testing.T) {
 		t.Parallel()
 
-		document, err := Document()
-		if err != nil {
-			t.Fatalf("Document() error = %v", err)
-		}
+		document := sharedSpecDocument(t)
 		severity := document.Components.Schemas["IssueSeverity"]
 		if severity == nil || severity.Value == nil {
 			t.Fatal("IssueSeverity component is missing")
@@ -2571,10 +2608,7 @@ func contains(values []string, target string) bool {
 
 func TestDocumentSchemaComponents(t *testing.T) {
 	t.Parallel()
-	doc, err := Document()
-	if err != nil {
-		t.Fatalf("Document() error = %v", err)
-	}
+	doc := sharedSpecDocument(t)
 	t.Run("Should publish named components and retain the existing component names", func(t *testing.T) {
 		t.Parallel()
 		for _, name := range []string{"SessionPayload", "WorkspacePayload", "SendPromptResultPayload", "SessionCompactRequest", "OptionalStringList"} {
@@ -2711,6 +2745,7 @@ func TestDocumentPreservesSchemaSemantics(t *testing.T) {
 		addRemoteToolInvokeResponses(baseline)
 		addComputerPlacementSchemas(t, baseline)
 		addSettingsMCPHeaderPresence(t, baseline)
+		addMCPFailureClass(t, baseline)
 		deprecateRetiredWindowManagerSettings(t, baseline)
 		deprecateRetiredWindowManagerWireFields(t, baseline)
 		addWindowManagerValidationDocument(t, baseline)
@@ -2788,10 +2823,7 @@ func TestDocumentPreservesSchemaSemantics(t *testing.T) {
 		addOTelStatusSchema(t, baseline)
 		// clarify-text: the pending clarification payload discloses whether free text is accepted.
 		addClarifyChoicesOnlyField(t, baseline)
-		doc, err := Document()
-		if err != nil {
-			t.Fatalf("Document: %v", err)
-		}
+		doc := sharedSpecDocument(t)
 		data, err := json.Marshal(doc)
 		if err != nil {
 			t.Fatalf("marshal: %v", err)
@@ -2937,6 +2969,8 @@ func TestDocumentPreservesSchemaSemantics(t *testing.T) {
 		assertAlwaysOnHardeningFields(t, current)
 		addSessionCatalogListFacetParameters(t, baseline, current)
 		addSessionQuestionnaireFields(t, baseline, newComponents)
+		addSessionLabelFields(t, baseline, newComponents)
+		addSessionRewindFields(t, baseline)
 		compareDocumentSchemas(t, baseline["paths"], current["paths"], "#/paths", oldComponents, newComponents)
 		for name, oldSchema := range oldComponents {
 			compareSchemaContract(
@@ -2985,6 +3019,37 @@ func addMarketplacePluginCatalogSchemas(value any) {
 		required = append(required, "category", "category_label", "featured")
 		slices.SortFunc(required, func(a, b any) int { return strings.Compare(a.(string), b.(string)) })
 		node["required"] = required
+	}
+}
+
+func addSessionLabelFields(t *testing.T, baseline, components map[string]any) {
+	t.Helper()
+	for _, c := range []struct {
+		component         string
+		signature, fields []string
+	}{
+		{"SessionPayload", []string{"agent_name", "attachable", "runtime", "state"}, []string{
+			"label_root_id", "session_labels", "label_revision", "label_sort_key", "label_last_activity_at",
+		}},
+		{"SessionCatalogResponse", []string{"sessions", "page", "ancestors"}, []string{"label_buckets", "label_catalog_revision"}},
+		{"SessionCatalogPagePayload", []string{"has_more", "next_cursor", "working", "needs_you"}, []string{"unit"}},
+		{"SessionCatalogFacetsResponse", []string{"by_profile", "by_workspace", "facets"}, []string{"label_buckets", "label_catalog_revision"}},
+		{"ProfileRemovalSummary", []string{"palette_pins", "palette_usage"}, []string{"session_label_groups", "session_labels", "session_label_assignments"}},
+	} {
+		source := components[c.component].(map[string]any)["properties"].(map[string]any)
+		if addSchemaPropertiesBySignature(baseline, c.signature, 0, c.fields, source, components) == 0 {
+			t.Fatalf("missing historical %s schema for session labels", c.component)
+		}
+	}
+	for _, path := range []string{"/api/sessions", "/api/workspaces/{workspace_id}/sessions"} {
+		op := baseline["paths"].(map[string]any)[path].(map[string]any)["get"].(map[string]any)
+		for _, v := range op["parameters"].([]any) {
+			p := v.(map[string]any)
+			if p["name"] == "sort" {
+				s := p["schema"].(map[string]any)
+				s["enum"] = append(s["enum"].([]any), "label")
+			}
+		}
 	}
 }
 
@@ -4871,10 +4936,7 @@ func TestSessionStreamRawFrameContract(t *testing.T) {
 	t.Parallel()
 	t.Run("Should validate the raw transcript frame emitted by the session stream writer", func(t *testing.T) {
 		t.Parallel()
-		document, err := Document()
-		if err != nil {
-			t.Fatal(err)
-		}
+		document := sharedSpecDocument(t)
 		for _, path := range []string{"/api/sessions/{session_id}/stream", "/api/workspaces/{workspace_id}/sessions/{session_id}/stream"} {
 			schema := responseSchema(
 				t,
@@ -5593,6 +5655,39 @@ func expectedSessionCatalogListFacetParameters(path string) map[string]map[strin
 			"schema": map[string]any{"type": "string", "enum": []any{"matching", "thread"}, "default": "matching"},
 		}
 	}
+	for _, name := range []string{"include_labels", "unlabeled", "label", "exclude_label", "without_label_group", "label_sort_group", "label_sort_order", "label_catalog_revision", "label_view", "label_group_by", "label_bucket", "folder", "q", "search_fields", "attention", "board_column", "badge", "sort"} {
+		if name == "folder" && path != "/api/sessions/facets" {
+			break
+		}
+		schema := map[string]any{"type": "string"}
+		param := map[string]any{"name": name, "in": "query", "schema": schema}
+		switch name {
+		case "include_labels", "unlabeled", "attention":
+			schema["type"] = "boolean"
+		case "label", "exclude_label", "without_label_group", "label_sort_order", "board_column":
+			schema["type"] = "array"
+			schema["items"] = map[string]any{"type": "string"}
+			param["style"] = "form"
+			param["explode"] = true
+		case "label_view":
+			schema["enum"] = []any{"rows", "threads"}
+		case "search_fields":
+			schema["enum"] = []any{"title_agent"}
+		case "sort":
+			schema["enum"] = []any{
+				"recent",
+				"created",
+				"name",
+				"last_activity",
+				"attention",
+				"navigator",
+				"manual",
+				"pinned",
+				"label",
+			}
+		}
+		parameters[name] = param
+	}
 	return parameters
 }
 
@@ -6002,10 +6097,7 @@ func addAgentIdentitySchemas(t *testing.T, baseline map[string]any) {
 func TestAgentMemoryOpenAPI(t *testing.T) {
 	t.Run("Should expose experimental memory operations on both transports", func(t *testing.T) {
 		t.Parallel()
-		doc, err := Document()
-		if err != nil {
-			t.Fatal(err)
-		}
+		doc := sharedSpecDocument(t)
 		for _, operation := range agentMemoryOperations() {
 			rendered := operationFor(t, doc, operation.Path, operation.Method)
 			if rendered.Extensions["x-stability"] != "experimental" {
@@ -6684,10 +6776,7 @@ func addInstanceReadSchemas(t *testing.T, baseline map[string]any) {
 func TestSessionLinkedWorkSummary(t *testing.T) {
 	t.Run("Should expose the pull request count in the session summary", func(t *testing.T) {
 		t.Parallel()
-		doc, err := Document()
-		if err != nil {
-			t.Fatal(err)
-		}
+		doc := sharedSpecDocument(t)
 		schema := doc.Components.Schemas["SessionLinkedWorkSummary"].Value
 		assertRequired(t, schema, "total", "needs_you", "pull_requests")
 		if !schema.Properties["pull_requests"].Value.Type.Is("integer") {
@@ -6818,10 +6907,7 @@ func addApprovalAccessScope(value any) int {
 // addAgentMCPAttachmentSchemas applies only approved additive shapes before historical comparison.
 func addAgentMCPAttachmentSchemas(t *testing.T, baseline map[string]any) {
 	t.Helper()
-	doc, err := Document()
-	if err != nil {
-		t.Fatal(err)
-	}
+	doc := sharedSpecDocument(t)
 	encoded, err := json.Marshal(doc)
 	if err != nil {
 		t.Fatal(err)

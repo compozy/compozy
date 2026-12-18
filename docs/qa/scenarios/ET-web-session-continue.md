@@ -246,3 +246,14 @@ the draft survives. With the switch held or the remote catalog unavailable, conf
 that the reason stays readable and the trailing action remains reachable.
 
 In a narrow Continue dialog, check a long source title and the agent identity alongside the actions. Verify that the pending state remains readable.
+
+
+QA impact 2026-12-15 (session labels): Continuing a labeled root transfers effective label ownership to the latest successor, while a separate fork starts unlabeled; moving a labeled root to another profile or computer explains before confirmation that labels stay with the source ("Labels stay with {profile}" / "Labels stay on {source}"), with no extra note for unlabeled roots. Owning coverage: `session-profile-move-dialog.test.tsx`, `session-move-dialog-model.ts`, IT-013, IT-015.
+
+## Consecutive switches
+
+1. Switch from A to B. Delay admission of B's first message.
+2. Try to switch from B to C. Expect a pending-message refusal. Admit the message and let it complete.
+3. Repeat the switch. Verify that A and B stop and C is current.
+4. Continue a stopped worker. Replace that continuation. Verify that the parent cannot switch while the replacement runs.
+5. Repeat with a plain continuation only. Check that it does not block the parent.

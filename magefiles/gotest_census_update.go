@@ -72,39 +72,55 @@ func TestCensusUpdate(jsonDir string) error {
 	if err := os.WriteFile(goTestCensusPath, append(data, '\n'), 0o644); err != nil {
 		return fmt.Errorf("write go test census %q: %w", goTestCensusPath, err)
 	}
-	fmt.Printf(
-		"Updated %s from %d files: %d packages, %d split tests\n",
-		goTestCensusPath,
-		len(files),
-		len(target.Packages),
-		len(target.SplitTests),
-	)
+	fmt.Printf("Updated %s from %d files: %d packages, %d split tests\n",
+		goTestCensusPath, len(files), len(target.Packages), len(target.SplitTests))
 	return nil
 }
 
 type goTestObservation struct {
-	lane           string
-	packages       map[string]float64
-	splitTests     map[string]float64
-	subtestSeconds map[string]float64
+	lane            string
+	packages        map[string]float64
+	splitTests      map[string]float64
+	splitTestSums   map[string]float64
+	splitTestCounts map[string]int
+	fileSplits      map[string]float64
+	subtests        map[string]*subtestState
+	pkgAttempts     map[string]*packageAttempt
+}
+
+type packageAttempt struct {
+	started        bool
+	cached         bool
+	splits         map[string]float64
+	parallelSplits map[string]bool
 }
 
 type gotestsumEvent struct {
 	Action  string  `json:"Action"`
 	Package string  `json:"Package"`
 	Test    string  `json:"Test"`
+	Output  string  `json:"Output"`
 	Elapsed float64 `json:"Elapsed"`
 }
 
 func newGoTestObservation() *goTestObservation {
 	return &goTestObservation{
-		packages:       make(map[string]float64),
-		splitTests:     make(map[string]float64),
-		subtestSeconds: make(map[string]float64),
+		packages:        make(map[string]float64),
+		splitTests:      make(map[string]float64),
+		splitTestSums:   make(map[string]float64),
+		splitTestCounts: make(map[string]int),
+		subtests:        make(map[string]*subtestState),
+		pkgAttempts:     make(map[string]*packageAttempt),
 	}
 }
 
 func (o *goTestObservation) readGotestsumJSONFile(path string) error {
+	clear(o.subtests)
+	clear(o.pkgAttempts)
+	o.fileSplits = make(map[string]float64)
+	defer func() {
+		o.fileSplits = nil
+	}()
 	file, err := os.Open(path)
 	if err != nil {
 		return fmt.Errorf("open gotestsum JSON file %q: %w", path, err)
@@ -126,59 +142,155 @@ func (o *goTestObservation) readGotestsumJSONFile(path string) error {
 	if err := scanner.Err(); err != nil {
 		return fmt.Errorf("scan gotestsum JSON file %q: %w", path, err)
 	}
+	o.flushPendingSplitTests()
+	for key, seconds := range o.fileSplits {
+		o.splitTestSums[key] += seconds
+		o.splitTestCounts[key]++
+		o.splitTests[key] = o.splitTestSums[key] / float64(o.splitTestCounts[key])
+	}
 	return nil
 }
 
 func (o *goTestObservation) recordEvent(event gotestsumEvent) {
-	if event.Package == goSplitTestPackage && o.lane != "integration" {
-		o.recordSplitTest(event)
+	if event.Test == "" {
+		o.recordPackageEvent(event)
 		return
 	}
-	if event.Action != "pass" && event.Action != "fail" {
+	if o.lane == "integration" {
+		o.recordSplitTest(event, event.Package+"#")
 		return
 	}
-	if event.Elapsed <= 0 {
+	if event.Package == goSplitTestPackage {
+		o.recordSplitTest(event, "")
 		return
 	}
-	if o.lane == "integration" && event.Test != "" {
-		if !strings.Contains(event.Test, "/") {
-			key := event.Package + "#" + event.Test
-			o.splitTests[key] = max(o.splitTests[key], event.Elapsed)
-		}
-		return
+	if isGoUnitSplitPackage(event.Package) {
+		o.recordSplitTest(event, event.Package+"#")
 	}
-	if event.Test != "" {
-		return
-	}
-	o.packages[event.Package] = max(o.packages[event.Package], event.Elapsed)
 }
 
-// Go excludes parallel children from a parent's elapsed time. Their combined
-// work divided by the lane's parallelism is a lower bound on the suite cost.
-// Use the larger measurement so sequential children are never counted twice.
-func (o *goTestObservation) recordSplitTest(event gotestsumEvent) {
-	if event.Test == "" {
-		return
+func (o *goTestObservation) packageAttempt(packagePath string) *packageAttempt {
+	attempt, ok := o.pkgAttempts[packagePath]
+	if !ok {
+		attempt = &packageAttempt{}
+		o.pkgAttempts[packagePath] = attempt
 	}
-	parent, child, nested := strings.Cut(event.Test, "/")
-	if !nested && (event.Action == "run" || event.Action == "skip") {
-		delete(o.subtestSeconds, parent)
-		return
+	return attempt
+}
+
+func (o *goTestObservation) recordPackageEvent(event gotestsumEvent) {
+	switch event.Action {
+	case "start":
+		o.pkgAttempts[event.Package] = &packageAttempt{started: true}
+		o.clearSubtestPrefix(event.Package + "#")
+	case "output":
+		if isCachedPackageOutput(event.Output) {
+			o.packageAttempt(event.Package).cached = true
+		}
+	case "pass", "fail", "skip":
+		attempt := o.pkgAttempts[event.Package]
+		delete(o.pkgAttempts, event.Package)
+		o.clearSubtestPrefix(event.Package + "#")
+		if attempt != nil && attempt.cached {
+			return
+		}
+		if attempt != nil {
+			o.mergeSplitTests(calibrateAttemptSplits(attempt, event.Action, event.Elapsed))
+		}
+		if event.Action == "skip" || event.Elapsed <= 0 {
+			return
+		}
+		if o.lane != "integration" && isGoUnitSplitPackage(event.Package) {
+			return
+		}
+		o.packages[event.Package] = max(o.packages[event.Package], event.Elapsed)
 	}
-	if event.Action != "pass" && event.Action != "fail" {
-		return
-	}
-	if nested {
-		if !strings.Contains(child, "/") {
-			o.subtestSeconds[parent] += event.Elapsed
+}
+
+func (o *goTestObservation) mergeSplitTests(splits map[string]float64) {
+	if o.fileSplits != nil {
+		for key, seconds := range splits {
+			o.fileSplits[key] = max(o.fileSplits[key], seconds)
 		}
 		return
 	}
-	seconds := max(event.Elapsed, o.subtestSeconds[parent]/goUnitTestParallelism)
-	delete(o.subtestSeconds, parent)
-	if seconds > 0 {
-		o.splitTests[parent] = max(o.splitTests[parent], seconds)
+	for key, seconds := range splits {
+		o.splitTests[key] = max(o.splitTests[key], seconds)
 	}
+}
+
+// calibrateAttemptSplits scales parallel-divided split-test estimates in a
+// completed multi-test shard so their sum matches the measured package wall
+// time. Packages constrained by lower effective concurrency (such as
+// globaldb's 2-slot upgrade semaphore or CPU-bound -race suites) avoid
+// systematic under-prediction from the optimistic -parallel=4 divisor.
+func calibrateAttemptSplits(attempt *packageAttempt, action string, pkgElapsed float64) map[string]float64 {
+	if action != "pass" || pkgElapsed <= 0 || len(attempt.splits) < 2 {
+		return attempt.splits
+	}
+	var seqSum, parSum float64
+	for key, seconds := range attempt.splits {
+		if attempt.parallelSplits[key] {
+			parSum += seconds
+		} else {
+			seqSum += seconds
+		}
+	}
+	remaining := pkgElapsed - seqSum
+	if parSum <= 0 || remaining <= parSum {
+		return attempt.splits
+	}
+	scale := min(remaining/parSum, goUnitTestParallelism)
+	calibrated := make(map[string]float64, len(attempt.splits))
+	for key, seconds := range attempt.splits {
+		if attempt.parallelSplits[key] {
+			calibrated[key] = seconds * scale
+		} else {
+			calibrated[key] = seconds
+		}
+	}
+	return calibrated
+}
+
+// Interrupted runs (such as a 45-minute integration step timeout) upload
+// receipts that end mid-package without a package pass/fail event. Commit their
+// completed split tests at EOF while still discarding any attempt marked cached.
+func (o *goTestObservation) flushPendingSplitTests() {
+	for _, attempt := range o.pkgAttempts {
+		if attempt.cached {
+			continue
+		}
+		o.mergeSplitTests(attempt.splits)
+	}
+	clear(o.pkgAttempts)
+}
+
+func (o *goTestObservation) stageSplitTest(packagePath, targetKey string, seconds float64, parallel bool) {
+	if attempt := o.pkgAttempts[packagePath]; attempt != nil {
+		if attempt.cached {
+			return
+		}
+		if attempt.started {
+			if attempt.splits == nil {
+				attempt.splits = make(map[string]float64)
+				attempt.parallelSplits = make(map[string]bool)
+			}
+			if seconds >= attempt.splits[targetKey] {
+				attempt.splits[targetKey] = seconds
+				attempt.parallelSplits[targetKey] = parallel
+			}
+			return
+		}
+	}
+	if o.fileSplits != nil {
+		o.fileSplits[targetKey] = max(o.fileSplits[targetKey], seconds)
+		return
+	}
+	o.splitTests[targetKey] = max(o.splitTests[targetKey], seconds)
+}
+
+func isCachedPackageOutput(output string) bool {
+	return strings.HasPrefix(output, "ok") && strings.Contains(output, "\t(cached)")
 }
 
 func (o *goTestObservation) applyTo(census *goTestCensus) {

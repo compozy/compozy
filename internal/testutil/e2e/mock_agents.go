@@ -110,12 +110,8 @@ func (h *RuntimeHarness) PromptSessionHTTPWithEvents(
 	}
 	defer mergeHTTPResponseCloseError(&err, response, http.MethodPost, targetURL)
 
-	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		payload, readErr := io.ReadAll(response.Body)
-		if readErr != nil {
-			return nil, fmt.Errorf("read HTTP prompt failure response: %w", readErr)
-		}
-		return nil, fmt.Errorf("HTTP prompt session status %d: %s", response.StatusCode, bytes.TrimSpace(payload))
+	if err := requirePromptSSEStreamResponse(response, "HTTP prompt session"); err != nil {
+		return nil, err
 	}
 
 	return readSSERecordsWithCallback(response.Body, 0, onEvent)
@@ -153,12 +149,8 @@ func (h *RuntimeHarness) PromptSessionHTTPUntil(
 	}
 	defer mergeHTTPResponseCloseError(&err, response, http.MethodPost, targetURL)
 
-	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		payload, readErr := io.ReadAll(response.Body)
-		if readErr != nil {
-			return nil, fmt.Errorf("read HTTP prompt failure response: %w", readErr)
-		}
-		return nil, fmt.Errorf("HTTP prompt session status %d: %s", response.StatusCode, bytes.TrimSpace(payload))
+	if err := requirePromptSSEStreamResponse(response, "HTTP prompt session"); err != nil {
+		return nil, err
 	}
 
 	return readSSERecordsUntil(response.Body, predicate)
@@ -307,6 +299,17 @@ func registerMockAgent(
 		DiagnosticsPath: diagnosticsPath,
 		Tools:           append([]string(nil), spec.Tools...),
 	})
+}
+
+func usesMockAgentProvider(cfg *compozyconfig.Config) bool {
+	if cfg == nil {
+		return false
+	}
+	if strings.TrimSpace(cfg.Defaults.Provider) == acpmock.ProviderName {
+		return true
+	}
+	_, ok := cfg.Providers[acpmock.ProviderName]
+	return ok
 }
 
 func ensureMockAgentProviderConfig(t testing.TB, cfg *compozyconfig.Config) {

@@ -8,6 +8,8 @@
 // Selection gestures (#1053) — Cmd/Ctrl-click, Shift-click, any click while a selection is
 // open — never open the drawer; a plain click does. A bulk archive or delete holding the
 // drawer's session closes it and lands focus on a card outside the batch.
+// A Multiple label group shows a root on several cards: steps and focus continue from the copy
+// the drawer opened from, and a step always passes the session's other copies.
 // The drawer renders the session view's own head (published into a drawer-local slot) without
 // replacing the board window's.
 // Owning layer: the OS session app's board window. The drawer primitive's layout, resize and
@@ -15,17 +17,31 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { createElement, type ReactNode } from "react";
+import { createElement, useSyncExternalStore, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createTopbarSlotStore, TopbarSlotProvider, useTopbarSlot } from "@compozy/ui";
 
+import { WindowScopeContext } from "@/hooks/use-window-scope";
+import { LOCAL_COMPUTER_ID } from "@/lib/computer-scope";
 import { primarySessionFixture, resetSessionBoardColumnFolds } from "@/systems/session/testing";
 import type { SessionPayload } from "@/systems/session";
+import { sessionSidebarStore } from "@/systems/session/hooks/use-session-sidebar-state";
+import {
+  buildSharedLabelFacets,
+  sourceCatalogKey,
+} from "@/systems/session/lib/session-labels-model";
+import type { SessionLabelSourceCatalog } from "@/systems/session/lib/session-labels-types";
+import {
+  DEFAULT_SESSION_LABEL_VIEW_STATE,
+  sessionLabelViewKey,
+} from "@/systems/session/lib/session-labels-view-state";
+import type { SessionListGroupBy } from "@/systems/session/lib/session-list-preferences";
 import { sessionStore } from "@/systems/session/stores/session-store";
 import { sessionsBoardViewFixture } from "@/systems/session/mocks/sessions-board-view-fixtures";
 import { SESSION_LINK_SETS } from "@/systems/session/mocks/session-links-fixtures";
 import { sessionDetailOptions } from "@/systems/session/lib/query-options";
+import { withSessionOccurrence } from "@/systems/session/lib/session-row-ref";
 import { ownerDataScope, workspaceSelectorForScope } from "@/systems/workspace";
 
 const WINDOW_ID = "w-board";
@@ -59,6 +75,10 @@ const harness = vi.hoisted(() => ({
   onDeleteMany: vi.fn(),
   deleteDialog: null as { open: boolean; session: SessionPayload } | null,
   board: null as unknown,
+  hideChildren: false,
+  setHideChildren: vi.fn(),
+  orderGroupBy: "none" as SessionListGroupBy,
+  setOrderGroupBy: vi.fn(),
 }));
 
 vi.mock("../../../hooks/use-desktop", () => ({
@@ -126,12 +146,18 @@ vi.mock("@/systems/session", async importOriginal => ({
   useSessionWindowViewState: () => ({
     view: "kanban",
     setView: harness.setView,
-    hideChildren: false,
-    setHideChildren: vi.fn(),
+    hideChildren: harness.hideChildren,
+    setHideChildren: harness.setHideChildren,
     drawerWidth: 640,
     setDrawerWidth: vi.fn(),
   }),
-  useSessionWindowOrder: () => ({ sort: "created", groupBy: "none", setSort: vi.fn() }),
+  useSessionWindowOrder: () => ({
+    sort: "created",
+    groupBy: harness.orderGroupBy,
+    computerScope: "local",
+    setSort: vi.fn(),
+    setGroupBy: harness.setOrderGroupBy,
+  }),
   useSessionCreateActions: () => ({ openForAgent: vi.fn() }),
 }));
 
@@ -237,6 +263,10 @@ const closedRoute = (id: string) => ({
 
 beforeEach(() => {
   harness.deleteDialog = null;
+  harness.hideChildren = false;
+  harness.setHideChildren.mockReset();
+  harness.orderGroupBy = "none";
+  harness.setOrderGroupBy.mockReset();
   harness.userRetarget.mockReset();
   harness.onArchive.mockReset();
   harness.onArchiveMany.mockReset();
@@ -266,6 +296,11 @@ afterEach(() => {
   vi.unstubAllGlobals();
   resetSessionBoardColumnFolds();
   sessionStore.trigger.composerDraftChanged({ sessionId: "w2", text: "" });
+  sessionSidebarStore.trigger.labelViewChanged({
+    scopeId: WINDOW_ID,
+    viewKey: sessionLabelViewKey("local", "all"),
+    view: DEFAULT_SESSION_LABEL_VIEW_STATE,
+  });
 });
 
 describe("SessionBoardWindow drawer", () => {
@@ -529,6 +564,107 @@ describe("SessionBoardWindow drawer", () => {
     expect(harness.userRetarget).toHaveBeenLastCalledWith(WINDOW_ID, drawerRoute("w1"));
   });
 
+  it("Should step and return focus from the copy a Multiple label card opened from", async () => {
+    // `w2` carries Approve and Decide: one copy sits before `w3`, the other between `w3` and `d1`.
+    harness.board = sessionsBoardViewFixture(
+      {
+        needs_you: empty,
+        working: {
+          sessions: [
+            card("w1", "working"),
+            withSessionOccurrence(card("w2", "working"), "lane:all:ll-approve"),
+            card("w3", "working"),
+          ],
+        },
+        waiting: empty,
+        in_review: empty,
+        done: {
+          sessions: [
+            withSessionOccurrence(card("w2", "working"), "lane:all:ll-decide"),
+            card("d1", "done"),
+          ],
+          count: 2,
+          hasMore: false,
+        },
+      },
+      { sessions: [], count: 0, hasMore: false }
+    );
+    setRoute("w2", true);
+    const { rerenderBoard } = renderBoard();
+    const drawer = await screen.findByRole("dialog", { name: "Session w2" });
+    const copies = screen.getAllByTestId("session-board-card-w2");
+    expect(copies).toHaveLength(2);
+    expect(copies[0]!.dataset.sessionRowKey).not.toBe(copies[1]!.dataset.sessionRowKey);
+
+    // Without a chosen copy, a step starts at the first one.
+    await userEvent.click(within(drawer).getByRole("button", { name: "Next session" }));
+    expect(harness.userRetarget).toHaveBeenLastCalledWith(WINDOW_ID, drawerRoute("w3"));
+
+    // A click on the second copy moves the start there, in both directions.
+    await userEvent.click(copies[1]!);
+    await userEvent.click(within(drawer).getByRole("button", { name: "Next session" }));
+    expect(harness.userRetarget).toHaveBeenLastCalledWith(WINDOW_ID, drawerRoute("d1"));
+    await userEvent.click(copies[1]!);
+    harness.userRetarget.mockResolvedValueOnce(false);
+    await userEvent.click(within(drawer).getByRole("button", { name: "Previous session" }));
+    expect(harness.userRetarget).toHaveBeenLastCalledWith(WINDOW_ID, drawerRoute("w3"));
+
+    // The window manager refused Previous. Next still starts from Decide.
+    await userEvent.click(within(drawer).getByRole("button", { name: "Next session" }));
+    expect(harness.userRetarget).toHaveBeenLastCalledWith(WINDOW_ID, drawerRoute("d1"));
+    applyLastRetarget();
+    rerenderBoard();
+    const destination = await screen.findByRole("dialog", { name: "Session d1" });
+    await userEvent.click(within(destination).getByRole("button", { name: "Previous session" }));
+    expect(harness.userRetarget).toHaveBeenLastCalledWith(WINDOW_ID, drawerRoute("w2"));
+    applyLastRetarget();
+    rerenderBoard();
+    await screen.findByRole("dialog", { name: "Session w2" });
+    await userEvent.click(within(drawer).getByRole("button", { name: "Next session" }));
+    expect(harness.userRetarget).toHaveBeenLastCalledWith(WINDOW_ID, drawerRoute("d1"));
+
+    // Another window owns w3. Previous opens it there, so Next still starts at the Decide copy.
+    harness.desktop.windows["w-other"] = { id: "w-other", ...closedRoute("w3") };
+    await userEvent.click(copies[1]!);
+    await userEvent.click(within(drawer).getByRole("button", { name: "Previous session" }));
+    expect(harness.userRetarget).toHaveBeenLastCalledWith(WINDOW_ID, closedRoute("w3"));
+    await userEvent.click(within(drawer).getByRole("button", { name: "Next session" }));
+    expect(harness.userRetarget).toHaveBeenLastCalledWith(WINDOW_ID, drawerRoute("d1"));
+
+    // A selection gesture on another copy must not replace the drawer's origin.
+    await userEvent.click(copies[1]!);
+    harness.userRetarget.mockClear();
+    fireEvent.click(copies[0]!, { ctrlKey: true });
+    expect(copies[0]).toHaveAttribute("aria-pressed", "true");
+    expect(harness.userRetarget).not.toHaveBeenCalled();
+    await userEvent.click(copies[0]!);
+    expect(copies[0]).not.toHaveAttribute("aria-pressed");
+    expect(harness.userRetarget).not.toHaveBeenCalled();
+
+    // The shell can show d1 before the daemon refuses the switch and restores w2.
+    await userEvent.click(within(drawer).getByRole("button", { name: "Next session" }));
+    expect(harness.userRetarget).toHaveBeenLastCalledWith(WINDOW_ID, drawerRoute("d1"));
+    applyLastRetarget();
+    rerenderBoard();
+    await screen.findByRole("dialog", { name: "Session d1" });
+    setRoute("w2", true);
+    rerenderBoard();
+    await screen.findByRole("dialog", { name: "Session w2" });
+
+    // No new card click: both Next and the close target still use the Decide copy.
+    await userEvent.click(within(drawer).getByRole("button", { name: "Next session" }));
+    expect(harness.userRetarget).toHaveBeenCalledTimes(2);
+    expect(harness.userRetarget).toHaveBeenLastCalledWith(WINDOW_ID, drawerRoute("d1"));
+    harness.userRetarget.mockClear();
+    within(drawer).getByLabelText("Composer").focus();
+    await userEvent.keyboard("{Escape}");
+    expect(harness.userRetarget).toHaveBeenCalledExactlyOnceWith(WINDOW_ID, closedRoute("w2"));
+    applyLastRetarget();
+    rerenderBoard();
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(screen.getAllByTestId("session-board-card-w2")[1]).toHaveFocus());
+  });
+
   it("Should step from the board's ends and return focus to the fold when the session is out of sight", async () => {
     setRoute("d1", true);
     const { rerenderBoard } = renderBoard();
@@ -750,4 +886,283 @@ describe("SessionBoardWindow drawer", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     await waitFor(() => expect(screen.getByTestId("session-board-card-w3")).toHaveFocus());
   });
+});
+
+function TopbarActionsHost({ store }: { store: ReturnType<typeof createTopbarSlotStore> }) {
+  const snapshot = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);
+  return <div data-testid="board-topbar-actions">{snapshot?.actions ?? null}</div>;
+}
+
+describe("SessionBoardWindow view options — Status label swimlanes and columns", () => {
+  const catalogSource: SessionLabelSourceCatalog = {
+    computerId: LOCAL_COMPUTER_ID,
+    computerName: "This computer",
+    profileId: "default",
+    profileName: "default",
+    revision: "rev-board-1",
+    status: "ok",
+    groups: [
+      { id: "lg-priority", name: "Priority", name_key: "priority", mode: "single", position: 0 },
+      { id: "lg-area", name: "Area", name_key: "area", mode: "single", position: 1 },
+      { id: "lg-tags", name: "Tags", name_key: "tags", mode: "multiple", position: 2 },
+    ],
+    labels: [
+      {
+        id: "ll-urgent",
+        name: "Urgent",
+        name_key: "urgent",
+        color: "#EF4444",
+        group_id: "lg-priority",
+        position: 0,
+        archived: false,
+      },
+      {
+        id: "ll-backend",
+        name: "Backend",
+        name_key: "backend",
+        color: "#3B82F6",
+        group_id: "lg-area",
+        position: 0,
+        archived: false,
+      },
+      {
+        id: "ll-web",
+        name: "Web",
+        name_key: "web",
+        color: "#10B981",
+        group_id: "lg-tags",
+        position: 0,
+        archived: false,
+      },
+    ],
+  };
+
+  let testScopeSeq = 0;
+
+  function setupBoardControls(initial: {
+    groupBy: SessionListGroupBy;
+    hideChildren: boolean;
+    groupByOptions?: readonly SessionListGroupBy[];
+  }) {
+    const scopeId = `${WINDOW_ID}-controls-${++testScopeSeq}`;
+    const facets = buildSharedLabelFacets([catalogSource]);
+    const labelSources = {
+      sources: [catalogSource],
+      facets,
+      bySourceKey: new Map([[sourceCatalogKey(LOCAL_COMPUTER_ID, "default"), catalogSource]]),
+      isLoading: false,
+      hasAnySupportedSource: true,
+      allUnsupported: false,
+      confirmedGroupInvalidation: () => ({ invalid: false }),
+    };
+    const groupByOptions = initial.groupByOptions ?? (["none", "project", "profile"] as const);
+    harness.orderGroupBy = initial.groupBy;
+    harness.hideChildren = initial.hideChildren;
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const windowSlot = createTopbarSlotStore();
+
+    const syncBoard = () => {
+      const base = sessionsBoardViewFixture(
+        {
+          needs_you: empty,
+          working: { sessions: [card("w1", "working")] },
+          waiting: empty,
+          in_review: empty,
+          done: empty,
+        },
+        { sessions: [], count: 0, hasMore: false }
+      );
+      harness.board = {
+        ...base,
+        groupBy: harness.orderGroupBy,
+        groupByOptions,
+        labelSources,
+      };
+    };
+
+    const ui = () => (
+      <QueryClientProvider client={client}>
+        <WindowScopeContext value={scopeId}>
+          <TopbarSlotProvider store={windowSlot}>
+            <TopbarActionsHost store={windowSlot} />
+            <SessionBoardWindow session={<FakeSessionView />} windowId={WINDOW_ID} />
+          </TopbarSlotProvider>
+        </WindowScopeContext>
+      </QueryClientProvider>
+    );
+
+    syncBoard();
+    setRoute(null, false);
+    const rendered = render(ui());
+    const refresh = () => {
+      syncBoard();
+      rendered.rerender(ui());
+    };
+
+    harness.setOrderGroupBy.mockImplementation((next: SessionListGroupBy) => {
+      harness.orderGroupBy = next;
+      refresh();
+    });
+    harness.setHideChildren.mockImplementation((next: boolean) => {
+      harness.hideChildren = next;
+      refresh();
+    });
+
+    return { ...rendered, refresh };
+  }
+
+  it("Should offer both label modes in catalog order, enforce mutual exclusion, and keep Hide children interactive", async () => {
+    const user = userEvent.setup();
+    setupBoardControls({ groupBy: "project", hideChildren: true });
+
+    await user.click(screen.getByTestId("sessions-board-view-options-trigger"));
+    expect(await screen.findByTestId("sessions-board-group-by-project")).toHaveAttribute(
+      "aria-checked",
+      "true"
+    );
+    expect(screen.getByTestId("sessions-board-show-empty-projects")).toBeInTheDocument();
+    const priorityGroupBy = screen.getByTestId("sessions-board-group-by-label-priority");
+    expect(priorityGroupBy).toHaveAttribute("aria-checked", "false");
+    expect(screen.getByTestId("sessions-board-group-by-label-area")).toBeInTheDocument();
+    for (const axis of ["group-by", "columns"]) {
+      const items = screen.getAllByTestId(new RegExp(`^sessions-board-${axis}-label-`));
+      expect(items.map(item => item.textContent)).toEqual(["Priority", "Area", "Tags"]);
+    }
+    const tags = screen.getByTestId("sessions-board-group-by-label-tags");
+    tags.focus();
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(tags).toHaveAttribute("aria-checked", "true"));
+    expect(harness.orderGroupBy).toBe("none");
+    await user.click(screen.getByTestId("sessions-board-columns-label-tags"));
+    expect(screen.getByTestId("sessions-board-columns-label-tags")).toHaveAttribute(
+      "aria-checked",
+      "true"
+    );
+    expect(screen.queryByTestId("sessions-board-group-by-label-tags")).toBeNull();
+    await user.click(screen.getByTestId("sessions-board-columns-status"));
+    expect(screen.getByTestId("sessions-board-group-by-label-tags")).toHaveAttribute(
+      "aria-checked",
+      "true"
+    );
+    await user.click(screen.getByTestId("sessions-board-group-by-project"));
+    expect(screen.getByTestId("sessions-board-hide-children")).toHaveAttribute(
+      "aria-checked",
+      "true"
+    );
+
+    // Keyboard activation chooses Single label swimlane and clears conventional Project grouping.
+    screen.getByTestId("sessions-board-group-by-label-priority").focus();
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(harness.orderGroupBy).toBe("none"));
+    expect(screen.getByTestId("sessions-board-collapse-all")).toBeInTheDocument();
+    expect(screen.getByTestId("sessions-board-group-by-label-priority")).toHaveAttribute(
+      "aria-checked",
+      "true"
+    );
+    expect(screen.getByTestId("sessions-board-group-by-project")).toHaveAttribute(
+      "aria-checked",
+      "false"
+    );
+    expect(screen.queryByTestId("sessions-board-show-empty-projects")).toBeNull();
+
+    // Toggle Hide child sessions off while on label swimlanes.
+    await user.click(screen.getByTestId("sessions-board-hide-children"));
+    expect(harness.hideChildren).toBe(false);
+    expect(screen.getByTestId("sessions-board-hide-children")).toHaveAttribute(
+      "aria-checked",
+      "false"
+    );
+
+    // Selecting conventional Project via keyboard clears the label swimlane and restores Project.
+    const projectItem = screen.getByTestId("sessions-board-group-by-project");
+    projectItem.focus();
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(harness.orderGroupBy).toBe("project"));
+    expect(screen.getByTestId("sessions-board-group-by-project")).toHaveAttribute(
+      "aria-checked",
+      "true"
+    );
+    expect(screen.getByTestId("sessions-board-group-by-label-priority")).toHaveAttribute(
+      "aria-checked",
+      "false"
+    );
+    expect(screen.getByTestId("sessions-board-hide-children")).toHaveAttribute(
+      "aria-checked",
+      "false"
+    );
+  });
+
+  it.each([
+    { initialGroupBy: "project" as const, pickLabelSwimlane: false, hideChildren: true },
+    { initialGroupBy: "none" as const, pickLabelSwimlane: true, hideChildren: false },
+  ])(
+    "Should preserve Status grouping (label=$pickLabelSwimlane, conventional=$initialGroupBy) and Hide children ($hideChildren) across label-column toggles without changing List grouping",
+    async ({ initialGroupBy, pickLabelSwimlane, hideChildren }) => {
+      const user = userEvent.setup();
+      setupBoardControls({ groupBy: initialGroupBy, hideChildren });
+
+      await user.click(screen.getByTestId("sessions-board-view-options-trigger"));
+      if (pickLabelSwimlane) {
+        await user.click(await screen.findByTestId("sessions-board-group-by-label-priority"));
+        await waitFor(() =>
+          expect(screen.getByTestId("sessions-board-group-by-label-priority")).toHaveAttribute(
+            "aria-checked",
+            "true"
+          )
+        );
+      }
+      const groupByBeforeColumns = harness.orderGroupBy;
+      const setGroupByCallsBefore = harness.setOrderGroupBy.mock.calls.length;
+      const setHideChildrenCallsBefore = harness.setHideChildren.mock.calls.length;
+
+      // Switch Columns -> Area (label columns): suspends Group by, Hide children, and Fold all
+      // without mutating stored Status/List grouping or Hide children preferences.
+      await user.click(await screen.findByTestId("sessions-board-columns-label-area"));
+      await waitFor(() =>
+        expect(screen.getByTestId("sessions-board-columns-label-area")).toHaveAttribute(
+          "aria-checked",
+          "true"
+        )
+      );
+      expect(harness.orderGroupBy).toBe(groupByBeforeColumns);
+      expect(harness.setOrderGroupBy).toHaveBeenCalledTimes(setGroupByCallsBefore);
+      expect(harness.setHideChildren).toHaveBeenCalledTimes(setHideChildrenCallsBefore);
+      expect(screen.queryByTestId("sessions-board-collapse-all")).toBeNull();
+      expect(screen.queryByTestId("sessions-board-group-by-none")).toBeNull();
+      expect(screen.queryByTestId("sessions-board-group-by-label-priority")).toBeNull();
+      expect(screen.queryByTestId("sessions-board-hide-children")).toBeNull();
+
+      // Switch Columns -> Status: restores the exact previous Status grouping and Hide children state.
+      await user.click(screen.getByTestId("sessions-board-columns-status"));
+      await waitFor(() =>
+        expect(screen.getByTestId("sessions-board-columns-status")).toHaveAttribute(
+          "aria-checked",
+          "true"
+        )
+      );
+      expect(harness.orderGroupBy).toBe(groupByBeforeColumns);
+      expect(harness.setOrderGroupBy).toHaveBeenCalledTimes(setGroupByCallsBefore);
+      expect(harness.setHideChildren).toHaveBeenCalledTimes(setHideChildrenCallsBefore);
+
+      if (pickLabelSwimlane) {
+        expect(screen.getByTestId("sessions-board-group-by-label-priority")).toHaveAttribute(
+          "aria-checked",
+          "true"
+        );
+        expect(screen.getByTestId("sessions-board-group-by-none")).toHaveAttribute(
+          "aria-checked",
+          "false"
+        );
+      } else {
+        expect(screen.getByTestId(`sessions-board-group-by-${initialGroupBy}`)).toHaveAttribute(
+          "aria-checked",
+          "true"
+        );
+      }
+      expect(screen.getByTestId("sessions-board-hide-children")).toHaveAttribute(
+        "aria-checked",
+        String(hideChildren)
+      );
+    }
+  );
 });

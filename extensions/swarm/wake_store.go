@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 )
 
 const (
@@ -21,6 +22,7 @@ type wake struct {
 	swarmID, target, sessionID    string
 	key, state, author, lastError string
 	origin                        string
+	resumed                       bool
 	refuseHumanStop               bool
 	operatorStopped               bool
 }
@@ -30,6 +32,7 @@ type wakeSettlement struct {
 	disposition, turnID, queueID string
 	replayAfter                  int
 	hopRecovered                 bool
+	background                   bool
 }
 
 func reserveWake(
@@ -40,7 +43,7 @@ func reserveWake(
 		state = wakeHeld
 	}
 	// The operator writes the feed post. Swarm writes the pointer delivered to the session.
-	origin := "invocation"
+	origin := invocationWakeOrigin
 	if source.role == roleOperator {
 		origin = extensionWakeOrigin
 	}
@@ -108,15 +111,24 @@ func claimWake(ctx context.Context, db *swarmStore, w *wake) (bool, error) {
 
 func settleWake(ctx context.Context, db *swarmStore, w wake, result wakeSettlement) (updated bool, err error) {
 	err = db.write(ctx, func(tx *sql.Tx) error {
-		res, err := tx.ExecContext(ctx, `UPDATE outbox SET state = ?, last_error = NULLIF(?, ''),
+		// Pause marks pause_cancel in SQLite before canceling the queued prompt; a stale
+		// background status check must neither consume that cancellation nor erase the fence.
+		res, err := tx.ExecContext(ctx, `UPDATE outbox SET state = ?,
+			origin = CASE WHEN ? THEN 'extension' ELSE origin END,
+			last_error = CASE WHEN ? = 'admitted' AND ? = '' AND ? = '' AND COALESCE(last_error, '') = ?
+				THEN last_error ELSE NULLIF(?, '') END,
 			disposition = COALESCE(NULLIF(?, ''), disposition),
 			turn_id = COALESCE(NULLIF(?, ''), turn_id),
 			queue_entry_id = COALESCE(NULLIF(?, ''), queue_entry_id),
 			settled_at = CASE WHEN ? IN ('pending', 'sending') THEN NULL ELSE
 				strftime('%Y-%m-%dT%H:%M:%fZ', 'now') END
-			WHERE id = ? AND state = ? AND attempt = ? AND idempotency_key = ?`,
-			result.state, result.reason, result.disposition, result.turnID, result.queueID,
-			result.state, w.id, w.state, w.attempt, w.key)
+			WHERE id = ? AND state = ? AND attempt = ? AND idempotency_key = ?
+				AND NOT (? = 'consumed' AND ? = 'canceled' AND COALESCE(last_error, '') = ?)`,
+			result.state, result.background,
+			result.state, result.reason, result.turnID, pauseCancelPending, result.reason,
+			result.disposition, result.turnID, result.queueID,
+			result.state, w.id, w.state, w.attempt, w.key,
+			result.state, result.reason, pauseCancelPending)
 		if err != nil {
 			return err
 		}
@@ -125,35 +137,97 @@ func settleWake(ctx context.Context, db *swarmStore, w wake, result wakeSettleme
 		if err != nil || !updated {
 			return err
 		}
-		switch result.state {
-		case promptAdmitted:
-			if !w.refuseHumanStop && w.operatorStopped {
-				_, err = tx.ExecContext(ctx, `UPDATE members SET operator_stopped = 0
-					WHERE swarm_id = ? AND name = ? AND last_stop_seq = ?`, w.swarmID, w.target, w.stopSeq)
-			}
-			if err == nil {
-				err = clearHopLimitNoticeOnRecovery(ctx, tx, w)
-			}
-		case wakeConsumed, wakeRefused, wakeLost, wakeCanceled:
-			_, err = tx.ExecContext(ctx,
-				"UPDATE members SET outstanding_wake_id = NULL WHERE swarm_id = ? AND outstanding_wake_id = ?",
-				w.swarmID, w.id)
-			if err == nil && result.state == wakeConsumed && result.hopRecovered {
-				err = clearHopLimitNoticeOnRecovery(ctx, tx, w)
-			}
-			if err == nil && result.state == wakeRefused {
-				err = recordWakeRefusal(ctx, tx, w, result.reason)
-			}
-			if err == nil && result.replayAfter > 0 {
-				err = reserveUnreadSuccessor(ctx, tx, w, result.replayAfter)
-			}
-		}
-		return err
+		return applyWakeSettlement(ctx, tx, w, result)
 	})
 	return updated, err
 }
 
+func applyWakeSettlement(ctx context.Context, tx *sql.Tx, w wake, result wakeSettlement) error {
+	var err error
+	if w.state == promptSending && result.state != promptSending {
+		if err := clearUnconfirmedWake(ctx, tx, w); err != nil {
+			return err
+		}
+	}
+	switch result.state {
+	case promptAdmitted:
+		if !w.refuseHumanStop && w.operatorStopped {
+			_, err = tx.ExecContext(ctx, `UPDATE members SET operator_stopped = 0
+					WHERE swarm_id = ? AND name = ? AND last_stop_seq = ?`, w.swarmID, w.target, w.stopSeq)
+		}
+		if err == nil {
+			err = clearHopLimitNoticeOnRecovery(ctx, tx, w)
+		}
+	case wakeConsumed, wakeRefused, wakeLost, wakeCanceled:
+		_, err = tx.ExecContext(ctx,
+			"UPDATE members SET outstanding_wake_id = NULL WHERE swarm_id = ? AND outstanding_wake_id = ?",
+			w.swarmID, w.id)
+		if err == nil && result.state == wakeConsumed && result.hopRecovered {
+			err = clearHopLimitNoticeOnRecovery(ctx, tx, w)
+		}
+		if err == nil && result.state == wakeRefused {
+			err = recordWakeRefusal(ctx, tx, w, result.reason)
+		}
+		if err == nil && result.state == wakeConsumed && result.reason != "" {
+			err = recordUnreadWakeFailure(ctx, tx, w, result.reason)
+		}
+		if err == nil && result.replayAfter > 0 {
+			err = reserveUnreadSuccessor(ctx, tx, w, result.replayAfter)
+		}
+	}
+	return err
+}
+
+func clearUnconfirmedWake(ctx context.Context, tx *sql.Tx, w wake) error {
+	_, err := tx.ExecContext(ctx, `DELETE FROM provider_notice_events
+		WHERE swarm_id = ? AND event_key = 'unconfirmed:' || ? AND batched = 0`, w.swarmID, w.key)
+	if err != nil {
+		return fmt.Errorf("swarm %s: clear unconfirmed wake %d: %w", w.swarmID, w.id, err)
+	}
+	return nil
+}
+
+func reportUnconfirmedWake(ctx context.Context, db *swarmStore, w wake) error {
+	action := "Use compozy__session_prompt in queue mode to ask the member to read the feed."
+	if w.target == roleLead {
+		action = "Read the feed with ext__swarm__read."
+	}
+	_, err := db.ExecContext(ctx, `INSERT OR IGNORE INTO provider_notice_events (swarm_id, event_key, message)
+		SELECT swarm_id, 'unconfirmed:' || idempotency_key,
+			'The host has not confirmed the wake for ' || target_name || ' from feed #' || first_unread_seq || '. ' || ?
+		FROM outbox WHERE id = ? AND idempotency_key = ? AND state = 'sending' AND last_error = 'uncertain'
+			AND EXISTS (SELECT 1 FROM members WHERE outstanding_wake_id = outbox.id
+				AND read_seq < MAX(outbox.first_unread_seq, outbox.covered_seq))`,
+		action, w.id, w.key)
+	if err != nil {
+		return fmt.Errorf("swarm %s: report unconfirmed wake %d for member %s: %w", w.swarmID, w.id, w.target, err)
+	}
+	return nil
+}
+
+func recordUnreadWakeFailure(ctx context.Context, tx *sql.Tx, w wake, reason string) error {
+	if w.target == roleLead || w.lastError == readCancelPending || w.lastError == pauseCancelPending {
+		return nil
+	}
+	_, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO provider_notice_events (swarm_id, event_key, message)
+		SELECT swarm_id, 'wake:' || ?, 'The wake for ' || name || ' ended with status ' || ? || '.'
+		FROM members WHERE swarm_id = ? AND name = ? AND state = 'live' AND read_seq < ?`,
+		w.id, reason, w.swarmID, w.target, w.firstUnread)
+	if err != nil {
+		return fmt.Errorf("swarm %s: report unread wake %d for member %s: %w", w.swarmID, w.id, w.target, err)
+	}
+	return nil
+}
+
 func consumeReadWake(ctx context.Context, q feedQuery, a actor, through int) error {
+	// A read resolves the notice, but an in-flight admission can still queue a prompt.
+	if _, err := q.ExecContext(ctx, `DELETE FROM provider_notice_events WHERE swarm_id = ? AND batched = 0
+		AND event_key = (SELECT 'unconfirmed:' || o.idempotency_key FROM members m
+			JOIN outbox o ON o.id = m.outstanding_wake_id WHERE m.swarm_id = ? AND m.name = ?
+			AND o.state = 'sending' AND MAX(o.first_unread_seq, o.covered_seq) <= ?)`,
+		a.swarmID, a.swarmID, a.name, through); err != nil {
+		return fmt.Errorf("swarm %s: clear read wake notice for %s: %w", a.swarmID, a.name, err)
+	}
 	var id int64
 	err := q.QueryRowContext(ctx, `UPDATE outbox SET state = 'consumed',
 		settled_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
@@ -178,6 +252,19 @@ func recoverWakeReservations(ctx context.Context, db *swarmStore) error {
 			WHERE outstanding_wake_id IN (SELECT id FROM outbox WHERE state = 'lost')`)
 		if err != nil {
 			return err
+		}
+		// An unsent pointer without coverage can predate sender tracking. Only
+		// recover it as a system notice if no other session could have sent it.
+		_, err = tx.ExecContext(ctx, `UPDATE outbox AS o SET origin = 'extension'
+			WHERE o.state = 'pending' AND o.reason = 'mention' AND o.origin = 'invocation'
+			AND o.attempt = 0 AND o.send_epoch = 0 AND o.covered_seq = 0 AND o.refuse_human_stop = 0
+			AND EXISTS (SELECT 1 FROM messages f WHERE f.swarm_id = o.swarm_id
+				AND f.seq = o.first_unread_seq AND f.author_kind = 'system')
+			AND NOT EXISTS (SELECT 1 FROM messages f WHERE f.swarm_id = o.swarm_id
+				AND f.seq >= o.first_unread_seq AND f.author_name <> o.target_name
+				AND f.author_kind NOT IN ('system', 'operator'))`)
+		if err != nil {
+			return fmt.Errorf("recover unsent system notices: %w", err)
 		}
 		_, err = tx.ExecContext(ctx, `UPDATE outbox SET last_error = 'uncertain'
 			WHERE state = 'sending' AND reason IN ('mention','report')`)

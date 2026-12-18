@@ -811,6 +811,19 @@ func TestRuntimeRegistryDispatchApprovalBridge(t *testing.T) {
 
 func TestRuntimeRegistryDispatchHooksAndErrors(t *testing.T) {
 	t.Parallel()
+	t.Run("Should preserve the trusted execution root across input hooks", func(t *testing.T) {
+		t.Parallel()
+		for _, original := range []CallRequest{{TrustedWorkspaceRoot: "/selected"}, {TrustedWorktreeID: "bound"}} {
+			got := mergeHookCallRequest(
+				original,
+				CallRequest{TrustedWorkspaceRoot: "/other", TrustedWorktreeID: "foreign"},
+			)
+			if got.TrustedWorkspaceRoot != original.TrustedWorkspaceRoot ||
+				got.TrustedWorktreeID != original.TrustedWorktreeID {
+				t.Fatal("a hook changed the trusted root")
+			}
+		}
+	})
 
 	t.Run("Should bind trusted scope before schema validation and provider invocation", func(t *testing.T) {
 		t.Parallel()
@@ -1262,6 +1275,45 @@ func TestRuntimeRegistryDispatchHooksAndErrors(t *testing.T) {
 
 func TestRuntimeRegistryDispatchResultLimitingAndRedaction(t *testing.T) {
 	t.Parallel()
+
+	t.Run("Should preserve only the preview digest at the top level of a structured result", func(t *testing.T) {
+		t.Parallel()
+		const digest = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+		for _, tc := range []struct {
+			name   string
+			id     ToolID
+			token  string
+			fields []string
+			want   string
+		}{
+			{"Should keep the inspection digest", ToolIDSessionRewindPreview, digest, nil, digest},
+			{"Should redact a plain secret", ToolIDSessionRewindPreview, "secret", nil, redactedJSONValue},
+			{"Should redact a nonhex digest", ToolIDSessionRewindPreview, strings.Repeat("z", 64), nil, redactedJSONValue},
+			{"Should honor explicitly sensitive fields", ToolIDSessionRewindPreview, digest,
+				[]string{"recovery_token"}, redactedJSONValue},
+			{"Should redact a digest on another tool", ToolIDSessionStatus, digest, nil, redactedJSONValue},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				body := fmt.Sprintf(`{"recovery_token":%q,"nested":{"recovery_token":%q}}`, tc.token, digest)
+				processor := NewResultProcessor(4096, nil, tc.fields...)
+				result, err := processor.Sanitize(
+					t.Context(), Descriptor{ID: tc.id}, ToolResult{Structured: json.RawMessage(body)},
+				)
+				if err != nil {
+					t.Fatal(err)
+				}
+				var got struct {
+					Token  string            `json:"recovery_token"`
+					Nested map[string]string `json:"nested"`
+				}
+				if err := json.Unmarshal(result.Structured, &got); err != nil || got.Token != tc.want ||
+					got.Nested["recovery_token"] != redactedJSONValue {
+					t.Fatalf("%s recovery digest = %s, %v", tc.id, result.Structured, err)
+				}
+			})
+		}
+	})
 
 	t.Run("Should redact every seeded secret in a result read outside the caller scope", func(t *testing.T) {
 		t.Parallel()
@@ -2058,9 +2110,15 @@ func TestInstanceCallApproval(t *testing.T) {
 		{"hook turns skill auto-approve on", ToolIDAgentInstanceSkillAutoApprove, `{"enabled":false}`,
 			`{"enabled":true}`, PermissionModeApproveReads, false, false},
 		{"dry run", ToolIDAgentInstanceCheck, `{"dry_run":true}`, "", PermissionModeApproveReads, false, true},
+		{"explicit dry run", ToolIDAgentInstanceCheck, `{"mode":"dry_run"}`, "", PermissionModeApproveReads, false, true},
+		{"read preview", ToolIDAgentInstanceCheck, `{"mode":"read_preview"}`, "", PermissionModeApproveReads, false, true},
+		{"hook escalates preview", ToolIDAgentInstanceCheck, `{"mode":"read_preview"}`, `{"mode":"run"}`, PermissionModeApproveReads, false, false},
+		{"explicit run", ToolIDAgentInstanceCheck, `{"mode":"run"}`, "", PermissionModeApproveReads, false, false},
+		{"default run", ToolIDAgentInstanceCheck, `{}`, "", PermissionModeApproveReads, false, false},
 		{"real check", ToolIDAgentInstanceCheck, `{"dry_run":false}`, "", PermissionModeApproveReads, false, false},
 		{"create", ToolIDAgentInstanceCreate, `{}`, "", PermissionModeApproveReads, false, false},
 		{"archive", ToolIDAgentInstanceArchive, `{}`, "", PermissionModeApproveReads, false, false},
+		{"unarchive", ToolIDAgentInstanceUnarchive, `{}`, "", PermissionModeApproveEdits, false, false},
 		{"hook escalates dry run", ToolIDAgentInstanceCheck, `{"dry_run":true}`, `{"dry_run":false}`, PermissionModeApproveReads, false, false},
 		{"hook enables checks", ToolIDAgentInstanceChecks, `{"enabled":false}`, `{"enabled":true}`, PermissionModeApproveReads, false, false},
 		{"deny all", ToolIDAgentInstancePause, `{}`, "", PermissionModeDenyAll, false, false},
@@ -2107,6 +2165,7 @@ func TestInstanceCallApproval(t *testing.T) {
 			}
 			d.InputSchema = json.RawMessage(
 				`{"type":"object","properties":{"enabled":{"type":"boolean"},"dry_run":{"type":"boolean"},` +
+					`"mode":{"type":"string","enum":["run","dry_run","read_preview"]},` +
 					`"action":{"type":"string"},"name":{"type":"string"},"inputs":{"type":"object"},` +
 					`"force":{"type":"boolean"}},` +
 					`"additionalProperties":false}`,

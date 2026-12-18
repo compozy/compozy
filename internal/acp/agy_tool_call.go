@@ -13,10 +13,6 @@ import (
 
 const agyEditToolName = "Edit"
 
-func (p *AgentProcess) normalizeAgyToolCall(event AgentEvent) (AgentEvent, error) {
-	return normalizeAgyToolCall(event, p.agyToolProjection(event.ToolCallID))
-}
-
 func normalizeAgyToolCall(event AgentEvent, previous toolCallProjection) (AgentEvent, error) {
 	if event.Type != EventTypeToolCall && event.Type != EventTypeToolResult {
 		return event, nil
@@ -106,16 +102,13 @@ func agyExecute(event AgentEvent, title string, input, output map[string]any) (s
 	return "Bash", failed
 }
 
-func (p *AgentProcess) agyToolProjection(id string) toolCallProjection {
-	p.promptMu.RLock()
-	active := p.activePrompt
-	p.promptMu.RUnlock()
-	if active == nil {
+func (a *activePromptState) agyToolProjection(id string) toolCallProjection {
+	if a == nil {
 		return toolCallProjection{}
 	}
-	active.sendMu.Lock()
-	defer active.sendMu.Unlock()
-	return active.seenToolCalls[strings.TrimSpace(id)]
+	a.sendMu.Lock()
+	defer a.sendMu.Unlock()
+	return a.seenToolCalls[strings.TrimSpace(id)]
 }
 
 func agyHostedTool(title string, input map[string]any) string {

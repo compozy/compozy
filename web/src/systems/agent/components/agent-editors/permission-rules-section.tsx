@@ -6,7 +6,10 @@ import {
   Alert,
   AlertDescription,
   Button,
+  Eyebrow,
+  FieldHeader,
   FormSection,
+  HelpTip,
   Input,
   Select,
   SelectContent,
@@ -131,23 +134,42 @@ export function PermissionRulesSection({
   return (
     <FormSection
       data-testid="agent-permission-rules"
-      help="Only you can change these. Its child sessions follow their own."
+      help="Only you can change these. Child sessions follow their own rules. Never rules take precedence over Allow rules when both match."
       title="Exceptions"
     >
       {rules.length > 0 ? (
-        <ul aria-label="Exceptions" className="@container/rules flex min-w-0 flex-col gap-2">
-          {rules.map(rule => (
-            <RuleRow
-              disabled={readOnly}
-              describedBy={messageId}
-              invalid={rule.id === invalid?.id}
-              key={rule.id}
-              onChange={next => onChange(rules.map(item => (item.id === rule.id ? next : item)))}
-              onRemove={() => onChange(rules.filter(item => item.id !== rule.id))}
-              rule={rule}
-            />
-          ))}
-        </ul>
+        <div className="@container/rules flex min-w-0 flex-col gap-2">
+          <div className="hidden grid-cols-[9rem_minmax(0,1fr)_7rem_auto] items-center gap-2 @lg/rules:grid">
+            <Eyebrow className="text-subtle">Action</Eyebrow>
+            <FieldHeader>
+              <Eyebrow className="text-subtle">Folder or file</Eyebrow>
+              <HelpTip label="About path patterns">
+                Leave blank to match anywhere in the project, or use globs such as docs/** or
+                src/*.ts.
+              </HelpTip>
+            </FieldHeader>
+            <FieldHeader>
+              <Eyebrow className="text-subtle">Decision</Eyebrow>
+              <HelpTip label="About exception precedence">
+                Never rules override Allow rules when two exceptions match the same action and path.
+              </HelpTip>
+            </FieldHeader>
+            <span aria-hidden="true" className="size-7" />
+          </div>
+          <ul aria-label="Exceptions" className="flex min-w-0 flex-col gap-2">
+            {rules.map(rule => (
+              <RuleRow
+                disabled={readOnly}
+                describedBy={messageId}
+                invalid={rule.id === invalid?.id}
+                key={rule.id}
+                onChange={next => onChange(rules.map(item => (item.id === rule.id ? next : item)))}
+                onRemove={() => onChange(rules.filter(item => item.id !== rule.id))}
+                rule={rule}
+              />
+            ))}
+          </ul>
+        </div>
       ) : null}
       {invalid ? (
         <p className="text-small-body text-destructive" id={messageId} role="alert">

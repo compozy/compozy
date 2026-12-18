@@ -60,7 +60,7 @@ func (m *Manager) AcceptSuggestion(
 	if err != nil {
 		return SuggestionAcceptance{}, err
 	}
-	prepared, err := m.prepareSuggestedJob(ctx, suggestion)
+	prepared, err := m.prepareSuggestedJob(ctx, &suggestion)
 	if err != nil {
 		return SuggestionAcceptance{}, err
 	}
@@ -80,14 +80,14 @@ func (m *Manager) AcceptSuggestion(
 		return SuggestionAcceptance{}, err
 	}
 	if jobExists {
-		m.recordSuggestionTransition(ctx, accepted, existing.ID)
+		m.recordSuggestionTransition(ctx, &accepted, existing.ID)
 		return SuggestionAcceptance{Suggestion: accepted, Job: existing}, nil
 	}
 	created, err := m.createPreparedJob(ctx, prepared)
 	if err != nil {
-		return SuggestionAcceptance{}, m.handleAcceptedJobCreateFailure(ctx, accepted, prepared, err)
+		return SuggestionAcceptance{}, m.handleAcceptedJobCreateFailure(ctx, &accepted, prepared, err)
 	}
-	m.recordSuggestionTransition(ctx, accepted, created.ID)
+	m.recordSuggestionTransition(ctx, &accepted, created.ID)
 	return SuggestionAcceptance{Suggestion: accepted, Job: created}, nil
 }
 
@@ -112,7 +112,7 @@ func (m *Manager) DismissSuggestion(
 	if err != nil {
 		return Suggestion{}, err
 	}
-	m.recordSuggestionTransition(ctx, dismissed, "")
+	m.recordSuggestionTransition(ctx, &dismissed, "")
 	return dismissed, nil
 }
 
@@ -142,7 +142,7 @@ func (m *Manager) resolveSuggestionWorkspace(
 	return workspaceID, agentName, nil
 }
 
-func (m *Manager) prepareSuggestedJob(ctx context.Context, suggestion Suggestion) (Job, error) {
+func (m *Manager) prepareSuggestedJob(ctx context.Context, suggestion *Suggestion) (Job, error) {
 	job := cloneJob(suggestion.Payload)
 	job.ID = suggestionJobID(suggestion.ProfileID, suggestion.WorkspaceID, suggestion.DedupKey)
 	job.Scope = AutomationScopeWorkspace
@@ -174,7 +174,7 @@ func (m *Manager) suggestedJobIdentityState(ctx context.Context, prepared Job) (
 
 func (m *Manager) handleAcceptedJobCreateFailure(
 	ctx context.Context,
-	accepted Suggestion,
+	accepted *Suggestion,
 	prepared Job,
 	createErr error,
 ) error {
@@ -218,7 +218,7 @@ func (m *Manager) authoritativeJobDefinition(ctx context.Context, id string) (Jo
 	return cloneJob(record.Spec), nil
 }
 
-func (m *Manager) recordSuggestionTransition(ctx context.Context, suggestion Suggestion, jobID string) {
+func (m *Manager) recordSuggestionTransition(ctx context.Context, suggestion *Suggestion, jobID string) {
 	if err := m.store.RecordSuggestionTransition(ctx, suggestion, jobID); err != nil {
 		m.logger.Warn(
 			"automation.suggestion.transition_record_failed",

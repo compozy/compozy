@@ -35,7 +35,8 @@ func (q *Queries) ApproveHeartbeatAuthority(ctx context.Context, arg ApproveHear
 }
 
 const checkInToolCallSummary = `-- name: CheckInToolCallSummary :one
-SELECT count(*) AS total,CAST(coalesce(sum(CASE WHEN access='write' AND decision='allowed' AND effect='done' THEN 1 ELSE 0 END),0) AS INTEGER) AS writes_done,CAST(coalesce(sum(CASE WHEN access='write' AND decision='allowed' AND effect='maybe' THEN 1 ELSE 0 END),0) AS INTEGER) AS writes_maybe,CAST(coalesce(sum(CASE WHEN decision='denied' THEN 1 ELSE 0 END),0) AS INTEGER) AS denied FROM agent_instance_check_tool_calls WHERE occurrence_id=?
+SELECT count(*) AS total,CAST(coalesce(sum(CASE WHEN access='write' AND decision='allowed' AND effect='done' THEN 1 ELSE 0 END),0) AS INTEGER) AS writes_done,CAST(coalesce(sum(CASE WHEN access='write' AND decision='allowed' AND effect='maybe' THEN 1 ELSE 0 END),0) AS INTEGER) AS writes_maybe,CAST(coalesce(sum(CASE WHEN decision='denied' THEN 1 ELSE 0 END),0) AS INTEGER) AS denied,
+ count(*) FILTER (WHERE decision='allowed' AND outcome='error') AS errors FROM agent_instance_check_tool_calls WHERE occurrence_id=?
 `
 
 type CheckInToolCallSummaryRow struct {
@@ -43,6 +44,7 @@ type CheckInToolCallSummaryRow struct {
 	WritesDone  int64 `json:"writes_done"`
 	WritesMaybe int64 `json:"writes_maybe"`
 	Denied      int64 `json:"denied"`
+	Errors      int64 `json:"errors"`
 }
 
 func (q *Queries) CheckInToolCallSummary(ctx context.Context, occurrenceID string) (CheckInToolCallSummaryRow, error) {
@@ -53,6 +55,7 @@ func (q *Queries) CheckInToolCallSummary(ctx context.Context, occurrenceID strin
 		&i.WritesDone,
 		&i.WritesMaybe,
 		&i.Denied,
+		&i.Errors,
 	)
 	return i, err
 }
@@ -100,27 +103,57 @@ func (q *Queries) FinishCheckInToolCall(ctx context.Context, arg FinishCheckInTo
 	return err
 }
 
+const getBoundRequiredReads = `-- name: GetBoundRequiredReads :one
+SELECT e.required_reads FROM agent_instance_events e
+WHERE e.instance_id=?1 AND e.occurrence_id=CAST(?2 AS TEXT)
+ AND source_kind='job' AND consumed_at IS NULL
+UNION ALL
+SELECT p.required_reads FROM agent_instance_check_previews p
+WHERE p.instance_id=?1 AND p.occurrence_id=CAST(?2 AS TEXT) AND state='running'
+LIMIT 1
+`
+
+type GetBoundRequiredReadsParams struct {
+	InstanceID string `json:"instance_id"`
+	Occurrence string `json:"occurrence"`
+}
+
+func (q *Queries) GetBoundRequiredReads(ctx context.Context, arg GetBoundRequiredReadsParams) (string, error) {
+	row := q.db.QueryRowContext(ctx, getBoundRequiredReads, arg.InstanceID, arg.Occurrence)
+	var required_reads string
+	err := row.Scan(&required_reads)
+	return required_reads, err
+}
+
 const getCheckInSessionBinding = `-- name: GetCheckInSessionBinding :one
-SELECT w.instance_id, w.occurrence_id
+SELECT w.instance_id, w.occurrence_id, CAST(CASE WHEN EXISTS (
+ SELECT 1 FROM agent_instance_events e WHERE e.instance_id=w.instance_id AND e.occurrence_id=w.occurrence_id
+ AND e.source_kind='job' AND e.consumed_at IS NULL) THEN 'scheduled_job' ELSE 'run' END AS TEXT) AS mode
 FROM sessions AS s
 JOIN agent_instance_wake_state AS w ON w.instance_id = s.instance_id
 WHERE s.id = ?1 AND w.triage_session_id = s.id AND w.occurrence_id <> ''
 UNION ALL
-SELECT w.instance_id, w.occurrence_id
+SELECT w.instance_id, w.occurrence_id, CAST(CASE WHEN EXISTS (
+ SELECT 1 FROM agent_instance_events e WHERE e.instance_id=w.instance_id AND e.occurrence_id=w.occurrence_id
+ AND e.source_kind='job' AND e.consumed_at IS NULL) THEN 'scheduled_job' ELSE 'run' END AS TEXT) AS mode
 FROM agent_instance_wake_state AS w
 WHERE w.triage_session_id = ?1 AND w.occurrence_id <> ''
+UNION ALL
+SELECT p.instance_id, p.occurrence_id, 'read_preview' AS mode FROM agent_instance_check_previews p
+WHERE p.triage_session_id=?1 AND p.triage_session_id<>'' AND p.state='running'
 LIMIT 1
 `
 
 type GetCheckInSessionBindingRow struct {
 	InstanceID   string `json:"instance_id"`
 	OccurrenceID string `json:"occurrence_id"`
+	Mode         string `json:"mode"`
 }
 
 func (q *Queries) GetCheckInSessionBinding(ctx context.Context, sessionID string) (GetCheckInSessionBindingRow, error) {
 	row := q.db.QueryRowContext(ctx, getCheckInSessionBinding, sessionID)
 	var i GetCheckInSessionBindingRow
-	err := row.Scan(&i.InstanceID, &i.OccurrenceID)
+	err := row.Scan(&i.InstanceID, &i.OccurrenceID, &i.Mode)
 	return i, err
 }
 
@@ -141,7 +174,7 @@ func (q *Queries) GetHeartbeatAuthorityApproval(ctx context.Context, arg GetHear
 }
 
 const getInstanceCheckInOccurrence = `-- name: GetInstanceCheckInOccurrence :one
-SELECT id,result,reason,detail,created_at,occurrence_id,tools_status FROM agent_heartbeat_wake_events WHERE instance_id=? AND occurrence_id=? ORDER BY created_at DESC,id DESC LIMIT 1
+SELECT id,result,reason,detail,created_at,occurrence_id,tools_status,read_status,unsatisfied_reads,read_evidence FROM agent_heartbeat_wake_events WHERE instance_id=? AND occurrence_id=? ORDER BY created_at DESC,id DESC LIMIT 1
 `
 
 type GetInstanceCheckInOccurrenceParams struct {
@@ -150,13 +183,16 @@ type GetInstanceCheckInOccurrenceParams struct {
 }
 
 type GetInstanceCheckInOccurrenceRow struct {
-	ID           string `json:"id"`
-	Result       string `json:"result"`
-	Reason       string `json:"reason"`
-	Detail       string `json:"detail"`
-	CreatedAt    string `json:"created_at"`
-	OccurrenceID string `json:"occurrence_id"`
-	ToolsStatus  string `json:"tools_status"`
+	ID               string `json:"id"`
+	Result           string `json:"result"`
+	Reason           string `json:"reason"`
+	Detail           string `json:"detail"`
+	CreatedAt        string `json:"created_at"`
+	OccurrenceID     string `json:"occurrence_id"`
+	ToolsStatus      string `json:"tools_status"`
+	ReadStatus       string `json:"read_status"`
+	UnsatisfiedReads string `json:"unsatisfied_reads"`
+	ReadEvidence     string `json:"read_evidence"`
 }
 
 func (q *Queries) GetInstanceCheckInOccurrence(ctx context.Context, arg GetInstanceCheckInOccurrenceParams) (GetInstanceCheckInOccurrenceRow, error) {
@@ -170,29 +206,33 @@ func (q *Queries) GetInstanceCheckInOccurrence(ctx context.Context, arg GetInsta
 		&i.CreatedAt,
 		&i.OccurrenceID,
 		&i.ToolsStatus,
+		&i.ReadStatus,
+		&i.UnsatisfiedReads,
+		&i.ReadEvidence,
 	)
 	return i, err
 }
 
 const insertCheckInToolCall = `-- name: InsertCheckInToolCall :exec
-INSERT INTO agent_instance_check_tool_calls(instance_id,occurrence_id,seq,tool_id,backend,mcp_server,access,decision,deny_reason,outcome,effect,args_preview,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+INSERT INTO agent_instance_check_tool_calls(instance_id,occurrence_id,seq,tool_id,backend,mcp_server,access,decision,deny_reason,outcome,effect,args_preview,matched_read_ids,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
 `
 
 type InsertCheckInToolCallParams struct {
-	InstanceID   string         `json:"instance_id"`
-	OccurrenceID string         `json:"occurrence_id"`
-	Seq          int64          `json:"seq"`
-	ToolID       string         `json:"tool_id"`
-	Backend      string         `json:"backend"`
-	McpServer    sql.NullString `json:"mcp_server"`
-	Access       string         `json:"access"`
-	Decision     string         `json:"decision"`
-	DenyReason   sql.NullString `json:"deny_reason"`
-	Outcome      string         `json:"outcome"`
-	Effect       string         `json:"effect"`
-	ArgsPreview  sql.NullString `json:"args_preview"`
-	CreatedAt    string         `json:"created_at"`
-	UpdatedAt    string         `json:"updated_at"`
+	InstanceID     string         `json:"instance_id"`
+	OccurrenceID   string         `json:"occurrence_id"`
+	Seq            int64          `json:"seq"`
+	ToolID         string         `json:"tool_id"`
+	Backend        string         `json:"backend"`
+	McpServer      sql.NullString `json:"mcp_server"`
+	Access         string         `json:"access"`
+	Decision       string         `json:"decision"`
+	DenyReason     sql.NullString `json:"deny_reason"`
+	Outcome        string         `json:"outcome"`
+	Effect         string         `json:"effect"`
+	ArgsPreview    sql.NullString `json:"args_preview"`
+	MatchedReadIds string         `json:"matched_read_ids"`
+	CreatedAt      string         `json:"created_at"`
+	UpdatedAt      string         `json:"updated_at"`
 }
 
 func (q *Queries) InsertCheckInToolCall(ctx context.Context, arg InsertCheckInToolCallParams) error {
@@ -209,6 +249,7 @@ func (q *Queries) InsertCheckInToolCall(ctx context.Context, arg InsertCheckInTo
 		arg.Outcome,
 		arg.Effect,
 		arg.ArgsPreview,
+		arg.MatchedReadIds,
 		arg.CreatedAt,
 		arg.UpdatedAt,
 	)
@@ -216,7 +257,7 @@ func (q *Queries) InsertCheckInToolCall(ctx context.Context, arg InsertCheckInTo
 }
 
 const listCheckInToolCalls = `-- name: ListCheckInToolCalls :many
-SELECT instance_id, occurrence_id, seq, tool_id, backend, mcp_server, access, decision, deny_reason, outcome, effect, error_code, args_preview, duration_ms, created_at, updated_at FROM agent_instance_check_tool_calls WHERE instance_id=? AND occurrence_id=? ORDER BY seq
+SELECT instance_id, occurrence_id, seq, tool_id, backend, mcp_server, access, decision, deny_reason, outcome, effect, error_code, args_preview, duration_ms, created_at, updated_at, matched_read_ids FROM agent_instance_check_tool_calls WHERE instance_id=? AND occurrence_id=? ORDER BY seq
 `
 
 type ListCheckInToolCallsParams struct {
@@ -250,6 +291,7 @@ func (q *Queries) ListCheckInToolCalls(ctx context.Context, arg ListCheckInToolC
 			&i.DurationMs,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.MatchedReadIds,
 		); err != nil {
 			return nil, err
 		}

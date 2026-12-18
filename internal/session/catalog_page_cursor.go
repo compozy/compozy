@@ -25,6 +25,9 @@ func decodeSessionListCursor(raw string, fingerprint string, sortKey string) (*s
 	if err := position.Validate(); err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrListCursorInvalid, err)
 	}
+	if position.LabelVersion != "" {
+		return &position, nil
+	}
 	if sortKey == ListSortName && position.Name == nil {
 		return nil, fmt.Errorf("%w: name cursor key is required", ErrListCursorInvalid)
 	}
@@ -55,6 +58,10 @@ func encodeSessionListCursor(fingerprint string, position store.SessionCatalogPo
 	if err != nil {
 		return "", fmt.Errorf("session: encode list cursor: %w", err)
 	}
+	// A burst of rank changes must never produce a cursor our decoder would reject.
+	if len(position.LabelDisplaced) != 0 && len(encoded) > listcursor.DefaultMaxEncodedSize {
+		return "", store.LabelFailure("stale", nil)
+	}
 	return encoded, nil
 }
 
@@ -64,5 +71,9 @@ func sessionListPageCursor(query ListQuery) (string, *store.SessionCatalogPositi
 		return "", nil, err
 	}
 	after, err := decodeSessionListCursor(query.Cursor, fingerprint, query.Sort)
+	if err == nil && after != nil && (query.Labels.Enabled() != (after.LabelVersion != "") ||
+		query.Labels.Enabled() && (after.LabelAnchor == "" || (query.Sort == store.LabelSort) != (after.LabelKey != nil))) {
+		return "", nil, ErrListCursorInvalid
+	}
 	return fingerprint, after, err
 }

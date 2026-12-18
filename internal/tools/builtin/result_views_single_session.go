@@ -3,6 +3,7 @@ package builtin
 import toolspkg "github.com/compozy/compozy/internal/tools"
 
 var singleResultSession = map[toolspkg.ToolID]SingleResultReason{
+	toolspkg.ToolIDSessionCheckpointsRecover:          SingleResultMinimal,
 	toolspkg.ToolIDSessionToolGrantList:               SingleResultMinimal,
 	toolspkg.ToolIDSessionToolGrantRevoke:             SingleResultMinimal,
 	toolspkg.ToolIDSessionPanelList:                   SingleResultMinimal,
@@ -22,6 +23,10 @@ var singleResultSession = map[toolspkg.ToolID]SingleResultReason{
 	toolspkg.ToolIDSessionEvents:                      SingleResultContent,
 	toolspkg.ToolIDSessionFolderCreate:                SingleResultMinimal,
 	toolspkg.ToolIDSessionFolderDelete:                SingleResultMinimal,
+	toolspkg.ToolIDSessionLabelCatalog:                SingleResultMinimal,
+	toolspkg.ToolIDSessionLabelManage:                 SingleResultMinimal,
+	toolspkg.ToolIDSessionLabelsGet:                   SingleResultMinimal,
+	toolspkg.ToolIDSessionLabelsUpdate:                SingleResultMinimal,
 	toolspkg.ToolIDSessionFolderList:                  SingleResultMinimal,
 	toolspkg.ToolIDSessionFolderRename:                SingleResultMinimal,
 	toolspkg.ToolIDSessionFolderReorder:               SingleResultMinimal,

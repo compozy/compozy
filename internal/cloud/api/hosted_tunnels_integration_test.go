@@ -32,7 +32,6 @@ func newHostedAuthFixture(t *testing.T) (authFixture, *hostedFakeCloudflare) {
 			return remotetest.StartLocalReplica(t, cfg, register)
 		},
 	)
-	t.Setenv("COMPOZY_CLOUD_URL", f.replica.Server.URL)
 	return f, fake
 }
 
@@ -55,7 +54,7 @@ func newHostedCloudTest(t *testing.T) hostedCloudTest {
 	f, fake := newHostedAuthFixture(t)
 	owner := enrollRemoteDevice(t, f, hostedFixtureEmail, "hosted-lifecycle-owner")
 	giveHostedPro(t, f, owner.account)
-	client, err := cloudclient.New(cloudclient.WithClock(f.clock.Now))
+	client, err := cloudclient.New(cloudclient.WithClock(f.clock.Now), cloudclient.WithBaseURL(f.replica.Server.URL))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -98,7 +97,9 @@ func (h hostedCloudTest) state(t *testing.T, computer hostedComputer, want strin
 }
 
 func TestHostedTunnelLifecycle(t *testing.T) {
+	t.Parallel()
 	t.Run("Should fence an old deletion after allocating the same hostname again", func(t *testing.T) {
+		t.Parallel()
 		// UT-074. Safety Invariant 9.
 		h := newHostedCloudTest(t)
 		computer := h.computer(t, 1)
@@ -128,6 +129,7 @@ func TestHostedTunnelLifecycle(t *testing.T) {
 	})
 
 	t.Run("Should count held slots and honor the account's raised cap", func(t *testing.T) {
+		t.Parallel()
 		// UT-075 and UT-143. Safety Invariant 7.
 		h := newHostedCloudTest(t)
 		states := []string{"reserved", "provisioning", "active"}
@@ -154,6 +156,7 @@ func TestHostedTunnelLifecycle(t *testing.T) {
 	})
 
 	t.Run("Should sweep expired or idle tunnels and immediately delete an unlinked tunnel", func(t *testing.T) {
+		t.Parallel()
 		// IT-076. Safety Invariants 7 and 9.
 		h := newHostedCloudTest(t)
 		var active []hostedComputer
@@ -189,6 +192,7 @@ func TestHostedTunnelLifecycle(t *testing.T) {
 	})
 
 	t.Run("Should return retained credentials after Pro expires and decline suspended accounts", func(t *testing.T) {
+		t.Parallel()
 		// Safety Invariant 34. The retained tunnel never consumes a new provider allocation.
 		h := newHostedCloudTest(t)
 		computer := h.computer(t, 1)
@@ -219,7 +223,9 @@ func TestHostedTunnelLifecycle(t *testing.T) {
 }
 
 func TestHostedComputerRename(t *testing.T) {
+	t.Parallel()
 	t.Run("Should rename through device auth and key proof without changing the hosted hostname", func(t *testing.T) {
+		t.Parallel()
 		h := newHostedCloudTest(t)
 		computer := h.computer(t, 1)
 		tunnel := h.provision(t, computer)

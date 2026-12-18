@@ -348,6 +348,7 @@ type CallRequest struct {
 	ApprovalGranted      bool            `json:"-"`
 	ApprovalLabel        string          `json:"-"`
 	TrustedWorkspaceRoot string          `json:"-"`
+	TrustedWorktreeID    string          `json:"-"`
 }
 
 // EffectiveToolDecision records the combined policy and availability decision.

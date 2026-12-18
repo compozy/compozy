@@ -33,7 +33,7 @@ func sessionEnvironmentCommand(command string, declarations compozyconfig.Sessio
 		name, _, _ := strings.Cut(assignment, "=")
 		declared := false
 		for target := range declarations {
-			if name == target || (runtime.GOOS == "windows" && strings.EqualFold(name, target)) {
+			if name == target || (runtime.GOOS == providerOSWindows && strings.EqualFold(name, target)) {
 				declared = true
 				break
 			}

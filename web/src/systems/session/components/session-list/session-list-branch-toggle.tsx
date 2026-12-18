@@ -291,7 +291,7 @@ function IndicatorBody({ indicator }: { indicator: Indicator }) {
           aria-hidden="true"
         >
           <span className="inline-flex shrink-0 items-center gap-1">
-            <Icon as={indicator.icon} className="text-subtle" />
+            <Icon as={indicator.icon} size="sm" className="text-subtle" />
             {counts.total}
           </span>
           {counts.needsYou > 0 ? (

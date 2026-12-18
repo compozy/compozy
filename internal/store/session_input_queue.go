@@ -219,12 +219,13 @@ func (entry *SessionInputQueueEntry) MatchesRequestedDelivery(delivery string) b
 
 // SessionInputQueueSummary captures the current generation and pending entries for recap/status reads.
 type SessionInputQueueSummary struct {
-	SessionID     string
-	Generation    int64
-	PendingActive int
-	PendingQueued int
-	PendingSteer  int
-	PendingLeased int
+	SessionID       string
+	Generation      int64
+	PendingActive   int
+	PendingQueued   int
+	PendingSteer    int
+	PendingLeased   int
+	PendingLeaseIDs []string
 }
 
 // SessionInputQueueInsert captures the atomic insert request for busy input.
@@ -389,9 +390,14 @@ type SessionInputQueueStore interface {
 		sessionID string,
 		now time.Time,
 	) (SessionInputQueueEntry, bool, error)
+	ClaimSelectedSessionInput(
+		ctx context.Context, sessionID, expectedID string, now time.Time,
+		deferredWakeIDs ...string,
+	) (SessionInputQueueEntry, bool, error)
 	PeekNextSessionInput(
 		ctx context.Context,
 		sessionID string,
+		deferredWakeIDs ...string,
 	) (SessionInputQueueEntry, bool, error)
 	GetSessionInputQueueEntry(
 		ctx context.Context,

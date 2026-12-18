@@ -1,0 +1,181 @@
+---
+title: Session checkpoints
+description: Preview a rewind, discard one or more prompts, and optionally restore files in an isolated Git checkout.
+---
+
+If you sent two prompts to the wrong session, select the **first** of those prompts.
+Rewind archives that message and every later active event. It keeps the same session ID,
+the earlier conversation, and any imported context. You can send a new prompt when you choose.
+
+A checkpoint marks a saved user message, including one with only attachments. In an eligible
+Git checkout, CompozyOS also tries to capture files before the first message of each turn.
+
+## Choose a checkpoint
+
+In the thread, select **Rewind to here** on the first unwanted message. To search earlier
+prompts, use `/rewind` or **Rewind to checkpoint…** in the command palette. Review the number
+of turns and messages to discard.
+
+- **Conversation only** keeps your current files.
+- **Conversation and files** also restores the listed paths. The dialog selects this option
+  when file restoration is available and the preview shows changes.
+
+Review every path before confirming. A restore can remove new files and overwrite manual edits.
+Select **Rewind** or, for an active response, **Stop and rewind**. Stopping cancels the current
+turn and its open approval or clarification. Clear queued inputs first.
+
+Rewind takes effect immediately. It leaves the composer draft intact. Use **Copy discarded prompt**
+to copy the selected text when available. To replace a message instead, choose **Edit message**.
+Selecting Edit changes the composer locally. Sending the edit rewinds the conversation and submits
+the replacement. It keeps the files.
+
+## Preview from the CLI
+
+Search the full prompt text, even when the displayed preview is shorter. The newest matches appear first.
+
+```bash
+compozy session checkpoints sess-a1b2c3d4 --query "dark-mode" --limit 50 -o json
+compozy session rewind sess-a1b2c3d4 --message-id msg-019a0003 --preview --restore-files -o json
+```
+
+Pass `next_cursor` as `--cursor` with the same query to read more checkpoints. The list shows
+changes **during each turn**. The preview compares the selected snapshot with the **current files**.
+It includes later turns and changes made outside the session. Preview does not stop a turn or write files.
+
+| Preview action | Effect on the working tree                          |
+| -------------- | --------------------------------------------------- |
+| `modified`     | Restore the earlier content or file mode.           |
+| `deleted`      | Remove a file created after the checkpoint.         |
+| `created`      | Recreate a file that was present at the checkpoint. |
+
+Check `total_files_to_restore`. Use `--files-limit` and pass `files_next_cursor` as `--files-cursor`
+on the next preview until the cursor is empty. The digest covers the complete plan across all pages.
+If `head_moved` is true, compare `checkpoint_head_sha` with `current_head_sha`. A restore can
+leave local differences against the current commit.
+
+## Confirm from the CLI
+
+For an idle session, this command rewinds the conversation immediately. The CLI reads the current
+transcript coordinates. It keeps the files and sends no replacement prompt.
+
+```bash
+compozy session rewind sess-a1b2c3d4 --message-id msg-019a0003
+```
+
+To restore files in an interactive terminal, add `--restore-files`. Without the complete
+confirmation values, the CLI displays the preview and asks for confirmation. The default is **No**.
+
+For a script, copy all three coordinates and the digest from the same reviewed preview.
+Replace the example numbers with your values. Set `digest` to the full `restore_plan_digest`
+and `key` to a unique value for this request.
+
+```bash
+compozy session rewind sess-a1b2c3d4 --message-id msg-019a0003 \
+  --expected-epoch 0 --expected-generation 12 --expected-max-sequence 148 \
+  --restore-files --restore-plan-digest "$digest" --idempotency-key "$key" -o json
+```
+
+To stop the observed turn, include `--stop-if-running --expected-turn-id "$active_turn_id"`.
+Use the preview's `active_turn_id`. A script with missing file confirmation values or a missing
+turn ID for a stop exits with code `65`. By default the CLI refuses a running turn.
+
+Read `rewind.discarded_turns`, `rewind.discarded_messages`, `rewind.stopped_active_turn`,
+`rewind.files_restored` and `rewind.restored_files`. The session advances `transcript_epoch` once.
+A fresh agent context receives a [bounded replay](/docs/configuration/config-toml#sessionderive)
+of the retained history. The active transcript retains the entire prefix. Inspect the
+[archived events](/docs/sessions/events) to audit what changed.
+
+## Which files can change
+
+CompozyOS captures the session's working directory, including a subdirectory when the session
+starts below the Git root. It stores independent snapshots under `$COMPOZY_HOME/checkpoints/`.
+It records the end of each turn before dispatching the next queued turn.
+[Checkpoint settings](/docs/configuration/config-toml#sessioncheckpoints) control capture and retention.
+
+- Restore preserves Git HEAD, the index, branches, stashes and commits. It cannot reverse a push,
+  a database write, a network request or other external effects.
+- Files ignored at capture or at restore stay protected. Nested repositories and skipped paths,
+  including oversized untracked files, stay protected even if an ignore rule or file size changes.
+  If the daemon cannot read Git's global ignore rules safely, it skips file capture.
+  If the daemon cannot restore safely, choose **Conversation only**.
+- The current directory must match the original checkout. Another session can block restoration
+  in the same directory, a parent or a subdirectory. This includes earlier writers and processes
+  that still run after a session was archived. An isolated worktree prevents most conflicts.
+- User scope (`@user`), non-Git directories and missing Git support allow conversation rewind only.
+  Messages from before capture was enabled, failed captures and pruned snapshots also remain valid
+  conversation targets. A later message in a batch or a mid-turn steer has no separate baseline
+  (`mid_turn_boundary`).
+
+Check `file_state` and `unavailable_reason` on the checkpoint. Even a `ready` snapshot requires
+a current preview. If `file_restore_eligible` is false, read `file_restore_ineligible_reason`.
+A shared checkout returns `shared_workspace`. `conflicting_sessions` lists only sessions you can
+read. `has_hidden_conflicts` signals other conflicts without disclosing their identities.
+
+After an interruption, the daemon checks for active turns and retained processes at startup and during checkpoint cleanup.
+An unverified writer blocks file restoration. Verification records the last possible write time.
+Checkpoints from before that time stay blocked. Later checkpoints can qualify if the checkout is isolated.
+
+## Retry a rewind
+
+If the response was lost, repeat the **exact** request with its original key and coordinates.
+A finalized request returns `rewind.replayed: true` and its original result. It cannot stop a later
+turn or apply the files twice. Changing the request under the same key returns `rewind_idempotency_conflict`.
+
+After a definite refusal, follow the reason before confirming a new request with a new key.
+
+| Reason                                                                                  | What to do                                                                                                                          |
+| --------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `rewind_fence_conflict`                                                                 | Refresh the conversation and preview again. A newer turn needs its own confirmation.                                                |
+| `rewind_plan_changed`                                                                   | Discard all pages. Preview the current files and confirm the new plan. The daemon checks again after stopping the turn.             |
+| `rewind_pending_inputs`                                                                 | Resolve queued messages, then preview again.                                                                                        |
+| `rewind_session_busy` or `rewind_stop_timeout`                                          | Wait for the turn to settle or preview the active turn again.                                                                       |
+| `rewind_shared_workspace`, `rewind_files_unavailable` or `rewind_skipped_path_conflict` | Review the reason and consider a conversation-only rewind.                                                                          |
+| `rewind_checkout_mismatch` or `rewind_checkout_unavailable`                             | Inspect the original checkout. If it is missing, conversation rewind can leave the session stopped until the checkout is available. |
+
+## Recover an incomplete restore
+
+HTTP 503 with `rewind_outcome_unknown` means the daemon could not confirm the cut.
+Retry the identical request with the original idempotency key. Keep the same target, transcript fences and file plan digest.
+
+If `rewind_file_restore_failed` occurs, the daemon does not commit the conversation cut.
+Read `details.rolled_back`. A value of `"true"` means the daemon restored the pre-attempt files.
+If it is `"false"`, preserve the checkout and its safety snapshot. A disconnect alone does not
+prove failure. The daemon reconciles interrupted operations on startup.
+
+HTTP 409 with `rewind_recovery_incomplete` blocks overlapping file restores, even after a restart or session
+deletion. Only an operator can release this block.
+
+The daemon checks the original checkout identity and writer history before it attempts a delayed rollback.
+If it cannot establish isolation, it keeps the safety snapshot for inspection.
+
+Use `recovery_checkout_root` and `recovery_token` from the same preview. A restore refusal can supply both fields in `details`.
+The token identifies the incomplete records for that checkout, workspace and profile. Remote preview requires `files:read` for both fields.
+If either field is absent, do not infer it from the session directory. A nested checkout or an unfinished operation can block restoration.
+
+1. Inspect the affected checkout and the pinned pre-restore snapshot. Preserve any edits you need.
+2. Reconcile the files and confirm their contents before releasing the snapshot.
+3. Acknowledge only the records you inspected. Copy the absolute checkout path and the token from the preview.
+
+```bash
+compozy session checkpoints recover --workspace ws-a1b2c3d4 \
+  --checkout-root /Users/dev/project --recovery-token "$RECOVERY_TOKEN" --acknowledge -o json
+```
+
+The equivalent HTTP and UDS request uses the workspace route.
+
+```http
+POST /api/workspaces/{workspace_id}/checkpoints/recover
+Content-Type: application/json
+
+{"checkout_root":"/Users/dev/project","recovery_token":"<token-from-preview>","acknowledge":true}
+```
+
+An operator can also call `compozy__session_checkpoints_recover` with the same fields and the target `workspace`.
+
+If the records change, the daemon returns `409 rewind_plan_changed` and preserves the block.
+Inspect the new records before using the replacement `details.recovery_token`.
+
+Verify `recovered: true`, `checkout_root` and `acknowledged_recovery_ids`. Acknowledgment releases the block. It does not repair files.
+`acknowledged_records` counts the records you acknowledged. `unpinned_refs` counts only the safety refs Git removed.
+`pending_cleanup_refs` counts refs that still require cleanup. The daemon retries at startup and during checkpoint cleanup.
+Remote recovery requires `files:write`. App tokens cannot acknowledge recovery.

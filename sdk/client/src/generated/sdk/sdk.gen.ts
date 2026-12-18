@@ -379,6 +379,9 @@ import type {
   DismissAccountSignInNoticesData,
   DismissAccountSignInNoticesErrors,
   DismissAccountSignInNoticesResponses,
+  DismissAgentInstanceProposalData,
+  DismissAgentInstanceProposalErrors,
+  DismissAgentInstanceProposalResponses,
   DismissAutomationSuggestionData,
   DismissAutomationSuggestionErrors,
   DismissAutomationSuggestionResponses,
@@ -418,6 +421,9 @@ import type {
   DuplicateAgentData,
   DuplicateAgentErrors,
   DuplicateAgentResponses,
+  EditSessionLabelsData,
+  EditSessionLabelsErrors,
+  EditSessionLabelsResponses,
   EnableSkillData,
   EnableSkillErrors,
   EnableSkillResponses,
@@ -727,6 +733,9 @@ import type {
   GetSessionInheritedTranscriptData,
   GetSessionInheritedTranscriptErrors,
   GetSessionInheritedTranscriptResponses,
+  GetSessionLabelsData,
+  GetSessionLabelsErrors,
+  GetSessionLabelsResponses,
   GetSessionMCPData,
   GetSessionMCPErrors,
   GetSessionMCPResponses,
@@ -1096,6 +1105,9 @@ import type {
   ListSessionChangeBasesData,
   ListSessionChangeBasesErrors,
   ListSessionChangeBasesResponses,
+  ListSessionCheckpointsData,
+  ListSessionCheckpointsErrors,
+  ListSessionCheckpointsResponses,
   ListSessionClarificationsData,
   ListSessionClarificationsErrors,
   ListSessionClarificationsResponses,
@@ -1120,6 +1132,9 @@ import type {
   ListSessionInteractionsData,
   ListSessionInteractionsErrors,
   ListSessionInteractionsResponses,
+  ListSessionLabelsData,
+  ListSessionLabelsErrors,
+  ListSessionLabelsResponses,
   ListSessionLinkedWorkData,
   ListSessionLinkedWorkErrors,
   ListSessionLinkedWorkResponses,
@@ -1330,6 +1345,9 @@ import type {
   PreviewSessionDeriveData,
   PreviewSessionDeriveErrors,
   PreviewSessionDeriveResponses,
+  PreviewSessionRewindData,
+  PreviewSessionRewindErrors,
+  PreviewSessionRewindResponses,
   PreviewWindowManagerCommandData,
   PreviewWindowManagerCommandErrors,
   PreviewWindowManagerCommandResponses,
@@ -1387,6 +1405,9 @@ import type {
   QueryTerminalJournalData,
   QueryTerminalJournalErrors,
   QueryTerminalJournalResponses,
+  ReadComponentImageData,
+  ReadComponentImageErrors,
+  ReadComponentImageResponses,
   ReadExtensionAssetData,
   ReadExtensionAssetErrors,
   ReadExtensionAssetResponses,
@@ -1429,6 +1450,9 @@ import type {
   RecordCmdPaletteUsageData,
   RecordCmdPaletteUsageErrors,
   RecordCmdPaletteUsageResponses,
+  RecoverCheckoutRewindData,
+  RecoverCheckoutRewindErrors,
+  RecoverCheckoutRewindResponses,
   RefreshMarketplaceCatalogData,
   RefreshMarketplaceCatalogErrors,
   RefreshMarketplaceCatalogResponses,
@@ -1699,6 +1723,9 @@ import type {
   SignalTerminalData,
   SignalTerminalErrors,
   SignalTerminalResponses,
+  SnoozeAgentInstanceProposalData,
+  SnoozeAgentInstanceProposalErrors,
+  SnoozeAgentInstanceProposalResponses,
   SpawnAgentSessionData,
   SpawnAgentSessionErrors,
   SpawnAgentSessionResponses,
@@ -1744,6 +1771,9 @@ import type {
   TriggerSettingsRestartData,
   TriggerSettingsRestartErrors,
   TriggerSettingsRestartResponses,
+  UnarchiveAgentInstanceData,
+  UnarchiveAgentInstanceErrors,
+  UnarchiveAgentInstanceResponses,
   UnarchiveProfileData,
   UnarchiveProfileErrors,
   UnarchiveProfileResponses,
@@ -1780,6 +1810,9 @@ import type {
   UnregisterWindowManagerClientData,
   UnregisterWindowManagerClientErrors,
   UnregisterWindowManagerClientResponses,
+  UnsnoozeAgentInstanceProposalData,
+  UnsnoozeAgentInstanceProposalErrors,
+  UnsnoozeAgentInstanceProposalResponses,
   UpdateAgentData,
   UpdateAgentErrors,
   UpdateAgentInstanceData,
@@ -1807,6 +1840,9 @@ import type {
   UpdateProfileData,
   UpdateProfileErrors,
   UpdateProfileResponses,
+  UpdateSessionLabelsData,
+  UpdateSessionLabelsErrors,
+  UpdateSessionLabelsResponses,
   UpdateSessionPresenceData,
   UpdateSessionPresenceErrors,
   UpdateSessionPresenceResponses,
@@ -2373,7 +2409,7 @@ export class agents extends HeyApiClient {
   }
 
   /**
-   * Archive an agent instance
+   * Archive an agent instance and its main session
    */
   public archiveAgentInstance<ThrowOnError extends boolean = true>(
     options: Options<ArchiveAgentInstanceData, ThrowOnError>
@@ -2482,7 +2518,7 @@ export class agents extends HeyApiClient {
   }
 
   /**
-   * Check an agent instance
+   * Run a check, inspect gates or preview read-only tools
    */
   public checkAgentInstance<ThrowOnError extends boolean = true>(
     options: Options<CheckAgentInstanceData, ThrowOnError>
@@ -2614,6 +2650,33 @@ export class agents extends HeyApiClient {
   }
 
   /**
+   * Dismiss an instance proposal
+   */
+  public dismissAgentInstanceProposal<ThrowOnError extends boolean = true>(
+    options: Options<DismissAgentInstanceProposalData, ThrowOnError>
+  ): RequestResult<
+    DismissAgentInstanceProposalResponses,
+    DismissAgentInstanceProposalErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      DismissAgentInstanceProposalResponses,
+      DismissAgentInstanceProposalErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/agent-instances/{id}/reports/{report_id}/dismiss",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
    * Pick an instance proposal
    */
   public pickAgentInstanceProposal<ThrowOnError extends boolean = true>(
@@ -2641,6 +2704,60 @@ export class agents extends HeyApiClient {
   }
 
   /**
+   * Snooze an instance proposal until a future RFC3339 time within 90 days
+   */
+  public snoozeAgentInstanceProposal<ThrowOnError extends boolean = true>(
+    options: Options<SnoozeAgentInstanceProposalData, ThrowOnError>
+  ): RequestResult<
+    SnoozeAgentInstanceProposalResponses,
+    SnoozeAgentInstanceProposalErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      SnoozeAgentInstanceProposalResponses,
+      SnoozeAgentInstanceProposalErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/agent-instances/{id}/reports/{report_id}/snooze",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Clear an instance proposal snooze
+   */
+  public unsnoozeAgentInstanceProposal<ThrowOnError extends boolean = true>(
+    options: Options<UnsnoozeAgentInstanceProposalData, ThrowOnError>
+  ): RequestResult<
+    UnsnoozeAgentInstanceProposalResponses,
+    UnsnoozeAgentInstanceProposalErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      UnsnoozeAgentInstanceProposalResponses,
+      UnsnoozeAgentInstanceProposalErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/agent-instances/{id}/reports/{report_id}/unsnooze",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
    * Resume an agent instance
    */
   public resumeAgentInstance<ThrowOnError extends boolean = true>(
@@ -2654,6 +2771,29 @@ export class agents extends HeyApiClient {
     >({
       responseStyle: "data",
       url: "/api/agent-instances/{id}/resume",
+      ...options,
+    });
+  }
+
+  /**
+   * Restore an agent instance and its main session
+   */
+  public unarchiveAgentInstance<ThrowOnError extends boolean = true>(
+    options: Options<UnarchiveAgentInstanceData, ThrowOnError>
+  ): RequestResult<
+    UnarchiveAgentInstanceResponses,
+    UnarchiveAgentInstanceErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      UnarchiveAgentInstanceResponses,
+      UnarchiveAgentInstanceErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/agent-instances/{id}/unarchive",
       ...options,
     });
   }
@@ -9109,6 +9249,70 @@ export class sessions extends HeyApiClient {
   }
 
   /**
+   * Read a public HTTPS image for the local transcript
+   *
+   * @stability experimental
+   */
+  public readComponentImage<ThrowOnError extends boolean = true>(
+    options: Options<ReadComponentImageData, ThrowOnError>
+  ): RequestResult<ReadComponentImageResponses, ReadComponentImageErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).post<
+      ReadComponentImageResponses,
+      ReadComponentImageErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/session-components/image",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Read profile label definitions
+   */
+  public listSessionLabels<ThrowOnError extends boolean = true>(
+    options?: Options<ListSessionLabelsData, ThrowOnError>
+  ): RequestResult<ListSessionLabelsResponses, ListSessionLabelsErrors, ThrowOnError, "data"> {
+    return (options?.client ?? this.client).get<
+      ListSessionLabelsResponses,
+      ListSessionLabelsErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/session-labels",
+      ...options,
+    });
+  }
+
+  /**
+   * Edit profile label definitions
+   */
+  public editSessionLabels<ThrowOnError extends boolean = true>(
+    options: Options<EditSessionLabelsData, ThrowOnError>
+  ): RequestResult<EditSessionLabelsResponses, EditSessionLabelsErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).post<
+      EditSessionLabelsResponses,
+      EditSessionLabelsErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/session-labels/edits",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
    * List session moves without driving them
    */
   public listComputerMoves<ThrowOnError extends boolean = true>(
@@ -10536,6 +10740,33 @@ export class sessions extends HeyApiClient {
   }
 
   /**
+   * Acknowledge inspected records with the recovery token and report refs pending cleanup
+   */
+  public recoverCheckoutRewind<ThrowOnError extends boolean = true>(
+    options: Options<RecoverCheckoutRewindData, ThrowOnError>
+  ): RequestResult<
+    RecoverCheckoutRewindResponses,
+    RecoverCheckoutRewindErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      RecoverCheckoutRewindResponses,
+      RecoverCheckoutRewindErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/checkpoints/recover",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
    * Read a registered extension image
    *
    * @stability experimental
@@ -10902,6 +11133,29 @@ export class sessions extends HeyApiClient {
   }
 
   /**
+   * List active user checkpoints from newest to oldest
+   */
+  public listSessionCheckpoints<ThrowOnError extends boolean = true>(
+    options: Options<ListSessionCheckpointsData, ThrowOnError>
+  ): RequestResult<
+    ListSessionCheckpointsResponses,
+    ListSessionCheckpointsErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).get<
+      ListSessionCheckpointsResponses,
+      ListSessionCheckpointsErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/sessions/{session_id}/checkpoints",
+      ...options,
+    });
+  }
+
+  /**
    * List the live pending clarification for a session
    */
   public listSessionClarifications<ThrowOnError extends boolean = true>(
@@ -11243,6 +11497,46 @@ export class sessions extends HeyApiClient {
       responseStyle: "data",
       url: "/api/workspaces/{workspace_id}/sessions/{session_id}/interactions",
       ...options,
+    });
+  }
+
+  /**
+   * Read root assignments
+   */
+  public getSessionLabels<ThrowOnError extends boolean = true>(
+    options: Options<GetSessionLabelsData, ThrowOnError>
+  ): RequestResult<GetSessionLabelsResponses, GetSessionLabelsErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).get<
+      GetSessionLabelsResponses,
+      GetSessionLabelsErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/sessions/{session_id}/labels",
+      ...options,
+    });
+  }
+
+  /**
+   * Change root assignments
+   */
+  public updateSessionLabels<ThrowOnError extends boolean = true>(
+    options: Options<UpdateSessionLabelsData, ThrowOnError>
+  ): RequestResult<UpdateSessionLabelsResponses, UpdateSessionLabelsErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).patch<
+      UpdateSessionLabelsResponses,
+      UpdateSessionLabelsErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/sessions/{session_id}/labels",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
     });
   }
 
@@ -11988,7 +12282,7 @@ export class sessions extends HeyApiClient {
   }
 
   /**
-   * Rewind a conversation before one durable user message
+   * Rewind a conversation. File restore requires the preview digest and files:write.
    */
   public rewindSessionConversation<ThrowOnError extends boolean = true>(
     options: Options<RewindSessionConversationData, ThrowOnError>
@@ -12006,6 +12300,33 @@ export class sessions extends HeyApiClient {
     >({
       responseStyle: "data",
       url: "/api/workspaces/{workspace_id}/sessions/{session_id}/rewind",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Preview discarded messages. Only the file plan and recovery details require files:read.
+   */
+  public previewSessionRewind<ThrowOnError extends boolean = true>(
+    options: Options<PreviewSessionRewindData, ThrowOnError>
+  ): RequestResult<
+    PreviewSessionRewindResponses,
+    PreviewSessionRewindErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      PreviewSessionRewindResponses,
+      PreviewSessionRewindErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/sessions/{session_id}/rewind/preview",
       ...options,
       headers: {
         "Content-Type": "application/json",

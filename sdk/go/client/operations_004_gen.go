@@ -34,7 +34,7 @@ type CheckAgentInstanceParams struct {
 	Profile *string `url:"profile"`
 }
 
-// CheckAgentInstance Check an agent instance
+// CheckAgentInstance Run a check, inspect gates or preview read-only tools
 func (c *Client) CheckAgentInstance(ctx context.Context, params CheckAgentInstanceParams, body AgentInstanceCheckRequest) (*AgentInstanceCheckResponse, error) {
 	path := "/api/agent-instances/{id}/check"
 	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))

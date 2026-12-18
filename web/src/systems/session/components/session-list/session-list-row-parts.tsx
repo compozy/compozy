@@ -174,6 +174,7 @@ export function SessionRowMetaLine({
   mark,
   activity,
   trailing,
+  modelAccessory,
 }: {
   session: SessionPayload;
   model: string;
@@ -185,6 +186,7 @@ export function SessionRowMetaLine({
   mark: ReactNode;
   activity?: ReactNode;
   trailing?: ReactNode;
+  modelAccessory?: ReactNode;
 }) {
   const showAttention = meta.shown.length > 0 && !activity && !computer && Boolean(location);
   return (
@@ -206,7 +208,7 @@ export function SessionRowMetaLine({
           }
         />
       </SessionRowControls>
-      <span className="flex min-w-0 items-center gap-2">
+      <span className="flex min-h-4 min-w-0 items-center gap-1.5 @max-[224px]/row:gap-1">
         <span className={SESSION_ROW_WHO_FRAME}>
           {owner ? (
             <span className="flex min-w-3.5 max-w-1/3 shrink-0 items-center gap-1.5">
@@ -223,9 +225,13 @@ export function SessionRowMetaLine({
             session={session}
             meta={showAttention ? { shown: [], notes: meta.notes } : meta}
           />
+          {modelAccessory}
         </span>
         {sessionIsUnrestricted(session) ? (
-          <SessionUnrestrictedBadge data-testid={`session-row-unrestricted-${session.id}`} />
+          <SessionUnrestrictedBadge
+            className="-my-0.5"
+            data-testid={`session-row-unrestricted-${session.id}`}
+          />
         ) : null}
       </span>
     </span>

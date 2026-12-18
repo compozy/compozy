@@ -51,6 +51,7 @@ import { Route as AppSettingsExtensionsRouteImport } from './routes/_app/setting
 import { Route as AppSettingsGatewayRouteImport } from './routes/_app/settings/gateway'
 import { Route as AppSettingsGeneralRouteImport } from './routes/_app/settings/general'
 import { Route as AppSettingsHooksRouteImport } from './routes/_app/settings/hooks'
+import { Route as AppSettingsLabelsRouteImport } from './routes/_app/settings/labels'
 import { Route as AppSettingsLayoutsRouteImport } from './routes/_app/settings/layouts'
 import { Route as AppSettingsMarketplaceRouteImport } from './routes/_app/settings/marketplace'
 import { Route as AppSettingsMcpRouteImport } from './routes/_app/settings/mcp'
@@ -288,6 +289,11 @@ const AppSettingsHooksRoute = AppSettingsHooksRouteImport.update({
   path: '/hooks',
   getParentRoute: () => AppSettingsRoute,
 } as any)
+const AppSettingsLabelsRoute = AppSettingsLabelsRouteImport.update({
+  id: '/labels',
+  path: '/labels',
+  getParentRoute: () => AppSettingsRoute,
+} as any)
 const AppSettingsLayoutsRoute = AppSettingsLayoutsRouteImport.update({
   id: '/layouts',
   path: '/layouts',
@@ -466,6 +472,7 @@ export interface FileRoutesByFullPath {
   '/settings/gateway': typeof AppSettingsGatewayRoute
   '/settings/general': typeof AppSettingsGeneralRoute
   '/settings/hooks': typeof AppSettingsHooksRoute
+  '/settings/labels': typeof AppSettingsLabelsRoute
   '/settings/layouts': typeof AppSettingsLayoutsRoute
   '/settings/marketplace': typeof AppSettingsMarketplaceRoute
   '/settings/mcp': typeof AppSettingsMcpRoute
@@ -530,6 +537,7 @@ export interface FileRoutesByTo {
   '/settings/gateway': typeof AppSettingsGatewayRoute
   '/settings/general': typeof AppSettingsGeneralRoute
   '/settings/hooks': typeof AppSettingsHooksRoute
+  '/settings/labels': typeof AppSettingsLabelsRoute
   '/settings/layouts': typeof AppSettingsLayoutsRoute
   '/settings/marketplace': typeof AppSettingsMarketplaceRoute
   '/settings/mcp': typeof AppSettingsMcpRoute
@@ -602,6 +610,7 @@ export interface FileRoutesById {
   '/_app/settings/gateway': typeof AppSettingsGatewayRoute
   '/_app/settings/general': typeof AppSettingsGeneralRoute
   '/_app/settings/hooks': typeof AppSettingsHooksRoute
+  '/_app/settings/labels': typeof AppSettingsLabelsRoute
   '/_app/settings/layouts': typeof AppSettingsLayoutsRoute
   '/_app/settings/marketplace': typeof AppSettingsMarketplaceRoute
   '/_app/settings/mcp': typeof AppSettingsMcpRoute
@@ -674,6 +683,7 @@ export interface FileRouteTypes {
     | '/settings/gateway'
     | '/settings/general'
     | '/settings/hooks'
+    | '/settings/labels'
     | '/settings/layouts'
     | '/settings/marketplace'
     | '/settings/mcp'
@@ -738,6 +748,7 @@ export interface FileRouteTypes {
     | '/settings/gateway'
     | '/settings/general'
     | '/settings/hooks'
+    | '/settings/labels'
     | '/settings/layouts'
     | '/settings/marketplace'
     | '/settings/mcp'
@@ -809,6 +820,7 @@ export interface FileRouteTypes {
     | '/_app/settings/gateway'
     | '/_app/settings/general'
     | '/_app/settings/hooks'
+    | '/_app/settings/labels'
     | '/_app/settings/layouts'
     | '/_app/settings/marketplace'
     | '/_app/settings/mcp'
@@ -1142,6 +1154,13 @@ declare module '@tanstack/react-router' {
       path: '/hooks'
       fullPath: '/settings/hooks'
       preLoaderRoute: typeof AppSettingsHooksRouteImport
+      parentRoute: typeof AppSettingsRoute
+    }
+    '/_app/settings/labels': {
+      id: '/_app/settings/labels'
+      path: '/labels'
+      fullPath: '/settings/labels'
+      preLoaderRoute: typeof AppSettingsLabelsRouteImport
       parentRoute: typeof AppSettingsRoute
     }
     '/_app/settings/layouts': {
@@ -1487,6 +1506,7 @@ interface AppSettingsRouteChildren {
   AppSettingsGatewayRoute: typeof AppSettingsGatewayRoute
   AppSettingsGeneralRoute: typeof AppSettingsGeneralRoute
   AppSettingsHooksRoute: typeof AppSettingsHooksRoute
+  AppSettingsLabelsRoute: typeof AppSettingsLabelsRoute
   AppSettingsLayoutsRoute: typeof AppSettingsLayoutsRoute
   AppSettingsMarketplaceRoute: typeof AppSettingsMarketplaceRoute
   AppSettingsMcpRoute: typeof AppSettingsMcpRoute
@@ -1513,6 +1533,7 @@ const AppSettingsRouteChildren: AppSettingsRouteChildren = {
   AppSettingsGatewayRoute: AppSettingsGatewayRoute,
   AppSettingsGeneralRoute: AppSettingsGeneralRoute,
   AppSettingsHooksRoute: AppSettingsHooksRoute,
+  AppSettingsLabelsRoute: AppSettingsLabelsRoute,
   AppSettingsLayoutsRoute: AppSettingsLayoutsRoute,
   AppSettingsMarketplaceRoute: AppSettingsMarketplaceRoute,
   AppSettingsMcpRoute: AppSettingsMcpRoute,

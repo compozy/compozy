@@ -251,6 +251,7 @@ func (c *hostedProxyCatalog) activate(
 			)
 		}
 		c.delivery.revision++
+		c.freshness.advanceCatalog()
 		c.signal()
 	}
 	return wait

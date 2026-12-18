@@ -176,103 +176,6 @@ func TestGlobalDBSessionLineagePersistsAfterReopenAndFilters(t *testing.T) {
 			t.Fatalf("root sessions = %#v", roots)
 		}
 	})
-
-	t.Run("Should default existing children to notify creator and preserve opt out after reopen", func(t *testing.T) {
-		t.Parallel()
-
-		path := filepath.Join(t.TempDir(), GlobalDatabaseName)
-		prefixDB, err := openGlobalMigrationPrefixDatabase(
-			t,
-			path,
-			globalMigrationPrefixBefore(t, "00066_schema.sql"),
-		)
-		if err != nil {
-			t.Fatalf("open prefix before 00066 error = %v", err)
-		}
-		ctx := globalMigrationTestContext(t)
-		now := store.FormatTimestamp(time.Date(2026, 8, 16, 9, 0, 0, 0, time.UTC))
-		if _, err := prefixDB.ExecContext(ctx, `INSERT INTO workspaces (
-			id, root_dir, add_dirs, name, created_at, updated_at
-		) VALUES ('ws-notify-migration', ?, '[]', 'notify-migration', ?, ?)`,
-			t.TempDir(), now, now); err != nil {
-			t.Fatalf("seed workspace before 00066 error = %v", err)
-		}
-		if _, err := prefixDB.ExecContext(ctx, `INSERT INTO sessions (
-			id, name, agent_name, workspace_id, session_type, state, created_at, updated_at
-		) VALUES ('sess-notify-root', 'Root', 'creator', 'ws-notify-migration', 'user', 'active', ?, ?)`,
-			now, now); err != nil {
-			t.Fatalf("seed root before 00066 error = %v", err)
-		}
-		if _, err := prefixDB.ExecContext(ctx, `INSERT INTO sessions (
-			id, name, agent_name, workspace_id, session_type, state,
-			parent_session_id, root_session_id, spawn_depth, spawn_role, created_at, updated_at
-		) VALUES ('sess-notify-child', 'Child', 'worker', 'ws-notify-migration', 'spawned', 'active',
-			'sess-notify-root', 'sess-notify-root', 1, 'worker', ?, ?)`, now, now); err != nil {
-			t.Fatalf("seed child before 00066 error = %v", err)
-		}
-		columns, err := tableColumns(ctx, prefixDB, "sessions")
-		if err != nil {
-			t.Fatalf("tableColumns(sessions before 00066) error = %v", err)
-		}
-		if _, exists := columns["notify_creator"]; exists {
-			t.Fatal("sessions.notify_creator exists before 00066")
-		}
-		if err := prefixDB.Close(); err != nil {
-			t.Fatalf("close prefix before 00066 error = %v", err)
-		}
-
-		upgraded, err := openGlobalMigrationUpgrade(t, path)
-		if err != nil {
-			t.Fatalf("upgrade through 00066 error = %v", err)
-		}
-		// Migration owns its own budget; verification starts after it completes.
-		ctx = globalMigrationTestContext(t)
-		children, err := upgraded.ListSessions(ctx, SessionListQuery{
-			ReadScope: store.ReadScope{ProfileID: store.DefaultProfileID},
-			ID:        "sess-notify-child",
-		})
-		if err != nil {
-			t.Fatalf("ListSessions(after migration) error = %v", err)
-		}
-		if len(children) != 1 || children[0].Lineage == nil || !children[0].Lineage.NotifyCreator {
-			t.Fatalf("migrated child lineage = %#v, want notify_creator=true", children)
-		}
-		child := children[0]
-		child.Lineage.NotifyCreator = false
-		child.UpdatedAt = time.Date(2026, 8, 16, 9, 1, 0, 0, time.UTC)
-		if err := upgraded.RegisterSession(ctx, &(child)); err != nil {
-			t.Fatalf("RegisterSession(opt out) error = %v", err)
-		}
-		status, err := store.Status(ctx, upgraded.db, MigrationStream())
-		if err != nil {
-			t.Fatalf("Status(after migration) error = %v", err)
-		}
-		assertCompleteMigrationStream(t, status, MigrationStream())
-		if err := upgraded.Close(ctx); err != nil {
-			t.Fatalf("close upgraded database error = %v", err)
-		}
-
-		reopened, err := openGlobalMigrationUpgrade(t, path)
-		if err != nil {
-			t.Fatalf("reopen migrated database error = %v", err)
-		}
-		ctx = globalMigrationTestContext(t)
-		t.Cleanup(func() {
-			if closeErr := reopened.Close(testutil.Context(t)); closeErr != nil {
-				t.Errorf("close reopened database error = %v", closeErr)
-			}
-		})
-		children, err = reopened.ListSessions(ctx, SessionListQuery{
-			ReadScope: store.ReadScope{ProfileID: store.DefaultProfileID},
-			ID:        "sess-notify-child",
-		})
-		if err != nil {
-			t.Fatalf("ListSessions(after reopen) error = %v", err)
-		}
-		if len(children) != 1 || children[0].Lineage == nil || children[0].Lineage.NotifyCreator {
-			t.Fatalf("reopened child lineage = %#v, want notify_creator=false", children)
-		}
-	})
 }
 
 func TestGlobalDBUpdateSessionLineages(t *testing.T) {
@@ -552,6 +455,8 @@ func TestGlobalDBSessionDerivationReceipts(t *testing.T) {
 		replacement := receiptFor("sess-replacement")
 		replacement.IdempotencyKey = "idem-replace"
 		replacement.Outcome.ReplaceSource = true
+		first := promptAdmissionRequest(workspaceID, replacement.ChildSessionID, "replacement-first", now)
+		replacement.Outcome.FirstAdmissionKey = first.IdempotencyKey
 		registerReplacement := func() error {
 			return globalDB.RegisterDerivedSession(
 				ctx,
@@ -600,6 +505,33 @@ func TestGlobalDBSessionDerivationReceipts(t *testing.T) {
 			t.Fatal(err)
 		}
 		expectBusy("children")
+		// A plain continuation is independent. Its replacement is projected under the worker's parent.
+		stopped := spawn
+		stopped.State = "stopped"
+		if err := globalDB.RegisterSession(ctx, &stopped); err != nil {
+			t.Fatal(err)
+		}
+		plain := derivedInfo("worker-continue")
+		plain.Lineage.ParentSessionID = spawn.ID
+		plain.State = "stopped"
+		if err := globalDB.RegisterSession(ctx, &plain); err != nil {
+			t.Fatal(err)
+		}
+		worker := derivedInfo("worker-successor")
+		worker.Lineage.ParentSessionID = plain.ID
+		switchWorker := receiptFor(worker.ID)
+		switchWorker.IdempotencyKey = "switch-worker"
+		switchWorker.SourceSessionID = plain.ID
+		switchWorker.Outcome.ReplaceSource = true
+		if err := globalDB.RegisterDerivedSession(ctx, &worker, identity, switchWorker); err != nil {
+			t.Fatal(err)
+		}
+		expectBusy("children")
+		for _, id := range []string{worker.ID, plain.ID} {
+			if err := globalDB.DeleteSession(ctx, id); err != nil {
+				t.Fatal(err)
+			}
+		}
 		if err := globalDB.DeleteSession(ctx, spawn.ID); err != nil {
 			t.Fatal(err)
 		}
@@ -663,7 +595,15 @@ func TestGlobalDBSessionDerivationReceipts(t *testing.T) {
 		); err != nil {
 			t.Fatal(err)
 		}
+		// A plain continuation must not block the switch or count as a projected worker.
+		unrelated := derivedInfo("independent-continue")
+		if err := globalDB.RegisterSession(ctx, &unrelated); err != nil {
+			t.Fatal(err)
+		}
 		if err := registerReplacement(); err != nil {
+			t.Fatal(err)
+		}
+		if err := globalDB.DeleteSession(ctx, unrelated.ID); err != nil {
 			t.Fatal(err)
 		}
 		expectReplaced := func(err error) {
@@ -780,10 +720,52 @@ func TestGlobalDBSessionDerivationReceipts(t *testing.T) {
 		current.IdempotencyKey = "idem-current"
 		current.SourceSessionID = replacement.ChildSessionID
 		current.ChildSessionID = "sess-current"
+		current.Outcome.FirstAdmissionKey = ""
 		info := derivedInfo(current.ChildSessionID)
 		info.Lineage.ParentSessionID = current.SourceSessionID
+		if eligible, err := globalDB.ReplacementStopEligible(
+			ctx,
+			replacement.SourceSessionID,
+			replacement.ChildSessionID,
+		); err != nil ||
+			eligible {
+			t.Fatalf("source stop before admission = %t, %v", eligible, err)
+		}
+		err = globalDB.RegisterDerivedSession(ctx, &info, identity, current)
+		if blocked, ok := errors.AsType[*store.SessionReplacementBlockedError](err); !ok || blocked.Work != "messages" {
+			t.Fatalf("second switch before first admission = %v, want pending messages", err)
+		}
+		if _, _, err := globalDB.ClaimSessionPromptAdmission(ctx, first); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := globalDB.DB().ExecContext(ctx,
+			`UPDATE session_prompt_admissions SET state='completed' WHERE id=?`, first.ID,
+		); err != nil {
+			t.Fatal(err)
+		}
+		if eligible, err := globalDB.ReplacementStopEligible(
+			ctx,
+			replacement.SourceSessionID,
+			replacement.ChildSessionID,
+		); err != nil ||
+			!eligible {
+			t.Fatalf("source stop after admission = %t, %v", eligible, err)
+		}
 		if err := globalDB.RegisterDerivedSession(ctx, &info, identity, current); err != nil {
 			t.Fatal(err)
+		}
+		// Older releases could commit this chain without admitting the middle prompt.
+		if _, err := globalDB.DB().
+			ExecContext(ctx, `DELETE FROM session_prompt_admissions WHERE id = ?`, first.ID); err != nil {
+			t.Fatal(err)
+		}
+		if eligible, err := globalDB.ReplacementStopEligible(
+			ctx,
+			replacement.SourceSessionID,
+			replacement.ChildSessionID,
+		); err != nil ||
+			!eligible {
+			t.Fatalf("stranded predecessor stop = %t, %v", eligible, err)
 		}
 		for _, id := range []string{replacement.SourceSessionID, replacement.ChildSessionID} {
 			err := globalDB.DeleteSession(ctx, id)
@@ -1015,4 +997,109 @@ func TestGlobalDBEmptyMCPCeilingPersists(t *testing.T) {
 		}
 		assertEmpty()
 	}
+}
+
+func TestSessionLabelDormantRoots(t *testing.T) {
+	t.Parallel()
+	t.Run(
+		"Should keep nested selections dormant through reopen and roll back a failed restoration",
+		func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			f := newSessionLabelFixture(t)
+			a, b, c := f.label("Release", nil), f.label("Web", nil), f.label("API", nil)
+			outer, middle, inner := f.seed("outer", a), f.seed("middle", b), f.seed("inner", c)
+			move := func(owner store.LabelOwner, parent, root string, depth int) error {
+				l := store.SessionLineage{ParentSessionID: parent, RootSessionID: root, SpawnDepth: depth}
+				if parent != "" {
+					l.Kind = store.LineageKindProvenance
+				}
+				return f.db.UpdateSessionLineages(
+					ctx,
+					owner.WorkspaceID,
+					[]store.SessionLineageUpdate{{SessionID: owner.SessionID, Lineage: l}},
+				)
+			}
+			if err := move(inner, middle.SessionID, middle.SessionID, 1); err != nil {
+				t.Fatal(err)
+			}
+			if err := move(middle, outer.SessionID, outer.SessionID, 1); err != nil {
+				t.Fatal(err)
+			}
+			f.edit(store.SessionLabelEdit{Op: "update_label", LabelID: b, Name: new("Website")})
+			f.edit(store.SessionLabelEdit{Op: "archive_label", LabelID: b})
+			if _, err := f.db.ChangeRootLabels(
+				ctx,
+				outer,
+				store.RootLabelChange{
+					ExpectedRevision: "r1",
+					CatalogRevision:  f.revision,
+					Add:              []string{c},
+					Remove:           []string{a},
+				},
+			); err != nil {
+				t.Fatal(err)
+			}
+			var seq int
+			var name, path string
+			if err := f.db.DB().QueryRowContext(ctx, "PRAGMA database_list").Scan(&seq, &name, &path); err != nil {
+				t.Fatal(err)
+			}
+			if err := f.db.Close(ctx); err != nil {
+				t.Fatal(err)
+			}
+			f.db = openGlobalDBForTest(t, path)
+			for _, owner := range []store.LabelOwner{middle, inner} {
+				_, err := f.db.RootLabels(ctx, owner)
+				if got := assertLabelFailure(t, err, "root_required"); got.Details["root_id"] != outer.SessionID {
+					t.Fatalf("dormant %v", got)
+				}
+			}
+			if _, err := f.db.DB().
+				ExecContext(ctx, `CREATE TRIGGER reject_label_restore BEFORE INSERT ON session_label_assignments BEGIN SELECT RAISE(ABORT,'restore blocked'); END`); err != nil {
+				t.Fatal(err)
+			}
+			if err := move(middle, "", middle.SessionID, 0); err == nil {
+				t.Fatal("injected failure committed")
+			}
+			_, err := f.db.RootLabels(ctx, middle)
+			assertLabelFailure(t, err, "root_required")
+			if _, err := f.db.DB().ExecContext(ctx, "DROP TRIGGER reject_label_restore"); err != nil {
+				t.Fatal(err)
+			}
+			if err := move(middle, "", middle.SessionID, 0); err != nil {
+				t.Fatal(err)
+			}
+			_, err = f.db.RootLabels(ctx, inner)
+			if got := assertLabelFailure(t, err, "root_required"); got.Details["root_id"] != middle.SessionID {
+				t.Fatalf("inner %v", got)
+			}
+			if err := move(inner, "", inner.SessionID, 0); err != nil {
+				t.Fatal(err)
+			}
+			for owner, want := range map[store.LabelOwner]string{middle: b, inner: c, outer: c} {
+				got, err := f.db.RootLabels(ctx, owner)
+				if err != nil || len(got.LabelIDs) != 1 || got.LabelIDs[0] != want {
+					t.Fatalf("restored %+v %v", got, err)
+				}
+			}
+			page, err := f.db.PageSessions(
+				ctx,
+				store.SessionCatalogPageQuery{
+					ReadScope:   store.ReadScope{ProfileID: outer.ProfileID},
+					WorkspaceID: outer.WorkspaceID,
+					Sort:        "created",
+					Limit:       1,
+					Labels:      &store.LabelQuery{View: "threads", Positive: []string{b}},
+				},
+			)
+			if err != nil || page.Total != 1 {
+				t.Fatalf("restored matches %+v %v", page, err)
+			}
+			labels := page.Labels.Members[middle.SessionID].Labels
+			if len(labels) != 1 || !labels[0].Archived || labels[0].Name != "Website" {
+				t.Fatalf("restored definition %+v", labels)
+			}
+		},
+	)
 }

@@ -2,8 +2,10 @@ package globaldb
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"errors"
 	"strings"
 
 	"github.com/compozy/compozy/internal/agentinstance"
@@ -35,12 +37,27 @@ func (r *InstanceReportRepo) projectReportToolCalls(
 		if err := json.Unmarshal(report.Payload, &payload); err != nil {
 			return nil, err
 		}
+		wake, err := r.readQueries.GetInstanceCheckInOccurrence(
+			ctx,
+			sqlcgen.GetInstanceCheckInOccurrenceParams{InstanceID: report.InstanceID, OccurrenceID: occurrence},
+		)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return nil, err
+		}
+		if err == nil && wake.ReadStatus != "" {
+			payload["read_status"], err = json.Marshal(wake.ReadStatus)
+			if err != nil {
+				return nil, err
+			}
+			payload["unsatisfied_reads"] = jsontext.Value(wake.UnsatisfiedReads)
+			payload["read_evidence"] = jsontext.Value(wake.ReadEvidence)
+		}
 		payload["tool_calls"], err = json.Marshal(
 			agentinstance.CheckInToolSummary{
 				Total:       summary.Total,
 				WritesDone:  summary.WritesDone,
 				WritesMaybe: summary.WritesMaybe,
-				Denied:      summary.Denied,
+				Denied:      summary.Denied, Errors: summary.Errors,
 			},
 		)
 		if err != nil {

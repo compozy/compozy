@@ -4,13 +4,14 @@ import { notificationKeys } from "@/systems/notifications";
 
 import { sessionFromCatalogPages } from "../lib/session-catalog-options";
 import { sessionKeys } from "../lib/query-keys";
+import { isLabeledCatalogQuery } from "../lib/session-labeled-catalog-gate-keys";
 import {
   invalidateSessionByIdReads,
   invalidateSessionReads,
 } from "../lib/session-query-invalidation";
 import { queryKeyHasScope } from "../lib/session-query-policy";
 import { isLiveSessionState } from "../lib/session-stream-liveness";
-import type { SessionCatalogEventPayload, SessionPayload } from "../types";
+import type { SessionCatalogEventPayload, SessionListFilters, SessionPayload } from "../types";
 import { resetSessionRootReads } from "./session-root-change";
 
 function resolvedSessionState(
@@ -153,20 +154,38 @@ interface CatalogChange {
   name_changed?: boolean;
 }
 
+type CatalogReadScope = SessionListFilters & {
+  profile?: string;
+  all_profiles?: boolean;
+  workspace_ids?: string[];
+};
+
+/**
+ * A label catalog change (rename, recolor, archive) names a profile but no workspace. It reaches
+ * that profile's label-bearing reads in every workspace: rows that project labels and
+ * label-constrained reads. Plain facets and folders carry no label data, so they keep their reads.
+ */
+function labelCatalogReadAffected(family: unknown, scope: CatalogReadScope | undefined) {
+  if (family === "folders" || !scope || typeof scope !== "object") return false;
+  return scope.include_labels === true || isLabeledCatalogQuery(scope);
+}
+
 function catalogReadAffected(key: QueryKey, change: CatalogChange | undefined): boolean {
   if (!change || !queryKeyHasScope(key, sessionKeys.lists())) return true;
   const listsBase = sessionKeys.lists().length;
+  const labelCatalog = change.kind === "label_catalog";
   const workspace = change.workspace_id || "@user";
   const keyedWorkspace = typeof key[listsBase] === "string" ? key[listsBase] : "";
-  if (keyedWorkspace && keyedWorkspace !== workspace) return false;
+  if (!labelCatalog && keyedWorkspace && keyedWorkspace !== workspace) return false;
   const family = key[listsBase + 1];
-  if (family === "folders")
+  if (family === "folders" && !labelCatalog)
     return (
       !change.profile_name || !key[listsBase + 2] || key[listsBase + 2] === change.profile_name
     );
   const scope = (typeof family === "object" ? family : key[listsBase + 2]) as
-    | { profile?: string; all_profiles?: boolean; workspace_ids?: string[] }
+    | CatalogReadScope
     | undefined;
+  if (labelCatalog && !labelCatalogReadAffected(family, scope)) return false;
   if (!scope || typeof scope !== "object") return true;
   if (
     change.profile_name &&
@@ -175,6 +194,7 @@ function catalogReadAffected(key: QueryKey, change: CatalogChange | undefined): 
     scope.profile !== change.profile_name
   )
     return false;
+  if (labelCatalog) return true;
   return !scope.workspace_ids?.length || scope.workspace_ids.includes(workspace);
 }
 

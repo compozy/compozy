@@ -173,7 +173,7 @@ type stubClient struct {
 	) (contract.SessionArchiveStoppedResponse, error)
 	resumeSessionFromLaterFn         func(context.Context, string, bool) (SessionRecord, error)
 	markSessionSeenFn                func(context.Context, string) (SessionRecord, error)
-	setSessionPinnedFn               func(context.Context, string, bool) (SessionRecord, error)
+	setSessionPinnedFn               func(context.Context, string, string, bool) (SessionRecord, error)
 	renameSessionFn                  func(context.Context, string, RenameSessionRequest) (SessionRecord, error)
 	setSessionParentFn               func(context.Context, string, SetSessionParentRequest) (SessionRecord, error)
 	clearSessionParentFn             func(context.Context, string) (SessionRecord, error)
@@ -1458,9 +1458,9 @@ func (s *stubClient) ResumeSessionFromLater(ctx context.Context, id string, with
 	return SessionRecord{}, errors.New("unexpected ResumeSessionFromLater call")
 }
 
-func (s *stubClient) SetSessionPinned(ctx context.Context, id string, pinned bool) (SessionRecord, error) {
+func (s *stubClient) SetSessionPinned(ctx context.Context, workspace, id string, pinned bool) (SessionRecord, error) {
 	if s.setSessionPinnedFn != nil {
-		return s.setSessionPinnedFn(ctx, id, pinned)
+		return s.setSessionPinnedFn(ctx, workspace, id, pinned)
 	}
 	return SessionRecord{}, errors.New("unexpected SetSessionPinned call")
 }

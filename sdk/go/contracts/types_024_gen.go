@@ -7,6 +7,8 @@ import (
 	"time"
 )
 
+type State string
+
 type SteerDeliveryMode string
 
 const (
@@ -310,21 +312,4 @@ type TerminalInputProvidedPayload struct {
 	Redacted    bool      `json:"redacted"`
 	Length      int       `json:"length"`
 	Outcome     string    `json:"outcome"`
-}
-
-type TerminalInputRequestedPayload struct {
-	Event       HookEvent `json:"event"`
-	Timestamp   time.Time `json:"timestamp"`
-	WorkspaceID string    `json:"workspace_id"`
-	ProfileID   string    `json:"profile_id"`
-	TerminalID  string    `json:"terminal_id,omitempty"`
-	ActorKind   string    `json:"actor_kind"`
-	ActorID     string    `json:"actor_id"`
-	SessionID   string    `json:"session_id,omitempty"`
-	RunID       string    `json:"run_id,omitempty"`
-	Generation  int64     `json:"generation,omitempty"`
-	At          time.Time `json:"at"`
-	RequestID   string    `json:"request_id"`
-	Reason      string    `json:"reason"`
-	Redacted    bool      `json:"redacted"`
 }

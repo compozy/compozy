@@ -1,3 +1,4 @@
+import { hasMultipleLabelSections } from "../../lib/session-list-label-occurrence";
 import { use } from "react";
 import { cn } from "@compozy/ui";
 
@@ -13,6 +14,7 @@ import {
 } from "../../hooks/use-session-list-folder-layout";
 import { usePublishSessionListGroupRows } from "../../hooks/use-session-list-group-rows";
 import { useSessionListComputerView } from "../../hooks/use-session-list-computer-view";
+import type { SessionLabelSourcesModel } from "../../hooks/use-session-label-sources";
 import type { SessionListViewModel } from "../../hooks/use-session-list-view";
 import type { SessionCreateOpenOptions } from "../../lib/session-create-target";
 import { sessionListGroupRank } from "../../lib/session-list-group-rows";
@@ -50,6 +52,8 @@ export interface SessionListComputerBodyProps {
   sectionRank?: number;
   /** Active worktree filter forwarded from the parent list view. */
   worktreeId?: string;
+  /** Authoritative parent label sources (including per-profile facet denials) from `useSessionListComputers`. */
+  labelSources?: SessionLabelSourcesModel;
 }
 
 function isEmptyOnlineComputer(input: {
@@ -116,9 +120,10 @@ function SessionListComputerLiveBody({
   onProjectFolderDialogChange,
   sectionRank = 0,
   worktreeId,
+  labelSources,
 }: SessionListComputerBodyProps) {
   const { offline, readOnly, computerView, bodyView, listedSessions, dialogState } =
-    useSessionListComputerView({ source, search, scoped, worktreeId });
+    useSessionListComputerView({ source, search, scoped, worktreeId, labelSources });
   const parentGroupSelection = use(SessionListGroupSelectionContext);
   const filtering = search.trim() !== "";
   const projectFolderDialog = externalProjectDialog ?? dialogState.projectFolderDialog;
@@ -130,7 +135,8 @@ function SessionListComputerLiveBody({
     filtering: computerView.filtering,
   });
   const folders = useSessionListFolderLayout(computerView, threads, filtering);
-  const grouped = computerView.groupBy !== "none";
+  // Groups and label sections publish their own rows; a flat computer publishes its catalog.
+  const grouped = computerView.groupBy !== "none" || hasMultipleLabelSections(bodyView);
   usePublishSessionListGroupRows(
     !grouped && !readOnly ? parentGroupSelection?.rows : undefined,
     `computer:${source.key}`,

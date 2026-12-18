@@ -45,7 +45,24 @@ func newStaticFS() (staticSourceFS, error) {
 }
 
 func NewHostedAppHandler(logger *slog.Logger, startedAt time.Time, cloudOrigin string) (http.Handler, error) {
-	source, err := newStaticFS()
+	return NewHostedAppHandlerFromDir(logger, startedAt, cloudOrigin, "")
+}
+
+func NewHostedAppHandlerFromDir(
+	logger *slog.Logger,
+	startedAt time.Time,
+	cloudOrigin string,
+	distDir string,
+) (http.Handler, error) {
+	var (
+		source staticSourceFS
+		err    error
+	)
+	if trimmed := strings.TrimSpace(distDir); trimmed != "" {
+		source, err = newLocalStaticFS(trimmed)
+	} else {
+		source, err = newStaticFS()
+	}
 	if err != nil {
 		return nil, err
 	}

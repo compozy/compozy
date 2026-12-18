@@ -1,3 +1,11 @@
+import type {
+  AgentInstanceProposalDisposition,
+  AgentInstanceReadStatus,
+  CheckSummary,
+  ReadEvidence,
+  UnsatisfiedRead,
+} from "@/systems/agent";
+
 import type { SessionReportData } from "../types";
 
 export interface ReportProposal {
@@ -22,6 +30,7 @@ export interface ReportToolSummary {
   writes_done: number;
   writes_maybe: number;
   denied: number;
+  errors?: number;
 }
 
 /**
@@ -50,7 +59,14 @@ export interface ReportPayload {
   /** Picks are durable; without it, the pick is read from the chat (older reports). */
   picksTracked: boolean;
   picks: ReportPick[];
+  /** Durable dismiss/snooze states keyed by 0-based proposal index. */
+  dispositions: AgentInstanceProposalDisposition[];
+  /** Informational briefing summary for `scheduled_briefing` reports. */
+  summary?: CheckSummary;
   toolCalls?: ReportToolSummary;
+  readStatus?: AgentInstanceReadStatus;
+  readEvidence: ReadEvidence[];
+  unsatisfiedReads: UnsatisfiedRead[];
   occurrenceId?: string;
   /** A proposed skill's review (S9); the card offers Review, not pick. */
   skillReviewId?: string;
@@ -132,12 +148,93 @@ function picksOf(value: unknown): ReportPick[] {
 function toolSummary(value: unknown): ReportToolSummary | undefined {
   const raw = record(value);
   if (!raw) return undefined;
+  const errors = count(raw.errors);
   return {
     total: count(raw.total),
     writes_done: count(raw.writes_done),
     writes_maybe: count(raw.writes_maybe),
     denied: count(raw.denied),
+    ...(errors > 0 ? { errors } : {}),
   };
+}
+
+function dispositionsOf(value: unknown): AgentInstanceProposalDisposition[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap(item => {
+    const raw = record(item);
+    if (!raw || typeof raw.proposal_index !== "number") return [];
+    const state = raw.state === "dismissed" || raw.state === "snoozed" ? raw.state : null;
+    if (!state) return [];
+    return [
+      {
+        instance_id: text(raw.instance_id) ?? "",
+        report_id: text(raw.report_id) ?? "",
+        proposal_index: raw.proposal_index,
+        state,
+        snoozed_until: text(raw.snoozed_until) ?? null,
+        actor: text(raw.actor) ?? "operator",
+        updated_at: text(raw.updated_at) ?? "",
+      },
+    ];
+  });
+}
+
+function summaryOf(value: unknown): CheckSummary | undefined {
+  const raw = record(value);
+  if (!raw) return undefined;
+  const title = text(raw.title);
+  const body = text(raw.body);
+  if (!title && !body) return undefined;
+  const itemKeys = Array.isArray(raw.item_keys)
+    ? raw.item_keys.flatMap(entry => (text(entry) ? [entry as string] : []))
+    : undefined;
+  return {
+    title: title ?? "Scheduled briefing",
+    body: body ?? "",
+    ...(itemKeys && itemKeys.length > 0 ? { item_keys: itemKeys } : {}),
+  };
+}
+
+const READ_STATUSES = new Set<AgentInstanceReadStatus>([
+  "ok",
+  "incomplete_read",
+  "skipped",
+  "failed",
+]);
+
+function readStatusOf(value: unknown): AgentInstanceReadStatus | undefined {
+  const status = text(value) as AgentInstanceReadStatus | undefined;
+  return status && READ_STATUSES.has(status) ? status : undefined;
+}
+
+function readEvidenceOf(value: unknown): ReadEvidence[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap(item => {
+    const raw = record(item);
+    const readId = text(raw?.read_id);
+    if (!raw || !readId) return [];
+    return [
+      {
+        read_id: readId,
+        tool_id: text(raw.tool_id) ?? "",
+        call_seq: count(raw.call_seq),
+        resource_ref: text(raw.resource_ref) ?? "",
+        ...(text(raw.baseline_ref) ? { baseline_ref: text(raw.baseline_ref) } : {}),
+        summary: text(raw.summary) ?? "",
+        complete: raw.complete === true,
+      },
+    ];
+  });
+}
+
+function unsatisfiedReadsOf(value: unknown): UnsatisfiedRead[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap(item => {
+    const raw = record(item);
+    const readId = text(raw?.read_id);
+    if (!raw || !readId) return [];
+    return [{ read_id: readId, reason: text(raw.reason) ?? "" }];
+  });
 }
 
 function eventSource(value: unknown): ReportEventSource | undefined {
@@ -203,7 +300,12 @@ export function reportPayload(data: SessionReportData): ReportPayload {
     proposals: proposals.flatMap(proposalOf),
     picksTracked: raw.picks_tracked === true,
     picks: picksOf(raw.picks),
+    dispositions: dispositionsOf(raw.dispositions),
+    summary: summaryOf(raw.summary),
     toolCalls: toolSummary(raw.tool_calls),
+    readStatus: readStatusOf(raw.read_status),
+    readEvidence: readEvidenceOf(raw.read_evidence),
+    unsatisfiedReads: unsatisfiedReadsOf(raw.unsatisfied_reads),
     occurrenceId: text(raw.occurrence_id),
     skillReviewId: text(raw.skill_review_id),
     source: eventSource(raw.source),
@@ -222,8 +324,53 @@ export function reportPayload(data: SessionReportData): ReportPayload {
   };
 }
 
-/** The live fields a report read projects: picks, proposal status and tool calls. */
-const PROJECTED_FIELDS = ["proposals", "picks", "picks_tracked", "tool_calls", "occurrence_id"];
+/** True when a report is an informational scheduled briefing rather than a write-activity card. */
+export function isScheduledBriefingReport(
+  data: Pick<SessionReportData, "kind">,
+  payload: Pick<ReportPayload, "reason" | "summary">
+): boolean {
+  if (data.kind === "scheduled_briefing") return true;
+  return (
+    data.kind === "activity" &&
+    (payload.reason === "scheduled_briefing" || payload.summary !== undefined)
+  );
+}
+
+export type ActiveProposalDisposition =
+  | { state: "dismissed" }
+  | { state: "snoozed"; snoozedUntil: string };
+
+/** Active disposition for one 0-based proposal index; expired snoozes read as unresolved again. */
+export function activeProposalDisposition(
+  dispositions: readonly AgentInstanceProposalDisposition[],
+  index: number,
+  nowMs: number = Date.now()
+): ActiveProposalDisposition | null {
+  const entry = dispositions.find(item => item.proposal_index === index);
+  if (!entry) return null;
+  if (entry.state === "dismissed") return { state: "dismissed" };
+  if (entry.state === "snoozed" && entry.snoozed_until) {
+    const wakeAt = Date.parse(entry.snoozed_until);
+    if (Number.isFinite(wakeAt) && wakeAt > nowMs) {
+      return { state: "snoozed", snoozedUntil: entry.snoozed_until };
+    }
+  }
+  return null;
+}
+
+/** The live fields a report read projects: picks, dispositions, summary, read audit, and tool calls. */
+const PROJECTED_FIELDS = [
+  "proposals",
+  "picks",
+  "picks_tracked",
+  "dispositions",
+  "summary",
+  "tool_calls",
+  "read_status",
+  "read_evidence",
+  "unsatisfied_reads",
+  "occurrence_id",
+];
 
 /**
  * The transcript's copy of a report with the daemon's current projection laid over it. Without a

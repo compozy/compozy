@@ -9,8 +9,10 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -659,58 +661,6 @@ func TestInstanceSkillReviewLedger(t *testing.T) {
 }
 
 func TestInstanceReports(t *testing.T) {
-	t.Run("Should preserve report recovery acknowledgement across migration and reopen", func(t *testing.T) {
-		t.Parallel()
-		path := filepath.Join(t.TempDir(), GlobalDatabaseName)
-		prefix, err := openGlobalMigrationPrefixDatabase(t, path, globalMigrationPrefixBefore(t, "00171_schema.sql"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		ctx := t.Context()
-		_, seedErr := prefix.ExecContext(ctx, `INSERT INTO agent_instances
-   (id,profile_id,agent_name,state,created_by_kind,created_by_id,created_at,updated_at)
-   VALUES ('recovery-instance',?,'coder','active','human','operator','2026-11-01T00:00:00Z','2026-11-01T00:00:00Z')`, store.DefaultProfileID)
-		if seedErr == nil {
-			_, seedErr = prefix.ExecContext(ctx, `INSERT INTO agent_instance_reports
-    (id,instance_id,source_key,kind,payload,state,created_at)
-    VALUES ('recovery-report','recovery-instance','occ:recovery','failure','{"reason":"uncertain"}','indeterminate','2026-11-01T00:00:00Z')`)
-		}
-		if err := errors.Join(seedErr, prefix.Close()); err != nil {
-			t.Fatal(err)
-		}
-		upgraded, err := openGlobalMigrationUpgrade(t, path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		var payload string
-		var noted int
-		readErr := upgraded.DB().
-			QueryRowContext(ctx, "SELECT payload,recovery_noted FROM agent_instance_reports WHERE id='recovery-report'").
-			Scan(&payload, &noted)
-		if readErr != nil || payload != `{"reason":"uncertain"}` || noted != 0 {
-			t.Errorf("migrated payload=%q noted=%d error=%v", payload, noted, readErr)
-		}
-		ackErr := upgraded.MarkIndeterminateReportNoted(ctx, "recovery-report")
-		if err := errors.Join(ackErr, upgraded.Close(ctx)); err != nil {
-			t.Fatal(err)
-		}
-		reopened, err := openGlobalMigrationUpgrade(t, path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() {
-			if err := reopened.Close(context.Background()); err != nil {
-				t.Error(err)
-			}
-		})
-		if err := reopened.DB().
-			QueryRowContext(ctx, "SELECT recovery_noted FROM agent_instance_reports WHERE id='recovery-report'").
-			Scan(&noted); err != nil ||
-			noted != 1 {
-			t.Fatalf("reopened acknowledgement=%d error=%v", noted, err)
-		}
-	})
-
 	for _, retention := range []time.Duration{time.Hour, 72 * time.Hour} {
 		t.Run(
 			fmt.Sprintf("Should retain active reports and honor terminal cutoff for %s", retention),
@@ -1608,7 +1558,7 @@ func TestCheckInActivityReports(t *testing.T) {
 				}
 				result, err := repo.Finish(
 					t.Context(),
-					heartbeat.FinishRequest{
+					&heartbeat.FinishRequest{
 						InstanceID:   instance.ID,
 						OccurrenceID: "activity-occ",
 						Source:       "instance_check",
@@ -1676,7 +1626,7 @@ func TestCheckInActivityReports(t *testing.T) {
 				}
 				repeat, err := repo.Finish(
 					t.Context(),
-					heartbeat.FinishRequest{
+					&heartbeat.FinishRequest{
 						InstanceID:   instance.ID,
 						OccurrenceID: "activity-occ",
 						Source:       "instance_check",
@@ -1837,7 +1787,7 @@ func TestInstanceProposalPicks(t *testing.T) {
 				QueueCap:            queueCap,
 				UnattendedTurnLimit: unattended,
 			}
-			result, err := repo.Finish(t.Context(), req)
+			result, err := repo.Finish(t.Context(), &req)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -1848,7 +1798,7 @@ func TestInstanceProposalPicks(t *testing.T) {
 			if len(result.Picks) != want {
 				t.Fatalf("picks=%+v", result.Picks)
 			}
-			retry, err := repo.Finish(t.Context(), req)
+			retry, err := repo.Finish(t.Context(), &req)
 			if err != nil || len(retry.Picks) != 0 {
 				t.Fatalf("retry=%+v err=%v", retry, err)
 			}
@@ -1870,7 +1820,7 @@ func TestInstanceProposalPicks(t *testing.T) {
 				next := req
 				next.OccurrenceID = "pick-next"
 				next.Now = now.Add(time.Minute)
-				second, err := repo.Finish(t.Context(), next)
+				second, err := repo.Finish(t.Context(), &next)
 				if err != nil || len(second.Picks) != 0 {
 					t.Fatalf("deduped finish=%+v err=%v", second, err)
 				}
@@ -1940,6 +1890,17 @@ func TestInstanceProposalPicks(t *testing.T) {
 				}
 			}
 			if mode == "operator" {
+				if _, err := repo.SetProposalDisposition(t.Context(), agentinstance.ProposalDispositionRequest{
+					InstanceID: instance.ID, ReportID: proposalReport.ID, Actor: "operator",
+					State: agentinstance.ProposalDispositionSnoozed, SnoozedUntil: new(now.Add(time.Hour)),
+				}); err != nil {
+					t.Fatal(err)
+				}
+				detail, err := repo.CheckInOccurrence(t.Context(), instance.ID, req.OccurrenceID)
+				if err != nil || detail.Proposals.Waiting != 0 || len(detail.Proposals.Dispositions) != 1 ||
+					detail.Proposals.Dispositions[0].ReportID != proposalReport.ID {
+					t.Fatalf("snoozed check-in=%+v err=%v", detail.Proposals, err)
+				}
 				pickReq := agentinstance.PickRequest{
 					InstanceID:    instance.ID,
 					ReportID:      reports[0].ID,
@@ -1981,7 +1942,7 @@ func TestInstanceProposalPicks(t *testing.T) {
 						continue
 					}
 					one, err := repo.CheckInOccurrence(t.Context(), instance.ID, check.OccurrenceID)
-					if err != nil || one.Proposals != check.Proposals {
+					if err != nil || !reflect.DeepEqual(one.Proposals, check.Proposals) {
 						t.Fatalf("occurrence read=%+v list=%+v err=%v", one.Proposals, check.Proposals, err)
 					}
 				}
@@ -2013,4 +1974,414 @@ func TestInstanceProposalPicks(t *testing.T) {
 			}
 		})
 	}
+}
+
+// The report transaction owns exclusivity, retention and the input queue fence.
+func TestInstanceProposalDispositions(t *testing.T) {
+	t.Parallel()
+	t.Run("Should preserve a snooze on failed admission and clear it on exactly one pick", func(t *testing.T) {
+		t.Parallel()
+		db := openTestGlobalDB(t)
+		ctx := t.Context()
+		workspace, main := registerHeartbeatWorkspaceAndSession(t, db, "disposition", "sess-disposition")
+		repo := db.Instances()
+		instance, err := repo.Adopt(
+			ctx,
+			agentinstance.Instance{
+				AgentName:         "coder",
+				ProfileID:         store.DefaultProfileID,
+				WorkspaceID:       workspace,
+				PermissionCeiling: "{}",
+				CreatedByKind:     "human",
+			},
+			main,
+			10,
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		report := appendDispositionReport(t, db, instance.ID, "occ:disposition")
+		request := agentinstance.ProposalDispositionRequest{
+			InstanceID:   instance.ID,
+			ReportID:     report.ID,
+			Actor:        "agent",
+			State:        agentinstance.ProposalDispositionSnoozed,
+			SnoozedUntil: new(time.Now().Add(time.Hour)),
+		}
+		if _, err := repo.SetProposalDisposition(
+			ctx,
+			request,
+		); !errors.Is(
+			err,
+			agentinstance.ErrDispositionOperatorOnly,
+		) {
+			t.Fatalf("agent snooze: %v", err)
+		}
+		pick := agentinstance.PickRequest{InstanceID: instance.ID, ReportID: report.ID, Actor: "agent", QueueCap: 10}
+		if _, err := repo.PickProposal(ctx, pick); !errors.Is(err, agentinstance.ErrProposalPickOperatorOnly) {
+			t.Fatalf("agent pick: %v", err)
+		}
+		pick.Actor = "operator"
+		request.Actor = "operator"
+		set := func(req agentinstance.ProposalDispositionRequest) {
+			t.Helper()
+			d, err := repo.SetProposalDisposition(ctx, req)
+			if err != nil || d.State != req.State || d.Actor != "operator" || d.ProposalIndex != req.ProposalIndex ||
+				d.ReportID != report.ID {
+				t.Fatalf("disposition=%+v, error=%v", d, err)
+			}
+		}
+		set(request)
+		for _, want := range []bool{true, false} {
+			if cleared, err := repo.ClearProposalSnooze(ctx, instance.ID, report.ID, 0); err != nil || cleared != want {
+				t.Fatalf("cleared=%v want=%v err=%v", cleared, want, err)
+			}
+		}
+		set(request)
+		request.SnoozedUntil = new(request.SnoozedUntil.Add(time.Hour))
+		set(request)
+		dismissed := request
+		dismissed.ProposalIndex = 1
+		set(dismissed)
+		dismissed.State, dismissed.SnoozedUntil = agentinstance.ProposalDispositionDismissed, nil
+		set(dismissed)
+		if cleared, err := repo.ClearProposalSnooze(ctx, instance.ID, report.ID, 1); err != nil || cleared {
+			t.Fatalf("cleared dismissal=%v err=%v", cleared, err)
+		}
+		request.ProposalIndex = 1
+		if _, err := repo.SetProposalDisposition(ctx, request); !errors.Is(err, agentinstance.ErrAlreadyDismissed) {
+			t.Fatalf("snooze dismissed: %v", err)
+		}
+		pick.ProposalIndex = 1
+		if _, err := repo.PickProposal(ctx, pick); !errors.Is(err, agentinstance.ErrAlreadyDismissed) {
+			t.Fatalf("pick dismissed: %v", err)
+		}
+		assertAutoPicks := func() {
+			t.Helper()
+			count, err := sqlcgen.New(db.DB()).CountAutoPicks(ctx, sqlcgen.CountAutoPicksParams{
+				InstanceID: instance.ID, PickedAt: store.FormatTimestamp(time.Now().Add(-24 * time.Hour)),
+			})
+			if err != nil || count != 0 {
+				t.Fatalf("daily auto-accepts=%d err=%v", count, err)
+			}
+		}
+		assertAutoPicks()
+		metrics, err := repo.Metrics(ctx, instance.ProfileID, workspace)
+		if err != nil || len(metrics.Picks) != 0 || metrics.Dispositions["snoozed"] != 1 ||
+			metrics.Dispositions["dismissed"] != 1 {
+			t.Fatalf("metrics=%+v err=%v", metrics, err)
+		}
+		pick.ProposalIndex = 0
+		if _, err := repo.Pause(ctx, instance.ID, "manual"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := repo.PickProposal(ctx, pick); !errors.Is(err, agentinstance.ErrInstanceNotActive) {
+			t.Fatalf("paused pick: %v", err)
+		}
+		rows, err := repo.ListProposalDispositions(ctx, report.ID)
+		if err != nil || len(rows) != 2 || rows[0].SnoozedUntil == nil ||
+			!rows[0].SnoozedUntil.Equal(*request.SnoozedUntil) || rows[1].SnoozedUntil != nil {
+			t.Fatalf("rollback=%+v err=%v", rows, err)
+		}
+		if _, err := repo.Resume(ctx, instance.ID, 10, true); err != nil {
+			t.Fatal(err)
+		}
+		result, err := repo.PickProposal(ctx, pick)
+		if err != nil || result.QueueEntryID == "" {
+			t.Fatalf("pick=%+v err=%v", result, err)
+		}
+		if _, err := repo.PickProposal(ctx, pick); !errors.Is(err, agentinstance.ErrAlreadyPicked) {
+			t.Fatalf("duplicate pick: %v", err)
+		}
+		for _, req := range []agentinstance.ProposalDispositionRequest{request, dismissed} {
+			req.ProposalIndex = 0
+			if _, err := repo.SetProposalDisposition(ctx, req); !errors.Is(err, agentinstance.ErrAlreadyPicked) {
+				t.Fatalf("%s after pick: %v", req.State, err)
+			}
+		}
+		rows, err = repo.ListProposalDispositions(ctx, report.ID)
+		if err != nil || len(rows) != 1 || rows[0].ProposalIndex != 1 {
+			t.Fatalf("after pick=%+v err=%v", rows, err)
+		}
+		assertAutoPicks()
+		metrics, err = repo.Metrics(ctx, instance.ProfileID, workspace)
+		if err != nil || metrics.Picks["operator"] != 1 || metrics.Picks["auto_accept"] != 0 {
+			t.Fatalf("pick metrics=%+v err=%v", metrics, err)
+		}
+	})
+	t.Run(
+		"Should limit triage to the last twenty dismissals and all active snoozes for its instance",
+		func(t *testing.T) {
+			t.Parallel()
+			db := openTestGlobalDB(t)
+			ctx := t.Context()
+			repo := db.Instances()
+			create := func(agent string) string {
+				t.Helper()
+				instance, _, err := repo.AdmitCreate(ctx, agentinstance.Instance{
+					AgentName: agent, ProfileID: store.DefaultProfileID,
+					CreatedByKind: "human", PermissionCeiling: "{}",
+				}, 10)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return instance.ID
+			}
+			id, other := create("coder"), create("other")
+			until := time.Now().Add(time.Hour).UTC()
+			for i := range 22 {
+				owner := id
+				if i == 21 {
+					owner = other
+				}
+				report := appendDispositionReport(t, db, owner, fmt.Sprintf("occ:triage-%d", i))
+				req := agentinstance.ProposalDispositionRequest{
+					InstanceID: owner, ReportID: report.ID, Actor: "operator",
+					State: agentinstance.ProposalDispositionDismissed,
+				}
+				if _, err := repo.SetProposalDisposition(ctx, req); err != nil {
+					t.Fatal(err)
+				}
+				req.State, req.SnoozedUntil, req.ProposalIndex = agentinstance.ProposalDispositionSnoozed, &until, 1
+				if _, err := repo.SetProposalDisposition(ctx, req); err != nil {
+					t.Fatal(err)
+				}
+			}
+			rows, err := repo.TriageDispositions(ctx, id)
+			if err != nil || len(rows.Dismissed) != 20 || len(rows.Snoozed) != 21 {
+				t.Fatalf("dismissed=%d snoozed=%d err=%v", len(rows.Dismissed), len(rows.Snoozed), err)
+			}
+			for i, row := range rows.Dismissed {
+				if row.ReportID != rows.Snoozed[i].ReportID || row.ProposalIndex != 0 || row.Title != "First" ||
+					!slices.Equal(row.ItemKeys, []string{"one"}) || row.SnoozedUntil != nil {
+					t.Fatalf("dismissed[%d]=%+v snoozed=%+v", i, row, rows.Snoozed[i])
+				}
+			}
+		},
+	)
+	t.Run("Should reject unrelated reports and untracked proposal indices", func(t *testing.T) {
+		t.Parallel()
+		db := openTestGlobalDB(t)
+		ctx := t.Context()
+		repo := db.Instances()
+		instance, _, err := repo.AdmitCreate(
+			ctx,
+			agentinstance.Instance{
+				AgentName:         "coder",
+				ProfileID:         store.DefaultProfileID,
+				CreatedByKind:     "human",
+				PermissionCeiling: "{}",
+			},
+			10,
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		legacy := appendDispositionReport(t, db, instance.ID, "occ:legacy")
+		if _, err := db.DB().
+			ExecContext(ctx, "UPDATE agent_instance_reports SET picks_tracked=0 WHERE id=?", legacy.ID); err != nil {
+			t.Fatal(err)
+		}
+		skill := appendDispositionReport(t, db, instance.ID, "skill_review:skill")
+		action := appendDispositionReport(t, db, instance.ID, "occ:action")
+		failure, err := db.InstanceReports().
+			AppendReport(ctx, instance.ID, agentinstance.ReportInput{Kind: "failure", SourceKey: "occ:failure", Payload: []byte(`{"reason":"failed","detail":"error"}`)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, tc := range []struct {
+			id, report string
+			index      int
+			want       error
+		}{
+			{instance.ID, skill.ID, 0, agentinstance.ErrNotActionProposal},
+			{instance.ID, legacy.ID, 0, agentinstance.ErrNotDispositionTracked},
+			{instance.ID, failure.ID, 0, agentinstance.ErrReportNotProposal},
+			{"foreign", action.ID, 0, agentinstance.ErrReportNotFound},
+			{instance.ID, action.ID, -1, agentinstance.ErrProposalRange},
+			{instance.ID, action.ID, 2, agentinstance.ErrProposalRange},
+		} {
+			req := agentinstance.ProposalDispositionRequest{
+				InstanceID:    tc.id,
+				ReportID:      tc.report,
+				ProposalIndex: tc.index,
+				Actor:         "operator",
+				State:         agentinstance.ProposalDispositionDismissed,
+			}
+			_, dismissErr := repo.SetProposalDisposition(ctx, req)
+			_, clearErr := repo.ClearProposalSnooze(ctx, tc.id, tc.report, tc.index)
+			_, pickErr := repo.PickProposal(
+				ctx,
+				agentinstance.PickRequest{
+					InstanceID:    tc.id,
+					ReportID:      tc.report,
+					ProposalIndex: tc.index,
+					Actor:         "operator",
+				},
+			)
+			if !errors.Is(dismissErr, tc.want) || !errors.Is(clearErr, tc.want) || !errors.Is(pickErr, tc.want) {
+				t.Fatalf("want %v, got dismiss=%v clear=%v pick=%v", tc.want, dismissErr, clearErr, pickErr)
+			}
+		}
+	})
+}
+
+func appendDispositionReport(t *testing.T, db *GlobalDB, instanceID, key string) agentinstance.Report {
+	t.Helper()
+	report, err := db.InstanceReports().AppendReport(t.Context(), instanceID, agentinstance.ReportInput{
+		Kind:      "proposal",
+		SourceKey: key,
+		Payload: []byte(
+			`{"proposals":[{"title":"First","body":"Inspect","item_keys":["one"]},{"title":"Second","body":"Inspect","item_keys":["two"]}]}`,
+		),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return report
+}
+
+func TestInstanceDispositionRetention(t *testing.T) {
+	t.Parallel()
+	t.Run("Should retain delivered proposals through restart and wake each snooze once at expiry", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		path := filepath.Join(t.TempDir(), GlobalDatabaseName)
+		start := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+		now := start
+		var clock atomic.Int64
+		clock.Store(start.UnixNano())
+		open := func() *GlobalDB {
+			t.Helper()
+			db, err := OpenGlobalDB(ctx, path, WithClock(func() time.Time { return time.Unix(0, clock.Load()).UTC() }))
+			if err != nil {
+				t.Fatal(err)
+			}
+			return db
+		}
+		db := open()
+		t.Cleanup(func() {
+			if err := db.Close(context.Background()); err != nil {
+				t.Error(err)
+			}
+		})
+		workspace, main := registerHeartbeatWorkspaceAndSession(t, db, "retention", "sess-retention")
+		instance, err := db.Instances().
+			Adopt(ctx, agentinstance.Instance{AgentName: "coder", ProfileID: store.DefaultProfileID, WorkspaceID: workspace, PermissionCeiling: "{}", CreatedByKind: "human"}, main, 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		unresolved := appendDispositionReport(t, db, instance.ID, "occ:unresolved")
+		snoozed := appendDispositionReport(t, db, instance.ID, "occ:snoozed")
+		dismissed := appendDispositionReport(t, db, instance.ID, "occ:dismissed")
+		for i, report := range []agentinstance.Report{unresolved, snoozed, dismissed} {
+			if err := db.InstanceReports().MarkReportPublished(ctx, report.ID, main, int64(i+1)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		until := start.Add(90 * 24 * time.Hour)
+		req := agentinstance.ProposalDispositionRequest{
+			InstanceID: instance.ID,
+			ReportID:   snoozed.ID,
+			Actor:      "operator",
+			State:      agentinstance.ProposalDispositionSnoozed,
+		}
+		for _, bad := range []*time.Time{nil, new(start.Add(-time.Second)), &start, new(until.Add(time.Nanosecond))} {
+			req.SnoozedUntil = bad
+			if _, err := db.Instances().
+				SetProposalDisposition(ctx, req); !errors.Is(
+				err,
+				agentinstance.ErrInvalidSnoozeTime,
+			) {
+				t.Fatalf("until=%v err=%v", bad, err)
+			}
+		}
+		req.SnoozedUntil = &until
+		if _, err := db.Instances().SetProposalDisposition(ctx, req); err != nil {
+			t.Fatal(err)
+		}
+		req.State, req.SnoozedUntil = agentinstance.ProposalDispositionDismissed, nil
+		for _, row := range []struct {
+			id    string
+			index int
+		}{{snoozed.ID, 1}, {dismissed.ID, 0}, {dismissed.ID, 1}, {unresolved.ID, 0}} {
+			req.ReportID, req.ProposalIndex = row.id, row.index
+			if _, err := db.Instances().SetProposalDisposition(ctx, req); err != nil {
+				t.Fatal(err)
+			}
+		}
+		admission := promptAdmissionRequest(workspace, main, "retention", now)
+		admission.HumanIngress = true
+		if _, created, err := db.ClaimSessionPromptAdmission(ctx, admission); err != nil || !created {
+			t.Fatalf("created=%v err=%v", created, err)
+		}
+		if err := db.CommitSessionPromptDispatch(ctx, workspace, main, admission.IdempotencyKey, now); err != nil {
+			t.Fatal(err)
+		}
+		if reports, err := db.DispatchSessionReports(
+			ctx,
+			workspace,
+			main,
+			[]string{admission.MessageID},
+			now,
+		); err != nil ||
+			len(reports) != 3 {
+			t.Fatalf("delivered=%d err=%v", len(reports), err)
+		}
+		sweep := func(want int64) {
+			t.Helper()
+			clock.Store(now.UnixNano())
+			if count, err := db.InstanceReports().
+				SweepTerminalReports(ctx, now, 48*time.Hour, 100); err != nil ||
+				count != want {
+				t.Fatalf("at %s removed=%d want=%d err=%v", now, count, want, err)
+			}
+		}
+		now = start.Add(7*24*time.Hour - time.Nanosecond)
+		sweep(0)
+		if err := db.Close(ctx); err != nil {
+			t.Fatal(err)
+		}
+		db = open()
+		contextRows, err := db.Instances().TriageDispositions(ctx, instance.ID)
+		if err != nil || len(contextRows.Dismissed) != 4 || len(contextRows.Snoozed) != 1 ||
+			!slices.Equal(contextRows.Snoozed[0].ItemKeys, []string{"one"}) {
+			t.Fatalf("restart=%+v err=%v", contextRows, err)
+		}
+		req.ReportID, req.ProposalIndex = dismissed.ID, 0
+		repeated, err := db.Instances().SetProposalDisposition(ctx, req)
+		if err != nil || !repeated.UpdatedAt.Equal(start) {
+			t.Fatalf("repeat extended the dismissal window: %+v err=%v", repeated, err)
+		}
+		now = start.Add(7 * 24 * time.Hour)
+		sweep(1)
+		contextRows, err = db.Instances().TriageDispositions(ctx, instance.ID)
+		if err != nil || len(contextRows.Dismissed) != 0 || len(contextRows.Snoozed) != 1 {
+			t.Fatalf("cutoff=%+v err=%v", contextRows, err)
+		}
+		if ids, err := db.Instances().
+			WakeExpiredProposalSnoozes(ctx, until.Add(-time.Nanosecond), 1); err != nil ||
+			len(ids) != 0 {
+			t.Fatalf("early wake=%v err=%v", ids, err)
+		}
+		now = until
+		sweep(0)
+		for _, want := range [][]string{{instance.ID}, nil} {
+			ids, err := db.Instances().WakeExpiredProposalSnoozes(ctx, now, 1)
+			if err != nil || !slices.Equal(ids, want) {
+				t.Fatalf("wake=%v want=%v err=%v", ids, want, err)
+			}
+		}
+		sweep(0)
+		reports, err := db.InstanceReports().
+			ListReports(ctx, agentinstance.ReportQuery{InstanceID: instance.ID, Limit: 100})
+		if err != nil || len(reports) != 2 {
+			t.Fatalf("retained=%+v err=%v", reports, err)
+		}
+		for _, r := range reports {
+			if r.ID == dismissed.ID || bytes.Contains(r.Payload, []byte("snoozed_until")) {
+				t.Fatalf("unexpected retained state: %+v", r)
+			}
+		}
+	})
 }

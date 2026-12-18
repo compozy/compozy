@@ -27,11 +27,8 @@ const (
 	// codex target always takes the deterministic idle fast path, so this is
 	// only a last-resort safety net.
 	externalTurnQuietFallback = 5 * time.Minute
-	// externalTurnStartTimeout bounds a resume attachment that never shows any
-	// sign of starting (the accept was delivered but codex did not steer a
-	// turn). Without it such a sink would pin the session slot and run bind
-	// until process/session teardown. The codex "active" status arms the
-	// detector within seconds of steering, so this is only for a dead start.
+	// The attachment budget covers a missing start and a replay that never
+	// drains. Normal turns can continue past it after replay finishes.
 	externalTurnStartTimeout = 2 * time.Minute
 	externalTurnBoundaryTick = 50 * time.Millisecond
 )
@@ -92,11 +89,10 @@ type externalTurnBoundary struct {
 	// time.Time (rather than UnixNano) preserves Go's monotonic reading so a wall
 	// clock jump cannot skew the quiet/settle windows (#2220 review).
 	lastActivity atomic.Pointer[time.Time]
-	// attachedAt is the single attachment time used only for the unarmed
-	// startup deadline. Ignored/stale updates renew lastActivity for the armed
-	// quiet window but must not push out the "never started" timeout.
+	// Activity can extend the quiet window but cannot extend the initial
+	// attachment budget for startup and replay.
 	attachedAt atomic.Pointer[time.Time]
-	// startupClockStarted gates the unarmed startup deadline. It stays false
+	// startupClockStarted gates the attachment deadline. It stays false
 	// until the host finishes the pre-Accept turn.start hook and calls
 	// startStartupClock, so a slow synchronous hook cannot consume the startup
 	// budget or close the sink before the adapter is signaled (#2220 review).
@@ -104,6 +100,9 @@ type externalTurnBoundary struct {
 	armed               atomic.Bool
 	idleSeen            atomic.Bool
 	finished            atomic.Bool
+	// A resumed turn owns the whole accepted batch, including any failure.
+	// Only normal settlement waits. Cancellation and process exit still close the gate.
+	replaying atomic.Bool
 }
 
 func storeBoundaryTime(p *atomic.Pointer[time.Time], t time.Time) {
@@ -132,7 +131,7 @@ func newExternalTurnBoundary(
 	return b
 }
 
-// startStartupClock opens the unarmed startup-deadline window and anchors it at
+// startStartupClock opens the attachment window and anchors it at
 // the current time. The host calls this only after the pre-Accept turn.start
 // hook has finished: the sink must exist before the hook, but a slow hook is
 // not part of the adapter's start budget and must not trip the timeout.
@@ -161,11 +160,11 @@ func (b *externalTurnBoundary) noteEvent(event AgentEvent) {
 	storeBoundaryTime(&b.lastActivity, b.cfg.now())
 	if status := codexThreadStatusType(event.Raw); status != "" {
 		switch status {
-		case "idle":
+		case codexThreadIdle:
 			if b.armed.Load() {
 				b.idleSeen.Store(true)
 			}
-		case "active":
+		case codexThreadActive:
 			b.armed.Store(true)
 			b.idleSeen.Store(false)
 		}
@@ -309,6 +308,8 @@ const (
 	// settleStartupTimeout is an attachment that never armed: the steer was
 	// dropped or never started. It is reported as a timeout, not a clean turn.
 	settleStartupTimeout
+	// settleReplayTimeout bounds a blocked drain even if the adapter keeps sending updates.
+	settleReplayTimeout
 	// settleFallback is the long quiet window without an idle report.
 	settleFallback
 )
@@ -325,13 +326,19 @@ func (b *externalTurnBoundary) evaluate(now time.Time) bool {
 // open-tool count. openTools must be read under active.sendMu when the caller
 // is about to commit, so the decision and the tool projection cannot diverge.
 func (b *externalTurnBoundary) settleReason(now time.Time, openTools int) externalSettleReason {
+	expired := b.startupClockStarted.Load() && now.Sub(loadBoundaryTime(&b.attachedAt)) >= b.cfg.startup
+	if b.replaying.Load() {
+		if expired {
+			return settleReplayTimeout
+		}
+		return settleNone
+	}
 	last := loadBoundaryTime(&b.lastActivity)
 	quiet := now.Sub(last)
 	if b.idleSeen.Load() && b.armed.Load() && quiet >= b.cfg.settle {
 		return settleIdle
 	}
-	if b.startupClockStarted.Load() && !b.armed.Load() &&
-		now.Sub(loadBoundaryTime(&b.attachedAt)) >= b.cfg.startup {
+	if expired && !b.armed.Load() {
 		// Nothing ever started (steer failed or was dropped): release the slot
 		// instead of pinning it until session teardown. The deadline is anchored
 		// at attachment, not the last ignored update, so stale idle/metadata
@@ -376,8 +383,8 @@ func (b *externalTurnBoundary) complete() bool {
 		return true
 	}
 	if !active.closed {
-		if reason == settleStartupTimeout {
-			b.proc.emitEventLocked(active, b.startupTimeoutEvent(b.cfg.now()))
+		if reason == settleStartupTimeout || reason == settleReplayTimeout {
+			b.proc.emitEventLocked(active, b.timeoutEvent(b.cfg.now(), reason))
 		} else {
 			b.proc.emitEventLocked(active, b.terminalDoneEvent(b.cfg.now()))
 		}
@@ -416,13 +423,12 @@ func (b *externalTurnBoundary) terminalDoneEvent(now time.Time) AgentEvent {
 	return done
 }
 
-// startupTimeoutEvent classifies an attachment that never showed any sign of
-// starting as a timeout rather than a clean end_turn, so downstream records
-// failure evidence and does not dispatch a successful TurnEnd (#2220). It is
-// neither auto-recovered nor fatal in the session layer, so the slot is still
-// released without stopping the session.
-func (b *externalTurnBoundary) startupTimeoutEvent(now time.Time) AgentEvent {
+// A timeout releases the slot without reporting success or stopping the session.
+func (b *externalTurnBoundary) timeoutEvent(now time.Time, reason externalSettleReason) AgentEvent {
 	summary := "external turn did not start within the attachment timeout"
+	if reason == settleReplayTimeout {
+		summary = "external turn replay did not finish within the attachment timeout"
+	}
 	return AgentEvent{
 		Type:      EventTypeError,
 		SessionID: b.proc.SessionID,

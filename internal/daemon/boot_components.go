@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/api/contract"
+	"github.com/compozy/compozy/internal/session"
 )
 
 // bootStep names one serial boot step so its duration and the current step are observable.
@@ -88,6 +89,8 @@ func (d *Daemon) bootComponents(ctx context.Context, state *bootState, cleanup *
 func (d *Daemon) servingBootSteps(
 	ctx context.Context, state *bootState, cleanup *bootCleanup, bootStarted time.Time,
 ) []bootStep {
+	// Boot and the deferred queue run these steps in order, on one goroutine at a time.
+	var resumeFilter *session.CheckpointResumeFilter
 	return []bootStep{
 		// Everything below runs in the serving phase: the read model is reachable, and only now may
 		// recovery start providers, whose hosted MCP proxies need the listeners.
@@ -98,6 +101,12 @@ func (d *Daemon) servingBootSteps(
 		{name: "reconcileBootDailyBudgetReceipts", run: func() error {
 			return reconcileBootDailyBudgetReceipts(ctx, state)
 		}},
+		{name: "recoverCheckpointRewinds", run: func() error {
+			return state.admitBootWork(ctx, func(ctx context.Context) error {
+				resumeFilter = d.recoverBootCheckpointRewinds(ctx, state)
+				return ctx.Err()
+			})
+		}},
 		{name: "reconcileBootInstances", run: func() error {
 			return state.admitBootWork(
 				ctx,
@@ -105,15 +114,30 @@ func (d *Daemon) servingBootSteps(
 			)
 		}},
 		{name: "recoverBootDelegatedSessions", run: func() error {
-			return state.admitBootWork(
-				ctx,
-				func(ctx context.Context) error { return recoverBootDelegatedSessions(ctx, state) },
-			)
+			return state.admitBootWork(ctx, func(ctx context.Context) error {
+				blocked := resumeFilter
+				if blocked == nil {
+					state.logger.WarnContext(
+						ctx,
+						"Skipped delegated session recovery because the journal is unavailable",
+					)
+					return ctx.Err()
+				}
+				return recoverBootDelegatedSessions(blocked.WithContext(ctx), state)
+			})
 		}},
 		{name: "resumeBootInterruptedSessions",
 			run: func() error {
 				return state.admitBootWork(ctx, func(ctx context.Context) error {
-					return resumeBootInterruptedSessions(ctx, state.sessions)
+					blocked := resumeFilter
+					if blocked == nil {
+						state.logger.WarnContext(
+							ctx,
+							"Skipped interrupted session resume because checkpoint recovery did not finish",
+						)
+						return ctx.Err()
+					}
+					return resumeBootInterruptedSessions(ctx, state.sessions, *blocked)
 				})
 			},
 		},

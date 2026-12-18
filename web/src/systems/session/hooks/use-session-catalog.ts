@@ -1,12 +1,13 @@
 import {
-  keepPreviousData,
+  hashKey,
+  QueryClientContext,
   useInfiniteQuery,
   useQuery,
   type InfiniteQueryObserverResult,
   type InfiniteData,
 } from "@tanstack/react-query";
-import { useEffect, useRef } from "react";
-import { isRemoteComputerId, LOCAL_COMPUTER_ID, type ComputerId } from "@/lib/computer-scope";
+import { useContext, useEffect, useRef } from "react";
+import { LOCAL_COMPUTER_ID, type ComputerId } from "@/lib/computer-scope";
 import { useProfileReadScope, type ProfileScopeParams } from "@/systems/profiles";
 import type { DataScope } from "@/systems/workspace";
 import {
@@ -15,41 +16,35 @@ import {
   startCatalogLoadMoreBatch,
   type CatalogAutoFillState,
 } from "../lib/session-catalog-auto-fill";
+import {
+  deriveCatalogGateEvaluation,
+  resolveCatalogQueryControls,
+  resolveSessionCatalogOutcome,
+  syncCatalogGateToStore,
+} from "../lib/session-catalog-gate-helpers";
+import {
+  createSessionCatalogPlaceholderData,
+  scopedCatalogFilters,
+  SESSION_CATALOG_NOOP,
+  unavailableCatalogPageView,
+  type SessionCatalogPageView,
+  type SessionCatalogResult,
+} from "../lib/session-catalog-helpers";
 import { sessionCatalogOptions, sessionFacetsOptions } from "../lib/session-catalog-options";
 import { sessionCatalogPagesRows } from "../lib/session-catalog-ancestors";
-import { sessionCatalogScopedFilters } from "../lib/session-catalog-scope";
+import {
+  isLabeledCatalogDeniedError,
+  isLabeledCatalogQuery,
+} from "../lib/session-labeled-catalog-gate";
+import { LABELED_HEAD_QUERY_META } from "../lib/session-labeled-head-denial";
 import { buildSessionListThreads } from "../lib/session-list-threads";
 import type { SessionCatalogPageResponse, SessionListFilters } from "../types";
+import { useLabeledCatalogGate, useLabeledCatalogGateStore } from "./use-labeled-catalog-gate";
+import { useUnlabeledCatalogDenialStore } from "./use-unlabeled-catalog-denial";
 
-export function scopedCatalogFilters(
-  scope: DataScope | null,
-  filters: SessionListFilters,
-  lens: ProfileScopeParams,
-  computerId: ComputerId | undefined,
-  matchedWorkspaceIds: readonly string[] | null | undefined
-): { scoped: SessionListFilters; emptyRemoteMatch: boolean } {
-  if (isRemoteComputerId(computerId) && scope?.kind === "project" && matchedWorkspaceIds != null) {
-    if (matchedWorkspaceIds.length === 0) {
-      return {
-        scoped: { ...filters, all_workspaces: true, ...lens },
-        emptyRemoteMatch: true,
-      };
-    }
-    return {
-      scoped: {
-        ...filters,
-        all_workspaces: true,
-        workspace_ids: [...matchedWorkspaceIds],
-        ...lens,
-      },
-      emptyRemoteMatch: false,
-    };
-  }
-  return {
-    scoped: sessionCatalogScopedFilters(scope, filters, lens),
-    emptyRemoteMatch: false,
-  };
-}
+export { scopedCatalogFilters, type SessionCatalogPageView, type SessionCatalogResult };
+
+const NOOP = SESSION_CATALOG_NOOP;
 
 function useSessionCatalogAutoFill(input: {
   active: boolean;
@@ -151,9 +146,12 @@ export function useSessionCatalog(
     matchedWorkspaceIds?: readonly string[] | null;
     /** Minimum top-level threads to load initially and per "Load more" press. */
     minThreads?: number;
+    /** Explicit `#785`/`#828` head-reader marker (never inferred from `limit: 1`). */
+    labelHead?: boolean;
   } = {}
-) {
+): SessionCatalogResult {
   const { params } = useProfileReadScope();
+  const queryClient = useContext(QueryClientContext);
   const computerId = options.computerId ?? LOCAL_COMPUTER_ID;
   const { scoped, emptyRemoteMatch } = scopedCatalogFilters(
     scope,
@@ -165,74 +163,128 @@ export function useSessionCatalog(
   const active = enabled && scope !== null && !emptyRemoteMatch;
   const pageOptions = sessionCatalogOptions(scoped, computerId);
   const queryKeySignature = JSON.stringify(pageOptions.queryKey);
+  const targetQueryHash = hashKey(pageOptions.queryKey);
+  const labeledQuery = isLabeledCatalogQuery(scoped);
+  const computerDenialStore = useUnlabeledCatalogDenialStore(queryClient);
+  const computerDenied = computerDenialStore?.isDenied(computerId) ?? false;
+  const storedGate = useLabeledCatalogGate(queryClient, targetQueryHash, labeledQuery);
+  const gateStore = useLabeledCatalogGateStore(queryClient, labeledQuery);
+  const { isHeadRead, headDecision, queryEnabled, gateQueryOpts, resetToken } =
+    resolveCatalogQueryControls({
+      active,
+      labelHead: options.labelHead === true,
+      storedGate,
+      scope,
+      emptyRemoteMatch,
+      labeledQuery,
+      gateStore,
+      computerId,
+      scoped,
+      targetQueryHash,
+    });
   const { q: _search, ...population } = pageOptions.queryKey[6];
   const populationKey = JSON.stringify(population);
   const page = useInfiniteQuery({
     ...pageOptions,
-    enabled: active,
-    placeholderData: (previousData, previousQuery) => {
-      if (previousQuery?.queryKey[1] !== computerId) return undefined;
-      const previousFilters = previousQuery?.queryKey[6];
-      if (!previousFilters || typeof previousFilters !== "object") return undefined;
-      const { q: _previousSearch, ...previousPopulation } = previousFilters;
-      return JSON.stringify(previousPopulation) === populationKey
-        ? keepPreviousData(previousData)
-        : undefined;
-    },
+    ...(isHeadRead ? { meta: LABELED_HEAD_QUERY_META } : {}),
+    enabled: queryEnabled,
+    ...gateQueryOpts,
+    placeholderData: createSessionCatalogPlaceholderData({
+      disabled: storedGate !== null || headDecision !== "ok",
+      computerId,
+      profileId: scoped.profile,
+      populationKey,
+      resetToken,
+      gateStore,
+    }),
   });
   const withFacets = options.facets === true;
   const facets = useQuery({
     ...sessionFacetsOptions(scoped, computerId),
     enabled: active && withFacets,
   });
+
+  const gateEval = deriveCatalogGateEvaluation({
+    active,
+    withFacets,
+    labeledQuery,
+    storedGate,
+    computerDenied,
+    headDecision,
+    page,
+    facets,
+  });
+  const { gateKind, gateRetrying, gateFromHead, autoFillActive } = gateEval;
+  useEffect(() => {
+    syncCatalogGateToStore({
+      queryClient,
+      targetQueryHash,
+      labeledQuery,
+      headDecision,
+      computerDenied,
+      gateKind,
+      gateRetrying,
+      gateFromHead,
+      liveLinkDenied: gateEval.liveLinkDenied,
+      liveSelectorDenied: gateEval.liveSelectorDenied,
+      liveGateError: gateEval.liveGateError,
+    });
+  }, [
+    computerDenied,
+    gateEval.liveGateError,
+    gateEval.liveLinkDenied,
+    gateEval.liveSelectorDenied,
+    gateFromHead,
+    gateKind,
+    gateRetrying,
+    headDecision,
+    labeledQuery,
+    queryClient,
+    targetQueryHash,
+  ]);
+
   const catalog = sessionCatalogPageView(page);
   const autoFill = useSessionCatalogAutoFill({
-    active,
+    active: autoFillActive,
     minThreads: options.minThreads ?? 0,
     queryKeySignature,
     page,
-    sessions: catalog.sessions,
+    sessions: autoFillActive ? catalog.sessions : [],
   });
 
-  if (!active) {
-    return {
-      ...catalog,
-      sessions: [],
-      total: 0,
-      working: 0,
-      needsYou: 0,
-      loading: false,
-      placeholder: false,
-      loadingMore: false,
-      failed: false,
-      loadMoreFailed: false,
-      hasMore: false,
-      paging: false,
-      facets: undefined,
-      retry: () => undefined,
-      loadMore: () => undefined,
-    };
-  }
-  return {
-    ...catalog,
-    facets: withFacets ? facets.data?.facets : undefined,
-    total: (withFacets ? facets.data?.facets.all : undefined) ?? catalog.total,
-    failed: autoFill.hasError || (withFacets && facets.isError),
-    loadMore: autoFill.loadMore,
-    retry: () => {
-      autoFill.resetBudget();
-      catalog.retry();
-      if (withFacets) void facets.refetch();
-    },
-  };
+  return resolveSessionCatalogOutcome({
+    active,
+    labeledQuery,
+    withFacets,
+    isHeadRead,
+    targetQueryHash,
+    computerId,
+    scoped,
+    queryClient,
+    gateEval,
+    catalog,
+    page,
+    facets,
+    autoFill,
+  });
 }
 
 export function sessionCatalogPageView(
   page: InfiniteQueryObserverResult<InfiniteData<SessionCatalogPageResponse>>
-) {
+): SessionCatalogPageView {
+  const pageDenied =
+    (page.isError || page.isFetchNextPageError) && isLabeledCatalogDeniedError(page.error);
+  if (pageDenied) {
+    return unavailableCatalogPageView({ loading: false, denied: true, retry: NOOP });
+  }
+  const firstPage = page.data?.pages[0];
   return {
     sessions: sessionCatalogPagesRows(page.data?.pages),
-    total: page.data?.pages[0]?.page.total ?? undefined,
+    total: firstPage?.page.total ?? undefined,
+    ...(firstPage?.label_buckets !== undefined ? { labelBuckets: firstPage.label_buckets } : {}),
+    ...(firstPage?.label_catalog_revision !== undefined
+      ? { labelCatalogRevision: firstPage.label_catalog_revision }
+      : {}),
     /** Running sessions under the same scope and filters as `total` (#1926). */
     working: page.data?.pages[0]?.page.working ?? undefined,
     /** Sessions needing you under the same scope and filters as `total`. */

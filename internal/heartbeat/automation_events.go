@@ -13,6 +13,7 @@ import (
 )
 
 type AutomationEventSource struct {
+	JobID       string `json:"job_id,omitempty"`
 	SourceID    string `json:"source_id,omitempty"`
 	SourceRef   string `json:"source_ref,omitempty"`
 	ItemKey     string `json:"item_key,omitempty"`
@@ -29,6 +30,7 @@ type AutomationEventSource struct {
 }
 
 type AutomationEventFact struct {
+	JobID                               string
 	ID, InstanceID, Summary, ReceivedAt string
 	Instruction                         string
 	TriggerName, Event                  string
@@ -141,7 +143,7 @@ func automationEventItem(row AutomationEventFact, summary, instruction string) D
 	quoted = strings.NewReplacer("<", `\u003c`, ">", `\u003e`, "&", `\u0026`).Replace(quoted)
 	return DigestItem{
 		Source: &AutomationEventSource{
-			Kind:        "event",
+			Kind: "event", JobID: row.JobID,
 			TriggerName: row.TriggerName,
 			Event:       row.Event,
 			EventID:     row.ID,

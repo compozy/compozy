@@ -89,7 +89,7 @@ export function apiErrorDetails(error: unknown): Readonly<Record<string, string>
   let hasEntry = false;
   for (const [key, value] of Object.entries(candidate as Record<string, unknown>)) {
     if (typeof value === "string" && value.trim() !== "") {
-      result[key] = value.trim();
+      result[key] = value;
       hasEntry = true;
     }
   }

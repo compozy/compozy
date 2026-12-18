@@ -80,7 +80,8 @@ func (d *Dispatcher) dispatchAttempt(ctx context.Context, req DispatchRequest, a
 		)
 		return d.finishRun(ctx, scheduledRun, RunCancelled, retiredErr)
 	}
-	if req.Trigger != nil && req.Trigger.TargetKind.Normalize() == TargetKindAgentInstance {
+	if (req.Trigger != nil && req.Trigger.TargetKind.Normalize() == TargetKindAgentInstance) ||
+		(req.Job != nil && req.Job.TargetKind.Normalize() == TargetKindAgentInstance) {
 		return d.dispatchInstanceEvent(ctx, req, scheduledRun, attempt)
 	}
 	if req.loopTarget() != nil {

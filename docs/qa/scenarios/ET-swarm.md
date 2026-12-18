@@ -378,3 +378,51 @@ S26 owns the integrated walk and evidence. E2E-002 in
 `web/e2e/__tests__/session-panels.spec.ts` covers automatic opening,
 question counts and answers, Pause, Resume, operator messages, Stop turn
 and Retire. Check themes, keyboard navigation and recovery in the live walk.
+
+## Recover a mention and inspect the roster
+
+1. List an older open swarm and newer finished swarms with `limit: 1`. Follow each cursor.
+2. Verify the open swarm appears first and every swarm appears once. Check the same order in panel history.
+   Resume a paused swarm between pages. Expect a cursor error. Restart the list and verify each swarm appears once.
+3. Change a member's runtime. Verify the group title loses the previous model suffix and retains its descriptive text.
+4. Retire a working member. Verify status omits current activity for that member.
+5. Delay a mention receipt beyond the host timeout. Verify the original admission survives several unknown status checks.
+   Expect one lead notice with a direct retry option. Confirm the original receipt without a second send.
+   Read the feed before a delayed queue receipt arrives. Verify the host cancels the queued prompt.
+   Repeat with Pause. Verify the lead receives no stale notice for the canceled prompt.
+   Simulate a timeout without admission. With a live invocation and `receipt_missing: true`, verify bounded retries with the same key.
+   Interrupt a member mention, a blocked report and a lead mention before the host records a receipt.
+   Restart the isolated daemon. Expect no new target prompt, one lost wake per message and a lead notice.
+   Verify each feed message remains readable and each target can receive a new mention.
+   Retry a rate refusal without the invocation and with `require_sender_reservation: true`.
+   Expect `session_prompt_idempotency_conflict`, no new admission and no provider call.
+   Post an operator mention while the swarm is paused. Resume as the lead.
+   Interrupt delivery before the first claim and again after the claim, before the host creates a receipt.
+   Restart the isolated daemon for each case. Expect no new member turn and one lost wake.
+   Repeat with a sender reservation. Expect one delivery under the original key with the lead's limits.
+   Recover an unsent system notice without a session sender after restart and after extension reactivation.
+   Expect one prompt with `extension:swarm` provenance in each run.
+   Interrupt the daemon after it reserves an operator notice and before dispatch. Restart the isolated daemon.
+   Expect `reservation_retryable: true` and one delivery under the original key.
+   Repeat with a member mention and a blocked report. Verify the original sender, hop count, and stop policy.
+   Change the extension instance or remove the stop policy. Verify the host rejects both retries.
+   Repeat with a live request and a committed dispatch. Verify neither permits a second delivery.
+   Send the same key from another extension instance during the lookup. Verify both retry flags retain their previous values.
+6. If a retry conflicts, check the original receipt. A confirmed queue entry must keep its identity.
+7. Fail the member turn before it reads the feed. Return a provider rate limit with a retry delay.
+8. Verify the lead notice includes the member, feed number, delay, and retry instructions without raw provider details.
+9. Check `wakes.failed` and the member's `rate_limit`. After the delay, post a new mention and let the member reply.
+10. Check that a later successful turn clears the current rate limit.
+11. Return the rate-limit event before the catalog identifies its turn. Verify one notice after the catalog catches up.
+
+## Upgrade a Swarm store with existing turns
+
+1. In an isolated workspace, use schema 16 to record a failed turn, a feed message and a pending notice.
+2. Post a capture. Stop the lab daemon. Copy the workspace and profile store with the daemon backup.
+3. Verify the copy contains `swarm.db`, all existing SQLite sidecars and the capture in `assets/`.
+4. Open that workspace and profile with the current extension. Verify the feed, capture, read position and pending notice survive.
+5. Verify the earlier failure has no inferred `rate_limit`. Trigger a new provider limit and verify its retry delay.
+6. Post another message. Stop the lab daemon and copy the upgraded store separately.
+7. Open the upgraded copy with a schema 16 binary. Expect a schema version error.
+8. Reopen the copy with a compatible binary. Verify the latest message, capture and notice state remain intact.
+9. Inspect the pre-upgrade copy in isolation. Verify the capture opens and the later message is absent.

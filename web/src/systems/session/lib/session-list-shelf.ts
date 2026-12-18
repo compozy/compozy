@@ -11,19 +11,19 @@ export type SessionListShelf = "active" | "archive" | "later" | "pinned";
 
 /**
  * The catalog population a shelf reads; the daemon hides parked and archived rows by default.
+ * Always-on main sessions participate inline in Active, Pinned, and Archive; the daemon rejects
+ * parking active always-on mains in Later (`US-001` / `US-002`).
  * `showAutomation` is the window's "Show automation runs" (#1355).
  */
 export function sessionListShelfFilters(
   shelf: SessionListShelf,
   showAutomation = false
 ): Pick<SessionListFilters, "archive" | "exclude_automation" | "exclude_instance_main" | "later"> {
-  // An always-on agent's main session lives in its avatar, never in a row.
-  const population = { exclude_instance_main: true };
-  if (shelf === "archive") return { ...population, archive: "only" };
-  if (shelf === "later") return { ...population, later: "only" };
+  if (shelf === "archive") return { archive: "only" };
+  if (shelf === "later") return { later: "only" };
   // The Pinned shelf reads the active population: an archived or parked pin is not listed (#2136).
   // Automation runs live in their Automations run view and in search unless the window asks.
-  return showAutomation ? population : { ...population, exclude_automation: true };
+  return showAutomation ? {} : { exclude_automation: true };
 }
 
 /** The Pinned shelf shows the Pinned read alone: the groups and rows below it are not read (#2136). */

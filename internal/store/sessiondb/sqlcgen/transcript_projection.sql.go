@@ -229,7 +229,7 @@ func (q *Queries) GetTranscriptWriteHead(ctx context.Context) (GetTranscriptWrit
 const listEventsForTranscriptEntry = `-- name: ListEventsForTranscriptEntry :many
 SELECT id, sequence, turn_id, type, agent_name, content, archived, timestamp
 FROM events
-WHERE transcript_entry_key = ?1
+WHERE archived = 0 AND transcript_entry_key = ?1
 ORDER BY sequence ASC
 `
 
@@ -279,7 +279,7 @@ func (q *Queries) ListEventsForTranscriptEntry(ctx context.Context, transcriptEn
 const listEventsForTranscriptEntryAfter = `-- name: ListEventsForTranscriptEntryAfter :many
 SELECT id, sequence, turn_id, type, agent_name, content, archived, timestamp
 FROM events
-WHERE transcript_entry_key = ?1 AND sequence > ?2
+WHERE archived = 0 AND transcript_entry_key = ?1 AND sequence > ?2
 ORDER BY sequence ASC
 `
 
@@ -688,7 +688,7 @@ func (q *Queries) ListTranscriptEntriesThrough(ctx context.Context, arg ListTran
 const listTranscriptEntryEventsThrough = `-- name: ListTranscriptEntryEventsThrough :many
 SELECT id, sequence, turn_id, type, agent_name, content, archived, timestamp
 FROM events
-WHERE transcript_entry_key = ?1 AND sequence <= ?2
+WHERE archived = 0 AND transcript_entry_key = ?1 AND sequence <= ?2
 ORDER BY sequence ASC
 `
 
@@ -765,6 +765,34 @@ func (q *Queries) ListTranscriptEntryParts(ctx context.Context, entryKey string)
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listTranscriptMCPChangedEntryKeysForUpgrade = `-- name: ListTranscriptMCPChangedEntryKeysForUpgrade :many
+SELECT DISTINCT transcript_entry_key FROM events
+WHERE archived = 0 AND transcript_entry_key <> '' AND type = 'session.mcp_changed'
+`
+
+func (q *Queries) ListTranscriptMCPChangedEntryKeysForUpgrade(ctx context.Context) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listTranscriptMCPChangedEntryKeysForUpgrade)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var transcript_entry_key string
+		if err := rows.Scan(&transcript_entry_key); err != nil {
+			return nil, err
+		}
+		items = append(items, transcript_entry_key)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err

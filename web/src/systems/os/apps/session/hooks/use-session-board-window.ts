@@ -2,19 +2,23 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useRef } from "react";
 
 import { isRemoteComputerId, normalizeComputerId } from "@/lib/computer-scope";
+import { sessionRowKeyFor } from "@/systems/session/lib/session-row-ref";
 import { notifyUser } from "@/lib/user-feedback";
 import {
   SESSION_BOARD_DRAWER_SEARCH_KEY,
   sessionDetailOptions,
   setSessionWindowView,
   useSessionCreateActions,
+  useSessionLabelViewState,
   useSessionsBoard,
   useSessionSidebarState,
   useSessionWindowOrder,
   useSessionWindowViewState,
   type SessionBoardPayload,
+  type SessionLabelSourcesModel,
   type SessionWindowViewMode,
 } from "@/systems/session";
+import { useProfileReadScope } from "@/systems/profiles";
 import { ownerDataScope, useDataScope, workspaceSelectorForScope } from "@/systems/workspace";
 
 import { useOsShell } from "../../../hooks/use-os-shell";
@@ -31,6 +35,16 @@ import {
 } from "../use-session-window-open-session";
 import { useSessionBoardDrawer } from "./use-session-board-drawer";
 
+const EMPTY_LABEL_SOURCES: SessionLabelSourcesModel = {
+  sources: [],
+  facets: [],
+  bySourceKey: new Map(),
+  isLoading: false,
+  hasAnySupportedSource: false,
+  allUnsupported: false,
+  confirmedGroupInvalidation: () => ({ invalid: false }),
+};
+
 /**
  * Board reads plus the card gestures: a card opens its session in this window's drawer
  * (#1052) — or focuses the window that already shows it, in List — and the card menus run
@@ -42,10 +56,12 @@ export function useSessionBoardWindow(
   drawerOpen: boolean
 ) {
   const scope = useDataScope();
+  const profile = useProfileReadScope();
   const { coordinator, manager } = useOsShell();
   const view = useSessionWindowViewState();
   const order = useSessionWindowOrder();
   const sidebar = useSessionSidebarState();
+  const labelState = useSessionLabelViewState(order.computerScope, profile.key);
   const board = useSessionsBoard({
     scope,
     hideChildren: view.hideChildren,
@@ -53,7 +69,9 @@ export function useSessionBoardWindow(
     groupBy: order.groupBy,
     showEmptyProjects: sidebar.showEmptyProjects,
     showAutomation: sidebar.showAutomation,
+    labelView: labelState.view,
   });
+  const effectiveLabelSources = board.labelSources ?? EMPTY_LABEL_SOURCES;
   const { openForAgent } = useSessionCreateActions();
   const openSession = useSessionWindowOpenSession({ windowId, sessionId: sessionId ?? undefined });
 
@@ -93,9 +111,10 @@ export function useSessionBoardWindow(
       } else {
         openSession(target, { newWindow: false, drawer: false });
       }
-      return;
+      return false;
     }
     openSession(target, { newWindow: false, drawer: true });
+    return true;
   };
   const drawer = useSessionBoardDrawer({
     windowId,
@@ -114,7 +133,10 @@ export function useSessionBoardWindow(
     const workspaceId = session.workspace_id ?? "";
     const computerId = session.computerId;
     const open = (agentName: string) =>
-      openInDrawer({ sessionId: session.id, agentName, workspaceId, computerId });
+      drawer.openCard(
+        { sessionId: session.id, agentName, workspaceId, computerId },
+        sessionRowKeyFor(session)
+      );
     if (session.agent_name.trim()) {
       open(session.agent_name);
       return;
@@ -143,6 +165,9 @@ export function useSessionBoardWindow(
     setView,
     order,
     sidebar,
+    profile,
+    labelState,
+    labelSources: effectiveLabelSources,
     board,
     lifecycle,
     actions,

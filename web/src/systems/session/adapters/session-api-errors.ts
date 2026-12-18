@@ -13,16 +13,22 @@ export interface SessionApiErrorDetail {
   code?: string;
   /** The turn the daemon reports as active when a strict fence is refused. */
   currentTurnId?: string;
+  /** The successor main session id reported on `409 session_superseded`. */
+  currentMainSessionId?: string;
   /** The queue cap named by a `queue_full` refusal. */
   queueCap?: number;
   work?: string;
+  /** Scalar string details from `contract.ErrorPayload.details` (e.g. `rolled_back`). */
+  details?: Readonly<Record<string, string>>;
 }
 
 export class SessionApiError extends Error {
   readonly code: string | null;
   readonly currentTurnId: string | null;
+  readonly currentMainSessionId: string | null;
   readonly queueCap: number | null;
   readonly work: string | null;
+  readonly details: Readonly<Record<string, string>> | null;
 
   constructor(
     message: string,
@@ -34,14 +40,16 @@ export class SessionApiError extends Error {
     this.name = "SessionApiError";
     this.code = detail.code ?? null;
     this.currentTurnId = detail.currentTurnId ?? null;
+    this.currentMainSessionId = detail.currentMainSessionId ?? null;
     this.queueCap = detail.queueCap ?? null;
     this.work = detail.work ?? null;
+    this.details = detail.details ?? null;
   }
 }
 
 export class SessionNotFoundError extends SessionApiError {
   constructor(id: string) {
-    super(`Session not found: ${id}`, 404, id);
+    super(`Session not found: ${id}`, 404, id, { code: "session_not_found" });
     this.name = "SessionNotFoundError";
   }
 }
@@ -69,7 +77,9 @@ export function throwSessionRequestError(
   fallback: string,
   sessionId?: string
 ): never {
-  if (response.status === 404 && sessionId) {
+  const code = apiErrorCode(error);
+  const details = apiErrorDetails(error);
+  if (response.status === 404 && sessionId && (!code || code === "session_not_found")) {
     throw new SessionNotFoundError(sessionId);
   }
   throw new SessionApiError(
@@ -77,10 +87,12 @@ export function throwSessionRequestError(
     response.status,
     sessionId,
     {
-      code: apiErrorCode(error),
+      code,
       currentTurnId: apiErrorCurrentTurnId(error),
+      currentMainSessionId: details?.current_main_session_id,
       queueCap: apiErrorQueueCap(error),
-      work: apiErrorDetails(error)?.work,
+      work: details?.work,
+      details,
     }
   );
 }
@@ -93,5 +105,7 @@ export function isTerminalInputReadError(error: unknown): boolean {
 }
 
 export function isSessionUnavailable(error: unknown): boolean {
-  return error instanceof SessionApiError && (error.status === 404 || error.status === 410);
+  if (!(error instanceof SessionApiError)) return false;
+  if (error.status === 410) return true;
+  return error.status === 404 && (!error.code || error.code === "session_not_found");
 }

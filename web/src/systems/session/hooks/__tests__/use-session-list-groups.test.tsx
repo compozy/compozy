@@ -38,12 +38,18 @@ import {
 
 import { fetchSessions } from "../../adapters/session-api";
 import { fetchSessionCatalogPage, fetchSessionFacets } from "../../adapters/session-catalog-api";
+import { sessionKeys } from "../../lib/query-keys";
 import { sessionCatalogOptions, sessionFacetsOptions } from "../../lib/session-catalog-options";
 import { useSessionListGroups, type SessionListGroupsInput } from "../use-session-list-groups";
 import { SESSION_LIST_MANUAL_SORT_NOTE, useSessionListView } from "../use-session-list-view";
 import { sessionListShelfStore } from "../../lib/session-list-shelf";
 import { useSessionSidebarState } from "../use-session-sidebar-state";
 import { useWorkspaceWorkingSessions } from "../use-workspace-working-sessions";
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { SessionListLabelSectionsBody } from "../../components/session-list/session-list-label-sections";
+import { DEFAULT_SESSION_LABEL_VIEW_STATE } from "../../lib/session-labels-view-state";
+import { sessionLifecycleActionsFixture } from "../../mocks/session-row-fixtures";
 
 // The instance row isn't under test here, and these suites count catalog reads.
 vi.mock("@/systems/agent/adapters/agent-instance-api", async importOriginal => ({
@@ -148,7 +154,7 @@ describe("useSessionListGroups", () => {
     );
   });
 
-  it("W-09: Should list every project group from facets, in switcher order with User last", async () => {
+  it("W-09: Should list every project group from facets, with User first then switcher order", async () => {
     // ws-alpha's sessions sit on no loaded page; its group still exists because
     // membership comes from facets, not from whatever page the list has read.
     vi.mocked(fetchSessionFacets).mockResolvedValue(
@@ -164,12 +170,12 @@ describe("useSessionListGroups", () => {
 
     await waitFor(() => expect(result.current.groups).toHaveLength(4));
     expect(result.current.groups.map(group => group.key)).toEqual([
+      "user",
       "project:ws-beta",
       "project:ws-alpha",
       "project:ws-gone",
-      "user",
     ]);
-    expect(result.current.groups[1]).toMatchObject({
+    expect(result.current.groups[2]).toMatchObject({
       kind: "project",
       badge: { kind: "project", name: "Alpha" },
       total: 201,
@@ -404,9 +410,11 @@ describe("useSessionListView", () => {
   let layout: { folders: unknown[]; placements: unknown[] } = { folders: [], placements: [] };
   let workspaceOrders: unknown[] = [];
   let layoutReads = 0;
+  let labelCatalogReady = false;
 
   beforeEach(() => {
     registered = [["ws-alpha", "Alpha"]];
+    labelCatalogReady = false;
     layout = { folders: [], placements: [] };
     workspaceOrders = [];
     layoutReads = 0;
@@ -421,7 +429,8 @@ describe("useSessionListView", () => {
     vi.mocked(fetchSessionFacets).mockResolvedValue(facetsResponse([["ws-alpha", counts(1)]]));
     // The daemon's settings and workspace reads are the I/O boundary here.
     fetcher = vi.spyOn(globalThis, "fetch").mockImplementation(async input => {
-      const request = input instanceof Request ? input : new Request(String(input));
+      const request =
+        input instanceof Request ? input : new Request(new URL(String(input), "http://localhost"));
       const path = new URL(request.url).pathname;
       const json = (body: unknown) =>
         new Response(JSON.stringify(body), { headers: { "content-type": "application/json" } });
@@ -445,6 +454,14 @@ describe("useSessionListView", () => {
       }
       if (path === "/api/workspaces/ws-alpha/session-folders" && sessionFolders.length > 0) {
         return json({ folders: sessionFolders });
+      }
+      if (path === "/api/session-labels" && labelCatalogReady) {
+        return json({
+          revision: "c1",
+          groups: [],
+          labels: [],
+          page: { has_more: false, limit: 100 },
+        });
       }
       if (path === "/api/workspace-folders") {
         layoutReads += 1;
@@ -475,7 +492,12 @@ describe("useSessionListView", () => {
   });
 
   function settingsWrites() {
-    return fetcher.mock.calls.filter(([input]) => (input as Request).method !== "GET");
+    return fetcher.mock.calls.filter(([input, init]) => {
+      const method = (
+        input instanceof Request ? input.method : (init?.method ?? "GET")
+      ).toUpperCase();
+      return method !== "GET";
+    });
   }
 
   // Invariant: the Later toggle's count rides the active facets read the footer totals make,
@@ -491,6 +513,34 @@ describe("useSessionListView", () => {
     const facetReads = vi.mocked(fetchSessionFacets).mock.calls.map(([query]) => query);
     expect(facetReads.length).toBeGreaterThan(0);
     expect(facetReads.every(query => query?.later === undefined)).toBe(true);
+  });
+
+  // Invariant: a ready label catalog adds `include_labels` to row reads only. The footer totals
+  // and the Later count keep one shared facets identity, so one catalog wake costs one facets read.
+  it("Should keep one facets read per catalog wake once the label catalog is ready", async () => {
+    labelCatalogReady = true;
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    client.setQueryData(profilesListOptions().queryKey, [defaultProfileFixture]);
+    const { result } = renderHook(() => useSessionListView(), { wrapper: clientWrapper(client) });
+
+    await waitFor(() =>
+      expect(
+        vi.mocked(fetchSessionCatalogPage).mock.calls.some(([query]) => query?.include_labels)
+      ).toBe(true)
+    );
+    await waitFor(() => expect(result.current.laterCount).toBe(0));
+    const facetKeys = client
+      .getQueryCache()
+      .findAll({ queryKey: sessionKeys.lists() })
+      .filter(query => query.queryKey[5] === "facets" && query.isActive())
+      .map(query => query.queryHash);
+    expect(facetKeys).toHaveLength(1);
+
+    vi.mocked(fetchSessionFacets).mockClear();
+    await act(() => client.invalidateQueries({ queryKey: sessionKeys.lists() }));
+    await waitFor(() => expect(fetchSessionFacets).toHaveBeenCalled());
+    expect(fetchSessionFacets).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(fetchSessionFacets).mock.calls[0]?.[0]?.include_labels).toBeUndefined();
   });
 
   // Invariant (#1827): the active list reads its pinned sessions apart (`pinned=only`, pin order)
@@ -1088,6 +1138,193 @@ describe("useSessionListView", () => {
     act(() => result.current.toggleGroup(key));
     expect(result.current.collapsedGroupKeys.has(key)).toBe(false);
     resetProfileViews();
+  });
+
+  it("Should preserve selected label group while catalog loads and restore prior manual order/folds only after confirmed invalidation (UT-006)", async () => {
+    const user = userEvent.setup();
+    shell.sort = "manual";
+    sessionFolders = [{ id: "sfold-alpha", name: "Alpha", position: 0, session_count: 2 }];
+    vi.mocked(fetchSessionCatalogPage).mockImplementation(
+      async query =>
+        ({
+          sessions:
+            query?.folder === "@root"
+              ? [
+                  { id: "manual-root-2", name: "Manual Second" },
+                  { id: "manual-root-1", name: "Manual First" },
+                ]
+              : [{ id: "manual-folder-1", name: "Folded child" }],
+          page:
+            query?.folder === "@root"
+              ? { limit: 100, has_more: false, total: 2, working: 0 }
+              : { limit: query?.limit ?? 100, has_more: false, total: 2, working: 0 },
+        }) as never
+    );
+
+    const groupRef = { computerId: "local" as const, profileId: "default", id: "lg-prio" };
+    const loadingSources = {
+      sources: [],
+      facets: [],
+      bySourceKey: new Map(),
+      isLoading: true,
+      hasAnySupportedSource: true,
+      allUnsupported: false,
+      confirmedGroupInvalidation: () => ({ invalid: false as const }),
+    };
+    const invalidatedSources = {
+      ...loadingSources,
+      isLoading: false,
+      confirmedGroupInvalidation: () => ({
+        invalid: true as const,
+        reason: "Priority was deleted.",
+      }),
+    };
+
+    const baseFolderProps = {
+      folders: [],
+      enabled: false,
+      loading: false,
+      dnd: {
+        enabled: false,
+        manual: false,
+        reorderable: false,
+        dragging: null,
+        dropTarget: null,
+        sessionRow: () => ({}),
+        folderRow: () => ({}),
+        unfolderedZone: () => ({}),
+        clear: vi.fn(),
+      },
+      moveSession: vi.fn(),
+      reorderFolders: vi.fn(),
+      reorderSessions: vi.fn(),
+      create: vi.fn(),
+      rename: vi.fn(),
+      remove: vi.fn(),
+      dialog: null,
+      setDialog: vi.fn(),
+    } as unknown as Parameters<typeof SessionListLabelSectionsBody>[0]["folders"];
+
+    function StatefulLabelViewHarness({
+      labelSourcesOverride,
+    }: {
+      labelSourcesOverride: typeof loadingSources | typeof invalidatedSources;
+    }) {
+      const listView = useSessionListView({ labelSourcesOverride });
+      const sidebar = useSessionSidebarState();
+      const folderFolded = sidebar.collapsedFolderIds.includes("sfold-alpha");
+      return (
+        <div>
+          <button type="button" onClick={() => sidebar.toggleFolder("sfold-alpha")}>
+            Toggle alpha fold
+          </button>
+          <button
+            type="button"
+            onClick={() =>
+              listView.setLabelView?.({
+                ...(listView.labelView ?? DEFAULT_SESSION_LABEL_VIEW_STATE),
+                groupBy: groupRef,
+                folds: { "list:local:default:lg-prio:ll-urgent": true },
+              })
+            }
+          >
+            Enable Priority grouping
+          </button>
+          <output data-testid="ut006-sort">{listView.sort}</output>
+          <output data-testid="ut006-folder-folded">{String(folderFolded)}</output>
+          <output data-testid="ut006-label-group">
+            {listView.labelView?.groupBy?.id ?? "none"}
+          </output>
+          <output data-testid="ut006-alpha-count-only">
+            {String(listView.partitions?.get("sfold-alpha")?.countOnly ?? false)}
+          </output>
+          {listView.labelView?.groupBy ? (
+            <SessionListLabelSectionsBody
+              embedded={false}
+              testIdPrefix="test"
+              pinnedSection={null}
+              threads={[]}
+              folders={baseFolderProps}
+              filtering={false}
+              normalizedFilter=""
+              onProjectFolderDialog={vi.fn()}
+              collapsedThreads={new Set<string>()}
+              subagentThreads={{ has: () => false }}
+              onThreadBranchChange={vi.fn()}
+              onSelectSession={vi.fn()}
+              onNewSession={vi.fn()}
+              sessionActions={sessionLifecycleActionsFixture()}
+              view={listView}
+            />
+          ) : (
+            <div data-testid="ut006-restored-list">
+              {(listView.partitions?.get("@root")?.sessions ?? []).map(session => (
+                <span key={session.id} data-testid="ut006-root-item">
+                  {session.name}
+                </span>
+              ))}
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const Wrapper = clientWrapper(client);
+    const renderHarness = (override: typeof loadingSources | typeof invalidatedSources) => (
+      <WindowScopeContext value="w-ut006">
+        <Wrapper>
+          <StatefulLabelViewHarness labelSourcesOverride={override} />
+        </Wrapper>
+      </WindowScopeContext>
+    );
+    const { rerender } = render(renderHarness(loadingSources));
+
+    // 1. Seed manual sort + saved folder fold ("sfold-alpha" collapsed -> countOnly read).
+    await waitFor(() => expect(screen.getByTestId("ut006-sort")).toHaveTextContent("manual"));
+    await user.click(screen.getByRole("button", { name: "Toggle alpha fold" }));
+    expect(screen.getByTestId("ut006-folder-folded")).toHaveTextContent("true");
+    await waitFor(() =>
+      expect(screen.getByTestId("ut006-alpha-count-only")).toHaveTextContent("true")
+    );
+
+    // 2. Switch to label grouping while catalog is loading: preserve groupBy (do NOT prune).
+    await user.click(screen.getByRole("button", { name: "Enable Priority grouping" }));
+    expect(screen.getByTestId("ut006-label-group")).toHaveTextContent("lg-prio");
+    expect(screen.queryByTestId("test-label-group-invalid")).not.toBeInTheDocument();
+
+    // 3. Confirmed invalidation -> shows alert -> Restore grouping clears groupBy AND restores
+    //    actual manual sort, manual root order, and collapsed folder fold.
+    rerender(renderHarness(invalidatedSources));
+    expect(screen.getByTestId("test-label-group-invalid")).toHaveTextContent(
+      /Priority was deleted/i
+    );
+    await user.click(screen.getByRole("button", { name: /Restore grouping/i }));
+
+    expect(screen.getByTestId("ut006-label-group")).toHaveTextContent("none");
+    expect(screen.getByTestId("ut006-restored-list")).toBeInTheDocument();
+    expect(screen.getByTestId("ut006-sort")).toHaveTextContent("manual");
+    expect(screen.getByTestId("ut006-folder-folded")).toHaveTextContent("true");
+    expect(screen.getByTestId("ut006-alpha-count-only")).toHaveTextContent("true");
+    await waitFor(() =>
+      expect(screen.getAllByTestId("ut006-root-item").map(el => el.textContent)).toEqual([
+        "Manual Second",
+        "Manual First",
+      ])
+    );
+    expect(fetchSessionCatalogPage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        workspace_id: "ws-alpha",
+        folder: "sfold-alpha",
+        sort: "manual",
+        limit: 1,
+      }),
+      expect.any(AbortSignal)
+    );
+
+    // Leave shared sidebar fold store clean for later tests.
+    await user.click(screen.getByRole("button", { name: "Toggle alpha fold" }));
+    client.clear();
   });
 });
 

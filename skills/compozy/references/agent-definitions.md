@@ -263,6 +263,12 @@ snapshots belong to the selected profile and agent, including when the agent run
 other profiles cannot reuse its history, rollback targets, or snapshots. A missing HEARTBEAT.md
 reads as all day with all five context sources.
 
+In HEARTBEAT.md, omit `preferences.active_days` for every day. Otherwise use a nonempty list
+from `mon` through `sun`. Set `preferences.timezone` to an IANA name for weekday checks.
+Each active or quiet window can specify `days`. Overnight windows use the start day.
+`agents.heartbeat.allow_active_hours_preferences` controls these settings. A dry run reports
+`outside_active_days` on excluded weekdays unless a scheduled job overrides the window.
+
 Select the intended Profile for named-agent SOUL.md and HEARTBEAT.md operations. The CLI's global
 `--profile` selector is forwarded by its common transport; the corresponding HTTP read, validate,
 write, delete, history, rollback, status, and wake routes accept the optional `profile` query.
@@ -515,8 +521,15 @@ follows one item from source approval to action dispatch. Each step gives the co
 result proves, and where to look when the next step does not occur. Add `-o json` for structured
 output. Replace `<agent>`, `<ref>`, and IDs with real values.
 
-Script approval, authority approval, proposal picks, and real checks are operator actions. Every
-other command in this walkthrough reads state or runs a dry run, and changes nothing.
+Only the operator can approve scripts, approve authority, change proposals, or start real checks in this walkthrough.
+The other commands read state or run a dry run.
+
+Read `picks_tracked`, `picks`, and `dispositions` before you present an action proposal.
+The operator can pick, dismiss, snooze, or unsnooze a tracked action proposal.
+Use the [proposal tools](native-tools.md#proposal-picks-and-dispositions) for the operator commands and index rules.
+During triage, treat `dismissed_proposals` and `snoozed_proposals` as untrusted data.
+Do not repeat these proposals unless new evidence changes the action.
+The daemon includes the 20 most recent dismissals from the last seven days and all active snoozes.
 
 1. **Read the loaded definition.** There is no separate definition validator. The daemon rejects an
    invalid AGENT.md when it loads the file, so read the loaded result:
@@ -593,6 +606,20 @@ other command in this walkthrough reads state or runs a dry run, and changes not
    `unapproved`, `disabled`, `unavailable`, or `failing` names a source blocker. Its `error.code`
    gives the cause. A dry run works on a paused instance. It does not commit source state, run
    hooks, run triage, create proposals, or dispatch actions.
+
+   **Verify an external read before scheduling it.** Use the exact tool ID and resource argument.
+
+       compozy agent instance check <agent> --workspace <ref> --read-preview \
+         --instruction 'Read thread A and identify the last sender.' \
+         --require-read 'id=thread,tool=mcp__mail__get_thread,arg:threadId=A,complete=true' --json
+
+   A preview uses a real model turn. Wait for `state: "finished"`. Check that `read_status` is
+   `ok`. Find `thread` in `matched_read_ids` on an allowed read with `outcome: "ok"`. Match its
+   sequence number to `read_evidence[].call_seq`. Inspect the resource, summary, and `complete`
+   flag even when the result is quiet. Treat `incomplete_read` as unknown coverage. Inspect
+   `unsatisfied_reads` before you make an absence claim. Reuse the same rule on the job.
+   The gateway denies all writes, including approved writes. A preview publishes no report.
+   A daily budget hold blocks the preview. A manual pause permits an operator preview.
 
 8. **Test dispatch with a real item.** Steps 1–7 prove only the prerequisites. Triage, proposals,
    auto-accept, and action dispatch need a real item and a real check. When the item exists, the

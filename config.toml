@@ -201,3 +201,17 @@ max_interval = "24h"
 [agents.heartbeat.triage_models]
 # Providers omitted here use the agent's own model.
 # claude = "claude-haiku-5-5"
+
+# Example read-only check for an existing always-on agent.
+# [[automation.jobs]]
+# name = "morning-calendar"
+# scope = "global"
+# target_kind = "agent_instance"
+# agent = "assistant"
+# delivery_mode = "report_always"
+# respect_quiet_window = true
+# expires_at = "2031-01-01T00:00:00Z"
+# [automation.jobs.schedule]
+# mode = "cron"
+# expr = "0 8 * * 1-5"
+# timezone = "America/Sao_Paulo"

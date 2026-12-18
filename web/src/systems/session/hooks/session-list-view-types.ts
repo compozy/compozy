@@ -10,12 +10,16 @@ import type {
 } from "../lib/session-list-preferences";
 import type { SessionListShelf } from "../lib/session-list-shelf";
 import type { SessionListFilterState } from "../lib/session-list-filter";
+import type { CompiledSourceLabelRead } from "../lib/session-labels-query-model";
+import type { SessionLabelViewState } from "../lib/session-labels-types";
 import type { SessionWindowComputerScope } from "../lib/session-sidebar-scope";
 import type { ProjectGroupTree } from "../lib/workspace-folders";
 import type { SessionListFilters, SessionPayload } from "../types";
 import type { useSessionCatalog } from "./use-session-catalog";
 import type { SessionListLayout } from "./use-session-folders";
+import type { SessionLabelSourcesModel } from "./use-session-label-sources";
 import type { SessionListTotals } from "./use-session-list-groups";
+import type { SessionListNeedsYouRead } from "./use-session-list-needs-you-read";
 import type { SessionListPartitions } from "./use-session-list-partitions";
 import type { SessionListPinnedRead } from "./use-session-list-pinned-read";
 import type { SessionFoldAll, SessionFoldSet } from "./use-session-sidebar-state";
@@ -127,6 +131,17 @@ export interface SessionListViewModel {
   totals?: SessionListTotals;
   /** The Pinned section's read, above every group and folder; absent off the active shelf. */
   pinned?: SessionListPinnedRead;
+  /** The paginated `board_column=needs_you` read for the top `Needs you` tab (`US-003`). */
+  needsYou?: SessionListNeedsYouRead;
+  /** Per-window label filter/sort/group state (`_spec.md` §Web state). */
+  labelView?: SessionLabelViewState;
+  setLabelView?: (next: SessionLabelViewState) => void;
+  clearLabelFilters?: () => void;
+  toggleLabelFold?: (foldKey: string, defaultCollapsed?: boolean) => void;
+  /** Authorized label catalogs and shared ADR-002 facets for the current scope. */
+  labelSources?: SessionLabelSourcesModel;
+  /** Compiled single-source label read params when this view reads one profile catalog. */
+  labelCompiled?: CompiledSourceLabelRead;
 }
 
 export interface UseSessionListViewOptions {
@@ -153,4 +168,6 @@ export interface UseSessionListViewOptions {
   multiComputer?: boolean;
   /** Skip the Pinned read when a parent container renders one combined Pinned section (`F12`). */
   includePinned?: boolean;
+  /** Shared multi-computer label sources supplied by a parent container so catalogs aren't re-read. */
+  labelSourcesOverride?: SessionLabelSourcesModel;
 }

@@ -23,6 +23,16 @@ Do not manage runtime state by editing SQLite databases, process internals, or g
 
 ## Updating
 
+Before global schema 255 advances to 256, stop the daemon and copy the complete home.
+Include all session files, telemetry data and sidecars. This upgrade has no automatic backup.
+Use a compatible binary for recovery. For an older binary, use a separate copy of the matching cold backup.
+Keep the upgraded home. Later changes exist only there. Never edit the schema version.
+
+For Cloud refresh recovery, apply migration 14 first. Upgrade and verify every refresh replica before clients send `rotation_id`.
+Keep legacy replicas outside the refresh pool. A delayed retry on a legacy replica can revoke the session.
+Retain the schema and signing secrets. Roll back only to a version with rotation recovery, or deploy a forward fix.
+A revoked session requires a new sign-in.
+
 `compozy update` installs the latest stable release; an install still on a v0.3.0 beta moves to it
 in place. For install channels, follow the compozy.com docs instead of package managers, which may
 lag the latest release.
@@ -429,6 +439,30 @@ project identity. Existing bound windows retain their binding and can read histo
 starting execution from them follows the same refusal. Explicit `workspace_ids` filters
 may include archived projects for historical aggregate reads.
 
+## Session labels
+
+Use `compozy session label list -o json` in the chosen computer and profile. Definitions span
+projects and User in that profile. Find the displayed root with `compozy session list --include-labels -o json`.
+Use its `label_root_id` for `compozy session labels get ROOT -o json`, then
+`compozy session labels update ROOT --add LABEL --if-revision ROOT_REV --catalog-revision CATALOG_REV`.
+Use returned IDs. Re-read on a stale revision or an interrupted write before deciding whether to retry.
+
+`session label create NAME` creates a standalone label. Use `session label-group create Priority --mode single`
+and pass the returned group ID with `--group` to assign one value at a time. Multiple groups allow
+several selections. Archive preserves existing assignments. Restore a label before adding it again.
+Moving a thread underneath another suspends its values until detach. A replacement takes over the selection.
+Forks, independent continuations and cross-profile or cross-computer copies start empty.
+
+Use `--label-view threads` with repeated `--label` IDs for any value per group and all selected groups.
+`--without-label-group GROUP` includes roots with other labels. `--unlabeled` requires an empty selection.
+Use `--sort label --label-sort-group GROUP` to rank threads before paging and
+`--label-group-by GROUP` for Single or Multiple groups. Each bucket counts a root once.
+A root can belong to several buckets. Use the thread page total for distinct roots.
+Keep pin reads in their own page unit.
+On label pages with `--sort last_activity`, use `label_last_activity_at` from each ranked
+row or thread owner, including owners returned only in `ancestors`. A rename can change
+`updated_at` after a turn has ended.
+
 ## Session CLI
 
 Reasoning levels are model-specific. Inspect the live catalog instead of assuming levels from a model name: Codex uses native `model/list` metadata (including `ultra` only when advertised), and Cursor uses exact CLI model variants for effort, thinking, and Fast. Provider-default reasoning remains distinct from explicitly disabling reasoning. For Cursor models without a declared default, a bare transport in any mode keeps unspecified effort. When every transport requires an effort, discovery prefers normal, non-Thinking bindings, then non-Thinking Fast, normal Thinking, and Fast Thinking bindings, and publishes the lowest supported effort from the first available mode in canonical order (`none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`, `ultra`). Web and runtime share that catalog default. Fast and Thinking are never enabled automatically; explicit unsupported efforts and unavailable combinations remain errors.
@@ -436,6 +470,11 @@ Reasoning levels are model-specific. Inspect the live catalog instead of assumin
 The model payload's `reasoning_known` distinguishes confirmed options from support-only enrichment.
 `reasoning_apply=none` prevents live effort negotiation; `acp_option` permits model-specific ACP
 updates. Neither source presence nor a reasoning-support flag alone confirms adjustable effort.
+
+On Windows, hosted Claude tools use the authenticated HTTP loopback bridge by default.
+An explicit `session_mcp_transport = "stdio"` keeps the stdio transport.
+For a direct Node adapter command, check the package entry point and the hosted bind result.
+If `set_config_option` times out, check adapter responsiveness before you change a model that the provider lists.
 
 For Claude, compare the exact catalog model ID with the installed ACP adapter's selected model and
 returned `thought_level` options. Discovery selects each model in a disposable session; it does not
@@ -525,6 +564,8 @@ cannot be validated fail closed.
     compozy session events <session-id> --after 42
     compozy session history <session-id>
     compozy session history <session-id> --last 20 --after 42
+    compozy session checkpoints <session-id> --query <text> --limit 50 -o json
+    compozy session rewind <session-id> --message-id <message-id> --preview -o json
     compozy session rewind <session-id> --message-id <message-id>
     compozy session continue <session-id> --agent <name> --message "Carry on; run the tests first." -o json
     compozy session fork <session-id> --message-id <message-id> -o json
@@ -628,16 +669,44 @@ reports the existing repair guidance instead of dropping or remapping the mode.
 Both commands use `runtime.selection_revision` as a compare-and-swap fence; omit
 `--expected-revision` to let the CLI read the current value, or pass it for an explicitly fenced write.
 
-`session rewind` cuts the active conversation immediately before one durable user message, returns
-that message as `draft_text`, and starts a fresh ACP context under the same CompozyOS session ID. The
-CLI reads the current transcript fences; pass all three `--expected-*` values only when retrying a
-previously fenced request. HTTP, UDS, and the native tool require the epoch, generation, and maximum
-sequence returned by the transcript API. Stale values return a conflict without changing the session.
-Rewind is available only for idle ordinary user sessions; parented children (`lineage.kind`
-`provenance`, `recovery`, `continue`, `fork`) rewind too, and only `spawn` sessions are refused.
-It archives the removed suffix for audit. It does not undo file changes, tool or network effects,
-or external provider actions. Use `--archive archived` or `--archive all` on events
-and history to inspect the discarded suffix.
+`session checkpoints` lists active user messages, newest first. Select the earliest unwanted
+`message_id`. A rewind archives that message and all later active events immediately. The same
+session keeps the earlier history and imported context. A fresh ACP context receives bounded
+replay. No replacement prompt is sent. Use `--archive archived` or `--archive all` on `events` or
+`history` to inspect discarded events. Later active messages and earlier surviving messages remain
+valid targets after each rewind. Attachment-only messages have no text to copy.
+
+User sessions with `provenance`, `recovery`, `continue` or `fork` lineage can rewind their own turns.
+Governed `spawn` sessions, Goals and other managed sessions cannot. Check session eligibility first.
+Queued inputs block rewind. The default command reads transcript coordinates and rewinds only the
+conversation. It refuses an active turn. Preview before requesting either optional action.
+
+    compozy session rewind <session-id> --message-id <message-id> --preview --restore-files -o json
+
+Read all file pages with `--files-cursor` from `files_next_cursor`. Check the full plan against
+the operator's intent. Restore can overwrite manual edits or remove files created since the target.
+The snapshot covers the session directory in its original Git checkout. Ignored paths, nested
+repositories and oversized untracked files stay protected. Shared directories, unavailable snapshots
+and messages injected mid-turn can restrict rewind to the conversation. Check `head_moved` before
+confirmation. Rewind preserves Git HEAD, the index, commits and external effects.
+
+For scripted restoration, submit the preview's `--expected-epoch`, `--expected-generation`,
+`--expected-max-sequence` and `--restore-plan-digest` with `--restore-files`. To stop a running
+turn and cancel its open decision, add `--stop-if-running --expected-turn-id <active-turn-id>`.
+Use one `--idempotency-key` per confirmed request. Repeat the exact request after a lost response.
+A confirmed refusal for stale coordinates or files requires a new preview and confirmation.
+See `references/native-tools.md` for the same workflow with managed tools.
+
+For `rewind_file_restore_failed`, inspect `details.rolled_back`. If rollback is incomplete, preserve
+the checkout and the pinned safety snapshot. The daemon blocks overlapping file restores across
+restarts, including after session deletion. Tell the operator to inspect and reconcile the files
+before using `compozy session checkpoints recover` or
+`POST /api/workspaces/{workspace_id}/checkpoints/recover` with `checkout_root` and `acknowledge: true`.
+Use only the exact affected root. A preview can supply `recovery_checkout_root`.
+A refusal can supply `details.recovery_checkout_root`. Do not infer the path from the session directory.
+Acknowledgment releases the block. It does not repair files. Check `acknowledged_records` and `unpinned_refs` separately.
+The daemon retries removal of `pending_cleanup_refs` at startup and during checkpoint cleanup. Remote recovery requires
+`files:write`. Never acknowledge recovery on the operator's behalf.
 
 `session continue` starts a **new** user session for another agent (optionally with an explicit
 runtime via `--provider/--model/--reasoning-effort/--speed/--acp-option`, or one declared route of the
@@ -972,6 +1041,16 @@ cancellation path used by HTTP, UDS, and `compozy__session_prompt_cancel`. The C
 cancel and `66` for nothing in flight.
 
 If a CompozyOS-native session tool is visible, prefer the tool because it is policy-aware and easier for the daemon to audit. Use the CLI when the tool is denied, absent, or explicitly requested.
+
+### Confirm checkout recovery
+
+Only an operator can acknowledge recovery. Inspect the original checkout and its safety refs first.
+Use `recovery_checkout_root` and `recovery_token` from the same preview or refusal.
+
+    compozy session checkpoints recover --workspace <workspace> --checkout-root <path> --recovery-token <token> --acknowledge
+
+If the records change, the daemon returns `409 rewind_plan_changed`. Inspect the records again before you use the updated token.
+Check `acknowledged_recovery_ids` in the receipt. The daemon retries cleanup for `pending_cleanup_refs`.
 
 ## Background Roles
 
@@ -1590,11 +1669,14 @@ Do not treat stale UI state or chat messages as runtime authority.
 For the `agy` built-in, the runtime is the official Antigravity CLI launched as `agy acp`, and
 authentication is protocol-owned: sign in explicitly with
 `compozy provider auth login agy`, verify with `compozy provider list` (or `compozy provider auth status agy --remote`),
-and retry the failed session without a daemon restart. `needs_login` means run the explicit
-login; `missing_cli` means install Antigravity CLI and confirm `agy acp --help` — a standalone
-`agy_acp_server` archive is neither required nor used, and never collect a secret. For headless/SSH
+and retry the failed session without a daemon restart. For `needs_login`, run the explicit login.
+For `missing_cli`, check `login.recommended_action`. If it is `install_cli`, install Antigravity CLI and verify `agy acp --help`.
+For `inspect`, check the setting in the diagnostic. Keep intentional command overrides.
+The built-in provider needs no standalone `agy_acp_server` archive or secret. For headless/SSH
 setup Google's `agy acp --login` performs terminal sign-in; it is never a background probe. A
 successful daemon probe clears a cached startup failure; failed or canceled probes change nothing.
+If login names `agy_acp_server.par` or `agy_acp_server.exe`, check the local command override.
+Identify the obsolete setting before you recommend its removal. Keep intentional overrides and their account selection.
 Agy models come only from live `provider_live:agy` discovery: select an exact currently advertised
 logical ID, use `view=all` before concluding a new model is absent, and treat a missing-login
 diagnostic as a prompt to run the explicit operator sign-in, not a secret-binding or shell
@@ -2112,12 +2194,20 @@ workspaces, independent of list filters and pagination. `fatigue_limit` reflects
 `agents.always_on.max_active_instances`. Clients should use these values for capacity
 and fatigue messaging instead of assuming the defaults.
 
-Authenticated agent create/archive requests over HTTP or UDS require effective
-`approve-all`. Other modes receive `403 tool_approval_required`; use
-`compozy__agent_instance_create` or `compozy__agent_instance_archive` to obtain
-operator approval. Operator requests keep their normal authority. Native create,
-archive and real check accept either an approval receipt or effective approve-all;
-instance ownership, lineage and reach restrictions still apply.
+Agent requests to create, archive, or restore an instance over HTTP or UDS require effective `approve-all`.
+Other modes receive `403 tool_approval_required`.
+Use `compozy__agent_instance_create`, `compozy__agent_instance_archive`, or `compozy__agent_instance_unarchive` to request approval.
+These native tools and real checks accept an approval receipt or effective `approve-all`.
+Instance ownership, lineage, profile, and workspace restrictions still apply.
+
+Archive stops the main session, moves it to Archive, and clears its pin.
+Use `compozy__agent_instance_unarchive` with `id` or `agent` and the target `workspace` (`@user` for User scope).
+Use the instance ID if multiple archives match.
+The CLI accepts `compozy agent instance unarchive <agent-or-id> [--workspace <ws> | --global] [--json]`.
+HTTP and UDS accept `POST /api/agent-instances/{id}/unarchive` and return `200` with `instance`.
+Restore activates the instance and restores its main without the pin. Use `ensure-main` if the main is absent.
+A repeat request leaves an unarchived instance unchanged.
+Another live instance in that profile, agent name, and workspace causes `409 agent_instance_conflict`.
 
 Instance create responses include `instance.created`: true when this request
 created the instance, false for an idempotent existing instance. HTTP/UDS use 201

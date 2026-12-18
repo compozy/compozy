@@ -44,7 +44,7 @@ func (q *Queries) CountAutoPicks(ctx context.Context, arg CountAutoPicksParams) 
 }
 
 const getInstanceReportForPick = `-- name: GetInstanceReportForPick :one
-SELECT id, instance_id, source_key, kind, payload, fingerprint, state, prompt_admission_id, event_session_id, event_seq, created_at, delivered_at, recovery_noted FROM agent_instance_reports WHERE id=? AND instance_id=?
+SELECT id, instance_id, source_key, kind, payload, fingerprint, state, prompt_admission_id, event_session_id, event_seq, created_at, delivered_at, recovery_noted, picks_tracked FROM agent_instance_reports WHERE id=? AND instance_id=?
 `
 
 type GetInstanceReportForPickParams struct {
@@ -69,6 +69,7 @@ func (q *Queries) GetInstanceReportForPick(ctx context.Context, arg GetInstanceR
 		&i.CreatedAt,
 		&i.DeliveredAt,
 		&i.RecoveryNoted,
+		&i.PicksTracked,
 	)
 	return i, err
 }

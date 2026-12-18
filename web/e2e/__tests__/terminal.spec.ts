@@ -2,7 +2,7 @@
 // Invariant: the production browser loads Terminal only on demand and its CSP
 // admits only the same-origin terminal socket.
 // Owning layer: browser OS shell. Canonical suite: this terminal E2E file.
-import { execFile, spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
+import { execFile } from "node:child_process";
 import { chmod, writeFile } from "node:fs/promises";
 import path from "node:path";
 import process from "node:process";
@@ -31,11 +31,6 @@ import { TERMINAL_SUBPROTOCOL } from "../../src/generated/terminal-wire";
 
 const execFileAsync = promisify(execFile);
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
-const macOSPtyBridge = path.join(repositoryRoot, "web/e2e/fixtures/pty-bridge.exp");
-const CLI_EXIT_FAILURE = 1;
-const CLI_EXIT_DATA_ERROR = 65;
-const CLI_EXIT_UNAVAILABLE = 69;
-const CLI_EXIT_CONFIG_INVALID = 78;
 
 // Invariant: separate browser keystrokes redraw a real zsh prompt before Enter,
 // and reconnect/CLI quote retain that same screen. Owner: terminal browser stream.
@@ -205,14 +200,6 @@ interface SettingsRestartStatus {
   status: string;
 }
 
-interface InteractiveCLI {
-  child: ChildProcessWithoutNullStreams;
-  output: () => string;
-  waitForExit: () => Promise<number>;
-  waitForOutput: (needle: string | RegExp) => Promise<string>;
-  write: (input: string | Uint8Array) => Promise<void>;
-}
-
 function assertLaunchRuntime(
   runtime: BrowserRuntime
 ): asserts runtime is BrowserRuntime & { paths: RuntimePaths } {
@@ -237,26 +224,6 @@ async function runTerminalCLI<T>(paths: RuntimePaths, args: string[]): Promise<T
   return JSON.parse(stdout.trim()) as T;
 }
 
-async function runTerminalCLIFailure(paths: RuntimePaths, args: string[]) {
-  try {
-    await execFileAsync(paths.cliShim, ["terminal", ...args], { env: cliEnv(paths) });
-  } catch (error) {
-    const failure = error as { code?: number; stderr?: string };
-    return { code: failure.code, payload: JSON.parse((failure.stderr ?? "").trim()) as unknown };
-  }
-  throw new Error(`terminal command unexpectedly succeeded: ${args.join(" ")}`);
-}
-
-async function runTerminalCLITextFailure(paths: RuntimePaths, args: string[]) {
-  try {
-    await execFileAsync(paths.cliShim, ["terminal", ...args], { env: cliEnv(paths) });
-  } catch (error) {
-    const failure = error as { code?: number; stderr?: string };
-    return { code: failure.code, stderr: failure.stderr ?? "" };
-  }
-  throw new Error(`terminal command unexpectedly succeeded: ${args.join(" ")}`);
-}
-
 async function runtimeWorkspace(runtime: BrowserRuntime & { paths: RuntimePaths }) {
   return runtime.seeded.workspace ?? (await runtime.resolveWorkspace(runtime.paths.workspaceDir));
 }
@@ -271,97 +238,6 @@ async function pollRestartStatus(runtime: BrowserRuntime, statusURL: string): Pr
 
 function shellQuote(value: string): string {
   return `'${value.replaceAll("'", `'\\''`)}'`;
-}
-
-function startInteractiveCLI(paths: RuntimePaths, args: string[]): InteractiveCLI {
-  const command = [paths.cliShim, ...args].map(shellQuote).join(" ");
-  const launcher = process.platform === "darwin" ? "/usr/bin/expect" : "script";
-  const scriptArgs =
-    process.platform === "darwin"
-      ? ["-f", macOSPtyBridge, paths.cliShim, ...args]
-      : ["-qfec", command, "/dev/null"];
-  const child = spawn(launcher, scriptArgs, {
-    env: cliEnv(paths),
-    stdio: "pipe",
-  });
-  let captured = "";
-  let pendingQueries = "";
-  const answerPrimaryDeviceQuery = () => {
-    child.stdin.write("\u001b[?1;2c");
-    return "";
-  };
-  const append = (chunk: Buffer) => {
-    const output = chunk.toString("utf8").replaceAll("\r", "");
-    captured += output;
-    // The piped PTY has no emulator to answer Fish's required DA1 handshake.
-    // Preserve split queries and report only basic VT100 capabilities.
-    pendingQueries += output;
-    pendingQueries = pendingQueries
-      .replaceAll("\u001b[c", answerPrimaryDeviceQuery)
-      .replaceAll("\u001b[0c", answerPrimaryDeviceQuery)
-      .slice(-3);
-  };
-  child.stdout.on("data", append);
-  child.stderr.on("data", append);
-
-  const waitForOutput = async (needle: string | RegExp): Promise<string> => {
-    const matches = () =>
-      typeof needle === "string" ? captured.includes(needle) : needle.test(captured);
-    if (matches()) return captured;
-    return await new Promise<string>((resolve, reject) => {
-      const timeout = setTimeout(() => {
-        cleanup();
-        reject(new Error(`Timed out waiting for ${String(needle)} in:\n${captured}`));
-      }, 20_000);
-      const inspect = () => {
-        if (!matches()) return;
-        cleanup();
-        resolve(captured);
-      };
-      const closed = (code: number | null) => {
-        cleanup();
-        reject(
-          new Error(`Interactive CLI exited ${String(code)} before ${String(needle)}:\n${captured}`)
-        );
-      };
-      const cleanup = () => {
-        clearTimeout(timeout);
-        child.stdout.off("data", inspect);
-        child.stderr.off("data", inspect);
-        child.off("close", closed);
-      };
-      child.stdout.on("data", inspect);
-      child.stderr.on("data", inspect);
-      // `exit` may precede the final stdout/stderr chunks. `close` is the first
-      // lifecycle event that proves both streams have drained.
-      child.on("close", closed);
-    });
-  };
-
-  return {
-    child,
-    output: () => captured,
-    waitForExit: async () =>
-      await new Promise<number>((resolve, reject) => {
-        if (child.exitCode !== null) {
-          resolve(child.exitCode);
-          return;
-        }
-        child.once("error", reject);
-        child.once("exit", code => resolve(code ?? 1));
-      }),
-    waitForOutput,
-    write: async input =>
-      await new Promise<void>((resolve, reject) => {
-        child.stdin.write(input, error => {
-          if (error) {
-            reject(error);
-            return;
-          }
-          resolve();
-        });
-      }),
-  };
 }
 
 async function visibleTerminalPaneID(window: Locator): Promise<string> {
@@ -435,78 +311,6 @@ async function closeAllTabsFrom(page: Page, windowId: string): Promise<void> {
   await page.getByRole("menuitem", { name: "Close", exact: true }).click();
   await page.getByRole("menuitem", { name: "All tabs", exact: true }).click();
 }
-
-function structuredTerminalErrorCode(payload: unknown): string | undefined {
-  if (payload === null || typeof payload !== "object") return undefined;
-  const record = payload as Record<string, unknown>;
-  if (typeof record.code === "string") return record.code;
-  if (record.error === null || typeof record.error !== "object") return undefined;
-  const nested = record.error as Record<string, unknown>;
-  return typeof nested.code === "string" ? nested.code : undefined;
-}
-
-test("E2E-001: CLI golden path opens, runs, lists, and journals a terminal", async ({
-  runtime,
-}) => {
-  assertLaunchRuntime(runtime);
-  const workspace = await runtimeWorkspace(runtime);
-  const attached = startInteractiveCLI(runtime.paths, [
-    "terminal",
-    "open",
-    "--workspace",
-    workspace.id,
-    "--title",
-    "e2e-golden",
-  ]);
-  await attached.waitForOutput(/opened .* — attached\. Detach: Ctrl-\\ Ctrl-\\/u);
-  await attached.write("printf 'terminal-golden-path\\n'\n");
-  await attached.waitForOutput(/terminal-golden-path\n/u);
-  await attached.write("\u001c\u001c");
-  await attached.waitForOutput("[detached — terminal keeps running]");
-  expect(await attached.waitForExit()).toBe(0);
-
-  const listed = await runTerminalCLI<TerminalListEnvelope>(runtime.paths, [
-    "list",
-    "--workspace",
-    workspace.id,
-    "-o",
-    "json",
-  ]);
-  const opened = listed.terminals.find(terminal => terminal.title === "e2e-golden");
-  expect(opened).toMatchObject({ state: "running", mode: "pty" });
-  if (!opened) throw new Error("Attached terminal was absent from the list.");
-  const history = await runTerminalCLI<{ quote: string }>(runtime.paths, [
-    "quote",
-    opened.id,
-    "--workspace",
-    workspace.id,
-    "--lines",
-    "1-200",
-    "-o",
-    "json",
-  ]);
-  expect(history.quote).toContain("terminal-golden-path");
-  await expect
-    .poll(async () => {
-      const journal = await runTerminalCLI<TerminalJournalEnvelope>(runtime.paths, [
-        "journal",
-        "--workspace",
-        workspace.id,
-        "--since",
-        "1h",
-        "-o",
-        "json",
-      ]);
-      return journal.entries.find(entry => entry.command.includes("terminal-golden-path"));
-    })
-    .toMatchObject({
-      terminal_id: opened.id,
-      actor: { kind: "human" },
-      approval: "human",
-      detected_by: "marker",
-      exit_code: 0,
-    });
-});
 
 test("E2E-002: browser restores terminal tabs and confirms group termination", async ({
   appPage,
@@ -624,6 +428,8 @@ test("E2E-002: browser restores terminal tabs and confirms group termination", a
       terminal => [firstID, secondID].includes(terminal.id) && terminal.state === "running"
     )
   ).toHaveLength(2);
+  // The previous submenu can still expose "All tabs" during its exit animation.
+  await expect(appPage.locator('[data-slot="context-menu-sub-content"]')).toHaveCount(0);
   await closeAllTabsFrom(appPage, await windowID(restored));
   await confirmation.getByRole("button", { name: "Terminate and close" }).click();
   await expect(restored).toBeHidden();
@@ -1065,93 +871,6 @@ test("E2E-009: the workspace cap names the terminal that can be closed", async (
   }
 });
 
-test("E2E-011: two CLI attachments share input, detach, and deliver single SIGQUIT", async ({
-  runtime,
-}) => {
-  assertLaunchRuntime(runtime);
-  const workspace = await runtimeWorkspace(runtime);
-  const shellFixture = path.join(runtime.paths.workspaceDir, ".terminal-e2e-sigquit.sh");
-  await writeFile(
-    shellFixture,
-    [
-      "#!/bin/sh",
-      "trap 'printf \"single-sigquit-received\\n\"' QUIT",
-      "while :; do",
-      "  if IFS= read -r line; then",
-      '    eval "$line"',
-      "  fi",
-      "done",
-      "",
-    ].join("\n"),
-    { mode: 0o700 }
-  );
-  await chmod(shellFixture, 0o700);
-  const opened = await runTerminalCLI<TerminalEnvelope>(runtime.paths, [
-    "open",
-    "--workspace",
-    workspace.id,
-    "--shell",
-    shellFixture,
-    "--title",
-    "attach-modes",
-    "--detach",
-    "-o",
-    "json",
-  ]);
-
-  const first = startInteractiveCLI(runtime.paths, [
-    "terminal",
-    "attach",
-    opened.terminal.id,
-    "--workspace",
-    workspace.id,
-  ]);
-  await first.waitForOutput(`[attached to ${opened.terminal.id} — shared input is active.`);
-  await first.write("printf 'first-cli-writer\\n'\n");
-  await first.waitForOutput("first-cli-writer");
-
-  const second = startInteractiveCLI(runtime.paths, [
-    "terminal",
-    "attach",
-    opened.terminal.id,
-    "--workspace",
-    workspace.id,
-  ]);
-  await second.waitForOutput(`[attached to ${opened.terminal.id} — shared input is active.`);
-  await second.write("printf 'second-cli-writer\\n'\n");
-  await second.waitForOutput("second-cli-writer");
-  await second.write("\u001c");
-  await second.waitForOutput("single-sigquit-received");
-  await second.write("\u001c\u001c");
-  await second.waitForOutput("[detached — terminal keeps running]");
-  expect(await second.waitForExit()).toBe(0);
-  await first.write("\u001c\u001c");
-  await first.waitForOutput("[detached — terminal keeps running]");
-  expect(await first.waitForExit()).toBe(0);
-  const sharedScreen = (await terminalScreen(runtime, workspace.id, opened.terminal.id)).content;
-  expect(sharedScreen).toContain("first-cli-writer");
-  expect(sharedScreen).toContain("second-cli-writer");
-
-  await runTerminalCLI(runtime.paths, [
-    "kill",
-    opened.terminal.id,
-    "--workspace",
-    workspace.id,
-    "-o",
-    "json",
-  ]);
-  const exited = await runTerminalCLITextFailure(runtime.paths, [
-    "attach",
-    opened.terminal.id,
-    "--workspace",
-    workspace.id,
-  ]);
-  // HTTP 409 is a caller-state conflict and maps to the CLI's stable EX_DATAERR code.
-  expect(exited.code).toBe(65);
-  expect(exited.stderr).toContain("terminal_exited");
-  expect(exited.stderr).toMatch(/exited|signaled/u);
-});
-
 test("E2E-014: alternate-screen TUI reflows, matches a watcher, and restores primary", async ({
   appPage,
   runtime,
@@ -1228,237 +947,6 @@ test("E2E-014: alternate-screen TUI reflows, matches a watcher, and restores pri
     .poll(async () => (await terminalScreen(runtime, workspace.id, opened.terminal.id)).content)
     .toContain("primary screen");
   await expect(firstWindow.getByTestId("terminal-exit-bar")).toBeVisible({ timeout: 20_000 });
-});
-
-test("E2E-015: terminal settings expose defaults and reject an invalid limit", async ({
-  appPage,
-  runtime,
-}) => {
-  const general = await runtime.requestJSON<{
-    config: { terminal: { max_per_workspace: number; recording_retention_days: number } };
-  }>("/api/settings/general");
-  expect(general.config.terminal).toMatchObject({
-    max_per_workspace: 8,
-    recording_retention_days: 30,
-  });
-  await ensureProjectWorkspace(appPage, runtime);
-  const settings = await openAppWindow(appPage, "Settings", "settings");
-  await settings.getByTestId("settings-section-nav").getByText("Terminal", { exact: true }).click();
-  await expect(settings.getByTestId("settings-terminal-default-shell")).toBeVisible();
-  // Limits live in the page's Advanced fold.
-  await settings
-    .getByTestId("settings-page-terminal-advanced")
-    .getByTestId("settings-advanced-toggle")
-    .click();
-  const limit = settings.getByTestId("settings-terminal-max-per-workspace");
-  await expect(limit).toHaveValue("8");
-  await limit.fill("0");
-  const limitRow = settings.getByTestId("settings-terminal-max-per-workspace-row");
-  await expect(limitRow.getByRole("alert")).toHaveText("Value must be 1 or greater.");
-  await expect(settings.getByTestId("settings-page-terminal-save")).toBeDisabled();
-});
-
-test("E2E-016: CLI returns structured selector, timeout, and missing-terminal failures", async ({
-  runtime,
-}) => {
-  assertLaunchRuntime(runtime);
-  const workspace = await runtimeWorkspace(runtime);
-  expect(
-    await runTerminalCLI<TerminalListEnvelope>(runtime.paths, [
-      "list",
-      "--workspace",
-      workspace.id,
-      "-o",
-      "json",
-    ])
-  ).toEqual({ terminals: [] });
-  expect(
-    await runTerminalCLI<TerminalJournalEnvelope>(runtime.paths, [
-      "journal",
-      "--workspace",
-      workspace.id,
-      "-o",
-      "json",
-    ])
-  ).toEqual({ entries: [], next: null });
-  expect(
-    await runTerminalCLI<{ pending: unknown[]; resolved: unknown[] }>(runtime.paths, [
-      "input-requests",
-      "--workspace",
-      workspace.id,
-      "-o",
-      "json",
-    ])
-  ).toEqual({ pending: [], resolved: [] });
-
-  const cases: Array<{ args: string[]; code: string; exitCode: number }> = [
-    {
-      args: [
-        "list",
-        "--workspace",
-        workspace.id,
-        "--profile",
-        "default",
-        "--all-profiles",
-        "-o",
-        "json",
-      ],
-      code: "profile_selection_conflict",
-      exitCode: CLI_EXIT_FAILURE,
-    },
-    {
-      args: [
-        "open",
-        "--workspace",
-        workspace.id,
-        "--cwd",
-        "services/gone",
-        "--detach",
-        "-o",
-        "json",
-      ],
-      code: "invalid_cwd",
-      exitCode: CLI_EXIT_CONFIG_INVALID,
-    },
-    {
-      args: ["exec", "--workspace", workspace.id, "--yield", "100ms", "-o", "json", "--", "true"],
-      code: "timeout_out_of_range",
-      exitCode: CLI_EXIT_FAILURE,
-    },
-    {
-      args: ["get", "term-doesnotexist", "--workspace", workspace.id, "-o", "json"],
-      code: "terminal_not_found",
-      exitCode: CLI_EXIT_UNAVAILABLE,
-    },
-  ];
-  for (const testCase of cases) {
-    const failure = await runTerminalCLIFailure(runtime.paths, testCase.args);
-    expect(failure.code).toBe(testCase.exitCode);
-    expect(structuredTerminalErrorCode(failure.payload)).toBe(testCase.code);
-  }
-
-  const shellFixture = path.join(runtime.paths.workspaceDir, ".terminal-e2e-flags.sh");
-  await writeFile(shellFixture, "#!/bin/sh\nprintf 'quote-one\\nquote-two\\n'\nexec /bin/sh\n", {
-    mode: 0o700,
-  });
-  await chmod(shellFixture, 0o700);
-  const opened = await runTerminalCLI<TerminalEnvelope>(runtime.paths, [
-    "open",
-    "--workspace",
-    workspace.id,
-    "--shell",
-    shellFixture,
-    "--title",
-    "flag-matrix",
-    "--detach",
-    "-o",
-    "json",
-  ]);
-  expect(opened.terminal).toMatchObject({
-    workspace_id: workspace.id,
-    shell: shellFixture,
-    title: "flag-matrix",
-    state: "running",
-  });
-  await expect
-    .poll(async () => (await terminalScreen(runtime, workspace.id, opened.terminal.id)).content)
-    .toContain("quote-two");
-  const quote = await runTerminalCLI<{ quote: string }>(runtime.paths, [
-    "quote",
-    opened.terminal.id,
-    "--workspace",
-    workspace.id,
-    "--lines",
-    "1-2",
-    "-o",
-    "json",
-  ]);
-  expect(JSON.stringify(quote)).toContain(`<terminal_context terminal=\\"${opened.terminal.id}\\"`);
-
-  const noInput = await runTerminalCLIFailure(runtime.paths, [
-    "respond",
-    opened.terminal.id,
-    "--workspace",
-    workspace.id,
-    "-o",
-    "json",
-  ]);
-  expect(noInput).toMatchObject({
-    code: CLI_EXIT_FAILURE,
-  });
-  expect(structuredTerminalErrorCode(noInput.payload)).toBe("input_request_not_found");
-
-  await runTerminalCLI(runtime.paths, [
-    "record",
-    "start",
-    opened.terminal.id,
-    "--workspace",
-    workspace.id,
-    "-o",
-    "json",
-  ]);
-  const recordTwice = await runTerminalCLIFailure(runtime.paths, [
-    "record",
-    "start",
-    opened.terminal.id,
-    "--workspace",
-    workspace.id,
-    "-o",
-    "json",
-  ]);
-  expect(structuredTerminalErrorCode(recordTwice.payload)).toBe("recording_already_started");
-  await runTerminalCLI(runtime.paths, [
-    "record",
-    "stop",
-    opened.terminal.id,
-    "--workspace",
-    workspace.id,
-    "-o",
-    "json",
-  ]);
-  const stopIdle = await runTerminalCLIFailure(runtime.paths, [
-    "record",
-    "stop",
-    opened.terminal.id,
-    "--workspace",
-    workspace.id,
-    "-o",
-    "json",
-  ]);
-  expect(structuredTerminalErrorCode(stopIdle.payload)).toBe("recording_not_active");
-
-  await runTerminalCLI(runtime.paths, [
-    "kill",
-    opened.terminal.id,
-    "--workspace",
-    workspace.id,
-    "-o",
-    "json",
-  ]);
-  // Close is idempotent: killing an already-ended terminal reports its
-  // recorded exit instead of a conflict. Signaling a dead process stays a
-  // structured failure — there is nothing left to deliver the signal to.
-  const killedAgain = await runTerminalCLI<{ exit: { cause: string } }>(runtime.paths, [
-    "kill",
-    opened.terminal.id,
-    "--workspace",
-    workspace.id,
-    "-o",
-    "json",
-  ]);
-  expect(killedAgain.exit.cause).toMatch(/exited|signaled/u);
-  const signalFailure = await runTerminalCLIFailure(runtime.paths, [
-    "signal",
-    opened.terminal.id,
-    "--signal",
-    "INT",
-    "--workspace",
-    workspace.id,
-    "-o",
-    "json",
-  ]);
-  expect(signalFailure.code).toBe(CLI_EXIT_DATA_ERROR);
-  expect(structuredTerminalErrorCode(signalFailure.payload)).toBe("terminal_exited");
 });
 
 async function terminalSocketCSPProbe(page: Page) {

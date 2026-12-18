@@ -2,6 +2,10 @@
 export const SESSION_ROW_FRAME =
   "@container/row relative grid grid-cols-[1rem_minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 rounded-md px-2 py-2";
 
+/** Always-on rows keep exact row padding and rhythm with a 24px leading AgentMark column. */
+export const SESSION_ROW_ALWAYS_ON_FRAME =
+  "@container/row relative grid grid-cols-[1.5rem_minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 rounded-md px-2 py-2";
+
 export const SESSION_ROW_TARGET_FRAME =
   "col-span-2 col-start-1 row-start-1 grid min-w-0 grid-cols-[1rem_minmax(0,1fr)] items-center gap-x-2 text-left text-item-title leading-5 font-medium text-fg";
 
@@ -19,12 +23,13 @@ export const SESSION_BRANCH_FRAME = "pl-5.5";
 export const SESSION_BRANCH_NODE_FRAME = "[--branch-arm:1.125rem]";
 
 export const SESSION_ROW_LOCATION_FRAME =
-  "me-auto flex min-w-3.5 shrink-[1000] items-center gap-1.5 overflow-hidden";
+  "me-auto flex min-w-4 shrink-[1000] items-center gap-1.5 overflow-hidden @max-[224px]/row:gap-1";
 
 export const SESSION_ROW_LATER_FRAME = "col-span-2 col-start-2";
 
+/** Inline pills extend above and below the model's line box. Only clip horizontal overflow. */
 export const SESSION_ROW_WHO_FRAME =
-  "@container/identity flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden @[313px]/row:gap-2";
+  "@container/identity flex min-w-0 flex-1 items-center gap-1.5 overflow-x-clip @max-[224px]/row:gap-1";
 
 /** A subagent row on its parent's rail: status mark, title and trail, the same grid as a session row's first line. */
 export const SUBAGENT_ROW_FRAME =

@@ -74,6 +74,17 @@ func (b *nativeWorkspaceInputBinder) BindCallInput(
 	if payload == nil {
 		return nil, nativeWorkspaceObjectInputError(descriptor.ID, nil)
 	}
+	if descriptor.ID == toolspkg.ToolIDSessionCheckpointsRecover {
+		if err := checkNativeRecoveryAccess(ctx, scope, descriptor.ID); err != nil {
+			return nil, core.NativeToolError(descriptor.ID, err)
+		}
+	}
+	if descriptor.ID == toolspkg.ToolIDSessionRewind {
+		req := toolspkg.CallRequest{ToolID: descriptor.ID, Input: input}
+		if _, _, err := nativeRewindInput(ctx, req); err != nil {
+			return nil, core.NativeToolError(descriptor.ID, err)
+		}
+	}
 	if err := b.bindNativeSessionTargetWorkspace(ctx, scope, descriptor.ID, schema, payload); err != nil {
 		return nil, err
 	}

@@ -133,10 +133,7 @@ func TestTerminalOpenAPIContract(t *testing.T) {
 			t.Fatalf("terminal cursor parameters not found = %v", expected)
 		}
 
-		doc, err := Document()
-		if err != nil {
-			t.Fatalf("Document() error = %v", err)
-		}
+		doc := sharedSpecDocument(t)
 		read := doc.Paths.Value(terminalPath + "/{id}/read")
 		if read == nil || read.Get == nil {
 			t.Fatal("GET terminal read operation is missing")

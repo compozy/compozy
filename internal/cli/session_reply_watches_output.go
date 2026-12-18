@@ -33,7 +33,7 @@ func sessionReplyWatchesToon(watches []contract.ReplyWatchPayload) string {
 			rows,
 			renderToonObject(
 				"reply_watch",
-				[]string{"id", "target_session_id", cliOutputMessageIDKey, stateKey, "created_at"},
+				[]string{"id", "target_session_id", cliOutputMessageIDKey, stateKey, automationCreatedAtKey},
 				[]string{w.ID, w.TargetSessionID, w.MessageID, w.State, formatTime(w.CreatedAt)},
 			),
 		)

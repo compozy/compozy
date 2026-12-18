@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -1353,7 +1354,7 @@ func testDiscardLogger() *slog.Logger {
 // Invariant: package preparation precedes ACP deadlines and concurrent installs never overlap.
 // Owner: local launcher; canonical suite: launcher_tool_host_test.go.
 func TestLocalLauncherNPXPreparation(t *testing.T) {
-	t.Parallel()
+	// The probe deadline test must own the global install slot at startup.
 	t.Run("Should prepare concurrent starts before the bounded handshake", func(t *testing.T) {
 		t.Parallel()
 		if runtime.GOOS == "windows" {
@@ -1389,6 +1390,127 @@ func TestLocalLauncherNPXPreparation(t *testing.T) {
 			})
 		}
 		wg.Wait()
+	})
+	for _, args := range [][]string{
+		{"-y", "@agentclientprotocol/claude-agent-acp@latest"},
+		{"-y", "@agentclientprotocol/codex-acp@2.13.0"},
+		{"-y", "-p", "@agentclientprotocol/claude-agent-acp@latest", "-c", "claude-agent-acp"},
+		{"-y", "--package=@agentclientprotocol/codex-acp@2.13.0", "codex-acp"},
+		{"-y", "--package", "other", "-p=@agentclientprotocol/codex-acp", "codex-acp"},
+	} {
+		t.Run(
+			"Should finish a bridge install after its probe expires for "+strings.Join(args, " "),
+			func(t *testing.T) {
+				root := t.TempDir()
+				runner := filepath.Join(root, "npx")
+				script := `#!/bin/sh
+case "$*" in
+*'--call exit 0'*)
+  if mkdir install; then
+    while [ ! -f resume ]; do sleep 0.02; done
+    touch ready
+  else
+    test -f ready || exit 42
+  fi;;
+*) touch launched;;
+esac
+`
+				if runtime.GOOS == "windows" {
+					runner += ".CMD"
+					script = strings.ReplaceAll(`@echo off
+if "%~3"=="--call" goto prepare
+if "%~4"=="--call" goto prepare
+if "%~5"=="--call" goto prepare
+if "%~6"=="--call" goto prepare
+if "%~7"=="--call" goto prepare
+type nul > launched
+exit /b 0
+:prepare
+if exist ready exit /b 0
+mkdir install || exit /b 42
+node -e "const fs=require('node:fs'); (function wait(){ if (!fs.existsSync('resume')) setTimeout(wait,20) })()" || exit /b 43
+type nul > ready
+`, "\n", "\r\n")
+				}
+				if err := os.WriteFile(runner, []byte(script), 0o700); err != nil {
+					t.Fatal(err)
+				}
+				launcher := newLocalLauncher(testDiscardLogger(), time.Second, 0)
+				spec := LaunchSpec{
+					ResolvedExecutable: runner, Args: args,
+					Cwd: root, Env: os.Environ(),
+				}
+				ctx, cancel := context.WithTimeout(t.Context(), testutil.Scaled(t, time.Second))
+				defer cancel()
+				_, err := launcher.Launch(ctx, spec)
+				if err := os.WriteFile(filepath.Join(root, "resume"), nil, 0o600); err != nil {
+					t.Fatal(err)
+				}
+				if !errors.Is(err, context.DeadlineExceeded) {
+					t.Fatalf("Launch() = %v, want original probe deadline", err)
+				}
+				if _, err := os.Stat(filepath.Join(root, "install")); err != nil {
+					t.Fatalf("installer did not start: %v", err)
+				}
+				if err := launcher.prepareNPX(t.Context(), spec); err != nil {
+					t.Fatalf("retry overlapped the first install or found a partial install: %v", err)
+				}
+				if _, err := os.Stat(filepath.Join(root, "launched")); !errors.Is(err, os.ErrNotExist) {
+					t.Fatalf("expired probe launched the adapter: %v", err)
+				}
+			},
+		)
+	}
+	t.Run("Should stop and join a detached installer at shutdown", func(t *testing.T) {
+		t.Parallel()
+		root := t.TempDir()
+		runner := filepath.Join(root, "npx")
+		script := "#!/bin/sh\necho $$ > installer.pid\nwhile true; do sleep 1; done\n"
+		if runtime.GOOS == "windows" {
+			runner += ".CMD"
+			script = `@echo off
+node -e "require('node:fs').writeFileSync('installer.pid',String(process.pid)); setInterval(()=>{},1000)"
+`
+			script = strings.ReplaceAll(script, "\n", "\r\n")
+		}
+		if err := os.WriteFile(runner, []byte(script), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		launcher := newLocalLauncher(testDiscardLogger(), 250*time.Millisecond, 0)
+		launcher.installations = newNPXInstallations()
+		stop := func() {
+			t.Helper()
+			ctx, cancel := context.WithTimeout(context.Background(), testutil.Scaled(t, 8*time.Second))
+			defer cancel()
+			if err := launcher.installations.shutdown(ctx); err != nil {
+				t.Errorf("installer shutdown: %v", err)
+			}
+		}
+		t.Cleanup(stop)
+		spec := LaunchSpec{
+			ResolvedExecutable: runner, Args: []string{"-y", "@agentclientprotocol/codex-acp@latest"},
+			Cwd: root, Env: os.Environ(),
+		}
+		ctx, cancel := context.WithTimeout(t.Context(), testutil.Scaled(t, time.Second))
+		defer cancel()
+		if _, err := launcher.Launch(ctx, spec); !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("probe returned %v, want its original deadline", err)
+		}
+		data, err := os.ReadFile(filepath.Join(root, "installer.pid"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		pid, err := strconv.Atoi(strings.TrimSpace(string(data)))
+		if err != nil || !procutil.Alive(pid) {
+			t.Fatalf("installer %d did not survive the probe deadline: %v", pid, err)
+		}
+		stop()
+		if procutil.Alive(pid) {
+			t.Fatalf("installer %d survived shutdown", pid)
+		}
+		if err := launcher.prepareNPX(t.Context(), spec); !errors.Is(err, context.Canceled) {
+			t.Fatalf("installer admission after shutdown returned %v", err)
+		}
 	})
 	t.Run("Should stop interrupted preparation and allow retry", func(t *testing.T) {
 		t.Parallel()

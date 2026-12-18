@@ -34,7 +34,8 @@ import (
 )
 
 func TestDaemonSSHSetup(t *testing.T) {
-	// not parallel: reuse one fixture image and release build across independent cloud/host cases.
+	t.Parallel()
+	// Subtests stay serial so one fixture image and release build are reused without overloading Docker.
 	assets := prepareSSHFixtureAssets(t)
 	t.Run("Should install the service and finish a turn through controller restart (IT-020)", func(t *testing.T) {
 		testSSHServiceAndTurn(t, assets)

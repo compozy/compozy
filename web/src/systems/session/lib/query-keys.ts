@@ -30,6 +30,8 @@ export function sessionKeysFor(computerId: ComputerId = LOCAL_COMPUTER_ID) {
   const workspaceCommands = (workspace: string) => [...commandsRoot, workspace.trim()] as const;
   const historyCleanup = () => [...all, "history-cleanup"] as const;
   const workspaceLayouts = () => [...all, "workspace-layout"] as const;
+  const labelCatalogs = () => [...all, "label-catalog"] as const;
+  const labelCatalogForProfile = (profile: string) => [...labelCatalogs(), profile.trim()] as const;
   const workspace = (ws: string) => [...all, "workspace", ws] as const;
   const byIdAll = () => [...all, "by-id"] as const;
   const byIdRoot = (id: string) => [...byIdAll(), id.trim()] as const;
@@ -84,6 +86,15 @@ export function sessionKeysFor(computerId: ComputerId = LOCAL_COMPUTER_ID) {
     workspaceLayouts,
     /** One profile's project folders and project order in All projects. */
     workspaceLayout: (profile: string) => [...workspaceLayouts(), profile.trim()] as const,
+    /** All label catalog queries for this computer (`_spec.md` §Web state and live updates). */
+    labelCatalogs,
+    labelCatalogForProfile,
+    labelCatalog: (profile: string, archived: boolean) =>
+      [...labelCatalogForProfile(profile), archived ? "archived" : "active"] as const,
+    /** Root label assignments and revisions for one session. */
+    rootLabelsRoot: (ws: string, id: string) => [...detail(ws, id), "labels"] as const,
+    rootLabels: (ws: string, id: string, profile = "") =>
+      [...detail(ws, id), "labels", profile.trim()] as const,
     workspaceActivity: (ws: string) => [...workspaceLists(ws), "activity"] as const,
     list: (filters: SessionListFilters = {}) => {
       const normalized = normalizeSessionListFilters(filters);
@@ -102,6 +113,12 @@ export function sessionKeysFor(computerId: ComputerId = LOCAL_COMPUTER_ID) {
     history: (ws: string, id: string) => [...detail(ws, id), "history"] as const,
     clearConversation: (ws: string) => [...workspace(ws), "clear-conversation"] as const,
     rewindConversation: (ws: string) => [...workspace(ws), "rewind-conversation"] as const,
+    checkpointsRoot: (ws: string, id: string) => [...detail(ws, id), "checkpoints"] as const,
+    checkpoints: (ws: string, id: string, query = "", limit = 50) =>
+      [...detail(ws, id), "checkpoints", { limit, q: query.trim() }] as const,
+    rewindPreviewRoot: (ws: string, id: string) => [...detail(ws, id), "rewind-preview"] as const,
+    rewindPreview: (ws: string, id: string, messageId: string) =>
+      [...detail(ws, id), "rewind-preview", messageId.trim()] as const,
     transcript: (ws: string, id: string) => [...detail(ws, id), "transcript"] as const,
     /** A derived child's source transcript through the derive cut (#1885). */
     inheritedTranscript: (ws: string, id: string) =>

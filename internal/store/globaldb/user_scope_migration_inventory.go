@@ -21,6 +21,7 @@ var userScopeMigrationInventory = []string{
 	"session_health",
 	"session_prompt_admissions",
 	"sessions",
+	"session_label_state",
 	"session_process_observations",
 	"session_monitors",
 	"session_derivations",

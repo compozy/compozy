@@ -63,7 +63,7 @@ func (h *BaseHandlers) GetAccount(c *gin.Context) {
 	if !h.accountReady(c) {
 		return
 	}
-	if c.Query("refresh") == "true" {
+	if c.Query("refresh") == trueValue {
 		if err := h.Account.RefreshProfile(c.Request.Context()); err != nil {
 			h.accountResult(c, http.StatusOK, nil, err)
 			return

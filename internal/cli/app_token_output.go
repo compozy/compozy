@@ -86,7 +86,7 @@ func appTokenOrigins(token contract.AppTokenPayload) string {
 }
 
 func appTokenFields() []string {
-	return []string{"id", automationNameKey, "origins", "created_at", "last_used_at", "revoked_at"}
+	return []string{"id", automationNameKey, "origins", automationCreatedAtKey, "last_used_at", "revoked_at"}
 }
 
 func appTokenValues(token contract.AppTokenPayload) []string {

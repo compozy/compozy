@@ -789,5 +789,33 @@ describe("AutomationDetailPanel", () => {
         expect(within(loading).queryByText("Schedule") !== null).toBe(schedule);
       }
     );
+
+    it("Should surface per-job timezone and last_read_status for scheduled agent_instance jobs [IT-008]", () => {
+      renderPanel(
+        makeDetailJob({
+          target_kind: "agent_instance",
+          target_instance_scope: "",
+          schedule: { mode: "cron", expr: "0 8 * * 1-5", timezone: "America/Sao_Paulo" },
+          delivery_mode: "report_always",
+          respect_quiet_window: false,
+          last_read_status: {
+            occurrence_id: "occ-1",
+            checked_at: "2026-10-07T08:00:00Z",
+            read_status: "incomplete_read",
+            unsatisfied_reads: [{ read_id: "ana-thread", reason: "missing" }],
+          },
+          required_reads: [{ id: "ana-thread", tool: "mcp__gmail__get_thread" }],
+        })
+      );
+
+      expect(screen.getByTestId("automation-rule-starts")).toHaveTextContent("America/Sao_Paulo");
+      expect(screen.getByTestId("automation-rail-schedule")).toHaveTextContent("America/Sao_Paulo");
+      expect(screen.getByTestId("automation-rail-schedule")).toHaveTextContent("Incomplete read");
+      expect(screen.getByTestId("automation-rule-does")).toHaveTextContent("Incomplete read");
+      expect(screen.getByTestId("automation-rule-does")).toHaveTextContent("Always brief");
+      expect(screen.getByTestId("automation-rule-does")).toHaveTextContent(
+        "Runs during quiet hours"
+      );
+    });
   });
 });

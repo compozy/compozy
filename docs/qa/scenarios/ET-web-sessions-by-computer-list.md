@@ -55,3 +55,6 @@ Start with one empty remote computer and a new window.
 
 Walk remote folder ownership in `ET-web-session-folders-manual-order`.
 Walk disconnect and reconnect in `RT-sessions-by-computer-states`.
+
+
+QA impact 2026-12-15 (session labels): Across computers, Filter → Labels lists shared canonical names once (qualifying single-computer values), Separate keeps each computer's catalog order, Together merges whole threads using `label_sort_order` with blocking-cursor advancement and exact bucket summation, offline cached views exclude unpermitted orphan children and stay read-only, and reconnect restores totals and editability. Owning coverage: UT-008 & UT-009 (`session-list-together.test.ts`, `session-list-computer-section.test.tsx`), E2E-008 (`remote-computers.spec.ts`).

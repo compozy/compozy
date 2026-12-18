@@ -22,6 +22,7 @@ var settingsDestinations = []settingsDestination{
 		Icon:     "palette",
 		Keywords: []string{"theme", "dark mode", "light mode", "wallpaper", "motion"},
 	},
+	{Slug: "labels", Title: "Labels", Icon: "tag", Keywords: []string{"session labels", "groups"}},
 	{Slug: coreProfilesKey, Title: "Profiles", Icon: "users", Keywords: []string{"identity", "context", "switch"}},
 	{
 		Slug:     "layouts",

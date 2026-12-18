@@ -131,10 +131,32 @@ func (q *Queries) RevokeDeviceSessions(ctx context.Context, deviceID string, now
 	})
 }
 
-func (q *Queries) RotateAuthDeviceSession(ctx context.Context, s AuthDeviceSession, next []byte, now time.Time) error {
-	return authChanged(q.generated.RotateAuthDeviceSession(ctx, sqlcgen.RotateAuthDeviceSessionParams{
+type RefreshRotation struct {
+	OperationHash []byte
+	SecurityEpoch int64
+}
+
+// ReadRefreshRotation ignores older records when a legacy replica rotates the session.
+func (q *Queries) ReadRefreshRotation(ctx context.Context, s AuthDeviceSession) (RefreshRotation, error) {
+	r, err := q.generated.ReadAuthRefreshRotation(ctx, sqlcgen.ReadAuthRefreshRotationParams{
+		SessionID: s.ID, SuccessorSha256: s.RefreshHash,
+	})
+	return RefreshRotation{OperationHash: r.OperationSha256, SecurityEpoch: r.SecurityEpoch}, authLookupError(err)
+}
+
+// RotateAuthDeviceSession writes the successor and its recovery record in the caller's transaction.
+func (q *Queries) RotateAuthDeviceSession(
+	ctx context.Context, s AuthDeviceSession, next, operationHash []byte, now time.Time,
+) error {
+	err := authChanged(q.generated.RotateAuthDeviceSession(ctx, sqlcgen.RotateAuthDeviceSessionParams{
 		ID: s.ID, NextSha256: next, AsOf: timestamp(now), PreviousSha256: s.RefreshHash,
 	}))
+	if err != nil || len(operationHash) == 0 {
+		return err
+	}
+	return q.generated.RecordAuthRefreshRotation(ctx, sqlcgen.RecordAuthRefreshRotationParams{
+		SessionID: s.ID, SuccessorSha256: next, OperationSha256: operationHash, SecurityEpoch: s.SecurityEpoch,
+	})
 }
 
 func (q *Queries) RememberDeviceProof(ctx context.Context, jkt, jti string, now time.Time) error {

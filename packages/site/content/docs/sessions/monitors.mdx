@@ -92,6 +92,10 @@ they are done. The wake lists each session and its state.
 - The monitor checks each session as it is now. A session that needed input and got an answer before
   the check doesn't count.
 - If the condition already holds, the monitor fires right away.
+- Use `states: ["next-idle"]` to wait for a new settlement after registration.
+  Each target must finish a turn and return to idle. A fast turn between two checks also counts.
+  Choose either `idle` or `next-idle`. The same rules for stopped and failed sessions apply.
+  Before a downgrade, [check for active registrations](#before-a-downgrade).
 - At the timeout, the monitor checks the sessions one last time, so the wake can arrive up to 8 seconds
   late.
 - A session monitor survives a daemon restart and is checked again afterward. Restarting the daemon
@@ -224,6 +228,26 @@ curl -X POST http://127.0.0.1:2123/api/workspaces/<workspace>/sessions/<session>
 ```
 
 Full native session results (`result_view: "full"`) and HTTP/UDS session payloads carry `monitor_summary.active` while the session has active monitors.
+
+## Before a downgrade
+
+An older daemon cannot load monitors while an active `next-idle` registration remains in storage.
+Another session can register a monitor after you confirm the last cancellation.
+
+1. Call `compozy__monitor_cancel` from each owner session for each known `next-idle` monitor.
+   Wait for the wake first if you need the result. Call cancel even if the monitor shows a final status.
+   A successful call confirms that the daemon saved the result or cancellation.
+   If the call fails, keep the current version and retry after storage recovers.
+2. Close clients, disable automatic restarts and stop the current daemon. Keep it offline through the downgrade.
+3. Check all profiles in the same home. Replace `<home>` with the daemon's home directory.
+
+   ```bash
+   sqlite3 -readonly "<home>/compozy.db" "SELECT count(*) FROM session_monitors WHERE json_type(target_scopes) = 'object'"
+   ```
+
+4. Proceed only if the query succeeds and returns `0`.
+   If it fails or finds a registration, keep the current version. Resolve the error or cancel the remaining monitors.
+   Repeat the offline check if the daemon starts again.
 
 ## Managing monitors from the agent
 

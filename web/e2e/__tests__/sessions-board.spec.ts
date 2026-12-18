@@ -464,6 +464,7 @@ test("E2E-006: Done pages 50 cards with Load more and archived sessions stay in 
   const host = await createLiveSession(runtime, workspace.id, "Board host session");
   const { frame } = await openBoardPage(appPage, runtime, host);
   await switchToKanban(frame);
+  console.log(`E2E-006_BASE_URL=${new URL(appPage.url()).origin}`);
 
   const done = column(frame, "done");
   // The runtime fixture owns a few sessions of its own; counts come from the daemon.
@@ -623,6 +624,7 @@ test("E2E-007: child sessions start hidden under a highlighted rollup, and showi
   const host = await createLiveSession(runtime, workspace.id, "Board host session");
   const { frame } = await openBoardPage(appPage, runtime, host);
   await switchToKanban(frame);
+  console.log(`E2E-006_BASE_URL=${new URL(appPage.url()).origin}`);
 
   const hide = await openHideChildren(appPage, frame);
   await expect(hide).toHaveAttribute("aria-checked", "true");
@@ -661,6 +663,7 @@ test("E2E-008: operator multi-selects board cards and stops and archives them in
   const second = await createLiveSession(runtime, workspace.id, "Board bulk second");
   const { frame } = await openBoardPage(appPage, runtime, host);
   await switchToKanban(frame);
+  console.log(`E2E-006_BASE_URL=${new URL(appPage.url()).origin}`);
 
   const firstCard = frame.getByTestId(`session-board-card-${first}`);
   const secondCard = frame.getByTestId(`session-board-card-${second}`);
@@ -683,4 +686,572 @@ test("E2E-008: operator multi-selects board cards and stops and archives them in
   await expect(frame.getByTestId("sessions-board-archive-toggle")).toHaveText(/Archive\s*2/);
   await expect(frame.getByTestId("sessions-board-selection-bar")).toHaveCount(0);
   await expect(frame.getByTestId("sessions-board-new-session")).toBeVisible();
+});
+
+test("E2E-006: Kanban label columns render dynamic buckets, preserve grandchild tree across drag & keyboard clear, check counts/filter focus/paging/error recovery, and restore Status folds", async ({
+  page: appPage,
+  browserArtifacts,
+  runtime,
+}) => {
+  await appPage.setViewportSize({ width: 1440, height: 900 });
+  const workspace = await resolveWorkspace(runtime);
+
+  // Seed Priority (Single: Urgent, High, Normal), Flags (Multiple: Reference, Dogfood, Focus), and standalone Release.
+  const cat0 = await runtime.requestJSON<{ revision: string }>(
+    "/api/session-labels?profile=default"
+  );
+  const grp = await runtime.requestJSON<{ revision: string; group: { id: string } }>(
+    "/api/session-labels/edits?profile=default",
+    {
+      method: "POST",
+      body: JSON.stringify({
+        op: "create_group",
+        expected_revision: cat0.revision,
+        name: "Priority",
+        mode: "single",
+      }),
+    }
+  );
+  const flagsGrp = await runtime.requestJSON<{ revision: string; group: { id: string } }>(
+    "/api/session-labels/edits?profile=default",
+    {
+      method: "POST",
+      body: JSON.stringify({
+        op: "create_group",
+        expected_revision: grp.revision,
+        name: "Flags",
+        mode: "multiple",
+      }),
+    }
+  );
+  let rev = flagsGrp.revision;
+  const ids: Record<string, string> = {};
+  for (const [name, color, group_id] of [
+    ["Urgent", "#EF4444", grp.group.id],
+    ["High", "#F97316", grp.group.id],
+    ["Normal", "#3B82F6", grp.group.id],
+    ["Reference", "#8B5CF6", flagsGrp.group.id],
+    ["Dogfood", "#3B82F6", flagsGrp.group.id],
+    ["Focus", "#EF4444", flagsGrp.group.id],
+    ["Release", "#10B981", null],
+  ] as const) {
+    const res = await runtime.requestJSON<{ revision: string; label: { id: string } }>(
+      "/api/session-labels/edits?profile=default",
+      {
+        method: "POST",
+        body: JSON.stringify({ op: "create_label", expected_revision: rev, name, color, group_id }),
+      }
+    );
+    rev = res.revision;
+    ids[name] = res.label.id;
+  }
+
+  const host = await createLiveSession(runtime, workspace.id, "Board labels host");
+  const extra1 = await createLiveSession(runtime, workspace.id, "Unlabeled backlog 1");
+  const extra2 = await createLiveSession(runtime, workspace.id, "Unlabeled backlog 2");
+  const parent = await createLiveSession(runtime, workspace.id, "Fix checkout");
+  const childRes = await runtime.requestJSON<{ session: { id: string } }>(
+    "/api/sessions?profile=default",
+    {
+      method: "POST",
+      body: JSON.stringify({
+        agent_name: agentName,
+        workspace: workspace.id,
+        name: "Check webhook retries",
+        parent_session_id: parent,
+      }),
+    }
+  );
+  const child = childRes.session.id;
+  const grandchildRes = await runtime.requestJSON<{ session: { id: string } }>(
+    "/api/sessions?profile=default",
+    {
+      method: "POST",
+      body: JSON.stringify({
+        agent_name: agentName,
+        workspace: workspace.id,
+        name: "Inspect retry backoff",
+        parent_session_id: child,
+      }),
+    }
+  );
+  const grandchild = grandchildRes.session.id;
+
+  const initialChildDetail = await runtime.requestJSON<{
+    session: { state: string; board_column: string };
+  }>(`/api/workspaces/${workspace.id}/sessions/${child}?profile=default`);
+  const initialGrandchildDetail = await runtime.requestJSON<{
+    session: { state: string; board_column: string };
+  }>(`/api/workspaces/${workspace.id}/sessions/${grandchild}?profile=default`);
+  const initialParentDetail = await runtime.requestJSON<{
+    session: { state: string; board_column: string };
+  }>(`/api/workspaces/${workspace.id}/sessions/${parent}?profile=default`);
+
+  // Assign Urgent + Release to parent.
+  const cur = await runtime.requestJSON<{ revision: string }>(
+    `/api/workspaces/${workspace.id}/sessions/${parent}/labels?profile=default`
+  );
+  await runtime.requestJSON(
+    `/api/workspaces/${workspace.id}/sessions/${parent}/labels?profile=default`,
+    {
+      method: "PATCH",
+      body: JSON.stringify({
+        expected_revision: cur.revision,
+        catalog_revision: rev,
+        add: [ids.Urgent, ids.Release],
+      }),
+    }
+  );
+
+  const { frame } = await openBoardPage(appPage, runtime, host);
+  await switchToKanban(frame);
+  console.log(`E2E-006_BASE_URL=${new URL(appPage.url()).origin}`);
+
+  // Start in Status mode with separate child cards visible AND a folded Status column (Done)
+  // so return to Status proves both settings survive label-column mode.
+  const hideChildren = await openHideChildren(appPage, frame);
+  await hideChildren.click();
+  await expect(hideChildren).toHaveAttribute("aria-checked", "false");
+  await appPage.keyboard.press("Escape");
+  await expect(frame.getByTestId(`session-board-card-${child}`)).toBeVisible();
+  await expect(frame.getByTestId(`session-board-card-${grandchild}`)).toBeVisible();
+
+  await frame.getByTestId("sessions-board-column-toggle-done").click();
+  await expect(column(frame, "done")).toHaveAttribute("data-collapsed", "true");
+
+  // Cap real daemon page size for No Priority to 2 so per-column Load more continuation runs
+  // against real server cursors and totals, and fail the populated Urgent column once with 503
+  // to verify per-column Retry recovery while sibling columns remain healthy.
+  let failUrgentColumnOnce = true;
+  const boardRoutes = async (route: Route) => {
+    const url = new URL(route.request().url());
+    if (url.pathname !== "/api/sessions" || route.request().method() !== "GET") {
+      return route.fallback();
+    }
+    const bucket = url.searchParams.get("label_bucket");
+    if (bucket === ids.Urgent && failUrgentColumnOnce) {
+      failUrgentColumnOnce = false;
+      return route.fulfill({
+        status: 503,
+        contentType: "application/json",
+        body: JSON.stringify({ code: "unavailable", message: "Urgent column temporarily failed" }),
+      });
+    }
+    if (bucket === "none") {
+      url.searchParams.set("limit", "2");
+      return route.continue({ url: url.toString() });
+    }
+    return route.fallback();
+  };
+  await appPage.route("**/api/sessions**", boardRoutes);
+
+  try {
+    // Switch Columns → Priority in View options.
+    await frame.getByTestId("sessions-board-view-options-trigger").click();
+    await appPage.getByTestId("sessions-board-columns-label-priority").click();
+    await appPage.keyboard.press("Escape");
+
+    // Verify dynamic columns, exact counts, and ONE unified root card (no separate child/grandchild cards).
+    const urgentCol = frame.getByTestId(`board-label-column-${ids.Urgent}`);
+    const highCol = frame.getByTestId(`board-label-column-${ids.High}`);
+    const normalCol = frame.getByTestId(`board-label-column-${ids.Normal}`);
+    const noneCol = frame.getByTestId("board-label-column-none");
+    await expect(urgentCol).toBeVisible();
+    await expect(highCol).toBeVisible();
+    await expect(normalCol).toBeVisible();
+    await expect(noneCol).toBeVisible();
+    await expect(frame.getByTestId(`board-label-column-count-${ids.High}`)).toHaveText("0");
+    await expect(frame.getByTestId(`board-label-column-count-${ids.Normal}`)).toHaveText("0");
+    await expect(frame.getByTestId("board-label-column-count-none")).toHaveText("3");
+
+    // Per-column read error recovery: Urgent column shows inline error + Retry while others work.
+    await expect(urgentCol.getByText("Couldn’t load Urgent.")).toBeVisible();
+    await urgentCol.getByRole("button", { name: "Retry" }).click();
+    await expect(urgentCol.getByText("Couldn’t load Urgent.")).toHaveCount(0);
+    await expect(frame.getByTestId(`board-label-column-count-${ids.Urgent}`)).toHaveText("1");
+    await expect(urgentCol.getByTestId(`board-label-card-${parent}`)).toBeVisible();
+    await expect(frame.getByTestId(`board-label-card-${child}`)).toHaveCount(0);
+    await expect(frame.getByTestId(`board-label-card-${grandchild}`)).toHaveCount(0);
+
+    // Per-column continuation: No Priority initially loads 2 of 3 roots; Load more fetches the 3rd.
+    await expect(noneCol.locator('[data-testid^="board-label-card-sess-"]')).toHaveCount(2);
+    const loadMoreBtn = noneCol.getByRole("button", { name: "Load more" });
+    await expect(loadMoreBtn).toBeVisible();
+    const nextCursorReq = appPage.waitForResponse(response => {
+      const url = new URL(response.url());
+      return (
+        url.pathname === "/api/sessions" &&
+        url.searchParams.get("label_bucket") === "none" &&
+        Boolean(url.searchParams.get("cursor")) &&
+        response.ok()
+      );
+    });
+    await loadMoreBtn.click();
+    await nextCursorReq;
+    await expect(noneCol.locator('[data-testid^="board-label-card-sess-"]')).toHaveCount(3);
+    await expect(noneCol.getByTestId(`board-label-card-${host}`)).toBeVisible();
+    await expect(noneCol.getByTestId(`board-label-card-${extra1}`)).toBeVisible();
+    await expect(noneCol.getByTestId(`board-label-card-${extra2}`)).toBeVisible();
+    await expect(loadMoreBtn).toHaveCount(0);
+
+    // Expand linked child tree via REAL keyboard Enter without opening root; verify child + grandchild.
+    const childToggle = frame.getByTestId(`board-label-card-children-toggle-${parent}`);
+    await childToggle.focus();
+    await expect(childToggle).toBeFocused();
+    await appPage.keyboard.press("Enter");
+    await expect(childToggle).toHaveAttribute("aria-expanded", "true");
+    await expect(urgentCol.getByTestId(`board-label-child-${child}`)).toBeVisible();
+    await expect(urgentCol.getByTestId(`board-label-child-${grandchild}`)).toBeVisible();
+    await expect(frame.getByRole("dialog")).toHaveCount(0);
+
+    // Open the grandchild from the expanded disclosure and return with Escape.
+    await urgentCol.getByTestId(`board-label-child-${grandchild}`).click();
+    const grandchildFrame = sessionWindow(appPage, grandchild);
+    const grandchildDrawer = grandchildFrame.getByRole("dialog", { name: "Inspect retry backoff" });
+    await expect(grandchildDrawer).toBeVisible({ timeout: 20_000 });
+    await appPage.keyboard.press("Escape");
+    await expect(grandchildDrawer).toHaveCount(0);
+    await expect(grandchildFrame.getByTestId(`board-label-column-${ids.Urgent}`)).toBeVisible();
+
+    const activeBoardFrame = grandchildFrame;
+    const activeUrgentCol = activeBoardFrame.getByTestId(`board-label-column-${ids.Urgent}`);
+    const activeHighCol = activeBoardFrame.getByTestId(`board-label-column-${ids.High}`);
+    const activeNormalCol = activeBoardFrame.getByTestId(`board-label-column-${ids.Normal}`);
+    const activeNoneCol = activeBoardFrame.getByTestId("board-label-column-none");
+
+    // Capture Kanban label columns visual parity (dark & light) with unified card surface.
+    await browserArtifacts.captureScreenshot("session-labels-kanban-desktop-dark", appPage);
+    await appPage.evaluate(() => {
+      document.documentElement.classList.remove("dark");
+      document.documentElement.dataset.theme = "light";
+    });
+    await browserArtifacts.captureScreenshot("session-labels-kanban-desktop-light", appPage);
+    await appPage.evaluate(() => {
+      document.documentElement.classList.add("dark");
+      document.documentElement.dataset.theme = "dark";
+    });
+
+    // Collapse child tree with keyboard Space before dragging root.
+    const activeChildToggle = activeUrgentCol.getByTestId(
+      `board-label-card-children-toggle-${parent}`
+    );
+    await activeChildToggle.focus();
+    await appPage.keyboard.press("Space");
+    await expect(activeChildToggle).toHaveAttribute("aria-expanded", "false");
+
+    // REAL drag of root card to empty Normal column; verify counts, tree, and unchanged child states.
+    const rootCard = activeUrgentCol.getByTestId(`board-label-card-${parent}`);
+    await rootCard.dragTo(activeNormalCol);
+    await expect(activeNormalCol.getByTestId(`board-label-card-${parent}`)).toBeVisible();
+    await expect(activeBoardFrame.getByTestId(`board-label-column-count-${ids.Urgent}`)).toHaveText(
+      "0"
+    );
+    await expect(activeBoardFrame.getByTestId(`board-label-column-count-${ids.Normal}`)).toHaveText(
+      "1"
+    );
+    await expect(activeNormalCol.getByTestId(`board-label-card-move-${parent}`)).toBeFocused();
+    const normalChildrenToggle = activeNormalCol.getByTestId(
+      `board-label-card-children-toggle-${parent}`
+    );
+    await normalChildrenToggle.focus();
+    await expect(normalChildrenToggle).toBeFocused();
+    await appPage.keyboard.press("Enter");
+    await expect(activeNormalCol.getByTestId(`board-label-child-${child}`)).toBeVisible();
+    await expect(activeNormalCol.getByTestId(`board-label-child-${grandchild}`)).toBeVisible();
+    const afterDragChild = await runtime.requestJSON<{
+      session: { state: string; board_column: string };
+    }>(`/api/workspaces/${workspace.id}/sessions/${child}?profile=default`);
+    const afterDragGrandchild = await runtime.requestJSON<{
+      session: { state: string; board_column: string };
+    }>(`/api/workspaces/${workspace.id}/sessions/${grandchild}?profile=default`);
+    expect(afterDragChild.session).toMatchObject(initialChildDetail.session);
+    expect(afterDragGrandchild.session).toMatchObject(initialGrandchildDetail.session);
+
+    // Move error recovery: rewrite one PATCH to carry a stale expected_revision ("r0") so the REAL
+    // daemon returns 409 session_label_stale; verify card stays in Normal, error notice shows,
+    // focus returns to Move button, then retry succeeds cleanly.
+    let failPatchOnce = true;
+    const patchPattern = `**/api/workspaces/${encodeURIComponent(workspace.id)}/sessions/${encodeURIComponent(parent)}/labels**`;
+    const failOncePatch = async (route: Route) => {
+      if (route.request().method() === "PATCH" && failPatchOnce) {
+        failPatchOnce = false;
+        const body = JSON.parse(route.request().postData() ?? "{}") as Record<string, unknown>;
+        return route.continue({
+          postData: JSON.stringify({ ...body, expected_revision: "r0" }),
+        });
+      }
+      return route.fallback();
+    };
+    await appPage.route(patchPattern, failOncePatch);
+    try {
+      const moveBtnForError = activeNormalCol.getByTestId(`board-label-card-move-${parent}`);
+      await moveBtnForError.click();
+      await appPage.getByTestId(`board-label-card-move-${parent}-to-none`).click();
+      await expect(activeBoardFrame.getByTestId("board-label-notice")).toBeVisible();
+      await expect(activeNormalCol.getByTestId(`board-label-card-${parent}`)).toBeVisible();
+      await expect(moveBtnForError).toBeFocused();
+    } finally {
+      await appPage.unroute(patchPattern, failOncePatch);
+    }
+
+    // REAL keyboard Move to column (focus -> Enter -> ArrowDown -> Enter) to clear to No Priority.
+    const moveBtn = activeNormalCol.getByTestId(`board-label-card-move-${parent}`);
+    await moveBtn.focus();
+    await expect(moveBtn).toBeFocused();
+    await appPage.keyboard.press("Enter");
+    const clearOption = appPage.getByTestId(`board-label-card-move-${parent}-to-none`);
+    await expect(clearOption).toBeVisible();
+    for (let step = 0; step < 5; step += 1) {
+      const focused = await clearOption.evaluate(el => el === document.activeElement);
+      if (focused) break;
+      await appPage.keyboard.press("ArrowDown");
+    }
+    await appPage.keyboard.press("Enter");
+    await expect(activeNoneCol.getByTestId(`board-label-card-${parent}`)).toBeVisible();
+    // Spec _uiux.md §F: on a visible destination move, focus follows the moved card.
+    await expect(
+      activeNoneCol.getByTestId(`board-label-card-${parent}`).locator(":focus")
+    ).toHaveCount(1);
+    await expect(activeBoardFrame.getByTestId(`board-label-column-count-${ids.Normal}`)).toHaveText(
+      "0"
+    );
+    await expect(activeBoardFrame.getByTestId("board-label-column-count-none")).toHaveText("4");
+
+    // Release and live runtime state stayed intact on parent after clearing Priority.
+    const afterClear = await runtime.requestJSON<{ label_ids: string[] }>(
+      `/api/workspaces/${workspace.id}/sessions/${parent}/labels?profile=default`
+    );
+    expect(afterClear.label_ids).toEqual([ids.Release]);
+    const afterClearParent = await runtime.requestJSON<{
+      session: { state: string; board_column: string };
+    }>(`/api/workspaces/${workspace.id}/sessions/${parent}?profile=default`);
+    expect(afterClearParent.session).toMatchObject(initialParentDetail.session);
+
+    // Drop under an active filter: move parent back to Urgent, filter Priority is Urgent,
+    // then drag parent to High so it disappears from the filtered board and check focus recovery.
+    await activeNoneCol.getByTestId(`board-label-card-${parent}`).dragTo(activeUrgentCol);
+    await expect(activeUrgentCol.getByTestId(`board-label-card-${parent}`)).toBeVisible();
+    await activeBoardFrame.getByTestId("sessions-board-filter-trigger").click();
+    await appPage.getByRole("option", { name: "Labels", exact: true }).click();
+    await appPage
+      .getByTestId("session-label-filter-panel")
+      .getByRole("checkbox", { name: /^Urgent\b/ })
+      .click();
+    await appPage.keyboard.press("Escape");
+    await appPage.keyboard.press("Escape");
+    await expect(activeBoardFrame.getByTestId("sessions-board-filter-chips")).toContainText(
+      "Urgent"
+    );
+    await expect(activeBoardFrame.getByTestId("board-label-column-count-none")).toHaveText("0");
+
+    // Move parent from Urgent to High under the Urgent filter: root disappears from the board.
+    await activeUrgentCol.getByTestId(`board-label-card-${parent}`).dragTo(activeHighCol);
+    await expect(activeBoardFrame.getByTestId(`board-label-card-${parent}`)).toHaveCount(0);
+    await expect(activeBoardFrame.getByTestId(`board-label-column-count-${ids.Urgent}`)).toHaveText(
+      "0"
+    );
+    await expect(activeBoardFrame.getByTestId(`board-label-column-count-${ids.High}`)).toHaveText(
+      "0"
+    );
+    // Spec _uiux.md §F / _tests.md E2E-006: when a filter hides the moved root, focus returns
+    // to the source column heading instead of dropping to document.body.
+    await expect(
+      activeUrgentCol.getByTestId(`board-label-column-heading-${ids.Urgent}`)
+    ).toBeFocused();
+
+    // Clear board filter and return to Status -> verify saved Status fold (Done) and separate
+    // child cards (Hide children = false) are restored.
+    await activeBoardFrame.getByTestId("sessions-board-filter-clear").click();
+    await expect(activeHighCol.getByTestId(`board-label-card-${parent}`)).toBeVisible();
+
+    await activeBoardFrame.getByTestId("sessions-board-view-options-trigger").click();
+    await appPage.getByTestId("sessions-board-columns-status").click();
+    await appPage.keyboard.press("Escape");
+    await expect(activeBoardFrame.getByTestId("sessions-board-column-working")).toBeVisible();
+    await expect(column(activeBoardFrame, "done")).toHaveAttribute("data-collapsed", "true");
+    // Separate child card is restored inside Done (`Hide children = false`); expand Done to see it.
+    await expect(activeBoardFrame.getByTestId(`session-board-card-${child}`)).toBeAttached();
+    await column(activeBoardFrame, "done")
+      .getByRole("button", { name: /Expand Done/i })
+      .click();
+    await expect(column(activeBoardFrame, "done")).not.toHaveAttribute("data-collapsed", "true");
+    await expect(activeBoardFrame.getByTestId(`session-board-card-${child}`)).toBeVisible();
+    await expect(activeBoardFrame.getByTestId(`session-board-card-${grandchild}`)).toBeVisible();
+
+    // Keyboard activation preserves the child visibility setting.
+    await activeBoardFrame.getByTestId("sessions-board-view-options-trigger").click();
+    const priorityGroupBy = appPage.getByTestId("sessions-board-group-by-label-priority");
+    await expect(priorityGroupBy).toBeVisible();
+    await expect(appPage.getByTestId("sessions-board-group-by-label-flags")).toBeVisible();
+    await expect(appPage.getByTestId("sessions-board-columns-label-flags")).toBeVisible();
+    await priorityGroupBy.focus();
+    await expect(priorityGroupBy).toBeFocused();
+    await appPage.keyboard.press("Enter");
+    await expect(priorityGroupBy).toHaveAttribute("aria-checked", "true");
+    await appPage.keyboard.press("Escape");
+
+    const labelLanes = activeBoardFrame.getByTestId("sessions-board-label-lanes");
+    const highLane = labelLanes.getByTestId(`sessions-board-label-lane-${ids.High}`);
+    const noneLane = labelLanes.getByTestId("sessions-board-label-lane-none");
+    await expect(highLane).toBeVisible();
+    await expect(noneLane).toBeVisible();
+    await expect(labelLanes.getByTestId(`sessions-board-label-lane-${ids.Urgent}`)).toHaveCount(0);
+    // Spec _uiux.md §F: Status label lane header shows the exact root count (1), while open
+    // Status columns render every matching session card when Hide children is off.
+    await expect(highLane.getByTestId(`sessions-board-label-lane-${ids.High}-count`)).toHaveText(
+      "1"
+    );
+    await expect(noneLane.getByTestId("sessions-board-label-lane-none-count")).toHaveText("3");
+    await expect(highLane.getByTestId(`session-board-card-${parent}`)).toBeVisible();
+    await expect(highLane.getByTestId(`session-board-card-${child}`)).toBeVisible();
+    await expect(highLane.getByTestId(`session-board-card-${grandchild}`)).toBeVisible();
+    await expect(activeBoardFrame.getByTestId("sessions-board-collapse-all")).toBeVisible();
+
+    // Fold and reopen a Status label swimlane: the root count stays 1 in both states.
+    await highLane.getByTestId(`sessions-board-label-lane-${ids.High}-header`).click();
+    await expect(highLane).toHaveAttribute("data-collapsed", "true");
+    await expect(highLane.getByTestId(`sessions-board-label-lane-${ids.High}-count`)).toHaveText(
+      "1"
+    );
+    await highLane.getByTestId(`sessions-board-label-lane-${ids.High}-header`).click();
+    await expect(highLane).not.toHaveAttribute("data-collapsed", "true");
+    await expect(highLane.getByTestId(`sessions-board-label-lane-${ids.High}-count`)).toHaveText(
+      "1"
+    );
+
+    // Toggle Hide child sessions ON inside Status label swimlanes -> child/grandchild cards hide
+    // while High keeps exact root count 1 and No Priority remains 3.
+    const hideChildrenInLanes = await openHideChildren(appPage, activeBoardFrame);
+    await hideChildrenInLanes.click();
+    await expect(hideChildrenInLanes).toHaveAttribute("aria-checked", "true");
+    await appPage.keyboard.press("Escape");
+    await expect(highLane.getByTestId(`sessions-board-label-lane-${ids.High}-count`)).toHaveText(
+      "1"
+    );
+    await expect(noneLane.getByTestId("sessions-board-label-lane-none-count")).toHaveText("3");
+    await expect(highLane.getByTestId(`session-board-card-${parent}`)).toBeVisible();
+    await expect(highLane.getByTestId(`session-board-card-${child}`)).toHaveCount(0);
+    await expect(highLane.getByTestId(`session-board-card-${grandchild}`)).toHaveCount(0);
+
+    // Switching Columns -> Priority -> Status suspends Group by & Hide children in label-column
+    // mode and restores BOTH Status label swimlanes and Hide children = true on return.
+    await activeBoardFrame.getByTestId("sessions-board-view-options-trigger").click();
+    await appPage.getByTestId("sessions-board-columns-label-priority").click();
+    await expect(appPage.getByTestId("sessions-board-group-by-label-priority")).toHaveCount(0);
+    await expect(appPage.getByTestId("sessions-board-hide-children")).toHaveCount(0);
+    await appPage.keyboard.press("Escape");
+    await expect(activeBoardFrame.getByTestId(`board-label-column-${ids.High}`)).toBeVisible();
+
+    await activeBoardFrame.getByTestId("sessions-board-view-options-trigger").click();
+    await appPage.getByTestId("sessions-board-columns-status").click();
+    await expect(appPage.getByTestId("sessions-board-group-by-label-priority")).toHaveAttribute(
+      "aria-checked",
+      "true"
+    );
+    await expect(appPage.getByTestId("sessions-board-hide-children")).toHaveAttribute(
+      "aria-checked",
+      "true"
+    );
+    // Clear Status label swimlanes back to Group by -> None via keyboard.
+    const noneGroupBy = appPage.getByTestId("sessions-board-group-by-none");
+    await noneGroupBy.focus();
+    await expect(noneGroupBy).toBeFocused();
+    await appPage.keyboard.press("Enter");
+    await expect(noneGroupBy).toHaveAttribute("aria-checked", "true");
+    await appPage.keyboard.press("Escape");
+    await expect(activeBoardFrame.getByTestId("sessions-board-label-lanes")).toHaveCount(0);
+    await expect(activeBoardFrame.getByTestId(`session-board-card-${parent}`)).toBeVisible();
+    await expect(activeBoardFrame.getByTestId(`session-board-card-${child}`)).toHaveCount(0);
+
+    // Status mode Sort by -> Labels -> Priority orders labeled root ahead of unlabeled roots.
+    const sortByPriorityReq = appPage.waitForResponse(response => {
+      const url = new URL(response.url());
+      return (
+        url.pathname === "/api/sessions" &&
+        url.searchParams.get("sort") === "label" &&
+        url.searchParams.get("label_sort_group") === grp.group.id &&
+        response.ok()
+      );
+    });
+    await activeBoardFrame.getByTestId("sessions-board-view-options-trigger").click();
+    const sortLabelsTrigger = appPage.getByTestId("sessions-board-sort-labels");
+    await sortLabelsTrigger.hover();
+    await sortLabelsTrigger.focus();
+    await appPage.keyboard.press("ArrowRight");
+    await appPage.getByTestId("sessions-board-sort-label-priority").click();
+    await sortByPriorityReq;
+    // Escape closes Labels first. Close View options before the next interaction.
+    await appPage.keyboard.press("Escape");
+    await expect(sortLabelsTrigger).toHaveAttribute("aria-expanded", "false");
+    const options = activeBoardFrame.getByTestId("sessions-board-view-options-trigger");
+    await expect(options).toHaveAttribute("aria-expanded", "true");
+    await appPage.keyboard.press("Escape");
+    await expect(options).toHaveAttribute("aria-expanded", "false");
+    const doneCards = column(activeBoardFrame, "done").locator(
+      '[data-testid^="session-board-card-sess-"]'
+    );
+    await expect(doneCards.first()).toHaveAttribute("data-testid", `session-board-card-${parent}`);
+
+    const path = `/api/workspaces/${workspace.id}/sessions/${parent}/labels?profile=default`;
+    const beforeFlags = await runtime.requestJSON<{ revision: string; catalog_revision: string }>(
+      path
+    );
+    await runtime.requestJSON(path, {
+      method: "PATCH",
+      body: JSON.stringify({
+        expected_revision: beforeFlags.revision,
+        catalog_revision: beforeFlags.catalog_revision,
+        add: [ids.Reference, ids.Focus],
+      }),
+    });
+    await options.click();
+    await expect(options).toHaveAttribute("aria-expanded", "true");
+    const flagsGroupBy = appPage.getByTestId("sessions-board-group-by-label-flags");
+    await flagsGroupBy.click();
+    await expect(flagsGroupBy).toHaveAttribute("aria-checked", "true");
+    await appPage.keyboard.press("Escape");
+    const laneCard = (id: string) =>
+      labelLanes
+        .getByTestId(`sessions-board-label-lane-${id}`)
+        .getByTestId(`session-board-card-${parent}`);
+    await expect(laneCard(ids.Reference!)).toBeVisible();
+    await expect(laneCard(ids.Focus!)).toBeVisible();
+    await expect(laneCard("none")).toHaveCount(0);
+    await laneCard(ids.Focus!).click({ modifiers: ["ControlOrMeta"] });
+    await expect(laneCard(ids.Focus!)).toHaveAttribute("aria-pressed", "true");
+    await expect(laneCard(ids.Reference!)).toHaveAttribute("aria-pressed", "false");
+    await laneCard(ids.Focus!).click();
+
+    await options.click();
+    await appPage.getByTestId("sessions-board-columns-label-flags").click();
+    await appPage.keyboard.press("Escape");
+    const flagsColumn = (id: string) => activeBoardFrame.getByTestId(`board-label-column-${id}`);
+    const flagsCard = (id: string) => flagsColumn(id).getByTestId(`board-label-card-${parent}`);
+    await expect(flagsCard(ids.Reference!)).toBeVisible();
+    await expect(flagsCard(ids.Focus!)).toBeVisible();
+    await expect(activeBoardFrame.getByTestId("board-label-column-count-none")).toHaveText("3");
+    await flagsCard(ids.Focus!).dragTo(flagsColumn(ids.Dogfood!));
+    await expect(flagsCard(ids.Dogfood!)).toBeVisible();
+    await expect(flagsCard(ids.Focus!)).toHaveCount(0);
+    await expect(flagsCard(ids.Reference!)).toBeVisible();
+    await activeBoardFrame
+      .getByTestId("board-label-notice")
+      .getByRole("button", { name: "Dismiss" })
+      .click();
+    await flagsCard(ids.Dogfood!).dragTo(flagsColumn(ids.Reference!));
+    await expect(flagsCard(ids.Dogfood!)).toHaveCount(0);
+    await expect(flagsCard(ids.Reference!)).toHaveCount(1);
+    await activeBoardFrame
+      .getByTestId("board-label-notice")
+      .getByRole("button", { name: "Dismiss" })
+      .click();
+    await flagsCard(ids.Reference!).dragTo(flagsColumn("none"));
+    await expect(activeBoardFrame.getByTestId("board-label-column-count-none")).toHaveText("4");
+    const afterFlags = await runtime.requestJSON<{ label_ids: string[] }>(path);
+    expect(afterFlags.label_ids.sort()).toEqual([ids.High, ids.Release].sort());
+  } finally {
+    if (!appPage.isClosed()) {
+      await appPage.unroute("**/api/sessions**", boardRoutes);
+    }
+  }
 });

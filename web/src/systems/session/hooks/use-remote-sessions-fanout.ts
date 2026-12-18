@@ -16,8 +16,15 @@ import {
 import type { fetchSessionCatalogPage } from "../adapters/session-catalog-api";
 import { sessionCatalogFirstPageOptions } from "../lib/session-catalog-options";
 import type { SessionRowComputerInfo } from "../lib/session-list-computer";
+import { isRemoteSessionScopeDenied } from "../lib/session-list-computer-filter";
+import { isDeniedLabelReadError } from "../lib/session-list-together-availability";
 import { sessionRowKey } from "../lib/session-row-ref";
+import type { UnlabeledCatalogDenialStore } from "../lib/session-unlabeled-catalog-denial";
 import type { SessionListFilters, SessionPayload } from "../types";
+import {
+  useRemoteSessionEviction,
+  useUnlabeledCatalogDenialStore,
+} from "./use-unlabeled-catalog-denial";
 
 const NOOP_QUERY_CLIENT = new QueryClient({
   defaultOptions: { queries: { enabled: false, retry: false } },
@@ -27,6 +34,7 @@ interface RemoteQuerySlice {
   data?: Awaited<ReturnType<typeof fetchSessionCatalogPage>>;
   isLoading: boolean;
   isError: boolean;
+  error?: unknown;
   refetch: () => Promise<unknown>;
 }
 
@@ -40,7 +48,8 @@ export interface RemoteSessionsFanoutResult {
 
 function projectRemoteFanout(
   remoteComputers: readonly ComputerPayload[],
-  queries: readonly RemoteQuerySlice[]
+  queries: readonly RemoteQuerySlice[],
+  denialStore: UnlabeledCatalogDenialStore | null
 ): Omit<RemoteSessionsFanoutResult, "hasRemoteComputers"> {
   const pageInputs: ComputerSessionPageInput<SessionPayload>[] = [];
   const loadingComputers: { id: string; name: string }[] = [];
@@ -51,6 +60,10 @@ function projectRemoteFanout(
     const query = queries[index];
     if (!computer || !query) continue;
     const isOffline = computer.status === "offline";
+    const isDenied =
+      Boolean(denialStore?.isDenied(computer.id)) ||
+      (query.isError && isDeniedLabelReadError(query.error));
+    if (isDenied) continue;
     if (!isOffline && query.isLoading) {
       loadingComputers.push({ id: computer.id, name: computer.name });
     }
@@ -101,13 +114,19 @@ export function useRemoteSessionsFanout(options: {
   filters?: SessionListFilters;
 }): RemoteSessionsFanoutResult {
   const contextClient = useContext(QueryClientContext);
+  const denialStore = useUnlabeledCatalogDenialStore(contextClient);
   const enabled = (options.enabled ?? true) && contextClient !== undefined;
   const filters: SessionListFilters = {
     ...options.filters,
     limit: options.filters?.limit ?? COMPUTER_SESSION_PAGE_LIMIT,
   };
   const computers = useComputers({ enabled, passive: true });
-  const remoteComputers = computers.enabledComputers;
+  // Exclude denied peers before creating observers. A disabled query still
+  // exposes its cached data until the eviction effect runs.
+  const remoteComputers = computers.enabledComputers.filter(
+    computer => !isRemoteSessionScopeDenied(computer)
+  );
+  useRemoteSessionEviction(computers.enabledComputers, denialStore);
 
   const queries = useQueries(
     {
@@ -119,7 +138,7 @@ export function useRemoteSessionsFanout(options: {
     contextClient ?? NOOP_QUERY_CLIENT
   );
 
-  const projection = projectRemoteFanout(remoteComputers, queries);
+  const projection = projectRemoteFanout(remoteComputers, queries, denialStore);
   return {
     hasRemoteComputers: remoteComputers.length > 0,
     ...projection,

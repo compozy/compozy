@@ -67,7 +67,7 @@ function SessionRowSkeleton({
           <span className="flex items-center gap-2">
             {showLocation ? (
               <span className={SESSION_ROW_LOCATION_FRAME}>
-                <Skeleton className="size-3.5 shrink-0 rounded-xs" />
+                <Skeleton className="size-4 shrink-0 rounded-xs" />
                 <SkeletonText className={pick(AGENT_WIDTHS, position + 1)} />
               </span>
             ) : null}
@@ -80,7 +80,7 @@ function SessionRowSkeleton({
         ) : null}
         <span className="flex min-w-0">
           <span className={SESSION_ROW_WHO_FRAME}>
-            <Skeleton className="size-3 shrink-0 rounded-xs" />
+            <Skeleton className="size-4 shrink-0 rounded-xs" />
             <SkeletonText className={pick(AGENT_WIDTHS, position)} />
           </span>
         </span>

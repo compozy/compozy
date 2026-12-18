@@ -11,6 +11,9 @@ import (
 // ValidateJobAgentName validates an agent-targeted job reference at the owning
 // dynamic automation boundary.
 func ValidateJobAgentName(job Job, path string) error {
+	if job.TargetKind.Normalize() == TargetKindAgentInstance {
+		return ValidateTriggerAgentName(Trigger{AgentName: job.AgentName, TargetKind: job.TargetKind}, path)
+	}
 	if job.IsLoopTarget() || strings.TrimSpace(job.AgentName) == "" {
 		return nil
 	}

@@ -12,7 +12,7 @@ import type { SessionsBoardColumnView, SessionsBoardFailure } from "../../hooks/
 import { SessionsBoardRowsStoreContext } from "../../contexts/sessions-board-selection-context-value";
 import { usePublishSessionListGroupRows } from "../../hooks/use-session-list-group-rows";
 import type { SessionBoardColumnId, SessionBoardPayload } from "../../lib/session-board-contract";
-import { sessionComputerOf, sessionRowKeyFor } from "../../lib/session-row-ref";
+import { sessionComputerOf, sessionOwnerKeyFor, sessionRowKeyFor } from "../../lib/session-row-ref";
 import { SessionBoardCardSlot, slottedCard } from "./session-board-card-slot";
 import { SessionsBoardColumnGlyph } from "./sessions-board-column-glyph";
 import { SessionsBoardSelectAll } from "./sessions-board-select-all";
@@ -157,6 +157,7 @@ export function SessionsBoardColumn({
           column={column}
           currentSessionId={currentSessionId}
           onOpen={onOpen}
+          regionPrefix={regionPrefix}
           testIdPrefix={testIdPrefix}
           workspaceNameOf={workspaceNameOf}
         />
@@ -263,12 +264,29 @@ function SessionsBoardColumnBody({
   workspaceNameOf,
   onOpen,
   actions,
+  regionPrefix,
   testIdPrefix,
-}: Omit<SessionsBoardColumnProps, "collapsible" | "layout" | "regionPrefix"> & {
+}: Omit<SessionsBoardColumnProps, "collapsible" | "layout"> & {
   testIdPrefix: string;
 }) {
   const BoardCard = slottedCard(use(SessionBoardCardSlot));
   if (column.loading) return <SessionsBoardColumnCardsSkeleton id={column.id} />;
+  if (column.denied) {
+    return (
+      <div
+        className="flex flex-1 flex-col items-center justify-center gap-2.5 px-3 py-8 text-center text-small-body text-muted-foreground"
+        data-testid={`${testIdPrefix}-column-denied-${column.id}`}
+        role="status"
+      >
+        <CircleSlash aria-hidden="true" className="size-4 text-subtle" />
+        <span>
+          {regionPrefix
+            ? `Access to sessions on ${regionPrefix} was denied.`
+            : `Access to ${column.label.toLowerCase()} sessions was denied.`}
+        </span>
+      </div>
+    );
+  }
   if (column.failure === "initial") {
     return (
       <div
@@ -278,9 +296,11 @@ function SessionsBoardColumnBody({
       >
         <CircleSlash aria-hidden="true" className="size-4 text-subtle" />
         <span>Couldn't load {column.label.toLowerCase()} sessions.</span>
-        <Button onClick={column.retry} size="sm" type="button" variant="secondary">
-          Retry
-        </Button>
+        {column.canRetry !== false ? (
+          <Button onClick={column.retry} size="sm" type="button" variant="secondary">
+            Retry
+          </Button>
+        ) : null}
       </div>
     );
   }
@@ -310,7 +330,7 @@ function SessionsBoardColumnBody({
             <BoardCard
               actions={actions}
               computerId={computerId}
-              current={sessionRowKeyFor(session) === currentSessionId}
+              current={sessionOwnerKeyFor(session) === currentSessionId}
               key={sessionRowKeyFor(session, computerId)}
               onOpen={onOpen}
               session={session}
