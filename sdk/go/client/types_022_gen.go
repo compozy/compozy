@@ -4,6 +4,26 @@ package client
 
 import "time"
 
+// RunWorktreeExitActionRequest is a daemon API value.
+type RunWorktreeExitActionRequest struct {
+	DeliveryID    string             `json:"delivery_id,omitempty"`
+	ExpectedHead  string             `json:"expected_head,omitempty"`
+	IncludePaths  []string           `json:"include_paths,omitempty"`
+	ExpectedScope string             `json:"expected_scope,omitempty"`
+	Action        WorktreeExitAction `json:"action"`
+	Message       string             `json:"message,omitempty"`
+	Title         string             `json:"title,omitempty"`
+	Body          string             `json:"body,omitempty"`
+	Draft         bool               `json:"draft,omitzero"`
+	Base          string             `json:"base,omitempty"`
+}
+
+// RunsResponse is a daemon API value.
+type RunsResponse struct {
+	Page *CursorPagePayload `json:"page,omitempty"`
+	Runs []RunPayload       `json:"runs"`
+}
+
 // RuntimeActivityPayload is a daemon API value.
 type RuntimeActivityPayload struct {
 	TurnID             string     `json:"turn_id,omitempty"`
@@ -425,24 +445,4 @@ type SessionAttachmentPayload struct {
 // SessionAttachmentUploadResponse is a daemon API value.
 type SessionAttachmentUploadResponse struct {
 	Attachment SessionAttachmentPayload `json:"attachment"`
-}
-
-// SessionAttentionEventPayload is a daemon API value.
-type SessionAttentionEventPayload struct {
-	SessionID   string         `json:"session_id"`
-	ProfileID   string         `json:"profile_id"`
-	ProfileName string         `json:"profile_name"`
-	WorkspaceID string         `json:"workspace_id"`
-	From        Badge          `json:"from"`
-	To          Badge          `json:"to"`
-	Class       AttentionClass `json:"class"`
-	At          time.Time      `json:"at"`
-}
-
-// SessionAttentionSummaryPayload is a daemon API value.
-type SessionAttentionSummaryPayload struct {
-	TerminalApprovals []TerminalApprovalCountPayload     `json:"terminal_approvals,omitempty"`
-	NeedsYou          int                                `json:"needs_you"`
-	Finished          int                                `json:"finished"`
-	ByWorkspace       []WorkspaceAttentionSummaryPayload `json:"by_workspace"`
 }

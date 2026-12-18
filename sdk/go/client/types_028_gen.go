@@ -4,6 +4,18 @@ package client
 
 import "time"
 
+// SettingsMCPSecretPreservationPayload is a daemon API value.
+type SettingsMCPSecretPreservationPayload struct {
+	SecretEnv         []string `json:"secret_env,omitempty"`
+	OAuthClientSecret bool     `json:"oauth_client_secret,omitzero"`
+}
+
+// SettingsMCPSecretValuesPayload is a daemon API value.
+type SettingsMCPSecretValuesPayload struct {
+	SecretEnv         map[string]string `json:"secret_env,omitempty"`
+	OAuthClientSecret *string           `json:"oauth_client_secret,omitzero"`
+}
+
 // SettingsMCPServerEnabledRequest is a daemon API value.
 type SettingsMCPServerEnabledRequest struct {
 	Enabled bool `json:"enabled"`

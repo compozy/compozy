@@ -19,10 +19,11 @@ from their source, and only their enabled state can be overlaid at runtime. Dyna
 created, updated, and deleted through the automation API.
 
 <OperatorNote>
-  Cron uses the IANA zone in `schedule.timezone` first. Otherwise, CompozyOS uses `automation.timezone` when set, then your
-  CompozyOS time zone, `defaults.timezone`. New user configs record the host’s detected IANA zone in
-  `defaults.timezone`, with `UTC` as a fallback. Existing configs without either key keep using
-  `UTC`. The default global automation concurrency limit is `5` active jobs.
+  Cron uses the IANA zone in `schedule.timezone` first. Otherwise, CompozyOS uses
+  `automation.timezone` when set, then your CompozyOS time zone, `defaults.timezone`. New user
+  configs record the host’s detected IANA zone in `defaults.timezone`, with `UTC` as a fallback.
+  Existing configs without either key keep using `UTC`. The default global automation concurrency
+  limit is `5` active jobs.
 </OperatorNote>
 
 Choose your local IANA zone in **Settings → General → Time zone** or with
@@ -82,9 +83,9 @@ the job has never run. The human table shows it as the **Last Run** column, for 
 | `name`                       | Yes                 | Human-readable job name.                                                                                                                                                                    |
 | `scope`                      | Yes                 | `global` or `workspace`.                                                                                                                                                                    |
 | `workspace` / `workspace_id` | Workspace jobs only | TOML uses `workspace`; API payloads and stored jobs use `workspace_id`. Global jobs must leave it empty.                                                                                    |
-| `target_kind`                | No                  | `agent`, `agent_instance`, or `loop`. Omitted targets default to `agent` unless a `loop_target` is present.                                                                                                    |
+| `target_kind`                | No                  | `agent`, `agent_instance`, or `loop`. Omitted targets default to `agent` unless a `loop_target` is present.                                                                                 |
 | `agent` / `agent_name`       | Agent targets       | TOML uses `agent`; API payloads use `agent_name`. For an Agent target, after trimming it must match `^[a-z][a-z0-9_-]{0,105}$` (maximum 106 characters). It must be empty for Loop targets. |
-| `prompt`                     | Agent targets       | Required for `agent`, optional for `agent_instance`. Omit this field for a Loop.                                                                                                           |
+| `prompt`                     | Agent targets       | Required for `agent`, optional for `agent_instance`. Omit this field for a Loop.                                                                                                            |
 | `loop_target`                | Loop targets        | Selects `workspace_id`, `loop_name`, static `inputs`, and an optional fire-time `input_command`. Scheduled jobs reject `input_mapping`.                                                     |
 | `schedule`                   | Yes                 | One of `cron`, `every`, or `at`; recurring schedules may set catch-up policy and misfire grace.                                                                                             |
 | `enabled`                    | No                  | Defaults to `true` for parsed config definitions. Disabled jobs stay stored but are not registered with the scheduler.                                                                      |
@@ -120,6 +121,34 @@ A completed run confirms delivery. The list shows the check outcome under `last_
 HTTP, UDS, and native tools apply `target=agent_instance` and the exact `agent_name` before pagination.
 Each instance accepts 100 pending scheduled checks. A full queue rejects the next event with `instance_event_queue_full`.
 After three unsuccessful attempts, CompozyOS consumes the event and records a failure.
+
+### Require evidence for a scheduled read
+
+[Preview the read](/docs/agents/heartbeat#verify-a-read-before-you-schedule-a-check) before you add the rule to an `agent_instance` job.
+Repeat `--require-read` for each resource. Give each rule a unique ID.
+
+```bash
+compozy automation jobs update <job-id> \
+  --require-read 'id=thread,tool=mcp__mail__get_thread,arg:threadId=A,complete=true'
+```
+
+For a job in `config.toml`, add this table under the corresponding `[[automation.jobs]]` entry.
+
+```toml
+[[automation.jobs.required_reads]]
+id = "thread"
+tool = "mcp__mail__get_thread"
+expected_args = { threadId = "A" }
+require_complete = true
+```
+
+Use an exact tool ID or a server selector such as `mcp__mail__*`.
+Only an allowed, successful read can satisfy a rule. Complete coverage is the default.
+Set `require_complete = false` only when a partial result suffices.
+Check `last_read_status` for each job separately. An incomplete read produces a failure report instead of an absence claim.
+
+An update replaces the full rule list. Omit the list to keep it.
+Use `--clear-require-reads` or send `"required_reads": []` through HTTP, UDS, or the native update tool to remove all rules.
 
 ## Target an Agent or a Loop
 

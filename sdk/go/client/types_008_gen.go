@@ -7,6 +7,22 @@ import (
 	"time"
 )
 
+// DevLinkExtensionRequest is a daemon API value.
+type DevLinkExtensionRequest struct {
+	OriginPath     string `json:"origin_path"`
+	GenerationHash string `json:"generation_hash"`
+}
+
+// DeviceID is a daemon API value.
+type DeviceID string
+
+// Diagnostic is a daemon API value.
+type Diagnostic struct {
+	Code    string `json:"code"`
+	Path    string `json:"path,omitempty"`
+	Message string `json:"message"`
+}
+
 // DiagnosticItem is a daemon API value.
 type DiagnosticItem struct {
 	ID               string         `json:"id"`
@@ -423,28 +439,4 @@ type ExtensionComponentStatus string
 // ExtensionComponentsResponse is a daemon API value.
 type ExtensionComponentsResponse struct {
 	Components []ExtensionComponentListItem `json:"components"`
-}
-
-// ExtensionContentsPayload is a daemon API value.
-type ExtensionContentsPayload struct {
-	Skills     int `json:"skills"`
-	MCPServers int `json:"mcp_servers"`
-	Hooks      int `json:"hooks"`
-	Loops      int `json:"loops"`
-	Agents     int `json:"agents"`
-}
-
-// ExtensionDeclaredProfilePayload is a daemon API value.
-type ExtensionDeclaredProfilePayload struct {
-	Name                   string                         `json:"name"`
-	Exists                 bool                           `json:"exists"`
-	CreatedByExtension     bool                           `json:"created_by_extension"`
-	NeedsSetup             bool                           `json:"needs_setup"`
-	CredentialRequirements []ProfileCredentialRequirement `json:"credential_requirements,omitempty"`
-}
-
-// ExtensionDependencyConsent is a daemon API value.
-type ExtensionDependencyConsent struct {
-	ExpectedDigest  string `json:"expected_digest,omitempty"`
-	AllowUnverified bool   `json:"allow_unverified,omitzero"`
 }

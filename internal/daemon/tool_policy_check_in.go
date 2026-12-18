@@ -16,6 +16,7 @@ import (
 )
 
 type checkInPolicyStore interface {
+	BoundRequiredReads(context.Context, string, string) ([]heartbeat.RequiredReadSpec, error)
 	CheckInSessionBinding(context.Context, string) (string, string, string, error)
 	Get(context.Context, string) (agentinstance.Instance, error)
 	WakeState(context.Context, string) (heartbeat.InstanceWakeState, error)
@@ -39,8 +40,9 @@ func (r *nativeToolPolicyResolver) resolveCheckInPolicy(
 	inputs.CheckIn = policy
 	inputs.ApprovalAvailable = false
 	repo, ok := r.instanceCallers.(checkInPolicyStore)
-	if !ok {
+	if !ok || info.ID == "" {
 		policy.Disabled = true
+		policy.Unbound = true
 		return nil
 	}
 	build, capturing := ctx.Value(projectionPolicyBuildKey{}).(*projectionPolicyBuild)
@@ -61,6 +63,7 @@ func (r *nativeToolPolicyResolver) resolveCheckInPolicy(
 	}
 	if instanceID == "" || occurrence == "" {
 		policy.Disabled = true
+		policy.Unbound = true
 		return nil
 	}
 	policy.InstanceID = instanceID
@@ -72,7 +75,12 @@ func (r *nativeToolPolicyResolver) resolveCheckInPolicy(
 	if err := r.applyCheckInAuthority(ctx, policy, info, workspace, cfg, repo); err != nil {
 		return err
 	}
-	if mode == heartbeat.CheckModeScheduledJob {
+	if mode == heartbeat.CheckModeScheduledJob || mode == heartbeat.CheckModeReadPreview {
+		policy.ReadOnly = true
+		policy.RequiredReads, err = repo.BoundRequiredReads(ctx, instanceID, occurrence)
+		if err != nil {
+			return err
+		}
 		policy.AllowWrites = nil
 		policy.MaxWriteCalls = 0
 		policy.AuthorityApproved = false

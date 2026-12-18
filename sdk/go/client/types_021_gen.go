@@ -7,6 +7,23 @@ import (
 	"time"
 )
 
+// ResolveWorkspaceRequest is a daemon API value.
+type ResolveWorkspaceRequest struct {
+	Path string `json:"path"`
+}
+
+// ResourceKind is a daemon API value.
+type ResourceKind string
+
+// ResourceOwner is a daemon API value.
+type ResourceOwner struct {
+	Kind ResourceOwnerKind `json:"kind"`
+	ID   string            `json:"id"`
+}
+
+// ResourceOwnerKind is a daemon API value.
+type ResourceOwnerKind string
+
 // ResourceRecordPayload is a daemon API value.
 type ResourceRecordPayload struct {
 	Kind      ResourceKind    `json:"kind"`
@@ -417,24 +434,4 @@ type RunUsage struct {
 	CostUSD       float64 `json:"cost_usd,omitzero"`
 	BudgetUsedPct float64 `json:"budget_used_pct,omitzero"`
 	Duration      string  `json:"duration,omitempty"`
-}
-
-// RunWorktreeExitActionRequest is a daemon API value.
-type RunWorktreeExitActionRequest struct {
-	DeliveryID    string             `json:"delivery_id,omitempty"`
-	ExpectedHead  string             `json:"expected_head,omitempty"`
-	IncludePaths  []string           `json:"include_paths,omitempty"`
-	ExpectedScope string             `json:"expected_scope,omitempty"`
-	Action        WorktreeExitAction `json:"action"`
-	Message       string             `json:"message,omitempty"`
-	Title         string             `json:"title,omitempty"`
-	Body          string             `json:"body,omitempty"`
-	Draft         bool               `json:"draft,omitzero"`
-	Base          string             `json:"base,omitempty"`
-}
-
-// RunsResponse is a daemon API value.
-type RunsResponse struct {
-	Page *CursorPagePayload `json:"page,omitempty"`
-	Runs []RunPayload       `json:"runs"`
 }

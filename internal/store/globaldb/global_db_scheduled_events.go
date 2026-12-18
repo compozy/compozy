@@ -3,6 +3,7 @@ package globaldb
 import (
 	"context"
 	"database/sql"
+	"encoding/json/v2"
 	"errors"
 	"time"
 
@@ -48,7 +49,15 @@ func (r *InstanceRepo) PendingScheduledEvent(
 			return nil, err
 		}
 		if !automation.IsJobExpired(automation.Job{ExpiresAt: expiry}, now) {
+			var reads []automation.RequiredReadSpec
+			if err := json.Unmarshal([]byte(row.RequiredReads), &reads); err != nil {
+				return nil, err
+			}
+			if err := automation.ValidateRequiredReads(reads); err != nil {
+				return nil, err
+			}
 			return &heartbeat.ScheduledEvent{
+				RequiredReads: reads,
 				Fact: heartbeat.AutomationEventFact{
 					JobID:       row.JobID,
 					ID:          row.ID,
@@ -175,6 +184,9 @@ func settleScheduledEvent(ctx context.Context, q *sqlcgen.Queries, req *heartbea
 	}
 	if completed == 0 {
 		status, code = "failed", req.Reason
+		if req.Reason == heartbeat.ReasonIncompleteRead {
+			status = heartbeat.ReasonIncompleteRead
+		}
 		if row.AttemptCount >= 3 {
 			if req.Report == nil || req.Report.Kind != "failure" {
 				req.Report = &agentinstance.ReportInput{
@@ -186,7 +198,7 @@ func settleScheduledEvent(ctx context.Context, q *sqlcgen.Queries, req *heartbea
 				return err
 			}
 		} else if req.Report != nil && req.Report.Kind == "failure" &&
-			req.Reason != "fatigue" && req.Reason != heartbeat.ReasonTriageConfigUnavailable {
+			req.Reason != "fatigue" && req.Reason != heartbeat.ReasonIncompleteRead && !heartbeat.IsTriageDiagnostic(req.Reason) {
 			req.Report = nil
 		}
 	}
@@ -204,6 +216,10 @@ func writeScheduledStatus(
 	if status == "ok" || status == "briefing" {
 		verified = checked
 	}
+	unsatisfied, err := json.Marshal(req.UnsatisfiedReads)
+	if err != nil {
+		return err
+	}
 	return q.UpsertJobReadStatus(ctx, sqlcgen.UpsertJobReadStatusParams{
 		JobID:            jobID,
 		InstanceID:       req.InstanceID,
@@ -213,7 +229,7 @@ func writeScheduledStatus(
 		LastVerifiedAt:   verified,
 		LastReadStatus:   status,
 		LastErrorCode:    code,
-		UnsatisfiedReads: "[]",
+		UnsatisfiedReads: string(unsatisfied),
 		UpdatedAt:        checked,
 	})
 }

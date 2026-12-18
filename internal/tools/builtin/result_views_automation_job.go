@@ -35,6 +35,7 @@ const automationJobCompactRecordSchema = `{
   "expires_at":{"type":"string","format":"date-time"},
   "delivery_mode":{"type":"string","enum":["check","report_always"]},
   "respect_quiet_window":{"type":"boolean"},
+ "required_reads":` + requiredReadsSchema + `,
   "last_read_status":{
    "type":"object",
    "required":["occurrence_id","checked_at","read_status","unsatisfied_reads"],
@@ -44,7 +45,7 @@ const automationJobCompactRecordSchema = `{
     "verified_at":{"type":"string","format":"date-time"},
     "read_status":{"type":"string"},
     "error_code":{"type":"string"},
-    "unsatisfied_reads":{"type":"array","items":{"type":"string"}}
+    "unsatisfied_reads":{"type":"array","items":{"type":"object","properties":{"read_id":{"type":"string"},"reason":{"type":"string"}}}}
    },
    "additionalProperties":false
   },

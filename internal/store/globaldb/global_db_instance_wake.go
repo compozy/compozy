@@ -22,6 +22,10 @@ func (r *InstanceRepo) WakeState(ctx context.Context, id string) (heartbeat.Inst
 		return heartbeat.InstanceWakeState{}, err
 	}
 	state := instanceWakeState(row)
+	state.LatestTriageReason, err = r.readQueries.GetLatestTriageReason(ctx, id)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return state, err
+	}
 	state.LastReason, err = r.readQueries.GetInstanceWakeDiagnostic(ctx, id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return state, nil
@@ -180,11 +184,11 @@ func (r *InstanceRepo) Skip(ctx context.Context, req heartbeat.SkipRequest) (boo
 					ID:         id,
 					InstanceID: req.InstanceID,
 					Source:     source,
-					Result:     "skipped",
-					Reason:     req.Reason,
-					Detail:     req.Detail,
-					CreatedAt:  store.FormatTimestamp(req.Now),
-					ExpiresAt:  store.FormatTimestamp(req.ExpiresAt),
+					Result:     "skipped", ReadStatus: "skipped", UnsatisfiedReads: "[]", ReadEvidence: "[]",
+					Reason:    req.Reason,
+					Detail:    req.Detail,
+					CreatedAt: store.FormatTimestamp(req.Now),
+					ExpiresAt: store.FormatTimestamp(req.ExpiresAt),
 				},
 			); err != nil {
 				return err

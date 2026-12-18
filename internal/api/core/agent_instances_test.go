@@ -341,15 +341,20 @@ func TestAgentInstanceDeletionPagination(t *testing.T) {
 }
 
 type instanceCheckStub struct {
-	result heartbeat.CheckResult
-	dry    bool
-	id     string
+	request heartbeat.CheckRequest
+	result  heartbeat.CheckResult
+	dry     bool
+	id      string
 }
 
 var _ core.AgentInstanceChecker = (*instanceCheckStub)(nil)
 
-func (s *instanceCheckStub) Check(_ context.Context, id string, dry bool) (heartbeat.CheckResult, error) {
-	s.id, s.dry = id, dry
+func (s *instanceCheckStub) CheckWithOptions(
+	_ context.Context,
+	request heartbeat.CheckRequest,
+) (heartbeat.CheckResult, error) {
+	s.request = request
+	s.id, s.dry = request.InstanceID, request.Mode == heartbeat.CheckModeDryRun
 	return s.result, nil
 }
 
@@ -360,6 +365,18 @@ func TestAgentInstanceCheck(t *testing.T) {
 		status     int
 		dry        bool
 	}{
+		{name: "Should default to run", body: `{}`, result: heartbeat.CheckResult{OccurrenceID: "run"}, status: 202},
+		{name: "Should accept explicit run", body: `{"mode":"run"}`, result: heartbeat.CheckResult{OccurrenceID: "run"}, status: 202},
+		{name: "Should normalize explicit dry runs", body: `{"mode":"dry_run"}`, result: heartbeat.CheckResult{Gate: "would_run"}, status: 200, dry: true},
+		{name: "Should admit a bound preview", body: `{"mode":"read_preview","instruction":"Verify A","required_reads":[{"id":"thread","tool":"mcp__fixture__read","expected_args":{"threadId":"A"}}]}`, result: heartbeat.CheckResult{OccurrenceID: "preview", State: "running", Preview: true}, status: 202},
+		{name: "Should return a budget gate", body: `{"mode":"read_preview"}`, result: heartbeat.CheckResult{Gate: "daily_budget_paused"}, status: 200},
+		{name: "Should reject conflicting modes", body: `{"mode":"read_preview","dry_run":true}`, status: 422},
+		{name: "Should reject unknown modes", body: `{"mode":"preview"}`, status: 422},
+		{name: "Should reject instructions without preview", body: `{"instruction":""}`, status: 422},
+		{name: "Should reject read rules on dry runs", body: `{"mode":"dry_run","required_reads":[]}`, status: 422},
+		{name: "Should reject broad selectors", body: `{"mode":"read_preview","required_reads":[{"id":"a","tool":"*"}]}`, status: 422},
+		{name: "Should reject duplicate IDs", body: `{"mode":"read_preview","required_reads":[{"id":"a","tool":"mcp__fixture__*"},{"id":"a","tool":"mcp__fixture__read"}]}`, status: 422},
+		{name: "Should reject nested arguments", body: `{"mode":"read_preview","required_reads":[{"id":"a","tool":"mcp__fixture__read","expected_args":{"threadId":{}}}]}`, status: 422},
 		{name: "Should return an admitted occurrence", body: `{"dry_run":false}`, result: heartbeat.CheckResult{OccurrenceID: "instance_check-test"}, status: 202},
 		{name: "Should return a gate without an occurrence", body: `{"dry_run":false}`, result: heartbeat.CheckResult{Gate: "no_slot"}, status: 200},
 		{name: "Should forward dry runs and return their gate", body: `{"dry_run":true}`, result: heartbeat.CheckResult{Gate: "would_run"}, status: 200, dry: true},
@@ -405,11 +422,24 @@ func TestAgentInstanceCheck(t *testing.T) {
 			if response.Code != tc.status {
 				t.Fatalf("status=%d body=%s", response.Code, response.Body.String())
 			}
+			if tc.status == 422 {
+				if checker.id != "" {
+					t.Fatal("invalid request reached the checker")
+				}
+				return
+			}
+			if tc.result.Preview &&
+				(checker.request.Mode != heartbeat.CheckModeReadPreview || !checker.request.CallerIsOp ||
+					checker.request.Instruction != "Verify A" || len(checker.request.RequiredReads) != 1 ||
+					checker.request.RequiredReads[0].ExpectedArgs["threadId"] != "A") {
+				t.Fatalf("request=%+v", checker.request)
+			}
 			var body contract.AgentInstanceCheckResponse
 			if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
 				t.Fatal(err)
 			}
-			if body.Gate != tc.result.Gate || body.OccurrenceID != tc.result.OccurrenceID ||
+			if body.State != tc.result.State || body.Preview != tc.result.Preview || body.Gate != tc.result.Gate ||
+				body.OccurrenceID != tc.result.OccurrenceID ||
 				checker.id != instance.ID ||
 				checker.dry != tc.dry {
 				t.Fatalf("response=%+v call=%+v", body, checker)
@@ -418,6 +448,87 @@ func TestAgentInstanceCheck(t *testing.T) {
 	}
 }
 
+func TestAgentInstanceCheckAuthority(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, body    string
+		foreign, deny bool
+		status        int
+	}{
+		{"implicit operator run", `{}`, false, false, 403},
+		{"explicit operator run", `{"mode":"run"}`, false, false, 403},
+		{"legacy dry run", `{"dry_run":true}`, false, false, 200},
+		{"explicit dry run", `{"mode":"dry_run"}`, false, false, 200},
+		{"owned preview", `{"mode":"read_preview"}`, false, false, 200},
+		{"foreign preview", `{"mode":"read_preview"}`, true, false, 403},
+		{"unreachable preview", `{"mode":"read_preview"}`, false, true, 403},
+	} {
+		t.Run("Should authorize "+tc.name+" for an HTTP agent [IT-003]", func(t *testing.T) {
+			t.Parallel()
+			db, err := globaldb.OpenGlobalDB(t.Context(), filepath.Join(t.TempDir(), "authority.db"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() {
+				if err := db.Close(context.Background()); err != nil {
+					t.Error(err)
+				}
+			})
+			own, _, err := db.Instances().
+				AdmitCreate(t.Context(), agentinstance.Instance{AgentName: "coder", ProfileID: store.DefaultProfileID, CreatedByKind: "human", PermissionCeiling: "{}"}, 10)
+			if err != nil {
+				t.Fatal(err)
+			}
+			id := own.ID
+			if tc.foreign {
+				own.ID = "foreign"
+			}
+			checker := &instanceCheckStub{result: heartbeat.CheckResult{Gate: "no_slot"}}
+			fixture := newHandlerFixture(
+				t,
+				&testutil.StubSessionManager{StatusFn: func(context.Context, string) (*session.Info, error) {
+					return &session.Info{
+						ID:                       "caller",
+						AgentName:                "coder",
+						ProfileID:                store.DefaultProfileID,
+						State:                    session.StateActive,
+						EffectiveWorkspaceAccess: workspaceaccess.Unrestricted,
+					}, nil
+				}},
+				testutil.StubObserver{},
+				testutil.StubWorkspaceService{},
+			)
+			fixture.Handlers.WorkspaceAccess = testutil.StubWorkspaceAccessPolicy{
+				AuthorizeFn: func(_ context.Context, r workspaceaccess.Request) (workspaceaccess.Decision, error) {
+					if (tc.status == 200 || tc.deny) && !r.ReadOnly {
+						t.Error("preview requires read access")
+					}
+					return workspaceaccess.Decision{Allowed: !tc.deny}, nil
+				},
+			}
+			fixture.Handlers.AgentInstances = &core.AgentInstanceAPI{
+				Store:     db.Instances(),
+				Checks:    checker,
+				Authority: agentinstance.Authority{Callers: instanceAPIInputs{instance: own}},
+			}
+			fixture.Engine.POST("/instances/:id/check", fixture.Handlers.CheckAgentInstance)
+			req := httptest.NewRequestWithContext(
+				t.Context(),
+				http.MethodPost,
+				"/instances/"+id+"/check",
+				strings.NewReader(tc.body),
+			)
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set(agentidentity.HeaderSessionID, "caller")
+			req.Header.Set(agentidentity.HeaderAgent, "coder")
+			rec := httptest.NewRecorder()
+			fixture.Engine.ServeHTTP(rec, req)
+			if rec.Code != tc.status || (checker.id != "") != (tc.status == 200) || checker.request.CallerIsOp {
+				t.Fatalf("status %d %s %+v", rec.Code, rec.Body, checker)
+			}
+		})
+	}
+}
 func TestAgentInstanceCheckSettings(t *testing.T) {
 	t.Run("Should reject a missing checks setting before mutation", func(t *testing.T) {
 		t.Parallel()
@@ -1726,6 +1837,30 @@ func TestAgentInstanceCheckProjection(t *testing.T) {
 		}
 		if current.ChecksEnabled {
 			t.Fatal("checks remained enabled after PATCH")
+		}
+		fixture.Handlers.AgentInstances.ReadPayload = func(_ context.Context, i agentinstance.Instance) (contract.AgentInstancePayload, error) {
+			payload := core.AgentInstancePayload(i)
+			payload.Provider = "gemini"
+			return payload, nil
+		}
+		for _, code := range []string{"triage_unsupported", "triage_config_unavailable", "incomplete_read", "quiet"} {
+			fixture.Handlers.AgentInstances.WakeState = func(context.Context, string) (heartbeat.InstanceWakeState, error) {
+				return heartbeat.InstanceWakeState{LatestTriageReason: code, LastReason: "quiet_window"}, nil
+			}
+			rec := performRequest(t, fixture.Engine, http.MethodGet, "/instances/"+instance.ID, nil)
+			var response contract.AgentInstanceResponse
+			decodeJSON(t, rec.Body.Bytes(), &response)
+			got := response.Instance.TriageRemediation
+			if rec.Code != 200 {
+				t.Fatalf("diagnostics %d %s", rec.Code, rec.Body)
+			}
+			if code == "quiet" || code == "incomplete_read" {
+				if got != nil {
+					t.Fatalf("stale remediation %+v", got)
+				}
+			} else if got == nil || got.Code != code || got.CurrentProvider != "gemini" || !slices.Equal(got.SuggestedProviders, []string{"claude", "codex", "opencode"}) {
+				t.Fatalf("remediation %+v", got)
+			}
 		}
 	})
 }

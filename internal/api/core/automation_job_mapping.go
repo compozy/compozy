@@ -61,7 +61,7 @@ func jobFromCreateRequest(req contract.CreateJobRequest) automationpkg.Job {
 	schedule := req.Schedule
 	return automationpkg.Job{
 		TargetInstanceScope: req.TargetInstanceScope, ExpiresAt: req.ExpiresAt,
-		DeliveryMode: req.DeliveryMode, RespectQuietWindow: req.RespectQuietWindow,
+		DeliveryMode: req.DeliveryMode, RequiredReads: req.RequiredReads, RespectQuietWindow: req.RespectQuietWindow,
 		Scope:       req.Scope.Normalize(),
 		Name:        strings.TrimSpace(req.Name),
 		TargetKind:  req.TargetKind,
@@ -99,6 +99,9 @@ func applyJobPatch(current automationpkg.Job, req contract.UpdateJobRequest) (au
 	}
 	if req.DeliveryMode != nil {
 		next.DeliveryMode = *req.DeliveryMode
+	}
+	if req.RequiredReads != nil {
+		next.RequiredReads = *req.RequiredReads
 	}
 	if req.RespectQuietWindow != nil {
 		next.RespectQuietWindow = req.RespectQuietWindow

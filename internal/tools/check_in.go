@@ -22,6 +22,9 @@ func AccessOf(d Descriptor) Access {
 }
 
 type CheckInPolicy struct {
+	RequiredReads     []RequiredReadSpec
+	Unbound           bool
+	ReadOnly          bool
 	AuthorityApproved bool
 	NoMainSession     bool
 	Disabled          bool
@@ -40,6 +43,12 @@ func (d Descriptor) CheckInWritable() bool {
 
 func IsCheckInWritable(id ToolID) bool { return id == ToolIDNotify }
 func (p *CheckInPolicy) denial(ctx context.Context, d Descriptor, input json.RawMessage) ReasonCode {
+	if p.Unbound {
+		return ReasonPolicyDenied
+	}
+	if p.ReadOnly && AccessOf(d) == AccessWrite {
+		return ReasonCheckInWriteNotAllowed
+	}
 	if p.NoMainSession {
 		return ReasonCheckInNoMainSession
 	}
@@ -71,13 +80,14 @@ func (p *CheckInPolicy) denial(ctx context.Context, d Descriptor, input json.Raw
 }
 
 type CheckInAttempt struct {
-	OccurrenceID string
-	ToolID       ToolID
-	Backend      BackendKind
-	MCPServer    string
-	Access       Access
-	DenyReason   string
-	ArgsPreview  string
+	MatchedReadIDs []string
+	OccurrenceID   string
+	ToolID         ToolID
+	Backend        BackendKind
+	MCPServer      string
+	Access         Access
+	DenyReason     string
+	ArgsPreview    string
 }
 type CheckInDecision struct {
 	Seq     int

@@ -71,8 +71,8 @@ If nothing needs action, return a concise no-op summary.
 | `enabled`                   | boolean      | optional | Local toggle; the runtime still consults `[agents.heartbeat].enabled` and config bounds. |
 | `summary`                   | string       | optional | Short reentry hint surfaced in status responses.                                         |
 | `preferences.min_interval`  | duration     | optional | Authored minimum interval; clamped to `[agents.heartbeat].min_interval`.                 |
-| `preferences.active_days` | array | optional | Weekdays from `mon` through `sun`. Omit for every day. |
-| `preferences.timezone` | string | optional | IANA zone for the weekday calculation. |
+| `preferences.active_days`   | array        | optional | Weekdays from `mon` through `sun`. Omit for every day.                                   |
+| `preferences.timezone`      | string       | optional | IANA zone for the weekday calculation.                                                   |
 | `preferences.active_hours`  | array        | optional | IANA timezone allow windows. Multi-window union, midnight crossing supported.            |
 | `preferences.quiet_windows` | array        | optional | IANA timezone deny windows; subtracted from `active_hours`.                              |
 | `context.include`           | string array | optional | Hints about what context the agent should re-read on wake.                               |
@@ -648,6 +648,41 @@ shows "Check-in used N tools", and
 If a Linear read tool has no `readOnlyHint`, it is a write and denied
 `check_in_write_not_allowed`; list its raw name under `read_only_tools` in the
 operator-authored declaration and approve the changed authority.
+
+## Verify a read before you schedule a check
+
+Use `--dry-run` to inspect the gates and source digest. Use `--read-preview` to run a model turn with read-only tools.
+Replace the tool ID and thread ID with values from your account.
+
+```bash
+compozy agent instance check assistant --global --read-preview \
+  --instruction 'Read thread A and identify the last sender.' \
+  --require-read 'id=thread,tool=mcp__mail__get_thread,arg:threadId=A,complete=true' \
+  --json
+```
+
+The gateway blocks all writes, including approved writes from `HEARTBEAT.md`.
+The daemon stores the preview separately. It leaves live wakes, pending events, reports, and queued inputs unchanged.
+The turn uses the same concurrency limit and daily budget as a live check.
+An operator can preview a manually paused instance without resuming it.
+A budget hold returns `daily_budget_paused`. A busy slot returns `no_slot`.
+
+The command waits for `state` to reach `finished`. With `--no-wait`, it returns a running occurrence.
+Use `compozy agent instance occurrence <occurrence-id> --json` to read the result later.
+The waiting command exits with code 0 for `ok` or `skipped` and 1 for `failed` or `incomplete_read`.
+Combining `--dry-run` and `--read-preview` returns code 2.
+
+1. Find the rule ID in `tool_calls[].matched_read_ids`. Check for `read`, `allowed`, and `ok`.
+2. Match `read_evidence[].call_seq` to the call's `seq`. Inspect the resource, summary, and coverage even for a quiet result.
+3. Review `preview_proposals` or `preview_summary` if present. A preview cannot publish or dispatch them.
+
+The daemon compares each expected argument with the full tool input before it shortens the audit text.
+A missing read, wrong thread, tool error, or partial page produces `incomplete_read`.
+Inspect `unsatisfied_reads` and the call's `error_code` before you conclude that nothing changed.
+Reports count execution errors in `tool_calls.errors` and denials in `tool_calls.denied`.
+
+If the latest check failed with `triage_unsupported` or `triage_config_unavailable`, read `triage_remediation` on the instance.
+It gives the original code, current provider, and suggested providers. These errors do not increase the failure streak.
 
 ## Actions and proposal picks
 

@@ -16,6 +16,9 @@ func (s *CheckService) SetPauseHandler(handler func(context.Context, agentinstan
 }
 
 func (s *CheckService) finish(ctx context.Context, req FinishRequest) error {
+	if req.Preview {
+		return s.finishPreview(ctx, req)
+	}
 	result, err := s.store.Finish(ctx, req)
 	if err != nil {
 		return err

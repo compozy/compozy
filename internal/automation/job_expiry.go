@@ -8,6 +8,10 @@ import (
 	modelpkg "github.com/compozy/compozy/internal/automation/model"
 )
 
+type RequiredReadSpec = modelpkg.RequiredReadSpec
+
+var ErrInvalidRequiredRead = modelpkg.ErrInvalidRequiredRead
+
 type JobReadStatus = modelpkg.JobReadStatus
 
 var ErrInvalidScheduleTimezone = modelpkg.ErrInvalidScheduleTimezone

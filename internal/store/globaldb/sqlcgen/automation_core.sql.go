@@ -306,21 +306,21 @@ func (q *Queries) GetAutomationTriggerOverlay(ctx context.Context, triggerID str
 
 const insertAutomationJob = `-- name: InsertAutomationJob :exec
 INSERT INTO automation_jobs (
- target_instance_scope, expires_at, delivery_mode, respect_quiet_window,
+ target_instance_scope, expires_at, delivery_mode, respect_quiet_window, required_reads,
  grant_ceiling,
   profile_id,
   id, scope, name, agent_name, workspace_id, prompt, schedule, task,
   enabled, retry, fire_limit, source, target_kind, loop_workspace_id,
 	loop_name, loop_inputs, loop_input_mapping, loop_input_command, created_at, updated_at
 ) VALUES (
- ?1, ?2, ?3, ?4,
- ?5,
-  ?6,
-  ?7, ?8, ?9, ?10,
-  ?11, ?12, ?13, ?14,
-  ?15, ?16, ?17, ?18,
-  ?19, ?20, ?21,
-	?22, ?23, ?24, ?25, ?26
+ ?1, ?2, ?3, ?4, ?5,
+ ?6,
+  ?7,
+  ?8, ?9, ?10, ?11,
+  ?12, ?13, ?14, ?15,
+  ?16, ?17, ?18, ?19,
+  ?20, ?21, ?22,
+	?23, ?24, ?25, ?26, ?27
 )
 `
 
@@ -329,6 +329,7 @@ type InsertAutomationJobParams struct {
 	ExpiresAt           sql.NullString `json:"expires_at"`
 	DeliveryMode        string         `json:"delivery_mode"`
 	RespectQuietWindow  int64          `json:"respect_quiet_window"`
+	RequiredReads       string         `json:"required_reads"`
 	GrantCeiling        string         `json:"grant_ceiling"`
 	ProfileID           string         `json:"profile_id"`
 	ID                  string         `json:"id"`
@@ -359,6 +360,7 @@ func (q *Queries) InsertAutomationJob(ctx context.Context, arg InsertAutomationJ
 		arg.ExpiresAt,
 		arg.DeliveryMode,
 		arg.RespectQuietWindow,
+		arg.RequiredReads,
 		arg.GrantCeiling,
 		arg.ProfileID,
 		arg.ID,
@@ -630,17 +632,17 @@ func (q *Queries) SettleAutomationRun(ctx context.Context, arg SettleAutomationR
 
 const updateAutomationJob = `-- name: UpdateAutomationJob :execrows
 UPDATE automation_jobs SET
- target_instance_scope=?1, expires_at=?2, delivery_mode=?3, respect_quiet_window=?4,
- grant_ceiling = CASE WHEN CAST(?5 AS BOOLEAN) THEN ?6 WHEN grant_ceiling = 'unrestricted' AND ?6 = 'unrestricted' THEN 'unrestricted' ELSE '' END,
-  scope = ?7, name = ?8, agent_name = ?9,
-  workspace_id = ?10, prompt = ?11,
-  schedule = ?12, task = ?13, enabled = ?14,
-  retry = ?15, fire_limit = ?16, source = ?17,
-  target_kind = ?18, loop_workspace_id = ?19,
-  loop_name = ?20, loop_inputs = ?21,
-	loop_input_mapping = ?22, loop_input_command = ?23,
-  updated_at = ?24
-WHERE id = ?25
+ target_instance_scope=?1, expires_at=?2, delivery_mode=?3, respect_quiet_window=?4, required_reads=?5,
+ grant_ceiling = CASE WHEN CAST(?6 AS BOOLEAN) THEN ?7 WHEN grant_ceiling = 'unrestricted' AND ?7 = 'unrestricted' THEN 'unrestricted' ELSE '' END,
+  scope = ?8, name = ?9, agent_name = ?10,
+  workspace_id = ?11, prompt = ?12,
+  schedule = ?13, task = ?14, enabled = ?15,
+  retry = ?16, fire_limit = ?17, source = ?18,
+  target_kind = ?19, loop_workspace_id = ?20,
+  loop_name = ?21, loop_inputs = ?22,
+	loop_input_mapping = ?23, loop_input_command = ?24,
+  updated_at = ?25
+WHERE id = ?26
 `
 
 type UpdateAutomationJobParams struct {
@@ -648,6 +650,7 @@ type UpdateAutomationJobParams struct {
 	ExpiresAt           sql.NullString `json:"expires_at"`
 	DeliveryMode        string         `json:"delivery_mode"`
 	RespectQuietWindow  int64          `json:"respect_quiet_window"`
+	RequiredReads       string         `json:"required_reads"`
 	Operator            bool           `json:"operator"`
 	GrantCeiling        string         `json:"grant_ceiling"`
 	Scope               string         `json:"scope"`
@@ -677,6 +680,7 @@ func (q *Queries) UpdateAutomationJob(ctx context.Context, arg UpdateAutomationJ
 		arg.ExpiresAt,
 		arg.DeliveryMode,
 		arg.RespectQuietWindow,
+		arg.RequiredReads,
 		arg.Operator,
 		arg.GrantCeiling,
 		arg.Scope,

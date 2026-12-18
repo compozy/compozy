@@ -4,6 +4,15 @@ package client
 
 import "time"
 
+// SessionPullRequestLookupPayload is a daemon API value.
+type SessionPullRequestLookupPayload struct {
+	State      LookupState `json:"state"`
+	Cause      string      `json:"cause"`
+	ObservedAt *time.Time  `json:"observed_at"`
+	Stale      bool        `json:"stale"`
+	RetryAfter *time.Time  `json:"retry_after,omitempty"`
+}
+
 // SessionPullRequestPayload is a daemon API value.
 type SessionPullRequestPayload struct {
 	Title          string                          `json:"title,omitempty"`
@@ -431,15 +440,4 @@ type SettingsAttentionPayload struct {
 	Sound           bool     `json:"sound"`
 	System          bool     `json:"system"`
 	MutedWorkspaces []string `json:"muted_workspaces"`
-}
-
-// SettingsAttentionResponse is a daemon API value.
-type SettingsAttentionResponse struct {
-	Section         SettingsSectionName        `json:"section"`
-	Scope           SettingsLayeredScopeKind   `json:"scope"`
-	Revision        string                     `json:"revision,omitempty"`
-	WorkspaceID     string                     `json:"workspace_id,omitempty"`
-	Profile         string                     `json:"profile,omitempty"`
-	AvailableScopes []SettingsLayeredScopeKind `json:"available_scopes"`
-	Config          SettingsAttentionPayload   `json:"config"`
 }

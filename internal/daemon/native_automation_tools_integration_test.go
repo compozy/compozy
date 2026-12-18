@@ -748,7 +748,7 @@ func TestScheduledAutomationJobsParity(t *testing.T) {
 			}
 			return response.Body.Bytes()
 		}
-		const definition = `{"scope":"global","name":"daily","agent_name":"coder","target_kind":"agent_instance","schedule":{"mode":"cron","expr":"0 9 * * *","timezone":"America/New_York"},"expires_at":"2031-01-01T00:00:00Z"}`
+		const definition = `{"scope":"global","name":"daily","agent_name":"coder","target_kind":"agent_instance","required_reads":[{"id":"thread","tool":"mcp__mail__get_thread","expected_args":{"threadId":"A"}}],"schedule":{"mode":"cron","expr":"0 9 * * *","timezone":"America/New_York"},"expires_at":"2031-01-01T00:00:00Z"}`
 		request(
 			http.MethodPost,
 			"/jobs",
@@ -762,8 +762,27 @@ func TestScheduledAutomationJobsParity(t *testing.T) {
 			http.StatusCreated,
 		)
 		jobID := nativeAutomationResultResourceID(t, call(toolspkg.ToolIDAutomationJobsCreate, definition), "job")
-		call(toolspkg.ToolIDAutomationJobsUpdate, fmt.Sprintf(`{"job_id":%q,"delivery_mode":"report_always"}`, jobID))
+		if stored, err := manager.GetJob(
+			ctx,
+			jobID,
+		); err != nil || len(stored.RequiredReads) != 1 ||
+			stored.RequiredReads[0].ExpectedArgs["threadId"] != "A" {
+			t.Fatalf("created reads %+v: %v", stored.RequiredReads, err)
+		}
+		call(
+			toolspkg.ToolIDAutomationJobsUpdate,
+			fmt.Sprintf(
+				`{"job_id":%q,"delivery_mode":"report_always","required_reads":[{"id":"thread","tool":"mcp__mail__*","expected_args":{"threadId":"B"},"require_complete":true}]}`,
+				jobID,
+			),
+		)
 		path := "/jobs/" + jobID
+		request(
+			http.MethodPatch,
+			path,
+			`{"required_reads":[{"id":"thread","tool":"mcp__mail__read","expected_args":{"threadId":123}}]}`,
+			http.StatusUnprocessableEntity,
+		)
 		request(http.MethodPatch, path, `{"respect_quiet_window":false}`, http.StatusOK)
 		native := call(toolspkg.ToolIDAutomationJobsList, `{"target":"agent_instance","agent_name":"coder","limit":1}`)
 		for _, data := range [][]byte{native.Structured, request(http.MethodGet, "/jobs?target=agent_instance&agent_name=coder&limit=1", "", http.StatusOK)} {
@@ -776,7 +795,11 @@ func TestScheduledAutomationJobsParity(t *testing.T) {
 				t.Fatalf("page: %s %v", data, err)
 			}
 			job := page.Jobs[0]
-			if job.ID != jobID || job.DeliveryMode != "report_always" || job.Schedule == nil ||
+			if len(job.RequiredReads) != 1 || job.RequiredReads[0].ExpectedArgs["threadId"] != "B" ||
+				job.RequiredReads[0].Tool != "mcp__mail__*" ||
+				job.ID != jobID ||
+				job.DeliveryMode != "report_always" ||
+				job.Schedule == nil ||
 				job.Schedule.Timezone != "America/New_York" ||
 				job.RespectQuietWindow == nil ||
 				*job.RespectQuietWindow {
@@ -791,6 +814,16 @@ func TestScheduledAutomationJobsParity(t *testing.T) {
 			Scan(&count); err != nil ||
 			count != 2 {
 			t.Fatalf("deliveries: %d %v", count, err)
+		}
+		request(http.MethodPatch, path, `{"required_reads":[]}`, http.StatusOK)
+		if stored, err := manager.GetJob(ctx, jobID); err != nil || len(stored.RequiredReads) != 0 {
+			t.Fatalf("cleared reads %+v: %v", stored.RequiredReads, err)
+		}
+		if err := db.DB().
+			QueryRowContext(ctx, `SELECT count(*) FROM agent_instance_events WHERE instance_id=? AND job_id=? AND json_extract(required_reads,'$[0].expected_args.threadId')='B'`, instance.ID, jobID).
+			Scan(&count); err != nil ||
+			count != 2 {
+			t.Fatalf("event snapshots %d: %v", count, err)
 		}
 		foreign, err := manager.ListJobs(
 			ctx,

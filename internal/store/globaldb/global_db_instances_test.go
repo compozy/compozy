@@ -4431,6 +4431,7 @@ func TestInstanceFinishOutcomes(t *testing.T) {
 		{"Should persist cancellation", "cancelled", "cancelled"}, //nolint:misspell // Matches the persisted wake result.
 		{"Should persist duplicate suppression", "quiet", "duplicate_suppressed"},
 		{"Should persist unsupported triage", "failed", "triage_unsupported"},
+		{"Should preserve a triage configuration rejection", "failed", "triage_config_unavailable"},
 		{"Should persist invalid output", "failed", "triage_output_invalid"},
 		{"Should persist timeout", "failed", "triage_timeout"},
 		{"Should persist interruption", "failed", "triage_interrupted"},
@@ -4500,6 +4501,15 @@ func TestInstanceFinishOutcomes(t *testing.T) {
 			}
 			if state.OccurrenceID != "" {
 				t.Fatal("finished occurrence retained its slot")
+			}
+			if tc.result == "failed" {
+				want := int64(1)
+				if tc.reason == "triage_config_unavailable" || tc.reason == "triage_unsupported" {
+					want = 0
+				}
+				if state.FailureStreak != want || state.LatestTriageReason != tc.reason {
+					t.Fatalf("streak or diagnostic %+v", state)
+				}
 			}
 		})
 	}

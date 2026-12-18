@@ -36,8 +36,8 @@ WHERE instance_id = sqlc.arg(instance_id) AND occurrence_id = sqlc.arg(occurrenc
 
 -- name: InsertAgentInstanceEvent :exec
 INSERT INTO agent_instance_events (id, instance_id, trigger_id, run_id, summary, received_at,
- source_kind, job_id, expires_at, author_grant_ceiling, delivery_mode, respect_quiet_window)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+ source_kind, job_id, expires_at, author_grant_ceiling, delivery_mode, respect_quiet_window, required_reads)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 -- name: GetInstanceEventReceipt :one
 SELECT coalesce(CAST(json_extract(metadata_json, '$.instance_event_id') AS TEXT), '') AS event_id,

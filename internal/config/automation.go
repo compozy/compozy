@@ -22,23 +22,24 @@ type AutomationConfig struct {
 
 // AutomationJob holds a config-defined scheduled job before workspace resolution.
 type AutomationJob struct {
-	TargetInstanceScope string                        `toml:"target_instance_scope,omitempty"`
-	ExpiresAt           string                        `toml:"expires_at,omitempty"`
-	DeliveryMode        string                        `toml:"delivery_mode,omitempty"`
-	RespectQuietWindow  *bool                         `toml:"respect_quiet_window,omitempty"`
-	Scope               automationpkg.Scope           `toml:"scope"`
-	Name                string                        `toml:"name"`
-	AgentName           string                        `toml:"agent"`
-	Workspace           string                        `toml:"workspace,omitempty"`
-	Prompt              string                        `toml:"prompt"`
-	Schedule            automationpkg.ScheduleSpec    `toml:"schedule"`
-	Task                *automationpkg.JobTaskConfig  `toml:"task,omitempty"`
-	TargetKind          automationpkg.TargetKind      `toml:"target_kind,omitempty"`
-	LoopTarget          *automationpkg.LoopTarget     `toml:"loop_target,omitempty"`
-	Enabled             bool                          `toml:"enabled"`
-	Retry               automationpkg.RetryConfig     `toml:"retry,omitempty"`
-	FireLimit           automationpkg.FireLimitConfig `toml:"fire_limit,omitempty"`
-	Source              automationpkg.JobSource       `toml:"-"`
+	TargetInstanceScope string                           `toml:"target_instance_scope,omitempty"`
+	ExpiresAt           string                           `toml:"expires_at,omitempty"`
+	DeliveryMode        string                           `toml:"delivery_mode,omitempty"`
+	RequiredReads       []automationpkg.RequiredReadSpec `toml:"required_reads,omitempty"`
+	RespectQuietWindow  *bool                            `toml:"respect_quiet_window,omitempty"`
+	Scope               automationpkg.Scope              `toml:"scope"`
+	Name                string                           `toml:"name"`
+	AgentName           string                           `toml:"agent"`
+	Workspace           string                           `toml:"workspace,omitempty"`
+	Prompt              string                           `toml:"prompt"`
+	Schedule            automationpkg.ScheduleSpec       `toml:"schedule"`
+	Task                *automationpkg.JobTaskConfig     `toml:"task,omitempty"`
+	TargetKind          automationpkg.TargetKind         `toml:"target_kind,omitempty"`
+	LoopTarget          *automationpkg.LoopTarget        `toml:"loop_target,omitempty"`
+	Enabled             bool                             `toml:"enabled"`
+	Retry               automationpkg.RetryConfig        `toml:"retry,omitempty"`
+	FireLimit           automationpkg.FireLimitConfig    `toml:"fire_limit,omitempty"`
+	Source              automationpkg.JobSource          `toml:"-"`
 }
 
 // AutomationTrigger holds a config-defined trigger before workspace resolution.
@@ -72,22 +73,23 @@ type automationOverlay struct {
 }
 
 type parsedAutomationJob struct {
-	TargetInstanceScope string                         `toml:"target_instance_scope,omitempty"`
-	ExpiresAt           string                         `toml:"expires_at,omitempty"`
-	DeliveryMode        string                         `toml:"delivery_mode,omitempty"`
-	RespectQuietWindow  *bool                          `toml:"respect_quiet_window,omitempty"`
-	Scope               automationpkg.Scope            `toml:"scope"`
-	Name                string                         `toml:"name"`
-	AgentName           string                         `toml:"agent"`
-	Workspace           string                         `toml:"workspace"`
-	Prompt              string                         `toml:"prompt"`
-	Schedule            *automationpkg.ScheduleSpec    `toml:"schedule"`
-	Task                *automationpkg.JobTaskConfig   `toml:"task"`
-	TargetKind          automationpkg.TargetKind       `toml:"target_kind"`
-	LoopTarget          *automationpkg.LoopTarget      `toml:"loop_target"`
-	Enabled             *bool                          `toml:"enabled"`
-	Retry               *automationpkg.RetryConfig     `toml:"retry"`
-	FireLimit           *automationpkg.FireLimitConfig `toml:"fire_limit"`
+	TargetInstanceScope string                           `toml:"target_instance_scope,omitempty"`
+	ExpiresAt           string                           `toml:"expires_at,omitempty"`
+	DeliveryMode        string                           `toml:"delivery_mode,omitempty"`
+	RequiredReads       []automationpkg.RequiredReadSpec `toml:"required_reads,omitempty"`
+	RespectQuietWindow  *bool                            `toml:"respect_quiet_window,omitempty"`
+	Scope               automationpkg.Scope              `toml:"scope"`
+	Name                string                           `toml:"name"`
+	AgentName           string                           `toml:"agent"`
+	Workspace           string                           `toml:"workspace"`
+	Prompt              string                           `toml:"prompt"`
+	Schedule            *automationpkg.ScheduleSpec      `toml:"schedule"`
+	Task                *automationpkg.JobTaskConfig     `toml:"task"`
+	TargetKind          automationpkg.TargetKind         `toml:"target_kind"`
+	LoopTarget          *automationpkg.LoopTarget        `toml:"loop_target"`
+	Enabled             *bool                            `toml:"enabled"`
+	Retry               *automationpkg.RetryConfig       `toml:"retry"`
+	FireLimit           *automationpkg.FireLimitConfig   `toml:"fire_limit"`
 }
 
 type parsedAutomationTrigger struct {
@@ -193,6 +195,7 @@ func (j AutomationJob) validateTarget(path string) error {
 		Schedule:            &j.Schedule,
 		TargetInstanceScope: j.TargetInstanceScope,
 		DeliveryMode:        j.DeliveryMode,
+		RequiredReads:       j.RequiredReads,
 		RespectQuietWindow:  j.RespectQuietWindow,
 	}
 	if j.ExpiresAt != "" {
@@ -358,6 +361,7 @@ func (j parsedAutomationJob) toAutomationJob(defaultFireLimit automationpkg.Fire
 		TargetInstanceScope: j.TargetInstanceScope,
 		ExpiresAt:           j.ExpiresAt,
 		DeliveryMode:        j.DeliveryMode,
+		RequiredReads:       j.RequiredReads,
 		RespectQuietWindow:  j.RespectQuietWindow,
 		Scope:               j.Scope,
 		Name:                j.Name,

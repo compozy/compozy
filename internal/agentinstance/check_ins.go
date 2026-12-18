@@ -11,6 +11,7 @@ type CheckInProposalSummary struct {
 	Waiting      int64                 `json:"waiting"`
 }
 type CheckIn struct {
+	ReadAudit
 	Proposals    CheckInProposalSummary
 	OccurrenceID string
 	ToolsStatus  string

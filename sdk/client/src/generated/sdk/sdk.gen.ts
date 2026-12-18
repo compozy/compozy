@@ -2506,7 +2506,7 @@ export class agents extends HeyApiClient {
   }
 
   /**
-   * Check an agent instance
+   * Run a check, inspect gates or preview read-only tools
    */
   public checkAgentInstance<ThrowOnError extends boolean = true>(
     options: Options<CheckAgentInstanceData, ThrowOnError>

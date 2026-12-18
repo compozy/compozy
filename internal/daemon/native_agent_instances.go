@@ -11,23 +11,27 @@ import (
 	"github.com/compozy/compozy/internal/agentinstance"
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/api/core"
+	"github.com/compozy/compozy/internal/heartbeat"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 	"github.com/compozy/compozy/internal/workspaceaccess"
 )
 
 type nativeInstanceInput struct {
-	Peers         bool   `json:"peers"`
-	DryRun        bool   `json:"dry_run"`
-	Enabled       *bool  `json:"enabled"`
-	OccurrenceID  string `json:"occurrence_id"`
-	Days          int    `json:"days"`
-	Agent         string `json:"agent"`
-	Workspace     string `json:"workspace"`
-	ID            string `json:"id"`
-	AllWorkspaces bool   `json:"all_workspaces"`
-	State         string `json:"state"`
-	Cursor        string `json:"cursor"`
-	Limit         int    `json:"limit"`
+	Peers         bool                         `json:"peers"`
+	DryRun        bool                         `json:"dry_run"`
+	Mode          string                       `json:"mode"`
+	Instruction   *string                      `json:"instruction"`
+	RequiredReads []heartbeat.RequiredReadSpec `json:"required_reads"`
+	Enabled       *bool                        `json:"enabled"`
+	OccurrenceID  string                       `json:"occurrence_id"`
+	Days          int                          `json:"days"`
+	Agent         string                       `json:"agent"`
+	Workspace     string                       `json:"workspace"`
+	ID            string                       `json:"id"`
+	AllWorkspaces bool                         `json:"all_workspaces"`
+	State         string                       `json:"state"`
+	Cursor        string                       `json:"cursor"`
+	Limit         int                          `json:"limit"`
 }
 
 func (n *daemonNativeTools) agentInstanceBindings() map[toolspkg.ToolID]nativeToolBinding {
@@ -101,6 +105,13 @@ func (n *daemonNativeTools) agentInstanceCall(
 		return n.nativeAgentActivity(ctx, scope, req, input, actor)
 	}
 	action := strings.TrimPrefix(req.ToolID.String(), "compozy__agent_instance_")
+	if action == nativeInstanceActionCheck {
+		options, err := input.checkOptions()
+		if err != nil {
+			return toolspkg.ToolResult{}, nativeInputError(req.ToolID, err)
+		}
+		input.Mode = options.Mode
+	}
 	if err := n.authorizeNativeInstanceApproval(ctx, scope, req, input, action); err != nil {
 		return toolspkg.ToolResult{}, err
 	}
@@ -143,7 +154,7 @@ func executeNativeInstanceAction(
 	var err error
 	switch action {
 	case nativeInstanceActionCheck:
-		return nativeInstanceCheck(ctx, api, instance.ID, input)
+		return nativeInstanceCheck(ctx, api, instance.ID, input, actor.Operator)
 	case "checks":
 		if api.CheckSettings == nil {
 			return toolspkg.ToolResult{}, errors.New("instance check settings unavailable")
@@ -229,16 +240,31 @@ func nativeInstanceReports(
 	return structuredResult(result, "Instance reports")
 }
 
+func (input nativeInstanceInput) checkOptions() (heartbeat.CheckRequest, error) {
+	req := contract.AgentInstanceCheckRequest{
+		DryRun:        input.DryRun,
+		Mode:          input.Mode,
+		Instruction:   input.Instruction,
+		RequiredReads: input.RequiredReads,
+	}
+	return req.Options()
+}
+
 func nativeInstanceCheck(
 	ctx context.Context,
 	api *core.AgentInstanceAPI,
 	id string,
-	input nativeInstanceInput,
+	input nativeInstanceInput, operator bool,
 ) (toolspkg.ToolResult, error) {
 	if api.Checks == nil {
 		return toolspkg.ToolResult{}, errors.New("instance checks unavailable")
 	}
-	result, err := api.Checks.Check(ctx, id, input.DryRun)
+	options, err := input.checkOptions()
+	if err != nil {
+		return toolspkg.ToolResult{}, err
+	}
+	options.InstanceID, options.CallerIsOp = id, operator
+	result, err := api.Checks.CheckWithOptions(ctx, options)
 	if err != nil {
 		return toolspkg.ToolResult{}, err
 	}
@@ -264,12 +290,7 @@ func nativeInstanceOccurrence(
 		return toolspkg.ToolResult{}, err
 	}
 	return structuredResult(
-		contract.AgentInstanceOccurrenceResponse{
-			State:    result.State,
-			Result:   result.Result,
-			Reason:   result.Reason,
-			ReportID: result.ReportID,
-		},
+		core.AgentInstanceOccurrenceResponse(result),
 		"Instance occurrence",
 	)
 }

@@ -74,7 +74,12 @@ func runAutomationJobsCreate(
 	if err != nil {
 		return err
 	}
+	reads, err := parseRequiredReads(input.Reads)
+	if err != nil {
+		return withCommandExitCode(2, err)
+	}
 	request := AutomationJobCreateRequest{
+		RequiredReads:       reads,
 		TargetInstanceScope: target.InstanceScope, DeliveryMode: input.DeliveryMode, ExpiresAt: expiry,
 		Scope:       scope,
 		Name:        strings.TrimSpace(input.Name),

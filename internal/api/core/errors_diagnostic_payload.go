@@ -29,6 +29,7 @@ func errorPayloadForMessage(message string, err error) contract.ErrorPayload {
 	message = diagnosticspkg.Redact(actorpkg.RedactClaimTokens(message))
 	payload := contract.ErrorPayload{Error: message}
 	for _, sentinel := range []error{
+		automationpkg.ErrInvalidRequiredRead, heartbeat.ErrConflictingCheckMode, heartbeat.ErrPreviewFields, heartbeat.ErrInvalidCheckMode,
 		automationpkg.ErrJobExpired, automationpkg.ErrInvalidScheduleTimezone, automationpkg.ErrInvalidExpiresAt,
 	} {
 		if errors.Is(err, sentinel) {

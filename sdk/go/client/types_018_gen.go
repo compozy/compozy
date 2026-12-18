@@ -364,6 +364,13 @@ type Predicate struct {
 // PredicateOperator is a daemon API value.
 type PredicateOperator string
 
+// PreviewProposal is a daemon API value.
+type PreviewProposal struct {
+	Title    string   `json:"title"`
+	Body     string   `json:"body"`
+	ItemKeys []string `json:"item_keys,omitempty"`
+}
+
 // ProcessesResponse is a daemon API value.
 type ProcessesResponse struct {
 	Supported bool                         `json:"supported"`

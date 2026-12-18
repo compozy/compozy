@@ -15,6 +15,8 @@ import (
 )
 
 type CheckTarget struct {
+	Preview                     bool
+	RequiredReads               []RequiredReadSpec
 	Scheduled                   *ScheduledEvent
 	TriageProvider, TriageModel string
 	ReadOnlyTools               map[string][]string
@@ -32,6 +34,7 @@ type CheckEnvironment interface {
 	Collect(context.Context, string, CollectorScope, []string, string, string) (CheckDigest, error)
 }
 type TriageOutcome struct {
+	agentinstance.ReadAudit
 	ToolsStatus            string
 	Result, Reason, Detail string
 	DeniedCalls            int64
@@ -53,12 +56,15 @@ type CheckConfig struct {
 	MaxConcurrent, BatchSize                               int
 }
 type CheckResult struct {
+	Preview      bool            `json:"preview,omitempty"`
+	State        string          `json:"state,omitempty"`
 	Sources      []SourceOutcome `json:"sources,omitempty"`
 	Gate         string          `json:"gate,omitempty"`
 	Digest       *CheckDigest    `json:"digest,omitempty"`
 	OccurrenceID string          `json:"occurrence_id,omitempty"`
 }
 type checkRun struct {
+	preview    bool
 	occurrence string
 	cancel     context.CancelFunc
 }
@@ -156,17 +162,23 @@ func (s *CheckService) Tick(ctx context.Context) error {
 	return errors.Join(failures...)
 }
 func (s *CheckService) Check(ctx context.Context, id string, dryRun bool) (CheckResult, error) {
-	state, err := s.store.WakeState(ctx, id)
-	if err != nil {
-		return CheckResult{}, err
-	}
-	return s.check(ctx, state, true, dryRun)
+	return s.CheckWithOptions(ctx, CheckRequest{InstanceID: id, DryRun: dryRun})
 }
 func (s *CheckService) check(ctx context.Context, state InstanceWakeState, manual, dryRun bool) (CheckResult, error) {
 	s.mu.Lock()
 	ready := s.ready && !s.closed
 	_, collecting := s.collecting[state.InstanceID]
+	active := s.running[state.InstanceID].preview
+	previews := 0
+	for _, run := range s.running {
+		if run.preview {
+			previews++
+		}
+	}
 	s.mu.Unlock()
+	if active {
+		return CheckResult{Gate: checkNoSlot}, nil
+	}
 	if collecting && !dryRun {
 		return CheckResult{Gate: checkSourcePollInFlight}, nil
 	}
@@ -192,7 +204,7 @@ func (s *CheckService) check(ctx context.Context, state InstanceWakeState, manua
 	if err != nil {
 		return CheckResult{}, err
 	}
-	if state.OccurrenceID != "" || len(inflight) >= s.config.MaxConcurrent {
+	if state.OccurrenceID != "" || len(inflight)+previews >= s.config.MaxConcurrent {
 		return CheckResult{Gate: checkNoSlot}, nil
 	}
 	return s.checkTarget(ctx, state, &target, manual, dryRun)

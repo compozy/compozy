@@ -223,6 +223,8 @@ func (n *daemonNativeTools) observeMetrics(
 			result["agent_instances"] = metrics
 			result["heartbeat_check_in_tool_calls_total"] = metrics.CheckInToolCalls
 			result["agent_instance_picks_total"] = metrics.Picks
+			result["compozy_instance_read_previews_total"] = metrics.ReadPreviews
+			result["compozy_instance_incomplete_reads_total"] = metrics.IncompleteReads
 			result["compozy_instance_proposal_dispositions_total"] = metrics.Dispositions
 		}
 	}

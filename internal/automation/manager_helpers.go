@@ -165,6 +165,13 @@ func sortTriggers(triggers []Trigger) {
 // CloneJob returns a deep copy of a canonical automation job.
 func CloneJob(job Job) Job {
 	cloned := job
+	cloned.RequiredReads = slices.Clone(job.RequiredReads)
+	for i, rule := range cloned.RequiredReads {
+		cloned.RequiredReads[i].ExpectedArgs = maps.Clone(rule.ExpectedArgs)
+		if rule.RequireComplete != nil {
+			cloned.RequiredReads[i].RequireComplete = new(*rule.RequireComplete)
+		}
+	}
 	if job.ExpiresAt != nil {
 		cloned.ExpiresAt = new(*job.ExpiresAt)
 	}

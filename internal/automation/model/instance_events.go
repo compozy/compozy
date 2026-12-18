@@ -18,6 +18,7 @@ type InstanceTarget struct {
 }
 
 type InstanceEvent struct {
+	RequiredReads                           []RequiredReadSpec
 	JobID, AuthorGrantCeiling, DeliveryMode string
 	ExpiresAt                               *time.Time
 	RespectQuietWindow                      bool

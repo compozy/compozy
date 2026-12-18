@@ -1967,8 +1967,11 @@ func TestScheduledInstanceJobCommands(t *testing.T) {
 			"--delivery-mode",
 			"report_always",
 			"--ignore-quiet-window",
+			"--require-read", "id=thread,tool=mcp__fixture__read,arg:threadId=A,complete=true",
+			"--require-read", "id=calendar,tool=mcp__calendar__*",
 		)
-		if created.TargetKind != automationpkg.TargetKindAgentInstance || created.TargetInstanceScope != "global" ||
+		if len(created.RequiredReads) != 2 || created.RequiredReads[0].ExpectedArgs["threadId"] != "A" ||
+			created.RequiredReads[1].Tool != "mcp__calendar__*" || created.TargetKind != automationpkg.TargetKindAgentInstance || created.TargetInstanceScope != "global" ||
 			created.Prompt != "" ||
 			created.ExpiresAt == nil ||
 			created.DeliveryMode != "report_always" ||
@@ -1993,16 +1996,26 @@ func TestScheduledInstanceJobCommands(t *testing.T) {
 			"--clear-timezone",
 			"--clear-expires-at",
 			"--respect-quiet-window",
+			"--require-read", "id=calendar,tool=mcp__calendar__list,complete=false",
 			"--delivery-mode",
 			"check",
 		)
-		if !updated.ClearExpiresAt || updated.Schedule == nil || updated.Schedule.Timezone != "" ||
+		if updated.RequiredReads == nil || len(*updated.RequiredReads) != 1 ||
+			(*updated.RequiredReads)[0].RequireComplete == nil ||
+			*(*updated.RequiredReads)[0].RequireComplete ||
+			!updated.ClearExpiresAt ||
+			updated.Schedule == nil ||
+			updated.Schedule.Timezone != "" ||
 			updated.Schedule.Expr != "0 8 * * *" ||
 			updated.RespectQuietWindow == nil ||
 			!*updated.RespectQuietWindow ||
 			updated.DeliveryMode == nil ||
 			*updated.DeliveryMode != "check" {
 			t.Fatalf("update: %+v", updated)
+		}
+		run("update", "job-1", "--clear-require-reads")
+		if updated.RequiredReads == nil || len(*updated.RequiredReads) != 0 {
+			t.Fatalf("clear: %+v", updated)
 		}
 	})
 }

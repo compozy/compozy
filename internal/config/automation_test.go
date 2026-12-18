@@ -653,13 +653,20 @@ respect_quiet_window = false
 mode = "cron"
 expr = "0 9 * * *"
 timezone = "America/Sao_Paulo"
+[[automation.jobs.required_reads]]
+id = "thread"
+tool = "mcp__fixture__read"
+expected_args = {threadId = "A"}
+require_complete = true
 `)
 			cfg, err := Load(WithWorkspaceRoot(workspaceRoot))
 			if err != nil {
 				t.Fatal(err)
 			}
 			job := cfg.Automation.Jobs[0]
-			if job.DeliveryMode != "report_always" || job.RespectQuietWindow == nil || *job.RespectQuietWindow ||
+			if len(job.RequiredReads) != 1 || job.RequiredReads[0].ExpectedArgs["threadId"] != "A" ||
+				job.RequiredReads[0].RequireComplete == nil || !*job.RequiredReads[0].RequireComplete ||
+				job.DeliveryMode != "report_always" || job.RespectQuietWindow == nil || *job.RespectQuietWindow ||
 				job.Schedule.Timezone != "America/Sao_Paulo" || job.ExpiresAt == "" || job.TargetInstanceScope != "/repo" {
 				t.Fatalf("scheduled job: %+v", job)
 			}

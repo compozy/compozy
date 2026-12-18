@@ -140,6 +140,13 @@ type ReplyWatchPayload struct {
 	CreatedAt       time.Time `json:"created_at"`
 }
 
+type RequiredReadSpec struct {
+	ID              string            `json:"id"`
+	Tool            string            `json:"tool"`
+	ExpectedArgs    map[string]string `json:"expected_args,omitempty"`
+	RequireComplete *bool             `json:"require_complete,omitempty"`
+}
+
 type Resolution struct {
 	Requested Speed            `json:"requested"`
 	Status    ResolutionStatus `json:"status"`
@@ -147,5 +154,3 @@ type Resolution struct {
 }
 
 type ResolutionReason string
-
-type ResolutionStatus string

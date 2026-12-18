@@ -106,7 +106,11 @@ func (h *BaseHandlers) CreateAutomationJob(c *gin.Context) {
 	}
 
 	var req contract.CreateJobRequest
-	if err := decodeStrictJSONBody(c, &req); err != nil {
+	if err := decodeRequiredReadBody(c, &req); err != nil {
+		if errors.Is(err, automationpkg.ErrInvalidRequiredRead) {
+			h.respondError(c, http.StatusUnprocessableEntity, automationpkg.ErrInvalidRequiredRead)
+			return
+		}
 		if _, ok := errors.AsType[*time.ParseError](err); ok {
 			h.respondError(c, http.StatusUnprocessableEntity, automationpkg.ErrInvalidExpiresAt)
 			return
@@ -214,7 +218,11 @@ func (h *BaseHandlers) UpdateAutomationJob(c *gin.Context) {
 	}
 
 	var req contract.UpdateJobRequest
-	if err := decodeStrictJSONBody(c, &req); err != nil {
+	if err := decodeRequiredReadBody(c, &req); err != nil {
+		if errors.Is(err, automationpkg.ErrInvalidRequiredRead) {
+			h.respondError(c, http.StatusUnprocessableEntity, automationpkg.ErrInvalidRequiredRead)
+			return
+		}
 		if _, ok := errors.AsType[*time.ParseError](err); ok {
 			h.respondError(c, http.StatusUnprocessableEntity, automationpkg.ErrInvalidExpiresAt)
 			return

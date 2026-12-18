@@ -326,6 +326,21 @@ func (api *AgentInstanceAPI) payloadWithOwners(
 		payload.QuietStreak, payload.FailureStreak = state.QuietStreak, state.FailureStreak
 		payload.UnattendedTurns = state.UnattendedTurns
 		populateNextCheckWake(i, &payload, state.NextWakeAt, state.LastReason)
+		if heartbeat.IsTriageDiagnostic(state.LatestTriageReason) {
+			provider := payload.Provider
+			if resolver, ok := api.Checks.(interface {
+				TriageProvider(context.Context, string) string
+			}); ok {
+				if resolved := resolver.TriageProvider(ctx, i.ID); resolved != "" {
+					provider = resolved
+				}
+			}
+			payload.TriageRemediation = &contract.TriageRemediation{
+				Code:               state.LatestTriageReason,
+				CurrentProvider:    provider,
+				SuggestedProviders: []string{"claude", "codex", "opencode"},
+			}
+		}
 	}
 	return payload, nil
 }

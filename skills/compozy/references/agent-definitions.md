@@ -607,6 +607,20 @@ The daemon includes the 20 most recent dismissals from the last seven days and a
    gives the cause. A dry run works on a paused instance. It does not commit source state, run
    hooks, run triage, create proposals, or dispatch actions.
 
+   **Verify an external read before scheduling it.** Use the exact tool ID and resource argument.
+
+       compozy agent instance check <agent> --workspace <ref> --read-preview \
+         --instruction 'Read thread A and identify the last sender.' \
+         --require-read 'id=thread,tool=mcp__mail__get_thread,arg:threadId=A,complete=true' --json
+
+   A preview uses a real model turn. Wait for `state: "finished"`. Check that `read_status` is
+   `ok`. Find `thread` in `matched_read_ids` on an allowed read with `outcome: "ok"`. Match its
+   sequence number to `read_evidence[].call_seq`. Inspect the resource, summary, and `complete`
+   flag even when the result is quiet. Treat `incomplete_read` as unknown coverage. Inspect
+   `unsatisfied_reads` before you make an absence claim. Reuse the same rule on the job.
+   The gateway denies all writes, including approved writes. A preview publishes no report.
+   A daily budget hold blocks the preview. A manual pause permits an operator preview.
+
 8. **Test dispatch with a real item.** Steps 1–7 prove only the prerequisites. Triage, proposals,
    auto-accept, and action dispatch need a real item and a real check. When the item exists, the
    operator runs a real check, or the timer runs it:

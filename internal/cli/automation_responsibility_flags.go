@@ -8,17 +8,22 @@ import (
 )
 
 type responsibilityFlags struct {
+	Reads                                                                []string
+	ClearReads                                                           bool
 	Timezone, ExpiresAt, DeliveryMode                                    string
 	ClearTimezone, ClearExpiresAt, IgnoreQuietWindow, RespectQuietWindow bool
 }
 
 func (f *responsibilityFlags) bind(cmd *cobra.Command, update bool) {
 	flags := cmd.Flags()
+	bindRequiredReads(cmd, &f.Reads)
 	flags.StringVar(&f.Timezone, "timezone", "", "IANA time zone for the schedule")
 	flags.StringVar(&f.ExpiresAt, "expires-at", "", "Expiration time in RFC3339 format")
 	flags.StringVar(&f.DeliveryMode, "delivery-mode", "", "Instance delivery mode (check or report_always)")
 	flags.BoolVar(&f.IgnoreQuietWindow, "ignore-quiet-window", false, "Run this job outside active days and hours")
 	if update {
+		flags.BoolVar(&f.ClearReads, "clear-require-reads", false, "Remove all required reads")
+		cmd.MarkFlagsMutuallyExclusive("require-read", "clear-require-reads")
 		flags.BoolVar(&f.ClearTimezone, "clear-timezone", false, "Use the daemon time zone")
 		flags.BoolVar(&f.ClearExpiresAt, "clear-expires-at", false, "Remove the expiration time")
 		flags.BoolVar(
@@ -45,6 +50,16 @@ func (f responsibilityFlags) apply(
 	req *AutomationJobUpdateRequest,
 	current func() (JobRecord, error),
 ) error {
+	if f.ClearReads {
+		req.RequiredReads = new([]model.RequiredReadSpec{})
+	}
+	if len(f.Reads) > 0 {
+		reads, err := parseRequiredReads(f.Reads)
+		if err != nil {
+			return withCommandExitCode(2, err)
+		}
+		req.RequiredReads = &reads
+	}
 	expiry, err := f.expiry(cmd)
 	if err != nil {
 		return err

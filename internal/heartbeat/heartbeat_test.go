@@ -2322,3 +2322,253 @@ Review pending work.
 		})
 	}
 }
+
+func TestRequiredReadAudit(t *testing.T) {
+	t.Parallel()
+	rule := RequiredReadSpec{ID: "thread", Tool: "mcp__fixture__*"}
+	call := agentinstance.CheckInToolCall{
+		Seq:            1,
+		ToolID:         "mcp__fixture__read",
+		Access:         "read",
+		Decision:       "allowed",
+		Outcome:        "ok",
+		MatchedReadIDs: []string{"thread"},
+	}
+	const evidence = `[{"read_id":"thread","tool_id":"mcp__fixture__read","call_seq":1,"resource_ref":"thread:A","summary":"Read A","complete":true}]`
+	for _, tc := range []struct {
+		name, reason string
+		change       func(*agentinstance.CheckInToolCall, *ReadEvidence)
+	}{
+		{"verified quiet", "", nil},
+		{"wrong thread", "expected_args_mismatch", func(c *agentinstance.CheckInToolCall, _ *ReadEvidence) { c.MatchedReadIDs = nil }},
+		{"write only", "read_access_required", func(c *agentinstance.CheckInToolCall, _ *ReadEvidence) { c.Access = "write" }},
+		{"denied", "call_denied", func(c *agentinstance.CheckInToolCall, _ *ReadEvidence) { c.Decision = "denied" }},
+		{"errored", "tool_error", func(c *agentinstance.CheckInToolCall, _ *ReadEvidence) { c.Outcome = "error" }},
+		{"wrong sequence", "coverage_incomplete", func(_ *agentinstance.CheckInToolCall, e *ReadEvidence) { e.CallSeq++ }},
+		{"wrong tool", "coverage_incomplete", func(_ *agentinstance.CheckInToolCall, e *ReadEvidence) { e.ToolID = "mcp__fixture__other" }},
+		{"partial page", "coverage_incomplete", func(_ *agentinstance.CheckInToolCall, e *ReadEvidence) { e.Complete = false }},
+		{"omitted call", "missing_call", func(c *agentinstance.CheckInToolCall, _ *ReadEvidence) { c.ToolID = "mcp__other__read" }},
+	} {
+		t.Run("Should verify quiet evidence for "+tc.name+" [UT-008]", func(t *testing.T) {
+			t.Parallel()
+			out := TriageReplyOutcome(`{"quiet":true,"read_evidence":`+evidence+`}`, CheckDigest{ReadPreview: true}, 1)
+			if out.Result != "quiet" || len(out.ReadEvidence) != 1 {
+				t.Fatalf("reply=%+v", out)
+			}
+			c := call
+			if tc.change != nil {
+				tc.change(&c, &out.ReadEvidence[0])
+			}
+			got := verifyRequiredReads([]RequiredReadSpec{rule}, []agentinstance.CheckInToolCall{c}, out)
+			if tc.reason == "" {
+				if got.Result != "quiet" || got.ReadStatus != "ok" || got.Report != nil {
+					t.Fatalf("verified=%+v", got)
+				}
+				return
+			}
+			if got.Result != "failed" || got.Reason != "incomplete_read" || got.ReadStatus != "incomplete_read" ||
+				len(got.UnsatisfiedReads) != 1 || got.UnsatisfiedReads[0].Reason != tc.reason ||
+				got.Report == nil || got.Report.Kind != "failure" {
+				t.Fatalf("audit=%+v", got)
+			}
+		})
+	}
+	t.Run("Should preserve primary diagnostics with missing reads [UT-008]", func(t *testing.T) {
+		t.Parallel()
+		target := &CheckTarget{RequiredReads: []RequiredReadSpec{rule}}
+		for _, original := range []TriageOutcome{ConfigUnavailableTriage("Unknown model"), failedTriage("triage_unsupported"),
+			failedTriage("triage_timeout"), failedTriage("triage_interrupted"), failedTriage("triage_output_invalid")} {
+			got := (&CheckService{}).auditReads(t.Context(), target, "occ", original)
+			if got.Reason != original.Reason || got.Report != original.Report || got.ReadStatus != "failed" ||
+				len(got.UnsatisfiedReads) > 0 {
+				t.Fatalf("diagnostic=%+v", got)
+			}
+		}
+	})
+	t.Run("Should replace unverified absence claims and require explicit opt out [UT-008]", func(t *testing.T) {
+		t.Parallel()
+		for _, reply := range []string{triageQuietReply, `{"summary":{"title":"Inbox","body":"No reply"}}`, `{"proposals":[{"title":"Follow up","body":"No reply","item_keys":["a"]}]}`} {
+			out := TriageReplyOutcome(reply, CheckDigest{ReadPreview: true, Items: []DigestItem{{Key: "a"}}}, 1)
+			if out.Result == "failed" {
+				t.Fatalf("invalid fixture %s", reply)
+			}
+			got := verifyRequiredReads([]RequiredReadSpec{rule}, []agentinstance.CheckInToolCall{call}, out)
+			if got.Reason != "incomplete_read" || got.Report == nil ||
+				strings.Contains(string(got.Report.Payload), "No reply") {
+				t.Fatalf("unsupported claim=%+v", got)
+			}
+			optional := rule
+			optional.RequireComplete = new(false)
+			got = verifyRequiredReads([]RequiredReadSpec{optional}, []agentinstance.CheckInToolCall{call}, out)
+			if got.ReadStatus != "ok" || got.Result != out.Result {
+				t.Fatalf("optional=%+v", got)
+			}
+		}
+	})
+	t.Run("Should retain nested coverage in a conflict-free briefing [UT-008]", func(t *testing.T) {
+		t.Parallel()
+		reply := `{"summary":{"title":"Calendar","body":"No conflicts","read_evidence":` + evidence + `}}`
+		out := TriageReplyOutcome(reply, CheckDigest{DeliveryMode: "report_always"}, 1)
+		got := verifyRequiredReads([]RequiredReadSpec{rule}, []agentinstance.CheckInToolCall{call}, out)
+		if got.ReadStatus != "ok" || got.Reason != "scheduled_briefing" || got.Report == nil ||
+			got.Report.Kind != "activity" ||
+			got.Detail != "No conflicts" {
+			t.Fatalf("briefing=%+v", got)
+		}
+	})
+}
+
+func TestPreviewCheckOptions(t *testing.T) {
+	t.Parallel()
+	for _, mode := range []string{CheckModeRun, CheckModeDryRun} {
+		t.Run("Should refuse preview fields before admission for "+mode+" [UT-009]", func(t *testing.T) {
+			t.Parallel()
+			_, err := (&CheckService{}).CheckWithOptions(
+				t.Context(),
+				CheckRequest{Mode: mode, RequiredReads: []RequiredReadSpec{}},
+			)
+			if !errors.Is(err, ErrPreviewFields) {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+// The test store only exposes preview writes. Any attempt to settle a live wake fails the test.
+type previewCheckProbe struct {
+	InstanceWakeStore
+	CheckEnvironment
+	CheckPreviewStore
+	TriageDispatcher
+	occurrence string
+	bound      chan string
+	finished   chan FinishRequest
+}
+
+var _ CheckPreviewStore = (*previewCheckProbe)(nil)
+var _ CheckEnvironment = (*previewCheckProbe)(nil)
+var _ TriageDispatcher = (*previewCheckProbe)(nil)
+
+func (p *previewCheckProbe) CheckPreviewGate(context.Context, string, bool, int) (string, error) {
+	return "", nil
+}
+func (p *previewCheckProbe) ResolveCheck(_ context.Context, id string) (CheckTarget, error) {
+	return CheckTarget{
+		Instance: agentinstance.Instance{ID: id, ChecksEnabled: true, State: "active"},
+		Policy:   ResolvedPolicy{Enabled: true},
+	}, nil
+}
+func (p *previewCheckProbe) BeforeCheck(_ context.Context, target *CheckTarget, _ string) (string, error) {
+	if !target.Preview {
+		return "", errors.New("preview lost its mode before the hook")
+	}
+	return "", nil
+}
+func (p *previewCheckProbe) AdmitCheckPreview(_ context.Context, record CheckPreviewRecord, limit int) (string, error) {
+	if !record.CallerIsOp || limit != 1 || len(record.RequiredReads) != 1 {
+		return "", errors.New("preview admission lost its rules or caller")
+	}
+	p.occurrence = record.OccurrenceID
+	return "", nil
+}
+func (p *previewCheckProbe) BindCheckPreviewSession(_ context.Context, id, occurrence, session string) (bool, error) {
+	if id != "instance" || occurrence != p.occurrence {
+		return false, nil
+	}
+	p.bound <- session
+	return true, nil
+}
+
+func (p *previewCheckProbe) Dispatch(
+	ctx context.Context,
+	target *CheckTarget,
+	digest CheckDigest,
+	bind func(string) error,
+) (TriageOutcome, error) {
+	if !target.Preview || !digest.ReadPreview || len(digest.Items) != 1 || digest.Items[0].Instruction != "Read A" {
+		return TriageOutcome{}, errors.New("lost preview instruction")
+	}
+	if err := bind("child"); err != nil {
+		return TriageOutcome{}, err
+	}
+	<-ctx.Done()
+	return TriageOutcome{}, ctx.Err()
+}
+func (p *previewCheckProbe) WakeState(context.Context, string) (InstanceWakeState, error) {
+	return InstanceWakeState{InstanceID: "instance"}, nil
+}
+func (p *previewCheckProbe) CompleteCheckPreview(_ context.Context, req FinishRequest) error {
+	p.finished <- req
+	return nil
+}
+
+func TestCheckServicePreviewCancellation(t *testing.T) {
+	t.Parallel()
+	t.Run(
+		"Should bind before the turn, reject a concurrent wake and cancel without a live settlement [UT-009]",
+		func(t *testing.T) {
+			t.Parallel()
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			probe := &previewCheckProbe{bound: make(chan string, 1), finished: make(chan FinishRequest, 1)}
+			service, err := NewCheckService(t.Context(), probe, probe, probe, CheckConfig{
+				Enabled:       true,
+				Interval:      time.Hour,
+				MaxInterval:   time.Hour,
+				Timeout:       time.Minute,
+				Retention:     time.Hour,
+				MaxConcurrent: 1,
+				BatchSize:     1,
+			}, time.Now)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() {
+				if err := service.Shutdown(context.Background()); err != nil {
+					t.Error(err)
+				}
+			})
+			service.ready = true
+			result, err := service.CheckWithOptions(
+				t.Context(),
+				CheckRequest{
+					InstanceID:    "instance",
+					CallerIsOp:    true,
+					Mode:          CheckModeReadPreview,
+					Instruction:   "Read A",
+					RequiredReads: []RequiredReadSpec{{ID: "thread", Tool: "mcp__fixture__read"}},
+				},
+			)
+			if err != nil || !result.Preview || result.State != "running" || result.OccurrenceID == "" {
+				t.Fatalf("admission %+v: %v", result, err)
+			}
+			select {
+			case child := <-probe.bound:
+				if child != "child" {
+					t.Fatal(child)
+				}
+			case early := <-probe.finished:
+				t.Fatalf("settled before binding %+v", early)
+			case <-ctx.Done():
+				t.Fatal(ctx.Err())
+			}
+			concurrent, err := service.Check(t.Context(), "instance", false)
+			if err != nil || concurrent.Gate != "no_slot" {
+				t.Fatalf("concurrent wake %+v: %v", concurrent, err)
+			}
+			if err := service.CancelInstance(t.Context(), "instance"); err != nil {
+				t.Fatal(err)
+			}
+			select {
+			case req := <-probe.finished:
+				if req.OccurrenceID != result.OccurrenceID || !req.Preview || req.Result != "failed" ||
+					req.Reason != "triage_interrupted" ||
+					req.ReadStatus != "failed" {
+					t.Fatalf("settlement %+v", req)
+				}
+			case <-ctx.Done():
+				t.Fatal(ctx.Err())
+			}
+		},
+	)
+}

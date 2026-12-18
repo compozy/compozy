@@ -9,11 +9,7 @@ import (
 	"github.com/compozy/compozy/internal/agentinstance"
 )
 
-type briefingSummary struct {
-	Title    string   `json:"title"`
-	Body     string   `json:"body"`
-	ItemKeys []string `json:"item_keys,omitempty"`
-}
+type briefingSummary = agentinstance.CheckSummary
 
 func briefingReply(reply string, digest CheckDigest) (TriageOutcome, bool) {
 	text, err := unwrapTriageFence(strings.TrimSpace(reply))
@@ -45,11 +41,12 @@ func briefingReply(reply string, digest CheckDigest) (TriageOutcome, bool) {
 		}
 	}
 	payload, err := json.Marshal(struct {
-		Reason   string   `json:"reason"`
-		Detail   string   `json:"detail"`
-		Title    string   `json:"title"`
-		ItemKeys []string `json:"item_keys,omitempty"`
-	}{"scheduled_briefing", summary.Body, summary.Title, summary.ItemKeys})
+		Summary  *briefingSummary `json:"summary"`
+		Reason   string           `json:"reason"`
+		Detail   string           `json:"detail"`
+		Title    string           `json:"title"`
+		ItemKeys []string         `json:"item_keys,omitempty"`
+	}{summary, "scheduled_briefing", summary.Body, summary.Title, summary.ItemKeys})
 	if err != nil {
 		return invalidTriageReply(reply, err), true
 	}

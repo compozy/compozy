@@ -16,7 +16,14 @@ type AgentInstanceNextWake struct {
 	Description string `json:"description"`
 }
 
+type TriageRemediation struct {
+	Code               string   `json:"code"`
+	CurrentProvider    string   `json:"current_provider"`
+	SuggestedProviders []string `json:"suggested_providers"`
+}
+
 type AgentInstancePayload struct {
+	TriageRemediation   *TriageRemediation                `json:"triage_remediation,omitempty"`
 	DailyBudget         *AgentInstanceDailyBudgetLimits   `json:"daily_budget,omitempty"`
 	DailyBudgetUsage    *AgentInstanceDailyBudgetUsage    `json:"daily_budget_usage,omitempty"`
 	AuthorityStatus     string                            `json:"authority_status"`
@@ -98,6 +105,8 @@ type AgentInstanceAdoptRequest struct {
 	SessionID string `json:"session_id"`
 }
 type AgentInstanceReportPayload struct {
+	agentinstance.ReadAudit
+	Summary       *agentinstance.CheckSummary         `json:"summary,omitempty"`
 	Dispositions  []agentinstance.ProposalDisposition `json:"dispositions"`
 	Diagnostics   []string                            `json:"diagnostics,omitempty"`
 	OccurrenceID  string                              `json:"occurrence_id,omitempty"`
@@ -136,9 +145,29 @@ type AgentInstanceProposal struct {
 }
 
 type AgentInstanceCheckRequest struct {
-	DryRun bool `json:"dry_run"`
+	DryRun        bool                         `json:"dry_run,omitempty"`
+	Mode          string                       `json:"mode,omitempty"`
+	Instruction   *string                      `json:"instruction,omitempty"`
+	RequiredReads []heartbeat.RequiredReadSpec `json:"required_reads,omitempty"`
 }
+
+func (r AgentInstanceCheckRequest) Options() (heartbeat.CheckRequest, error) {
+	options := heartbeat.CheckRequest{Mode: r.Mode, DryRun: r.DryRun, RequiredReads: r.RequiredReads}
+	if err := options.Normalize(); err != nil {
+		return options, err
+	}
+	if r.Instruction != nil {
+		if options.Mode != heartbeat.CheckModeReadPreview {
+			return options, heartbeat.ErrPreviewFields
+		}
+		options.Instruction = *r.Instruction
+	}
+	return options, nil
+}
+
 type AgentInstanceCheckResponse struct {
+	State        string                          `json:"state,omitempty"`
+	Preview      bool                            `json:"preview,omitempty"`
 	Sources      []HeartbeatSourceOutcomePayload `json:"sources,omitempty"`
 	Gate         string                          `json:"gate,omitempty"`
 	OccurrenceID string                          `json:"occurrence_id,omitempty"`
@@ -183,10 +212,15 @@ func (input AgentInstanceDailyBudgetInput) Limits() agentinstance.DailyBudgetLim
 }
 
 type AgentInstanceOccurrenceResponse struct {
-	State    string `json:"state"`
-	Result   string `json:"result,omitempty"`
-	Reason   string `json:"reason,omitempty"`
-	ReportID string `json:"report_id,omitempty"`
+	agentinstance.ReadAudit
+	Preview          bool                            `json:"preview,omitempty"`
+	PreviewProposals []agentinstance.PreviewProposal `json:"preview_proposals"`
+	PreviewSummary   *agentinstance.CheckSummary     `json:"preview_summary,omitempty"`
+	ToolCalls        []agentinstance.CheckInToolCall `json:"tool_calls"`
+	State            string                          `json:"state"`
+	Result           string                          `json:"result,omitempty"`
+	Reason           string                          `json:"reason,omitempty"`
+	ReportID         string                          `json:"report_id,omitempty"`
 }
 
 type AgentInstanceAwayResponse struct {
@@ -200,6 +234,7 @@ type AgentInstanceSeenResponse struct {
 }
 
 type AgentInstanceCheckInPayload struct {
+	agentinstance.ReadAudit
 	Proposals    agentinstance.CheckInProposalSummary `json:"proposals"`
 	OccurrenceID string                               `json:"occurrence_id"`
 	ToolsStatus  string                               `json:"tools_status"`

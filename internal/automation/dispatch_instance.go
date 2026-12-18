@@ -25,6 +25,7 @@ func (d *Dispatcher) dispatchInstanceEvent(
 	if j := req.Job; j != nil {
 		event.JobID, event.Event, event.Instruction = j.ID, "scheduled_job", j.Prompt
 		event.ExpiresAt, event.AuthorGrantCeiling = j.ExpiresAt, j.GrantCeiling
+		event.RequiredReads = j.RequiredReads
 		event.DeliveryMode, event.RespectQuietWindow = j.EffectiveDeliveryMode(), j.RespectsQuietWindow()
 	} else {
 		event.TriggerID, event.Event, event.Instruction = req.Trigger.ID, req.Trigger.Event, req.Trigger.Prompt

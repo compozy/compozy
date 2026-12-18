@@ -14,12 +14,12 @@ var (
 )
 
 type JobReadStatus struct {
-	OccurrenceID     string     `json:"occurrence_id"`
-	CheckedAt        time.Time  `json:"checked_at"`
-	VerifiedAt       *time.Time `json:"verified_at,omitempty"`
-	ReadStatus       string     `json:"read_status"`
-	ErrorCode        string     `json:"error_code,omitempty"`
-	UnsatisfiedReads []string   `json:"unsatisfied_reads"`
+	OccurrenceID     string            `json:"occurrence_id"`
+	CheckedAt        time.Time         `json:"checked_at"`
+	VerifiedAt       *time.Time        `json:"verified_at,omitempty"`
+	ReadStatus       string            `json:"read_status"`
+	ErrorCode        string            `json:"error_code,omitempty"`
+	UnsatisfiedReads []UnsatisfiedRead `json:"unsatisfied_reads"`
 }
 
 func ParseJobExpiry(raw string) (*time.Time, error) {
@@ -52,6 +52,12 @@ func IsJobExpired(job Job, now time.Time) bool {
 }
 
 func (j Job) ValidateResponsibility(path string) error {
+	if err := ValidateRequiredReads(j.RequiredReads); err != nil {
+		return err
+	}
+	if len(j.RequiredReads) > 0 && j.TargetKind.Normalize() != TargetKindAgentInstance {
+		return ErrInvalidRequiredRead
+	}
 	scope := strings.TrimSpace(j.TargetInstanceScope)
 	if j.TargetKind.Normalize() != TargetKindAgentInstance {
 		if scope != "" || j.EffectiveDeliveryMode() != "check" || !j.RespectsQuietWindow() {

@@ -4,6 +4,33 @@ package client
 
 import "time"
 
+// ConfigApplyRecordPayload is a daemon API value.
+type ConfigApplyRecordPayload struct {
+	ID                string                  `json:"id"`
+	DesiredConfigHash string                  `json:"desired_config_hash"`
+	ActiveConfigHash  string                  `json:"active_config_hash"`
+	Generation        int64                   `json:"generation"`
+	Actor             string                  `json:"actor"`
+	WriteTarget       SettingsWriteTargetKind `json:"write_target,omitempty"`
+	WritePath         string                  `json:"write_path,omitempty"`
+	DiffClass         SettingsApplyLifecycle  `json:"diff_class"`
+	Status            ConfigApplyStatus       `json:"status"`
+	Lifecycle         SettingsApplyLifecycle  `json:"lifecycle"`
+	NextAction        SettingsApplyNextAction `json:"next_action"`
+	Diagnostics       []DiagnosticItem        `json:"diagnostics,omitempty"`
+	CreatedAt         time.Time               `json:"created_at"`
+	AppliedAt         *time.Time              `json:"applied_at,omitempty"`
+	UpdatedAt         time.Time               `json:"updated_at"`
+}
+
+// ConfigApplyRecordsResponse is a daemon API value.
+type ConfigApplyRecordsResponse struct {
+	Entries []ConfigApplyRecordPayload `json:"entries"`
+}
+
+// ConfigApplyStatus is a daemon API value.
+type ConfigApplyStatus string
+
 // ConfigLayerDiagnosticPayload is a daemon API value.
 type ConfigLayerDiagnosticPayload struct {
 	Code    string `json:"code"`
@@ -150,22 +177,23 @@ type CreateAppTokenRequest struct {
 
 // CreateJobRequest is a daemon API value.
 type CreateJobRequest struct {
-	TargetInstanceScope string           `json:"target_instance_scope,omitempty"`
-	ExpiresAt           *time.Time       `json:"expires_at,omitempty"`
-	DeliveryMode        string           `json:"delivery_mode,omitempty"`
-	RespectQuietWindow  *bool            `json:"respect_quiet_window,omitempty"`
-	Scope               ModelScope       `json:"scope"`
-	Name                string           `json:"name"`
-	TargetKind          TargetKind       `json:"target_kind,omitempty"`
-	AgentName           string           `json:"agent_name"`
-	WorkspaceID         string           `json:"workspace_id,omitempty"`
-	Prompt              string           `json:"prompt,omitempty"`
-	Schedule            ScheduleSpec     `json:"schedule"`
-	Task                *JobTaskConfig   `json:"task,omitempty"`
-	LoopTarget          *LoopTarget      `json:"loop_target,omitempty"`
-	Enabled             *bool            `json:"enabled,omitempty"`
-	Retry               *RetryConfig     `json:"retry,omitempty"`
-	FireLimit           *FireLimitConfig `json:"fire_limit,omitempty"`
+	TargetInstanceScope string             `json:"target_instance_scope,omitempty"`
+	ExpiresAt           *time.Time         `json:"expires_at,omitempty"`
+	DeliveryMode        string             `json:"delivery_mode,omitempty"`
+	RequiredReads       []RequiredReadSpec `json:"required_reads,omitempty"`
+	RespectQuietWindow  *bool              `json:"respect_quiet_window,omitempty"`
+	Scope               ModelScope         `json:"scope"`
+	Name                string             `json:"name"`
+	TargetKind          TargetKind         `json:"target_kind,omitempty"`
+	AgentName           string             `json:"agent_name"`
+	WorkspaceID         string             `json:"workspace_id,omitempty"`
+	Prompt              string             `json:"prompt,omitempty"`
+	Schedule            ScheduleSpec       `json:"schedule"`
+	Task                *JobTaskConfig     `json:"task,omitempty"`
+	LoopTarget          *LoopTarget        `json:"loop_target,omitempty"`
+	Enabled             *bool              `json:"enabled,omitempty"`
+	Retry               *RetryConfig       `json:"retry,omitempty"`
+	FireLimit           *FireLimitConfig   `json:"fire_limit,omitempty"`
 }
 
 // CreateLoopRequest is a daemon API value.
@@ -418,20 +446,4 @@ type DetailBody struct {
 	Markdown  string      `json:"markdown,omitempty"`
 	Metadata  []MetaField `json:"metadata,omitempty"`
 	Actions   []RowAction `json:"actions,omitempty"`
-}
-
-// DevLinkExtensionRequest is a daemon API value.
-type DevLinkExtensionRequest struct {
-	OriginPath     string `json:"origin_path"`
-	GenerationHash string `json:"generation_hash"`
-}
-
-// DeviceID is a daemon API value.
-type DeviceID string
-
-// Diagnostic is a daemon API value.
-type Diagnostic struct {
-	Code    string `json:"code"`
-	Path    string `json:"path,omitempty"`
-	Message string `json:"message"`
 }

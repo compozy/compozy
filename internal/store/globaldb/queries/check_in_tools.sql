@@ -12,7 +12,7 @@ DELETE FROM heartbeat_authority_approvals WHERE profile_id = ? AND definition_di
 SELECT count(*) AS total, CAST(coalesce(sum(CASE WHEN access='write' AND decision='allowed' THEN 1 ELSE 0 END),0) AS INTEGER) AS writes FROM agent_instance_check_tool_calls WHERE occurrence_id = ?;
 
 -- name: InsertCheckInToolCall :exec
-INSERT INTO agent_instance_check_tool_calls(instance_id,occurrence_id,seq,tool_id,backend,mcp_server,access,decision,deny_reason,outcome,effect,args_preview,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?);
+INSERT INTO agent_instance_check_tool_calls(instance_id,occurrence_id,seq,tool_id,backend,mcp_server,access,decision,deny_reason,outcome,effect,args_preview,matched_read_ids,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?);
 
 -- name: FinishCheckInToolCall :exec
 UPDATE agent_instance_check_tool_calls SET outcome=?,effect=CASE WHEN access='read' THEN 'none' ELSE ? END,error_code=?,duration_ms=?,updated_at=? WHERE occurrence_id=? AND seq=? AND outcome='running';
@@ -24,13 +24,14 @@ UPDATE agent_instance_check_tool_calls SET outcome='unknown',effect=CASE WHEN ac
 SELECT * FROM agent_instance_check_tool_calls WHERE instance_id=? AND occurrence_id=? ORDER BY seq;
 
 -- name: CheckInToolCallSummary :one
-SELECT count(*) AS total,CAST(coalesce(sum(CASE WHEN access='write' AND decision='allowed' AND effect='done' THEN 1 ELSE 0 END),0) AS INTEGER) AS writes_done,CAST(coalesce(sum(CASE WHEN access='write' AND decision='allowed' AND effect='maybe' THEN 1 ELSE 0 END),0) AS INTEGER) AS writes_maybe,CAST(coalesce(sum(CASE WHEN decision='denied' THEN 1 ELSE 0 END),0) AS INTEGER) AS denied FROM agent_instance_check_tool_calls WHERE occurrence_id=?;
+SELECT count(*) AS total,CAST(coalesce(sum(CASE WHEN access='write' AND decision='allowed' AND effect='done' THEN 1 ELSE 0 END),0) AS INTEGER) AS writes_done,CAST(coalesce(sum(CASE WHEN access='write' AND decision='allowed' AND effect='maybe' THEN 1 ELSE 0 END),0) AS INTEGER) AS writes_maybe,CAST(coalesce(sum(CASE WHEN decision='denied' THEN 1 ELSE 0 END),0) AS INTEGER) AS denied,
+ count(*) FILTER (WHERE decision='allowed' AND outcome='error') AS errors FROM agent_instance_check_tool_calls WHERE occurrence_id=?;
 
 -- name: SweepCheckInToolCalls :exec
 DELETE FROM agent_instance_check_tool_calls WHERE created_at < ?;
 
 -- name: GetInstanceCheckInOccurrence :one
-SELECT id,result,reason,detail,created_at,occurrence_id,tools_status FROM agent_heartbeat_wake_events WHERE instance_id=? AND occurrence_id=? ORDER BY created_at DESC,id DESC LIMIT 1;
+SELECT id,result,reason,detail,created_at,occurrence_id,tools_status,read_status,unsatisfied_reads,read_evidence FROM agent_heartbeat_wake_events WHERE instance_id=? AND occurrence_id=? ORDER BY created_at DESC,id DESC LIMIT 1;
 
 -- name: MarkHeartbeatAuthorityNotice :execrows
 INSERT INTO heartbeat_authority_approvals(profile_id,definition_dir,sha256,approved_at,approved_via,notified_sha256) VALUES (sqlc.arg(profile_id),sqlc.arg(definition_dir),'','','http',sqlc.arg(notified_sha256))
@@ -49,4 +50,16 @@ SELECT w.instance_id, w.occurrence_id, CAST(CASE WHEN EXISTS (
  AND e.source_kind='job' AND e.consumed_at IS NULL) THEN 'scheduled_job' ELSE 'run' END AS TEXT) AS mode
 FROM agent_instance_wake_state AS w
 WHERE w.triage_session_id = sqlc.arg(session_id) AND w.occurrence_id <> ''
+UNION ALL
+SELECT p.instance_id, p.occurrence_id, 'read_preview' AS mode FROM agent_instance_check_previews p
+WHERE p.triage_session_id=sqlc.arg(session_id) AND p.triage_session_id<>'' AND p.state='running'
+LIMIT 1;
+
+-- name: GetBoundRequiredReads :one
+SELECT e.required_reads FROM agent_instance_events e
+WHERE e.instance_id=sqlc.arg(instance_id) AND e.occurrence_id=CAST(sqlc.arg(occurrence) AS TEXT)
+ AND source_kind='job' AND consumed_at IS NULL
+UNION ALL
+SELECT p.required_reads FROM agent_instance_check_previews p
+WHERE p.instance_id=sqlc.arg(instance_id) AND p.occurrence_id=CAST(sqlc.arg(occurrence) AS TEXT) AND state='running'
 LIMIT 1;

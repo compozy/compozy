@@ -47,11 +47,19 @@ func waitInstanceOccurrence(
 			return err
 		}
 		if result.State == "finished" {
-			return writeCommandOutput(cmd, outputBundle{jsonValue: result,
+			err := writeCommandOutput(cmd, outputBundle{jsonValue: result,
 				human: func() (string, error) { return instanceOccurrenceText(cmd.Context(), client, id, result) },
 				json:  func(cmd *cobra.Command) error { return writeJSONLineWithoutWorkspaceResolution(cmd, result) },
 				jsonl: func(cmd *cobra.Command) error { return writeJSONLineWithoutWorkspaceResolution(cmd, result) },
 			})
+			if err != nil {
+				return err
+			}
+			if result.Preview &&
+				(result.ReadStatus == "failed" || result.ReadStatus == "incomplete_read" || result.Result == "failed") {
+				return &commandExitError{code: 1}
+			}
+			return nil
 		}
 		select {
 		case <-cmd.Context().Done():
@@ -91,7 +99,15 @@ func newAgentInstanceOccurrenceCommand(deps commandDeps) *cobra.Command {
 						return writeInstanceOutput(
 							cmd,
 							result,
-							fmt.Sprintf("%s\t%s\t%s\n", result.State, result.Result, result.Reason),
+							fmt.Sprintf(
+								"%s\t%s\t%s\n",
+								result.State,
+								result.Result,
+								result.Reason,
+							)+readAuditText(
+								result.ReadAudit,
+								result.ToolCalls,
+							),
 						)
 					}
 					apiErr, ok := errors.AsType[*daemonAPIError](err)
@@ -114,6 +130,23 @@ func instanceOccurrenceText(
 	id string,
 	result contract.AgentInstanceOccurrenceResponse,
 ) (string, error) {
+	if result.Preview {
+		text := fmt.Sprintf(
+			"Preview %s (%s)\n",
+			result.Result,
+			result.Reason,
+		) + readAuditText(
+			result.ReadAudit,
+			result.ToolCalls,
+		)
+		for _, proposal := range result.PreviewProposals {
+			text += proposal.Title + "\n" + proposal.Body + "\n"
+		}
+		if result.PreviewSummary != nil {
+			text += result.PreviewSummary.Title + "\n" + result.PreviewSummary.Body + "\n"
+		}
+		return text, nil
+	}
 	if result.Result != "reported" || result.ReportID == "" {
 		return fmt.Sprintf("Check finished: %s (%s)\n", result.Result, result.Reason), nil
 	}

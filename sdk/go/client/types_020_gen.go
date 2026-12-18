@@ -56,6 +56,17 @@ type QuietWarning struct {
 	StopAt     *time.Time `json:"stop_at"`
 }
 
+// ReadEvidence is a daemon API value.
+type ReadEvidence struct {
+	ReadID      string `json:"read_id"`
+	ToolID      string `json:"tool_id"`
+	CallSeq     int64  `json:"call_seq"`
+	ResourceRef string `json:"resource_ref"`
+	BaselineRef string `json:"baseline_ref,omitempty"`
+	Summary     string `json:"summary"`
+	Complete    bool   `json:"complete"`
+}
+
 // ReasonCode is a daemon API value.
 type ReasonCode string
 
@@ -380,6 +391,14 @@ type ReplyWatchRefPayload struct {
 	State string `json:"state"`
 }
 
+// RequiredReadSpec is a daemon API value.
+type RequiredReadSpec struct {
+	ID              string            `json:"id"`
+	Tool            string            `json:"tool"`
+	ExpectedArgs    map[string]string `json:"expected_args,omitempty"`
+	RequireComplete *bool             `json:"require_complete,omitempty"`
+}
+
 // RerunLoopRequest is a daemon API value.
 type RerunLoopRequest struct {
 	FromNode  string `json:"from_node"`
@@ -429,20 +448,3 @@ type ResolveSessionComponentResponse struct {
 type ResolveToolApprovalRequest struct {
 	Decision ApprovalOutcome `json:"decision"`
 }
-
-// ResolveWorkspaceRequest is a daemon API value.
-type ResolveWorkspaceRequest struct {
-	Path string `json:"path"`
-}
-
-// ResourceKind is a daemon API value.
-type ResourceKind string
-
-// ResourceOwner is a daemon API value.
-type ResourceOwner struct {
-	Kind ResourceOwnerKind `json:"kind"`
-	ID   string            `json:"id"`
-}
-
-// ResourceOwnerKind is a daemon API value.
-type ResourceOwnerKind string

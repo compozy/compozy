@@ -1,0 +1,151 @@
+package heartbeat
+
+import (
+	"context"
+	"encoding/json/v2"
+	"log/slog"
+	"slices"
+	"strings"
+
+	"github.com/compozy/compozy/internal/agentinstance"
+	"github.com/compozy/compozy/internal/automation/model"
+)
+
+type RequiredReadSpec = model.RequiredReadSpec
+type ReadEvidence = agentinstance.ReadEvidence
+
+const ReasonIncompleteRead = "incomplete_read"
+
+func IsTriageDiagnostic(reason string) bool {
+	return reason == string(WakeReasonTriageUnsupported) || reason == ReasonTriageConfigUnavailable
+}
+
+type callReader interface {
+	CheckInToolCalls(context.Context, string, string) ([]agentinstance.CheckInToolCall, error)
+}
+
+func (s *CheckService) auditReads(
+	ctx context.Context,
+	target *CheckTarget,
+	occurrence string,
+	out TriageOutcome,
+) TriageOutcome {
+	switch out.Result {
+	case "quiet", "reported", "proposal", "activity":
+	case "skipped":
+		out.ReadStatus = "skipped"
+		return out
+	default:
+		out.ReadStatus = "failed"
+		return out
+	}
+	if len(target.RequiredReads) == 0 {
+		if target.Preview || target.Scheduled != nil {
+			out.ReadStatus = "ok"
+		}
+		return out
+	}
+	reader, ok := s.store.(callReader)
+	if !ok {
+		return auditFailure(out)
+	}
+	calls, err := reader.CheckInToolCalls(ctx, target.Instance.ID, occurrence)
+	if err != nil {
+		return auditFailure(out)
+	}
+	out = verifyRequiredReads(target.RequiredReads, calls, out)
+	if len(out.UnsatisfiedReads) > 0 {
+		slog.WarnContext(ctx, "instance.check.required_read_failed", "instance_id", target.Instance.ID,
+			"occurrence_id", occurrence, "unsatisfied_reads", len(out.UnsatisfiedReads), "preview", target.Preview)
+	}
+	return out
+}
+
+func auditFailure(out TriageOutcome) TriageOutcome {
+	failure := failedTriage("triage_failed")
+	failure.ReadStatus = "failed"
+	failure.ToolsStatus, failure.DeniedCalls = out.ToolsStatus, out.DeniedCalls
+	return failure
+}
+
+// Only the gateway can attest the input, access class and execution outcome.
+// A model's coverage statement must cite the same successful call.
+func verifyRequiredReads(
+	rules []RequiredReadSpec,
+	calls []agentinstance.CheckInToolCall,
+	out TriageOutcome,
+) TriageOutcome {
+	out.ReadStatus = "ok"
+	for _, rule := range rules {
+		reason := unsatisfiedReason(rule, calls, out.ReadEvidence)
+		if reason != "" {
+			out.UnsatisfiedReads = append(out.UnsatisfiedReads, model.UnsatisfiedRead{ReadID: rule.ID, Reason: reason})
+		}
+	}
+	if len(out.UnsatisfiedReads) == 0 {
+		return out
+	}
+	out.Result, out.Reason, out.ReadStatus = "failed", ReasonIncompleteRead, ReasonIncompleteRead
+	out.Detail = "The check did not verify all required reads."
+	payload, err := json.Marshal(struct {
+		Reason      string                  `json:"reason"`
+		Detail      string                  `json:"detail"`
+		Unsatisfied []model.UnsatisfiedRead `json:"unsatisfied_reads"`
+	}{out.Reason, out.Detail, out.UnsatisfiedReads})
+	if err != nil {
+		return auditFailure(out)
+	}
+	out.Report = &agentinstance.ReportInput{Kind: "failure", Payload: payload}
+	return out
+}
+
+func unsatisfiedReason(rule RequiredReadSpec, calls []agentinstance.CheckInToolCall, evidence []ReadEvidence) string {
+	const (
+		missing = iota
+		writeOnly
+		wrongArgs
+		denied
+		failed
+		partial
+	)
+	best := missing
+	for _, call := range calls {
+		switch {
+		case !rule.MatchesTool(call.ToolID):
+			continue
+		case call.Access != "read":
+			best = max(best, writeOnly)
+		case !slices.Contains(call.MatchedReadIDs, rule.ID):
+			best = max(best, wrongArgs)
+		case call.Decision != "allowed":
+			best = max(best, denied)
+		case call.Outcome != "ok":
+			best = max(best, failed)
+		case rule.RequireComplete != nil && !*rule.RequireComplete:
+			return ""
+		default:
+			if slices.ContainsFunc(evidence, func(e ReadEvidence) bool {
+				return e.ReadID == rule.ID && e.ToolID == call.ToolID && e.CallSeq == call.Seq && e.Complete
+			}) {
+				return ""
+			}
+			best = partial
+		}
+	}
+	return [...]string{"missing_call", "read_access_required", "expected_args_mismatch", "call_denied", "tool_error", "coverage_incomplete"}[best]
+}
+
+func validReadEvidence(entries []ReadEvidence) bool {
+	if len(entries) > 64 {
+		return false
+	}
+	for _, e := range entries {
+		if e.CallSeq < 1 || strings.TrimSpace(e.ReadID) == "" || strings.TrimSpace(e.ToolID) == "" ||
+			strings.TrimSpace(e.ResourceRef) == "" || strings.TrimSpace(e.Summary) == "" ||
+			len(e.ReadID) > 128 || len(e.ToolID) > 256 || len(e.ResourceRef) > 512 ||
+			len(e.BaselineRef) > 512 || len([]rune(e.Summary)) > TriageBodyMaxRunes {
+			return false
+		}
+	}
+	return true
+}

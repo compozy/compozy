@@ -445,10 +445,13 @@ export type AgentInstanceCheckInPayload = {
   id: string;
   occurrence_id: string;
   proposals: CheckInProposalSummary;
+  read_evidence: Array<ReadEvidence>;
+  read_status?: "ok" | "incomplete_read" | "skipped" | "failed";
   reason: string;
   result: string;
   tool_calls: Array<CheckInToolCall>;
   tools_status: string;
+  unsatisfied_reads: Array<UnsatisfiedRead>;
 };
 
 export type AgentInstanceCheckInsResponse = {
@@ -457,14 +460,22 @@ export type AgentInstanceCheckInsResponse = {
 };
 
 export type AgentInstanceCheckRequest = {
-  dry_run: boolean;
+  dry_run?: boolean;
+  instruction?: string | null;
+  /**
+   * The default is run. Only read_preview accepts instruction and required_reads.
+   */
+  mode?: "run" | "dry_run" | "read_preview";
+  required_reads?: Array<RequiredReadSpec>;
 };
 
 export type AgentInstanceCheckResponse = {
   digest: Array<AgentInstanceCheckDigest>;
   gate?: string;
   occurrence_id?: string;
+  preview?: boolean;
   sources?: Array<SourceOutcome>;
+  state?: "running";
 };
 
 export type AgentInstanceCreateRequest = {
@@ -509,10 +520,17 @@ export type AgentInstanceNextWake = {
 };
 
 export type AgentInstanceOccurrenceResponse = {
+  preview?: boolean;
+  preview_proposals: Array<PreviewProposal>;
+  preview_summary?: CheckSummary | null;
+  read_evidence: Array<ReadEvidence>;
+  read_status?: "ok" | "incomplete_read" | "skipped" | "failed";
   reason?: string;
   report_id?: string;
   result?: string;
-  state: string;
+  state: "running" | "finished";
+  tool_calls: Array<CheckInToolCall>;
+  unsatisfied_reads: Array<UnsatisfiedRead>;
 };
 
 export type AgentInstancePayload = {
@@ -548,6 +566,7 @@ export type AgentInstancePayload = {
   skill_auto_approve: boolean;
   sources: Array<HeartbeatSourceStatus>;
   state: string;
+  triage_remediation?: TriageRemediation | null;
   unattended_turn_limit: number;
   unattended_turns: number;
   updated_at: string;
@@ -628,6 +647,8 @@ export type AgentInstanceReportPayload = {
   picks: Array<Pick>;
   picks_tracked: boolean;
   proposals?: Array<AgentInstanceProposal>;
+  read_evidence: Array<ReadEvidence>;
+  read_status?: "ok" | "incomplete_read" | "skipped" | "failed";
   reason?: string;
   resource?: string;
   session_id?: string;
@@ -635,8 +656,10 @@ export type AgentInstanceReportPayload = {
   skill_review_id?: string;
   source?: AgentInstanceReportSource | null;
   state: string;
+  summary?: CheckSummary | null;
   tool?: string;
   tool_calls: CheckInToolSummary;
+  unsatisfied_reads: Array<UnsatisfiedRead>;
 };
 
 export type AgentInstanceReportSource = {
@@ -1651,6 +1674,7 @@ export type CheckInToolCall = {
   duration_ms: number;
   effect: string;
   error_code?: string;
+  matched_read_ids: Array<string>;
   mcp_server?: string;
   outcome: string;
   seq: number;
@@ -1659,6 +1683,7 @@ export type CheckInToolCall = {
 
 export type CheckInToolSummary = {
   denied: number;
+  errors: number;
   total: number;
   writes_done: number;
   writes_maybe: number;
@@ -1668,6 +1693,12 @@ export type CheckInsPolicy = {
   allow_writes?: Array<string>;
   max_tool_calls?: number | null;
   max_write_calls?: number | null;
+};
+
+export type CheckSummary = {
+  body: string;
+  item_keys?: Array<string>;
+  title: string;
 };
 
 export type CheckTargetRequest = {
@@ -2638,6 +2669,7 @@ export type CreateJobRequest = {
   loop_target?: LoopTarget | null;
   name: string;
   prompt?: string;
+  required_reads?: Array<RequiredReadSpec>;
   respect_quiet_window?: boolean | null;
   retry?: RetryConfig | null;
   schedule: ScheduleSpec;
@@ -5003,6 +5035,7 @@ export type JobPayload = {
   profile_id: string;
   profile_name: string;
   prompt: string;
+  required_reads?: Array<RequiredReadSpec>;
   respect_quiet_window?: boolean | null;
   retry: RetryConfig;
   schedule?: ScheduleSpec | null;
@@ -5021,7 +5054,7 @@ export type JobReadStatus = {
   error_code?: string;
   occurrence_id: string;
   read_status: string;
-  unsatisfied_reads: Array<string>;
+  unsatisfied_reads: Array<UnsatisfiedRead>;
   verified_at?: string | null;
 };
 
@@ -7688,6 +7721,12 @@ export type Predicate = {
   value: unknown;
 };
 
+export type PreviewProposal = {
+  body: string;
+  item_keys?: Array<string>;
+  title: string;
+};
+
 export type ProcessesResponse = {
   groups: Array<SessionProcessGroupPayload>;
   scanned_at: string;
@@ -8168,6 +8207,16 @@ export type QuietWarning = {
   warned_at: string;
 };
 
+export type ReadEvidence = {
+  baseline_ref?: string;
+  call_seq: number;
+  complete: boolean;
+  read_id: string;
+  resource_ref: string;
+  summary: string;
+  tool_id: string;
+};
+
 export type RecapPayload = {
   pending_inputs: number;
   pending_markers: number;
@@ -8494,6 +8543,15 @@ export type ReplyWatchPayload = {
 export type ReplyWatchRefPayload = {
   id: string;
   state: string;
+};
+
+export type RequiredReadSpec = {
+  expected_args?: {
+    [key: string]: string;
+  };
+  id: string;
+  require_complete?: boolean | null;
+  tool: string;
 };
 
 export type RerunLoopRequest = {
@@ -14199,6 +14257,12 @@ export type TranscriptblockNode = {
   type: string;
 };
 
+export type TriageRemediation = {
+  code: "triage_unsupported" | "triage_config_unavailable";
+  current_provider: string;
+  suggested_providers: Array<string>;
+};
+
 export type TriggerPayload = {
   agent_name: string;
   created_at: string;
@@ -14277,6 +14341,11 @@ export type UnarchiveProfileResponse = {
   state: string;
 };
 
+export type UnsatisfiedRead = {
+  read_id: string;
+  reason: string;
+};
+
 export type UpdateAgentRequest = {
   agent: CreateAgentPayload;
   expected_digest: string;
@@ -14336,6 +14405,7 @@ export type UpdateJobRequest = {
   loop_target?: LoopTarget | null;
   name?: string | null;
   prompt?: string | null;
+  required_reads?: Array<RequiredReadSpec> | null;
   respect_quiet_window?: boolean | null;
   retry?: RetryConfig | null;
   schedule?: ScheduleSpec | null;
@@ -16826,7 +16896,7 @@ export type CheckAgentInstanceResponses = {
    */
   200: AgentInstanceCheckResponse;
   /**
-   * Check admitted
+   * Check or preview admitted
    */
   202: AgentInstanceCheckResponse;
 };

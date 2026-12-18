@@ -50,6 +50,7 @@ type JobPayload struct {
 	TargetInstanceScope string                           `json:"target_instance_scope,omitempty"`
 	ExpiresAt           *time.Time                       `json:"expires_at,omitempty"`
 	DeliveryMode        string                           `json:"delivery_mode,omitempty"`
+	RequiredReads       []automationpkg.RequiredReadSpec `json:"required_reads,omitempty"`
 	RespectQuietWindow  *bool                            `json:"respect_quiet_window,omitempty"`
 	LastReadStatus      *automationpkg.JobReadStatus     `json:"last_read_status,omitempty"`
 	ID                  string                           `json:"id"`
@@ -225,36 +226,38 @@ type WebhookDeliveryPayload struct {
 
 // CreateJobRequest is the shared automation job create payload.
 type CreateJobRequest struct {
-	TargetInstanceScope string                         `json:"target_instance_scope,omitempty"`
-	ExpiresAt           *time.Time                     `json:"expires_at,omitempty"`
-	DeliveryMode        string                         `json:"delivery_mode,omitempty"`
-	RespectQuietWindow  *bool                          `json:"respect_quiet_window,omitempty"`
-	Scope               automationpkg.Scope            `json:"scope"`
-	Name                string                         `json:"name"`
-	TargetKind          automationpkg.TargetKind       `json:"target_kind,omitempty"`
-	AgentName           string                         `json:"agent_name"`
-	WorkspaceID         string                         `json:"workspace_id,omitempty"`
-	Prompt              string                         `json:"prompt,omitempty"`
-	Schedule            automationpkg.ScheduleSpec     `json:"schedule"`
-	Task                *automationpkg.JobTaskConfig   `json:"task,omitempty"`
-	LoopTarget          *automationpkg.LoopTarget      `json:"loop_target,omitempty"`
-	Enabled             *bool                          `json:"enabled,omitempty"`
-	Retry               *automationpkg.RetryConfig     `json:"retry,omitempty"`
-	FireLimit           *automationpkg.FireLimitConfig `json:"fire_limit,omitempty"`
+	TargetInstanceScope string                           `json:"target_instance_scope,omitempty"`
+	ExpiresAt           *time.Time                       `json:"expires_at,omitempty"`
+	DeliveryMode        string                           `json:"delivery_mode,omitempty"`
+	RequiredReads       []automationpkg.RequiredReadSpec `json:"required_reads,omitempty"`
+	RespectQuietWindow  *bool                            `json:"respect_quiet_window,omitempty"`
+	Scope               automationpkg.Scope              `json:"scope"`
+	Name                string                           `json:"name"`
+	TargetKind          automationpkg.TargetKind         `json:"target_kind,omitempty"`
+	AgentName           string                           `json:"agent_name"`
+	WorkspaceID         string                           `json:"workspace_id,omitempty"`
+	Prompt              string                           `json:"prompt,omitempty"`
+	Schedule            automationpkg.ScheduleSpec       `json:"schedule"`
+	Task                *automationpkg.JobTaskConfig     `json:"task,omitempty"`
+	LoopTarget          *automationpkg.LoopTarget        `json:"loop_target,omitempty"`
+	Enabled             *bool                            `json:"enabled,omitempty"`
+	Retry               *automationpkg.RetryConfig       `json:"retry,omitempty"`
+	FireLimit           *automationpkg.FireLimitConfig   `json:"fire_limit,omitempty"`
 }
 
 // UpdateJobRequest is the shared automation job patch payload.
 type UpdateJobRequest struct {
-	TargetInstanceScope *string                      `json:"target_instance_scope,omitempty"`
-	ExpiresAt           *time.Time                   `json:"expires_at,omitempty"`
-	ClearExpiresAt      bool                         `json:"clear_expires_at,omitempty"`
-	DeliveryMode        *string                      `json:"delivery_mode,omitempty"`
-	RespectQuietWindow  *bool                        `json:"respect_quiet_window,omitempty"`
-	Name                *string                      `json:"name,omitempty"`
-	Prompt              *string                      `json:"prompt,omitempty"`
-	Schedule            *automationpkg.ScheduleSpec  `json:"schedule,omitempty"`
-	Task                *automationpkg.JobTaskConfig `json:"task,omitempty"`
-	LoopTarget          *automationpkg.LoopTarget    `json:"loop_target,omitempty"`
+	TargetInstanceScope *string                           `json:"target_instance_scope,omitempty"`
+	ExpiresAt           *time.Time                        `json:"expires_at,omitempty"`
+	ClearExpiresAt      bool                              `json:"clear_expires_at,omitempty"`
+	DeliveryMode        *string                           `json:"delivery_mode,omitempty"`
+	RequiredReads       *[]automationpkg.RequiredReadSpec `json:"required_reads,omitzero"`
+	RespectQuietWindow  *bool                             `json:"respect_quiet_window,omitempty"`
+	Name                *string                           `json:"name,omitempty"`
+	Prompt              *string                           `json:"prompt,omitempty"`
+	Schedule            *automationpkg.ScheduleSpec       `json:"schedule,omitempty"`
+	Task                *automationpkg.JobTaskConfig      `json:"task,omitempty"`
+	LoopTarget          *automationpkg.LoopTarget         `json:"loop_target,omitempty"`
 	// LoopInputCommand patches only the Loop target's fire-time command and preserves every other
 	// target field, so a concurrent edit cannot be reverted by a read-modify-write client.
 	LoopInputCommand *string                        `json:"loop_input_command,omitempty"`
@@ -266,7 +269,7 @@ type UpdateJobRequest struct {
 // HasChanges reports whether the patch includes any mutable field.
 func (r UpdateJobRequest) HasChanges() bool {
 	return r.TargetInstanceScope != nil || r.ExpiresAt != nil || r.ClearExpiresAt || r.DeliveryMode != nil ||
-		r.RespectQuietWindow != nil ||
+		r.RequiredReads != nil || r.RespectQuietWindow != nil ||
 		r.Name != nil ||
 		r.Prompt != nil ||
 		r.Schedule != nil ||

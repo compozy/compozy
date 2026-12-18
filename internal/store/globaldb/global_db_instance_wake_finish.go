@@ -52,6 +52,7 @@ func (r *InstanceRepo) Finish(ctx context.Context, req heartbeat.FinishRequest) 
 				instance.ArchivedAt.Valid {
 				req.Result, req.Reason, req.Report = instanceWakeCanceledResult, instanceWakeCanceledResult, nil
 				req.NextWakeAt = time.Time{}
+				req.ReadAudit = agentinstance.ReadAudit{ReadStatus: "failed"}
 			}
 			if err := deduplicateInstanceProposals(ctx, q, &req); err != nil {
 				return err
@@ -217,6 +218,9 @@ func pauseFatiguedInstance(
 		); err != nil {
 			return err
 		}
+		if req.Reason == heartbeat.ReasonIncompleteRead {
+			return nil
+		}
 		req.Report = &agentinstance.ReportInput{
 			Kind: instanceReportKindFailure,
 			Payload: []byte(
@@ -251,7 +255,12 @@ func recordFinishedWakeEvent(ctx context.Context, q *sqlcgen.Queries, req *heart
 	if err != nil {
 		return err
 	}
+	missing, evidence, err := encodeReadAudit(req.ReadAudit)
+	if err != nil {
+		return err
+	}
 	if err := q.InsertInstanceWakeEvent(ctx, sqlcgen.InsertInstanceWakeEventParams{
+		ReadStatus: req.ReadStatus, UnsatisfiedReads: missing, ReadEvidence: evidence,
 		ID:           eventID,
 		InstanceID:   req.InstanceID,
 		Source:       req.Source,
@@ -282,7 +291,7 @@ func countFinishedCheck(ctx context.Context, q *sqlcgen.Queries, req *heartbeat.
 // countsAsCheckFailure excludes provider configuration rejections: the triage turn never ran,
 // so the rejection must not advance the failure streak, fatigue pause, or unattended budget.
 func countsAsCheckFailure(req *heartbeat.FinishRequest) bool {
-	return req.Result == loopNodeOutputFailed && req.Reason != heartbeat.ReasonTriageConfigUnavailable
+	return req.Result == loopNodeOutputFailed && !heartbeat.IsTriageDiagnostic(req.Reason)
 }
 
 // finishInstanceWakeState clears the occurrence and persists streaks and the next deadline.

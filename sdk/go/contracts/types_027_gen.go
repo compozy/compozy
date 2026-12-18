@@ -4,6 +4,13 @@ package contracts
 
 import "time"
 
+type ViewPatch struct {
+	ViewID string    `json:"view_id"`
+	From   string    `json:"from"`
+	To     string    `json:"to"`
+	Ops    []PatchOp `json:"ops"`
+}
+
 type ViewPayload struct {
 	Panel    *Panel      `json:"panel,omitempty"`
 	View     string      `json:"view"`
@@ -196,5 +203,3 @@ type WorktreeControlPatch struct {
 type WorktreeLandedIn struct {
 	SessionID string `json:"session_id"`
 }
-
-type WorktreeObservationPatch struct{}

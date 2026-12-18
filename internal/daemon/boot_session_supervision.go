@@ -105,6 +105,9 @@ func (d *Daemon) bootSessionSupervision(ctx context.Context, state *bootState, c
 			if sweeper, ok := state.registry.(heartbeatWakeSweeper); ok {
 				_, sweepErr = sweeper.SweepHeartbeatWakeEvents(ctx, now, 1000)
 			}
+			if provider, ok := state.registry.(instanceRepositoryProvider); ok && provider.Instances() != nil {
+				sweepErr = errors.Join(sweepErr, provider.Instances().SweepExpiredCheckPreviews(ctx, now, 1000))
+			}
 			triageErr = manager.SweepTriageSessions(ctx, now.Add(-retentionWindow))
 			if sweepErr == nil && triageErr == nil {
 				lastRetentionSweep = now

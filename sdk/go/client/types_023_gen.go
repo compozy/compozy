@@ -7,6 +7,26 @@ import (
 	"time"
 )
 
+// SessionAttentionEventPayload is a daemon API value.
+type SessionAttentionEventPayload struct {
+	SessionID   string         `json:"session_id"`
+	ProfileID   string         `json:"profile_id"`
+	ProfileName string         `json:"profile_name"`
+	WorkspaceID string         `json:"workspace_id"`
+	From        Badge          `json:"from"`
+	To          Badge          `json:"to"`
+	Class       AttentionClass `json:"class"`
+	At          time.Time      `json:"at"`
+}
+
+// SessionAttentionSummaryPayload is a daemon API value.
+type SessionAttentionSummaryPayload struct {
+	TerminalApprovals []TerminalApprovalCountPayload     `json:"terminal_approvals,omitempty"`
+	NeedsYou          int                                `json:"needs_you"`
+	Finished          int                                `json:"finished"`
+	ByWorkspace       []WorkspaceAttentionSummaryPayload `json:"by_workspace"`
+}
+
 // SessionBoardCountsPayload is a daemon API value.
 type SessionBoardCountsPayload struct {
 	NeedsYou int `json:"needs_you"`
@@ -424,11 +444,4 @@ type SessionDerivationPayload struct {
 	ReplayMessageCount    *int        `json:"replay_message_count,omitzero"`
 	ReplayOmittedCount    *int        `json:"replay_omitted_count,omitzero"`
 	CopyOmittedCount      *int        `json:"copy_omitted_count,omitzero"`
-}
-
-// SessionDeriveCutPayload is a daemon API value.
-type SessionDeriveCutPayload struct {
-	MessageID   string `json:"message_id"`
-	TurnID      string `json:"turn_id"`
-	TurnSettled bool   `json:"turn_settled"`
 }

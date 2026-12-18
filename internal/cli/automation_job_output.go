@@ -50,6 +50,12 @@ func automationJobHumanValues(item JobRecord) []keyValue {
 	if item.ExpiresAt != nil {
 		values = append(values, keyValue{Label: "Expires", Value: formatOptionalTime(item.ExpiresAt)})
 	}
+	for _, rule := range item.RequiredReads {
+		values = append(values, keyValue{Label: "Required read", Value: rule.ID + " " + rule.Tool})
+	}
+	if item.LastReadStatus != nil {
+		values = append(values, keyValue{Label: "Last read", Value: item.LastReadStatus.ReadStatus})
+	}
 	if item.RespectQuietWindow != nil {
 		values = append(
 			values,

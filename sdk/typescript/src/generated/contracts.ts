@@ -785,6 +785,13 @@ export interface AutomationFirePatch {
   cancel?: boolean;
 }
 
+export interface RequiredReadSpec {
+  id: string;
+  tool: string;
+  expected_args?: Record<string, string>;
+  require_complete?: boolean;
+}
+
 export type Scope = string;
 
 export type TargetKind = string;
@@ -839,6 +846,7 @@ export interface AutomationJobCreateParams {
   target_instance_scope?: string;
   expires_at?: ISODateTime;
   delivery_mode?: string;
+  required_reads?: RequiredReadSpec[];
   respect_quiet_window?: boolean;
   scope: Scope;
   name: string;
@@ -902,6 +910,7 @@ export interface AutomationJobUpdateParams {
   expires_at?: ISODateTime;
   clear_expires_at?: boolean;
   delivery_mode?: string;
+  required_reads?: RequiredReadSpec[];
   respect_quiet_window?: boolean;
   name?: string;
   prompt?: string;
@@ -929,6 +938,7 @@ export interface Job {
   target_instance_scope?: string;
   expires_at?: ISODateTime;
   delivery_mode?: string;
+  required_reads?: RequiredReadSpec[];
   respect_quiet_window?: boolean;
   grant_ceiling: string;
   id: string;

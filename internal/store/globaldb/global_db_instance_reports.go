@@ -183,7 +183,7 @@ func (r *InstanceReportRepo) UnpublishedReports(
 				Total:       summary.Total,
 				WritesDone:  summary.WritesDone,
 				WritesMaybe: summary.WritesMaybe,
-				Denied:      summary.Denied,
+				Denied:      summary.Denied, Errors: summary.Errors,
 			}
 		}
 		result = append(

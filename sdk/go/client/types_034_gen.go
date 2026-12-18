@@ -7,6 +7,24 @@ import (
 	"time"
 )
 
+// ViewFrame is a daemon API value.
+type ViewFrame struct {
+	ViewSession string          `json:"view_session"`
+	Revision    string          `json:"revision"`
+	InReplyTo   int64           `json:"in_reply_to,omitempty"`
+	Generation  uint64          `json:"generation"`
+	Payload     *ViewPayload    `json:"payload,omitempty"`
+	Patch       *ViewPatch      `json:"patch,omitempty"`
+	Collection  *ViewCollection `json:"collection,omitempty"`
+	Resync      bool            `json:"resync,omitempty"`
+	Effects     []Effect        `json:"effects,omitempty"`
+	Handlers    []string        `json:"handlers"`
+	Block       *Block          `json:"block,omitempty"`
+}
+
+// ViewKind is a daemon API value.
+type ViewKind string
+
 // ViewPatch is a daemon API value.
 type ViewPatch struct {
 	ViewID string    `json:"view_id"`
@@ -421,25 +439,4 @@ type WorkspaceID string
 type WorkspaceLayoutResponse struct {
 	Folders    []WorkspaceFolderPayload    `json:"folders"`
 	Placements []WorkspacePlacementPayload `json:"placements"`
-}
-
-// WorkspacePayload is a daemon API value.
-type WorkspacePayload struct {
-	RepositoryKey string     `json:"repository_key,omitempty"`
-	RootMissing   bool       `json:"root_missing,omitzero"`
-	ArchivedAt    *time.Time `json:"archived_at,omitzero"`
-	ID            string     `json:"id"`
-	RootDir       string     `json:"root_dir"`
-	AddDirs       []string   `json:"add_dirs"`
-	Name          string     `json:"name"`
-	DefaultAgent  string     `json:"default_agent,omitempty"`
-	CreatedAt     time.Time  `json:"created_at"`
-	UpdatedAt     time.Time  `json:"updated_at"`
-}
-
-// WorkspacePlacementPayload is a daemon API value.
-type WorkspacePlacementPayload struct {
-	WorkspaceID string `json:"workspace_id"`
-	FolderID    string `json:"folder_id,omitempty"`
-	Position    int    `json:"position"`
 }

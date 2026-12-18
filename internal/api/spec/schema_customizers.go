@@ -18,6 +18,23 @@ const (
 )
 
 var schemaCustomizers = map[reflect.Type]func(*openapi3.Schema){
+	reflect.TypeFor[contract.AgentInstanceCheckRequest](): func(schema *openapi3.Schema) {
+		customizeClosedObjectSchema(schema)
+		setStringEnum(schema.Properties["mode"].Value, []string{"run", "dry_run", "read_preview"})
+		schema.Properties["mode"].Value.Description = "The default is run. Only read_preview accepts instruction and required_reads."
+	},
+	reflect.TypeFor[contract.AgentInstanceCheckResponse](): func(schema *openapi3.Schema) {
+		setStringEnum(schema.Properties["state"].Value, []string{"running"})
+	},
+	reflect.TypeFor[contract.AgentInstanceOccurrenceResponse](): func(schema *openapi3.Schema) {
+		setStringEnum(schema.Properties["state"].Value, []string{"running", "finished"})
+		customizeReadStatusSchema(schema)
+	},
+	reflect.TypeFor[contract.AgentInstanceReportPayload]():  customizeReadStatusSchema,
+	reflect.TypeFor[contract.AgentInstanceCheckInPayload](): customizeReadStatusSchema,
+	reflect.TypeFor[contract.TriageRemediation](): func(schema *openapi3.Schema) {
+		setStringEnum(schema.Properties["code"].Value, []string{"triage_unsupported", "triage_config_unavailable"})
+	},
 	reflect.TypeFor[contract.AgentInstanceDailyBudgetInput](): customizeAgentInstanceDailyBudgetInputSchema,
 	reflect.TypeFor[contract.PromptOriginMeta]():              customizePromptOriginSchema,
 	reflect.TypeFor[contract.PromptStreamChunk](): func(schema *openapi3.Schema) {
@@ -187,4 +204,8 @@ func customizeSchedulerDrainRequestSchema(schema *openapi3.Schema) {
 	timeoutSeconds.Value.
 		WithMin(0).
 		WithMax(float64(contract.SchedulerDrainTimeoutMaxSeconds))
+}
+
+func customizeReadStatusSchema(schema *openapi3.Schema) {
+	setStringEnum(schema.Properties["read_status"].Value, []string{"ok", "incomplete_read", "skipped", "failed"})
 }

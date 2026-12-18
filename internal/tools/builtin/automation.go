@@ -384,6 +384,7 @@ var automationJobProperties = `{
 	"expires_at":{"type":"string","format":"date-time"},
 	"delivery_mode":{"type":"string","enum":["check","report_always"]},
 	"respect_quiet_window":{"type":"boolean"},
+	"required_reads":` + requiredReadsSchema + `,
 	"scope":{
 		"type":"string",
 		"description":"global, user, or @user select User; workspace selects a project. Responses use global or workspace."
@@ -405,6 +406,7 @@ const automationJobPatchProperties = `{
 	"expires_at":{"type":"string","format":"date-time"},
 	"delivery_mode":{"type":"string","enum":["check","report_always"]},
 	"respect_quiet_window":{"type":"boolean"},
+	"required_reads":` + requiredReadsSchema + `,
 	"job_id":{"type":"string"},
 	"workspace":{"type":"string"},
 	"name":{"type":"string"},

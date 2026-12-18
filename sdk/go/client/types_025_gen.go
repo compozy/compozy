@@ -4,6 +4,15 @@ package client
 
 import "time"
 
+// SessionLabelGroup is a daemon API value.
+type SessionLabelGroup struct {
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	NameKey  string `json:"name_key"`
+	Mode     string `json:"mode"`
+	Position int    `json:"position"`
+}
+
 // SessionLabelPage is a daemon API value.
 type SessionLabelPage struct {
 	Limit      int    `json:"limit"`
@@ -435,13 +444,4 @@ type SessionPullRequestChecksPayload struct {
 	Failed      int         `json:"failed"`
 	Pending     int         `json:"pending"`
 	FailedNames []string    `json:"failed_names"`
-}
-
-// SessionPullRequestLookupPayload is a daemon API value.
-type SessionPullRequestLookupPayload struct {
-	State      LookupState `json:"state"`
-	Cause      string      `json:"cause"`
-	ObservedAt *time.Time  `json:"observed_at"`
-	Stale      bool        `json:"stale"`
-	RetryAfter *time.Time  `json:"retry_after,omitempty"`
 }

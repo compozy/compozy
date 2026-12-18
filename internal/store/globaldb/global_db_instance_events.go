@@ -3,6 +3,7 @@ package globaldb
 import (
 	"context"
 	"database/sql"
+	"encoding/json/v2"
 	"errors"
 	"log/slog"
 	"time"
@@ -203,8 +204,13 @@ func appendInstanceEvent(
 	if event.DeliveryMode == "" {
 		event.DeliveryMode = "check"
 	}
+	reads, err := json.Marshal(event.RequiredReads)
+	if err != nil {
+		return err
+	}
 	if err := q.InsertAgentInstanceEvent(ctx, sqlcgen.InsertAgentInstanceEventParams{
-		ID: eventID, SourceKind: source, JobID: event.JobID,
+		RequiredReads: string(reads),
+		ID:            eventID, SourceKind: source, JobID: event.JobID,
 		ExpiresAt: nullableAutomationTime(event.ExpiresAt), AuthorGrantCeiling: event.AuthorGrantCeiling,
 		DeliveryMode: event.DeliveryMode, RespectQuietWindow: boolInt64(event.RespectQuietWindow),
 		InstanceID: instanceID,

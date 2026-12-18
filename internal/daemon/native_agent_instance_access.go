@@ -6,6 +6,7 @@ import (
 
 	"github.com/compozy/compozy/internal/agentinstance"
 	"github.com/compozy/compozy/internal/api/core"
+	"github.com/compozy/compozy/internal/heartbeat"
 	"github.com/compozy/compozy/internal/store"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 	"github.com/compozy/compozy/internal/workspaceaccess"
@@ -19,7 +20,7 @@ func (n *daemonNativeTools) authorizeNativeInstanceApproval(
 	action string,
 ) error {
 	if !scope.Operator &&
-		(action == "create" || action == "archive" || action == "unarchive" || (action == nativeInstanceActionCheck && !input.DryRun)) &&
+		(action == "create" || action == "archive" || action == "unarchive" || (action == nativeInstanceActionCheck && input.Mode == heartbeat.CheckModeRun)) &&
 		!req.ApprovalGranted {
 		approved := false
 		if n.deps.Sessions != nil {
@@ -195,7 +196,8 @@ func (n *daemonNativeTools) authorizeNativeInstanceAction(
 			workspaceaccess.Request{
 				Actor:  actor,
 				Target: workspaceaccess.ScopeTarget(instance.WorkspaceID, instance.ProfileID),
-				ReadOnly: action == nativeInstanceActionReports || action == nativeInstanceActionGet ||
+				ReadOnly: verb == "check_dry_run" || verb == "occurrence" || action == nativeInstanceActionReports ||
+					action == nativeInstanceActionGet ||
 					action == nativeInstanceActionCheckIns,
 				Seam: workspaceaccess.SeamTool,
 			},
@@ -232,7 +234,7 @@ func nativeInstanceAuthorityVerb(input nativeInstanceInput, action string) (stri
 			return action, nil // operator only: no agent verb turns it on
 		}
 		return "skill_auto_approve_off", nil
-	case action == nativeInstanceActionCheck && input.DryRun:
+	case action == nativeInstanceActionCheck && (input.Mode == heartbeat.CheckModeDryRun || input.Mode == heartbeat.CheckModeReadPreview):
 		return "check_dry_run", nil
 	default:
 		return action, nil

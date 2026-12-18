@@ -232,6 +232,7 @@ func (m *Manager) resolveConfigJob(ctx context.Context, raw compozyconfig.Automa
 			raw.TargetInstanceScope,
 		),
 		DeliveryMode:       raw.DeliveryMode,
+		RequiredReads:      raw.RequiredReads,
 		RespectQuietWindow: raw.RespectQuietWindow,
 		ID:                 configJobID(raw.Scope, workspaceID, raw.Name),
 		ProfileID:          storepkg.DefaultProfileID,

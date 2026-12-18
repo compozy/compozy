@@ -3,6 +3,8 @@ package tools
 import (
 	"context"
 	"encoding/json"
+	"encoding/json/jsontext"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"log/slog"
 	"time"
@@ -28,6 +30,15 @@ func (a *checkInDispatch) begin(ctx context.Context, reason string) error {
 		return nil
 	}
 	a.attempted = true
+	if a.policy.Unbound {
+		return NewToolError(
+			ErrorCodeDenied,
+			a.descriptor.ID,
+			string(ReasonPolicyDenied),
+			ErrToolDenied,
+			ReasonPolicyDenied,
+		)
+	}
 	if a.recorder == nil {
 		return NewToolError(
 			ErrorCodeDenied,
@@ -41,13 +52,14 @@ func (a *checkInDispatch) begin(ctx context.Context, reason string) error {
 	decision, err := a.recorder.Begin(
 		ctx,
 		CheckInAttempt{
-			OccurrenceID: a.policy.OccurrenceID,
-			ToolID:       a.descriptor.ID,
-			Backend:      a.descriptor.Backend.Kind,
-			MCPServer:    a.descriptor.Backend.MCPServer,
-			Access:       AccessOf(a.descriptor),
-			DenyReason:   reason,
-			ArgsPreview:  preview,
+			OccurrenceID:   a.policy.OccurrenceID,
+			ToolID:         a.descriptor.ID,
+			Backend:        a.descriptor.Backend.Kind,
+			MCPServer:      a.descriptor.Backend.MCPServer,
+			Access:         AccessOf(a.descriptor),
+			DenyReason:     reason,
+			ArgsPreview:    preview,
+			MatchedReadIDs: a.matchRequiredReads(),
 		},
 		*a.policy,
 	)
@@ -73,7 +85,8 @@ func (a *checkInDispatch) begin(ctx context.Context, reason string) error {
 	return nil
 }
 func (a *checkInDispatch) finish(ctx context.Context, callErr error) error {
-	if a == nil || a.policy == nil {
+	// An unbound session has no occurrence to own a ledger row.
+	if a == nil || a.policy == nil || a.policy.Unbound {
 		return nil
 	}
 	reason := a.denyReason
@@ -96,6 +109,10 @@ func (a *checkInDispatch) finish(ctx context.Context, callErr error) error {
 		outcome = "ok"
 		if callErr != nil || a.semanticError {
 			outcome = "error"
+			reason = string(ErrorCodeBackendFailed)
+			if e, ok := errors.AsType[*ToolError](callErr); ok {
+				reason = string(e.Code)
+			}
 			if errors.Is(callErr, context.Canceled) || errors.Is(callErr, context.DeadlineExceeded) ||
 				errors.Is(callErr, ErrToolCanceled) ||
 				errors.Is(callErr, ErrToolTimedOut) {
@@ -129,4 +146,44 @@ func (a *checkInDispatch) finish(ctx context.Context, callErr error) error {
 }
 func WithCheckInRecorder(recorder CheckInRecorder) RegistryOption {
 	return func(r *RuntimeRegistry) { r.checkInRecorder = recorder }
+}
+
+// Match the final, hook-adjusted input before the audit discards its raw values.
+func (a *checkInDispatch) matchRequiredReads() []string {
+	if AccessOf(a.descriptor) != AccessRead || len(a.policy.RequiredReads) == 0 {
+		return nil
+	}
+	var fields map[string]jsontext.Value
+	if len(a.input) > 0 && jsonv2.Unmarshal(a.input, &fields) != nil {
+		return nil
+	}
+	var ids []string
+	for _, rule := range a.policy.RequiredReads {
+		if !rule.MatchesTool(string(a.descriptor.ID)) {
+			continue
+		}
+		matches := true
+		for key, expected := range rule.ExpectedArgs {
+			raw := fields[key]
+			var actual string
+			switch raw.Kind() {
+			case '"':
+				if jsonv2.Unmarshal(raw, &actual) != nil {
+					matches = false
+				}
+			case '0', 't', 'f':
+				actual = string(raw)
+			default:
+				matches = false
+			}
+			if !matches || actual != expected {
+				matches = false
+				break
+			}
+		}
+		if matches {
+			ids = append(ids, rule.ID)
+		}
+	}
+	return ids
 }

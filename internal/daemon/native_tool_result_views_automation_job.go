@@ -12,6 +12,7 @@ type compactJobRecord struct {
 	TargetInstanceScope string                             `json:"target_instance_scope,omitempty"`
 	ExpiresAt           *time.Time                         `json:"expires_at,omitempty"`
 	DeliveryMode        string                             `json:"delivery_mode,omitempty"`
+	RequiredReads       []automationpkg.RequiredReadSpec   `json:"required_reads,omitempty"`
 	RespectQuietWindow  *bool                              `json:"respect_quiet_window,omitempty"`
 	LastReadStatus      *automationpkg.JobReadStatus       `json:"last_read_status,omitempty"`
 	ID                  string                             `json:"id"`
@@ -34,21 +35,25 @@ type compactJobRecord struct {
 
 func compactJob(p contract.JobPayload) compactJobRecord {
 	result := compactJobRecord{
-		TargetInstanceScope: p.TargetInstanceScope, ExpiresAt: p.ExpiresAt,
-		DeliveryMode: p.DeliveryMode, RespectQuietWindow: p.RespectQuietWindow, LastReadStatus: p.LastReadStatus,
-		ID:          p.ID,
-		ProfileID:   p.ProfileID,
-		ProfileName: p.ProfileName,
-		Scope:       p.Scope,
-		Name:        p.Name,
-		TargetKind:  p.TargetKind,
-		AgentName:   p.AgentName,
-		WorkspaceID: p.WorkspaceID,
-		Schedule:    p.Schedule,
-		Enabled:     p.Enabled,
-		Source:      p.Source,
-		NextRun:     p.NextRun,
-		LastRun:     p.LastRun,
+		TargetInstanceScope: p.TargetInstanceScope,
+		ExpiresAt:           p.ExpiresAt,
+		DeliveryMode:        p.DeliveryMode,
+		RequiredReads:       p.RequiredReads,
+		RespectQuietWindow:  p.RespectQuietWindow,
+		LastReadStatus:      p.LastReadStatus,
+		ID:                  p.ID,
+		ProfileID:           p.ProfileID,
+		ProfileName:         p.ProfileName,
+		Scope:               p.Scope,
+		Name:                p.Name,
+		TargetKind:          p.TargetKind,
+		AgentName:           p.AgentName,
+		WorkspaceID:         p.WorkspaceID,
+		Schedule:            p.Schedule,
+		Enabled:             p.Enabled,
+		Source:              p.Source,
+		NextRun:             p.NextRun,
+		LastRun:             p.LastRun,
 	}
 	if p.LoopTarget != nil {
 		value := compactAutomationTarget(*p.LoopTarget)

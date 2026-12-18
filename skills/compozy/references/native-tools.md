@@ -1495,6 +1495,26 @@ does not produce a lost-wake report; stopping the main session still reports its
 
 ### Instance proactive checks
 
+For `compozy__agent_instance_check`, select `mode` from `run` (default), `dry_run`, or
+`read_preview`. Legacy `dry_run: true` selects `dry_run`. An agent needs approval for a
+live run. Dry runs and previews require instance ownership and workspace read access.
+
+Only `read_preview` accepts `instruction` and `required_reads` on a check. The preview uses
+a model turn and shares the live check slot. It blocks all writes and publishes no report.
+A budget hold returns `gate: "daily_budget_paused"`. A busy slot returns `no_slot`.
+
+Poll `compozy__agent_instance_occurrence` until `state` changes from `running` to `finished`.
+Inspect `result`, `reason`, `read_status`, `unsatisfied_reads`, `read_evidence`, and `tool_calls`.
+A preview returns `preview: true`, `preview_proposals`, and an optional `preview_summary`.
+
+For previews and scheduled `agent_instance` jobs, use a rule such as
+`{"id":"thread","tool":"mcp__mail__get_thread","expected_args":{"threadId":"A"},"require_complete":true}`
+in `required_reads`. Each ID must be unique. A rule requires a successful, allowed read.
+Match `call_seq` to the call with the same tool and `matched_read_ids`. Complete coverage
+is the default. Never infer absence from `incomplete_read`. Inspect `triage_remediation`
+on the instance for a provider rejection. Use `compozy__automation_jobs_create` or
+`compozy__automation_jobs_update` to set the rules. Send an empty array to remove them.
+
 - `compozy__agent_instance_check` accepts `id` or `agent` plus `workspace`, and optional
   `dry_run`. Dry runs admit nothing; real checks return `occurrence_id` or a stopping `gate`.
   Agent real checks require approval and share the timer's single occurrence slot.

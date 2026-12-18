@@ -4,6 +4,27 @@ package client
 
 import "time"
 
+// WorkspacePayload is a daemon API value.
+type WorkspacePayload struct {
+	RepositoryKey string     `json:"repository_key,omitempty"`
+	RootMissing   bool       `json:"root_missing,omitzero"`
+	ArchivedAt    *time.Time `json:"archived_at,omitzero"`
+	ID            string     `json:"id"`
+	RootDir       string     `json:"root_dir"`
+	AddDirs       []string   `json:"add_dirs"`
+	Name          string     `json:"name"`
+	DefaultAgent  string     `json:"default_agent,omitempty"`
+	CreatedAt     time.Time  `json:"created_at"`
+	UpdatedAt     time.Time  `json:"updated_at"`
+}
+
+// WorkspacePlacementPayload is a daemon API value.
+type WorkspacePlacementPayload struct {
+	WorkspaceID string `json:"workspace_id"`
+	FolderID    string `json:"folder_id,omitempty"`
+	Position    int    `json:"position"`
+}
+
 // WorkspaceProfileHintPayload is a daemon API value.
 type WorkspaceProfileHintPayload struct {
 	Name    string `json:"name"`

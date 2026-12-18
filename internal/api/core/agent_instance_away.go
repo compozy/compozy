@@ -72,6 +72,7 @@ func (api *AgentInstanceAPI) Away(ctx context.Context, id string) (contract.Agen
 			if err := json.Unmarshal(report.Payload, &payload); err != nil {
 				return response, err
 			}
+			payload.ReadAudit = readAuditPayload(payload.ReadAudit)
 			payload.ID, payload.Kind, payload.State, payload.CreatedAt = report.ID, report.Kind, report.State, report.CreatedAt
 			response.Reports = append(response.Reports, payload)
 		}
@@ -202,6 +203,7 @@ func (api *AgentInstanceAPI) CheckIns(
 func checkInPayload(row agentinstance.CheckIn) contract.AgentInstanceCheckInPayload {
 	return contract.AgentInstanceCheckInPayload{
 		ID:           row.ID,
+		ReadAudit:    readAuditPayload(row.ReadAudit),
 		OccurrenceID: row.OccurrenceID,
 		ToolsStatus:  row.ToolsStatus,
 		ToolCalls:    row.ToolCalls,

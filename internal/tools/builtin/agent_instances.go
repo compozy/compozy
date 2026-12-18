@@ -50,6 +50,13 @@ func agentInstanceDescriptors() []toolspkg.Descriptor {
 			schema = proposalSnoozeInputSchema
 		case toolspkg.ToolIDAgentInstanceChecks, toolspkg.ToolIDAgentInstanceSkillAutoApprove:
 			required = "enabled"
+		case toolspkg.ToolIDAgentInstanceCheck:
+			schema = strings.Replace(
+				schema,
+				`"properties":{`,
+				`"properties":{"mode":{"type":"string","enum":["run","dry_run","read_preview"]},"instruction":{"type":"string"},"required_reads":`+requiredReadsSchema+",",
+				1,
+			)
 		case toolspkg.ToolIDAgentInstanceOccurrence:
 			required = "occurrence_id"
 		}
@@ -100,6 +107,10 @@ func agentInstanceDescriptors() []toolspkg.Descriptor {
 func agentInstanceDescription(name string) string {
 	description := "Manage the caller's always-on agent instance: " + name
 	switch name {
+	case "check":
+		return "Run an instance check. Use dry_run to inspect gates. Use read_preview with instruction and required_reads to verify reads without writes."
+	case "occurrence":
+		return "Read a check or preview by occurrence_id. Inspect read_status, read_evidence, unsatisfied_reads, preview_proposals, preview_summary and tool_calls."
 	case "proposal_pick":
 		return "Queue one action proposal in the main session. Only the operator can pick. The proposal index starts at zero."
 	case "proposal_dismiss":
@@ -168,3 +179,7 @@ func withAgentInstanceResultViews(descriptor toolspkg.Descriptor) toolspkg.Descr
 	}
 	return descriptor
 }
+
+const requiredReadsSchema = `{"type":"array","maxItems":64,"items":{"type":"object","required":["id","tool"],"additionalProperties":false,"properties":{
+ "id":{"type":"string","minLength":1},"tool":{"type":"string","minLength":1},
+ "expected_args":{"type":"object","additionalProperties":{"type":"string"}},"require_complete":{"type":"boolean"}}}}`

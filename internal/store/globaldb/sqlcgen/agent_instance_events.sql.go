@@ -184,8 +184,8 @@ func (q *Queries) GetScheduledOccurrenceEvent(ctx context.Context, arg GetSchedu
 
 const insertAgentInstanceEvent = `-- name: InsertAgentInstanceEvent :exec
 INSERT INTO agent_instance_events (id, instance_id, trigger_id, run_id, summary, received_at,
- source_kind, job_id, expires_at, author_grant_ceiling, delivery_mode, respect_quiet_window)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+ source_kind, job_id, expires_at, author_grant_ceiling, delivery_mode, respect_quiet_window, required_reads)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 `
 
 type InsertAgentInstanceEventParams struct {
@@ -201,6 +201,7 @@ type InsertAgentInstanceEventParams struct {
 	AuthorGrantCeiling string         `json:"author_grant_ceiling"`
 	DeliveryMode       string         `json:"delivery_mode"`
 	RespectQuietWindow int64          `json:"respect_quiet_window"`
+	RequiredReads      string         `json:"required_reads"`
 }
 
 func (q *Queries) InsertAgentInstanceEvent(ctx context.Context, arg InsertAgentInstanceEventParams) error {
@@ -217,6 +218,7 @@ func (q *Queries) InsertAgentInstanceEvent(ctx context.Context, arg InsertAgentI
 		arg.AuthorGrantCeiling,
 		arg.DeliveryMode,
 		arg.RespectQuietWindow,
+		arg.RequiredReads,
 	)
 	return err
 }

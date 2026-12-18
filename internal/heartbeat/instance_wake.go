@@ -8,6 +8,7 @@ import (
 )
 
 type InstanceWakeState struct {
+	LatestTriageReason                                                             string
 	LastReason                                                                     string
 	UnattendedTurns                                                                int64
 	RotationDueSession                                                             string
@@ -34,6 +35,9 @@ type FinishResult struct {
 }
 
 type FinishRequest struct {
+	Duration time.Duration
+	agentinstance.ReadAudit
+	Preview                                                  bool
 	Preferences                                              Preferences
 	Scheduled                                                bool
 	Actions                                                  []ActionDecl

@@ -1588,6 +1588,21 @@
           "proposals": {
             "$ref": "#/components/schemas/CheckInProposalSummary"
           },
+          "read_evidence": {
+            "items": {
+              "$ref": "#/components/schemas/ReadEvidence"
+            },
+            "type": "array"
+          },
+          "read_status": {
+            "enum": [
+              "ok",
+              "incomplete_read",
+              "skipped",
+              "failed"
+            ],
+            "type": "string"
+          },
           "reason": {
             "type": "string"
           },
@@ -1602,6 +1617,12 @@
           },
           "tools_status": {
             "type": "string"
+          },
+          "unsatisfied_reads": {
+            "items": {
+              "$ref": "#/components/schemas/UnsatisfiedRead"
+            },
+            "type": "array"
           }
         },
         "required": [
@@ -1609,10 +1630,12 @@
           "id",
           "occurrence_id",
           "proposals",
+          "read_evidence",
           "reason",
           "result",
           "tool_calls",
-          "tools_status"
+          "tools_status",
+          "unsatisfied_reads"
         ],
         "type": "object"
       },
@@ -1635,14 +1658,31 @@
         "type": "object"
       },
       "AgentInstanceCheckRequest": {
+        "additionalProperties": false,
         "properties": {
           "dry_run": {
             "type": "boolean"
+          },
+          "instruction": {
+            "nullable": true,
+            "type": "string"
+          },
+          "mode": {
+            "description": "The default is run. Only read_preview accepts instruction and required_reads.",
+            "enum": [
+              "run",
+              "dry_run",
+              "read_preview"
+            ],
+            "type": "string"
+          },
+          "required_reads": {
+            "items": {
+              "$ref": "#/components/schemas/RequiredReadSpec"
+            },
+            "type": "array"
           }
         },
-        "required": [
-          "dry_run"
-        ],
         "type": "object"
       },
       "AgentInstanceCheckResponse": {
@@ -1659,11 +1699,20 @@
           "occurrence_id": {
             "type": "string"
           },
+          "preview": {
+            "type": "boolean"
+          },
           "sources": {
             "items": {
               "$ref": "#/components/schemas/SourceOutcome"
             },
             "type": "array"
+          },
+          "state": {
+            "enum": [
+              "running"
+            ],
+            "type": "string"
           }
         },
         "required": [
@@ -1810,6 +1859,43 @@
       },
       "AgentInstanceOccurrenceResponse": {
         "properties": {
+          "preview": {
+            "type": "boolean"
+          },
+          "preview_proposals": {
+            "items": {
+              "$ref": "#/components/schemas/PreviewProposal"
+            },
+            "type": "array"
+          },
+          "preview_summary": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CheckSummary"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "read_evidence": {
+            "items": {
+              "$ref": "#/components/schemas/ReadEvidence"
+            },
+            "type": "array"
+          },
+          "read_status": {
+            "enum": [
+              "ok",
+              "incomplete_read",
+              "skipped",
+              "failed"
+            ],
+            "type": "string"
+          },
           "reason": {
             "type": "string"
           },
@@ -1820,11 +1906,31 @@
             "type": "string"
           },
           "state": {
+            "enum": [
+              "running",
+              "finished"
+            ],
             "type": "string"
+          },
+          "tool_calls": {
+            "items": {
+              "$ref": "#/components/schemas/CheckInToolCall"
+            },
+            "type": "array"
+          },
+          "unsatisfied_reads": {
+            "items": {
+              "$ref": "#/components/schemas/UnsatisfiedRead"
+            },
+            "type": "array"
           }
         },
         "required": [
-          "state"
+          "preview_proposals",
+          "read_evidence",
+          "state",
+          "tool_calls",
+          "unsatisfied_reads"
         ],
         "type": "object"
       },
@@ -1957,6 +2063,19 @@
           },
           "state": {
             "type": "string"
+          },
+          "triage_remediation": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TriageRemediation"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
           },
           "unattended_turn_limit": {
             "format": "int64",
@@ -2268,6 +2387,21 @@
             },
             "type": "array"
           },
+          "read_evidence": {
+            "items": {
+              "$ref": "#/components/schemas/ReadEvidence"
+            },
+            "type": "array"
+          },
+          "read_status": {
+            "enum": [
+              "ok",
+              "incomplete_read",
+              "skipped",
+              "failed"
+            ],
+            "type": "string"
+          },
           "reason": {
             "type": "string"
           },
@@ -2299,11 +2433,30 @@
           "state": {
             "type": "string"
           },
+          "summary": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CheckSummary"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
           "tool": {
             "type": "string"
           },
           "tool_calls": {
             "$ref": "#/components/schemas/CheckInToolSummary"
+          },
+          "unsatisfied_reads": {
+            "items": {
+              "$ref": "#/components/schemas/UnsatisfiedRead"
+            },
+            "type": "array"
           }
         },
         "required": [
@@ -2313,8 +2466,10 @@
           "kind",
           "picks",
           "picks_tracked",
+          "read_evidence",
           "state",
-          "tool_calls"
+          "tool_calls",
+          "unsatisfied_reads"
         ],
         "type": "object"
       },
@@ -5951,6 +6106,12 @@
           "error_code": {
             "type": "string"
           },
+          "matched_read_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "mcp_server": {
             "type": "string"
           },
@@ -5971,6 +6132,7 @@
           "decision",
           "duration_ms",
           "effect",
+          "matched_read_ids",
           "outcome",
           "seq",
           "tool_id"
@@ -5980,6 +6142,10 @@
       "CheckInToolSummary": {
         "properties": {
           "denied": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "errors": {
             "format": "int64",
             "type": "integer"
           },
@@ -5998,6 +6164,7 @@
         },
         "required": [
           "denied",
+          "errors",
           "total",
           "writes_done",
           "writes_maybe"
@@ -6021,6 +6188,27 @@
             "type": "integer"
           }
         },
+        "type": "object"
+      },
+      "CheckSummary": {
+        "properties": {
+          "body": {
+            "type": "string"
+          },
+          "item_keys": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "body",
+          "title"
+        ],
         "type": "object"
       },
       "CheckTargetRequest": {
@@ -9953,6 +10141,12 @@
           },
           "prompt": {
             "type": "string"
+          },
+          "required_reads": {
+            "items": {
+              "$ref": "#/components/schemas/RequiredReadSpec"
+            },
+            "type": "array"
           },
           "respect_quiet_window": {
             "nullable": true,
@@ -17952,6 +18146,12 @@
           "prompt": {
             "type": "string"
           },
+          "required_reads": {
+            "items": {
+              "$ref": "#/components/schemas/RequiredReadSpec"
+            },
+            "type": "array"
+          },
           "respect_quiet_window": {
             "nullable": true,
             "type": "boolean"
@@ -18062,7 +18262,7 @@
           },
           "unsatisfied_reads": {
             "items": {
-              "type": "string"
+              "$ref": "#/components/schemas/UnsatisfiedRead"
             },
             "type": "array"
           },
@@ -27944,6 +28144,27 @@
         ],
         "type": "object"
       },
+      "PreviewProposal": {
+        "properties": {
+          "body": {
+            "type": "string"
+          },
+          "item_keys": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "body",
+          "title"
+        ],
+        "type": "object"
+      },
       "ProcessesResponse": {
         "properties": {
           "groups": {
@@ -29847,6 +30068,41 @@
         ],
         "type": "object"
       },
+      "ReadEvidence": {
+        "properties": {
+          "baseline_ref": {
+            "type": "string"
+          },
+          "call_seq": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "complete": {
+            "type": "boolean"
+          },
+          "read_id": {
+            "type": "string"
+          },
+          "resource_ref": {
+            "type": "string"
+          },
+          "summary": {
+            "type": "string"
+          },
+          "tool_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "call_seq",
+          "complete",
+          "read_id",
+          "resource_ref",
+          "summary",
+          "tool_id"
+        ],
+        "type": "object"
+      },
       "RecapPayload": {
         "properties": {
           "pending_inputs": {
@@ -30759,6 +31015,31 @@
         "required": [
           "id",
           "state"
+        ],
+        "type": "object"
+      },
+      "RequiredReadSpec": {
+        "properties": {
+          "expected_args": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "id": {
+            "type": "string"
+          },
+          "require_complete": {
+            "nullable": true,
+            "type": "boolean"
+          },
+          "tool": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "tool"
         ],
         "type": "object"
       },
@@ -50069,6 +50350,32 @@
         ],
         "type": "object"
       },
+      "TriageRemediation": {
+        "properties": {
+          "code": {
+            "enum": [
+              "triage_unsupported",
+              "triage_config_unavailable"
+            ],
+            "type": "string"
+          },
+          "current_provider": {
+            "type": "string"
+          },
+          "suggested_providers": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "code",
+          "current_provider",
+          "suggested_providers"
+        ],
+        "type": "object"
+      },
       "TriggerPayload": {
         "properties": {
           "agent_name": {
@@ -50356,6 +50663,21 @@
         ],
         "type": "object"
       },
+      "UnsatisfiedRead": {
+        "properties": {
+          "read_id": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "read_id",
+          "reason"
+        ],
+        "type": "object"
+      },
       "UpdateAgentRequest": {
         "properties": {
           "agent": {
@@ -50524,6 +50846,13 @@
           "prompt": {
             "nullable": true,
             "type": "string"
+          },
+          "required_reads": {
+            "items": {
+              "$ref": "#/components/schemas/RequiredReadSpec"
+            },
+            "nullable": true,
+            "type": "array"
           },
           "respect_quiet_window": {
             "nullable": true,
@@ -59339,7 +59668,7 @@
                 }
               }
             },
-            "description": "Check admitted"
+            "description": "Check or preview admitted"
           },
           "400": {
             "content": {
@@ -59422,7 +59751,7 @@
             "description": "Request failed"
           }
         },
-        "summary": "Check an agent instance",
+        "summary": "Run a check, inspect gates or preview read-only tools",
         "tags": [
           "agents"
         ],

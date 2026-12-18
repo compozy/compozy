@@ -89,6 +89,13 @@ type TranscriptSnapshotPayload struct {
 	Reason             string  `json:"reason,omitempty"`
 }
 
+// TriageRemediation is a daemon API value.
+type TriageRemediation struct {
+	Code               string   `json:"code"`
+	CurrentProvider    string   `json:"current_provider"`
+	SuggestedProviders []string `json:"suggested_providers"`
+}
+
 // TriggerPayload is a daemon API value.
 type TriggerPayload struct {
 	TargetInstanceScope  string                    `json:"target_instance_scope,omitempty"`
@@ -175,6 +182,12 @@ type UnarchiveProfileResponse struct {
 	PausedAutomations []string `json:"paused_automations"`
 }
 
+// UnsatisfiedRead is a daemon API value.
+type UnsatisfiedRead struct {
+	ReadID string `json:"read_id"`
+	Reason string `json:"reason"`
+}
+
 // UpdateAgentRequest is a daemon API value.
 type UpdateAgentRequest struct {
 	Workspace      string             `json:"workspace,omitempty"`
@@ -214,20 +227,21 @@ type UpdateExtensionsRequest struct {
 
 // UpdateJobRequest is a daemon API value.
 type UpdateJobRequest struct {
-	TargetInstanceScope *string          `json:"target_instance_scope,omitempty"`
-	ExpiresAt           *time.Time       `json:"expires_at,omitempty"`
-	ClearExpiresAt      bool             `json:"clear_expires_at,omitempty"`
-	DeliveryMode        *string          `json:"delivery_mode,omitempty"`
-	RespectQuietWindow  *bool            `json:"respect_quiet_window,omitempty"`
-	Name                *string          `json:"name,omitempty"`
-	Prompt              *string          `json:"prompt,omitempty"`
-	Schedule            *ScheduleSpec    `json:"schedule,omitempty"`
-	Task                *JobTaskConfig   `json:"task,omitempty"`
-	LoopTarget          *LoopTarget      `json:"loop_target,omitempty"`
-	LoopInputCommand    *string          `json:"loop_input_command,omitempty"`
-	Enabled             *bool            `json:"enabled,omitempty"`
-	Retry               *RetryConfig     `json:"retry,omitempty"`
-	FireLimit           *FireLimitConfig `json:"fire_limit,omitempty"`
+	TargetInstanceScope *string             `json:"target_instance_scope,omitempty"`
+	ExpiresAt           *time.Time          `json:"expires_at,omitempty"`
+	ClearExpiresAt      bool                `json:"clear_expires_at,omitempty"`
+	DeliveryMode        *string             `json:"delivery_mode,omitempty"`
+	RequiredReads       *[]RequiredReadSpec `json:"required_reads,omitzero"`
+	RespectQuietWindow  *bool               `json:"respect_quiet_window,omitempty"`
+	Name                *string             `json:"name,omitempty"`
+	Prompt              *string             `json:"prompt,omitempty"`
+	Schedule            *ScheduleSpec       `json:"schedule,omitempty"`
+	Task                *JobTaskConfig      `json:"task,omitempty"`
+	LoopTarget          *LoopTarget         `json:"loop_target,omitempty"`
+	LoopInputCommand    *string             `json:"loop_input_command,omitempty"`
+	Enabled             *bool               `json:"enabled,omitempty"`
+	Retry               *RetryConfig        `json:"retry,omitempty"`
+	FireLimit           *FireLimitConfig    `json:"fire_limit,omitempty"`
 }
 
 // UpdateMarketplaceSourceRequest is a daemon API value.
@@ -427,21 +441,3 @@ type ViewCollection struct {
 
 // ViewCollectionOp is a daemon API value.
 type ViewCollectionOp string
-
-// ViewFrame is a daemon API value.
-type ViewFrame struct {
-	ViewSession string          `json:"view_session"`
-	Revision    string          `json:"revision"`
-	InReplyTo   int64           `json:"in_reply_to,omitempty"`
-	Generation  uint64          `json:"generation"`
-	Payload     *ViewPayload    `json:"payload,omitempty"`
-	Patch       *ViewPatch      `json:"patch,omitempty"`
-	Collection  *ViewCollection `json:"collection,omitempty"`
-	Resync      bool            `json:"resync,omitempty"`
-	Effects     []Effect        `json:"effects,omitempty"`
-	Handlers    []string        `json:"handlers"`
-	Block       *Block          `json:"block,omitempty"`
-}
-
-// ViewKind is a daemon API value.
-type ViewKind string

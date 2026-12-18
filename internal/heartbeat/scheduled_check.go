@@ -11,6 +11,7 @@ import (
 const CheckModeScheduledJob = "scheduled_job"
 
 type ScheduledEvent struct {
+	RequiredReads                    []RequiredReadSpec
 	Fact                             AutomationEventFact
 	AuthorGrantCeiling, DeliveryMode string
 }
@@ -44,6 +45,7 @@ func (s *CheckService) checkScheduled(
 	manual, dryRun bool,
 ) (CheckResult, error) {
 	target.Scheduled = event
+	target.RequiredReads = event.RequiredReads
 	target.Instance.GrantCeiling = workspaceaccess.NarrowGrant(target.Instance.GrantCeiling, event.AuthorGrantCeiling)
 	target.Scope.Unrestricted = target.Scope.Unrestricted &&
 		target.Instance.GrantCeiling == workspaceaccess.Unrestricted

@@ -7,6 +7,13 @@ import (
 	"time"
 )
 
+// SessionDeriveCutPayload is a daemon API value.
+type SessionDeriveCutPayload struct {
+	MessageID   string `json:"message_id"`
+	TurnID      string `json:"turn_id"`
+	TurnSettled bool   `json:"turn_settled"`
+}
+
 // SessionDerivePreviewResponse is a daemon API value.
 type SessionDerivePreviewResponse struct {
 	Branch                  string                   `json:"branch,omitempty"`
@@ -438,12 +445,3 @@ type SessionLabelCatalog struct {
 // SessionLabelEdit is a daemon API value.
 // SessionLabelEdit preserves its custom JSON wire representation.
 type SessionLabelEdit = json.RawMessage
-
-// SessionLabelGroup is a daemon API value.
-type SessionLabelGroup struct {
-	ID       string `json:"id"`
-	Name     string `json:"name"`
-	NameKey  string `json:"name_key"`
-	Mode     string `json:"mode"`
-	Position int    `json:"position"`
-}

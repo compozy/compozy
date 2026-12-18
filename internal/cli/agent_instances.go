@@ -85,6 +85,7 @@ func newAgentInstanceAction(deps commandDeps, action string) *cobra.Command {
 		cmd.MarkFlagsMutuallyExclusive("all-workspaces", "global", workspaceSkillSource)
 	}
 	if action == agentInstanceCheckAction {
+		options.bindPreview(cmd)
 		cmd.Flags().BoolVar(&options.noWait, "no-wait", false, "Return the occurrence ID without waiting")
 		cmd.Flags().BoolVar(&options.dryRun, "dry-run", false, "Inspect gates without running a check")
 	}
@@ -99,6 +100,11 @@ func newAgentInstanceAction(deps commandDeps, action string) *cobra.Command {
 		cmd.Flags().BoolVar(&options.clearBudget, "clear", false, "Remove both daily limits")
 	}
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
+		if action == agentInstanceCheckAction {
+			if err := options.validatePreview(cmd); err != nil {
+				return err
+			}
+		}
 		return options.run(cmd, deps, action, args)
 	}
 	if action == agentListKey || action == configShowKey {
@@ -207,6 +213,10 @@ func instanceListText(page contract.AgentInstanceListResponse) string {
 }
 
 type agentInstanceOptions struct {
+	readPreview                                     bool
+	instruction                                     string
+	reads                                           []string
+	request                                         contract.AgentInstanceCheckRequest
 	global, all, peers, dryRun, noWait, clearBudget bool
 	state, cursor, sessionID, agent                 string
 	budgetTokens, budgetUSD                         string
@@ -313,7 +323,7 @@ func (options agentInstanceOptions) check(cmd *cobra.Command, base any, action, 
 		return errors.New("cli: instance checks unavailable")
 	}
 	if action == agentInstanceCheckAction {
-		result, err := checks.CheckAgentInstance(cmd.Context(), id, options.dryRun)
+		result, err := checks.CheckAgentInstance(cmd.Context(), id, options.request)
 		if err != nil {
 			return err
 		}
@@ -441,12 +451,13 @@ func instanceReportsText(result contract.AgentInstanceReportsResponse) string {
 		}
 		fmt.Fprintf(
 			&text,
-			"  tools: %d (%d writes done, %d writes maybe, %d denied)\n",
+			"  tools: %d (%d writes done, %d writes maybe, %d denied) %d errors\n",
 			report.ToolCalls.Total,
 			report.ToolCalls.WritesDone,
 			report.ToolCalls.WritesMaybe,
-			report.ToolCalls.Denied,
+			report.ToolCalls.Denied, report.ToolCalls.Errors,
 		)
+		text.WriteString(readAuditText(report.ReadAudit, nil))
 	}
 	return text.String()
 }

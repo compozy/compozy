@@ -49,5 +49,10 @@ type Instance struct {
 }
 
 type Occurrence struct {
+	ReadAudit
+	Preview                         bool
+	PreviewProposals                []PreviewProposal
+	PreviewSummary                  *CheckSummary
+	ToolCalls                       []CheckInToolCall
 	State, Result, Reason, ReportID string
 }

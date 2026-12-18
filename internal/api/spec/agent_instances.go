@@ -67,12 +67,12 @@ func agentInstanceCheckOperations() []OperationSpec {
 			Method:      httpMethodPost,
 			Path:        "/api/agent-instances/{id}/check",
 			OperationID: "checkAgentInstance",
-			Summary:     "Check an agent instance",
+			Summary:     "Run a check, inspect gates or preview read-only tools",
 			Parameters:  []ParameterSpec{pathParam("id", "Instance ID")},
 			RequestBody: contract.AgentInstanceCheckRequest{},
 			Responses: []ResponseSpec{
 				{Status: 200, Description: "Gate or dry-run result", Body: contract.AgentInstanceCheckResponse{}},
-				{Status: 202, Description: "Check admitted", Body: contract.AgentInstanceCheckResponse{}},
+				{Status: 202, Description: "Check or preview admitted", Body: contract.AgentInstanceCheckResponse{}},
 			},
 		},
 		{

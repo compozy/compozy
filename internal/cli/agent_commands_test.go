@@ -1453,6 +1453,101 @@ func TestAgentInstanceCommands(t *testing.T) {
 		}
 	})
 
+	for _, tc := range []struct {
+		status string
+		exit   int
+	}{
+		{"ok", 0}, {"skipped", 0}, {"failed", 1}, {"incomplete_read", 1}, {"no-wait", 0}, {"conflict", 2},
+	} {
+		t.Run("Should poll a read preview and exit for "+tc.status+" [IT-003]", func(t *testing.T) {
+			t.Parallel()
+			var polls atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				var body string
+				switch r.URL.Path {
+				case "/api/agent-instances":
+					body = `{"instances":[{"id":"ainst-test"}]}`
+				case "/api/agent-instances/ainst-test/check":
+					var req contract.AgentInstanceCheckRequest
+					if err := json.NewDecoder(r.Body).
+						Decode(&req); err != nil || req.Mode != "read_preview" || req.Instruction == nil ||
+						*req.Instruction != "Verify A" || len(req.RequiredReads) != 1 ||
+						req.RequiredReads[0].ExpectedArgs["threadId"] != "A" {
+						t.Errorf("preview request %+v: %v", req, err)
+					}
+					w.WriteHeader(http.StatusAccepted)
+					body = `{"preview":true,"state":"running","occurrence_id":"occ-test"}`
+				case "/api/agent-instances/ainst-test/occurrences/occ-test":
+					polls.Add(1)
+					body = `{"preview":true,"state":"finished","read_status":"` + tc.status + `"}`
+				default:
+					t.Errorf("unexpected path %s", r.URL.Path)
+					w.WriteHeader(404)
+				}
+				if _, err := io.WriteString(w, body); err != nil {
+					t.Error(err)
+				}
+			}))
+			t.Cleanup(server.Close)
+			target, err := url.Parse(server.URL)
+			if err != nil {
+				t.Fatal(err)
+			}
+			client := &daemonClient{
+				target: LocalClientTarget("/tmp/compozy.sock"),
+				httpClient: &http.Client{Transport: roundTripperFunc(func(r *http.Request) (*http.Response, error) {
+					r.URL.Scheme, r.URL.Host = target.Scheme, target.Host
+					return server.Client().Transport.RoundTrip(r)
+				})},
+			}
+			args := []string{
+				"agent",
+				"instance",
+				"check",
+				"ainst-test",
+				"--global",
+				"--json",
+				"--read-preview",
+				"--instruction",
+				"Verify A",
+				"--require-read",
+				"id=thread,tool=mcp__fixture__read,arg:threadId=A,complete=true",
+			}
+			switch tc.status {
+			case "no-wait":
+				args = append(args, "--no-wait")
+			case "conflict":
+				args = append(args, "--dry-run")
+			}
+			stdout, _, err := executeRootCommand(t, newWorkspaceTestDeps(t, client), args...)
+			if tc.exit == 0 && err != nil {
+				t.Fatal(err)
+			}
+			if tc.exit > 0 {
+				exit, ok := errors.AsType[*commandExitError](err)
+				if !ok || exit.cliExitCode() != tc.exit {
+					t.Fatalf("exit error %v", err)
+				}
+				if tc.exit == 2 {
+					return
+				}
+			}
+			if tc.status == "no-wait" {
+				var start contract.AgentInstanceCheckResponse
+				decodeJSONOutput(t, stdout, &start)
+				if polls.Load() != 0 || !start.Preview || start.State != "running" || start.OccurrenceID != "occ-test" {
+					t.Fatalf("start %+v", start)
+				}
+				return
+			}
+			var row contract.AgentInstanceOccurrenceResponse
+			decodeJSONOutput(t, stdout, &row)
+			if polls.Load() != 1 || !row.Preview || row.State != "finished" || row.ReadStatus != tc.status {
+				t.Fatalf("occurrence %+v", row)
+			}
+		})
+	}
 	for _, command := range []string{"check", "occurrence"} {
 		t.Run("Should read the completed occurrence through "+command, func(t *testing.T) {
 			t.Parallel()

@@ -345,7 +345,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** Check an agent instance */
+    /** Run a check, inspect gates or preview read-only tools */
     post: operations["checkAgentInstance"];
     delete?: never;
     options?: never;
@@ -9630,23 +9630,37 @@ export interface components {
       id: string;
       occurrence_id: string;
       proposals: components["schemas"]["CheckInProposalSummary"];
+      read_evidence: components["schemas"]["ReadEvidence"][];
+      /** @enum {string} */
+      read_status?: "ok" | "incomplete_read" | "skipped" | "failed";
       reason: string;
       result: string;
       tool_calls: components["schemas"]["CheckInToolCall"][];
       tools_status: string;
+      unsatisfied_reads: components["schemas"]["UnsatisfiedRead"][];
     };
     AgentInstanceCheckInsResponse: {
       check_ins: components["schemas"]["AgentInstanceCheckInPayload"][];
       next_cursor: string;
     };
     AgentInstanceCheckRequest: {
-      dry_run: boolean;
+      dry_run?: boolean;
+      instruction?: string | null;
+      /**
+       * @description The default is run. Only read_preview accepts instruction and required_reads.
+       * @enum {string}
+       */
+      mode?: "run" | "dry_run" | "read_preview";
+      required_reads?: components["schemas"]["RequiredReadSpec"][];
     };
     AgentInstanceCheckResponse: {
       digest: components["schemas"]["AgentInstanceCheckDigest"][];
       gate?: string;
       occurrence_id?: string;
+      preview?: boolean;
       sources?: components["schemas"]["SourceOutcome"][];
+      /** @enum {string} */
+      state?: "running";
     };
     AgentInstanceCreateRequest: {
       agent: string;
@@ -9689,10 +9703,19 @@ export interface components {
       kind: string;
     };
     AgentInstanceOccurrenceResponse: {
+      preview?: boolean;
+      preview_proposals: components["schemas"]["PreviewProposal"][];
+      preview_summary?: components["schemas"]["CheckSummary"] | null;
+      read_evidence: components["schemas"]["ReadEvidence"][];
+      /** @enum {string} */
+      read_status?: "ok" | "incomplete_read" | "skipped" | "failed";
       reason?: string;
       report_id?: string;
       result?: string;
-      state: string;
+      /** @enum {string} */
+      state: "running" | "finished";
+      tool_calls: components["schemas"]["CheckInToolCall"][];
+      unsatisfied_reads: components["schemas"]["UnsatisfiedRead"][];
     };
     AgentInstancePayload: {
       activity: string;
@@ -9731,6 +9754,7 @@ export interface components {
       skill_auto_approve: boolean;
       sources: components["schemas"]["HeartbeatSourceStatus"][];
       state: string;
+      triage_remediation?: components["schemas"]["TriageRemediation"] | null;
       /** Format: int64 */
       unattended_turn_limit: number;
       /** Format: int64 */
@@ -9811,6 +9835,9 @@ export interface components {
       picks: components["schemas"]["Pick"][];
       picks_tracked: boolean;
       proposals?: components["schemas"]["AgentInstanceProposal"][];
+      read_evidence: components["schemas"]["ReadEvidence"][];
+      /** @enum {string} */
+      read_status?: "ok" | "incomplete_read" | "skipped" | "failed";
       reason?: string;
       resource?: string;
       session_id?: string;
@@ -9818,8 +9845,10 @@ export interface components {
       skill_review_id?: string;
       source?: components["schemas"]["AgentInstanceReportSource"] | null;
       state: string;
+      summary?: components["schemas"]["CheckSummary"] | null;
       tool?: string;
       tool_calls: components["schemas"]["CheckInToolSummary"];
+      unsatisfied_reads: components["schemas"]["UnsatisfiedRead"][];
     };
     AgentInstanceReportSource: {
       event: string;
@@ -10813,6 +10842,7 @@ export interface components {
       duration_ms: number;
       effect: string;
       error_code?: string;
+      matched_read_ids: string[];
       mcp_server?: string;
       outcome: string;
       /** Format: int64 */
@@ -10822,6 +10852,8 @@ export interface components {
     CheckInToolSummary: {
       /** Format: int64 */
       denied: number;
+      /** Format: int64 */
+      errors: number;
       /** Format: int64 */
       total: number;
       /** Format: int64 */
@@ -10833,6 +10865,11 @@ export interface components {
       allow_writes?: string[];
       max_tool_calls?: number | null;
       max_write_calls?: number | null;
+    };
+    CheckSummary: {
+      body: string;
+      item_keys?: string[];
+      title: string;
     };
     CheckTargetRequest: {
       account_id: string;
@@ -11827,6 +11864,7 @@ export interface components {
       loop_target?: components["schemas"]["LoopTarget"] | null;
       name: string;
       prompt?: string;
+      required_reads?: components["schemas"]["RequiredReadSpec"][];
       respect_quiet_window?: boolean | null;
       retry?: components["schemas"]["RetryConfig"] | null;
       schedule: components["schemas"]["ScheduleSpec"];
@@ -14181,6 +14219,7 @@ export interface components {
       profile_id: string;
       profile_name: string;
       prompt: string;
+      required_reads?: components["schemas"]["RequiredReadSpec"][];
       respect_quiet_window?: boolean | null;
       retry: components["schemas"]["RetryConfig"];
       schedule?: components["schemas"]["ScheduleSpec"] | null;
@@ -14202,7 +14241,7 @@ export interface components {
       error_code?: string;
       occurrence_id: string;
       read_status: string;
-      unsatisfied_reads: string[];
+      unsatisfied_reads: components["schemas"]["UnsatisfiedRead"][];
       /** Format: date-time */
       verified_at?: string | null;
     };
@@ -16954,6 +16993,11 @@ export interface components {
       reason?: string;
       value: unknown;
     };
+    PreviewProposal: {
+      body: string;
+      item_keys?: string[];
+      title: string;
+    };
     ProcessesResponse: {
       groups: components["schemas"]["SessionProcessGroupPayload"][];
       /** Format: date-time */
@@ -17452,6 +17496,16 @@ export interface components {
       /** Format: date-time */
       warned_at: string;
     };
+    ReadEvidence: {
+      baseline_ref?: string;
+      /** Format: int64 */
+      call_seq: number;
+      complete: boolean;
+      read_id: string;
+      resource_ref: string;
+      summary: string;
+      tool_id: string;
+    };
     RecapPayload: {
       pending_inputs: number;
       pending_markers: number;
@@ -17753,6 +17807,14 @@ export interface components {
     ReplyWatchRefPayload: {
       id: string;
       state: string;
+    };
+    RequiredReadSpec: {
+      expected_args?: {
+        [key: string]: string;
+      };
+      id: string;
+      require_complete?: boolean | null;
+      tool: string;
     };
     RerunLoopRequest: {
       from_node: string;
@@ -23557,6 +23619,12 @@ export interface components {
       props: unknown;
       type: string;
     };
+    TriageRemediation: {
+      /** @enum {string} */
+      code: "triage_unsupported" | "triage_config_unavailable";
+      current_provider: string;
+      suggested_providers: string[];
+    };
     TriggerPayload: {
       agent_name: string;
       /** Format: date-time */
@@ -23632,6 +23700,10 @@ export interface components {
       paused_automations: string[];
       state: string;
     };
+    UnsatisfiedRead: {
+      read_id: string;
+      reason: string;
+    };
     UpdateAgentRequest: {
       agent: components["schemas"]["CreateAgentPayload"];
       expected_digest: string;
@@ -23686,6 +23758,7 @@ export interface components {
       loop_target?: components["schemas"]["LoopTarget"] | null;
       name?: string | null;
       prompt?: string | null;
+      required_reads?: components["schemas"]["RequiredReadSpec"][] | null;
       respect_quiet_window?: boolean | null;
       retry?: components["schemas"]["RetryConfig"] | null;
       schedule?: components["schemas"]["ScheduleSpec"] | null;
@@ -27674,7 +27747,7 @@ export interface operations {
           "application/json": components["schemas"]["AgentInstanceCheckResponse"];
         };
       };
-      /** @description Check admitted */
+      /** @description Check or preview admitted */
       202: {
         headers: {
           [name: string]: unknown;
