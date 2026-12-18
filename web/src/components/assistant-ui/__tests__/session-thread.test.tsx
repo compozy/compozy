@@ -6703,6 +6703,8 @@ describe("SessionThread composer running semantics", () => {
         expect(interceptor.submit).toHaveBeenCalledExactlyOnceWith({
           text: "/side why this file?",
           attachmentCount: 0,
+          attachments: [],
+          attachmentBlocker: null,
         })
       );
       await waitFor(() => expect(composerText()).toBe(""));
@@ -6715,6 +6717,8 @@ describe("SessionThread composer running semantics", () => {
       expect(interceptor.submit).toHaveBeenLastCalledWith({
         text: "/side and this one?",
         attachmentCount: 0,
+        attachments: [],
+        attachmentBlocker: null,
       });
       await act(async () => {
         await Promise.resolve();
@@ -6746,6 +6750,8 @@ describe("SessionThread composer running semantics", () => {
       expect(interceptor.submit).toHaveBeenCalledExactlyOnceWith({
         text: "/side what is it doing?",
         attachmentCount: 0,
+        attachments: [],
+        attachmentBlocker: null,
       });
       expect(onSteerPrompt).not.toHaveBeenCalled();
       expect(onQueuePrompt).not.toHaveBeenCalled();

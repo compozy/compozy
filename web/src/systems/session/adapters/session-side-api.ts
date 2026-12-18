@@ -63,3 +63,69 @@ export async function fetchSessionSides(
   }
   return requireResponseData(data, response, fallback);
 }
+
+/** `DELETE …/sides/{side_id}`: the side chat, its replaced predecessors and their subagents. */
+export type DeleteSessionSideResult = OperationResponse<"deleteSessionSide", 200>;
+/** `POST …/sessions/{side_id}/promote`: the side chat as a root session. */
+export type PromoteSessionSideResult = OperationResponse<"promoteSessionSide", 200>;
+
+/**
+ * Deletes one side chat family through the side-only route, never the generic session delete.
+ * `expectedFamilyRevision` is the list's `delete_family_revision`: a family that changed since
+ * the list was read refuses with `409 session_side_family_changed`; a promoted side chat refuses
+ * with `409 session_not_side`; a failed cleanup answers `500 session_delete_partial`.
+ */
+export async function deleteSessionSide(
+  workspaceId: string,
+  parentSessionId: string,
+  sideId: string,
+  options: { expectedFamilyRevision: string; profile?: string },
+  signal?: AbortSignal,
+  computerId?: ComputerId
+): Promise<DeleteSessionSideResult> {
+  const { data, error, response } = await apiClientFor(computerId).DELETE(
+    "/api/workspaces/{workspace_id}/sessions/{session_id}/sides/{side_id}",
+    {
+      params: {
+        path: {
+          workspace_id: sessionWorkspacePath(workspaceId),
+          session_id: parentSessionId,
+          side_id: sideId,
+        },
+        query: {
+          expected_family_revision: options.expectedFamilyRevision,
+          ...(options.profile ? { profile: options.profile } : {}),
+        },
+      },
+      signal,
+    }
+  );
+  const fallback = `Failed to delete side chat "${sideId}"`;
+  if (apiRequestFailed(response, error))
+    throwSessionRequestError(response, error, fallback, sideId);
+  return requireResponseData(data, response, fallback);
+}
+
+/** Promotes a side chat to a root session; a side chat already promoted refuses with `409`. */
+export async function promoteSessionSide(
+  workspaceId: string,
+  sideId: string,
+  options: { profile?: string } = {},
+  signal?: AbortSignal,
+  computerId?: ComputerId
+): Promise<PromoteSessionSideResult> {
+  const { data, error, response } = await apiClientFor(computerId).POST(
+    "/api/workspaces/{workspace_id}/sessions/{session_id}/promote",
+    {
+      params: {
+        path: { workspace_id: sessionWorkspacePath(workspaceId), session_id: sideId },
+        query: options.profile ? { profile: options.profile } : undefined,
+      },
+      signal,
+    }
+  );
+  const fallback = `Failed to promote side chat "${sideId}"`;
+  if (apiRequestFailed(response, error))
+    throwSessionRequestError(response, error, fallback, sideId);
+  return requireResponseData(data, response, fallback);
+}

@@ -1,8 +1,8 @@
 /**
  * Pure side-chat drawer stand-in composing the real `SessionSideHeader` and
  * `SessionSidePanelBody` pure views (`_uiux.md` §S2 `with-side-chat`).
- * Sized to `w-92` (368 px) with switcher shrink enabled so switcher, main status,
- * close, and hide fit cleanly inside the column without clipping.
+ * Sized to `w-92` (368 px) with switcher shrink enabled so the switcher, actions, and
+ * hide fit cleanly inside the column without clipping.
  */
 import { useState } from "react";
 
@@ -12,10 +12,9 @@ import {
   SessionSidePanelBody,
   type SessionSidePanelBodyState,
 } from "@/systems/session/components/side-chat/session-side-panel-body";
-import { sideMainStatus } from "@/systems/session/lib/session-side";
 import {
+  sideChatHeaderModelFixture,
   sideChatItemFixture,
-  sideChatMainSessionFixture,
 } from "@/systems/session/mocks/side-chat-fixtures";
 
 import {
@@ -60,7 +59,6 @@ export interface HostSideChatDrawerProps {
 
 export function HostSideChatDrawer({ open, onHide }: HostSideChatDrawerProps) {
   const [currentId, setCurrentId] = useState<string | null>(HOST_SIDE_CHATS[0]!.id);
-  const [draft, setDraft] = useState("");
   const [wallNowMs] = useState(() => Date.now());
 
   if (!open) return null;
@@ -70,19 +68,11 @@ export function HostSideChatDrawer({ open, onHide }: HostSideChatDrawerProps) {
     created_at: alignIsoToWallClock(side.created_at, wallNowMs),
     updated_at: alignIsoToWallClock(side.updated_at, wallNowMs),
   }));
-  const mainStatus = sideMainStatus(sideChatMainSessionFixture, true);
+  const current = alignedSides.find(side => side.id === currentId) ?? null;
 
   const bodyState: SessionSidePanelBodyState =
     currentId === null
-      ? {
-          kind: "new",
-          draft,
-          onDraftChange: setDraft,
-          onSend: () => {
-            setDraft("");
-            setCurrentId(HOST_SIDE_CHATS[0]!.id);
-          },
-        }
+      ? { kind: "empty", readOnly: false, onNew: () => setCurrentId(HOST_SIDE_CHATS[0]!.id) }
       : {
           kind: "thread",
           thread: (
@@ -113,13 +103,15 @@ export function HostSideChatDrawer({ open, onHide }: HostSideChatDrawerProps) {
       data-testid="host-side-chat-drawer"
     >
       <SessionSideHeader
-        currentId={currentId}
-        mainStatus={mainStatus}
-        onClose={currentId ? () => setCurrentId(null) : undefined}
-        onHide={onHide}
-        onNew={() => setCurrentId(null)}
-        onSelect={setCurrentId}
-        sides={alignedSides}
+        model={sideChatHeaderModelFixture({
+          sides: alignedSides,
+          current: current ? { kind: "side", side: current } : null,
+          closed: [],
+          onClose: () => setCurrentId(null),
+          onHide,
+          onNew: () => setCurrentId(null),
+          onSelectSide: setCurrentId,
+        })}
       />
       <SessionSidePanelBody state={bodyState} />
     </aside>

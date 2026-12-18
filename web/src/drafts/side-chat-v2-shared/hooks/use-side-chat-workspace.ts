@@ -1,7 +1,5 @@
 import { useRef, useState } from "react";
 
-import type { SideMainStatusKind } from "@/systems/session/lib/session-side";
-
 import {
   createInitialClosedSides,
   createInitialOpenSides,
@@ -16,6 +14,9 @@ import type {
 import { useSideChatBridges } from "./use-side-chat-bridges";
 import { useSideChatDrafts } from "./use-side-chat-drafts";
 import { useSideChatLifecycle } from "./use-side-chat-lifecycle";
+
+/** The main session's activity in the prototype frame (the production chip was removed). */
+type SideMainStatusKind = "working" | "needs-approval" | "finished";
 
 export interface SideChatDeleteConflict {
   updatedSubagentCount: number;

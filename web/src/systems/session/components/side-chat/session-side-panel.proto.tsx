@@ -4,42 +4,43 @@ import { definePrototype, type PrototypeProps } from "@protohq/cli";
 
 import { SessionThreadSkeleton } from "@/components/assistant-ui/session-thread-skeleton";
 
-import type { SessionSideItem } from "../../adapters/session-side-api";
-import {
-  SIDE_CHAT_PANEL_TOGGLE,
-  sideMainStatus,
-  type SideMainStatus,
-} from "../../lib/session-side";
+import { SIDE_CHAT_PANEL_TOGGLE } from "../../lib/session-side";
 import {
   sideChatAnsweringFixture,
+  sideChatHeaderModelFixture,
   sideChatListFixture,
   sideChatLongListFixture,
-  sideChatMainSession,
   sideChatMainSessionFixture,
   sideChatPermissionFixture,
   sideChatQuestionFixture,
   sideChatStoppedFixture,
 } from "../../mocks/side-chat-fixtures";
-import { SessionSideCloseDialog } from "./session-side-close-dialog";
-import { SessionSideHeader } from "./session-side-header";
 import { SessionPanelToggle } from "../session-panel-toggle";
+import { SessionSideCloseDialog } from "./session-side-close-dialog";
+import { SessionSideDeleteDialog } from "./session-side-delete-dialog";
+import { SessionSideHeader } from "./session-side-header";
+import type { SessionSideHeaderModel } from "./session-side-header-model";
 import { SessionSidePanelBody, type SessionSidePanelBodyState } from "./session-side-panel-body";
 
 export const meta = definePrototype({
   title: "Side chat panel",
-  spec: "side-chat",
-  surface: "S3",
+  spec: "side-chat-v2",
+  surface: "S1",
   route: "/sessions/$id",
+  roles: ["operator", "viewer"],
   states: [
-    { id: "new", label: "New side chat, focused composer" },
-    { id: "opening", label: "Starting" },
-    { id: "answering", label: "Answering, main working" },
-    { id: "idle", label: "Idle, main finished" },
-    { id: "failed", label: "Start failed with Retry" },
+    { id: "draft", label: "New side chat draft" },
+    { id: "opening", label: "Draft starting" },
+    { id: "failed", label: "Draft failed with Retry" },
+    { id: "answering", label: "Answering" },
     { id: "permission", label: "Side permission pending" },
-    { id: "main-status", label: "Main status values" },
-    { id: "close-confirm", label: "Close while answering" },
+    { id: "rename", label: "Inline rename" },
     { id: "stopped", label: "Stopped, resumes on send" },
+    { id: "empty", label: "No open side chats" },
+    { id: "close-confirm", label: "Close while answering" },
+    { id: "delete", label: "Delete side chat" },
+    { id: "delete-conflict", label: "Delete after new subagents" },
+    { id: "viewer", label: "Viewer, read-only" },
     { id: "long-switcher", label: "Long switcher" },
     { id: "toggle", label: "Head toggle states" },
   ],
@@ -48,90 +49,86 @@ export const meta = definePrototype({
 const ignore = () => undefined;
 
 interface Scenario {
-  sides: readonly SessionSideItem[];
-  currentId: string | null;
-  pendingTitle?: string;
-  status: SideMainStatus | null;
+  header: SessionSideHeaderModel;
   body: SessionSidePanelBodyState;
   closeConfirm?: boolean;
+  delete?: "confirm" | "conflict";
 }
 
-const thread = <SessionThreadSkeleton />;
-const working = sideMainStatus(sideChatMainSessionFixture, true);
+const thread: SessionSidePanelBodyState = { kind: "thread", thread: <SessionThreadSkeleton /> };
+const draftTab = {
+  id: "draft-1",
+  title: "Draft",
+  agentName: sideChatMainSessionFixture.agent_name,
+};
+const draftHeader = sideChatHeaderModelFixture({
+  drafts: [draftTab],
+  current: { kind: "draft", draft: draftTab },
+  onDiscardDraft: ignore,
+});
+
+function draftBody(opening: { message: string; error: string | null } | null) {
+  return {
+    kind: "draft",
+    hero: {
+      agentName: sideChatMainSessionFixture.agent_name,
+      agent: undefined,
+      provider: "claude",
+      modelLabel: "Opus 5.5",
+      quoted: false,
+    },
+    opening,
+    onRetry: ignore,
+    retrying: false,
+    readOnly: false,
+    composer: null,
+  } satisfies SessionSidePanelBodyState;
+}
+
+function sideHeader(
+  side = sideChatAnsweringFixture,
+  overrides: Partial<SessionSideHeaderModel> = {}
+) {
+  return sideChatHeaderModelFixture({ current: { kind: "side", side }, ...overrides });
+}
 
 const scenarios: Record<string, Scenario> = {
-  new: {
-    sides: sideChatListFixture,
-    currentId: null,
-    status: working,
-    body: { kind: "new", draft: "", onDraftChange: ignore, onSend: ignore },
-  },
+  draft: { header: draftHeader, body: draftBody(null) },
   opening: {
-    sides: sideChatListFixture,
-    currentId: null,
-    pendingTitle: sideChatQuestionFixture,
-    status: working,
-    body: { kind: "opening", message: sideChatQuestionFixture },
-  },
-  answering: {
-    sides: sideChatListFixture,
-    currentId: sideChatAnsweringFixture.id,
-    status: working,
-    body: { kind: "thread", thread },
-  },
-  idle: {
-    sides: sideChatListFixture,
-    currentId: sideChatListFixture[1]!.id,
-    status: sideMainStatus(sideChatMainSession("done"), true),
-    body: { kind: "thread", thread },
+    header: draftHeader,
+    body: draftBody({ message: sideChatQuestionFixture, error: null }),
   },
   failed: {
-    sides: sideChatListFixture,
-    currentId: null,
-    pendingTitle: sideChatQuestionFixture,
-    status: working,
-    body: {
-      kind: "failed",
-      message: sideChatQuestionFixture,
-      error: "Couldn't open the side chat.",
-      onRetry: ignore,
-    },
+    header: draftHeader,
+    body: draftBody({ message: sideChatQuestionFixture, error: "Couldn't open the side chat." }),
   },
+  answering: { header: sideHeader(), body: thread },
   permission: {
-    sides: [sideChatPermissionFixture, ...sideChatListFixture],
-    currentId: sideChatPermissionFixture.id,
-    status: working,
-    body: { kind: "thread", thread },
+    header: sideHeader(sideChatPermissionFixture, {
+      sides: [sideChatPermissionFixture, ...sideChatListFixture],
+    }),
+    body: thread,
   },
-  "close-confirm": {
-    sides: sideChatListFixture,
-    currentId: sideChatAnsweringFixture.id,
-    status: working,
-    body: { kind: "thread", thread },
-    closeConfirm: true,
-  },
+  rename: { header: sideHeader(sideChatAnsweringFixture, { renaming: true }), body: thread },
   stopped: {
-    sides: sideChatListFixture,
-    currentId: sideChatStoppedFixture.id,
-    status: sideMainStatus(sideChatMainSession("stopped", "stopped"), true),
-    body: { kind: "thread", thread, stopped: true },
+    header: sideHeader(sideChatStoppedFixture),
+    body: { ...thread, stopped: true },
   },
+  empty: {
+    header: sideChatHeaderModelFixture({ sides: [], current: null }),
+    body: { kind: "empty", readOnly: false, onNew: ignore },
+  },
+  "close-confirm": { header: sideHeader(), body: thread, closeConfirm: true },
+  delete: { header: sideHeader(), body: thread, delete: "confirm" },
+  "delete-conflict": { header: sideHeader(), body: thread, delete: "conflict" },
+  viewer: { header: sideHeader(sideChatAnsweringFixture, { readOnly: true }), body: thread },
   "long-switcher": {
-    sides: sideChatLongListFixture,
-    currentId: sideChatLongListFixture[0]!.id,
-    status: working,
-    body: { kind: "thread", thread },
+    header: sideHeader(sideChatLongListFixture[0]!, { sides: sideChatLongListFixture }),
+    body: thread,
   },
 };
 
-const MAIN_STATUS_BADGES = [
-  ["running", "active"],
-  ["waiting-for-auth", "active"],
-  ["waiting-for-input", "active"],
-  ["done", "active"],
-  ["failed", "active"],
-  ["stopped", "stopped"],
-] as const;
+const deleteTarget = { ...sideChatAnsweringFixture, owned_subagent_count: 3 };
 
 function SidePanel({ scenario }: { scenario: Scenario }) {
   return (
@@ -139,16 +136,7 @@ function SidePanel({ scenario }: { scenario: Scenario }) {
       className="flex h-[640px] max-w-md flex-col border-l border-line"
       density="compact"
     >
-      <SessionSideHeader
-        currentId={scenario.currentId}
-        mainStatus={scenario.status}
-        onClose={scenario.currentId ? ignore : undefined}
-        onHide={ignore}
-        onNew={ignore}
-        onSelect={ignore}
-        pendingTitle={scenario.pendingTitle}
-        sides={scenario.sides}
-      />
+      <SessionSideHeader model={scenario.header} />
       <SessionSidePanelBody state={scenario.body} />
       <SessionSideCloseDialog
         closing={false}
@@ -156,39 +144,19 @@ function SidePanel({ scenario }: { scenario: Scenario }) {
         onOpenChange={ignore}
         open={scenario.closeConfirm === true}
       />
+      <SessionSideDeleteDialog
+        confirmedSubagentCount={scenario.delete === "conflict" ? 1 : null}
+        deleting={false}
+        hasDraft
+        onConfirm={ignore}
+        onOpenChange={ignore}
+        side={scenario.delete ? deleteTarget : null}
+      />
     </PageContent>
   );
 }
 
 export default function SessionSidePanelPrototype({ state }: PrototypeProps) {
-  if (state === "main-status") {
-    return (
-      <PageContent className="flex max-w-md flex-col gap-2" density="compact">
-        {MAIN_STATUS_BADGES.map(([badge, sessionState]) => (
-          <SessionSideHeader
-            currentId={sideChatAnsweringFixture.id}
-            key={badge}
-            mainStatus={sideMainStatus(sideChatMainSession(badge, sessionState), true)}
-            onClose={ignore}
-            onHide={ignore}
-            onNew={ignore}
-            onSelect={ignore}
-            sides={sideChatListFixture}
-          />
-        ))}
-        <Eyebrow>Unknown: reconnecting, no chip</Eyebrow>
-        <SessionSideHeader
-          currentId={sideChatAnsweringFixture.id}
-          mainStatus={sideMainStatus(sideChatMainSessionFixture, false)}
-          onClose={ignore}
-          onHide={ignore}
-          onNew={ignore}
-          onSelect={ignore}
-          sides={sideChatListFixture}
-        />
-      </PageContent>
-    );
-  }
   if (state === "toggle") {
     return (
       <PageContent className="flex max-w-sm flex-col items-start gap-3" density="compact">

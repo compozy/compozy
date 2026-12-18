@@ -228,14 +228,16 @@ function SideChat({
   messages: ExampleMessage[];
   onSend: (items: ExampleMessage[]) => void;
 }) {
-  const [draft, setDraft] = useState("");
   const send = (message: string) =>
     onSend([...messages, { id: crypto.randomUUID(), text: message }]);
   return (
     <SessionSidePanelBody
       state={
         messages.length === 0
-          ? { kind: "new", draft, onDraftChange: setDraft, onSend: () => send(draft) }
+          ? {
+              kind: "thread",
+              thread: <DraftComposer placeholder="Ask a side question…" onSend={send} />,
+            }
           : {
               kind: "thread",
               thread: (

@@ -44,8 +44,14 @@ export interface UseSessionTopbarSlotInput {
   onCompanionToggle?: () => void;
   /** The side chats toggle (`_uiux.md` S3): absent where the session can't hold side chats. */
   sideChatsControl?: {
+    /** A side chat or one of its subagents waits on you. */
     attention: boolean;
+    /** Open side chats. */
     count: number;
+    /** Open side chats that answer or whose subagents work. */
+    runningCount: number;
+    /** Open side chats with a reply you have not seen. */
+    unreadCount: number;
     name: string;
     testId: string;
     onToggle: () => void;
