@@ -277,11 +277,12 @@ export function runAgentInstanceCheck(
 export function fetchAgentInstanceOccurrence(
   ref: AgentInstanceRef,
   occurrence: string,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  computerId?: ComputerId
 ) {
   return request<AgentInstanceOccurrence>(
     instancePath(ref, `/occurrences/${encodeURIComponent(occurrence)}`),
-    { signal, fallback: "Failed to read this check" }
+    { signal, computerId, fallback: "Failed to read this check" }
   );
 }
 

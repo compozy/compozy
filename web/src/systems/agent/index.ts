@@ -1,8 +1,19 @@
 // Types
 export type {
   AgentInstanceAway,
+  AgentInstanceCheckMode,
+  AgentInstanceCheckParams,
+  AgentInstanceOccurrence,
+  AgentInstanceProposalDisposition,
+  AgentInstanceReadStatus,
   AgentInstanceReport,
   AgentInstanceReportKind,
+  CheckSummary,
+  PreviewProposal,
+  ReadEvidence,
+  RequiredReadSpec,
+  TriageRemediation,
+  UnsatisfiedRead,
   AgentAggregateFilter,
   AgentCatalogFilter,
   AgentCatalogItem,
@@ -403,6 +414,7 @@ export { agentFromOrphanInstance } from "./lib/agent-instance-wire";
 export {
   agentInstanceAwayOptions,
   agentInstanceCheckInsOptions,
+  agentInstanceOccurrenceOptions,
   agentInstancesOptions,
   agentInstanceIndeterminateReportsOptions,
   agentInstanceProjectedReportsOptions,
@@ -428,5 +440,13 @@ export {
   noAgentCatalog,
 } from "./lib/agent-identity-context";
 export { InlineCodeText } from "./components/inline-code-text";
+
+export {
+  dismissAgentInstanceProposal,
+  runAgentInstanceReadPreview,
+  snoozeAgentInstanceProposal,
+  unsnoozeAgentInstanceProposal,
+  type RunReadPreviewParams,
+} from "./adapters/agent-instance-actions-api";
 
 export { useMarkAgentInstanceSeen } from "./hooks/use-agent-instances";
