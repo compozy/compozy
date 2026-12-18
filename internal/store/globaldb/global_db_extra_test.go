@@ -382,10 +382,10 @@ func TestListEventSummariesPreservesHarnessFiltersAndRecentOrdering(t *testing.T
 			Timestamp: base.Add(2 * time.Second),
 		},
 	}
-	for _, summary := range summaries {
-		if err := globalDB.WriteEventSummary(testutil.Context(t), summary); err != nil {
-			t.Fatalf("WriteEventSummary(%q) error = %v", summary.Type, err)
-		}
+	// The checkpointer can analyze the table after any commit. Publish the
+	// fixture together so a one-row estimate cannot select the general index.
+	if err := globalDB.WriteEventSummaries(testutil.Context(t), summaries); err != nil {
+		t.Fatalf("WriteEventSummaries() error = %v", err)
 	}
 
 	filtered, err := globalDB.ListEventSummaries(

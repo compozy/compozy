@@ -503,6 +503,36 @@ Two overlays changed the timer to 490 ms and 501 ms. The test rejected both valu
 With race detection, 100 shuffled repetitions on each platform passed 700 / 0 / 0 on macOS and 700 / 0 / 0 on Linux.
 The full CLI terminal selection passed 62 / 0 / 0 on macOS. The production timeout and retry policy did not change.
 
+### December 18 retry census
+
+The [next seven-day census](https://github.com/compozy/compozy/actions/runs/50242340529) listed 91 entries. Twelve appeared and ten left the window.
+Three existing counts increased. Two recurrent failures on [main](https://github.com/compozy/compozy/actions/runs/50232221210) had separate causes.
+
+- The [terminal journal](https://github.com/compozy/compozy/actions/runs/50232221210/job/154924836963) recorded a system actor for a human command.
+  The socket can accept input before the interactive shell starts. The 300 ms idle fallback can consume the actor before the shell marker arrives.
+  The fixture now waits for actual command output. The echo cannot match the expected text.
+  The probe and the journal command share the original five-second deadline. A seven-second startup delay still failed the test.
+- The [recent errors query](https://github.com/compozy/compozy/actions/runs/50232221210/job/154924836273) used the general timestamp index.
+  The maintenance pass could collect statistics after the first insert. SQLite retained that one-row estimate after the other inserts.
+  The test now commits all three summaries in one transaction. SQLite still has to use the filtered index without a temporary sort.
+  The assertion failed when a temporary copy lacked the filtered index.
+
+Temporary Go overlays delayed shell initialization by 600 ms or ran `PRAGMA optimize = 0x10012` after the first commit.
+Counts below cover the individual cases. They exclude the parent suites.
+
+| Experiment | macOS before | macOS after | Linux before | Linux after |
+| --- | ---: | ---: | ---: | ---: |
+| Shell startup | 0 / 3 / 0 | 5 / 0 / 0 | 0 / 3 / 0 | 3 / 0 / 0 |
+| Statistics after the first commit | 0 / 3 / 0 | 3 / 0 / 0 | 0 / 3 / 0 | 3 / 0 / 0 |
+
+Both experiments reproduced the recorded errors. The original runners did not capture the timing of those events.
+A [read-only terminal test](https://github.com/compozy/compozy/actions/runs/50232221210/job/154924836231) also recovered once on main.
+The read and detach tests passed 900 / 0 / 0 over 100 shuffled repetitions with race detection.
+The [Linux CLI shard](https://github.com/compozy/compozy/actions/runs/50241389233/job/154954758451) passed all nine read and detach checks without a retry.
+With the updated fixtures, the UDS lifecycle suite passed 5 / 0 / 0 on each platform.
+Twenty repetitions of the summary suite passed 60 / 0 / 0 on each platform.
+The production code, database schema, timeouts and retry policy did not change.
+
 ## Desktop restore and switching
 
 The [December 16 census](https://github.com/compozy/compozy/actions/runs/49734963476/job/153209898109)
