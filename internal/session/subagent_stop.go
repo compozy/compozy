@@ -163,9 +163,12 @@ func (s *subagentService) OnParentStopped(ctx context.Context, parent string) er
 		if row.Origin != store.SubagentOriginDelegated || row.ChildSessionID == nil {
 			continue
 		}
-		// The reaper owns this terminal child; descendants still need synchronous cleanup.
+		// A side stop also retires live sessions retained after delegation settlement.
 		if store.IsSubagentStatusTerminal(row.Status) && row.Status != store.SubagentStatusCanceled {
 			err = errors.Join(err, s.OnParentStopped(ctx, *row.ChildSessionID))
+			if row.ChildActivity != store.SubagentChildActivityStopped && s.sideOwnsDelegate(ctx, row) {
+				err = errors.Join(err, s.stopChildSession(ctx, *row.ChildSessionID))
+			}
 			continue
 		}
 		if snap, err := s.runtime.Snapshot(
@@ -183,6 +186,22 @@ func (s *subagentService) OnParentStopped(ctx context.Context, parent string) er
 	}
 	return err
 }
+
+func (s *subagentService) sideOwnsDelegate(ctx context.Context, row *store.SessionSubagent) bool {
+	parent, err := s.runtime.Snapshot(ctx, row.ParentSessionID)
+	if err != nil || parent.Info == nil || !isSideLineage(parent.Info.Lineage) {
+		return false
+	}
+	child, err := s.runtime.Snapshot(ctx, *row.ChildSessionID)
+	if err != nil || child.Info == nil || child.Info.State == StateStopped {
+		return false
+	}
+	lineage := child.Info.Lineage
+	return isSubagentLineage(lineage) && lineage.Kind == store.LineageKindSpawn &&
+		lineage.ParentSessionID == row.ParentSessionID && child.Info.WorkspaceID == parent.Info.WorkspaceID &&
+		child.Info.ProfileID == parent.Info.ProfileID
+}
+
 func (s *subagentService) OnParentTurnInterrupted(ctx context.Context, parent, turn string) error {
 	unlock := s.lock(parent)
 	defer unlock()

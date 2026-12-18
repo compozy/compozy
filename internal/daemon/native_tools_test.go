@@ -18128,3 +18128,70 @@ func TestNativeSessionSideTools(t *testing.T) {
 		}
 	})
 }
+
+func TestSideLoopAdmission(t *testing.T) {
+	t.Parallel()
+	const (
+		code    = "session_side_loop_unsupported"
+		message = "Start Loops from the main session."
+	)
+	for _, transport := range []string{"httpapi", "udsapi", "native"} {
+		t.Run("Should refuse a side Loop before run creation through "+transport, func(t *testing.T) {
+			t.Parallel()
+			starts := 0
+			manager := &apitest.StubSessionManager{StatusFn: func(_ context.Context, id string) (*session.Info, error) {
+				if id != "side" {
+					t.Fatalf("Loop caller = %q", id)
+				}
+				return &session.Info{ID: id, WorkspaceID: "ws-side", ProfileID: store.DefaultProfileID,
+					Lineage: &store.SessionLineage{Kind: store.LineageKindSide, ParentSessionID: "source"}}, nil
+			}}
+			service := &daemonLoopAPIService{
+				sessionStatus: manager,
+				aggregate: &loopApprovalAggregateStub{startFn: func(
+					context.Context, looppkg.WorkspaceID, string, looppkg.Inputs, actorpkg.Context,
+				) (*looppkg.Run, error) {
+					starts++
+					return nil, errors.New("unexpected Loop start")
+				}},
+			}
+			if transport == "native" {
+				native := &daemonNativeTools{deps: &daemonNativeToolsDeps{
+					Sessions: manager, Loops: func() core.LoopService { return service },
+				}}
+				_, err := native.loopRun(t.Context(),
+					toolspkg.Scope{SessionID: "side", WorkspaceID: "ws-side", ProfileID: store.DefaultProfileID},
+					toolspkg.CallRequest{ToolID: toolspkg.ToolIDLoopRun, Input: json.RawMessage(`{"name":"review"}`)},
+				)
+				status := core.StatusForToolError(err)
+				payload := core.ToolErrorResponseForError(err, status, false)
+				if !errors.Is(err, session.ErrSideLoopUnsupported) || status != http.StatusConflict ||
+					payload.Error.Code != code || payload.Error.Message != message {
+					t.Fatalf("native refusal = %d %+v, %v", status, payload, err)
+				}
+			} else {
+				handlers := core.NewBaseHandlers(&core.BaseHandlerConfig{
+					TransportName: transport, Loops: service,
+					ActorContextResolver: func(*gin.Context, string) (actorpkg.Context, error) {
+						return actorpkg.DeriveAgentSessionContext("side", "ws-side")
+					},
+				})
+				router := gin.New()
+				router.POST("/workspaces/:workspace_id/loops/:name/run", handlers.RunLoop)
+				recorder := httptest.NewRecorder()
+				req := httptest.NewRequestWithContext(t.Context(), http.MethodPost,
+					"/workspaces/ws-side/loops/review/run", strings.NewReader("{}"))
+				req.Header.Set("Content-Type", "application/json")
+				router.ServeHTTP(recorder, req)
+				var payload contract.ErrorPayload
+				apitest.DecodeJSONResponse(t, recorder, &payload)
+				if recorder.Code != http.StatusConflict || payload.Code != code || payload.Error != message {
+					t.Fatalf("Loop refusal = %d %+v", recorder.Code, payload)
+				}
+			}
+			if starts != 0 {
+				t.Fatalf("started %d Loops", starts)
+			}
+		})
+	}
+}

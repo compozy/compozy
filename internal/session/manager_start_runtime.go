@@ -247,7 +247,7 @@ func (m *Manager) assembleAcceptedStartupDefinition(
 		}
 	}
 	agentDef.Prompt = strings.TrimSpace(startupPrompt)
-	if overlay := strings.TrimSpace(spec.promptOverlay); overlay != "" {
+	if overlay := overlayWithSideBoundary(spec.lineage, spec.promptOverlay); overlay != "" {
 		if strings.TrimSpace(agentDef.Prompt) == "" {
 			agentDef.Prompt = overlay
 		} else {

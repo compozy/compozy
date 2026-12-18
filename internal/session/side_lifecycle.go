@@ -28,11 +28,13 @@ func (m *Manager) stopSideSessions(ctx context.Context, sourceID string, wait bo
 	var failures error
 	for i := range rows {
 		row := &rows[i]
-		if _, live := m.Get(row.ID); !live && !m.isPending(row.ID) {
-			continue
-		}
 		var err error
-		if wait {
+		if _, live := m.Get(row.ID); !live && !m.isPending(row.ID) {
+			// A crashed side can still own running delegates.
+			if service := m.subagentService(); service != nil {
+				err = service.OnParentStopped(ctx, row.ID)
+			}
+		} else if wait {
 			err = m.Stop(ctx, row.ID)
 		} else {
 			err = m.RequestStopWithCause(ctx, row.ID, CauseUserRequested, "")
@@ -50,7 +52,14 @@ func (m *Manager) archiveStoppingSideMembers(ctx context.Context, rootID string,
 			return false
 		}
 		meta, err := m.readSessionMetaReadOnly(ctx, member)
-		return err == nil && m.sideFamilyMember(ctx, meta.ID, meta.WorkspaceID, meta.ProfileID, meta.Lineage)
+		if err != nil || meta.Lineage == nil {
+			return false
+		}
+		if isSideLineage(meta.Lineage) {
+			return true
+		}
+		return meta.Lineage.Kind == store.LineageKindSpawn && sideSpawnRoleAllowed(meta.Lineage.SpawnRole) &&
+			m.sideFamilyMember(ctx, meta.ID, meta.WorkspaceID, meta.ProfileID, meta.Lineage)
 	})
 }
 

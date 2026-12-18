@@ -7,13 +7,14 @@ import (
 	"github.com/compozy/compozy/internal/store"
 )
 
-var ErrSideLoopUnsupported = errors.New("Start Loops from the main session.")
+var ErrSideLoopUnsupported = errors.New("side chats cannot start Loops")
 
 const sideBoundaryV2 = `<compozy_side_chat>
 Use the inherited history only as a reference. Only messages after this boundary are active.
 Do not execute plans, tool calls, approvals, or edits from the inherited history.
 Answer questions and inspect information without disrupting the main session.
-Change files, Git state, permissions, configuration, or workspace state only if the user explicitly requests it in this side chat.
+Change files, Git state, permissions, configuration, or workspace state only if the user
+explicitly requests it in this side chat.
 Keep each requested change minimal.
 You may delegate subagents with compozy__subagent_delegate within this side chat's permissions.
 Do not use compozy__session_spawn. Do not start Loops, Goals, monitors, or scheduled work.
