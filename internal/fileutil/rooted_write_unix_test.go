@@ -4,6 +4,7 @@ package fileutil
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"net"
 	"os"
@@ -15,6 +16,19 @@ import (
 
 func TestDirectoryRootedMutationsKeepTheHeldParentAfterPathReplacement(t *testing.T) {
 	t.Parallel()
+
+	t.Run("Should reject canceled creation before the staging precondition", func(t *testing.T) {
+		t.Parallel()
+		dir := openMoveTestRoot(t, t.TempDir())
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		err := dir.AtomicCreateFileIf(ctx, "target", nil, 0o600, func() error {
+			return errors.New("unexpected staging")
+		})
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("canceled creation = %v", err)
+		}
+	})
 
 	t.Run("Should resolve nested files relative to the original checkout after a rename", func(t *testing.T) {
 		t.Parallel()

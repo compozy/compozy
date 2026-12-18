@@ -1,6 +1,7 @@
 package fileutil
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
@@ -164,8 +165,11 @@ func (d *Directory) AtomicWriteFile(name string, contents []byte, perm os.FileMo
 
 // AtomicCreateFileIf checks the precondition after staging and never replaces a live entry.
 func (d *Directory) AtomicCreateFileIf(
-	name string, contents []byte, perm os.FileMode, precondition func() error,
+	ctx context.Context, name string, contents []byte, perm os.FileMode, precondition func() error,
 ) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	return d.atomicWriteFile(name, contents, perm, false, false, precondition)
 }
 

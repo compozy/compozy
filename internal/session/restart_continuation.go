@@ -55,7 +55,7 @@ func (m *Manager) ResumeInterruptedSessions(ctx context.Context, blocked Checkpo
 	if err := m.recoverSpawnShutdownWakes(ctx, infos); err != nil {
 		return err
 	}
-	m.recoverChildSettleWakes(ctx, resumable)
+	m.recoverChildSettleWakes(ctx, infos)
 	m.retryChildSettleWakes(ctx)
 	return ctx.Err()
 }

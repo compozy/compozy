@@ -93,7 +93,7 @@ func (bridge *sessionWakeBridge) WakeSpawnCreator(
 	}
 	originalCreatorID := creatorID
 	creatorID, creator, err := bridge.creatorForWake(deliveryCtx, sessions, creatorID, normalized.Automatic)
-	if err != nil || !sessionWakeCreatorLive(creator, normalized.Automatic) {
+	if err != nil || !sessionWakeCreatorLive(deliveryCtx, creator, normalized.Automatic) {
 		complete()
 		if err != nil && !errors.Is(err, session.ErrSessionNotFound) &&
 			!errors.Is(err, session.ErrSessionNotActive) {
@@ -147,9 +147,9 @@ func (bridge *sessionWakeBridge) WakeSpawnCreator(
 	return nil
 }
 
-func sessionWakeCreatorLive(creator *session.Info, automatic bool) bool {
+func sessionWakeCreatorLive(ctx context.Context, creator *session.Info, automatic bool) bool {
 	return creator != nil && creator.State == session.StateActive &&
-		(!automatic || creator.Later == nil && creator.ArchivedAt == nil)
+		(!automatic || creator.Later == nil && creator.ArchivedAt == nil && !session.RestartResumeBlocked(ctx, creator.ID))
 }
 
 func (bridge *sessionWakeBridge) creatorForWake(

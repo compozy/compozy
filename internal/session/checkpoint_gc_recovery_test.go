@@ -149,7 +149,9 @@ func TestCheckpointBootIsolation(t *testing.T) {
 			t.Fatal(err)
 		}
 		h.manager.homePaths.SessionsDir = path
-		if filter, err := h.manager.RecoverCheckpointRewinds(t.Context()); filter != nil || err == nil {
+		filter, err := h.manager.RecoverCheckpointRewinds(t.Context())
+		pathErr, ok := errors.AsType[*os.PathError](err)
+		if filter != nil || !errors.Is(err, errCheckpointEnumeration) || !ok || pathErr.Path != path {
 			t.Fatalf("receipt scan returned filter %+v, error %v", filter, err)
 		}
 	})
