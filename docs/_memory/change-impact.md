@@ -3,15 +3,22 @@
 - `compozy__session_prompt` preserves agent fallback inputs and groups replies by sender and consuming turn.
   `compozy__session_inputs_list` shows the queued fallback. Replacement, cancellation and dispatch failure have distinct reply text.
   Pending inputs and successful Swarm completion reports suppress false early-stop warnings.
+  Optional session metadata preserves a deferred decision and its alarm across restarts.
+  The creator can resume independently. Admission, dismissal or new work retires the alarm.
 - `compozy__monitor_create` accepts `next-idle`. The native tool catalog includes the selector.
   The private target scope stores each baseline in the existing JSON field. Current `idle` behavior remains available.
   An active `next-idle` monitor requires a compatible reader. Before a downgrade, require a successful `compozy__monitor_cancel` for each registration.
   A final status alone cannot confirm storage. The call preserves an existing final result.
 - Extension prompt delivery survives the caller's admission timeout. Swarm reconciles retries against the original key.
+  The Go and TypeScript SDKs expose the optional `receipt_missing` flag on `sessions/prompt/status`.
+  An unknown status alone cannot confirm that the host has no pending request.
   `ext__swarm__status` adds optional `wakes.failed` and member `rate_limit`. Notices omit raw provider errors.
   `ext__swarm__list` and panel history rank open swarms first. Versioned list cursors detect changes to workspace, filters and mutable state ranks.
 - Existing workspace and profile authorization, hook events, configuration, grants, HTTP and UDS shapes remain unchanged.
-  The change uses existing queue, watch and notice rows. It requires no schema change.
+  The daemon reuses the existing queue and reply watch tables.
+- Swarm migration 17 adds the nullable `rate_limit` column to `turn_spans` in each writable workspace and profile store.
+  Existing spans retain their values and have no inferred limit. Schema 16 readers cannot open an upgraded store.
+  Use a compatible Swarm binary to retain messages and pending wakes after the upgrade.
 - Web renders the existing panel and reply payloads. Session tree folding remains unchanged.
   See the site guides for orchestration, monitors and Swarm, and the official native tool and Swarm references.
   QA covers session message origin, replies, monitor wakes, spawn wakes and Swarm.

@@ -384,7 +384,7 @@ and Retire. Check themes, keyboard navigation and recovery in the live walk.
 1. List an older open swarm and newer finished swarms with `limit: 1`. Follow each cursor.
 2. Verify the open swarm appears first and every swarm appears once. Check the same order in panel history.
    Resume a paused swarm between pages. Expect a cursor error. Restart the list and verify each swarm appears once.
-3. Change a member's runtime. Check its group title for the previous model suffix.
+3. Change a member's runtime. Verify the group title loses the previous model suffix and retains its descriptive text.
 4. Retire a working member. Verify status omits current activity for that member.
 5. Delay a mention receipt beyond the host timeout. Verify the original admission survives several unknown status checks.
    Expect one lead notice with a direct retry option. Confirm the original receipt without a second send.
@@ -397,3 +397,11 @@ and Retire. Check themes, keyboard navigation and recovery in the live walk.
 9. Check `wakes.failed` and the member's `rate_limit`. After the delay, post a new mention and let the member reply.
 10. Check that a later successful turn clears the current rate limit.
 11. Return the rate-limit event before the catalog identifies its turn. Verify one notice after the catalog catches up.
+
+## Upgrade a Swarm store with existing turns
+
+1. In an isolated workspace, use schema 16 to record a failed turn, a feed message and a pending notice.
+2. Open that workspace and profile with the current extension. Verify the feed, read position and pending notice survive.
+3. Verify the earlier failure has no inferred `rate_limit`. Trigger a new provider limit and verify its retry delay.
+4. Open a copy of the upgraded store with a schema 16 binary. Expect a schema version error.
+5. Reopen the copy with a compatible binary. Verify the latest feed and notice state remain intact.
