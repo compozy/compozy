@@ -1984,10 +1984,20 @@ type sideDeleteFaultCatalog struct {
 	deleted []string
 }
 
-func (c *sideDeleteFaultCatalog) DeleteSession(ctx context.Context, id string) error {
-	if id == c.failID {
+func (c *sideDeleteFaultCatalog) DeleteOwnedSideChainTx(
+	ctx context.Context, chain store.OwnedSideChain, archivedOnly bool,
+) error {
+	if chain.OwnerID == c.failID {
 		return errors.New("injected side delete failure")
 	}
+	if err := c.GlobalDB.DeleteOwnedSideChainTx(ctx, chain, archivedOnly); err != nil {
+		return err
+	}
+	c.deleted = append(c.deleted, chain.OwnerID)
+	return nil
+}
+
+func (c *sideDeleteFaultCatalog) DeleteSession(ctx context.Context, id string) error {
 	if err := c.GlobalDB.DeleteSession(ctx, id); err != nil {
 		return err
 	}
@@ -2001,7 +2011,7 @@ func TestSideDeleteRetry(t *testing.T) {
 		t.Parallel()
 		h := newDeriveHarness(t)
 		source := h.newDeriveSource(t)
-		first := h.openSide(t, source, "delete-first")
+		h.openSide(t, source, "delete-first")
 		second := h.openSide(t, source, "delete-second")
 		if _, err := h.manager.ArchiveWithStop(t.Context(), h.workspaceID, second.ID); err != nil {
 			t.Fatal(err)
@@ -2021,6 +2031,9 @@ func TestSideDeleteRetry(t *testing.T) {
 			!strings.Contains(err.Error(), "injected side delete failure") {
 			t.Fatalf("injected side deletion error=%v", err)
 		}
+		if !slices.Equal(fault.deleted, []string{rows[0].ID}) {
+			t.Fatalf("deletions before retry = %v, want only %s", fault.deleted, rows[0].ID)
+		}
 		if _, err := h.manager.Status(t.Context(), source.ID); err != nil {
 			t.Fatalf("source lost before child failure: %v", err)
 		}
@@ -2031,9 +2044,14 @@ func TestSideDeleteRetry(t *testing.T) {
 		if err := h.manager.Delete(t.Context(), source.ID); err != nil {
 			t.Fatal(err)
 		}
-		_ = second
-		if len(fault.deleted) != 3 || fault.deleted[len(fault.deleted)-1] != source.ID {
-			t.Fatalf("delete order=%v first=%s", fault.deleted, first.ID)
+		want := []string{rows[0].ID, failID, source.ID}
+		if !slices.Equal(fault.deleted, want) {
+			t.Fatalf("delete order = %v, want %v", fault.deleted, want)
+		}
+		for _, id := range want {
+			if _, err := h.manager.Status(t.Context(), id); !errors.Is(err, ErrSessionNotFound) {
+				t.Fatalf("status of %s after retry = %v, want session not found", id, err)
+			}
 		}
 	})
 }
