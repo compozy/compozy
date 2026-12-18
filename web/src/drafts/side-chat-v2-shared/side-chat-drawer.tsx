@@ -12,7 +12,218 @@ import { SideChatComposer } from "./side-composer";
 import { SideChatLifecycleDialogs } from "./side-lifecycle-dialogs";
 import { SideSubagentDrillIn } from "./side-subagent-drill-in";
 import { SideTabStrip } from "./side-tab-strip";
+import type { SideChatStagedAttachment, SideChatV2Item, SideDraftTab } from "./types";
 import type { SideChatWorkspace } from "./use-side-chat-workspace";
+
+const EMPTY_ATTACHMENTS: readonly SideChatStagedAttachment[] = [];
+
+function PromotedBannerBar({ title, onDismiss }: { title: string; onDismiss: () => void }) {
+  return (
+    <div
+      className="flex shrink-0 items-center justify-between gap-2 border-b border-line-soft bg-canvas-soft px-3.5 py-2 text-small-body"
+      data-testid="side-chat-promoted-toast-banner"
+      role="status"
+    >
+      <span className="min-w-0 truncate text-fg">
+        <span className="font-medium text-fg-strong">Promoted to session</span>
+        <span className="text-muted-foreground"> · {title}</span>
+      </span>
+      <Button
+        onClick={() => {
+          toast(`Opening top-level session "${title}"`);
+          onDismiss();
+        }}
+        size="xs"
+        type="button"
+        variant="secondary"
+      >
+        Open session
+        <ArrowUpRight aria-hidden="true" data-icon="inline-end" />
+      </Button>
+    </div>
+  );
+}
+
+function SideDrawerDraftPane({
+  draft,
+  viewer,
+  workspace,
+}: {
+  draft: SideDraftTab;
+  viewer: boolean;
+  workspace: SideChatWorkspace;
+}) {
+  return (
+    <>
+      <SideDraftBody
+        draft={draft}
+        onRetry={() => workspace.submitDraft(draft.id)}
+        viewer={viewer}
+      />
+      <SideChatComposer
+        agentName={draft.agentName}
+        attachments={draft.attachments}
+        disabled={viewer}
+        mcpData={SIDE_MCP_DATA_HEALTHY}
+        mcpSummary={SIDE_MCP_SUMMARY_HEALTHY}
+        mode="draft"
+        onAddSampleAttachment={() => workspace.addSampleAttachmentToDraft(draft.id)}
+        onAgentChange={nextAgent => {
+          workspace.updateDraft(draft.id, item => ({
+            ...item,
+            agentName: nextAgent,
+            runtime: defaultRuntimeForAgent(nextAgent),
+          }));
+        }}
+        onRemoveAttachment={localId => {
+          workspace.updateDraft(draft.id, item => ({
+            ...item,
+            attachments: item.attachments.filter(att => att.localId !== localId),
+          }));
+        }}
+        onRuntimeChange={(next, nextSpeed) => {
+          workspace.updateDraft(draft.id, item => ({
+            ...item,
+            runtime: next,
+            speed: nextSpeed ?? item.speed,
+          }));
+        }}
+        onSend={() => workspace.submitDraft(draft.id)}
+        onSpeedChange={nextSpeed => {
+          workspace.updateDraft(draft.id, item => ({ ...item, speed: nextSpeed }));
+        }}
+        onTextChange={nextText => {
+          workspace.updateDraft(draft.id, item => ({ ...item, text: nextText }));
+        }}
+        runtime={draft.runtime}
+        speed={draft.speed}
+        text={draft.text}
+      />
+    </>
+  );
+}
+
+function SideDrawerActivePane({
+  side,
+  viewer,
+  workspace,
+}: {
+  side: SideChatV2Item;
+  viewer: boolean;
+  workspace: SideChatWorkspace;
+}) {
+  return (
+    <>
+      <ActiveSideTranscript
+        mainReadOnly={workspace.mainReadOnly}
+        onOpenSubagent={subId =>
+          workspace.setSubagentDrillIn({ sideId: side.id, subagentId: subId })
+        }
+        onSendToMain={workspace.sendSideAnswerToMain}
+        side={side}
+        viewer={viewer}
+      />
+      <SideChatComposer
+        agentName={side.agent_name}
+        agentSwitchRefusal={workspace.agentSwitchRefusal[side.id] ?? null}
+        attachments={workspace.sideDraftAttachments[side.id] ?? EMPTY_ATTACHMENTS}
+        disabled={viewer}
+        mcpData={side.mcp_data}
+        mcpOpen={workspace.mcpPopoverOpen}
+        mcpSummary={side.mcp_summary}
+        mode="active"
+        onAddSampleAttachment={() => workspace.addSampleAttachmentToSide(side.id)}
+        onAgentChange={nextAgent => {
+          workspace.setAgentSwitchRefusal(prev => ({ ...prev, [side.id]: null }));
+          const nextTarget = nextAgent === side.agent_name ? null : nextAgent;
+          workspace.setAgentSwitchTarget(prev => ({ ...prev, [side.id]: nextTarget }));
+        }}
+        onCancelAgentSwitch={() => {
+          workspace.setAgentSwitchTarget(prev => ({ ...prev, [side.id]: null }));
+          workspace.setAgentSwitchRefusal(prev => ({ ...prev, [side.id]: null }));
+        }}
+        onMcpCheckServer={serverName => workspace.checkMcpServer(side.id, serverName)}
+        onMcpOpenChange={workspace.setMcpPopoverOpen}
+        onOpenSubagent={subagent =>
+          workspace.setSubagentDrillIn({ sideId: side.id, subagentId: subagent.id })
+        }
+        onRemoveAttachment={localId => {
+          workspace.setSideDraftAttachments(prev => ({
+            ...prev,
+            [side.id]: (prev[side.id] ?? []).filter(att => att.localId !== localId),
+          }));
+        }}
+        onRemoveQueuedPrompt={promptId => toast(`Removed queued prompt (${promptId})`)}
+        onRuntimeChange={(next, nextSpeed) => workspace.updateSideRuntime(side.id, next, nextSpeed)}
+        onSend={() => workspace.sendActiveSideMessage(side.id)}
+        onSpeedChange={nextSpeed => workspace.updateSideRuntime(side.id, side.runtime, nextSpeed)}
+        onStop={() => workspace.stopSide(side.id)}
+        onStopSubagent={() => workspace.stopSide(side.id)}
+        onTextChange={nextText =>
+          workspace.setSideDraftText(prev => ({ ...prev, [side.id]: nextText }))
+        }
+        pendingSwitchAgent={workspace.agentSwitchTarget[side.id] ?? null}
+        prompting={side.prompting}
+        queuedPrompts={side.queued_prompts}
+        runtime={side.runtime}
+        speed={side.speed}
+        subagents={side.subagents.map(rec => rec.view)}
+        text={workspace.sideDraftText[side.id] ?? ""}
+      />
+    </>
+  );
+}
+
+function SideDrawerBody({ viewer, workspace }: { viewer: boolean; workspace: SideChatWorkspace }) {
+  const drillSide = workspace.subagentDrillIn
+    ? (workspace.openSides.find(item => item.id === workspace.subagentDrillIn?.sideId) ?? null)
+    : null;
+  const drillRecord = drillSide
+    ? (drillSide.subagents.find(item => item.view.id === workspace.subagentDrillIn?.subagentId) ??
+      null)
+    : null;
+
+  if (drillSide && drillRecord) {
+    return (
+      <SideSubagentDrillIn
+        onAnswerClarification={optionId =>
+          workspace.answerSubagentClarification(drillSide.id, drillRecord.view.id, optionId)
+        }
+        onBack={() => workspace.setSubagentDrillIn(null)}
+        onDecidePermission={decision =>
+          workspace.resolveSubagentPermission(drillSide.id, drillRecord.view.id, decision)
+        }
+        onStop={() => workspace.stopSide(drillSide.id)}
+        record={drillRecord}
+        sideTitle={drillSide.name}
+        viewer={viewer}
+      />
+    );
+  }
+
+  if (workspace.selection?.kind === "draft") {
+    const activeDraft = workspace.draftTabs.find(item => item.id === workspace.selection?.draftId);
+    if (activeDraft) {
+      return <SideDrawerDraftPane draft={activeDraft} viewer={viewer} workspace={workspace} />;
+    }
+  }
+
+  if (workspace.selection?.kind === "side") {
+    const activeSide = workspace.openSides.find(item => item.id === workspace.selection?.id);
+    if (activeSide) {
+      return <SideDrawerActivePane side={activeSide} viewer={viewer} workspace={workspace} />;
+    }
+  }
+
+  return (
+    <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center">
+      <p className="text-body font-medium text-fg-strong">No open side chats</p>
+      <Button onClick={() => workspace.openNewDraft()} size="sm" type="button" variant="secondary">
+        New side chat
+      </Button>
+    </div>
+  );
+}
 
 export interface SideChatDrawerProps {
   workspace: SideChatWorkspace;
@@ -32,61 +243,13 @@ export function SideChatDrawer({
   viewer = false,
   onMainStatusActivate,
 }: SideChatDrawerProps) {
-  const {
-    openSides,
-    closedSides,
-    draftTabs,
-    selection,
-    seenRevisions,
-    sideDraftText,
-    setSideDraftText,
-    sideDraftAttachments,
-    setSideDraftAttachments,
-    agentSwitchTarget,
-    setAgentSwitchTarget,
-    agentSwitchRefusal,
-    setAgentSwitchRefusal,
-    renamingSideId,
-    setRenamingSideId,
-    deleteDialogSideId,
-    setDeleteDialogSideId,
-    deleteConflict,
-    closeConfirmSideId,
-    setCloseConfirmSideId,
-    closedPopoverOpen,
-    setClosedPopoverOpen,
-    mcpPopoverOpen,
-    setMcpPopoverOpen,
-    subagentDrillIn,
-    setSubagentDrillIn,
-    promotedBanner,
-    setPromotedBanner,
-    mainStatusKind,
-    mainReadOnly,
-  } = workspace;
-
-  const activeSide =
-    selection?.kind === "side" ? (openSides.find(item => item.id === selection.id) ?? null) : null;
-  const activeDraft =
-    selection?.kind === "draft"
-      ? (draftTabs.find(item => item.id === selection.draftId) ?? null)
-      : null;
-
-  const drillSide = subagentDrillIn
-    ? (openSides.find(item => item.id === subagentDrillIn.sideId) ?? null)
-    : null;
-  const drillRecord =
-    drillSide && subagentDrillIn
-      ? (drillSide.subagents.find(item => item.view.id === subagentDrillIn.subagentId) ?? null)
-      : null;
-
-  const deleteTargetSide = deleteDialogSideId
-    ? (openSides.find(item => item.id === deleteDialogSideId) ??
-      closedSides.find(item => item.id === deleteDialogSideId) ??
+  const deleteTargetSide = workspace.deleteDialogSideId
+    ? (workspace.openSides.find(item => item.id === workspace.deleteDialogSideId) ??
+      workspace.closedSides.find(item => item.id === workspace.deleteDialogSideId) ??
       null)
     : null;
-  const closeConfirmSide = closeConfirmSideId
-    ? (openSides.find(item => item.id === closeConfirmSideId) ?? null)
+  const closeConfirmSide = workspace.closeConfirmSideId
+    ? (workspace.openSides.find(item => item.id === workspace.closeConfirmSideId) ?? null)
     : null;
 
   return (
@@ -98,13 +261,13 @@ export function SideChatDrawer({
       style={{ width: `${widthPx}px` }}
     >
       <SideTabStrip
-        closedPopoverOpen={closedPopoverOpen}
-        closedSides={closedSides}
-        draftTabs={draftTabs}
-        mainStatusKind={mainStatusKind}
-        onCancelRename={() => setRenamingSideId(null)}
+        closedPopoverOpen={workspace.closedPopoverOpen}
+        closedSides={workspace.closedSides}
+        draftTabs={workspace.draftTabs}
+        mainStatusKind={workspace.mainStatusKind}
+        onCancelRename={() => workspace.setRenamingSideId(null)}
         onCloseSide={workspace.requestCloseSide}
-        onClosedPopoverOpenChange={setClosedPopoverOpen}
+        onClosedPopoverOpenChange={workspace.setClosedPopoverOpen}
         onCommitRename={workspace.renameSide}
         onDeleteSide={workspace.requestDeleteSide}
         onDiscardDraft={workspace.discardDraft}
@@ -115,195 +278,38 @@ export function SideChatDrawer({
         onReopenClosedSide={workspace.reopenClosedSide}
         onSelectDraft={workspace.selectDraft}
         onSelectSide={workspace.selectSide}
-        onStartRename={setRenamingSideId}
+        onStartRename={workspace.setRenamingSideId}
         onStopSide={workspace.stopSide}
-        openSides={openSides}
-        renamingSideId={renamingSideId}
-        seenRevisions={seenRevisions}
-        selection={selection}
+        openSides={workspace.openSides}
+        renamingSideId={workspace.renamingSideId}
+        seenRevisions={workspace.seenRevisions}
+        selection={workspace.selection}
         viewer={viewer}
       />
 
-      {promotedBanner ? (
-        <div
-          className="flex shrink-0 items-center justify-between gap-2 border-b border-line-soft bg-canvas-soft px-3.5 py-2 text-small-body"
-          data-testid="side-chat-promoted-toast-banner"
-          role="status"
-        >
-          <span className="min-w-0 truncate text-fg">
-            <span className="font-medium text-fg-strong">Promoted to session</span>
-            <span className="text-muted-foreground"> · {promotedBanner.title}</span>
-          </span>
-          <Button
-            onClick={() => {
-              toast(`Opening top-level session "${promotedBanner.title}"`);
-              setPromotedBanner(null);
-            }}
-            size="xs"
-            type="button"
-            variant="secondary"
-          >
-            Open session
-            <ArrowUpRight aria-hidden="true" data-icon="inline-end" />
-          </Button>
-        </div>
+      {workspace.promotedBanner ? (
+        <PromotedBannerBar
+          onDismiss={() => workspace.setPromotedBanner(null)}
+          title={workspace.promotedBanner.title}
+        />
       ) : null}
 
-      {drillSide && drillRecord ? (
-        <SideSubagentDrillIn
-          onAnswerClarification={optionId =>
-            workspace.answerSubagentClarification(drillSide.id, drillRecord.view.id, optionId)
-          }
-          onBack={() => setSubagentDrillIn(null)}
-          onDecidePermission={decision =>
-            workspace.resolveSubagentPermission(drillSide.id, drillRecord.view.id, decision)
-          }
-          onStop={() => workspace.stopSide(drillSide.id)}
-          record={drillRecord}
-          sideTitle={drillSide.name}
-          viewer={viewer}
-        />
-      ) : activeDraft ? (
-        <>
-          <SideDraftBody
-            draft={activeDraft}
-            onRetry={() => workspace.submitDraft(activeDraft.id)}
-            viewer={viewer}
-          />
-          <SideChatComposer
-            agentName={activeDraft.agentName}
-            attachments={activeDraft.attachments}
-            disabled={viewer}
-            mcpData={SIDE_MCP_DATA_HEALTHY}
-            mcpSummary={SIDE_MCP_SUMMARY_HEALTHY}
-            mode="draft"
-            onAddSampleAttachment={() => workspace.addSampleAttachmentToDraft(activeDraft.id)}
-            onAgentChange={nextAgent => {
-              workspace.updateDraft(activeDraft.id, item => ({
-                ...item,
-                agentName: nextAgent,
-                runtime: defaultRuntimeForAgent(nextAgent),
-              }));
-            }}
-            onRemoveAttachment={localId => {
-              workspace.updateDraft(activeDraft.id, item => ({
-                ...item,
-                attachments: item.attachments.filter(att => att.localId !== localId),
-              }));
-            }}
-            onRuntimeChange={(next, nextSpeed) => {
-              workspace.updateDraft(activeDraft.id, item => ({
-                ...item,
-                runtime: next,
-                speed: nextSpeed ?? item.speed,
-              }));
-            }}
-            onSend={() => workspace.submitDraft(activeDraft.id)}
-            onSpeedChange={nextSpeed => {
-              workspace.updateDraft(activeDraft.id, item => ({ ...item, speed: nextSpeed }));
-            }}
-            onTextChange={nextText => {
-              workspace.updateDraft(activeDraft.id, item => ({ ...item, text: nextText }));
-            }}
-            runtime={activeDraft.runtime}
-            speed={activeDraft.speed}
-            text={activeDraft.text}
-          />
-        </>
-      ) : activeSide ? (
-        <>
-          <ActiveSideTranscript
-            mainReadOnly={mainReadOnly}
-            onOpenSubagent={subId =>
-              setSubagentDrillIn({ sideId: activeSide.id, subagentId: subId })
-            }
-            onSendToMain={workspace.sendSideAnswerToMain}
-            side={activeSide}
-            viewer={viewer}
-          />
-          <SideChatComposer
-            agentName={activeSide.agent_name}
-            agentSwitchRefusal={agentSwitchRefusal[activeSide.id] ?? null}
-            attachments={sideDraftAttachments[activeSide.id] ?? []}
-            disabled={viewer}
-            mcpData={activeSide.mcp_data}
-            mcpOpen={mcpPopoverOpen}
-            mcpSummary={activeSide.mcp_summary}
-            mode="active"
-            onAddSampleAttachment={() => workspace.addSampleAttachmentToSide(activeSide.id)}
-            onAgentChange={nextAgent => {
-              setAgentSwitchRefusal(prev => ({ ...prev, [activeSide.id]: null }));
-              if (nextAgent === activeSide.agent_name) {
-                setAgentSwitchTarget(prev => ({ ...prev, [activeSide.id]: null }));
-                return;
-              }
-              setAgentSwitchTarget(prev => ({ ...prev, [activeSide.id]: nextAgent }));
-            }}
-            onCancelAgentSwitch={() => {
-              setAgentSwitchTarget(prev => ({ ...prev, [activeSide.id]: null }));
-              setAgentSwitchRefusal(prev => ({ ...prev, [activeSide.id]: null }));
-            }}
-            onMcpCheckServer={serverName => workspace.checkMcpServer(activeSide.id, serverName)}
-            onMcpOpenChange={setMcpPopoverOpen}
-            onOpenSubagent={subagent =>
-              setSubagentDrillIn({ sideId: activeSide.id, subagentId: subagent.id })
-            }
-            onRemoveAttachment={localId => {
-              setSideDraftAttachments(prev => ({
-                ...prev,
-                [activeSide.id]: (prev[activeSide.id] ?? []).filter(att => att.localId !== localId),
-              }));
-            }}
-            onRemoveQueuedPrompt={promptId => {
-              toast(`Removed queued prompt (${promptId})`);
-            }}
-            onRuntimeChange={(next, nextSpeed) =>
-              workspace.updateSideRuntime(activeSide.id, next, nextSpeed)
-            }
-            onSend={() => workspace.sendActiveSideMessage(activeSide.id)}
-            onSpeedChange={nextSpeed =>
-              workspace.updateSideRuntime(activeSide.id, activeSide.runtime, nextSpeed)
-            }
-            onStop={() => workspace.stopSide(activeSide.id)}
-            onStopSubagent={() => workspace.stopSide(activeSide.id)}
-            onTextChange={nextText =>
-              setSideDraftText(prev => ({ ...prev, [activeSide.id]: nextText }))
-            }
-            pendingSwitchAgent={agentSwitchTarget[activeSide.id] ?? null}
-            prompting={activeSide.prompting}
-            queuedPrompts={activeSide.queued_prompts}
-            runtime={activeSide.runtime}
-            speed={activeSide.speed}
-            subagents={activeSide.subagents.map(rec => rec.view)}
-            text={sideDraftText[activeSide.id] ?? ""}
-          />
-        </>
-      ) : (
-        <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center">
-          <p className="text-body font-medium text-fg-strong">No open side chats</p>
-          <Button
-            onClick={() => workspace.openNewDraft()}
-            size="sm"
-            type="button"
-            variant="secondary"
-          >
-            New side chat
-          </Button>
-        </div>
-      )}
+      <SideDrawerBody viewer={viewer} workspace={workspace} />
 
       <SideChatLifecycleDialogs
         closeConfirmSide={closeConfirmSide}
-        deleteConflict={deleteConflict}
+        deleteConflict={workspace.deleteConflict}
         deleteSide={deleteTargetSide}
-        deleteUnsentDraft={deleteTargetSide ? (sideDraftText[deleteTargetSide.id] ?? "") : ""}
+        deleteUnsentDraft={
+          deleteTargetSide ? (workspace.sideDraftText[deleteTargetSide.id] ?? "") : ""
+        }
         onCloseConfirmOpenChange={open => {
-          if (!open) setCloseConfirmSideId(null);
+          if (!open) workspace.setCloseConfirmSideId(null);
         }}
         onConfirmClose={workspace.archiveSideImmediate}
         onConfirmDelete={workspace.confirmDeleteSide}
         onDeleteOpenChange={open => {
-          if (!open) setDeleteDialogSideId(null);
+          if (!open) workspace.setDeleteDialogSideId(null);
         }}
         onSimulateNotSide={workspace.simulateNotSideConflict}
       />

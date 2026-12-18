@@ -1,4 +1,4 @@
-import { ArrowUp, AtSign, Paperclip, Slash, Square, X } from "@compozy/ui/icons";
+import { Paperclip } from "@compozy/ui/icons";
 import { useState } from "react";
 
 import {
@@ -6,16 +6,11 @@ import {
   InputGroup,
   InputGroupButton,
   InputGroupTextarea,
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
   Tooltip,
   TooltipContent,
   TooltipTrigger,
-  cn,
 } from "@compozy/ui";
 
-import { SessionAttachmentTile } from "@/components/assistant-ui/session-attachment-tile";
 import { SessionVoiceButtonView } from "@/components/assistant-ui/session-voice-button-view";
 import type { RuntimeSpeed } from "@/lib/api-contract";
 import { AgentCommandSelect } from "@/systems/agent/components/agent-command-select";
@@ -37,52 +32,18 @@ import {
   SIDE_RUNTIME_MODELS,
   SIDE_RUNTIME_PROVIDERS,
 } from "./fixtures";
+import {
+  SideComposerAttachmentsRail,
+  SideComposerCommandMenu,
+  SideComposerMentionMenu,
+  SideComposerQueueStrip,
+  SideComposerTrailingAction,
+} from "./side-composer-parts";
 import type { SideChatQueuedPrompt, SideChatStagedAttachment } from "./types";
 
-const SIDE_COMMAND_CATALOG = [
-  {
-    cmd: "/compact",
-    label: "Compact context",
-    available: true,
-    note: "Ask the agent to compact its context window.",
-  },
-  {
-    cmd: "/side",
-    label: "Open side chat",
-    available: false,
-    note: "Side chats can't open side chats.",
-  },
-  {
-    cmd: "/btw",
-    label: "Side chat alias",
-    available: false,
-    note: "Side chats can't open side chats.",
-  },
-  {
-    cmd: "/goal",
-    label: "Set Goal",
-    available: false,
-    note: "Set Goals in the main session.",
-  },
-  {
-    cmd: "/worktree",
-    label: "Change worktree",
-    available: false,
-    note: "Change worktrees in the main session.",
-  },
-] as const;
-
-const SAMPLE_MENTIONS = [
-  "@internal/session/side.go",
-  "@internal/store/globaldb/global_db_session_side.go",
-  "@internal/session/derive_replace.go",
-] as const;
-
-function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-}
+const EMPTY_SUBAGENTS: readonly SubagentView[] = [];
+const EMPTY_QUEUED_PROMPTS: readonly SideChatQueuedPrompt[] = [];
+const SAMPLE_VOICE_LEVELS = [0.25, 0.55, 0.8, 0.45, 0.7, 0.35] as const;
 
 export interface SideChatComposerProps {
   mode: "draft" | "active";
@@ -118,6 +79,77 @@ export interface SideChatComposerProps {
   onStop?: () => void;
 }
 
+function resolveComposerPlaceholder(mode: "draft" | "active", prompting: boolean): string {
+  if (mode === "draft") return "Ask a side question. The session keeps working.";
+  return prompting ? "Queue a follow-up for this side chat…" : "Reply in this side chat…";
+}
+
+function AgentAndRuntimeControls({
+  disabled,
+  effectiveAgent,
+  isSwitchingAgent,
+  runtime,
+  speed,
+  onAgentChange,
+  onCancelAgentSwitch,
+  onRuntimeChange,
+  onSpeedChange,
+}: {
+  disabled: boolean;
+  effectiveAgent: string;
+  isSwitchingAgent: boolean;
+  runtime: RuntimeSelectorValue;
+  speed: RuntimeSpeed;
+  onAgentChange: (next: string) => void;
+  onCancelAgentSwitch?: () => void;
+  onRuntimeChange: (next: RuntimeSelectorValue, speed?: RuntimeSpeed) => void;
+  onSpeedChange: (speed: RuntimeSpeed) => void;
+}) {
+  return (
+    <>
+      <AgentCommandSelect
+        agents={SIDE_AGENTS}
+        disabled={disabled}
+        onChange={next => {
+          if (next) onAgentChange(next);
+        }}
+        triggerTestId="side-composer-agent-select"
+        value={effectiveAgent}
+        variant="composer"
+      />
+      {isSwitchingAgent ? (
+        <div className="flex min-w-0 items-center gap-1">
+          <p
+            className="text-form-hint leading-snug text-fg-2"
+            data-testid="side-composer-agent-switch-note"
+            role="status"
+          >
+            Send to switch agents
+          </p>
+          {onCancelAgentSwitch ? (
+            <Button onClick={onCancelAgentSwitch} size="xs" type="button" variant="ghost">
+              Cancel
+            </Button>
+          ) : null}
+        </div>
+      ) : (
+        <RuntimeSelector
+          acpOptions={SIDE_RUNTIME_ACP_OPTIONS}
+          disabled={disabled}
+          models={SIDE_RUNTIME_MODELS}
+          onChange={onRuntimeChange}
+          onSpeedChange={onSpeedChange}
+          providers={SIDE_RUNTIME_PROVIDERS}
+          speed={speed}
+          triggerTestId="side-composer-runtime-select"
+          value={runtime}
+          variant="composer"
+        />
+      )}
+    </>
+  );
+}
+
 /**
  * Shared Side Chat v2 composer (`_uiux.md` S2 & S3).
  *
@@ -149,10 +181,10 @@ export function SideChatComposer({
   mcpOpen,
   onMcpOpenChange,
   onMcpCheckServer,
-  subagents = [],
+  subagents = EMPTY_SUBAGENTS,
   onOpenSubagent,
   onStopSubagent,
-  queuedPrompts = [],
+  queuedPrompts = EMPTY_QUEUED_PROMPTS,
   onRemoveQueuedPrompt,
   prompting = false,
   disabled = false,
@@ -165,16 +197,9 @@ export function SideChatComposer({
   const [mentionsOpen, setMentionsOpen] = useState(false);
 
   const canSend = !disabled && (text.trim().length > 0 || attachments.length > 0);
-  const effectiveAgentValue = pendingSwitchAgent ?? agentName;
+  const effectiveAgent = pendingSwitchAgent ?? agentName;
   const isSwitchingAgent =
     mode === "active" && pendingSwitchAgent !== null && pendingSwitchAgent !== agentName;
-
-  const defaultPlaceholder =
-    mode === "draft"
-      ? "Ask a side question. The session keeps working."
-      : prompting
-        ? "Queue a follow-up for this side chat…"
-        : "Reply in this side chat…";
 
   return (
     <div
@@ -182,35 +207,8 @@ export function SideChatComposer({
       data-composer-mode={mode}
       data-testid={`side-chat-composer-${mode}`}
     >
-      {/* Queued prompts strip while side turn is active */}
-      {queuedPrompts.length > 0 ? (
-        <div
-          className="flex flex-col gap-1 rounded-md border border-line-soft bg-canvas-soft px-2.5 py-2"
-          data-testid="side-composer-queue-strip"
-        >
-          <span className="text-micro font-medium text-subtle">
-            Queued ({queuedPrompts.length})
-          </span>
-          {queuedPrompts.map(item => (
-            <div className="flex items-center gap-2 text-small-body text-fg" key={item.id}>
-              <span className="min-w-0 flex-1 truncate">{item.text}</span>
-              {onRemoveQueuedPrompt ? (
-                <Button
-                  aria-label="Remove queued message"
-                  onClick={() => onRemoveQueuedPrompt(item.id)}
-                  size="icon-xs"
-                  type="button"
-                  variant="quiet"
-                >
-                  <X aria-hidden="true" className="size-3" />
-                </Button>
-              ) : null}
-            </div>
-          ))}
-        </div>
-      ) : null}
+      <SideComposerQueueStrip onRemove={onRemoveQueuedPrompt} prompts={queuedPrompts} />
 
-      {/* Agent switch refusal inline note */}
       {agentSwitchRefusal ? (
         <p
           className="text-form-hint leading-snug text-destructive"
@@ -223,29 +221,7 @@ export function SideChatComposer({
 
       <InputGroup variant="composer">
         <div className="flex min-w-0 flex-col gap-2">
-          {/* Staged attachments rail */}
-          {attachments.length > 0 ? (
-            <ul
-              aria-label="Attachments"
-              className="m-0 flex list-none flex-nowrap items-start gap-2 overflow-x-auto p-0 py-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-              data-testid="side-composer-attachments"
-            >
-              {attachments.map(att => (
-                <SessionAttachmentTile
-                  key={att.localId}
-                  model={{
-                    id: att.localId,
-                    name: att.name,
-                    mimeType: att.mimeType,
-                    sizeLabel: formatBytes(att.bytes),
-                    state: att.state,
-                    retryable: att.state === "error",
-                  }}
-                  onRemove={() => onRemoveAttachment(att.localId)}
-                />
-              ))}
-            </ul>
-          ) : null}
+          <SideComposerAttachmentsRail attachments={attachments} onRemove={onRemoveAttachment} />
 
           <InputGroupTextarea
             aria-label={mode === "draft" ? "Side chat question" : "Side chat reply"}
@@ -262,57 +238,27 @@ export function SideChatComposer({
               event.preventDefault();
               if (canSend) onSend();
             }}
-            placeholder={placeholder ?? defaultPlaceholder}
+            placeholder={placeholder ?? resolveComposerPlaceholder(mode, prompting)}
             rows={2}
             value={text}
           />
 
-          {/* Action row: Agent + Runtime + Subagents (active) + Attach + Dictate + MCP + Slash/@ + Send/Stop */}
           <div
             className="flex min-h-(--size-button-icon-default) min-w-0 items-end justify-between gap-2"
             data-testid="side-composer-action-row"
           >
             <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1">
-              <AgentCommandSelect
-                agents={SIDE_AGENTS}
+              <AgentAndRuntimeControls
                 disabled={disabled}
-                onChange={next => {
-                  if (next) onAgentChange(next);
-                }}
-                triggerTestId="side-composer-agent-select"
-                value={effectiveAgentValue}
-                variant="composer"
+                effectiveAgent={effectiveAgent}
+                isSwitchingAgent={isSwitchingAgent}
+                onAgentChange={onAgentChange}
+                onCancelAgentSwitch={onCancelAgentSwitch}
+                onRuntimeChange={onRuntimeChange}
+                onSpeedChange={onSpeedChange}
+                runtime={runtime}
+                speed={speed}
               />
-
-              {isSwitchingAgent ? (
-                <div className="flex min-w-0 items-center gap-1">
-                  <p
-                    className="text-form-hint leading-snug text-fg-2"
-                    data-testid="side-composer-agent-switch-note"
-                    role="status"
-                  >
-                    Send to switch agents
-                  </p>
-                  {onCancelAgentSwitch ? (
-                    <Button onClick={onCancelAgentSwitch} size="xs" type="button" variant="ghost">
-                      Cancel
-                    </Button>
-                  ) : null}
-                </div>
-              ) : (
-                <RuntimeSelector
-                  acpOptions={SIDE_RUNTIME_ACP_OPTIONS}
-                  disabled={disabled}
-                  models={SIDE_RUNTIME_MODELS}
-                  onChange={onRuntimeChange}
-                  onSpeedChange={onSpeedChange}
-                  providers={SIDE_RUNTIME_PROVIDERS}
-                  speed={speed}
-                  triggerTestId="side-composer-runtime-select"
-                  value={runtime}
-                  variant="composer"
-                />
-              )}
 
               {mode === "active" && subagents.length > 0 ? (
                 <SubagentComposerControl
@@ -351,7 +297,7 @@ export function SideChatComposer({
               <SessionVoiceButtonView
                 disabled={disabled}
                 elapsedMs={12_000}
-                levels={[0.25, 0.55, 0.8, 0.45, 0.7, 0.35]}
+                levels={SAMPLE_VOICE_LEVELS}
                 limitMs={300_000}
                 onCancel={() => setVoicePhase("idle")}
                 onPause={() => setVoicePhase("paused")}
@@ -374,120 +320,28 @@ export function SideChatComposer({
                 summary={mcpSummary}
               />
 
-              {/* Slash commands menu */}
-              <Popover open={commandsOpen} onOpenChange={setCommandsOpen}>
-                <PopoverTrigger
-                  render={
-                    <InputGroupButton
-                      aria-label="Slash commands"
-                      data-testid="side-composer-commands-button"
-                      disabled={disabled}
-                      size="tool-icon"
-                      type="button"
-                    />
-                  }
-                >
-                  <Slash aria-hidden="true" className="size-3.5" />
-                </PopoverTrigger>
-                <PopoverContent align="start" className="w-76 p-1.5" side="top">
-                  <p className="px-2 py-1 text-micro font-medium text-subtle">Side chat commands</p>
-                  {SIDE_COMMAND_CATALOG.map(item => (
-                    <button
-                      className={cn(
-                        "flex w-full flex-col gap-0.5 rounded-md px-2 py-1.5 text-left transition-colors",
-                        item.available
-                          ? "text-fg hover:bg-surface-2"
-                          : "cursor-not-allowed opacity-55"
-                      )}
-                      disabled={!item.available}
-                      key={item.cmd}
-                      onClick={() => {
-                        onTextChange(`${item.cmd} `);
-                        setCommandsOpen(false);
-                      }}
-                      type="button"
-                    >
-                      <span className="flex items-center gap-2 text-small-body">
-                        <code className="font-mono font-medium">{item.cmd}</code>
-                        <span className="text-muted-foreground">{item.label}</span>
-                      </span>
-                      <span className="text-micro text-subtle">{item.note}</span>
-                    </button>
-                  ))}
-                </PopoverContent>
-              </Popover>
+              <SideComposerCommandMenu
+                disabled={disabled}
+                onOpenChange={setCommandsOpen}
+                onPick={onTextChange}
+                open={commandsOpen}
+              />
 
-              {/* @ Mentions menu */}
-              <Popover open={mentionsOpen} onOpenChange={setMentionsOpen}>
-                <PopoverTrigger
-                  render={
-                    <InputGroupButton
-                      aria-label="Mention file"
-                      data-testid="side-composer-mentions-button"
-                      disabled={disabled}
-                      size="tool-icon"
-                      type="button"
-                    />
-                  }
-                >
-                  <AtSign aria-hidden="true" className="size-3.5" />
-                </PopoverTrigger>
-                <PopoverContent align="start" className="w-72 p-1.5" side="top">
-                  <p className="px-2 py-1 text-micro font-medium text-subtle">
-                    Mention workspace file
-                  </p>
-                  {SAMPLE_MENTIONS.map(mention => (
-                    <button
-                      className="flex w-full items-center rounded-md px-2 py-1.5 text-left font-mono text-mono-id text-fg hover:bg-surface-2"
-                      key={mention}
-                      onClick={() => {
-                        onTextChange(text ? `${text} ${mention} ` : `${mention} `);
-                        setMentionsOpen(false);
-                      }}
-                      type="button"
-                    >
-                      {mention}
-                    </button>
-                  ))}
-                </PopoverContent>
-              </Popover>
+              <SideComposerMentionMenu
+                disabled={disabled}
+                onOpenChange={setMentionsOpen}
+                onPick={mention => onTextChange(text ? `${text} ${mention} ` : `${mention} `)}
+                open={mentionsOpen}
+              />
             </div>
 
-            {/* Trailing Send or Stop control */}
-            {prompting && !canSend ? (
-              <Tooltip>
-                <TooltipTrigger
-                  render={
-                    <InputGroupButton
-                      aria-label="Stop side chat"
-                      className="shrink-0 text-muted-foreground hover:bg-destructive-tint hover:text-destructive"
-                      data-testid="side-composer-stop-button"
-                      onClick={onStop}
-                      size="send"
-                      type="button"
-                      variant="secondary"
-                    />
-                  }
-                >
-                  <Square aria-hidden="true" className="size-3 fill-current" />
-                </TooltipTrigger>
-                <TooltipContent>Stop side chat</TooltipContent>
-              </Tooltip>
-            ) : (
-              <InputGroupButton
-                aria-label={
-                  mode === "draft" ? "Ask in side chat" : prompting ? "Queue reply" : "Send"
-                }
-                className="shrink-0"
-                data-testid="side-composer-send-button"
-                disabled={!canSend}
-                onClick={onSend}
-                size="send"
-                type="button"
-              >
-                <ArrowUp aria-hidden="true" strokeWidth={2} />
-              </InputGroupButton>
-            )}
+            <SideComposerTrailingAction
+              canSend={canSend}
+              mode={mode}
+              onSend={onSend}
+              onStop={onStop}
+              prompting={prompting}
+            />
           </div>
         </div>
       </InputGroup>
