@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -1448,6 +1449,57 @@ type nul > ready
 			}
 		})
 	}
+	t.Run("Should stop and join a detached installer at shutdown", func(t *testing.T) {
+		t.Parallel()
+		root := t.TempDir()
+		runner := filepath.Join(root, "npx")
+		script := "#!/bin/sh\necho $$ > installer.pid\nwhile true; do sleep 1; done\n"
+		if runtime.GOOS == "windows" {
+			runner += ".CMD"
+			script = `@echo off
+node -e "require('node:fs').writeFileSync('installer.pid',String(process.pid)); setInterval(()=>{},1000)"
+`
+			script = strings.ReplaceAll(script, "\n", "\r\n")
+		}
+		if err := os.WriteFile(runner, []byte(script), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		launcher := newLocalLauncher(testDiscardLogger(), 250*time.Millisecond, 0)
+		launcher.installations = newNPXInstallations()
+		stop := func() {
+			t.Helper()
+			ctx, cancel := context.WithTimeout(context.Background(), testutil.Scaled(t, 8*time.Second))
+			defer cancel()
+			if err := launcher.installations.shutdown(ctx); err != nil {
+				t.Errorf("installer shutdown: %v", err)
+			}
+		}
+		t.Cleanup(stop)
+		spec := LaunchSpec{
+			ResolvedExecutable: runner, Args: []string{"-y", "@agentclientprotocol/codex-acp@latest"},
+			Cwd: root, Env: os.Environ(),
+		}
+		ctx, cancel := context.WithTimeout(t.Context(), testutil.Scaled(t, time.Second))
+		defer cancel()
+		if _, err := launcher.Launch(ctx, spec); !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("probe returned %v, want its original deadline", err)
+		}
+		data, err := os.ReadFile(filepath.Join(root, "installer.pid"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		pid, err := strconv.Atoi(strings.TrimSpace(string(data)))
+		if err != nil || !procutil.Alive(pid) {
+			t.Fatalf("installer %d did not survive the probe deadline: %v", pid, err)
+		}
+		stop()
+		if procutil.Alive(pid) {
+			t.Fatalf("installer %d survived shutdown", pid)
+		}
+		if err := launcher.prepareNPX(t.Context(), spec); !errors.Is(err, context.Canceled) {
+			t.Fatalf("installer admission after shutdown returned %v", err)
+		}
+	})
 	t.Run("Should stop interrupted preparation and allow retry", func(t *testing.T) {
 		t.Parallel()
 		if runtime.GOOS == "windows" {

@@ -22,8 +22,37 @@ const (
 	npxResolutionStage       = "resolve"
 )
 
-// npm owns cache repair; serialize preparation so session starts do not race installs.
-var npxPrepareSlot = make(chan struct{}, 1)
+// Model probes, authentication and sessions can use different launchers.
+// The process owns one npm cache gate until the last installer has drained.
+var processInstallations = newNPXInstallations()
+
+type npxInstallations struct {
+	slot     chan struct{}
+	lifetime context.Context
+	stop     context.CancelFunc
+}
+
+func newNPXInstallations() *npxInstallations {
+	lifetime, stop := context.WithCancel(context.Background())
+	return &npxInstallations{slot: make(chan struct{}, 1), lifetime: lifetime, stop: stop}
+}
+
+// ShutdownAdapterInstallations cancels outstanding npm work before process exit.
+func ShutdownAdapterInstallations(ctx context.Context) error {
+	return processInstallations.shutdown(ctx)
+}
+
+func (n *npxInstallations) shutdown(ctx context.Context) error {
+	n.stop()
+	// The owner releases this slot only after subprocess shutdown and output drain.
+	select {
+	case n.slot <- struct{}{}:
+		<-n.slot
+		return nil
+	case <-ctx.Done():
+		return fmt.Errorf("acp: wait for adapter installation: %w", ctx.Err())
+	}
+}
 
 // Recognize resolved runner paths on Unix and Windows.
 func isNPX(command string) bool {
@@ -174,25 +203,28 @@ func (l *localLauncher) prepareNPX(ctx context.Context, spec LaunchSpec) error {
 	prepareCtx, cancel := context.WithTimeout(ctx, defaultNPXPrepareTimeout)
 	defer cancel()
 	select {
-	case npxPrepareSlot <- struct{}{}:
+	case l.installations.slot <- struct{}{}:
+	case <-l.installations.lifetime.Done():
+		return l.installations.lifetime.Err()
 	case <-prepareCtx.Done():
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
 		return npxDiagnostic("prepare", prepareCtx.Err())
 	}
-	if err := prepareCtx.Err(); err != nil {
-		<-npxPrepareSlot
+	if err := errors.Join(prepareCtx.Err(), l.installations.lifetime.Err()); err != nil {
+		<-l.installations.slot
 		return err
 	}
 	var err error
 	if providerexec.IsNativeBridgePackage(positional) {
 		err = l.installBridge(ctx, spec, args)
 	} else {
+		defer func() { <-l.installations.slot }()
 		err = l.installNPX(prepareCtx, spec, args)
 	}
-	if ctx.Err() != nil {
-		return errors.Join(ctx.Err(), err)
+	if ctx.Err() != nil || l.installations.lifetime.Err() != nil {
+		return errors.Join(ctx.Err(), l.installations.lifetime.Err(), err)
 	}
 	if err != nil {
 		return npxDiagnostic("prepare", err)
@@ -208,6 +240,7 @@ func (l *localLauncher) installBridge(ctx context.Context, spec LaunchSpec, args
 	done := make(chan error, 1)
 	spec = cloneLaunchSpec(spec)
 	go func() {
+		defer func() { <-l.installations.slot }()
 		defer cancel()
 		done <- l.installNPX(installCtx, spec, args)
 	}()
@@ -224,7 +257,13 @@ func (l *localLauncher) installBridge(ctx context.Context, spec LaunchSpec, args
 }
 
 func (l *localLauncher) installNPX(ctx context.Context, spec LaunchSpec, args []string) error {
-	defer func() { <-npxPrepareSlot }()
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	stop := context.AfterFunc(l.installations.lifetime, cancel)
+	defer stop()
+	if err := l.installations.lifetime.Err(); err != nil {
+		return err
+	}
 	started := time.Now()
 	err := l.runNPXPreparation(ctx, spec, args)
 	l.logger.Info("acp.start.stage", "stage", "adapter_prepare", "outcome", stageOutcome(err, false),
@@ -257,7 +296,9 @@ func (l *localLauncher) runNPXPreparation(ctx context.Context, spec LaunchSpec, 
 	case <-process.Done():
 		return process.Wait()
 	case <-ctx.Done():
-		stopCtx, cancel := context.WithTimeout(context.Background(), l.stopTimeout)
+		// The supervisor uses stopTimeout for its cooperative phase. Leave
+		// time for process group termination and the final wait as well.
+		stopCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), l.stopTimeout+defaultStopTimeout)
 		defer cancel()
 		return errors.Join(ctx.Err(), process.Shutdown(stopCtx))
 	}
