@@ -117,7 +117,7 @@ func TestBrowserServiceLogin(t *testing.T) {
 			t.Fatal("The caller did not receive a pending request.")
 		}
 		requireOK(t, m.Close(ctx, op, tab.TabID))
-		raw, err = m.executeLogin(ctx, op, "login-get", tab.TabID, []byte(`{"request_id":"`+pending.RequestID+`"}`))
+		raw, err = m.executeLogin(ctx, op, "login-get", tab.TabID, []byte(`{"request_id":"`+pending.ID+`"}`))
 		requireOK(t, err)
 		terminal, ok := raw.(loginResult)
 		if !ok || terminal.Outcome != "tab_closed" {
