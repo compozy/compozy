@@ -81,7 +81,7 @@ or replace database ownership.
 
 ## Back up while the daemon is stopped
 
-Use this for scheduled maintenance windows and before upgrades:
+This example copies the databases and session files. Before an upgrade, [copy the complete home](#back-up-the-complete-home-before-an-upgrade).
 
 ```bash
 export COMPOZY_HOME="${COMPOZY_HOME:-$HOME/.compozy}"
@@ -96,6 +96,38 @@ compozy daemon start
 
 This captures the global and telemetry databases, their WAL sidecars, every per-session event database, and each
 session metadata file.
+
+## Back up the complete home before an upgrade
+
+Quit the desktop app. If the daemon runs, use `compozy daemon stop` and wait for it to stop.
+Keep both stopped until the copy finishes. Run the following Bash commands on macOS or Linux.
+
+```bash
+(
+  set -eu
+  umask 077
+  source_dir="$(cd "${COMPOZY_HOME:-$HOME/.compozy}" && pwd -P)"
+  destination="$(cd "$HOME" && pwd -P)"
+  case "$destination/" in
+    "${source_dir%/}/"*)
+      echo "Choose a backup location outside the CompozyOS home." >&2
+      exit 1
+      ;;
+  esac
+  backup="$(mktemp -d "$destination/compozy-backup.XXXXXXXX")"
+  cp -a "$source_dir" "$backup/home"
+  printf '%s\n' "$backup/home"
+)
+```
+
+The command prints the path to a new copy in a private directory.
+The copy includes configuration, profiles, agents, skills, extension data, databases, sidecars and session files under the home.
+It preserves symbolic links. Protect this copy as private data.
+Keep separate backups of external workspaces, link targets and credentials in the system keychain.
+
+Keep the original backup intact. For recovery, use a separate working copy with the matching daemon version.
+Preserve the upgraded home before you put the working copy at the original location.
+Verify the workspace IDs and configuration before you resume work.
 
 ## Back up a live daemon with SQLite
 
@@ -175,7 +207,7 @@ version table to repair drift and does not read an incompatible database as a fa
 
 ### Upgrade from global schema 255 to 256
 
-Before the first start, stop the daemon and [make a cold backup](#back-up-while-the-daemon-is-stopped).
+Before the first start, stop the daemon and [copy the complete home](#back-up-the-complete-home-before-an-upgrade).
 Keep a copy of the complete home, including session files, the telemetry database and all sidecars.
 This upgrade adds a failure code to runtime diagnostics. It does not create an automatic backup.
 
