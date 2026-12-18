@@ -82,11 +82,6 @@ type moveLabOptions struct {
 	targetUnregistered bool
 }
 
-// moveDaemonLabSlots caps concurrent multi-daemon session-move labs so 4-vCPU runners
-// do not starve GlobalDB.Close's 4s shutdownPersistBudget under -race while lighter tests
-// use the remaining -parallel slots.
-var moveDaemonLabSlots = make(chan struct{}, 1)
-
 func newMoveDaemonLab(
 	t *testing.T,
 	root string,
@@ -94,8 +89,7 @@ func newMoveDaemonLab(
 	options ...moveLabOptions,
 ) moveDaemonLab {
 	t.Helper()
-	moveDaemonLabSlots <- struct{}{}
-	t.Cleanup(func() { <-moveDaemonLabSlots })
+	reserveDaemonLab(t)
 	var settings moveLabOptions
 	if len(options) != 0 {
 		settings = options[0]

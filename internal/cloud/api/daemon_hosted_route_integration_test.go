@@ -158,6 +158,7 @@ func TestDaemonHostedRoute(t *testing.T) {
 		"Should deliver scoped webhooks and require confirmation when the advertised base changes",
 		func(t *testing.T) {
 			t.Parallel()
+			reserveDaemonLab(t)
 			// IT-075 and IT-078. Use both operator transports to confirm a generation and the actual listeners to deliver it.
 			f, _ := newHostedAuthFixture(t)
 			home := filepath.Join(root, "ingress")

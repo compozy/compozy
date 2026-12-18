@@ -442,6 +442,17 @@ type daemonAccountBoot struct {
 	edit           func(*config.OverlayEditor) error
 }
 
+// Multi-daemon moves compete with session isolation and hosted webhook delivery
+// for SQLite time on four-core race runners. Hold the slot through daemon shutdown.
+// Other tests can still use the remaining parallel workers.
+var daemonLabSlots = make(chan struct{}, 1)
+
+func reserveDaemonLab(t *testing.T) {
+	t.Helper()
+	daemonLabSlots <- struct{}{}
+	t.Cleanup(func() { <-daemonLabSlots })
+}
+
 var (
 	daemonAccountGlobalSeedMu sync.Mutex
 	daemonAccountGlobalSeed   *storeseed.Seed
