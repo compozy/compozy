@@ -1,0 +1,183 @@
+package browser
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/url"
+	"os"
+	"path/filepath"
+	"time"
+
+	"github.com/compozy/compozy/internal/store/workspacedb/sqlcgen"
+)
+
+func (m *Manager) storage(ctx context.Context, a Actor) (*sqlcgen.Queries, string, error) {
+	if m.cfg.Database == nil {
+		return nil, "", denied()
+	}
+	ws := a.WorkspaceID
+	if ws == "@user" {
+		ws = "user-" + a.ProfileID
+	}
+	db, err := m.cfg.Database(ctx, ws)
+	if err != nil {
+		return nil, "", err
+	}
+	return sqlcgen.New(db.DB()), filepath.Dir(db.Path()), nil
+}
+
+func (m *Manager) persist(ctx context.Context, t *liveTab, create bool) error {
+	if t.profile.Ephemeral {
+		return nil
+	}
+	q, _, err := m.storage(ctx, t.owner)
+	if err != nil {
+		return err
+	}
+	info := t.snapshot()
+	raw, err := json.Marshal(info.Viewport)
+	if err != nil {
+		return err
+	}
+	now := time.Now().UnixMilli()
+	profile := t.owner.ProfileID
+	if create {
+		row := sqlcgen.InsertBrowserTabParams{ID: t.id, ProfileID: profile, BrowserProfile: info.BrowserProfile, CreatorKind: string(t.owner.Kind), CreatorID: t.owner.ID, OwnerLoopRunID: t.owner.LoopRunID, TaintedSecretRefsJson: "[]", LastUrl: info.URL, Title: info.Title, ViewportJson: string(raw), Zoom: 1, ColorScheme: "system", CreatedAt: now, UpdatedAt: now}
+		if t.owner.Kind == ActorAgent {
+			row.OwnerSessionID = t.owner.ID
+			row.Autonomous = 1
+		}
+		err = q.InsertBrowserTab(ctx, row)
+	} else {
+		_, err = q.UpdateBrowserTab(ctx, sqlcgen.UpdateBrowserTabParams{ID: t.id, ProfileID: profile, LastUrl: info.URL, Title: info.Title, ViewportJson: string(raw), Zoom: 1, ColorScheme: "system", UpdatedAt: now})
+	}
+	if err != nil || info.URL == "about:blank" {
+		return err
+	}
+	err = q.UpsertBrowserRecentURL(ctx, sqlcgen.UpsertBrowserRecentURLParams{ProfileID: profile, Url: info.URL, Title: info.Title, VisitedAt: now})
+	if create && err != nil {
+		clean, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Second)
+		defer cancel()
+		_, delErr := q.DeleteBrowserTab(clean, sqlcgen.DeleteBrowserTabParams{ID: t.id, ProfileID: profile})
+		return errors.Join(err, delErr)
+	}
+	return err
+}
+
+func (m *Manager) markClosed(ctx context.Context, a Actor, id string) error {
+	q, _, err := m.storage(ctx, a)
+	if err != nil {
+		return err
+	}
+	_, err = q.CloseBrowserTab(ctx, sqlcgen.CloseBrowserTabParams{ID: id, ProfileID: a.ProfileID, ClosedAt: sql.NullInt64{Valid: true, Int64: time.Now().UnixMilli()}})
+	return err
+}
+
+// RestoreWorkspace closes abandoned runs without spending process slots on dormant windows.
+func (m *Manager) RestoreWorkspace(ctx context.Context, a Actor, windows, liveRuns map[string]bool) error {
+	if err := m.authorize(ctx, a); err != nil {
+		return err
+	}
+	q, _, err := m.storage(ctx, a)
+	if err != nil {
+		return err
+	}
+	rows, err := q.ListOpenBrowserTabs(ctx, a.ProfileID)
+	if err != nil {
+		return err
+	}
+	for _, r := range rows {
+		if r.Autonomous != 0 && (!windows[r.ID] || r.OwnerLoopRunID != "" && !liveRuns[r.OwnerLoopRunID]) {
+			if err := m.markClosed(ctx, a, r.ID); err != nil {
+				return err
+			}
+			continue
+		}
+		if !windows[r.ID] || r.VaultTainted != 0 {
+			continue
+		}
+		var v Viewport
+		if err := json.Unmarshal([]byte(r.ViewportJson), &v); err != nil {
+			return err
+		}
+		if _, err := m.open(ctx, a, r.ID, OpenRequest{BrowserProfile: r.BrowserProfile, URL: r.LastUrl, Viewport: v}, true); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (m *Manager) SaveScreenshot(ctx context.Context, a Actor, id string) (SaveScreenshotResult, error) {
+	t, err := m.lookup(ctx, a, id)
+	if err != nil {
+		return SaveScreenshotResult{}, err
+	}
+	if t.profile.Ephemeral {
+		return SaveScreenshotResult{}, failure(ErrorCodeIncognitoPersistenceDenied, "Private tabs cannot save screenshots.")
+	}
+	var out SaveScreenshotResult
+	err = t.control.Mutate(ctx, a, func(ctx context.Context, epoch uint64) error {
+		data, err := t.capture(ctx, 0)
+		if err != nil {
+			return err
+		}
+		q, base, err := m.storage(ctx, a)
+		if err != nil {
+			return err
+		}
+		artifact := "bart_" + rand.Text()
+		name := artifact + ".png"
+		dir := filepath.Join(base, "artifacts", "browser", id)
+		if err := os.MkdirAll(dir, 0700); err != nil {
+			return err
+		}
+		path := filepath.Join(dir, name)
+		f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+		if err != nil {
+			return err
+		}
+		_, err = f.Write(data)
+		if err = errors.Join(err, f.Close()); err != nil {
+			return errors.Join(err, os.Remove(path))
+		}
+		now := time.Now()
+		err = q.InsertBrowserArtifact(ctx, sqlcgen.InsertBrowserArtifactParams{ID: artifact, ProfileID: a.ProfileID, TabID: sql.NullString{Valid: true, String: id}, Kind: "screenshot", Path: path, Filename: name, MimeType: "image/png", Bytes: int64(len(data)), Digest: fmt.Sprintf("%x", sha256.Sum256(data)), CreatedAt: now.UnixMilli(), ExpiresAt: now.Add(30 * 24 * time.Hour).UnixMilli()})
+		if err != nil {
+			return errors.Join(err, os.Remove(path))
+		}
+		out = SaveScreenshotResult{TabID: id, ArtifactID: artifact, ScreenshotPath: path, ArtifactURL: "/api/workspaces/" + url.PathEscape(a.WorkspaceID) + "/browser-artifacts/" + artifact}
+		return nil
+	})
+	return out, err
+}
+
+func (m *Manager) GetArtifact(ctx context.Context, a Actor, id string) (ArtifactHandle, error) {
+	if err := m.authorize(ctx, a); err != nil {
+		return ArtifactHandle{}, err
+	}
+	q, base, err := m.storage(ctx, a)
+	if err != nil {
+		return ArtifactHandle{}, err
+	}
+	row, err := q.GetBrowserArtifact(ctx, sqlcgen.GetBrowserArtifactParams{ProfileID: a.ProfileID, ID: id})
+	if errors.Is(err, sql.ErrNoRows) {
+		return ArtifactHandle{}, missingTab()
+	}
+	if err != nil {
+		return ArtifactHandle{}, err
+	}
+	rel, err := filepath.Rel(base, row.Path)
+	if err != nil || !filepath.IsLocal(rel) || row.ExpiresAt <= time.Now().UnixMilli() {
+		return ArtifactHandle{}, missingTab()
+	}
+	f, err := os.OpenInRoot(base, rel)
+	if err != nil {
+		return ArtifactHandle{}, err
+	}
+	return ArtifactHandle{Filename: row.Filename, MIMEType: row.MimeType, Digest: row.Digest, Bytes: row.Bytes, Body: f}, nil
+}

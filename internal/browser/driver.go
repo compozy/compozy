@@ -79,7 +79,7 @@ type SessionAttachmentWriter interface {
 	StorePNG(ctx context.Context, profileID, workspaceID, sessionID, filename string, png []byte) (attachmentID string, err error)
 }
 
-type Service interface {
+type CoreService interface {
 	EngineStatus(ctx context.Context) (EngineStatus, error)
 	EnsureEngine(ctx context.Context, actor Actor) (EngineStatus, error)
 	Open(ctx context.Context, actor Actor, req OpenRequest) (TabSnapshot, error)
@@ -94,6 +94,16 @@ type Service interface {
 	Logs(ctx context.Context, actor Actor, tabID string, req LogsRequest) (LogsResult, error)
 	Evaluate(ctx context.Context, actor Actor, tabID string, req EvaluateRequest) (EvaluateResult, error)
 	SetControl(ctx context.Context, actor Actor, tabID string, action ControlAction) (ControlState, error)
+	GetArtifact(ctx context.Context, actor Actor, artifactID string) (ArtifactHandle, error)
+	MintAttachTicket(ctx context.Context, actor Actor, binding AttachBinding) (AttachTicket, error)
+	PrepareWorkspaceRemoval(ctx context.Context, workspaceID string) (RemovalHandle, error)
+	CommitWorkspaceRemoval(ctx context.Context, handle RemovalHandle) error
+	RollbackWorkspaceRemoval(ctx context.Context, handle RemovalHandle) error
+	CloseLoopRunTabs(ctx context.Context, loopRunID string) error
+}
+
+type Service interface {
+	CoreService
 	SwitchRuntime(ctx context.Context, actor Actor, tabID string, req SwitchRuntimeRequest) (SwitchRuntimeResult, error)
 	StartAnnotation(ctx context.Context, actor Actor, tabID string) (AnnotationSession, error)
 	Pick(ctx context.Context, actor Actor, tabID string, req PickRequest) (PickedTarget, error)
@@ -113,11 +123,5 @@ type Service interface {
 	DeleteVaultPolicy(ctx context.Context, actor Actor, ref string) error
 	ListJournal(ctx context.Context, actor Actor, req JournalListRequest) (JournalPage, error)
 	ExportJournal(ctx context.Context, actor Actor, req JournalExportRequest) (JournalExport, error)
-	GetArtifact(ctx context.Context, actor Actor, artifactID string) (ArtifactHandle, error)
 	ListDevServers(ctx context.Context, actor Actor) ([]DevServerInfo, error)
-	MintAttachTicket(ctx context.Context, actor Actor, binding AttachBinding) (AttachTicket, error)
-	PrepareWorkspaceRemoval(ctx context.Context, workspaceID string) (RemovalHandle, error)
-	CommitWorkspaceRemoval(ctx context.Context, handle RemovalHandle) error
-	RollbackWorkspaceRemoval(ctx context.Context, handle RemovalHandle) error
-	CloseLoopRunTabs(ctx context.Context, loopRunID string) error
 }
