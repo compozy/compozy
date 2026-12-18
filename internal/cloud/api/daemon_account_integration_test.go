@@ -442,9 +442,9 @@ type daemonAccountBoot struct {
 	edit           func(*config.OverlayEditor) error
 }
 
-// Session moves, isolation, placement and hosted routes start several daemons.
-// Concurrent SQLite setup delays webhook delivery on race runners.
-// Hold the shared slot through shutdown. Other tests can still run in parallel.
+// Multi-daemon tests compete for the SQLite allocator under the race detector.
+// Reserve one slot through shutdown for these tests and the timed webhook delivery.
+// Independent account tests still run in parallel.
 var daemonLabSlots = make(chan struct{}, 1)
 
 func reserveDaemonLab(t *testing.T) {
