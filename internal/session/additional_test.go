@@ -1985,15 +1985,17 @@ func TestSideLifecycle(t *testing.T) {
 
 type sideDeleteFaultCatalog struct {
 	*globaldb.GlobalDB
-	failID  string
-	failure error
-	deleted []string
+	failedID string
+	failure  error
+	deleted  []string
 }
 
 func (c *sideDeleteFaultCatalog) DeleteOwnedSideChainTx(
 	ctx context.Context, chain store.OwnedSideChain, archivedOnly bool,
 ) error {
-	if chain.OwnerID == c.failID {
+	// Stopping the source can reorder the sides by updated_at. Fail the second transaction once.
+	if len(c.deleted) == 1 && c.failedID == "" {
+		c.failedID = chain.OwnerID
 		return c.failure
 	}
 	if err := c.GlobalDB.DeleteOwnedSideChainTx(ctx, chain, archivedOnly); err != nil {
@@ -2026,10 +2028,8 @@ func TestSideDeleteRetry(t *testing.T) {
 		if listErr != nil || len(rows) != 2 {
 			t.Fatalf("delete fixture=%+v %v", rows, listErr)
 		}
-		failID := rows[1].ID
 		fault := &sideDeleteFaultCatalog{
 			GlobalDB: h.db,
-			failID:   failID,
 			failure:  errors.New("injected side delete failure"),
 		}
 		h.manager.sessionCatalog = fault
@@ -2037,20 +2037,26 @@ func TestSideDeleteRetry(t *testing.T) {
 		if err := h.manager.Delete(t.Context(), source.ID); !errors.Is(err, fault.failure) {
 			t.Fatalf("injected side deletion error=%v", err)
 		}
-		if !slices.Equal(fault.deleted, []string{rows[0].ID}) {
-			t.Fatalf("deletions before retry = %v, want only %s", fault.deleted, rows[0].ID)
+		deletedID, remainingID := rows[0].ID, rows[1].ID
+		if fault.failedID == deletedID {
+			deletedID, remainingID = remainingID, deletedID
+		}
+		if fault.failedID != remainingID || !slices.Equal(fault.deleted, []string{deletedID}) {
+			t.Fatalf("deletions before retry = %v, failed side = %s", fault.deleted, fault.failedID)
+		}
+		if _, err := h.manager.Status(t.Context(), deletedID); !errors.Is(err, ErrSessionNotFound) {
+			t.Fatalf("first deletion did not persist for %s: %v", deletedID, err)
 		}
 		if _, err := h.manager.Status(t.Context(), source.ID); err != nil {
 			t.Fatalf("source lost before child failure: %v", err)
 		}
-		if _, err := h.manager.Status(t.Context(), failID); err != nil {
+		if _, err := h.manager.Status(t.Context(), remainingID); err != nil {
 			t.Fatalf("failed child unreachable: %v", err)
 		}
-		fault.failID = ""
 		if err := h.manager.Delete(t.Context(), source.ID); err != nil {
 			t.Fatal(err)
 		}
-		want := []string{rows[0].ID, failID, source.ID}
+		want := []string{deletedID, remainingID, source.ID}
 		if !slices.Equal(fault.deleted, want) {
 			t.Fatalf("delete order = %v, want %v", fault.deleted, want)
 		}
