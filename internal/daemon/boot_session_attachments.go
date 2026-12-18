@@ -43,10 +43,15 @@ func (p sessionAttachmentRetentionPins) PinnedAttachmentIDs(
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
 			return nil, err
 		}
-		if err == nil && meta.ID == sessionID && meta.Derivation != nil {
-			for _, attachment := range meta.Derivation.FirstPrompt.Attachments {
-				pins[attachment.ID] = struct{}{}
-			}
+		if err != nil || meta.ID != sessionID || meta.Derivation == nil {
+			return pins, nil
+		}
+		first := meta.Derivation.FirstPrompt
+		if first.Failed || first.State != store.SessionDerivationFirstPromptStaged {
+			return pins, nil
+		}
+		for _, attachment := range first.Attachments {
+			pins[attachment.ID] = struct{}{}
 		}
 	}
 	return pins, nil

@@ -808,6 +808,78 @@ func TestBootLoopReconciliationBarrier(t *testing.T) {
 func TestBootSessionAttachmentRetentionPinsQueuedInputs(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should release first prompt attachments after admission and queue delivery", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		home := testHomePaths(t)
+		cfg := testConfig(t, home)
+		queue := &queuedAttachmentStore{}
+		files, err := attachmentspkg.OpenFilesystemAttachmentStore(ctx, attachmentspkg.FilesystemStoreConfig{
+			Root:          home.SessionAttachmentsDir,
+			Retention:     attachmentspkg.AttachmentRetention{MaxCount: 1, MaxBytes: 1 << 20, MaxAge: time.Hour},
+			RetentionPins: sessionAttachmentRetentionPins{queue: queue, sessionsDir: home.SessionsDir},
+			Limits: attachmentspkg.StoreLimits{
+				MaxFileBytes: cfg.Session.Attachments.MaxFileBytes,
+				AllowedMIME:  cfg.Session.Attachments.AllowedMIME,
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		first, err := files.Put(ctx, attachmentspkg.PutRequest{
+			WorkspaceID: "ws-side", SessionID: "sess-side", Name: "first.txt", Data: []byte("first"),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		now := time.Now().UTC()
+		meta := &store.SessionMeta{
+			ID: "sess-side", ProfileID: store.DefaultProfileID, WorkspaceID: "ws-side",
+			AgentName: "coder", Provider: "mock", State: string(session.StateStopped),
+			RuntimeStatus: store.SessionRuntimeUnbound, CreatedAt: now, UpdatedAt: now,
+			Derivation: &store.SessionDerivation{
+				Kind: store.LineageKindSide,
+				FirstPrompt: store.SessionFirstPrompt{
+					State:       store.SessionDerivationFirstPromptStaged,
+					Attachments: []store.SessionInputAttachment{{ID: first.ID}},
+				},
+			},
+		}
+		path := store.SessionMetaFile(filepath.Join(home.SessionsDir, meta.ID))
+		if err := store.WriteSessionMeta(path, meta); err != nil {
+			t.Fatal(err)
+		}
+		next := attachmentspkg.PutRequest{
+			WorkspaceID: meta.WorkspaceID, SessionID: "sess-other", Name: "next.txt", Data: []byte("next"),
+		}
+		if _, err := files.PutStagedBatch(
+			ctx,
+			[]attachmentspkg.PutRequest{next},
+		); !errors.Is(
+			err,
+			attachmentspkg.ErrTooLarge,
+		) {
+			t.Fatalf("stage while recovery needs the file = %v, want capacity error", err)
+		}
+		queue.entries = []store.SessionInputQueueEntry{
+			{SessionID: meta.ID, Attachments: meta.Derivation.FirstPrompt.Attachments},
+		}
+		meta.Derivation.FirstPrompt.State = store.SessionDerivationFirstPromptAdmitted
+		if err := store.WriteSessionMeta(path, meta); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := files.Put(ctx, next); !errors.Is(err, attachmentspkg.ErrPersistence) {
+			t.Fatalf("upload while queued = %v, want pinned file", err)
+		}
+		queue.entries = nil
+		if _, err := files.PutStagedBatch(ctx, []attachmentspkg.PutRequest{next}); err != nil {
+			t.Fatalf("stage after delivery = %v", err)
+		}
+		if _, err := files.Stat(ctx, meta.WorkspaceID, meta.ID, first.ID); !errors.Is(err, attachmentspkg.ErrNotFound) {
+			t.Fatalf("first attachment after eviction = %v, want not found", err)
+		}
+	})
+
 	t.Run("Should retain queued attachments through the startup retention sweep", func(t *testing.T) {
 		t.Parallel()
 
