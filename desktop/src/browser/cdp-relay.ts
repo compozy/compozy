@@ -96,17 +96,32 @@ export class CdpRelay {
         reject(new Error("Browser relay timeout."));
       }, ms);
       this.#pending.set(request_id, {
-        resolve: reply => { clearTimeout(timer); resolve(reply); },
-        reject: error => { clearTimeout(timer); reject(error); },
+        resolve: reply => {
+          clearTimeout(timer);
+          resolve(reply);
+        },
+        reject: error => {
+          clearTimeout(timer);
+          reject(error);
+        },
       });
       this.#send({ ...frame, request_id });
     });
   }
 
   async authorize(tab: string, product: number): Promise<AttachGrant> {
-    const reply = await this.#request({ type: "authorize_tab_req", tab_id: tab, product_wc_id: product }, 30_000);
-    if (reply.type !== "authorize_tab_res" || reply.tab_id !== tab || reply.product_wc_id !== product ||
-        !reply.attach_nonce || this.#purges.has(reply.partition) || this.#guests.has(tab)) {
+    const reply = await this.#request(
+      { type: "authorize_tab_req", tab_id: tab, product_wc_id: product },
+      30_000
+    );
+    if (
+      reply.type !== "authorize_tab_res" ||
+      reply.tab_id !== tab ||
+      reply.product_wc_id !== product ||
+      !reply.attach_nonce ||
+      this.#purges.has(reply.partition) ||
+      this.#guests.has(tab)
+    ) {
       throw new Error("Browser attach denied.");
     }
     partitionSession(reply.partition);
@@ -114,8 +129,18 @@ export class CdpRelay {
     return reply;
   }
 
+  guestForPick(window: BrowserWindow, tab: string): WebContents | undefined {
+    const guest = this.#guests.get(tab);
+    if (!guest || guest.window !== window || guest.contents.isDestroyed()) return undefined;
+    return guest.contents;
+  }
+
   permits(grant: AttachGrant): boolean {
-    return !this.#closed && !this.#purges.has(grant.partition) && this.#grants.get(grant.tab_id) === grant;
+    return (
+      !this.#closed &&
+      !this.#purges.has(grant.partition) &&
+      this.#grants.get(grant.tab_id) === grant
+    );
   }
 
   attach(window: BrowserWindow, contents: WebContents, grant: AttachGrant): boolean {
@@ -132,11 +157,24 @@ export class CdpRelay {
         window,
         guard: this.#guard,
         check: async (url, resource_type, top_level, policy) => {
-          const reply = await this.#request({
-            type: "nav_guard_req", ...identity, url, resource_type, top_level, policy_version: policy.policy_version,
-          }, policy.chain_timeout_ms);
-          return reply.type === "nav_guard_res" && reply.tab_id === tab_id && reply.driver_gen === driver_gen &&
-            reply.policy_version === policy.policy_version && reply.allow === true;
+          const reply = await this.#request(
+            {
+              type: "nav_guard_req",
+              ...identity,
+              url,
+              resource_type,
+              top_level,
+              policy_version: policy.policy_version,
+            },
+            policy.chain_timeout_ms
+          );
+          return (
+            reply.type === "nav_guard_res" &&
+            reply.tab_id === tab_id &&
+            reply.driver_gen === driver_gen &&
+            reply.policy_version === policy.policy_version &&
+            reply.allow === true
+          );
         },
         popup: url => {
           if (!window.isDestroyed()) window.webContents.send("browser:popup", { tab_id, url });
@@ -144,7 +182,11 @@ export class CdpRelay {
         prompt: async message => {
           if (window.isDestroyed() || !window.isVisible()) return false;
           const answer = await dialog.showMessageBox(window, {
-            type: "warning", message, buttons: ["Deny", "Allow"], defaultId: 0, cancelId: 0,
+            type: "warning",
+            message,
+            buttons: ["Deny", "Allow"],
+            defaultId: 0,
+            cancelId: 0,
           });
           return answer.response === 1 && !window.isDestroyed() && !contents.isDestroyed();
         },
@@ -157,7 +199,8 @@ export class CdpRelay {
         const recover = this.#crashes.get(tab_id) ?? webviewCrashRecovery();
         this.#crashes.set(tab_id, recover);
         const decision = recover(Date.now());
-        if (!window.isDestroyed()) window.webContents.send("browser:crash", { tab_id, ...decision });
+        if (!window.isDestroyed())
+          window.webContents.send("browser:crash", { tab_id, ...decision });
       });
       emit("attached", { partition, attach_nonce, product_wc_id });
       return true;
@@ -203,9 +246,12 @@ export class CdpRelay {
       case "viewer_size":
       case "turn":
         if (frame.type === "turn") guest.driver.setAgentActive(frame.active === true);
-        if (!guest.window.isDestroyed()) guest.window.webContents.send("browser:" + frame.type, {
-          tab_id: frame.tab_id, params: frame.params, active: frame.active,
-        });
+        if (!guest.window.isDestroyed())
+          guest.window.webContents.send("browser:" + frame.type, {
+            tab_id: frame.tab_id,
+            params: frame.params,
+            active: frame.active,
+          });
         break;
     }
   }
@@ -214,13 +260,15 @@ export class CdpRelay {
     const closed: Promise<void>[] = [];
     for (const guest of this.#guests.values()) {
       if (guest.grant.partition !== partition || guest.contents.isDestroyed()) continue;
-      closed.push(new Promise<void>((resolve, reject) => {
-        const timeout = setTimeout(() => reject(new Error("Guest close timeout.")), 5_000);
-        guest.contents.once("destroyed", () => {
-          clearTimeout(timeout);
-          resolve();
-        });
-      }));
+      closed.push(
+        new Promise<void>((resolve, reject) => {
+          const timeout = setTimeout(() => reject(new Error("Guest close timeout.")), 5_000);
+          guest.contents.once("destroyed", () => {
+            clearTimeout(timeout);
+            resolve();
+          });
+        })
+      );
       guest.driver.close();
     }
     await Promise.all(closed);
@@ -244,7 +292,8 @@ export class CdpRelay {
   close(): void {
     if (this.#closed) return;
     this.#closed = true;
-    for (const pending of this.#pending.values()) pending.reject(new Error("Browser relay disconnected."));
+    for (const pending of this.#pending.values())
+      pending.reject(new Error("Browser relay disconnected."));
     this.#pending.clear();
     this.#grants.clear();
     for (const guest of this.#guests.values()) guest.driver.close();

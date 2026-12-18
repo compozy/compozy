@@ -32,20 +32,42 @@ ipcRenderer.on("browser:pick-mode", (_event, session: PickSession | null) => {
     stop = undefined;
   };
   stop = finish;
-  window.addEventListener("pointermove", event => {
-    if (!event.isTrusted || !(event.target instanceof Element)) return;
-    const { left, top, width, height } = event.target.getBoundingClientRect();
-    Object.assign(highlight.style, { left: left + "px", top: top + "px", width: width + "px", height: height + "px" });
-  }, options);
-  window.addEventListener("click", event => {
-    if (!event.isTrusted || event.button !== 0) return;
-    event.preventDefault();
-    event.stopImmediatePropagation();
-    ipcRenderer.send("browser:pick", { ...session, x: event.clientX, y: event.clientY, isTrusted: true });
-    finish();
-  }, options);
-  window.addEventListener("keydown", event => {
-    if (event.isTrusted && event.key === "Escape") finish();
-  }, options);
+  window.addEventListener(
+    "pointermove",
+    event => {
+      if (!event.isTrusted || !(event.target instanceof Element)) return;
+      const { left, top, width, height } = event.target.getBoundingClientRect();
+      Object.assign(highlight.style, {
+        left: left + "px",
+        top: top + "px",
+        width: width + "px",
+        height: height + "px",
+      });
+    },
+    options
+  );
+  window.addEventListener(
+    "click",
+    event => {
+      if (!event.isTrusted || event.button !== 0) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      ipcRenderer.send("browser:pick", {
+        ...session,
+        x: event.clientX,
+        y: event.clientY,
+        isTrusted: true,
+      });
+      finish();
+    },
+    options
+  );
+  window.addEventListener(
+    "keydown",
+    event => {
+      if (event.isTrusted && event.key === "Escape") finish();
+    },
+    options
+  );
   window.addEventListener("pagehide", finish, options);
 });

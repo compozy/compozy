@@ -3,6 +3,8 @@ import type { Duplex } from "node:stream";
 import type { BrowserWindow, WebContents, WebPreferences } from "electron";
 
 import { isProductMainFrame } from "../product/product-bridge-controller";
+import { openBrowserTransport } from "./uds-transport";
+import { validBrowserID } from "./renderer-bridge";
 import { CdpRelay } from "./cdp-relay";
 import { partitionHash } from "./browser-session";
 
@@ -20,9 +22,14 @@ interface PendingAttach {
 }
 
 export function attachURL(grant: AttachGrant): string {
-  return "about:blank#" + new URLSearchParams({
-    tab: grant.tab_id, gen: String(grant.driver_gen), nonce: grant.attach_nonce,
-  }).toString();
+  return (
+    "about:blank#" +
+    new URLSearchParams({
+      tab: grant.tab_id,
+      gen: String(grant.driver_gen),
+      nonce: grant.attach_nonce,
+    }).toString()
+  );
 }
 
 export function validateWebviewAttach(
@@ -40,9 +47,16 @@ export function validateWebviewAttach(
   pending.delete(nonce);
   if (!entry || now >= entry.expires) return null;
   const grant = entry.grant;
-  if (grant.product_wc_id !== sender || grant.partition !== params.partition ||
-      grant.attach_nonce !== nonce || params.src !== attachURL(grant) ||
-      !grant.tab_id || !Number.isSafeInteger(grant.driver_gen) || grant.driver_gen < 1) return null;
+  if (
+    grant.product_wc_id !== sender ||
+    grant.partition !== params.partition ||
+    grant.attach_nonce !== nonce ||
+    params.src !== attachURL(grant) ||
+    !grant.tab_id ||
+    !Number.isSafeInteger(grant.driver_gen) ||
+    grant.driver_gen < 1
+  )
+    return null;
   try {
     partitionHash(grant.partition);
   } catch {
@@ -52,9 +66,17 @@ export function validateWebviewAttach(
     if (key !== "guestInstanceId") Reflect.deleteProperty(preferences, key);
   }
   Object.assign(preferences, {
-    partition: grant.partition, preload, sandbox: true, contextIsolation: true,
-    nodeIntegration: false, nodeIntegrationInSubFrames: false, nodeIntegrationInWorker: false,
-    webSecurity: true, webviewTag: false, allowRunningInsecureContent: false, plugins: false,
+    partition: grant.partition,
+    preload,
+    sandbox: true,
+    contextIsolation: true,
+    nodeIntegration: false,
+    nodeIntegrationInSubFrames: false,
+    nodeIntegrationInWorker: false,
+    webSecurity: true,
+    webviewTag: false,
+    allowRunningInsecureContent: false,
+    plugins: false,
   });
   for (const key of Object.keys(params)) {
     if (key !== "src" && key !== "partition") Reflect.deleteProperty(params, key);
@@ -66,27 +88,79 @@ const relays = new WeakMap<WebContents, CdpRelay>();
 
 // The authenticated main-process transport owns this binding. Guest IPC cannot
 // register a relay or select the profile, partition or driver generation.
-export function bindBrowserRelay(product: WebContents, stream: Duplex, origins: readonly string[]): CdpRelay {
+export function bindBrowserRelay(
+  product: WebContents,
+  stream: Duplex,
+  origins: readonly string[]
+): CdpRelay {
   const relay = new CdpRelay(stream, [product.mainFrame.origin, ...origins]);
   relays.get(product)?.close();
   relays.set(product, relay);
+  stream.once("close", () => {
+    if (relays.get(product) === relay) relays.delete(product);
+  });
   return relay;
 }
 
-export function installWebviewGate(window: BrowserWindow, origin: string, productPreload: string): void {
+export function installWebviewGate(
+  window: BrowserWindow,
+  origin: string,
+  productPreload: string
+): void {
   const product = window.webContents;
   const preload = join(dirname(productPreload), "pick-preload.cjs");
   const pending = new Map<string, PendingAttach>();
   let attaching: { grant: AttachGrant; relay: CdpRelay } | undefined;
   let generation = 0;
+  const lifetime = new AbortController();
+  let connecting: Promise<CdpRelay> | undefined;
+  async function connect(): Promise<CdpRelay> {
+    const existing = relays.get(product);
+    if (existing) return existing;
+    if (connecting) return connecting;
+    connecting = openBrowserTransport(product.id, lifetime.signal)
+      .then(({ stream, origins }) => {
+        try {
+          if (
+            stream.destroyed ||
+            product.isDestroyed() ||
+            product.mainFrame.origin !== new URL(origin).origin
+          ) {
+            throw new Error("The product window is unavailable.");
+          }
+          return bindBrowserRelay(product, stream, origins);
+        } catch (error) {
+          stream.destroy();
+          throw error;
+        }
+      })
+      .finally(() => {
+        connecting = undefined;
+      });
+    return connecting;
+  }
+  // Connect on product load so pending purges do not require opening a tab.
+  // The browser may be disabled. An explicit open retries and reports failure.
+  product.on("did-finish-load", () => {
+    if (product.mainFrame.origin === new URL(origin).origin) {
+      void connect().catch(() => undefined);
+    }
+  });
   product.ipc.handle("browser:authorize", async (event, tab: unknown) => {
-    const relay = relays.get(product);
-    if (!relay || !isProductMainFrame(event, { window, origin }) ||
-        typeof tab !== "string" || !tab || tab.length > 256) throw new Error("Browser attach denied.");
+    if (!isProductMainFrame(event, { window, origin }) || !validBrowserID(tab))
+      throw new Error("Browser attach denied.");
     const start = generation;
+    const relay = await connect();
+    if (start !== generation || !isProductMainFrame(event, { window, origin })) {
+      throw new Error("Browser authorization expired.");
+    }
     const expires = Date.now() + 30_000;
     const grant = await relay.authorize(tab, product.id);
-    if (start !== generation || relays.get(product) !== relay || !isProductMainFrame(event, { window, origin })) {
+    if (
+      start !== generation ||
+      relays.get(product) !== relay ||
+      !isProductMainFrame(event, { window, origin })
+    ) {
       throw new Error("Browser authorization expired.");
     }
     for (const [nonce, entry] of pending) {
@@ -95,14 +169,51 @@ export function installWebviewGate(window: BrowserWindow, origin: string, produc
     pending.set(grant.attach_nonce, { grant, expires });
     return { src: attachURL(grant), partition: grant.partition };
   });
+  const picks = new Map<string, () => void>();
+  product.ipc.handle("browser:pick-mode", (event, tab: unknown, annotation: unknown) => {
+    if (
+      !isProductMainFrame(event, { window, origin }) ||
+      !validBrowserID(tab) ||
+      (annotation !== null && !validBrowserID(annotation))
+    )
+      throw new Error("Browser pick denied.");
+    const guest = relays.get(product)?.guestForPick(window, tab);
+    if (!guest) throw new Error("Browser guest unavailable.");
+    picks.get(tab)?.();
+    if (annotation === null) return;
+    const stop = startGuestPick(guest, tab, annotation, (x, y) => {
+      if (picks.get(tab) !== cancel || relays.get(product)?.guestForPick(window, tab) !== guest)
+        return;
+      cancel();
+      if (!product.isDestroyed() && product.mainFrame.origin === new URL(origin).origin) {
+        product.send("browser:pick", { tab_id: tab, annotation_session_id: annotation, x, y });
+      }
+    });
+    const cancel = () => {
+      clearTimeout(timer);
+      picks.delete(tab);
+      guest.removeListener("destroyed", cancel);
+      guest.removeListener("did-start-navigation", cancel);
+      stop();
+    };
+    const timer = setTimeout(cancel, 15 * 60_000);
+    picks.set(tab, cancel);
+    guest.once("destroyed", cancel);
+    guest.once("did-start-navigation", cancel);
+  });
   product.on("will-attach-webview", (event, preferences, params) => {
     const relay = relays.get(product);
     // The listener belongs to this product WebContents. Also reject an
     // inconsistent sender on Electron versions that provide it on the event.
     const sender = "sender" in event && event.sender !== product ? -1 : product.id;
     const grant = validateWebviewAttach(pending, sender, params, preferences, preload);
-    if (!grant || !relay || attaching || product.mainFrame.origin !== new URL(origin).origin ||
-        !relay.permits(grant)) {
+    if (
+      !grant ||
+      !relay ||
+      attaching ||
+      product.mainFrame.origin !== new URL(origin).origin ||
+      !relay.permits(grant)
+    ) {
       event.preventDefault();
       return;
     }
@@ -111,46 +222,70 @@ export function installWebviewGate(window: BrowserWindow, origin: string, produc
   product.on("did-attach-webview", (_event, guest) => {
     const candidate = attaching;
     attaching = undefined;
-    if (!candidate || guest.hostWebContents !== product || relays.get(product) !== candidate.relay ||
-        !candidate.relay.attach(window, guest, candidate.grant)) {
+    if (
+      !candidate ||
+      guest.hostWebContents !== product ||
+      relays.get(product) !== candidate.relay ||
+      !candidate.relay.attach(window, guest, candidate.grant)
+    ) {
       if (!guest.isDestroyed()) guest.close();
     }
   });
   product.on("did-start-navigation", event => {
     if (event.isMainFrame && !event.isSameDocument) {
+      for (const cancel of picks.values()) cancel();
       generation++;
       pending.clear();
       attaching = undefined;
     }
   });
   product.once("destroyed", () => {
+    lifetime.abort();
+    for (const cancel of picks.values()) cancel();
     relays.get(product)?.close();
     relays.delete(product);
   });
 }
 
-export function startGuestPick(guest: WebContents, tab: string, session: string, picked: (x: number, y: number) => void): () => void {
+export function startGuestPick(
+  guest: WebContents,
+  tab: string,
+  session: string,
+  picked: (x: number, y: number) => void
+): () => void {
   const frame = guest.mainFrame;
   const ipc = guest.ipc;
   const cancel = () => {
     ipc.removeListener("browser:pick", listener);
-    guest.removeListener("did-start-navigation", cancel);
-    guest.removeListener("destroyed", cancel);
+
     if (!guest.isDestroyed()) guest.send("browser:pick-mode", null);
   };
   const listener = (event: Electron.IpcMainEvent, data: unknown) => {
-    if (event.sender !== guest || event.senderFrame !== frame || guest.mainFrame !== frame ||
-        !data || typeof data !== "object") return;
+    if (
+      event.sender !== guest ||
+      event.senderFrame !== frame ||
+      guest.mainFrame !== frame ||
+      !data ||
+      typeof data !== "object"
+    )
+      return;
     const point = data as Record<string, unknown>;
-    if (point.isTrusted !== true || point.tab_id !== tab || point.annotation_session_id !== session ||
-        typeof point.x !== "number" || typeof point.y !== "number" || !Number.isFinite(point.x) ||
-        !Number.isFinite(point.y) || point.x < 0 || point.y < 0) return;
-    cancel();
+    if (
+      point.isTrusted !== true ||
+      point.tab_id !== tab ||
+      point.annotation_session_id !== session ||
+      typeof point.x !== "number" ||
+      typeof point.y !== "number" ||
+      !Number.isFinite(point.x) ||
+      !Number.isFinite(point.y) ||
+      point.x < 0 ||
+      point.y < 0
+    )
+      return;
     picked(point.x, point.y);
   };
   ipc.on("browser:pick", listener);
-  guest.once("did-start-navigation", cancel);
-  guest.once("destroyed", cancel);
+
   guest.send("browser:pick-mode", { tab_id: tab, annotation_session_id: session });
   return cancel;
 }
