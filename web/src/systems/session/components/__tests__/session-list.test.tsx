@@ -6220,7 +6220,7 @@ describe("SessionList breadth and Group by", () => {
     await user.click(screen.getByTestId("session-sidebar-new"));
     await user.click(await screen.findByTestId("session-sidebar-add-always-on"));
 
-    for (const place of ["Global", "Alpha", "Beta"]) {
+    for (const place of ["User", "Alpha", "Beta"]) {
       expect(await screen.findByRole("option", { name: new RegExp(place) })).toBeInTheDocument();
     }
   });
@@ -6504,8 +6504,10 @@ describe("SessionList breadth and Group by", () => {
 
   // jsdom reports zero-size boxes, so every pointer lands on the target's lower half ("after").
   it("Should drag projects into, within, and out of a folder, and never a folder into a project", async () => {
+    // Unplaced `@user` sorts first in Group by: Project, so place `ws-alpha` first in root to test reordering it after `@user`.
     const { layout, view: foldered } = projectFoldered([
       { workspace_id: "ws-beta", folder_id: "wf-1", position: 0 },
+      { workspace_id: "ws-alpha", position: 0 },
     ]);
     renderList({ sessions: [], view: foldered });
     const header = (key: string) => screen.getByTestId(`session-sidebar-group-${key}-header`);

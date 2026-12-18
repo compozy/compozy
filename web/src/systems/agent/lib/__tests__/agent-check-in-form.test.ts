@@ -246,7 +246,7 @@ describe("Scheduled responsibility draft helpers", () => {
   });
 
   it("preserves implicit timezone, catch_up_policy, and misfire_grace_seconds on partial edit (AOU-10)", () => {
-    const existing = {
+    const existing: AutomationJob = {
       id: "job-implicit-tz",
       name: "Hourly check",
       enabled: true,
@@ -254,6 +254,10 @@ describe("Scheduled responsibility draft helpers", () => {
       scope: "global",
       target_kind: "agent_instance",
       agent_name: "triage",
+      profile_id: "default",
+      profile_name: "default",
+      fire_limit: { max: 12, window: "1h" },
+      retry: { strategy: "none", max_retries: 0, base_delay: "" },
       schedule: {
         mode: "every",
         interval: "1h",
@@ -265,7 +269,7 @@ describe("Scheduled responsibility draft helpers", () => {
       prompt: "Check alerts.",
       created_at: "2026-10-01T00:00:00Z",
       updated_at: "2026-10-01T00:00:00Z",
-    } as AutomationJob;
+    };
 
     const draft = scheduleDraftFromJob(existing, "America/Sao_Paulo");
     draft.name = "Hourly alert check";

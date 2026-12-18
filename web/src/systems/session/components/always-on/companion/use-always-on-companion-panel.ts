@@ -121,55 +121,56 @@ function countMemoryBreakdown(content: string | undefined): { rules: number; not
   return { rules, notes: parsed.notes.length - rules };
 }
 
-export function useAlwaysOnCompanionPanel({
-  instance,
-  archived = false,
-  computerId,
-}: {
-  instance: AgentInstancePayload | null;
-  archived?: boolean;
-  computerId: ComputerId;
-}) {
-  const navigate = useNavigate();
+function buildJobPreviewParams(job: AutomationJob): RunReadPreviewParams {
+  return {
+    ...(job.prompt ? { instruction: job.prompt } : {}),
+    ...(job.required_reads && job.required_reads.length > 0
+      ? { required_reads: job.required_reads }
+      : {}),
+  };
+}
+
+function buildProposalHandlers(
+  instance: AgentInstancePayload | null,
+  computerId: ComputerId,
+  pick: ReturnType<typeof useProposalPick>,
+  dispositions: ReturnType<typeof useProposalDispositions>
+) {
+  if (!instance) return undefined;
+  return {
+    onPick: (item: CompanionProposalItem) =>
+      pick.mutate({ computerId, instance, reportId: item.reportId, proposal: item.index }),
+    onSnooze: (item: CompanionProposalItem, until: string) =>
+      dispositions.snooze.mutate({
+        computerId,
+        instance,
+        reportId: item.reportId,
+        proposal: item.index,
+        until,
+      }),
+    onUnsnooze: (item: CompanionProposalItem) =>
+      dispositions.unsnooze.mutate({
+        computerId,
+        instance,
+        reportId: item.reportId,
+        proposal: item.index,
+      }),
+    onDismiss: (item: CompanionProposalItem) =>
+      dispositions.dismiss.mutate({
+        computerId,
+        instance,
+        reportId: item.reportId,
+        proposal: item.index,
+      }),
+    busyProposalId: pendingProposalId(pick, dispositions),
+    errorMessage: activeProposalError(pick, dispositions),
+  };
+}
+
+function useCompanionReadPreview(instance: AgentInstancePayload | null, computerId: ComputerId) {
   const queryClient = useQueryClient();
   const remote = isRemoteComputerId(computerId);
   const ref = instance ?? NO_INSTANCE;
-  const activeInstance = Boolean(instance);
-
-  const reportsQuery = useQuery({
-    ...agentInstanceProjectedReportsOptions(ref, computerId),
-    enabled: activeInstance,
-  });
-  const checkInsQuery = useQuery({
-    ...agentInstanceCheckInsOptions(ref, computerId),
-    enabled: activeInstance,
-  });
-  const jobsQuery = useInfiniteQuery({
-    ...automationJobsListOptions(companionJobsFilter(instance), computerId),
-    enabled: activeInstance && !archived,
-  });
-  const memoryQuery = useQuery({
-    ...agentMemoryOptions(
-      instance?.agent_name ?? "",
-      instance?.workspace_id || null,
-      instance?.profile_name || "default"
-    ),
-    enabled: activeInstance && !archived && !remote,
-  });
-  const toolsQuery = useQuery({
-    ...agentToolsOptions(
-      instance?.agent_name ?? "",
-      instance?.workspace_id || null,
-      instance?.profile_name || "default"
-    ),
-    enabled: activeInstance && !archived && !remote,
-  });
-
-  const actions = useAgentInstanceActions(computerId);
-  const pick = useProposalPick();
-  const dispositions = useProposalDispositions();
-  const updateJob = useUpdateAutomationJob();
-
   const [previewState, setPreviewState] = useState<CompanionReadPreviewState>({ phase: "idle" });
   const pollingOccurrenceId =
     previewState.phase === "running" ? previewState.occurrenceId : undefined;
@@ -177,30 +178,6 @@ export function useAlwaysOnCompanionPanel({
     ...agentInstanceOccurrenceOptions(ref, pollingOccurrenceId ?? "", computerId),
     enabled: Boolean(instance && pollingOccurrenceId),
   });
-
-  const effectivePreview = resolveEffectivePreview(
-    previewState,
-    pollingOccurrenceId,
-    occurrenceQuery.data,
-    occurrenceQuery.error,
-    occurrenceQuery.isError
-  );
-
-  const reports = reportsQuery.data ?? [];
-  const skillReviewItems = extractCompanionSkillReviews(reports);
-  const skillReviewQueries = useQueries({
-    queries: skillReviewItems.map(item => ({
-      ...agentSkillReviewOptions({
-        id: item.reviewId,
-        profile: instance?.profile_name,
-        ...(remote ? { computerId } : {}),
-      }),
-      enabled: activeInstance,
-    })),
-  });
-  const pendingSkillReviewItems = skillReviewItems.filter(
-    (_item, index) => skillReviewQueries[index]?.data?.state === "pending"
-  );
 
   const startPreview = async (params: RunReadPreviewParams = {}, label?: string) => {
     if (!instance) return;
@@ -233,100 +210,125 @@ export function useAlwaysOnCompanionPanel({
     }
   };
 
-  const checkIns = checkInsQuery.data?.check_ins ?? [];
-  const proposals = extractCompanionProposals(reports);
-  const latestIncomplete = checkIns[0]?.read_status === "incomplete_read" ? checkIns[0] : undefined;
-  const memory = countMemoryBreakdown(memoryQuery.data?.content);
-  const mcpServers = groupConnectedMcpServers(toolsQuery.data ?? []);
-  const jobs = jobsQuery.data?.pages.flatMap(page => page.jobs) ?? [];
-  const activeError = activeProposalError(pick, dispositions);
-  const busyProposalId = pendingProposalId(pick, dispositions);
-  const canOpenSettings = Boolean(instance && !remote && !agentInstanceDefinitionGone(instance));
-
-  const onOpenSettings = () => {
-    if (!instance) return;
-    void navigate({
-      to: "/agents/$name/$page",
-      params: { name: instance.agent_name, page: "check-ins" },
-      search: agentInstanceBinding(instance),
-    });
+  return {
+    preview: resolveEffectivePreview(
+      previewState,
+      pollingOccurrenceId,
+      occurrenceQuery.data,
+      occurrenceQuery.error,
+      occurrenceQuery.isError
+    ),
+    startPreview,
+    dismissPreview: () => setPreviewState({ phase: "idle" }),
   };
+}
 
-  const onPreviewJob = (job: AutomationJob) => {
-    void startPreview(
-      {
-        ...(job.prompt ? { instruction: job.prompt } : {}),
-        ...(job.required_reads && job.required_reads.length > 0
-          ? { required_reads: job.required_reads }
-          : {}),
-      },
-      job.name
-    );
-  };
+function useCompanionDataQueries(
+  instance: AgentInstancePayload | null,
+  archived: boolean,
+  computerId: ComputerId
+) {
+  const remote = isRemoteComputerId(computerId);
+  const ref = instance ?? NO_INSTANCE;
+  const active = Boolean(instance);
+  const localActive = active && !archived && !remote;
+  const agentName = instance?.agent_name ?? "";
+  const workspaceId = instance?.workspace_id || null;
+  const profileName = instance?.profile_name || "default";
 
-  const onToggleJob = (job: AutomationJob, enabled: boolean) => {
-    if (!instance) return;
-    updateJob.mutate({
-      id: job.id,
-      data: { enabled },
-      profile: instance.profile_name || "default",
-      ...(remote ? { computerId } : {}),
-    });
-  };
-
-  const proposalHandlers = instance
-    ? {
-        onPick: (item: CompanionProposalItem) =>
-          pick.mutate({ computerId, instance, reportId: item.reportId, proposal: item.index }),
-        onSnooze: (item: CompanionProposalItem, until: string) =>
-          dispositions.snooze.mutate({
-            computerId,
-            instance,
-            reportId: item.reportId,
-            proposal: item.index,
-            until,
-          }),
-        onUnsnooze: (item: CompanionProposalItem) =>
-          dispositions.unsnooze.mutate({
-            computerId,
-            instance,
-            reportId: item.reportId,
-            proposal: item.index,
-          }),
-        onDismiss: (item: CompanionProposalItem) =>
-          dispositions.dismiss.mutate({
-            computerId,
-            instance,
-            reportId: item.reportId,
-            proposal: item.index,
-          }),
-        busyProposalId,
-        errorMessage: activeError,
-      }
-    : undefined;
-
-  const skillReviewSummaries: CompanionSkillReviewSummary[] = pendingSkillReviewItems.map(item => ({
-    reviewId: item.reviewId,
-    name: item.reviewId,
-    when: formatRelativeClock(item.createdAt) ?? "",
-  }));
+  const reportsQuery = useQuery({
+    ...agentInstanceProjectedReportsOptions(ref, computerId),
+    enabled: active,
+  });
+  const checkInsQuery = useQuery({
+    ...agentInstanceCheckInsOptions(ref, computerId),
+    enabled: active,
+  });
+  const jobsQuery = useInfiniteQuery({
+    ...automationJobsListOptions(companionJobsFilter(instance), computerId),
+    enabled: active && !archived,
+  });
+  const memoryQuery = useQuery({
+    ...agentMemoryOptions(agentName, workspaceId, profileName),
+    enabled: localActive,
+  });
+  const toolsQuery = useQuery({
+    ...agentToolsOptions(agentName, workspaceId, profileName),
+    enabled: localActive,
+  });
+  const reports = reportsQuery.data ?? [];
+  const skillReviewItems = extractCompanionSkillReviews(reports);
+  const skillReviewQueries = useQueries({
+    queries: skillReviewItems.map(item => ({
+      ...agentSkillReviewOptions({
+        id: item.reviewId,
+        profile: instance?.profile_name,
+        ...(remote ? { computerId } : {}),
+      }),
+      enabled: active,
+    })),
+  });
+  const pendingSkillReviewItems = skillReviewItems.filter(
+    (_item, index) => skillReviewQueries[index]?.data?.state === "pending"
+  );
 
   return {
-    checkIns,
-    proposals,
+    reports,
+    checkIns: checkInsQuery.data?.check_ins ?? [],
+    jobsQuery,
+    memoryContent: memoryQuery.data?.content,
+    tools: toolsQuery.data ?? [],
     pendingSkillReviewItems,
+  };
+}
+
+export function useAlwaysOnCompanionPanel({
+  instance,
+  archived = false,
+  computerId,
+}: {
+  instance: AgentInstancePayload | null;
+  archived?: boolean;
+  computerId: ComputerId;
+}) {
+  const navigate = useNavigate();
+  const remote = isRemoteComputerId(computerId);
+  const data = useCompanionDataQueries(instance, archived, computerId);
+  const preview = useCompanionReadPreview(instance, computerId);
+  const actions = useAgentInstanceActions(computerId);
+  const pick = useProposalPick();
+  const dispositions = useProposalDispositions();
+  const updateJob = useUpdateAutomationJob();
+
+  const latestIncomplete =
+    data.checkIns[0]?.read_status === "incomplete_read" ? data.checkIns[0] : undefined;
+  const memory = countMemoryBreakdown(data.memoryContent);
+  const jobs = data.jobsQuery.data?.pages.flatMap(page => page.jobs) ?? [];
+  const canOpenSettings = Boolean(instance && !remote && !agentInstanceDefinitionGone(instance));
+  const skillReviewSummaries: CompanionSkillReviewSummary[] = data.pendingSkillReviewItems.map(
+    item => ({
+      reviewId: item.reviewId,
+      name: item.reviewId,
+      when: formatRelativeClock(item.createdAt) ?? "",
+    })
+  );
+
+  return {
+    checkIns: data.checkIns,
+    proposals: extractCompanionProposals(data.reports),
+    pendingSkillReviewItems: data.pendingSkillReviewItems,
     skillReviewSummaries,
     unsatisfiedReads: latestIncomplete?.unsatisfied_reads ?? EMPTY_UNSATISFIED_READS,
     memoryRulesCount: memory.rules,
     memoryNotesCount: memory.notes,
-    mcpServers,
+    mcpServers: groupConnectedMcpServers(data.tools),
     jobs,
-    hasMoreJobs: Boolean(jobsQuery.hasNextPage),
-    loadingMoreJobs: jobsQuery.isFetchingNextPage,
-    onLoadMoreJobs: () => void jobsQuery.fetchNextPage(),
-    preview: effectivePreview,
+    hasMoreJobs: Boolean(data.jobsQuery.hasNextPage),
+    loadingMoreJobs: data.jobsQuery.isFetchingNextPage,
+    onLoadMoreJobs: () => void data.jobsQuery.fetchNextPage(),
+    preview: preview.preview,
     canOpenSettings,
-    proposalHandlers,
+    proposalHandlers: buildProposalHandlers(instance, computerId, pick, dispositions),
     onCheckNow: () => {
       if (instance) actions.checkNow(instance);
     },
@@ -335,10 +337,26 @@ export function useAlwaysOnCompanionPanel({
       if (instance.state === "paused") actions.resume(instance);
       else actions.pause(instance);
     },
-    onPreviewRead: () => void startPreview(),
-    onPreviewJob,
-    onDismissPreview: () => setPreviewState({ phase: "idle" }),
-    onToggleJob,
-    onOpenSettings,
+    onPreviewRead: () => void preview.startPreview(),
+    onPreviewJob: (job: AutomationJob) =>
+      void preview.startPreview(buildJobPreviewParams(job), job.name),
+    onDismissPreview: preview.dismissPreview,
+    onToggleJob: (job: AutomationJob, enabled: boolean) => {
+      if (!instance) return;
+      updateJob.mutate({
+        id: job.id,
+        data: { enabled },
+        profile: instance.profile_name || "default",
+        ...(remote ? { computerId } : {}),
+      });
+    },
+    onOpenSettings: () => {
+      if (!instance) return;
+      void navigate({
+        to: "/agents/$name/$page",
+        params: { name: instance.agent_name, page: "check-ins" },
+        search: agentInstanceBinding(instance),
+      });
+    },
   };
 }

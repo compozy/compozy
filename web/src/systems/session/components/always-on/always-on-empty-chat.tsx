@@ -241,7 +241,7 @@ export function AlwaysOnEmptyChat({
           data-testid="always-on-empty-chat-starters"
         >
           {starters.map(card => {
-            const Icon = starterIcon(card);
+            const StarterIcon = starterIcon(card);
             const selected = selectedId === card.id;
             return (
               <button
@@ -255,7 +255,7 @@ export function AlwaysOnEmptyChat({
                 type="button"
               >
                 <div className="flex items-center justify-between gap-2">
-                  <Icon aria-hidden="true" className="size-4 text-muted-foreground" />
+                  <StarterIcon aria-hidden="true" className="size-4 text-muted-foreground" />
                   <ArrowRight
                     aria-hidden="true"
                     className="size-3.5 text-subtle transition-transform group-hover:translate-x-0.5"

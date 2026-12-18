@@ -224,7 +224,7 @@ function SessionBoardCardInteractiveFrame({
   session: SessionBoardPayload;
   onOpen: SessionBoardCardProps["onOpen"];
   selection: ReturnType<typeof useSessionBoardCardSelection> | null;
-  outerCardClass: string;
+  outerCardClass?: string;
   button: ReactNode;
   labelStrip: ReactNode;
   checkbox: ReactNode;

@@ -301,8 +301,11 @@ describe("AutomationEditorDialog", () => {
     expect(readout()).toHaveTextContent("Runs every 30 minutes, starting right after you save.");
 
     fireEvent.click(screen.getByTestId("automation-schedule-mode-at"));
-    const onceTrigger = within(screen.getByTestId("automation-once-at-picker")).getByRole("button");
-    fireEvent.click(onceTrigger);
+    const onceTrigger = screen
+      .getByTestId("automation-once-at-picker")
+      .querySelector<HTMLButtonElement>('[data-slot="date-time-picker-trigger"]');
+    expect(onceTrigger).not.toBeNull();
+    fireEvent.click(onceTrigger!);
     fireEvent.click(screen.getByRole("button", { name: "In 1 hour" }));
     expect(readout()).toHaveTextContent("Runs once, in 1h (Wed Oct 7, 20:00 UTC), then stops.");
     expect(sentence()).toHaveTextContent("Once on Wed Oct 7 at 20:00 UTC,");

@@ -67,15 +67,18 @@ function WorkspaceHealthCard({
   agentLabel,
   defaultOpen,
   isProject,
+  scopeKey,
 }: {
   model: CheckInsEditorModel;
   disabled: boolean;
   agentLabel: string;
   defaultOpen: boolean;
   isProject: boolean;
+  scopeKey: string;
 }) {
   const { settings, document } = model;
-  const [open, setOpen] = useState(defaultOpen);
+  const [toggled, setToggled] = useState<{ scopeKey: string; open: boolean } | null>(null);
+  const open = toggled?.scopeKey === scopeKey ? toggled.open : defaultOpen;
   const patch = (next: Partial<CheckInSettings>) => document.setForm({ ...document.form, ...next });
   const toggle = (id: string, on: boolean) =>
     patch({
@@ -84,7 +87,7 @@ function WorkspaceHealthCard({
 
   return (
     <EditorCard className="gap-3">
-      <Collapsible onOpenChange={setOpen} open={open}>
+      <Collapsible onOpenChange={nextOpen => setToggled({ scopeKey, open: nextOpen })} open={open}>
         <CollapsibleTrigger
           render={
             <button
@@ -228,8 +231,8 @@ function CheckInsMainColumn({
   const { block, problem, raw } = document;
   const formDisabled = !on || readOnly || raw !== null;
   const isProject = Boolean(instance?.workspace_id);
-  const healthDefaultOpen = isProject || instance === null || settings.sources.length > 0;
-  const healthKey = `${instance?.id ?? "none"}:${isProject ? "project" : "user"}`;
+  const healthDefaultOpen = isProject || settings.sources.length > 0;
+  const healthScopeKey = `${instance?.id ?? "none"}:${isProject ? "project" : "user"}`;
 
   return (
     <div className="flex min-w-0 flex-col gap-5">
@@ -282,8 +285,8 @@ function CheckInsMainColumn({
           defaultOpen={healthDefaultOpen}
           disabled={formDisabled}
           isProject={isProject}
-          key={healthKey}
           model={model}
+          scopeKey={healthScopeKey}
         />
       )}
 

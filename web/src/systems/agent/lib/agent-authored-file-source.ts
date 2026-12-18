@@ -12,6 +12,11 @@ function appendStringList(lines: string[], key: string, values: readonly string[
   }
 }
 
+function yamlWeekdayList(days: readonly string[]): string {
+  if (days.every(day => /^[a-z]+$/i.test(day))) return `[${days.join(", ")}]`;
+  return yamlValue(days);
+}
+
 function appendHeartbeatWindows(
   lines: string[],
   key: string,
@@ -22,7 +27,7 @@ function appendHeartbeatWindows(
   for (const window of windows) {
     lines.push(`    - timezone: ${quoteYaml(window.timezone)}`);
     lines.push(`      start: ${quoteYaml(window.start)}`);
-    if (window.days) lines.push("      days: " + yamlValue(window.days));
+    if (window.days) lines.push("      days: " + yamlWeekdayList(window.days));
     lines.push(`      end: ${quoteYaml(window.end)}`);
   }
 }
@@ -132,7 +137,9 @@ export function serializeAgentHeartbeatSource(
   ) {
     lines.push("preferences:");
     if (preferences.timezone) lines.push("  timezone: " + quoteYaml(preferences.timezone));
-    if (preferences.active_days) lines.push("  active_days: " + yamlValue(preferences.active_days));
+    if (preferences.active_days) {
+      lines.push("  active_days: " + yamlWeekdayList(preferences.active_days));
+    }
     if (preferences.min_interval) {
       lines.push(`  min_interval: ${quoteYaml(preferences.min_interval)}`);
     }

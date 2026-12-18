@@ -234,6 +234,51 @@ function CompanionPanelHeader({
   );
 }
 
+function CompanionPauseAlert({
+  instance,
+  budget,
+  readOnly,
+  canOpenSettings,
+  onOpenSettings,
+  onTogglePause,
+}: {
+  instance: AgentInstancePayload;
+  budget: CompanionBudgetSnapshot;
+  readOnly: boolean;
+  canOpenSettings: boolean;
+  onOpenSettings?: () => void;
+  onTogglePause: () => void;
+}) {
+  const resumeBlocked = agentInstanceResumeBlocked(instance);
+  const title = budget.pausedForBudget ? "Paused on daily budget" : "Agent paused";
+  const description =
+    budget.pausedForBudget && budget.hasUnpricedUsage
+      ? "Daily cap latched because today includes unpriced model usage. Raise the cap or wait until midnight UTC."
+      : agentPauseCopy(instance);
+  const showAdjustBudget = Boolean(budget.pausedForBudget && canOpenSettings && onOpenSettings);
+  const showResume = !readOnly && !resumeBlocked;
+
+  return (
+    <Alert data-testid="companion-pause-alert" variant="warning">
+      <TriangleAlert aria-hidden="true" className="size-4" />
+      <AlertTitle>{title}</AlertTitle>
+      <AlertDescription>{description}</AlertDescription>
+      <AlertActions>
+        {showAdjustBudget ? (
+          <Button onClick={onOpenSettings} size="xs" type="button" variant="secondary">
+            Adjust budget
+          </Button>
+        ) : null}
+        {showResume ? (
+          <Button onClick={onTogglePause} size="xs" type="button" variant="quiet">
+            Resume
+          </Button>
+        ) : null}
+      </AlertActions>
+    </Alert>
+  );
+}
+
 function CompanionStatusAlerts({
   instance,
   archived,
@@ -251,63 +296,44 @@ function CompanionStatusAlerts({
   onOpenSettings?: () => void;
   onTogglePause: () => void;
 }) {
-  const paused = instance.state === "paused";
-  const nonManualPause = !archived && paused && instance.pause_reason !== "manual";
-  const pauseText = nonManualPause ? agentPauseCopy(instance) : "";
-  const resumeBlocked = agentInstanceResumeBlocked(instance);
-  const remediation = !archived ? (instance.triage_remediation ?? null) : null;
+  if (archived) {
+    return (
+      <section className="p-4">
+        <Alert data-testid="companion-archived-alert" variant="neutral">
+          <Archive aria-hidden="true" className="size-4" />
+          <AlertTitle>This always-on agent is archived</AlertTitle>
+          <AlertDescription>
+            Companion controls are read-only while the agent is archived.
+          </AlertDescription>
+        </Alert>
+      </section>
+    );
+  }
+
+  const nonManualPause = instance.state === "paused" && instance.pause_reason !== "manual";
+  const remediation = instance.triage_remediation ?? null;
+  if (!nonManualPause && !remediation) return null;
+
   return (
-    <>
-      {archived ? (
-        <section className="p-4">
-          <Alert data-testid="companion-archived-alert" variant="neutral">
-            <Archive aria-hidden="true" className="size-4" />
-            <AlertTitle>This always-on agent is archived</AlertTitle>
-            <AlertDescription>
-              Companion controls are read-only while the agent is archived.
-            </AlertDescription>
-          </Alert>
-        </section>
+    <section className="flex flex-col gap-3 p-4">
+      {nonManualPause ? (
+        <CompanionPauseAlert
+          budget={budget}
+          canOpenSettings={canOpenSettings}
+          instance={instance}
+          onOpenSettings={onOpenSettings}
+          onTogglePause={onTogglePause}
+          readOnly={readOnly}
+        />
       ) : null}
-
-      {nonManualPause || remediation ? (
-        <section className="flex flex-col gap-3 p-4">
-          {nonManualPause ? (
-            <Alert data-testid="companion-pause-alert" variant="warning">
-              <TriangleAlert aria-hidden="true" className="size-4" />
-              <AlertTitle>
-                {budget.pausedForBudget ? "Paused on daily budget" : "Agent paused"}
-              </AlertTitle>
-              <AlertDescription>
-                {budget.pausedForBudget && budget.hasUnpricedUsage
-                  ? "Daily cap latched because today includes unpriced model usage. Raise the cap or wait until midnight UTC."
-                  : pauseText}
-              </AlertDescription>
-              <AlertActions>
-                {budget.pausedForBudget && canOpenSettings && onOpenSettings ? (
-                  <Button onClick={onOpenSettings} size="xs" type="button" variant="secondary">
-                    Adjust budget
-                  </Button>
-                ) : null}
-                {!readOnly && !resumeBlocked ? (
-                  <Button onClick={onTogglePause} size="xs" type="button" variant="quiet">
-                    Resume
-                  </Button>
-                ) : null}
-              </AlertActions>
-            </Alert>
-          ) : null}
-
-          {remediation ? (
-            <TriageRemediationAlert
-              canOpenSettings={canOpenSettings}
-              onOpenSettings={onOpenSettings}
-              remediation={remediation}
-            />
-          ) : null}
-        </section>
+      {remediation ? (
+        <TriageRemediationAlert
+          canOpenSettings={canOpenSettings}
+          onOpenSettings={onOpenSettings}
+          remediation={remediation}
+        />
       ) : null}
-    </>
+    </section>
   );
 }
 

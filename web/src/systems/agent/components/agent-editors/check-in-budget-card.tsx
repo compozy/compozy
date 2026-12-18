@@ -174,6 +174,64 @@ function formatSavedBudgetMessage(draft: DailyBudgetDraft): string {
   return `Saved daily budget: ${usdLabel} · ${tokenLabel}`;
 }
 
+function budgetBaseKey(baseline: DailyBudgetDraft): string {
+  return `${baseline.usd ?? ""}:${baseline.tokens ?? ""}`;
+}
+
+function budgetSaveFailure(error: unknown): { conflict: string | null; saveError: string | null } {
+  const message = error instanceof Error ? error.message : "";
+  if (isBudgetHistoryUncertainError(error)) {
+    return {
+      conflict:
+        message ||
+        "Earlier usage rows from today were unreadable after cleanup. Keep it unlimited today and enable the cap tomorrow.",
+      saveError: null,
+    };
+  }
+  return {
+    conflict: null,
+    saveError: message || "Couldn't save daily budget.",
+  };
+}
+
+function BudgetErrorAlerts({
+  conflictMessage,
+  saveError,
+  onKeepUnlimited,
+}: {
+  conflictMessage: string | null;
+  saveError: string | null;
+  onKeepUnlimited: () => void;
+}) {
+  return (
+    <>
+      {conflictMessage ? (
+        <Alert data-testid="budget-conflict-alert" variant="destructive">
+          <CircleAlert aria-hidden="true" className="size-4" />
+          <AlertTitle>Couldn&apos;t enable a daily cap for today</AlertTitle>
+          <AlertDescription>{conflictMessage}</AlertDescription>
+          <AlertActions>
+            <Button onClick={onKeepUnlimited} size="xs" type="button" variant="secondary">
+              Keep unlimited today
+            </Button>
+          </AlertActions>
+        </Alert>
+      ) : null}
+      {saveError ? (
+        <Alert data-testid="budget-save-error-alert" variant="destructive">
+          <CircleAlert aria-hidden="true" className="size-4" />
+          <AlertDescription>{saveError}</AlertDescription>
+        </Alert>
+      ) : null}
+    </>
+  );
+}
+
+function parseTokenCapInput(raw: string): number | null {
+  const cleaned = raw.replace(/[^0-9]/g, "");
+  return cleaned === "" ? null : Number(cleaned);
+}
+
 function DailyBudgetFormBody({
   instance,
   readOnly,
@@ -182,32 +240,34 @@ function DailyBudgetFormBody({
   onResume,
 }: CheckInBudgetCardProps) {
   const baseline = dailyBudgetDraftFromInstance(instance);
-  const [draft, setDraft] = useState<DailyBudgetDraft>(baseline);
-  const [conflictMessage, setConflictMessage] = useState<string | null>(null);
-  const [saveError, setSaveError] = useState<string | null>(null);
+  const baseKey = budgetBaseKey(baseline);
+  const [edits, setEdits] = useState<{ baseKey: string; draft: DailyBudgetDraft } | null>(null);
+  const [failure, setFailure] = useState<{ conflict: string | null; saveError: string | null }>({
+    conflict: null,
+    saveError: null,
+  });
+
+  const draft = edits?.baseKey === baseKey ? edits.draft : baseline;
+  const updateDraft = (updater: (prev: DailyBudgetDraft) => DailyBudgetDraft) =>
+    setEdits(current => ({
+      baseKey,
+      draft: updater(current?.baseKey === baseKey ? current.draft : baseline),
+    }));
 
   const meter = formatDailyBudgetMeter(instance);
   const disabled = readOnly || saving;
   const dirty = !sameDailyBudgetDraft(draft, baseline);
+  const hasAnyCap = draft.usd !== null || draft.tokens !== null;
   const tokenValue = draft.tokens === null ? "" : String(draft.tokens);
 
   const commit = async (nextDraft: DailyBudgetDraft, successMessage: string) => {
-    setConflictMessage(null);
-    setSaveError(null);
+    setFailure({ conflict: null, saveError: null });
     try {
       await onSave(buildPairedDailyBudgetPatch(nextDraft));
-      setDraft(nextDraft);
+      setEdits(null);
       toast.success(successMessage);
     } catch (error) {
-      if (isBudgetHistoryUncertainError(error)) {
-        setConflictMessage(
-          error instanceof Error && error.message
-            ? error.message
-            : "Earlier usage rows from today were unreadable after cleanup. Keep it unlimited today and enable the cap tomorrow."
-        );
-      } else {
-        setSaveError(error instanceof Error ? error.message : "Couldn't save daily budget.");
-      }
+      setFailure(budgetSaveFailure(error));
     }
   };
 
@@ -227,7 +287,7 @@ function DailyBudgetFormBody({
           </HelpTip>
         </FieldHeader>
         <Button
-          disabled={disabled || (draft.usd === null && draft.tokens === null)}
+          disabled={disabled || !hasAnyCap}
           onClick={() =>
             void commit({ usd: null, tokens: null }, "Cleared daily spend and token caps")
           }
@@ -250,37 +310,18 @@ function DailyBudgetFormBody({
         usdCap={draft.usd}
       />
 
-      {conflictMessage ? (
-        <Alert data-testid="budget-conflict-alert" variant="destructive">
-          <CircleAlert aria-hidden="true" className="size-4" />
-          <AlertTitle>Couldn&apos;t enable a daily cap for today</AlertTitle>
-          <AlertDescription>{conflictMessage}</AlertDescription>
-          <AlertActions>
-            <Button
-              onClick={() => {
-                setConflictMessage(null);
-                setDraft(baseline);
-              }}
-              size="xs"
-              type="button"
-              variant="secondary"
-            >
-              Keep unlimited today
-            </Button>
-          </AlertActions>
-        </Alert>
-      ) : null}
-
-      {saveError ? (
-        <Alert data-testid="budget-save-error-alert" variant="destructive">
-          <CircleAlert aria-hidden="true" className="size-4" />
-          <AlertDescription>{saveError}</AlertDescription>
-        </Alert>
-      ) : null}
+      <BudgetErrorAlerts
+        conflictMessage={failure.conflict}
+        onKeepUnlimited={() => {
+          setFailure({ conflict: null, saveError: null });
+          setEdits(null);
+        }}
+        saveError={failure.saveError}
+      />
 
       <BudgetPresetsSection
         disabled={disabled}
-        onSelectUsd={usd => setDraft(prev => ({ ...prev, usd }))}
+        onSelectUsd={usd => updateDraft(prev => ({ ...prev, usd }))}
         usdCap={draft.usd}
       />
 
@@ -296,13 +337,12 @@ function DailyBudgetFormBody({
             disabled={disabled}
             id="daily-token-cap"
             inputMode="numeric"
-            onChange={event => {
-              const cleaned = event.target.value.replace(/[^0-9]/g, "");
-              setDraft(prev => ({
+            onChange={event =>
+              updateDraft(prev => ({
                 ...prev,
-                tokens: cleaned === "" ? null : Number(cleaned),
-              }));
-            }}
+                tokens: parseTokenCapInput(event.target.value),
+              }))
+            }
             placeholder="No token limit"
             value={tokenValue}
           />
@@ -322,6 +362,5 @@ function DailyBudgetFormBody({
 }
 
 export function CheckInBudgetCard(props: CheckInBudgetCardProps) {
-  const syncKey = `${props.instance.id}:${props.instance.daily_budget?.usd ?? ""}:${props.instance.daily_budget?.tokens ?? ""}`;
-  return <DailyBudgetFormBody key={syncKey} {...props} />;
+  return <DailyBudgetFormBody key={props.instance.id} {...props} />;
 }

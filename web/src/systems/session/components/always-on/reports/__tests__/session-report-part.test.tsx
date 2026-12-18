@@ -1334,7 +1334,9 @@ describe("check-in picks and tool calls", () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     reads.projected.mockResolvedValue([projected()]);
     render(<SessionReportPart data={TRACKED} />, { wrapper: harness(vi.fn(), client) });
-    expect(await screen.findByRole("button", { name: /Unblock the token migration/ })).toBeTruthy();
+    expect(
+      await screen.findByRole("button", { name: /^1\s*Unblock the token migration/ })
+    ).toBeTruthy();
 
     reads.projected.mockResolvedValue([projected({ picks: [pick(1, "operator")] })]);
     invalidateAgentInstanceReads(client, "ainst-1");
@@ -1367,13 +1369,13 @@ describe("check-in picks and tool calls", () => {
     render(<SessionReportPart data={TRACKED} />, { wrapper: harness(vi.fn()) });
 
     await userEvent.click(
-      await screen.findByRole("button", { name: /Unblock the token migration/ })
+      await screen.findByRole("button", { name: /^1\s*Unblock the token migration/ })
     );
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "The agent is busy; pick it when ready. (session_input_queue_full)"
     );
-    expect(screen.getByRole("button", { name: /Unblock the token migration/ })).toBeEnabled();
+    expect(screen.getByRole("button", { name: /^1\s*Unblock the token migration/ })).toBeEnabled();
   });
 
   it("Should show an auto-accepted proposal without Pick, and why others wait [UT-041]", async () => {
@@ -1395,13 +1397,13 @@ describe("check-in picks and tool calls", () => {
     expect(within(auto).getByText("Auto-accepted")).toBeTruthy();
     expect(within(auto).getByText("Triage new issues")).toBeTruthy();
     expect(screen.queryByRole("button", { name: /Label #1201/ })).toBeNull();
-    expect(screen.getByRole("button", { name: /Label #1202/ })).toHaveTextContent(
+    expect(screen.getByRole("button", { name: /^2\s*Label #1202/ })).toHaveTextContent(
       "Daily auto-accept limit reached"
     );
-    expect(screen.getByRole("button", { name: /Label #1203/ })).toHaveTextContent(
+    expect(screen.getByRole("button", { name: /^3\s*Label #1203/ })).toHaveTextContent(
       "Waiting for your approval of check-in changes"
     );
-    expect(screen.getByRole("button", { name: /Label #1204/ })).toHaveTextContent(
+    expect(screen.getByRole("button", { name: /^4\s*Label #1204/ })).toHaveTextContent(
       "The agent is busy; pick it when ready"
     );
   });
@@ -1479,7 +1481,7 @@ describe("check-in picks and tool calls", () => {
     reads.projected.mockResolvedValue([projected({ occurrence_id: "occ-1" })]);
     render(<SessionReportPart data={TRACKED} />, { wrapper: harness(vi.fn()) });
 
-    await screen.findByRole("button", { name: /Unblock the token migration/ });
+    await screen.findByRole("button", { name: /^1\s*Unblock the token migration/ });
     await waitFor(() => expect(reads.projected).toHaveBeenCalled());
     expect(screen.queryByText(/Check-in used/)).toBeNull();
   });

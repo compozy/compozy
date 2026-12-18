@@ -1629,11 +1629,18 @@ describe("Heartbeat", () => {
       await user.click(screen.getByRole("button", { name: "Save budget" }));
       await waitFor(() => expect(patches).toHaveLength(1));
       expect(patches[0]).toEqual({ daily_budget: { usd: 10, tokens: 250000 } });
+      await waitFor(() =>
+        expect(screen.getByRole("button", { name: "Save budget" })).toBeDisabled()
+      );
 
       // Remove all caps clears both dimensions together.
       await user.click(screen.getByRole("button", { name: "Remove all caps" }));
       await waitFor(() => expect(patches).toHaveLength(2));
       expect(patches[1]).toEqual({ daily_budget: { usd: null, tokens: null } });
+      await waitFor(() => {
+        expect(screen.getByRole("button", { name: "Remove all caps" })).toBeDisabled();
+        expect(screen.getByRole("button", { name: "$5/day" })).toBeEnabled();
+      });
 
       // 409 uncertain history renders dedicated conflict Alert without breaking state.
       failConflict = true;

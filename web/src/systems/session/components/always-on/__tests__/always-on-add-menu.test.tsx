@@ -144,7 +144,7 @@ describe("Project + Add always-on agent", () => {
 
     await openPicker(user);
 
-    expect(await screen.findByText("Global")).toBeInTheDocument();
+    expect(await screen.findByText("User")).toBeInTheDocument();
     expect(screen.getByRole("option", { name: /compozy/ })).toHaveAttribute("data-checked", "true");
     // Enter accepts the preselected place, not the first row.
     expect(screen.getByRole("option", { name: /compozy/ })).toHaveAttribute(
@@ -161,12 +161,12 @@ describe("Project + Add always-on agent", () => {
     expect(mockApi.catalog.mock.calls.at(-1)?.[0]).toMatchObject({ workspace: "ws-site" });
   });
 
-  it("Should add a Global agent with no project in the catalog read", async () => {
+  it("Should add a User agent with no project in the catalog read", async () => {
     const user = userEvent.setup();
     renderMenu(null);
 
     await openPicker(user);
-    await user.click(await screen.findByRole("option", { name: /Global/ }));
+    await user.click(await screen.findByRole("option", { name: /User/ }));
     await user.click(await screen.findByText("Scout"));
 
     await waitFor(() =>
@@ -175,14 +175,14 @@ describe("Project + Add always-on agent", () => {
     expect(mockApi.catalog.mock.calls.at(-1)?.[0]).not.toHaveProperty("workspace");
   });
 
-  it("Should say the projects didn't load, keep Global, and retry", async () => {
+  it("Should say the projects didn't load, keep User, and retry", async () => {
     mockApi.workspaces.mockRejectedValueOnce(new Error("offline"));
     const user = userEvent.setup();
     renderMenu(null);
 
     await openPicker(user);
     expect(await screen.findByText("Couldn't load projects.")).toBeInTheDocument();
-    expect(screen.getByRole("option", { name: /Global/ })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: /User/ })).toBeInTheDocument();
     expect(screen.queryByRole("option", { name: /compozy/ })).toBeNull();
 
     await user.click(screen.getByRole("button", { name: "Try again" }));

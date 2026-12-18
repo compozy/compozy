@@ -566,6 +566,7 @@ describe("SessionsBoard always-on agents (IT-006)", () => {
       agent_name: "release-captain",
       instance_id: `ainst-${id}`,
       board_column: "needs_you",
+      lineage: undefined,
       instance_summary: {
         active_schedules_count: 2,
         checks_enabled: true,
