@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"time"
 
@@ -38,15 +39,20 @@ func (s *Service) CheckoutSnapshot(ctx context.Context) (Snapshot, error) {
 	if err != nil {
 		return Snapshot{}, err
 	}
-	rows, missingCWD := scan.checkoutProcesses(groups)
-	return Snapshot{
-		Supported: true, Incomplete: incomplete || missingCWD, ScannedAt: raw.ScannedAt,
-		Duration: time.Since(raw.ScannedAt), Processes: rows,
-	}, ctx.Err()
+	return scan.checkoutSnapshot(groups, raw.ScannedAt, incomplete), ctx.Err()
 }
 
-func (scan *attributionScan) checkoutProcesses(terminals map[int]Terminal) ([]Process, bool) {
-	missingCWD := false
+func (scan *attributionScan) checkoutSnapshot(terminals map[int]Terminal, at time.Time, incomplete bool) Snapshot {
+	rows := scan.checkoutProcesses(terminals)
+	// A session or terminal can retain a child after it changes user.
+	incomplete = incomplete || slices.ContainsFunc(rows, func(p Process) bool { return p.CWD == "" })
+	return Snapshot{
+		Supported: true, Incomplete: incomplete, ScannedAt: at,
+		Duration: time.Since(at), Processes: rows,
+	}
+}
+
+func (scan *attributionScan) checkoutProcesses(terminals map[int]Terminal) []Process {
 	rows := make([]Process, 0, len(scan.next))
 	external := make(map[string]bool)
 	for _, p := range scan.byPID {
@@ -69,8 +75,6 @@ func (scan *attributionScan) checkoutProcesses(terminals map[int]Terminal) ([]Pr
 			}
 			continue
 		}
-		// A session or terminal can retain a child after it changes user.
-		missingCWD = missingCWD || p.CWD == ""
 		row := Process{PID: p.PID, CWD: p.CWD, Owner: owner}
 		if !leader && p.PID == owner.LeaderPID {
 			// A session marker cannot prove that a reused PID belongs to the active runtime.
@@ -83,7 +87,7 @@ func (scan *attributionScan) checkoutProcesses(terminals map[int]Terminal) ([]Pr
 		}
 		rows = append(rows, row)
 	}
-	return rows, missingCWD
+	return rows
 }
 
 // Read only working directories for this scan. General enrichment also reads arguments and ports.
