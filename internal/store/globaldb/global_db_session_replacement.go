@@ -33,22 +33,7 @@ func replaceDerivedSource(ctx context.Context, exec globalSQLExecutor, receipt s
 	}
 	side := source.Lineage != nil && source.Lineage.Kind == store.LineageKindSide
 	if side {
-		child, err := sessionInWorkspace(ctx, exec, receipt.WorkspaceID, receipt.ChildSessionID)
-		if err != nil {
-			return err
-		}
-		if child.Lineage == nil ||
-			child.Lineage.Kind != store.LineageKindSide ||
-			child.Lineage.ParentSessionID != source.Lineage.ParentSessionID ||
-			child.ProfileID != source.ProfileID ||
-			child.SessionType != userSessionType ||
-			child.ArchivedAt != nil {
-			return store.ErrSessionNotReplaceable
-		}
-		parent := receipt
-		parent.Kind = store.LineageKindSide
-		parent.SourceSessionID = source.Lineage.ParentSessionID
-		if err := guardSideSource(ctx, exec, parent); err != nil {
+		if err := guardSideReplacement(ctx, exec, receipt, source.Lineage.ParentSessionID); err != nil {
 			return err
 		}
 	}
@@ -80,19 +65,44 @@ func replaceDerivedSource(ctx context.Context, exec globalSQLExecutor, receipt s
 	if side {
 		return nil
 	}
+	return transferReplacementPlacement(ctx, queries, source.ID, receipt.ChildSessionID)
+}
+
+func guardSideReplacement(
+	ctx context.Context, exec globalSQLExecutor, receipt store.SessionDerivationReceipt, parentID string,
+) error {
+	child, err := sessionInWorkspace(ctx, exec, receipt.WorkspaceID, receipt.ChildSessionID)
+	if err != nil {
+		return err
+	}
+	if child.Lineage == nil ||
+		child.Lineage.Kind != store.LineageKindSide ||
+		child.Lineage.ParentSessionID != parentID ||
+		child.ProfileID != receipt.ProfileID ||
+		child.SessionType != userSessionType ||
+		child.ArchivedAt != nil {
+		return store.ErrSessionNotReplaceable
+	}
+	parent := receipt
+	parent.Kind = store.LineageKindSide
+	parent.SourceSessionID = parentID
+	return guardSideSource(ctx, exec, parent)
+}
+
+func transferReplacementPlacement(ctx context.Context, queries *sqlcgen.Queries, sourceID, childID string) error {
 	if err := queries.CopyReplacementPin(ctx, sqlcgen.CopyReplacementPinParams{
-		SourceID: source.ID, ChildID: receipt.ChildSessionID,
+		SourceID: sourceID, ChildID: childID,
 	}); err != nil {
 		return fmt.Errorf("store: copy replacement pin: %w", err)
 	}
 	if err := queries.CopyReplacementPlacement(ctx, sqlcgen.CopyReplacementPlacementParams{
-		SourceID: source.ID, ChildID: receipt.ChildSessionID,
+		SourceID: sourceID, ChildID: childID,
 	}); err != nil {
 		return fmt.Errorf("store: copy replacement placement: %w", err)
 	}
-	_, err = queries.TransferRootSelection(
+	_, err := queries.TransferRootSelection(
 		ctx,
-		sqlcgen.TransferRootSelectionParams{SourceID: source.ID, ChildID: receipt.ChildSessionID},
+		sqlcgen.TransferRootSelectionParams{SourceID: sourceID, ChildID: childID},
 	)
 	return err
 }
@@ -247,10 +257,8 @@ func readSideFamily(
 		return store.OwnedSideChain{}, err
 	}
 	chain := store.OwnedSideChain{OwnerID: ownerID, WorkspaceID: workspaceID, ProfileID: owner.ProfileID}
-	parent := ""
 	if owner.Lineage != nil && owner.Lineage.Kind == store.LineageKindSide {
 		chain.ParentID = owner.Lineage.ParentSessionID
-		parent = chain.ParentID
 	} else if !recovery && owner.Lineage != nil && owner.Lineage.Kind != store.LineageKindRoot {
 		return chain, store.ErrSessionNotReplaceable
 	}
@@ -261,36 +269,46 @@ func readSideFamily(
 		}
 	}
 	seen := map[string]bool{ownerID: true}
-	for tip := ownerID; ; {
-		id, err := readSessionReplacementSource(ctx, q, tip)
-		if err != nil {
-			return chain, err
-		}
-		if id == "" {
-			break
-		}
-		prev, err := sessionInWorkspace(ctx, exec, workspaceID, id)
-		if err != nil {
-			return chain, err
-		}
-		if prev.Lineage == nil || prev.Lineage.Kind != store.LineageKindSide {
-			break
-		}
-		if parent == "" {
-			parent = ownerID
-		}
-		if parent == "" || seen[id] || prev.ProfileID != owner.ProfileID || prev.Lineage.ParentSessionID != parent ||
-			prev.SessionType != userSessionType {
-			return chain, store.ErrSessionNotReplaceable
-		}
-		seen[id] = true
-		chain.Predecessors = append(chain.Predecessors, id)
-		tip = id
+	if err := readSidePredecessors(ctx, exec, q, &chain, seen); err != nil {
+		return chain, err
 	}
 	if owner.SessionType != userSessionType || (!recovery && chain.ParentID == "" && len(chain.Predecessors) == 0) {
 		return chain, store.ErrSessionNotReplaceable
 	}
 	return readSideDelegates(ctx, q, chain, seen)
+}
+
+func readSidePredecessors(
+	ctx context.Context, exec globalSQLExecutor, q *sqlcgen.Queries, chain *store.OwnedSideChain, seen map[string]bool,
+) error {
+	parent := chain.ParentID
+	if parent == "" {
+		parent = chain.OwnerID
+	}
+	for tip := chain.OwnerID; ; {
+		id, err := readSessionReplacementSource(ctx, q, tip)
+		if err != nil {
+			return err
+		}
+		if id == "" {
+			break
+		}
+		prev, err := sessionInWorkspace(ctx, exec, chain.WorkspaceID, id)
+		if err != nil {
+			return err
+		}
+		if prev.Lineage == nil || prev.Lineage.Kind != store.LineageKindSide {
+			break
+		}
+		if parent == "" || seen[id] || prev.ProfileID != chain.ProfileID || prev.Lineage.ParentSessionID != parent ||
+			prev.SessionType != userSessionType {
+			return store.ErrSessionNotReplaceable
+		}
+		seen[id] = true
+		chain.Predecessors = append(chain.Predecessors, id)
+		tip = id
+	}
+	return nil
 }
 
 // A spawn can commit before the roster links the child. Lineage already proves ownership.

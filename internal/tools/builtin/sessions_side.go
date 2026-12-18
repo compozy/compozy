@@ -4,6 +4,8 @@ import (
 	toolspkg "github.com/compozy/compozy/internal/tools"
 )
 
+const sessionsSideKey = "side"
+
 func sessionSideOpenDescriptor() toolspkg.Descriptor {
 	d := nativeDescriptor(
 		toolspkg.ToolIDSessionSideOpen,
@@ -19,7 +21,7 @@ func sessionSideOpenDescriptor() toolspkg.Descriptor {
 		false,
 		false,
 		[]toolspkg.ToolsetID{toolspkg.ToolsetIDSessions},
-		[]string{sessionsSessionsKey, "side"},
+		[]string{sessionsSessionsKey, sessionsSideKey},
 		[]string{"ask side question", "open side chat"},
 	)
 	d.OutputSchema = []byte(
@@ -41,7 +43,7 @@ func sessionSideListDescriptor() toolspkg.Descriptor {
 		false,
 		false,
 		[]toolspkg.ToolsetID{toolspkg.ToolsetIDSessions},
-		[]string{sessionsSessionsKey, "side"},
+		[]string{sessionsSessionsKey, sessionsSideKey},
 		[]string{"list side chats", "side questions"},
 	)
 	d.OutputSchema = []byte(
@@ -64,7 +66,7 @@ func sessionSidePromoteDescriptor() toolspkg.Descriptor {
 		false,
 		false,
 		[]toolspkg.ToolsetID{toolspkg.ToolsetIDSessions},
-		[]string{sessionsSessionsKey, "side"},
+		[]string{sessionsSessionsKey, sessionsSideKey},
 		[]string{"promote side chat"},
 	)
 	d.OutputSchema = []byte(
@@ -78,14 +80,15 @@ func sessionSideDeleteDescriptor() toolspkg.Descriptor {
 		toolspkg.ToolIDSessionSideDelete,
 		"session_side_delete",
 		"Session Side Delete",
-		"Permanently delete another side chat, its replaced predecessors and their delegated subagents. This operation requires approval.",
+		"Permanently delete another side chat, its replaced predecessors and their delegated subagents. "+
+			"This operation requires approval.",
 		sessionSideTargetSchema,
 		toolspkg.RiskDestructive,
 		false,
 		true,
 		false,
 		[]toolspkg.ToolsetID{toolspkg.ToolsetIDSessions},
-		[]string{sessionsSessionsKey, "side"},
+		[]string{sessionsSessionsKey, sessionsSideKey},
 		[]string{"delete side chat"},
 	)
 	d.OutputSchema = []byte(

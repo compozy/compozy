@@ -128,7 +128,6 @@ func (m *Manager) Spawn(ctx context.Context, opts *SpawnOpts) (*Session, error) 
 	if err != nil {
 		return nil, err
 	}
-	workspaceRef, workspacePath := spawnWorkspaceCreateRefs(parent, &normalized)
 	desiredID := ""
 	if normalized.SpawnRole == store.SubagentSpawnRole && normalized.IdempotencyKey != "" {
 		desiredID = subagentChildSessionID(parent.ID, normalized.IdempotencyKey)
@@ -137,7 +136,26 @@ func (m *Manager) Spawn(ctx context.Context, opts *SpawnOpts) (*Session, error) 
 		}
 	}
 
-	child, err := m.Create(ctx, new(CreateOpts{
+	child, err := m.Create(ctx, spawnCreateOptions(parent, &normalized, lineage, desiredID))
+	if err != nil {
+		return nil, err
+	}
+	if hookErr := m.dispatchSpawnCreatedWithPolicies(
+		ctx, parent, child.Info(), parentPolicy, childPolicy,
+	); hookErr != nil {
+		return child, fmt.Errorf("session: dispatch spawn created hooks for %q: %w", child.ID, hookErr)
+	}
+	return child, nil
+}
+
+func spawnCreateOptions(
+	parent *Info,
+	normalized *SpawnOpts,
+	lineage *store.SessionLineage,
+	desiredID string,
+) *CreateOpts {
+	workspaceRef, workspacePath := spawnWorkspaceCreateRefs(parent, normalized)
+	return &CreateOpts{
 		Origin: workspaceaccess.Origin{
 			Kind:    workspaceaccess.ActorAgentSession,
 			ID:      parent.ID,
@@ -165,16 +183,7 @@ func (m *Manager) Spawn(ctx context.Context, opts *SpawnOpts) (*Session, error) 
 		Command:             normalized.Command,
 		SessionEnv:          compozyconfig.MergeSessionEnv(nil, normalized.SessionEnv),
 		ChainOwner:          normalized.ChainOwner,
-	}))
-	if err != nil {
-		return nil, err
 	}
-	if hookErr := m.dispatchSpawnCreatedWithPolicies(
-		ctx, parent, child.Info(), parentPolicy, childPolicy,
-	); hookErr != nil {
-		return child, fmt.Errorf("session: dispatch spawn created hooks for %q: %w", child.ID, hookErr)
-	}
-	return child, nil
 }
 
 func (m *Manager) prepareSpawn(

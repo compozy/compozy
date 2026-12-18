@@ -162,7 +162,7 @@ func stageSideAttachments(
 			}
 			req.Name = ref.Name
 			req.Data, err = io.ReadAll(io.LimitReader(file, ref.Bytes+1))
-			if err = errors.Join(err, file.Close()); err != nil {
+			if err := errors.Join(err, file.Close()); err != nil {
 				return nil, err
 			}
 			digest := sha256.Sum256(req.Data)

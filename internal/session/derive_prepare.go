@@ -100,15 +100,19 @@ func (m *Manager) prepareDerive(
 	}
 	placeDeriveChild(&opts, spec, workspace.Scope)
 	applyDeriveRuntime(&opts, runtime, routeSelection, agentDef.SpeedValue())
+	applyDerivedSideLineage(&opts, meta, spec)
+	return preparedDerive{createOpts: opts, receipt: receipt}, nil
+}
+
+func applyDerivedSideLineage(opts *CreateOpts, meta *store.SessionMeta, spec deriveSpec) {
 	if spec.kind == store.LineageKindSide {
-		applySideCreate(&opts, meta, spec.name)
+		applySideCreate(opts, meta, spec.name)
 	} else if spec.replaceSource && isSideLineage(meta.Lineage) {
 		opts.Lineage.Kind = store.LineageKindSide
 		opts.Lineage.ParentSessionID = meta.Lineage.ParentSessionID
 		opts.Lineage.RootSessionID = meta.Lineage.RootSessionID
-		applySideCreate(&opts, meta, opts.Name)
+		applySideCreate(opts, meta, opts.Name)
 	}
-	return preparedDerive{createOpts: opts, receipt: receipt}, nil
 }
 
 func (m *Manager) preparedImportedContext(

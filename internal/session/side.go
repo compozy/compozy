@@ -155,20 +155,20 @@ func sideInProgressNote(source string, at time.Time) transcript.Message {
 	return note
 }
 
-func sideDispatchMessage(s *Session, req *promptRequest, replay, question string) string {
+func sideDispatchMessage(s *Session, delivery PromptDelivery, replay, question string) (string, int64) {
 	meta := s.Meta()
 	if isSideLineage(meta.Lineage) && meta.ImportedContext != nil &&
-		meta.ImportedContext.Consumed == nil && req.delivery == PromptDeliveryNormal {
+		meta.ImportedContext.Consumed == nil && delivery == PromptDeliveryNormal {
 		question = effectiveSideBoundary(&meta) + "\n\n" + question
 	}
 	if meta.Lineage != nil && meta.Lineage.Kind == store.LineageKindMove && replay != "" &&
 		strings.HasPrefix(question, "<compozy-environment-change>") {
 		const closeNotice = "</compozy-environment-change>"
 		if notice, continuation, found := strings.Cut(question, closeNotice); found {
-			return notice + closeNotice + "\n\n" + promptWithResumeReplay(replay, continuation)
+			return notice + closeNotice + "\n\n" + promptWithResumeReplay(replay, continuation), 0
 		}
 	}
-	return promotedPrompt(&meta, req, promptWithResumeReplay(replay, question))
+	return promotedPrompt(&meta, delivery, promptWithResumeReplay(replay, question))
 }
 
 func (m *Manager) ListSides(ctx context.Context, workspaceID, sourceID string, includeArchived bool) ([]*Info, error) {
@@ -277,7 +277,8 @@ func SideErrorMessage(err error) string {
 		{ErrSideSpawnUnsupported, "Start governed workers from the main session, or delegate a subagent instead."},
 		{ErrSideLoopUnsupported, "Start Loops from the main session."},
 		{ErrNotSide, "Only side chats can be promoted."},
-		{ErrSideFamilyChanged, "This side chat changed while the dialog was open. Review the updated summary and confirm again."},
+		{ErrSideFamilyChanged, "This side chat changed while the dialog was open. " +
+			"Review the updated summary and confirm again."},
 		{ErrSideParentArchived, "Unarchive its session first."},
 	} {
 		if errors.Is(err, refusal.err) {

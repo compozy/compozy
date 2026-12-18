@@ -18023,7 +18023,7 @@ type sideLifecycleManagerStub struct {
 }
 
 func (m *sideLifecycleManagerStub) PromoteSide(
-	ctx context.Context,
+	_ context.Context,
 	ws, profile, id string,
 ) (session.PromoteSideResult, error) {
 	if id == "restricted" {
