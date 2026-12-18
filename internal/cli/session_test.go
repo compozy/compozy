@@ -6714,8 +6714,16 @@ func TestSessionSideCommands(t *testing.T) {
 			"--attachment",
 			"file.txt",
 		)
-		if err != nil || got.AgentName != "b" || got.Message != "" || got.Runtime == nil || got.Runtime.Provider != "codex" || got.Runtime.Model != "gpt-6-astra" || got.Runtime.ReasoningEffort != "high" || got.Runtime.Speed != "fast" ||
-			len(got.Runtime.ACPOptions) != 2 || got.Runtime.ACPOptions[0].ID != "context" ||
+		if err != nil ||
+			got.AgentName != "b" ||
+			got.Message != "" ||
+			got.Runtime == nil ||
+			got.Runtime.Provider != "codex" ||
+			got.Runtime.Model != "gpt-6-astra" ||
+			got.Runtime.ReasoningEffort != "high" ||
+			got.Runtime.Speed != "fast" ||
+			len(got.Runtime.ACPOptions) != 2 ||
+			got.Runtime.ACPOptions[0].ID != "context" ||
 			got.Runtime.ACPOptions[1].ValueID != "expanded" ||
 			len(got.Attachments) != 2 ||
 			got.Attachments[0] != id ||
