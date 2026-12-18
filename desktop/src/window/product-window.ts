@@ -3,6 +3,7 @@ import { BrowserWindow, clipboard, dialog, Menu, screen } from "electron";
 import { productDeepLink, productNavigationURL, type DeepLinkQueue } from "../deep-links/deep-link";
 import { writeWindowState, readWindowState, type StoredWindowState } from "./window-state-store";
 import { CrashRecoveryBudget } from "./crash-recovery-policy";
+import { installWebviewGate } from "../browser/webview-gate";
 import { guardWindowNavigation } from "./security";
 import { linuxWindowIcon, productWindowChrome } from "./product-window-chrome";
 import { presentWindow, type WindowPresentation } from "./window-presentation";
@@ -118,7 +119,7 @@ export class ProductWindow {
         contextIsolation: true,
         sandbox: true,
         nodeIntegration: false,
-        webviewTag: false,
+        webviewTag: true,
         devTools: true,
         // A hidden or occluded window must not burn renderer CPU. Nothing in the
         // renderer needs full-rate timers in the background: live session streams
@@ -127,6 +128,7 @@ export class ProductWindow {
         backgroundThrottling: true,
       },
     });
+    installWebviewGate(window, this.#origin, this.#preloadPath);
     this.#window = window;
     if (this.#spellcheck) {
       const session = window.webContents.session;
