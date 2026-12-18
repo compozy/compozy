@@ -12,7 +12,7 @@ import {
 
 import { AgentMark } from "@/systems/agent/components/agent-mark";
 import type { useAgentIdentityView } from "@/systems/agent/hooks/use-agent-identity-view";
-import { formatRelativeClock } from "@/systems/agent";
+import { formatRelativeClock } from "@/systems/agent/lib/agent-time";
 import { ComputerMetaLabel } from "@/systems/computers/components/computer-chip";
 import { ProfileOwnerTag } from "@/systems/profiles/components/profile-owner-tag";
 import type { ProfileOwner } from "@/systems/profiles/lib/profile-scope";

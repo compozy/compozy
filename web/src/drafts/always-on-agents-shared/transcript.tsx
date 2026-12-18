@@ -16,7 +16,7 @@ import { useState, type ReactNode } from "react";
 
 import { InputGroup, Markdown, StateGlyph, TypingDots, cn } from "@compozy/ui";
 
-import { SessionComposerActionRow } from "@/components/assistant-ui/session-composer-action-row";
+import { SessionComposerActionRowView as SessionComposerActionRow } from "@/components/assistant-ui/session-composer-action-row-view";
 import { SessionComposerDirectiveChip } from "@/components/assistant-ui/session-composer-chip";
 import { ThreadContentRail } from "@/components/assistant-ui/session-thread-content-rail";
 import { RuntimeSelector } from "@/systems/runtime/components/runtime-selector";

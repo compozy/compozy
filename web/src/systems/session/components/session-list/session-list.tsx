@@ -43,6 +43,7 @@ import type { SessionThreadBranchChange } from "../../lib/session-thread-branch"
 import type { SessionListTarget, SessionPayload } from "../../types";
 import { SessionListLocalDialogs } from "./session-list-local-dialogs";
 import { SessionListControls } from "./session-list-controls";
+import { SessionListModelProvider } from "./session-list-model-provider";
 import { SessionListFilterChipsRow } from "./session-list-filter";
 import { SessionListFooter, SessionListMain } from "./session-list-main";
 import { filterMatchesNothing, listComputerCounts } from "./session-list-computer-counts";
@@ -164,8 +165,15 @@ export function SessionList(props: SessionListProps) {
     snapshot => resolveSessionWindowOrder(snapshot.context.byScope, scopeId).computerScope
   );
   const needsComputers = (canRead && enabledComputers.length > 0) || windowComputerScope !== "all";
-  if (!needsComputers) return <SessionListCore {...props} multi={null} />;
-  return <SessionListWithComputers {...props} />;
+  return (
+    <SessionListModelProvider>
+      {needsComputers ? (
+        <SessionListWithComputers {...props} />
+      ) : (
+        <SessionListCore {...props} multi={null} />
+      )}
+    </SessionListModelProvider>
+  );
 }
 
 function SessionListWithComputers(props: SessionListProps) {

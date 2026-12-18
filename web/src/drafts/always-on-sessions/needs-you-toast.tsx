@@ -1,5 +1,5 @@
 /** The real attention toast, carrying the agent's face instead of a session glyph (S12). */
-import { ToastFrame } from "@/systems/os/components/attention-toast";
+import { ToastFrame } from "@/systems/os/components/attention-toast-frame";
 
 import { AgentAvatar } from "../always-on-agents-shared/agent-avatar";
 import { INSTANCES, SCOPE_LABEL } from "../always-on-agents-shared/fixtures";
