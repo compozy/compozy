@@ -1,0 +1,42 @@
+package browser
+
+import (
+	"context"
+	"net"
+	"net/url"
+	"strconv"
+	"strings"
+)
+
+// ListWorkspaceDevServers reads the current process snapshot. A listening port
+// can serve a binary protocol, so discovery must never connect to it.
+func ListWorkspaceDevServers(ctx context.Context, actor Actor, processes ProcessSnapshotter) ([]DevServerInfo, error) {
+	if processes == nil || !validActor(actor) || actor.ProfileID == "" || actor.WorkspaceID == "" {
+		return nil, denied()
+	}
+	rows, err := processes.DevServers(ctx, actor)
+	if err != nil {
+		return nil, err
+	}
+	servers := make([]DevServerInfo, 0, len(rows))
+	for _, row := range rows {
+		u, err := url.Parse(row.URL)
+		if err != nil || u.User != nil || (u.Scheme != "http" && u.Scheme != "https") || row.SessionID == "" {
+			continue
+		}
+		port, err := strconv.ParseUint(u.Port(), 10, 16)
+		if err != nil || port == 0 {
+			continue
+		}
+		host := u.Hostname()
+		ip := net.ParseIP(host)
+		if ip.IsUnspecified() {
+			host = "localhost"
+		} else if !ip.IsLoopback() && !strings.EqualFold(host, "localhost") {
+			continue
+		}
+		row.URL = u.Scheme + "://" + net.JoinHostPort(host, u.Port())
+		servers = append(servers, row)
+	}
+	return servers, nil
+}
