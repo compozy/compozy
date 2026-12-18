@@ -7381,8 +7381,9 @@ describe("Always-on unified session list (IT-006)", () => {
     expect(screen.getByTestId("session-sidebar-pinned")).toBeInTheDocument();
   });
 
-  // The folder list renders the lower rows too: a lone Needs you row stays out of it, and a
-  // Needs you root stays there only as context for the children the tab omits.
+  // The folder list renders the lower rows too: a lone Needs you row stays out of it, a Needs you
+  // root stays there only as context for the children the tab omits, and a quiet root stays a
+  // thread when the tab shows its only child (a swarm lead with a member that asks).
   it("Should keep a lone Needs you row out of the folder list and a Needs you root as context", () => {
     const needsRow: SessionPayload = {
       ...primarySessionFixture,
@@ -7402,11 +7403,23 @@ describe("Always-on unified session list (IT-006)", () => {
       name: "Quiet child",
       tree_parent_session_id: "needs-parent",
     };
+    const quietLead: SessionPayload = {
+      ...primarySessionFixture,
+      id: "quiet-lead",
+      name: "Quiet lead",
+    };
+    const askingMember: SessionPayload = {
+      ...primarySessionFixture,
+      id: "asking-member",
+      name: "Asking member",
+      board_column: "needs_you",
+      tree_parent_session_id: "quiet-lead",
+    };
     renderList({
-      sessions: [needsRow, quietChild, loneRow],
+      sessions: [needsRow, quietChild, loneRow, quietLead, askingMember],
       view: sessionListViewFixture({
         sort: "last_activity",
-        needsYou: { sessions: [needsRow, loneRow], loading: false, more: false },
+        needsYou: { sessions: [needsRow, loneRow, askingMember], loading: false, more: false },
         layout: {
           folders: [],
           createFolder: vi.fn(),
@@ -7430,6 +7443,14 @@ describe("Always-on unified session list (IT-006)", () => {
     const root = screen.getByTestId("session-sidebar-root");
     expect(within(root).getByTestId("session-sidebar-thread-needs-parent")).toBeInTheDocument();
     expect(within(root).getByTestId("session-sidebar-session-quiet-child")).toBeInTheDocument();
+    const leadThread = within(root).getByTestId("session-sidebar-thread-quiet-lead");
+    expect(within(leadThread).getByTestId("session-sidebar-session-quiet-lead")).toBeInTheDocument();
+    expect(screen.getAllByTestId("session-sidebar-session-asking-member")).toHaveLength(1);
+    expect(
+      within(screen.getByTestId("session-sidebar-needs-you")).getByTestId(
+        "session-sidebar-session-asking-member"
+      )
+    ).toBeInTheDocument();
   });
 
   it("Should render archived always-on agents with inline Restore and surface 409 agent_instance_conflict errors", async () => {

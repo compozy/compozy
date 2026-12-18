@@ -156,12 +156,15 @@ describe("Needs you | Pinned top tab policy (UT-010)", () => {
     const visible = sessionListThreadsWithoutExcluded(threads, excluded);
 
     // The parent stays as context for its quiet children. The excluded child and lone row leave.
+    // A root outside the tab stays a thread when the tab shows all of its children.
     expect(visible.map(thread => thread.session.id)).toEqual(["sess-parent", "sess-other"]);
     expect(visible[0]?.childSessions.map(child => child.id)).toEqual([
       "sess-quiet",
       "sess-grandchild",
     ]);
+    expect(visible[0]?.childrenInNeedsYou).toBe(true);
     expect(visible[1]?.childSessions).toEqual([]);
+    expect(visible[1]?.childrenInNeedsYou).toBe(true);
     expect(sessionListThreadsWithoutExcluded(threads, null)).toBe(threads);
   });
 
