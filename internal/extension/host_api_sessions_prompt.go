@@ -130,17 +130,18 @@ func (h *HostAPIHandler) handleSessionsPrompt(ctx context.Context, raw json.RawM
 		return nil, hostAPIPromptRPCError(err)
 	}
 	submission, err := h.submitPrompt(ctx, info.ID, hostAPIPromptRequest{
-		ReplayBinding:     binding,
-		Message:           params.Message,
-		MessageID:         params.MessageID,
-		IdempotencyKey:    params.IdempotencyKey,
-		Mode:              session.BusyInputMode(strings.TrimSpace(string(params.Mode))),
-		ExpectedTurnID:    params.ExpectedTurnID,
-		Runtime:           hostAPIPromptRuntimeSelection(params.Runtime),
-		Origin:            origin,
-		AdmissionOnly:     params.Wait == extensioncontract.PromptWaitAdmission,
-		RefuseIfStoppedBy: params.RefuseIfStoppedBy,
-		WhenBusyQueue:     params.WhenBusy == extensioncontract.PromptWhenBusyQueue,
+		RequireSenderReservation: params.RequireSenderReservation,
+		ReplayBinding:            binding,
+		Message:                  params.Message,
+		MessageID:                params.MessageID,
+		IdempotencyKey:           params.IdempotencyKey,
+		Mode:                     session.BusyInputMode(strings.TrimSpace(string(params.Mode))),
+		ExpectedTurnID:           params.ExpectedTurnID,
+		Runtime:                  hostAPIPromptRuntimeSelection(params.Runtime),
+		Origin:                   origin,
+		AdmissionOnly:            params.Wait == extensioncontract.PromptWaitAdmission,
+		RefuseIfStoppedBy:        params.RefuseIfStoppedBy,
+		WhenBusyQueue:            params.WhenBusy == extensioncontract.PromptWhenBusyQueue,
 	})
 	if err != nil {
 		return nil, hostAPIPromptRPCError(err)
@@ -156,12 +157,12 @@ func hostAPIPromptReplayBinding(
 	if params.InvocationID != "" && origin.DeliverySessionID() == "" {
 		return "", nil
 	}
-	if params.Wait != extensioncontract.PromptWaitAdmission ||
-		params.WhenBusy != extensioncontract.PromptWhenBusyQueue {
+	if !usesQueuedAdmission(params) {
 		return "", nil
 	}
 	instance := promptHostInstance(ctx)
-	params.InvocationID, params.ExtensionNotice = "", false
+	// The recovery guard restricts admission and does not change the original request.
+	params.InvocationID, params.ExtensionNotice, params.RequireSenderReservation = "", false, false
 	payload, err := json.Marshal(struct {
 		Instance InstanceKey
 		Request  hostAPISessionPromptParams
@@ -173,6 +174,11 @@ func hostAPIPromptReplayBinding(
 	return hex.EncodeToString(digest[:]), nil
 }
 
+func usesQueuedAdmission(params hostAPISessionPromptParams) bool {
+	return params.Wait == extensioncontract.PromptWaitAdmission &&
+		params.WhenBusy == extensioncontract.PromptWhenBusyQueue
+}
+
 func validateHostAPIPrompt(params hostAPISessionPromptParams) error {
 	for _, field := range []struct{ name, value string }{
 		{"session_id", params.SessionID},
@@ -182,6 +188,12 @@ func validateHostAPIPrompt(params hostAPISessionPromptParams) error {
 	} {
 		if strings.TrimSpace(field.value) == "" {
 			return errors.New(field.name + " is required")
+		}
+	}
+	if params.RequireSenderReservation {
+		background := params.InvocationID == "" && !params.ExtensionNotice
+		if !background || !usesQueuedAdmission(params) {
+			return errors.New("require_sender_reservation requires a background admission with when_busy set to queue")
 		}
 	}
 	for _, actor := range params.RefuseIfStoppedBy {

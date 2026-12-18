@@ -31,6 +31,8 @@ func recoverAbandonedWakes(
 	defer release()
 	ctx, cancel := context.WithTimeout(ctx, c.db.limits().wakeBatch)
 	defer cancel()
+	// Reconciliation cannot borrow the invocation that triggered the refresh.
+	c.invocation = ""
 	var result error
 	for _, id := range ids {
 		if err := ctx.Err(); err != nil {
@@ -71,9 +73,11 @@ func claimAbandonedWake(ctx context.Context, db *swarmStore, swarmID string, id 
 			return w, false, nil
 		}
 	}
-	// Retry the same notice without the expired invocation. Only the host
-	// can restore the authorized sender from a matching reservation.
-	w.origin = extensionWakeOrigin
+	// Resume authorizes held notices. A pending invocation still needs
+	// the original sender reservation, even if recovery itself stops.
+	if w.state == wakeHeld && w.lastError != sessionInLater {
+		w.origin = extensionWakeOrigin
+	}
 	ok, err := claimWake(ctx, db, &w)
 	return w, ok, err
 }

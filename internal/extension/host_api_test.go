@@ -925,6 +925,14 @@ func TestHostAPIHandlerSessionsPromptRequiresDurableIdentity(t *testing.T) {
 			},
 			want: "idempotency_key is required",
 		},
+		{
+			name: "Should reject a sender reservation request with a new invocation",
+			params: map[string]any{
+				"session_id": "sess-1", "message": "hello", "message_id": "msg-1", "idempotency_key": "idem-1",
+				"require_sender_reservation": true, "invocation_id": "next", "wait": "admission", "when_busy": "queue",
+			},
+			want: "require_sender_reservation requires a background admission with when_busy set to queue",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

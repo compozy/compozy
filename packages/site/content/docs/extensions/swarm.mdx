@@ -208,10 +208,12 @@ means Swarm could not confirm delivery. A recipient in `woken` can still have
 a prompt waiting in the queue. Check the feed for a later report before
 sending a fresh mention.
 
-After a restart, Swarm can retry a wake if the host confirms a missing receipt or an abandoned reservation.
-The retry uses the original key. For a reserved mention or report, the host restores the original member as sender.
-The host refuses a different extension instance, message, or stop policy.
+After a restart, Swarm can retry a reserved mention or report with its original key.
+The host restores the sender and hop count. It refuses a different extension instance, message, or stop policy.
 If the original request can still commit, Swarm waits for confirmation.
+If the host confirms there is no receipt for an interrupted session wake, Swarm marks the wake `lost`.
+Swarm releases the slot and notifies the lead. The message stays in the feed.
+Swarm can retry an operator notice without a sender reservation.
 
 Use the workspace and profile where the swarm started. Agents in that scope
 can also inspect a swarm they haven't joined by supplying `swarm_id`. Select a

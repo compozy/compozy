@@ -14,24 +14,25 @@ import (
 )
 
 type promptRequest struct {
-	extensionReplayBinding *string
-	delivery               PromptDelivery
-	turnID                 string
-	runID                  string
-	target                 string
-	message                string
-	authoredMessage        string
-	messageID              string
-	idempotencyKey         string
-	expectedTurnID         string
-	eventID                string
-	runtime                *RuntimeSelection
-	turnSource             TurnSource
-	meta                   acp.PromptMeta
-	deliveryCtx            context.Context
-	prepareDelivery        PromptDeliveryPreparer
-	inputRecorded          bool
-	releaseSlotBeforeHooks bool
+	extensionReplayBinding   *string
+	delivery                 PromptDelivery
+	turnID                   string
+	runID                    string
+	target                   string
+	message                  string
+	authoredMessage          string
+	messageID                string
+	idempotencyKey           string
+	expectedTurnID           string
+	eventID                  string
+	runtime                  *RuntimeSelection
+	turnSource               TurnSource
+	meta                     acp.PromptMeta
+	deliveryCtx              context.Context
+	prepareDelivery          PromptDeliveryPreparer
+	inputRecorded            bool
+	requireSenderReservation bool
+	releaseSlotBeforeHooks   bool
 	// rejectIfBusy refuses a busy target instead of steering or queueing.
 	rejectIfBusy bool
 	// forceAgentCommand marks the operator command admission path, whose exact

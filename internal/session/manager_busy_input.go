@@ -198,6 +198,7 @@ func (m *Manager) prepareSendPrompt(
 	if err != nil {
 		return sendPromptPreparation{}, nil, err
 	}
+	req.requireSenderReservation = opts.RequireSenderReservation
 	if opts.ExtensionReplayBinding != "" {
 		req.extensionReplayBinding = new(opts.ExtensionReplayBinding)
 	}

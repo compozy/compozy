@@ -81,8 +81,10 @@ type SendPromptOpts struct {
 	InstanceTarget         *store.InstancePromptTarget
 	// humanSpawnOrigin is attested by SendSpawnPrompt, never by a public request.
 	humanSpawnOrigin bool
-	Origin           *acp.PromptOriginMeta
-	NotifyOnComplete bool
+	// RequireSenderReservation restricts a background extension to a previously authorized sender.
+	RequireSenderReservation bool `json:"-"`
+	Origin                   *acp.PromptOriginMeta
+	NotifyOnComplete         bool
 	// Supersede replaces the same sender's older queued entry to the same target.
 	Supersede         bool
 	Message           string

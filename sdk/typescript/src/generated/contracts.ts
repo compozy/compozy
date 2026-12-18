@@ -5378,6 +5378,7 @@ export type PromptWait = "turn" | "admission";
 export type PromptWhenBusy = "queue";
 
 export interface SessionsPromptParams {
+  require_sender_reservation?: boolean;
   extension_notice?: boolean;
   workspace_id: string;
   session_id: string;

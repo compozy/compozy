@@ -93,6 +93,8 @@ type SessionsVerdictParams struct {
 
 // SessionsPromptParams submits one prompt to an existing session.
 type SessionsPromptParams struct {
+	// RequireSenderReservation prevents a background retry from creating a new admission without the original sender.
+	RequireSenderReservation bool `json:"require_sender_reservation,omitempty"`
 	// ExtensionNotice attributes generated content to the host-bound extension even when a tool call triggered it.
 	ExtensionNotice   bool                                       `json:"extension_notice,omitempty"`
 	WorkspaceID       string                                     `json:"workspace_id"`

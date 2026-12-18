@@ -31,6 +31,7 @@ type wakeSettlement struct {
 	disposition, turnID, queueID string
 	replayAfter                  int
 	hopRecovered                 bool
+	background                   bool
 }
 
 func reserveWake(
@@ -112,6 +113,7 @@ func settleWake(ctx context.Context, db *swarmStore, w wake, result wakeSettleme
 		// Pause marks pause_cancel in SQLite before canceling the queued prompt; a stale
 		// background status check must neither consume that cancellation nor erase the fence.
 		res, err := tx.ExecContext(ctx, `UPDATE outbox SET state = ?,
+			origin = CASE WHEN ? THEN 'extension' ELSE origin END,
 			last_error = CASE WHEN ? = 'admitted' AND ? = '' AND ? = '' AND COALESCE(last_error, '') = ?
 				THEN last_error ELSE NULLIF(?, '') END,
 			disposition = COALESCE(NULLIF(?, ''), disposition),
@@ -121,7 +123,7 @@ func settleWake(ctx context.Context, db *swarmStore, w wake, result wakeSettleme
 				strftime('%Y-%m-%dT%H:%M:%fZ', 'now') END
 			WHERE id = ? AND state = ? AND attempt = ? AND idempotency_key = ?
 				AND NOT (? = 'consumed' AND ? = 'canceled' AND COALESCE(last_error, '') = ?)`,
-			result.state,
+			result.state, result.background,
 			result.state, result.reason, result.turnID, pauseCancelPending, result.reason,
 			result.disposition, result.turnID, result.queueID,
 			result.state, w.id, w.state, w.attempt, w.key,

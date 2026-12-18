@@ -390,7 +390,12 @@ and Retire. Check themes, keyboard navigation and recovery in the live walk.
    Expect one lead notice with a direct retry option. Confirm the original receipt without a second send.
    Read the feed before a delayed queue receipt arrives. Verify the host cancels the queued prompt.
    Repeat with Pause. Verify the lead receives no stale notice for the canceled prompt.
-   Simulate a timeout without admission. When the host returns `receipt_missing: true`, verify bounded retries with the same key.
+   Simulate a timeout without admission. With a live invocation and `receipt_missing: true`, verify bounded retries with the same key.
+   Interrupt a member mention, a blocked report and a lead mention before the host records a receipt.
+   Restart the isolated daemon. Expect no new target prompt, one lost wake per message and a lead notice.
+   Verify each feed message remains readable and each target can receive a new mention.
+   Retry a rate refusal without the invocation and with `require_sender_reservation: true`.
+   Expect `session_prompt_idempotency_conflict`, no new admission and no provider call.
    Interrupt the daemon after it reserves an operator notice and before dispatch. Restart the isolated daemon.
    Expect `reservation_retryable: true` and one delivery under the original key.
    Repeat with a member mention and a blocked report. Verify the original sender, hop count, and stop policy.

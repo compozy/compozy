@@ -198,6 +198,7 @@ func testWakeStartup(t *testing.T) {
 	result, err := readStatus(t.Context(), c.db, id)
 	if err != nil || result.Wakes.Lost != 0 || result.Wakes.Outstanding != 0 || len(host.prompts) != 1 ||
 		host.prompts[0].SessionID != "sess-api" || host.prompts[0].InvocationID != "" ||
+		!host.prompts[0].RequireSenderReservation ||
 		number(t, c.db, "SELECT COUNT(*) FROM outbox WHERE state = 'consumed' AND origin = 'extension'") != 1 {
 		t.Fatalf("recovered status = %#v, %v, prompts = %#v", result.Wakes, err, host.prompts)
 	}
@@ -212,6 +213,7 @@ func TestWakeDelivery(t *testing.T) {
 	t.Run("Should resume while a durable wake is queued for an inactive session", testResumeWithInactiveQueuedWake)
 	t.Run("Should record admission and ignore a failure from an older attempt", testWakeAdmission)
 	t.Run("Should recover an uncertain send from the durable prompt receipt", testWakeReceipt)
+	t.Run("Should report interrupted sends without a sender receipt", testMissingSenderReceipt)
 	t.Run("Should recover a pre-upgrade operator wake by receipt without resending", testOperatorWakeRecovery)
 	t.Run("Should distinguish saved work from unconfirmed and coalesced notifications", testUnconfirmedWake)
 	t.Run("Should keep distinct recipients and stop sequences across notice batches", testStopNoticeEpisodes)
@@ -278,6 +280,7 @@ func testCanceledPostWakes(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(host.prompts) != 3 || host.prompts[2].InvocationID != "" ||
+		!host.prompts[2].RequireSenderReservation ||
 		host.prompts[2].IdempotencyKey != host.prompts[1].IdempotencyKey ||
 		number(t, c.db, "SELECT COUNT(*) FROM outbox WHERE state = 'admitted'") != 2 {
 		t.Fatalf("recovered dispatch prompts = %#v", host.prompts)
@@ -647,6 +650,72 @@ func testOperatorWakeRecovery(t *testing.T) {
 	}
 }
 
+func testMissingSenderReceipt(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, sender, target string
+		post                 postInput
+	}{
+		{"member mention", "peer", "api", postInput{Text: "@api Work", RequestID: "mention"}},
+		{"member report", "api", roleLead, postInput{Text: "Blocked", Kind: kindBlocked, RequestID: "report"}},
+		{"lead mention", roleLead, "api", postInput{Text: "@api Work", RequestID: "lead"}},
+	} {
+		t.Run("Should retain the feed and report a lost "+tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			c, id, host := messageFixture(t, "api", "peer")
+			host.onPrompt = func(contracts.SessionsPromptParams) (contracts.SessionPromptResult, error) {
+				return contracts.SessionPromptResult{}, context.DeadlineExceeded
+			}
+			sender := memberCall(c, tc.sender)
+			post := requirePost(t, sender, tc.post)
+			if !slices.Equal(post.NotWoken, []wakeOutcome{{tc.target, wakeUncertain}}) || len(host.prompts) != 1 {
+				t.Fatalf("initial delivery = %+v, prompts = %+v", post, host.prompts)
+			}
+			if err := recoverWakeReservations(ctx, c.db); err != nil {
+				t.Fatal(err)
+			}
+			c.invocation = ""
+			host.onPrompt = nil
+			host.onPromptStatus = func(p contracts.SessionPromptStatusParams) (contracts.SessionPromptStatusResult, error) {
+				if p.IdempotencyKey != host.prompts[0].IdempotencyKey {
+					t.Fatalf("unexpected receipt key %s", p.IdempotencyKey)
+				}
+				return contracts.SessionPromptStatusResult{State: promptStateUnknown, ReceiptMissing: true}, nil
+			}
+			if err := refreshWakeStatuses(ctx, c, id, ""); err != nil {
+				t.Fatal(err)
+			}
+			if err := recoverAbandonedWakes(ctx, c, id, nil); err != nil {
+				t.Fatal(err)
+			}
+			replay := requirePost(t, sender, tc.post)
+			outstanding := number(t, c.db, "SELECT COUNT(*) FROM members WHERE outstanding_wake_id IS NOT NULL")
+			if replay.Seq != post.Seq || !slices.Equal(replay.NotWoken, []wakeOutcome{{tc.target, wakeLost}}) ||
+				len(host.prompts) != 1 || outstanding != 0 {
+				t.Fatalf("replay = %+v, prompts = %+v, outstanding = %d", replay, host.prompts, outstanding)
+			}
+			if err := sendWakeNotice(ctx, c, id, time.Now().Add(2*wakeNoticeInterval)); err != nil {
+				t.Fatal(err)
+			}
+			if len(host.prompts) != 2 || host.prompts[1].SessionID != "sess-lead" ||
+				!strings.Contains(host.prompts[1].Message, "Wake to "+tc.target+": lost") {
+				t.Fatalf("lost wake notice = %+v", host.prompts)
+			}
+			page, err := read(ctx, memberCall(c, tc.target), readInput{Seq: &post.Seq})
+			if err != nil || len(page.Messages) != 1 || page.Messages[0].Text != tc.post.Text {
+				t.Fatalf("feed after lost wake = %+v, %v", page, err)
+			}
+			next := requirePost(t, sender, postInput{Text: "@" + tc.target + " Retry", RequestID: "next"})
+			if !slices.Equal(next.Woken, []string{tc.target}) || len(host.prompts) != 3 ||
+				host.prompts[2].InvocationID != sender.invocation ||
+				host.prompts[2].IdempotencyKey == host.prompts[0].IdempotencyKey {
+				t.Fatalf("new mention = %+v, prompts = %+v", next, host.prompts)
+			}
+		})
+	}
+}
+
 func testWakeReceipt(t *testing.T) {
 	t.Parallel()
 	t.Run("Should wait for the durable receipt after an admission timeout", func(t *testing.T) {
@@ -762,7 +831,7 @@ func testWakeReceipt(t *testing.T) {
 		member string
 		post   postInput
 	}{
-		{"an absent receipt", contracts.SessionPromptStatusResult{State: promptStateUnknown, ReceiptMissing: true},
+		{"an absent operator receipt", contracts.SessionPromptStatusResult{State: promptStateUnknown, ReceiptMissing: true},
 			"", postInput{Text: "@api Work", RequestID: "missing"}},
 		{"an abandoned operator notice", abandoned, "", postInput{Text: "@api Work", RequestID: "operator"}},
 		{"an abandoned member mention", abandoned, "peer", postInput{Text: "@api Work", RequestID: "mention"}},
@@ -777,7 +846,7 @@ func testWakeReceipt(t *testing.T) {
 			sender := c
 			if tc.member != "" {
 				sender = memberCall(c, tc.member)
-			} else if tc.status.ReservationRetryable {
+			} else {
 				sender.caller, sender.subject, sender.invocation = sdk.ToolCaller{
 					Kind: "human",
 				}, "sess-lead", "operator"
@@ -787,6 +856,9 @@ func testWakeReceipt(t *testing.T) {
 				t.Fatalf("initial delivery = %+v", host.prompts)
 			}
 			initial := host.prompts[0]
+			if initial.RequireSenderReservation || initial.ExtensionNotice != (tc.member == "") {
+				t.Fatalf("unexpected initial sender policy: %+v", initial)
+			}
 			if tc.member != "" && (initial.ExtensionNotice || len(initial.RefuseIfStoppedBy) == 0) {
 				t.Fatalf("missing member delivery policy: %+v", initial)
 			}
@@ -808,6 +880,7 @@ func testWakeReceipt(t *testing.T) {
 			}
 			if len(host.prompts) != 2 || initial.IdempotencyKey != host.prompts[1].IdempotencyKey ||
 				initial.SessionID != host.prompts[1].SessionID || host.prompts[1].InvocationID != "" ||
+				host.prompts[1].RequireSenderReservation != (tc.member != "") ||
 				!slices.Equal(initial.RefuseIfStoppedBy, host.prompts[1].RefuseIfStoppedBy) ||
 				host.prompts[0].MessageID != host.prompts[1].MessageID || host.prompts[0].Message != host.prompts[1].Message ||
 				number(

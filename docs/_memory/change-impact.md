@@ -16,6 +16,8 @@
   The host checks for overlapping requests from the same extension instance, profile, and workspace scope. Only an identical request can reclaim an abandoned reservation before dispatch.
   The host binds the request and extension instance to the original sender in the receipt.
   A matching background retry retains the sender, reply target, and hop count. It cannot supply a sender ID.
+  The optional `require_sender_reservation` flag on `sessions/prompt` prevents a background retry from creating an unattributed admission.
+  Swarm uses this guard for interrupted session sends. A confirmed missing receipt releases the slot and triggers a lead notice.
   An unknown status alone cannot confirm that the host has no pending request.
   `ext__swarm__status` adds optional `wakes.failed` and member `rate_limit`. Notices omit raw provider errors.
   `ext__swarm__list` and panel history rank open swarms first. Versioned list cursors detect changes to workspace, filters and mutable state ranks.

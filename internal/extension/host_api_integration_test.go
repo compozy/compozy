@@ -437,11 +437,14 @@ func (s interruptedPromptReservation) ClaimSessionPromptAdmission(
 func TestHostAPIIntegrationPromptInvocationOrigin(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
-		name   string
-		notice bool
+		name          string
+		notice        bool
+		requireSender bool
 	}{
-		{"a member message", false},
-		{"an invocation notice", true},
+		{"a member message", false, false},
+		{"an invocation notice", true, false},
+		{"a guarded member message", false, true},
+		{"a guarded invocation notice", true, true},
 	} {
 		t.Run("Should recover "+tc.name+" only for the same extension and request", func(t *testing.T) {
 			t.Parallel()
@@ -466,8 +469,8 @@ func TestHostAPIIntegrationPromptInvocationOrigin(t *testing.T) {
 			params.RefuseIfStoppedBy = []string{"human"}
 			_, err := env.call(t, promptTestExtension, "sessions/prompt", params)
 			finish()
-			if err == nil {
-				t.Fatal("interrupted reservation succeeded")
+			if !errors.Is(err, context.DeadlineExceeded) {
+				t.Fatalf("interrupted reservation error = %v, want context.DeadlineExceeded", err)
 			}
 			reserved, found, err := env.registry.LookupSessionPromptAdmission(
 				t.Context(), env.workspaceID, target.ID, params.IdempotencyKey,
@@ -477,6 +480,7 @@ func TestHostAPIIntegrationPromptInvocationOrigin(t *testing.T) {
 				t.Fatalf("expected an undispatched reservation, got %+v, %v", reserved, err)
 			}
 			params.InvocationID, params.ExtensionNotice = "", false
+			params.RequireSenderReservation = tc.requireSender
 			_, err = env.call(t, "other", "sessions/prompt", params)
 			assertPromptHostError(t, err, HostAPIInvalidParamsCode, "session_prompt_idempotency_conflict")
 			scoped := withHostAPIInstanceKey(
@@ -550,6 +554,18 @@ func TestHostAPIIntegrationPromptInvocationOrigin(t *testing.T) {
 				t.Fatalf("receipt replay = %+v", result)
 			}
 			params.InvocationID = ""
+			recovery := params
+			recovery.Wait = extensioncontract.PromptWaitAdmission
+			recovery.WhenBusy = extensioncontract.PromptWhenBusyQueue
+			recovery.RequireSenderReservation = true
+			_, err = env.call(t, promptTestExtension, "sessions/prompt", recovery)
+			assertPromptHostError(t, err, HostAPIInvalidParamsCode, "session_prompt_idempotency_conflict")
+			_, found, err := env.registry.LookupSessionPromptAdmission(
+				t.Context(), env.workspaceID, target.ID, recovery.IdempotencyKey,
+			)
+			if err != nil || found || len(env.driver.promptCalls()) != 30 {
+				t.Fatalf("recovery created an admission after a rate refusal: found=%t, err=%v", found, err)
+			}
 			submitHostPrompt(t, env, params)
 			prompts := env.driver.promptCalls()
 			if len(prompts) != 31 {

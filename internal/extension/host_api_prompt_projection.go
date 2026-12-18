@@ -19,18 +19,19 @@ type hostAPIPromptSubmission struct {
 }
 
 type hostAPIPromptRequest struct {
-	ReplayBinding     string
-	Origin            *acp.PromptOriginMeta
-	AdmissionOnly     bool
-	RefuseIfStoppedBy []string
-	WhenBusyQueue     bool
-	DeliveryContext   context.Context
-	Message           string
-	MessageID         string
-	IdempotencyKey    string
-	Mode              session.BusyInputMode
-	ExpectedTurnID    string
-	Runtime           *session.RuntimeSelection
+	ReplayBinding            string
+	Origin                   *acp.PromptOriginMeta
+	AdmissionOnly            bool
+	RequireSenderReservation bool
+	RefuseIfStoppedBy        []string
+	WhenBusyQueue            bool
+	DeliveryContext          context.Context
+	Message                  string
+	MessageID                string
+	IdempotencyKey           string
+	Mode                     session.BusyInputMode
+	ExpectedTurnID           string
+	Runtime                  *session.RuntimeSelection
 }
 
 func (h *HostAPIHandler) submitPrompt(
@@ -96,17 +97,18 @@ func (h *HostAPIHandler) submitRuntimePrompt(
 		)
 	}
 	result, err := prompter.SendPrompt(ctx, sessionID, session.SendPromptOpts{
-		ExtensionReplayBinding: request.ReplayBinding,
-		Origin:                 request.Origin,
-		RefuseIfStoppedBy:      request.RefuseIfStoppedBy,
-		WhenBusyQueue:          request.WhenBusyQueue,
-		DeliveryContext:        request.DeliveryContext,
-		Message:                request.Message,
-		MessageID:              request.MessageID,
-		IdempotencyKey:         request.IdempotencyKey,
-		Mode:                   request.Mode,
-		ExpectedTurnID:         request.ExpectedTurnID,
-		Runtime:                request.Runtime,
+		ExtensionReplayBinding:   request.ReplayBinding,
+		RequireSenderReservation: request.RequireSenderReservation,
+		Origin:                   request.Origin,
+		RefuseIfStoppedBy:        request.RefuseIfStoppedBy,
+		WhenBusyQueue:            request.WhenBusyQueue,
+		DeliveryContext:          request.DeliveryContext,
+		Message:                  request.Message,
+		MessageID:                request.MessageID,
+		IdempotencyKey:           request.IdempotencyKey,
+		Mode:                     request.Mode,
+		ExpectedTurnID:           request.ExpectedTurnID,
+		Runtime:                  request.Runtime,
 	})
 	if err != nil {
 		return session.SendPromptResult{}, err

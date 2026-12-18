@@ -592,10 +592,13 @@ Declare `sessions/prompt/status` to look up a prompt by its `workspace_id`, `ses
 and `queue_entry_id` when available. After a transport failure, read the receipt.
 If `state` is `unknown` and `receipt_missing` is true, the host found no reservation or active request.
 If `reservation_retryable` is true, the host found a reservation without a dispatch or an active handler.
-In either case, retry the original request with the same key.
+Use the original key for each retry. Without a receipt, a session message requires its active invocation.
 For `wait: "admission"` and `when_busy: "queue"`, the host records the extension instance and request with the reservation.
-After a restart, that instance can omit the expired `invocation_id` and `extension_notice`.
-The host restores the original sender and hop count only for a matching reservation, including the stop policy.
+To recover a session reservation after a restart, set `require_sender_reservation: true`.
+Omit `invocation_id` and `extension_notice`. Keep the message and the stop policy unchanged.
+The host restores the original sender and hop count only for a matching reservation.
+If the host cannot verify the sender, it returns `session_prompt_idempotency_conflict` without a new admission.
+Read the status again to identify a concurrent delivery. Report a missing receipt to the caller.
 Older reservations without this binding cannot authorize a background retry as a member.
 Activity from another extension instance cannot suppress these flags.
 If neither flag is true, keep the key and check again.
