@@ -14,6 +14,7 @@ var expectedCompozyReferences = []string{
 	"references/agent-definitions.md",
 	"references/agent-memory.md",
 	"references/app-sdk.md",
+	"references/browser.md",
 	"references/cli-fallback.md",
 	"references/computers.md",
 	"references/configuration.md",

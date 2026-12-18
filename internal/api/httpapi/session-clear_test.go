@@ -108,7 +108,7 @@ func TestRewindSessionConversationHandler(t *testing.T) {
 		}
 		RegisterRoutes(router, newTestHandlers(t, manager, stubObserver{}, newTestHomePaths(t)))
 		headers := map[string]string{"Authorization": "Bearer cpz_app_rewind_test"}
-		const path = "/api/workspaces/ws-workspace/sessions/sess-123/rewind"
+		const path = "http://" + appTokenTestHost + "/api/workspaces/ws-workspace/sessions/sess-123/rewind"
 		fence := int64(1)
 		req := contract.SessionConversationRewindRequest{
 			MessageID: "msg-1", IdempotencyKey: "conversation", ExpectedEpoch: &fence,
