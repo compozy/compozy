@@ -729,6 +729,11 @@ describe("session actions", () => {
       expect(invalidateSpy).toHaveBeenCalledWith({
         queryKey: sessionKeys.rewindPreviewRoot(WORKSPACE_ID, createdSession.id),
       });
+      // The rewind cancels an open clarification; its dock must not keep the stale projection.
+      expect(invalidateSpy).toHaveBeenCalledWith({
+        queryKey: sessionKeys.clarifications(WORKSPACE_ID, createdSession.id),
+        exact: true,
+      });
       expect(rewindSession).toHaveBeenCalledWith(
         WORKSPACE_ID,
         createdSession.id,
