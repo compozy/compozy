@@ -1,0 +1,308 @@
+import type { RuntimeSpeed } from "@/lib/api-contract";
+import type { RuntimeSelectorValue } from "@/systems/runtime/components/runtime-selector";
+
+import {
+  DEFAULT_MAIN_RUNTIME,
+  SAMPLE_ATTACHMENTS,
+  SIDE_MCP_DATA_HEALTHY,
+  SIDE_MCP_SUMMARY_HEALTHY,
+  agentDisplayLabel,
+  defaultRuntimeForAgent,
+} from "./fixtures-catalog";
+import type { SideChatStagedAttachment, SideChatV2Item, SideDraftTab } from "./types";
+
+export function isDraftEmpty(draft: SideDraftTab): boolean {
+  return (
+    draft.text.trim() === "" &&
+    draft.attachments.length === 0 &&
+    draft.agentName === "general" &&
+    draft.runtime.provider === DEFAULT_MAIN_RUNTIME.provider &&
+    draft.runtime.model === DEFAULT_MAIN_RUNTIME.model &&
+    draft.openingError === null
+  );
+}
+
+export function formatQuotedExcerpt(excerpt: string): string {
+  const capped = excerpt.length > 2000 ? `${excerpt.slice(0, 1999)}…` : excerpt;
+  return `${capped
+    .split("\n")
+    .map(line => `> ${line}`)
+    .join("\n")}\n\n`;
+}
+
+export function nextSampleAttachment(
+  existing: readonly SideChatStagedAttachment[],
+  prefix: string
+): SideChatStagedAttachment {
+  const unused = SAMPLE_ATTACHMENTS.find(
+    sample => !existing.some(item => item.localId === sample.localId)
+  );
+  if (unused) return unused;
+  return {
+    localId: `loc-${prefix}-${Date.now()}`,
+    serverId: `att_${prefix}_${Date.now()}`,
+    name: `trace-${existing.length + 1}.log`,
+    mimeType: "text/plain",
+    bytes: 6_420,
+    state: "ready",
+  };
+}
+
+export function buildCreatedSideItem(input: {
+  id: string;
+  title: string;
+  agentName: string;
+  runtime: RuntimeSelectorValue;
+  speed: RuntimeSpeed;
+  userText: string;
+  assistantText: string;
+  attachments: readonly SideChatStagedAttachment[];
+}): SideChatV2Item {
+  const now = new Date().toISOString();
+  return {
+    id: input.id,
+    name: input.title,
+    agent_name: input.agentName,
+    runtime: { ...input.runtime },
+    speed: input.speed,
+    state: "active",
+    badge: "done",
+    prompting: false,
+    has_failure: false,
+    last_reply_revision: 1,
+    owned_subagent_count: 0,
+    delete_family_revision: `rev_${input.id}`,
+    pending_permission_count: 0,
+    pending_clarify_count: 0,
+    subagent_summary: null,
+    archived_at: null,
+    created_at: now,
+    updated_at: now,
+    switched_from_agent: null,
+    busy_switch_refusal: null,
+    mcp_summary: SIDE_MCP_SUMMARY_HEALTHY,
+    mcp_data: SIDE_MCP_DATA_HEALTHY,
+    queued_prompts: [],
+    subagents: [],
+    messages: [
+      {
+        id: `${input.id}-u1`,
+        role: "user",
+        text: input.userText,
+        timestamp: "12:22",
+        attachments: input.attachments,
+      },
+      {
+        id: `${input.id}-a1`,
+        role: "assistant",
+        text: input.assistantText,
+        timestamp: "12:22",
+      },
+    ],
+  };
+}
+
+export function buildDraftSideItem(id: string, draft: SideDraftTab): SideChatV2Item {
+  const title =
+    draft.text.trim().replace(/^>\s*/gm, "").split("\n")[0]?.slice(0, 48).trim() ||
+    draft.attachments[0]?.name ||
+    "Side chat";
+  const userText =
+    draft.text.trim() ||
+    `[${draft.attachments.length} attachment${draft.attachments.length === 1 ? "" : "s"}]`;
+  const assistantText = `Started with **${agentDisplayLabel(draft.agentName)}** (${draft.runtime.model}). Reviewed your opening question${draft.attachments.length > 0 ? ` and ${draft.attachments.length} staged attachment(s)` : ""} without touching the main session turn.`;
+  return buildCreatedSideItem({
+    id,
+    title,
+    agentName: draft.agentName,
+    runtime: draft.runtime,
+    speed: draft.speed,
+    userText,
+    assistantText,
+    attachments: draft.attachments,
+  });
+}
+
+export function buildStoppedSideItem(item: SideChatV2Item): SideChatV2Item {
+  return {
+    ...item,
+    state: "stopped",
+    badge: "stopped",
+    prompting: false,
+    busy_switch_refusal: null,
+    subagent_summary: item.subagent_summary
+      ? { ...item.subagent_summary, live: 0, attention: 0 }
+      : null,
+    subagents: item.subagents.map(record =>
+      record.view.origin === "delegated" &&
+      (record.view.status === "running" || record.view.status === "waiting")
+        ? {
+            ...record,
+            pendingPermission: null,
+            view: { ...record.view, status: "canceled", child_activity: "stopped" },
+          }
+        : record
+    ),
+  };
+}
+
+export function applyAgentSwitchToSide(
+  item: SideChatV2Item,
+  nextAgent: string,
+  text: string
+): SideChatV2Item {
+  const prevAgent = item.agent_name;
+  const nextRuntime = defaultRuntimeForAgent(nextAgent);
+  return {
+    ...item,
+    agent_name: nextAgent,
+    runtime: nextRuntime,
+    state: "active",
+    badge: "done",
+    prompting: false,
+    switched_from_agent: prevAgent,
+    last_reply_revision: item.last_reply_revision + 1,
+    messages: [
+      ...item.messages,
+      {
+        id: `sw-u-${Date.now()}`,
+        role: "user",
+        text,
+        timestamp: "12:23",
+        switchedFromAgent: prevAgent,
+      },
+      {
+        id: `sw-a-${Date.now() + 1}`,
+        role: "assistant",
+        text: `Switched in place from **${agentDisplayLabel(prevAgent)}** to **${agentDisplayLabel(nextAgent)}** (${nextRuntime.model}). Keeping this tab and parent session link intact.`,
+        timestamp: "12:23",
+      },
+    ],
+  };
+}
+
+export function applyReplyToSide(
+  item: SideChatV2Item,
+  text: string,
+  attachments: readonly SideChatStagedAttachment[]
+): SideChatV2Item {
+  return {
+    ...item,
+    state: "active",
+    badge: "done",
+    has_failure: false,
+    last_reply_revision: item.last_reply_revision + 1,
+    messages: [
+      ...item.messages,
+      {
+        id: `m-u-${Date.now()}`,
+        role: "user",
+        text: text || `[${attachments.length} attachment${attachments.length === 1 ? "" : "s"}]`,
+        timestamp: "12:23",
+        attachments,
+      },
+      {
+        id: `m-a-${Date.now() + 1}`,
+        role: "assistant",
+        text: `Confirmed in **${item.name}** without interrupting the main session.`,
+        timestamp: "12:23",
+      },
+    ],
+  };
+}
+
+export function applyMcpCheckToSide(item: SideChatV2Item, serverName: string): SideChatV2Item {
+  const nextServers = item.mcp_data.compozy_servers.map(row =>
+    row.name === serverName
+      ? { ...row, state: "ready" as const, tool_count: row.tool_count || 8, error: undefined }
+      : row
+  );
+  const attentionCount = nextServers.filter(
+    row =>
+      row.state === "failed" || row.state === "needs_sign_in" || row.state === "waiting_approval"
+  ).length;
+  const usableCount = nextServers.filter(row => row.state === "ready").length;
+  return {
+    ...item,
+    mcp_summary: { ...item.mcp_summary, usable: usableCount, attention: attentionCount },
+    mcp_data: { ...item.mcp_data, compozy_servers: nextServers },
+  };
+}
+
+export function applySubagentPermissionToSide(
+  side: SideChatV2Item,
+  subagentId: string,
+  decision: string
+): SideChatV2Item {
+  const approved = decision === "allow-once" || decision === "allow-always";
+  const nextSubagents = side.subagents.map(record => {
+    if (record.view.id !== subagentId) return record;
+    return {
+      ...record,
+      pendingPermission: null,
+      view: {
+        ...record.view,
+        status: approved ? ("completed" as const) : ("canceled" as const),
+        child_activity: "idle" as const,
+        progress: "",
+        result_preview: approved
+          ? "EXPLAIN QUERY PLAN confirmed SEARCH ledger_entries USING INDEX idx_ledger_invoice_created (no temp B-tree)."
+          : "Permission declined by operator.",
+      },
+      messages: [
+        ...record.messages,
+        {
+          id: `sub-res-${Date.now()}`,
+          role: "assistant" as const,
+          text: approved
+            ? "Ran `EXPLAIN QUERY PLAN`: **SEARCH ledger_entries USING INDEX idx_ledger_invoice_created** — zero temporary B-tree sort and 1.8 ms median scan."
+            : "Permission declined. Stopped before executing `sqlite3`.",
+          timestamp: "12:24",
+        },
+      ],
+    };
+  });
+  const remainingAttention = nextSubagents.filter(
+    rec => rec.pendingPermission || rec.pendingClarification?.answeredOptionId === null
+  ).length;
+  return {
+    ...side,
+    badge: remainingAttention > 0 ? "waiting-for-input" : "done",
+    subagents: nextSubagents,
+    subagent_summary: side.subagent_summary
+      ? {
+          ...side.subagent_summary,
+          live: approved ? 0 : side.subagent_summary.live,
+          attention: remainingAttention,
+        }
+      : null,
+  };
+}
+
+export function applySubagentClarificationToSide(
+  side: SideChatV2Item,
+  subagentId: string,
+  optionId: string
+): SideChatV2Item {
+  const nextSubagents = side.subagents.map(record =>
+    record.view.id !== subagentId || !record.pendingClarification
+      ? record
+      : {
+          ...record,
+          pendingClarification: { ...record.pendingClarification, answeredOptionId: optionId },
+        }
+  );
+  const remainingAttention = nextSubagents.filter(
+    rec =>
+      rec.pendingPermission ||
+      (rec.pendingClarification && !rec.pendingClarification.answeredOptionId)
+  ).length;
+  return {
+    ...side,
+    badge: remainingAttention > 0 ? side.badge : "done",
+    subagents: nextSubagents,
+    subagent_summary: side.subagent_summary
+      ? { ...side.subagent_summary, attention: remainingAttention }
+      : null,
+  };
+}
