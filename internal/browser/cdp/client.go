@@ -76,7 +76,10 @@ var _ io.Closer = (*Client)(nil)
 func New(pipe PipeTransport) *Client { return newClient(pipe, MaxFrameSize) }
 
 func newClient(pipe PipeTransport, limit int) *Client {
-	c := &Client{pipe: pipe, writes: make(chan *request), done: make(chan struct{}), pending: make(map[uint64]*request), subscribers: make(map[chan Event]struct{}), limit: limit}
+	c := &Client{
+		pipe: pipe, limit: limit, writes: make(chan *request), done: make(chan struct{}),
+		pending: make(map[uint64]*request), subscribers: make(map[chan Event]struct{}),
+	}
 	c.Session = c.NewSession()
 	c.workers.Go(c.read)
 	c.workers.Go(c.write)
@@ -275,7 +278,10 @@ func (s *Session) call(ctx context.Context, session string, epoch uint64, method
 	if len(data) > c.limit {
 		return ErrFrameTooLarge
 	}
-	r := &request{ctx: ctx, scope: s, id: id, epoch: epoch, session: session, method: method, frame: append(data, 0), reply: make(chan response, 1), mutation: mutation}
+	r := &request{
+		ctx: ctx, scope: s, id: id, epoch: epoch, session: session, method: method,
+		frame: append(data, 0), reply: make(chan response, 1), mutation: mutation,
+	}
 	select {
 	case <-ctx.Done():
 		return ctx.Err()
@@ -293,6 +299,9 @@ func (s *Session) call(ctx context.Context, session string, epoch uint64, method
 		}
 		return ctx.Err()
 	case <-c.done:
+		if mutation {
+			return errors.Join(ErrControlLost, c.err)
+		}
 		return c.err
 	case reply := <-r.reply:
 		if reply.err != nil || result == nil {
@@ -305,5 +314,6 @@ func (s *Session) call(ctx context.Context, session string, epoch uint64, method
 // SetAutoAttach keeps new targets paused until the guard calls Runtime.runIfWaitingForDebugger.
 func (s *Session) SetAutoAttach(ctx context.Context, session string) error {
 	flatten := true
-	return s.Call(ctx, session, 0, target.CommandSetAutoAttach, target.SetAutoAttachParams{AutoAttach: true, WaitForDebuggerOnStart: true, Flatten: &flatten}, nil)
+	params := target.SetAutoAttachParams{AutoAttach: true, WaitForDebuggerOnStart: true, Flatten: &flatten}
+	return s.Call(ctx, session, 0, target.CommandSetAutoAttach, params, nil)
 }

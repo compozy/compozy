@@ -1,0 +1,304 @@
+package headless
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"os"
+	"sync"
+	"time"
+
+	"github.com/compozy/compozy/internal/browser/cdp"
+)
+
+type Driver struct {
+	control                 *cdp.Session
+	proc                    *process
+	target, root, contextID string
+	release                 func() error
+	cancel                  context.CancelFunc
+	eventsDone              chan struct{}
+	once                    sync.Once
+	closeErr                error
+	input                   sync.RWMutex
+	mu                      sync.Mutex
+	sessions                map[string]string
+	subscribers             map[chan cdp.Event]struct{}
+	documents               map[string]document
+	closed                  bool
+}
+
+type attachment struct {
+	Session string `json:"sessionId"`
+	Target  struct {
+		ID     string `json:"targetId"`
+		Opener string `json:"openerId"`
+	} `json:"targetInfo"`
+}
+
+func openDriver(ctx context.Context, p *process, ephemeral bool) (_ *Driver, err error) {
+	boot, stop := context.WithTimeout(ctx, 10*time.Second)
+	defer stop()
+	life, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	d := &Driver{
+		control: p.client.NewSession(), proc: p, cancel: cancel, eventsDone: make(chan struct{}),
+		subscribers: make(map[chan cdp.Event]struct{}), documents: make(map[string]document),
+	}
+	defer func() {
+		if err != nil {
+			cancel()
+			err = errors.Join(err, d.dispose(ctx))
+		}
+	}()
+	events, err := p.client.SubscribeEvents(life)
+	if err != nil {
+		return nil, err
+	}
+	params := map[string]any{"url": "about:blank"}
+	if ephemeral {
+		var created struct {
+			ID string `json:"browserContextId"`
+		}
+		if err := p.client.Call(boot, "", 0, "Target.createBrowserContext", map[string]bool{"disposeOnDetach": true}, &created); err != nil {
+			return nil, err
+		}
+		if created.ID == "" {
+			return nil, errors.New("missing Chromium browser context")
+		}
+		d.contextID = created.ID
+		params["browserContextId"] = d.contextID
+	}
+	var target struct {
+		ID string `json:"targetId"`
+	}
+	if err := p.client.Call(boot, "", 0, "Target.createTarget", params, &target); err != nil {
+		return nil, err
+	}
+	d.target = target.ID
+	if d.target == "" {
+		return nil, errors.New("missing Chromium page target")
+	}
+	d.root, err = waitForPage(boot, events, d.target)
+	if err != nil {
+		return nil, err
+	}
+	d.sessions = map[string]string{d.root: d.target}
+	if err := d.control.SetAutoAttach(boot, d.root); err != nil {
+		return nil, err
+	}
+	if err := d.Call(boot, "", 0, "Page.enable", nil, nil); err != nil {
+		return nil, err
+	}
+	if err := d.Call(boot, "", 0, "Runtime.runIfWaitingForDebugger", nil, nil); err != nil {
+		return nil, err
+	}
+	go d.forward(life, events)
+	return d, nil
+}
+
+func waitForPage(ctx context.Context, events <-chan cdp.Event, target string) (string, error) {
+	for {
+		select {
+		case <-ctx.Done():
+			return "", ctx.Err()
+		case e, ok := <-events:
+			if !ok {
+				return "", cdp.ErrDisconnected
+			}
+			if e.SessionID != "" || e.Method != "Target.attachedToTarget" {
+				continue
+			}
+			var a attachment
+			if err := json.Unmarshal(e.Params, &a); err != nil {
+				return "", err
+			}
+			if a.Target.ID == target && a.Session != "" {
+				return a.Session, nil
+			}
+		}
+	}
+}
+
+func (d *Driver) forward(ctx context.Context, events <-chan cdp.Event) {
+	defer close(d.eventsDone)
+	defer d.cancel()
+	defer func() {
+		d.mu.Lock()
+		defer d.mu.Unlock()
+		d.closed = true
+		for ch := range d.subscribers {
+			close(ch)
+		}
+		clear(d.subscribers)
+	}()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case e, ok := <-events:
+			if !ok || !d.route(e) {
+				return
+			}
+		}
+	}
+}
+
+func (d *Driver) route(e cdp.Event) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	_, owned := d.sessions[e.SessionID]
+	if e.Method == "Target.attachedToTarget" || e.Method == "Target.detachedFromTarget" {
+		var a attachment
+		if err := json.Unmarshal(e.Params, &a); err != nil {
+			return false
+		}
+		if e.SessionID == "" {
+			if e.Method == "Target.attachedToTarget" {
+				for _, target := range d.sessions {
+					if target != "" && target == a.Target.Opener {
+						owned = true
+						break
+					}
+				}
+			} else {
+				_, owned = d.sessions[a.Session]
+			}
+		}
+		if !owned {
+			return true
+		}
+		if e.Method == "Target.attachedToTarget" {
+			d.sessions[a.Session] = a.Target.ID
+		} else {
+			if a.Session == d.root {
+				return false
+			}
+			delete(d.sessions, a.Session)
+		}
+	}
+	if !owned {
+		return true
+	}
+	if e.SessionID == d.root {
+		e.SessionID = ""
+	}
+	if e.Method == "Page.frameNavigated" {
+		var msg struct {
+			Frame frame `json:"frame"`
+		}
+		if err := json.Unmarshal(e.Params, &msg); err != nil {
+			return false
+		}
+		d.record(msg.Frame)
+	}
+	for ch := range d.subscribers {
+		select {
+		case ch <- e:
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+func (d *Driver) SubscribeEvents(ctx context.Context) (<-chan cdp.Event, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.closed {
+		return nil, os.ErrClosed
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	ch := make(chan cdp.Event, 256)
+	d.subscribers[ch] = struct{}{}
+	context.AfterFunc(ctx, func() {
+		d.mu.Lock()
+		defer d.mu.Unlock()
+		if _, ok := d.subscribers[ch]; ok {
+			delete(d.subscribers, ch)
+			close(ch)
+		}
+	})
+	return ch, nil
+}
+
+func (d *Driver) session(id string) (string, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if id == "" {
+		id = d.root
+	}
+	if _, ok := d.sessions[id]; !ok || d.closed {
+		return "", os.ErrClosed
+	}
+	return id, nil
+}
+
+func (d *Driver) Call(ctx context.Context, id string, epoch uint64, method string, params, result any) error {
+	if changesFocus(method) {
+		d.input.RLock()
+		defer d.input.RUnlock()
+	}
+	session, err := d.session(id)
+	if err != nil {
+		return err
+	}
+	return d.control.Call(ctx, session, epoch, method, params, result)
+}
+
+func (d *Driver) Navigate(ctx context.Context, id string, epoch uint64, url string) error {
+	var nav struct {
+		Error string `json:"errorText"`
+	}
+	if err := d.Call(ctx, id, epoch, "Page.navigate", map[string]string{"url": url}, &nav); err != nil {
+		return err
+	}
+	if nav.Error != "" {
+		return errors.New("Chromium could not navigate to the requested URL")
+	}
+	probe, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+	err := d.Call(probe, id, epoch, "Runtime.evaluate", map[string]string{"expression": "void 0"}, nil)
+	if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
+		terminate, stop := context.WithTimeout(ctx, time.Second)
+		defer stop()
+		return errors.Join(err, d.Call(terminate, id, 0, "Runtime.terminateExecution", nil, nil))
+	}
+	return err
+}
+
+func (d *Driver) dispose(ctx context.Context) error {
+	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
+	defer cancel()
+	if d.contextID != "" {
+		return d.proc.client.Call(cleanup, "", 0, "Target.disposeBrowserContext", map[string]string{"browserContextId": d.contextID}, nil)
+	}
+	if d.target != "" {
+		return d.proc.client.Call(cleanup, "", 0, "Target.closeTarget", map[string]string{"targetId": d.target}, nil)
+	}
+	return nil
+}
+
+func (d *Driver) Close(ctx context.Context) error {
+	d.once.Do(func() {
+		d.cancel()
+		<-d.eventsDone
+		d.closeErr = errors.Join(d.dispose(ctx), d.release())
+	})
+	return d.closeErr
+}
+
+func (d *Driver) DriverGeneration() uint64 {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	generation := d.control.DriverGeneration()
+	if d.closed && generation == 1 {
+		return generation + 1
+	}
+	return generation
+}
+
+func (d *Driver) FenceTakeover(ctx context.Context, newEpoch uint64) error {
+	return d.control.FenceTakeover(ctx, newEpoch)
+}
