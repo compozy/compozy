@@ -1927,6 +1927,10 @@ Use `compozy__session_side_delete` with `session_id` and optional `workspace` to
 This operation requires approval. It deletes the side chat, its replaced predecessors and all their delegated subagents.
 The result contains `deleted_session_id`, `deleted_predecessor_ids` and `deleted_subagent_ids`.
 Both operations refuse a promoted session with `session_not_side`.
+The native delete tool takes no family revision. The Web and HTTP route send
+`expected_family_revision` and refuse a changed family with `session_side_family_changed`.
+A human `/side <question>` or `/btw <question>` prompt opens a side chat with its attachments.
+Agent-authored `/side` and `/btw` stay literal.
 
 Shared side codes are `side_message_required`, `side_attachments_unsupported`,
 `session_side_source_empty`, `session_side_nested`, `session_side_unsupported`,
