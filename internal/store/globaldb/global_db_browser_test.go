@@ -17,14 +17,16 @@ func TestGlobalDBBrowserPolicies(t *testing.T) {
 	t.Run("Should scope policies to a profile, workspace and secret until secret deletion", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
-		db := openTestGlobalDB(t).DB()
+		g := openTestGlobalDB(t)
+		ws := registerWorkspaceForGlobalTests(t, g, "browser", t.TempDir())
+		db := g.DB()
 		q := sqlcgen.New(db)
 		const ref = "vault:browser/example.org/login"
 		if _, err := db.ExecContext(ctx, `INSERT INTO vault_secrets (ref, encrypted_value, created_at, updated_at)
 			VALUES (?, 'sealed', '2026-12-01', '2026-12-01')`, ref); err != nil {
 			t.Fatal(err)
 		}
-		for _, owner := range []struct{ profile, workspace string }{{"p1", "ws1"}, {"p2", "ws1"}, {"p1", "ws2"}} {
+		for _, owner := range []struct{ profile, workspace string }{{"p1", ws}, {"p2", ws}, {"p1", "ws2"}} {
 			err := q.UpsertVaultBrowserPolicy(ctx, sqlcgen.UpsertVaultBrowserPolicyParams{
 				ProfileID: owner.profile, WorkspaceID: owner.workspace, Ref: ref,
 				AllowedOriginsJson: `["https://first.example"]`, CreatedAt: 1, UpdatedAt: 1,
@@ -45,9 +47,14 @@ func TestGlobalDBBrowserPolicies(t *testing.T) {
 		if err := q.UpsertVaultBrowserPolicy(ctx, update); err != nil {
 			t.Fatal(err)
 		}
-		removed, err := q.DeleteWorkspaceVaultBrowserPolicies(ctx, "ws1")
-		if err != nil || removed != 2 {
-			t.Fatalf("workspace policies removed = %d, error = %v", removed, err)
+		if err := g.DeleteWorkspace(ctx, ws); err != nil {
+			t.Fatal(err)
+		}
+		for _, profile := range []string{"p1", "p2"} {
+			key := sqlcgen.GetVaultBrowserPolicyParams{ProfileID: profile, WorkspaceID: ws, Ref: ref}
+			if _, err := q.GetVaultBrowserPolicy(ctx, key); !errors.Is(err, sql.ErrNoRows) {
+				t.Fatalf("policy for %s after workspace deletion: %v", profile, err)
+			}
 		}
 		key := sqlcgen.GetVaultBrowserPolicyParams{ProfileID: "p1", WorkspaceID: "ws2", Ref: ref}
 		got, err := q.GetVaultBrowserPolicy(ctx, key)
@@ -73,8 +80,10 @@ func TestGlobalDBDesktopPartitionPurges(t *testing.T) {
 	t.Run("Should expose only committed purges and acknowledge each purge once", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
-		q := sqlcgen.New(openTestGlobalDB(t).DB())
-		for _, ws := range []string{"keep", "remove"} {
+		g := openTestGlobalDB(t)
+		remove := registerWorkspaceForGlobalTests(t, g, "remove", t.TempDir())
+		q := sqlcgen.New(g.DB())
+		for _, ws := range []string{"keep", remove} {
 			err := q.StageDesktopPartitionPurge(ctx, sqlcgen.StageDesktopPartitionPurgeParams{
 				PurgeID: "id-" + ws, Partition: "persist:" + ws, ProfileID: "p1",
 				WorkspaceID: ws, ProfileGen: 7, RequestedAt: 1,
@@ -84,7 +93,7 @@ func TestGlobalDBDesktopPartitionPurges(t *testing.T) {
 			}
 		}
 		ack := sqlcgen.AcknowledgeDesktopPartitionPurgeParams{
-			PurgeID: "id-remove", AcknowledgedAt: sql.NullInt64{Int64: 3, Valid: true},
+			PurgeID: "id-" + remove, AcknowledgedAt: sql.NullInt64{Int64: 3, Valid: true},
 		}
 		if n, err := q.AcknowledgeDesktopPartitionPurge(ctx, ack); err != nil || n != 0 {
 			t.Fatalf("staged acknowledgments = %d, error = %v", n, err)
@@ -92,10 +101,13 @@ func TestGlobalDBDesktopPartitionPurges(t *testing.T) {
 		if rows, err := q.ListPendingDesktopPartitionPurges(ctx); err != nil || len(rows) != 0 {
 			t.Fatalf("visible staged purges = %+v, error = %v", rows, err)
 		}
-		if n, err := q.PromoteStagedDesktopPartitionPurges(ctx, "remove"); err != nil || n != 1 {
+		if err := g.StageWorkspaceDeletion(ctx, remove); err != nil {
+			t.Fatal(err)
+		}
+		if n, err := q.PromoteStagedDesktopPartitionPurges(ctx, remove); err != nil || n != 1 {
 			t.Fatalf("promoted = %d, error = %v", n, err)
 		}
-		if n, err := q.DiscardStagedDesktopPartitionPurges(ctx, "remove"); err != nil || n != 0 {
+		if n, err := q.DiscardStagedDesktopPartitionPurges(ctx, remove); err != nil || n != 0 {
 			t.Fatalf("discarded pending = %d, error = %v", n, err)
 		}
 		if ws, err := q.ListStagedDesktopPurgeWorkspaces(ctx); err != nil || !slices.Equal(ws, []string{"keep"}) {
@@ -113,7 +125,7 @@ func TestGlobalDBDesktopPartitionPurges(t *testing.T) {
 				t.Fatalf("acknowledged = %d, want %d, error = %v", n, want, err)
 			}
 		}
-		if pending, err := q.HasPendingDesktopPartitionPurge(ctx, "persist:remove"); err != nil || pending {
+		if pending, err := q.HasPendingDesktopPartitionPurge(ctx, "persist:"+remove); err != nil || pending {
 			t.Fatalf("pending after acknowledgment = %t, error = %v", pending, err)
 		}
 	})
