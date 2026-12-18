@@ -2971,6 +2971,7 @@ func TestDocumentPreservesSchemaSemantics(t *testing.T) {
 		addSessionQuestionnaireFields(t, baseline, newComponents)
 		addSessionLabelFields(t, baseline, newComponents)
 		addSessionRewindFields(t, baseline)
+		addBrowserAnnotationFields(t, baseline, newComponents)
 		compareDocumentSchemas(t, baseline["paths"], current["paths"], "#/paths", oldComponents, newComponents)
 		for name, oldSchema := range oldComponents {
 			compareSchemaContract(
@@ -3019,6 +3020,36 @@ func addMarketplacePluginCatalogSchemas(value any) {
 		required = append(required, "category", "category_label", "featured")
 		slices.SortFunc(required, func(a, b any) int { return strings.Compare(a.(string), b.(string)) })
 		node["required"] = required
+	}
+}
+
+// Prompt and steer requests and queued input payloads accept optional browser annotations.
+func addBrowserAnnotationFields(t *testing.T, baseline, components map[string]any) {
+	t.Helper()
+	for _, change := range []struct {
+		component string
+		signature []string
+	}{
+		{"SendPromptRequest", []string{"attachments", "messages", "message_id", "idempotency_key"}},
+		{"SteerPromptRequest", []string{"attachments", "text", "expected_turn_id", "message_id", "idempotency_key"}},
+		{"SessionInputPayload", []string{"queue_generation", "enqueued_at", "delivery", "session_id"}},
+	} {
+		source := nodeAt(t, components, change.component, "properties")
+		field := nodeAt(t, source, "browser_annotations")
+		if field["type"] != "array" ||
+			nodeAt(t, field, "items")["$ref"] != "#/components/schemas/PromptBrowserAnnotation" {
+			t.Fatalf("%s.browser_annotations must be an array of PromptBrowserAnnotation", change.component)
+		}
+		if addSchemaPropertiesBySignature(
+			baseline,
+			change.signature,
+			0,
+			[]string{"browser_annotations"},
+			source,
+			components,
+		) == 0 {
+			t.Fatalf("no historical match for browser annotations on %s", change.component)
+		}
 	}
 }
 
