@@ -90,7 +90,10 @@ func assertInstanceStates(
 		if err != nil {
 			t.Fatalf("NeedsAttention(%s) error = %v", name, err)
 		}
-		if want := name == agentRiskMonitor; needs != want {
+		// Unpicked pick-tracked proposals need the operator (always-on INV-09). The triager and
+		// release watch keep waiting proposals, and risk monitor keeps unseen failures. The
+		// orchestrator reports nothing.
+		if want := name != agentOrchestrator; needs != want {
 			t.Fatalf("NeedsAttention(%s) = %v, want %v", name, needs, want)
 		}
 	}
