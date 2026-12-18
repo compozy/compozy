@@ -388,6 +388,50 @@ func TestRewindTurnFences(t *testing.T) {
 			}
 		}
 	})
+	// Invariant: after an idle preview, only a background MCP summary refresh may advance the fence.
+	for _, later := range []string{EventTypeMCPChanged, events.HookDispatchStart} {
+		t.Run("Should decide an idle rewind after a later "+later+" event", func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			h := newHarness(t)
+			s := createSession(t, h)
+			stopCheckpointHarness(t, h, s.ID)
+			checkpointPrompts(t, h, s.ID, "target")
+			id := checkpointPage(t, h.manager, s.ID, 1).Checkpoints[0].MessageID
+			p := checkpointPreviewFor(t, h.manager, s.ID, id)
+			var err error
+			if later == EventTypeMCPChanged {
+				err = h.manager.RecordMCPChanged(ctx, s.ID, MCPSummary{Usable: 1})
+			} else {
+				_, _, err = h.manager.appendDurableSessionEvent(ctx, s.ID, store.SessionEvent{
+					ID: "background", SessionID: s.ID, AgentName: s.AgentName, TurnID: "background",
+					Type: later, Content: `{}`, Timestamp: time.Now().UTC(),
+				})
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if page := checkpointPage(t, h.manager, s.ID, 1); page.MaxSequence != p.MaxSequence+1 {
+				t.Fatalf("max sequence after %s = %d, preview = %d", later, page.MaxSequence, p.MaxSequence)
+			}
+			_, err = h.manager.RewindConversation(ctx, s.ID, checkpointRequest(p, "later"))
+			if later != EventTypeMCPChanged {
+				if !errors.Is(err, ErrConversationRewindFenceConflict) {
+					t.Fatalf("rewind after %s = %v", later, err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("rewind after %s = %v", later, err)
+			}
+			kept, err := h.manager.Events(ctx, s.ID, store.EventQuery{
+				Type: EventTypeMCPChanged, Archive: store.EventArchiveUnarchived,
+			})
+			if err != nil || len(kept) != 0 {
+				t.Fatalf("summary events kept after the cut = %+v, %v", kept, err)
+			}
+		})
+	}
 }
 
 func TestRewindEligibility(t *testing.T) {
