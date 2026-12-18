@@ -13,10 +13,8 @@ import (
 )
 
 const (
-	filenameKey              = "filename"
-	fileField                = "file"
-	cacheControlHeader       = "Cache-Control"
-	contentTypeOptionsHeader = "X-Content-Type-Options"
+	filenameKey = "filename"
+	fileField   = "file"
 )
 
 type browserMediaService interface {
@@ -60,9 +58,7 @@ func (h *BaseHandlers) BrowserMedia(op string) gin.HandlerFunc {
 				return
 			}
 			defer func() {
-				if err := file.Body.Close(); err != nil {
-					_ = c.Error(err)
-				}
+				recordBrowserCloseError(c, file.Body.Close())
 			}()
 			disposition := mime.FormatMediaType("attachment", map[string]string{filenameKey: file.Filename})
 			c.DataFromReader(
@@ -72,8 +68,8 @@ func (h *BaseHandlers) BrowserMedia(op string) gin.HandlerFunc {
 				file.Body,
 				map[string]string{
 					"Content-Disposition":    disposition,
-					cacheControlHeader:       "no-store",
-					contentTypeOptionsHeader: "nosniff",
+					cacheControlHeader:       cacheControlNoStore,
+					contentTypeOptionsHeader: contentTypeNoSniff,
 				},
 			)
 		case "pdf":
@@ -89,8 +85,8 @@ func (h *BaseHandlers) BrowserMedia(op string) gin.HandlerFunc {
 				doc.Content,
 				map[string]string{
 					"Content-Security-Policy": doc.ContentSecurityPolicy,
-					cacheControlHeader:        "no-store",
-					contentTypeOptionsHeader:  "nosniff",
+					cacheControlHeader:        cacheControlNoStore,
+					contentTypeOptionsHeader:  contentTypeNoSniff,
 				},
 			)
 		default:

@@ -48,9 +48,7 @@ func (h *BaseHandlers) StreamBrowser(c *gin.Context) {
 		return
 	}
 	defer func() {
-		if err := stream.Close(context.WithoutCancel(ctx)); err != nil {
-			_ = c.Error(err)
-		}
+		recordBrowserCloseError(c, stream.Close(context.WithoutCancel(ctx)))
 	}()
 	limits, err := remotehost.BindBrowserViewer(
 		ctx,
@@ -78,9 +76,7 @@ func (h *BaseHandlers) StreamBrowser(c *gin.Context) {
 	}()
 	defer func() {
 		cancel()
-		if err := conn.Close(); err != nil {
-			_ = c.Error(err)
-		}
+		recordBrowserCloseError(c, conn.Close())
 		<-done
 	}()
 	writeBrowserFrames(ctx, conn, stream, limits.MaxFPS)

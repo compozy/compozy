@@ -48,7 +48,7 @@ func (h *BaseHandlers) readProjectFileBytes(c *gin.Context, worktreeID string) {
 	headers := c.Writer.Header()
 	headers.Set("Content-Type", mediaType)
 	headers.Set("Content-Disposition", disposition)
-	headers.Set("X-Content-Type-Options", "nosniff")
+	headers.Set(contentTypeOptionsHeader, contentTypeNoSniff)
 	headers.Set("Content-Security-Policy", rawFileContentSecurityPolicy)
 	headers.Set("Cross-Origin-Resource-Policy", "same-origin")
 	headers.Set("Cache-Control", "private, no-cache")

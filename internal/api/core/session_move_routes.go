@@ -134,7 +134,7 @@ func (h *BaseHandlers) ComputerMovePeer(operation string) gin.HandlerFunc {
 			}
 			boundary := multipart.NewWriter(c.Writer).Boundary()
 			c.Header("Content-Type", "multipart/mixed; boundary="+boundary)
-			c.Header("Cache-Control", "no-store")
+			c.Header(cacheControlHeader, cacheControlNoStore)
 			if err := peer.Payload(ctx, id, attempt, c.Writer, boundary); err != nil && !c.Writer.Written() {
 				c.Writer.Header().Del("Content-Type")
 				respondMoveError(c, err)
@@ -189,7 +189,7 @@ func invalidMoveBody() error {
 }
 
 func respondMove(c *gin.Context, status int, value any, err error) {
-	c.Header("Cache-Control", "no-store")
+	c.Header(cacheControlHeader, cacheControlNoStore)
 	if err == nil {
 		c.JSON(status, value)
 		return

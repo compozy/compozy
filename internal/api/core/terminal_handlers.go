@@ -159,7 +159,7 @@ func (h *BaseHandlers) MintTerminalAttachTicket(c *gin.Context) {
 		h.respondTerminalError(c, err)
 		return
 	}
-	c.Header("Cache-Control", "no-store")
+	c.Header(cacheControlHeader, cacheControlNoStore)
 	c.Header("Referrer-Policy", "no-referrer")
 	c.JSON(http.StatusCreated, gin.H{"ticket": ticket.Token, "expires_at": ticket.ExpiresAt})
 }

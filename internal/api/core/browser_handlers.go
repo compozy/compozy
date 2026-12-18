@@ -26,6 +26,13 @@ type BrowserService interface {
 	Attach(context.Context, browser.Actor, string, string, *wire.FrameWindow) (*browser.Stream, error)
 }
 
+// Keep cleanup failures available to middleware without exposing them to clients.
+func recordBrowserCloseError(c *gin.Context, err error) {
+	if err != nil {
+		c.Error(err).Type = gin.ErrorTypePrivate
+	}
+}
+
 func browserError(c *gin.Context, err error) {
 	if e, ok := errors.AsType[*browser.Error](err); ok {
 		if e.Code == browser.ErrorCodeWorkspaceAccessDenied {
@@ -105,17 +112,13 @@ func (h *BaseHandlers) BrowserOperation(op string) gin.HandlerFunc {
 				return
 			}
 			defer func() {
-				if err := artifact.Body.Close(); err != nil {
-					_ = c.Error(err)
-				}
+				recordBrowserCloseError(c, artifact.Body.Close())
 			}()
-			c.DataFromReader(
-				200,
-				artifact.Bytes,
-				artifact.MIMEType,
-				artifact.Body,
-				map[string]string{cacheControlHeader: "no-store", contentTypeOptionsHeader: "nosniff"},
-			)
+			headers := map[string]string{
+				cacheControlHeader:       cacheControlNoStore,
+				contentTypeOptionsHeader: contentTypeNoSniff,
+			}
+			c.DataFromReader(http.StatusOK, artifact.Bytes, artifact.MIMEType, artifact.Body, headers)
 			return
 		}
 		raw, err := browserInput(c)
@@ -154,7 +157,7 @@ func (h *BaseHandlers) BrowserOperation(op string) gin.HandlerFunc {
 		}
 		if archive, ok := value.(browser.JournalExport); ok {
 			c.Header("Content-Disposition", `attachment; filename="journal.zip"`)
-			c.Header(cacheControlHeader, "no-store")
+			c.Header(cacheControlHeader, cacheControlNoStore)
 			c.Data(http.StatusOK, "application/zip", archive.Content)
 			return
 		}
