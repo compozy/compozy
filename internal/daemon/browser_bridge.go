@@ -13,12 +13,13 @@ import (
 	"github.com/compozy/compozy/internal/api/core"
 	"github.com/compozy/compozy/internal/browser"
 	"github.com/compozy/compozy/internal/browser/driver/headless"
-	looppkg "github.com/compozy/compozy/internal/loop"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/workspacedb"
 	"github.com/compozy/compozy/internal/windowmanager"
 	"github.com/compozy/compozy/internal/workspaceaccess"
 )
+
+const browserSystemActorID = "daemon"
 
 type browserRuntime struct {
 	*browser.Manager
@@ -147,7 +148,10 @@ func (d *Daemon) reconcileBrowserTabs(ctx context.Context, s *bootState) {
 			) {
 				continue
 			}
-			a := browser.Actor{Kind: browser.ActorSystem, ID: "daemon", WorkspaceID: ws, ProfileID: p.ID}
+			a := browser.Actor{
+				Kind: browser.ActorSystem, ID: browserSystemActorID,
+				WorkspaceID: ws, ProfileID: p.ID,
+			}
 			err := s.browser.ReconcileWorkspace(ctx, a, func() (map[string]bool, error) {
 				wm, err := s.windowManagers.For(p.ID)
 				if err != nil {
@@ -164,20 +168,7 @@ func (d *Daemon) reconcileBrowserTabs(ctx context.Context, s *bootState) {
 					}
 				}
 				return windows, nil
-			}, func(id string) (bool, error) {
-				runs, ok := any(s.registry).(extensionLoopRunReader)
-				if !ok {
-					return false, errors.New("Loop state is unavailable")
-				}
-				run, err := runs.GetLoopRun(ctx, looppkg.WorkspaceID(ws), looppkg.RunID(id))
-				if errors.Is(err, looppkg.ErrRunNotFound) {
-					return false, nil
-				}
-				if err != nil {
-					return false, err
-				}
-				return !run.Status.Terminal() && run.ProfileID == p.ID, nil
-			})
+			}, s.browserLoopRunLive(ctx, p.ID, ws))
 			if err != nil {
 				s.logger.WarnContext(ctx, "Cannot reconcile browser tabs", "workspace_id", ws, "error", err)
 			}

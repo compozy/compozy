@@ -14,8 +14,6 @@ import (
 	"github.com/compozy/compozy/internal/windowmanager"
 )
 
-const windowManagerOperatorActor = "operator"
-
 type windowManagerDesktopsResult struct {
 	WorkspaceID windowmanager.WorkspaceID `json:"workspace_id"`
 	Revision    windowmanager.Revision    `json:"revision"`
@@ -171,14 +169,14 @@ func windowManagerActor(scope toolspkg.Scope) windowmanager.Actor {
 	kind := strings.TrimSpace(scope.ActorKind)
 	if kind == "" {
 		if scope.Operator {
-			kind = windowManagerOperatorActor
+			kind = nativeOperatorActor
 		} else {
 			kind = daemonAgentField
 		}
 	}
 	id := firstNonEmpty(scope.AgentName, scope.SessionID)
 	if id == "" && scope.Operator {
-		id = windowManagerOperatorActor
+		id = nativeOperatorActor
 	}
 	return windowmanager.Actor{Kind: kind, ID: id}
 }

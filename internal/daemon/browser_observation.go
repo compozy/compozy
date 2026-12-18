@@ -11,6 +11,7 @@ import (
 	looppkg "github.com/compozy/compozy/internal/loop"
 	"github.com/compozy/compozy/internal/monitor"
 	"github.com/compozy/compozy/internal/windowmanager"
+	"github.com/compozy/compozy/internal/workspaceaccess"
 )
 
 type browserProcesses struct{ state *bootState }
@@ -105,7 +106,7 @@ func (s *bootState) browserObservation(
 		_, err = h.DispatchBrowserNavigated(ctx, p)
 	case monitor.UntilConsoleError:
 		_, err = h.DispatchBrowserConsoleError(ctx, p)
-	case "control":
+	case browserControlOperation:
 		_, err = h.DispatchBrowserControlTaken(ctx, p)
 	case "login":
 		_, err = h.DispatchBrowserLoginRequested(ctx, p)
@@ -125,24 +126,28 @@ func (s *bootState) restorableBrowserTabs(
 	}
 	id := string(ws)
 	if ws == windowmanager.UserDesktopWorkspaceID {
-		id = "@user"
+		id = workspaceaccess.UserSelector
 	}
 	return s.browser.RestorableTabs(
 		ctx,
-		browser.Actor{Kind: browser.ActorSystem, ID: "daemon", ProfileID: profile, WorkspaceID: id},
-		func(runID string) (bool, error) {
-			runs, ok := any(s.registry).(extensionLoopRunReader)
-			if !ok {
-				return false, errors.New("Loop state is unavailable")
-			}
-			run, err := runs.GetLoopRun(ctx, looppkg.WorkspaceID(id), looppkg.RunID(runID))
-			if errors.Is(err, looppkg.ErrRunNotFound) {
-				return false, nil
-			}
-			if err != nil {
-				return false, err
-			}
-			return run.ProfileID == profile && !run.Status.Terminal(), nil
-		},
+		browser.Actor{Kind: browser.ActorSystem, ID: browserSystemActorID, ProfileID: profile, WorkspaceID: id},
+		s.browserLoopRunLive(ctx, profile, id),
 	)
+}
+
+func (s *bootState) browserLoopRunLive(ctx context.Context, profile, ws string) func(string) (bool, error) {
+	return func(runID string) (bool, error) {
+		runs, ok := any(s.registry).(extensionLoopRunReader)
+		if !ok {
+			return false, errors.New("loop state is unavailable")
+		}
+		run, err := runs.GetLoopRun(ctx, looppkg.WorkspaceID(ws), looppkg.RunID(runID))
+		if errors.Is(err, looppkg.ErrRunNotFound) {
+			return false, nil
+		}
+		if err != nil {
+			return false, err
+		}
+		return run.ProfileID == profile && !run.Status.Terminal(), nil
+	}
 }

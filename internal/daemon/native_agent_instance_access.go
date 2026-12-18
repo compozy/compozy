@@ -153,7 +153,7 @@ func (n *daemonNativeTools) nativeInstanceQuery(
 		AllWorkspaces: input.AllWorkspaces,
 		Limit:         input.Limit,
 	}
-	if action == "list" {
+	if action == nativeListAction {
 		query.AfterID = input.Cursor
 		query.State = input.State
 		query.IncludeArchived = !input.Peers && input.State == nativeInstanceStateArchived
@@ -288,7 +288,7 @@ func nativeInstanceTarget(
 			return agentinstance.Instance{}, err
 		}
 		for _, row := range rows {
-			if err := api.Authority.Authorize(ctx, actor, row, "list"); err != nil {
+			if err := api.Authority.Authorize(ctx, actor, row, nativeListAction); err != nil {
 				if errors.Is(err, agentinstance.ErrForbidden) {
 					continue
 				}

@@ -16,6 +16,8 @@ import (
 	"github.com/compozy/compozy/internal/store/globaldb"
 )
 
+const firefoxBrowserID = "firefox"
+
 func (s *bootState) configureRuntime(cfg *browser.ServiceConfig) {
 	r := &cfg.Runtime
 	// The browser starts before the daemon installs the hook dispatcher.
@@ -48,7 +50,7 @@ func (s *bootState) configureRuntime(cfg *browser.ServiceConfig) {
 	r.Purges = purges
 	r.ProfileIDs = func(ctx context.Context) ([]string, error) {
 		if s.profiles == nil {
-			return nil, errors.New("The profile registry is unavailable.")
+			return nil, errors.New("the profile registry is unavailable")
 		}
 		profiles, err := s.profiles.ListIdentities(ctx)
 		if err != nil {
@@ -96,7 +98,7 @@ func (browserSourceMetadata) ListSources(ctx context.Context) ([]importer.Source
 			"BraveSoftware/Brave-Browser/User Data",
 		},
 		{"edge", "Microsoft Edge", "Microsoft Edge", "microsoft-edge", "Microsoft/Edge/User Data"},
-		{"firefox", "Firefox", "Firefox/Profiles", "../.mozilla/firefox", "Mozilla/Firefox/Profiles"},
+		{firefoxBrowserID, "Firefox", "Firefox/Profiles", "../.mozilla/firefox", "Mozilla/Firefox/Profiles"},
 	}
 	sources := make([]importer.Source, 0, len(locations))
 	for _, loc := range locations {
@@ -117,7 +119,7 @@ func (browserSourceMetadata) ListSources(ctx context.Context) ([]importer.Source
 			base, sub = filepath.Join(home, ".config"), loc.linux
 		case "windows":
 			base, sub = os.Getenv("LOCALAPPDATA"), loc.windows
-			if loc.id == "firefox" {
+			if loc.id == firefoxBrowserID {
 				base = os.Getenv("APPDATA")
 			}
 		}
@@ -134,7 +136,7 @@ func (browserSourceMetadata) ListSources(ctx context.Context) ([]importer.Source
 					if !entry.IsDir() {
 						continue
 					}
-					if loc.id == "firefox" {
+					if loc.id == firefoxBrowserID {
 						if !strings.Contains(name, ".") {
 							continue
 						}

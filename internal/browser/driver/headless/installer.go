@@ -271,10 +271,11 @@ func extract(ctx context.Context, path, dir string, a archive) (err error) {
 		if entry.FileInfo().IsDir() {
 			continue
 		}
-		if name == "" || !entry.Mode().IsRegular() || entry.UncompressedSize64 > maxUnpackedBytes {
+		unpackedSize := entry.UncompressedSize64
+		if name == "" || !entry.Mode().IsRegular() || unpackedSize > maxUnpackedBytes {
 			return errors.New("invalid Chromium archive entry")
 		}
-		size := int64(entry.UncompressedSize64)
+		size := int64(unpackedSize)
 		if size > remaining {
 			return errors.New("unpacked Chromium archive exceeds the size limit")
 		}

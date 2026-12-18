@@ -17,6 +17,8 @@ import (
 )
 
 const (
+	nativeOperatorActor     = "operator"
+	nativeListAction        = "list"
 	daemonBlockKey          = "block"
 	daemonTimeoutKey        = "timeout"
 	nativeToolsClaimedKey   = "claimed"

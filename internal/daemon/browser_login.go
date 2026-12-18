@@ -32,7 +32,7 @@ type browserAttentionPublisher interface {
 func (b browserLoginBridge) publish(commit store.SessionAttentionCommit) error {
 	pub, ok := b.state.sessions.(browserAttentionPublisher)
 	if !ok || !pub.PublishPendingInteractionCommits([]store.SessionAttentionCommit{commit}, nil) {
-		return errors.New("The session manager cannot publish the browser login request.")
+		return errors.New("the session manager cannot publish the browser login request")
 	}
 	return nil
 }
@@ -40,11 +40,11 @@ func (b browserLoginBridge) publish(commit store.SessionAttentionCommit) error {
 func (b browserLoginBridge) NotifyLogin(ctx context.Context, a browser.Actor, r browser.LoginRequestRecord) error {
 	if r.SessionID != "" {
 		if a.Kind != browser.ActorAgent || a.ID != r.SessionID {
-			return errors.New("The requester does not own this browser login.")
+			return errors.New("the requester does not own this browser login")
 		}
 		attention, ok := b.state.registry.(store.SessionAttentionStore)
 		if !ok {
-			return errors.New("The session attention store is unavailable.")
+			return errors.New("the session attention store is unavailable")
 		}
 		commit, err := attention.CreatePendingInteraction(ctx, store.PendingInteractionCreate{
 			SessionID:         r.SessionID,
@@ -65,9 +65,7 @@ func (b browserLoginBridge) NotifyLogin(ctx context.Context, a browser.Actor, r 
 		if err != nil {
 			return err
 		}
-		if err = b.publish(commit); err != nil {
-			return err
-		}
+		return b.publish(commit)
 	}
 
 	return nil
@@ -79,13 +77,13 @@ func (b browserLoginBridge) clear(ctx context.Context, r browser.LoginReceipt) e
 	}
 	attention, ok := b.state.registry.(store.SessionAttentionStore)
 	if !ok {
-		return errors.New("The session attention store is unavailable.")
+		return errors.New("the session attention store is unavailable")
 	}
 	change := store.PendingInteractionTransition{
 		InteractionID: r.ID,
 		At:            time.Now().UTC(),
 		Resolution:    r.Status,
-		ResolvedBy:    "daemon",
+		ResolvedBy:    browserSystemActorID,
 		Status:        store.PendingInteractionStatusCanceled,
 	}
 	switch r.Status {
@@ -115,7 +113,7 @@ func (b browserLoginBridge) WakeSession(ctx context.Context, sid, id, msg string
 		monitorWakeLedger
 	})
 	if !ok {
-		return errors.New("The session wake queue is unavailable.")
+		return errors.New("the session wake queue is unavailable")
 	}
 	admitted, err := sessions.SyntheticWakeAdmitted(ctx, sid, id)
 	if err != nil || admitted {

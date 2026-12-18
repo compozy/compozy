@@ -116,7 +116,7 @@ func (n *daemonNativeTools) agentInstanceCall(
 	if err != nil {
 		return toolspkg.ToolResult{}, err
 	}
-	if action == "list" {
+	if action == nativeListAction {
 		return n.listNativeInstances(ctx, api, input, actor, query, req.View)
 	}
 	instance, err := nativeInstanceTarget(ctx, api, actor, input.ID, query)
