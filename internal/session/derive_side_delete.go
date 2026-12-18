@@ -26,12 +26,13 @@ func independentDeleteDescendants(rows []store.SessionInfo) []store.SessionInfo 
 	return independent
 }
 
-// A promoted root still owns the side chats that it replaced.
+// Adoption preserves the promoted session's ownership of its replaced side chats.
 func (m *Manager) ownsSideChain(ctx context.Context, owner *Info) (bool, error) {
 	if isSideLineage(owner.Lineage) {
 		return true, nil
 	}
-	if owner.Lineage != nil && owner.Lineage.Kind != store.LineageKindRoot {
+	if owner.Lineage != nil && owner.Lineage.Kind != store.LineageKindRoot &&
+		owner.Lineage.Kind != store.LineageKindProvenance {
 		return false, nil
 	}
 	prev, err := m.sessionReplacementSource(ctx, owner.ID)

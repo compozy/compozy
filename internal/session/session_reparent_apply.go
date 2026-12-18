@@ -117,6 +117,43 @@ func (m *Manager) collectReparentSubtree(ctx context.Context, root *reparentNode
 	return nodes, nil
 }
 
+// Promotion makes each hidden predecessor a direct child of its successor.
+// Only that owner can move the predecessor as part of its subtree.
+func (m *Manager) guardReparentDescendants(ctx context.Context, source *reparentNode, nodes []reparentNode) error {
+	repo, canReadChain := m.sessionCatalog.(store.OwnedSideChainStore)
+	owners := make(map[string]string)
+	for i := range nodes {
+		node := &nodes[i]
+		err := m.refuseReplacedSession(ctx, node.id, false)
+		if err == nil {
+			continue
+		}
+		replaced, ok := errors.AsType[*store.SessionReplacedError](err)
+		parent := node.lineage.ParentSessionID
+		if !ok || !canReadChain || !isSideLineage(&node.lineage) || parent != replaced.SuccessorID ||
+			node.profileID != source.profileID {
+			return err
+		}
+		if owners[node.id] == parent {
+			continue
+		}
+		chain, lookupErr := repo.OwnedSideChain(ctx, source.workspaceID, parent)
+		if lookupErr != nil {
+			return lookupErr
+		}
+		if chain.ParentID != "" || chain.ProfileID != node.profileID {
+			return err
+		}
+		for _, id := range chain.Predecessors {
+			owners[id] = chain.OwnerID
+		}
+		if owners[node.id] != parent {
+			return err
+		}
+	}
+	return nil
+}
+
 // applyReparent writes the source's new lineage and re-roots its subtree: every
 // descendant takes the source's new root and shifts its depth by the same delta.
 // Metadata is written first and rolled back when the catalog transaction fails.
@@ -133,10 +170,8 @@ func (m *Manager) applyReparent(
 	if err != nil {
 		return nil, err
 	}
-	for i := range descendants {
-		if err := m.refuseReplacedSession(ctx, descendants[i].id, false); err != nil {
-			return nil, err
-		}
+	if err := m.guardReparentDescendants(ctx, source, descendants); err != nil {
+		return nil, err
 	}
 	changes, err := planReparentChanges(source, target, descendants)
 	if err != nil {

@@ -288,6 +288,39 @@ func TestGlobalDBUpdateSessionLineages(t *testing.T) {
 		}
 	})
 
+	t.Run("Should refuse new children under a promoted session's replaced side", func(t *testing.T) {
+		t.Parallel()
+		db, workspaceID := setup(t)
+		ctx := t.Context()
+		side := store.SessionLineage{
+			ParentSessionID: "sess-source", RootSessionID: "sess-source", SpawnDepth: 1,
+			Kind: store.LineageKindSide, OriginAgentName: "coder",
+		}
+		register(t, db, workspaceID, "sess-previous", &side)
+		if _, err := db.DB().ExecContext(ctx,
+			"INSERT INTO session_replacements VALUES ('sess-previous', 'sess-source')"); err != nil {
+			t.Fatal(err)
+		}
+		side.RootSessionID, side.SpawnDepth = "sess-parent", 2
+		owner := store.SessionLineageUpdate{SessionID: "sess-source", Lineage: store.SessionLineage{
+			Kind: store.LineageKindProvenance, ParentSessionID: "sess-parent", RootSessionID: "sess-parent", SpawnDepth: 1,
+		}}
+		previous := store.SessionLineageUpdate{SessionID: "sess-previous", Lineage: side}
+		child := store.SessionLineageUpdate{SessionID: "sess-child", Lineage: store.SessionLineage{
+			Kind: store.LineageKindProvenance, ParentSessionID: "sess-previous", RootSessionID: "sess-parent", SpawnDepth: 3,
+		}}
+		for _, batch := range [][]store.SessionLineageUpdate{{previous}, {owner, previous, child}} {
+			err := db.UpdateSessionLineages(ctx, workspaceID, batch)
+			refusal, ok := errors.AsType[*store.SessionReplacedError](err)
+			if !ok || refusal.SuccessorID != "sess-source" {
+				t.Fatalf("lineage update = %v, want replacement refusal", err)
+			}
+			if got := lineageOf(t, db, "sess-previous"); got.RootSessionID != "sess-source" || got.SpawnDepth != 1 {
+				t.Fatalf("predecessor changed after refusal: %+v", got)
+			}
+		}
+	})
+
 	t.Run("Should leave every row unchanged when one session is missing or invalid", func(t *testing.T) {
 		t.Parallel()
 

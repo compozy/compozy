@@ -273,7 +273,8 @@ func readSideFamily(
 	chain := store.OwnedSideChain{OwnerID: ownerID, WorkspaceID: workspaceID, ProfileID: owner.ProfileID}
 	if owner.Lineage != nil && owner.Lineage.Kind == store.LineageKindSide {
 		chain.ParentID = owner.Lineage.ParentSessionID
-	} else if !recovery && owner.Lineage != nil && owner.Lineage.Kind != store.LineageKindRoot {
+	} else if !recovery && owner.Lineage != nil && owner.Lineage.Kind != store.LineageKindRoot &&
+		owner.Lineage.Kind != store.LineageKindProvenance {
 		return chain, store.ErrSessionNotReplaceable
 	}
 	q := sqlcgen.New(exec)
@@ -288,6 +289,17 @@ func readSideFamily(
 	}
 	if owner.SessionType != userSessionType || (!recovery && chain.ParentID == "" && len(chain.Predecessors) == 0) {
 		return chain, store.ErrSessionNotReplaceable
+	}
+	// Adoption changes the hierarchy parent, but the promotion receipt
+	// still identifies the owner of the hidden side predecessors.
+	if !recovery && owner.Lineage != nil && owner.Lineage.Kind == store.LineageKindProvenance {
+		rows, err := q.ListSessionSidePromotions(ctx, ownerID)
+		if err != nil {
+			return chain, err
+		}
+		if len(rows) != 1 || rows[0].WorkspaceID != workspaceID || rows[0].ProfileID != chain.ProfileID {
+			return chain, store.ErrSessionNotReplaceable
+		}
 	}
 	return readSideSpawns(ctx, q, chain, seen)
 }
