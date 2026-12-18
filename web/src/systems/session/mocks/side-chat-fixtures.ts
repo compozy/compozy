@@ -1,4 +1,5 @@
 import type { SessionSideItem } from "../adapters/session-side-api";
+import type { SessionSideHeaderModel } from "../components/side-chat/session-side-header-model";
 import type { SessionPayload } from "../types";
 import { sessionFixtures } from "./fixtures";
 
@@ -115,3 +116,35 @@ export const sideChatLongListFixture: SessionSideItem[] = Array.from({ length: 2
 
 /** The question a side chat opened with, as the `opening` and `failed` states show it. */
 export const sideChatQuestionFixture = "why does the refactor touch config_agent_session.go?";
+
+const ignore = () => undefined;
+
+/** A header model on `sideChatListFixture` with inert actions; `overrides` set the state shown. */
+export function sideChatHeaderModelFixture(
+  overrides: Partial<SessionSideHeaderModel> = {}
+): SessionSideHeaderModel {
+  return {
+    sides: sideChatListFixture,
+    drafts: [],
+    current: { kind: "side", side: sideChatListFixture[0]! },
+    seenReplyRevisionById: {},
+    readOnly: false,
+    renaming: false,
+    closed: [sideChatArchivedFixture],
+    closedOpen: false,
+    onClosedOpenChange: ignore,
+    onSelectSide: ignore,
+    onSelectDraft: ignore,
+    onNew: ignore,
+    onHide: ignore,
+    onRenameStart: ignore,
+    onRenameCommit: () => null,
+    onRenameCancel: ignore,
+    onStop: ignore,
+    onPromote: ignore,
+    onClose: ignore,
+    onDelete: ignore,
+    onReopen: ignore,
+    ...overrides,
+  };
+}

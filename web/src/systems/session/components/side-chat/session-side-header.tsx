@@ -1,160 +1,138 @@
-import {
-  Button,
-  cn,
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-  StateGlyph,
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@compozy/ui";
-import { Archive, ChevronDown, Minus, Plus } from "@compozy/ui/icons";
+import { Button, Tooltip, TooltipContent, TooltipTrigger } from "@compozy/ui";
+import { Minus, Plus, X } from "@compozy/ui/icons";
+import type { ReactNode } from "react";
 
-import type { SessionSideItem } from "../../adapters/session-side-api";
-import {
-  SIDE_CHAT_COPY,
-  type SideMainStatus,
-  sideChatNeedsYou,
-  sideChatTitle,
-} from "../../lib/session-side";
-import { SessionSideMainStatus } from "./session-side-main-status";
+import { SIDE_CHAT_COPY, sideChatTitle } from "../../lib/session-side";
+import { SessionSideActionsMenu } from "./session-side-actions-menu";
+import { SessionSideClosedPopover } from "./session-side-closed-popover";
+import type { SessionSideHeaderModel } from "./session-side-header-model";
+import { SessionSideRenameInput } from "./session-side-rename-input";
+import { SessionSideSwitcher } from "./session-side-switcher";
 
-export interface SessionSideHeaderProps {
-  /** Open side chats, newest first. */
-  sides: readonly SessionSideItem[];
-  /** The side chat on screen; `null` for a new side chat that has no id yet. */
-  currentId: string | null;
-  /** The title for a side chat on screen that the list does not carry yet (its question). */
-  pendingTitle?: string;
-  mainStatus: SideMainStatus | null;
-  onSelect: (id: string) => void;
-  onNew: () => void;
-  /** Absent while nothing on screen can be closed (a new or opening side chat). */
-  onClose?: () => void;
-  closing?: boolean;
-  onHide: () => void;
-  onMainStatusActivate?: () => void;
-}
-
-function switcherLabel(props: SessionSideHeaderProps): string {
-  const current = props.sides.find(side => side.id === props.currentId);
-  if (current) return sideChatTitle(current);
-  return props.pendingTitle?.trim() || SIDE_CHAT_COPY.newSideChat;
+/** An icon-only header action with its tooltip. */
+export function SessionSideHeaderButton({
+  label,
+  tooltip = label,
+  testId,
+  onClick,
+  children,
+}: {
+  label: string;
+  tooltip?: string;
+  testId: string;
+  onClick: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <Button
+            aria-label={label}
+            data-testid={testId}
+            onClick={onClick}
+            size="icon-sm"
+            type="button"
+            variant="quiet"
+          />
+        }
+      >
+        {children}
+      </TooltipTrigger>
+      <TooltipContent>{tooltip}</TooltipContent>
+    </Tooltip>
+  );
 }
 
 /**
- * The side chat panel header (S3): the switcher (titles newest first, then "New side chat"), the
- * main session's status, "Close side chat", and hide. Pure: the drawer host binds the data.
+ * The panel's one header row (`min-h-11`), shared by the side chat header and the subagent
+ * drill-in: its content, then Hide (`Minus`, ⌘⌥S).
  */
-export function SessionSideHeader(props: SessionSideHeaderProps) {
-  const { sides, currentId, mainStatus, onSelect, onNew, onClose, closing, onHide } = props;
+export function SessionSideHeaderRow({
+  children,
+  onHide,
+  testId = "side-chat-header",
+}: {
+  children: ReactNode;
+  onHide: () => void;
+  testId?: string;
+}) {
   return (
     <header
-      className={cn(
-        "flex shrink-0 items-center gap-x-2 gap-y-1 border-b border-line px-3 py-2",
-        mainStatus && "flex-wrap"
-      )}
-      data-testid="side-chat-header"
+      className="flex min-h-11 shrink-0 items-center gap-0.5 border-b border-line-soft bg-canvas px-3 py-2"
+      data-testid={testId}
     >
-      <DropdownMenu>
-        <DropdownMenuTrigger
-          aria-label={`${SIDE_CHAT_COPY.toggle}: ${switcherLabel(props)}`}
-          data-testid="side-chat-switcher"
-          render={
-            <Button
-              className="min-w-0 grow shrink basis-36 justify-start"
-              size="sm"
-              type="button"
-              variant="quiet"
-            />
-          }
-        >
-          <span className="min-w-0 truncate text-item-title font-medium text-fg-strong">
-            {switcherLabel(props)}
-          </span>
-          <ChevronDown aria-hidden="true" data-icon="inline-end" />
-        </DropdownMenuTrigger>
-        <DropdownMenuContent
-          align="start"
-          className="max-h-[min(20rem,var(--available-height))] w-72 max-w-[calc(100dvw-2rem)] overflow-y-auto overscroll-contain"
-        >
-          {sides.length > 0 ? (
-            <>
-              <DropdownMenuRadioGroup
-                value={currentId ?? ""}
-                onValueChange={value => {
-                  if (typeof value === "string" && value !== "") onSelect(value);
-                }}
-              >
-                {sides.map(side => (
-                  <DropdownMenuRadioItem
-                    data-testid={`side-chat-switcher-item-${side.id}`}
-                    key={side.id}
-                    value={side.id}
-                  >
-                    <span className="min-w-0 flex-1 wrap-anywhere whitespace-normal">
-                      {sideChatTitle(side)}
-                    </span>
-                    {sideChatNeedsYou(side) ? (
-                      <StateGlyph label="Needs you" size="sm" state="attention" />
-                    ) : null}
-                  </DropdownMenuRadioItem>
-                ))}
-              </DropdownMenuRadioGroup>
-              <DropdownMenuSeparator />
-            </>
-          ) : null}
-          <DropdownMenuItem data-testid="side-chat-new" onClick={onNew}>
-            <Plus aria-hidden="true" />
-            {SIDE_CHAT_COPY.newSideChat}
-          </DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
-      <div className="ms-auto flex shrink-0 items-center gap-2">
-        <SessionSideMainStatus onActivate={props.onMainStatusActivate} status={mainStatus} />
-        {onClose ? (
-          <Tooltip>
-            <TooltipTrigger
-              render={
-                <Button
-                  aria-label={SIDE_CHAT_COPY.closeSideChat}
-                  data-testid="side-chat-close"
-                  disabled={closing}
-                  onClick={onClose}
-                  size="icon-sm"
-                  type="button"
-                  variant="quiet"
-                />
-              }
-            >
-              <Archive aria-hidden="true" />
-            </TooltipTrigger>
-            <TooltipContent>{SIDE_CHAT_COPY.closeSideChat}</TooltipContent>
-          </Tooltip>
-        ) : null}
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <Button
-                aria-label={SIDE_CHAT_COPY.hide}
-                data-testid="side-chat-hide"
-                onClick={onHide}
-                size="icon-sm"
-                type="button"
-                variant="quiet"
-              />
-            }
-          >
-            <Minus aria-hidden="true" />
-          </TooltipTrigger>
-          <TooltipContent>{SIDE_CHAT_COPY.hide}</TooltipContent>
-        </Tooltip>
-      </div>
+      {children}
+      <SessionSideHeaderButton
+        label={SIDE_CHAT_COPY.hide}
+        onClick={onHide}
+        testId="side-chat-hide"
+        tooltip={`${SIDE_CHAT_COPY.hide} · ⌘⌥S`}
+      >
+        <Minus aria-hidden="true" className="size-4" />
+      </SessionSideHeaderButton>
     </header>
+  );
+}
+
+function DraftActions({ model }: { model: SessionSideHeaderModel }) {
+  const { current, onDiscardDraft } = model;
+  return (
+    <>
+      {current?.kind === "draft" && onDiscardDraft ? (
+        <SessionSideHeaderButton
+          label={SIDE_CHAT_COPY.discardDraft}
+          onClick={() => onDiscardDraft(current.draft.id)}
+          testId="side-chat-discard-draft"
+        >
+          <X aria-hidden="true" className="size-4" />
+        </SessionSideHeaderButton>
+      ) : null}
+      <SessionSideHeaderButton
+        label={SIDE_CHAT_COPY.newSideChat}
+        onClick={model.onNew}
+        testId="side-chat-new"
+      >
+        <Plus aria-hidden="true" className="size-4" />
+      </SessionSideHeaderButton>
+    </>
+  );
+}
+
+/**
+ * The side chat panel header (`_uiux.md` S1, approved proto): one row with the conversation
+ * switcher (or the inline rename input in its place), the side chat's `…` actions or a draft's
+ * discard, New side chat, Closed side chats, and Hide. Pure: the drawer host binds the model.
+ */
+export function SessionSideHeader({ model }: { model: SessionSideHeaderModel }) {
+  const side = model.current?.kind === "side" ? model.current.side : null;
+  const renaming = Boolean(side && model.renaming && !model.readOnly);
+  return (
+    <SessionSideHeaderRow onHide={model.onHide}>
+      <div className="mr-2 flex min-w-0 flex-1 items-center">
+        {side && renaming ? (
+          <SessionSideRenameInput
+            initialValue={sideChatTitle(side)}
+            key={side.id}
+            onCancel={model.onRenameCancel}
+            onCommit={title => model.onRenameCommit(side.id, title)}
+          />
+        ) : (
+          <SessionSideSwitcher model={model} />
+        )}
+      </div>
+      {side && !renaming && !model.readOnly ? (
+        <SessionSideActionsMenu model={model} side={side} />
+      ) : null}
+      {model.readOnly ? null : <DraftActions model={model} />}
+      <SessionSideClosedPopover
+        closed={model.closed}
+        onDelete={model.onDelete}
+        onOpenChange={model.onClosedOpenChange}
+        onReopen={model.onReopen}
+        open={model.closedOpen}
+        readOnly={model.readOnly}
+      />
+    </SessionSideHeaderRow>
   );
 }

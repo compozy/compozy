@@ -9,6 +9,7 @@ import {
   SessionForkMessageAction,
   SessionRewindMessageAction,
   SessionRewindToHereAction,
+  SessionSendToMainAction,
   useSessionMessageActionGate,
 } from "@/systems/session";
 import { CopyIconButton } from "@compozy/ui";
@@ -84,6 +85,7 @@ export function MessageActions({ align, copyLabel, testId }: MessageActionsProps
       ) : (
         <>
           {copy}
+          {streaming ? null : <SessionSendToMainAction text={source} />}
           {timestamp ? (
             <>
               <span aria-hidden="true" className="size-[3px] rounded-full bg-line-strong" />

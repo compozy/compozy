@@ -76,6 +76,8 @@ async function submitCommand({
     await result.current.submit({
       text: '@opencode:"deploy keep decisions"',
       attachmentCount: 0,
+      attachments: [],
+      attachmentBlocker: null,
     });
   });
 }
@@ -132,11 +134,13 @@ describe("useAgentCommandInterceptor", () => {
   it("Should refuse a command submission that carries attachments", async () => {
     const { result } = renderInterceptor();
 
-    let claimed: boolean | undefined;
+    let claimed: unknown;
     await act(async () => {
       claimed = await result.current.submit({
         text: '@opencode:"deploy keep decisions"',
         attachmentCount: 1,
+        attachments: [],
+        attachmentBlocker: null,
       });
     });
 
@@ -162,12 +166,16 @@ describe("useAgentCommandInterceptor", () => {
       await result.current.submit({
         text: '@opencode:"deploy keep decisions"',
         attachmentCount: 0,
+        attachments: [],
+        attachmentBlocker: null,
       });
     });
     await act(async () => {
       await result.current.submit({
         text: '@opencode:"deploy keep decisions"',
         attachmentCount: 0,
+        attachments: [],
+        attachmentBlocker: null,
       });
     });
 
@@ -208,12 +216,16 @@ describe("useAgentCommandInterceptor", () => {
       await result.current.submit({
         text: '@opencode:"deploy keep decisions"',
         attachmentCount: 0,
+        attachments: [],
+        attachmentBlocker: null,
       });
     });
     await act(async () => {
       await result.current.submit({
         text: '@opencode:"deploy other decisions"',
         attachmentCount: 0,
+        attachments: [],
+        attachmentBlocker: null,
       });
     });
 

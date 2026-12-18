@@ -196,11 +196,27 @@ export function useSessionComposerController({
     if (interceptInFlight.current) return true;
     interceptInFlight.current = true;
     const submitted = composerText;
+    const staged = composerAttachments.flatMap(attachment =>
+      attachmentsFromPromptMessageParts(attachment.content).map(saved => ({
+        localId: attachment.id,
+        serverId: saved.id,
+        name: saved.name,
+        mimeType: saved.mime_type,
+        bytes: saved.bytes,
+      }))
+    );
     void Promise.resolve(
-      submitInterceptor.submit({ text: submitted, attachmentCount: composerAttachments.length })
+      submitInterceptor.submit({
+        text: submitted,
+        attachmentCount: composerAttachments.length,
+        attachments: staged,
+        attachmentBlocker,
+      })
     )
-      .then(clear => {
-        if (clear) consumeSubmittedDraft({ composerText: submitted, attachmentIds: [] });
+      .then(result => {
+        if (result === false) return;
+        const attachmentIds = result === true ? [] : staged.map(item => item.localId);
+        consumeSubmittedDraft({ composerText: submitted, attachmentIds });
       })
       .finally(() => {
         interceptInFlight.current = false;

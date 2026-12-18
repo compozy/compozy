@@ -1,0 +1,77 @@
+import type { StateGlyphState } from "@compozy/ui";
+
+import type { SessionSideItem } from "../adapters/session-side-api";
+
+/** The six side chat marks, highest priority first (`_uiux.md` §Signal & State Mapping). */
+export type SideChatSignalKind = "needs_you" | "running" | "failed" | "unread" | "stopped" | "idle";
+
+export interface SideChatSignal {
+  kind: SideChatSignalKind;
+  label: string;
+  /** The `StateGlyph` state; null for the unread dot and for idle (no mark). */
+  glyph: StateGlyphState | null;
+}
+
+type SignalFields = Pick<
+  SessionSideItem,
+  | "badge"
+  | "has_failure"
+  | "last_reply_revision"
+  | "pending_clarify_count"
+  | "pending_permission_count"
+  | "prompting"
+  | "state"
+  | "subagent_summary"
+>;
+
+const NEEDS_YOU_BADGES = new Set(["waiting-for-auth", "waiting-for-input", "needs-attention"]);
+
+/** A side chat, or one of its subagents, waits on a permission or an answer. */
+export function sideChatNeedsYou(side: SignalFields): boolean {
+  return (
+    side.pending_permission_count > 0 ||
+    side.pending_clarify_count > 0 ||
+    NEEDS_YOU_BADGES.has(side.badge) ||
+    (side.subagent_summary?.attention ?? 0) > 0
+  );
+}
+
+/** A side chat answers, or one of its subagents still works. */
+export function sideChatRunning(side: SignalFields): boolean {
+  return side.prompting || side.badge === "running" || (side.subagent_summary?.live ?? 0) > 0;
+}
+
+/** Stop is offered while the side chat answers or a subagent works (`_uiux.md` S4). */
+export const sideChatStoppable = sideChatRunning;
+
+/**
+ * Unread: a completed visible reply landed after the last one the operator saw. The reply on
+ * screen is never unread, so a reply read live never flashes the dot later (B-016, N-009).
+ */
+export function sideChatUnread(
+  side: Pick<SessionSideItem, "last_reply_revision">,
+  seenRevision: number,
+  activeVisible: boolean
+): boolean {
+  return !activeVisible && side.last_reply_revision > seenRevision;
+}
+
+/** The one mark a side chat shows: needs you > working > failed > unread > stopped > idle. */
+export function sideChatSignal(
+  side: SignalFields,
+  seenRevision: number,
+  activeVisible: boolean
+): SideChatSignal {
+  if (sideChatNeedsYou(side)) return { kind: "needs_you", label: "Needs you", glyph: "attention" };
+  if (sideChatRunning(side)) return { kind: "running", label: "Working", glyph: "running" };
+  if (side.has_failure || side.badge === "failed") {
+    return { kind: "failed", label: "Failed", glyph: "failed" };
+  }
+  if (sideChatUnread(side, seenRevision, activeVisible)) {
+    return { kind: "unread", label: "Unread reply", glyph: null };
+  }
+  if (side.state === "stopped" || side.badge === "stopped") {
+    return { kind: "stopped", label: "Stopped", glyph: "stopped" };
+  }
+  return { kind: "idle", label: "Idle", glyph: null };
+}
