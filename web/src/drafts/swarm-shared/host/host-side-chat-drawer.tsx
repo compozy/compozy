@@ -52,6 +52,28 @@ const HOST_SIDE_CHATS: readonly SessionSideItem[] = [
   }),
 ];
 
+/** The host drawer's one draft: New opens it with a composer. */
+const HOST_DRAFT_TAB = {
+  id: "host-draft",
+  title: "Draft",
+  agentName: HOST_SIDE_CHATS[0]!.agent_name,
+};
+const HOST_DRAFT_BODY: SessionSidePanelBodyState = {
+  kind: "draft",
+  hero: {
+    agentName: HOST_DRAFT_TAB.agentName,
+    agent: undefined,
+    provider: "claude",
+    modelLabel: "Opus 5.5",
+    quoted: false,
+  },
+  opening: null,
+  onRetry: () => undefined,
+  retrying: false,
+  readOnly: false,
+  composer: <HostComposer placeholder="Ask a side question…" />,
+};
+
 export interface HostSideChatDrawerProps {
   open: boolean;
   onHide: () => void;
@@ -80,27 +102,10 @@ export function HostSideChatDrawer({ open, onHide }: HostSideChatDrawerProps) {
     setCurrentId(null);
     setDrafting(true);
   };
-  const draftTab = { id: "host-draft", title: "Draft", agentName: HOST_SIDE_CHATS[0]!.agent_name };
-  const draftBody: SessionSidePanelBodyState = {
-    kind: "draft",
-    hero: {
-      agentName: draftTab.agentName,
-      agent: undefined,
-      provider: "claude",
-      modelLabel: "Opus 5.5",
-      quoted: false,
-    },
-    opening: null,
-    onRetry: () => undefined,
-    retrying: false,
-    readOnly: false,
-    composer: <HostComposer placeholder="Ask a side question…" />,
-  };
-
   const bodyState: SessionSidePanelBodyState =
     currentId === null
       ? drafting
-        ? draftBody
+        ? HOST_DRAFT_BODY
         : { kind: "empty", readOnly: false, onNew: startDraft }
       : {
           kind: "thread",
@@ -134,11 +139,11 @@ export function HostSideChatDrawer({ open, onHide }: HostSideChatDrawerProps) {
       <SessionSideHeader
         model={sideChatHeaderModelFixture({
           sides: alignedSides,
-          drafts: drafting ? [draftTab] : [],
+          drafts: drafting ? [HOST_DRAFT_TAB] : [],
           current: current
             ? { kind: "side", side: current }
             : drafting
-              ? { kind: "draft", draft: draftTab }
+              ? { kind: "draft", draft: HOST_DRAFT_TAB }
               : null,
           closed: [],
           onClose: () => showSide(null),

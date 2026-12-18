@@ -12,7 +12,7 @@ import {
   TooltipTrigger,
 } from "@compozy/ui";
 import { ArrowUp, Paperclip } from "@compozy/ui/icons";
-import { type ReactNode, type RefObject, useEffect, useRef } from "react";
+import { type ReactNode, useRef } from "react";
 
 import { SessionComposerDropRoot } from "@/components/assistant-ui/session-attachment-drop-overlay";
 import { SessionAttachmentTile } from "@/components/assistant-ui/session-attachment-tile";
@@ -23,6 +23,7 @@ import { AgentCommandSelect } from "@/systems/agent";
 import { RuntimeSelector } from "@/systems/runtime";
 
 import type { SessionSideDraft } from "../../contexts/session-side-panel-state";
+import { useRefocusOnRefusal } from "../../hooks/use-refocus-on-refusal";
 import type { SideDraftComposerModel } from "../../hooks/use-side-draft-composer";
 import { useSideDraftTextSync } from "../../hooks/use-side-draft-text-sync";
 import { formatAttachmentBytes } from "../../lib/session-attachment-items";
@@ -163,29 +164,6 @@ export interface SessionSideDraftComposerProps {
   workspaceId: string;
   commands: readonly SessionComposerCommand[];
   disabled: boolean;
-}
-
-/**
- * A refused open gives the draft back to edit (`opening` ends with no request kept). Send took
- * focus on the way, so focus returns to the question while it is still in this composer.
- */
-function useRefocusOnRefusal(
-  draft: SessionSideDraft,
-  sending: boolean,
-  rootRef: RefObject<HTMLDivElement | null>,
-  questionRef: RefObject<HTMLTextAreaElement | null>
-) {
-  const wasSending = useRef(sending);
-  useEffect(() => {
-    const refused = wasSending.current && !sending && draft.opening === null;
-    wasSending.current = sending;
-    const root = rootRef.current;
-    if (!refused || !root) return;
-    const active = root.ownerDocument.activeElement;
-    if (active === null || active === root.ownerDocument.body || root.contains(active)) {
-      questionRef.current?.focus();
-    }
-  }, [draft.opening, sending, rootRef, questionRef]);
 }
 
 function DraftComposerSurface({
