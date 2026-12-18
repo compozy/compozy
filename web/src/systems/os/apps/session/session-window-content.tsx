@@ -30,6 +30,7 @@ import { sessionPromptCapability } from "@/systems/session/lib/session-prompt-ca
 import { requestSessionInspectorSection } from "@/systems/session/hooks/use-session-inspector-focus";
 import {
   type SessionPayload,
+  AlwaysOnEmptyChatContainer,
   SessionEnvironmentControl,
   type SessionEnvironmentControlHandle,
   SessionComposerAgentControl,
@@ -151,6 +152,7 @@ export function SessionWindowContent({
     onSendPrompt,
     successorId,
     alwaysOnMain,
+    alwaysOnInstance,
     alwaysOnMainKnown,
     alwaysOnMainReadFailed,
     remoteOfflineComputerName,
@@ -287,6 +289,20 @@ export function SessionWindowContent({
                             onRetryUnconfirmedSend={controls.handleRetryUnconfirmedSend}
                             onDiscardUnconfirmedSend={controls.handleDiscardUnconfirmedSend}
                             messageTrail={!alwaysOnMain}
+                            renderEmptyState={
+                              alwaysOnMain
+                                ? ({ prefillPrompt }) => (
+                                    <AlwaysOnEmptyChatContainer
+                                      agentName={agentName}
+                                      instance={alwaysOnInstance}
+                                      onSelectPrompt={prefillPrompt}
+                                      readOnly={threadAccess.readOnly}
+                                      session={session}
+                                      workspaceId={workspaceId}
+                                    />
+                                  )
+                                : undefined
+                            }
                             moveDock={
                               <SessionMoveRequestDock
                                 agentName={agentName}

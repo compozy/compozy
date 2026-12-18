@@ -92,6 +92,8 @@ interface SessionThreadProps extends Omit<
   subagentNavigation?: SubagentNavigation | null;
   /** The parent of a delegated subagent session, for the "Subagent of" divider (S4). */
   subagentOrigin?: SubagentOriginContextValue | null;
+  /** Custom empty-state renderer for zero-message sessions (used by always-on main sessions). */
+  renderEmptyState?: (actions: { prefillPrompt: (text: string) => void }) => ReactNode;
 }
 
 function inactivePlaceholder(
@@ -156,6 +158,7 @@ export function SessionThread({
   moveDock,
   subagentNavigation = null,
   subagentOrigin = null,
+  renderEmptyState,
   autoFocus = false,
 }: SessionThreadProps) {
   const thread = useSessionThreadState({
@@ -227,6 +230,11 @@ export function SessionThread({
                     failure={failure}
                     startupFailed={thread.startupFailed}
                     messageTrail={messageTrail}
+                    emptyState={
+                      renderEmptyState
+                        ? renderEmptyState({ prefillPrompt: thread.composer.replaceComposer })
+                        : undefined
+                    }
                   />
                   <ThreadContentRail inset={contentInset} className="pt-2">
                     <SessionGoalCommandErrorNotice sessionId={sessionId} />

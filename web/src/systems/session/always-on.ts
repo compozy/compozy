@@ -8,3 +8,11 @@ export { SessionReportSendContext } from "./lib/session-report-send";
 export { sessionSuccessorId } from "./lib/session-superseded";
 export { useMarkSeenOnLeave } from "./hooks/use-mark-seen-on-leave";
 export { useSignedOutProviders } from "./hooks/use-signed-out-providers";
+export {
+  AlwaysOnEmptyChat,
+  AlwaysOnEmptyChatContainer,
+  type AlwaysOnEmptyChatContainerProps,
+  type AlwaysOnEmptyChatProps,
+  type AlwaysOnEmptyChatStarter,
+  type AlwaysOnEmptyChatTool,
+} from "./components/always-on/always-on-empty-chat";

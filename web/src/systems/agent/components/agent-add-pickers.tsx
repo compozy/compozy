@@ -1,4 +1,4 @@
-import { Clock3, Globe, Plus, TriangleAlert } from "@compozy/ui/icons";
+import { Clock3, Plus, TriangleAlert, UserRound } from "@compozy/ui/icons";
 import type { ReactElement, ReactNode } from "react";
 
 import {
@@ -40,7 +40,7 @@ const ICON_WELL = "grid size-button-icon-xs shrink-0 place-items-center rounded-
 export function AgentGlobalMark() {
   return (
     <span aria-hidden="true" className={ICON_WELL}>
-      <Globe className="size-3.5 text-muted-foreground" />
+      <UserRound className="size-3.5 text-muted-foreground" />
     </span>
   );
 }
@@ -87,9 +87,9 @@ function PlaceRow({
   );
 }
 
-/** The list row value of a place; Global's row reads "global" so search matches the word. */
+/** The list row value of a place; User's row matches "user" and "personal" in search. */
 function placeRowValue(place: string) {
-  return place === GLOBAL_SCOPE ? "global" : place;
+  return place === GLOBAL_SCOPE ? "user personal" : place;
 }
 
 export interface AgentPlaceOption {
@@ -98,7 +98,7 @@ export interface AgentPlaceOption {
 }
 
 export interface AgentPlaceListProps {
-  /** `@user` is Global. */
+  /** `@user` is User. */
   places: readonly AgentPlaceOption[];
   value?: string | null;
   onChange?: (place: string) => void;
@@ -108,7 +108,7 @@ export interface AgentPlaceListProps {
   heading?: string;
 }
 
-/** Global first, then every project, then the way out. The search box does the rest. */
+/** User first, then every project, then the way out. The search box does the rest. */
 export function AgentPlaceList({
   places,
   value,
@@ -117,20 +117,20 @@ export function AgentPlaceList({
   laterValue,
   heading,
 }: AgentPlaceListProps) {
-  const global = places.find(place => place.id === GLOBAL_SCOPE);
+  const userPlace = places.find(place => place.id === GLOBAL_SCOPE);
   const projects = places.filter(place => place.id !== GLOBAL_SCOPE);
   return (
     <CommandList className="max-h-72">
       <CommandEmpty>No projects match your search.</CommandEmpty>
-      {global ? (
-        <CommandSelectGroup heading={heading}>
+      {userPlace ? (
+        <CommandSelectGroup heading={heading ?? "Personal"}>
           <PlaceRow
-            detail="Not tied to one project"
+            detail="Personal — not tied to a project folder"
             disabled={disabled}
             leading={<AgentGlobalMark />}
             onSelect={() => onChange?.(GLOBAL_SCOPE)}
             selected={value === GLOBAL_SCOPE}
-            title="Global"
+            title="User"
             value={placeRowValue(GLOBAL_SCOPE)}
           />
         </CommandSelectGroup>

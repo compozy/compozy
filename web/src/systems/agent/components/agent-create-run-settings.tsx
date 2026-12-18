@@ -7,6 +7,8 @@ import {
   CommandSelectShell,
   CommandSelectTrigger,
   Eyebrow,
+  FieldHeader,
+  HelpTip,
   ImmutableIdentity,
   KindIcon,
   RadioCard,
@@ -47,7 +49,7 @@ function WherePicker({
   workspaces: readonly WorkspacePayload[];
   labelId: string;
 }) {
-  const places = [{ id: GLOBAL_SCOPE, name: "Global" }, ...workspaces];
+  const places = [{ id: GLOBAL_SCOPE, name: "User" }, ...workspaces];
   const label = agentPlaceLabel(value, workspaces);
   return (
     <CommandSelect key={value}>
@@ -74,10 +76,27 @@ function WherePicker({
   );
 }
 
-function Labeled({ id, label, children }: { id: string; label: string; children: ReactNode }) {
+function Labeled({
+  id,
+  label,
+  help,
+  helpLabel,
+  children,
+}: {
+  id: string;
+  label: string;
+  help?: string;
+  helpLabel?: string;
+  children: ReactNode;
+}) {
   return (
     <div className="flex min-w-0 flex-col gap-2">
-      <Eyebrow id={id}>{label}</Eyebrow>
+      <FieldHeader>
+        <Eyebrow id={id}>{label}</Eyebrow>
+        {help ? (
+          <HelpTip label={helpLabel ?? `About ${label.toLowerCase()}`}>{help}</HelpTip>
+        ) : null}
+      </FieldHeader>
       {children}
     </div>
   );
@@ -132,14 +151,20 @@ export function AgentCreateRunSettings({
   return (
     <>
       <div aria-labelledby={modeId} className="flex flex-col gap-2" role="radiogroup">
-        <Eyebrow id={modeId}>How it works</Eyebrow>
+        <FieldHeader>
+          <Eyebrow id={modeId}>How it works</Eyebrow>
+          <HelpTip label="About Always-on and On-demand">
+            Always-on agents check in on a schedule while CompozyOS runs. On-demand agents run only
+            when you start a session.
+          </HelpTip>
+        </FieldHeader>
         <RadioCard
           data-testid="agent-create-kind-on-demand"
           icon={Clock3}
           iconWellSize="lg"
           onSelect={() => onDraftChange({ ...draft, kind: "on_demand" })}
           selected={draft.kind === "on_demand"}
-          title="On-demand: runs when you ask"
+          title="On-demand"
         />
         <RadioCard
           data-testid="agent-create-kind-always-on"
@@ -147,11 +172,16 @@ export function AgentCreateRunSettings({
           iconWellSize="lg"
           onSelect={() => onDraftChange({ ...draft, kind: "always_on" })}
           selected={draft.kind === "always_on"}
-          title="Always-on: watches for you"
+          title="Always-on"
         />
       </div>
       {draft.kind === "always_on" ? (
-        <Labeled id={whereId} label="Where it works">
+        <Labeled
+          help="User runs personal watches without needing a project folder. Pick a project to tie watches to that repository."
+          helpLabel="About User and project places"
+          id={whereId}
+          label="Where it works"
+        >
           {instanceCapacity.reached ? (
             <LimitCard capacity={instanceCapacity} />
           ) : (

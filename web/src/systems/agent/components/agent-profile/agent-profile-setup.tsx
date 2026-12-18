@@ -10,6 +10,8 @@ import {
   type LucideIcon,
 } from "@compozy/ui/icons";
 
+import type { ReactNode } from "react";
+
 import { Panel, Section, cn } from "@compozy/ui";
 
 import {
@@ -75,6 +77,7 @@ export function AgentProfileSetup({
   readOnly,
   summaries,
   model,
+  addPlace,
   onOpenBehavior,
   onOpenCheckIns,
   onOpenMemory,
@@ -86,6 +89,7 @@ export function AgentProfileSetup({
   readOnly: boolean;
   summaries: AgentSetupSummaries;
   model: UseAgentRuntimeEditorResult;
+  addPlace?: ReactNode;
   onOpenBehavior: () => void;
   onOpenCheckIns: () => void;
   onOpenMemory: () => void;
@@ -148,6 +152,7 @@ export function AgentProfileSetup({
             testId="agent-setup-permissions"
             title="Permissions"
           />
+          {addPlace}
         </div>
       </Panel>
     </Section>

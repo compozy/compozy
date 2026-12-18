@@ -1,9 +1,11 @@
 /** The agent's header: who it is, edited in place, and what it's doing right now. */
+import { Folder, UserRound } from "@compozy/ui/icons";
 import type { ReactNode } from "react";
 
 import { Pill, StatusDot, type AgentAvatarAppearance, type AgentAvatarState } from "@compozy/ui";
 
 import type { AgentIdentityPatch } from "../../lib/agent-create-identity";
+import { GLOBAL_SCOPE } from "../../lib/agent-instance";
 import { AGENT_STATE_DOT } from "../../lib/agent-team";
 import { AgentAvatarEditor, AgentInlineText } from "./agent-identity-editor";
 
@@ -23,12 +25,15 @@ export function AgentProfileHero({
   state,
   line,
   action,
+  singlePlace = null,
   onSave,
 }: {
   identity: AgentHeroIdentity;
   state: AgentAvatarState;
   line: string;
   action: ReactNode;
+  /** Shown as a compact scope badge when an always-on agent runs in one place. */
+  singlePlace?: { scope: string; label: string } | null;
   onSave: (patch: AgentIdentityPatch) => void;
 }) {
   const { readOnly } = identity;
@@ -64,6 +69,16 @@ export function AgentProfileHero({
           <Pill data-testid="agent-profile-kind" size="sm" tone="neutral">
             {identity.alwaysOn ? "Always-on" : "On-demand"}
           </Pill>
+          {identity.alwaysOn && singlePlace ? (
+            <Pill data-testid="profile-1to1-place-badge" size="sm" tone="info">
+              {singlePlace.scope === GLOBAL_SCOPE ? (
+                <UserRound aria-hidden="true" className="size-3" />
+              ) : (
+                <Folder aria-hidden="true" className="size-3" />
+              )}
+              Working in {singlePlace.label}
+            </Pill>
+          ) : null}
           {identity.owner ? (
             <Pill
               className="h-auto max-w-full whitespace-normal wrap-anywhere leading-snug"

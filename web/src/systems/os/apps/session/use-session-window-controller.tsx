@@ -225,6 +225,7 @@ export function useSessionWindowController(input: {
 
   const instancesRead = useAgentInstancesState(computerId);
   const instances = instancesRead.instances;
+  const alwaysOnInstance = alwaysOnMainInstance(instances, session.id) ?? null;
   const successorId = sessionSuccessorId(session, instances);
   const linkedWork = useSessionLinkedWork({ session, workspaceId, enabled: liveDataEnabled });
   const remoteGuard = useRemoteSessionGuard();
@@ -293,7 +294,8 @@ export function useSessionWindowController(input: {
     onSendPrompt: pullRequest.onSendPrompt,
     successorId,
     /** An always-on agent's current main: its window drops the message trail and context meter. */
-    alwaysOnMain: alwaysOnMainInstance(instances, session.id) !== undefined,
+    alwaysOnMain: alwaysOnInstance !== null,
+    alwaysOnInstance,
     /** Whether `alwaysOnMain` is known: the instances read succeeded and reached this profile. */
     alwaysOnMainKnown: alwaysOnClassificationKnown(instancesRead, session.profile_name),
     alwaysOnMainReadFailed:

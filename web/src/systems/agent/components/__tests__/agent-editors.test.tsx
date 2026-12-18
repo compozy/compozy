@@ -41,6 +41,7 @@ import type {
   AgentPayload,
   AgentSoulPayload,
 } from "../../types";
+import { CheckInAdvancedPermissions } from "../agent-editors/check-in-changes";
 import { AgentCheckInsEditor } from "../agent-editors/agent-check-ins-editor";
 import { AgentMemoryEditor } from "../agent-editors/agent-memory-editor";
 import { AgentPermissionsEditor } from "../agent-editors/agent-permissions-editor";
@@ -1477,6 +1478,39 @@ describe("Heartbeat", () => {
         await waitFor(() => expect(approvals).toEqual([{ sha256: "sha-old" }]));
       }
     );
+
+    it("Should declutter check-in write/action prose into HelpTips without nesting HelpTip inside label, and collapse CheckInAdvancedPermissions by default", async () => {
+      serveHeartbeat(heartbeatPayload({ authority: NONE }));
+      const user = userEvent.setup();
+      const { container, unmount } = renderEditor(<AgentCheckInsEditor {...props()} />);
+
+      expect(await screen.findByRole("button", { name: "About what it can change" })).toBeVisible();
+      expect(screen.getByRole("button", { name: "About check-in actions" })).toBeVisible();
+      expect(screen.queryByText(/Check-ins run unattended\./)).toBeNull();
+      expect(screen.queryByText(/What a check-in can propose doing\./)).toBeNull();
+
+      await user.click(screen.getByRole("button", { name: "Add action" }));
+      expect(screen.getByRole("button", { name: "About running without asking" })).toBeVisible();
+      expect(screen.getByRole("switch", { name: "Do it without asking me" })).toBeVisible();
+      expect(
+        screen.queryByText(/Runs in the agent's main session with its own permissions\./)
+      ).toBeNull();
+      expect(container.querySelectorAll('label [data-slot="help-tip"]')).toHaveLength(0);
+      unmount();
+
+      const emptyModel = {
+        settings: { authority: { writes: [], actions: [] } },
+        authority: { writeTools: [], toolsState: "ready", writeWarnings: [] },
+        document: { form: { authority: { writes: [], actions: [] } }, setForm: vi.fn() },
+      } as unknown as Parameters<typeof CheckInAdvancedPermissions>[0]["model"];
+      const advanced = render(<CheckInAdvancedPermissions disabled={false} model={emptyModel} />);
+      const toggle = advanced.getByRole("button", { name: "Advanced permissions" });
+      expect(toggle).toHaveAttribute("aria-expanded", "false");
+      await user.click(toggle);
+      expect(toggle).toHaveAttribute("aria-expanded", "true");
+      expect(advanced.getByText("Nothing, reads only")).toBeVisible();
+      expect(advanced.container.querySelectorAll('label [data-slot="help-tip"]')).toHaveLength(0);
+    });
   });
 });
 
@@ -1573,6 +1607,25 @@ describe("Memory", () => {
     seedAgentMemoryMock(MEMORY);
     renderEditor(<AgentMemoryEditor {...props({ readOnly: true })} />);
     expect(await screen.findByRole("button", { name: "Add a note" })).toBeTruthy();
+  });
+
+  it("Should move rule protection prose into HelpTip beside Rule badge and kind selector without nesting inside label", async () => {
+    seedAgentMemoryMock(`- [rule] Ask before deploying.\n${MEMORY}`);
+    const user = userEvent.setup();
+    const { container } = renderEditor(<AgentMemoryEditor {...props()} />);
+    expect(await screen.findByText("Ask before deploying.")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "About protected rules" })).toBeVisible();
+    expect(
+      screen.queryByText(/Always-on agents can read a rule but cannot change or delete it\./)
+    ).toBeNull();
+
+    await user.click(screen.getByRole("button", { name: "Add a note" }));
+    await user.click(screen.getByRole("button", { name: "Rule" }));
+    expect(screen.getByRole("button", { name: "About rules" })).toBeVisible();
+    expect(
+      screen.queryByText(/Always-on agents can read a rule but cannot change or delete it\./)
+    ).toBeNull();
+    expect(container.querySelectorAll('label [data-slot="help-tip"]')).toHaveLength(0);
   });
 });
 
@@ -1816,5 +1869,36 @@ describe("Permissions", () => {
     expect(await screen.findByTestId("agent-permissions-read-only")).toBeTruthy();
     expect(screen.getByTestId("agent-permissions-level-deny-all")).toBeDisabled();
     expect(screen.queryByRole("button", { name: "Add an exception" })).toBeNull();
+  });
+
+  it("Should declutter permission prose into HelpTips, show only the selected mode summary, and never nest HelpTip inside label", async () => {
+    const withRule: AgentPayload = {
+      ...alwaysOn,
+      permission_rules: [{ kind: "edit", path: "docs/**", decision: "allow" }],
+    };
+    serveAgent(withRule);
+    const { container } = renderEditor(<AgentPermissionsEditor {...props({ agent: withRule })} />);
+
+    expect(
+      await screen.findByRole("button", { name: "About what can it do on its own" })
+    ).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: "About whose requests can it answer" })
+    ).toBeVisible();
+    expect(screen.getByRole("button", { name: "About exceptions" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "About path patterns" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "About exception precedence" })).toBeInTheDocument();
+    expect(
+      screen.queryByText(/It can edit files, so it can also change its own definition\./)
+    ).toBeNull();
+    expect(screen.queryByText(/Child sessions don't inherit any of this\./)).toBeNull();
+    // Unselected permission levels omit permanent description prose; selected mode keeps its summary.
+    expect(screen.getByTestId("agent-permissions-level-approve-edits")).toHaveTextContent(
+      /Edits files/i
+    );
+    expect(screen.getByTestId("agent-permissions-level-deny-all")).toHaveTextContent(
+      /^Ask before every action$/
+    );
+    expect(container.querySelectorAll('label [data-slot="help-tip"]')).toHaveLength(0);
   });
 });

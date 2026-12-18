@@ -496,11 +496,12 @@ describe("SessionWindowContent", () => {
     expect(screen.queryByRole("button", { name: "Open the current one" })).not.toBeInTheDocument();
   });
 
-  it("Should drop the message trail and context meter only for an always-on main (#1303)", async () => {
+  it("Should drop the message trail and context meter and wire always-on empty kickoff only for an always-on main (#1303)", async () => {
     const { unmount } = render(renderContent(quietSession));
     await waitFor(() => expect(mocks.sessionThreadProps).toHaveBeenCalled());
     expect(mocks.sessionThreadProps.mock.lastCall?.[0]).toMatchObject({ messageTrail: true });
     expect(mocks.sessionThreadProps.mock.lastCall?.[0].contextControl).toBeDefined();
+    expect(mocks.sessionThreadProps.mock.lastCall?.[0].renderEmptyState).toBeUndefined();
     unmount();
 
     mocks.sessionThreadProps.mockReset();
@@ -510,6 +511,7 @@ describe("SessionWindowContent", () => {
     const props = mocks.sessionThreadProps.mock.lastCall?.[0] as Record<string, unknown>;
     expect(props).toMatchObject({ messageTrail: false });
     expect(props.contextControl).toBeUndefined();
+    expect(props.renderEmptyState).toEqual(expect.any(Function));
     // The composer keeps the agent and activity controls the operator uses.
     expect(props.subagentControl).toBeDefined();
     expect(props.monitorControl).toBeDefined();

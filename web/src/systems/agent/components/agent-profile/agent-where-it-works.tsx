@@ -2,7 +2,13 @@
 import { ChevronRight, Plus } from "@compozy/ui/icons";
 import { useState } from "react";
 
-import { Alert, AlertDescription, Button, Empty, SearchInput, Section } from "@compozy/ui";
+import { Alert, AlertDescription, Button, Empty, SearchInput, Section, cn } from "@compozy/ui";
+
+import {
+  HOME_RUN_ROW_CLASS,
+  HOME_RUN_SUBTITLE_CLASS,
+  HOME_RUN_TITLE_CLASS,
+} from "@/systems/dashboard/components/home-zone-shape";
 
 import { agentCanResume, agentPlacesByAttention } from "../../lib/agent-profile";
 import type { AgentTeamPlace } from "../../lib/agent-team";
@@ -46,6 +52,51 @@ export function AgentAddPlace({
           <Plus aria-hidden="true" />
           Add to a project
         </Button>
+      }
+    />
+  );
+}
+
+/** Secondary Setup row when an always-on agent runs in one place (or none yet). */
+export function AgentAddAnotherProjectRow({
+  name,
+  provider,
+  places,
+  add,
+}: {
+  name: string;
+  provider: string | null;
+  places: readonly AgentTeamPlace[];
+  add: AgentAddPlaceActions;
+}) {
+  const taken = new Set(places.map(place => place.scope));
+  return (
+    <AgentScopePicker
+      capacity={add.capacity}
+      onPick={place => add.onAdd(name, place)}
+      onSignIn={add.onSignIn}
+      scopes={add.places.filter(place => !taken.has(place.id))}
+      signedOut={add.signedOut.get(provider ?? "") ?? null}
+      trigger={
+        <button
+          className={cn(
+            HOME_RUN_ROW_CLASS,
+            "w-full text-start transition-colors duration-base hover:bg-surface-2 focus-visible:shadow-focus-inset focus-visible:outline-none"
+          )}
+          data-testid="agent-add-another-project"
+          type="button"
+        >
+          <span className="min-w-0">
+            <span className={HOME_RUN_TITLE_CLASS}>
+              <Plus aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+              <span className="truncate">Add to another project</span>
+            </span>
+            <span className={HOME_RUN_SUBTITLE_CLASS}>
+              <span className="wrap-anywhere ps-6">Run this agent in another workspace too</span>
+            </span>
+          </span>
+          <ChevronRight aria-hidden="true" className="size-3.5 text-faint" />
+        </button>
       }
     />
   );

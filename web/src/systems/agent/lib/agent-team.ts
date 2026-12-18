@@ -152,8 +152,7 @@ export function agentPlaceFromInstance(
   return {
     instance,
     scope,
-    label:
-      scope === GLOBAL_SCOPE ? "Global" : (names.get(scope) ?? agentScopeLabel(instance.scope)),
+    label: scope === GLOBAL_SCOPE ? "User" : (names.get(scope) ?? agentScopeLabel(instance.scope)),
     state: agentInstanceAvatarState(instance),
     ...(instance.pause_reason ? { pauseReason: instance.pause_reason } : {}),
     ...(instance.now ? { now: instance.now } : {}),
@@ -180,7 +179,7 @@ function memberFromItem(
     places,
     scopes: item.scopes,
     ...(shared && firstScope
-      ? { origin: firstScope === GLOBAL_SCOPE ? "Global" : (names.get(firstScope) ?? firstScope) }
+      ? { origin: firstScope === GLOBAL_SCOPE ? "User" : (names.get(firstScope) ?? firstScope) }
       : {}),
     ...(isAgentReadOnly(agent) ? { owner: formatAgentOwner(agent) } : {}),
     invalid: (agent.diagnostics?.length ?? 0) > 0,
@@ -290,7 +289,7 @@ export function buildAgentTeamFilterFields(
       label: "Where it works",
       type: "select",
       options: [
-        { value: GLOBAL_SCOPE, label: "Global" },
+        { value: GLOBAL_SCOPE, label: "User" },
         ...workspaces.map(workspace => ({ value: workspace.id, label: workspace.name })),
       ],
     },

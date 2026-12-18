@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { type ComponentPropsWithoutRef, useRef } from "react";
+import { type ComponentPropsWithoutRef, type ReactNode, useRef } from "react";
 
 import { cn } from "@/lib/utils";
 
@@ -33,6 +33,7 @@ export function ThreadViewport({
   failure,
   startupFailed,
   messageTrail = true,
+  emptyState,
   className,
   ...props
 }: ThreadViewportProps & {
@@ -45,6 +46,8 @@ export function ThreadViewport({
   startupFailed: boolean;
   /** Off for an always-on agent's main: the trail and its outline read never mount. */
   messageTrail?: boolean;
+  /** Optional empty-state content for zero-message sessions (e.g. always-on kickoff). */
+  emptyState?: ReactNode;
 }) {
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const contentRef = useRef<HTMLDivElement | null>(null);
@@ -115,6 +118,7 @@ export function ThreadViewport({
                 sessionState={sessionState}
                 failure={failure}
                 startupFailed={startupFailed}
+                emptyState={emptyState}
                 onJumpToMessage={threadMessageId => {
                   void scroll.scrollToMessage(threadMessageId, NAVIGATION_LANDING_OFFSET_PX);
                 }}
