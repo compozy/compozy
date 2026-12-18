@@ -246,7 +246,7 @@ type SessionInputQueueInsert struct {
 	Delivery          string
 	SteerDelivery     SteerDeliveryMode
 	Text              string
-	Runtime           SessionInputRuntime
+	Runtime           *SessionInputRuntime
 	SkillInvocations  []commandpkg.Invocation
 	// MentionsJSON is the JSON array of resolved composer mentions; blank persists as [].
 	MentionsJSON           string
@@ -288,7 +288,12 @@ func (r SessionInputQueueInsert) Normalize() SessionInputQueueInsert {
 		normalized.Delivery = SessionInputDeliveryAfterTurn
 	}
 	normalized.Text = NormalizeSessionInputText(normalized.Text, normalized.Origin)
-	normalized.Runtime = normalized.Runtime.Normalize()
+	// Each normalized insert owns its runtime, including the default selection.
+	if r.Runtime == nil {
+		normalized.Runtime = new(SessionInputRuntime)
+	} else {
+		normalized.Runtime = new(r.Runtime.Normalize())
+	}
 	normalized.SkillInvocations = append([]commandpkg.Invocation(nil), normalized.SkillInvocations...)
 	normalized.MentionsJSON = NormalizeMentionsJSON(normalized.MentionsJSON)
 	normalized.BrowserAnnotationsJSON = NormalizeBrowserAnnotationsJSON(normalized.BrowserAnnotationsJSON)
@@ -324,7 +329,7 @@ func (r SessionInputQueueInsert) Validate() error {
 	if normalized.SteerDelivery != "" && normalized.Mode != SessionInputQueueModeSteer {
 		return errors.New("store: steer delivery requires steer input")
 	}
-	if err := ValidateSessionInputRuntime(normalized.Runtime); err != nil {
+	if err := ValidateSessionInputRuntime(*normalized.Runtime); err != nil {
 		return err
 	}
 	switch {

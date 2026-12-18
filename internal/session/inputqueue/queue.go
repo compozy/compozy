@@ -436,7 +436,7 @@ func (s *Service) newInsert(spec insertSpec) (store.SessionInputQueueInsert, err
 		Delivery:               spec.delivery,
 		TargetTurnID:           strings.TrimSpace(spec.targetTurnID),
 		Text:                   message,
-		Runtime:                spec.runtime,
+		Runtime:                new(spec.runtime),
 		SkillInvocations:       append([]commandpkg.Invocation(nil), spec.skillInvocations...),
 		MentionsJSON:           mentionsJSON,
 		BrowserAnnotationsJSON: spec.browserAnnotationsJSON,

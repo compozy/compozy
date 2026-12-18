@@ -60,11 +60,8 @@ type promptRequest struct {
 	inputIdempotent bool
 	inputEvent      *acp.AgentEvent
 	queueEntryID    string
-	// batch carries the queued entries dispatched in the same turn after this request's own input.
-	batch []queuedInput
-	// batchDropped reports a batched entry that left the batch before the turn started and went back
-	// to the queue on its own.
-	batchDropped func(entryID string)
+	// Only the head of a queued batch carries followers and their release state.
+	batch *queuedPromptBatch
 	// queuedLinks are the spans that queued this request's inputs; its turn span starts as a root linked to them.
 	queuedLinks []trace.Link
 }

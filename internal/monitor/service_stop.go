@@ -75,10 +75,10 @@ func (s *Service) cancelSession(sessionID string) int {
 	}
 	delete(s.sessions, sessionID)
 	s.mu.Unlock()
-	for _, d := range decisions {
+	for i := range decisions {
 		// The bucket is gone, so the pending queue (retried in the background and flushed at shutdown)
 		// is what keeps a failed write from reviving the monitor after a restart.
-		s.writeDecision(d.item, d.record, saveRetries)
+		s.writeDecision(decisions[i].item, decisions[i].record, saveRetries)
 	}
 	return canceled
 }

@@ -232,19 +232,23 @@ func normalizeSpec(spec Spec) (Spec, error) {
 	case KindPullRequest:
 		return normalizePullRequestSpec(spec)
 	case KindTimer:
-		if spec.TerminalID != "" || spec.Pattern != "" || spec.Until != "" || spec.Branch != "" {
-			return Spec{}, invalid("timer monitors accept only delay_seconds")
-		}
-		if spec.Delay < MinTimerDelay || spec.Delay > MaxTimerDelay {
-			return Spec{}, invalid("timer delay must be between 5 seconds and 24 hours")
-		}
-		spec.Timeout = 0
-		return spec, nil
+		return normalizeTimerSpec(spec)
 	case KindSession:
 		return normalizeSessionSpec(spec)
 	default:
 		return Spec{}, invalid("kind must be terminal, timer, browser, session or pull_request")
 	}
+}
+
+func normalizeTimerSpec(spec Spec) (Spec, error) {
+	if spec.TerminalID != "" || spec.Pattern != "" || spec.Until != "" || spec.Branch != "" {
+		return Spec{}, invalid("timer monitors accept only delay_seconds")
+	}
+	if spec.Delay < MinTimerDelay || spec.Delay > MaxTimerDelay {
+		return Spec{}, invalid("timer delay must be between 5 seconds and 24 hours")
+	}
+	spec.Timeout = 0
+	return spec, nil
 }
 
 func normalizePullRequestSpec(spec Spec) (Spec, error) {

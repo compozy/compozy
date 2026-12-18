@@ -30,7 +30,7 @@ func (g *SessionMonitorRepo) SaveMonitor(ctx context.Context, record monitor.Rec
 		firedAt = mon.FiredAt.UTC().Format(time.RFC3339Nano)
 	}
 	checkFailedAt := ""
-	if !record.OwnerCheckFailedAt.IsZero() {
+	if record.OwnerCheckFailedAt != nil && !record.OwnerCheckFailedAt.IsZero() {
 		checkFailedAt = record.OwnerCheckFailedAt.UTC().Format(time.RFC3339Nano)
 	}
 	lastFiredAt := ""
@@ -164,12 +164,14 @@ func sessionMonitorRecord(row sqlcgen.SessionMonitor) (monitor.Record, error) {
 			return monitor.Record{}, fmt.Errorf("store: parse session monitor %s fired_at: %w", row.ID, err)
 		}
 	}
-	var checkFailed time.Time
+	var checkFailed *time.Time
 	if row.OwnerCheckFailedAt != "" {
-		if checkFailed, err = time.Parse(time.RFC3339Nano, row.OwnerCheckFailedAt); err != nil {
+		failedAt, err := time.Parse(time.RFC3339Nano, row.OwnerCheckFailedAt)
+		if err != nil {
 			return monitor.Record{}, fmt.Errorf(
 				"store: parse session monitor %s owner_check_failed_at: %w", row.ID, err)
 		}
+		checkFailed = &failedAt
 	}
 	var lastFired time.Time
 	if row.LastFiredAt != "" {

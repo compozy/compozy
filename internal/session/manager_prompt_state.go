@@ -138,7 +138,7 @@ func (session *Session) clearPromptStateLocked(turnID string) bool {
 func initPromptTurnReport(turnState *promptTurnDispatchState, messageID string, dispatchInput preparedPromptInput) {
 	turnState.recovery = &promptRecoveryState{originalMessage: dispatchInput.message}
 	turnState.reportMessageIDs = []string{messageID}
-	for _, input := range dispatchInput.batched {
-		turnState.reportMessageIDs = append(turnState.reportMessageIDs, input.request.messageID)
+	for i := range dispatchInput.batched {
+		turnState.reportMessageIDs = append(turnState.reportMessageIDs, dispatchInput.batched[i].request.messageID)
 	}
 }

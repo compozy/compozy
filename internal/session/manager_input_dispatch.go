@@ -234,7 +234,9 @@ func (m *Manager) dispatchQueuedInput(
 	// provider setup can synchronously publish a turn-settled lifecycle edge.
 	unlock()
 	dropped := map[string]struct{}{}
-	req.batchDropped = func(entryID string) { dropped[entryID] = struct{}{} }
+	if len(entry.batch) > 0 {
+		req.batch = &queuedPromptBatch{entries: entry.batch, dropped: dropped}
+	}
 	req.queuedLinks = m.queuedTurnLinks.linksFor(entry)
 	events, err := m.submitPromptRequest(m.fallbackLifecycleContext(), req)
 	entry.batch = withoutDroppedQueuedInputs(entry.batch, dropped)
@@ -295,7 +297,6 @@ func (m *Manager) newQueuedInputPromptRequest(
 		appIngress:             entry.appIngress,
 		attachments:            cloneAttachmentMeta(entry.attachments),
 		queueEntryID:           entry.id,
-		batch:                  entry.batch,
 	}
 	origin, err := decodePromptOrigin(entry.origin)
 	if err != nil {

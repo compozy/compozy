@@ -9,15 +9,16 @@ import (
 	"time"
 )
 
+const KindBrowser Kind = "browser"
+
 const (
-	KindBrowser              Kind = "browser"
-	UntilConsoleError             = "console_error"
-	UntilHTTPError                = "http_error"
-	UntilURLMatch                 = "url_match"
-	UntilTextMatch                = "text_match"
-	ReasonBrowserClosed           = "browser_closed"
-	ReasonBrowserUnavailable      = "browser_unavailable"
-	MaxActivePerBrowser           = 4
+	UntilConsoleError        = "console_error"
+	UntilHTTPError           = "http_error"
+	UntilURLMatch            = "url_match"
+	UntilTextMatch           = "text_match"
+	ReasonBrowserClosed      = "browser_closed"
+	ReasonBrowserUnavailable = "browser_unavailable"
+	MaxActivePerBrowser      = 4
 )
 
 // BrowserEvent carries local match input. Page text and URLs never enter a wake or durable record.
@@ -46,30 +47,8 @@ func normalizeBrowserSpec(spec Spec) (Spec, error) {
 	if spec.TerminalID != "" || spec.Branch != "" || spec.Delay != 0 {
 		return Spec{}, invalid("browser monitors cannot use terminal_id, branch or delay_seconds")
 	}
-	if spec.StatusMin != 0 && spec.Until != UntilHTTPError {
-		return Spec{}, invalid("status_min requires http_error")
-	}
-	if spec.Pattern != "" && spec.Until != UntilURLMatch && spec.Until != UntilTextMatch {
-		return Spec{}, invalid("pattern requires url_match or text_match")
-	}
-	switch spec.Until {
-	case UntilHTTPError:
-		if spec.StatusMin == 0 {
-			spec.StatusMin = 400
-		}
-		if spec.StatusMin < 400 || spec.StatusMin > 599 {
-			return Spec{}, invalid("status_min must be between 400 and 599")
-		}
-	case UntilConsoleError:
-	case UntilURLMatch, UntilTextMatch:
-		if strings.TrimSpace(spec.Pattern) == "" || len([]rune(spec.Pattern)) > MaxPatternRunes {
-			return Spec{}, invalid("browser match requires a pattern of at most 512 characters")
-		}
-		if _, err := regexp.Compile(spec.Pattern); err != nil {
-			return Spec{}, invalid("pattern is not a valid regular expression")
-		}
-	default:
-		return Spec{}, invalid("unknown browser monitor condition")
+	if err := normalizeBrowserCondition(&spec); err != nil {
+		return Spec{}, err
 	}
 	if spec.Timeout == 0 {
 		spec.Timeout = DefaultTerminalTimeout
@@ -79,6 +58,35 @@ func normalizeBrowserSpec(spec Spec) (Spec, error) {
 	}
 	spec.Timeout = spec.Timeout.Truncate(time.Millisecond)
 	return spec, nil
+}
+
+func normalizeBrowserCondition(spec *Spec) error {
+	if spec.StatusMin != 0 && spec.Until != UntilHTTPError {
+		return invalid("status_min requires http_error")
+	}
+	if spec.Pattern != "" && spec.Until != UntilURLMatch && spec.Until != UntilTextMatch {
+		return invalid("pattern requires url_match or text_match")
+	}
+	switch spec.Until {
+	case UntilHTTPError:
+		if spec.StatusMin == 0 {
+			spec.StatusMin = 400
+		}
+		if spec.StatusMin < 400 || spec.StatusMin > 599 {
+			return invalid("status_min must be between 400 and 599")
+		}
+	case UntilConsoleError:
+	case UntilURLMatch, UntilTextMatch:
+		if strings.TrimSpace(spec.Pattern) == "" || len([]rune(spec.Pattern)) > MaxPatternRunes {
+			return invalid("browser match requires a pattern of at most 512 characters")
+		}
+		if _, err := regexp.Compile(spec.Pattern); err != nil {
+			return invalid("pattern is not a valid regular expression")
+		}
+	default:
+		return invalid("unknown browser monitor condition")
+	}
+	return nil
 }
 
 func (s *Service) subscribeBrowser(ctx context.Context, spec Spec) (Watch, func(), error) {
@@ -137,7 +145,8 @@ func (s *Service) subscribeBrowser(ctx context.Context, spec Spec) (Watch, func(
 
 func (e *entry) sameBrowser(other *entry) bool {
 	return e.state.Kind == KindBrowser && other.state.Kind == KindBrowser &&
-		e.workspaceID == other.workspaceID && e.profileID == other.profileID && e.state.BrowserTabID == other.state.BrowserTabID
+		e.workspaceID == other.workspaceID && e.profileID == other.profileID &&
+		e.state.BrowserTabID == other.state.BrowserTabID
 }
 
 func (s *Service) admitBrowserLocked(item *entry) error {

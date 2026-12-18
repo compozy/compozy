@@ -161,32 +161,15 @@ func (s *Service) Create(ctx context.Context, spec Spec) (Monitor, error) {
 			return Monitor{}, fmt.Errorf("monitor: capture owner binding: %w", err)
 		}
 	}
-	var watch Watch
-	var release func()
-	switch normalized.Kind {
-	case KindBrowser:
+	// Reuse a watch before resolving a terminal or subscribing to a browser again.
+	if normalized.Kind == KindTerminal || normalized.Kind == KindBrowser {
 		if existing, ok := s.reuse(normalized); ok {
 			return existing, nil
 		}
-	case KindSession:
-		if s.targets == nil {
-			return Monitor{}, errors.New("monitor: session targets are unavailable")
-		}
-		watch = s.sessionWatch(normalized)
-	case KindTerminal:
-		// A retry of an existing watch must not depend on the terminal still being resolvable: it may
-		// have expired while the original monitor is still delivering.
-		if existing, ok := s.reuse(normalized); ok {
-			return existing, nil
-		}
-		if s.terminals == nil {
-			return Monitor{}, errors.New("monitor: terminal service is unavailable")
-		}
-		watch, err = s.terminals.WatchTerminal(ctx, normalized)
-		if err != nil {
-			return Monitor{}, err
-		}
-	case KindTimer:
+	}
+	watch, err := s.prepareWatch(ctx, normalized)
+	if err != nil {
+		return Monitor{}, err
 	}
 	var target PullRequestTarget
 	if normalized.Kind == KindPullRequest {
@@ -199,6 +182,7 @@ func (s *Service) Create(ctx context.Context, spec Spec) (Monitor, error) {
 	if err != nil {
 		return Monitor{}, err
 	}
+	var release func()
 	if normalized.Kind == KindBrowser {
 		watch, release, err = s.subscribeBrowser(ctx, normalized)
 		if err != nil {
@@ -241,6 +225,23 @@ func (s *Service) Create(ctx context.Context, spec Spec) (Monitor, error) {
 	}
 	s.pruneStore()
 	return created, nil
+}
+
+func (s *Service) prepareWatch(ctx context.Context, spec Spec) (Watch, error) {
+	switch spec.Kind {
+	case KindSession:
+		if s.targets == nil {
+			return nil, errors.New("monitor: session targets are unavailable")
+		}
+		return s.sessionWatch(spec), nil
+	case KindTerminal:
+		if s.terminals == nil {
+			return nil, errors.New("monitor: terminal service is unavailable")
+		}
+		return s.terminals.WatchTerminal(ctx, spec)
+	default:
+		return nil, nil
+	}
 }
 
 // reuse returns the occupying monitor identical to spec, without resolving its terminal.
