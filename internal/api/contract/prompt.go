@@ -30,14 +30,15 @@ const (
 
 // SendPromptRequest captures user-facing prompt input plus optional busy-input mode.
 type SendPromptRequest struct {
-	Message        string                         `json:"message,omitempty"`
-	Messages       []PromptUIMessage              `json:"messages,omitempty"`
-	MessageID      string                         `json:"message_id"`
-	IdempotencyKey string                         `json:"idempotency_key"`
-	Mode           PromptMode                     `json:"mode,omitempty"`
-	ExpectedTurnID string                         `json:"expected_turn_id,omitempty"`
-	Runtime        *PromptRuntimeSelectionPayload `json:"runtime,omitzero"`
-	Attachments    []PromptAttachmentRef          `json:"attachments,omitempty"`
+	BrowserAnnotations []PromptBrowserAnnotation      `json:"browser_annotations,omitempty"`
+	Message            string                         `json:"message,omitempty"`
+	Messages           []PromptUIMessage              `json:"messages,omitempty"`
+	MessageID          string                         `json:"message_id"`
+	IdempotencyKey     string                         `json:"idempotency_key"`
+	Mode               PromptMode                     `json:"mode,omitempty"`
+	ExpectedTurnID     string                         `json:"expected_turn_id,omitempty"`
+	Runtime            *PromptRuntimeSelectionPayload `json:"runtime,omitzero"`
+	Attachments        []PromptAttachmentRef          `json:"attachments,omitempty"`
 	// InReplyTo names the message id this prompt answers. It requires a calling agent session.
 	InReplyTo string `json:"in_reply_to,omitempty"`
 	// Supersede replaces the caller's own older queued prompt to the same session.
@@ -72,11 +73,12 @@ type PromptUITextPart struct {
 
 // SteerPromptRequest captures replacement guidance for a fenced active session turn.
 type SteerPromptRequest struct {
-	Attachments    []PromptAttachmentRef `json:"attachments,omitempty"`
-	Text           string                `json:"text"`
-	MessageID      string                `json:"message_id"`
-	IdempotencyKey string                `json:"idempotency_key"`
-	ExpectedTurnID string                `json:"expected_turn_id,omitempty"`
+	BrowserAnnotations []PromptBrowserAnnotation `json:"browser_annotations,omitempty"`
+	Attachments        []PromptAttachmentRef     `json:"attachments,omitempty"`
+	Text               string                    `json:"text"`
+	MessageID          string                    `json:"message_id"`
+	IdempotencyKey     string                    `json:"idempotency_key"`
+	ExpectedTurnID     string                    `json:"expected_turn_id,omitempty"`
 }
 
 // SendPromptResultPayload reports non-streaming busy-input outcomes.
@@ -191,4 +193,31 @@ type PromoteSessionInputRequest struct {
 // PromptStreamChunk carries the extensible AI SDK UI message stream discriminator.
 type PromptStreamChunk struct {
 	Type string `json:"type"`
+}
+
+type BrowserAnnotationStyleChange struct {
+	Selector string `json:"selector"`
+	Property string `json:"property"`
+	Before   string `json:"before"`
+	After    string `json:"after"`
+}
+type BrowserAnnotationElementDetail struct {
+	Selector  string `json:"selector"`
+	TagName   string `json:"tag_name"`
+	Text      string `json:"text,omitempty"`
+	OuterHTML string `json:"outer_html,omitempty"`
+}
+type PromptBrowserAnnotation struct {
+	ID            string                           `json:"id"`
+	Kind          string                           `json:"kind"` // must equal "browser-annotation"
+	TabID         string                           `json:"tab_id"`
+	PageURL       string                           `json:"page_url"`
+	PageTitle     string                           `json:"page_title"`
+	Comment       string                           `json:"comment"` // <= 8000 chars
+	TargetSummary string                           `json:"target_summary"`
+	StyleChanges  []BrowserAnnotationStyleChange   `json:"style_changes,omitempty"` // <= 200
+	Elements      []BrowserAnnotationElementDetail `json:"elements,omitempty"`      // <= 50
+	RegionCount   int                              `json:"region_count,omitempty"`
+	StrokeCount   int                              `json:"stroke_count,omitempty"`
+	AttachmentID  string                           `json:"attachment_id,omitempty"` // validated att_<64hex>
 }
