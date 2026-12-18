@@ -103,7 +103,7 @@ func (m *Manager) newPromptAdmissionRequest(
 	if originMeta != nil && originMeta.NotifyOnComplete {
 		originMeta.ReplyWatchID = store.ReplyWatchID(req.target, req.messageID)
 	}
-	origin, err := encodePromptOrigin(originMeta)
+	origin, err := encodeAdmissionOrigin(originMeta, req.extensionReplayBinding)
 	if err != nil {
 		return store.SessionPromptAdmissionRequest{}, err
 	}

@@ -41,7 +41,9 @@ func (m *Manager) stageAdmittedSteerPrompt(
 		m.observeQueuedToolGrants(ctx, session, &admission, admissionReq.ToolGrantPlan)
 	}
 	m.onMoveDurableInput(ctx, admission, created)
-	if err := m.activateSteeringInput(ctx, session, &entry); err != nil {
+	if entry.Mode == store.SessionInputQueueModeQueue {
+		m.startNextQueuedInputPromptWithContext(ctx, session.ID)
+	} else if err := m.activateSteeringInput(ctx, session, &entry); err != nil {
 		activationErr := m.cleanupInterruptingInputActivationFailure(ctx, &entry, err)
 		indeterminate := m.promptDispatchIndeterminate(ctx, admission, activationErr)
 		m.replyWatchSendResult(ctx, admission, indeterminate)

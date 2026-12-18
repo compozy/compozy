@@ -2,10 +2,12 @@ package swarm
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"io/fs"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -23,6 +25,7 @@ type testHost struct {
 	creates                            []contracts.SessionsChildCreateParams
 	prompts                            []contracts.SessionsPromptParams
 	admitted                           map[string]bool
+	senderReservations                 map[string]contracts.SessionsPromptParams
 	retired                            []sdk.HostAPIMethod
 	annotateErr                        error
 	onCreate                           func()
@@ -93,6 +96,21 @@ func (h *testHost) CreateChildSession(
 	return child, nil
 }
 
+// A guarded retry must match a request that the original session authorized.
+func (h *testHost) reserveSender(t testing.TB, original contracts.SessionsPromptParams) {
+	t.Helper()
+	if original.InvocationID == "" || original.RequireSenderReservation || original.IdempotencyKey == "" {
+		t.Fatalf("expected an invocation-bound request, got %+v", original)
+	}
+	original.InvocationID, original.ExtensionNotice, original.RequireSenderReservation = "", false, true
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.senderReservations == nil {
+		h.senderReservations = make(map[string]contracts.SessionsPromptParams)
+	}
+	h.senderReservations[original.IdempotencyKey] = original
+}
+
 func (h *testHost) PromptSession(
 	_ context.Context,
 	p contracts.SessionsPromptParams,
@@ -104,6 +122,9 @@ func (h *testHost) PromptSession(
 		return contracts.SessionPromptResult{}, errInterrupted
 	}
 	h.prompts = append(h.prompts, p)
+	if p.RequireSenderReservation && !reflect.DeepEqual(h.senderReservations[p.IdempotencyKey], p) {
+		return contracts.SessionPromptResult{}, hostFailure(wakeIdentityConflict, "")
+	}
 	if h.onPrompt != nil {
 		return h.onPrompt(p)
 	}
@@ -121,6 +142,10 @@ func (h *testHost) SessionPromptStatus(
 	}
 	if h.admitted[p.IdempotencyKey] {
 		return contracts.SessionPromptStatusResult{State: "completed", TurnID: "turn-1"}, nil
+	}
+	if original, ok := h.senderReservations[p.IdempotencyKey]; ok &&
+		original.SessionID == p.SessionID && original.WorkspaceID == p.WorkspaceID {
+		return contracts.SessionPromptStatusResult{State: promptStateUnknown, ReservationRetryable: true}, nil
 	}
 	return contracts.SessionPromptStatusResult{State: "unknown"}, nil
 }
@@ -262,11 +287,16 @@ func number(t *testing.T, q rowQuery, query string, args ...any) int {
 
 func TestStart(t *testing.T) {
 	t.Parallel()
-	t.Run("Should page current and finished swarms in creation order", func(t *testing.T) {
+	t.Run("Should page an older open swarm before a newer finished swarm", func(t *testing.T) {
 		t.Parallel()
 		p, c, _ := newTestSwarm(t)
 		first := startTestSwarm(t, p, c)
-		applySQL(t, c.db, "UPDATE swarms SET state = 'finished' WHERE id = ?", first.SwarmID)
+		applySQL(
+			t,
+			c.db,
+			"UPDATE swarms SET state = 'finished', created_at = '2099-01-01T00:00:00Z' WHERE id = ?",
+			first.SwarmID,
+		)
 		second, err := p.start(t.Context(), c, startInput{RequestID: "next-page", Objective: "New swarm"})
 		if err != nil {
 			t.Fatal(err)
@@ -275,9 +305,42 @@ func TestStart(t *testing.T) {
 		if err != nil || len(page.Swarms) != 1 || page.Swarms[0].SwarmID != second.SwarmID || page.NextCursor == "" {
 			t.Fatalf("first page = %+v, %v", page, err)
 		}
+		rejectCursor := func(input listInput) {
+			t.Helper()
+			_, err := list(t.Context(), c, input)
+			wantCode(t, err, "invalid_input")
+			rpc, ok := errors.AsType[*sdk.RPCError](err)
+			var payload struct {
+				Details struct {
+					Field string `json:"field"`
+				} `json:"details"`
+			}
+			if !ok || json.Unmarshal(rpc.Data, &payload) != nil || payload.Details.Field != "cursor" {
+				t.Fatalf("expected a cursor error, got %v", err)
+			}
+		}
+		rejectCursor(listInput{State: stateFinished, Cursor: page.NextCursor})
+		legacy := base64.RawURLEncoding.EncodeToString([]byte(`{"created":"2099-01-01T00:00:00Z","row":1}`))
+		rejectCursor(listInput{Cursor: legacy})
+		if _, err := base64.RawURLEncoding.DecodeString(page.NextCursor); err == nil {
+			t.Fatal("creation-order reader accepted a state-ranked cursor")
+		}
 		last, err := list(t.Context(), c, listInput{Limit: 1, Cursor: page.NextCursor})
 		if err != nil || len(last.Swarms) != 1 || last.Swarms[0].SwarmID != first.SwarmID || last.NextCursor != "" {
 			t.Fatalf("last page = %+v, %v", last, err)
+		}
+		applySQL(t, c.db, "UPDATE swarms SET lead_session_id = 'other', state = 'paused' WHERE id = ?", first.SwarmID)
+		paused, err := list(t.Context(), c, listInput{Limit: 1})
+		if err != nil || paused.NextCursor == "" || len(paused.Swarms) != 1 ||
+			paused.Swarms[0].SwarmID != second.SwarmID {
+			t.Fatalf("page before resume = %+v, %v", paused, err)
+		}
+		applySQL(t, c.db, "UPDATE swarms SET state = 'open' WHERE id = ?", first.SwarmID)
+		rejectCursor(listInput{Cursor: paused.NextCursor})
+		fresh, err := list(t.Context(), c, listInput{})
+		if err != nil || len(fresh.Swarms) != 2 || fresh.Swarms[0].SwarmID != first.SwarmID ||
+			fresh.Swarms[1].SwarmID != second.SwarmID {
+			t.Fatalf("restart after resume = %+v, %v", fresh, err)
 		}
 	})
 	t.Run("Should cancel a waiting start without blocking another workspace", func(t *testing.T) {

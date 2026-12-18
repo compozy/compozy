@@ -1,6 +1,7 @@
 package globaldb
 
 import (
+	"encoding/json/v2"
 	"errors"
 	"path/filepath"
 	"reflect"
@@ -262,6 +263,65 @@ func TestGlobalDBSessionMonitors(t *testing.T) {
 		WorkspaceID: "ws-1", ProfileID: "prof-1", Timeout: time.Hour, OwnerBinding: `{"turn_id":""}`, Version: 1,
 		OwnerCheckFailedAt: at.Add(time.Minute),
 	}
+	t.Run("Should require a next-idle reader only until settlement", func(t *testing.T) {
+		t.Parallel()
+		db := openTestGlobalDB(t)
+		ctx := t.Context()
+		watch := monitor.Record{
+			Monitor: monitor.Monitor{
+				ID: "mon-dddddddddddd", SessionID: "sess-1", Kind: monitor.KindSession, Description: "wait for work",
+				Until: monitor.UntilAll, Status: monitor.StatusActive, CreatedAt: at, DeadlineAt: at.Add(time.Hour),
+				TargetSessionIDs: []string{"sess-a"}, States: []string{monitor.TargetStateNextIdle},
+				TargetScopes: []monitor.TargetScope{
+					{SessionID: "sess-a", WorkspaceID: "ws-1", ProfileID: "prof-1", SettledRevision: 7},
+				},
+			},
+			WorkspaceID: "ws-1", ProfileID: "prof-1", Timeout: time.Hour, Version: 1,
+		}
+		for _, status := range []monitor.Status{monitor.StatusActive, monitor.StatusCanceled} {
+			watch.Monitor.Status = status
+			if err := db.SaveMonitor(ctx, watch); err != nil {
+				t.Fatal(err)
+			}
+			records, err := db.LoadMonitors(ctx)
+			if err != nil || len(records) != 1 || !reflect.DeepEqual(records[0].Monitor, watch.Monitor) {
+				t.Fatalf("monitor after %s = %+v, %v", status, records, err)
+			}
+			var data string
+			if err := db.DB().QueryRowContext(ctx,
+				"SELECT target_scopes FROM session_monitors WHERE id = ?", watch.Monitor.ID).Scan(&data); err != nil {
+				t.Fatal(err)
+			}
+			var legacy []monitor.TargetScope
+			err = json.Unmarshal([]byte(data), &legacy)
+			if (err == nil) != (status == monitor.StatusCanceled) {
+				t.Fatalf("legacy reader after %s = %v", status, err)
+			}
+			watch.Version++
+		}
+		// A second registration can commit after the operator confirms the first cancellation.
+		incompatible := func(want int) {
+			t.Helper()
+			var count int
+			const query = "SELECT count(*) FROM session_monitors WHERE json_type(target_scopes) = 'object'"
+			if err := db.DB().QueryRowContext(ctx, query).Scan(&count); err != nil || count != want {
+				t.Fatalf("incompatible registrations = %d, %v, want %d", count, err, want)
+			}
+		}
+		incompatible(0)
+		watch.Monitor.ID, watch.Monitor.SessionID = "mon-eeeeeeeeeeee", "sess-2"
+		watch.Monitor.Status = monitor.StatusActive
+		if err := db.SaveMonitor(ctx, watch); err != nil {
+			t.Fatal(err)
+		}
+		incompatible(1)
+		watch.Version++
+		watch.Monitor.Status = monitor.StatusCanceled
+		if err := db.SaveMonitor(ctx, watch); err != nil {
+			t.Fatal(err)
+		}
+		incompatible(0)
+	})
 	t.Run("Should store session targets and record their fired states", func(t *testing.T) {
 		ctx := globalMigrationTestContext(t)
 		watch := monitor.Record{

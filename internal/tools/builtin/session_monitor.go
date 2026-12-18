@@ -74,7 +74,8 @@ func monitorCreateDescriptor() toolspkg.Descriptor {
 			"delay_seconds; kind=session watches other sessions authorized by workspace access policy in "+
 			"target_session_ids until any or all of them reach states (one wake with each session's state; failed, "+
 			"stopped, or deleted sessions always count). Sessions with queued input are still working. A target is "+
-			"read as it is now, and a condition that already holds fires at once. Access is checked again before wakes; "+
+			"read as it is now, and a condition that already holds fires at once. "+
+			"Use next-idle instead of idle to wait for the next turn to settle. Access is checked again before wakes. "+
 			"revoked targets are reported as unknown with access_denied. Foreign names are secret-redacted. "+
 			"Pull-request and terminal monitors stay in the caller workspace and profile. Use it instead of shell watches such "+
 			"as gh pr checks --watch, sleep loops, polling, or provider-internal background tasks, Monitor, and "+
@@ -129,9 +130,9 @@ const monitorCreateInputSchema = `{
 			"items":{"type":"string","minLength":1},
 			"description":"Session monitors only: other session IDs to read under workspace access policy."},
 		"states":{"type":"array","minItems":1,"uniqueItems":true,
-			"items":{"type":"string","enum":["idle","waiting-for-input","waiting-for-auth","needs-attention",
+			"items":{"type":"string","enum":["idle","next-idle","waiting-for-input","waiting-for-auth","needs-attention",
 				"hung","stopped","failed"]},
-			"description":"Session monitors only: states that satisfy a target. Omit for all but hung."}
+			"description":"Session monitors only: use next-idle for a new settlement. Omit for the default states."}
 	},
 	"additionalProperties":false
 }`

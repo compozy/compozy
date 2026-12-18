@@ -242,6 +242,7 @@ type Manager struct {
 	launch                 processLauncher
 	toolCallTracker        ExtensionToolCallTracker
 	hostMethods            map[string]subprocess.HandlerFunc
+	inboundTrackerFor      func(InstanceKey) subprocess.InboundTracker
 
 	protocolVersion           string
 	supportedProtocolVersions []string

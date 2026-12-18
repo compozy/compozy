@@ -16,6 +16,13 @@ last_report: docs/qa/reports/2026-10-02-untested.md
 overlaps: ET-window-manager-public-parity; ET-window-manager-multi-client; ET-web-window-routing-lifecycle; ET-web-menubar-menu-set
 ---
 
+qa-impact: 2026-12-18 ([#1790](https://github.com/compozy/compozy/issues/1790), desktop performance census).
+On a browser with Web Locks, preload the desktop route without navigation. Verify that the browser requests no client lock.
+Navigate to the desktop. Verify that one lock request starts while workspace data loads.
+Delay the lock grant. The route can load, but the shell must wait for the grant before it registers the client.
+Reload the tab and verify that it retains its client ID. Open a copy and verify that it gets a different ID.
+Without Web Locks, verify that reload still uses the one-time handoff. Keep the eleven-tab restore limit below 500 ms.
+
 qa-impact: 2026-11-16 CI flakiness decisions relocate E2E-023 to the nightly performance
 census. Five independent, unretried eleven-tab runs retain every envelope; both the
 switch and peer median must be <=50 ms. The lane runs nightly or on explicit

@@ -188,8 +188,18 @@ func (g *SessionRepo) RevertPromotedAgentSessionInput(
 		if err != nil {
 			return err
 		}
+		turnID := existing.TurnID
+		if existing.SteerDelivery == store.SteerDeliveryPendingInjection {
+			// The pending row points at the turn that rejected it.
+			turnID, err = store.NewID("turn")
+			if err != nil {
+				return fmt.Errorf("store: allocate promotion fallback turn: %w", err)
+			}
+		}
 		affected, err := sqlcgen.New(exec).RevertPromotedAgentSessionInput(
-			ctx, sqlcgen.RevertPromotedAgentSessionInputParams{Now: nowRaw, SessionID: target, ID: id},
+			ctx, sqlcgen.RevertPromotedAgentSessionInputParams{
+				Now: nowRaw, SessionID: target, ID: id, FallbackTurnID: turnID,
+			},
 		)
 		if err != nil {
 			return fmt.Errorf("store: revert promoted agent session input: %w", err)

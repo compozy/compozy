@@ -106,11 +106,12 @@ type transport struct {
 	handlersMu sync.RWMutex
 	handlers   map[string]HandlerFunc
 
-	pendingMu  sync.Mutex
-	pending    map[string]chan callResult
-	inboundMu  sync.Mutex
-	inbound    map[string]inboundCancel
-	inboundSeq atomic.Uint64
+	pendingMu    sync.Mutex
+	pending      map[string]chan callResult
+	inboundMu    sync.Mutex
+	inbound      map[string]inboundCancel
+	inboundSeq   atomic.Uint64
+	trackInbound InboundTracker
 
 	writeMu   sync.Mutex
 	handlerWG sync.WaitGroup

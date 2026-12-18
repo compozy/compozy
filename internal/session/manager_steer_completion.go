@@ -31,7 +31,7 @@ func (m *Manager) watchSteerCompletion(
 				service.OnSteerResolved(ctx, session.ID, "")
 			}
 		}()
-		resolved, changed, err := m.settleSteerCompletion(ctx, session, entryID, delivery, unresolved)
+		resolved, changed, err := m.settleSteerCompletion(ctx, session, entryID, delivery, unresolved, promoted)
 		if err != nil {
 			m.sessionLogger(session).
 				Error("session: settle steer completion failed", "entry_id", entryID, "error", err)
@@ -51,11 +51,8 @@ func (m *Manager) watchSteerCompletion(
 		m.sessionLogger(session).Warn("session: pending steer failed; falling back",
 			"entry_id", entryID, "error", deliveryErr)
 		if promoted {
-			// A long-turn promotion never holds the sender's queued-steer slot: return it to the queue.
-			if _, err := m.inputQueue.RevertPromotedAgent(ctx, session.ID, entryID); err != nil {
-				m.sessionLogger(session).
-					Error("session: revert promoted queued input failed", "entry_id", entryID, "error", err)
-			}
+			m.startNextQueuedInputPrompt(session.ID)
+			return
 		}
 		if err := m.activateSteerFallback(ctx, session, &resolved); err != nil {
 			m.sessionLogger(session).
@@ -67,7 +64,7 @@ func (m *Manager) watchSteerCompletion(
 // settleSteerCompletion retains the lease and provider outcome while storage recovers. Each attempt
 // serializes with Stop, but logging and backoff happen without the session lock.
 func (m *Manager) settleSteerCompletion(
-	ctx context.Context, session *Session, entryID string, delivery store.SteerDeliveryMode, unresolved bool,
+	ctx context.Context, session *Session, entryID string, delivery store.SteerDeliveryMode, unresolved, promoted bool,
 ) (store.SessionInputQueueEntry, bool, error) {
 	for delay := queuedInputSentRetryDelay; ; delay = min(2*delay, queuedInputSentRetryMaxDelay) {
 		// Serialize the delivery decision with prepareStop's lifecycle transition.
@@ -90,21 +87,13 @@ func (m *Manager) settleSteerCompletion(
 				return resolved, false, nil
 			}
 		}
-		settledDelivery := delivery
-		if err == nil && delivery == store.SteerDeliveryInterruptFallback {
-			var pending store.SessionInputQueueEntry
-			pending, err = m.inputQueue.Get(ctx, session.ID, entryID)
-			if err == nil {
-				settledDelivery = m.boundarySteerDeliveryLocked(session, &pending)
-			}
-		}
 		if err == nil {
-			resolved, changed, err = m.inputQueue.SettlePendingSteer(ctx, session.ID, entryID, settledDelivery)
+			resolved, changed, err = m.settleInjectionLocked(ctx, session, entryID, delivery, promoted)
 		}
 		if err == nil {
 			session.settlePendingTurnHopResetLocked(resolved.TargetTurnID, resolved.EventID, delivery)
 			if changed {
-				session.steerDelivery = settledDelivery
+				session.steerDelivery = resolved.SteerDelivery
 			}
 		}
 		session.mu.Unlock()
@@ -121,4 +110,28 @@ func (m *Manager) settleSteerCompletion(
 		case <-timer.C:
 		}
 	}
+}
+
+// A rejected promotion returns directly to the original queue. Only a requested
+// steer can fall back to an interrupt or wait for a tool boundary.
+func (m *Manager) settleInjectionLocked(
+	ctx context.Context, session *Session, id string, delivery store.SteerDeliveryMode, promoted bool,
+) (store.SessionInputQueueEntry, bool, error) {
+	if delivery == store.SteerDeliveryInterruptFallback {
+		pending, err := m.inputQueue.Get(ctx, session.ID, id)
+		if err != nil {
+			return store.SessionInputQueueEntry{}, false, err
+		}
+		if promoted {
+			changed, err := m.inputQueue.RevertPromotedAgent(ctx, session.ID, id)
+			// Preserve the rejected turn identity for its transcript marker.
+			pending.SteerDelivery = delivery
+			pending.Status = store.SessionInputQueueStatusQueued
+			pending.Mode = store.SessionInputQueueModeQueue
+			pending.Delivery = store.SessionInputDeliveryAfterTurn
+			return pending, changed, err
+		}
+		delivery = m.boundarySteerDeliveryLocked(session, &pending)
+	}
+	return m.inputQueue.SettlePendingSteer(ctx, session.ID, id, delivery)
 }

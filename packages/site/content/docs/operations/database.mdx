@@ -81,7 +81,9 @@ or replace database ownership.
 
 ## Back up while the daemon is stopped
 
-This example copies the databases and session files. Before an upgrade, [copy the complete home](#back-up-the-complete-home-before-an-upgrade).
+This example copies the databases and session files.
+Before an upgrade, [copy the complete home](#back-up-the-complete-home-before-an-upgrade).
+Prevent automatic restarts until the backup is complete.
 
 ```bash
 export COMPOZY_HOME="${COMPOZY_HOME:-$HOME/.compozy}"
@@ -91,11 +93,17 @@ compozy daemon stop
 mkdir -p "$backup"
 cp -a "$COMPOZY_HOME"/compozy.db* "$backup"/
 cp -a "$COMPOZY_HOME/sessions" "$backup"/sessions
-compozy daemon start
 ```
 
-This captures the global and telemetry databases, their WAL sidecars, every per-session event database, and each
-session metadata file.
+These commands copy the global and telemetry databases, their WAL sidecars, session event databases and session metadata.
+If you use Swarm, [copy each workspace and profile store](/docs/extensions/swarm#recover-after-a-swarm-upgrade)
+into `$backup/extension-data/` while the daemon is offline.
+
+After you verify the backup, restart the daemon.
+
+```bash
+compozy daemon start
+```
 
 ## Back up the complete home before an upgrade
 
@@ -122,7 +130,8 @@ Keep both stopped until the copy finishes. Run the following Bash commands on ma
 
 The command prints the path to a new copy in a private directory.
 The copy includes configuration, profiles, agents, skills, extension data, databases, sidecars and session files under the home.
-It preserves symbolic links. Protect this copy as private data.
+If you use Swarm, [verify each workspace and profile store](/docs/extensions/swarm#recover-after-a-swarm-upgrade) in the copy.
+The copy preserves symbolic links. Protect this copy as private data.
 Keep separate backups of external workspaces, link targets and credentials in the system keychain.
 
 Keep the original backup intact. For recovery, use a separate working copy with the matching daemon version.
@@ -131,7 +140,7 @@ Verify the workspace IDs and configuration before you resume work.
 
 ## Back up a live daemon with SQLite
 
-Use SQLite's backup command when you cannot stop the daemon:
+Use SQLite's backup command when you cannot stop the daemon. This procedure excludes Swarm stores and captures.
 
 ```bash
 export COMPOZY_HOME="${COMPOZY_HOME:-$HOME/.compozy}"

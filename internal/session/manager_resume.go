@@ -27,10 +27,14 @@ func (m *Manager) ResumeWaitingSession(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
-	if meta.RestartBoundary == nil {
+	return m.resumeWaitingBinding(ctx, id, meta.RestartBoundary)
+}
+
+func (m *Manager) resumeWaitingBinding(ctx context.Context, id string, boundary *store.SessionRestartCheckpoint) error {
+	if boundary == nil {
 		return &MonitorOwnerIneligibleError{Reason: restartBindingUnknownReason}
 	}
-	data, err := json.Marshal(meta.RestartBoundary, json.Deterministic(true))
+	data, err := json.Marshal(boundary, json.Deterministic(true))
 	if err != nil {
 		return fmt.Errorf("session: encode waiting session binding: %w", err)
 	}

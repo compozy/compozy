@@ -380,8 +380,7 @@ func (m *Manager) startAsyncResumePump(
 	finishSink func(),
 	cancelExecution context.CancelFunc,
 ) {
-	activity := newPromptActivitySupervisor(lifeCtx, m, sess, turnState, m.supervision)
-	activity.start()
+	activity, _ := m.startPromptActivity(lifeCtx, sess, turnState)
 	// Release the ACP sink inside finalization, before clearPromptState exposes
 	// the slot to the next async answer; the post-pump finishSink below stays as
 	// an idempotent backstop for paths that bypass the finalizer hook.

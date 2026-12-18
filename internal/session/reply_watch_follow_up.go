@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/transcript"
 )
 
 func (s *replyWatchService) reconcileFollowUp(
@@ -96,17 +98,66 @@ func (s *replyWatchService) replyAfterTargetStop(ctx context.Context, w store.Re
 func (s *replyWatchService) latestReplyTerminal(
 	ctx context.Context, w store.ReplyWatch,
 ) (store.SessionEvent, error) {
-	events, err := s.manager.Events(ctx, w.TargetSessionID, store.EventQuery{
+	query := store.EventQuery{
 		Types:        []string{acp.EventTypeDone, acp.EventTypeError, EventTypeSessionStopped},
-		TopLevelOnly: true, ExcludeTurnID: w.TurnID, Limit: 1,
-	})
-	if err != nil {
-		return store.SessionEvent{}, err
+		TopLevelOnly: true, ExcludeTurnID: w.TurnID, Limit: 16,
 	}
-	if len(events) == 0 || events[0].Sequence <= w.FollowUpAfter {
-		return store.SessionEvent{}, nil
+	for {
+		events, err := s.manager.Events(ctx, w.TargetSessionID, query)
+		if err != nil {
+			return store.SessionEvent{}, err
+		}
+		for _, event := range slices.Backward(events) {
+			if event.Sequence <= w.FollowUpAfter {
+				return store.SessionEvent{}, nil
+			}
+			if event.TurnID == "" {
+				return event, nil
+			}
+			eligible, err := s.canAnswerFollowUp(ctx, w.TargetSessionID, event.TurnID)
+			if err != nil {
+				return store.SessionEvent{}, err
+			}
+			if eligible {
+				return event, nil
+			}
+		}
+		if len(events) < query.Limit {
+			return store.SessionEvent{}, nil
+		}
+		query.BeforeSequence = events[0].Sequence
 	}
-	return events[0], nil
+}
+
+// Exclude only turns with peer inputs alone. A steer can share a turn with an operator input or a wake.
+func (s *replyWatchService) canAnswerFollowUp(ctx context.Context, sessionID, turnID string) (bool, error) {
+	query := store.EventQuery{
+		TurnID: turnID, TopLevelOnly: true, Forward: true, Limit: 16,
+		Types: []string{acp.EventTypeUserMessage, acp.EventTypeSyntheticReentry},
+	}
+	for {
+		inputs, err := s.manager.Events(ctx, sessionID, query)
+		if err != nil {
+			return false, err
+		}
+		for _, event := range inputs {
+			if event.Type == acp.EventTypeSyntheticReentry {
+				return true, nil
+			}
+			input, err := transcript.UnmarshalAgentEvent(event.Content)
+			if err != nil {
+				return false, err
+			}
+			if isOperatorPromptMeta(acp.PromptMeta{Origin: input.PromptOrigin()}) {
+				return true, nil
+			}
+		}
+		if len(inputs) < query.Limit {
+			// Older transcripts can lack input events.
+			return len(inputs) == 0 && query.AfterSequence == 0, nil
+		}
+		query.AfterSequence = inputs[len(inputs)-1].Sequence
+	}
 }
 
 func (m *Manager) replyContinuationHeader(ctx context.Context, sessionID string) string {
