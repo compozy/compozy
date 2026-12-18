@@ -10,9 +10,10 @@ func sessionSideOpenDescriptor() toolspkg.Descriptor {
 		"session_side_open",
 		"Session Side Open",
 		"Open a side chat with the source conversation as frozen background, including work in progress. "+
-			"The source is unchanged. Retry the same idempotency_key to recover the same side chat. "+
+			"Supply a message or attachments. Use source attachment IDs or workspace file paths. "+
+			"Choose an agent and optional runtime settings. Retry the same request with the same idempotency_key. "+
 			"Read its answer with session_history or session_wait.",
-		`{"type":"object","required":["session_id","message","idempotency_key"],"properties":{"workspace":{"type":"string"},"session_id":{"type":"string","minLength":1},"message":{"type":"string","minLength":1},"name":{"type":"string"},"idempotency_key":{"type":"string","minLength":1}},"additionalProperties":false}`,
+		`{"type":"object","required":["session_id","idempotency_key"],"properties":{"workspace":{"type":"string"},"session_id":{"type":"string","minLength":1},"message":{"type":"string"},"name":{"type":"string"},"idempotency_key":{"type":"string","minLength":1},"agent_name":{"type":"string"},"attachments":{"type":"array","items":{"type":"string","minLength":1}},"runtime":{"type":"object","properties":{"provider":{"type":"string"},"model":{"type":"string"},"reasoning_effort":{"type":"string"},"speed":{"type":"string","enum":["normal","fast"]},"acp_options":{"type":"array","items":{"type":"object","required":["id"],"properties":{"id":{"type":"string"},"value_id":{"type":"string"},"bool_value":{"type":"boolean"}},"additionalProperties":false}}},"additionalProperties":false}},"additionalProperties":false}`,
 		toolspkg.RiskMutating,
 		false,
 		false,
@@ -32,7 +33,7 @@ func sessionSideListDescriptor() toolspkg.Descriptor {
 		toolspkg.ToolIDSessionSideList,
 		"session_side_list",
 		"Session Side List",
-		"List all side chats attached to a session, newest updated first. "+
+		"List side chats with agent, status, and last completed reply revision, most recent first. "+
 			"Include closed side chats with include_archived. An archived source can still be read.",
 		`{"type":"object","required":["session_id"],"properties":{"workspace":{"type":"string"},"session_id":{"type":"string","minLength":1},"include_archived":{"type":"boolean"}},"additionalProperties":false}`,
 		toolspkg.RiskRead,
@@ -44,7 +45,7 @@ func sessionSideListDescriptor() toolspkg.Descriptor {
 		[]string{"list side chats", "side questions"},
 	)
 	d.OutputSchema = []byte(
-		`{"type":"object","required":["sides"],"properties":{"sides":{"type":"array","items":{"type":"object","required":["id","name","state","prompting","pending_permission_count","pending_clarify_count","archived_at","created_at","updated_at"],"properties":{"id":{"type":"string"},"name":{"type":"string"},"state":{"type":"string"},"prompting":{"type":"boolean"},"pending_permission_count":{"type":"integer"},"pending_clarify_count":{"type":"integer"},"archived_at":{"type":["string","null"],"format":"date-time"},"created_at":{"type":"string","format":"date-time"},"updated_at":{"type":"string","format":"date-time"}},"additionalProperties":false}}},"additionalProperties":false}`,
+		`{"type":"object","required":["sides"],"properties":{"sides":{"type":"array","items":{"type":"object","required":["id","name","state","prompting","pending_permission_count","pending_clarify_count","archived_at","created_at","updated_at","agent_name","badge","has_failure","last_reply_revision"],"properties":{"id":{"type":"string"},"name":{"type":"string"},"state":{"type":"string"},"prompting":{"type":"boolean"},"pending_permission_count":{"type":"integer"},"pending_clarify_count":{"type":"integer"},"archived_at":{"type":["string","null"],"format":"date-time"},"created_at":{"type":"string","format":"date-time"},"updated_at":{"type":"string","format":"date-time"},"agent_name":{"type":"string"},"badge":{"type":"string"},"has_failure":{"type":"boolean"},"last_reply_revision":{"type":"integer"}},"additionalProperties":false}}},"additionalProperties":false}`,
 	)
 	return d
 }

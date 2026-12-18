@@ -3,6 +3,7 @@ package session
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -24,6 +25,7 @@ import (
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	eventspkg "github.com/compozy/compozy/internal/events"
 	hookspkg "github.com/compozy/compozy/internal/hooks"
+	"github.com/compozy/compozy/internal/monitor"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb"
 	"github.com/compozy/compozy/internal/store/sessiondb"
@@ -5043,6 +5045,552 @@ func TestSessionLabelReplacement(t *testing.T) {
 		got, err := h.manager.RootLabels(ctx, owner)
 		if err != nil || got.Revision != updated.Revision || len(got.LabelIDs) != 0 {
 			t.Fatalf("replay changed selection %+v %v", got, err)
+		}
+	})
+}
+
+// The manager owns runtime resolution, attachment admission, and side replacement.
+// UT-001..005, UT-013, IT-001 and IT-003 exercise the real catalog and session databases.
+func TestSideDerivation(t *testing.T) {
+	t.Parallel()
+	t.Run("Should hash local content and name in request order", func(t *testing.T) {
+		t.Parallel()
+		fs := newMoveTestAttachmentStore(t)
+		h := newDeriveHarness(t, func(*globaldb.GlobalDB) Option { return WithAttachmentOpener(fs) })
+		source := h.newDeriveSource(t)
+		opts := h.sideOpts(source, "local-files")
+		opts.Attachments = []SideAttachmentInput{
+			{LocalFilePath: "snapshot.txt", DisplayName: "snapshot.txt", Bytes: []byte("original")},
+			{LocalFilePath: "second.txt", DisplayName: "second.txt", Bytes: []byte("second")},
+		}
+		result, err := h.manager.OpenSide(t.Context(), opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		fp := h.childMeta(t, result.ChildSessionID).Derivation.FirstPrompt
+		if len(fp.Attachments) != 2 || fp.Attachments[0].SHA256 != fmt.Sprintf("%x", sha256.Sum256([]byte("original"))) {
+			t.Fatalf("snapshot = %+v", fp)
+		}
+		for _, change := range []string{"bytes", "name", "order"} {
+			retry := opts
+			retry.Attachments = slices.Clone(opts.Attachments)
+			switch change {
+			case "bytes":
+				retry.Attachments[0].Bytes = []byte("changed")
+			case "name":
+				retry.Attachments[0].DisplayName = "changed.txt"
+			case "order":
+				slices.Reverse(retry.Attachments)
+			}
+			if _, err := h.manager.OpenSide(t.Context(), retry); !errors.Is(err, ErrDeriveIdempotencyConflict) {
+				t.Fatalf("changed %s = %v", change, err)
+			}
+		}
+	})
+
+	t.Run("Should preserve the original request fingerprint and native eligibility", func(t *testing.T) {
+		t.Parallel()
+		got, err := deriveRequestFingerprint(deriveSpec{kind: store.LineageKindSide, sourceID: "source", workspaceID: "ws", message: "why"})
+		if err != nil || got != "46ea3482efc382f247986caa786558b3770340f889ad6c0d5f97b9e349372602" {
+			t.Fatalf("fingerprint = %q, %v", got, err)
+		}
+		h, source := newNativeForkHarness(t)
+		opts := h.sideOpts(source, "same-runtime")
+		opts.AgentName = source.Info().AgentName
+		opts.Runtime = &SideRuntimeOverride{Provider: source.Info().EffectiveRuntime().Provider}
+		opened, err := h.manager.OpenSide(t.Context(), opts)
+		if err != nil || opened.Seed != DeriveSeedNativeFork {
+			t.Fatalf("identical override = %+v, %v", opened, err)
+		}
+		opts.Runtime = nil
+		if _, err := h.manager.OpenSide(t.Context(), opts); !errors.Is(err, ErrDeriveIdempotencyConflict) {
+			t.Fatalf("omitted override = %v", err)
+		}
+	})
+	t.Run("Should bypass the source route for a different agent or effort", func(t *testing.T) {
+		t.Parallel()
+		h, source := newNativeForkHarness(t)
+		opts := h.sideOpts(source, "different-agent")
+		opts.AgentName = " b "
+		opened, err := h.manager.OpenSide(t.Context(), opts)
+		if err != nil || opened.Seed != DeriveSeedReplay || opened.Child.AgentName != "b" || opened.Child.Provider != "codex" {
+			t.Fatalf("different agent = %+v, %v", opened, err)
+		}
+		opts = h.sideOpts(source, "different-effort")
+		effort := "high"
+		if source.Info().EffectiveRuntime().ReasoningEffort == effort {
+			effort = "medium"
+		}
+		opts.Runtime = &SideRuntimeOverride{ReasoningEffort: effort}
+		opened, err = h.manager.OpenSide(t.Context(), opts)
+		if err != nil || opened.Seed != DeriveSeedReplay || opened.Child.ReasoningEffort != effort {
+			t.Fatalf("partial runtime = %+v, %v", opened, err)
+		}
+	})
+	t.Run("Should refuse invalid overrides before registration", func(t *testing.T) {
+		t.Parallel()
+		h := newDeriveHarness(t)
+		source := h.newDeriveSource(t)
+		opts := h.sideOpts(source, "invalid-side")
+		opts.AgentName = "no-such-agent"
+		if _, err := h.manager.OpenSide(t.Context(), opts); err == nil {
+			t.Fatal("unknown agent accepted")
+		}
+		opts.AgentName = ""
+		opts.Runtime = &SideRuntimeOverride{Speed: "invalid"}
+		if _, err := h.manager.OpenSide(t.Context(), opts); !errors.Is(err, ErrInvalidRuntimeOverride) {
+			t.Fatalf("invalid speed = %v", err)
+		}
+		if rows, err := h.db.ListSessionSidesForLifecycle(t.Context(), h.workspaceID, source.ID); err != nil || len(rows) != 0 {
+			t.Fatalf("side rows = %+v, %v", rows, err)
+		}
+	})
+	for _, message := range []string{"", "Explain the attachment"} {
+		t.Run(fmt.Sprintf("Should recover exactly one first turn with text %t", message != ""), func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			fs := newMoveTestAttachmentStore(t)
+			withFiles := func(*globaldb.GlobalDB) Option { return WithAttachmentOpener(fs) }
+			const key = "staged-side"
+			crash := &deriveAdmissionFault{failKey: deriveFirstAdmissionKey(key)}
+			h := newDeriveHarness(t, withFiles, func(db *globaldb.GlobalDB) Option { crash.GlobalDB = db; return WithSessionPromptAdmissionStore(crash) })
+			source := h.newDeriveSource(t)
+			file := h.sideUpload(t, fs, source, "example")
+			opts := h.sideOpts(source, key)
+			opts.Message = message
+			opts.Attachments = []SideAttachmentInput{{SourceAttachmentID: file.ID}}
+			first, err := h.manager.OpenSide(ctx, opts)
+			if !errors.Is(err, errDeriveInjectedCrash) || first.Child == nil {
+				t.Fatalf("committed child = %+v, %v", first, err)
+			}
+			id := first.ChildSessionID
+			fp := h.childMeta(t, id).Derivation.FirstPrompt
+			want := []AttachmentMeta{AttachmentMetaFromRef(file)}
+			if fp.Message != message || !reflect.DeepEqual(attachmentMetaFromStore(fp.Attachments), want) {
+				t.Fatalf("persisted first turn = %+v", fp)
+			}
+			if err := fs.Delete(ctx, h.workspaceID, source.ID, file.ID); err != nil {
+				t.Fatal(err)
+			}
+			if err := h.manager.Stop(ctx, id); err != nil {
+				t.Fatal(err)
+			}
+			h.restartManager(t, withFiles)
+			if message == "" {
+				info, err := h.manager.Status(ctx, id)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, err := h.manager.ReconcileDerivedSessionEvents(ctx, []*Info{info}); err != nil {
+					t.Fatal(err)
+				}
+				waitForDeriveConsumption(t, h, id)
+			}
+			retry, err := h.manager.OpenSide(ctx, opts)
+			if err != nil || !retry.Replayed || retry.ChildSessionID != id {
+				t.Fatalf("retry = %+v, %v", retry, err)
+			}
+			waitForDeriveConsumption(t, h, id)
+			events := managerUserPromptEvents(t, h.harness, id)
+			if len(events) != 1 || len(events[0].Attachments()) != 1 || events[0].Attachments()[0].SHA256 != file.SHA256 || events[0].Text != message {
+				t.Fatalf("user turns = %+v", events)
+			}
+			opts.Attachments = []SideAttachmentInput{{DisplayName: "new.txt", Bytes: []byte("changed")}}
+			if _, err := h.manager.OpenSide(ctx, opts); !errors.Is(err, ErrDeriveIdempotencyConflict) {
+				t.Fatalf("changed attachment = %v", err)
+			}
+		})
+	}
+	t.Run("Should protect reverse order uploads from eviction during a concurrent sweep", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		fs, err := attachmentspkg.OpenFilesystemAttachmentStore(ctx, attachmentspkg.FilesystemStoreConfig{
+			Root: t.TempDir(), Retention: attachmentspkg.AttachmentRetention{MaxCount: 3, MaxBytes: 1 << 20, MaxAge: time.Hour},
+			Limits: attachmentspkg.StoreLimits{MaxFileBytes: 1 << 20, AllowedMIME: []string{"text/plain"}},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		h := newDeriveHarness(t, func(*globaldb.GlobalDB) Option { return WithAttachmentOpener(fs) })
+		source := h.newDeriveSource(t)
+		a := h.sideUpload(t, fs, source, "first")
+		b := h.sideUpload(t, fs, source, "second")
+		c := h.sideUpload(t, fs, source, "third")
+		fs.RegisterStagingPins("parallel", map[string][]string{source.ID: {a.ID}})
+		defer fs.ReleaseStagingPins("parallel")
+		opts := h.sideOpts(source, "over-capacity")
+		opts.Attachments = []SideAttachmentInput{{SourceAttachmentID: b.ID}, {SourceAttachmentID: a.ID}}
+		swept := make(chan error, 1)
+		go func() { swept <- fs.Sweep(ctx) }()
+		_, err = h.manager.OpenSide(ctx, opts)
+		if sweepErr := <-swept; sweepErr != nil || !errors.Is(err, attachmentspkg.ErrTooLarge) {
+			t.Fatalf("open = %v, sweep = %v", err, sweepErr)
+		}
+		for _, ref := range []attachmentspkg.AttachmentRef{a, b, c} {
+			file, _, err := fs.Open(ctx, h.workspaceID, source.ID, ref.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := file.Close(); err != nil {
+				t.Fatal(err)
+			}
+		}
+	})
+	t.Run("Should discard a staged child directory on registration failure", func(t *testing.T) {
+		t.Parallel()
+		fs := newMoveTestAttachmentStore(t)
+		var childID string
+		fault := &deriveFaultStore{before: func(info *store.SessionInfo, _ store.SessionCreationIdentity, _ store.SessionDerivationReceipt) error {
+			childID = info.ID
+			return errDeriveInjectedCrash
+		}}
+		h := newDeriveHarness(t, fault.option, func(*globaldb.GlobalDB) Option { return WithAttachmentOpener(fs) })
+		source := h.newDeriveSource(t)
+		file := h.sideUpload(t, fs, source, "example")
+		opts := h.sideOpts(source, "rollback-files")
+		opts.Attachments = []SideAttachmentInput{{SourceAttachmentID: file.ID}}
+		if _, err := h.manager.OpenSide(t.Context(), opts); !errors.Is(err, errDeriveInjectedCrash) || childID == "" {
+			t.Fatalf("registration = %s, %v", childID, err)
+		}
+		if file, _, err := fs.Open(t.Context(), h.workspaceID, childID, file.ID); !errors.Is(err, attachmentspkg.ErrNotFound) {
+			if file != nil {
+				if closeErr := file.Close(); closeErr != nil {
+					t.Error(closeErr)
+				}
+			}
+			t.Fatalf("discarded attachment = %v", err)
+		}
+	})
+}
+
+func (h *deriveHarness) sideUpload(t *testing.T, fs *attachmentspkg.FilesystemAttachmentStore, source *Session, text string) attachmentspkg.AttachmentRef {
+	t.Helper()
+	ref, err := fs.Put(t.Context(), attachmentspkg.PutRequest{WorkspaceID: h.workspaceID, SessionID: source.ID, Name: text + ".txt", Data: []byte(text)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return ref
+}
+
+// Force the archive guard to fail after the transaction has removed its first predecessor.
+type sideArchiveGuardCatalog struct{ *globaldb.GlobalDB }
+
+func (s *sideArchiveGuardCatalog) DeleteOwnedSideChainTx(
+	ctx context.Context, chain store.OwnedSideChain, _ bool,
+) error {
+	return s.GlobalDB.DeleteOwnedSideChainTx(ctx, chain, true)
+}
+
+// UT-004, UT-005 and IT-003 cover the manager and the replacement transaction.
+func TestSideAgentSwitch(t *testing.T) {
+	t.Parallel()
+	for _, work := range []string{"monitors", "replies", "children"} {
+		t.Run("Should refuse the switch while the side has "+work, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			h := newDeriveHarness(t)
+			source := h.newDeriveSource(t)
+			side := h.openSide(t, source, "busy-owner")
+			now := h.manager.now()
+			var err error
+			switch work {
+			case "monitors":
+				err = h.db.SaveMonitor(ctx, monitor.Record{
+					Monitor:   monitor.Monitor{ID: "mon-side", SessionID: side.ID, Kind: monitor.KindTimer, Description: "Side timer", Status: monitor.StatusActive, CreatedAt: now, DeadlineAt: now.Add(time.Hour)},
+					ProfileID: store.DefaultProfileID, WorkspaceID: h.workspaceID, Version: 1,
+				})
+			case "replies":
+				origin, marshalErr := json.Marshal(map[string]any{"kind": "session", "session_id": side.ID, "workspace_id": h.workspaceID, "hop": 1, "notify_on_complete": true})
+				if marshalErr != nil {
+					t.Fatal(marshalErr)
+				}
+				_, _, err = h.db.ClaimSessionPromptAdmission(ctx, store.SessionPromptAdmissionRequest{
+					ID: "side-admission", WorkspaceID: h.workspaceID, SessionID: source.ID, MessageID: "side-reply", IdempotencyKey: "reply-key",
+					Operation: store.SessionPromptOperationPrompt, FingerprintVersion: "session-prompt/v5", RequestFingerprint: "sha256:side",
+					Mode: store.SessionInputQueueModeQueue, AuthoredText: "reply", Origin: origin, TurnID: "reply-turn", EventID: "reply-event", Now: now,
+				})
+			case "children":
+				_, _, err = h.db.ReserveSubagent(ctx, &store.SessionSubagent{
+					ID: "subagent-side", WorkspaceID: h.workspaceID, ParentSessionID: side.ID, ParentTurnID: "turn",
+					Origin: store.SubagentOriginDelegated, IdempotencyKey: "delegation", RequestFingerprint: "fingerprint",
+					Title: "Child", Depth: 1, WakePolicy: store.SubagentWakePolicySettledOnly, PendingTask: new("inspect files"), CreatedAt: now, UpdatedAt: now,
+				})
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			opts := h.continueOpts(side, "switch-busy")
+			opts.ReplaceSource = true
+			_, err = h.manager.ContinueSession(ctx, opts)
+			blocked, ok := errors.AsType[*store.SessionReplacementBlockedError](err)
+			if !errors.Is(err, ErrDeriveSourceBusy) || !ok || blocked.Work != work {
+				t.Fatalf("switch with %s = %v", work, err)
+			}
+		})
+	}
+
+	t.Run("Should preserve the permission ceiling and delete the entire switch chain", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		h := newDeriveHarness(t)
+		source := h.newDeriveSource(t)
+		source.mu.Lock()
+		source.EffectivePermissions = "approve-reads"
+		source.Lineage.PermissionPolicy.WorkspacePaths = []string{filepath.Join(source.CWD, "allowed")}
+		source.mu.Unlock()
+		side := h.openSide(t, source, "restricted-side")
+		original := side.Info()
+		opts := h.continueOpts(side, "switch-side")
+		if _, err := h.manager.ContinueSession(ctx, opts); !errors.Is(err, ErrSideNotDerivable) {
+			t.Fatalf("non-replacing continue = %v", err)
+		}
+		if _, err := h.manager.ForkSession(ctx, h.forkOpts(side, "fork-side")); !errors.Is(err, ErrSideNotDerivable) {
+			t.Fatalf("fork = %v", err)
+		}
+		opts.ReplaceSource = true
+		switched, err := h.manager.ContinueSession(ctx, opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		tip := switched.Child
+		if !isSideLineage(tip.Lineage) || tip.Lineage.ParentSessionID != source.ID || tip.AgentName != "b" ||
+			tip.EffectivePermissions != original.EffectivePermissions || !reflect.DeepEqual(tip.Lineage.PermissionPolicy, original.Lineage.PermissionPolicy) {
+			t.Fatalf("successor = %+v, original = %+v", tip, original)
+		}
+		for _, archived := range []bool{false, true} {
+			rows, err := h.manager.ListSides(ctx, h.workspaceID, source.ID, archived)
+			if err != nil || len(rows) != 1 || rows[0].ID != tip.ID {
+				t.Fatalf("visible sides = %+v, %v", rows, err)
+			}
+		}
+		page, err := h.manager.ListPage(ctx, ListQuery{ReadScope: store.ReadScope{AllProfiles: true}, WorkspaceID: h.workspaceID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, item := range page.Sessions {
+			if item.ID == side.ID || item.ID == tip.ID {
+				t.Fatalf("side %q appeared in the main catalog", item.ID)
+			}
+		}
+		all, err := h.db.ListSessionSidesForLifecycle(ctx, h.workspaceID, source.ID)
+		if err != nil || len(all) != 2 {
+			t.Fatalf("lifecycle sides = %+v, %v", all, err)
+		}
+		chain, err := h.db.OwnedSideChain(ctx, h.workspaceID, tip.ID)
+		if err != nil || !slices.Equal(chain.Predecessors, []string{side.ID}) {
+			t.Fatalf("chain = %+v, %v", chain, err)
+		}
+		if err := h.manager.Stop(ctx, tip.ID); err != nil {
+			t.Fatal(err)
+		}
+		if err := h.manager.Stop(ctx, source.ID); err != nil {
+			t.Fatal(err)
+		}
+		for _, archived := range []bool{true, false} {
+			if _, err := h.db.SetSessionArchived(ctx, h.workspaceID, source.ID, archived); err != nil {
+				t.Fatalf("main archive %t: %v", archived, err)
+			}
+			rows, err := h.db.ListSessionSides(ctx, h.workspaceID, source.ID, true)
+			if err != nil || len(rows) != 1 || rows[0].ID != tip.ID || (rows[0].ArchivedAt != nil) != archived {
+				t.Fatalf("archived tips = %+v, %v", rows, err)
+			}
+		}
+		h.manager.sessionCatalog = &sideArchiveGuardCatalog{GlobalDB: h.db}
+		if err := h.manager.Delete(ctx, tip.ID); !errors.Is(err, store.ErrSessionNotArchived) {
+			t.Fatalf("archive guard = %v", err)
+		}
+		h.manager.sessionCatalog = h.db
+		for _, id := range []string{side.ID, tip.ID} {
+			if _, err := h.manager.Status(ctx, id); err != nil {
+				t.Fatalf("rollback of %q: %v", id, err)
+			}
+		}
+		if successor, err := h.db.SessionReplacement(ctx, side.ID); err != nil || successor != tip.ID {
+			t.Fatalf("rollback successor = %q, %v", successor, err)
+		}
+		if _, err := h.manager.DeleteWithChildren(ctx, h.workspaceID, tip.ID); err != nil {
+			t.Fatal(err)
+		}
+		if rows, err := h.db.ListSessionSidesForLifecycle(ctx, h.workspaceID, source.ID); err != nil || len(rows) != 0 {
+			t.Fatalf("remaining side rows = %+v, %v", rows, err)
+		}
+		for _, key := range []string{"restricted-side", "switch-side"} {
+			receipt, ok, err := h.db.SessionDerivationReceipt(ctx, h.workspaceID, key, store.DefaultProfileID)
+			if err != nil || !ok || receipt.ChildDeletedAt == nil {
+				t.Fatalf("deleted child receipt = %+v, %v", receipt, err)
+			}
+		}
+	})
+	t.Run("Should refuse pending interaction and queued work before replacement", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		h := newDeriveHarness(t)
+		source := h.newDeriveSource(t)
+		side := h.openSide(t, source, "busy-side")
+		opts := h.continueOpts(side, "switch-busy")
+		opts.ReplaceSource = true
+		side.mu.Lock()
+		side.PendingInteractions = []store.PendingInteraction{{}}
+		side.mu.Unlock()
+		_, err := h.manager.ContinueSession(ctx, opts)
+		side.mu.Lock()
+		side.PendingInteractions = nil
+		side.mu.Unlock()
+		if !errors.Is(err, ErrDeriveTurnInProgress) {
+			t.Fatalf("pending interaction = %v", err)
+		}
+		if _, _, err := h.db.EnqueueSessionInput(ctx, store.SessionInputQueueInsert{ID: "waiting", SessionID: side.ID, Text: "queued", QueueCap: 1, Now: h.manager.now()}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := h.manager.ContinueSession(ctx, opts); !errors.Is(err, ErrDeriveSourceBusy) {
+			t.Fatalf("queued replacement = %v", err)
+		}
+		if successor, err := h.db.SessionReplacement(ctx, side.ID); err != nil || successor != "" {
+			t.Fatalf("unexpected successor = %q, %v", successor, err)
+		}
+	})
+	t.Run("Should roll back a switch when the main session is archived at registration", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		fault := &deriveFaultStore{}
+		h := newDeriveHarness(t, fault.option)
+		source := h.newDeriveSource(t)
+		side := h.openSide(t, source, "archive-before-switch")
+		if err := h.manager.Stop(ctx, source.ID); err != nil {
+			t.Fatal(err)
+		}
+		fault.mu.Lock()
+		fault.before = func(_ *store.SessionInfo, _ store.SessionCreationIdentity, _ store.SessionDerivationReceipt) error {
+			_, err := h.db.SetSessionArchived(ctx, h.workspaceID, source.ID, true)
+			return err
+		}
+		fault.mu.Unlock()
+		opts := h.continueOpts(side, "archived-parent")
+		opts.ReplaceSource = true
+		if _, err := h.manager.ContinueSession(ctx, opts); !errors.Is(err, ErrSessionArchived) {
+			t.Fatalf("archive race = %v", err)
+		}
+		if next, err := h.db.SessionReplacement(ctx, side.ID); err != nil || next != "" {
+			t.Fatalf("unexpected successor = %q, %v", next, err)
+		}
+	})
+	t.Run("Should reject a different main parent at registration", func(t *testing.T) {
+		t.Parallel()
+		fault := &deriveFaultStore{}
+		h := newDeriveHarness(t, fault.option)
+		source := h.newDeriveSource(t)
+		other := h.newDeriveSource(t)
+		side := h.openSide(t, source, "fixed-parent")
+		fault.mu.Lock()
+		fault.before = func(row *store.SessionInfo, _ store.SessionCreationIdentity, _ store.SessionDerivationReceipt) error {
+			row.Lineage.ParentSessionID = other.ID
+			return nil
+		}
+		fault.mu.Unlock()
+		opts := h.continueOpts(side, "wrong-parent")
+		opts.ReplaceSource = true
+		if _, err := h.manager.ContinueSession(t.Context(), opts); err == nil {
+			t.Fatal("switch changed the main parent")
+		}
+		if _, ok, err := h.db.SessionDerivationReceipt(t.Context(), h.workspaceID, opts.IdempotencyKey, store.DefaultProfileID); err != nil || ok {
+			t.Fatalf("rolled back receipt = %t, %v", ok, err)
+		}
+	})
+}
+
+// UT-014 keeps the unread revision on the last complete, visible assistant reply.
+func TestSideReplyRevision(t *testing.T) {
+	t.Parallel()
+	t.Run("Should ignore a partial reply and retain the last completed chunk after archival", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		h := newDeriveHarness(t)
+		source := h.newDeriveSource(t)
+		side := h.openSide(t, source, "reply-revision")
+		revision := func() int64 {
+			rows, err := h.manager.ListSides(ctx, h.workspaceID, source.ID, true)
+			if err != nil || len(rows) != 1 {
+				t.Fatalf("sides = %+v, %v", rows, err)
+			}
+			return rows[0].LastReplyRevision
+		}
+		before := revision()
+		if before == 0 {
+			t.Fatal("missing initial reply revision")
+		}
+		if _, err := h.manager.Rename(ctx, h.workspaceID, side.ID, "New side name"); err != nil {
+			t.Fatal(err)
+		}
+		if got := revision(); got != before {
+			t.Fatalf("rename advanced revision to %d", got)
+		}
+		stream := make(chan acp.AgentEvent, 4)
+		turn := make(chan string, 1)
+		h.driver.mu.Lock()
+		h.driver.promptHook = func(_ *fakeProcess, req acp.PromptRequest) (<-chan acp.AgentEvent, error) {
+			turn <- req.TurnID
+			stream <- acp.AgentEvent{Type: acp.EventTypeAgentMessage, SessionID: side.ID, TurnID: req.TurnID, Text: "partial text", Timestamp: time.Now().UTC()}
+			return stream, nil
+		}
+		h.driver.mu.Unlock()
+		events, err := h.manager.Prompt(ctx, side.ID, "another question")
+		if err != nil {
+			t.Fatal(err)
+		}
+		closeStream := sync.OnceFunc(func() { close(stream) })
+		defer closeStream()
+		waitForCondition(t, "partial assistant message persisted", func() bool {
+			for _, event := range readStoredEvents(t, side) {
+				if strings.Contains(event.Content, "partial text") {
+					return true
+				}
+			}
+			return false
+		})
+		if got := revision(); got != before {
+			t.Fatalf("streaming revision = %d, want %d", got, before)
+		}
+		opts := h.continueOpts(side, "switch-streaming")
+		opts.ReplaceSource = true
+		if _, err := h.manager.ContinueSession(ctx, opts); !errors.Is(err, ErrDeriveTurnInProgress) {
+			t.Fatalf("active turn replacement = %v", err)
+		}
+		emitDonePromptEvents(stream, side.ID, <-turn)
+		closeStream()
+		collectEvents(t, events)
+		var last int64
+		for _, event := range readStoredEvents(t, side) {
+			if event.Type == acp.EventTypeAgentMessage && event.Sequence > last {
+				last = event.Sequence
+			}
+		}
+		if got := revision(); got != last || got <= before {
+			t.Fatalf("completed revision = %d, want %d", got, last)
+		}
+		h.driver.mu.Lock()
+		h.driver.promptHook = func(_ *fakeProcess, req acp.PromptRequest) (<-chan acp.AgentEvent, error) {
+			output := make(chan acp.AgentEvent, 2)
+			reason := acp.PromptStopReasonCancelled
+			if req.Message == "tool only" {
+				reason = acp.PromptStopReasonEndTurn
+				output <- (acp.AgentEvent{Type: acp.EventTypeToolCall, TurnID: req.TurnID, ToolCallID: "tool-only", Timestamp: time.Now().UTC()}).WithTool("Read", json.RawMessage(`{"path":"README.md"}`), false)
+			}
+			output <- acp.AgentEvent{Type: acp.EventTypeDone, TurnID: req.TurnID, SessionID: side.ID, Timestamp: time.Now().UTC(), PromptStopReason: reason, StopReason: string(reason)}
+			close(output)
+			return output, nil
+		}
+		h.driver.mu.Unlock()
+		for _, message := range []string{"tool only", "cancel without output"} {
+			h.promptSource(t, side.ID, message)
+			if got := revision(); got != last {
+				t.Fatalf("%s advanced revision to %d", message, got)
+			}
+		}
+		if _, err := h.manager.ArchiveWithStop(ctx, h.workspaceID, side.ID); err != nil {
+			t.Fatal(err)
+		}
+		if got := revision(); got != last {
+			t.Fatalf("archived revision = %d, want %d", got, last)
 		}
 	})
 }

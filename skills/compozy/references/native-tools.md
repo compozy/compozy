@@ -1892,18 +1892,27 @@ live or concurrent execution conflicts return 409. No separate finish operation 
 
 ### Side-chat tools
 
-`compozy__session_side_open` is mutating and requires `session_id`, `message`, and `idempotency_key`;
-optional inputs are `workspace` and `name`. It creates a side in the source's workspace/profile
-without mutating that source. Output is
+`compozy__session_side_open` creates a side chat in the source workspace and profile.
+Supply `session_id`, `idempotency_key`, and a `message` or at least one item in `attachments`.
+Use source attachment IDs or file paths within the workspace or its additional directories.
+Optional inputs include `workspace`, `name`, `agent_name`, and `runtime`.
+Set any of `provider`, `model`, `reasoning_effort`, `speed`, and `acp_options` in `runtime`.
+Each ACP option requires `id` and either `value_id` or `bool_value`.
+The result contains
 `{side_session_id, source_session_id, seed, source_turn_in_progress, replayed}`. Retrying the same
-key/question returns the same side. A changed question conflicts. Context uses a native fork when
-eligible or bounded replay, including a busy source's open turn.
+key with the same inputs returns the same side. Changed inputs cause a conflict.
+The side inherits the source runtime by default. A different agent uses its own defaults.
+A different agent or runtime requires bounded replay. An idle source with a matching runtime can use a native fork.
+To switch agents, use `compozy__session_continue` with `replace_source: true` on the side chat.
 
 `compozy__session_side_list` is read-only. Supply `session_id`, optional `workspace`, and optional
-`include_archived` (false by default). Output is `{sides:[...]}`; each item contains `id`, `name`,
+`include_archived` (false by default). The result contains a `sides` array.
+Each item includes `id`, `name`, `agent_name`, `badge`, `has_failure`, `last_reply_revision`,
 `state`, `prompting`, `pending_permission_count`, `pending_clarify_count`, nullable `archived_at`,
 `created_at`, and `updated_at`. The complete list is ordered by `updated_at` descending, then id
-descending. Sides are intentionally absent from the ordinary session catalog and subagent lists.
+descending. The list excludes replaced side chats.
+`last_reply_revision` gives the sequence of the last visible assistant chunk in a completed reply.
+It stays zero until the first completed reply.
 
 Shared side codes are `side_message_required`, `side_attachments_unsupported`,
 `session_side_source_empty`, `session_side_nested`, `session_side_unsupported`,

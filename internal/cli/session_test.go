@@ -6588,6 +6588,33 @@ func TestSessionChanges(t *testing.T) {
 
 func TestSessionSideCommands(t *testing.T) {
 	t.Parallel()
+	// UT-014 verifies the complete CLI request, including an attachment-only question.
+	t.Run("Should forward runtime options and ordered source and uploaded attachments", func(t *testing.T) {
+		t.Parallel()
+		var got contract.OpenSessionSideRequest
+		deps := newWorkspaceTestDeps(t, &stubClient{
+			getSessionOwnerFn: func(context.Context, string) (contract.SessionOwner, error) {
+				return contract.SessionOwner{WorkspaceID: "ws-test"}, nil
+			},
+			uploadSessionAttachmentFn: func(_ context.Context, id, path string) (SessionAttachmentRecord, error) {
+				if id != "source" || path != "file.txt" {
+					t.Fatalf("upload = %q, %q", id, path)
+				}
+				return SessionAttachmentRecord{ID: "att-uploaded"}, nil
+			},
+			openSessionSideFn: func(_ context.Context, _ SessionDeriveTarget, request contract.OpenSessionSideRequest) (SessionDeriveRecord, error) {
+				got = request
+				return SessionDeriveRecord{}, nil
+			},
+		})
+		id := "att_" + strings.Repeat("a", 64)
+		_, _, err := executeRootCommand(t, deps, "session", "side", "open", "source", "--agent", "b", "--provider", "codex", "--model", "gpt-6-astra", "--reasoning-effort", "high", "--speed", "fast", "--acp-option", "context=large", "--acp-option", "budget=expanded", "--attachment", id, "--attachment", "file.txt")
+		if err != nil || got.AgentName != "b" || got.Message != "" || got.Runtime == nil || got.Runtime.Provider != "codex" || got.Runtime.Model != "gpt-6-astra" || got.Runtime.ReasoningEffort != "high" || got.Runtime.Speed != "fast" ||
+			len(got.Runtime.ACPOptions) != 2 || got.Runtime.ACPOptions[0].ID != "context" || got.Runtime.ACPOptions[1].ValueID != "expanded" || len(got.Attachments) != 2 || got.Attachments[0] != id || got.Attachments[1] != "att-uploaded" {
+			t.Fatalf("side request = %+v, %v", got, err)
+		}
+	})
+
 	// Invariant: automation receives every side record and a recoverable generated retry identity.
 	// Owner: CLI output; canonical suite: TestSessionSideCommands.
 	t.Run("Should render side records and an explicit empty TOON list", func(t *testing.T) {

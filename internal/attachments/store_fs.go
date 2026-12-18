@@ -34,6 +34,7 @@ type FilesystemAttachmentStore struct {
 	now           func() time.Time
 	writeFile     attachmentWriteFile
 	retentionPins RetentionPinSource
+	stagingPins   map[string]map[string][]string
 	deletedScopes map[string]struct{}
 	mu            sync.Mutex
 }
@@ -68,13 +69,13 @@ func (s *FilesystemAttachmentStore) AcquireScopeLease(
 	}
 	return &filesystemScopeLeaseGuard{
 		store: s,
-		key:   attachmentScopeKey(workspaceID, sessionID),
+		keys:  []string{attachmentScopeKey(workspaceID, sessionID)},
 	}, nil
 }
 
 type filesystemScopeLeaseGuard struct {
 	store   *FilesystemAttachmentStore
-	key     string
+	keys    []string
 	deleted bool
 	once    sync.Once
 }
@@ -92,7 +93,9 @@ func (g *filesystemScopeLeaseGuard) Release() {
 	}
 	g.once.Do(func() {
 		if g.deleted {
-			g.store.deletedScopes[g.key] = struct{}{}
+			for _, key := range g.keys {
+				g.store.deletedScopes[key] = struct{}{}
+			}
 		}
 		g.store.mu.Unlock()
 	})

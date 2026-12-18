@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/compozy/compozy/internal/store"
@@ -27,8 +28,25 @@ func replaceDerivedSource(ctx context.Context, exec globalSQLExecutor, receipt s
 	}
 	if receipt.Kind != store.LineageKindContinue || source.ProfileID != receipt.ProfileID ||
 		source.SessionType != userSessionType || (source.Lineage != nil &&
-		(source.Lineage.Kind == store.LineageKindSide || source.Lineage.Kind == store.LineageKindSpawn)) {
+		source.Lineage.Kind == store.LineageKindSpawn) {
 		return store.ErrSessionNotReplaceable
+	}
+	side := source.Lineage != nil && source.Lineage.Kind == store.LineageKindSide
+	if side {
+		child, err := sessionInWorkspace(ctx, exec, receipt.WorkspaceID, receipt.ChildSessionID)
+		if err != nil {
+			return err
+		}
+		if child.Lineage == nil || child.Lineage.Kind != store.LineageKindSide || child.Lineage.ParentSessionID != source.Lineage.ParentSessionID ||
+			child.ProfileID != source.ProfileID || child.SessionType != userSessionType || child.ArchivedAt != nil {
+			return store.ErrSessionNotReplaceable
+		}
+		parent := receipt
+		parent.Kind = store.LineageKindSide
+		parent.SourceSessionID = source.Lineage.ParentSessionID
+		if err := guardSideSource(ctx, exec, parent); err != nil {
+			return err
+		}
 	}
 	queries := sqlcgen.New(exec)
 	main, err := queries.IsInstanceMainSession(ctx, sql.NullString{String: source.ID, Valid: true})
@@ -54,6 +72,9 @@ func replaceDerivedSource(ctx context.Context, exec globalSQLExecutor, receipt s
 	}
 	if affected == 0 {
 		return store.ErrSessionNotReplaceable
+	}
+	if side {
+		return nil
 	}
 	if err := queries.CopyReplacementPin(ctx, sqlcgen.CopyReplacementPinParams{
 		SourceID: source.ID, ChildID: receipt.ChildSessionID,
@@ -189,4 +210,151 @@ func (g *SessionRepo) ReplacementStopEligible(ctx context.Context, sourceID, chi
 		return false, fmt.Errorf("store: check replacement stop eligibility for %q: %w", sourceID, err)
 	}
 	return len(rows) == 1 && rows[0].ChildSessionID == childID, nil
+}
+
+var _ store.OwnedSideChainStore = (*SessionRepo)(nil)
+
+func (g *SessionRepo) OwnedSideChain(ctx context.Context, workspaceID, ownerID string) (store.OwnedSideChain, error) {
+	if err := g.checkReady(ctx, "read side chain"); err != nil {
+		return store.OwnedSideChain{}, err
+	}
+	return readOwnedSideChain(ctx, g.readDB, workspaceID, ownerID)
+}
+
+func readOwnedSideChain(ctx context.Context, exec globalSQLExecutor, workspaceID, ownerID string) (store.OwnedSideChain, error) {
+	owner, err := sessionInWorkspace(ctx, exec, workspaceID, ownerID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return store.OwnedSideChain{}, store.ErrSessionNotFound
+	}
+	if err != nil {
+		return store.OwnedSideChain{}, err
+	}
+	chain := store.OwnedSideChain{OwnerID: ownerID, WorkspaceID: workspaceID, ProfileID: owner.ProfileID}
+	parent := ""
+	if owner.Lineage != nil && owner.Lineage.Kind == store.LineageKindSide {
+		chain.ParentID = owner.Lineage.ParentSessionID
+		parent = chain.ParentID
+	} else if owner.Lineage != nil && owner.Lineage.Kind != store.LineageKindRoot {
+		return chain, store.ErrSessionNotReplaceable
+	}
+	q := sqlcgen.New(exec)
+	if err := guardSessionReplacement(ctx, q, ownerID, true); err != nil {
+		return chain, err
+	}
+	seen := map[string]bool{ownerID: true}
+	for tip := ownerID; ; {
+		id, err := readSessionReplacementSource(ctx, q, tip)
+		if err != nil {
+			return chain, err
+		}
+		if id == "" {
+			break
+		}
+		prev, err := sessionInWorkspace(ctx, exec, workspaceID, id)
+		if err != nil {
+			return chain, err
+		}
+		if prev.Lineage == nil || prev.Lineage.Kind != store.LineageKindSide {
+			break
+		}
+		if parent == "" {
+			parent = prev.Lineage.ParentSessionID
+		}
+		if parent == "" || seen[id] || prev.ProfileID != owner.ProfileID || prev.Lineage.ParentSessionID != parent || prev.SessionType != userSessionType {
+			return chain, store.ErrSessionNotReplaceable
+		}
+		seen[id] = true
+		chain.Predecessors = append(chain.Predecessors, id)
+		tip = id
+	}
+	if owner.SessionType != userSessionType || (chain.ParentID == "" && len(chain.Predecessors) == 0) {
+		return chain, store.ErrSessionNotReplaceable
+	}
+	pending := append([]string{ownerID}, chain.Predecessors...)
+	for len(pending) > 0 {
+		id := pending[0]
+		pending = pending[1:]
+		rows, err := q.ListSubagentsByParent(ctx, sqlcgen.ListSubagentsByParentParams{
+			Parent: id, Workspace: workspaceID, Origins: `["delegated"]`, Statuses: "[]", CursorID: "", PageLimit: -1,
+		})
+		if err != nil {
+			return chain, err
+		}
+		for _, row := range rows {
+			childID := row.SessionSubagent.ChildSessionID.String
+			if childID == "" {
+				continue
+			}
+			child, err := sessionInWorkspace(ctx, exec, workspaceID, childID)
+			if err != nil {
+				return chain, err
+			}
+			if seen[childID] || child.ProfileID != owner.ProfileID || child.Lineage == nil ||
+				child.Lineage.ParentSessionID != id || child.Lineage.Kind != store.LineageKindSpawn ||
+				child.Lineage.SpawnRole != store.SubagentSpawnRole {
+				return chain, store.ErrSessionNotReplaceable
+			}
+			seen[childID] = true
+			chain.Subagents = append(chain.Subagents, childID)
+			pending = append(pending, childID)
+		}
+	}
+	return chain, nil
+}
+
+// Verify the whole ownership set again before any replacement edge can cascade.
+func (g *SessionRepo) DeleteOwnedSideChainTx(ctx context.Context, expected store.OwnedSideChain, archivedOnly bool) error {
+	if err := g.checkReady(ctx, "delete side chain"); err != nil {
+		return err
+	}
+	at := g.now()
+	return g.withImmediateTransaction(ctx, "delete side chain", func(exec globalSQLExecutor) error {
+		chain, err := readOwnedSideChain(ctx, exec, expected.WorkspaceID, expected.OwnerID)
+		if err != nil {
+			return err
+		}
+		if !chain.Equal(expected) {
+			return store.ErrSessionNotReplaceable
+		}
+		q := sqlcgen.New(exec)
+		ids := slices.Clone(chain.Subagents)
+		slices.Reverse(ids)
+		ids = append(ids, chain.Predecessors...)
+		ids = append(ids, chain.OwnerID)
+		for _, id := range ids {
+			row, err := sessionInWorkspace(ctx, exec, chain.WorkspaceID, id)
+			if err != nil {
+				return err
+			}
+			if archivedOnly && id == chain.OwnerID && row.ArchivedAt == nil {
+				return store.ErrSessionNotArchived
+			}
+			main, err := q.IsInstanceMainSession(ctx, sql.NullString{String: id, Valid: true})
+			if err != nil {
+				return err
+			}
+			if main {
+				return store.ErrSessionIsInstanceMain
+			}
+			if row.State != globalDBSessionStateStopped {
+				return store.ErrSessionNotReplaceable
+			}
+			if err := q.StopDeletedSubagentChildActivity(ctx, sqlcgen.StopDeletedSubagentChildActivityParams{
+				ChildID: sql.NullString{String: id, Valid: true}, Now: store.FormatTimestamp(at),
+			}); err != nil {
+				return err
+			}
+			n, err := q.DeleteSession(ctx, id)
+			if err != nil {
+				return err
+			}
+			if n != 1 {
+				return store.ErrSessionNotFound
+			}
+			if err := markDerivationChildDeleted(ctx, q, id, at); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }

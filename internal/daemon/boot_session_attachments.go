@@ -2,14 +2,18 @@ package daemon
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 
 	attachmentspkg "github.com/compozy/compozy/internal/attachments"
 	"github.com/compozy/compozy/internal/store"
 )
 
 type sessionAttachmentRetentionPins struct {
-	queue sessionInputAttachmentPinStore
+	queue       sessionInputAttachmentPinStore
+	sessionsDir string
 }
 
 type sessionInputAttachmentPinStore interface {
@@ -20,7 +24,11 @@ func (p sessionAttachmentRetentionPins) PinnedAttachmentIDs(
 	ctx context.Context,
 	sessionID string,
 ) (map[string]struct{}, error) {
-	entries, err := p.queue.ListPendingSessionInputs(ctx, sessionID)
+	var entries []store.SessionInputQueueEntry
+	var err error
+	if p.queue != nil {
+		entries, err = p.queue.ListPendingSessionInputs(ctx, sessionID)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -28,6 +36,17 @@ func (p sessionAttachmentRetentionPins) PinnedAttachmentIDs(
 	for index := range entries {
 		for _, attachment := range entries[index].Attachments {
 			pins[attachment.ID] = struct{}{}
+		}
+	}
+	if p.sessionsDir != "" {
+		meta, err := store.ReadSessionMeta(store.SessionMetaFile(filepath.Join(p.sessionsDir, sessionID)))
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return nil, err
+		}
+		if err == nil && meta.ID == sessionID && meta.Derivation != nil {
+			for _, attachment := range meta.Derivation.FirstPrompt.Attachments {
+				pins[attachment.ID] = struct{}{}
+			}
 		}
 	}
 	return pins, nil
@@ -47,9 +66,8 @@ func (d *Daemon) bootSessionAttachments(
 		MaxFileBytes: state.cfg.Session.Attachments.MaxFileBytes,
 		AllowedMIME:  state.cfg.Session.Attachments.AllowedMIME,
 	}
-	var retentionPins attachmentspkg.RetentionPinSource
-	if queueStore := sessionInputAttachmentPinStoreDependency(state.registry); queueStore != nil {
-		retentionPins = sessionAttachmentRetentionPins{queue: queueStore}
+	retentionPins := sessionAttachmentRetentionPins{
+		queue: sessionInputAttachmentPinStoreDependency(state.registry), sessionsDir: d.homePaths.SessionsDir,
 	}
 	attachmentStore, err := attachmentspkg.OpenFilesystemAttachmentStore(ctx, attachmentspkg.FilesystemStoreConfig{
 		Root:          d.homePaths.SessionAttachmentsDir,

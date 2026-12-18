@@ -2,6 +2,7 @@ package sessiondb
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 
 	"github.com/compozy/compozy/internal/store"
@@ -33,4 +34,35 @@ func (l *readOnlyPoolLease) TranscriptCountThrough(ctx context.Context, sequence
 		return 0, errors.New("store: pooled recorder cannot count transcript entries")
 	}
 	return counter.TranscriptCountThrough(ctx, sequence)
+}
+
+func (s *SessionDB) LastReplyRevision(ctx context.Context) (int64, error) {
+	s.acceptMu.RLock()
+	defer s.acceptMu.RUnlock()
+	if s.state.Load() != sessionStateOpen {
+		return 0, store.ErrClosed
+	}
+	return lastReplyRevision(ctx, s.readDB)
+}
+
+func (s *ReadOnlySessionDB) LastReplyRevision(ctx context.Context) (int64, error) {
+	return lastReplyRevision(ctx, s.db)
+}
+
+func (l *readOnlyPoolLease) LastReplyRevision(ctx context.Context) (int64, error) {
+	reader, ok := l.entry.recorder.(interface {
+		LastReplyRevision(context.Context) (int64, error)
+	})
+	if !ok {
+		return 0, errors.New("store: pooled recorder cannot read the last reply")
+	}
+	return reader.LastReplyRevision(ctx)
+}
+
+func lastReplyRevision(ctx context.Context, db *sql.DB) (int64, error) {
+	revision, err := sqlcgen.New(db).LastReplyRevision(ctx, transcriptWhitespace)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, nil
+	}
+	return revision, err
 }

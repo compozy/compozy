@@ -23,7 +23,7 @@ func (h *BaseHandlers) OpenSessionSide(c *gin.Context) {
 		h.respondDeriveError(c, http.StatusBadRequest, invalidDeriveRequest(err))
 		return
 	}
-	if strings.TrimSpace(req.Message) == "" {
+	if strings.TrimSpace(req.Message) == "" && len(req.Attachments) == 0 {
 		h.respondDeriveError(c, http.StatusBadRequest, session.ErrSideMessageRequired)
 		return
 	}
@@ -40,8 +40,21 @@ func (h *BaseHandlers) OpenSessionSide(c *gin.Context) {
 		h.respondError(c, http.StatusServiceUnavailable, errDeriveUnavailable)
 		return
 	}
+	limit := h.Config.Session.Attachments.MaxFilesPerPrompt
+	if limit <= 0 {
+		limit = contract.DefaultPromptAttachmentLimit
+	}
+	if len(req.Attachments) > limit {
+		h.respondDeriveError(c, http.StatusBadRequest, invalidDeriveRequest(fmt.Errorf("attachments exceed max count %d", limit)))
+		return
+	}
+	inputs := make([]session.SideAttachmentInput, 0, len(req.Attachments))
+	for _, id := range req.Attachments {
+		inputs = append(inputs, session.SideAttachmentInput{SourceAttachmentID: id})
+	}
 	result, err := manager.OpenSide(c.Request.Context(), session.OpenSideOpts{
 		SourceSessionID: sessionID, WorkspaceID: scope.SessionWorkspaceID(), ProfileID: scope.Profile.ProfileID,
+		AgentName: req.AgentName, Runtime: req.Runtime.SessionRuntime(), Attachments: inputs,
 		Message: req.Message, Name: req.Name, IdempotencyKey: req.IdempotencyKey,
 	})
 	h.respondDerive(c, result, err)
@@ -78,6 +91,8 @@ func SessionSidesPayload(sides []*session.Info) contract.SessionSidesResponse {
 	result := contract.SessionSidesResponse{Sides: []contract.SessionSideItemPayload{}}
 	for _, side := range sides {
 		result.Sides = append(result.Sides, contract.SessionSideItemPayload{
+			AgentName: side.AgentName, Badge: string(session.BadgeForInfo(side)),
+			HasFailure: side.Failure != nil, LastReplyRevision: side.LastReplyRevision,
 			ID: side.ID, Name: side.Name, State: string(side.State), Prompting: side.Prompting,
 			PendingPermissionCount: side.PendingPermissionCount, PendingClarifyCount: side.PendingClarifyCount,
 			ArchivedAt: side.ArchivedAt, CreatedAt: side.CreatedAt, UpdatedAt: side.UpdatedAt,

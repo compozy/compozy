@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/api/contract"
+	"github.com/compozy/compozy/internal/attachments"
 	"github.com/spf13/cobra"
 )
 
@@ -28,9 +29,11 @@ func newSessionSideCommand(deps commandDeps) *cobra.Command {
 
 func newSessionSideOpenCommand(deps commandDeps) *cobra.Command {
 	var name, key string
+	var flags sessionContinueFlags
+	var files []string
 	cmd := &cobra.Command{
-		Use: "open <session-id> <message...>", Short: "Ask a side question without interrupting the session",
-		Args: cobra.MinimumNArgs(2),
+		Use: "open <session-id> [message...]", Short: "Ask a side question without interrupting the session",
+		Args: cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			client, err := clientFromDeps(deps)
 			if err != nil {
@@ -49,13 +52,43 @@ func newSessionSideOpenCommand(deps commandDeps) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			response, err := sideClient.OpenSessionSide(cmd.Context(), target, contract.OpenSessionSideRequest{
+			request := contract.OpenSessionSideRequest{
+				AgentName: strings.TrimSpace(flags.agent),
 				Message: strings.TrimSpace(
 					strings.Join(args[1:], " "),
 				),
 				Name:           strings.TrimSpace(name),
 				IdempotencyKey: identity,
-			})
+			}
+			for _, flag := range sessionContinueRuntimeFlags {
+				if !cmd.Flags().Changed(flag) {
+					continue
+				}
+				runtime, err := sessionContinueRuntime(&flags)
+				if err != nil {
+					return err
+				}
+				request.Runtime = new(contract.SideRuntimeOverrideInput(*runtime))
+				break
+			}
+			for _, raw := range files {
+				value := strings.TrimSpace(raw)
+				if value == "" {
+					continue
+				}
+				if _, parseErr := attachments.ParseAttachmentID(value); parseErr != nil {
+					upload, err := client.UploadSessionAttachment(cmd.Context(), args[0], value)
+					if err != nil {
+						return err
+					}
+					value = upload.ID
+				}
+				request.Attachments = append(request.Attachments, value)
+			}
+			if request.Message == "" && len(request.Attachments) == 0 {
+				return newCLIUsageError("Write a question for the side chat.")
+			}
+			response, err := sideClient.OpenSessionSide(cmd.Context(), target, request)
 			if err != nil {
 				return sessionSideFailure(err, identity, strings.TrimSpace(key) == "")
 			}
@@ -67,6 +100,13 @@ func newSessionSideOpenCommand(deps commandDeps) *cobra.Command {
 			return writeCommandOutput(cmd, bundle)
 		},
 	}
+	cmd.Flags().StringVar(&flags.agent, "agent", "", "Agent for the side chat")
+	cmd.Flags().StringVar(&flags.provider, "provider", "", "Provider for the side chat")
+	cmd.Flags().StringVar(&flags.model, "model", "", "Model for the side chat")
+	cmd.Flags().StringVar(&flags.reasoningEffort, "reasoning-effort", "", "Reasoning effort for the side chat")
+	cmd.Flags().StringVar(&flags.speed, agentSpeedField, "", "Speed for the side chat (normal|fast)")
+	cmd.Flags().StringArrayVar(&flags.acpOptions, "acp-option", nil, "ACP config option as id=value (repeatable)")
+	cmd.Flags().StringArrayVar(&files, "attachment", nil, "Source attachment ID or local file path (repeatable)")
 	cmd.Flags().StringVar(&name, "name", "", "Title instead of the automatic title")
 	cmd.Flags().StringVar(&key, "idempotency-key", "", "Stable retry key (generated when omitted)")
 	return cmd
@@ -118,9 +158,9 @@ func sessionSidesBundle(source string, response contract.SessionSidesResponse, n
 			}
 			rows := make([][]string, 0, len(response.Sides))
 			for _, side := range response.Sides {
-				rows = append(rows, []string{side.ID, side.Name, side.State, formatAge(now, side.UpdatedAt)})
+				rows = append(rows, []string{side.ID, side.Name, side.AgentName, side.State, side.Badge, formatAge(now, side.UpdatedAt)})
 			}
-			return renderHumanTable("Side chats", []string{"ID", cliTitleHeader, "STATE", "UPDATED"}, rows), nil
+			return renderHumanTable("Side chats", []string{"ID", cliTitleHeader, "AGENT", "STATE", "BADGE", "UPDATED"}, rows), nil
 		},
 		toon: func() (string, error) {
 			rows := make([][]string, 0, len(response.Sides))

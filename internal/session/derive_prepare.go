@@ -45,8 +45,12 @@ func (m *Manager) prepareDerive(
 	if err != nil {
 		return preparedDerive{}, err
 	}
+	runtime, inherit, err := deriveChildRuntime(spec, meta, agentName, agentDef, &workspace.Config)
+	if err != nil {
+		return preparedDerive{}, err
+	}
 	var fork forkChildRoute
-	if spec.kind == store.LineageKindFork || spec.kind == store.LineageKindSide {
+	if inherit {
 		if fork, err = m.resolveForkChildRoute(&workspace, agentDef, meta); err != nil {
 			return preparedDerive{}, err
 		}
@@ -67,7 +71,7 @@ func (m *Manager) prepareDerive(
 	switch {
 	case snapshot.sealedMove != nil:
 		seed.refusalReason = nativeForkReasonMoved
-	case spec.kind == store.LineageKindFork || spec.kind == store.LineageKindSide:
+	case inherit:
 		seed = m.deriveForkSeed(ctx, spec, snapshot, agentName, fork.resolved)
 	}
 	derivation := &store.SessionDerivation{
@@ -95,13 +99,14 @@ func (m *Manager) prepareDerive(
 		deriveReceipt:   &receipt,
 	}
 	placeDeriveChild(&opts, spec, workspace.Scope)
-	runtime := spec.runtime
-	if spec.kind == store.LineageKindFork || spec.kind == store.LineageKindSide {
-		runtime = forkRuntimeFromMeta(meta)
-	}
 	applyDeriveRuntime(&opts, runtime, routeSelection, agentDef.SpeedValue())
 	if spec.kind == store.LineageKindSide {
 		applySideCreate(&opts, meta, spec.name)
+	} else if spec.replaceSource && isSideLineage(meta.Lineage) {
+		opts.Lineage.Kind = store.LineageKindSide
+		opts.Lineage.ParentSessionID = meta.Lineage.ParentSessionID
+		opts.Lineage.RootSessionID = meta.Lineage.RootSessionID
+		applySideCreate(&opts, meta, opts.Name)
 	}
 	return preparedDerive{createOpts: opts, receipt: receipt}, nil
 }
@@ -135,8 +140,11 @@ func deriveHistory(
 // the receipt's immutable outcome records the request's intent.
 func deriveFirstPrompt(spec deriveSpec) (store.SessionFirstPrompt, store.SessionFirstPrompt) {
 	firstPrompt := store.SessionFirstPrompt{State: store.SessionDerivationFirstPromptStaged}
-	if spec.message == "" {
+	if !hasFirstPromptContent(spec.message, spec.attachments) {
 		return firstPrompt, firstPrompt
+	}
+	if spec.kind == store.LineageKindSide {
+		firstPrompt.Message = spec.message
 	}
 	firstPrompt.AdmissionKey = deriveFirstAdmissionKey(spec.key)
 	firstPrompt.MessageID = deriveFirstMessageID(spec.workspaceID, spec.key)

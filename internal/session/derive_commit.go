@@ -78,8 +78,10 @@ func (m *Manager) registerDerivedSession(
 			source.replacedBySessionID = meta.ID
 			source.mu.Unlock()
 		}
-		m.publishWorkspaceLayoutChanged(meta.ProfileID)
-		m.publishReplacementSources(ctx, session.Info(), receipt.SourceSessionID)
+		if !isSideLineage(meta.Lineage) {
+			m.publishWorkspaceLayoutChanged(meta.ProfileID)
+			m.publishReplacementSources(ctx, session.Info(), receipt.SourceSessionID)
+		}
 	}
 	if err := m.hydrateSessionAttention(ctx, session); err != nil {
 		m.sessionLogger(session).Warn("session.derived.attention_hydrate_failed", "error", err)
@@ -211,7 +213,13 @@ func (m *Manager) replayDeriveReceipt(
 	if child.Derivation != nil && child.Derivation.FirstPrompt.Failed {
 		return result, true, ErrDeriveFirstPromptFailed
 	}
-	if receipt.Outcome.FirstAdmissionKey != "" && spec.message != "" &&
+	if child.Derivation != nil {
+		fp := child.Derivation.FirstPrompt
+		if hasFirstPromptContent(fp.Message, fp.Attachments) {
+			spec.message, spec.firstAttachments = fp.Message, fp.Attachments
+		}
+	}
+	if receipt.Outcome.FirstAdmissionKey != "" && hasFirstPromptContent(spec.message, spec.firstAttachments) &&
 		!m.deriveFirstMessageDispatched(ctx, receipt.ChildSessionID, receipt.Outcome.FirstAdmissionKey) {
 		if err := m.admitDeriveFirstMessage(ctx, spec, receipt.ChildSessionID); err != nil {
 			return result, true, err

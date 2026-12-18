@@ -1,14 +1,41 @@
 package contract
 
-import "time"
+import (
+	"time"
+
+	"github.com/compozy/compozy/internal/session"
+)
+
+type SideRuntimeOverrideInput struct {
+	Provider        string                    `json:"provider,omitempty"`
+	Model           string                    `json:"model,omitempty"`
+	ReasoningEffort ReasoningEffort           `json:"reasoning_effort,omitempty"`
+	Speed           Speed                     `json:"speed,omitempty"`
+	ACPOptions      []AgentACPOptionSelection `json:"acp_options,omitempty"`
+}
+
+func (r *SideRuntimeOverrideInput) SessionRuntime() *session.SideRuntimeOverride {
+	if r == nil {
+		return nil
+	}
+	payload := PromptRuntimeSelectionPayload(*r)
+	return new(session.SideRuntimeOverride(*PromptRuntimeSelectionFromPayload(&payload)))
+}
 
 type OpenSessionSideRequest struct {
-	Message        string `json:"message"`
-	Name           string `json:"name,omitempty"`
-	IdempotencyKey string `json:"idempotency_key"`
+	Message        string                    `json:"message,omitempty"`
+	AgentName      string                    `json:"agent_name,omitempty"`
+	Runtime        *SideRuntimeOverrideInput `json:"runtime,omitempty"`
+	Attachments    []string                  `json:"attachments,omitempty"`
+	Name           string                    `json:"name,omitempty"`
+	IdempotencyKey string                    `json:"idempotency_key"`
 }
 
 type SessionSideItemPayload struct {
+	AgentName              string     `json:"agent_name"`
+	Badge                  string     `json:"badge"`
+	HasFailure             bool       `json:"has_failure"`
+	LastReplyRevision      int64      `json:"last_reply_revision"`
 	ID                     string     `json:"id"`
 	Name                   string     `json:"name"`
 	State                  string     `json:"state"`

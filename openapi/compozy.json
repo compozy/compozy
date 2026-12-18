@@ -25419,6 +25419,15 @@
       },
       "OpenSessionSideRequest": {
         "properties": {
+          "agent_name": {
+            "type": "string"
+          },
+          "attachments": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "idempotency_key": {
             "type": "string"
           },
@@ -25427,11 +25436,23 @@
           },
           "name": {
             "type": "string"
+          },
+          "runtime": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SideRuntimeOverrideInput"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
           }
         },
         "required": [
-          "idempotency_key",
-          "message"
+          "idempotency_key"
         ],
         "type": "object"
       },
@@ -39600,17 +39621,30 @@
       },
       "SessionSideItemPayload": {
         "properties": {
+          "agent_name": {
+            "type": "string"
+          },
           "archived_at": {
             "format": "date-time",
             "nullable": true,
+            "type": "string"
+          },
+          "badge": {
             "type": "string"
           },
           "created_at": {
             "format": "date-time",
             "type": "string"
           },
+          "has_failure": {
+            "type": "boolean"
+          },
           "id": {
             "type": "string"
+          },
+          "last_reply_revision": {
+            "format": "int64",
+            "type": "integer"
           },
           "name": {
             "type": "string"
@@ -39633,9 +39667,13 @@
           }
         },
         "required": [
+          "agent_name",
           "archived_at",
+          "badge",
           "created_at",
+          "has_failure",
           "id",
+          "last_reply_revision",
           "name",
           "pending_clarify_count",
           "pending_permission_count",
@@ -45871,6 +45909,33 @@
           "exit_slack",
           "repeat_ratios"
         ],
+        "type": "object"
+      },
+      "SideRuntimeOverrideInput": {
+        "properties": {
+          "acp_options": {
+            "items": {
+              "$ref": "#/components/schemas/AgentACPOptionSelection"
+            },
+            "type": "array"
+          },
+          "model": {
+            "type": "string"
+          },
+          "provider": {
+            "type": "string"
+          },
+          "reasoning_effort": {
+            "type": "string"
+          },
+          "speed": {
+            "enum": [
+              "normal",
+              "fast"
+            ],
+            "type": "string"
+          }
+        },
         "type": "object"
       },
       "SignalSourceState": {
@@ -120764,7 +120829,7 @@
                 }
               }
             },
-            "description": "Complete side chat list"
+            "description": "Side chats with agent, status, and completed reply revision"
           },
           "400": {
             "content": {
@@ -120887,7 +120952,7 @@
                 }
               }
             },
-            "description": "Invalid side chat question or identity"
+            "description": "Invalid side chat question, attachment, runtime, or identity"
           },
           "404": {
             "content": {

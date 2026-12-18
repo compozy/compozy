@@ -226,6 +226,26 @@ func (q *Queries) GetTranscriptWriteHead(ctx context.Context) (GetTranscriptWrit
 	return i, err
 }
 
+const lastReplyRevision = `-- name: LastReplyRevision :one
+SELECT e.sequence
+FROM events AS e
+JOIN transcript_entries AS t ON t.entry_key = e.transcript_entry_key
+WHERE e.archived = 0 AND e.type = 'agent_message'
+  AND t.kind = 'assistant' AND t.complete = 1 AND t.message_json IS NOT NULL
+  AND CASE WHEN json_valid(e.content) THEN
+    trim(COALESCE(json_extract(e.content, '$.text'), json_extract(e.content, '$.Text'), ''), ?1) <> ''
+    AND trim(COALESCE(json_extract(e.content, '$.parent_tool_call_id'), '')) = ''
+    ELSE trim(e.content, ?1) <> '' END
+ORDER BY e.sequence DESC LIMIT 1
+`
+
+func (q *Queries) LastReplyRevision(ctx context.Context, whitespace string) (int64, error) {
+	row := q.db.QueryRowContext(ctx, lastReplyRevision, whitespace)
+	var sequence int64
+	err := row.Scan(&sequence)
+	return sequence, err
+}
+
 const listEventsForTranscriptEntry = `-- name: ListEventsForTranscriptEntry :many
 SELECT id, sequence, turn_id, type, agent_name, content, archived, timestamp
 FROM events

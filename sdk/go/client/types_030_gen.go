@@ -210,6 +210,15 @@ type SettingsWriteTargetKind string
 // SetupState is a daemon API value.
 type SetupState string
 
+// SideRuntimeOverrideInput is a daemon API value.
+type SideRuntimeOverrideInput struct {
+	Provider        string                    `json:"provider,omitempty"`
+	Model           string                    `json:"model,omitempty"`
+	ReasoningEffort Effort                    `json:"reasoning_effort,omitempty"`
+	Speed           Speed                     `json:"speed,omitempty"`
+	ACPOptions      []AgentACPOptionSelection `json:"acp_options,omitempty"`
+}
+
 // SignalSourceState is a daemon API value.
 type SignalSourceState struct {
 	Kind  WorkSignalKind `json:"kind"`
@@ -435,11 +444,4 @@ type SpawnBudgetPayload struct {
 	MaxDepth              int   `json:"max_depth"`
 	TTLSeconds            int64 `json:"ttl_seconds"`
 	MaxActivePerWorkspace int   `json:"max_active_per_workspace,omitempty"`
-}
-
-// SpawnNewWorktreeRequest is a daemon API value.
-type SpawnNewWorktreeRequest struct {
-	Name    string `json:"name,omitempty"`
-	BaseRef string `json:"base_ref,omitempty"`
-	Branch  string `json:"branch,omitempty"`
 }

@@ -37,7 +37,10 @@ func statusForSideError(err error) (int, bool) {
 	if code == "" {
 		return 0, false
 	}
-	if code == "side_message_required" || code == "side_attachments_unsupported" {
+	if code == "side_attachments_unsupported" {
+		return http.StatusServiceUnavailable, true
+	}
+	if code == "side_message_required" {
 		return http.StatusBadRequest, true
 	}
 	return http.StatusConflict, true

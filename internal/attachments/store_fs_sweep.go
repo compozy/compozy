@@ -46,11 +46,11 @@ func (s *FilesystemAttachmentStore) sweepItemsLocked(
 	pinsBySession := make(map[string]map[string]struct{})
 	for index := range items {
 		item := &items[index]
-		if s.retentionPins != nil {
+		if s.retentionPins != nil || len(s.stagingPins) > 0 {
 			pins, ok := pinsBySession[item.sessionID]
 			if !ok {
 				var err error
-				pins, err = s.retentionPins.PinnedAttachmentIDs(ctx, item.sessionID)
+				pins, err = s.pinsLocked(ctx, item.sessionID)
 				if err != nil {
 					return nil, fmt.Errorf("read attachment retention pins for session %q: %w", item.sessionID, err)
 				}
