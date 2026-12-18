@@ -1022,14 +1022,7 @@ func TestSessionCheckpointTransport(t *testing.T) {
 			if remote {
 				return newRemoteOperatorRouter(handlers, false)
 			}
-			router := newTestRouter(t, handlers)
-			return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				// The shared HTTP and UDS suite sends relative targets without a listener address.
-				if r.URL.Host == "" {
-					r.Host = handlers.boundHost
-				}
-				router.ServeHTTP(w, r)
-			})
+			return newTestRouter(t, handlers)
 		},
 	)
 }

@@ -33,6 +33,8 @@ func TestPerformRequestWithHeaders(t *testing.T) {
 		tests := []struct {
 			name         string
 			method       string
+			target       string
+			wantHost     string
 			body         []byte
 			headers      map[string]string
 			wantResponse string
@@ -40,6 +42,8 @@ func TestPerformRequestWithHeaders(t *testing.T) {
 			{
 				name:         "Should set JSON content type when body is present",
 				method:       http.MethodPost,
+				target:       "/demo",
+				wantHost:     "127.0.0.1",
 				body:         []byte(`{"ok":true}`),
 				headers:      map[string]string{"X-Trace": "trace-1"},
 				wantResponse: "application/json|trace-1",
@@ -47,6 +51,8 @@ func TestPerformRequestWithHeaders(t *testing.T) {
 			{
 				name:         "Should preserve headers without forcing content type when body is absent",
 				method:       http.MethodGet,
+				target:       "http://example.test:2123/demo",
+				wantHost:     "example.test:2123",
 				headers:      map[string]string{"X-Trace": "trace-2"},
 				wantResponse: "|trace-2",
 			},
@@ -57,6 +63,9 @@ func TestPerformRequestWithHeaders(t *testing.T) {
 				t.Parallel()
 
 				handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					if r.Host != tt.wantHost {
+						t.Fatalf("request host = %q, want %q", r.Host, tt.wantHost)
+					}
 					w.WriteHeader(http.StatusCreated)
 					_, err := w.Write([]byte(r.Header.Get("Content-Type") + "|" + r.Header.Get("X-Trace")))
 					if err != nil {
@@ -68,7 +77,7 @@ func TestPerformRequestWithHeaders(t *testing.T) {
 					t,
 					handler,
 					tt.method,
-					"/demo",
+					tt.target,
 					tt.body,
 					tt.headers,
 				)
