@@ -413,7 +413,7 @@ func testAccountMailLanguage(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertOperationalMessage(t, resend, suspendedAddr, "Novo login no CompozyOS em MacBook Pro (Lisbon, PT)",
-		authOrigin+"/account/sign-ins/", 1)
+		f.replica.App.Issuer+"/account/sign-ins/", 1)
 	if err := f.replica.App.Accounts.SuspendAccount(t.Context(), suspended.account, "admin@example.test"); err != nil {
 		t.Fatal(err)
 	}
