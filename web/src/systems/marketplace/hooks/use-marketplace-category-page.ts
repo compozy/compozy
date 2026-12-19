@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import { useExtensionInventory } from "@/systems/extensions";
 
 import { MarketplaceApiError } from "../adapters/marketplace-api-error";
@@ -9,6 +10,8 @@ import { useMarketplaceCategory } from "./use-marketplace";
  * come from the response's own category counts, never from a hardcoded taxonomy or the rows shown.
  */
 export function useMarketplaceCategoryPage(category: string, query = "", liveDataEnabled = true) {
+  const locale = useLocale();
+
   const inventory = useExtensionInventory(liveDataEnabled);
   const reader = useMarketplaceCategory(
     {
@@ -32,7 +35,9 @@ export function useMarketplaceCategoryPage(category: string, query = "", liveDat
       reader.error.diagnosticCode === "marketplace_category_unknown");
   const failed = unknownCategory ? null : reader.error;
   // The daemon answered but no source did; one degraded source leaves an empty result empty.
-  const unavailable = failed ? null : marketplaceCatalogUnreachable(first, items.length > 0);
+  const unavailable = failed
+    ? null
+    : marketplaceCatalogUnreachable(first, items.length > 0, locale);
   return {
     items,
     label,

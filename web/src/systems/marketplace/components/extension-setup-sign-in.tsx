@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/marketplace";
+import { useLocale } from "@compozy/i18n/react";
 import { Button } from "@compozy/ui";
 
 import {
@@ -22,12 +24,14 @@ interface ExtensionSetupSignInHintProps {
  * action as the Server card when the live server reports one.
  */
 export function ExtensionSetupSignInHint({ serverNames, servers }: ExtensionSetupSignInHintProps) {
+  const locale = useLocale();
+
   const authorization = useMCPDefinitionAuthorization();
   if (serverNames.length === 0) return null;
   return (
     <div className="flex flex-col gap-2" data-testid="extension-setup-sign-in">
       <p className="text-form-hint text-muted-foreground">
-        These servers also need you to sign in.
+        {m.marketplace_these_servers_also_need_you_to_sign_in({}, { locale })}
       </p>
       {serverNames.map(name => (
         <ExtensionSetupSignInRow

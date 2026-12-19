@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import { createStoreLogic } from "@xstate/store";
 import { useSelector } from "@xstate/store-react";
 
@@ -20,6 +21,8 @@ const inputFormLogic = createStoreLogic({
 });
 
 export function useExtensionInputForm(definitions: ExtensionInputDefinitions, identity: string) {
+  const locale = useLocale();
+
   const { store, replace } = useStoreBinding(JSON.stringify([identity, definitions]), () =>
     inputFormLogic.createStore(definitions)
   );
@@ -27,7 +30,7 @@ export function useExtensionInputForm(definitions: ExtensionInputDefinitions, id
   return {
     definitions,
     draft,
-    ...prepareExtensionInputs(definitions, draft),
+    ...prepareExtensionInputs(definitions, draft, locale),
     change: (id: string, value: string | boolean) => {
       if (definitions.some(input => input.id === id)) store.trigger.inputChanged({ id, value });
     },

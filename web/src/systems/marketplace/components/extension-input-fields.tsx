@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/marketplace";
+import { useLocale } from "@compozy/i18n/react";
 import { useId, useState, type ReactNode } from "react";
 
 import {
@@ -98,13 +100,17 @@ function ExtensionFieldLabel({
   controlId,
   input,
 }: Pick<ExtensionFieldProps, "annotation" | "controlId" | "input">) {
+  const locale = useLocale();
+
   return (
     <FieldHeader className="flex-wrap gap-y-1 wrap-anywhere">
       <FieldLabel htmlFor={controlId}>{input.prompt}</FieldLabel>
       {annotation ? (
         annotation.marker
       ) : input.required ? null : (
-        <span className="text-form-hint whitespace-nowrap text-subtle">· optional</span>
+        <span className="text-form-hint whitespace-nowrap text-subtle">
+          {m.marketplace_optional({}, { locale })}
+        </span>
       )}
     </FieldHeader>
   );

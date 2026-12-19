@@ -1,3 +1,4 @@
+import { getLocale } from "@compozy/i18n";
 import { createStoreLogic, type EnqueueObject } from "@xstate/store";
 
 import type { ExtensionInstallPreview } from "@/systems/extensions";
@@ -17,9 +18,13 @@ export interface MarketplaceInstallPreview {
  * dependency to install, turn on, or update first. Trust consent is decided before preview and
  * name conflicts never reach Add. Otherwise Add finishes inline.
  */
-export function marketplaceInstallNeedsReview(preview: ExtensionInstallPreview): boolean {
+export function marketplaceInstallNeedsReview(
+  preview: ExtensionInstallPreview,
+  locale = getLocale()
+): boolean {
   if (unmetExtensionDependencies(preview).length > 0) return true;
-  return !prepareExtensionInputs(preview.inputs, createExtensionInputDraft(preview.inputs)).valid;
+  return !prepareExtensionInputs(preview.inputs, createExtensionInputDraft(preview.inputs), locale)
+    .valid;
 }
 
 export const marketplaceInstallPreviewLogic = createStoreLogic({

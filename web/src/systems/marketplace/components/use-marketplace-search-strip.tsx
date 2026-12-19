@@ -1,3 +1,6 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/marketplace";
+import { useLocale } from "@compozy/i18n/react";
 import { useNavigate } from "@tanstack/react-router";
 
 import { ListingToolbar, PillGroup } from "@compozy/ui";
@@ -7,10 +10,15 @@ import { useListingSearchShortcut } from "@/hooks/use-listing-search-shortcut";
 
 import type { MarketplaceKind } from "../lib/marketplace-search";
 
-const KIND_ITEMS = [
-  { value: "plugins", label: "Plugins", testId: "marketplace-kind-plugins" },
-  { value: "mcps", label: "MCPs", testId: "marketplace-kind-mcps" },
-] as const;
+const kindItemsForLocale = (locale = getLocale()) =>
+  [
+    {
+      value: "plugins",
+      label: m.marketplace_plugins({}, { locale }),
+      testId: "marketplace-kind-plugins",
+    },
+    { value: "mcps", label: m.marketplace_mcps({}, { locale }), testId: "marketplace-kind-mcps" },
+  ] as const;
 
 interface MarketplaceSearchStripOptions {
   query: string;
@@ -38,6 +46,8 @@ function useMarketplaceSearchStrip({
   kind,
   category,
 }: MarketplaceSearchStripOptions) {
+  const locale = useLocale();
+
   const navigate = useNavigate();
   const searchInputRef = useListingSearchShortcut();
   const draft = useDebouncedInput({
@@ -82,9 +92,9 @@ function useMarketplaceSearchStrip({
         />
         {kind ? (
           <PillGroup<MarketplaceKind>
-            aria-label="Show"
+            aria-label={m.marketplace_show({}, { locale })}
             data-testid="marketplace-kind"
-            items={KIND_ITEMS}
+            items={kindItemsForLocale(locale)}
             onChange={switchKind}
             size="sm"
             value={kind}

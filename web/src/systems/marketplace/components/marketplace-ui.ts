@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/marketplace";
 import { ExtensionsApiError } from "@/systems/extensions";
 import { MarketplaceApiError } from "../adapters/marketplace-api-error";
 import type { MarketplaceCatalogListing } from "../types";
@@ -34,12 +36,22 @@ interface MarketplaceTrustSubject {
 }
 
 /** Plain-language tier word: the catalog's own tier, never the registry enum. */
-export function marketplaceTierLabel(tier: string | null | undefined): string {
-  return tier === "official" ? "Official" : "Community";
+export function marketplaceTierLabel(
+  tier: string | null | undefined,
+  locale = getLocale()
+): string {
+  return tier === "official"
+    ? m.marketplace_official({}, { locale })
+    : m.marketplace_community({}, { locale });
 }
 
 /** One-sentence trust summary shared by the detail rail and the install summary. */
-export function marketplaceTrustSentence(entry: MarketplaceTrustSubject): string {
-  const checked = entry.trust?.checksum_verified ? "checked by CompozyOS" : "not verified";
-  return `${marketplaceTierLabel(entry.tier)} · ${checked}`;
+export function marketplaceTrustSentence(
+  entry: MarketplaceTrustSubject,
+  locale = getLocale()
+): string {
+  const checked = entry.trust?.checksum_verified
+    ? m.marketplace_checked_by_compozyos({}, { locale })
+    : m.marketplace_not_verified({}, { locale });
+  return `${marketplaceTierLabel(entry.tier, locale)} · ${checked}`;
 }

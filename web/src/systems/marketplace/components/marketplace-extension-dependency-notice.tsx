@@ -1,3 +1,6 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/marketplace";
+import { useLocale } from "@compozy/i18n/react";
 import { useNavigate } from "@tanstack/react-router";
 import { CircleAlert } from "@compozy/ui/icons";
 
@@ -5,10 +8,10 @@ import { Alert, AlertActions, AlertTitle, Button } from "@compozy/ui";
 
 import type { ExtensionUnmetDependency } from "@/systems/extensions";
 
-const ACTION_LABEL: Record<string, string> = {
-  disabled: "Turn on",
-  version_unmet: "Update",
-};
+const actionLabelForLocale = (locale = getLocale()): Record<string, string> => ({
+  disabled: m.marketplace_turn_on({}, { locale }),
+  version_unmet: m.marketplace_update({}, { locale }),
+});
 
 /**
  * A dependency this instance no longer resolves (removed or turned off with force, or too old).
@@ -19,6 +22,8 @@ export function MarketplaceExtensionDependencyNotice({
 }: {
   dependencies: readonly ExtensionUnmetDependency[];
 }) {
+  const locale = useLocale();
+
   const navigate = useNavigate();
   const openDependency = (dependency: ExtensionUnmetDependency) =>
     void navigate({
@@ -33,7 +38,9 @@ export function MarketplaceExtensionDependencyNotice({
       variant="warning"
     >
       <CircleAlert aria-hidden="true" />
-      <AlertTitle>Missing dependency: {dependency.name}</AlertTitle>
+      <AlertTitle>
+        {m.marketplace_missing_dependency({}, { locale })} {dependency.name}
+      </AlertTitle>
       <AlertActions>
         <Button
           onClick={() => openDependency(dependency)}
@@ -41,7 +48,7 @@ export function MarketplaceExtensionDependencyNotice({
           type="button"
           variant="neutral"
         >
-          {ACTION_LABEL[dependency.state] ?? "Install"}
+          {actionLabelForLocale(locale)[dependency.state] ?? m.marketplace_install({}, { locale })}
         </Button>
       </AlertActions>
     </Alert>

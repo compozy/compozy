@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/marketplace";
 import type { MarketplaceCatalogResponse } from "../types";
 
 type CatalogEnvelope = Pick<MarketplaceCatalogResponse, "error" | "error_class" | "sources">;
@@ -9,11 +11,18 @@ type CatalogEnvelope = Pick<MarketplaceCatalogResponse, "error" | "error_class" 
  */
 export function marketplaceCatalogUnreachable(
   envelope: CatalogEnvelope | undefined,
-  hasItems: boolean
+  hasItems: boolean,
+  locale = getLocale()
 ): Error | null {
   if (!envelope?.error_class || hasItems) return null;
   const answered = envelope.sources.some(source => source.state === "ok" || source.count > 0);
   return answered
     ? null
-    : new Error(envelope.error || `Catalog unavailable (${envelope.error_class})`);
+    : new Error(
+        envelope.error ||
+          m.marketplace_catalog_unavailable_error_class(
+            { error_class: envelope.error_class },
+            { locale }
+          )
+      );
 }
