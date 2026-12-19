@@ -2533,3 +2533,49 @@ func TestLoopProjectLanguage(t *testing.T) {
 		}
 	})
 }
+
+func TestLoopTimeTravelLanguage(t *testing.T) {
+	t.Run("Should distinguish generations and runs without changing the diff payload", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		for _, tc := range []struct {
+			kind  string
+			nodes int
+			want  string
+		}{
+			{"generation", 1, "Diferenças entre gerações · 1 alteração de nó"},
+			{"run", 2, "Diferenças entre execuções · 2 alterações de nós"},
+		} {
+			bundle := loopDiffOutputBundle(contract.LoopDiffResponse{
+				Kind: tc.kind, Nodes: make([]contract.LoopDiffNodeRow, tc.nodes),
+			})
+			got, err := bundle.human()
+			if err != nil || got != tc.want {
+				t.Fatalf("diff = %q, err = %v", got, err)
+			}
+			toon, err := bundle.toon()
+			if err != nil || !strings.Contains(toon, tc.kind) || strings.Contains(toon, "Diferenças") {
+				t.Fatalf("TOON = %q, err = %v", toon, err)
+			}
+		}
+	})
+
+	t.Run("Should format the generation and keep both run IDs", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		deps := newTestDeps(t, &stubClient{
+			getWorkspaceFn: resolveTestLoopWorkspace(t),
+			forkLoopRunFn: func(
+				_ context.Context, _, source string, request contract.ForkLoopRequest, _ agentidentity.Credentials,
+			) (contract.ForkLoopResponse, error) {
+				if source != "active" || request.Generation != 1234 {
+					t.Fatalf("source = %q, generation = %d", source, request.Generation)
+				}
+				return contract.ForkLoopResponse{Run: contract.LoopRunPayload{ID: "running"}}, nil
+			},
+		})
+		got, _, err := executeRootCommand(t, deps, "loop", "fork", "--workspace", "alpha",
+			"--run-id", "active", "--generation", "1234")
+		if err != nil || strings.TrimSpace(got) != "bifurcação · running · origem: active, geração 1.234" {
+			t.Fatalf("fork = %q, err = %v", got, err)
+		}
+	})
+}

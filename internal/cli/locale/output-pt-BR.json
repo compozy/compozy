@@ -4930,5 +4930,14 @@
     "loop_request.resolved": "resolvida",
     "Results truncated (200 per project, 2000 total).": "Resultados limitados a 200 por projeto e 2.000 no total.",
     "loop.profile": "perfil",
-    "loop.workspace_profile": "perfil do workspace"
+    "loop.workspace_profile": "perfil do workspace",
+    "cli: Loop run %q has no executed definition": "cli: a execução %q do Loop não tem uma definição executada",
+    "cli: decode Loop run %q input declarations": "cli: falha ao decodificar as declarações de entrada da execução %q do Loop",
+    "%s diff · %s": "Diferenças entre %s · %s",
+    "loop_diff.run": "execuções",
+    "loop_diff.generation": "gerações",
+    "1 node change": "1 alteração de nó",
+    "%s node changes": "%s alterações de nós",
+    "rerun · %s · generation %s": "nova execução · %s · geração %s",
+    "fork · %s · from %s generation %s": "bifurcação · %s · origem: %s, geração %s"
 }
