@@ -13,6 +13,7 @@ import (
 )
 
 type ServiceConfig struct {
+	LiveConfig             func() LiveConfig
 	Runtime                RuntimeConfig
 	Login                  LoginConfig
 	Media                  MediaConfig
@@ -95,7 +96,11 @@ func NewService(cfg ServiceConfig) *Manager {
 }
 
 func (m *Manager) EngineStatus(ctx context.Context) (EngineStatus, error) {
-	s := m.cfg.Installer.Status()
+	cfg := m.liveConfig()
+	if cfg.Disabled {
+		return EngineStatus{}, browserDisabled()
+	}
+	s := cfg.Installer.Status()
 	return EngineStatus{
 		State:           s.State,
 		Version:         s.Version,
@@ -109,12 +114,19 @@ func (m *Manager) EnsureEngine(ctx context.Context, a Actor) (EngineStatus, erro
 	if !a.IsOperator || a.Kind != ActorHuman {
 		return EngineStatus{}, failure(ErrorCodeOperatorOnly, "Only an operator can install Chromium.")
 	}
-	_, err := m.cfg.Installer.Ensure(ctx)
+	cfg := m.liveConfig()
+	if cfg.Disabled {
+		return EngineStatus{}, browserDisabled()
+	}
+	_, err := cfg.Installer.Ensure(ctx)
 	status, statusErr := m.EngineStatus(ctx)
 	return status, errors.Join(driverError(err), statusErr)
 }
 
 func (m *Manager) authorize(ctx context.Context, a Actor) error {
+	if m.liveConfig().Disabled {
+		return browserDisabled()
+	}
 	if !validActor(a) || a.ProfileID == "" || a.WorkspaceID == "" {
 		return denied()
 	}
@@ -389,9 +401,10 @@ func (m *Manager) finishRemoval(ctx context.Context, h RemovalHandle, commit boo
 }
 
 func (m *Manager) Sweep(ctx context.Context, now time.Time) error {
+	idleTimeout := m.liveConfig().IdleTimeout
 	err := m.closeMatching(ctx, func(t *liveTab) bool {
-		return !t.loginPinned() && !t.watches.pinned() && m.cfg.IdleTimeout > 0 &&
-			now.Sub(t.activity) >= m.cfg.IdleTimeout &&
+		return !t.loginPinned() && !t.watches.pinned() && idleTimeout > 0 &&
+			now.Sub(t.activity) >= idleTimeout &&
 			len(t.hub.Viewers()) == 0 &&
 			t.control.Observe().Owner == Unclaimed
 	}, true)

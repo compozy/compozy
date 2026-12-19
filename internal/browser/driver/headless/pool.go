@@ -22,6 +22,7 @@ type Profile struct {
 }
 
 type Config struct {
+	LaunchConfig        func() LaunchConfig
 	Installer           *Installer
 	ProfileRoot         string
 	MaxBrowserProcesses int
@@ -119,11 +120,12 @@ func (p *Pool) Open(ctx context.Context, profile Profile) (*Driver, error) {
 		return nil, errors.New("missing Chromium profile scope or absolute profile root")
 	}
 	key := profile.key()
-	path, err := p.cfg.Installer.Ensure(ctx)
+	cfg := p.launchConfig()
+	path, err := cfg.Installer.Ensure(ctx)
 	if err != nil {
 		return nil, err
 	}
-	proc, err := p.acquire(ctx, key, path)
+	proc, err := p.acquire(ctx, key, path, cfg)
 	if err != nil {
 		return nil, err
 	}
@@ -135,7 +137,7 @@ func (p *Pool) Open(ctx context.Context, profile Profile) (*Driver, error) {
 	return driver, nil
 }
 
-func (p *Pool) acquire(ctx context.Context, key Profile, path string) (*process, error) {
+func (p *Pool) acquire(ctx context.Context, key Profile, path string, cfg LaunchConfig) (*process, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.closed {
@@ -168,11 +170,11 @@ func (p *Pool) acquire(ctx context.Context, key Profile, path string) (*process,
 		if p.processes[Profile{Ephemeral: true}] != nil {
 			count--
 		}
-		if count >= p.cfg.MaxBrowserProcesses {
+		if count >= cfg.MaxBrowserProcesses {
 			return nil, ErrProcessLimitReached
 		}
 	}
-	proc, err := launch(ctx, path, dir, p.cfg.DisableSandbox)
+	proc, err := launch(ctx, path, dir, cfg.DisableSandbox)
 	if err != nil {
 		if key.Ephemeral {
 			err = errors.Join(err, os.RemoveAll(dir))
@@ -217,11 +219,12 @@ func (p *Pool) CloseIdleProcess(profile Profile) error {
 }
 
 func (p *Pool) ReapIdle(now time.Time) error {
+	idleTimeout := p.launchConfig().IdleBrowserTimeout
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	var err error
 	for key, proc := range p.processes {
-		if proc.refs == 0 && now.Sub(proc.idle) >= p.cfg.IdleBrowserTimeout {
+		if proc.refs == 0 && now.Sub(proc.idle) >= idleTimeout {
 			delete(p.processes, key)
 			err = errors.Join(err, proc.stop())
 		}

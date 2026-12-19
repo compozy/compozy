@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"net"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -96,6 +97,46 @@ func runtimeService(t *testing.T) (*Manager, Actor, *runtimeTestDesktop, *profil
 
 func TestServiceRuntime(t *testing.T) {
 	t.Parallel()
+	t.Run("Should use live runtime defaults and limits without changing an open tab", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, a, _, _ := runtimeService(t)
+		live := m.liveConfig()
+		live.DefaultRuntime = RuntimeAuto
+		live.DefaultViewport = "960x600"
+		var current atomic.Pointer[LiveConfig]
+		current.Store(new(live))
+		m.cfg.LiveConfig = func() LiveConfig { return *current.Load() }
+		first, err := m.Open(ctx, a, OpenRequest{Reveal: true, Ephemeral: true})
+		requireOK(t, err)
+		if first.Runtime != RuntimeDesktop || first.Viewport.Width != 960 {
+			t.Fatalf("initial tab = %+v", first)
+		}
+		live.DefaultRuntime = RuntimeHeadless
+		live.DefaultViewport = "1280x800"
+		live.WorkspaceTabs = 2
+		current.Store(new(live))
+		second, err := m.Open(ctx, a, OpenRequest{Reveal: true, Ephemeral: true})
+		requireOK(t, err)
+		if second.Runtime != RuntimeHeadless || second.Viewport.Width != 1280 {
+			t.Fatalf("new tab = %+v", second)
+		}
+		unchanged, err := m.Get(ctx, a, first.TabID)
+		requireOK(t, err)
+		if unchanged.Runtime != first.Runtime || unchanged.Viewport != first.Viewport {
+			t.Fatal("a settings update changed an open tab")
+		}
+		_, err = m.Open(ctx, a, OpenRequest{})
+		requireCode(t, err, ErrorCodeTabLimitReached)
+		live.Disabled = true
+		current.Store(new(live))
+		_, err = m.Get(ctx, a, first.TabID)
+		requireCode(t, err, ErrorCodeDisabled)
+		live.Disabled = false
+		current.Store(new(live))
+		_, err = m.Get(ctx, a, first.TabID)
+		requireOK(t, err)
+	})
 	t.Run("Should retain both source tabs on a failed import and switch them together on retry", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()

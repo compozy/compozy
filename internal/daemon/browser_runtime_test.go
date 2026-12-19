@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net"
+	"os"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -13,6 +14,8 @@ import (
 
 	"github.com/compozy/compozy/internal/browser"
 	"github.com/compozy/compozy/internal/browser/driver/desktoprelay"
+	"github.com/compozy/compozy/internal/browser/driver/headless"
+	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/vault"
 )
@@ -60,6 +63,51 @@ func TestBrowserControlLifecycle(t *testing.T) {
 
 func TestBrowserRuntimeStorage(t *testing.T) {
 	t.Parallel()
+	t.Run("Should publish new browser defaults and launch options together on settings apply", func(t *testing.T) {
+		t.Parallel()
+		previous := compozyconfig.DefaultWithHome(compozyconfig.HomePaths{})
+		previous.Browser.Enabled = false
+		runtime := &browserRuntime{}
+		settings := &runtime.settings
+		settings.download = headless.NewInstaller(t.TempDir(), "")
+		settings.active.Store(settings.prepare(previous.Browser))
+		before := settings.launchConfig()
+		state := &bootState{cfg: previous, browser: runtime}
+		applier := daemonSettingsRuntimeApplier{daemon: &Daemon{config: previous}, state: state}
+		path, err := os.Executable()
+		if err != nil {
+			t.Fatal(err)
+		}
+		next := previous
+		next.Browser.Enabled = true
+		next.Browser.Sandbox = false
+		next.Browser.ExecutablePath = path
+		next.Browser.MaxBrowserProcesses = 2
+		next.Browser.MaxTabsPerWorkspace = 3
+		next.Browser.DefaultRuntime = "headless"
+		next.Browser.DefaultViewport = "1280x800"
+		next.Browser.IdleTabTimeout = time.Minute
+		next.Browser.IdleBrowserTimeout = 2 * time.Minute
+		next.Browser.JournalRetentionDays = 7
+		next.Browser.CookieImportEnabled = true
+		if failures := applier.ApplyActiveConfig(t.Context(), &next); len(failures) != 0 {
+			t.Fatalf("ApplyActiveConfig failed: %v", failures)
+		}
+		cfg := settings.liveConfig()
+		if cfg.Disabled || cfg.DefaultRuntime != browser.RuntimeHeadless || cfg.DefaultViewport != "1280x800" ||
+			cfg.WorkspaceTabs != 3 || cfg.IdleTimeout != time.Minute {
+			t.Fatalf("live settings = %+v", cfg)
+		}
+		launch := settings.launchConfig()
+		if before.DisableSandbox || !launch.DisableSandbox || launch.MaxBrowserProcesses != 2 ||
+			launch.IdleBrowserTimeout != 2*time.Minute || launch.Installer.Status().ExecutablePath != path ||
+			launch.Installer != cfg.Installer || launch.Installer == before.Installer {
+			t.Fatalf("launch settings = %+v", launch)
+		}
+		if got := state.browserConfig(); got.JournalRetentionDays != 7 || !got.CookieImportEnabled {
+			t.Fatal("the journal or importer retained its startup configuration")
+		}
+	})
 	t.Run("Should authenticate the checkpoint scope and reject a different encryption key", func(t *testing.T) {
 		t.Parallel()
 		makeCipher := func() browser.CookieCipher {

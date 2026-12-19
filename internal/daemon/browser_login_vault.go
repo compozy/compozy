@@ -63,6 +63,11 @@ func (v browserVault) BrowserPolicy(
 		return empty, false, err
 	}
 	p, err := browserVaultPolicy(row)
+	if allowed := v.state.browserConfig().VaultAllowedOrigins; len(allowed) > 0 {
+		p.AllowedOrigins = slices.DeleteFunc(p.AllowedOrigins, func(origin string) bool {
+			return !slices.Contains(allowed, origin)
+		})
+	}
 	return p, true, err
 }
 
@@ -122,7 +127,7 @@ func (v browserVault) resolve(ctx context.Context, profile, workspace, ref, orig
 	if !browserVaultRef(ref) || profile == "" || workspace == "" || v.state.providerVault == nil {
 		return nil, browserVaultDenied()
 	}
-	allowed := v.state.cfg.Browser.VaultAllowedOrigins
+	allowed := v.state.browserConfig().VaultAllowedOrigins
 	if origin != "" && len(allowed) > 0 && !slices.Contains(allowed, origin) {
 		return nil, browserVaultDenied()
 	}

@@ -140,11 +140,7 @@ var Matrix = []Rule{
 	{Pattern: "observability.*", Lifecycle: RestartRequired, DiffClass: DiffClassRestartRequired},
 	{Pattern: "log.*", Lifecycle: RestartRequired, DiffClass: DiffClassRestartRequired},
 	{Pattern: "redact.*", Lifecycle: RestartRequired, DiffClass: DiffClassRestartRequired},
-	{Pattern: "browser.max_tabs_daemon", Lifecycle: RestartRequired, DiffClass: DiffClassRestartRequired},
-	{Pattern: "browser.max_browser_processes", Lifecycle: RestartRequired, DiffClass: DiffClassRestartRequired},
-	{Pattern: "browser.vault_allowed_origins", Lifecycle: RestartRequired, DiffClass: DiffClassRestartRequired},
-	{Pattern: "browser.cookie_import_enabled", Lifecycle: RestartRequired, DiffClass: DiffClassRestartRequired},
-	{Pattern: "browser.remote.*", Lifecycle: RestartRequired, DiffClass: DiffClassRestartRequired},
+	// Launch settings apply to the next Chromium process without a daemon restart.
 	{Pattern: "browser.*", Lifecycle: Live, DiffClass: DiffClassLive},
 	{Pattern: "terminal.*", Lifecycle: Live, DiffClass: DiffClassLive},
 	// The CLI resolves the client budget per invocation, so a change applies live.

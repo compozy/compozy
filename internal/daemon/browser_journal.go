@@ -19,7 +19,7 @@ import (
 
 type browserJournal struct {
 	pool   *workspacedb.Pool
-	days   int
+	days   func() int
 	mu     sync.Mutex
 	scopes map[journal.Scope]time.Time
 }
@@ -237,7 +237,7 @@ func (j *browserJournal) Prune(ctx context.Context, now time.Time) error {
 
 func (j *browserJournal) prune(ctx context.Context, s journal.Scope, now time.Time) error {
 	w := &journalWorkspace{pool: j.pool}
-	p := journal.Pruner{Retention: journal.SQLite{Workspace: w}, Days: j.days}
+	p := journal.Pruner{Retention: journal.SQLite{Workspace: w}, Days: j.days()}
 	if err := p.Prune(ctx, s, now); err != nil {
 		return err
 	}
