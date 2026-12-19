@@ -31,8 +31,18 @@ const staleCodes = new Set([
 
 type PageDialog = NonNullable<BrowserTab["pending_dialog"]>;
 
+function dialogIdentity({ dialog_id, document_gen }: PageDialog) {
+  if (
+    !dialog_id?.trim() ||
+    document_gen === undefined ||
+    !Number.isSafeInteger(document_gen) ||
+    document_gen < 1
+  )
+    return;
+  return { dialog_id, document_gen };
+}
+
 function sameDialog(dialog: PageDialog, next: PageDialog | null | undefined) {
-  // Older streams omit IDs. Compare the document and the complete request as well.
   return Boolean(
     next &&
     next.dialog_id === dialog.dialog_id &&
@@ -75,9 +85,11 @@ export function useBrowserPagePrompt({
   const submitted = useRef(false);
   const waitForTimeout = useDialogTimeout();
   const dialog = tab.pending_dialog;
+  const identity = dialog && dialogIdentity(dialog);
+  const visibleFailure = dialog && !identity ? pageChanged : failure;
   const chooser = tab.pending_file_choosers?.[0];
   const auth = Boolean(dialog && ["basic", "digest", "http_auth"].includes(dialog.type));
-  const sendDialog = dialog && (auth || !dialog.dialog_id) ? send : undefined;
+  const sendDialog = auth ? send : undefined;
   const challenge = auth && dialog ? browserLocation(dialog.message).href : "";
   const queryKey = browserKeys.tab(scope, tab.tab_id);
 
@@ -119,11 +131,10 @@ export function useBrowserPagePrompt({
   }
 
   async function respond(form?: FormData) {
-    if (!dialog) return pageChanged;
+    if (!dialog || !identity) return pageChanged;
     const value = (name: string) => String(form?.get(name) ?? "");
-    const fields = { accept: Boolean(form), prompt_text: value("prompt") };
+    const fields = { ...identity, accept: Boolean(form), prompt_text: value("prompt") };
     if (sendDialog) {
-      // The socket has no dialog ID field. Do not send credentials to a replacement challenge.
       const current = client.getQueryData<BrowserTab>(queryKey);
       if (current && !sameDialog(dialog, current.pending_dialog)) return pageChanged;
       const sent = sendDialog({
@@ -134,12 +145,7 @@ export function useBrowserPagePrompt({
       });
       return sent ? undefined : { message: "The page disconnected. Try again." };
     }
-    if (!dialog.dialog_id) return { message: "Reload this page to answer the request." };
-    const result = await browserApi.answerDialog(scope, tab.tab_id, {
-      ...fields,
-      dialog_id: dialog.dialog_id,
-      document_gen: dialog.document_gen,
-    });
+    const result = await browserApi.answerDialog(scope, tab.tab_id, fields);
     return result.ok ? undefined : refused;
   }
 
@@ -180,8 +186,8 @@ export function useBrowserPagePrompt({
 
   return {
     auth,
-    busy: busy || Boolean(failure?.stale),
-    error: failure?.message,
+    busy: busy || Boolean(visibleFailure?.stale),
+    error: visibleFailure?.message,
     answer: (form?: FormData) => void submit(() => respond(form)),
     onOpenStreamed: onOpenTab && challenge && !send ? () => void submit(openStreamed) : undefined,
     upload: (files: File[]) => void submit(() => upload(files)),

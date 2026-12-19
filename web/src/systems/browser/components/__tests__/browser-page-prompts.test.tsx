@@ -121,44 +121,82 @@ it("keeps credentials local when a takeover fails or replaces the challenge", as
   expect(send).not.toHaveBeenCalled();
 });
 
-it("lets the stream dismiss a queued answer before the fallback request", async () => {
-  const { client, get, send } = display(auth, false, true);
-  const submit = screen.getByRole("button", { name: "Sign in" });
-  vi.useFakeTimers();
-  try {
-    await act(async () => {
-      fireEvent.click(submit);
-      await vi.advanceTimersByTimeAsync(200);
-    });
-    expect(send).toHaveBeenCalledOnce();
-    expect(submit).toBeDisabled();
-    expect(get).not.toHaveBeenCalled();
-    expect(screen.queryByRole("alert")).toBeNull();
-    await act(async () => {
-      // The stream invalidates this query when the daemon closes the dialog.
-      await client.invalidateQueries({ queryKey: browserKeys.tab(scope, tab.tab_id) });
-      await vi.advanceTimersByTimeAsync(1);
-    });
-    expect(screen.queryByRole("dialog")).toBeNull();
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(1000);
-    });
-    expect(get).toHaveBeenCalledOnce();
-  } finally {
-    vi.useRealTimers();
+it.each(["Sign in", "Cancel"])(
+  "binds %s to the streamed challenge and waits for dismissal",
+  async action => {
+    const { client, get, send, answer } = display(auth, false, true);
+    const submit = screen.getByRole("button", { name: action });
+    await userEvent.type(screen.getByLabelText("Username"), "alex");
+    await userEvent.type(screen.getByLabelText("Password"), "private");
+    vi.useFakeTimers();
+    try {
+      await act(async () => {
+        fireEvent.click(submit);
+        await vi.advanceTimersByTimeAsync(200);
+      });
+      expect(send).toHaveBeenCalledExactlyOnceWith({
+        type: "dialog",
+        dialog_id: auth.dialog_id,
+        document_gen: auth.document_gen,
+        accept: action === "Sign in",
+        prompt_text: "",
+        username: action === "Sign in" ? "alex" : "",
+        password: action === "Sign in" ? "private" : "",
+      });
+      expect(answer).not.toHaveBeenCalled();
+      expect(submit).toBeDisabled();
+      expect(get).not.toHaveBeenCalled();
+      expect(screen.queryByRole("alert")).toBeNull();
+      await act(async () => {
+        // The stream invalidates this query when the daemon closes the dialog.
+        await client.invalidateQueries({ queryKey: browserKeys.tab(scope, tab.tab_id) });
+        await vi.advanceTimersByTimeAsync(1);
+      });
+      expect(screen.queryByRole("dialog")).toBeNull();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1000);
+      });
+      expect(get).toHaveBeenCalledOnce();
+    } finally {
+      vi.useRealTimers();
+    }
   }
-});
+);
 
-it("treats a new default response as a replacement when the stream omits dialog IDs", async () => {
-  const legacy = { ...promptFixtures.dialog, dialog_id: undefined };
-  const { current, get, send } = display(legacy, false, true);
+it.each([
+  { dialog: { ...auth, dialog_id: undefined }, action: "Sign in" },
+  { dialog: { ...auth, document_gen: undefined }, action: "Sign in" },
+  { dialog: { ...promptFixtures.dialog, dialog_id: undefined }, action: "OK" },
+  { dialog: { ...promptFixtures.dialog, document_gen: 0 }, action: "OK" },
+])(
+  "blocks $action without a complete identity and refreshes the request ($#)",
+  async ({ dialog, action }) => {
+    const { current, get, send, answer, onFirstPress } = display(dialog, true, true);
+    get.mockResolvedValueOnce({
+      ...current,
+      pending_dialog: { ...promptFixtures.dialog, default_prompt: "Alex" },
+    });
+    expect(screen.getByRole("alert")).toHaveTextContent("The page changed");
+    expect(screen.getByRole("button", { name: action })).toBeDisabled();
+    await userEvent.keyboard("{Escape}");
+    await userEvent.click(screen.getByRole("button", { name: "Refresh" }));
+    expect(await screen.findByDisplayValue("Alex")).toBeEnabled();
+    expect(onFirstPress).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
+    expect(answer).not.toHaveBeenCalled();
+    expect(screen.queryByRole("alert")).toBeNull();
+  }
+);
+
+it("treats a changed default response as a replacement prompt", async () => {
+  const { current, get, answer } = display(promptFixtures.dialog, false, true);
   get.mockResolvedValueOnce({
     ...current,
-    pending_dialog: { ...legacy, default_prompt: "Alex" },
+    pending_dialog: { ...promptFixtures.dialog, default_prompt: "Alex" },
   });
   await userEvent.click(screen.getByRole("button", { name: "OK" }));
   expect(await screen.findByDisplayValue("Alex")).toBeEnabled();
-  expect(send).toHaveBeenCalledOnce();
+  expect(answer).toHaveBeenCalledOnce();
   expect(screen.queryByRole("alert")).toBeNull();
 });
 
@@ -196,7 +234,11 @@ it("opens a separate streamed tab at the challenge URL and cancels the desktop r
   expect(answer).toHaveBeenCalledExactlyOnceWith(
     scope,
     tab.tab_id,
-    expect.objectContaining({ accept: false, dialog_id: auth.dialog_id })
+    expect.objectContaining({
+      accept: false,
+      dialog_id: auth.dialog_id,
+      document_gen: auth.document_gen,
+    })
   );
 });
 
