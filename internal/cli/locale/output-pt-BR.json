@@ -2309,5 +2309,17 @@
     "memory arguments cannot be blank": "os argumentos da memória não podem ficar em branco",
     "--expected-digest is required; inspect memory before writing": "informe --expected-digest. Consulte a memória antes de gravar",
     "Saved agent memory.": "Memória do agente salva.",
-    "%s\nBudget: %s of %s · %s of %s KiB\nDigest: %s": "%s\nLimite: %s de %s · %s de %s KiB\nDigest: %s"
+    "%s\nBudget: %s of %s · %s of %s KiB\nDigest: %s": "%s\nLimite: %s de %s · %s de %s KiB\nDigest: %s",
+    "cli: --file and --stdin cannot be combined": "cli: não combine --file com --stdin",
+    "cli: read authored body from stdin": "cli: falha ao ler o conteúdo da entrada padrão",
+    "cli: --file cannot be empty": "cli: --file não pode ficar vazio",
+    "cli: read authored body file": "cli: falha ao ler o arquivo de conteúdo",
+    "cli: provide authored body with --file or --stdin": "cli: forneça o conteúdo com --file ou --stdin",
+    "cli: --%s is required": "cli: informe --%s",
+    "cli: use only one of --expected-digest or --if-match": "cli: use apenas uma das opções --expected-digest ou --if-match",
+    "cli: --expected-digest or --if-match is required": "cli: informe --expected-digest ou --if-match",
+    "cli: --%s cannot be empty": "cli: --%s não pode ficar vazio",
+    "cli: exactly one of --revision-id or --target-digest is required": "cli: informe apenas uma das opções --revision-id ou --target-digest",
+    "cli: --revision-id cannot be empty": "cli: --revision-id não pode ficar vazio",
+    "cli: --target-digest cannot be empty": "cli: --target-digest não pode ficar vazio"
 }

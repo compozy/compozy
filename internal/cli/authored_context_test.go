@@ -604,6 +604,44 @@ func (c *memoryHTTPClient) AgentMemory(
 	return c.transport.AgentMemory(ctx, name, query, operation, body)
 }
 
+func TestAuthoredInputLanguage(t *testing.T) {
+	t.Run("Should localize file and rollback errors without changing flag names", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		deps := newWorkspaceTestDeps(t, &stubClient{})
+		for _, tc := range []struct {
+			args                []string
+			english, portuguese string
+		}{
+			{
+				[]string{"soul", "validate", "coder", "--stdin", "--file", "SOUL.md"},
+				"--file and --stdin cannot be combined", "não combine --file com --stdin",
+			},
+			{
+				[]string{
+					"heartbeat", "rollback", "coder", "--revision-id", "rev1",
+					"--target-digest", "pending", "--expected-digest", "old",
+				},
+				"exactly one of --revision-id or --target-digest", "apenas uma das opções --revision-id ou --target-digest",
+			},
+			{
+				[]string{
+					"heartbeat", "rollback", "coder", "--revision-id", "rev1",
+					"--expected-digest", "old", "--if-match", "other",
+				},
+				"use only one of --expected-digest or --if-match", "apenas uma das opções --expected-digest ou --if-match",
+			},
+		} {
+			_, _, err := executeRootCommand(t, deps, append([]string{"agent"}, tc.args...)...)
+			if err == nil || !strings.Contains(err.Error(), tc.english) {
+				t.Fatalf("error for %v = %v", tc.args, err)
+			}
+			if got, ok := renderHumanExecutionError(err); !ok || !strings.Contains(got, tc.portuguese) {
+				t.Fatalf("human error for %v = %q", tc.args, got)
+			}
+		}
+	})
+}
+
 func TestAgentMemoryLanguage(t *testing.T) {
 	t.Run("Should localize memory sizes and preserve authored content and TOON", func(t *testing.T) {
 		t.Setenv("COMPOZY_LANG", cliPortuguese)
