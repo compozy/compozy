@@ -7,6 +7,7 @@ import { browserKeys } from "../../lib/query-keys";
 import { browserApi } from "../../adapters/browser-api";
 import { BrowserApiError } from "../../adapters/browser-http";
 import { saveBrowserFile } from "../../lib/browser-download";
+import type { BrowserJournalEntry } from "../../types";
 import { journalTitle } from "../browser-journal-rows";
 import { journalFixture } from "../../mocks/browser-journal";
 import { BrowserJournalPage } from "../browser-journal-page";
@@ -17,7 +18,7 @@ vi.mock("../../lib/browser-download", () => ({ saveBrowserFile: vi.fn() }));
 function Toolbar() {
   return <>{useTopbarSlotValue()?.toolbar}</>;
 }
-const row = {
+const row: BrowserJournalEntry = {
   id: "event",
   tab_id: "closed",
   kind: "navigate",
@@ -29,7 +30,7 @@ const row = {
   session_id: "session",
   tab_title: "Checkout",
   duration_ms: 1350,
-  outcome: "ok" as const,
+  outcome: "ok",
   artifact_id: "",
 };
 function journal(readOnly = false, artifactId = "", facetError?: Error) {
@@ -189,10 +190,19 @@ describe("BrowserWorkspaceJournal", () => {
     await userEvent.click(await screen.findByRole("option", { name: /shop.example.*Closed.*47/ }));
     await userEvent.click(screen.getByLabelText("Session"));
     await userEvent.click(await screen.findByRole("option", { name: /Review checkout/ }));
+    await userEvent.click(screen.getByRole("button", { name: "You" }));
+    await waitFor(() =>
+      expect(list).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ actor_kind: "human" }),
+        expect.any(AbortSignal)
+      )
+    );
     const errors = await screen.findByRole("button", { name: /^Errors\s*2$/ });
     await userEvent.click(errors);
     const selected = expect.objectContaining({
       tab_id: "closed",
+      actor_kind: undefined,
       outcome: "failed",
       session_id: "session",
     });
