@@ -1,17 +1,15 @@
 "use client";
 
-import { createContext, useContext } from "react";
+import type { ReactNode } from "react";
+import { LanguageContext, useSiteLocale } from "./hooks/use-site-locale";
 import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/site";
 import { Button } from "@compozy/ui";
 import { Languages } from "lucide-react";
 import { sitePath } from "@/lib/site-locale";
 
-// The route identifies the language on both the server and the client.
-export const SiteLocale = createContext<Locale>("en");
-
-export function useSiteLocale() {
-  return useContext(SiteLocale);
+export function SiteLocale({ value, children }: { value: Locale; children: ReactNode }) {
+  return <LanguageContext value={value}>{children}</LanguageContext>;
 }
 
 export function SiteLanguageSwitch() {

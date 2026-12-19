@@ -1,7 +1,7 @@
 "use client";
 
 import * as messages from "@compozy/i18n/messages/site";
-import { useSiteLocale } from "@/components/site/site-locale";
+import { useSiteLocale } from "@/components/site/hooks/use-site-locale";
 
 /** The one-line marketing footer from the landing draft. */
 import { Logo, cn } from "@compozy/ui";

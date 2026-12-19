@@ -1,7 +1,8 @@
 "use client";
 
 import * as messages from "@compozy/i18n/messages/site";
-import { SiteLanguageSwitch, useSiteLocale } from "@/components/site/site-locale";
+import { SiteLanguageSwitch } from "@/components/site/site-locale";
+import { useSiteLocale } from "@/components/site/hooks/use-site-locale";
 
 /** The docs chrome: brand and search on the first row, the seven sections as tabs on the second. */
 import { Kbd, Logo, cn } from "@compozy/ui";
