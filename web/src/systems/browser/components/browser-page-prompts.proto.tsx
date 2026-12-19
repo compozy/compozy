@@ -32,38 +32,61 @@ export const meta = definePrototype({
     { id: "options", label: "Select an option" },
   ],
 });
-export default function Prototype({ state }: PrototypeProps) {
-  if (["clear", "switch", "streamed", "checking", "partial"].includes(state))
-    return (
-      <BrowserProfileConfirm
-        profile={fixtures.profile}
-        count={state === "checking" ? 0 : fixtures.count}
-        clear={state === "clear"}
-        desktop={state === "streamed"}
-        pending={false}
-        disabled={state === "checking"}
-        onConfirm={fixtureAction}
-        onClose={fixtureAction}
-        error={
-          state === "partial"
-            ? "Some tabs may have changed. Check Browser before you retry."
-            : undefined
-        }
-      />
-    );
-  const common = {
-    host: fixtures.host,
-    onRefresh: fixtureAction,
-    busy: ["uploading", "pending", "conflict"].includes(state),
-    error:
-      state === "conflict"
-        ? "The page changed. Refresh to see its current request."
-        : state === "failure"
-          ? "The page did not accept the files."
+
+type PreviewProps = Pick<PrototypeProps, "state">;
+
+function ProfilePreview({ state }: PreviewProps) {
+  const checking = state === "checking";
+  return (
+    <BrowserProfileConfirm
+      profile={fixtures.profile}
+      count={checking ? 0 : fixtures.count}
+      clear={state === "clear"}
+      desktop={state === "streamed"}
+      pending={false}
+      disabled={checking}
+      onConfirm={fixtureAction}
+      onClose={fixtureAction}
+      error={
+        state === "partial"
+          ? "Some tabs may have changed. Check Browser before you retry."
+          : undefined
+      }
+    />
+  );
+}
+
+function DialogPreview({ state }: PreviewProps) {
+  const auth = ["auth", "unsupported", "refused"].includes(state);
+  const dialog = auth
+    ? { ...fixtures.auth, message: "https://accounts.example/sign-in" }
+    : state === "alert" || state === "beforeunload"
+      ? { ...fixtures.dialog, type: state, message: "Your order was saved." }
+      : fixtures.dialog;
+  return (
+    <BrowserPageDialog
+      host={fixtures.host}
+      onRefresh={fixtureAction}
+      busy={state === "pending" || state === "conflict"}
+      error={
+        state === "conflict"
+          ? "The page changed. Refresh to see its current request."
           : state === "refused"
             ? "The page did not accept the answer. Try again."
-            : undefined,
-  };
+            : undefined
+      }
+      auth={auth}
+      credentialsAvailable={state !== "unsupported"}
+      dialog={dialog}
+      onOpenStreamed={state === "unsupported" ? fixtureAction : undefined}
+      answer={fixtureAction}
+    />
+  );
+}
+
+export default function Prototype({ state }: PrototypeProps) {
+  if (["clear", "switch", "streamed", "checking", "partial"].includes(state))
+    return <ProfilePreview state={state} />;
   if (state === "options")
     return (
       <div className="relative h-80 w-full bg-sunken">
@@ -76,21 +99,15 @@ export default function Prototype({ state }: PrototypeProps) {
       </div>
     );
   if (["chooser", "uploading", "failure"].includes(state))
-    return <BrowserFileChooser {...common} chooser={fixtures.chooser} upload={fixtureAction} />;
-  const auth = ["auth", "unsupported", "refused"].includes(state);
-  const dialog = auth
-    ? { ...fixtures.auth, message: "https://accounts.example/sign-in" }
-    : state === "alert" || state === "beforeunload"
-      ? { ...fixtures.dialog, type: state, message: "Your order was saved." }
-      : fixtures.dialog;
-  return (
-    <BrowserPageDialog
-      {...common}
-      auth={auth}
-      credentialsAvailable={state !== "unsupported"}
-      dialog={dialog}
-      onOpenStreamed={state === "unsupported" ? fixtureAction : undefined}
-      answer={fixtureAction}
-    />
-  );
+    return (
+      <BrowserFileChooser
+        host={fixtures.host}
+        onRefresh={fixtureAction}
+        busy={state === "uploading"}
+        error={state === "failure" ? "The page did not accept the files." : undefined}
+        chooser={fixtures.chooser}
+        upload={fixtureAction}
+      />
+    );
+  return <DialogPreview state={state} />;
 }
