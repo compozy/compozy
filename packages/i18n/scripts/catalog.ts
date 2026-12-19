@@ -1,5 +1,11 @@
 import type { compilePattern } from "@inlang/paraglide-js";
 
+import { baseLocale, locales, type Locale } from "../src/locales.ts";
+
+export function byLocale<T>(create: (locale: Locale) => T): Record<Locale, T> {
+  return Object.fromEntries(locales.map(locale => [locale, create(locale)])) as Record<Locale, T>;
+}
+
 type Pattern = Parameters<typeof compilePattern>[0]["pattern"];
 
 const placeholder = /\{([a-zA-Z_][a-zA-Z0-9_]*)\}/g;
@@ -44,22 +50,25 @@ function inputs(value: string): string[] {
   return [...new Set(Array.from(value.matchAll(placeholder), match => match[1]!))].sort();
 }
 
-export function readDomain(domain: string, english: string, portuguese: string) {
+export function readDomain(domain: string, sources: Record<Locale, string>) {
   if (!/^[a-z][a-z0-9_]*$/.test(domain)) throw new Error(`Invalid message domain: ${domain}.`);
-  const base = parseCatalog(domain, "en", english);
-  const translation = parseCatalog(domain, "pt-BR", portuguese);
-  const keys = new Set([...Object.keys(base), ...Object.keys(translation)]);
+  const catalogs = byLocale(locale => parseCatalog(domain, locale, sources[locale]));
+  const keys = new Set(locales.flatMap(locale => Object.keys(catalogs[locale])));
   return Array.from(keys)
     .sort()
     .map(key => {
-      const en = base[key];
-      const pt = translation[key];
-      if (!en || !pt)
-        throw new Error(`Add ${key} to messages/${domain}/${!en ? "en" : "pt-BR"}.json.`);
-      const names = inputs(en);
-      if (names.join(",") !== inputs(pt).join(","))
-        throw new Error(`Use the same inputs for ${key} in both locales.`);
-      return { key, names, en, pt };
+      const messages = byLocale(locale => {
+        const value = catalogs[locale][key];
+        if (!value) throw new Error(`Add ${key} to messages/${domain}/${locale}.json.`);
+        return value;
+      });
+      const names = inputs(messages[baseLocale]);
+      for (const locale of locales.slice(1)) {
+        if (names.join(",") !== inputs(messages[locale]).join(",")) {
+          throw new Error(`Use the same inputs for ${key} in ${baseLocale} and ${locale}.`);
+        }
+      }
+      return { key, names, messages };
     });
 }
 
@@ -82,12 +91,20 @@ export function compileDomain(
 ) {
   const js = ['import { getLocale } from "@compozy/i18n";'];
   const types = ['import type { Locale } from "@compozy/i18n";'];
-  for (const { key, names, en, pt } of messages) {
+  for (const { key, names, messages: translations } of messages) {
     const declarations = names.map(name => ({ type: "input-variable" as const, name }));
-    const english = compile({ declarations, locale: "en", pattern: patternFor(en) });
-    const portuguese = compile({ declarations, locale: "pt-BR", pattern: patternFor(pt) });
+    const code = byLocale(locale =>
+      compile({
+        declarations,
+        locale,
+        pattern: patternFor(translations[locale]),
+      }).code.replaceAll("\r", "\\r")
+    );
+    const variants = locales
+      .slice(1)
+      .map(locale => `case ${JSON.stringify(locale)}: return ${code[locale]};`);
     js.push(
-      `export const ${key} = (i, options) => (options?.locale ?? getLocale()) === "pt-BR" ? ${portuguese.code} : ${english.code};`
+      `export function ${key}(i, options) { switch (options?.locale ?? getLocale()) { ${variants.join(" ")} default: return ${code[baseLocale]}; } }`
     );
     const inputsType = names.length
       ? `inputs: { ${names.map(name => name + ": string | number").join(", ")} }`

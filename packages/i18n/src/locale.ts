@@ -1,29 +1,27 @@
-export type Locale = "en" | "pt-BR";
-export type LocalePreference = Locale | "system";
-export const localePreferenceKey = "compozy.locale";
+import { isLocalePreference, resolveLocale, type Locale, type LocalePreference } from "./locales";
 
-export function isLocale(value: unknown): value is Locale {
-  return value === "en" || value === "pt-BR";
-}
+export {
+  baseLocale,
+  isLocale,
+  isLocalePreference,
+  localeNames,
+  locales,
+  resolveLocale,
+  type Locale,
+  type LocalePreference,
+} from "./locales";
+
+export const localePreferenceKey = "compozy.locale";
 
 function readPreference(): LocalePreference {
   if (typeof window === "undefined") return "system";
   try {
     const value = window.localStorage.getItem(localePreferenceKey);
-    return isLocale(value) ? value : "system";
+    return isLocalePreference(value) ? value : "system";
   } catch {
     // Storage can be unavailable in private windows.
     return "system";
   }
-}
-
-export function resolveLocale(preference: LocalePreference, languages: readonly string[]): Locale {
-  if (preference !== "system") return preference;
-  for (const language of languages) {
-    if (/^pt(?:-|$)/i.test(language)) return "pt-BR";
-    if (/^en(?:-|$)/i.test(language)) return "en";
-  }
-  return "en";
 }
 
 function currentLocale(value: LocalePreference): Locale {
@@ -61,7 +59,7 @@ function update(value: LocalePreference) {
 }
 
 export function setLocalePreference(value: LocalePreference): void {
-  if (!isLocale(value) && value !== "system") return;
+  if (!isLocalePreference(value)) return;
   revision++;
   if (typeof window !== "undefined") {
     try {
@@ -117,7 +115,7 @@ export function installLocaleRuntime(bridge?: DesktopLocaleBridge): () => void {
     if (event.key !== null && event.key !== localePreferenceKey) return;
     if (event.storageArea && event.storageArea !== window.localStorage) return;
     revision++;
-    update(isLocale(event.newValue) ? event.newValue : "system");
+    update(isLocalePreference(event.newValue) ? event.newValue : "system");
   };
   apply();
   const unsubscribe = subscribeLocale(apply);

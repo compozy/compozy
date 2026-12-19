@@ -4,7 +4,8 @@ import { join } from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 
-import { readDomain } from "../catalog.ts";
+import { baseLocale, locales } from "../../src/locales.ts";
+import { byLocale, readDomain } from "../catalog.ts";
 import { generate } from "../generate.ts";
 
 const roots: string[] = [];
@@ -20,7 +21,7 @@ function fixture() {
   function write(domain: string, text: string) {
     mkdirSync(join(messages, domain), { recursive: true });
     const data = JSON.stringify({ [domain + "_label"]: text });
-    for (const language of ["en", "pt-BR"]) {
+    for (const language of locales) {
       writeFileSync(join(messages, domain, language + ".json"), data);
     }
   }
@@ -39,13 +40,24 @@ describe("Paraglide domain generation", () => {
     ["duplicate keys", '{"first_label": "{count}", "first_label": "{count}"}'],
     ["nested objects", '{"first_label": {"text":"{count}"}}'],
   ])("Should reject %s", (_, source) => {
-    expect(() => readDomain("first", '{"first_label":"{count}"}', source)).toThrow();
+    expect(() =>
+      readDomain(
+        "first",
+        byLocale(locale => (locale === baseLocale ? '{"first_label":"{count}"}' : source))
+      )
+    ).toThrow();
   });
 
   it("Should allow repeated inputs in a different order", () => {
     expect(
-      readDomain("first", '{"first_label":"{one} {two}"}', '{"first_label":"{two} {one} {one}"}')[0]
-        ?.names
+      readDomain(
+        "first",
+        byLocale(locale =>
+          locale === baseLocale
+            ? '{"first_label":"{one} {two}"}'
+            : '{"first_label":"{two} {one} {one}"}'
+        )
+      )[0]?.names
     ).toEqual(["one", "two"]);
   });
 

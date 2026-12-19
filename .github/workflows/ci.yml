@@ -260,7 +260,7 @@ jobs:
       - name: Set up Bun
         uses: ./.github/actions/setup-bun
         with:
-          install-playwright: "false"
+          install-playwright: ${{ matrix.lane == 'site-sdk' && (contains(fromJSON(needs.changes.outputs.workspaces), '@compozy/site') || contains(fromJSON(needs.changes.outputs.workspaces), '*')) }}
 
       - name: Restore Turbo cache
         uses: actions/cache/restore@v6
@@ -284,6 +284,20 @@ jobs:
           COMPOZY_CODEGEN_CHECKED: "1"
           CI_WORKSPACES: ${{ needs.changes.outputs.workspaces }}
         run: python3 scripts/ci-frontend.py '${{ matrix.lane }}'
+
+      - name: Measure Paraglide generation and verify all rendered messages
+        if: matrix.lane == 'web' && (contains(fromJSON(needs.changes.outputs.workspaces), 'compozy-web') || contains(fromJSON(needs.changes.outputs.workspaces), '*'))
+        run: bun packages/i18n/scripts/evidence.ts
+
+      - name: Upload language and bundle measurements
+        if: always() && matrix.lane == 'web'
+        uses: actions/upload-artifact@v7
+        with:
+          name: i18n-measurements
+          path: web/.artifacts/i18n-*.json
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 7
 
       - name: Report Turbo receipts and audit a cached test
         if: matrix.lane != 'lint'
@@ -1282,12 +1296,17 @@ jobs:
         run: |
           mkdir -p .tmp/playwright
           go run github.com/magefile/mage@v1.17.2 testPerfCensus .tmp/playwright/playwright-web.json 2>&1 | tee .tmp/playwright/perf-judgment.txt
+      - name: Summarize language startup and switching separately
+        if: always() && steps.samples.outcome == 'success'
+        run: python3 scripts/ci-language-perf.py
+
       - name: Retain every performance sample
         if: always()
         uses: actions/upload-artifact@v7
         with:
           name: e2e-perf-census
           path: .tmp/playwright
+          include-hidden-files: true
           if-no-files-found: error
           retention-days: 14
 
@@ -1310,6 +1329,7 @@ jobs:
         with:
           name: e2e-perf-census
           path: .tmp/playwright
+          include-hidden-files: true
       - name: Update the performance tracking issue
         env:
           GH_TOKEN: ${{ github.token }}

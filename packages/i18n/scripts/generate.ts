@@ -12,7 +12,8 @@ import {
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-import { compileDomain, readDomain } from "./catalog.ts";
+import { baseLocale, locales } from "../src/locales.ts";
+import { byLocale, compileDomain, readDomain } from "./catalog.ts";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 
@@ -35,6 +36,7 @@ export async function generate(messages = join(root, "messages"), out = join(roo
   const started = performance.now();
   const compiler = digest(
     read(join(root, "package.json")),
+    read(join(root, "src/locales.ts")),
     read(join(root, "scripts/catalog.ts")),
     read(join(root, "scripts/generate.ts"))
   );
@@ -55,27 +57,26 @@ export async function generate(messages = join(root, "messages"), out = join(roo
   }[] = [];
   const owners = new Map<string, string>();
   for (const domain of domains) {
-    const en = read(join(messages, domain, "en.json"));
-    const pt = read(join(messages, domain, "pt-BR.json"));
-    const entries = readDomain(domain, en, pt);
-    for (const { key } of entries) {
-      if (owners.has(key))
-        throw new Error(`Duplicate message ${key} in ${owners.get(key)} and ${domain}.`);
-      owners.set(key, domain);
-    }
+    const sources = byLocale(locale => read(join(messages, domain, locale + ".json")));
     const [js, types, stamp] = [".js", ".d.ts", ".digest"].map(suffix => {
       outputs.add(domain + suffix);
       return join(out, domain + suffix);
     }) as [string, string, string];
-    const input = digest(compiler, domain, en, pt);
-    if (
+    const input = digest(compiler, domain, ...locales.map(locale => sources[locale]));
+    const cached =
       existsSync(stamp) &&
       existsSync(js) &&
       existsSync(types) &&
-      read(stamp) === digest(input, read(js), read(types))
-    )
-      continue;
-    pending.push({ domain, entries, input, js, types, stamp });
+      read(stamp) === digest(input, read(js), read(types));
+    const entries = cached ? undefined : readDomain(domain, sources);
+    // The output digest covers all locales. A hit needs only the keys for cross-domain collisions.
+    const keys = entries?.map(entry => entry.key) ?? Object.keys(JSON.parse(sources[baseLocale]));
+    for (const key of keys) {
+      if (owners.has(key))
+        throw new Error(`Duplicate message ${key} in ${owners.get(key)} and ${domain}.`);
+      owners.set(key, domain);
+    }
+    if (entries) pending.push({ domain, entries, input, js, types, stamp });
   }
 
   // Validate the complete input before publishing. Compile one domain at a time to bound memory.
