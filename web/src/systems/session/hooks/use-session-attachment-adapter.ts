@@ -47,12 +47,14 @@ function pendingId(): string {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
+// The tile maps these stable upload states to the current display locale.
 function persistFailureMessage(error: unknown): string {
   if (error instanceof SessionAttachmentApiError) {
-    if (error.statusCode === 413) return m.session_actions_file_exceeds_the_server_upload_limit();
+    if (error.statusCode === 413)
+      return m.session_actions_file_exceeds_the_server_upload_limit({}, { locale: "en" });
     if (error.statusCode === 415) return ATTACHMENT_ALLOWED_REASON;
   }
-  return m.session_actions_couldnt_save();
+  return m.session_actions_couldnt_save({}, { locale: "en" });
 }
 
 export class SessionAttachmentAdapter implements AttachmentAdapter {
