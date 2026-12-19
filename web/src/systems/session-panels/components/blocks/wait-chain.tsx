@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/panels";
+import { useLocale } from "@compozy/i18n/react";
 import {
   Button,
   cn,
@@ -22,10 +24,13 @@ import { PanelMemberAvatar } from "./panel-member-avatar";
 import { PanelSpanRun } from "./text-block";
 
 function WaitSource({ report }: { report: WaitReport }) {
+  const locale = useLocale();
+
   return (
     <div className="flex min-w-0 flex-col gap-1 border-s-2 border-attn/50 ps-3">
       <div className="flex flex-wrap items-center gap-1.5 text-micro text-muted-foreground">
-        <span className="break-all font-medium text-fg-2">{report.name}</span> reported a wait
+        <span className="break-all font-medium text-fg-2">{report.name}</span>{" "}
+        {m.panels_reported_a_wait({}, { locale })}
         {report.time && Number.isFinite(Date.parse(report.time)) ? (
           <Time iso={report.time} />
         ) : null}
@@ -47,10 +52,14 @@ function WaitPicker({
   reports: readonly WaitReport[];
   select: (name: string) => void;
 }) {
+  const locale = useLocale();
+
   return (
     <DropdownMenu>
       <DropdownMenuTrigger render={<Button type="button" size="xs" variant="quiet" />}>
-        {reports.length === 1 ? "1 report" : `${reports.length} reports`}
+        {reports.length === 1
+          ? m.panels_1_report({}, { locale })
+          : m.panels_length_reports({ length: reports.length }, { locale })}
         <ChevronDown aria-hidden="true" />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
@@ -59,7 +68,7 @@ function WaitPicker({
             <PanelMemberAvatar name={report.name} size={18} />
             <span className="truncate">{report.name}</span>
             {report.cycle.length ? (
-              <Repeat2 className="ms-auto text-attn" aria-label="Cycle" />
+              <Repeat2 className="ms-auto text-attn" aria-label={m.panels_cycle({}, { locale })} />
             ) : null}
           </DropdownMenuItem>
         ))}
@@ -77,7 +86,11 @@ function WaitNeighbors({
   incoming: boolean;
   follow: (name: string) => void;
 }) {
-  const label = incoming ? "Waiting for this member" : "Waits on";
+  const locale = useLocale();
+
+  const label = incoming
+    ? m.panels_waiting_for_this_member({}, { locale })
+    : m.panels_waits_on({}, { locale });
   const gutter = incoming ? "@min-[32rem]/waits:pe-9" : "@min-[32rem]/waits:ps-9";
   return (
     <div role="group" aria-label={label} className="relative flex min-w-0 flex-col">
@@ -88,7 +101,7 @@ function WaitNeighbors({
           incoming && "@min-[32rem]/waits:justify-end"
         )}
       >
-        {incoming ? "Waiters" : "Waits on"}{" "}
+        {incoming ? m.panels_waiters({}, { locale }) : m.panels_waits_on({}, { locale })}{" "}
         <span className="font-medium tabular-nums text-fg-2">{names.length}</span>
       </div>
       {names.length > 0 ? (
@@ -112,7 +125,7 @@ function WaitNeighbors({
             incoming && "@min-[32rem]/waits:text-end"
           )}
         >
-          None reported
+          {m.panels_none_reported({}, { locale })}
         </span>
       ) : null}
       {names.map((name, index) => (
@@ -147,7 +160,7 @@ function WaitNeighbors({
           </span>
           <button
             data-wait-hop=""
-            aria-label={`Follow ${name}`}
+            aria-label={m.panels_follow_name({ name }, { locale })}
             type="button"
             onClick={() => follow(name)}
             className="group my-0.5 flex min-h-8 min-w-0 flex-1 items-center gap-1.5 rounded-md border border-line-soft bg-canvas-soft px-2 py-1 text-start text-meta font-medium text-fg outline-none hover:border-line-strong hover:bg-selected focus-visible:shadow-focus-ring"
@@ -176,6 +189,8 @@ function WaitMember({
   report?: WaitReport;
   indirect: number;
 }) {
+  const locale = useLocale();
+
   const { memberSessionId, inspectMember } = usePanelBlockHost();
   const session = memberSessionId?.(name);
   return (
@@ -188,18 +203,20 @@ function WaitMember({
         {name}
       </span>
       {indirect > 0 ? (
-        <span className="text-micro text-muted-foreground">+{indirect} indirect</span>
+        <span className="text-micro text-muted-foreground">
+          +{indirect} {m.panels_indirect({}, { locale })}
+        </span>
       ) : null}
       {session && inspectMember && (!report || report.sessionId === session) ? (
         <Button
           type="button"
-          aria-label={`Inspect ${name}`}
+          aria-label={m.panels_inspect_name({ name }, { locale })}
           size="xs"
           variant="quiet"
           className="text-brand-strong"
           onClick={event => inspectMember(session, event.currentTarget)}
         >
-          Inspect
+          {m.panels_inspect({}, { locale })}
         </Button>
       ) : null}
     </div>
@@ -237,6 +254,8 @@ function navigateWaits(event: KeyboardEvent<HTMLElement>, back?: () => void) {
 }
 
 function WaitExplorer({ reports }: { reports: readonly WaitReport[] }) {
+  const locale = useLocale();
+
   const { incoming, outgoing } = waitMap(reports);
   const [history, setHistory] = useState<string[]>([]);
   const section = useRef<HTMLElement>(null);
@@ -254,7 +273,7 @@ function WaitExplorer({ reports }: { reports: readonly WaitReport[] }) {
   const follow = (name: string) => move([...(trail.length ? trail : [active]), name].slice(-50));
   return (
     <section
-      aria-label="Reported waits"
+      aria-label={m.panels_reported_waits({}, { locale })}
       tabIndex={-1}
       ref={section}
       onKeyDown={event => navigateWaits(event, canGoBack ? back : undefined)}
@@ -263,12 +282,14 @@ function WaitExplorer({ reports }: { reports: readonly WaitReport[] }) {
     >
       <div className="flex flex-wrap items-center gap-1.5">
         <Route className="size-3.5 text-attn" aria-hidden="true" />
-        <Eyebrow className="text-muted-foreground">Reported waits</Eyebrow>
+        <Eyebrow className="text-muted-foreground">
+          {m.panels_reported_waits({}, { locale })}
+        </Eyebrow>
         <span className="h-px flex-1 bg-line-soft" />
         {canGoBack ? (
           <Button type="button" size="xs" variant="quiet" onClick={back}>
             <ArrowLeft aria-hidden="true" />
-            Back
+            {m.panels_back({}, { locale })}
           </Button>
         ) : null}
         <WaitPicker reports={reports} select={name => setHistory([name])} />
@@ -281,7 +302,8 @@ function WaitExplorer({ reports }: { reports: readonly WaitReport[] }) {
       {report?.cycle.length ? (
         <p className="m-0 flex flex-wrap items-center gap-x-1.5 text-meta text-attn">
           <Repeat2 className="size-3.5" aria-hidden="true" />
-          Cycle detected <span className="wrap-anywhere text-fg-2">{report.cycle.join(", ")}</span>
+          {m.panels_cycle_detected({}, { locale })}{" "}
+          <span className="wrap-anywhere text-fg-2">{report.cycle.join(", ")}</span>
         </p>
       ) : null}
       {report ? <WaitSource report={report} /> : null}

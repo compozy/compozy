@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/panels";
+import { useLocale } from "@compozy/i18n/react";
 import { Button } from "@compozy/ui";
 import { ArrowRight, ArrowUpRight, X } from "@compozy/ui/icons";
 import { usePanelBlockHost } from "../../hooks/use-panel-block-host";
@@ -34,6 +36,8 @@ export function GraphMessageSheet({
   onClose: () => void;
   onName: (name: string) => void;
 }) {
+  const locale = useLocale();
+
   const { assetUrl, onTabLink } = usePanelBlockHost();
   const rows = panelKeyedEntries(
     feed.items ?? [],
@@ -54,7 +58,7 @@ export function GraphMessageSheet({
 
   return (
     <section
-      aria-label={feed.title || "Related messages"}
+      aria-label={feed.title || m.panels_related_messages({}, { locale })}
       className="flex min-h-0 flex-col border-t border-line bg-canvas"
       data-slot="panel-graph-message-sheet"
     >
@@ -71,18 +75,21 @@ export function GraphMessageSheet({
             ·
           </span>
           <span className="shrink-0 text-muted-foreground tabular-nums">
-            {mentionCount.toLocaleString()} {mentionCount === 1 ? "mention" : "mentions"}
-            {partial && !to ? " in this window" : null}
+            {mentionCount.toLocaleString(locale)}{" "}
+            {mentionCount === 1
+              ? m.panels_mention({}, { locale })
+              : m.panels_mentions({}, { locale })}
+            {partial && !to ? m.panels_in_this_window({}, { locale }) : null}
           </span>
         </div>
         {openMessages ? (
           <Button onClick={openMessages} size="xs" type="button" variant="quiet">
-            {tab?.text || "Messages"}
+            {tab?.text || m.panels_messages({}, { locale })}
             <ArrowUpRight aria-hidden="true" className="size-3" />
           </Button>
         ) : null}
         <Button
-          aria-label="Close message list"
+          aria-label={m.panels_close_message_list({}, { locale })}
           onClick={onClose}
           size="icon-xs"
           type="button"

@@ -1,3 +1,6 @@
+import { type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/panels";
+import { useLocale } from "@compozy/i18n/react";
 import {
   Button,
   Empty,
@@ -29,12 +32,12 @@ import { PanelMemberAvatar } from "./panel-member-avatar";
 import { PanelVizHelp } from "./panel-viz-parts";
 import { TimelineInspector } from "./timeline-inspector";
 
-const LEGEND_LABELS: Record<LaneChartSpanTone, string> = {
-  running: "Active",
-  done: "Done",
-  attention: "Needs you",
-  waiting: "Waiting",
-  failed: "Failed",
+const LEGEND_LABELS: Record<LaneChartSpanTone, typeof m.panels_done> = {
+  running: m.panels_active,
+  done: m.panels_done,
+  attention: m.panels_needs_you,
+  waiting: m.panels_waiting,
+  failed: m.panels_failed_2,
 };
 
 /** The prototype key: these three always show, so the swatches read the same in every state. */
@@ -43,11 +46,6 @@ const LEGEND_CORE: readonly LaneChartSpanTone[] = ["running", "done", "attention
 const LEGEND_EXTRA: readonly LaneChartSpanTone[] = ["waiting", "failed"];
 
 // "" is no preset: the cursor sits between them and no segment reads as active.
-const POSITION_ITEMS: { value: PanelReplayPreset | ""; label: string }[] = [
-  { value: "start", label: "Start" },
-  { value: "mid", label: "Mid" },
-  { value: "live", label: "Live" },
-];
 
 function chartSpans(spans: readonly PanelSpan[]): LaneChartSpan[] {
   const out: LaneChartSpan[] = [];
@@ -102,17 +100,23 @@ function chartMarks(marks: readonly PanelMark[]): LaneChartMark[] {
   return out;
 }
 
-function legendFor(spans: readonly LaneChartSpan[]): LaneChartLegendItem[] {
+function legendFor(spans: readonly LaneChartSpan[], locale: Locale): LaneChartLegendItem[] {
   const present = new Set(spans.map(span => span.tone));
   const tones = [...LEGEND_CORE, ...LEGEND_EXTRA.filter(tone => present.has(tone))];
-  return tones.map(tone => ({ tone, label: LEGEND_LABELS[tone] }));
+  return tones.map(tone => ({ tone, label: LEGEND_LABELS[tone]({}, { locale }) }));
 }
 
 function ReplayControls({ replay }: { replay: ReturnType<typeof usePanelReplay> }) {
+  const locale = useLocale();
+
   return (
     <>
       <Button
-        aria-label={replay.playing ? "Pause replay" : "Play replay"}
+        aria-label={
+          replay.playing
+            ? m.panels_pause_replay({}, { locale })
+            : m.panels_play_replay({}, { locale })
+        }
         onClick={replay.togglePlay}
         size="icon-xs"
         type="button"
@@ -125,7 +129,7 @@ function ReplayControls({ replay }: { replay: ReturnType<typeof usePanelReplay> 
         )}
       </Button>
       <Button
-        aria-label="Replay from the start"
+        aria-label={m.panels_replay_from_the_start({}, { locale })}
         onClick={() => replay.selectPreset("start")}
         size="icon-xs"
         type="button"
@@ -134,7 +138,7 @@ function ReplayControls({ replay }: { replay: ReturnType<typeof usePanelReplay> 
         <RotateCcw aria-hidden="true" className="size-3" />
       </Button>
       <Button
-        aria-label={`Replay speed ${replay.speed}x`}
+        aria-label={m.panels_replay_speed_speed_x({ speed: replay.speed }, { locale })}
         onClick={replay.toggleSpeed}
         size="xs"
         type="button"
@@ -157,6 +161,13 @@ function TimelinePlayback({
   cursorMs: number;
   historical: boolean;
 }) {
+  const locale = useLocale();
+  const positionItems: { value: PanelReplayPreset | ""; label: string }[] = [
+    { value: "start", label: m.panels_start({}, { locale }) },
+    { value: "mid", label: m.panels_midpoint({}, { locale }) },
+    { value: "live", label: m.panels_live({}, { locale }) },
+  ];
+
   const { range, replay } = timeline;
   if (!range) return null;
   const { from, to } = range;
@@ -169,16 +180,25 @@ function TimelinePlayback({
     `H${x(cursorMs)}`,
   ].join(" ");
   const presets = historical
-    ? POSITION_ITEMS.map(item => (item.value === "live" ? { ...item, label: "End" } : item))
-    : POSITION_ITEMS;
+    ? positionItems.map(item =>
+        item.value === "live" ? { ...item, label: m.panels_end({}, { locale }) } : item
+      )
+    : positionItems;
   return (
-    <section aria-label="Activity replay" className="flex min-w-0 flex-col gap-2.5">
+    <section
+      aria-label={m.panels_activity_replay({}, { locale })}
+      className="flex min-w-0 flex-col gap-2.5"
+    >
       <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1 text-meta tabular-nums">
         <div className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
           <strong className="text-base font-medium text-brand-strong">{active}</strong>
-          <span className="text-fg">active</span>
-          <span className="text-muted-foreground">· Peak {peak}</span>
-          <span className="text-micro text-subtle">· Visible lanes in this window</span>
+          <span className="text-fg">{m.panels_active_2({}, { locale })}</span>
+          <span className="text-muted-foreground">
+            {m.panels_peak({}, { locale })} {peak}
+          </span>
+          <span className="text-micro text-subtle">
+            {m.panels_visible_lanes_in_this_window({}, { locale })}
+          </span>
         </div>
         <span className="font-mono text-micro text-muted-foreground">
           {replayClock(cursorMs)} · {formatDuration(cursorMs - from)} / {formatDuration(to - from)}
@@ -188,7 +208,10 @@ function TimelinePlayback({
         <svg
           className="block h-9 w-full overflow-visible text-brand-strong"
           role="img"
-          aria-label={`Concurrent spans on visible lanes in this window: ${active} active, peak ${peak}`}
+          aria-label={m.panels_concurrent_spans_on_visible_lanes_in_this_window(
+            { active, peak },
+            { locale }
+          )}
           viewBox="0 0 1000 36"
           preserveAspectRatio="none"
         >
@@ -216,7 +239,7 @@ function TimelinePlayback({
           />
         </svg>
         <Slider<number>
-          aria-label="Replay position"
+          aria-label={m.panels_replay_position({}, { locale })}
           className="-mx-1.5 data-horizontal:w-[calc(100%+0.75rem)] [&_[data-slot=slider-range]]:bg-brand-strong/85 [&_[data-slot=slider-thumb]]:border-brand-strong"
           getAriaValueText={() => replayClock(cursorMs)}
           min={0}
@@ -230,7 +253,7 @@ function TimelinePlayback({
           <ReplayControls replay={replay} />
         </div>
         <PillGroup
-          aria-label="Replay position preset"
+          aria-label={m.panels_replay_position_preset({}, { locale })}
           items={presets}
           onChange={next => {
             if (next !== "") replay.selectPreset(next);
@@ -256,10 +279,10 @@ function timelinePresentation(block: PanelBlock, paired: boolean): "empty" | "tu
 function timelineAxisCaption(block: PanelBlock, marks: readonly LaneChartMark[], cursorMs: number) {
   if (block.type === "lanes") {
     const count = block.lanes?.length ?? 0;
-    return `${count} ${count === 1 ? "lane" : "lanes"}`;
+    return `${count} ${count === 1 ? m.panels_lane() : m.panels_lanes()}`;
   }
   const visible = marks.filter(mark => Date.parse(mark.at) <= cursorMs).length;
-  return `${visible} ${visible === 1 ? "mark" : "marks"}`;
+  return `${visible} ${visible === 1 ? m.panels_mark_count() : m.panels_marks()}`;
 }
 
 /**
@@ -269,12 +292,16 @@ function timelineAxisCaption(block: PanelBlock, marks: readonly LaneChartMark[],
  * and milestones.
  */
 function PanelLaneChart({ block }: { block: PanelBlock }) {
+  const locale = useLocale();
+
   const paired = use(PanelGraphViewContext) !== null;
   const timeline = usePanelTimeline(block);
   const { range, initialRatio, replay } = timeline;
   const presentation = timelinePresentation(block, paired);
   if (!range || presentation === "empty") {
-    return <Empty icon={ChartBar} size="compact" title="No activity yet." />;
+    return (
+      <Empty icon={ChartBar} size="compact" title={m.panels_no_activity_yet({}, { locale })} />
+    );
   }
 
   const lanes = block.lanes ?? [];
@@ -315,7 +342,7 @@ function PanelLaneChart({ block }: { block: PanelBlock }) {
             subtitle: lane.subtitle,
             leading: <PanelMemberAvatar name={lane.title} size={22} />,
           }))}
-          legend={legendFor(spans)}
+          legend={legendFor(spans, locale)}
           marks={marks}
           milestones={laneMilestonesModel(block)}
           range={{ from: new Date(range.from).toISOString(), to: new Date(range.to).toISOString() }}
@@ -347,9 +374,11 @@ export function TimelineBlock({ block }: { block: PanelBlock }) {
  * send-back arcs between lanes and milestone marks.
  */
 export function LanesBlock({ block }: { block: PanelBlock }) {
+  const locale = useLocale();
+
   return (
     <section
-      aria-label={block.title || "Parallel timeline"}
+      aria-label={block.title || m.panels_parallel_timeline({}, { locale })}
       className="flex min-w-0 flex-col gap-3"
       data-replay={block.replay === true ? "true" : undefined}
       data-slot="panel-lanes-block"

@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/panels";
 // Pure adapters from the visualization block kinds (`_uiux.md` S5) to the `@compozy/ui`
 // component props. Renderers add only React-owned pieces (avatars, links) on top. Wire fields are
 // snake_case and times are Unix milliseconds; the components read camelCase and ISO 8601.
@@ -64,21 +66,25 @@ export function panelIsoAt(ms: number | null | undefined): string | null {
 export function panelClockLabel(ms: number | null | undefined): string | undefined {
   const value = finite(ms);
   if (value === undefined) return undefined;
-  return new Date(value).toLocaleTimeString(undefined, {
+  return new Date(value).toLocaleTimeString(getLocale(), {
     hour: "2-digit",
     minute: "2-digit",
     hour12: false,
   });
 }
 
-const COMPACT = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 2 });
+const compactFormat = (locale: string) =>
+  new Intl.NumberFormat(locale, { notation: "compact", maximumFractionDigits: 2 });
+const compactByLocale = { en: compactFormat("en"), "pt-BR": compactFormat("pt-BR") };
+const usdBR = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "USD" });
 const MONEY_UNITS = new Set(["usd", "$", "dollars"]);
 
 /** A meter value in its unit: `$13.80` for money, `1.14M` or `840k` for counts. */
 export function formatBudgetValue(value: number, unit: string | undefined): string {
   const amount = Number.isFinite(value) ? value : 0;
-  if (MONEY_UNITS.has((unit ?? "").trim().toLowerCase())) return `$${amount.toFixed(2)}`;
-  return COMPACT.format(amount).replace("K", "k");
+  if (MONEY_UNITS.has((unit ?? "").trim().toLowerCase()))
+    return getLocale() === "pt-BR" ? usdBR.format(amount) : `$${amount.toFixed(2)}`;
+  return compactByLocale[getLocale()].format(amount).replace("K", "k");
 }
 
 /**
@@ -196,7 +202,7 @@ function withBudgetRemainder(
     ...segments,
     {
       id: unusedSegmentId(segments, BUDGET_OTHER_SEGMENT_ID),
-      label: "Other",
+      label: m.panels_other(),
       value: remainder,
       formatted: formatBudgetValue(remainder, unit),
       tone: "soft",

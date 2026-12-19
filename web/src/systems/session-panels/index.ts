@@ -14,7 +14,7 @@ export {
   type PanelBlockRenderer,
 } from "./components/blocks/panel-block-registry";
 export {
-  UNHEALTHY_PANEL_REASON,
+  unhealthyPanelReason,
   useSessionPanelsHost,
   type SessionPanelsHost,
   type SessionPanelsHostInput,

@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/panels";
+import { useLocale } from "@compozy/i18n/react";
 import { Button, cn, Icon, Spinner, Timeline, TimelineEvent } from "@compozy/ui";
 import {
   ChevronRight,
@@ -40,6 +42,15 @@ function ActivityTime({ timestamp }: { timestamp?: string }) {
 }
 
 function CallLine({ call }: { call: MemberCall }) {
+  const locale = useLocale();
+  const stateLabel = {
+    Denied: m.panels_denied,
+    Interrupted: m.panels_interrupted,
+    Completed: m.panels_completed,
+    Running: m.panels_running,
+    Failed: m.panels_failed_2,
+    Waiting: m.panels_waiting,
+  }[call.state];
   return (
     <li className="flex min-w-0 items-center gap-2 py-1 text-meta">
       <Icon
@@ -50,7 +61,7 @@ function CallLine({ call }: { call: MemberCall }) {
       <span className="min-w-0 flex-1 font-mono text-fg [overflow-wrap:anywhere]">{call.name}</span>
       <span className={cn("flex items-center gap-1.5", tones[call.state])}>
         <span aria-hidden="true" className="size-1.5 rounded-full bg-current" />
-        {call.state}
+        {stateLabel({}, { locale })}
       </span>
       <ActivityTime timestamp={call.timestamp} />
     </li>
@@ -70,6 +81,8 @@ const eventClass = cn(
 );
 
 function ToolGroup({ calls, onContext, ref }: ActivityEventProps & { calls: MemberCall[] }) {
+  const locale = useLocale();
+
   const listId = useId();
   const failures = calls.filter(failedCall).length;
   const [choice, setChoice] = useState<boolean>();
@@ -91,12 +104,19 @@ function ToolGroup({ calls, onContext, ref }: ActivityEventProps & { calls: Memb
           onClick={() => setChoice(!expanded)}
         >
           <span className="shrink-0 font-medium tabular-nums">
-            {calls.length} {calls.length === 1 ? "tool call" : "tool calls"}
+            {calls.length}{" "}
+            {calls.length === 1
+              ? m.panels_tool_call({}, { locale })
+              : m.panels_tool_calls({}, { locale })}
           </span>
           <span className="min-w-0 flex-1 truncate text-muted-foreground">
             {!expanded && names}
           </span>
-          {failures > 0 && <span className="shrink-0 text-destructive">{failures} failed</span>}
+          {failures > 0 && (
+            <span className="shrink-0 text-destructive">
+              {failures} {m.panels_failed({}, { locale })}
+            </span>
+          )}
           <ChevronRight
             aria-hidden="true"
             className={cn(
@@ -109,7 +129,7 @@ function ToolGroup({ calls, onContext, ref }: ActivityEventProps & { calls: Memb
     >
       <ol
         id={listId}
-        aria-label="Tool calls"
+        aria-label={m.panels_tool_calls_2({}, { locale })}
         hidden={!expanded}
         className="divide-y divide-line-soft"
       >
@@ -130,6 +150,8 @@ function ToolGroup({ calls, onContext, ref }: ActivityEventProps & { calls: Memb
 }
 
 function ContextLink({ onClick }: { onClick: () => void }) {
+  const locale = useLocale();
+
   return (
     <Button
       variant="quiet"
@@ -138,17 +160,21 @@ function ContextLink({ onClick }: { onClick: () => void }) {
       className="mt-1 self-start text-brand-strong"
       onClick={onClick}
     >
-      Show context
+      {m.panels_show_context({}, { locale })}
     </Button>
   );
 }
-
-const rowLabels = { input: "Input", reply: "Reply", error: "Session error" };
 
 const rowIcons = { input: CornerDownRight, reply: MessageSquare, error: CircleAlert };
 const rowTones = { input: "neutral", reply: "info", error: "destructive" } as const;
 
 function ActivityEntry({ row, onContext, ref }: ActivityEventProps & { row: MemberActivityRow }) {
+  const locale = useLocale();
+  const rowLabels = {
+    input: m.panels_input({}, { locale }),
+    reply: m.panels_reply({}, { locale }),
+    error: m.panels_session_error({}, { locale }),
+  };
   if (row.kind === "tools") return <ToolGroup calls={row.calls} onContext={onContext} ref={ref} />;
   return (
     <TimelineEvent
@@ -187,22 +213,33 @@ function ActivityFilters({
   filter: ActivityFilter;
   onChange: (value: ActivityFilter) => void;
 }) {
+  const locale = useLocale();
+
   const calls = rows.flatMap(row => (row.kind === "tools" ? row.calls : []));
   const errors = rows.filter(row => row.kind === "error").length + calls.filter(failedCall).length;
+  const labels = {
+    All: m.panels_all({}, { locale }),
+    Tools: m.panels_activity_tools({}, { locale }),
+    Errors: m.panels_activity_errors({}, { locale }),
+  };
   const counts = { All: undefined, Tools: calls.length, Errors: errors };
   return (
-    <div role="group" aria-label="Filter activity" className="flex flex-wrap items-center gap-1">
+    <div
+      role="group"
+      aria-label={m.panels_filter_activity({}, { locale })}
+      className="flex flex-wrap items-center gap-1"
+    >
       {(["All", "Tools", "Errors"] as const).map(value => (
         <Button
           key={value}
           type="button"
           size="xs"
           variant={filter === value ? "secondary" : "quiet"}
-          aria-label={value}
+          aria-label={labels[value]}
           aria-pressed={filter === value}
           onClick={() => onChange(value)}
         >
-          {value}
+          {labels[value]}
           {value !== "All" && (
             <span
               className={cn(
@@ -220,29 +257,35 @@ function ActivityFilters({
 }
 
 function ActivityList({ rows, partial }: { rows: MemberActivityRow[]; partial: boolean }) {
+  const locale = useLocale();
+
   const [filter, setFilter] = useState<ActivityFilter>("All");
   const focusRow = useRef<string | null>(null);
   const visible = activityRows(rows, filter);
   if (!rows.length)
     return (
-      <p className="py-3 text-meta text-muted-foreground">No visible activity in recent entries.</p>
+      <p className="py-3 text-meta text-muted-foreground">
+        {m.panels_no_visible_activity_in_recent_entries({}, { locale })}
+      </p>
     );
   return (
     <>
       <ActivityFilters rows={rows} filter={filter} onChange={setFilter} />
       {partial && (
         <p className="my-2 text-micro text-muted-foreground">
-          Earlier entries are available in the full session.
+          {m.panels_earlier_entries_are_available_in_the_full_session({}, { locale })}
         </p>
       )}
       {!visible.length && (
         <p role="status" className="py-3 text-meta text-muted-foreground">
-          No {filter.toLowerCase()} in recent activity.
+          {filter === "Tools"
+            ? m.panels_no_tools({}, { locale })
+            : m.panels_no_errors({}, { locale })}
         </p>
       )}
       {visible.length > 0 && (
         <Timeline
-          ariaLabel="Activity history"
+          ariaLabel={m.panels_activity_history({}, { locale })}
           className="mt-2 min-w-0 before:bg-line-soft rtl:before:left-auto rtl:before:right-2"
         >
           {visible.map(row => (
@@ -274,10 +317,12 @@ function ActivityList({ rows, partial }: { rows: MemberActivityRow[]; partial: b
 type ActivityQuery = ReturnType<typeof useMemberActivity>;
 
 function ActivityBody({ activity }: { activity: ActivityQuery }) {
+  const locale = useLocale();
+
   if (activity.unavailable)
     return (
       <p role="status" className="text-meta text-muted-foreground">
-        Activity unavailable
+        {m.panels_activity_unavailable({}, { locale })}
       </p>
     );
   if (activity.error)
@@ -286,7 +331,7 @@ function ActivityBody({ activity }: { activity: ActivityQuery }) {
         role="status"
         className="flex items-center justify-between gap-2 text-meta text-muted-foreground"
       >
-        Couldn’t load activity.
+        {m.panels_couldnt_load_activity({}, { locale })}
         <Button
           type="button"
           variant="secondary"
@@ -294,7 +339,7 @@ function ActivityBody({ activity }: { activity: ActivityQuery }) {
           disabled={activity.fetching}
           onClick={activity.refresh}
         >
-          Retry
+          {m.panels_retry({}, { locale })}
         </Button>
       </div>
     );
@@ -302,7 +347,7 @@ function ActivityBody({ activity }: { activity: ActivityQuery }) {
     return (
       <div role="status" className="flex items-center gap-2 py-3 text-meta text-muted-foreground">
         <Spinner />
-        Loading activity…
+        {m.panels_loading_activity({}, { locale })}
       </div>
     );
   return (
@@ -311,17 +356,21 @@ function ActivityBody({ activity }: { activity: ActivityQuery }) {
 }
 
 export function MemberActivity({ session }: { session: SessionPayload }) {
+  const locale = useLocale();
+
   const activity = useMemberActivity(session);
   return (
-    <section aria-label="Recent activity" className="min-w-0">
+    <section aria-label={m.panels_recent_activity({}, { locale })} className="min-w-0">
       <div className="mb-1.5 flex items-center justify-between gap-2">
-        <h3 className="text-item-title font-medium text-fg-strong">Recent activity</h3>
+        <h3 className="text-item-title font-medium text-fg-strong">
+          {m.panels_recent_activity({}, { locale })}
+        </h3>
         {!activity.unavailable && !activity.error && (
           <Button
             type="button"
             variant="quiet"
             size="icon-xs"
-            aria-label="Refresh activity"
+            aria-label={m.panels_refresh_activity({}, { locale })}
             disabled={activity.fetching}
             onClick={activity.refresh}
           >

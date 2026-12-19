@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/panels";
+import { useLocale } from "@compozy/i18n/react";
 import {
   Button,
   Field,
@@ -37,11 +39,11 @@ function initialValue(field: PanelField): unknown {
 /** The first problem of one field, or null. The daemon checks the same rules again. */
 function panelFieldError(field: PanelField, value: unknown): string | null {
   const empty = value === "" || value === null || value === undefined;
-  if (field.required && empty) return `${field.label} is required.`;
+  if (field.required && empty) return m.panels_label_is_required({ label: field.label });
   if (empty) return null;
-  if (field.type === "number" && !Number.isFinite(Number(value))) return "Enter a number.";
+  if (field.type === "number" && !Number.isFinite(Number(value))) return m.panels_enter_a_number();
   if (field.type === "select" && !(field.options ?? []).includes(String(value))) {
-    return "Choose one of the options.";
+    return m.panels_choose_one_of_the_options();
   }
   return null;
 }
@@ -93,6 +95,8 @@ function RuntimeField({
 
 /** `form`: the five v1 field types; submit runs the bound action with the field values only. */
 export function FormBlock({ block }: { block: PanelBlock }) {
+  const locale = useLocale();
+
   const { runAction, renderBlocks } = usePanelBlockHost();
   const baseId = useId();
   const fields = block.fields ?? [];
@@ -177,7 +181,7 @@ export function FormBlock({ block }: { block: PanelBlock }) {
                   className="w-full"
                   id={id}
                 >
-                  <SelectValue placeholder="Choose an option" />
+                  <SelectValue placeholder={m.panels_choose_an_option({}, { locale })} />
                 </SelectTrigger>
                 <SelectContent>
                   {(field.options ?? []).map(option => (

@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/panels";
+import { useLocale } from "@compozy/i18n/react";
 import { cn, Pill, Skeleton, StateGlyph, Time } from "@compozy/ui";
 import { Cpu, GitBranch, Lock } from "@compozy/ui/icons";
 
@@ -28,6 +30,8 @@ export function PanelRowTags({ tags }: { tags: readonly string[] | undefined }) 
 
 /** A bound session that the operator cannot see: no title, no state, no session data. */
 export function UnavailableSessionRow({ rowId }: { rowId: string }) {
+  const locale = useLocale();
+
   return (
     <div
       className="flex min-h-11 items-center gap-2.5 rounded-md px-2.5 py-2 text-muted-foreground"
@@ -40,9 +44,11 @@ export function UnavailableSessionRow({ rowId }: { rowId: string }) {
       </span>
       <span className="flex min-w-0 flex-1 flex-col">
         <span className="truncate text-small-body font-medium text-muted-foreground">
-          Session unavailable
+          {m.panels_session_unavailable({}, { locale })}
         </span>
-        <span className="text-micro text-subtle">You do not have access to this session.</span>
+        <span className="text-micro text-subtle">
+          {m.panels_you_do_not_have_access_to_this_session({}, { locale })}
+        </span>
       </span>
     </div>
   );
@@ -50,6 +56,8 @@ export function UnavailableSessionRow({ rowId }: { rowId: string }) {
 
 /** A bound session that was deleted: the program's label stays, the Open control does not. */
 export function DeletedSessionRow({ row }: { row: PanelRow }) {
+  const locale = useLocale();
+
   return (
     <span className="flex min-w-0 items-center gap-2.5 text-muted-foreground">
       <StateGlyph size="sm" state="stopped" still />
@@ -59,7 +67,7 @@ export function DeletedSessionRow({ row }: { row: PanelRow }) {
             {row.title}
           </span>
           <Pill className="shrink-0" size="xs" tone="neutral">
-            No longer exists
+            {m.panels_no_longer_exists({}, { locale })}
           </Pill>
         </span>
         {row.subtitle ? (

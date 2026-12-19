@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/panels";
 import { SessionPanelApiError } from "../adapters/session-panels-api";
 import type { PanelAction, PanelActionRequest, PanelBlock } from "../types";
 
@@ -63,7 +64,7 @@ export function nextPanelActionRequest(
 }
 
 /** The copy the host shows at an action after `action_stale`; the panel reloads at the same time. */
-export const PANEL_ACTION_STALE_MESSAGE = "This changed. Try again.";
+export const panelActionStaleMessage = m.panels_action_stale;
 
 export type PanelActionFailure =
   | { kind: "denied"; message: string }
@@ -74,11 +75,10 @@ export type PanelActionFailure =
 export function panelActionFailure(error: unknown): PanelActionFailure {
   if (error instanceof SessionPanelApiError) {
     if (error.code === "tool_denied") return { kind: "denied", message: error.message };
-    if (error.code === "action_stale")
-      return { kind: "stale", message: PANEL_ACTION_STALE_MESSAGE };
+    if (error.code === "action_stale") return { kind: "stale", message: panelActionStaleMessage() };
   }
   const message =
-    error instanceof Error && error.message !== "" ? error.message : "The action failed.";
+    error instanceof Error && error.message !== "" ? error.message : m.panels_the_action_failed();
   return { kind: "failed", message };
 }
 

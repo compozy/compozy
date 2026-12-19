@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/panels";
+import { useLocale } from "@compozy/i18n/react";
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import { AgentAvatar, Skeleton, Time } from "@compozy/ui";
 import { useQuery } from "@tanstack/react-query";
@@ -86,6 +88,8 @@ export function AttentionSessionAsk({
   countLabel: string | null;
   onResolved: () => void;
 }) {
+  const locale = useLocale();
+
   const { inspectMember, canInspectActiveMember } = usePanelBlockHost();
   const { ask, session } = entry;
   const workspaceId = session.workspace_id ?? "";
@@ -100,7 +104,7 @@ export function AttentionSessionAsk({
       {inspectMember && ask.session_id === session.id && canInspectActiveMember?.(session.id) ? (
         <button
           type="button"
-          aria-label={`Inspect ${name}`}
+          aria-label={m.panels_inspect_name({ name }, { locale })}
           className="min-w-0 max-w-full self-start rounded-sm outline-none hover:underline focus-visible:shadow-focus-ring"
           onClick={event => inspectMember(session.id, event.currentTarget)}
         >

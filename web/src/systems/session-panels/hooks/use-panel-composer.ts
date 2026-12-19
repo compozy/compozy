@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/panels";
 import { useState, type KeyboardEvent } from "react";
 
 import type { PanelActionResponse, PanelBlock } from "../types";
@@ -11,8 +12,10 @@ function notWokenNote(entry: { name?: unknown; reason?: unknown } | null): strin
   if (typeof entry?.name !== "string" || typeof entry.reason !== "string") return null;
   if (entry.reason === "paused") return null;
   const reason =
-    entry.reason === "operator_stopped" ? "stopped by you" : entry.reason.replaceAll("_", " ");
-  return `${entry.name} was not woken: ${reason}`;
+    entry.reason === "operator_stopped"
+      ? m.panels_stopped_by_you()
+      : entry.reason.replaceAll("_", " ");
+  return m.panels_name_was_not_woken_reason({ name: entry.name, reason });
 }
 
 /** The warnings and not-woken members that the send action reports. */

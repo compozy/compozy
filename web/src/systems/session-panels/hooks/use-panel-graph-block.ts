@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/panels";
+import { useLocale } from "@compozy/i18n/react";
 import { useMeasure } from "@compozy/ui";
 import { use, useState } from "react";
 
@@ -19,6 +21,8 @@ export type PanelGraphView = "graph" | "table";
  * width and the placed layout. A `graph-tabs` parent owns the view; else the block owns it.
  */
 export function usePanelGraphBlock(block: PanelBlock) {
+  const locale = useLocale();
+
   const { sendEvent, onOpenSession } = usePanelBlockHost();
   const ownerView = use(PanelGraphViewContext);
   const [measureRef, bounds] = useMeasure<HTMLElement>();
@@ -39,7 +43,7 @@ export function usePanelGraphBlock(block: PanelBlock) {
     feed,
     nodes,
     layout: layoutPanelGraph(nodes, placement, selection.selection),
-    label: block.table_label?.trim() || "Links between nodes",
+    label: block.table_label?.trim() || m.panels_links_between_nodes({}, { locale }),
     measureRef,
     canvasWidth: bounds.width,
     onOpenSession,

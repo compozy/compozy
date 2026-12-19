@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/panels";
 import {
   apiClientFor,
   apiRequestFailed,
@@ -99,7 +100,7 @@ export async function listSessionPanels(
     "/api/workspaces/{workspace_id}/sessions/{session_id}/panels",
     { params: { path: panelPath(scope), query: profileQuery(scope) }, signal }
   );
-  const fallback = "Couldn't load the session panels.";
+  const fallback = m.panels_couldnt_load_the_session_panels();
   if (apiRequestFailed(response, error)) throw sessionPanelError(response, error, fallback);
   return requireResponseData(data, response, fallback);
 }
@@ -129,7 +130,7 @@ export async function openSessionPanel(
       signal,
     }
   );
-  const fallback = "Couldn't open the panel.";
+  const fallback = m.panels_couldnt_open_the_panel();
   if (apiRequestFailed(response, error)) throw sessionPanelError(response, error, fallback);
   return requireResponseData(data, response, fallback);
 }
@@ -149,7 +150,7 @@ export async function invokeSessionPanelAction(
       signal,
     }
   );
-  const fallback = "The action failed.";
+  const fallback = m.panels_the_action_failed();
   if (apiRequestFailed(response, error)) throw sessionPanelError(response, error, fallback);
   return requireResponseData(data, response, fallback);
 }
@@ -184,7 +185,7 @@ export async function sendPanelViewEvent(
     }
   );
   if (apiRequestFailed(response, error)) {
-    const fallback = "The panel didn't accept the event.";
+    const fallback = m.panels_the_panel_didnt_accept_the_event();
     if (isRecord(error) && typeof error.error === "string") {
       const message = typeof error.message === "string" ? error.message : fallback;
       throw new SessionPanelApiError(message, response?.status ?? 0, error.error);
@@ -211,7 +212,7 @@ export async function closePanelViewSession(
     }
   );
   if (apiRequestFailed(response, error)) {
-    throw sessionPanelError(response, error, "Couldn't close the panel session.");
+    throw sessionPanelError(response, error, m.panels_couldnt_close_the_panel_session());
   }
 }
 

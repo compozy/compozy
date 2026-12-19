@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/panels";
+import { useLocale } from "@compozy/i18n/react";
 import { cn, LaneTabs, StateGlyph } from "@compozy/ui";
 import { AlertCircle, Info } from "@compozy/ui/icons";
 import { use, useState } from "react";
@@ -26,6 +28,8 @@ export function TabsBlock({ block }: { block: PanelBlock }) {
 }
 
 function SectionTabs({ label, tabs }: { label?: string; tabs: readonly PanelTab[] }) {
+  const locale = useLocale();
+
   const { renderBlocks } = usePanelBlockHost();
   const [activeId, setActiveId] = useState(tabs[0]?.id ?? "");
   const current = tabs.find(tab => tab.id === activeId) ?? tabs[0];
@@ -34,7 +38,7 @@ function SectionTabs({ label, tabs }: { label?: string; tabs: readonly PanelTab[
     <div className="flex min-w-0 flex-col" data-slot="panel-tabs-block">
       <div className="border-b border-line">
         <LaneTabs
-          ariaLabel={label ?? "Sections"}
+          ariaLabel={label ?? m.panels_sections({}, { locale })}
           items={tabs.map(tab => ({
             value: tab.id,
             label: tab.title,
