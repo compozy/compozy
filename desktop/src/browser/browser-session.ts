@@ -132,17 +132,17 @@ export class BrowserSession {
       const decision = guestPermission(permission, details.requestingUrl, top, details.isMainFrame);
       if (decision !== "prompt") return reply(decision === "allow");
       if (guest.window.isDestroyed() || !guest.window.isVisible()) return reply(false);
-      const key = JSON.stringify([site(top), permission]);
+      const origin = site(top);
+      if (!origin) return reply(false);
+      const key = JSON.stringify([origin, permission]);
       void grants
-        .request(key, () =>
-          guest.prompt(m.desktop_dialog_allow_site({ permission, site: site(top) }))
-        )
+        .request(key, () => guest.prompt(m.desktop_dialog_allow_site({ permission, site: origin })))
         .then(
           ok =>
             reply(
               ok &&
                 !wc.isDestroyed() &&
-                site(wc.getURL()) === site(top) &&
+                site(wc.getURL()) === origin &&
                 this.#guests.get(wc.id) === guest
             ),
           () => reply(false)
@@ -193,11 +193,13 @@ export class BrowserSession {
       if (!main || this.#purging || policy.window.isDestroyed() || !policy.window.isVisible())
         return reply(false);
       try {
+        const origin = site(url);
+        if (!origin) return reply(false);
         const fingerprint = new X509Certificate(cert.data).fingerprint256;
         const key = tlsKey(url, fingerprint, error);
         void this.#grants
           .request(key, () =>
-            policy.prompt(m.desktop_dialog_trust_site({ site: site(url), error, fingerprint }))
+            policy.prompt(m.desktop_dialog_trust_site({ site: origin, error, fingerprint }))
           )
           .then(
             ok => reply(ok && this.#guests.get(id) === policy && !this.#purging),
