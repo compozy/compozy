@@ -93,8 +93,15 @@ func (d *Driver) invalidateLocked() {
 }
 
 func (d *Driver) FenceTakeover(ctx context.Context, epoch uint64) error {
+	return d.FenceWriter(ctx, epoch, "")
+}
+
+// FenceWriter sends the new owner with the drain so the guest can lock
+// physical input before it acknowledges the epoch.
+func (d *Driver) FenceWriter(ctx context.Context, epoch uint64, writer browser.ActorKind) error {
 	ctx, cancel := context.WithTimeout(ctx, browser.DrainTimeout)
 	defer cancel()
+	agent := writer == browser.ActorAgent
 	r := d.relay
 	r.mu.Lock()
 	if d.detached || epoch < d.epoch || d.fence != nil && epoch != d.epoch {
@@ -103,6 +110,7 @@ func (d *Driver) FenceTakeover(ctx context.Context, epoch uint64) error {
 	}
 	start := epoch > d.epoch
 	if start {
+		d.agentActive = agent
 		d.startFenceLocked(epoch)
 	}
 	f := d.fence
@@ -111,7 +119,8 @@ func (d *Driver) FenceTakeover(ctx context.Context, epoch uint64) error {
 		return nil
 	}
 	if start {
-		if err := d.send(ctx, Envelope{Type: "fence_drain", Epoch: epoch}); err != nil {
+		frame := Envelope{Type: "fence_drain", Epoch: epoch, Active: &agent, Human: writer == browser.ActorHuman}
+		if err := d.send(ctx, frame); err != nil {
 			r.mu.Lock()
 			d.invalidateLocked()
 			r.mu.Unlock()

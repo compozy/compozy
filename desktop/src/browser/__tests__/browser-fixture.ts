@@ -87,6 +87,7 @@ export function electronFixture() {
     openDevTools: vi.fn(),
     closeDevTools: vi.fn(),
     reloadIgnoringCache: vi.fn(),
+    sendInputEvent: vi.fn(),
     setZoomFactor: vi.fn(),
     send: vi.fn(),
     setWindowOpenHandler:

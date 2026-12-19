@@ -316,7 +316,7 @@ it.each([
   });
 });
 
-it("delivers the first free press and discards physical input until explicit takeover from an agent", async () => {
+it("delivers the first free press once after the daemon confirms a human writer", async () => {
   const send = vi.fn().mockResolvedValue(undefined);
   const { driver, contents, emit } = makeGuest(send);
   const event = { preventDefault: vi.fn() };
@@ -324,19 +324,40 @@ it("delivers the first free press and discards physical input until explicit tak
   contents.emit("before-mouse-event", event, { type: "mouseMove" });
   expect(event.preventDefault).not.toHaveBeenCalled();
   contents.emit("before-input-event", event, { type: "keyDown", key: "k" });
+  contents.emit("before-input-event", event, { type: "keyUp", key: "k" });
   contents.emit("before-mouse-event", event, { type: "mouseDown" });
-  expect(event.preventDefault).not.toHaveBeenCalled();
+  contents.emit("before-mouse-event", event, { type: "mouseUp" });
+  expect(event.preventDefault).toHaveBeenCalledTimes(4);
   expect(emit).toHaveBeenCalledExactlyOnceWith("human_input", { epoch: 2, desktop_input_seq: 1 });
   await driver.call(command);
   expect(send).not.toHaveBeenCalled();
   await driver.call({ ...command, method: "Page.getFrameTree", expected_epoch: 0 });
   expect(emit).toHaveBeenLastCalledWith("cdp_reply", { request_id: "r", result: {} });
-  await driver.drain(1);
-  await driver.drain(2);
+  await driver.drain(1, { human: true });
+  expect(contents.sendInputEvent).not.toHaveBeenCalled();
+  await driver.drain(2, { human: true });
+  expect(contents.sendInputEvent.mock.calls).toEqual([
+    [{ type: "keyDown", keyCode: "k", modifiers: [] }],
+    [{ type: "char", keyCode: "k", modifiers: [] }],
+    [{ type: "keyUp", keyCode: "k", modifiers: [] }],
+    [{ type: "mouseDown" }],
+    [{ type: "mouseUp" }],
+  ]);
+  event.preventDefault.mockClear();
   contents.emit("before-input-event", event, { type: "keyDown", key: "k" });
   expect(event.preventDefault).not.toHaveBeenCalled();
-  driver.setAgentActive(true);
+});
+
+it("blocks input after the agent fence acknowledgement without waiting for a turn message", async () => {
+  const { driver, contents, emit } = makeGuest(vi.fn());
+  const event = { preventDefault: vi.fn() };
+  contents.emit("before-mouse-event", event, { type: "mouseDown" });
+  expect(event.preventDefault).toHaveBeenCalledOnce();
+  await driver.drain(2, { active: true });
+  expect(emit).toHaveBeenLastCalledWith("fence_drained", { epoch: 2 });
+  event.preventDefault.mockClear();
   emit.mockClear();
+  await driver.drain(2, { human: true });
   contents.emit("before-mouse-event", event, { type: "mouseMove" });
   contents.emit("before-mouse-event", event, { type: "mouseDown" });
   contents.emit("before-mouse-event", event, { type: "mouseUp" });
@@ -344,28 +365,37 @@ it("delivers the first free press and discards physical input until explicit tak
   contents.emit("before-input-event", event, { type: "keyUp", key: "k" });
   expect(event.preventDefault).toHaveBeenCalledTimes(5);
   expect(emit).not.toHaveBeenCalled();
-  await driver.drain(3);
+  await driver.drain(3, { human: true });
   expect(contents.sendInputEvent).not.toHaveBeenCalled();
-  driver.setAgentActive(false, true);
   contents.emit("before-mouse-event", event, { type: "mouseDown" });
   expect(event.preventDefault).toHaveBeenCalledTimes(5);
   expect(emit).toHaveBeenCalledExactlyOnceWith("fence_drained", { epoch: 3 });
   expect(contents.close).not.toHaveBeenCalled();
 });
 
-it("discards a queued press when the agent owns the page before the relay confirms the press", async () => {
-  const send = vi.fn().mockResolvedValue({});
-  const { driver, contents, emit } = makeGuest(send);
-  await driver.call(command);
-  const event = { preventDefault: vi.fn() };
-  contents.emit("before-mouse-event", event, { type: "mouseDown" });
-  expect(event.preventDefault).toHaveBeenCalledOnce();
-  driver.setAgentActive(true);
-  await driver.call({ ...command, params: { type: "keyUp", code: "ShiftLeft" } });
-  expect(emit).toHaveBeenLastCalledWith("cdp_reply", { request_id: "r", result: {} });
-  await driver.drain(2);
-  expect(contents.sendInputEvent).not.toHaveBeenCalled();
-});
+it.each([false, true])(
+  "discards a press when the agent wins without a new epoch (held key: %s)",
+  async held => {
+    const send = vi.fn().mockResolvedValue({});
+    const { driver, contents, emit } = makeGuest(send);
+    if (held) {
+      await driver.call(command);
+      emit.mockClear();
+    }
+    const event = { preventDefault: vi.fn() };
+    contents.emit("before-mouse-event", event, { type: "mouseDown" });
+    expect(event.preventDefault).toHaveBeenCalledOnce();
+    expect(emit).toHaveBeenCalledExactlyOnceWith("human_input", { epoch: 2, desktop_input_seq: 1 });
+    driver.setAgentActive(true);
+    await driver.call({
+      ...command,
+      params: { type: held ? "keyUp" : "keyDown", code: "ShiftLeft" },
+    });
+    expect(emit).toHaveBeenLastCalledWith("cdp_reply", { request_id: "r", result: {} });
+    await driver.drain(2, { human: true });
+    expect(contents.sendInputEvent).not.toHaveBeenCalled();
+  }
+);
 
 it("releases only held buttons and keys and clears the input state after a fence", async () => {
   const send = vi.fn().mockResolvedValue({});
@@ -445,7 +475,7 @@ it("blocks text insertion when a human takes control during focus verification",
     },
   });
   await driver.call(fill);
-  await driver.drain(2);
+  await driver.drain(2, { human: true });
   expect(event.preventDefault).toHaveBeenCalledTimes(2);
   expect(send.mock.calls.map(([method]) => method)).not.toContain("Input.insertText");
   expect(send).toHaveBeenLastCalledWith("Runtime.releaseObject", { objectId: "active" }, "sub");

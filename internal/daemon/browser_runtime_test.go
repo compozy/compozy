@@ -248,12 +248,14 @@ func TestBrowserDesktopTransport(t *testing.T) {
 			t.Fatal("The relay used the wrong profile.")
 		}
 		var closing atomic.Bool
+		var writer atomic.Pointer[browser.ActorKind]
+		writer.Store(new(browser.ActorAgent))
 		tab := browser.DesktopTab{
 			ID:          "test",
 			ProfileID:   "alpha",
 			WorkspaceID: "team",
 			Partition:   "persist:test",
-			Writer:      func() browser.ActorKind { return browser.ActorAgent },
+			Writer:      func() browser.ActorKind { return *writer.Load() },
 			Notify: func(_ context.Context, kind string, _ bool, _ uint64, _ string) error {
 				if kind == "human_input" {
 					if closing.Load() {
@@ -368,6 +370,40 @@ func TestBrowserDesktopTransport(t *testing.T) {
 		}
 		if err := <-read; err != nil {
 			t.Fatal(err)
+		}
+		for _, step := range []struct {
+			epoch  uint64
+			writer browser.ActorKind
+		}{{2, ""}, {3, browser.ActorHuman}, {4, browser.ActorAgent}} {
+			writer.Store(&step.writer)
+			agent, human := step.writer == browser.ActorAgent, step.writer == browser.ActorHuman
+			fenced := make(chan error, 1)
+			workers.Go(func() { fenced <- page.driver.FenceTakeover(ctx, step.epoch) })
+			fence := next("fence_drain")
+			if fence.TabID != tab.ID || fence.DriverGen != grant.DriverGen || fence.Epoch != step.epoch ||
+				fence.Active == nil || *fence.Active != agent || fence.Human != human {
+				t.Fatalf("The drain did not identify the next writer: %+v", fence)
+			}
+			fence.Type = "fence_drained"
+			if err := output.Encode(fence); err != nil {
+				t.Fatal(err)
+			}
+			if turn := next("turn"); turn.Active == nil || *turn.Active != agent || turn.Human != human {
+				t.Fatalf("The renderer received a different writer: %+v", turn)
+			}
+			if err := <-fenced; err != nil {
+				t.Fatal(err)
+			}
+			if step.writer == "" {
+				press.DesktopInputSeq++
+				press.Epoch = step.epoch + 1
+				if err := output.Encode(press); err != nil {
+					t.Fatal(err)
+				}
+				if reply := next("human_input_rejected"); reply.DesktopInputSeq != press.DesktopInputSeq {
+					t.Fatalf("Rejected the wrong press after release: %+v", reply)
+				}
+			}
 		}
 		revision.Store(2)
 		updated := make(chan error, 1)
