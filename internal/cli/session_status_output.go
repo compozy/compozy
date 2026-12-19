@@ -2,11 +2,36 @@ package cli
 
 import (
 	"cmp"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/compozy/compozy/internal/session"
 )
+
+func renderSessionExecutionError(err error) (string, bool) {
+	if !usePortuguese() {
+		return "", false
+	}
+	if state, ok := errors.AsType[*session.InvalidWaitStateError](err); ok && state.Error() == err.Error() {
+		return humanLabel(humanErrorPrefix) + fmt.Sprintf(
+			humanLabel("unknown session state %q (valid: %s)"), state.State, state.Valid,
+		), true
+	}
+	api, ok := errors.AsType[*daemonAPIError](err)
+	if !ok || api.Error() != err.Error() {
+		return "", false
+	}
+	switch api.payload.Code {
+	case "session_not_side", "session_side_family_changed":
+		if message, found := portugueseOutput()[api.payload.Error]; found {
+			return humanLabel(humanErrorPrefix) + message, true
+		}
+	}
+	return "", false
+}
 
 func sessionBundle(info *SessionRecord, now func() time.Time) outputBundle {
 	return outputBundle{

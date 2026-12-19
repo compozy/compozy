@@ -236,6 +236,21 @@ func normalizeWaitRequest(
 	return normalized, until, nil
 }
 
+// InvalidWaitStateError preserves the original state and the accepted CLI values.
+type InvalidWaitStateError struct {
+	State Badge
+	Valid string
+}
+
+func (e *InvalidWaitStateError) Error() string {
+	return fmt.Sprintf("%v: %v: unknown session state %q (valid: %s)",
+		ErrWaitValidation, ErrWaitStateInvalid, e.State, e.Valid)
+}
+
+func (*InvalidWaitStateError) Unwrap() []error {
+	return []error{ErrWaitValidation, ErrWaitStateInvalid}
+}
+
 // NormalizeWaitBadges validates, deduplicates, and applies the settled-set
 // default used by every wait surface.
 func NormalizeWaitBadges(input []Badge) ([]Badge, error) {
@@ -248,13 +263,7 @@ func NormalizeWaitBadges(input []Badge) ([]Badge, error) {
 	for _, raw := range badges {
 		badge := Badge(strings.ToLower(strings.TrimSpace(string(raw))))
 		if !validWaitBadge(badge) {
-			return nil, fmt.Errorf(
-				"%w: %w: unknown session state %q (valid: %s)",
-				ErrWaitValidation,
-				ErrWaitStateInvalid,
-				raw,
-				waitBadgeVocabularyText(),
-			)
+			return nil, &InvalidWaitStateError{State: raw, Valid: waitBadgeVocabularyText()}
 		}
 		if _, exists := seen[badge]; exists {
 			continue

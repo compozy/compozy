@@ -2959,6 +2959,34 @@ func TestSessionCommandsRendersUnifiedCatalog(t *testing.T) {
 	})
 }
 
+func TestSessionLifecycleLanguage(t *testing.T) {
+	t.Run("Should localize elapsed time and retain wait state identifiers in TOON", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		bundle := sessionWaitBundle(SessionWaitRecord{State: "idle", WaitedMS: 1500, SessionID: "running"})
+		text, err := bundle.human()
+		if err != nil || !strings.Contains(text, "ociosa") || !strings.Contains(text, "1,5s") ||
+			!strings.Contains(text, "running") {
+			t.Fatalf("session wait output = %q, %v", text, err)
+		}
+		if toon, err := bundle.toon(); err != nil || !strings.Contains(toon, "idle") ||
+			!strings.Contains(toon, "1500") {
+			t.Fatalf("session wait TOON = %q, %v", toon, err)
+		}
+	})
+	t.Run("Should retain both wait errors and accepted values in localized diagnostics", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		_, err := normalizeSessionWaitUntil([]string{"sleeping"})
+		if !errors.Is(err, session.ErrWaitValidation) || !errors.Is(err, session.ErrWaitStateInvalid) {
+			t.Fatalf("wait state error = %v", err)
+		}
+		text, ok := renderHumanExecutionError(withCommandExitCode(sessionWaitExitInvalid, err))
+		if !ok || !strings.Contains(text, "estado de sessão desconhecido") ||
+			!strings.Contains(text, "sleeping") || !strings.Contains(text, "waiting-for-input") {
+			t.Fatalf("invalid state diagnostic = %q", text)
+		}
+	})
+}
+
 func TestSessionWaitReturnsMatchingState(t *testing.T) {
 	t.Parallel()
 	t.Run("Should pass normalized predicates and render the reached state", func(t *testing.T) {

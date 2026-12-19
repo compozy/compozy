@@ -146,6 +146,13 @@ func humanBytes(value int64) string {
 	return fmt.Sprintf(humanLabel(label), humanNumber(value))
 }
 
+func humanDuration(value string) string {
+	if usePortuguese() {
+		return strings.Replace(value, ".", ",", 1)
+	}
+	return value
+}
+
 func humanTimestamp(value time.Time) string {
 	if usePortuguese() {
 		return value.Format("02/01/2006 15:04:05 -07:00")

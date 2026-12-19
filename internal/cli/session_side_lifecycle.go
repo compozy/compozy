@@ -129,23 +129,6 @@ func (c *daemonClient) DeleteSessionSide(
 	return result, nil
 }
 
-func renderSessionExecutionError(err error) (string, bool) {
-	if !usePortuguese() {
-		return "", false
-	}
-	api, ok := errors.AsType[*daemonAPIError](err)
-	if !ok || api.Error() != err.Error() {
-		return "", false
-	}
-	switch api.payload.Code {
-	case "session_not_side", "session_side_family_changed":
-		if message, found := portugueseOutput()[api.payload.Error]; found {
-			return humanLabel(humanErrorPrefix) + message, true
-		}
-	}
-	return "", false
-}
-
 type sideDeleteAPIError struct {
 	payload contract.DeleteSideFamilyPartialErrorPayload
 }
