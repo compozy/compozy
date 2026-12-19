@@ -133,11 +133,11 @@ function useBrowserSessions(
   }, shallowEqual);
   const candidates = catalog.placeholder ? [] : catalog.sessions;
   const open = new Set(recent);
-  const sessions = candidates
-    .filter(
-      session => session.state === "active" || session.state === "starting" || open.has(session.id)
-    )
-    .map(session => ({ id: session.id, title: getSessionDisplayTitle(session) }));
+  const sessions = candidates.flatMap(session =>
+    session.state === "active" || session.state === "starting" || open.has(session.id)
+      ? [{ id: session.id, title: getSessionDisplayTitle(session) }]
+      : []
+  );
   const targetSessionId = recent.find(id => sessions.some(session => session.id === id));
   function onOpenSession(sessionId: string) {
     jump({
