@@ -839,3 +839,47 @@ func TestSkillWorkspaceFlagValidation(t *testing.T) {
 		}
 	})
 }
+
+func TestSkillInventoryLanguage(t *testing.T) {
+	t.Run("Should preserve provider IDs and authored descriptions in the list", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		bundle := skillListBundle([]skillListItem{{
+			Name: "active", Source: "workspace_profile", Origin: "user", Description: "running",
+		}})
+		got, err := bundle.human()
+		if err != nil || !strings.Contains(got, "FONTE") || !strings.Contains(got, "ORIGEM") ||
+			!strings.Contains(got, "perfil do workspace") || !strings.Contains(got, "active") ||
+			!strings.Contains(got, "user") || !strings.Contains(got, "running") {
+			t.Fatalf("skill list = %q, %v", got, err)
+		}
+		toon, err := bundle.toon()
+		if err != nil || !strings.Contains(toon, "workspace_profile") {
+			t.Fatalf("skill list TOON = %q, %v", toon, err)
+		}
+	})
+	t.Run("Should keep invocation names and paths in localized resolution and link reports", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		links := []contract.SkillExposurePayload{{Target: "active", Path: "/active/summary", Status: "missing"}}
+		info := renderSkillInfoTranscript(skillInfoItem{Name: "summary", Source: "user", Exposures: links})
+		if !strings.Contains(info, "VISÍVEL EM   active → /active/summary (ausente") ||
+			!strings.Contains(info, "usuário") {
+			t.Fatalf("skill info = %q", info)
+		}
+		bundle := skillWhereBundle(skillWhereItem{
+			Name: "summary", Dir: "/summary", Source: "user", Exposures: links,
+			Shadows: []contract.SkillShadowEntryPayload{{Path: "/other/SKILL.md", Origin: "agents", Tier: "profile"}},
+		})
+		got, err := bundle.human()
+		if err != nil || !strings.Contains(got, "EM USO   /summary (usuário · compozy)") ||
+			!strings.Contains(got, "OUTRAS   /other (perfil · agents · sem prioridade — use agents:summary)") ||
+			!strings.Contains(got, "exposição · ausente") {
+			t.Fatalf("skill where = %q, %v", got, err)
+		}
+		toon, err := bundle.toon()
+		if err != nil || !strings.Contains(toon, "WINNER   /summary (user · compozy)") ||
+			!strings.Contains(toon, "shadowed — invoke as agents:summary") ||
+			!strings.Contains(toon, "exposure · missing — re-expose repairs") {
+			t.Fatalf("skill where TOON = %q, %v", toon, err)
+		}
+	})
+}
