@@ -119,14 +119,23 @@ func readBrowserInput(ctx context.Context, conn *websocket.Conn, stream *browser
 func writeBrowserFrames(ctx context.Context, conn *websocket.Conn, stream *browser.Stream, window *wire.FrameWindow) {
 	timer := time.NewTimer(stream.CaptureDelay())
 	defer timer.Stop()
+	still := time.NewTimer(0)
+	defer still.Stop()
 	for {
+		var deadline <-chan time.Time
+		if at, ok := window.StillAt(); ok {
+			still.Reset(time.Until(at))
+			deadline = still.C
+		}
 		var messages []wire.Message
 		var err error
 		select {
 		case <-ctx.Done():
 			return
-		case <-window.ProbeReady():
-			messages, err = window.Flush(time.Now())
+		case <-window.WriterReady():
+			messages, err = window.Next(time.Now())
+		case <-deadline:
+			messages, err = window.Next(time.Now())
 		case <-timer.C:
 			frameCtx, stop := context.WithTimeout(ctx, 5*time.Second)
 			messages, err = stream.Next(frameCtx, time.Now())
