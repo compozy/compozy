@@ -1,6 +1,8 @@
 // The OS controller maps window routes to Browser modes and preserves the window's scope on actions.
 import { settingsKeys } from "@/systems/settings";
-import { sessionScopedDetailOptions } from "@/systems/session";
+import { sessionScopedDetailOptions, type SessionPayload } from "@/systems/session";
+import * as sessionOwnerApi from "@/systems/session/adapters/session-owner-api";
+import { primarySessionFixture } from "@/systems/session/mocks/fixtures";
 import { themePreferenceStore } from "@/systems/theme";
 import { toast } from "@compozy/ui";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -31,6 +33,7 @@ const harness = vi.hoisted(() => ({
   filters: {} as Record<string, string>,
   hasProject: true,
   aggregate: false,
+  renderTab: false,
   choose: vi.fn(),
   jump: vi.fn(),
   create: vi.fn(),
@@ -39,10 +42,19 @@ const harness = vi.hoisted(() => ({
   tab: { data: undefined as { tab_id: string } | undefined, error: null as Error | null },
 }));
 
-vi.mock("@/systems/browser", async importOriginal => ({
-  ...(await importOriginal<typeof import("@/systems/browser")>()),
-  BrowserWindowApp: (props: BrowserWindowOptions) => harness.app(props),
-  useBrowserTab: () => harness.tab,
+vi.mock("@/systems/browser", async importOriginal => {
+  const browser = await importOriginal<typeof import("@/systems/browser")>();
+  return {
+    ...browser,
+    BrowserWindowApp: (props: BrowserWindowOptions) => {
+      harness.app(props);
+      return harness.renderTab ? <browser.BrowserWindowApp {...props} /> : null;
+    },
+    useBrowserTab: () => harness.tab,
+  };
+});
+vi.mock("@/systems/browser/components/electron-browser-host", () => ({
+  ElectronBrowserHost: () => null,
 }));
 vi.mock("@/systems/workspace", async importOriginal => ({
   ...(await importOriginal<typeof import("@/systems/workspace")>()),
@@ -148,6 +160,7 @@ function mount(
 afterEach(() => {
   harness.hasProject = true;
   harness.aggregate = false;
+  harness.renderTab = false;
   harness.filters = {};
   harness.tab = { data: undefined, error: null };
   vi.unstubAllGlobals();
@@ -215,6 +228,50 @@ describe("Browser window", () => {
     expect(harness.catalog).not.toHaveBeenCalledWith(true);
     expect(get).not.toHaveBeenCalled();
     expect(login).not.toHaveBeenCalled();
+  });
+
+  it("names the paused driver when its scoped detail arrives after Take control", async () => {
+    harness.renderTab = true;
+    const client = new QueryClient();
+    const tabKey = browserKeys.tab(scope, page.tab_id);
+    const agent = { ...page, control: { ...page.control, owner: "agent:driver" } };
+    const control = { ...page.control, owner: "human:operator", epoch: 2 };
+    const human = { ...page, control, viewer: { can_drive: true, can_close: true, driving: true } };
+    client.setQueryData(tabKey, agent);
+    const detail = createDeferred<SessionPayload>();
+    const read = vi.spyOn(sessionOwnerApi, "fetchSessionById").mockReturnValue(detail.promise);
+    const get = vi.spyOn(browserApi, "get").mockResolvedValue(agent);
+    vi.spyOn(browserApi, "downloads").mockResolvedValue({ downloads: [] });
+    const change = vi
+      .spyOn(browserApi, "control")
+      .mockResolvedValue({ tab_id: page.tab_id, control });
+    mount("/browser/brw_1", client);
+    const take = await screen.findByRole("button", { name: "Take control" });
+    expect(read).toHaveBeenCalledExactlyOnceWith(
+      "driver",
+      { profile: scope.profile },
+      expect.any(AbortSignal),
+      scope.computerId
+    );
+    get.mockResolvedValue(human);
+    await userEvent.click(take);
+    await screen.findByText("You are driving. Agent is paused.");
+    detail.resolve({
+      ...primarySessionFixture,
+      id: "driver",
+      workspace_id: scope.workspaceId,
+      profile_name: scope.profile,
+      name: "Review changes",
+    });
+    await screen.findByText("You are driving. Review changes is paused.");
+    expect(read).toHaveBeenCalledOnce();
+    expect(harness.catalog).not.toHaveBeenCalledWith(true);
+    const release = { ...page.control, epoch: 3 };
+    get.mockResolvedValue({ ...page, control: release });
+    change.mockResolvedValue({ tab_id: page.tab_id, control: release });
+    await userEvent.click(screen.getByRole("button", { name: "Hand back" }));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Hand back" })).toBeNull());
+    await waitFor(() => expect(harness.app.mock.calls.at(-1)?.[0].tabSessions).toEqual([]));
   });
 
   it("keeps the cursor title scoped to the read-only tab in All profiles", async () => {

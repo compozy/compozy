@@ -174,19 +174,17 @@ function useBrowserHandoff(
   sessions: BrowserWindowAppProps["sessions"],
   driving: boolean
 ) {
-  const title = sessions?.find(s => "agent:" + s.id === owner)?.title;
-  const [handoff, setHandoff] = useState({ owner, title, paused: "" });
+  const [handoff, setHandoff] = useState({ owner, title: "", paused: "" });
+  const title = sessions?.find(s => "agent:" + s.id === (handoff.paused || owner))?.title;
   if (handoff.owner !== owner) {
-    // The owner lookup stops when the operator takes control.
+    // The scoped title can arrive after the operator takes control.
     const paused =
-      owner.startsWith("human:") && handoff.owner.startsWith("agent:")
-        ? (handoff.title ?? "Agent")
-        : "";
-    setHandoff({ owner, title, paused });
+      owner.startsWith("human:") && handoff.owner.startsWith("agent:") ? handoff.owner : "";
+    setHandoff({ owner, title: paused ? handoff.title : "", paused });
   } else if (title && handoff.title !== title) {
     setHandoff({ ...handoff, title });
   }
-  const agentName = handoff.paused || title || "Agent";
+  const agentName = title || (handoff.paused && handoff.title) || "Agent";
   return { agentName, pausedAgent: driving && handoff.paused ? agentName : undefined };
 }
 
