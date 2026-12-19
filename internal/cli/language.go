@@ -127,8 +127,16 @@ func humanTimePtr(value *time.Time) string {
 }
 
 func humanRuntimeState(state string) string {
+	return humanState("runtime.", state)
+}
+
+func humanSessionState(state string) string {
+	return humanState("session.", state)
+}
+
+func humanState(prefix, state string) string {
 	if usePortuguese() {
-		if label, ok := portugueseOutput()["runtime."+state]; ok {
+		if label, ok := portugueseOutput()[prefix+state]; ok {
 			return label
 		}
 	}

@@ -972,6 +972,39 @@ func TestSessionNewRejectsRelativeCWD(t *testing.T) {
 	}
 }
 
+func TestSessionListLanguage(t *testing.T) {
+	t.Run("Should localize session state and dates but preserve names and machine values", func(t *testing.T) {
+		item := SessionRecord{
+			ID: "sess-x", Name: "active", AgentName: "running", State: session.StateActive,
+			Badge: session.BadgeWaitingForInput, CreatedAt: fixedTestNow, UpdatedAt: fixedTestNow,
+		}
+		now := func() time.Time { return fixedTestNow }
+		t.Setenv("COMPOZY_LANG", "")
+		original := sessionListToonRow(item)
+		status := sessionBundle(&item, now)
+		originalStatus, err := status.toon()
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		row := sessionListHumanRow(now)(item)
+		if row[2] != item.Name || row[3] != item.AgentName || row[6] != "ativa" || row[7] != "aguardando resposta" {
+			t.Fatalf("human session row = %q", row)
+		}
+		text, err := status.human()
+		if err != nil || !strings.Contains(text, fixedTestNow.UTC().Format("02/01/2006 15:04:05")) ||
+			!strings.Contains(text, "aguardando resposta") {
+			t.Fatalf("human status = %q, %v", text, err)
+		}
+		if got := sessionListToonRow(item); !reflect.DeepEqual(got, original) {
+			t.Fatalf("TOON session row = %q, want %q", got, original)
+		}
+		if got, err := status.toon(); err != nil || got != originalStatus {
+			t.Fatalf("TOON status = %q, %v, want %q", got, err, originalStatus)
+		}
+	})
+}
+
 func TestSessionListPassesServerOwnedPageFilters(t *testing.T) {
 	t.Parallel()
 	t.Run("Should encode repeatable facets and ancestor scope as catalog query parameters", func(t *testing.T) {

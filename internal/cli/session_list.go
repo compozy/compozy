@@ -411,19 +411,19 @@ func sessionListHumanRow(now func() time.Time) func(SessionRecord) []string {
 			stringOrDash(item.AgentName),
 			stringOrDash(sessionParentID(&item)),
 			stringOrDash(sessionRuntimeProvider(&item)),
-			stringOrDash(string(item.State)),
-			stringOrDash(string(item.Badge)),
-			stringOrDash(sessionFailureKind(&item)),
+			stringOrDash(humanSessionState(string(item.State))),
+			stringOrDash(humanSessionState(string(item.Badge))),
+			stringOrDash(humanLabel(sessionFailureKind(&item))),
 			stringOrDash(displaySessionWorkspace(&item)),
-			stringOrDash(sessionHealthState(&item)),
-			stringOrDash(sessionHealthStatus(&item)),
+			stringOrDash(humanSessionState(sessionHealthState(&item))),
+			stringOrDash(humanSessionState(sessionHealthStatus(&item))),
 			stringOrDash(formatAge(now, item.UpdatedAt)),
 			stringOrDash(
 				item.Branch,
 			),
 			stringOrDash(sessionPRNumber(&item)),
-			stringOrDash(sessionPRChecks(&item)),
-			stringOrDash(sessionPRReview(&item)),
+			stringOrDash(humanLabel(sessionPRChecks(&item))),
+			stringOrDash(humanLabel(sessionPRReview(&item))),
 		}
 	}
 }
@@ -462,9 +462,9 @@ func sessionHealthStatus(item *SessionRecord) string {
 
 func sessionPageHuman(page contract.CountedCursorPagePayload) string {
 	return renderHumanSection("Page", []keyValue{
-		{Label: "Total", Value: strconv.Itoa(page.Total)},
-		{Label: "Limit", Value: strconv.Itoa(page.Limit)},
-		{Label: "Has More", Value: strconv.FormatBool(page.HasMore)},
+		{Label: "Total", Value: OutputHuman.count(page.Total)},
+		{Label: "Limit", Value: OutputHuman.count(page.Limit)},
+		{Label: "Has More", Value: humanBool(page.HasMore)},
 		{Label: "Next Cursor", Value: stringOrDash(page.NextCursor)},
 	})
 }

@@ -22,32 +22,32 @@ func renderSessionHuman(info *SessionRecord, now func() time.Time) (string, erro
 		{Label: sessionNameValue, Value: stringOrDash(info.Name)},
 		{Label: sessionAgentValue, Value: stringOrDash(info.AgentName)},
 		{Label: sessionProviderValue, Value: stringOrDash(sessionRuntimeProvider(info))},
-		{Label: "Speed", Value: stringOrDash(sessionRuntimeSpeed(info))},
-		{Label: "Speed Outcome", Value: sessionSpeedOutcome(info)},
+		{Label: "Speed", Value: stringOrDash(humanLabel(sessionRuntimeSpeed(info)))},
+		{Label: "Speed Outcome", Value: sessionSpeedOutcome(info, OutputHuman)},
 		{Label: sessionWorkspaceValue, Value: stringOrDash(displaySessionWorkspace(info))},
 	}
 	items = append(items, sessionDerivationLines(info)...)
 	base := renderHumanSection(sessionSessionValue, append(items, []keyValue{
-		{Label: sessionStateValue, Value: stringOrDash(string(info.State))},
-		{Label: sessionBadgeValue, Value: stringOrDash(string(info.Badge))},
+		{Label: sessionStateValue, Value: stringOrDash(humanSessionState(string(info.State)))},
+		{Label: sessionBadgeValue, Value: stringOrDash(humanSessionState(string(info.Badge)))},
 		{Label: "Attached To", Value: stringOrDash(info.AttachedTo)},
-		{Label: "Attach Expires", Value: stringOrDash(formatTimePtr(info.AttachExpiresAt))},
-		{Label: "Stop Reason", Value: stringOrDash(string(info.StopReason))},
+		{Label: "Attach Expires", Value: stringOrDash(humanTimePtr(info.AttachExpiresAt))},
+		{Label: "Stop Reason", Value: stringOrDash(humanLabel(string(info.StopReason)))},
 		{Label: "Stop Detail", Value: stringOrDash(info.StopDetail)},
-		{Label: "Failure Kind", Value: stringOrDash(sessionFailureKind(info))},
+		{Label: "Failure Kind", Value: stringOrDash(humanLabel(sessionFailureKind(info)))},
 		{Label: "Failure Summary", Value: stringOrDash(sessionFailureSummary(info))},
 		{Label: "Crash Bundle", Value: stringOrDash(sessionCrashBundlePath(info))},
 		{Label: "ACP Session", Value: stringOrDash(info.Runtime.ACPSessionID)},
-		{Label: sessionCreatedValue, Value: stringOrDash(formatTime(info.CreatedAt))},
-		{Label: sessionUpdatedValue, Value: stringOrDash(formatTime(info.UpdatedAt))},
+		{Label: sessionCreatedValue, Value: stringOrDash(humanTime(info.CreatedAt))},
+		{Label: sessionUpdatedValue, Value: stringOrDash(humanTime(info.UpdatedAt))},
 		{Label: "Age", Value: stringOrDash(formatAge(now, info.CreatedAt))},
 	}...))
 	blocks := []string{base}
 	if move := info.ComputerMove; move != nil && move.Role == "source" &&
 		(move.Phase == movePhaseMoved || move.Phase == "committed") {
-		blocks = append(blocks, fmt.Sprintf("Moved to %s (%s) on %s",
+		blocks = append(blocks, fmt.Sprintf(humanLabel("Moved to %s (%s) on %s"),
 			cmp.Or(move.Target.ComputerName, move.Target.ComputerID), move.Target.SessionID,
-			move.UpdatedAt.Local().Format("2006-01-02 15:04")))
+			move.UpdatedAt.Local().Format(humanLabel("2006-01-02 15:04"))))
 	}
 	blocks = append(blocks, sessionReplyWatchesHuman(info.ReplyWatches))
 	blocks = appendSessionCapsBlock(blocks, info)
@@ -59,7 +59,7 @@ func appendSessionCapsBlock(blocks []string, info *SessionRecord) []string {
 		return blocks
 	}
 	return append(blocks, renderHumanSection("Capabilities", []keyValue{
-		{Label: "Supports Load", Value: strconv.FormatBool(info.Runtime.ACPCaps.SupportsLoadSession)},
+		{Label: "Supports Load", Value: humanBool(info.Runtime.ACPCaps.SupportsLoadSession)},
 		{Label: "Modes", Value: stringOrDash(strings.Join(info.Runtime.ACPCaps.SupportedModes, ", "))},
 	}))
 }
@@ -90,7 +90,7 @@ func renderSessionToon(info *SessionRecord) (string, error) {
 		info.AgentName,
 		sessionRuntimeProvider(info),
 		sessionRuntimeSpeed(info),
-		sessionSpeedOutcome(info),
+		sessionSpeedOutcome(info, OutputToon),
 		displaySessionWorkspace(info),
 		string(info.State),
 		string(info.Badge),
@@ -106,15 +106,16 @@ func renderSessionToon(info *SessionRecord) (string, error) {
 	}), nil
 }
 
-func sessionSpeedOutcome(info *SessionRecord) string {
+func sessionSpeedOutcome(info *SessionRecord, format OutputFormat) string {
 	effective := info.Runtime.Effective
 	if effective == nil || effective.SpeedResolution == nil {
 		return ""
 	}
+	outcome := format.label(string(effective.SpeedResolution.Status))
 	if effective.SpeedResolution.Reason == "" {
-		return string(effective.SpeedResolution.Status)
+		return outcome
 	}
-	return string(effective.SpeedResolution.Status) + ":" + string(effective.SpeedResolution.Reason)
+	return outcome + ":" + format.label(string(effective.SpeedResolution.Reason))
 }
 
 func sessionRuntimeProvider(info *SessionRecord) string {
@@ -141,7 +142,7 @@ func sessionResumeEmptyBundle() outputBundle {
 	return outputBundle{
 		jsonValue: payload,
 		human: func() (string, error) {
-			return "No resumable sessions; start a new one with 'compozy session new'.", nil
+			return humanLabel("No resumable sessions; start a new one with 'compozy session new'."), nil
 		},
 		toon: func() (string, error) {
 			return renderToonObject("resume", []string{"resumed", cliReasonKey}, []string{"", payload.Reason}), nil
@@ -156,11 +157,11 @@ func sessionRecapBundle(record *SessionRecapRecord) outputBundle {
 			blocks := []string{
 				renderHumanSection("Session Recap", []keyValue{
 					{Label: sessionSessionValue, Value: stringOrDash(record.Session.ID)},
-					{Label: sessionBadgeValue, Value: stringOrDash(string(record.Session.Badge))},
-					{Label: "Markers", Value: strconv.Itoa(len(record.RecentMarkers))},
-					{Label: "Messages", Value: strconv.Itoa(len(record.RecentMessages))},
+					{Label: sessionBadgeValue, Value: stringOrDash(humanSessionState(string(record.Session.Badge)))},
+					{Label: "Markers", Value: OutputHuman.count(len(record.RecentMarkers))},
+					{Label: "Messages", Value: OutputHuman.count(len(record.RecentMessages))},
 					{Label: "Event Cursor", Value: strconv.FormatInt(record.Snapshot.EventCursor, 10)},
-					{Label: "Consistency", Value: stringOrDash(record.Snapshot.Consistency)},
+					{Label: "Consistency", Value: stringOrDash(humanLabel(record.Snapshot.Consistency))},
 				}),
 			}
 			if len(record.RecentMarkers) > 0 {
@@ -201,7 +202,7 @@ func sessionRepairBundle(record SessionRepairRecord) outputBundle {
 		human: func() (string, error) {
 			return renderHumanSection("Session Repair", []keyValue{
 				{Label: sessionSessionValue, Value: stringOrDash(record.SessionID)},
-				{Label: "Persisted", Value: strconv.FormatBool(record.Persisted)},
+				{Label: "Persisted", Value: humanBool(record.Persisted)},
 				{Label: cliIssuesValue, Value: stringOrDash(sessionRepairIssueSummary(record.Issues))},
 				{Label: "Actions", Value: stringOrDash(sessionRepairActionSummary(record.Actions))},
 			}), nil
@@ -243,10 +244,10 @@ func sessionApprovalBundle(sessionID string, record SessionApprovalRecord) outpu
 		human: func() (string, error) {
 			return renderHumanSection("Session Approval", []keyValue{
 				{Label: sessionSessionValue, Value: stringOrDash(payload.SessionID)},
-				{Label: cliOutcomeValue, Value: stringOrDash(payload.Outcome)},
+				{Label: cliOutcomeValue, Value: stringOrDash(humanLabel(payload.Outcome))},
 				{Label: "Request", Value: stringOrDash(payload.RequestID)},
-				{Label: "Decision", Value: stringOrDash(payload.Decision)},
-				{Label: "Resolved Decision", Value: stringOrDash(payload.ResolvedDecision)},
+				{Label: "Decision", Value: stringOrDash(humanLabel(payload.Decision))},
+				{Label: "Resolved Decision", Value: stringOrDash(humanLabel(payload.ResolvedDecision))},
 			}), nil
 		},
 		toon: func() (string, error) {
