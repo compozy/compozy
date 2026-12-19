@@ -281,6 +281,7 @@ func renderHumanExecutionError(err error) (string, bool) {
 		renderProfileExecutionError,
 		renderTerminalExecutionError,
 		renderSessionExecutionError,
+		renderToolApprovalExecutionError,
 		renderCLIContextError,
 	}
 	for _, render := range renderers {

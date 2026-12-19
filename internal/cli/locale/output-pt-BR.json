@@ -1728,5 +1728,20 @@
     "Limited by the parent session": "Limitado pela sessão principal",
     "No callable tools available": "Nenhuma ferramenta disponível para uso",
     "session MCP client unavailable": "cliente MCP da sessão indisponível",
-    "session MCP check client unavailable": "cliente de verificação de MCP da sessão indisponível"
+    "session MCP check client unavailable": "cliente de verificação de MCP da sessão indisponível",
+    "cli: session tool grant client is unavailable": "cli: o cliente de permissões de ferramentas da sessão está indisponível",
+    "cli: profile resolution is required": "cli: é necessário identificar o perfil",
+    "reject": "recusar",
+    "tool": "ferramenta",
+    "%s (%s from %s)": "%s (%s de %s)",
+    "Revoked %s. It applies from the next tool resolution.": "Permissão %s revogada. A alteração entra em vigor na próxima resolução de ferramentas.",
+    "tools: invalid approval grant: profile_id is required": "ferramentas: permissão inválida. Informe profile_id.",
+    "tools: invalid approval grant: workspace_id is required": "ferramentas: permissão inválida. Informe workspace_id.",
+    "tools: invalid approval grant: decision must be allow or reject": "ferramentas: permissão inválida. Use allow ou reject em --decision.",
+    "tools: invalid approval grant: agent_name is required for agent scope": "ferramentas: permissão inválida. Informe --agent com --scope agent.",
+    "tools: invalid approval grant: agent_name is forbidden for tool scope": "ferramentas: permissão inválida. Omita --agent com --scope tool.",
+    "tools: invalid approval grant: scope must be agent or tool": "ferramentas: permissão inválida. Use agent ou tool em --scope.",
+    "tools: invalid approval grant: compozy__terminal_exec requires an exact prompt-origin grant": "ferramentas: permissão inválida. compozy__terminal_exec exige uma permissão específica para a origem do prompt.",
+    "tools: invalid approval grant: input_digest must use sha256": "ferramentas: permissão inválida. Use sha256 em input_digest.",
+    "tools: invalid approval grant: an access scope grant requires agent_name and input_digest": "ferramentas: permissão inválida. Informe agent_name e input_digest para uma permissão com escopo de acesso."
 }
