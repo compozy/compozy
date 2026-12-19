@@ -31,6 +31,58 @@ func (w *mediaPNGWriter) StorePNG(_ context.Context, _, _, session, _ string, da
 }
 
 func TestBrowserMediaChromium(t *testing.T) {
+	t.Run("Should expose a PDF response and keep the tab ready for the next navigation", func(t *testing.T) {
+		t.Parallel()
+		m, a, _ := chromiumService(t)
+		ctx := t.Context()
+		const pdf = "%PDF-1.4\nReceipt 817\n%%EOF"
+		site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/no-content" {
+				w.WriteHeader(http.StatusNoContent)
+				return
+			}
+			if r.URL.Path == "/receipt.pdf" {
+				w.Header().Set("Content-Type", "application/pdf")
+				if _, err := io.WriteString(w, pdf); err != nil {
+					t.Errorf("write receipt: %v", err)
+				}
+				return
+			}
+			if _, err := fmt.Fprint(w, "<!doctype html><title>Checkout</title>"); err != nil {
+				t.Errorf("write checkout: %v", err)
+			}
+		}))
+		defer site.Close()
+		tab, err := m.Open(ctx, a, OpenRequest{URL: site.URL})
+		requireOK(t, err)
+		result, err := m.Navigate(ctx, a, tab.TabID, NavigateRequest{URL: site.URL + "/receipt.pdf", TimeoutMS: 3000})
+		requireOK(t, err)
+		if result.LoadError != "" {
+			t.Fatalf("PDF navigation failed: %s", result.LoadError)
+		}
+		live, err := m.lookup(ctx, a, tab.TabID)
+		requireOK(t, err)
+		live.media.pdf.mu.Lock()
+		id := live.media.pdf.id
+		live.media.pdf.mu.Unlock()
+		doc, err := m.PDF(ctx, a, tab.TabID, id)
+		requireOK(t, err)
+		data, err := io.ReadAll(doc.Content)
+		requireOK(t, err)
+		if string(data) != pdf {
+			t.Fatalf("unexpected PDF: %q", data)
+		}
+		unrelated, err := m.Navigate(ctx, a, tab.TabID, NavigateRequest{URL: site.URL + "/no-content", TimeoutMS: 3000})
+		requireOK(t, err)
+		if unrelated.LoadError == "" {
+			t.Fatal("The captured PDF hid an unrelated navigation abort.")
+		}
+		_, err = m.Navigate(ctx, a, tab.TabID, NavigateRequest{URL: site.URL + "/next", TimeoutMS: 3000})
+		requireOK(t, err)
+		_, err = m.PDF(ctx, a, tab.TabID, id)
+		requireCode(t, err, ErrorCodePermissionDenied)
+	})
+
 	for _, tc := range []struct {
 		name, event, release string
 		input                ActRequest

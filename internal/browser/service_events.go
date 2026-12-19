@@ -6,6 +6,8 @@ import (
 	"errors"
 	"strings"
 	"time"
+
+	"github.com/compozy/compozy/internal/browser/driver/headless"
 )
 
 type pageEvent struct {
@@ -67,6 +69,18 @@ func (t *liveTab) guard(ctx context.Context, sid, kind string) error {
 		}
 		if err := call("Fetch.enable", map[string]any{"patterns": patterns, "handleAuthRequests": true}); err != nil {
 			return err
+		}
+		if sid == "" {
+			// Page.getFrameTree waits for navigation. Never request it while Fetch holds the response.
+			var tree struct {
+				FrameTree struct{ Frame struct{ ID string } }
+			}
+			if err := t.driver.Call(ctx, "", 0, cdpGetFrameTree, nil, &tree); err != nil {
+				return err
+			}
+			t.mu.Lock()
+			t.media.mainFrameID = tree.FrameTree.Frame.ID
+			t.mu.Unlock()
 		}
 	}
 	if sid != "" {
@@ -242,6 +256,8 @@ func (t *liveTab) updatePageEvent(e CDPEvent, p pageEvent) error {
 	case cdpPageFrameNavigated:
 		if p.Frame.ParentID == "" && sid == "" {
 			t.info.URL = t.values.Scrub(p.Frame.URL)
+			t.media.mainFrameID = p.Frame.ID
+			t.media.capturedLoaderID = ""
 			t.info.PendingFileChoosers = []FileChooser{}
 			t.info.PendingDialog = nil
 		}
@@ -363,6 +379,14 @@ func (t *liveTab) navigate(
 		}
 		if page, ok := t.driver.(*headlessPage); ok {
 			err = page.Navigate(ctx, "", epoch, r.URL)
+			// A captured document ends with a 204. Only its own loader can report this expected abort.
+			if abort, ok := errors.AsType[*headless.NavigationAborted](err); ok && abort.LoaderID != "" {
+				t.mu.Lock()
+				if abort.LoaderID == t.media.capturedLoaderID {
+					err = nil
+				}
+				t.mu.Unlock()
+			}
 		} else {
 			err = t.driver.Call(ctx, "", epoch, "Page.navigate", map[string]string{"url": r.URL}, nil)
 		}

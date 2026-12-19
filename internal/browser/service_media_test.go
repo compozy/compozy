@@ -57,6 +57,14 @@ func TestBrowserMediaEvents(t *testing.T) {
 		page.body = "%PDF-1.4"
 		event(
 			"Fetch.requestPaused",
+			`{"requestId":"child","resourceType":"Document","frameId":"child","responseStatusCode":200,`+
+				`"responseHeaders":[{"name":"Content-Type","value":"application/pdf"}]}`,
+		)
+		if live.media.pdf.id != "" || page.closedStreams != 0 {
+			t.Fatal("A child frame supplied the main PDF.")
+		}
+		event(
+			"Fetch.requestPaused",
 			`{"requestId":"pdf","resourceType":"Document","frameId":"main","responseStatusCode":200,`+
 				`"responseHeaders":[{"name":"Content-Type","value":"application/pdf"}]}`,
 		)

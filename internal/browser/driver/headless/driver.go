@@ -256,12 +256,21 @@ func (d *Driver) Call(ctx context.Context, id string, epoch uint64, method strin
 	return d.control.Call(ctx, session, epoch, method, params, result)
 }
 
+// NavigationAborted identifies the request Chromium stopped before committing a document.
+type NavigationAborted struct{ LoaderID string }
+
+func (*NavigationAborted) Error() string { return "Chromium canceled the navigation" }
+
 func (d *Driver) Navigate(ctx context.Context, id string, epoch uint64, url string) error {
 	var nav struct {
-		Error string `json:"errorText"`
+		LoaderID string `json:"loaderId"`
+		Error    string `json:"errorText"`
 	}
 	if err := d.Call(ctx, id, epoch, "Page.navigate", map[string]string{"url": url}, &nav); err != nil {
 		return err
+	}
+	if nav.Error == "net::ERR_ABORTED" {
+		return &NavigationAborted{LoaderID: nav.LoaderID}
 	}
 	if nav.Error != "" {
 		return errors.New("could not navigate to the requested URL in Chromium")

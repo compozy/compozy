@@ -19,12 +19,14 @@ type MediaConfig struct {
 }
 
 type tabMedia struct {
-	manager    *Manager
-	cfg        MediaConfig
-	life       context.Context
-	viewport   ViewportState
-	pdf        PDFCache
-	annotation mediaAnnotation
+	manager          *Manager
+	cfg              MediaConfig
+	life             context.Context
+	mainFrameID      string
+	capturedLoaderID string
+	viewport         ViewportState
+	pdf              PDFCache
+	annotation       mediaAnnotation
 	// t.mu protects pending input and volatile download state.
 	chooser                    *mediaChooser
 	dialogSession, authRequest string
