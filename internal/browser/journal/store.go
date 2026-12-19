@@ -9,26 +9,31 @@ import (
 	"errors"
 	"io"
 	"regexp"
+	"strings"
 	"time"
 
 	"github.com/compozy/compozy/internal/browser"
 )
 
 type Entry struct {
-	ID         string            `json:"id"`
-	TabID      string            `json:"tab_id"`
-	ProfileID  string            `json:"profile_id"`
-	ActorKind  browser.ActorKind `json:"actor_kind"`
-	ActorID    string            `json:"actor_id"`
-	SessionID  string            `json:"session_id,omitempty"`
-	LoopRunID  string            `json:"loop_run_id,omitempty"`
-	Kind       string            `json:"kind"`
-	URL        string            `json:"url"`
-	Summary    string            `json:"summary"`
-	Detail     json.RawMessage   `json:"detail,omitempty"`
-	ArtifactID string            `json:"artifact_id,omitempty"`
-	DurationMS int64             `json:"duration_ms"`
-	CreatedAt  int64             `json:"created_at"`
+	TabTitle   string                `json:"tab_title,omitempty"`
+	ActorLabel string                `json:"actor_label,omitempty"`
+	Outcome    browser.ActionOutcome `json:"outcome,omitempty"`
+	ErrorCode  browser.ErrorCode     `json:"error_code,omitempty"`
+	ID         string                `json:"id"`
+	TabID      string                `json:"tab_id"`
+	ProfileID  string                `json:"profile_id"`
+	ActorKind  browser.ActorKind     `json:"actor_kind"`
+	ActorID    string                `json:"actor_id"`
+	SessionID  string                `json:"session_id,omitempty"`
+	LoopRunID  string                `json:"loop_run_id,omitempty"`
+	Kind       string                `json:"kind"`
+	URL        string                `json:"url"`
+	Summary    string                `json:"summary"`
+	Detail     json.RawMessage       `json:"detail,omitempty"`
+	ArtifactID string                `json:"artifact_id,omitempty"`
+	DurationMS int64                 `json:"duration_ms"`
+	CreatedAt  int64                 `json:"created_at"`
 }
 
 type Scope struct{ ProfileID, WorkspaceID string }
@@ -41,11 +46,45 @@ type Page struct {
 	NextCursor string
 }
 type Filter struct {
-	TabID, SessionID, Kind string
-	Since, Until           time.Time
+	TabID, SessionID, Kind, Q string
+	ActorKind                 browser.ActorKind
+	Outcome                   browser.ActionOutcome
+	Since, Until              time.Time
+}
+
+func journalFilter(req browser.JournalListRequest) (Filter, error) {
+	f := Filter{
+		TabID:     req.TabID,
+		SessionID: req.SessionID,
+		Kind:      req.Kind,
+		ActorKind: req.ActorKind,
+		Q:         strings.ToLower(strings.TrimSpace(req.Q)),
+		Since:     req.Since.UTC(),
+		Until:     req.Until.UTC(),
+	}
+	switch f.ActorKind {
+	case "", browser.ActorAgent, browser.ActorHuman, browser.ActorSystem, browser.ActorApp, browser.ActorExtension:
+	default:
+		return Filter{}, invalid()
+	}
+	if !f.Until.IsZero() && f.Until.Second() == 0 && f.Until.Nanosecond() == 0 {
+		f.Until = f.Until.Add(time.Minute - time.Millisecond)
+	}
+	if len(f.Q) > 1024 || !f.Until.IsZero() && f.Since.After(f.Until) {
+		return Filter{}, invalid()
+	}
+	return f, nil
 }
 
 func (f Filter) Matches(e Entry) bool {
+	if f.ActorKind != "" && f.ActorKind != e.ActorKind || f.Outcome != "" && f.Outcome != e.Outcome {
+		return false
+	}
+	if f.Q != "" && !strings.Contains(strings.ToLower(e.Summary), f.Q) && !strings.Contains(strings.ToLower(e.URL), f.Q) &&
+		!strings.Contains(strings.ToLower(e.TabTitle), f.Q) &&
+		!strings.Contains(strings.ToLower(e.ActorLabel), f.Q) {
+		return false
+	}
 	return (f.TabID == "" || f.TabID == e.TabID) && (f.SessionID == "" || f.SessionID == e.SessionID) &&
 		(f.Kind == "" || f.Kind == e.Kind) && (f.Since.IsZero() || e.CreatedAt >= f.Since.UnixMilli()) &&
 		(f.Until.IsZero() || e.CreatedAt <= f.Until.UnixMilli())
@@ -86,6 +125,8 @@ func (s Store) scrub(e Entry) (Entry, error) {
 		e.ArtifactID != "" && !artifactPattern.MatchString(e.ArtifactID) {
 		return Entry{}, invalid()
 	}
+	e.TabTitle = s.Values.Scrub(e.TabTitle)
+	e.ActorLabel = s.Values.Scrub(e.ActorLabel)
 	e.URL = s.Values.Scrub(e.URL)
 	e.Summary = s.Values.Scrub(e.Summary)
 	if len(e.Detail) > 0 {
@@ -124,11 +165,13 @@ func (s Store) List(ctx context.Context, req browser.JournalListRequest) (Page, 
 	if req.Limit == 0 {
 		req.Limit = 50
 	}
-	if s.Scope.ProfileID == "" || req.Limit < 1 || req.Limit > 200 || len(req.Cursor) > 2048 ||
-		!req.Until.IsZero() && req.Since.After(req.Until) {
+	if s.Scope.ProfileID == "" || req.Limit < 1 || req.Limit > 200 || len(req.Cursor) > 2048 {
 		return Page{}, invalid()
 	}
-	filter := Filter{req.TabID, req.SessionID, req.Kind, req.Since.UTC(), req.Until.UTC()}
+	filter, err := journalFilter(req)
+	if err != nil {
+		return Page{}, err
+	}
 	identity, err := json.Marshal([]any{s.Scope, filter})
 	if err != nil {
 		return Page{}, err

@@ -304,17 +304,17 @@ func TestBrowserMediaEvents(t *testing.T) {
 			requireOK(t, err)
 			input, err := json.Marshal(
 				MediaPreview{
-					Session:  s.ID,
-					TargetID: "other",
-					Property: "color",
-					Value:    "red",
+					AnnotationIdentity: AnnotationIdentity{Session: s.ID},
+					TargetID:           "other",
+					Property:           "color",
+					Value:              "red",
 				},
 			)
 			requireOK(t, err)
 			_, err = m.Execute(ctx, a, "style-preview", tab.TabID, input)
 			requireCode(t, err, ErrorCodeStaleRef)
 			input, err = json.Marshal(
-				MediaCommit{Session: s.ID, TargetSession: "session"},
+				MediaCommit{AnnotationIdentity: AnnotationIdentity{Session: s.ID}, TargetSession: "session"},
 			)
 			requireOK(t, err)
 			_, err = m.Execute(ctx, a, "annotation-commit", tab.TabID, input)

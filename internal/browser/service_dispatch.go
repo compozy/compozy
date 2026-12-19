@@ -3,8 +3,10 @@ package browser
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"io"
+	"strings"
 	"time"
 )
 
@@ -64,6 +66,14 @@ func SplitInput(raw []byte) (workspace, tab string, body []byte, err error) {
 	return workspace, tab, body, err
 }
 
+func journalRead(op string) bool {
+	switch op {
+	case "get", "snapshot", "wait", "logs":
+		return true
+	}
+	return false
+}
+
 // Execute shares the typed request boundary across native, extension and HTTP callers.
 func (m *Manager) Execute(ctx context.Context, a Actor, op, id string, raw []byte) (any, error) {
 	if m.liveConfig().Disabled {
@@ -80,6 +90,9 @@ func (m *Manager) Execute(ctx context.Context, a Actor, op, id string, raw []byt
 		opRuntime,
 		opRequestLogin,
 		opAnnotationCommit:
+		return m.executeRecorded(ctx, a, op, id, raw)
+	}
+	if a.Kind == ActorAgent && journalRead(op) {
 		return m.executeRecorded(ctx, a, op, id, raw)
 	}
 	return m.execute(ctx, a, op, id, raw)
@@ -103,13 +116,20 @@ func (m *Manager) execute(ctx context.Context, a Actor, op, id string, raw []byt
 		return struct {
 			Servers []DevServerInfo `json:"servers"`
 		}{servers}, err
-	case "journal-list":
+	case "journal-list", "journal-facets":
+
 		var r JournalListRequest
 		if err := decodeInput(raw, &r); err != nil {
 			return nil, err
 		}
 		if id != "" {
 			r.TabID = id
+		}
+		if op == "journal-facets" {
+			if err := m.journalAccess(ctx, a, r.TabID); err != nil {
+				return nil, err
+			}
+			return m.cfg.Journal.Facets(ctx, a, r)
 		}
 		return m.ListJournal(ctx, a, r)
 	case "journal-export":
@@ -151,6 +171,8 @@ func (m *Manager) executeWorkspace(ctx context.Context, a Actor, op, id string, 
 	}
 }
 
+type reusedTab struct{ TabSnapshot }
+
 func (m *Manager) executeTab(ctx context.Context, a Actor, op, id string, raw []byte) (any, error) {
 	switch op {
 	case opOpen:
@@ -158,7 +180,12 @@ func (m *Manager) executeTab(ctx context.Context, a Actor, op, id string, raw []
 		if err := decodeInput(raw, &r); err != nil {
 			return nil, err
 		}
-		return m.Open(ctx, a, r)
+		candidate := "brw_" + strings.ToLower(rand.Text())
+		tab, err := m.open(ctx, a, candidate, r, false)
+		if err == nil && tab.TabID != candidate {
+			return reusedTab{tab}, nil
+		}
+		return tab, err
 	case "list":
 		var r ListRequest
 		if err := decodeInput(raw, &r); err != nil {
@@ -208,7 +235,11 @@ func (m *Manager) executeInteraction(ctx context.Context, a Actor, op, id string
 		if err := decodeInput(raw, &r); err != nil {
 			return nil, err
 		}
-		return m.Logs(ctx, a, id, r)
+		t, err := m.lookup(ctx, a, id)
+		if err != nil {
+			return nil, err
+		}
+		return t.logs.page(r)
 	case "evaluate":
 		var r EvaluateRequest
 		if err := decodeInput(raw, &r); err != nil {

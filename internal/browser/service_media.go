@@ -35,6 +35,11 @@ type tabMedia struct {
 	downloadID, downloadName   string
 	latest                     mediaNotice
 	transfers                  chan mediaTransfer
+	streamEpoch                uint64
+	lastInput                  time.Time
+	lastInputEpoch             uint64
+	navigations                int
+	popups                     uint64
 }
 
 type mediaChooser struct {
@@ -137,12 +142,23 @@ func (t *liveTab) dispatchInput(ctx context.Context, session string, epoch uint6
 	input, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 	t.mu.Lock()
+	stream := epoch != 0 && t.media.streamEpoch == epoch
+	t.media.streamEpoch = 0
 	t.media.inputSession, t.media.inputCancel = session, cancel
 	t.mu.Unlock()
 	err := t.driver.Call(input, session, epoch, method, params, nil)
 	t.mu.Lock()
 	t.media.inputCancel = nil
+	record := stream && (err == nil || errors.Is(context.Cause(input), errInputOpenedDialog)) &&
+		(t.media.lastInputEpoch != epoch || time.Since(t.media.lastInput) >= time.Second)
+	if record {
+		t.media.lastInputEpoch = epoch
+		t.media.lastInput = time.Now()
+	}
 	t.mu.Unlock()
+	if record {
+		t.recordInteraction(ctx, opAct, "")
+	}
 	if errors.Is(err, context.Canceled) && errors.Is(context.Cause(input), errInputOpenedDialog) {
 		return errInputOpenedDialog
 	}
@@ -151,6 +167,14 @@ func (t *liveTab) dispatchInput(ctx context.Context, session string, epoch uint6
 
 func (t *liveTab) mediaEvent(ctx context.Context, e CDPEvent) (bool, error) {
 	switch e.Method {
+	case "Target.attachedToTarget":
+		var p pageEvent
+		if json.Unmarshal(e.Params, &p) == nil && p.TargetInfo.Type == targetPage {
+			t.mu.Lock()
+			t.media.popups++
+			t.mu.Unlock()
+		}
+		return false, nil
 	case cdpFetchRequestPaused:
 		return t.mediaResponse(ctx, e)
 	case cdpPageFrameNavigated,
