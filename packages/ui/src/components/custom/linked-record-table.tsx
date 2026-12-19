@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/ui_controls";
+import { useLocale } from "@compozy/i18n/react";
 import * as React from "react";
 
 import { cn } from "../../lib/utils";
@@ -19,13 +21,19 @@ type LinkedRecordTableOpenCellProps = React.ComponentProps<typeof TableCell>;
 
 function LinkedRecordTableRoot({
   label,
-  columns = ["Title", "Owner", "Updated"],
+  columns: providedColumns,
   empty,
   className,
   bodyClassName,
   children,
   ...props
 }: LinkedRecordTableProps) {
+  const locale = useLocale();
+  const columns = providedColumns ?? [
+    m.ui_controls_title({}, { locale }),
+    m.ui_controls_owner({}, { locale }),
+    m.ui_controls_updated({}, { locale }),
+  ];
   return (
     <Section
       data-slot="linked-record-table"

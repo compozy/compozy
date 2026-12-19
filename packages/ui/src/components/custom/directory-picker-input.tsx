@@ -1,5 +1,7 @@
 "use client";
 
+import * as m from "@compozy/i18n/messages/ui_controls";
+import { useLocale } from "@compozy/i18n/react";
 import { Autocomplete as AutocompletePrimitive } from "@base-ui/react/autocomplete";
 import * as React from "react";
 
@@ -47,16 +49,23 @@ function DirectoryPickerInput({
   onValueChange,
   suggestions,
   onBrowse,
-  browseLabel = "Browse…",
+  browseLabel: providedBrowseLabel,
   browsePending = false,
   invalid = false,
-  suggestionsLabel = "Folder suggestions",
+  suggestionsLabel: providedSuggestionsLabel,
   rootClassName,
   className,
   disabled,
   onKeyDown,
   ...inputProps
 }: DirectoryPickerInputProps) {
+  const locale = useLocale();
+  const browseLabel =
+    providedBrowseLabel === undefined ? m.ui_controls_browse({}, { locale }) : providedBrowseLabel;
+  const suggestionsLabel =
+    providedSuggestionsLabel === undefined
+      ? m.ui_controls_folder_suggestions({}, { locale })
+      : providedSuggestionsLabel;
   const [open, setOpen] = React.useState(false);
   // Read only when Tab completes, so it lives in a ref rather than render state.
   const highlighted = React.useRef<DirectoryPickerSuggestion | undefined>(undefined);

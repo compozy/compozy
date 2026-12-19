@@ -1,5 +1,7 @@
 "use client";
 
+import * as m from "@compozy/i18n/messages/ui_controls";
+import { useLocale } from "@compozy/i18n/react";
 import { EditorContent } from "@tiptap/react";
 
 import { cn } from "../../lib/utils";
@@ -62,13 +64,18 @@ export function MarkdownEditor({
   className,
   contentClassName,
   height = "compact",
-  toolbarLabel = "Formatting",
+  toolbarLabel: providedToolbarLabel,
   "aria-invalid": ariaInvalid,
   "aria-describedby": ariaDescribedBy,
   "aria-labelledby": ariaLabelledBy,
   "aria-label": ariaLabel,
   "data-testid": testId,
 }: MarkdownEditorProps) {
+  const locale = useLocale();
+  const toolbarLabel =
+    providedToolbarLabel === undefined
+      ? m.ui_controls_formatting({}, { locale })
+      : providedToolbarLabel;
   const editor = useMarkdownEditor({
     value,
     onValueChange,

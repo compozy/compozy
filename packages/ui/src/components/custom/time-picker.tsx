@@ -1,5 +1,7 @@
 "use client";
 
+import * as m from "@compozy/i18n/messages/ui_controls";
+import { useLocale } from "@compozy/i18n/react";
 import * as React from "react";
 
 import { Clock3 } from "../../icons";
@@ -49,10 +51,10 @@ export function TimePicker({
   minuteStep = 5,
   getNow = defaultGetNow,
   placeholder = "--:--",
-  hourLabel = "Hour",
-  minuteLabel = "Min",
-  nowLabel = "Now",
-  doneLabel = "Done",
+  hourLabel: providedHourLabel,
+  minuteLabel: providedMinuteLabel,
+  nowLabel: providedNowLabel,
+  doneLabel: providedDoneLabel,
   disabled = false,
   id,
   className,
@@ -63,6 +65,15 @@ export function TimePicker({
   "aria-invalid": ariaInvalid,
   "data-testid": dataTestId,
 }: TimePickerProps) {
+  const locale = useLocale();
+  const hourLabel =
+    providedHourLabel === undefined ? m.ui_controls_hour({}, { locale }) : providedHourLabel;
+  const minuteLabel =
+    providedMinuteLabel === undefined ? m.ui_controls_min({}, { locale }) : providedMinuteLabel;
+  const nowLabel =
+    providedNowLabel === undefined ? m.ui_controls_now({}, { locale }) : providedNowLabel;
+  const doneLabel =
+    providedDoneLabel === undefined ? m.ui_controls_done({}, { locale }) : providedDoneLabel;
   const generatedId = React.useId();
   const triggerId = id ?? generatedId;
   const resolvedTestId = testId ?? dataTestId;

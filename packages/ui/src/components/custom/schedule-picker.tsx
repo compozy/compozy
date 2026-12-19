@@ -1,5 +1,7 @@
 "use client";
+import type { Locale } from "@compozy/i18n";
 
+import * as m from "@compozy/i18n/messages/ui_controls";
 import { useLocale } from "@compozy/i18n/react";
 
 import * as React from "react";
@@ -55,16 +57,20 @@ export interface SchedulePickerProps {
   "data-testid"?: string;
 }
 
-const MODE_OPTIONS: readonly { readonly value: ScheduleMode; readonly label: string }[] = [
-  { value: "cron", label: "Repeats" },
-  { value: "every", label: "Every" },
-  { value: "at", label: "Once" },
-];
+function modeOptions(
+  locale: Locale
+): readonly { readonly value: ScheduleMode; readonly label: string }[] {
+  return [
+    { value: "cron", label: m.ui_controls_repeats({}, { locale }) },
+    { value: "every", label: m.ui_controls_every({}, { locale }) },
+    { value: "at", label: m.ui_controls_once({}, { locale }) },
+  ];
+}
 
-function emptyPreviewMessage(mode: ScheduleMode): string {
-  if (mode === "at") return "Pick a date to preview run time";
-  if (mode === "every") return "Enter an interval to preview runs";
-  return "Enter a valid schedule to preview runs";
+function emptyPreviewMessage(mode: ScheduleMode, locale: Locale): string {
+  if (mode === "at") return m.ui_controls_pick_a_date_to_preview_run_time({}, { locale });
+  if (mode === "every") return m.ui_controls_enter_an_interval_to_preview_runs({}, { locale });
+  return m.ui_controls_enter_a_valid_schedule_to_preview_runs({}, { locale });
 }
 
 function buildTimezoneOptions(
@@ -124,7 +130,7 @@ export function SchedulePicker({
   }));
   const summary = describeSchedule(value, locale);
 
-  const modeItems: ReadonlyArray<PillGroupItem<ScheduleMode>> = MODE_OPTIONS.map(option => ({
+  const modeItems: ReadonlyArray<PillGroupItem<ScheduleMode>> = modeOptions(locale).map(option => ({
     value: option.value,
     label: option.label,
     disabled,
@@ -139,7 +145,7 @@ export function SchedulePicker({
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <PillGroup
-          aria-label="Schedule mode"
+          aria-label={m.ui_controls_schedule_mode({}, { locale })}
           items={modeItems}
           onChange={mode => onChange({ ...value, mode })}
           size="sm"
@@ -153,7 +159,7 @@ export function SchedulePicker({
           value={selectedTz.id}
         >
           <SelectTrigger
-            aria-label="Time zone"
+            aria-label={m.ui_controls_time_zone({}, { locale })}
             className="h-8 w-52 bg-canvas text-small-body"
             data-slot="schedule-timezone-trigger"
           >
@@ -195,7 +201,7 @@ export function SchedulePicker({
 
       <ScheduleSummaryFooter
         disabled={disabled}
-        emptyMessage={emptyPreviewMessage(value.mode)}
+        emptyMessage={emptyPreviewMessage(value.mode, locale)}
         expiresAt={value.expiresAt ?? null}
         expiresHelpTip={expiresHelpTip}
         expiresId={`${baseId}-expires-at`}

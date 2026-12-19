@@ -1,5 +1,7 @@
 "use client";
 
+import * as m from "@compozy/i18n/messages/ui_controls";
+import { useLocale } from "@compozy/i18n/react";
 import * as React from "react";
 import { toast } from "../sonner-toast";
 
@@ -171,9 +173,9 @@ function CodeBlock({
   language,
   showPrompt = false,
   copyable = true,
-  copyLabel = "Copy to clipboard",
-  copiedLabel = "Copied",
-  copyFailedLabel = "Copy failed",
+  copyLabel: providedCopyLabel,
+  copiedLabel: providedCopiedLabel,
+  copyFailedLabel: providedCopyFailedLabel,
   density = "default",
   themeMode = "auto",
   truncateLines,
@@ -185,6 +187,17 @@ function CodeBlock({
   className,
   ...props
 }: CodeBlockProps) {
+  const locale = useLocale();
+  const copyLabel =
+    providedCopyLabel === undefined
+      ? m.ui_controls_copy_to_clipboard({}, { locale })
+      : providedCopyLabel;
+  const copiedLabel =
+    providedCopiedLabel === undefined ? m.ui_controls_copied({}, { locale }) : providedCopiedLabel;
+  const copyFailedLabel =
+    providedCopyFailedLabel === undefined
+      ? m.ui_controls_copy_failed({}, { locale })
+      : providedCopyFailedLabel;
   const {
     clampedLines,
     displayLines,
@@ -282,11 +295,11 @@ function CodeBlock({
 
 function CopyIconButton({
   className,
-  copiedLabel = "Copied",
-  copiedToastLabel = "Copied to clipboard",
-  copyFailedLabel = "Copy failed",
-  copyFailedToastLabel = "Couldn't copy to clipboard",
-  copyLabel = "Copy to clipboard",
+  copiedLabel: providedCopiedLabel,
+  copiedToastLabel: providedCopiedToastLabel,
+  copyFailedLabel: providedCopyFailedLabel,
+  copyFailedToastLabel: providedCopyFailedToastLabel,
+  copyLabel: providedCopyLabel,
   onClick,
   value,
   variant = "ghost",
@@ -294,6 +307,25 @@ function CopyIconButton({
   type = "button",
   ...props
 }: CopyIconButtonProps) {
+  const locale = useLocale();
+  const copiedLabel =
+    providedCopiedLabel === undefined ? m.ui_controls_copied({}, { locale }) : providedCopiedLabel;
+  const copiedToastLabel =
+    providedCopiedToastLabel === undefined
+      ? m.ui_controls_copied_to_clipboard({}, { locale })
+      : providedCopiedToastLabel;
+  const copyFailedLabel =
+    providedCopyFailedLabel === undefined
+      ? m.ui_controls_copy_failed({}, { locale })
+      : providedCopyFailedLabel;
+  const copyFailedToastLabel =
+    providedCopyFailedToastLabel === undefined
+      ? m.ui_controls_couldnt_copy_to_clipboard({}, { locale })
+      : providedCopyFailedToastLabel;
+  const copyLabel =
+    providedCopyLabel === undefined
+      ? m.ui_controls_copy_to_clipboard({}, { locale })
+      : providedCopyLabel;
   const [copyState, setCopyState] = React.useState<CopyState>("idle");
   const copyFeedbackTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   const copyRequestRef = React.useRef(0);
