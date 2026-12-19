@@ -52,7 +52,9 @@ export function BrowserOriginPolicies({ scope, workspaceName, api, policies }: P
   return (
     <SettingsGroup
       title={<BrowserSettingLabel icon={ShieldCheck}>Site access</BrowserSettingLabel>}
-      description={scope.profile + " / " + workspaceName}
+      description={
+        "Choose which sites can use secrets from " + scope.profile + " in " + workspaceName + "."
+      }
       action={
         <Link
           to="/vault"

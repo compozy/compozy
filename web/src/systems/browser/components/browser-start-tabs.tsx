@@ -1,5 +1,7 @@
 import { useState } from "react";
 import {
+  Alert,
+  AlertTitle,
   Button,
   ConfirmDialog,
   ContextMenu,
@@ -71,12 +73,17 @@ export function BrowserStartTabs({
   );
   return (
     <>
+      {limit && (
+        <Alert variant="warning">
+          <AlertTitle>Tab limit reached. Close a tab to open another.</AlertTitle>
+          {closeIdle}
+        </Alert>
+      )}
       <ListGroup
         label="Open tabs"
         count={tabs.length}
         actions={
           <>
-            {limit && closeIdle}
             {closable.length > 1 && (
               <Button
                 size="sm"
@@ -90,25 +97,14 @@ export function BrowserStartTabs({
           </>
         }
       >
-        {tabs.length > 10
-          ? groups.map(group => {
-              const rows = tabs.filter(t => t.group === group);
-              return (
-                rows.length > 0 && (
-                  <TabGroup
-                    key={group}
-                    group={group}
-                    rows={rows}
-                    render={render}
-                    virtual={tabs.length > 30}
-                    action={group === "Idle" && !limit && closeIdle}
-                  />
-                )
-              );
-            })
-          : tabs.map(render)}
+        {tabs.length > 10 ? (
+          <TabGroups tabs={tabs} render={render} idleAction={!limit && closeIdle} />
+        ) : (
+          tabs.map(render)
+        )}
       </ListGroup>
       <ConfirmDialog
+        tone="destructive"
         open={picked.length > 0}
         onOpenChange={open => {
           if (!open) setSelection([]);
@@ -131,44 +127,64 @@ export function BrowserStartTabs({
   );
 }
 
-function TabGroup({
-  group,
-  rows,
+type GroupHeading = { group: StartTab["group"]; count: number };
+type GroupRow = StartTab | GroupHeading;
+function rowKey(row: GroupRow) {
+  return "id" in row ? row.id : "group:" + row.group;
+}
+
+function TabGroups({
+  tabs,
   render,
-  virtual,
-  action,
+  idleAction,
 }: {
-  group: StartTab["group"];
-  rows: StartTab[];
+  tabs: StartTab[];
   render: (tab: StartTab) => React.ReactNode;
-  virtual: boolean;
-  action: React.ReactNode;
+  idleAction: React.ReactNode;
 }) {
-  const [collapsed, setCollapsed] = useState(group === "Idle");
-  const list = useVirtualList({ items: rows, getKey: t => t.id, estimateSize: () => 52 });
-  return (
-    <ListGroup
-      count={rows.length}
-      actions={action}
-      label={
-        <Button
-          variant="ghost"
-          size="sm"
-          aria-expanded={!collapsed}
-          onClick={() => setCollapsed(!collapsed)}
-        >
-          {collapsed ? <ChevronRight /> : <ChevronDown />}
-          {group}
-        </Button>
-      }
-    >
-      {!collapsed &&
-        (virtual ? (
-          <VirtualList list={list} className="max-h-96" renderItem={render} />
-        ) : (
-          rows.map(render)
-        ))}
-    </ListGroup>
+  const [collapsed, setCollapsed] = useState<ReadonlySet<StartTab["group"]>>(
+    () => new Set(["Idle"])
+  );
+  const entries: GroupRow[] = [];
+  for (const group of groups) {
+    const members = tabs.filter(item => item.group === group);
+    if (!members.length) continue;
+    entries.push({ group, count: members.length });
+    if (!collapsed.has(group)) entries.push(...members);
+  }
+  const list = useVirtualList<GroupRow>({ items: entries, getKey: rowKey, estimateSize: () => 52 });
+  function row(entry: GroupRow) {
+    if ("id" in entry) return render(entry);
+    const { group, count } = entry;
+    const folded = collapsed.has(group);
+    return (
+      <ListGroup.Header
+        key={rowKey(entry)}
+        className="h-[52px] flex-nowrap py-1"
+        label={
+          <Button
+            variant="ghost"
+            size="sm"
+            aria-expanded={!folded}
+            onClick={() => {
+              const next = new Set(collapsed);
+              if (!next.delete(group)) next.add(group);
+              setCollapsed(next);
+            }}
+          >
+            {folded ? <ChevronRight /> : <ChevronDown />}
+            {group}
+          </Button>
+        }
+        count={count}
+        actions={group === "Idle" && idleAction}
+      />
+    );
+  }
+  return tabs.length > 30 ? (
+    <VirtualList list={list} className="max-h-96" renderItem={row} />
+  ) : (
+    <>{entries.map(row)}</>
   );
 }
 
@@ -242,7 +258,7 @@ function TabRow({
           </ListingRow.Name>
           <ListingRow.Description className="flex items-center gap-2 text-meta">
             <span className="truncate">{browserLocation(tab.url).path}</span>
-            <StatusDot tone={tab.tone} size="sm" label={tab.status} />
+            <StatusDot tone={tab.tone} size="sm" />
             <span className="truncate">{tab.status}</span>
           </ListingRow.Description>
         </ListingRow.Main>

@@ -25,7 +25,7 @@ import {
 } from "@compozy/ui";
 import { Download } from "@compozy/ui/icons";
 import { browserJournalKind } from "./browser-journal-kind";
-import { JournalTime, type JournalRange } from "./browser-journal-time";
+import { JournalTime, rangeLabel, type JournalRange } from "./browser-journal-time";
 import { BrowserSiteIcon } from "./browser-site-icon";
 
 export interface JournalFilters extends JournalRange {
@@ -65,7 +65,7 @@ function JournalFacet({
   name: string;
   options: Choice[];
   value?: string;
-  onChange: (value: string) => void;
+  onChange: (value?: string) => void;
 }) {
   const [open, setOpen] = useState(false);
   const selected = options.find(item => item.value === value);
@@ -80,6 +80,15 @@ function JournalFacet({
       <CommandSelectShell className="w-80" inputPlaceholder={"Search " + name.toLowerCase() + "s"}>
         <CommandList>
           <CommandEmpty>No matches</CommandEmpty>
+          <CommandItem
+            value="all"
+            onSelect={() => {
+              onChange(undefined);
+              setOpen(false);
+            }}
+          >
+            All {name.toLowerCase()}s
+          </CommandItem>
           {options.map(item => (
             <CommandItem
               key={item.value}
@@ -142,11 +151,8 @@ function journalChips({
   if (f.since || f.until)
     chips.push({
       name: "Time",
-      label: [
-        f.since ? new Date(f.since).toLocaleString() : "Start",
-        f.until ? new Date(f.until).toLocaleString() : "Now",
-      ].join(" – "),
-      clear: { since: undefined, until: undefined },
+      label: rangeLabel(f),
+      clear: { preset: undefined, since: undefined, until: undefined },
     });
   return chips;
 }
@@ -170,97 +176,103 @@ export function JournalToolbar(props: ToolbarProps) {
   return (
     <div className="sticky top-0 z-10 space-y-2 border-b border-line bg-canvas px-4 py-3">
       <ListingToolbar>
-        <SearchInput
-          containerClassName="min-w-40 flex-1"
-          aria-label="Search the journal"
-          placeholder="Search the journal"
-          value={f.q ?? ""}
-          onChange={q => update({ q: q || undefined })}
-        />
-        <PillGroup
-          size="sm"
-          aria-label="Filter entries"
-          value={error ? "error" : (f.actor_kind ?? "all")}
-          items={[
-            { label: "All", value: "all" },
-            { label: "Agents", value: "agent", badge: count("agent") },
-            { label: "You", value: "human", badge: count("human") },
-            {
-              label: "Errors",
-              value: "error",
-              badge: props.outcomes?.find(o => o.value === "failed")?.count,
-            },
-          ]}
-          onChange={value =>
-            update({
-              actor_kind: value === "all" || value === "error" ? undefined : value,
-              outcome: value === "error" ? "failed" : undefined,
-            })
-          }
-        />
-        {!lockedTab && (
-          <JournalFacet
-            name="Tab"
-            options={tabs}
-            value={f.tab_id}
-            onChange={tab_id => update({ tab_id })}
+        <ListingToolbar.Leading className="min-w-0 flex-wrap">
+          <SearchInput
+            containerClassName="min-w-40 flex-1"
+            aria-label="Search the journal"
+            placeholder="Search the journal"
+            value={f.q ?? ""}
+            onChange={q => update({ q: q || undefined })}
           />
-        )}
-        <JournalFacet
-          name="Session"
-          options={sessions}
-          value={f.session_id}
-          onChange={session_id => update({ session_id })}
-        />
-        <Select value={f.kind ?? ""} onValueChange={kind => update({ kind: kind || undefined })}>
-          <SelectTrigger size="sm" aria-label="Event kind" className="max-w-44">
-            <SelectValue>{f.kind ? browserJournalKind(f.kind).label : "Event"}</SelectValue>
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="">All events</SelectItem>
-            {kinds.map(k => {
-              const { icon: Icon, label } = browserJournalKind(k.value);
-              return (
-                <SelectItem key={k.value} value={k.value}>
-                  <Icon />
-                  {label} · {k.count}
-                </SelectItem>
-              );
-            })}
-          </SelectContent>
-        </Select>
-        <JournalTime range={f} onChange={update} />
-        {chips.length > 0 && (
-          <Button variant="ghost" size="sm" onClick={clear}>
-            Clear filters
-          </Button>
-        )}
-        {onExport && (
-          <DropdownMenu>
-            <DropdownMenuTrigger
-              render={
-                <Button className="ms-auto" variant="secondary" size="sm" disabled={exporting}>
-                  {exporting ? (
-                    <>
-                      <Spinner />
-                      Exporting…
-                    </>
-                  ) : (
-                    <>
-                      <Download />
-                      Export
-                    </>
-                  )}
-                </Button>
-              }
+          <PillGroup
+            size="sm"
+            aria-label="Filter entries"
+            value={error ? "error" : (f.actor_kind ?? "all")}
+            items={[
+              { label: "All", value: "all" },
+              { label: "Agents", value: "agent", badge: count("agent") },
+              { label: "You", value: "human", badge: count("human") },
+              {
+                label: "Errors",
+                value: "error",
+                badge: props.outcomes?.find(o => o.value === "failed")?.count,
+              },
+            ]}
+            onChange={value =>
+              update({
+                actor_kind: value === "all" || value === "error" ? undefined : value,
+                outcome: value === "error" ? "failed" : undefined,
+              })
+            }
+          />
+          {!lockedTab && (
+            <JournalFacet
+              name="Tab"
+              options={tabs}
+              value={f.tab_id}
+              onChange={tab_id => update({ tab_id })}
             />
-            <DropdownMenuContent align="end">
-              <DropdownMenuItem onClick={() => onExport("markdown-zip")}>
-                Markdown (.zip)
-              </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => onExport("json-zip")}>JSON (.zip)</DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
+          )}
+          <JournalFacet
+            name="Session"
+            options={sessions}
+            value={f.session_id}
+            onChange={session_id => update({ session_id })}
+          />
+          <Select value={f.kind ?? ""} onValueChange={kind => update({ kind: kind || undefined })}>
+            <SelectTrigger size="sm" aria-label="Event kind" className="max-w-44">
+              <SelectValue>{f.kind ? browserJournalKind(f.kind).label : "Event"}</SelectValue>
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="">All events</SelectItem>
+              {kinds.map(k => {
+                const { icon: Icon, label } = browserJournalKind(k.value);
+                return (
+                  <SelectItem key={k.value} value={k.value}>
+                    <Icon />
+                    {label} · {k.count}
+                  </SelectItem>
+                );
+              })}
+            </SelectContent>
+          </Select>
+          <JournalTime range={f} onChange={update} />
+          {chips.length > 0 && (
+            <Button variant="ghost" size="sm" onClick={clear}>
+              Clear filters
+            </Button>
+          )}
+        </ListingToolbar.Leading>
+        {onExport && (
+          <ListingToolbar.Trailing>
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                render={
+                  <Button variant="secondary" size="sm" disabled={exporting}>
+                    {exporting ? (
+                      <>
+                        <Spinner />
+                        Exporting…
+                      </>
+                    ) : (
+                      <>
+                        <Download />
+                        Export
+                      </>
+                    )}
+                  </Button>
+                }
+              />
+              <DropdownMenuContent align="end">
+                <DropdownMenuItem onClick={() => onExport("markdown-zip")}>
+                  Markdown (.zip)
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={() => onExport("json-zip")}>
+                  JSON (.zip)
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </ListingToolbar.Trailing>
         )}
       </ListingToolbar>
       {chips.length > 0 && (

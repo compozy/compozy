@@ -15,10 +15,10 @@ describe("Browser start", () => {
     const onOpen = vi.fn(),
       onOpenTab = vi.fn();
     render(<BrowserStartPage {...startFixture("idle")} onOpen={onOpen} onOpenTab={onOpenTab} />);
-    const field = screen.getByRole("textbox", { name: "Address" });
+    const field = screen.getByRole("combobox", { name: "Address" });
     expect(field).toHaveFocus();
     await user.type(field, "checkout");
-    await screen.findByRole("option", { name: "Checkout" });
+    await screen.findByRole("option", { name: /Checkout/ });
     await user.keyboard("{ArrowDown}{ArrowUp}{Enter}");
     expect(onOpenTab).toHaveBeenCalledWith("tab-1");
     await user.clear(field);
@@ -61,15 +61,57 @@ describe("Browser start", () => {
     expect(idle).toHaveAttribute("aria-expanded", "false");
     await user.click(idle);
     expect(await screen.findByRole("button", { name: "Order 3" })).toBeVisible();
-    expect(container.querySelectorAll('[data-slot="virtual-list"]').length).toBeGreaterThan(0);
+    expect(container.querySelectorAll('[data-slot="virtual-list"]')).toHaveLength(1);
     expect(screen.getAllByRole("button", { name: "Tab actions" }).length).toBeLessThan(30);
     await user.click(screen.getByRole("button", { name: "Close all…" }));
     expect(await screen.findByText("Close 50 tabs?")).toBeVisible();
     expect(screen.getByText(/interrupt an agent/)).toBeVisible();
   });
+  it("opens the typed address ahead of an existing tab on the same host", async () => {
+    const user = userEvent.setup();
+    const props = startFixture("idle");
+    const onOpen = vi.fn(),
+      onOpenTab = vi.fn();
+    const tabs = [{ ...props.tabs[2]!, url: "http://localhost:3000/settings" }];
+    render(<BrowserStartPage {...props} tabs={tabs} onOpen={onOpen} onOpenTab={onOpenTab} />);
+    await user.click(screen.getByRole("button", { name: "Order history" }));
+    await user.keyboard("{Meta>}l{/Meta}");
+    const input = screen.getByRole("combobox", { name: "Address" });
+    expect(input).toHaveFocus();
+    await user.keyboard("localhost:3000");
+    expect(input).toHaveAttribute("aria-expanded", "true");
+    expect(input).toHaveAttribute("aria-controls", screen.getByRole("listbox").id);
+    expect(input).toHaveAttribute(
+      "aria-activedescendant",
+      screen.getByRole("option", { name: "Open localhost:3000" }).id
+    );
+    await user.keyboard("{Enter}");
+    expect(onOpen).toHaveBeenCalledWith("http://localhost:3000/");
+    expect(onOpenTab).toHaveBeenCalledTimes(1);
+  });
+  it("offers idle tab cleanup at the limit without guessing the quota", async () => {
+    render(<BrowserStartPage {...startFixture("limit")} />);
+    const alert = screen.getByRole("alert");
+    expect(alert).toHaveTextContent("Tab limit reached. Close a tab to open another.");
+    await userEvent.click(within(alert).getByRole("button", { name: "Close idle tabs" }));
+    expect(await screen.findByText("Close 29 tabs?")).toBeVisible();
+  });
+  it("reveals every pending sign-in with the requesting session", async () => {
+    const props = startFixture("idle");
+    const tabs = Array.from({ length: 5 }, (_, i) => ({
+      ...props.tabs[0]!,
+      id: String(i),
+      session: "Atlas " + i,
+    }));
+    render(<BrowserStartPage {...props} tabs={tabs} />);
+    expect(screen.getAllByRole("button", { name: "Sign in" })).toHaveLength(3);
+    await userEvent.click(screen.getByRole("button", { name: "Show all (5)" }));
+    expect(screen.getByText("Atlas 4 needs you to sign in")).toBeVisible();
+    expect(screen.getAllByRole("button", { name: "Sign in" })).toHaveLength(5);
+  });
   it("keeps read-only rows available without close actions", () => {
     render(<BrowserStartPage {...startFixture("idle", true)} />);
-    expect(screen.getByRole("textbox")).toBeDisabled();
+    expect(screen.getByRole("combobox", { name: "Address" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Checkout" })).toBeEnabled();
     expect(screen.queryByRole("button", { name: "Close tab" })).toBeNull();
   });
@@ -158,7 +200,7 @@ describe("Browser start controller", () => {
     const { client, status, props, open } = start("installing");
     await screen.findByText("Installing Chromium");
     const user = userEvent.setup();
-    await user.type(screen.getByRole("textbox", { name: "Address" }), "red shoes{Enter}");
+    await user.type(screen.getByRole("combobox", { name: "Address" }), "red shoes{Enter}");
     await screen.findByText("Opens when the browser is ready.");
     expect(open).not.toHaveBeenCalled();
     act(() => {

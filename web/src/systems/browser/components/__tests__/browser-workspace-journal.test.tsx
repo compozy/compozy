@@ -127,6 +127,7 @@ describe("BrowserWorkspaceJournal", () => {
     await userEvent.click(screen.getByRole("button", { name: "Agents" }));
     await userEvent.click(screen.getByRole("button", { name: "Time range" }));
     await userEvent.click(await screen.findByRole("button", { name: "Yesterday" }));
+    expect(screen.getByRole("button", { name: "Time range" })).toHaveTextContent("Yesterday");
     await waitFor(() =>
       expect(list).toHaveBeenCalledWith(
         expect.anything(),
@@ -172,6 +173,9 @@ describe("Journal timeline", () => {
     expect(within(details).getByText("Clicked the Pay button")).toBeVisible();
     await user.keyboard("{ArrowDown}");
     expect(await within(details).findByText("Visited checkout")).toBeVisible();
+    expect(
+      document.querySelector('[data-slot="timeline-event"][aria-current="true"]')
+    ).toHaveTextContent("Visited checkout");
     await user.keyboard("{ArrowUp}");
     expect(await within(details).findByText("Clicked the Pay button")).toBeVisible();
   });
@@ -193,6 +197,15 @@ describe("Journal timeline", () => {
       />
     );
     expect(await screen.findByRole("button", { name: "1 new entry" })).toBeVisible();
+  });
+  it("keeps the last page visible and offers a retry when a refresh fails", async () => {
+    journalLayout();
+    const retry = vi.fn();
+    render(<BrowserJournalPage {...journalFixture("stale")} more onRetry={retry} />);
+    expect((await screen.findAllByText("Visited checkout"))[0]).toBeVisible();
+    expect(screen.getByText(/5\+ entries/)).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(retry).toHaveBeenCalledOnce();
   });
   it("folds consecutive actions and opens the run in place", async () => {
     journalLayout();

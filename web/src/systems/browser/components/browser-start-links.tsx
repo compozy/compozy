@@ -1,14 +1,15 @@
 import { Button, ListGroup, ListingRow } from "@compozy/ui";
-import { History, ServerIcon } from "@compozy/ui/icons";
 import { browserLocation } from "../lib/browser-address";
 import type { StartLink } from "./browser-start-page";
 export function QuickLinks({
   title,
+  icon: Icon,
   links,
   onOpen,
   onJournal,
 }: {
   title: string;
+  icon: React.ComponentType<{ className?: string }>;
   links: StartLink[];
   onOpen: (url: string) => void;
   onJournal?: () => void;
@@ -19,7 +20,7 @@ export function QuickLinks({
       {links.map(link => (
         <ListingRow key={link.url} className="relative">
           <ListingRow.Icon>
-            {onJournal ? <History className="size-4" /> : <ServerIcon className="size-4" />}
+            <Icon className="size-4" />
           </ListingRow.Icon>
           <ListingRow.Main>
             <ListingRow.Title className="block">

@@ -55,7 +55,9 @@ function startTab(
   };
 }
 
-export function BrowserStartView(props: BrowserWindowAppProps & { focused?: boolean }) {
+export function BrowserStartView(
+  props: BrowserWindowAppProps & { focused?: boolean; onChooseProject?: () => void }
+) {
   useTopbarSlot({
     glyph: <Globe />,
     crumb: "Browser",
@@ -139,6 +141,18 @@ export function BrowserStartView(props: BrowserWindowAppProps & { focused?: bool
     }));
   const error = tabs.open.error ?? engine.install.error ?? engine.error;
   const code = error instanceof BrowserApiError ? error.code : undefined;
+  const openError =
+    tabs.open.error &&
+    ![
+      "browser_host_setup_required",
+      "browser_tab_limit_reached",
+      "browser_disabled",
+      "browser_unsupported_platform",
+    ].includes(code ?? "")
+      ? code === "browser_navigation_blocked"
+        ? "This address is blocked. Enter another address."
+        : "Could not open this page. Check the address and try again."
+      : undefined;
   return (
     <BrowserStartPage
       tabs={tabs.tabs.map(tab =>
@@ -165,6 +179,9 @@ export function BrowserStartView(props: BrowserWindowAppProps & { focused?: bool
       opening={tabs.open.isPending}
       closing={closing}
       noProject={!props.workspaceId}
+      onChoose={props.onChooseProject}
+      openError={openError}
+      onEdit={openError ? tabs.open.reset : undefined}
       profileAction={
         props.readOnly && (
           <Suspense
@@ -187,7 +204,10 @@ export function BrowserStartView(props: BrowserWindowAppProps & { focused?: bool
           : undefined
       }
       error={
-        error?.message ?? (status?.state === "failed" ? "Chromium could not install." : undefined)
+        openError
+          ? undefined
+          : (error?.message ??
+            (status?.state === "failed" ? "Chromium could not install." : undefined))
       }
       onRetry={() => {
         if (tabs.open.error && tabs.open.variables) send(tabs.open.variables);

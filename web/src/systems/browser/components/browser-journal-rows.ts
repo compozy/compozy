@@ -14,6 +14,7 @@ export interface JournalItem {
   duration?: number;
   outcome?: string;
   errorCode?: string;
+  errorMessage?: string;
   day: string;
 }
 
@@ -81,8 +82,9 @@ export function journalRows(items: JournalItem[], expanded: ReadonlySet<string>)
       continue;
     }
     const run = items.slice(start, i);
-    rows.push({ id: "run:" + id, day: item.day, item, heading, run, expanded: expanded.has(id) });
-    if (expanded.has(id))
+    const runId = "run:" + run.at(-1)!.entry.id;
+    rows.push({ id: runId, day: item.day, item, heading, run, expanded: expanded.has(runId) });
+    if (expanded.has(runId))
       for (const child of run)
         rows.push({ id: child.entry.id, item: child, day: child.day, heading: false });
   }

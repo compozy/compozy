@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 import { useJournalRows, useJournalSelection } from "../hooks/use-browser-journal-view";
 import {
   Alert,
@@ -100,7 +100,9 @@ function JournalEmpty({ lockedTab, filters, onChange, onStart }: JournalProps) {
 
 function JournalContent(props: JournalProps) {
   const { items, filters, tabs, lockedTab, onChange } = props;
-  const { item, setSelected, width, setWidth, bindDrawer } = useJournalSelection(items);
+  const timeline = useJournalRows(items);
+  const visible = timeline.rows.flatMap(row => (row.run ? [] : [row.item]));
+  const { item, setSelected, width, setWidth, bindDrawer } = useJournalSelection(visible);
   const title = filters.tab_id
     ? (tabs.find(t => t.value === filters.tab_id)?.label ?? items[0]?.tab)
     : "All tabs";
@@ -126,10 +128,18 @@ function JournalContent(props: JournalProps) {
         <div className="flex items-center justify-between gap-3 py-3">
           <h2 className="truncate text-body font-medium">{title}</h2>
           <Eyebrow className="shrink-0">
-            {total.toLocaleString()} {total === 1 ? "entry" : "entries"} · {items[0]?.day}
+            {total.toLocaleString()}
+            {props.more && props.total == null ? "+" : ""}{" "}
+            {total === 1 && !props.more ? "entry" : "entries"} · {items[0]?.day}
           </Eyebrow>
         </div>
-        <JournalTimeline {...props} actions={actions} onSelect={setSelected} />
+        <JournalTimeline
+          {...props}
+          timeline={timeline}
+          selected={item?.entry.id}
+          actions={actions}
+          onSelect={setSelected}
+        />
       </div>
     </ResizableDrawer>
   );
@@ -142,25 +152,40 @@ function rowHeight(row: TimelineRow) {
 }
 function JournalTimeline({
   items,
+  timeline,
+  selected,
   actions,
   onSelect,
   more,
   fetching,
   onMore,
   failed,
-}: JournalProps & { actions: JournalActions; onSelect: (id: string) => void }) {
-  const { rows, offset, toggle, setAnchor } = useJournalRows(items);
+}: JournalProps & {
+  timeline: ReturnType<typeof useJournalRows>;
+  selected?: string;
+  actions: JournalActions;
+  onSelect: (id: string) => void;
+}) {
+  const { rows, offset, toggle, setAnchor } = timeline;
   const list = useVirtualList<TimelineRow>({
     items: [{ id: "start" }, ...rows, { id: "footer" }],
     getKey: r => r.id,
     estimateSize: rowHeight,
   });
+  const reveal = useEffectEvent((id: string) => list.scrollToKey(id, "auto"));
+  useEffect(() => {
+    if (selected) reveal(selected);
+  }, [selected]);
+  const atEnd = list.visibleKeys.includes("footer");
+  const loadOlder = useEffectEvent(onMore);
+  useEffect(() => {
+    if (atEnd && more && !fetching && !failed) loadOlder();
+  }, [atEnd, more, fetching, failed]);
   const [scrollTop, setScrollTop] = useState(0);
   const visible = list.virtualItems.find(r => r.end > scrollTop);
   const day = rows[Math.max(0, (visible?.index ?? 1) - 1)]?.day ?? rows.at(-1)?.day;
   function scroll(event: React.UIEvent<HTMLDivElement>) {
-    const { scrollTop: top, scrollHeight, clientHeight } = event.currentTarget;
-    if (more && !fetching && !failed && top + clientHeight >= scrollHeight - 64) onMore();
+    const top = event.currentTarget.scrollTop;
     setScrollTop(top);
     if (top <= 1) setAnchor(undefined);
     else if (!offset) setAnchor(items[0]?.entry.id);
@@ -168,7 +193,7 @@ function JournalTimeline({
 
   return (
     <Timeline ariaLabel="Journal" className="min-h-0 flex-1">
-      <div role="presentation" className="relative flex min-h-0 flex-1 flex-col">
+      <li role="presentation" className="relative flex min-h-0 flex-1 flex-col">
         {offset > 0 && (
           <Button
             size="sm"
@@ -197,42 +222,24 @@ function JournalTimeline({
             row.id === "start" ? (
               <div className="h-px" />
             ) : "item" in row ? (
-              <div style={{ height: rowHeight(row) }}>
+              <div className="flex flex-col" style={{ height: rowHeight(row) }}>
                 {row.heading && <Eyebrow className="block h-7 bg-canvas py-1">{row.day}</Eyebrow>}
-                <JournalEvent row={row} {...actions} onSelect={onSelect} onToggle={toggle} />
+                <JournalEvent
+                  row={row}
+                  current={row.id === selected}
+                  {...actions}
+                  onSelect={onSelect}
+                  onToggle={toggle}
+                />
               </div>
             ) : (
-              <p
-                className="px-6 py-2 text-meta text-muted-foreground"
-                role="status"
-                ref={node => {
-                  if (
-                    !node ||
-                    !more ||
-                    fetching ||
-                    failed ||
-                    typeof IntersectionObserver === "undefined"
-                  )
-                    return;
-                  const observer = new IntersectionObserver(
-                    ([entry]) => {
-                      if (entry?.isIntersecting) {
-                        observer.disconnect();
-                        onMore();
-                      }
-                    },
-                    { root: node.closest('[data-slot="virtual-list"]') }
-                  );
-                  observer.observe(node);
-                  return () => observer.disconnect();
-                }}
-              >
+              <p className="px-6 py-2 text-meta text-muted-foreground" role="status">
                 {more ? (failed ? "" : "Loading older entries…") : "Start of the journal"}
               </p>
             )
           }
         />
-      </div>
+      </li>
     </Timeline>
   );
 }

@@ -37,6 +37,10 @@ const presets: Record<string, string> = {
   "nest-hub": "Nest Hub",
   "nest-hub-max": "Nest Hub Max",
 };
+const runtimes = new Map([
+  ["auto", "Auto"],
+  ["headless", "Streamed"],
+]);
 const searchEngines = ["DuckDuckGo", "Google", "Bing", "Brave", "Kagi", "Custom"];
 const zoomSteps = [25, 33, 50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200, 250, 300, 400, 500];
 
@@ -136,11 +140,16 @@ export function BrowserPreferences({ value, update, disabled }: PreferenceProps)
               onValueChange={next => next !== null && update({ default_runtime: next })}
             >
               <SelectTrigger aria-label="Runtime">
-                <SelectValue>{value.default_runtime === "auto" ? "Auto" : "Streamed"}</SelectValue>
+                <SelectValue>
+                  {runtimes.get(value.default_runtime) ?? "Unavailable runtime"}
+                </SelectValue>
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="auto">Auto</SelectItem>
-                <SelectItem value="headless">Streamed</SelectItem>
+                {Array.from(runtimes, ([id, label]) => (
+                  <SelectItem key={id} value={id}>
+                    {label}
+                  </SelectItem>
+                ))}
               </SelectContent>
             </Select>
           }
@@ -254,7 +263,7 @@ function DisplayPreferences({ value, update, disabled }: PreferenceProps) {
                 </SelectItem>
               ))}
               {viewport.startsWith("preset:") && !Object.hasOwn(presets, viewport.slice(7)) && (
-                <SelectItem value={viewport}>{viewport}</SelectItem>
+                <SelectItem value={viewport}>Saved preset</SelectItem>
               )}
               <SelectItem value="custom">Custom</SelectItem>
             </SelectContent>

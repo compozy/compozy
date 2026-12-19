@@ -22,6 +22,7 @@ import {
   FolderOpen,
   RefreshCw,
   TriangleAlert,
+  Users,
 } from "@compozy/ui/icons";
 import type { OperationResponse } from "@/lib/api-contract";
 import { isAutoComputerId } from "@/lib/computer-scope";
@@ -174,7 +175,7 @@ function BrowserSettingsContent({
         profiles={profiles}
         preferences={preferences}
         denied={denied}
-      />{" "}
+      />
       {!denied && (
         <BrowserOriginPolicies
           policies={policy}
@@ -339,49 +340,52 @@ function ProfileSettings({
   preferences: ReturnType<typeof useBrowserPreferences>;
   denied: boolean;
 }) {
-  return (
-    <>
-      {profiles.isPending ? (
-        <ListingRowSkeleton count={3} />
-      ) : profiles.isError ? (
-        <SettingRow
-          label="Browser profiles"
-          error={profiles.error.message}
-          control={
-            <div>
+  if (profiles.isPending || profiles.isError) {
+    return (
+      <SettingsGroup
+        title={<BrowserSettingLabel icon={Users}>Profiles and sign-ins</BrowserSettingLabel>}
+      >
+        {profiles.isError ? (
+          <SettingRow
+            label="Profiles could not load"
+            error={profiles.error.message}
+            control={
               <Button size="sm" onClick={() => void profiles.refetch()}>
                 Retry
               </Button>
-            </div>
-          }
-        />
-      ) : (
-        <BrowserProfiles
-          api={api}
-          scope={scope}
-          workspaceName={workspaceName}
-          profiles={profiles.data.profiles}
-          viewer={denied}
-          importDisabled={preferences.cookieImportEnabled === false}
-          cookiePreference={
-            !denied &&
-            preferences.fields && (
-              <SettingRow
-                label="Enable cookie import"
-                control={
-                  <Switch
-                    disabled={preferences.fields.disabled}
-                    checked={preferences.fields.value.cookie_import_enabled}
-                    onCheckedChange={cookie_import_enabled =>
-                      preferences.fields?.update({ cookie_import_enabled })
-                    }
-                  />
+            }
+          />
+        ) : (
+          <ListingRowSkeleton count={3} />
+        )}
+      </SettingsGroup>
+    );
+  }
+  return (
+    <BrowserProfiles
+      api={api}
+      scope={scope}
+      workspaceName={workspaceName}
+      profiles={profiles.data.profiles}
+      viewer={denied}
+      importDisabled={preferences.cookieImportEnabled === false}
+      cookiePreference={
+        !denied &&
+        preferences.fields && (
+          <SettingRow
+            label="Enable cookie import"
+            control={
+              <Switch
+                disabled={preferences.fields.disabled}
+                checked={preferences.fields.value.cookie_import_enabled}
+                onCheckedChange={cookie_import_enabled =>
+                  preferences.fields?.update({ cookie_import_enabled })
                 }
               />
-            )
-          }
-        />
-      )}
-    </>
+            }
+          />
+        )
+      }
+    />
   );
 }

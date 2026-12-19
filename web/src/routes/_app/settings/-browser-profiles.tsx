@@ -141,7 +141,6 @@ function CookieImportRow({
   onImport,
 }: {
   importDisabled: boolean;
-  cookiePreference?: React.ReactNode;
   hasProfiles: boolean;
   onImport: () => void;
 }) {

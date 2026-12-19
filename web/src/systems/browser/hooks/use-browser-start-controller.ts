@@ -92,6 +92,7 @@ export function useStartController(props: BrowserWindowAppProps) {
     setClosing(true);
     const failed = await tabs.closeBatch(ids);
     setClosing(false);
+    if (failed.length < ids.length && tabs.open.isError) tabs.open.reset();
     if (failed.length)
       toast.error(
         failed.length === 1

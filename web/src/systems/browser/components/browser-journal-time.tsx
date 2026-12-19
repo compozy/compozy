@@ -3,6 +3,7 @@ import { Button, DateTimePicker, Popover, PopoverTrigger, PopoverContent } from 
 import { CalendarClock } from "@compozy/ui/icons";
 
 export interface JournalRange {
+  preset?: string;
   since?: string;
   until?: string;
 }
@@ -16,10 +17,25 @@ function journalPreset(label: string, now = new Date()): JournalRange {
     if (label === "Yesterday") {
       const until = new Date(start.getTime() - 1).toISOString();
       start.setDate(start.getDate() - 1);
-      return { since: start.toISOString(), until };
+      return { preset: label, since: start.toISOString(), until };
     }
   }
-  return { since: start.toISOString(), until: undefined };
+  return { preset: label, since: start.toISOString(), until: undefined };
+}
+export function rangeLabel(range: JournalRange) {
+  if (range.preset) return range.preset;
+  if (!range.since && !range.until) return "Time";
+  const format = (date: string) =>
+    new Date(date).toLocaleString(undefined, {
+      month: "short",
+      day: "numeric",
+      hour: "numeric",
+      minute: "2-digit",
+    });
+  return [
+    range.since ? format(range.since) : "Start",
+    range.until ? format(range.until) : "Now",
+  ].join(" – ");
 }
 export function JournalTime({
   range,
@@ -39,7 +55,7 @@ export function JournalTime({
         render={
           <Button size="sm" variant="secondary" aria-label="Time range">
             <CalendarClock />
-            Time
+            <span className="max-w-36 truncate">{rangeLabel(range)}</span>
           </Button>
         }
       />
@@ -75,7 +91,7 @@ export function JournalCustomRange({
   function apply() {
     const end = until && new Date(until);
     end?.setSeconds(59, 999);
-    onApply({ since: since?.toISOString(), until: end?.toISOString() });
+    onApply({ preset: undefined, since: since?.toISOString(), until: end?.toISOString() });
   }
   return (
     <div className="space-y-2">

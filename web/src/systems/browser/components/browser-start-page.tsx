@@ -7,6 +7,7 @@ import {
   Button,
   Command,
   CommandGroup,
+  CommandInput,
   CommandItem,
   CommandList,
   DropdownMenu,
@@ -25,8 +26,17 @@ import {
   Spinner,
   formatRelativeTime,
 } from "@compozy/ui";
-import { AlertCircle, ChevronDown, Globe, KeyRound } from "@compozy/ui/icons";
-import { browserAddress, browserLocation } from "../lib/browser-address";
+import {
+  AlertCircle,
+  Check,
+  ChevronDown,
+  Globe,
+  History,
+  KeyRound,
+  ServerIcon,
+} from "@compozy/ui/icons";
+import { BrowserSiteIcon } from "./browser-site-icon";
+import { browserAddress, browserLocation, directAddress } from "../lib/browser-address";
 import { BrowserStartTabs, type StartTab } from "./browser-start-tabs";
 import { EngineProgress, HostSetup } from "./engine-status";
 
@@ -51,6 +61,8 @@ export interface StartProps {
   closing?: boolean;
   listError?: boolean;
   error?: string;
+  openError?: string;
+  onEdit?: () => void;
   setup?: string;
   installing?: { bytes_downloaded: number; bytes_total: number };
   queued?: boolean;
@@ -82,20 +94,23 @@ export function BrowserStartPage(props: StartProps) {
       <Empty
         icon={Globe}
         title="Choose a project to use Browser"
-        action={<Button onClick={props.onChoose}>Choose project</Button>}
+        action={props.onChoose && <Button onClick={props.onChoose}>Choose project</Button>}
       />
     );
   return (
     <div className="min-h-0 flex-1 overflow-y-auto bg-canvas [container-type:size]">
       <div
-        className="mx-auto flex min-h-full w-full max-w-3xl flex-col gap-8 px-6 pb-10"
+        className="mx-auto flex min-h-full w-full max-w-3xl flex-col gap-8 px-6 pt-10 pb-10"
         style={{ paddingTop: first ? "18cqh" : undefined }}
       >
-        <div className={"sticky top-0 z-10 bg-canvas pb-2 " + (first ? "pt-2" : "pt-10")}>
+        <div className="sticky top-0 z-10 bg-canvas py-2">
           <AddressField
             {...props}
             input={input}
-            onInput={setInput}
+            onInput={value => {
+              props.onEdit?.();
+              setInput(value);
+            }}
             tabs={tabs}
             recent={props.recent.filter(matches)}
             servers={props.servers.filter(matches)}
@@ -103,11 +118,25 @@ export function BrowserStartPage(props: StartProps) {
         </div>
         <PendingSignIns {...props} />
         <EngineNotice {...props} />
-        <StartResults props={props} tabs={tabs} first={first} onClear={() => setInput("")} />
+        <StartResults
+          props={props}
+          tabs={tabs}
+          first={first}
+          onClear={() => {
+            props.onEdit?.();
+            setInput("");
+          }}
+        />
         {!props.readOnly && (
           <>
-            <QuickLinks title="Dev servers" links={props.servers} onOpen={props.onOpen} />
             <QuickLinks
+              icon={ServerIcon}
+              title="Dev servers"
+              links={props.servers}
+              onOpen={props.onOpen}
+            />
+            <QuickLinks
+              icon={History}
               title="Recent"
               links={props.recent}
               onOpen={props.onOpen}
@@ -143,7 +172,9 @@ function PendingSignIns(props: StartProps) {
                 <KeyRound className="size-4 text-attn" />
               </ListingRow.Icon>
               <ListingRow.Main>
-                <ListingRow.Title>An agent needs you to sign in</ListingRow.Title>
+                <ListingRow.Title>
+                  {tab.session || "An agent"} needs you to sign in
+                </ListingRow.Title>
                 <ListingRow.Description>
                   {browserLocation(tab.url).host} · expires {formatRelativeTime(tab.deadline!)}
                 </ListingRow.Description>
@@ -162,20 +193,24 @@ function AddressField(props: StartProps & { input: string; onInput: (value: stri
   const { input, onInput, readOnly } = props;
   const [show, setShow] = useState(false);
   const [rejected, setRejected] = useState<string>();
-  const invalid = rejected === input;
+  const invalid = rejected === input || Boolean(props.openError);
   const field = useRef<HTMLInputElement>(null);
+  const initialized = useRef(false);
   const errorId = useId();
   const text = input.trim();
   const suggest = show && Boolean(text) && !readOnly;
   useEffect(() => {
     const node = field.current;
     if (!node || node.disabled || props.focused === false) return;
-    node.focus();
+    if (!initialized.current) {
+      node.focus();
+      initialized.current = true;
+    }
     function focus(event: KeyboardEvent) {
       if (
         (event.metaKey || event.ctrlKey) &&
         event.key.toLowerCase() === "l" &&
-        node?.getClientRects().length &&
+        node &&
         !node.closest("[inert]")
       ) {
         event.preventDefault();
@@ -192,22 +227,28 @@ function AddressField(props: StartProps & { input: string; onInput: (value: stri
     setRejected(url ? undefined : value);
     if (url) props.onOpen(url);
   }
+  const direct = Boolean(directAddress(text));
+  const addressOption = (
+    <CommandItem value="address" onSelect={() => submit(input)}>
+      <Globe />
+      <span className="truncate">{direct ? "Open " + text : "Search for “" + text + "”"}</span>
+    </CommandItem>
+  );
   return (
     <Command
       shouldFilter={false}
-      label="Address suggestions"
+      label="Address"
       className="relative h-auto overflow-visible bg-transparent p-0"
       loop
     >
       <InputGroup className="h-11 rounded-lg bg-elevated">
         <InputGroupAddon>
-          <Globe />
           {props.profiles.length > 1 && (
             <DropdownMenu>
               <DropdownMenuTrigger
                 render={
                   <Button
-                    variant="secondary"
+                    variant="ghost"
                     size="sm"
                     aria-label="Browser profile"
                     disabled={readOnly}
@@ -220,7 +261,7 @@ function AddressField(props: StartProps & { input: string; onInput: (value: stri
               <DropdownMenuContent>
                 {props.profiles.map(p => (
                   <DropdownMenuItem key={p.id} onClick={() => props.onProfile(p.id)}>
-                    {p.name}
+                    {props.profile === p.id && <Check />} {p.name}
                   </DropdownMenuItem>
                 ))}
                 <DropdownMenuSeparator />
@@ -229,42 +270,49 @@ function AddressField(props: StartProps & { input: string; onInput: (value: stri
             </DropdownMenu>
           )}
         </InputGroupAddon>
-        <InputGroupInput
-          ref={field}
-          value={input}
-          aria-label="Address"
-          aria-invalid={invalid}
-          aria-describedby={invalid ? errorId : undefined}
-          autoComplete="off"
-          placeholder="Search or enter an address"
-          disabled={readOnly}
-          onChange={event => {
-            onInput(event.target.value);
-            setShow(true);
-            setRejected(undefined);
-          }}
-          onBlur={() => setShow(false)}
-          onFocus={() => setShow(true)}
-          onKeyDown={event => {
-            if (event.nativeEvent.isComposing) return;
-            if (event.key === "Escape" && show) {
-              event.stopPropagation();
-              setShow(false);
-            }
-            if (event.key === "Enter" && !suggest) {
-              event.preventDefault();
-              event.stopPropagation();
-              submit(input);
-            }
-          }}
-        />
+        <div className="min-w-0 flex-1">
+          <CommandInput
+            asChild
+            variant="quiet"
+            value={input}
+            onValueChange={value => {
+              onInput(value);
+              setShow(true);
+              setRejected(undefined);
+            }}
+          >
+            <InputGroupInput
+              ref={field}
+              aria-label="Address"
+              aria-expanded={suggest}
+              aria-invalid={invalid}
+              aria-describedby={invalid ? errorId : undefined}
+              placeholder="Search or enter an address"
+              disabled={readOnly}
+              onBlur={() => setShow(false)}
+              onFocus={() => setShow(true)}
+              onKeyDown={event => {
+                if (event.nativeEvent.isComposing) return;
+                if (event.key === "Escape" && show) {
+                  event.stopPropagation();
+                  setShow(false);
+                }
+                if (event.key === "Enter" && !suggest) {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  submit(input);
+                }
+              }}
+            />
+          </CommandInput>
+        </div>
         <InputGroupAddon align="inline-end">
           {props.opening ? <Spinner aria-label="Opening tab" /> : <Kbd>↵</Kbd>}
         </InputGroupAddon>
       </InputGroup>
       {invalid && (
         <p role="alert" id={errorId} className="mt-2 text-small-body text-destructive">
-          Enter an HTTP or HTTPS address.
+          {props.openError ?? "Enter an HTTP or HTTPS address."}
         </p>
       )}
       {suggest && (
@@ -272,6 +320,7 @@ function AddressField(props: StartProps & { input: string; onInput: (value: stri
           className="absolute inset-x-0 top-full z-20 mt-1 rounded-lg border border-line bg-elevated p-1 shadow-pop"
           onMouseDown={event => event.preventDefault()}
         >
+          {direct && addressOption}
           {props.tabs.length > 0 && (
             <CommandGroup heading="Open tabs">
               {props.tabs.slice(0, 5).map(tab => (
@@ -283,8 +332,11 @@ function AddressField(props: StartProps & { input: string; onInput: (value: stri
                     props.onOpenTab(tab.id);
                   }}
                 >
-                  <Globe />
-                  {tab.title}
+                  <BrowserSiteIcon src={tab.icon} />
+                  <span className="truncate">{tab.title}</span>
+                  <span className="ms-auto truncate text-meta text-subtle">
+                    {browserLocation(tab.url).host}
+                  </span>
                 </CommandItem>
               ))}
             </CommandGroup>
@@ -298,20 +350,16 @@ function AddressField(props: StartProps & { input: string; onInput: (value: stri
                 <CommandGroup key={name} heading={name}>
                   {items.slice(0, 4).map(item => (
                     <CommandItem value={item.url} key={item.url} onSelect={() => submit(item.url)}>
-                      {item.title}
+                      <span className="truncate">{item.title}</span>
+                      <span className="ms-auto truncate text-meta text-subtle">
+                        {browserLocation(item.url).host}
+                      </span>
                     </CommandItem>
                   ))}
                 </CommandGroup>
               )
           )}
-          <CommandItem value="address" onSelect={() => submit(input)}>
-            <Globe />
-            <span className="truncate">
-              {/^(https?:|localhost)|^[^\s/]+\./i.test(text)
-                ? "Open " + text
-                : "Search for “" + text + "”"}
-            </span>
-          </CommandItem>
+          {!direct && addressOption}
         </CommandList>
       )}
     </Command>
@@ -334,14 +382,7 @@ function EngineNotice(props: StartProps) {
         )}
       </Alert>
     );
-  if (props.limit)
-    return (
-      <Alert variant="warning">
-        <AlertTitle>
-          Tab limit reached ({props.tabs.length}). Close a tab to open another.
-        </AlertTitle>
-      </Alert>
-    );
+  if (props.limit) return null;
   if (props.setup) return <HostSetup command={props.setup} cause={props.error} />;
   if (props.error)
     return (

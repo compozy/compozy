@@ -12,7 +12,7 @@ test("the Browser window opens its start screen and links to Browser settings", 
   await completeOnboardingIfPrompted(appPage);
   const browser = appWindow(appPage, "browser");
   await expect(browser).toBeVisible({ timeout: 20_000 });
-  await expect(browser.getByRole("textbox", { name: "Address" })).toBeEditable();
+  await expect(browser.getByRole("combobox", { name: "Address" })).toBeEditable();
   await expect(browser.getByRole("button", { name: "Journal" })).toBeVisible();
   await browser.getByRole("button", { name: "Browser settings" }).click();
 

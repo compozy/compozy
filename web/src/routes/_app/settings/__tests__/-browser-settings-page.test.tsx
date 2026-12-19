@@ -237,9 +237,9 @@ describe("BrowserSettingsPage", () => {
     expect(writes[1].method).toBe("DELETE");
   });
 
-  it("Should save valid preferences against the loaded revision and keep unrelated settings", async () => {
-    const { user, writes } = renderPage({ disabled: true });
-    const search = await screen.findByRole("combobox", { name: "Search engine" });
+  it("Should group Browser settings by task with the engine last", async () => {
+    renderPage({ disabled: true });
+    await screen.findByRole("combobox", { name: "Search engine" });
     const groups = [
       "General",
       "New tabs",
@@ -254,6 +254,11 @@ describe("BrowserSettingsPage", () => {
         expect(
           groups[index - 1]!.compareDocumentPosition(group) & Node.DOCUMENT_POSITION_FOLLOWING
         ).toBeTruthy();
+  });
+
+  it("Should save valid preferences against the loaded revision and keep unrelated settings", async () => {
+    const { user, writes } = renderPage({ disabled: true });
+    const search = await screen.findByRole("combobox", { name: "Search engine" });
     const importCookies = screen.getByRole("button", { name: /Import cookies from/ });
     expect(screen.getByRole("group", { name: "Import cookies" })).toContainElement(importCookies);
     expect(importCookies).toBeDisabled();

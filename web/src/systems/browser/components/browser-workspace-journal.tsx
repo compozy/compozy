@@ -39,7 +39,6 @@ export function BrowserJournalResults({
   scope: BrowserScope;
   filters: BrowserJournalFilters;
   readOnly?: boolean;
-  onFilterTab?: (id: string) => void;
 }) {
   return <JournalController {...scope} tabId={filters.tab_id} readOnly={readOnly} lockedTab />;
 }
@@ -49,9 +48,19 @@ function JournalController(props: BrowserWorkspaceJournalProps & { lockedTab?: b
     tab_id: props.tabId,
     kind: props.journalKind,
   });
-  const query = useDebouncedValue(filters.q?.trim() ?? "");
-  const applied = { ...filters, q: filters.q ? query || undefined : undefined };
-  const exportFilters: JournalFilters = { ...filters, q: filters.q?.trim() || undefined };
+  const { q, tab_id, session_id, actor_kind, kind, outcome, since, until } = filters;
+  const query = useDebouncedValue(q?.trim() ?? "");
+  const exportFilters: JournalFilters = {
+    tab_id,
+    session_id,
+    actor_kind,
+    kind,
+    outcome,
+    since,
+    until,
+    q: q?.trim() || undefined,
+  };
+  const applied = { ...exportFilters, q: q ? query || undefined : undefined };
   const journal = useBrowserJournal(props, applied, true, exportFilters);
   const tabs = useBrowserTabs(props);
   const live = new Map(tabs.tabs.map(t => [t.tab_id, t]));
