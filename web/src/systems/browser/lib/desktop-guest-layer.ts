@@ -1,3 +1,4 @@
+import { toast } from "@compozy/ui";
 import { isRenderedElement, SCROLL_RESTORE_EVENT } from "@/lib/scroll-owner";
 import { subscribeToBrowser, type BrowserDesktopBridge } from "./browser-desktop";
 
@@ -38,6 +39,9 @@ class DesktopGuest {
     this.present();
     document.body.append(this.#stage);
     this.#subscriptions = [
+      subscribeToBrowser(bridge, id, "download_cancelled", () => {
+        toast.warning("This file could not be saved to Downloads.", { id: "download-" + id });
+      }),
       subscribeToBrowser(bridge, id, "shortcut", data => {
         if (this.#stage.inert || typeof data.key !== "string" || typeof data.meta !== "boolean")
           return;
@@ -129,6 +133,9 @@ class DesktopGuest {
     const el = active?.element;
     const stage = this.#stage;
     if (!el || this.#failure) {
+      if (document.fullscreenElement && stage.contains(document.fullscreenElement)) {
+        void document.exitFullscreen().catch(() => undefined);
+      }
       stage.inert = true;
       Object.assign(stage.style, {
         left: "-100000px",

@@ -62,6 +62,7 @@ interface DesktopBrowserBridge {
       | "popup"
       | "crash"
       | "shortcut"
+      | "download_cancelled"
       | "turn"
       | "pointer"
       | "pick"

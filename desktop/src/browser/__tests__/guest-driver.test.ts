@@ -338,6 +338,9 @@ it("reports only main-frame failures and keeps automation paused if DevTools can
   contents.emit("did-fail-load", {}, -3, "cancelled", "https://main.invalid", true);
   contents.emit("did-fail-load", {}, -1, "failed", "https://child.invalid", false);
   contents.emit("did-fail-load", {}, -1, "failed", "https://main.invalid", true);
+  contents.emit("did-start-navigation", { isMainFrame: true, url: "https://success.invalid" });
+  contents.emit("did-finish-load");
+  contents.emit("did-fail-load", {}, -1, "stale", "https://success.invalid", true);
   expect(emit).toHaveBeenCalledExactlyOnceWith("load_failed", {
     url: "https://main.invalid",
     code: -1,

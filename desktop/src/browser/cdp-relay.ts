@@ -135,6 +135,8 @@ export class CdpRelay {
       throw new Error("Browser attach denied.");
     }
     partitionSession(reply.partition);
+    // A restored renderer can authorize a live binding before it receives open_tab.
+    this.#opens.set(tab, reply.driver_gen);
     this.#grants.set(tab, reply);
     return reply;
   }
@@ -205,6 +207,10 @@ export class CdpRelay {
             reply.policy_version === policy.policy_version &&
             reply.allow === true
           );
+        },
+        downloadBlocked: () => {
+          if (!window.isDestroyed() && this.#product.mainFrame.origin === this.#origin)
+            this.#product.send("browser:download_cancelled", { tab_id });
         },
         popup: url => {
           if (!window.isDestroyed()) window.webContents.send("browser:popup", { tab_id, url });

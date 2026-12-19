@@ -267,6 +267,7 @@ func (d *Driver) handleLocked(e Envelope) error {
 	case envelopeCDPEvent:
 		for sub := range d.events {
 			if driver.DiscardTelemetry(e.Method, len(sub), cap(sub)) {
+				d.droppedTelemetry++
 				continue
 			}
 			select {
