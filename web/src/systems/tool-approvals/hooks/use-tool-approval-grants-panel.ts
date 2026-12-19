@@ -1,3 +1,5 @@
+import { useLocale } from "@compozy/i18n/react";
+import * as m from "@compozy/i18n/messages/approvals";
 import { useState } from "react";
 
 import { isTerminalBroaderDecisionForbidden } from "@/systems/terminal/parts";
@@ -9,9 +11,6 @@ import {
   useSetToolApprovalGrant,
 } from "./use-tool-approval-grant-actions";
 import { useToolApprovalGrants } from "./use-tool-approval-grants";
-
-const TERMINAL_BROADER_DECISION_ERROR =
-  "Terminal run decisions come from a prompt, not a broader remembered allow.";
 
 export type ToolApprovalGrantsState = "loading" | "error" | "empty" | "ready";
 
@@ -167,6 +166,7 @@ function useToolApprovalGrantSetModel({
   hasWorkspace: boolean;
   workspaceId: string;
 }): ToolApprovalGrantsSetViewModel {
+  const locale = useLocale();
   const mutation = useSetToolApprovalGrant();
   const [draft, setDraft] = useState<ToolApprovalGrantSetDraft>(EMPTY_SET_DRAFT);
   const [boundWorkspaceId, setBoundWorkspaceId] = useState("");
@@ -182,7 +182,7 @@ function useToolApprovalGrantSetModel({
       mutation.error instanceof Error
         ? mutation.error.message
         : isTerminalBroaderDecisionForbidden(draft.toolId.trim())
-          ? TERMINAL_BROADER_DECISION_ERROR
+          ? m.approvals_terminal_prompt_required({}, { locale })
           : null,
     open: () => {
       if (!hasWorkspace) return;
