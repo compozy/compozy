@@ -46,10 +46,16 @@ func (e *appCommandError) humanMessage() string {
 			return humanLabel("unsupported app state schema version ") + version
 		}
 	}
-	if translated, ok := portugueseOutput()["app_error."+e.message]; ok {
-		return translated
+	return humanAppErrorMessage(e.message)
+}
+
+func humanAppErrorMessage(message string) string {
+	if usePortuguese() {
+		if translated, ok := portugueseOutput()["app_error."+message]; ok {
+			return translated
+		}
 	}
-	return e.message
+	return message
 }
 
 func (e *appCommandError) Unwrap() error {

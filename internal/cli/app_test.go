@@ -402,6 +402,48 @@ func TestAppStatusReportsCanonicalState(t *testing.T) {
 	})
 }
 
+func TestAppDiagnoseLanguage(t *testing.T) {
+	t.Run("Should translate known desktop messages without changing saved diagnostics", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		report := appDiagnosticReport{
+			BootID:       "error",
+			BootPhase:    "bootstrap",
+			AppVersion:   "0.3.0",
+			RuntimeOwned: new(true),
+			CurrentError: &appDiagnosticError{
+				Code:        "runtime_start_failed",
+				SafeMessage: "The runtime is not responding.",
+			},
+		}
+		bundle := appDiagnosticReportOutput(report)
+		const expectedDetail = "O runtime não está respondendo." //nolint:misspell // pt-BR catalog text
+		human, err := bundle.human()
+		if err != nil || !strings.Contains(human, "inicialização") ||
+			!strings.Contains(human, "runtime_start_failed") ||
+			!strings.Contains(human, expectedDetail) {
+			t.Fatalf("human report = %q, %v", human, err)
+		}
+		toon, err := bundle.toon()
+		if err != nil || !strings.Contains(toon, "bootstrap") ||
+			report.CurrentError.SafeMessage != "The runtime is not responding." {
+			t.Fatalf("diagnostics = %q, %v, %#v", toon, err, report.CurrentError)
+		}
+		report.CurrentError.SafeMessage = "active"
+		got, renderErr := appDiagnosticReportOutput(report).human()
+		if renderErr != nil || !strings.Contains(got, "active") {
+			t.Fatalf("unknown detail = %q, %v", got, renderErr)
+		}
+	})
+	t.Run("Should explain bundle consent without creating a file", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		_, _, err := executeRootCommand(t, newTestDeps(t, &stubClient{}), "app", "diagnose", "--bundle")
+		assertErrorContains(t, err, "diagnostic bundle creation requires --yes")
+		if got, ok := renderHumanExecutionError(err); !ok || !strings.Contains(got, "informe --yes") {
+			t.Fatalf("consent error = %q", got)
+		}
+	})
+}
+
 func TestAppDiagnoseReportsSafeStateAndBundles(t *testing.T) {
 	t.Parallel()
 
