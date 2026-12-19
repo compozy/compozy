@@ -3,7 +3,7 @@ import { CopyIconButton, cn } from "@compozy/ui";
 import { ArrowRight } from "@compozy/ui/icons";
 import { COMPOZY_CODE_THEMES } from "@compozy/ui/lib/code-theme";
 import { highlight } from "fumadocs-core/highlight";
-import Link from "next/link";
+import Link from "@/components/site/site-link";
 import type { ComponentProps } from "react";
 import Markdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";

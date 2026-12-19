@@ -2,7 +2,7 @@
 import { Pill, cn } from "@compozy/ui";
 import { ArrowLeft, ArrowRight } from "@compozy/ui/icons";
 import { ClaudeLogo, GithubLogo, OpenAILogo } from "@compozy/ui/logos";
-import Link from "next/link";
+import Link from "@/components/site/site-link";
 import { Fragment, type ReactNode } from "react";
 
 import { FOCUS, LINE } from "@/components/docs/docs-classes";

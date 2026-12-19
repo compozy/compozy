@@ -1,7 +1,7 @@
 /** The docs front door: search first, then the three paths in, then the map of every section. */
 import { cn } from "@compozy/ui";
 import { ArrowRight } from "@compozy/ui/icons";
-import Link from "next/link";
+import Link from "@/components/site/site-link";
 import type { ReactNode } from "react";
 
 import { DOCS_PROSE, FOCUS, LINE } from "@/components/docs/docs-classes";

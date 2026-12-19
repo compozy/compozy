@@ -3,7 +3,7 @@
 /** The section tree: only the current section's folders, with a lit marker on the page being read. */
 import { cn } from "@compozy/ui";
 import { ChevronRight } from "@compozy/ui/icons";
-import Link from "next/link";
+import Link from "@/components/site/site-link";
 import type { MouseEvent, ReactNode } from "react";
 
 import { BEAM, FOCUS } from "@/components/docs/docs-classes";

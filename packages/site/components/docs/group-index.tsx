@@ -1,7 +1,7 @@
 /** The docs home's section map: every section in reading order, numbered, with its page count. */
 import { cn } from "@compozy/ui";
 import { ArrowRight } from "@compozy/ui/icons";
-import Link from "next/link";
+import Link from "@/components/site/site-link";
 import type { ReactNode } from "react";
 
 import { FOCUS, LINE } from "@/components/docs/docs-classes";
