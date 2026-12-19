@@ -114,7 +114,7 @@ func activityLaneBlocks(
 		}
 	}
 	return []contracts.PanelBlock{*timeline, panel.Section(contracts.PanelBlock{
-		Title: locale.Sprintf(
+		Title: fmt.Sprintf(
 			locale.Text("Previous members (%d)", "Membros anteriores (%d)"),
 			len(retired.Lanes),
 		),

@@ -1,13 +1,11 @@
 package speccycle
 
-import "github.com/compozy/compozy/internal/uilocale"
-
 type panelLanguage string
 
 // Only pass authored labels and format strings. User and provider text enters
 // the panel after this lookup, so a part named "Review" keeps its title.
 func (l panelLanguage) text(label string) string {
-	if l == panelLanguage(uilocale.Portuguese) {
+	if l == "pt-BR" {
 		if local, ok := portuguesePanelText[label]; ok {
 			return local
 		}
@@ -16,7 +14,7 @@ func (l panelLanguage) text(label string) string {
 }
 
 func (l panelLanguage) countText(label string, count int, singular string) string {
-	if l == panelLanguage(uilocale.Portuguese) && count == 1 {
+	if l == "pt-BR" && count == 1 {
 		return singular
 	}
 	return l.text(label)
