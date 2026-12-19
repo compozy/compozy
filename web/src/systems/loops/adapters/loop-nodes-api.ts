@@ -79,21 +79,16 @@ export async function listLoopNodes(
       signal,
     }
   );
+  const failureMessage = filters.state
+    ? m.loops_failed_to_fetch_state_nodes({ state: filters.state })
+    : m.loops_failed_to_fetch_loop_nodes();
   if (apiRequestFailed(response, error)) {
     throw new LoopsApiError(
-      defaultApiErrorMessage(
-        m.loops_failed_to_fetch_state_nodes({ state: filters.state }),
-        response,
-        error
-      ),
+      defaultApiErrorMessage(failureMessage, response, error),
       response.status
     );
   }
-  return requireResponseData(
-    data,
-    response,
-    m.loops_failed_to_fetch_state_nodes({ state: filters.state })
-  );
+  return requireResponseData(data, response, failureMessage);
 }
 
 export async function listLoopNodesAggregate(
