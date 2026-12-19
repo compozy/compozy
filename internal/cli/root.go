@@ -284,6 +284,7 @@ func renderHumanExecutionError(err error) (string, bool) {
 		renderSessionPanelExecutionError,
 		renderHeartbeatExecutionError,
 		renderToolApprovalExecutionError,
+		renderCmdPaletteExecutionError,
 		renderCLIContextError,
 	}
 	for _, render := range renderers {

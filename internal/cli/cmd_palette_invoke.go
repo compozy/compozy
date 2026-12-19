@@ -3,7 +3,6 @@ package cli
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
 	"strconv"
 	"strings"
 
@@ -86,12 +85,12 @@ func parseCmdPaletteArgs(
 		name, raw, found := strings.Cut(value, "=")
 		name = strings.TrimSpace(name)
 		if !found || name == "" {
-			return nil, fmt.Errorf("cli: --arg must use name=value")
+			return nil, cliErrorf("cli: --arg must use name=value")
 		}
 		if types[name] == cmdpalette.ArgumentTypeCheckbox {
 			boolean, err := strconv.ParseBool(strings.TrimSpace(raw))
 			if err != nil {
-				return nil, fmt.Errorf("cli: --arg %s must be true or false: %w", name, err)
+				return nil, wrapCLIError("cli: --arg %s must be true or false", err, name)
 			}
 			parsed[name] = boolean
 			continue
@@ -120,7 +119,7 @@ func cmdPaletteInvokeOutput(record cmdPaletteInvokeOutputRecord) outputBundle {
 		human: func() (string, error) {
 			encoded, err := json.Marshal(record)
 			if err != nil {
-				return "", fmt.Errorf("cli: encode command invocation output: %w", err)
+				return "", wrapCLIError("cli: encode command invocation output", err)
 			}
 			return string(encoded), nil
 		},

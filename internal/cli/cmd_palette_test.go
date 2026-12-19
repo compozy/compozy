@@ -231,6 +231,53 @@ func TestCmdPaletteLanguage(t *testing.T) {
 	})
 }
 
+func TestCmdPaletteInvocationLanguage(t *testing.T) {
+	t.Run("Should translate alias validation and retain retired command IDs in warnings", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		client := &cmdPaletteTestClient{DaemonClient: withWorkspaceResolution(&stubClient{})}
+		client.commands.Commands = []contract.CmdPaletteCommand{{ID: "app.open.automations", Source: "core"}}
+		deps := newTestDeps(t, client)
+		exit, _, stderr := executeRootCommandWithExit(
+			t, deps, "cmd-palette", "alias", "set", "app.open.automations", " bad ", "--workspace", "workspace-1",
+		)
+		if exit != 2 || !strings.Contains(stderr, "de 1 a 32 caracteres sem espaços em branco") {
+			t.Fatalf("alias exit = %d, error = %q", exit, stderr)
+		}
+		for _, tc := range []struct{ format, warning string }{
+			{"human", "aviso: o comando \"app.open.jobs\" está obsoleto"},
+			{"json", "warning: command \"app.open.jobs\" is deprecated"},
+		} {
+			_, stderr, err := executeRootCommand(
+				t, deps, "cmd-palette", "inspect", "app.open.jobs", "--workspace", "workspace-1", "-o", tc.format,
+			)
+			if err != nil || !strings.Contains(stderr, tc.warning) ||
+				!strings.Contains(stderr, "app.open.automations") {
+				t.Fatalf("inspect %s stderr = %q, error = %v", tc.format, stderr, err)
+			}
+		}
+	})
+	t.Run("Should keep field IDs, unknown details and the structured invocation error intact", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		failure := &cmdPaletteAPIError{
+			statusCode: 422,
+			payload: contract.CmdPaletteError{
+				Error: "invalid_arguments", Fields: map[string]string{"pending": "required", "title": "waiting"},
+			},
+		}
+		err := cmdPaletteInvokeError(failure)
+		got, ok := renderHumanExecutionError(err)
+		if !ok || got != "erro: argumentos inválidos — pending: obrigatório, title: waiting" ||
+			cliExitCodeForError(err) != 2 {
+			t.Fatalf("rendered = %q, exit = %d", got, cliExitCodeForError(err))
+		}
+		payload := failure.errorPayload()
+		if payload.Details["pending"] != "required" ||
+			failure.Error() != "invalid arguments — pending: required, title: waiting" {
+			t.Fatalf("error = %v, payload = %#v", failure, payload)
+		}
+	})
+}
+
 func TestCmdPaletteCommands(t *testing.T) {
 	t.Parallel()
 
