@@ -336,6 +336,15 @@ func testRemoteDevicePanelOwner(t *testing.T) {
 	if err != nil || other.Token.ViewSession == opened.Token.ViewSession {
 		t.Fatalf("other device open = %+v, %v; want its own view", other.Token, err)
 	}
+	localized := panel
+	localized.Host.Capabilities = []string{ViewCapabilityResync, ViewCapabilityPortuguese}
+	translated, err := service.OpenSession(t.Context(), ViewSessionOpenRequest{
+		ProfileLens: testProfileLens, Workspace: "workspace-a", View: "swarm",
+		Capabilities: localized.Host.Capabilities, Panel: &localized, Owner: device,
+	})
+	if err != nil || translated.Token.ViewSession == opened.Token.ViewSession {
+		t.Fatalf("translated panel open = %+v, %v, want a separate view", translated.Token, err)
+	}
 	secondHost := panel
 	secondHost.HostID = "controller-tab-b"
 	tab, err := service.OpenSession(t.Context(), ViewSessionOpenRequest{
@@ -384,7 +393,8 @@ func testRemoteDevicePanelOwner(t *testing.T) {
 	}
 	otherOwned := SessionToken{ViewSession: other.Token.ViewSession, Owner: RemoteDeviceViewOwner("device-b")}
 	tabOwned := SessionToken{ViewSession: tab.Token.ViewSession, Owner: device}
-	for _, token := range []SessionToken{owned, otherOwned, tabOwned} {
+	translatedOwned := SessionToken{ViewSession: translated.Token.ViewSession, Owner: device}
+	for _, token := range []SessionToken{owned, otherOwned, tabOwned, translatedOwned} {
 		if err := service.CloseSession(t.Context(), token, "host_unmounted"); err != nil {
 			t.Fatalf("owner close = %v", err)
 		}
