@@ -2442,3 +2442,54 @@ func TestLoopInputLanguage(t *testing.T) {
 		}
 	})
 }
+
+func TestLoopRequestLanguage(t *testing.T) {
+	t.Run("Should pluralize request counts and keep the machine state", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		deps := newTestDeps(t, &stubClient{
+			getWorkspaceFn: resolveTestLoopWorkspace(t),
+			listLoopRequestsFn: func(
+				context.Context, string, LoopRequestListQuery,
+			) (contract.LoopRequestsResponse, error) {
+				return contract.LoopRequestsResponse{
+					Items:      []contract.LoopRequestPayload{{NodeID: "running", State: "pending"}},
+					Aggregates: contract.LoopRequestAggregates{Pending: 1234},
+				}, nil
+			},
+		})
+		args := []string{"loop", "requests", "--workspace", "alpha"}
+		out, _, err := executeRootCommand(t, deps, args...)
+		if err != nil || strings.TrimSpace(out) != "1 solicitação · 1.234 pendentes" {
+			t.Fatalf("requests = %q, err = %v", out, err)
+		}
+		out, _, err = executeRootCommand(t, deps, append(args, "-o", "json")...)
+		var response contract.LoopRequestsResponse
+		if err != nil || json.Unmarshal([]byte(out), &response) != nil || len(response.Items) != 1 ||
+			response.Items[0].State != "pending" || response.Items[0].NodeID != "running" {
+			t.Fatalf("requests JSON = %q, err = %v", out, err)
+		}
+	})
+
+	t.Run("Should preserve the response payload and the node and run IDs", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		const payload = `{"answer":"pending"}`
+		deps := newTestDeps(t, &stubClient{
+			getWorkspaceFn: resolveTestLoopWorkspace(t),
+			respondLoopRequestFn: func(
+				_ context.Context, _, _, _ string, request contract.RespondLoopRequest, _ agentidentity.Credentials,
+			) (contract.RespondLoopRequestResponse, error) {
+				if string(request.Payload) != payload {
+					t.Fatalf("payload = %s", request.Payload)
+				}
+				return contract.RespondLoopRequestResponse{OK: true, RunID: "running", NodeID: "active"}, nil
+			},
+		})
+		out, prompt, err := executeRootCommandWithInput(t, deps, payload+"\n", "loop", "respond",
+			"--workspace", "alpha", "--run-id", "running", "--generation", "7",
+			"--node", "active", "--decision", "respond", "--payload-stdin")
+		if err != nil || !strings.Contains(prompt, "Resposta em JSON: ") ||
+			strings.TrimSpace(out) != "respondida · active · execução running retomada" {
+			t.Fatalf("response = %q, prompt = %q, err = %v", out, prompt, err)
+		}
+	})
+}

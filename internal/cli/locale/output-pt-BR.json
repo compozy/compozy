@@ -4913,5 +4913,19 @@
     "loop_runtime.invalid speed suffix": "sufixo de velocidade inválido",
     "loop_runtime.invalid reasoning suffix": "sufixo de raciocínio inválido",
     "loop_runtime.empty provider/model segments must use '-' to skip a field": "use '-' para omitir um campo em provider/model",
-    "loop_runtime.runtime expression selects no fields": "a expressão de runtime não seleciona nenhum campo"
+    "loop_runtime.runtime expression selects no fields": "a expressão de runtime não seleciona nenhum campo",
+    "Response JSON: ": "Resposta em JSON: ",
+    "cli: write Loop response prompt": "cli: falha ao solicitar a resposta do Loop",
+    "cli: read Loop response payload from stdin": "cli: falha ao ler a resposta do Loop de stdin",
+    "%s · %s · run %s": "%s · %s · execução %s",
+    "answered · %s · run %s resumed": "respondida · %s · execução %s retomada",
+    "1 request": "1 solicitação",
+    "%s requests": "%s solicitações",
+    "1 pending": "1 pendente",
+    "%s pending": "%s pendentes",
+    "loop_request.pending": "pendente",
+    "loop_request.answered": "respondida",
+    "loop_request.expired": "expirada",
+    "loop_request.canceled": "cancelada",
+    "loop_request.resolved": "resolvida"
 }
