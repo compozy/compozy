@@ -249,7 +249,7 @@ func (options agentInstanceOptions) run(cmd *cobra.Command, deps commandDeps, ac
 	}
 	client, ok := base.(agentInstancesClient)
 	if !ok {
-		return cliErrorf("cli: agent instances unavailable")
+		return cliErrorf(agentInstancesUnavailable)
 	}
 	query, err := options.query(cmd, deps, base, action)
 	if err != nil {
@@ -359,7 +359,7 @@ func (options agentInstanceOptions) check(cmd *cobra.Command, base any, action, 
 				}
 				instanceClient, ok := base.(agentInstancesClient)
 				if !ok {
-					return "", cliErrorf("cli: agent instances unavailable")
+					return "", cliErrorf(agentInstancesUnavailable)
 				}
 				instance, err := instanceClient.MutateAgentInstance(cmd.Context(), id, configShowKey)
 				if err != nil {
@@ -433,6 +433,8 @@ const (
 )
 
 const agentInstanceCheckAction = "check"
+
+const agentInstancesUnavailable = "cli: agent instances unavailable"
 
 const (
 	agentInstanceReportsAction  = "reports"

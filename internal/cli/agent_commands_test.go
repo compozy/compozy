@@ -22,6 +22,7 @@ import (
 	"github.com/compozy/compozy/internal/agentidentity"
 	"github.com/compozy/compozy/internal/agentinstance"
 	"github.com/compozy/compozy/internal/api/contract"
+	"github.com/compozy/compozy/internal/automation/model"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 )
 
@@ -1687,6 +1688,55 @@ func TestAgentInstanceCommands(t *testing.T) {
 		}
 		if response.Instance.ID != "ainst-test" || response.Instance.MainSessionID != "sess-test" {
 			t.Fatalf("response: %#v", response)
+		}
+	})
+}
+
+func TestAgentInstanceOccurrenceLanguage(t *testing.T) {
+	t.Run("Should localize preview results and keep read evidence and tool identifiers", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		result := contract.AgentInstanceOccurrenceResponse{
+			Preview: true, Result: "failed", Reason: "incomplete_read",
+			PreviewProposals: []agentinstance.PreviewProposal{{Title: "queued", Body: "cancelled"}},
+			ReadAudit: agentinstance.ReadAudit{
+				ReadStatus:       "incomplete_read",
+				UnsatisfiedReads: []model.UnsatisfiedRead{{ReadID: "waiting", Reason: "tool_error"}},
+				ReadEvidence: []agentinstance.ReadEvidence{
+					{
+						ReadID:      "read",
+						ToolID:      "write",
+						CallSeq:     3,
+						ResourceRef: "queued",
+						BaselineRef: "ok",
+						Summary:     "failure",
+					},
+				},
+			},
+			ToolCalls: []agentinstance.CheckInToolCall{
+				{
+					Seq:            3,
+					ToolID:         "write",
+					Access:         "read",
+					Outcome:        "error",
+					Decision:       "allowed",
+					ErrorCode:      "error",
+					MatchedReadIDs: []string{"read"},
+				},
+			},
+		}
+		got, err := instanceOccurrenceText(t.Context(), nil, "unused", result)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range []string{
+			"Prévia: falhou (leitura incompleta)\n", "Estado da leitura: leitura incompleta\n",
+			"waiting erro da ferramenta\n",
+			"read write #3 queued ok completa=não failure\n", "3 write leitura erro permitida  error correspondências=read\n",
+			"queued\ncancelled\n",
+		} {
+			if !strings.Contains(got, want) {
+				t.Fatalf("missing %q in %q", want, got)
+			}
 		}
 	})
 }

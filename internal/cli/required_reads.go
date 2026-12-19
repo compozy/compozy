@@ -84,33 +84,33 @@ func (options *agentInstanceOptions) validatePreview(cmd *cobra.Command) error {
 func readAuditText(a agentinstance.ReadAudit, calls []agentinstance.CheckInToolCall) string {
 	var b strings.Builder
 	if a.ReadStatus != "" {
-		fmt.Fprintf(&b, "  Read status %s\n", a.ReadStatus)
+		fmt.Fprintf(&b, humanLabel("  Read status %s\n"), humanCheckResult(a.ReadStatus))
 	}
 	for _, r := range a.UnsatisfiedReads {
-		fmt.Fprintf(&b, "  %s %s\n", r.ReadID, r.Reason)
+		fmt.Fprintf(&b, "  %s %s\n", r.ReadID, humanCheckReason(r.Reason))
 	}
 	for _, e := range a.ReadEvidence {
 		fmt.Fprintf(
 			&b,
-			"  %s %s #%d %s %s complete=%t %s\n",
+			humanLabel("  %s %s #%d %s %s complete=%s %s\n"),
 			e.ReadID,
 			e.ToolID,
 			e.CallSeq,
 			e.ResourceRef,
 			e.BaselineRef,
-			e.Complete,
+			humanBool(e.Complete),
 			e.Summary,
 		)
 	}
 	for _, c := range calls {
 		fmt.Fprintf(
 			&b,
-			"  %d %s %s %s %s %s %s matched=%s\n",
+			humanLabel("  %d %s %s %s %s %s %s matched=%s\n"),
 			c.Seq,
 			c.ToolID,
-			c.Access,
-			c.Outcome,
-			c.Decision,
+			humanLabel(c.Access),
+			humanLabel(c.Outcome),
+			humanLabel(c.Decision),
 			c.DenyReason,
 			c.ErrorCode,
 			strings.Join(c.MatchedReadIDs, ","),
