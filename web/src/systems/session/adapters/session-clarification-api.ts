@@ -1,5 +1,4 @@
 import * as m from "@compozy/i18n/messages/session_api";
-import { useLocale } from "@compozy/i18n/react";
 import type { ComputerId } from "@/lib/computer-scope";
 import { apiClientFor, apiRequestFailed, requireResponseData } from "@/lib/api-client";
 
@@ -18,13 +17,8 @@ import { sessionWorkspacePath } from "./session-workspace-path";
  */
 export class ClarificationNotAnswerableError extends SessionApiError {
   constructor(id: string, requestId: string) {
-    const locale = useLocale();
-
     super(
-      m.session_api_clarification_request_id_is_no_longer_answerable(
-        { request_id: requestId },
-        { locale }
-      ),
+      m.session_api_clarification_request_id_is_no_longer_answerable({ request_id: requestId }),
       409,
       id
     );
