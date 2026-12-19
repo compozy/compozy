@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import { act, cleanup, render } from "@testing-library/react";
+import { renderToString } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import * as m from "@compozy/i18n/messages/runtime_language";
@@ -18,12 +19,17 @@ import {
   setLocalePreference,
   type LocalePreference,
 } from "../locale";
-import { useLocale, useLocalePreference } from "../react";
+import { LocaleProvider, useLocale, useLocalePreference } from "../react";
 
 function Editor() {
   const locale = useLocale();
   const language = useLocalePreference();
   return <input aria-label={m.runtime_language_selected({ language }, { locale })} />;
+}
+
+function SystemLabel() {
+  const locale = useLocale();
+  return <span>{m.runtime_language_system({}, { locale })}</span>;
 }
 
 function recordDesktopWrites() {
@@ -85,6 +91,40 @@ describe("Device language", () => {
     expect(m.runtime_language_system({}, { locale: "en" })).toBe("System");
     expect(getLocale()).toBe("pt-BR");
   });
+
+  it.each([
+    ["en", "pt-BR", "System", "Sistema"],
+    ["pt-BR", "en", "Sistema", "System"],
+  ] as const)(
+    "Should hydrate and update the %s route independently of the device",
+    (route, device, label, next) => {
+      setLocalePreference(device);
+      const page = (
+        <LocaleProvider locale={route}>
+          <SystemLabel />
+        </LocaleProvider>
+      );
+      const container = document.body.appendChild(document.createElement("div"));
+      container.innerHTML = renderToString(page);
+      const rendered = container.firstChild;
+      expect(rendered?.textContent).toBe(label);
+      const onRecoverableError = vi.fn();
+      const view = render(page, { container, hydrate: true, onRecoverableError });
+      expect(onRecoverableError).not.toHaveBeenCalled();
+      expect(container.firstChild).toBe(rendered);
+      expect(container.textContent).toBe(label);
+      expect(getLocale()).toBe(device);
+      expect(getLocalePreference()).toBe(device);
+      view.rerender(
+        <LocaleProvider locale={device}>
+          <SystemLabel />
+        </LocaleProvider>
+      );
+      expect(rendered?.textContent).toBe(next);
+      act(() => setLocalePreference(route));
+      expect(rendered?.textContent).toBe(next);
+    }
+  );
 
   it("Should follow system changes, peer preferences and storage resets until disposal", () => {
     const languages = vi.spyOn(window.navigator, "languages", "get").mockReturnValue(["en"]);
