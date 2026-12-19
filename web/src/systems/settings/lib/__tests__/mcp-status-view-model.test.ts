@@ -177,6 +177,25 @@ describe("authorize gating", () => {
     });
   });
 
+  it("translates the sign-in action without changing whether the server needs credentials", () => {
+    const previous = getLocalePreference();
+    const remote = makeEntry({
+      transport: "http",
+      auth: null,
+      runtimeStatus: { state: "auth_required", probe: "failed" },
+    });
+    try {
+      setLocalePreference("pt-BR");
+      expect(authorizeLabel(remote)).toBe("Entrar");
+      expect(isOAuthRepairable(remote)).toBe(true);
+      setLocalePreference("en");
+      expect(authorizeLabel(remote)).toBe("Sign in");
+      expect(isOAuthRepairable(remote)).toBe(true);
+    } finally {
+      setLocalePreference(previous);
+    }
+  });
+
   it("offers Sign in to a bare challenged remote but leaves an open remote alone", () => {
     const challenged = makeEntry({
       transport: "http",
