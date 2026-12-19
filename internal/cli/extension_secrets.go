@@ -39,23 +39,23 @@ func newExtensionSecretReader(
 
 func (r *extensionSecretReader) Read(envName string) (string, error) {
 	if r.isTerminal == nil || !r.isTerminal(r.input) {
-		return "", errors.New("cli: --value-stdin is required when stdin is not a terminal")
+		return "", cliErrorf("cli: --value-stdin is required when stdin is not a terminal")
 	}
 	file, ok := r.input.(*os.File)
 	if !ok {
-		return "", errors.New("cli: terminal extension secret input must be an operating-system file")
+		return "", cliErrorf("cli: terminal extension secret input must be an operating-system file")
 	}
 	if _, err := fmt.Fprintf(r.output, "%s: ", envName); err != nil {
-		return "", fmt.Errorf("cli: write extension secret prompt: %w", err)
+		return "", wrapCLIError("cli: write extension secret prompt", err)
 	}
 	value, readErr := r.readPassword(int(file.Fd()))
 	_, newlineErr := fmt.Fprintln(r.output)
 	if newlineErr != nil {
-		newlineErr = fmt.Errorf("cli: write hidden-input newline: %w", newlineErr)
+		newlineErr = wrapCLIError("cli: write hidden-input newline", newlineErr)
 	}
 	if readErr != nil {
 		return "", errors.Join(
-			fmt.Errorf("cli: read hidden extension secret %q: %w", envName, readErr),
+			wrapCLIError("cli: read hidden extension secret %q", readErr, envName),
 			newlineErr,
 		)
 	}
@@ -64,7 +64,7 @@ func (r *extensionSecretReader) Read(envName string) (string, error) {
 	}
 	result := strings.TrimRight(string(value), "\r\n")
 	if strings.TrimSpace(result) == "" {
-		return "", fmt.Errorf("cli: extension secret %q requires a non-blank value", envName)
+		return "", cliErrorf("cli: extension secret %q requires a non-blank value", envName)
 	}
 	return result, nil
 }
@@ -94,7 +94,7 @@ func newExtensionSecretsSetCommand(deps commandDeps) *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			envName = strings.TrimSpace(envName)
 			if envName == "" {
-				return errors.New("cli: --env is required")
+				return cliErrorf("cli: --env is required")
 			}
 			value, err := readExtensionSecretValue(cmd, deps, envName, valueStdin)
 			if err != nil {
@@ -136,7 +136,7 @@ func newExtensionSecretsBindCommand(deps commandDeps) *cobra.Command {
 			envName = strings.TrimSpace(envName)
 			vaultRef = strings.TrimSpace(vaultRef)
 			if envName == "" || vaultRef == "" {
-				return errors.New("cli: --env and --vault-ref are required")
+				return cliErrorf("cli: --env and --vault-ref are required")
 			}
 			mcpServer, headerName, err := parseExtensionRemoteHeader(remoteHeader)
 			if err != nil {
@@ -180,16 +180,16 @@ func parseExtensionRemoteHeader(value string) (string, string, error) {
 	server = strings.TrimSpace(server)
 	header = strings.TrimSpace(header)
 	if !found {
-		return "", "", errors.New("cli: --remote-header must be <server>:<header>")
+		return "", "", cliErrorf("cli: --remote-header must be <server>:<header>")
 	}
 	if server == "" {
-		return "", "", errors.New("cli: --remote-header server is required")
+		return "", "", cliErrorf("cli: --remote-header server is required")
 	}
 	if header == "" {
-		return "", "", errors.New("cli: --remote-header header is required")
+		return "", "", cliErrorf("cli: --remote-header header is required")
 	}
 	if err := compozyconfig.ValidateMCPServerName(server); err != nil {
-		return "", "", fmt.Errorf("cli: --remote-header server: %w", err)
+		return "", "", extensionRemoteHeaderError("cli: --remote-header server", err)
 	}
 	if err := mcppolicy.ValidateHeaders(
 		nil,
@@ -197,9 +197,26 @@ func parseExtensionRemoteHeader(value string) (string, string, error) {
 		mcppolicy.SourceOperatorSecret,
 		false,
 	); err != nil {
-		return "", "", fmt.Errorf("cli: --remote-header header: %w", err)
+		return "", "", extensionRemoteHeaderError("cli: --remote-header header", err)
 	}
 	return server, header, nil
+}
+
+func extensionRemoteHeaderError(label string, cause error) error {
+	return &cliContextError{cause: cause, render: func(format OutputFormat) string {
+		detail := cause.Error()
+		if format == OutputHuman && usePortuguese() {
+			if policy, ok := errors.AsType[*mcppolicy.Error](cause); ok {
+				detail = humanLabel("mcp header policy: ") + string(policy.Code)
+				if policy.Header != "" {
+					detail += ": " + policy.Header
+				}
+			} else if translated, found := portugueseOutput()["mcp_server."+detail]; found {
+				detail = translated
+			}
+		}
+		return format.label(label) + ": " + detail
+	}}
 }
 
 func newExtensionSecretsListCommand(deps commandDeps) *cobra.Command {
@@ -235,7 +252,7 @@ func newExtensionSecretsUnsetCommand(deps commandDeps) *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			envName = strings.TrimSpace(envName)
 			if envName == "" {
-				return errors.New("cli: --env is required")
+				return cliErrorf("cli: --env is required")
 			}
 			client, err := requireExtensionSecretsClient(cmd.Context(), deps)
 			if err != nil {
@@ -265,7 +282,7 @@ func requireExtensionSecretsClient(
 	}
 	client, ok := base.(extensionSecretsClient)
 	if !ok {
-		return nil, errors.New("cli: extension secrets transport is unavailable")
+		return nil, cliErrorf("cli: extension secrets transport is unavailable")
 	}
 	return client, nil
 }

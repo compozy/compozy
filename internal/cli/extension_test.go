@@ -533,6 +533,42 @@ func TestExtensionSecretReaderReadsHiddenInput(t *testing.T) {
 	})
 }
 
+func TestExtensionSecretLanguage(t *testing.T) {
+	t.Run("Should localize hidden input failures while retaining the variable and cause", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		input := openExtensionSecretTestInput(t)
+		var output bytes.Buffer
+		reader := newExtensionSecretReader(input, &output, func(io.Reader) bool { return true })
+		readErr := errors.New("active")
+		reader.readPassword = func(int) ([]byte, error) { return nil, readErr }
+		value, err := reader.Read("API_KEY")
+		if !errors.Is(err, readErr) || value != "" || output.String() != "API_KEY: \n" {
+			t.Fatalf("hidden prompt = %q, %v", output.String(), err)
+		}
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "segredo oculto \"API_KEY\" da extensão: active") {
+			t.Fatalf("human error = %q", got)
+		}
+	})
+	t.Run("Should preserve remote header identifiers and policy codes", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		bundle := extensionSecretsBundle(ExtensionSecretsRecord{
+			Bindings: []contract.ExtensionSecretBindingPayload{
+				{EnvName: "KEY", MCPServer: "active", HeaderName: "X-Key"},
+			},
+		})
+		if got, err := bundle.human(); err != nil || !strings.Contains(got, "KEY (cabeçalho remoto active:X-Key)") {
+			t.Fatalf("human binding = %q, %v", got, err)
+		}
+		_, _, err := parseExtensionRemoteHeader("active:Content-Type")
+		assertErrorContains(t, err, "mcp header policy:")
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "política de cabeçalhos MCP:") || !strings.HasSuffix(got, ": content-type") {
+			t.Fatalf("human policy failure = %q", got)
+		}
+	})
+}
+
 func TestExtensionInputLanguage(t *testing.T) {
 	t.Run("Should accept localized answers only in boolean prompts and keep extension text intact", func(t *testing.T) {
 		t.Setenv("COMPOZY_LANG", cliPortuguese)

@@ -61,7 +61,7 @@ func extensionSecretBindingLabels(item ExtensionSecretsRecord) []string {
 		server := strings.TrimSpace(binding.MCPServer)
 		header := strings.TrimSpace(binding.HeaderName)
 		if server != "" && header != "" {
-			label += " (remote-header " + server + ":" + header + ")"
+			label += fmt.Sprintf(humanLabel(" (remote-header %s:%s)"), server, header)
 		}
 		labels = append(labels, label)
 	}
