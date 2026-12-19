@@ -2132,3 +2132,30 @@ func TestAutomationSuggestionLanguage(t *testing.T) {
 		}
 	})
 }
+
+func TestAutomationTargetLanguage(t *testing.T) {
+	t.Run("Should keep target options in the translated requirements", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		err := validateJobTargetFlags(automationCreateTargetInput{TargetKind: "agent_instance"})
+		if err == nil || !strings.Contains(err.Error(), "requires --agent") {
+			t.Fatalf("target error = %v", err)
+		}
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "agent_instance exige --agent") ||
+			!strings.Contains(got, "--target-instance") {
+			t.Fatalf("target guidance = %q", got)
+		}
+	})
+	t.Run("Should localize nested input errors and preserve rejected data", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		_, err := parseAutomationLoopInputMappings([]string{"running"})
+		if err == nil || !strings.Contains(err.Error(), "expected key=value") {
+			t.Fatalf("input error = %v", err)
+		}
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "interpretar --loop-input-mapping") ||
+			!strings.Contains(got, "esperado key=value") || !strings.Contains(got, "\"running\"") {
+			t.Fatalf("input guidance = %q", got)
+		}
+	})
+}

@@ -163,7 +163,7 @@ func splitLoopKeyValue(raw string) (string, string, error) {
 	key, value, ok := strings.Cut(raw, "=")
 	key = strings.TrimSpace(key)
 	if !ok || key == "" {
-		return "", "", fmt.Errorf("cli: expected key=value, got %q", raw)
+		return "", "", cliErrorf("cli: expected key=value, got %q", raw)
 	}
 	return key, strings.TrimSpace(value), nil
 }
