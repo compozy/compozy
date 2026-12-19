@@ -263,7 +263,7 @@ func windowManagerStreamHandlers(cmd *cobra.Command, format OutputFormat) Window
 			}
 			_, err := fmt.Fprintf(
 				cmd.OutOrStdout(),
-				"event\trevision=%d\tcommand=%s\n",
+				humanLabel("event\trevision=%d\tcommand=%s\n"),
 				frame.Revision,
 				frame.Event.CommandID,
 			)
@@ -286,10 +286,10 @@ func writeWindowManagerSnapshotFrame(
 	if frame.Client != nil {
 		_, err := fmt.Fprintf(
 			cmd.OutOrStdout(),
-			"snapshot\trevision=%d\tdesktops=%d\twindows=%d\tclient=%s\tpresentation_revision=%d\n",
+			humanLabel("snapshot\trevision=%d\tdesktops=%s\twindows=%s\tclient=%s\tpresentation_revision=%d\n"),
 			frame.Revision,
-			len(frame.Snapshot.Desktops),
-			len(frame.Snapshot.Windows),
+			format.count(len(frame.Snapshot.Desktops)),
+			format.count(len(frame.Snapshot.Windows)),
 			frame.Client.ClientID,
 			frame.Client.PresentationRevision,
 		)
@@ -297,10 +297,10 @@ func writeWindowManagerSnapshotFrame(
 	}
 	_, err := fmt.Fprintf(
 		cmd.OutOrStdout(),
-		"snapshot\trevision=%d\tdesktops=%d\twindows=%d\n",
+		humanLabel("snapshot\trevision=%d\tdesktops=%s\twindows=%s\n"),
 		frame.Revision,
-		len(frame.Snapshot.Desktops),
-		len(frame.Snapshot.Windows),
+		format.count(len(frame.Snapshot.Desktops)),
+		format.count(len(frame.Snapshot.Windows)),
 	)
 	return err
 }
@@ -319,7 +319,7 @@ func writeWindowManagerClientFrame(
 	}
 	_, err := fmt.Fprintf(
 		cmd.OutOrStdout(),
-		"client\trevision=%d\tpresentation_revision=%d\tactive_desktop=%s\tfocused_window=%s\n",
+		humanLabel("client\trevision=%d\tpresentation_revision=%d\tactive_desktop=%s\tfocused_window=%s\n"),
 		frame.Revision,
 		frame.Client.PresentationRevision,
 		frame.Client.ActiveDesktopID,

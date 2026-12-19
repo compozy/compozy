@@ -2341,3 +2341,42 @@ func TestWindowManagerInputLanguage(t *testing.T) {
 		}
 	})
 }
+
+func TestWindowManagerStreamLanguage(t *testing.T) {
+	t.Run("Should preserve revisions and command IDs in the translated stream", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		cmd, output := newOutputTestCommand(t, OutputHuman)
+		handlers := windowManagerStreamHandlers(cmd, OutputHuman)
+		if err := handlers.Snapshot(contract.WindowManagerSnapshotFrame{
+			Revision: 1000, Snapshot: windowManagerTestSnapshot(1000),
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if err := handlers.Event(contract.WindowManagerEventFrame{
+			Revision: 1001, Event: contract.WindowManagerEvent{CommandID: contract.WindowManagerCommandDesktopCreate},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		got := output.String()
+		if !strings.Contains(got, "janelas=2\n") || !strings.Contains(got, "evento\trevisão=1001\t") ||
+			!strings.Contains(got, string(contract.WindowManagerCommandDesktopCreate)) {
+			t.Fatalf("layout watch = %q", got)
+		}
+	})
+	t.Run("Should keep deprecation warnings in English for machine output", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		warnings := []windowmanager.Deprecation{windowmanager.SurfaceDeprecation("window.toggle_floating")}
+		cmd, output := newOutputTestCommand(t, OutputHuman)
+		cmd.SetErr(output)
+		warnWindowManagerDeprecations(cmd, warnings)
+		if !strings.Contains(output.String(), "está obsoleto") || !strings.Contains(output.String(), "window float") {
+			t.Fatalf("human warning = %q", output)
+		}
+		cmd, output = newOutputTestCommand(t, OutputJSON)
+		cmd.SetErr(output)
+		warnWindowManagerDeprecations(cmd, warnings)
+		if !strings.Contains(output.String(), "is deprecated") {
+			t.Fatalf("machine warning = %q", output)
+		}
+	})
+}
