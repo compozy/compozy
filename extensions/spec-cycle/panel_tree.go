@@ -19,8 +19,9 @@ const (
 )
 
 const (
-	neutralTone = "neutral"
-	shipStage   = "ship"
+	neutralTone  = "neutral"
+	combineStage = "combine"
+	shipStage    = "ship"
 )
 
 var tabs = []string{overviewTab, partsTab, activityTab, integrationTab, reviewTab, deliveryTab}
@@ -28,7 +29,7 @@ var phases = []struct{ id, label string }{
 	{"spec", "spec_cycle_stage_spec"},
 	{"plan", "spec_cycle_stage_plan"},
 	{"build", "spec_cycle_stage_build"},
-	{"combine", "spec_cycle_stage_combine"},
+	{combineStage, "spec_cycle_stage_combine"},
 	{reviewTab, "spec_cycle_review_label"},
 	{shipStage, "spec_cycle_stage_ship"},
 }
@@ -238,11 +239,11 @@ func (m *panelModel) buildStory() string {
 	}
 	building := m.locale.text("spec_cycle_building_now_one")
 	if active > 1 {
-		building = m.locale.format("spec_cycle_building_now_many", map[string]any{"count": active})
+		building = m.locale.format("spec_cycle_building_now_many", map[string]any{paramCount: active})
 	}
 	return m.locale.format(
 		"spec_cycle_build_summary",
-		map[string]any{"finished": m.landed, "total": len(m.parts), "building": building},
+		map[string]any{"finished": m.landed, paramTotal: len(m.parts), "building": building},
 	)
 }
 

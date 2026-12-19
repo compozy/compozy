@@ -1,4 +1,4 @@
-import { isLocale, type Locale, type LocalePreference } from "@compozy/i18n";
+import { isLocale, isLocalePreference, type Locale, type LocalePreference } from "@compozy/i18n";
 import {
   validOpenWithParams,
   validOpenTargets,
@@ -57,10 +57,6 @@ export function isThemePreference(value: unknown): value is ThemePreference {
 export interface LocaleParams {
   preference: LocalePreference;
   locale: Locale;
-}
-
-export function isLocalePreference(value: unknown): value is LocalePreference {
-  return value === "system" || isLocale(value);
 }
 
 const STATUSES = new Set<string>(GLOBAL_SHORTCUT_STATUS_VALUES);

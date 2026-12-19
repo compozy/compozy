@@ -17,7 +17,7 @@ func (m *panelModel) header() contracts.PanelBlock {
 	if count := len(m.needs); count > 0 {
 		needs := m.locale.text("spec_cycle_needs_one")
 		if count > 1 {
-			needs = m.locale.format("spec_cycle_needs_many", map[string]any{"count": count})
+			needs = m.locale.format("spec_cycle_needs_many", map[string]any{paramCount: count})
 		}
 		fact = joinFacts(fact, needs)
 	}
@@ -71,9 +71,9 @@ func (m *panelModel) progressFact() string {
 	case total == 0:
 		return m.locale.text("spec_cycle_drafting_plan")
 	case m.source.Run.Plan == planProposed:
-		return m.locale.format(m.locale.plural("spec_cycle_parts_ready", total), map[string]any{"count": total})
+		return m.locale.format(m.locale.plural("spec_cycle_parts_ready", total), map[string]any{paramCount: total})
 	case m.delivery.state == deliveryMerged:
-		return m.locale.format(m.locale.plural("spec_cycle_parts_shipped", total), map[string]any{"count": total})
+		return m.locale.format(m.locale.plural("spec_cycle_parts_shipped", total), map[string]any{paramCount: total})
 	case m.phase == 5 && len(m.delivery.checks) > 0:
 		passed := 0
 		for _, check := range m.delivery.checks {
@@ -83,20 +83,20 @@ func (m *panelModel) progressFact() string {
 		}
 		return m.locale.format(
 			"spec_cycle_checks_passing",
-			map[string]any{"passed": passed, "total": len(m.delivery.checks)},
+			map[string]any{"passed": passed, paramTotal: len(m.delivery.checks)},
 		)
 	case m.phase == 4 && len(m.openBlockers()) > 0:
 		count := len(m.openBlockers())
 		if count == 1 {
 			return m.locale.text("spec_cycle_issue_one")
 		}
-		return m.locale.format("spec_cycle_issues_many", map[string]any{"count": count})
+		return m.locale.format("spec_cycle_issues_many", map[string]any{paramCount: count})
 	case m.phase >= 4 && m.landed == total:
-		return m.locale.format(m.locale.plural("spec_cycle_parts_combined", total), map[string]any{"count": total})
+		return m.locale.format(m.locale.plural("spec_cycle_parts_combined", total), map[string]any{paramCount: total})
 	}
 	return m.locale.format(
 		m.locale.plural("spec_cycle_parts_done", total),
-		map[string]any{"finished": m.landed, "total": total},
+		map[string]any{"finished": m.landed, paramTotal: total},
 	)
 }
 
@@ -108,7 +108,7 @@ func (m *panelModel) planNeeds() contracts.PanelBlock {
 	}
 	reason := m.locale.format(
 		m.locale.plural("spec_cycle_plan_reason", len(m.parts)),
-		map[string]any{"count": len(m.parts)},
+		map[string]any{paramCount: len(m.parts)},
 	)
 	return m.locale.needsInput(
 		m.locale.text("spec_cycle_build_plan"),
@@ -127,7 +127,7 @@ func (m *panelModel) mergeNeeds(extras ...contracts.PanelBlock) contracts.PanelB
 	title := m.locale.text("spec_cycle_local_merge_title")
 	reason := m.locale.text("spec_cycle_local_merge_reason")
 	if m.source.Run.PR > 0 {
-		title = m.locale.format("spec_cycle_pr_merge_title", map[string]any{"number": fmt.Sprint(m.source.Run.PR)})
+		title = m.locale.format("spec_cycle_pr_merge_title", map[string]any{paramNumber: fmt.Sprint(m.source.Run.PR)})
 		reason = m.locale.text("spec_cycle_pr_merge_reason")
 	}
 	return m.locale.needsInput(m.locale.text("spec_cycle_merge_authorization"), title, reason, extras...)

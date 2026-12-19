@@ -67,7 +67,7 @@ func (c *console) overview(w http.ResponseWriter, r *http.Request) {
 				proCount = sample.Value
 			}
 		case "cloud_activation_7d_share":
-			label := locale.Format("native_admin_seven_days", map[string]string{"provider": labels["provider"]})
+			label := locale.Format("native_admin_seven_days", map[string]string{providerParam: labels["provider"]})
 			value := strconv.FormatFloat(sample.Value*100, 'f', 1, 64) + "%"
 			if locale == uilocale.Portuguese {
 				value = strings.Replace(value, ".", ",", 1)
@@ -100,7 +100,7 @@ func conversionLabel(locale uilocale.Locale, sample observe.Sample) string {
 	case "cloud_paywall_hits_total":
 		return locale.Format(
 			"native_admin_paywall",
-			map[string]string{"reason": strings.ReplaceAll(labels["reason"], "_", " ")},
+			map[string]string{reasonParam: strings.ReplaceAll(labels["reason"], "_", " ")},
 		)
 	case "cloud_checkout_sessions_total":
 		return locale.Format("native_admin_checkouts", map[string]string{
@@ -110,10 +110,10 @@ func conversionLabel(locale uilocale.Locale, sample observe.Sample) string {
 	case "cloud_subscription_ends_total":
 		return locale.Format(
 			"native_admin_subscription_ends",
-			map[string]string{"reason": strings.ReplaceAll(labels["reason"], "_", " ")},
+			map[string]string{reasonParam: strings.ReplaceAll(labels["reason"], "_", " ")},
 		)
 	case "cloud_new_accounts_total":
-		return locale.Format("native_admin_new_accounts", map[string]string{"provider": labels["provider"]})
+		return locale.Format("native_admin_new_accounts", map[string]string{providerParam: labels["provider"]})
 	default:
 		return ""
 	}

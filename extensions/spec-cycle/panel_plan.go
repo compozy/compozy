@@ -39,7 +39,7 @@ func (m *panelModel) stageTrack() contracts.PanelBlock {
 		stages = append(stages, stage)
 	}
 	var loops []contracts.PanelLoop
-	for _, from := range []string{"combine", reviewTab, shipStage} {
+	for _, from := range []string{combineStage, reviewTab, shipStage} {
 		var reasons []string
 		for _, item := range m.source.Run.Repairs {
 			if item.From == from {
@@ -373,8 +373,26 @@ func (locale panelLanguage) compactCount(value float64) string {
 }
 
 func (locale panelLanguage) statusLabel(status string) string {
-	return map[string]string{
-		queued: locale.text("spec_cycle_queued"), waiting: locale.text("spec_cycle_waiting"), running: locale.text("spec_cycle_working"), attention: locale.text("spec_cycle_needs_you"),
-		done: locale.text("spec_cycle_done"), failed: locale.text("spec_cycle_failed"), checkPending: locale.text("spec_cycle_pending"), checkPassed: locale.text("spec_cycle_passed"), checkSkipped: locale.text("spec_cycle_skipped"),
-	}[status]
+	switch status {
+	case queued:
+		return locale.text("spec_cycle_queued")
+	case waiting:
+		return locale.text("spec_cycle_waiting")
+	case running:
+		return locale.text("spec_cycle_working")
+	case attention:
+		return locale.text("spec_cycle_needs_you")
+	case done:
+		return locale.text("spec_cycle_done")
+	case failed:
+		return locale.text("spec_cycle_failed")
+	case checkPending:
+		return locale.text("spec_cycle_pending")
+	case checkPassed:
+		return locale.text("spec_cycle_passed")
+	case checkSkipped:
+		return locale.text("spec_cycle_skipped")
+	default:
+		return ""
+	}
 }

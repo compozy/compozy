@@ -14,6 +14,13 @@ var panelCatalog = sync.OnceValue(func() *panel.Messages {
 	return panel.MustLoadMessages(panelFiles)
 })
 
+const (
+	paramCount  = "count"
+	paramNumber = "number"
+	paramTotal  = "total"
+	paramPart   = "part"
+)
+
 type panelLanguage string
 
 func (l panelLanguage) text(key string) string {

@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/desktop_boot";
+import { DesktopBootError } from "../boot/desktop-failure";
 import { spawn } from "node:child_process";
 import { appendFile } from "node:fs/promises";
 import { homedir } from "node:os";
@@ -116,7 +118,7 @@ export class BootstrapRunner {
       }
     );
     if (!child.stdout || !child.stderr)
-      throw new Error("The bootstrap process streams are unavailable.");
+      throw new DesktopBootError(m.desktop_boot_streams_unavailable);
     const exit = new Promise<number | null>((resolve, reject) => {
       child.once("error", reject);
       child.once("close", resolve);
@@ -132,7 +134,7 @@ export class BootstrapRunner {
     const output = createInterface({ input: child.stdout, crlfDelay: Infinity });
     for await (const line of output) {
       const event = parseBootstrapEvent(line);
-      if (!event) throw new Error("The runtime bootstrap returned an invalid event.");
+      if (!event) throw new DesktopBootError(m.desktop_boot_invalid_event);
       await appendFile(
         this.#logPath,
         `${JSON.stringify(bootstrapLogRecord(event, this.#bootId, new Date()))}\n`,
@@ -140,13 +142,14 @@ export class BootstrapRunner {
       );
       await onEvent(event);
       if (event.phase === "ready" && event.status === "completed" && event.daemon) {
-        if (!event.resolution) throw new Error("The runtime bootstrap omitted its resolution.");
+        if (!event.resolution) throw new DesktopBootError(m.desktop_boot_missing_resolution);
         ready = { ...event.daemon, resolution: event.resolution };
       }
     }
     const exitCode = await exit;
     if (exitCode !== 0 || !ready) {
-      throw new Error(stderr.trim() || "The CompozyOS runtime could not start.");
+      if (stderr.trim()) throw new Error(stderr.trim());
+      throw new DesktopBootError(m.desktop_boot_runtime_start_failed);
     }
     return ready;
   }

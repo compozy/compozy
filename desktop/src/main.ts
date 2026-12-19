@@ -42,7 +42,7 @@ import { resolveDesktopPaths } from "./home";
 import { DesktopLogger } from "./logging/desktop-logger";
 import { resolveDesktopResourcePaths } from "./resources";
 import { AppStatePublisher } from "./state/app-state";
-import { publicSafeText } from "./state/public-safe-text";
+import { desktopFailure } from "./boot/desktop-failure";
 import { AttentionBadge } from "./product/attention-badge";
 import { electronDirectoryDialog } from "./product/directory-dialog";
 import { createElectronFileOpener } from "./product/electron-file-opener";
@@ -371,14 +371,9 @@ async function start(): Promise<void> {
         },
         onLoadFailure: async error => {
           if (bootstrapAbort.signal.aborted) return;
-          await statePublisher.publish({
-            state: "error",
-            error: {
-              code: "load_deadline_exceeded",
-              safe_message: publicSafeText(error.message, "The product window did not load."),
-              log_path: paths.desktopLog,
-            },
-          });
+          await statePublisher.publish(
+            desktopFailure("load_deadline_exceeded", paths.desktopLog, error)
+          );
           showBootWindow();
         },
         onError: error => logger.error("product window", error),
@@ -392,17 +387,9 @@ async function start(): Promise<void> {
       logger.error("bootstrap runtime", error);
       const terminal = statePublisher.snapshot();
       if (terminal.state !== "error" && terminal.state !== "skew") {
-        await statePublisher.publish({
-          state: "error",
-          error: {
-            code: "boot_window_failed",
-            safe_message: publicSafeText(
-              error instanceof Error ? error.message : error,
-              "CompozyOS could not start."
-            ),
-            log_path: paths.bootstrapLog,
-          },
-        });
+        await statePublisher.publish(
+          desktopFailure("boot_window_failed", paths.bootstrapLog, error)
+        );
       }
       showBootWindow();
     }

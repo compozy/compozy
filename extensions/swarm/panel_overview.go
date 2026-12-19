@@ -10,7 +10,7 @@ import (
 
 const assignmentFoldThreshold = 80
 
-func panelOverview(r statusResult, attention swarmAttention) []contracts.PanelBlock {
+func panelOverview(r *statusResult, attention swarmAttention) []contracts.PanelBlock {
 	blocks := make([]contracts.PanelBlock, 0, 3)
 	switch {
 	case attention.count > 0:
@@ -44,7 +44,7 @@ func panelOverview(r statusResult, attention swarmAttention) []contracts.PanelBl
 	return append(blocks, assignmentGroups(r))
 }
 
-func waitingChain(r statusResult) []contracts.PanelRow {
+func waitingChain(r *statusResult) []contracts.PanelRow {
 	if r.State == stateFinished {
 		return nil
 	}
@@ -68,7 +68,7 @@ func waitingChain(r statusResult) []contracts.PanelRow {
 	return rows
 }
 
-func assignmentGroups(r statusResult) contracts.PanelBlock {
+func assignmentGroups(r *statusResult) contracts.PanelBlock {
 	block := contracts.PanelBlock{ID: "assignments", Title: r.locale.text("swarm_assignments")}
 	if r.Assignments.Total == 0 {
 		message := r.locale.text("swarm_preparing_assignments")

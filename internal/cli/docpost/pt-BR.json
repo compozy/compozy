@@ -119,5 +119,6 @@
     "Escaped `<terminal_context>` quote block": "Bloco de citação `<terminal_context>` com caracteres de escape",
     "Terminal quote record": "Registro de citação do terminal",
     "Command": "Comando",
-    "Description": "Descrição"
+    "Description": "Descrição",
+    " (default ": " (padrão "
 }

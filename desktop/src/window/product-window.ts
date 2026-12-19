@@ -1,3 +1,5 @@
+import * as bootMessages from "@compozy/i18n/messages/desktop_boot";
+import { DesktopBootError } from "../boot/desktop-failure";
 import * as m from "@compozy/i18n/messages/desktop_menu";
 import { BrowserWindow, clipboard, dialog, Menu, screen } from "electron";
 
@@ -150,7 +152,7 @@ export class ProductWindow {
     const deadline = setTimeout(() => {
       if (!window.isDestroyed() && !window.isVisible()) {
         window.destroy();
-        void this.#onLoadFailure(new Error("The product window did not load before its deadline."));
+        void this.#onLoadFailure(new DesktopBootError(bootMessages.desktop_boot_window_timeout));
       }
     }, REVEAL_DEADLINE_MS);
     deadline.unref();

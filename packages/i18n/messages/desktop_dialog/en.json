@@ -51,7 +51,7 @@
     "desktop_dialog_trust_site": "Trust {site} for {error}?\nSHA-256 {fingerprint}",
     "desktop_dialog_quote": "unbalanced quote",
     "desktop_dialog_empty": "is empty",
-    "desktop_dialog_placeholder": "unknown placeholder {name}. Use {path}, {line}, {col}",
+    "desktop_dialog_placeholder": "unknown placeholder {name}; allowed: {path}, {line}, {col}",
     "desktop_dialog_path_required": "must contain {path}",
     "desktop_dialog_executable": "the executable cannot contain a placeholder",
     "desktop_dialog_invalid_reason": "It {reason}."

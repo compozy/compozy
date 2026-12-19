@@ -1,4 +1,4 @@
-import { getLocale, type Locale } from "@compozy/i18n";
+import { baseLocale, getLocale, type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/desktop_boot";
 import type { BootstrapEvent } from "../bootstrap/bootstrap-event";
 import type { BootProgress, ShellSnapshot } from "../state/app-state";
@@ -181,18 +181,26 @@ export function bootstrapSnapshot(
         : reached;
     const upgradePath = event.upgrade?.path?.trim();
     const upgradeStep = event.upgrade?.step?.trim();
+    const locale = getLocale();
     return {
       state: "error",
       ...(attempt === undefined ? {} : { attempt }),
       ...versions(event, previous),
-      ...(getLocale() === "pt-BR"
-        ? { boot: { failure: publicSafeText(failureMessage(event, "pt-BR"), "") } }
+      ...(locale !== baseLocale
+        ? {
+            boot: {
+              failure: publicSafeText(
+                failureMessage(event, locale),
+                m.desktop_boot_runtime_start_failed({}, { locale })
+              ),
+            },
+          }
         : {}),
       error: {
         code: failureCode(event),
         safe_message: publicSafeText(
-          failureMessage(event, "en"),
-          "The CompozyOS runtime could not start."
+          failureMessage(event, baseLocale),
+          m.desktop_boot_runtime_start_failed({}, { locale: baseLocale })
         ),
         log_path: logPath,
         ...(event.upgrade?.required_bytes === undefined

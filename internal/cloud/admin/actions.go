@@ -24,7 +24,12 @@ type confirmation struct {
 	GraceUntil                            string
 }
 
-const suspendAction = "suspend"
+const (
+	suspendAction = "suspend"
+	emailParam    = "email"
+	providerParam = "provider"
+	reasonParam   = "reason"
+)
 
 func (c *console) confirm(w http.ResponseWriter, r *http.Request) {
 	locale := uilocale.FromRequest(r)
@@ -57,7 +62,7 @@ func (c *console) confirm(w http.ResponseWriter, r *http.Request) {
 		action.Label = "native_admin_delete_tunnel"
 		action.Consequence = locale.Format(
 			"native_admin_delete_tunnel_notice",
-			map[string]string{"host": tunnel.Hostname, "email": tunnel.Email},
+			map[string]string{"host": tunnel.Hostname, emailParam: tunnel.Email},
 		)
 		data.Back = "/admin/accounts/" + tunnel.AccountID
 	default:
@@ -77,7 +82,7 @@ func (c *console) confirm(w http.ResponseWriter, r *http.Request) {
 }
 
 func accountConfirmation(a *confirmation, account store.AdminAccount, locale uilocale.Locale) bool {
-	values := map[string]string{"email": account.Email, "target": a.Target, "provider": a.Provider}
+	values := map[string]string{emailParam: account.Email, "target": a.Target, providerParam: a.Provider}
 	switch a.Kind {
 	case suspendAction:
 		a.Label = "native_admin_suspend"

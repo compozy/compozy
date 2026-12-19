@@ -248,7 +248,7 @@ func (run *checkpoint) parseReviewer(fields []string) {
 
 func (run *checkpoint) parseRepair(fields []string) {
 	if len(fields) != 4 || len(run.Repairs) == maxParts || !partID.MatchString(fields[1]) ||
-		!slices.Contains([]string{"combine", reviewTab, shipStage}, fields[0]) {
+		!slices.Contains([]string{combineStage, reviewTab, shipStage}, fields[0]) {
 		return
 	}
 	if at, err := time.Parse(time.RFC3339, fields[2]); err == nil {

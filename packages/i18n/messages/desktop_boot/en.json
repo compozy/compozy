@@ -138,5 +138,13 @@
     "desktop_boot_close": "{safe} Close other CompozyOS apps and terminal commands, then try again.",
     "desktop_boot_send": "{safe} Save a report and send it to the CompozyOS team.",
     "desktop_boot_update_lock": "Another CompozyOS update or restart is still running. Wait for it to finish, then try again.",
-    "desktop_boot_no_notes": "There are no release notes for this version."
+    "desktop_boot_no_notes": "There are no release notes for this version.",
+    "desktop_boot_recovery_failed": "CompozyOS stopped responding and could not reconnect.",
+    "desktop_boot_window_timeout": "The product window did not load before its deadline.",
+    "desktop_boot_window_load_failed": "The product window did not load.",
+    "desktop_boot_startup_failed": "CompozyOS could not start.",
+    "desktop_boot_runtime_start_failed": "The CompozyOS runtime could not start.",
+    "desktop_boot_streams_unavailable": "The bootstrap process streams are unavailable.",
+    "desktop_boot_invalid_event": "The runtime bootstrap returned an invalid event.",
+    "desktop_boot_missing_resolution": "The runtime bootstrap omitted its resolution."
 }

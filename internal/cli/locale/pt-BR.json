@@ -1841,5 +1841,16 @@
     "y": "Coordenada Y",
     "zoom": "Nível de zoom",
     "cursor": "Cursor de paginação",
-    "runtime": "Runtime do navegador"
+    "runtime": "Runtime do navegador",
+    "Usage:": "Uso:",
+    "Examples:": "Exemplos:",
+    "Available Commands:": "Comandos disponíveis:",
+    "Additional Commands:": "Comandos adicionais:",
+    "Global Flags:": "Opções globais:",
+    "Flags:": "Opções:",
+    "Additional help topics:": "Outros tópicos de ajuda:",
+    "[command]": "[comando]",
+    "for more information about a command.": "para obter mais informações sobre um comando.",
+    "help for ": "ajuda para ",
+    "version for ": "versão de "
 }

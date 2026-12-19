@@ -87,7 +87,7 @@ func panelRead(ctx context.Context, c call, input panelReadInput) (contracts.Pan
 func readOnlyPanel(id string, locale panelLanguage) contracts.Panel {
 	state := readOnlySwarmStatus(id)
 	state.locale = locale
-	return panel.New(panelHeader(state, 0, nil), panel.Text(contracts.PanelBlock{Text: readOnlyPanelText(locale)}))
+	return panel.New(panelHeader(&state, 0, nil), panel.Text(contracts.PanelBlock{Text: readOnlyPanelText(locale)}))
 }
 
 func authorizePanelRead(ctx context.Context, c call, in *panelReadInput) error {
@@ -131,7 +131,7 @@ func (refresh *panelRefresh) render(
 	r := source.status
 	r.locale = in.locale
 	id := r.SwarmID
-	attention := operatorAttention(r)
+	attention := operatorAttention(&r)
 	in = in.forSwarm(id)
 	selection := in.selection
 	page, err := readPanelMessages(ctx, c.db, id, selection.messageQuery(in.messages))
@@ -150,7 +150,7 @@ func (refresh *panelRefresh) render(
 	if err != nil {
 		return contracts.Panel{}, page, err
 	}
-	tree := panel.New(panelHeader(r, attention.count, history), panel.Tabs(tabs...))
+	tree := panel.New(panelHeader(&r, attention.count, history), panel.Tabs(tabs...))
 	if selection.ref > 0 && slices.ContainsFunc(page.items, func(item contracts.PanelItem) bool {
 		return item.Number != nil && *item.Number == selection.ref
 	}) {
@@ -165,7 +165,7 @@ func swarmPanelTabs(
 	roster *panelRoster, selection swarmPanelSelection,
 ) ([]contracts.PanelTab, error) {
 	r := &roster.statusResult
-	overview := panel.Tab(overviewTab, r.locale.text("swarm_overview"), panelOverview(*r, attention)...)
+	overview := panel.Tab(overviewTab, r.locale.text("swarm_overview"), panelOverview(r, attention)...)
 	if attention.count > 0 {
 		overview.Badge = &attention.count
 	}
@@ -177,7 +177,7 @@ func swarmPanelTabs(
 	if err != nil {
 		return nil, err
 	}
-	return []contracts.PanelTab{overview, panelMessages(*r, page), roster.tab(), activity, progress}, nil
+	return []contracts.PanelTab{overview, panelMessages(r, page), roster.tab(), activity, progress}, nil
 }
 
 func selectPanelSwarm(ctx context.Context, db *swarmStore, sessionID, requested string) (string, error) {

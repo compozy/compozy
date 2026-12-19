@@ -36,6 +36,8 @@ const openURL = "compozyos://open/settings/mcp"
 // span is the number of points on each side of the handshake mark.
 const span = 9
 
+const nameParam = "name"
+
 // Server identifies the MCP server the sign-in was for.
 type Server struct {
 	Name string
@@ -128,7 +130,7 @@ func newView(page Page) view {
 	}
 	if server != nil {
 		result.Monogram = monogram(server.Name)
-		result.Eyebrow = locale.Format("native_oauth_server_name", map[string]string{"name": server.Name})
+		result.Eyebrow = locale.Format("native_oauth_server_name", map[string]string{nameParam: server.Name})
 	}
 	if connected {
 		result.StatusHint = locale.Text("native_oauth_close_tab")
@@ -144,7 +146,7 @@ func copyFor(locale uilocale.Locale, outcome Outcome, server *Server) (string, s
 	if server != nil {
 		name = server.Name
 	}
-	values := map[string]string{"name": name}
+	values := map[string]string{nameParam: name}
 	switch outcome {
 	case OutcomeConnected:
 		if server == nil {
@@ -252,7 +254,7 @@ func availability(locale uilocale.Locale, scope mcpauth.Scope, projectName strin
 	case mcpauth.ScopeWorkspace, mcpauth.ScopeWorkspaceProfile:
 		project := locale.Text("native_oauth_this_project")
 		if strings.TrimSpace(projectName) != "" {
-			project = locale.Format("native_oauth_project_named", map[string]string{"name": projectName})
+			project = locale.Format("native_oauth_project_named", map[string]string{nameParam: projectName})
 		}
 		if scope == mcpauth.ScopeWorkspaceProfile {
 			return locale.Format("native_oauth_project_profile", map[string]string{"project": project})

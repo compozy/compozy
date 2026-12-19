@@ -86,7 +86,8 @@ func (m *panelModel) rightNow() contracts.PanelBlock {
 			continue
 		}
 		row := contracts.PanelRow{
-			ID: reviewer.Session, Title: m.locale.format("spec_cycle_reviewer_number", map[string]any{"number": i + 1}),
+			ID:       reviewer.Session,
+			Title:    m.locale.format("spec_cycle_reviewer_number", map[string]any{paramNumber: i + 1}),
 			Subtitle: m.locale.text("spec_cycle_checking_changes"),
 		}
 		if session := m.source.Sessions[reviewer.Session]; session.Available {
@@ -231,7 +232,7 @@ func (a *activityData) addTransitions(m *panelModel) {
 		}
 		if lane.Available {
 			a.observe(at)
-			label := m.locale.format("spec_cycle_landed_part", map[string]any{"part": part.Title})
+			label := m.locale.format("spec_cycle_landed_part", map[string]any{paramPart: part.Title})
 			a.milestones = append(a.milestones, contracts.PanelMilestone{ID: id, Lane: lane.ID, At: at, Label: label})
 			a.marks = append(a.marks, contracts.PanelMark{ID: id, Lane: lane.ID, At: at, Label: label})
 		}

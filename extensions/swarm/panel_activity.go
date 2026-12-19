@@ -114,7 +114,7 @@ func activityLaneBlocks(
 		}
 	}
 	return []contracts.PanelBlock{*timeline, panel.Section(contracts.PanelBlock{
-		Title:     locale.format("swarm_previous_members_count", map[string]any{"count": len(retired.Lanes)}),
+		Title:     locale.format("swarm_previous_members_count", map[string]any{paramCount: len(retired.Lanes)}),
 		Collapsed: true,
 		Blocks:    []contracts.PanelBlock{retired},
 	})}

@@ -100,7 +100,7 @@ func (m *panelModel) repairLine(part, suffix string) string {
 	if part == "" || m.source.Run.Parts[part].State != "repairing" {
 		return ""
 	}
-	return m.locale.format("spec_cycle_builder_repairing", map[string]any{"part": m.partTitle(part)}) + suffix
+	return m.locale.format("spec_cycle_builder_repairing", map[string]any{paramPart: m.partTitle(part)}) + suffix
 }
 
 func (m *panelModel) deriveNotices() {
@@ -155,7 +155,7 @@ func (m *panelModel) overlapNotice() notice {
 	if len(files) > 0 {
 		n.title = m.locale.format("spec_cycle_overlapping_file", map[string]any{"file": filepath.Base(files[0])})
 		if len(files) > 1 {
-			n.title = m.locale.format("spec_cycle_overlapping_files_count", map[string]any{"count": len(files)})
+			n.title = m.locale.format("spec_cycle_overlapping_files_count", map[string]any{paramCount: len(files)})
 		}
 	}
 	if len(parts) > 1 {
@@ -166,11 +166,11 @@ func (m *panelModel) overlapNotice() notice {
 	}
 	for _, part := range m.parts {
 		if part.run.State == integrating && part.landed == nil {
-			n.live = m.locale.format("spec_cycle_conductor_combining", map[string]any{"part": part.Title})
+			n.live = m.locale.format("spec_cycle_conductor_combining", map[string]any{paramPart: part.Title})
 			break
 		}
 	}
-	if latest, ok := m.latestRepair("combine"); ok {
+	if latest, ok := m.latestRepair(combineStage); ok {
 		n.since = latest.At
 	}
 	return n
@@ -194,7 +194,7 @@ func (m *panelModel) reviewNotice(blockers []contracts.PanelFinding) notice {
 		kind:   m.locale.text("spec_cycle_review_fix"),
 		title: m.locale.format(
 			m.locale.plural("spec_cycle_blockers_found", len(blockers)),
-			map[string]any{"count": len(blockers)},
+			map[string]any{paramCount: len(blockers)},
 		),
 		summary: m.locale.text("spec_cycle_findings_need_fix"),
 	}
@@ -241,11 +241,11 @@ func (m *panelModel) checkNotice() notice {
 	if len(names) == 1 {
 		n.title = m.locale.format("spec_cycle_check_failure_title", map[string]any{"name": names[0]})
 	} else if len(names) > 1 {
-		n.title = m.locale.format("spec_cycle_checks_failed", map[string]any{"count": len(names)})
+		n.title = m.locale.format("spec_cycle_checks_failed", map[string]any{paramCount: len(names)})
 	}
 	if latest, ok := m.latestRepair(shipStage); ok {
 		n.since, n.summary = latest.At, latest.Reason
-		n.title += m.locale.format("spec_cycle_in_part", map[string]any{"part": m.partTitle(latest.Part)})
+		n.title += m.locale.format("spec_cycle_in_part", map[string]any{paramPart: m.partTitle(latest.Part)})
 		n.live = m.repairLine(latest.Part, m.locale.text("spec_cycle_rerun_checks"))
 	}
 	return n

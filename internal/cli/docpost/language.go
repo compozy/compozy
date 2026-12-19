@@ -36,7 +36,7 @@ func portugueseDocument(body string) string {
 		}
 		if fence {
 			if options {
-				lines[i] = strings.Replace(line, " (default ", " (padrão ", 1)
+				lines[i] = strings.Replace(line, " (default ", docText(" (default "), 1)
 			}
 			continue
 		}
@@ -46,15 +46,7 @@ func portugueseDocument(body string) string {
 			lines[i] = docText(line)
 			continue
 		}
-		if strings.HasPrefix(line, "| Command ") {
-			lines[i] = strings.Replace(
-				strings.Replace(line, "| Command ", "| Comando ", 1),
-				"| Description ",
-				"| Descrição ",
-				1,
-			)
-		}
-		if !output {
+		if !output && !strings.HasPrefix(line, "| Command ") {
 			continue
 		}
 		if !strings.HasPrefix(line, "|") {
