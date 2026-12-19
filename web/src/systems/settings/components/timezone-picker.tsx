@@ -40,8 +40,8 @@ export function TimezonePicker({
   hostTimezone,
   inheritedTimezone,
   inheritLabel,
-  inheritedNote = "inherited",
-  placeholder = m.settings_forms_not_set(),
+  inheritedNote,
+  placeholder,
   onChange,
 }: TimezonePickerProps) {
   const locale = useLocale();
@@ -58,7 +58,11 @@ export function TimezonePicker({
     ),
   ].sort();
   const inherits = inheritedTimezone !== undefined && inheritLabel !== undefined;
-  const label = value || (inherits ? `${inheritedTimezone} (${inheritedNote})` : placeholder);
+  const label =
+    value ||
+    (inherits
+      ? `${inheritedTimezone} (${inheritedNote ?? m.settings_forms_inherited({}, { locale })})`
+      : (placeholder ?? m.settings_forms_not_set({}, { locale })));
 
   function handleOpenChange(nextOpen: boolean) {
     setOpen(nextOpen);

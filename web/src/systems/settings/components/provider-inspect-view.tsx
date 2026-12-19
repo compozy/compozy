@@ -91,7 +91,10 @@ function RuntimeSection({ provider }: { provider: SettingsProviderEntry }) {
       <MetadataListRow label={m.settings_providers_name({}, { locale })}>
         <MonoId preserveCase value={provider.name} />
       </MetadataListRow>
-      <MetadataListRow label="Command" valueProps={{ "data-testid": "inspect-command" }}>
+      <MetadataListRow
+        label={m.settings_providers_command({}, { locale })}
+        valueProps={{ "data-testid": "inspect-command" }}
+      >
         {provider.settings.command ? (
           <code className="font-mono text-mono-id break-all text-fg">
             {provider.settings.command}

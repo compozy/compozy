@@ -348,5 +348,8 @@
     "settings_mcp_tool_one": "{count} tool",
     "settings_mcp_enable_failure": "Couldn't turn {name} on",
     "settings_mcp_disable_failure": "Couldn't turn {name} off",
-    "settings_mcp_taken_name": "{message}. Pick another name."
+    "settings_mcp_taken_name": "{message}. Pick another name.",
+    "settings_mcp_env_key_placeholder": "KEY",
+    "settings_mcp_command": "Command",
+    "settings_mcp_command_or_url_example": "https://… or npx …"
 }

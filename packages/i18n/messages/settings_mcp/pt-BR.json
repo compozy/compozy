@@ -348,5 +348,8 @@
     "settings_mcp_tool_one": "{count} ferramenta",
     "settings_mcp_enable_failure": "Não foi possível ativar {name}",
     "settings_mcp_disable_failure": "Não foi possível desativar {name}",
-    "settings_mcp_taken_name": "{message}. Escolha outro nome."
+    "settings_mcp_taken_name": "{message}. Escolha outro nome.",
+    "settings_mcp_env_key_placeholder": "CHAVE",
+    "settings_mcp_command": "Comando",
+    "settings_mcp_command_or_url_example": "https://… ou npx …"
 }
