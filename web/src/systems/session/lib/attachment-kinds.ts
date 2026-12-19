@@ -1,3 +1,4 @@
+import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/composer_files";
 import type { SessionPromptAttachment } from "../types";
 
@@ -114,16 +115,21 @@ export function isImageAttachmentMime(mimeType: string | undefined): boolean {
   return mimeType === "image/png" || mimeType === "image/jpeg" || mimeType === "image/webp";
 }
 
-export function formatAttachmentSize(bytes: number): string {
+const sizeFormatters = {
+  en: new Intl.NumberFormat("en", { useGrouping: false }),
+  "pt-BR": new Intl.NumberFormat("pt-BR", { useGrouping: false }),
+};
+
+export function formatAttachmentSize(bytes: number, locale = getLocale()): string {
   if (bytes < 1024) return `${bytes} B`;
   const kb = bytes / 1024;
   if (kb < 1024) {
     const rounded = kb >= 100 ? Math.round(kb) : Math.round(kb * 10) / 10;
-    return `${rounded} KB`;
+    return `${sizeFormatters[locale].format(rounded)} KB`;
   }
   const mb = kb / 1024;
   const rounded = mb >= 100 ? Math.round(mb) : Math.round(mb * 10) / 10;
-  return `${rounded} MB`;
+  return `${sizeFormatters[locale].format(rounded)} MB`;
 }
 
 export function isSessionAttachmentRef(value: unknown): value is SessionAttachmentRef {
