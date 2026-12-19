@@ -1,5 +1,7 @@
 "use client";
 
+import * as m from "@compozy/i18n/messages/ui_controls";
+import { useLocale } from "@compozy/i18n/react";
 import * as React from "react";
 
 import {
@@ -133,11 +135,12 @@ function SecretFieldHead({
   showModePicker,
   testIdPrefix,
 }: SecretFieldHeadProps) {
+  const locale = useLocale();
   const locked = binding?.create?.open === true && binding.create.pending === true;
   const modeItems: PillGroupItem<SecretFieldMode>[] = [
     {
       value: "value",
-      label: "Enter value",
+      label: m.ui_controls_enter_value({}, { locale }),
       testId: scopedTestId(testIdPrefix, "mode-value"),
       disabled: locked,
     },
@@ -159,7 +162,7 @@ function SecretFieldHead({
       {description ? <FieldDescription id={descriptionId}>{description}</FieldDescription> : null}
       {showModePicker && onModeChange ? (
         <PillGroup
-          aria-label={`${fieldName} binding method`}
+          aria-label={m.ui_controls_binding_method({ fieldName }, { locale })}
           className={cn("grid w-full grid-cols-2", DIALOG_TOUCH_TARGET_SEGMENTS_CLASS)}
           items={modeItems}
           onChange={onModeChange}
@@ -189,6 +192,7 @@ function SecretFieldPresence({
   onReplace,
   testIdPrefix,
 }: SecretFieldPresenceProps) {
+  const locale = useLocale();
   return (
     <div
       className="flex flex-wrap items-center gap-2 rounded-md bg-sunken px-3 py-2"
@@ -201,7 +205,7 @@ function SecretFieldPresence({
       >
         ••••••••
       </span>
-      <span className="sr-only">Value stored and hidden</span>
+      <span className="sr-only">{m.ui_controls_value_stored_and_hidden({}, { locale })}</span>
       {presenceLabel ? (
         <span className="min-w-0 text-form-hint wrap-anywhere text-muted-foreground">
           {presenceLabel}
@@ -209,7 +213,7 @@ function SecretFieldPresence({
       ) : null}
       {rotated ? (
         <Pill size="xs" tone="success">
-          rotated
+          {m.ui_controls_rotated({}, { locale })}
         </Pill>
       ) : null}
       <Button
@@ -258,6 +262,7 @@ function SecretFieldValueInput({
   onCancelRotation,
   testIdPrefix,
 }: SecretFieldValueInputProps) {
+  const locale = useLocale();
   return (
     <div className="flex flex-col gap-2">
       <Input
@@ -268,7 +273,7 @@ function SecretFieldValueInput({
         id={id}
         onBlur={onBlur}
         onChange={event => onValueChange(event.target.value)}
-        placeholder={placeholder ?? "Stored write-only"}
+        placeholder={placeholder ?? m.ui_controls_stored_write_only({}, { locale })}
         required={required}
         type="password"
         value={value}
@@ -276,7 +281,7 @@ function SecretFieldValueInput({
       {rotating ? (
         <div className="flex flex-wrap items-center gap-2">
           <p className="me-auto text-form-hint text-subtle">
-            Cancel keeps the stored value in place.
+            {m.ui_controls_cancel_keeps_the_stored_value_in_place({}, { locale })}
           </p>
           <Button
             className={DIALOG_TOUCH_TARGET_CLASS}
@@ -287,7 +292,7 @@ function SecretFieldValueInput({
             type="button"
             variant="ghost"
           >
-            Cancel
+            {m.ui_controls_cancel({}, { locale })}
           </Button>
         </div>
       ) : null}
@@ -318,19 +323,28 @@ function SecretField({
   presenceLabel,
   editing = false,
   onEditingChange,
-  replaceLabel = "Replace",
+  replaceLabel: providedReplaceLabel,
   saving = false,
   rotated = false,
   error,
   mode = "value",
   onModeChange,
   binding,
-  sourceModeLabel = "Use stored secret",
+  sourceModeLabel: providedSourceModeLabel,
   testIdPrefix,
   sourcesTestId,
   createTestId,
   className,
 }: SecretFieldProps) {
+  const locale = useLocale();
+  const replaceLabel =
+    providedReplaceLabel === undefined
+      ? m.ui_controls_replace({}, { locale })
+      : providedReplaceLabel;
+  const sourceModeLabel =
+    providedSourceModeLabel === undefined
+      ? m.ui_controls_use_stored_secret({}, { locale })
+      : providedSourceModeLabel;
   const state = resolveState({ saving, error, rotated, present, editing });
   /** Accessible names read better from the visible label than from the input id. */
   const fieldName = typeof label === "string" ? label : id;

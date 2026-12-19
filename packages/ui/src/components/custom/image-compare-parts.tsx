@@ -1,5 +1,7 @@
 "use client";
 
+import * as m from "@compozy/i18n/messages/ui_controls";
+import { useLocale } from "@compozy/i18n/react";
 import type { SyntheticEvent } from "react";
 
 import { AlertCircle } from "../../icons";
@@ -82,6 +84,7 @@ export function ImageCompareLayer({
   onLoad: (event: SyntheticEvent<HTMLImageElement>) => void;
   onError?: () => void;
 }) {
+  const locale = useLocale();
   if (side.state === "error") {
     return (
       <div
@@ -90,7 +93,9 @@ export function ImageCompareLayer({
         style={MEDIA_HATCH_STYLE}
       >
         <AlertCircle aria-hidden="true" className="size-4 text-destructive" />
-        <span className="text-micro font-medium">{side.label} image failed to load</span>
+        <span className="text-micro font-medium">
+          {m.ui_controls_image_unavailable({ label: side.label }, { locale })}
+        </span>
       </div>
     );
   }

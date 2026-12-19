@@ -1,5 +1,7 @@
 "use client";
 
+import * as m from "@compozy/i18n/messages/ui_controls";
+import { useLocale } from "@compozy/i18n/react";
 import type * as React from "react";
 
 import { cn } from "../../lib/utils";
@@ -50,6 +52,7 @@ export function DiffCard({
   className,
   ...props
 }: DiffCardProps) {
+  const locale = useLocale();
   const scrollFocus = useOverflowFocus();
   const hasStat = additions !== undefined || deletions !== undefined;
   return (
@@ -87,7 +90,11 @@ export function DiffCard({
       <div
         data-slot="diff-card-lines"
         role="region"
-        aria-label={typeof path === "string" ? `Changes in ${path}` : "Changes"}
+        aria-label={
+          typeof path === "string"
+            ? m.ui_controls_changes_in({ path }, { locale })
+            : m.ui_controls_changes({}, { locale })
+        }
         {...scrollFocus}
         className="max-h-60 overflow-auto py-1 select-text focus-visible:shadow-focus-inset focus-visible:outline-none"
       >

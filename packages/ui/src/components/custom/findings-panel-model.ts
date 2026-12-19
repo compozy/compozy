@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/ui_controls";
 import type { ReactNode } from "react";
 
 export type FindingSeverity = "blocker" | "nit" | "deferred";
@@ -87,8 +89,10 @@ export function agreementCount(finding: FindingRecord, summary: FindingsSummary)
 }
 
 /** Plain agreement label: two actors read "Both agree", more read "3 agree". */
-export function agreementLabel(count: number): string {
-  return count > 2 ? `${count} agree` : "Both agree";
+export function agreementLabel(count: number, locale = getLocale()): string {
+  return count > 2
+    ? m.ui_controls_agree({ count: count.toLocaleString(locale) }, { locale })
+    : m.ui_controls_both_agree({}, { locale });
 }
 
 export function filterFindings(

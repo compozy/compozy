@@ -1,5 +1,7 @@
 "use client";
 
+import * as m from "@compozy/i18n/messages/ui_controls";
+import { useLocale } from "@compozy/i18n/react";
 import { useState, type ReactNode } from "react";
 
 import { Check, ChevronRight } from "../../icons";
@@ -50,14 +52,21 @@ function ConflictMatrixHeading({ title, accessory }: { title: string; accessory?
  * shows one file's overlap detail. With no overlap it folds into a one-line calm summary.
  */
 export function ConflictMatrix({
-  title = "File conflicts",
+  title: providedTitle,
   headerAccessory,
   columns,
   files,
   hideFocusCard = false,
-  emptyMessage = "No overlapping file edits.",
+  emptyMessage: providedEmptyMessage,
   className,
 }: ConflictMatrixProps) {
+  const locale = useLocale();
+  const title =
+    providedTitle === undefined ? m.ui_controls_file_conflicts({}, { locale }) : providedTitle;
+  const emptyMessage =
+    providedEmptyMessage === undefined
+      ? m.ui_controls_no_overlapping_file_edits({}, { locale })
+      : providedEmptyMessage;
   const [selectedPath, setSelectedPath] = useState<string | null>(null);
   const [calmExpanded, setCalmExpanded] = useState(false);
 
@@ -65,7 +74,7 @@ export function ConflictMatrix({
   const counts = countConflicts(rows);
   const focusedRow = pickFocusedRow(rows, selectedPath);
   const isCalm = counts.overlapping === 0;
-  const label = title || "File conflicts";
+  const label = title || m.ui_controls_file_conflicts({}, { locale });
 
   if (isCalm && !calmExpanded) {
     return (
@@ -79,7 +88,12 @@ export function ConflictMatrix({
           <Check aria-hidden="true" className="size-3.5 shrink-0 text-subtle" />
           <ConflictMatrixHeading accessory={headerAccessory} title={title} />
           <span className="truncate text-xs text-subtle tabular-nums">
-            0 conflicts across {rows.length} {rows.length === 1 ? "file" : "files"}
+            {rows.length === 1
+              ? m.ui_controls_0_conflicts_across_1_file({}, { locale })
+              : m.ui_controls_0_conflicts_across_files(
+                  { count: rows.length.toLocaleString(locale) },
+                  { locale }
+                )}
           </span>
         </div>
         {rows.length > 0 ? (
@@ -89,7 +103,7 @@ export function ConflictMatrix({
             onClick={() => setCalmExpanded(true)}
             type="button"
           >
-            <span>Show files</span>
+            <span>{m.ui_controls_show_files({}, { locale })}</span>
             <ChevronRight aria-hidden="true" className="size-3" />
           </button>
         ) : null}
@@ -107,7 +121,9 @@ export function ConflictMatrix({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <ConflictMatrixHeading accessory={headerAccessory} title={title} />
         <div className="flex items-center gap-2">
-          <span className="text-xs text-subtle tabular-nums">{conflictStatusText(counts)}</span>
+          <span className="text-xs text-subtle tabular-nums">
+            {conflictStatusText(counts, locale)}
+          </span>
           {isCalm ? (
             <button
               aria-expanded
@@ -115,7 +131,7 @@ export function ConflictMatrix({
               onClick={() => setCalmExpanded(false)}
               type="button"
             >
-              Hide files
+              {m.ui_controls_hide_files({}, { locale })}
             </button>
           ) : null}
         </div>
@@ -125,7 +141,7 @@ export function ConflictMatrix({
         <p className="m-0 text-meta text-muted-foreground">{emptyMessage}</p>
       ) : (
         <ConflictMatrixTable
-          caption={`${label}: which columns edited each file`}
+          caption={m.ui_controls_which_columns_edited_each_file({ label }, { locale })}
           columns={columns}
           focusedPath={focusedRow?.file.path ?? null}
           onSelect={setSelectedPath}

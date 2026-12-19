@@ -1,5 +1,7 @@
 "use client";
 
+import * as m from "@compozy/i18n/messages/ui_controls";
+import { useLocale } from "@compozy/i18n/react";
 import * as React from "react";
 
 import type { LucideIcon } from "../../icons";
@@ -52,10 +54,13 @@ function EntityDialogHeader({
   title,
   description,
   onClose,
-  closeLabel = "Close",
+  closeLabel: providedCloseLabel,
   className,
   ...props
 }: EntityDialogHeaderProps) {
+  const locale = useLocale();
+  const closeLabel =
+    providedCloseLabel === undefined ? m.ui_controls_close({}, { locale }) : providedCloseLabel;
   return (
     <DialogHeader variant="ruled" className={className} {...props}>
       <div className="flex items-start gap-3" data-slot="entity-dialog-header">

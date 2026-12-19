@@ -1,5 +1,7 @@
 "use client";
 
+import * as m from "@compozy/i18n/messages/ui_controls";
+import { useLocale } from "@compozy/i18n/react";
 import * as React from "react";
 
 import { Moon, Sun } from "../../icons";
@@ -16,11 +18,16 @@ export interface ThemeToggleProps extends Omit<React.ComponentProps<"button">, "
  * accessible name. Presentational; the owner persists the choice in `onClick`.
  */
 function ThemeToggle({ resolvedTheme, className, type = "button", ...props }: ThemeToggleProps) {
+  const locale = useLocale();
   const dark = resolvedTheme === "dark";
   const Icon = dark ? Sun : Moon;
   return (
     <button
-      aria-label={dark ? "Switch to light mode" : "Switch to dark mode"}
+      aria-label={
+        dark
+          ? m.ui_controls_switch_to_light_mode({}, { locale })
+          : m.ui_controls_switch_to_dark_mode({}, { locale })
+      }
       data-resolved-theme={resolvedTheme}
       data-slot="theme-toggle"
       type={type}

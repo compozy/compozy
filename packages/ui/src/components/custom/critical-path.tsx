@@ -1,4 +1,7 @@
 "use client";
+import * as m from "@compozy/i18n/messages/ui_controls";
+import { useLocale } from "@compozy/i18n/react";
+import type { Locale } from "@compozy/i18n";
 
 import { useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 
@@ -74,16 +77,36 @@ function resolveRovingId(layout: CriticalPathLayout, rovingId: string | null): s
   return layout.bottleneck?.span.id ?? layout.placed[0]?.span.id ?? null;
 }
 
-function criticalSummaryText(layout: CriticalPathLayout): string {
+function criticalSummaryText(layout: CriticalPathLayout, locale: Locale): string {
   if (layout.remainingCriticalCount === 0) {
-    return `${layout.criticalChain.length} in chain · all done`;
+    return m.ui_controls_in_chain_all_done(
+      { count: layout.criticalChain.length.toLocaleString(locale) },
+      { locale }
+    );
   }
   const bottleneck = layout.bottleneck;
   if (bottleneck && bottleneck.succs.length > 0) {
     const name = bottleneck.span.shortLabel ?? bottleneck.span.label;
-    return `${layout.remainingCriticalCount} left · ${name} unblocks ${bottleneck.succs.length}`;
+    if (layout.remainingCriticalCount === 1)
+      return m.ui_controls_remaining_step(
+        { name, count: bottleneck.succs.length.toLocaleString(locale) },
+        { locale }
+      );
+    return m.ui_controls_remaining_steps(
+      {
+        remainingCriticalCount: layout.remainingCriticalCount.toLocaleString(locale),
+        name,
+        count: bottleneck.succs.length.toLocaleString(locale),
+      },
+      { locale }
+    );
   }
-  return `${layout.remainingCriticalCount} left on critical path`;
+  return layout.remainingCriticalCount === 1
+    ? m.ui_controls_1_left_on_critical_path({}, { locale })
+    : m.ui_controls_left_on_critical_path(
+        { remainingCriticalCount: layout.remainingCriticalCount.toLocaleString(locale) },
+        { locale }
+      );
 }
 
 function CriticalPathHeading({ title, accessory }: { title: string; accessory: ReactNode }) {
@@ -110,6 +133,7 @@ function CriticalOnlyToggle({
   totalCount: number;
   onToggle: () => void;
 }) {
+  const locale = useLocale();
   return (
     <button
       aria-pressed={criticalOnly}
@@ -122,7 +146,9 @@ function CriticalOnlyToggle({
       onClick={onToggle}
       type="button"
     >
-      {criticalOnly ? `Critical chain (${chainCount} of ${totalCount})` : `All (${totalCount})`}
+      {criticalOnly
+        ? m.ui_controls_critical_chain_of({ chainCount, totalCount }, { locale })
+        : m.ui_controls_all({ totalCount }, { locale })}
     </button>
   );
 }
@@ -133,7 +159,7 @@ function CriticalOnlyToggle({
  * on-demand neighbor dependency links on hover/select, and single-tab-stop keyboard navigation.
  */
 export function CriticalPath({
-  title = "Critical path",
+  title: providedTitle,
   headerAccessory,
   lanes,
   spans,
@@ -142,10 +168,21 @@ export function CriticalPath({
   onSelect,
   onInspectAction,
   inspectActionLabel,
-  emptyMessage = "No dependency path yet.",
-  ariaLabel = "Critical path",
+  emptyMessage: providedEmptyMessage,
+  ariaLabel: providedAriaLabel,
   className,
 }: CriticalPathProps) {
+  const locale = useLocale();
+  const title =
+    providedTitle === undefined ? m.ui_controls_critical_path_2({}, { locale }) : providedTitle;
+  const emptyMessage =
+    providedEmptyMessage === undefined
+      ? m.ui_controls_no_dependency_path_yet({}, { locale })
+      : providedEmptyMessage;
+  const ariaLabel =
+    providedAriaLabel === undefined
+      ? m.ui_controls_critical_path_2({}, { locale })
+      : providedAriaLabel;
   const [criticalOnly, setCriticalOnly] = useState(() =>
     defaultCriticalOnly !== undefined ? defaultCriticalOnly : spans.length > 10
   );
@@ -210,7 +247,7 @@ export function CriticalPath({
   }
 
   const hasNonCritical = layout.totalCount > layout.criticalChain.length;
-  const summaryText = criticalSummaryText(layout);
+  const summaryText = criticalSummaryText(layout, locale);
 
   return (
     <section

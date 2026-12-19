@@ -1,5 +1,8 @@
 "use client";
+import type { Locale } from "@compozy/i18n";
 
+import * as m from "@compozy/i18n/messages/ui_controls";
+import { useLocale } from "@compozy/i18n/react";
 import * as React from "react";
 
 import { ArrowRight, SlidersHorizontal } from "../../icons";
@@ -25,14 +28,14 @@ export interface EntityModeToolbarProps extends Omit<React.ComponentProps<"div">
   testIdPrefix?: string;
 }
 
-function modeItems(testIdPrefix: string): PillGroupItem<EntityMode>[] {
+function modeItems(testIdPrefix: string, locale: Locale): PillGroupItem<EntityMode>[] {
   return [
     {
       value: "simple",
       label: (
         <span className="flex items-center gap-1.5">
           <ArrowRight aria-hidden="true" className="size-3" />
-          Simple
+          {m.ui_controls_simple({}, { locale })}
         </span>
       ),
       testId: `${testIdPrefix}-mode-simple`,
@@ -42,7 +45,7 @@ function modeItems(testIdPrefix: string): PillGroupItem<EntityMode>[] {
       label: (
         <span className="flex items-center gap-1.5">
           <SlidersHorizontal aria-hidden="true" className="size-3" />
-          Advanced
+          {m.ui_controls_advanced({}, { locale })}
         </span>
       ),
       testId: `${testIdPrefix}-mode-advanced`,
@@ -64,11 +67,14 @@ function EntityModeToolbar({
   mode,
   onModeChange,
   trailing,
-  ariaLabel = "Editor mode",
+  ariaLabel: providedAriaLabel,
   testIdPrefix = "entity",
   className,
   ...props
 }: EntityModeToolbarProps) {
+  const locale = useLocale();
+  const ariaLabel =
+    providedAriaLabel === undefined ? m.ui_controls_editor_mode({}, { locale }) : providedAriaLabel;
   return (
     <EntityDialogToolbar
       className={cn("border-b border-line-soft bg-sunken", className)}
@@ -78,7 +84,7 @@ function EntityModeToolbar({
         <PillGroup
           aria-label={ariaLabel}
           className={DIALOG_TOUCH_TARGET_SEGMENTS_CLASS}
-          items={modeItems(testIdPrefix)}
+          items={modeItems(testIdPrefix, locale)}
           onChange={onModeChange}
           size="sm"
           value={mode}

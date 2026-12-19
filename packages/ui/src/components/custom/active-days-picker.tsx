@@ -1,5 +1,6 @@
 "use client";
 
+import * as m from "@compozy/i18n/messages/ui_controls";
 import { useLocale } from "@compozy/i18n/react";
 
 import type * as React from "react";
@@ -46,8 +47,6 @@ export interface ActiveDaysPickerProps {
   testId?: string;
   "data-testid"?: string;
 }
-
-const DEFAULT_LAST_DAY_HINT = "At least one day must stay selected.";
 
 function ActiveDaysSummary({ text }: { text: string | null }) {
   if (!text) return null;
@@ -162,11 +161,11 @@ export function ActiveDaysPicker({
   label,
   headerAccessory,
   presets: overridePresets,
-  lastDayHint = DEFAULT_LAST_DAY_HINT,
+  lastDayHint: providedLastDayHint,
   onLastDayBlocked,
   formatSummary,
-  groupLabel = "Active weekdays",
-  presetsLabel = "Day presets",
+  groupLabel: providedGroupLabel,
+  presetsLabel: providedPresetsLabel,
   size = "default",
   disabled = false,
   className,
@@ -174,6 +173,18 @@ export function ActiveDaysPicker({
   "data-testid": dataTestId,
 }: ActiveDaysPickerProps) {
   const locale = useLocale();
+  const lastDayHint =
+    providedLastDayHint === undefined
+      ? m.ui_controls_at_least_one_day_must_stay_selected({}, { locale })
+      : providedLastDayHint;
+  const groupLabel =
+    providedGroupLabel === undefined
+      ? m.ui_controls_active_weekdays({}, { locale })
+      : providedGroupLabel;
+  const presetsLabel =
+    providedPresetsLabel === undefined
+      ? m.ui_controls_day_presets({}, { locale })
+      : providedPresetsLabel;
   const presets = overridePresets ?? activeDaysPresets(locale);
   const { blocked, normalized, selectedSet, toggleDay, applyPreset } = useActiveDaysPicker({
     value,

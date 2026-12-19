@@ -1,5 +1,7 @@
 "use client";
 
+import * as m from "@compozy/i18n/messages/ui_controls";
+import { useLocale } from "@compozy/i18n/react";
 import * as React from "react";
 
 import { ALL_WEEKDAYS, WORK_WEEKDAYS, sameWeekdays, type Weekday } from "../../lib/active-days";
@@ -24,19 +26,22 @@ import { Disclosure } from "./disclosure";
 import { HelpTip } from "./help-tip";
 import { TimePicker } from "./time-picker";
 
-const CRON_DAY_PRESETS: readonly { readonly label: string; readonly days: readonly Weekday[] }[] = [
-  { label: "Daily", days: ALL_WEEKDAYS },
-  { label: "Weekdays", days: WORK_WEEKDAYS },
-  { label: "Weekly", days: ["mon"] },
+const CRON_DAY_PRESETS: readonly {
+  readonly label: typeof m.ui_controls_daily;
+  readonly days: readonly Weekday[];
+}[] = [
+  { label: m.ui_controls_daily, days: ALL_WEEKDAYS },
+  { label: m.ui_controls_weekdays, days: WORK_WEEKDAYS },
+  { label: m.ui_controls_weekly, days: ["mon"] },
 ];
 
 const INTERVAL_UNIT_OPTIONS: readonly {
   readonly value: ScheduleIntervalUnit;
-  readonly label: string;
+  readonly label: typeof m.ui_controls_daily;
 }[] = [
-  { value: "minutes", label: "minutes" },
-  { value: "hours", label: "hours" },
-  { value: "days", label: "days" },
+  { value: "minutes", label: m.ui_controls_minutes },
+  { value: "hours", label: m.ui_controls_hours },
+  { value: "days", label: m.ui_controls_days },
 ];
 
 export interface ScheduleCronPanelProps {
@@ -52,6 +57,7 @@ export function ScheduleCronPanel({
   minuteStep,
   disabled,
 }: ScheduleCronPanelProps) {
+  const locale = useLocale();
   const cronError = value.cronExpr.trim() ? validateCronExpression(value.cronExpr) : null;
 
   const updateDays = (days: Weekday[]) => {
@@ -71,7 +77,7 @@ export function ScheduleCronPanel({
     <div className="flex flex-col gap-3 rounded-lg bg-sunken p-3.5" data-slot="schedule-cron-panel">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div
-          aria-label="Repeat presets"
+          aria-label={m.ui_controls_repeat_presets({}, { locale })}
           className="flex flex-wrap items-center gap-1.5"
           role="group"
         >
@@ -86,19 +92,19 @@ export function ScheduleCronPanel({
                 )}
                 data-slot="schedule-cron-preset"
                 disabled={disabled}
-                key={preset.label}
+                key={preset.days.join("-")}
                 onClick={() => updateDays([...preset.days])}
                 size="xs"
                 type="button"
                 variant="quiet"
               >
-                {preset.label}
+                {preset.label({}, { locale })}
               </Button>
             );
           })}
         </div>
         <TimePicker
-          aria-label="Run time"
+          aria-label={m.ui_controls_run_time({}, { locale })}
           disabled={disabled}
           minuteStep={minuteStep}
           onChange={time =>
@@ -111,7 +117,7 @@ export function ScheduleCronPanel({
       <ActiveDaysPicker
         disabled={disabled}
         formatSummary={null}
-        groupLabel="Repeat weekdays"
+        groupLabel={m.ui_controls_repeat_weekdays({}, { locale })}
         lastDayHint={null}
         onChange={updateDays}
         presets={[]}
@@ -119,11 +125,11 @@ export function ScheduleCronPanel({
         value={value.days}
       />
 
-      <Disclosure label="Edit cron expression">
+      <Disclosure label={m.ui_controls_edit_cron_expression({}, { locale })}>
         <div className="flex flex-col gap-1.5 pt-1">
           <Input
             aria-invalid={cronError !== null || undefined}
-            aria-label="Cron expression"
+            aria-label={m.ui_controls_cron_expression({}, { locale })}
             className="max-w-56 bg-canvas font-mono text-small-body"
             data-slot="schedule-cron-input"
             disabled={disabled}
@@ -149,6 +155,7 @@ export interface ScheduleEveryPanelProps {
 }
 
 export function ScheduleEveryPanel({ value, onChange, disabled }: ScheduleEveryPanelProps) {
+  const locale = useLocale();
   const [fallbackUnit, setFallbackUnit] = React.useState<ScheduleIntervalUnit>("hours");
   const parsed = parseScheduleInterval(value.interval);
   const activeUnit = parsed?.unit ?? fallbackUnit;
@@ -178,7 +185,7 @@ export function ScheduleEveryPanel({ value, onChange, disabled }: ScheduleEveryP
       data-slot="schedule-every-panel"
     >
       <div
-        aria-label="Interval presets"
+        aria-label={m.ui_controls_interval_presets({}, { locale })}
         className="flex flex-wrap items-center gap-1.5"
         role="group"
       >
@@ -207,7 +214,7 @@ export function ScheduleEveryPanel({ value, onChange, disabled }: ScheduleEveryP
 
       <div className="flex flex-wrap items-center gap-2">
         <Input
-          aria-label="Interval value"
+          aria-label={m.ui_controls_interval_value({}, { locale })}
           className="w-24 bg-canvas font-mono text-small-body tabular-nums"
           data-slot="schedule-interval-amount"
           disabled={disabled}
@@ -229,7 +236,7 @@ export function ScheduleEveryPanel({ value, onChange, disabled }: ScheduleEveryP
           value={activeUnit}
         >
           <SelectTrigger
-            aria-label="Interval unit"
+            aria-label={m.ui_controls_interval_unit({}, { locale })}
             className="w-32 bg-canvas text-small-body"
             data-slot="schedule-interval-unit"
           >
@@ -238,7 +245,7 @@ export function ScheduleEveryPanel({ value, onChange, disabled }: ScheduleEveryP
           <SelectContent>
             {INTERVAL_UNIT_OPTIONS.map(option => (
               <SelectItem key={option.value} value={option.value}>
-                {option.label}
+                {option.label({}, { locale })}
               </SelectItem>
             ))}
           </SelectContent>
@@ -265,21 +272,22 @@ export function ScheduleOncePanel({
   presets,
   disabled,
 }: ScheduleOncePanelProps) {
+  const locale = useLocale();
   const labelId = `${onceId}-label`;
   return (
     <div className="flex flex-col gap-2 rounded-lg bg-sunken p-3.5" data-slot="schedule-once-panel">
       <Field>
         <FieldHeader>
-          <FieldLabel id={labelId}>Run once at</FieldLabel>
+          <FieldLabel id={labelId}>{m.ui_controls_run_once_at({}, { locale })}</FieldLabel>
         </FieldHeader>
         <DateTimePicker
           aria-labelledby={labelId}
-          clearLabel="Clear date and time"
+          clearLabel={m.ui_controls_clear_date_and_time({}, { locale })}
           disabled={disabled}
           id={onceId}
           min={minDate}
           onValueChange={onceAt => onChange({ ...value, onceAt })}
-          placeholder="Pick a date and time"
+          placeholder={m.ui_controls_pick_a_date_and_time({}, { locale })}
           presets={presets}
           value={value.onceAt}
         />
@@ -320,6 +328,7 @@ export function ScheduleSummaryFooter({
   expiresHelpTip,
   disabled,
 }: ScheduleSummaryFooterProps) {
+  const locale = useLocale();
   return (
     <div
       className={cn(
@@ -331,7 +340,7 @@ export function ScheduleSummaryFooter({
         data-slot="schedule-picker-preview"
       >
         <span className="text-eyebrow text-subtle" data-slot="schedule-picker-summary">
-          {summary} · Next runs
+          {summary} {m.ui_controls_next_runs({}, { locale })}
         </span>
         <ul
           className="flex flex-col gap-0.5 text-eyebrow text-fg-2 tabular-nums"
@@ -348,19 +357,22 @@ export function ScheduleSummaryFooter({
       {showExpiration ? (
         <Field>
           <FieldHeader>
-            <FieldLabel id={`${expiresId}-label`}>Expires at (optional)</FieldLabel>
-            <HelpTip label="About schedule expiration">
-              {expiresHelpTip ?? "Stops firing automatically after this time and never runs late."}
+            <FieldLabel id={`${expiresId}-label`}>
+              {m.ui_controls_expires_at_optional({}, { locale })}
+            </FieldLabel>
+            <HelpTip label={m.ui_controls_about_schedule_expiration({}, { locale })}>
+              {expiresHelpTip ??
+                m.ui_controls_stops_firing_automatically_after_this_time_and_never({}, { locale })}
             </HelpTip>
           </FieldHeader>
           <DateTimePicker
             aria-labelledby={`${expiresId}-label`}
-            clearLabel="Clear expiration"
+            clearLabel={m.ui_controls_clear_expiration({}, { locale })}
             disabled={disabled}
             id={expiresId}
             min={minDate}
             onValueChange={onExpiresAtChange}
-            placeholder="Never expires"
+            placeholder={m.ui_controls_never_expires({}, { locale })}
             presets={expiresPresets}
             value={expiresAt}
           />

@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/ui_controls";
 export type CheckTrackStatus = "passed" | "running" | "pending" | "failed" | "skipped";
 
 export interface CheckTrackItem {
@@ -18,13 +20,13 @@ export interface CheckTrackItem {
   excerpt?: string;
 }
 
-export const CHECK_STATUS_WORD: Record<CheckTrackStatus, string> = {
-  passed: "Passed",
-  running: "Running",
-  pending: "Queued",
-  failed: "Failed",
-  skipped: "Skipped",
-};
+export const CHECK_STATUS_WORD = {
+  passed: m.ui_controls_passed,
+  running: m.ui_controls_running,
+  pending: m.ui_controls_queued,
+  failed: m.ui_controls_failed,
+  skipped: m.ui_controls_skipped,
+} satisfies Record<CheckTrackStatus, () => string>;
 
 /** Shared column template of the header and every row: label, waterfall bar, time. */
 export const CHECKS_GRID_CLASS = "grid-cols-[minmax(122px,44%)_minmax(0,1fr)_58px]";
@@ -42,12 +44,14 @@ const PENDING_GUESS_MS = 20_000;
 const ACTIVE_GUESS_MS = 30_000;
 
 /** Formats an axis or duration value as `45s`, `2m` or `2m 5s`. */
-export function formatCheckTime(ms: number): string {
+export function formatCheckTime(ms: number, locale = getLocale()): string {
   const sec = Math.max(0, Math.round(ms / 1000));
   if (sec < 60) return `${sec}s`;
   const mins = Math.floor(sec / 60);
   const rem = sec % 60;
-  return rem > 0 ? `${mins}m ${rem}s` : `${mins}m`;
+  return rem > 0
+    ? m.ui_controls_minutes_seconds({ mins, rem }, { locale })
+    : m.ui_controls_minutes_short({ mins }, { locale });
 }
 
 /**
@@ -92,10 +96,10 @@ export function checkBarGeometry(
 }
 
 /** Time column text: preformatted duration, else formatted `durationMs`, else the status word. */
-export function checkTimeLabel(item: CheckTrackItem): string {
+export function checkTimeLabel(item: CheckTrackItem, locale = getLocale()): string {
   if (item.duration) return item.duration;
-  if (item.durationMs !== undefined) return formatCheckTime(item.durationMs);
-  return CHECK_STATUS_WORD[item.status];
+  if (item.durationMs !== undefined) return formatCheckTime(item.durationMs, locale);
+  return CHECK_STATUS_WORD[item.status]({}, { locale });
 }
 
 /** A row expands only when it has something to reveal. */

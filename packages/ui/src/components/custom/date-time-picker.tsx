@@ -1,5 +1,6 @@
 "use client";
 
+import * as m from "@compozy/i18n/messages/ui_controls";
 import { useLocale } from "@compozy/i18n/react";
 
 import { startOfDay } from "date-fns";
@@ -74,10 +75,10 @@ export function DateTimePicker({
   presets,
   minuteStep = 30,
   defaultTime = [9, 0],
-  placeholder = "Pick a date",
-  clearLabel = "Clear date",
-  timeLabel = "Time",
-  presetsLabel = "Suggestions",
+  placeholder: providedPlaceholder,
+  clearLabel: providedClearLabel,
+  timeLabel: providedTimeLabel,
+  presetsLabel: providedPresetsLabel,
   formatValue,
   id,
   disabled,
@@ -88,6 +89,20 @@ export function DateTimePicker({
   "data-testid": testId,
 }: DateTimePickerProps) {
   const locale = useLocale();
+  const placeholder =
+    providedPlaceholder === undefined
+      ? m.ui_controls_pick_a_date({}, { locale })
+      : providedPlaceholder;
+  const clearLabel =
+    providedClearLabel === undefined
+      ? m.ui_controls_clear_date({}, { locale })
+      : providedClearLabel;
+  const timeLabel =
+    providedTimeLabel === undefined ? m.ui_controls_time({}, { locale }) : providedTimeLabel;
+  const presetsLabel =
+    providedPresetsLabel === undefined
+      ? m.ui_controls_suggestions({}, { locale })
+      : providedPresetsLabel;
   const generatedId = React.useId();
   const triggerId = id ?? generatedId;
   const { open, month, setMonth, selectedSlotRef, openChange, pickDay, pickTime, pickPreset } =
@@ -200,7 +215,7 @@ export function DateTimePicker({
                     </div>
                   ) : (
                     <p className="px-1 py-2 text-center text-eyebrow text-subtle">
-                      Pick a day first
+                      {m.ui_controls_pick_a_day_first({}, { locale })}
                     </p>
                   )}
                 </ScrollArea>
