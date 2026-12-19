@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/settings_mcp";
 import type { ComputerId } from "@/lib/computer-scope";
 import {
   apiClientFor,
@@ -35,12 +36,20 @@ export async function beginSettingsMCPAuth(
 
   if (apiRequestFailed(response, error)) {
     throw new SettingsApiError(
-      defaultApiErrorMessage(`Failed to begin authorization for "${name}"`, response, error),
+      defaultApiErrorMessage(
+        m.settings_mcp_failed_to_begin_authorization_for_name({ name }),
+        response,
+        error
+      ),
       response.status
     );
   }
 
-  return requireResponseData(data, response, `Failed to begin authorization for "${name}"`);
+  return requireResponseData(
+    data,
+    response,
+    m.settings_mcp_failed_to_begin_authorization_for_name({ name })
+  );
 }
 
 export async function exchangeSettingsMCPAuth(
@@ -57,12 +66,20 @@ export async function exchangeSettingsMCPAuth(
 
   if (apiRequestFailed(response, error)) {
     throw new SettingsApiError(
-      defaultApiErrorMessage(`Failed to complete authorization for "${name}"`, response, error),
+      defaultApiErrorMessage(
+        m.settings_mcp_failed_to_complete_authorization_for_name({ name }),
+        response,
+        error
+      ),
       response.status
     );
   }
 
-  return requireResponseData(data, response, `Failed to complete authorization for "${name}"`);
+  return requireResponseData(
+    data,
+    response,
+    m.settings_mcp_failed_to_complete_authorization_for_name({ name })
+  );
 }
 
 export async function logoutSettingsMCPAuth(
@@ -77,10 +94,10 @@ export async function logoutSettingsMCPAuth(
 
   if (apiRequestFailed(response, error)) {
     throw new SettingsApiError(
-      defaultApiErrorMessage(`Failed to sign out "${name}"`, response, error),
+      defaultApiErrorMessage(m.settings_mcp_failed_to_sign_out_name({ name }), response, error),
       response.status
     );
   }
 
-  return requireResponseData(data, response, `Failed to sign out "${name}"`);
+  return requireResponseData(data, response, m.settings_mcp_failed_to_sign_out_name({ name }));
 }

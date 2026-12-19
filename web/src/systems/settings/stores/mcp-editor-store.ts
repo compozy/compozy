@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/settings_mcp";
 import { createStoreLogic } from "@xstate/store";
 
 import { notifyUser } from "@/lib/user-feedback";
@@ -112,7 +113,8 @@ export const mcpEditorLogic = createStoreLogic<
 });
 
 function mcpSaveMessage(name: string, result: SettingsMutationResult): string {
-  const target = result.write_target ?? "write target unavailable";
-  if (result.restart_required) return `Saved "${name}" · ${target} · restart required`;
-  return `Saved "${name}" · ${target}. Open sessions use it from their next message.`;
+  const target = result.write_target ?? m.settings_mcp_write_target_unavailable();
+  if (result.restart_required)
+    return m.settings_mcp_saved_name_target_restart_required({ name, target });
+  return m.settings_mcp_saved_name_target_open_sessions_use_it_from({ name, target });
 }

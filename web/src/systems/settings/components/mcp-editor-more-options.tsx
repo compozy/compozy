@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/settings_mcp";
+import { useLocale } from "@compozy/i18n/react";
 import { Disclosure, MetadataList, MetadataListRow } from "@compozy/ui";
 
 import type { MCPDraft, MCPDraftErrors } from "../lib/mcp-editor-model";
@@ -48,13 +50,15 @@ export function MCPEditorMoreOptions({
   onChange,
   onTargetChange,
 }: MCPEditorMoreOptionsProps) {
+  const locale = useLocale();
+
   const isRemote = draft.transport === "http";
   return (
     <Disclosure
       className="mt-6"
       contentProps={{ "data-testid": "settings-mcp-servers-editor-more-options" }}
       defaultOpen={defaultOpen}
-      label="More options"
+      label={m.settings_mcp_more_options({}, { locale })}
       // The fold replaced the Simple/Advanced toolbar; its trigger keeps that toolbar's id.
       triggerProps={{ "data-testid": "settings-mcp-servers-editor-mode-advanced" }}
       variant="framed"
@@ -83,21 +87,21 @@ export function MCPEditorMoreOptions({
         ) : null}
         <MetadataList>
           <MetadataListRow
-            label="Used in"
+            label={m.settings_mcp_used_in({}, { locale })}
             valueProps={{ "data-testid": "settings-mcp-servers-editor-scope-fact" }}
           >
             {mcpScopeWords(scope, { projectName, profile: entry?.profile })}
           </MetadataListRow>
           {statusLabel ? (
             <MetadataListRow
-              label="Status"
+              label={m.settings_mcp_status({}, { locale })}
               valueProps={{ "data-testid": "settings-mcp-servers-editor-status" }}
             >
               {statusLabel}
             </MetadataListRow>
           ) : null}
           {entry ? (
-            <MetadataListRow label="Comes from">
+            <MetadataListRow label={m.settings_mcp_comes_from({}, { locale })}>
               <SettingsSourceBadge
                 data-testid="settings-mcp-servers-editor-source"
                 shadowed={entry.source_metadata.shadowed_sources ?? []}

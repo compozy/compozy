@@ -1,3 +1,4 @@
+import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
 import { describe, expect, it } from "vitest";
 
 import type { SettingsMCPServerEntry, SettingsSource } from "../../types";
@@ -127,6 +128,18 @@ describe("mcp status tone mapping", () => {
 });
 
 describe("probeToolLabel", () => {
+  it("keeps skipped probes distinct from a successful count in Portuguese", () => {
+    const previous = getLocalePreference();
+    try {
+      setLocalePreference("pt-BR");
+      expect(probeToolLabel("succeeded", 1)).toBe("1 ferramenta");
+      expect(probeToolLabel("succeeded", 12)).toBe("12 ferramentas");
+      expect(probeToolLabel("skipped", 12)).toBe("nenhuma verificação realizada");
+    } finally {
+      setLocalePreference(previous);
+    }
+  });
+
   it("renders the tool count only on a succeeded probe", () => {
     expect(probeToolLabel("succeeded", 12)).toBe("12 tools");
     expect(probeToolLabel("succeeded", 1)).toBe("1 tool");

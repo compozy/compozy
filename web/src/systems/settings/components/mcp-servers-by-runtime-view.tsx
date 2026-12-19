@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/settings_mcp";
+import { useLocale } from "@compozy/i18n/react";
 import { AlertCircle, Cable, Plug, Plus, SearchX } from "@compozy/ui/icons";
 import type { ReactNode } from "react";
 
@@ -91,25 +93,29 @@ function matchesNothing(
 }
 
 function MCPServersLoadError({ compozy }: Pick<MCPServersByRuntimeViewProps, "compozy">) {
+  const locale = useLocale();
+
   return (
     <Empty
       action={
         <Button onClick={compozy.onRetry} size="sm" type="button">
-          Try again
+          {m.settings_mcp_try_again({}, { locale })}
         </Button>
       }
       cause={compozy.errorMessage}
       data-testid="settings-page-mcp-error"
-      description="Check that CompozyOS is running, then try again."
+      description={m.settings_mcp_check_that_compozyos_is_running_then_try_again({}, { locale })}
       framed
       icon={AlertCircle}
-      title="Couldn't load MCP servers"
+      title={m.settings_mcp_couldnt_load_mcp_servers({}, { locale })}
       titleAs="h3"
     />
   );
 }
 
 function MCPServersNothingYet({ onCreate }: { onCreate: () => void }) {
+  const locale = useLocale();
+
   return (
     <Empty
       action={
@@ -120,47 +126,51 @@ function MCPServersNothingYet({ onCreate }: { onCreate: () => void }) {
           type="button"
         >
           <Plus aria-hidden="true" />
-          Add MCP server
+          {m.settings_mcp_add_mcp_server({}, { locale })}
         </Button>
       }
       data-testid="settings-page-mcp-empty"
-      description="Servers you add here, the ones your extensions add, and the ones your coding agents load all show up in this list."
+      description={m.settings_mcp_servers_you_add_here_the_ones_your_extensions({}, { locale })}
       icon={Cable}
-      title="No MCP servers yet"
+      title={m.settings_mcp_no_mcp_servers_yet({}, { locale })}
     />
   );
 }
 
 function MCPServersNoMatch({ query, onClearQuery }: { query: string; onClearQuery: () => void }) {
+  const locale = useLocale();
+
   return (
     <Empty
       action={
         <Button onClick={onClearQuery} size="sm" type="button" variant="secondary">
-          Clear search
+          {m.settings_mcp_clear_search({}, { locale })}
         </Button>
       }
       data-testid="settings-page-mcp-query-empty"
-      description={`Nothing matches "${query}".`}
+      description={m.settings_mcp_nothing_matches_query({ query }, { locale })}
       icon={SearchX}
-      title="No MCP servers match"
+      title={m.settings_mcp_no_mcp_servers_match({}, { locale })}
     />
   );
 }
 
 function MCPRuntimesReadError({ runtimes }: Pick<MCPServersByRuntimeViewProps, "runtimes">) {
+  const locale = useLocale();
+
   return (
     <Empty
       action={
         <Button onClick={runtimes.onRetry} size="sm" type="button" variant="secondary">
-          Try again
+          {m.settings_mcp_try_again({}, { locale })}
         </Button>
       }
       cause={runtimes.errorMessage}
       data-testid="settings-mcp-runtime-error"
-      description="CompozyOS servers above are unaffected."
+      description={m.settings_mcp_compozyos_servers_above_are_unaffected({}, { locale })}
       framed
       icon={AlertCircle}
-      title="Couldn't read your coding agents' MCP servers"
+      title={m.settings_mcp_couldnt_read_your_coding_agents_mcp_servers({}, { locale })}
       titleAs="h3"
     />
   );
@@ -224,6 +234,8 @@ function CompozyGroup({
   table,
   onCreate,
 }: MCPServersByRuntimeViewProps["compozy"]) {
+  const locale = useLocale();
+
   if (servers.length === 0) {
     return (
       <Empty
@@ -235,14 +247,14 @@ function CompozyGroup({
             type="button"
           >
             <Plus aria-hidden="true" />
-            Add MCP server
+            {m.settings_mcp_add_mcp_server({}, { locale })}
           </Button>
         }
         data-testid="settings-mcp-compozy-empty"
-        description="Add one, or copy a server your coding agent already uses."
+        description={m.settings_mcp_add_one_or_copy_a_server_your_coding({}, { locale })}
         framed
         icon={Cable}
-        title="No CompozyOS servers yet"
+        title={m.settings_mcp_no_compozyos_servers_yet({}, { locale })}
         titleAs="h3"
       />
     );
@@ -259,6 +271,8 @@ function CompozyGroup({
 }
 
 function CompozyGroupHeading({ count, waiting }: { count: number; waiting: number }) {
+  const locale = useLocale();
+
   return (
     <header className="flex min-h-12 items-center gap-3 border-b border-line px-4 py-2.5">
       <span
@@ -274,8 +288,11 @@ function CompozyGroupHeading({ count, waiting }: { count: number; waiting: numbe
         </span>
         <span className="text-form-hint wrap-anywhere text-subtle">
           {waiting > 0
-            ? `Changes apply on the next message · ${waiting} waiting for approval`
-            : "Changes apply on the next message"}
+            ? m.settings_mcp_changes_apply_on_the_next_message_waiting_waiting(
+                { waiting },
+                { locale }
+              )
+            : m.settings_mcp_changes_apply_on_the_next_message({}, { locale })}
         </span>
       </div>
     </header>
@@ -302,11 +319,13 @@ function RuntimeGroupsSkeleton() {
 
 /** The CompozyOS table and two runtime groups in skeleton form. */
 export function MCPServersByRuntimeSkeleton() {
+  const locale = useLocale();
+
   return (
     <SkeletonRegion
       className="flex flex-col gap-4"
       data-testid="settings-page-mcp-loading"
-      label="Loading MCP servers"
+      label={m.settings_mcp_loading_mcp_servers({}, { locale })}
     >
       <MCPServersTableSkeleton />
       <RuntimeGroupsSkeleton />

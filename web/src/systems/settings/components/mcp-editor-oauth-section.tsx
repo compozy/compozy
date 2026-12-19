@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/settings_mcp";
+import { useLocale } from "@compozy/i18n/react";
 import { Switch } from "@compozy/ui";
 
 import type { MCPDraft } from "../lib/mcp-editor-model";
@@ -13,13 +15,15 @@ export function MCPEditorOAuthSection({
   hasSavedOAuth: boolean;
   onChange: (updater: (draft: MCPDraft) => MCPDraft) => void;
 }) {
+  const locale = useLocale();
+
   return (
     <div className="flex flex-col gap-1.5" data-testid="settings-mcp-editor-oauth">
       <SettingsFieldRow
-        label="Use OAuth"
+        label={m.settings_mcp_use_oauth({}, { locale })}
         control={
           <Switch
-            aria-label="Use OAuth"
+            aria-label={m.settings_mcp_use_oauth({}, { locale })}
             checked={draft.oauth.enabled}
             disabled={Boolean(draft.headersEndpoint) && !hasSavedOAuth}
             onCheckedChange={enabled =>
@@ -33,8 +37,8 @@ export function MCPEditorOAuthSection({
       />
       <p className="text-form-hint text-muted-foreground">
         {draft.headersEndpoint
-          ? "This server has configured headers. To change its URL or headers, edit its settings file."
-          : "CompozyOS finds out how it signs in when you sign in. Credentials are never stored in this form."}
+          ? m.settings_mcp_this_server_has_configured_headers_to_change_its({}, { locale })
+          : m.settings_mcp_compozyos_finds_out_how_it_signs_in_when({}, { locale })}
       </p>
     </div>
   );

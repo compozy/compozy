@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/settings_mcp";
+import { useLocale } from "@compozy/i18n/react";
 import { Pill } from "@compozy/ui";
 
 import type { MCPApprovalReason } from "../lib/mcp-runtime-view-model";
@@ -13,14 +15,18 @@ export interface MCPApprovalCellProps {
  * sits in the row's actions; this cell says why it waits.
  */
 export function MCPApprovalCell({ reason, error }: MCPApprovalCellProps) {
+  const locale = useLocale();
+
   return (
     <div className="flex min-w-0 flex-col gap-0.5">
       <Pill form="plain" tone="warning">
         <Pill.Dot />
-        Waiting for approval
+        {m.settings_mcp_waiting_for_approval({}, { locale })}
       </Pill>
       <span className="text-eyebrow text-subtle">
-        {reason === "changed" ? "Changed since you allowed it" : "Added by a file in this project"}
+        {reason === "changed"
+          ? m.settings_mcp_changed_since_you_allowed_it({}, { locale })
+          : m.settings_mcp_added_by_a_file_in_this_project({}, { locale })}
       </span>
       {error ? (
         <span className="text-eyebrow text-destructive" role="alert">

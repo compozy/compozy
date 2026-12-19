@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/settings_mcp";
+import { useLocale } from "@compozy/i18n/react";
 import { KeyRound, Puzzle, RotateCcw } from "@compozy/ui/icons";
 import { useId } from "react";
 
@@ -69,6 +71,8 @@ export function MCPOverrideEditor({
   onSave,
   onReset,
 }: MCPOverrideEditorProps) {
+  const locale = useLocale();
+
   if (!open) return null;
   const hasStoredOverride = Boolean(
     entry.override &&
@@ -98,12 +102,23 @@ export function MCPOverrideEditor({
         <EntityDialogHeader
           description={
             needsSetup
-              ? `The ${extension} extension added this server. It needs something from you before sessions can use it.`
-              : `The ${extension} extension added this server. What you set here sits on top of the extension's own settings.`
+              ? m.settings_mcp_the_extension_extension_added_this_server_it_needs(
+                  { extension },
+                  { locale }
+                )
+              : m.settings_mcp_the_extension_extension_added_this_server_what_you(
+                  { extension },
+                  { locale }
+                )
           }
           icon={Puzzle}
           onClose={isSaving ? undefined : onClose}
-          title={<span data-testid="settings-mcp-override-editor-title">Set up {entry.name}</span>}
+          title={
+            <span data-testid="settings-mcp-override-editor-title">
+              {m.settings_mcp_set_up({}, { locale })}
+              {entry.name}
+            </span>
+          }
         />
 
         <EntityDialogBody className="flex flex-col" data-testid="settings-mcp-override-editor-body">
@@ -144,7 +159,7 @@ export function MCPOverrideEditor({
                 variant="ghost"
               >
                 <RotateCcw data-icon="inline-start" />
-                Reset to extension defaults
+                {m.settings_mcp_reset_to_extension_defaults({}, { locale })}
               </Button>
             ) : undefined
           }
@@ -152,7 +167,9 @@ export function MCPOverrideEditor({
           onCancel={onClose}
           onPrimary={onSave}
           primaryDisabled={!isValid || isSaving}
-          primaryLabel={isSaving ? "Saving..." : "Save"}
+          primaryLabel={
+            isSaving ? m.settings_mcp_saving({}, { locale }) : m.settings_mcp_save({}, { locale })
+          }
           primaryTestId="settings-mcp-override-editor-save"
         />
       </DialogContent>
@@ -171,6 +188,8 @@ function MCPOverrideFields({
 }: Pick<MCPOverrideEditorProps, "entry" | "draft" | "errors" | "isSaving" | "onChange"> & {
   needsSetup: boolean;
 }) {
+  const locale = useLocale();
+
   const urlId = useId();
   const isRemote = entry.transport !== "stdio";
   return (
@@ -178,17 +197,17 @@ function MCPOverrideFields({
       data-testid="settings-mcp-override-editor-fields"
       description={
         isRemote
-          ? "Headers go with every request. Secrets don't belong here; the extension asks for those itself."
-          : "Settings are added to the program the extension runs. Secrets don't belong here; the extension asks for those itself."
+          ? m.settings_mcp_headers_go_with_every_request_secrets_dont_belong({}, { locale })
+          : m.settings_mcp_settings_are_added_to_the_program_the_extension({}, { locale })
       }
       icon={KeyRound}
-      rightLabel={needsSetup ? "Not set up yet" : undefined}
-      title="What it needs"
+      rightLabel={needsSetup ? m.settings_mcp_not_set_up_yet({}, { locale }) : undefined}
+      title={m.settings_mcp_what_it_needs({}, { locale })}
     >
       {isRemote ? (
         <>
           <Field data-invalid={errors.url ? "true" : undefined}>
-            <FieldLabel htmlFor={urlId}>Address</FieldLabel>
+            <FieldLabel htmlFor={urlId}>{m.settings_mcp_address({}, { locale })}</FieldLabel>
             <Input
               aria-describedby={errors.url ? `${urlId}-error` : `${urlId}-description`}
               aria-invalid={errors.url ? true : undefined}
@@ -204,29 +223,29 @@ function MCPOverrideFields({
               <FieldError id={`${urlId}-error`}>{errors.url}</FieldError>
             ) : (
               <FieldDescription id={`${urlId}-description`}>
-                Leave it blank to use the extension's address.
+                {m.settings_mcp_leave_it_blank_to_use_the_extensions_address({}, { locale })}
               </FieldDescription>
             )}
           </Field>
           <MCPOverridePairsEditor
-            addLabel="Add header"
+            addLabel={m.settings_mcp_add_header({}, { locale })}
             disabled={isSaving}
             errors={errors.headers}
             field="headers"
-            keyPlaceholder="Header"
-            label="Headers"
+            keyPlaceholder={m.settings_mcp_header({}, { locale })}
+            label={m.settings_mcp_headers({}, { locale })}
             pairs={draft.headers}
             onChange={headers => onChange({ ...draft, headers })}
           />
         </>
       ) : (
         <MCPOverridePairsEditor
-          addLabel="Add setting"
+          addLabel={m.settings_mcp_add_setting({}, { locale })}
           disabled={isSaving}
           errors={errors.env}
           field="env"
           keyPlaceholder="KEY"
-          label="Settings"
+          label={m.settings_mcp_settings({}, { locale })}
           pairs={draft.env}
           onChange={env => onChange({ ...draft, env })}
         />
@@ -239,6 +258,8 @@ const CODE_VALUE = { className: "truncate font-mono" };
 
 /** The package declaration, read-only: where it runs, how agents call it, which version. */
 function MCPTechnicalDetails({ entry }: { entry: SettingsMCPServerEntry }) {
+  const locale = useLocale();
+
   const address =
     entry.transport === "stdio"
       ? formatCommandLine(entry.command ?? "", entry.args ?? [])
@@ -248,28 +269,39 @@ function MCPTechnicalDetails({ entry }: { entry: SettingsMCPServerEntry }) {
       ? `${entry.catalog_entry}@${entry.catalog_version}`
       : entry.catalog_version;
   return (
-    <Disclosure className="mt-6" label="Technical details" variant="framed">
+    <Disclosure
+      className="mt-6"
+      label={m.settings_mcp_technical_details({}, { locale })}
+      variant="framed"
+    >
       <MetadataList className="p-4" data-testid="settings-mcp-override-editor-identity">
         <MetadataListRow
-          label={entry.transport === "stdio" ? "Command" : "Address"}
+          label={entry.transport === "stdio" ? "Command" : m.settings_mcp_address({}, { locale })}
           valueProps={CODE_VALUE}
         >
           {address || "—"}
         </MetadataListRow>
-        <MetadataListRow label="Agents call it" valueProps={CODE_VALUE}>
+        <MetadataListRow
+          label={m.settings_mcp_agents_call_it({}, { locale })}
+          valueProps={CODE_VALUE}
+        >
           {`mcp__${entry.runtime_name?.trim() || entry.name}__*`}
         </MetadataListRow>
-        <MetadataListRow label="Added by">{mcpAddedByWords(entry.owner)}</MetadataListRow>
-        <MetadataListRow label="Used in">{mcpEntryScopeWords(entry)}</MetadataListRow>
-        <MetadataListRow label="Sign-in">
+        <MetadataListRow label={m.settings_mcp_added_by({}, { locale })}>
+          {mcpAddedByWords(entry.owner)}
+        </MetadataListRow>
+        <MetadataListRow label={m.settings_mcp_used_in({}, { locale })}>
+          {mcpEntryScopeWords(entry)}
+        </MetadataListRow>
+        <MetadataListRow label={m.settings_mcp_sign_in({}, { locale })}>
           {entry.auth
-            ? "OAuth, from the extension"
+            ? m.settings_mcp_oauth_from_the_extension({}, { locale })
             : isOAuthCapable(entry)
-              ? "OAuth, discovered from the server"
-              : "None"}
+              ? m.settings_mcp_oauth_discovered_from_the_server({}, { locale })
+              : m.settings_mcp_none({}, { locale })}
         </MetadataListRow>
         {version ? (
-          <MetadataListRow label="Version" valueProps={CODE_VALUE}>
+          <MetadataListRow label={m.settings_mcp_version({}, { locale })} valueProps={CODE_VALUE}>
             {version}
           </MetadataListRow>
         ) : null}

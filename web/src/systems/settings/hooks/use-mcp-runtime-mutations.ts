@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/settings_mcp";
 import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
 import { useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query";
 
@@ -142,7 +143,10 @@ export function useSetRuntimeMCPMode() {
       const collection = await queryClient.fetchQuery(settingsProvidersListOptions());
       const entry = collection.providers.find(candidate => candidate.name === provider);
       if (!entry) {
-        throw new SettingsApiError(`Couldn't find ${provider} in Settings › Providers.`, 404);
+        throw new SettingsApiError(
+          m.settings_mcp_couldnt_find_provider_in_settings_providers({ provider }),
+          404
+        );
       }
       const request = providerDraftToRequest(providerDraftFromEntry(entry));
       return putSettingsProvider(provider, {

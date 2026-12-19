@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/settings_mcp";
 import { useState } from "react";
 
 import { toast } from "@compozy/ui";
@@ -44,7 +45,9 @@ export function useMCPServerCheck() {
     // The row's own lens: a profile row carries its profile, and the daemon refuses one elsewhere.
     const filter = deriveMCPAuthFilter(inspecting.entry);
     if (!filter) {
-      toast.error(`Couldn't check ${inspecting.entry.name}. Open it to see its definition.`);
+      toast.error(
+        m.settings_mcp_couldnt_check_name_open_it_to_see_its({ name: inspecting.entry.name })
+      );
       return;
     }
     const key = mcpDefinitionKey(inspecting.entry);

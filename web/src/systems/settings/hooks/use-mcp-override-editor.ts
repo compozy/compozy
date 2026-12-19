@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/settings_mcp";
 import { createStoreLogic } from "@xstate/store";
 import { useSelector, useStore } from "@xstate/store-react";
 
@@ -41,7 +42,8 @@ const overrideLogic = createStoreLogic({
           trigger.succeeded();
         } catch (error) {
           trigger.failed({
-            message: error instanceof Error ? error.message : "Could not save the override",
+            message:
+              error instanceof Error ? error.message : m.settings_mcp_could_not_save_the_override(),
           });
         }
       });

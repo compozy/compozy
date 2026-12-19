@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/settings_mcp";
 import type { ComputerId } from "@/lib/computer-scope";
 import {
   apiClientFor,
@@ -37,13 +38,21 @@ export async function listRuntimeMCPServers(
   });
   if (apiRequestFailed(response, error)) {
     throw new SettingsApiError(
-      defaultApiErrorMessage("Couldn't read your coding agents' MCP servers", response, error),
+      defaultApiErrorMessage(
+        m.settings_mcp_couldnt_read_your_coding_agents_mcp_servers(),
+        response,
+        error
+      ),
       response.status,
       undefined,
       error?.code
     );
   }
-  return requireResponseData(data, response, "Couldn't read your coding agents' MCP servers");
+  return requireResponseData(
+    data,
+    response,
+    m.settings_mcp_couldnt_read_your_coding_agents_mcp_servers()
+  );
 }
 
 /**
@@ -63,13 +72,21 @@ export async function importRuntimeMCPServer(
   );
   if (apiRequestFailed(response, error)) {
     throw new SettingsApiError(
-      defaultApiErrorMessage(`Couldn't copy ${name} to CompozyOS`, response, error),
+      defaultApiErrorMessage(
+        m.settings_mcp_couldnt_copy_name_to_compozyos({ name }),
+        response,
+        error
+      ),
       response.status,
       undefined,
       error?.code
     );
   }
-  return requireResponseData(data, response, `Couldn't copy ${name} to CompozyOS`);
+  return requireResponseData(
+    data,
+    response,
+    m.settings_mcp_couldnt_copy_name_to_compozyos({ name })
+  );
 }
 
 /**
@@ -88,13 +105,13 @@ export async function putSettingsMCPApproval(
   );
   if (apiRequestFailed(response, error)) {
     throw new SettingsApiError(
-      defaultApiErrorMessage(`Couldn't allow ${name}`, response, error),
+      defaultApiErrorMessage(m.settings_mcp_couldnt_allow_name({ name }), response, error),
       response.status,
       undefined,
       error?.code
     );
   }
-  return requireResponseData(data, response, `Couldn't allow ${name}`);
+  return requireResponseData(data, response, m.settings_mcp_couldnt_allow_name({ name }));
 }
 
 /**
@@ -118,13 +135,13 @@ export async function checkSettingsMCPServer(
   });
   if (apiRequestFailed(response, error)) {
     throw new SettingsApiError(
-      defaultApiErrorMessage(`Couldn't check ${name}`, response, error),
+      defaultApiErrorMessage(m.settings_mcp_couldnt_check_name({ name }), response, error),
       response.status,
       undefined,
       error?.code
     );
   }
-  return requireResponseData(data, response, `Couldn't check ${name}`);
+  return requireResponseData(data, response, m.settings_mcp_couldnt_check_name({ name }));
 }
 
 export async function setSettingsMCPServerEnabled(
@@ -146,7 +163,9 @@ export async function setSettingsMCPServerEnabled(
       body: { enabled },
     }
   );
-  const message = `Couldn't turn ${name} ${enabled ? "on" : "off"}`;
+  const message = enabled
+    ? m.settings_mcp_enable_failure({ name })
+    : m.settings_mcp_disable_failure({ name });
   if (apiRequestFailed(response, error)) {
     throw new SettingsApiError(
       defaultApiErrorMessage(message, response, error),
