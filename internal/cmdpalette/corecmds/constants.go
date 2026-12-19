@@ -38,5 +38,6 @@ const (
 	coreSectionViews      = "Views"
 	coreSectionTiling     = "Tiling"
 	coreSectionApps       = "Apps"
+	coreSectionBrowser    = "Browser"
 	coreSectionProfiles   = "Profiles"
 )
