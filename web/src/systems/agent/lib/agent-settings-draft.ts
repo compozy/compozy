@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/agent";
 import { isReasoningEffort, type ReasoningEffort, type RuntimeSpeed } from "@/lib/api-contract";
 
 import {
@@ -174,23 +175,27 @@ export function validateAgentSettingsDraft(draft: AgentSettingsDraft): AgentSett
     draft.provider.trim().length === 0 &&
     (draft.model.trim().length > 0 || draft.reasoningEffort !== "")
   ) {
-    fields.provider = "Choose a provider before setting model or reasoning overrides.";
+    fields.provider = m.agent_choose_a_provider_before_setting_model_or_reasoning();
   }
   if (draft.prompt.trim().length === 0) {
-    fields.prompt = "Prompt is required.";
+    fields.prompt = m.agent_prompt_is_required();
   }
 
   const requiresExplicitPermissions = draft.permissions === null;
   if (requiresExplicitPermissions) {
     fields.permissions = draft.legacyPermissions
-      ? `Unrecognized permission mode: ${draft.legacyPermissions}`
-      : "Choose a permission mode.";
+      ? m.agent_unrecognized_permission_mode_legacy_permissions({
+          legacy_permissions: draft.legacyPermissions,
+        })
+      : m.agent_choose_a_permission_mode();
   }
 
   const invalidRule = invalidPermissionRule(draft.permissionRules);
   if (invalidRule) fields.permissionRules = invalidRule.message;
   else if (draft.permissionRules.length > PERMISSION_RULE_LIMIT) {
-    fields.permissionRules = `Keep it to ${PERMISSION_RULE_LIMIT} exceptions or fewer.`;
+    fields.permissionRules = m.agent_keep_it_to_permission_rule_limit_exceptions_or({
+      permission_rule_limit: PERMISSION_RULE_LIMIT,
+    });
   }
 
   return {

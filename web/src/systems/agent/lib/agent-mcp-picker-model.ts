@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/agent";
 import { authorizeLabel, type SettingsMCPServerEntry } from "@/systems/settings";
 
 import type { AgentPayload, UpdateAgentParams } from "../types";
@@ -35,11 +36,11 @@ export function attachableServers(
 
 /** Plain-words origin line built from the effective source the daemon reports. */
 export function agentMCPSourceLabel(entry: SettingsMCPServerEntry): string {
-  const where = entry.transport === "http" ? "Remote" : "Runs on this computer";
+  const where = entry.transport === "http" ? m.agent_remote() : m.agent_runs_on_this_computer();
   const kind = entry.source_metadata.effective_source.kind;
   return kind.startsWith("workspace-")
-    ? `${where} · Added by a file in this project`
-    : `${where} · Added by you`;
+    ? m.agent_where_added_by_a_file_in_this_project({ where })
+    : m.agent_where_added_by_you({ where });
 }
 
 function pickerStatus(entry: SettingsMCPServerEntry): AgentMCPPickerStatus {

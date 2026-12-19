@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/agent";
 import { createStoreLogic } from "@xstate/store";
 import { toast } from "@compozy/ui";
 
@@ -60,9 +61,6 @@ type RuntimeSaveEvents = {
   rereadSettled: { owner: string; ok: boolean };
   dismissed: { owner: string };
 };
-
-export const RUNTIME_CONFLICT = "This agent changed somewhere else. Pick the model again.";
-export const RUNTIME_REREAD_FAILED = "Couldn't load this agent's latest version.";
 
 const IDLE: RuntimeSaveEntry = {
   intended: null,
@@ -141,7 +139,7 @@ export const agentRuntimeSaveLogic = createStoreLogic<RuntimeSaveContext, Runtim
         enqueue.effect(runSave(event.owner, entry.io, event.agent, entry.queued));
         return put(context, event.owner, { ...entry, queued: null });
       }
-      const notice = entry.notice ?? "Model updated";
+      const notice = entry.notice ?? m.agent_model_updated();
       enqueue.effect(() => void toast.success(notice));
       return put(context, event.owner, { ...entry, saving: false, intended: null, notice: null });
     },
@@ -154,10 +152,13 @@ export const agentRuntimeSaveLogic = createStoreLogic<RuntimeSaveContext, Runtim
         enqueue.effect(runReread(event.owner, entry.io));
         return put(context, event.owner, {
           ...settled,
-          feedback: { conflict: RUNTIME_CONFLICT, reread: "running" },
+          feedback: {
+            conflict: m.agent_this_agent_changed_somewhere_else_pick_the_model(),
+            reread: "running",
+          },
         });
       }
-      const error = describeError("Couldn't update the model", event.error);
+      const error = describeError(m.agent_couldnt_update_the_model(), event.error);
       return put(context, event.owner, { ...settled, feedback: { error } });
     },
     rereadRequested: (context, event, enqueue) => {
@@ -167,15 +168,18 @@ export const agentRuntimeSaveLogic = createStoreLogic<RuntimeSaveContext, Runtim
       return put(context, event.owner, {
         ...entry,
         io: event.io,
-        feedback: { conflict: RUNTIME_CONFLICT, reread: "running" },
+        feedback: {
+          conflict: m.agent_this_agent_changed_somewhere_else_pick_the_model(),
+          reread: "running",
+        },
       });
     },
     rereadSettled: (context, event) => {
       const entry = entryOf(context, event.owner);
       if (entry.feedback?.reread !== "running") return;
       const feedback: RuntimeSaveFeedback = event.ok
-        ? { conflict: RUNTIME_CONFLICT }
-        : { error: RUNTIME_REREAD_FAILED, reread: "failed" };
+        ? { conflict: m.agent_this_agent_changed_somewhere_else_pick_the_model() }
+        : { error: m.agent_couldnt_load_this_agents_latest_version(), reread: "failed" };
       return put(context, event.owner, { ...entry, feedback });
     },
     dismissed: (context, event) => {

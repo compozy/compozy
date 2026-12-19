@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/agent";
 import type { StateGlyphState } from "@compozy/ui";
 
 import { isSessionRunning, type SessionPayload } from "@/systems/session";
@@ -18,24 +19,60 @@ export interface AgentSessionStatus {
   glyph: StateGlyphState;
 }
 
-const ACTIVE_STATUS: AgentSessionStatus = { kind: "active", label: "Active", glyph: "idle" };
-const RUNNING_STATUS: AgentSessionStatus = { kind: "running", label: "Running", glyph: "running" };
+const ACTIVE_STATUS: AgentSessionStatus = {
+  kind: "active",
+  get label() {
+    return m.agent_active();
+  },
+  glyph: "idle",
+};
+const RUNNING_STATUS: AgentSessionStatus = {
+  kind: "running",
+  get label() {
+    return m.agent_running();
+  },
+  glyph: "running",
+};
 const STARTING_STATUS: AgentSessionStatus = {
   kind: "starting",
-  label: "Starting",
+  get label() {
+    return m.agent_starting_9();
+  },
   glyph: "queued",
 };
 const STOPPING_STATUS: AgentSessionStatus = {
   kind: "stopping",
-  label: "Stopping",
+  get label() {
+    return m.agent_stopping();
+  },
   glyph: "stopped",
 };
-const FAILED_STATUS: AgentSessionStatus = { kind: "failed", label: "Failed", glyph: "failed" };
-const DONE_STATUS: AgentSessionStatus = { kind: "done", label: "Done", glyph: "done" };
-const HUNG_STATUS: AgentSessionStatus = { kind: "hung", label: "Hung", glyph: "failed" };
+const FAILED_STATUS: AgentSessionStatus = {
+  kind: "failed",
+  get label() {
+    return m.agent_failed();
+  },
+  glyph: "failed",
+};
+const DONE_STATUS: AgentSessionStatus = {
+  kind: "done",
+  get label() {
+    return m.agent_done();
+  },
+  glyph: "done",
+};
+const HUNG_STATUS: AgentSessionStatus = {
+  kind: "hung",
+  get label() {
+    return m.agent_hung();
+  },
+  glyph: "failed",
+};
 const UNHEALTHY_STATUS: AgentSessionStatus = {
   kind: "unhealthy",
-  label: "Unhealthy",
+  get label() {
+    return m.agent_unhealthy();
+  },
   glyph: "failed",
 };
 

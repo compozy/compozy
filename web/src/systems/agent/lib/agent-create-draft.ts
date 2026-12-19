@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/agent";
 import { isReasoningEffort, type ReasoningEffort, type RuntimeSpeed } from "@/lib/api-contract";
 
 import type { AgentAvatarAppearance } from "@compozy/ui";
@@ -17,7 +18,10 @@ import {
 
 const agentNameMaxLength = 106;
 const agentNamePattern = /^[a-z][a-z0-9_-]{0,105}$/;
-const invalidAgentNameMessage = `Start with a lowercase letter, use only lowercase letters, numbers, hyphens, or underscores, and use at most ${agentNameMaxLength} characters.`;
+const invalidAgentNameMessage = () =>
+  m.agent_start_with_a_lowercase_letter_use_only_lowercase({
+    agent_name_max_length: agentNameMaxLength,
+  });
 
 type AgentAppearanceInput = Parameters<typeof agentAvatarAppearance>[0];
 
@@ -167,7 +171,7 @@ export function parseAgentCreateCategoryPath(rawInput: string): {
     return { segments: [], error: null };
   }
   if (trimmed.includes("\\")) {
-    return { segments: [], error: "Group can't contain backslashes." };
+    return { segments: [], error: m.agent_group_cant_contain_backslashes() };
   }
 
   const rawSegments = trimmed.split("/");
@@ -175,13 +179,13 @@ export function parseAgentCreateCategoryPath(rawInput: string): {
   for (const rawSegment of rawSegments) {
     const segment = rawSegment.trim();
     if (segment.length === 0) {
-      return { segments: [], error: "Group can't contain empty parts between slashes." };
+      return { segments: [], error: m.agent_group_cant_contain_empty_parts_between_slashes() };
     }
     if (segment === "." || segment === "..") {
-      return { segments: [], error: "Group can't contain . or .. parts." };
+      return { segments: [], error: m.agent_group_cant_contain_or_parts() };
     }
     if (segment.includes("\\") || segment.includes("/")) {
-      return { segments: [], error: "Group parts can't contain path separators." };
+      return { segments: [], error: m.agent_group_parts_cant_contain_path_separators() };
     }
     segments.push(segment);
   }
@@ -196,11 +200,11 @@ export function validateAgentCreateDraft(
   const fields: AgentCreateValidation["fields"] = {};
   const name = agentCreateSlug(draft);
   if (draft.displayName.trim().length === 0 && draft.name.trim().length === 0) {
-    fields.name = "Enter an agent name.";
+    fields.name = m.agent_enter_an_agent_name();
   } else if (name.length === 0) {
-    fields.name = "Add at least one letter or number to the name.";
+    fields.name = m.agent_add_at_least_one_letter_or_number_to();
   } else if (!agentNamePattern.test(name)) {
-    fields.name = invalidAgentNameMessage;
+    fields.name = invalidAgentNameMessage();
   }
 
   const category = parseAgentCreateCategoryPath(draft.categoryPath);
@@ -212,33 +216,33 @@ export function validateAgentCreateDraft(
   const providerKnown = context.providerOptions.some(option => option.id === provider);
   const hasDependentOverride = draft.model.trim().length > 0 || draft.reasoningEffort !== "";
   if (context.providersLoading) {
-    fields.provider = "Provider options are still loading.";
+    fields.provider = m.agent_provider_options_are_still_loading();
   } else if (context.providersError) {
     fields.provider = context.providersError;
   } else if (context.providerOptions.length === 0) {
-    fields.provider = "No providers are configured for this scope.";
+    fields.provider = m.agent_no_providers_are_configured_for_this_scope();
   } else if (provider.length === 0) {
     if (hasDependentOverride) {
-      fields.provider = "Choose a provider before setting model or reasoning overrides.";
+      fields.provider = m.agent_choose_a_provider_before_setting_model_or_reasoning();
     }
   } else if (!providerKnown) {
-    fields.provider = "Choose a provider from this scope.";
+    fields.provider = m.agent_choose_a_provider_from_this_scope();
   }
 
   // Fail closed on an off-contract effort: a corrupted/foreign draft carrying a
   // value like "ultra" must be rejected here, never silently stripped at the wire
   // boundary. Empty is the canonical "provider default" and stays valid.
   if (draft.reasoningEffort !== "" && !isReasoningEffort(draft.reasoningEffort)) {
-    fields.reasoningEffort = "Choose a valid reasoning effort.";
+    fields.reasoningEffort = m.agent_choose_a_valid_reasoning_effort();
   }
 
   if (draft.prompt.trim().length === 0) {
-    fields.prompt = "Enter the agent instructions.";
+    fields.prompt = m.agent_enter_the_agent_instructions();
   }
 
-  const toolsError = validateToolPatternList(draft.tools, "Tool");
+  const toolsError = validateToolPatternList(draft.tools, m.agent_tool());
   if (toolsError) fields.tools = toolsError;
-  const denyToolsError = validateToolPatternList(draft.denyTools, "Denied tool");
+  const denyToolsError = validateToolPatternList(draft.denyTools, m.agent_denied_tool());
   if (denyToolsError) fields.denyTools = denyToolsError;
   const toolsetsError = validateToolsetList(draft.toolsets);
   if (toolsetsError) fields.toolsets = toolsetsError;

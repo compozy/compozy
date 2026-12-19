@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/agent_editors";
 import {
   apiClient,
   apiRequestFailed,
@@ -39,11 +40,19 @@ export async function fetchAgentSoul(
   });
   if (apiRequestFailed(response, error)) {
     throw new AgentApiError(
-      defaultApiErrorMessage(`Failed to fetch soul for "${name}"`, response, error),
+      defaultApiErrorMessage(
+        m.agent_editors_failed_to_fetch_soul_for_name({ name }),
+        response,
+        error
+      ),
       response.status
     );
   }
-  return requireResponseData(data, response, `Failed to fetch soul for "${name}"`);
+  return requireResponseData(
+    data,
+    response,
+    m.agent_editors_failed_to_fetch_soul_for_name({ name })
+  );
 }
 
 export async function validateAgentSoul(
@@ -59,11 +68,19 @@ export async function validateAgentSoul(
   });
   if (apiRequestFailed(response, error)) {
     throw new AgentApiError(
-      defaultApiErrorMessage(`Failed to validate soul for "${name}"`, response, error),
+      defaultApiErrorMessage(
+        m.agent_editors_failed_to_validate_soul_for_name({ name }),
+        response,
+        error
+      ),
       response.status
     );
   }
-  return requireResponseData(data, response, `Failed to validate soul for "${name}"`);
+  return requireResponseData(
+    data,
+    response,
+    m.agent_editors_failed_to_validate_soul_for_name({ name })
+  );
 }
 
 export async function putAgentSoul(
@@ -80,15 +97,27 @@ export async function putAgentSoul(
   if (apiRequestFailed(response, error)) {
     if (response.status === 409) {
       throw new AgentDigestConflictError(
-        defaultApiErrorMessage(`Failed to update soul for "${name}"`, response, error)
+        defaultApiErrorMessage(
+          m.agent_editors_failed_to_update_soul_for_name({ name }),
+          response,
+          error
+        )
       );
     }
     throw new AgentApiError(
-      defaultApiErrorMessage(`Failed to update soul for "${name}"`, response, error),
+      defaultApiErrorMessage(
+        m.agent_editors_failed_to_update_soul_for_name({ name }),
+        response,
+        error
+      ),
       response.status
     );
   }
-  return requireResponseData(data, response, `Failed to update soul for "${name}"`);
+  return requireResponseData(
+    data,
+    response,
+    m.agent_editors_failed_to_update_soul_for_name({ name })
+  );
 }
 
 export async function deleteAgentSoul(
@@ -105,15 +134,27 @@ export async function deleteAgentSoul(
   if (apiRequestFailed(response, error)) {
     if (response.status === 409) {
       throw new AgentDigestConflictError(
-        defaultApiErrorMessage(`Failed to delete soul for "${name}"`, response, error)
+        defaultApiErrorMessage(
+          m.agent_editors_failed_to_delete_soul_for_name({ name }),
+          response,
+          error
+        )
       );
     }
     throw new AgentApiError(
-      defaultApiErrorMessage(`Failed to delete soul for "${name}"`, response, error),
+      defaultApiErrorMessage(
+        m.agent_editors_failed_to_delete_soul_for_name({ name }),
+        response,
+        error
+      ),
       response.status
     );
   }
-  return requireResponseData(data, response, `Failed to delete soul for "${name}"`);
+  return requireResponseData(
+    data,
+    response,
+    m.agent_editors_failed_to_delete_soul_for_name({ name })
+  );
 }
 
 export async function fetchAgentSoulHistory(
@@ -131,11 +172,19 @@ export async function fetchAgentSoulHistory(
   });
   if (apiRequestFailed(response, error)) {
     throw new AgentApiError(
-      defaultApiErrorMessage(`Failed to fetch soul history for "${name}"`, response, error),
+      defaultApiErrorMessage(
+        m.agent_editors_failed_to_fetch_soul_history_for_name({ name }),
+        response,
+        error
+      ),
       response.status
     );
   }
-  return requireResponseData(data, response, `Failed to fetch soul history for "${name}"`);
+  return requireResponseData(
+    data,
+    response,
+    m.agent_editors_failed_to_fetch_soul_history_for_name({ name })
+  );
 }
 
 export async function rollbackAgentSoul(
@@ -152,13 +201,25 @@ export async function rollbackAgentSoul(
   if (apiRequestFailed(response, error)) {
     if (response.status === 409) {
       throw new AgentDigestConflictError(
-        defaultApiErrorMessage(`Failed to rollback soul for "${name}"`, response, error)
+        defaultApiErrorMessage(
+          m.agent_editors_failed_to_rollback_soul_for_name({ name }),
+          response,
+          error
+        )
       );
     }
     throw new AgentApiError(
-      defaultApiErrorMessage(`Failed to rollback soul for "${name}"`, response, error),
+      defaultApiErrorMessage(
+        m.agent_editors_failed_to_rollback_soul_for_name({ name }),
+        response,
+        error
+      ),
       response.status
     );
   }
-  return requireResponseData(data, response, `Failed to rollback soul for "${name}"`);
+  return requireResponseData(
+    data,
+    response,
+    m.agent_editors_failed_to_rollback_soul_for_name({ name })
+  );
 }

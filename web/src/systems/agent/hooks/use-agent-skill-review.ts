@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/agent";
 import { isRemoteComputerId } from "@/lib/computer-scope";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
@@ -141,12 +142,10 @@ function decisionError(
   snapshotInvalid: boolean
 ) {
   if (isSkillReviewBaseStale(error)) {
-    return new Error("This skill changed after the proposal. Reject it and ask for a new one.");
+    return new Error(m.agent_proposal_stale());
   }
   if (isSkillReviewInvalid(error)) {
-    return new Error(
-      "CompozyOS can't install this version. Reject it, or wait for the agent to propose it again."
-    );
+    return new Error(m.agent_proposal_invalid());
   }
   if (isSkillReviewRevertConflict(error)) {
     return new Error(
@@ -155,9 +154,7 @@ function decisionError(
   }
   if (error && !isSkillReviewStale(error) && installConflictOp === null) return error;
   if (snapshotInvalid) {
-    return new Error(
-      "The installed contents this change was based on can't be read. Reject it and ask for a new proposal."
-    );
+    return new Error(m.agent_proposal_unreadable());
   }
   return null;
 }

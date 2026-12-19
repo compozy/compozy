@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/agent";
 import type { AgentPayload } from "../types";
 
 /** An extension-owned definition: read-only here, with its owner named. */
@@ -6,5 +7,5 @@ export function isAgentReadOnly(agent: Pick<AgentPayload, "package_owned">) {
 }
 
 export function formatAgentOwner(_agent: Pick<AgentPayload, "package_owned">) {
-  return "An extension";
+  return m.agent_an_extension();
 }

@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/agent";
+import { useLocale } from "@compozy/i18n/react";
 import { CatalogCard, Sparkline, cn } from "@compozy/ui";
 
 import { useIntentPreload } from "@/hooks/use-intent-preload";
@@ -62,18 +64,28 @@ const FOOTER_CLASS =
   "mt-0 justify-between gap-x-3 gap-y-2 rounded-b-lg border-line bg-sunken/50 px-4 py-3";
 
 function CardPulse({ member, pulseRead }: { member: AgentTeamMember; pulseRead?: AgentPulseRead }) {
+  const locale = useLocale();
+
   const pulse = pulseRead?.pulse;
   if (!pulse) return null;
 
-  const reports = `${pulse.reports} ${pulse.reports === 1 ? "report" : "reports"}`;
-  const recap = `${reports} in 2 weeks`;
+  const reports = (pulse.reports === 1 ? m.agent_reports_count_one : m.agent_reports_count_many)(
+    { count: pulse.reports.toLocaleString(locale) },
+    { locale }
+  );
+  const recap = m.agent_reports_in_2_weeks({ reports }, { locale });
   const active = pulse.reports > 0;
   return (
     <div className="flex max-w-full shrink-0 flex-col gap-1.5">
       <Sparkline
         aria-hidden={!active}
         ariaLabel={
-          active ? `${member.label}'s activity over the last 2 weeks: ${recap}` : undefined
+          active
+            ? m.agent_label_s_activity_over_the_last_2_weeks(
+                { label: member.label, recap },
+                { locale }
+              )
+            : undefined
         }
         className={cn("w-24 max-w-full gap-0.5", active ? "relative z-1" : "*:min-h-1")}
         height={active ? 24 : 4}

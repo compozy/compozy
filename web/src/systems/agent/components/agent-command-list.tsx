@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/agent";
 import type { ReactNode } from "react";
 
 import { CommandEmpty, CommandItem, CommandList, CommandSelectGroup, Eyebrow } from "@compozy/ui";
@@ -12,8 +13,6 @@ import {
 } from "../lib/agent-category";
 import { agentIdentityOf } from "../lib/agent-identity";
 import type { AgentPayload } from "../types";
-
-const ROOT_GROUP_HEADING = "Agents";
 
 interface AgentCategoryGroup {
   key: string;
@@ -45,7 +44,7 @@ function collectGroups(nodes: AgentCategoryNode[]): AgentCategoryGroup[] {
     else rootAgents.push(node.agent);
   }
   if (rootAgents.length > 0) {
-    groups.unshift({ key: "agents:root", heading: ROOT_GROUP_HEADING, agents: rootAgents });
+    groups.unshift({ key: "agents:root", heading: m.agent_agents(), agents: rootAgents });
   }
   return groups;
 }
@@ -71,7 +70,7 @@ export function AgentCommandList({
   agents,
   isSelected,
   onSelect,
-  emptyState = "No agents match your search.",
+  emptyState = m.agent_no_agents_match_your_search(),
   itemTestId,
   leadingItems,
   loading = false,

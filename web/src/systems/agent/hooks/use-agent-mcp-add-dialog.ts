@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/agent";
+import { useLocale } from "@compozy/i18n/react";
 import { useSelector, useStore } from "@xstate/store-react";
 import { useQuery } from "@tanstack/react-query";
 import { settingsMCPServersListOptions, validateDraft, type MCPDraft } from "@/systems/settings";
@@ -29,6 +31,8 @@ export function useAgentMCPAddDialog({
   onSave: (additions: ServerInput[]) => void;
   onClose: () => void;
 }) {
+  const locale = useLocale();
+
   const store = useStore(agentMCPAddDialogLogic);
   const { mode, query, overrides, draft, headers } = useSelector(
     store,
@@ -58,7 +62,7 @@ export function useAgentMCPAddDialog({
   const validation = validateDraft(draft);
   const nameConflict = used.has(draft.name.trim());
   const errors = nameConflict
-    ? { ...validation.errors, name: "This agent already has this server." }
+    ? { ...validation.errors, name: m.agent_this_agent_already_has_this_server({}, { locale }) }
     : validation.errors;
   const headerNames = headers.flatMap(header => {
     const name = header.key.trim().toLowerCase();
@@ -66,7 +70,9 @@ export function useAgentMCPAddDialog({
   });
   const duplicateHeaders = new Set(headerNames).size !== headerNames.length;
   const headerError =
-    draft.transport === "http" && duplicateHeaders ? "Header names must be unique." : null;
+    draft.transport === "http" && duplicateHeaders
+      ? m.agent_header_names_must_be_unique({}, { locale })
+      : null;
   const headerErrors = headers.map(header =>
     draft.transport === "http" ? validateHeaderCredential(header, draft.oauth.enabled) : null
   );
@@ -114,13 +120,15 @@ export function useAgentMCPAddDialog({
 /** Mirrors the daemon header policy before a connection becomes a pending addition. */
 function validateHeaderCredential(header: { key: string; value: string }, oauthEnabled: boolean) {
   const name = header.key.trim();
-  if (name && !/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/.test(name)) return "Use a valid HTTP header name.";
+  if (name && !/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/.test(name))
+    return m.agent_use_a_valid_http_header_name();
   const normalized = name.toLowerCase();
   if (normalized === "content-type" || normalized.startsWith("mcp-"))
-    return "This header is managed by the MCP connection.";
+    return m.agent_this_header_is_managed_by_the_mcp_connection();
   if (["cookie", "proxy-authorization", "set-cookie"].includes(normalized))
-    return "Use Authorization for header credentials.";
-  if (normalized === "authorization" && oauthEnabled) return "Authorization is managed by OAuth.";
-  if (/[\r\n]/.test(header.value)) return "Remove line breaks from the header value.";
+    return m.agent_use_authorization_for_header_credentials();
+  if (normalized === "authorization" && oauthEnabled)
+    return m.agent_authorization_is_managed_by_oauth();
+  if (/[\r\n]/.test(header.value)) return m.agent_remove_line_breaks_from_the_header_value();
   return null;
 }

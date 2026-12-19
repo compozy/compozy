@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/agent_editors";
+import { useLocale } from "@compozy/i18n/react";
 /** S9: notes the person can read, find, add and remove, with how full memory is and history. */
 import { Plus, SearchX } from "@compozy/ui/icons";
 import type { AgentAvatarState } from "@compozy/ui";
@@ -25,16 +27,36 @@ import { EditorCard } from "./rich-controls";
 import { UnsavedDock } from "./unsaved-dock";
 
 const FILTERS: readonly { value: MemoryFilter; label: string }[] = [
-  { value: "all", label: "All" },
-  { value: "learned", label: "Learned" },
-  { value: "yours", label: "Yours" },
-  { value: "rules", label: "Rules" },
+  {
+    value: "all",
+    get label() {
+      return m.agent_editors_all();
+    },
+  },
+  {
+    value: "learned",
+    get label() {
+      return m.agent_editors_learned();
+    },
+  },
+  {
+    value: "yours",
+    get label() {
+      return m.agent_editors_yours();
+    },
+  },
+  {
+    value: "rules",
+    get label() {
+      return m.agent_editors_rules();
+    },
+  },
 ];
 
 const STARTERS = [
-  "Keep updates short",
-  "Ask before changing anything big",
-  "Talk to me in Portuguese",
+  { text: "Keep updates short", label: m.agent_editors_suggestion_short },
+  { text: "Ask before changing anything big", label: m.agent_editors_suggestion_ask_first },
+  { text: "Talk to me in Portuguese", label: m.agent_editors_suggestion_portuguese },
 ];
 
 function noteLines(notes: readonly MemoryNote[]) {
@@ -61,6 +83,8 @@ export interface AgentMemoryViewProps {
 type MemoryPartProps = Pick<AgentMemoryViewProps, "agent" | "model">;
 
 function MemoryConflict({ label, model }: { label: string; model: MemoryEditorModel }) {
+  const locale = useLocale();
+
   const { document, notes, saved } = model;
   const { conflict, raw, baseline } = document;
   if (!conflict) return null;
@@ -69,58 +93,68 @@ function MemoryConflict({ label, model }: { label: string; model: MemoryEditorMo
   return (
     <ConflictCard
       agentLabel={label}
-      mine={<Lines lines={raw === null ? myChanges : ["Your edits to the file"]} />}
+      mine={
+        <Lines
+          lines={
+            raw === null ? myChanges : [m.agent_editors_your_edits_to_the_file({}, { locale })]
+          }
+        />
+      }
       onKeepMine={() => void document.save()}
       onUseTheirs={() => {
         document.chooseTheirs();
-        toast.message(`Using ${label}'s version`);
+        toast.message(m.agent_editors_using_label_s_version({ label }));
       }}
       theirs={
         <Lines lines={describeChanges(noteLines(baseline.form.notes), noteLines(theirNotes))} />
       }
       title={
         theirNotes.length > baseline.form.notes.length
-          ? `${label} added a note while you were editing`
-          : `${label} changed its notes while you were editing`
+          ? m.agent_editors_label_added_a_note_while_you_were_editing({ label }, { locale })
+          : m.agent_editors_label_changed_its_notes_while_you_were_editing({ label }, { locale })
       }
     />
   );
 }
 
 function MemoryStarters({ agent, label, model }: MemoryPartProps & { label: string }) {
+  const locale = useLocale();
+
   return (
     <EditorCard className="py-12">
       <Empty
-        description="Notes show up here as it works. You can also give it one now."
+        description={m.agent_editors_notes_show_up_here_as_it_works_you({}, { locale })}
         fill={false}
         icon={<AgentMark {...agentEditorMark(agent)} quietIdle size={40} />}
         nextSteps={STARTERS.map(starter => (
           <Button
-            key={starter}
-            onClick={() => model.startAdding(starter)}
+            key={starter.text}
+            onClick={() => model.startAdding(starter.text)}
             size="sm"
             type="button"
             variant="secondary"
           >
-            {starter}
+            {starter.label({}, { locale })}
           </Button>
         ))}
-        title={`${label} hasn't learned anything yet`}
+        title={m.agent_editors_label_hasnt_learned_anything_yet({ label }, { locale })}
       />
     </EditorCard>
   );
 }
 
 function MemoryNotes({ agent, model, scopeLabel }: Omit<AgentMemoryViewProps, "state">) {
+  const locale = useLocale();
+
   const { saved, shown, search, filter, today } = model;
   return (
     <>
       <div className="flex items-center gap-3">
         <SearchInput
-          aria-label="Search notes"
+          aria-label={m.agent_editors_search_notes({}, { locale })}
           containerClassName="min-w-0 flex-1"
           onChange={model.setSearch}
-          placeholder="Search notes"
+          placeholder={m.agent_editors_search_notes({}, { locale })}
           value={search}
         />
         <PillGroup items={FILTERS} onChange={model.setFilter} value={filter} />
@@ -146,11 +180,11 @@ function MemoryNotes({ agent, model, scopeLabel }: Omit<AgentMemoryViewProps, "s
         </NoteBoard>
       ) : (
         <Empty
-          description="Try another word, or show all notes."
+          description={m.agent_editors_try_another_word_or_show_all_notes({}, { locale })}
           fill={false}
           icon={SearchX}
           size="compact"
-          title="No notes match"
+          title={m.agent_editors_no_notes_match({}, { locale })}
         />
       )}
     </>
@@ -158,6 +192,8 @@ function MemoryNotes({ agent, model, scopeLabel }: Omit<AgentMemoryViewProps, "s
 }
 
 function MemoryMain({ agent, model, scopeLabel }: Omit<AgentMemoryViewProps, "state">) {
+  const locale = useLocale();
+
   const { document, notes, adding, seed, budget } = model;
   const label = agent.label || agent.name;
   return (
@@ -166,7 +202,7 @@ function MemoryMain({ agent, model, scopeLabel }: Omit<AgentMemoryViewProps, "st
         <NoteBoard>
           <NoteSheet>
             <NoteComposer
-              action="Add note"
+              action={m.agent_editors_add_note({}, { locale })}
               chooseKind
               initial={seed}
               onCancel={model.cancelAdding}
@@ -192,18 +228,20 @@ function MemoryMain({ agent, model, scopeLabel }: Omit<AgentMemoryViewProps, "st
 }
 
 export function AgentMemoryView({ agent, state, model, scopeLabel }: AgentMemoryViewProps) {
+  const locale = useLocale();
+
   const { document, notes, adding, percent, fullness, full, learned, revisions } = model;
   return (
     <div className="@container/editor flex min-w-0 flex-col gap-6 py-2">
       <EditorHead
         agent={agent}
         state={state}
-        subtitle="What it remembers wherever it works"
-        title="Memory"
+        subtitle={m.agent_editors_what_it_remembers_wherever_it_works({}, { locale })}
+        title={m.agent_editors_memory({}, { locale })}
       >
         <Button disabled={full || adding} onClick={() => model.startAdding()} type="button">
           <Plus aria-hidden="true" />
-          Add a note
+          {m.agent_editors_add_a_note({}, { locale })}
         </Button>
       </EditorHead>
       <MemoryConflict label={agent.label || agent.name} model={model} />
@@ -227,7 +265,7 @@ export function AgentMemoryView({ agent, state, model, scopeLabel }: AgentMemory
         </div>
       </div>
       <UnsavedDock
-        blocked={document.problem ? "Fix the file first" : undefined}
+        blocked={document.problem ? m.agent_editors_fix_the_file_first({}, { locale }) : undefined}
         count={document.changes}
         onDiscard={document.discard}
         onSave={() => void document.save()}

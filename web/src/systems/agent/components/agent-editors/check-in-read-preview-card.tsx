@@ -1,3 +1,6 @@
+import { checkInDurationLabel } from "../../lib/agent-check-in-tool-calls";
+import * as m from "@compozy/i18n/messages/agent_editors";
+import { useLocale } from "@compozy/i18n/react";
 /**
  * Test & Verify card (`S5`): isolated zero-write `Preview read`, dry-run `Check gates`,
  * and live `Run check`, rendering bounded `read_evidence`, `unsatisfied_reads`,
@@ -39,20 +42,15 @@ type OccurrenceToolCall = AgentInstanceOccurrence["tool_calls"][number];
 function previewStatusPill(occurrence: AgentInstanceOccurrence): { label: string; tone: PillTone } {
   const unsatisfied = occurrence.unsatisfied_reads ?? [];
   if (occurrence.read_status === "incomplete_read" || unsatisfied.length > 0) {
-    return { label: "Incomplete read", tone: "warning" };
+    return { label: m.agent_editors_incomplete_read(), tone: "warning" };
   }
   if (occurrence.read_status === "failed" || occurrence.result === "failed") {
-    return { label: "Failed", tone: "destructive" };
+    return { label: m.agent_editors_failed(), tone: "destructive" };
   }
   if (occurrence.read_status === "skipped" || occurrence.result === "skipped") {
-    return { label: "Skipped", tone: "neutral" };
+    return { label: m.agent_editors_skipped(), tone: "neutral" };
   }
-  return { label: "Verified clean", tone: "success" };
-}
-
-function formatDuration(ms: number): string {
-  if (!ms || ms < 0) return "";
-  return ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} s`;
+  return { label: m.agent_editors_verified_clean(), tone: "success" };
 }
 
 function toolLabel(toolId: string): string {
@@ -60,11 +58,16 @@ function toolLabel(toolId: string): string {
 }
 
 function PreviewEvidenceList({ evidence }: { evidence: readonly ReadEvidence[] }) {
+  const locale = useLocale();
+
   if (evidence.length === 0) return null;
   return (
     <div className="flex flex-col gap-2">
-      <Eyebrow className="text-subtle">Read evidence</Eyebrow>
-      <ul aria-label="Read evidence" className="flex flex-col gap-2">
+      <Eyebrow className="text-subtle">{m.agent_editors_read_evidence({}, { locale })}</Eyebrow>
+      <ul
+        aria-label={m.agent_editors_read_evidence({}, { locale })}
+        className="flex flex-col gap-2"
+      >
         {evidence.map(item => (
           <li
             className="flex flex-col gap-1 rounded-md border border-line-soft bg-canvas px-3 py-2.5"
@@ -78,16 +81,19 @@ function PreviewEvidenceList({ evidence }: { evidence: readonly ReadEvidence[] }
                 {item.complete ? (
                   <>
                     <CheckCircle2 aria-hidden="true" className="size-3" />
-                    Complete read
+                    {m.agent_editors_complete_read({}, { locale })}
                   </>
                 ) : (
-                  "Partial read"
+                  m.agent_editors_partial_read({}, { locale })
                 )}
               </Pill>
             </div>
             <p className="text-small-body text-fg-2">{item.summary}</p>
             {item.baseline_ref ? (
-              <span className="text-eyebrow text-subtle">Baseline: {item.baseline_ref}</span>
+              <span className="text-eyebrow text-subtle">
+                {m.agent_editors_baseline({}, { locale })}
+                {item.baseline_ref}
+              </span>
             ) : null}
           </li>
         ))}
@@ -97,13 +103,15 @@ function PreviewEvidenceList({ evidence }: { evidence: readonly ReadEvidence[] }
 }
 
 function PreviewUnsatisfiedAlert({ unsatisfied }: { unsatisfied: readonly UnsatisfiedRead[] }) {
+  const locale = useLocale();
+
   if (unsatisfied.length === 0) return null;
   return (
     <Alert data-testid="preview-incomplete-read-alert" variant="warning">
       <TriangleAlert aria-hidden="true" className="size-4" />
-      <AlertTitle>Could not verify required reads</AlertTitle>
+      <AlertTitle>{m.agent_editors_could_not_verify_required_reads({}, { locale })}</AlertTitle>
       <AlertDescription className="flex flex-col gap-1.5">
-        <p>No absence claim was made because required external reads were incomplete:</p>
+        <p>{m.agent_editors_no_absence_claim_was_made_because_required_external({}, { locale })}</p>
         <ul className="flex list-disc flex-col gap-1 ps-4 text-small-body">
           {unsatisfied.map(item => (
             <li key={item.read_id}>
@@ -118,15 +126,22 @@ function PreviewUnsatisfiedAlert({ unsatisfied }: { unsatisfied: readonly Unsati
 }
 
 function PreviewToolCalls({ calls }: { calls: readonly OccurrenceToolCall[] }) {
+  const locale = useLocale();
+
   if (calls.length === 0) return null;
   return (
     <div className="flex flex-col gap-1 border-t border-line-soft pt-3">
-      <Eyebrow className="text-subtle">Audited tool calls</Eyebrow>
-      <ul aria-label="Preview tool calls" className="flex flex-col divide-y divide-line-soft">
+      <Eyebrow className="text-subtle">
+        {m.agent_editors_audited_tool_calls({}, { locale })}
+      </Eyebrow>
+      <ul
+        aria-label={m.agent_editors_preview_tool_calls({}, { locale })}
+        className="flex flex-col divide-y divide-line-soft"
+      >
         {calls.map(call => {
           const allowed = call.decision !== "denied";
           const failed = allowed && call.outcome === "error";
-          const duration = formatDuration(call.duration_ms);
+          const duration = checkInDurationLabel(call.duration_ms);
           return (
             <li className="flex flex-col gap-1 py-2" key={call.seq}>
               <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -139,17 +154,21 @@ function PreviewToolCalls({ calls }: { calls: readonly OccurrenceToolCall[] }) {
                   ) : null}
                 </span>
                 <Pill size="xs" tone="neutral">
-                  {call.access === "write" ? "Change" : "Read"}
+                  {call.access === "write"
+                    ? m.agent_editors_change({}, { locale })
+                    : m.agent_editors_read({}, { locale })}
                 </Pill>
                 <Pill size="xs" tone={allowed ? "neutral" : "destructive"}>
-                  {allowed ? "Allowed" : call.deny_reason || "Blocked"}
+                  {allowed
+                    ? m.agent_editors_allowed({}, { locale })
+                    : call.deny_reason || m.agent_editors_blocked({}, { locale })}
                 </Pill>
                 {allowed ? (
                   <Pill size="xs" tone={failed ? "destructive" : "success"}>
                     {failed ? (
                       <>
                         <XCircle aria-hidden="true" className="size-3" />
-                        Failed
+                        {m.agent_editors_failed({}, { locale })}
                       </>
                     ) : (
                       <>
@@ -161,7 +180,7 @@ function PreviewToolCalls({ calls }: { calls: readonly OccurrenceToolCall[] }) {
                 ) : (
                   <Pill size="xs" tone="warning">
                     <ShieldAlert aria-hidden="true" className="size-3" />
-                    Blocked
+                    {m.agent_editors_blocked({}, { locale })}
                   </Pill>
                 )}
                 {duration ? (
@@ -173,7 +192,7 @@ function PreviewToolCalls({ calls }: { calls: readonly OccurrenceToolCall[] }) {
               ) : null}
               {(call.matched_read_ids ?? []).length > 0 ? (
                 <p className="text-eyebrow text-subtle">
-                  Verified required read:{" "}
+                  {m.agent_editors_verified_required_read({}, { locale })}{" "}
                   <span className="text-fg-2">{(call.matched_read_ids ?? []).join(", ")}</span>
                 </p>
               ) : null}
@@ -201,6 +220,8 @@ function PreviewReadFinishedResult({
   occurrence: Extract<ReadPreviewModel["state"], { phase: "finished" }>["occurrence"];
   onReset: () => void;
 }) {
+  const locale = useLocale();
+
   const status = previewStatusPill(occurrence);
   const proposals = occurrence.preview_proposals ?? [];
   return (
@@ -210,7 +231,9 @@ function PreviewReadFinishedResult({
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="text-small-body font-medium text-fg-strong">
-          {label ? `Preview read · ${label}` : "Preview read"}
+          {label
+            ? m.agent_editors_preview_read_label({ label }, { locale })
+            : m.agent_editors_preview_read({}, { locale })}
         </span>
         <div className="flex items-center gap-1.5">
           <Pill data-testid="preview-read-status-pill" size="xs" tone={status.tone}>
@@ -218,10 +241,10 @@ function PreviewReadFinishedResult({
           </Pill>
           <Pill size="xs" tone="neutral">
             <ShieldCheck aria-hidden="true" className="size-3" />
-            Zero writes
+            {m.agent_editors_zero_writes({}, { locale })}
           </Pill>
           <Button
-            aria-label="Close preview result"
+            aria-label={m.agent_editors_close_preview_result({}, { locale })}
             onClick={onReset}
             size="icon-xs"
             type="button"
@@ -240,7 +263,9 @@ function PreviewReadFinishedResult({
           className="flex flex-col gap-1 border-t border-line-soft pt-3"
           data-testid="preview-read-summary"
         >
-          <Eyebrow className="text-subtle">Preview briefing (not sent)</Eyebrow>
+          <Eyebrow className="text-subtle">
+            {m.agent_editors_preview_briefing_not_sent({}, { locale })}
+          </Eyebrow>
           <p className="text-small-body font-medium text-fg">{occurrence.preview_summary.title}</p>
           <p className="text-small-body text-muted-foreground">{occurrence.preview_summary.body}</p>
         </div>
@@ -251,7 +276,9 @@ function PreviewReadFinishedResult({
           className="flex flex-col gap-2 border-t border-line-soft pt-3"
           data-testid="preview-read-proposals"
         >
-          <Eyebrow className="text-subtle">Draft proposals (not sent)</Eyebrow>
+          <Eyebrow className="text-subtle">
+            {m.agent_editors_draft_proposals_not_sent({}, { locale })}
+          </Eyebrow>
           <ul className="flex flex-col gap-2">
             {proposals.map(proposal => (
               <li className="flex flex-col gap-0.5" key={`${proposal.title}:${proposal.body}`}>
@@ -275,6 +302,8 @@ function PreviewReadPhaseBody({
   state: ReadPreviewModel["state"];
   onReset: () => void;
 }) {
+  const locale = useLocale();
+
   if (state.phase === "running") {
     return (
       <div
@@ -284,8 +313,11 @@ function PreviewReadPhaseBody({
         <Spinner className="size-3.5" />
         <span>
           {state.label
-            ? `Running read-only preview for ${state.label}…`
-            : "Running read-only preview…"}
+            ? m.agent_editors_running_read_only_preview_for_label(
+                { label: state.label },
+                { locale }
+              )
+            : m.agent_editors_running_read_only_preview({}, { locale })}
         </span>
       </div>
     );
@@ -294,7 +326,7 @@ function PreviewReadPhaseBody({
     return (
       <Alert data-testid="preview-read-gated-alert" variant="warning">
         <TriangleAlert aria-hidden="true" className="size-4" />
-        <AlertTitle>Preview read paused</AlertTitle>
+        <AlertTitle>{m.agent_editors_preview_read_paused({}, { locale })}</AlertTitle>
         <AlertDescription>{state.sentence}</AlertDescription>
       </Alert>
     );
@@ -305,7 +337,7 @@ function PreviewReadPhaseBody({
         <CircleAlert aria-hidden="true" className="size-4" />
         <AlertDescription>
           {state.phase === "unavailable"
-            ? "Read preview isn't available on this runtime yet."
+            ? m.agent_editors_read_preview_isnt_available_on_this_runtime_yet({}, { locale })
             : state.message}
         </AlertDescription>
       </Alert>
@@ -329,6 +361,8 @@ export function CheckInReadPreviewCard({
   onCheckGates,
   onRunCheck,
 }: CheckInReadPreviewCardProps) {
+  const locale = useLocale();
+
   const running = readPreview.state.phase === "running";
 
   return (
@@ -338,10 +372,11 @@ export function CheckInReadPreviewCard({
         data-testid="test-and-verify-card"
       >
         <FieldHeader>
-          <h3 className="text-item-title font-medium text-fg-strong">Test &amp; verify</h3>
-          <HelpTip label="About Preview read">
-            Runs a gateway-bound read-only preview against connected apps without sending messages,
-            performing writes, or updating schedule state.
+          <h3 className="text-item-title font-medium text-fg-strong">
+            {m.agent_editors_test_verify({}, { locale })}
+          </h3>
+          <HelpTip label={m.agent_editors_about_preview_read({}, { locale })}>
+            {m.agent_editors_runs_a_gateway_bound_read_only_preview_against({}, { locale })}
           </HelpTip>
         </FieldHeader>
       </div>
@@ -355,15 +390,15 @@ export function CheckInReadPreviewCard({
           type="button"
         >
           <Eye aria-hidden="true" className="size-3.5" />
-          Preview read
+          {m.agent_editors_preview_read({}, { locale })}
         </Button>
         <Button onClick={onCheckGates} size="sm" type="button" variant="secondary">
           <SlidersHorizontal aria-hidden="true" className="size-3.5" />
-          Check gates
+          {m.agent_editors_check_gates({}, { locale })}
         </Button>
         <Button disabled={readOnly} onClick={onRunCheck} size="sm" type="button" variant="quiet">
           <Play aria-hidden="true" className="size-3.5" />
-          Run check
+          {m.agent_editors_run_check({}, { locale })}
         </Button>
       </div>
 

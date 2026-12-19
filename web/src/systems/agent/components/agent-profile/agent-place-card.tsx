@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/agent";
+import { useLocale } from "@compozy/i18n/react";
 /** One place an agent works: what it's doing there right now, with pause and resume at hand. */
 import { Archive, MessagesSquare, MoreHorizontal, Pause, Play } from "@compozy/ui/icons";
 import { useId, useState } from "react";
@@ -31,10 +33,12 @@ export interface AgentPlaceActions {
 
 /** The quiet overflow on a place: removing the agent from it. */
 export function AgentPlaceMenu({ label, onRemove }: { label: string; onRemove: () => void }) {
+  const locale = useLocale();
+
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
-        aria-label={`More for ${label}`}
+        aria-label={m.agent_more_for_label({ label }, { locale })}
         render={<Button size="icon-sm" type="button" variant="quiet" />}
       >
         <MoreHorizontal aria-hidden="true" />
@@ -42,7 +46,8 @@ export function AgentPlaceMenu({ label, onRemove }: { label: string; onRemove: (
       <DropdownMenuContent align="end">
         <DropdownMenuItem onClick={onRemove}>
           <Archive aria-hidden="true" />
-          Remove from {label}…
+          {m.agent_remove_from({}, { locale })}
+          {label}…
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
@@ -59,10 +64,12 @@ export function AgentPlaceSkillAutoApprove({
   saving: boolean;
   onChange: (enabled: boolean) => void;
 }) {
+  const locale = useLocale();
+
   const labelId = useId();
   return (
     <div className="flex items-center justify-between gap-3 text-small-body text-fg">
-      <span id={labelId}>Auto-approve skills</span>
+      <span id={labelId}>{m.agent_auto_approve_skills({}, { locale })}</span>
       <Switch
         aria-labelledby={labelId}
         checked={place.instance.skill_auto_approve ?? false}
@@ -83,6 +90,8 @@ export function AgentPlaceCard({
   onSkillAutoApprove,
   savingSkillAutoApprove,
 }: AgentPlaceActions & { place: AgentTeamPlace }) {
+  const locale = useLocale();
+
   const [archiving, setArchiving] = useState(false);
   const paused = place.instance.state === "paused";
   const resumable = agentCanResume(place.pauseReason);
@@ -104,7 +113,7 @@ export function AgentPlaceCard({
           {label}
         </h3>
         <Button
-          aria-label={`Open the session in ${label}`}
+          aria-label={m.agent_open_the_session_in_label({ label }, { locale })}
           onClick={() => onOpen(place)}
           size="icon-sm"
           type="button"
@@ -136,29 +145,29 @@ export function AgentPlaceCard({
           resumable ? (
             <Button onClick={() => onToggle(place)} size="sm" type="button" variant="secondary">
               <Play aria-hidden="true" />
-              Resume
+              {m.agent_resume({}, { locale })}
             </Button>
           ) : (
-            <span className="text-eyebrow text-subtle">Can't resume</span>
+            <span className="text-eyebrow text-subtle">{m.agent_cant_resume({}, { locale })}</span>
           )
         ) : (
           <Button onClick={() => onToggle(place)} size="sm" type="button" variant="quiet">
             <Pause aria-hidden="true" />
-            Pause
+            {m.agent_pause({}, { locale })}
           </Button>
         )}
       </div>
       <ConfirmDialog
-        cancelLabel="Keep"
-        confirmLabel="Remove"
-        description="It stops working here. Its sessions and what it remembers are kept."
+        cancelLabel={m.agent_keep({}, { locale })}
+        confirmLabel={m.agent_remove({}, { locale })}
+        description={m.agent_it_stops_working_here_its_sessions_and_what({}, { locale })}
         onConfirm={() => {
           setArchiving(false);
           onArchive(place);
         }}
         onOpenChange={setArchiving}
         open={archiving}
-        title={`Remove from ${label}?`}
+        title={m.agent_remove_from_label({ label }, { locale })}
       />
     </Surface>
   );

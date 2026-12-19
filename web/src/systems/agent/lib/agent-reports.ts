@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/agent";
 import { formatRelativeClock } from "./agent-time";
 import type { AgentTeamPlace } from "./agent-team";
 import type { AgentInstanceReport } from "../types";
@@ -16,11 +17,21 @@ export interface AgentFinding {
 const FINDINGS_SHOWN = 5;
 
 const FAILURE_TITLE: Record<string, string> = {
-  failure: "A heartbeat failed",
-  approval_expired: "An approval expired",
-  interrupted: "A run was interrupted",
-  rotation_failed: "It couldn't start a fresh conversation",
-  rotation_deferred: "A fresh conversation is waiting",
+  get failure() {
+    return m.agent_a_heartbeat_failed();
+  },
+  get approval_expired() {
+    return m.agent_an_approval_expired();
+  },
+  get interrupted() {
+    return m.agent_a_run_was_interrupted();
+  },
+  get rotation_failed() {
+    return m.agent_it_couldnt_start_a_fresh_conversation();
+  },
+  get rotation_deferred() {
+    return m.agent_a_fresh_conversation_is_waiting();
+  },
 };
 
 /** Newest proposals first, read from each place's reports. */
@@ -34,7 +45,7 @@ export function agentFindings(
       const titles =
         report.kind === "proposal"
           ? (report.proposals ?? []).map(proposal => proposal.title)
-          : [FAILURE_TITLE[report.kind] ?? "It told you something"];
+          : [FAILURE_TITLE[report.kind] ?? m.agent_it_told_you_something()];
       return titles.map((title, index) => ({
         id: `${report.id}-${index}`,
         title,

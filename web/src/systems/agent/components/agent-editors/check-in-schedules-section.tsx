@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/agent_editors";
+import { useLocale } from "@compozy/i18n/react";
 /**
  * Scheduled Responsibilities section (`S5`) inside the Check-ins & Schedules editor:
  * lists, creates, edits, toggles, previews, and deletes `target_kind: "agent_instance"` jobs.
@@ -49,6 +51,8 @@ export function CheckInSchedulesSection({
   readOnly,
   onPreviewJob,
 }: CheckInSchedulesSectionProps) {
+  const locale = useLocale();
+
   const [modalState, setModalState] = useState<
     | { open: false }
     | { open: true; mode: "create"; draft: AgentScheduleDraft }
@@ -68,7 +72,9 @@ export function CheckInSchedulesSection({
     try {
       await schedules.toggleEnabled(job, checked);
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Couldn't update schedule.");
+      toast.error(
+        error instanceof Error ? error.message : m.agent_editors_couldnt_update_schedule()
+      );
     }
   };
 
@@ -78,7 +84,9 @@ export function CheckInSchedulesSection({
       await schedules.remove(deletingJob);
       setDeletingJob(null);
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Couldn't delete schedule.");
+      toast.error(
+        error instanceof Error ? error.message : m.agent_editors_couldnt_delete_schedule()
+      );
     }
   };
 
@@ -89,10 +97,11 @@ export function CheckInSchedulesSection({
         data-testid="active-schedules-card"
       >
         <FieldHeader>
-          <h3 className="text-item-title font-medium text-fg-strong">Schedules &amp; watches</h3>
-          <HelpTip label="About schedules and watches">
-            Timed checks and briefings that verify connected apps even when local files did not
-            change.
+          <h3 className="text-item-title font-medium text-fg-strong">
+            {m.agent_editors_schedules_watches({}, { locale })}
+          </h3>
+          <HelpTip label={m.agent_editors_about_schedules_and_watches({}, { locale })}>
+            {m.agent_editors_timed_checks_and_briefings_that_verify_connected_apps({}, { locale })}
           </HelpTip>
         </FieldHeader>
         <Button
@@ -103,15 +112,15 @@ export function CheckInSchedulesSection({
           variant="secondary"
         >
           <Plus aria-hidden="true" className="size-3.5" />
-          Add schedule
+          {m.agent_editors_add_schedule({}, { locale })}
         </Button>
       </div>
 
       {schedules.isError ? (
         <div className="flex items-center justify-between gap-2 rounded-md bg-sunken px-3.5 py-2.5 text-small-body text-muted-foreground">
-          <span>Couldn&apos;t load schedules for this agent.</span>
+          <span>{m.agent_editors_couldnt_load_schedules_for_this_agent({}, { locale })}</span>
           <Button onClick={schedules.refetch} size="xs" type="button" variant="secondary">
-            Retry
+            {m.agent_editors_retry({}, { locale })}
           </Button>
         </div>
       ) : schedules.jobs.length === 0 ? (
@@ -119,18 +128,21 @@ export function CheckInSchedulesSection({
           action={
             <Button disabled={readOnly} onClick={() => openModal()} size="sm" type="button">
               <Plus aria-hidden="true" className="size-3.5" />
-              Add schedule
+              {m.agent_editors_add_schedule({}, { locale })}
             </Button>
           }
-          description="Add a deadline check, interval watch, or morning briefing."
+          description={m.agent_editors_add_a_deadline_check_interval_watch_or_morning(
+            {},
+            { locale }
+          )}
           fill={false}
           icon={Clock3}
           size="compact"
-          title="No schedules yet"
+          title={m.agent_editors_no_schedules_yet({}, { locale })}
         />
       ) : (
         <ul
-          aria-label="Scheduled responsibilities"
+          aria-label={m.agent_editors_scheduled_responsibilities({}, { locale })}
           className="flex flex-col divide-y divide-line-soft"
         >
           {schedules.jobs.map(job => {
@@ -158,7 +170,7 @@ export function CheckInSchedulesSection({
                     ) : null}
                     {job.delivery_mode === "report_always" ? (
                       <Pill size="xs" tone="neutral">
-                        Always brief
+                        {m.agent_editors_always_brief({}, { locale })}
                       </Pill>
                     ) : null}
                   </div>
@@ -167,7 +179,7 @@ export function CheckInSchedulesSection({
                     {zone ? ` · ${zone}` : ""}
                     {nextRunAt && job.enabled ? (
                       <>
-                        {" · Next "}
+                        {m.agent_editors_next({}, { locale })}
                         <Time iso={nextRunAt} />
                       </>
                     ) : null}
@@ -182,10 +194,10 @@ export function CheckInSchedulesSection({
                     variant="secondary"
                   >
                     <Eye aria-hidden="true" className="size-3" />
-                    Preview read
+                    {m.agent_editors_preview_read({}, { locale })}
                   </Button>
                   <Switch
-                    aria-label={`Enable ${job.name}`}
+                    aria-label={m.agent_editors_enable_name({ name: job.name }, { locale })}
                     checked={job.enabled}
                     disabled={readOnly || schedules.togglingId === job.id}
                     onCheckedChange={checked => void handleToggle(job, checked)}
@@ -196,7 +208,10 @@ export function CheckInSchedulesSection({
                       <DropdownMenuTrigger
                         render={
                           <Button
-                            aria-label={`More actions for ${job.name}`}
+                            aria-label={m.agent_editors_more_actions_for_name(
+                              { name: job.name },
+                              { locale }
+                            )}
                             size="icon-xs"
                             type="button"
                             variant="quiet"
@@ -206,9 +221,11 @@ export function CheckInSchedulesSection({
                         <MoreHorizontal aria-hidden="true" className="size-3.5" />
                       </DropdownMenuTrigger>
                       <DropdownMenuContent align="end">
-                        <DropdownMenuItem onClick={() => openModal(job)}>Edit</DropdownMenuItem>
+                        <DropdownMenuItem onClick={() => openModal(job)}>
+                          {m.agent_editors_edit({}, { locale })}
+                        </DropdownMenuItem>
                         <DropdownMenuItem onClick={() => setDeletingJob(job)} variant="destructive">
-                          Delete
+                          {m.agent_editors_delete({}, { locale })}
                         </DropdownMenuItem>
                       </DropdownMenuContent>
                     </DropdownMenu>
@@ -230,7 +247,9 @@ export function CheckInSchedulesSection({
             type="button"
             variant="secondary"
           >
-            {schedules.isFetchingNextPage ? "Loading more…" : "Load more schedules"}
+            {schedules.isFetchingNextPage
+              ? m.agent_editors_loading_more({}, { locale })
+              : m.agent_editors_load_more_schedules({}, { locale })}
           </Button>
         </div>
       ) : null}
@@ -257,12 +276,19 @@ export function CheckInSchedulesSection({
       ) : null}
 
       <ConfirmDialog
-        cancelLabel="Cancel"
-        confirmLabel={schedules.deleting ? "Deleting…" : "Delete schedule"}
+        cancelLabel={m.agent_editors_cancel({}, { locale })}
+        confirmLabel={
+          schedules.deleting
+            ? m.agent_editors_deleting({}, { locale })
+            : m.agent_editors_delete_schedule({}, { locale })
+        }
         isPending={schedules.deleting}
         description={
           deletingJob
-            ? `This stops "${deletingJob.name}" from firing. Past check-ins stay in history.`
+            ? m.agent_editors_this_stops_name_from_firing_past_check_ins(
+                { name: deletingJob.name },
+                { locale }
+              )
             : ""
         }
         onConfirm={() => void handleDelete()}
@@ -270,7 +296,7 @@ export function CheckInSchedulesSection({
           if (!open) setDeletingJob(null);
         }}
         open={deletingJob !== null}
-        title="Delete schedule?"
+        title={m.agent_editors_delete_schedule_9({}, { locale })}
         tone="destructive"
       />
     </EditorCard>

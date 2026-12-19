@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/agent";
 import type { MetricTone } from "@compozy/ui";
 
 export const AGENT_STAT_DASH = "—";
@@ -35,7 +36,10 @@ export function agentStatsView(input: AgentStatsInput): AgentStatsView {
   return {
     active,
     activeTone: active > 0 ? "success" : "default",
-    activeSubtext: typeof sessionsTotal === "number" ? `of ${sessionsTotal} sessions` : undefined,
+    activeSubtext:
+      typeof sessionsTotal === "number"
+        ? m.agent_of_sessions_total_sessions({ sessions_total: sessionsTotal })
+        : undefined,
     runtime: runtimeLabel ?? AGENT_STAT_DASH,
     failed: failed ?? AGENT_STAT_DASH,
     failedTone: failed !== null && failed > 0 ? "destructive" : "default",

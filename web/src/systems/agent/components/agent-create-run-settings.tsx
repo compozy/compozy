@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/agent";
+import { useLocale } from "@compozy/i18n/react";
 import { Clock3, Eye } from "@compozy/ui/icons";
 import { useId, type ReactNode } from "react";
 
@@ -49,7 +51,9 @@ function WherePicker({
   workspaces: readonly WorkspacePayload[];
   labelId: string;
 }) {
-  const places = [{ id: GLOBAL_SCOPE, name: "User" }, ...workspaces];
+  const locale = useLocale();
+
+  const places = [{ id: GLOBAL_SCOPE, name: m.agent_user({}, { locale }) }, ...workspaces];
   const label = agentPlaceLabel(value, workspaces);
   return (
     <CommandSelect key={value}>
@@ -64,7 +68,7 @@ function WherePicker({
           <span className="truncate text-small-body font-medium text-fg">{label}</span>
         </span>
       </CommandSelectTrigger>
-      <CommandSelectShell inputPlaceholder="Search projects…">
+      <CommandSelectShell inputPlaceholder={m.agent_search_projects({}, { locale })}>
         <AgentPlaceList
           laterValue={AGENT_PLACE_LATER}
           onChange={onChange}
@@ -89,12 +93,20 @@ function Labeled({
   helpLabel?: string;
   children: ReactNode;
 }) {
+  const locale = useLocale();
+
   return (
     <div className="flex min-w-0 flex-col gap-2">
       <FieldHeader>
         <Eyebrow id={id}>{label}</Eyebrow>
         {help ? (
-          <HelpTip label={helpLabel ?? `About ${label.toLowerCase()}`}>{help}</HelpTip>
+          <HelpTip
+            label={
+              helpLabel ?? m.agent_about_value({ value: String(label.toLowerCase()) }, { locale })
+            }
+          >
+            {help}
+          </HelpTip>
         ) : null}
       </FieldHeader>
       {children}
@@ -103,6 +115,8 @@ function Labeled({
 }
 
 function LimitCard({ capacity }: { capacity: AgentInstanceCapacity }) {
+  const locale = useLocale();
+
   return (
     <div
       className="flex flex-col gap-2 rounded-md bg-card p-3 shadow-card"
@@ -110,22 +124,27 @@ function LimitCard({ capacity }: { capacity: AgentInstanceCapacity }) {
     >
       <AgentLimitMeter capacity={capacity} />
       <p className="text-small-body text-muted-foreground">
-        <span className="text-fg">{agentLimitLine(capacity)}.</span> Create this one now, and start
-        it once you've paused another.
+        <span className="text-fg">{agentLimitLine(capacity)}.</span>
+        {m.agent_create_this_one_now_and_start_it_once({}, { locale })}
       </p>
     </div>
   );
 }
 
 function SignInNote({ provider, onSignIn }: { provider: string; onSignIn: () => void }) {
+  const locale = useLocale();
+
   return (
     <div className="flex items-center gap-3 rounded-md bg-card p-3 shadow-card">
       <p className="min-w-0 flex-1 text-small-body text-muted-foreground">
-        <span className="text-fg">{provider} isn't signed in,</span> so it can't start yet. Sign in,
-        or pick another model.
+        <span className="text-fg">
+          {provider}
+          {m.agent_isnt_signed_in({}, { locale })}
+        </span>
+        {m.agent_so_it_cant_start_yet_sign_in_or({}, { locale })}
       </p>
       <Button onClick={onSignIn} size="sm" type="button" variant="secondary">
-        Sign in
+        {m.agent_sign_in({}, { locale })}
       </Button>
     </div>
   );
@@ -144,6 +163,8 @@ export function AgentCreateRunSettings({
   workspaces,
   ...runtime
 }: AgentCreateRunSettingsProps) {
+  const locale = useLocale();
+
   const { draft, onDraftChange, onOpenProviderSettings } = runtime;
   const ids = useId();
   const modeId = `${ids}-mode`;
@@ -152,10 +173,9 @@ export function AgentCreateRunSettings({
     <>
       <div aria-labelledby={modeId} className="flex flex-col gap-2" role="radiogroup">
         <FieldHeader>
-          <Eyebrow id={modeId}>How it works</Eyebrow>
-          <HelpTip label="About Always-on and On-demand">
-            Always-on agents check in on a schedule while CompozyOS runs. On-demand agents run only
-            when you start a session.
+          <Eyebrow id={modeId}>{m.agent_how_it_works({}, { locale })}</Eyebrow>
+          <HelpTip label={m.agent_about_always_on_and_on_demand({}, { locale })}>
+            {m.agent_always_on_agents_check_in_on_a_schedule({}, { locale })}
           </HelpTip>
         </FieldHeader>
         <RadioCard
@@ -164,7 +184,7 @@ export function AgentCreateRunSettings({
           iconWellSize="lg"
           onSelect={() => onDraftChange({ ...draft, kind: "on_demand" })}
           selected={draft.kind === "on_demand"}
-          title="On-demand"
+          title={m.agent_on_demand({}, { locale })}
         />
         <RadioCard
           data-testid="agent-create-kind-always-on"
@@ -172,15 +192,15 @@ export function AgentCreateRunSettings({
           iconWellSize="lg"
           onSelect={() => onDraftChange({ ...draft, kind: "always_on" })}
           selected={draft.kind === "always_on"}
-          title="Always-on"
+          title={m.agent_always_on({}, { locale })}
         />
       </div>
       {draft.kind === "always_on" ? (
         <Labeled
-          help="User runs personal watches without needing a project folder. Pick a project to tie watches to that repository."
-          helpLabel="About User and project places"
+          help={m.agent_user_runs_personal_watches_without_needing_a_project({}, { locale })}
+          helpLabel={m.agent_about_user_and_project_places({}, { locale })}
           id={whereId}
-          label="Where it works"
+          label={m.agent_where_it_works({}, { locale })}
         >
           {instanceCapacity.reached ? (
             <LimitCard capacity={instanceCapacity} />
@@ -221,6 +241,8 @@ export function AgentCreateRunFacts({
   draft: AgentCreateDialogDraft;
   workspaces: readonly WorkspacePayload[];
 }) {
+  const locale = useLocale();
+
   const stays = draft.kind === "always_on";
   const ModeIcon = stays ? Eye : Clock3;
   const place = agentPlaceLabel(draft.place, workspaces);
@@ -229,17 +251,17 @@ export function AgentCreateRunFacts({
       className="[&>div]:items-center"
       rows={[
         {
-          label: "How it works",
+          label: m.agent_how_it_works({}, { locale }),
           value: (
             <Fact mark={<ModeIcon aria-hidden="true" className={FACT_ICON} />}>
-              {stays ? "Always-on" : "On-demand"}
+              {stays ? m.agent_always_on({}, { locale }) : m.agent_on_demand({}, { locale })}
             </Fact>
           ),
         },
         ...(stays
           ? [
               {
-                label: "Where it works",
+                label: m.agent_where_it_works({}, { locale }),
                 value: <Fact mark={<PlaceMark label={place} place={draft.place} />}>{place}</Fact>,
               },
             ]
@@ -247,7 +269,7 @@ export function AgentCreateRunFacts({
         ...(draft.provider
           ? [
               {
-                label: "Model",
+                label: m.agent_model({}, { locale }),
                 value: (
                   <Fact
                     mark={

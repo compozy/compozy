@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/agent_editors";
+import { useLocale } from "@compozy/i18n/react";
 /** S14: a short list of exceptions, closed until someone needs one. */
 import { Plus, X } from "@compozy/ui/icons";
 import { useId } from "react";
@@ -48,6 +50,8 @@ function RuleRow({
   onChange: (rule: PermissionRuleDraft) => void;
   onRemove: () => void;
 }) {
+  const locale = useLocale();
+
   return (
     <li
       className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-2 @max-lg/rules:border-b @max-lg/rules:border-line-soft @max-lg/rules:pb-3 @lg/rules:grid-cols-[9rem_minmax(0,1fr)_7rem_auto]"
@@ -59,7 +63,7 @@ function RuleRow({
         value={rule.kind}
       >
         <SelectTrigger
-          aria-label="Action"
+          aria-label={m.agent_editors_action({}, { locale })}
           className="min-w-0 w-full @max-lg/rules:col-span-full"
           size="sm"
         >
@@ -76,11 +80,11 @@ function RuleRow({
       <Input
         aria-describedby={invalid ? describedBy : undefined}
         aria-invalid={invalid || undefined}
-        aria-label="Folder or file"
+        aria-label={m.agent_editors_folder_or_file({}, { locale })}
         className="font-mono @max-lg/rules:col-span-full"
         disabled={disabled}
         onChange={event => onChange({ ...rule, path: event.target.value })}
-        placeholder="Anywhere"
+        placeholder={m.agent_editors_anywhere({}, { locale })}
         value={rule.path}
       />
       <Select
@@ -90,19 +94,31 @@ function RuleRow({
         }
         value={rule.decision}
       >
-        <SelectTrigger aria-label="Decision" className="w-full" size="sm">
-          <SelectValue>{rule.decision === "allow" ? "Allow" : "Never"}</SelectValue>
+        <SelectTrigger
+          aria-label={m.agent_editors_decision({}, { locale })}
+          className="w-full"
+          size="sm"
+        >
+          <SelectValue>
+            {rule.decision === "allow"
+              ? m.agent_editors_allow({}, { locale })
+              : m.agent_editors_never({}, { locale })}
+          </SelectValue>
         </SelectTrigger>
         <SelectContent>
-          <SelectItem value={"allow" satisfies PermissionRuleDecision}>Allow</SelectItem>
-          <SelectItem value={"deny" satisfies PermissionRuleDecision}>Never</SelectItem>
+          <SelectItem value={"allow" satisfies PermissionRuleDecision}>
+            {m.agent_editors_allow({}, { locale })}
+          </SelectItem>
+          <SelectItem value={"deny" satisfies PermissionRuleDecision}>
+            {m.agent_editors_never({}, { locale })}
+          </SelectItem>
         </SelectContent>
       </Select>
       {disabled ? (
         <span aria-hidden="true" className="size-7" />
       ) : (
         <Button
-          aria-label="Remove exception"
+          aria-label={m.agent_editors_remove_exception({}, { locale })}
           onClick={onRemove}
           size="icon-sm"
           type="button"
@@ -127,6 +143,8 @@ export function PermissionRulesSection({
   readOnly: boolean;
   onChange: (rules: PermissionRuleDraft[]) => void;
 }) {
+  const locale = useLocale();
+
   const messageId = useId();
   const atLimit = rules.length >= PERMISSION_RULE_LIMIT;
   const add = () =>
@@ -134,29 +152,36 @@ export function PermissionRulesSection({
   return (
     <FormSection
       data-testid="agent-permission-rules"
-      help="Only you can change these. Child sessions follow their own rules. Never rules take precedence over Allow rules when both match."
-      title="Exceptions"
+      help={m.agent_editors_only_you_can_change_these_child_sessions_follow({}, { locale })}
+      title={m.agent_editors_exceptions({}, { locale })}
     >
       {rules.length > 0 ? (
         <div className="@container/rules flex min-w-0 flex-col gap-2">
           <div className="hidden grid-cols-[9rem_minmax(0,1fr)_7rem_auto] items-center gap-2 @lg/rules:grid">
-            <Eyebrow className="text-subtle">Action</Eyebrow>
+            <Eyebrow className="text-subtle">{m.agent_editors_action({}, { locale })}</Eyebrow>
             <FieldHeader>
-              <Eyebrow className="text-subtle">Folder or file</Eyebrow>
-              <HelpTip label="About path patterns">
-                Leave blank to match anywhere in the project, or use globs such as docs/** or
-                src/*.ts.
+              <Eyebrow className="text-subtle">
+                {m.agent_editors_folder_or_file({}, { locale })}
+              </Eyebrow>
+              <HelpTip label={m.agent_editors_about_path_patterns({}, { locale })}>
+                {m.agent_editors_leave_blank_to_match_anywhere_in_the_project({}, { locale })}
               </HelpTip>
             </FieldHeader>
             <FieldHeader>
-              <Eyebrow className="text-subtle">Decision</Eyebrow>
-              <HelpTip label="About exception precedence">
-                Never rules override Allow rules when two exceptions match the same action and path.
+              <Eyebrow className="text-subtle">{m.agent_editors_decision({}, { locale })}</Eyebrow>
+              <HelpTip label={m.agent_editors_about_exception_precedence({}, { locale })}>
+                {m.agent_editors_never_rules_override_allow_rules_when_two_exceptions(
+                  {},
+                  { locale }
+                )}
               </HelpTip>
             </FieldHeader>
             <span aria-hidden="true" className="size-7" />
           </div>
-          <ul aria-label="Exceptions" className="flex min-w-0 flex-col gap-2">
+          <ul
+            aria-label={m.agent_editors_exceptions({}, { locale })}
+            className="flex min-w-0 flex-col gap-2"
+          >
             {rules.map(rule => (
               <RuleRow
                 disabled={readOnly}
@@ -178,21 +203,22 @@ export function PermissionRulesSection({
       ) : null}
       {readOnly ? null : atLimit ? (
         <p className="text-small-body text-muted-foreground">
-          That's the most it can have: {PERMISSION_RULE_LIMIT} exceptions.
+          {m.agent_editors_thats_the_most_it_can_have({}, { locale })}
+          {PERMISSION_RULE_LIMIT}
+          {m.agent_editors_exceptions_9({}, { locale })}
         </p>
       ) : (
         <div>
           <Button onClick={add} size="sm" type="button" variant="secondary">
             <Plus aria-hidden="true" />
-            Add an exception
+            {m.agent_editors_add_an_exception({}, { locale })}
           </Button>
         </div>
       )}
       {rules.length > 0 ? (
         <Alert data-testid="agent-permission-rules-coverage">
           <AlertDescription>
-            Exceptions apply when the provider asks first. They can't see inside commands, and
-            anything the provider does without asking isn't covered.
+            {m.agent_editors_exceptions_apply_when_the_provider_asks_first_they({}, { locale })}
           </AlertDescription>
         </Alert>
       ) : null}

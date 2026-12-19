@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/agent_editors";
 import type { ComputerId } from "@/lib/computer-scope";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
@@ -42,14 +43,16 @@ export function useHeartbeatSourceCatalog(
 function approvalProblem(error: unknown) {
   if (error instanceof AgentHeartbeatScriptApprovalError) {
     if (error.code === "source_script_changed") {
-      return "This script changed since you looked. Check the new version, then approve it again.";
+      return m.agent_editors_this_script_changed_since_you_looked_check_the();
     }
     if (error.code === "source_approval_operator_only") {
-      return "Only you can approve scripts. Agents can't approve them.";
+      return m.agent_editors_only_you_can_approve_scripts_agents_cant_approve();
     }
-    if (error.status === 403) return "Scripts that come with an extension can't be approved.";
+    if (error.status === 403) return m.agent_editors_scripts_that_come_with_an_extension_cant_be();
   }
-  return error instanceof Error ? error.message : "Couldn't approve this script. Try again.";
+  return error instanceof Error
+    ? error.message
+    : m.agent_editors_couldnt_approve_this_script_try_again();
 }
 
 /**
@@ -62,7 +65,9 @@ export function useApproveHeartbeatScript(name: string, workspace: string | null
     mutationFn: ({ script, sha256 }: { script: string; sha256: string }) =>
       approveAgentHeartbeatScript(name, script, sha256, workspace, undefined, profile),
     onSuccess: approval => {
-      toast.message(`Approved ${approval.script}. It runs at the next check-in.`);
+      toast.message(
+        m.agent_editors_approved_script_it_runs_at_the_next_check({ script: approval.script })
+      );
       void queryClient.invalidateQueries({ queryKey: agentKeys.instances() });
     },
     onError: error => toast.error(approvalProblem(error)),
@@ -91,7 +96,9 @@ export function useApproveWaitingScript() {
         item.profile
       ),
     onSuccess: approval => {
-      toast.message(`Approved ${approval.script}. It runs at the next check-in.`);
+      toast.message(
+        m.agent_editors_approved_script_it_runs_at_the_next_check({ script: approval.script })
+      );
     },
     onError: error => toast.error(approvalProblem(error)),
     onSettled: (_approval, _error, item) =>

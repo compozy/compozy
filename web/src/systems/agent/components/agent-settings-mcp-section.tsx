@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/agent";
+import { useLocale } from "@compozy/i18n/react";
 import { Plug } from "@compozy/ui/icons";
 import { FormSection } from "@compozy/ui";
 import type { AgentPayload } from "../types";
@@ -19,14 +21,16 @@ export function AgentSettingsMcpSection({
   readOnly: boolean;
   workspaceId?: string | null;
 }) {
+  const locale = useLocale();
+
   const [adding, setAdding] = useState(false);
   const additions = draft.mcpAdditions ?? [];
   return (
     <FormSection
       data-testid="agent-settings-mcp"
       icon={Plug}
-      title="MCP servers"
-      help="Attach a configured server or add a connection for this agent."
+      title={m.agent_mcp_servers({}, { locale })}
+      help={m.agent_attach_a_configured_server_or_add_a_connection({}, { locale })}
     >
       <AgentMcpServersPanel
         agent={{

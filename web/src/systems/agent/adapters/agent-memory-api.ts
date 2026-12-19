@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/agent_editors";
 import {
   apiClient,
   apiRequestFailed,
@@ -43,7 +44,7 @@ export async function fetchAgentMemory(
   signal?: AbortSignal,
   profile?: string
 ): Promise<AgentMemoryDocument> {
-  const fallback = `Failed to fetch memory for "${name}"`;
+  const fallback = m.agent_editors_failed_to_fetch_memory_for_name({ name });
   const { data, error, response } = await apiClient.GET("/api/agents/{name}/memory", {
     params: memoryParams(name, workspace, profile),
     signal,
@@ -59,7 +60,7 @@ export async function putAgentMemory(
   signal?: AbortSignal,
   profile?: string
 ): Promise<AgentMemoryDocument> {
-  const fallback = `Failed to update memory for "${name}"`;
+  const fallback = m.agent_editors_failed_to_update_memory_for_name({ name });
   const { data, error, response } = await apiClient.PUT("/api/agents/{name}/memory", {
     params: memoryParams(name, workspace, profile),
     body: params,
@@ -76,7 +77,7 @@ export async function addAgentMemory(
   signal?: AbortSignal,
   profile?: string
 ): Promise<AgentMemoryDocument> {
-  const fallback = `Failed to add a note for "${name}"`;
+  const fallback = m.agent_editors_failed_to_add_a_note_for_name({ name });
   const { data, error, response } = await apiClient.POST("/api/agents/{name}/memory/entries", {
     params: memoryParams(name, workspace, profile),
     body: params,
@@ -93,7 +94,7 @@ export async function replaceAgentMemory(
   signal?: AbortSignal,
   profile?: string
 ): Promise<AgentMemoryDocument> {
-  const fallback = `Failed to change a note for "${name}"`;
+  const fallback = m.agent_editors_failed_to_change_a_note_for_name({ name });
   const { data, error, response } = await apiClient.PATCH("/api/agents/{name}/memory/entries", {
     params: memoryParams(name, workspace, profile),
     body: params,
@@ -110,7 +111,7 @@ export async function removeAgentMemory(
   signal?: AbortSignal,
   profile?: string
 ): Promise<RemoveAgentMemoryResponse> {
-  const fallback = `Failed to remove a note for "${name}"`;
+  const fallback = m.agent_editors_failed_to_remove_a_note_for_name({ name });
   const { data, error, response } = await apiClient.DELETE("/api/agents/{name}/memory/entries", {
     params: memoryParams(name, workspace, profile),
     body: params,
@@ -127,7 +128,7 @@ export async function searchAgentMemory(
   signal?: AbortSignal,
   profile?: string
 ): Promise<SearchAgentMemoryResponse> {
-  const fallback = `Failed to search memory for "${name}"`;
+  const fallback = m.agent_editors_failed_to_search_memory_for_name({ name });
   const { data, error, response } = await apiClient.POST("/api/agents/{name}/memory/search", {
     params: memoryParams(name, workspace, profile),
     body: params,
@@ -144,7 +145,7 @@ export async function validateAgentMemory(
   signal?: AbortSignal,
   profile?: string
 ): Promise<ValidateAgentMemoryResponse> {
-  const fallback = `Failed to validate memory for "${name}"`;
+  const fallback = m.agent_editors_failed_to_validate_memory_for_name({ name });
   const { data, error, response } = await apiClient.POST("/api/agents/{name}/memory/validate", {
     params: memoryParams(name, workspace, profile),
     body: params,
@@ -160,7 +161,7 @@ export async function fetchAgentMemoryHistory(
   signal?: AbortSignal,
   profile?: string
 ): Promise<AgentMemoryHistoryResponse> {
-  const fallback = `Failed to fetch memory history for "${name}"`;
+  const fallback = m.agent_editors_failed_to_fetch_memory_history_for_name({ name });
   const { data, error, response } = await apiClient.GET("/api/agents/{name}/memory/history", {
     params: memoryParams(name, workspace, profile),
     signal,
@@ -176,7 +177,7 @@ export async function rollbackAgentMemory(
   signal?: AbortSignal,
   profile?: string
 ): Promise<AgentMemoryDocument> {
-  const fallback = `Failed to go back to that version for "${name}"`;
+  const fallback = m.agent_editors_failed_to_go_back_to_that_version_for({ name });
   const { data, error, response } = await apiClient.POST("/api/agents/{name}/memory/rollback", {
     params: memoryParams(name, workspace, profile),
     body: params,

@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/agent_editors";
 import { useInfiniteQuery } from "@tanstack/react-query";
 
 import { toast } from "@compozy/ui";
@@ -66,7 +67,7 @@ export function useAgentInstanceSchedules(
       ...(instanceProfile ? { profile: instanceProfile } : {}),
       ...remoteScope,
     });
-    toast.success(`Added schedule ${created.name}`);
+    toast.success(m.agent_editors_added_schedule_name({ name: created.name }));
     return created;
   };
 
@@ -78,7 +79,7 @@ export function useAgentInstanceSchedules(
       ...remoteScope,
       data: updateJobRequestFromScheduleDraft(draft),
     });
-    toast.success(`Updated schedule ${updated.name}`);
+    toast.success(m.agent_editors_updated_schedule_name({ name: updated.name }));
     return updated;
   };
 
@@ -99,7 +100,7 @@ export function useAgentInstanceSchedules(
       profile: job.profile_name || instanceProfile || "default",
       ...remoteScope,
     });
-    toast.message(`Deleted schedule ${job.name}`);
+    toast.message(m.agent_editors_deleted_schedule_name({ name: job.name }));
   };
 
   return {

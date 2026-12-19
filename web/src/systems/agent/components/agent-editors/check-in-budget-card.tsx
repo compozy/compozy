@@ -1,3 +1,6 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/agent_editors";
+import { useLocale } from "@compozy/i18n/react";
 /**
  * Paired Daily Budget card (`S5`):
  * - `<FieldHeader>` + `<HelpTip>` for rate-card, in-flight turn, and paired-cap notes
@@ -50,29 +53,25 @@ type DailyBudgetMeterView = ReturnType<typeof formatDailyBudgetMeter>;
 function budgetHoldCopy(meter: DailyBudgetMeterView): { title: string; description: string } {
   if (meter.isBudgetRecovery) {
     return {
-      title: "Paused while verifying today's usage",
-      description:
-        "Today's usage ledger could not be verified. Review today's usage and limits before resuming.",
+      title: m.agent_editors_paused_while_verifying_todays_usage(),
+      description: m.agent_editors_todays_usage_ledger_could_not_be_verified_review(),
     };
   }
   if (meter.isPausedByBudget && meter.hasUnpricedUsage) {
     return {
-      title: "Paused on daily budget",
-      description:
-        "Check-ins paused because today includes unpriced model usage under a USD cap. Raise the cap or wait until 00:00.",
+      title: m.agent_editors_paused_on_daily_budget(),
+      description: m.agent_editors_check_ins_paused_because_today_includes_unpriced_model(),
     };
   }
   if (meter.isPausedByBudget) {
     return {
-      title: "Paused on daily budget",
-      description:
-        "Check-ins reached today's daily limit. Raise the cap or wait until 00:00 before resuming.",
+      title: m.agent_editors_paused_on_daily_budget(),
+      description: m.agent_editors_check_ins_reached_todays_daily_limit_raise_the(),
     };
   }
   return {
-    title: "Includes unpriced model usage",
-    description:
-      "One or more turns today used unpriced models, so spend may exceed the estimated USD subtotal shown.",
+    title: m.agent_editors_includes_unpriced_model_usage(),
+    description: m.agent_editors_one_or_more_turns_today_used_unpriced_models(),
   };
 }
 
@@ -89,6 +88,8 @@ function BudgetHoldAlert({
   onRaiseCap: () => void;
   onResume?: () => void;
 }) {
+  const locale = useLocale();
+
   const showHoldAlert = meter.isPausedByBudget || (meter.hasUnpricedUsage && meter.hasUsdCap);
   if (!showHoldAlert) return null;
   const copy = budgetHoldCopy(meter);
@@ -107,7 +108,7 @@ function BudgetHoldAlert({
               type="button"
               variant="secondary"
             >
-              Raise to $10/day
+              {m.agent_editors_raise_to_10_day({}, { locale })}
             </Button>
           ) : null}
           {onResume ? (
@@ -118,7 +119,7 @@ function BudgetHoldAlert({
               type="button"
               variant="secondary"
             >
-              Resume
+              {m.agent_editors_resume({}, { locale })}
             </Button>
           ) : null}
         </AlertActions>
@@ -136,15 +137,21 @@ function BudgetPresetsSection({
   disabled: boolean;
   onSelectUsd: (usd: number | null) => void;
 }) {
+  const locale = useLocale();
+
   return (
     <div className="flex flex-col gap-2.5 border-t border-line-soft pt-4">
       <FieldHeader>
-        <FieldLabel>Spend cap</FieldLabel>
-        <HelpTip label="About USD presets">
-          Switching a USD preset always keeps your token limit intact.
+        <FieldLabel>{m.agent_editors_spend_cap({}, { locale })}</FieldLabel>
+        <HelpTip label={m.agent_editors_about_usd_presets({}, { locale })}>
+          {m.agent_editors_switching_a_usd_preset_always_keeps_your_token({}, { locale })}
         </HelpTip>
       </FieldHeader>
-      <div className="flex flex-wrap gap-2" role="group" aria-label="Spend cap presets">
+      <div
+        className="flex flex-wrap gap-2"
+        role="group"
+        aria-label={m.agent_editors_spend_cap_presets({}, { locale })}
+      >
         {USD_BUDGET_PRESETS.map(preset => {
           const active = usdCap === preset.value;
           return (
@@ -168,10 +175,17 @@ function BudgetPresetsSection({
 }
 
 function formatSavedBudgetMessage(draft: DailyBudgetDraft): string {
-  const usdLabel = draft.usd === null ? "No USD cap" : `$${draft.usd}/day`;
+  const usdLabel = draft.usd === null ? m.agent_editors_no_usd_cap() : `$${draft.usd}/day`;
   const tokenLabel =
-    draft.tokens === null ? "No token limit" : `${draft.tokens.toLocaleString("en-US")} tokens/day`;
-  return `Saved daily budget: ${usdLabel} · ${tokenLabel}`;
+    draft.tokens === null
+      ? m.agent_editors_no_token_limit()
+      : m.agent_editors_value_tokens_day({
+          value: String(draft.tokens.toLocaleString(getLocale())),
+        });
+  return m.agent_editors_saved_daily_budget_usd_label_token_label({
+    usd_label: usdLabel,
+    token_label: tokenLabel,
+  });
 }
 
 function budgetBaseKey(baseline: DailyBudgetDraft): string {
@@ -182,15 +196,13 @@ function budgetSaveFailure(error: unknown): { conflict: string | null; saveError
   const message = error instanceof Error ? error.message : "";
   if (isBudgetHistoryUncertainError(error)) {
     return {
-      conflict:
-        message ||
-        "Earlier usage rows from today were unreadable after cleanup. Keep it unlimited today and enable the cap tomorrow.",
+      conflict: message || m.agent_editors_earlier_usage_rows_from_today_were_unreadable_after(),
       saveError: null,
     };
   }
   return {
     conflict: null,
-    saveError: message || "Couldn't save daily budget.",
+    saveError: message || m.agent_editors_couldnt_save_daily_budget(),
   };
 }
 
@@ -203,16 +215,20 @@ function BudgetErrorAlerts({
   saveError: string | null;
   onKeepUnlimited: () => void;
 }) {
+  const locale = useLocale();
+
   return (
     <>
       {conflictMessage ? (
         <Alert data-testid="budget-conflict-alert" variant="destructive">
           <CircleAlert aria-hidden="true" className="size-4" />
-          <AlertTitle>Couldn&apos;t enable a daily cap for today</AlertTitle>
+          <AlertTitle>
+            {m.agent_editors_couldnt_enable_a_daily_cap_for_today({}, { locale })}
+          </AlertTitle>
           <AlertDescription>{conflictMessage}</AlertDescription>
           <AlertActions>
             <Button onClick={onKeepUnlimited} size="xs" type="button" variant="secondary">
-              Keep unlimited today
+              {m.agent_editors_keep_unlimited_today({}, { locale })}
             </Button>
           </AlertActions>
         </Alert>
@@ -239,6 +255,8 @@ function DailyBudgetFormBody({
   onSave,
   onResume,
 }: CheckInBudgetCardProps) {
+  const locale = useLocale();
+
   const baseline = dailyBudgetDraftFromInstance(instance);
   const baseKey = budgetBaseKey(baseline);
   const [edits, setEdits] = useState<{ baseKey: string; draft: DailyBudgetDraft } | null>(null);
@@ -279,24 +297,28 @@ function DailyBudgetFormBody({
       >
         <FieldHeader>
           <Coins aria-hidden="true" className="size-4 text-muted-foreground" />
-          <h3 className="text-item-title font-medium text-fg-strong">Daily budget</h3>
-          <HelpTip label="About daily budget">
-            Spend figures follow provider rate cards. Turns already running when a cap is hit finish
-            before checks pause. USD and token limits save together for{" "}
+          <h3 className="text-item-title font-medium text-fg-strong">
+            {m.agent_editors_daily_budget({}, { locale })}
+          </h3>
+          <HelpTip label={m.agent_editors_about_daily_budget({}, { locale })}>
+            {m.agent_editors_spend_figures_follow_provider_rate_cards_turns_already({}, { locale })}{" "}
             {agentScopeLabel(instance.scope)}.
           </HelpTip>
         </FieldHeader>
         <Button
           disabled={disabled || !hasAnyCap}
           onClick={() =>
-            void commit({ usd: null, tokens: null }, "Cleared daily spend and token caps")
+            void commit(
+              { usd: null, tokens: null },
+              m.agent_editors_cleared_daily_spend_and_token_caps({}, { locale })
+            )
           }
           size="xs"
           type="button"
           variant="ghost"
         >
           <RotateCcw aria-hidden="true" className="size-3" />
-          Remove all caps
+          {m.agent_editors_remove_all_caps({}, { locale })}
         </Button>
       </div>
 
@@ -305,7 +327,12 @@ function DailyBudgetFormBody({
       <BudgetHoldAlert
         disabled={disabled}
         meter={meter}
-        onRaiseCap={() => void commit({ ...draft, usd: 10 }, "Raised daily cap to $10/day")}
+        onRaiseCap={() =>
+          void commit(
+            { ...draft, usd: 10 },
+            m.agent_editors_raised_daily_cap_to_10_day({}, { locale })
+          )
+        }
         onResume={onResume}
         usdCap={draft.usd}
       />
@@ -328,9 +355,11 @@ function DailyBudgetFormBody({
       <div className="grid grid-cols-1 items-end gap-4 sm:grid-cols-[minmax(0,1fr)_auto]">
         <Field>
           <FieldHeader>
-            <FieldLabel htmlFor="daily-token-cap">Token limit</FieldLabel>
-            <HelpTip label="About daily token limit">
-              Preserved across USD preset changes. Clear both caps with Remove all caps.
+            <FieldLabel htmlFor="daily-token-cap">
+              {m.agent_editors_token_limit({}, { locale })}
+            </FieldLabel>
+            <HelpTip label={m.agent_editors_about_daily_token_limit({}, { locale })}>
+              {m.agent_editors_preserved_across_usd_preset_changes_clear_both_caps({}, { locale })}
             </HelpTip>
           </FieldHeader>
           <Input
@@ -343,7 +372,7 @@ function DailyBudgetFormBody({
                 tokens: parseTokenCapInput(event.target.value),
               }))
             }
-            placeholder="No token limit"
+            placeholder={m.agent_editors_no_token_limit({}, { locale })}
             value={tokenValue}
           />
         </Field>
@@ -354,7 +383,9 @@ function DailyBudgetFormBody({
           size="sm"
           type="button"
         >
-          {saving ? "Saving…" : "Save budget"}
+          {saving
+            ? m.agent_editors_saving({}, { locale })
+            : m.agent_editors_save_budget({}, { locale })}
         </Button>
       </div>
     </EditorCard>

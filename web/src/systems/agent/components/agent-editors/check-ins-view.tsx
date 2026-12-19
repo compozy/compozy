@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/agent_editors";
+import { useLocale } from "@compozy/i18n/react";
 /**
  * S5 / S8c Heartbeat & Schedules editor:
  * Schedules & watches -> Ambient cadence, ActiveDaysPicker & Hours (TimePicker) ->
@@ -54,11 +56,41 @@ import { EditorCard, SettingRow, ToggleRow } from "./rich-controls";
 import { UnsavedDock } from "./unsaved-dock";
 
 const LOOKS_AT: readonly { id: string; label: string; icon: LucideIcon }[] = [
-  { id: "session_health", label: "Sessions having trouble", icon: MessagesSquare },
-  { id: "sessions_idle", label: "Sessions that went quiet", icon: Clock3 },
-  { id: "automations_failed", label: "Automations that failed", icon: Workflow },
-  { id: "monitors_fired", label: "Things it was asked to watch", icon: Radar },
-  { id: "work_log", label: "Work that never got started", icon: Hourglass },
+  {
+    id: "session_health",
+    get label() {
+      return m.agent_editors_sessions_having_trouble();
+    },
+    icon: MessagesSquare,
+  },
+  {
+    id: "sessions_idle",
+    get label() {
+      return m.agent_editors_sessions_that_went_quiet();
+    },
+    icon: Clock3,
+  },
+  {
+    id: "automations_failed",
+    get label() {
+      return m.agent_editors_automations_that_failed();
+    },
+    icon: Workflow,
+  },
+  {
+    id: "monitors_fired",
+    get label() {
+      return m.agent_editors_things_it_was_asked_to_watch();
+    },
+    icon: Radar,
+  },
+  {
+    id: "work_log",
+    get label() {
+      return m.agent_editors_work_that_never_got_started();
+    },
+    icon: Hourglass,
+  },
 ];
 
 function WorkspaceHealthCard({
@@ -76,6 +108,8 @@ function WorkspaceHealthCard({
   isProject: boolean;
   scopeKey: string;
 }) {
+  const locale = useLocale();
+
   const { settings, document } = model;
   const [toggled, setToggled] = useState<{ scopeKey: string; open: boolean } | null>(null);
   const open = toggled?.scopeKey === scopeKey ? toggled.open : defaultOpen;
@@ -103,19 +137,27 @@ function WorkspaceHealthCard({
             ) : (
               <ChevronRight aria-hidden="true" className="size-4 text-subtle" />
             )}
-            Workspace health checks
+            {m.agent_editors_workspace_health_checks({}, { locale })}
           </span>
           <span className="text-eyebrow text-subtle">
-            {settings.looksAt.length} of {LOOKS_AT.length} on ·{" "}
-            {isProject ? "Project" : "User scope"}
+            {settings.looksAt.length}
+            {m.agent_editors_of({}, { locale })}
+            {LOOKS_AT.length}
+            {m.agent_editors_on({}, { locale })}{" "}
+            {isProject
+              ? m.agent_editors_project({}, { locale })
+              : m.agent_editors_user_scope({}, { locale })}
           </span>
         </CollapsibleTrigger>
         <CollapsibleContent>
           <div className="mt-4 flex flex-col gap-6 border-t border-line-soft pt-4">
             <SettingRow
-              help="Built-in workspace signals monitored during ambient check-ins."
-              helpLabel="About workspace signals"
-              title="What it looks at"
+              help={m.agent_editors_built_in_workspace_signals_monitored_during_ambient_check(
+                {},
+                { locale }
+              )}
+              helpLabel={m.agent_editors_about_workspace_signals({}, { locale })}
+              title={m.agent_editors_what_it_looks_at({}, { locale })}
             >
               <div className="flex flex-col divide-y divide-line-soft">
                 {LOOKS_AT.map(item => (
@@ -131,12 +173,15 @@ function WorkspaceHealthCard({
               </div>
             </SettingRow>
             <CheckInSources agentLabel={agentLabel} disabled={disabled} model={model} />
-            <SettingRow title="Anything else to keep an eye on">
+            <SettingRow title={m.agent_editors_anything_else_to_keep_an_eye_on({}, { locale })}>
               <MarkdownEditor
-                aria-label="Anything else to keep an eye on"
+                aria-label={m.agent_editors_anything_else_to_keep_an_eye_on({}, { locale })}
                 disabled={disabled}
                 onValueChange={also => patch({ also })}
-                placeholder="Pull requests waiting on me for more than a day"
+                placeholder={m.agent_editors_pull_requests_waiting_on_me_for_more_than(
+                  {},
+                  { locale }
+                )}
                 value={settings.also}
               />
             </SettingRow>
@@ -158,6 +203,8 @@ function NotStartedCard({
   onTurnOn: () => void;
   onAddToProject?: () => void;
 }) {
+  const locale = useLocale();
+
   const label = agent.label || agent.name;
   const action = nowhere ? onAddToProject : onTurnOn;
   return (
@@ -166,18 +213,24 @@ function NotStartedCard({
         action={
           action ? (
             <Button onClick={action} type="button">
-              {nowhere ? "Add it to a project" : "Turn on heartbeat"}
+              {nowhere
+                ? m.agent_editors_add_it_to_a_project({}, { locale })
+                : m.agent_editors_turn_on_heartbeat({}, { locale })}
             </Button>
           ) : undefined
         }
         description={
           nowhere
-            ? `${label} isn't working in a project yet, so there's nothing to look at.`
-            : "Turn this on and it looks around by itself, and only speaks up when something needs you."
+            ? m.agent_editors_label_isnt_working_in_a_project_yet_so({ label }, { locale })
+            : m.agent_editors_turn_this_on_and_it_looks_around_by({}, { locale })
         }
         fill={false}
         icon={<AgentMark {...agentEditorMark(agent)} quietIdle size={40} state="paused" />}
-        title={nowhere ? "Nowhere to check in yet" : "No heartbeats yet"}
+        title={
+          nowhere
+            ? m.agent_editors_nowhere_to_check_in_yet({}, { locale })
+            : m.agent_editors_no_heartbeats_yet({}, { locale })
+        }
       />
     </EditorCard>
   );
@@ -196,26 +249,37 @@ export interface AgentCheckInsViewProps {
 }
 
 function CheckInsConflict({ label, model }: { label: string; model: CheckInsEditorModel }) {
+  const locale = useLocale();
+
   const { document, settings } = model;
   const { conflict, raw } = document;
   if (!conflict) return null;
   return (
     <ConflictCard
       agentLabel={label}
-      mine={<p>{raw === null ? scheduleSummary(settings, true) : "Your edits to the file"}</p>}
+      mine={
+        <p>
+          {raw === null
+            ? scheduleSummary(settings, true)
+            : m.agent_editors_your_edits_to_the_file({}, { locale })}
+        </p>
+      }
       onKeepMine={() => void document.save()}
       onUseTheirs={() => {
         document.chooseTheirs();
-        toast.message(`Using ${label}'s version`);
+        toast.message(m.agent_editors_using_label_s_version({ label }));
       }}
       theirs={
         <p>
           {conflict.block
-            ? "Changes the file in a way this page can't show"
+            ? m.agent_editors_changes_the_file_in_a_way_this_page({}, { locale })
             : scheduleSummary(conflict.form, true)}
         </p>
       }
-      title={`${label} changed its schedule while you were editing`}
+      title={m.agent_editors_label_changed_its_schedule_while_you_were_editing(
+        { label },
+        { locale }
+      )}
     />
   );
 }
@@ -302,6 +366,8 @@ function CheckInsMainColumn({
 }
 
 function CheckInsSide({ agent, model, onAddToProject }: Omit<AgentCheckInsViewProps, "state">) {
+  const locale = useLocale();
+
   const { never, nowhere, instance } = model;
   return (
     <div className="@4xl/editor:sticky @4xl/editor:top-4 flex min-w-0 flex-col gap-4">
@@ -318,7 +384,7 @@ function CheckInsSide({ agent, model, onAddToProject }: Omit<AgentCheckInsViewPr
           {instance ? (
             <EditorCard className="gap-3">
               <FieldHeader>
-                <Eyebrow>Daily budget</Eyebrow>
+                <Eyebrow>{m.agent_editors_daily_budget({}, { locale })}</Eyebrow>
               </FieldHeader>
               <CheckInBudgetMeter compact instance={instance} />
             </EditorCard>
@@ -331,6 +397,8 @@ function CheckInsSide({ agent, model, onAddToProject }: Omit<AgentCheckInsViewPr
 }
 
 export function AgentCheckInsView({ agent, state, model, onAddToProject }: AgentCheckInsViewProps) {
+  const locale = useLocale();
+
   const { document, settings, readOnly, on, paused, nowhere, instance } = model;
   const label = agent.label || agent.name;
   const active = on && !paused;
@@ -339,13 +407,15 @@ export function AgentCheckInsView({ agent, state, model, onAddToProject }: Agent
       <EditorHead
         agent={agent}
         state={pose(model, state)}
-        subtitle={paused ? "Waiting for you" : scheduleSummary(settings, on)}
-        title="Heartbeat"
+        subtitle={
+          paused ? m.agent_editors_waiting_for_you({}, { locale }) : scheduleSummary(settings, on)
+        }
+        title={m.agent_editors_heartbeat({}, { locale })}
       >
         <div className="flex items-center gap-2.5 text-body text-fg">
-          {active ? "On" : "Off"}
+          {active ? m.agent_editors_on_9({}, { locale }) : m.agent_editors_off({}, { locale })}
           <Switch
-            aria-label="Heartbeat"
+            aria-label={m.agent_editors_heartbeat({}, { locale })}
             checked={active}
             disabled={nowhere || paused}
             onCheckedChange={model.turnOn}
@@ -370,7 +440,7 @@ export function AgentCheckInsView({ agent, state, model, onAddToProject }: Agent
         <UnsavedDock
           blocked={
             document.problem
-              ? "Fix the file first"
+              ? m.agent_editors_fix_the_file_first({}, { locale })
               : document.raw === null
                 ? checkInActionsProblem(settings.authority.actions)
                 : undefined

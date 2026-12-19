@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/agent";
 import type { AgentInstancePayload } from "../types";
 
 export interface AgentResumeFailure {
@@ -32,7 +33,7 @@ export async function resumeInOrder(
     } catch (error) {
       failures.push({
         instance,
-        message: error instanceof Error ? error.message : "It couldn't be resumed.",
+        message: error instanceof Error ? error.message : m.agent_it_couldnt_be_resumed(),
       });
     }
   }
@@ -41,7 +42,10 @@ export async function resumeInOrder(
 
 function nameList(names: readonly string[]) {
   if (names.length <= 1) return names[0] ?? "";
-  return `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
+  return m.agent_value_and_value_1({
+    value: String(names.slice(0, -1).join(", ")),
+    value_1: String(names.at(-1)),
+  });
 }
 
 /** "Ops Lead and Release Watch didn't resume. <daemon reason>" */
@@ -52,5 +56,5 @@ export function agentResumeFailureCopy(failures: readonly AgentResumeFailure[]) 
     const reason = failure.message.trim();
     if (reason) reasons.add(reason);
   }
-  return [`${names} didn't resume.`, ...reasons].join(" ");
+  return [m.agent_names_didnt_resume({ names }), ...reasons].join(" ");
 }

@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/agent_editors";
 import type { AgentPayload } from "../types";
 
 /** Operator-authored exceptions (`permission_rules`). `any` is the stored empty kind. */
@@ -15,13 +16,48 @@ export interface PermissionRuleDraft {
 export const PERMISSION_RULE_LIMIT = 64;
 
 export const PERMISSION_RULE_KINDS: readonly { value: string; label: string }[] = [
-  { value: "edit", label: "Edit files" },
-  { value: "delete", label: "Delete files" },
-  { value: "read", label: "Read files" },
-  { value: "execute", label: "Run commands" },
-  { value: "fetch", label: "Use the web" },
-  { value: "other", label: "Anything else" },
-  { value: "any", label: "Any action" },
+  {
+    value: "edit",
+    get label() {
+      return m.agent_editors_edit_files();
+    },
+  },
+  {
+    value: "delete",
+    get label() {
+      return m.agent_editors_suggestion_delete();
+    },
+  },
+  {
+    value: "read",
+    get label() {
+      return m.agent_editors_read_files();
+    },
+  },
+  {
+    value: "execute",
+    get label() {
+      return m.agent_editors_run_commands();
+    },
+  },
+  {
+    value: "fetch",
+    get label() {
+      return m.agent_editors_use_the_web();
+    },
+  },
+  {
+    value: "other",
+    get label() {
+      return m.agent_editors_anything_else();
+    },
+  },
+  {
+    value: "any",
+    get label() {
+      return m.agent_editors_any_action();
+    },
+  },
 ];
 
 export function permissionRuleKindLabel(kind: string): string {
@@ -107,9 +143,6 @@ function globWellFormed(path: string): boolean {
   return !inClass && braces === 0;
 }
 
-const PATH_OUTSIDE_MESSAGE = "Use a path inside the project, such as docs/** or src/app.";
-const GLOB_MESSAGE = "Close every [ and { in this pattern, such as docs/[ab]* or src/{app,lib}.";
-
 /** A daemon refusal of `permission_rules[i]`, placed on the row it names. */
 export function permissionRuleErrorFromDaemon(
   message: string | null | undefined,
@@ -122,10 +155,13 @@ export function permissionRuleErrorFromDaemon(
     id: rule.id,
     message:
       match[2] !== "path"
-        ? "CompozyOS can't save this exception. Check its action and folder."
+        ? m.agent_editors_compozyos_cant_save_this_exception_check_its_action()
         : /relative/u.test(message ?? "")
-          ? PATH_OUTSIDE_MESSAGE
-          : GLOB_MESSAGE,
+          ? m.agent_editors_use_a_path_inside_the_project_such_as()
+          : m.agent_editors_close_every_and_in_this_pattern_such_as({
+              brace: "{",
+              example: "src/{app,lib}",
+            }),
   };
 }
 
@@ -134,10 +170,18 @@ export function invalidPermissionRule(
   rules: readonly PermissionRuleDraft[]
 ): { id: string; message: string } | null {
   for (const rule of rules) {
-    if (!pathInsideProject(rule.path)) return { id: rule.id, message: PATH_OUTSIDE_MESSAGE };
-    if (!globWellFormed(rule.path)) return { id: rule.id, message: GLOB_MESSAGE };
+    if (!pathInsideProject(rule.path))
+      return { id: rule.id, message: m.agent_editors_use_a_path_inside_the_project_such_as() };
+    if (!globWellFormed(rule.path))
+      return {
+        id: rule.id,
+        message: m.agent_editors_close_every_and_in_this_pattern_such_as({
+          brace: "{",
+          example: "src/{app,lib}",
+        }),
+      };
     if (rule.kind === "any" && !rule.path.trim()) {
-      return { id: rule.id, message: "Pick an action or a folder for this exception." };
+      return { id: rule.id, message: m.agent_editors_pick_an_action_or_a_folder_for_this() };
     }
   }
   return null;

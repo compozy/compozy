@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/agent";
+import { useLocale } from "@compozy/i18n/react";
 /** Small pieces every team card and row shares. */
 import { Plus } from "@compozy/ui/icons";
 
@@ -44,11 +46,13 @@ export function AgentPlaceChips({
   member: AgentTeamMember;
   inCard?: boolean;
 }) {
+  const locale = useLocale();
+
   const places = [...member.places].sort((left, right) => placeOrder(left) - placeOrder(right));
   if (places.length === 0) {
     return (
       <span className="min-w-0 text-small-body text-pretty text-subtle">
-        Not working anywhere yet
+        {m.agent_not_working_anywhere_yet({}, { locale })}
       </span>
     );
   }
@@ -67,7 +71,8 @@ export function AgentPlaceChips({
       ))}
       {rest > 0 ? (
         <Pill className="shrink-0" form="plain" size="sm">
-          +{rest} more
+          +{rest}
+          {m.agent_more({}, { locale })}
         </Pill>
       ) : null}
     </div>
@@ -93,6 +98,8 @@ export function AgentAddPlaceButton({
   add: AgentAddPlaceActions;
   inCard?: boolean;
 }) {
+  const locale = useLocale();
+
   const labeled = inCard && member.places.length === 0;
   const taken = new Set(member.places.map(place => place.scope));
   return (
@@ -105,7 +112,9 @@ export function AgentAddPlaceButton({
       trigger={
         <Button
           aria-label={
-            labeled ? `Add to project (${member.label})` : `Add ${member.label} to a project`
+            labeled
+              ? m.agent_add_to_project_label({ label: member.label }, { locale })
+              : m.agent_add_label_to_a_project({ label: member.label }, { locale })
           }
           className={inCard ? "relative z-1" : undefined}
           size={labeled ? "sm" : "icon-sm"}
@@ -113,7 +122,7 @@ export function AgentAddPlaceButton({
           variant={inCard ? "secondary" : "quiet"}
         >
           <Plus aria-hidden="true" data-icon={labeled ? "inline-start" : undefined} />
-          {labeled ? "Add to project" : null}
+          {labeled ? m.agent_add_to_project({}, { locale }) : null}
         </Button>
       }
     />
@@ -156,6 +165,8 @@ export function AgentNowLine({
 }
 
 export function AgentFlags({ member }: { member: AgentTeamMember }) {
+  const locale = useLocale();
+
   return (
     <>
       {member.origin ? (
@@ -170,7 +181,7 @@ export function AgentFlags({ member }: { member: AgentTeamMember }) {
       ) : null}
       {member.invalid ? (
         <Pill size="sm" tone="warning">
-          Can't start
+          {m.agent_cant_start({}, { locale })}
         </Pill>
       ) : null}
     </>

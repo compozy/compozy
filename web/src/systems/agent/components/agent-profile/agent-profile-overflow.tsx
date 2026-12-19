@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/agent";
+import { useLocale } from "@compozy/i18n/react";
 import {
   Button,
   DropdownMenu,
@@ -15,10 +17,12 @@ export function AgentProfileOverflow({
   onDuplicate: () => void;
   onDelete: () => void;
 }) {
+  const locale = useLocale();
+
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
-        aria-label="More agent actions"
+        aria-label={m.agent_more_agent_actions({}, { locale })}
         data-testid="agent-page-overflow"
         render={<Button size="icon-sm" type="button" variant="quiet" />}
       >
@@ -26,10 +30,10 @@ export function AgentProfileOverflow({
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" data-testid="agent-page-overflow-menu">
         <DropdownMenuItem data-testid="agent-page-duplicate" onClick={onDuplicate}>
-          Duplicate
+          {m.agent_duplicate({}, { locale })}
         </DropdownMenuItem>
         <DropdownMenuItem data-testid="agent-page-delete" onClick={onDelete} variant="destructive">
-          Delete…
+          {m.agent_delete({}, { locale })}
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>

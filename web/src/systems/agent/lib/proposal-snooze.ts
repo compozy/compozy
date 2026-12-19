@@ -1,3 +1,5 @@
+import { agentDateTimeFormatter } from "./agent-date-time";
+import * as m from "@compozy/i18n/messages/agent_editors";
 /**
  * Pure proposal snooze preset & validation helpers (US-005).
  *
@@ -27,7 +29,7 @@ export function buildProposalSnoozePresets(now: Date = new Date()): ProposalSnoo
   const presets: ProposalSnoozePreset[] = [
     {
       id: "1h",
-      label: "In 1 hour",
+      label: m.agent_editors_in_1_hour(),
       until: new Date(now.getTime() + 60 * 60 * 1000),
     },
   ];
@@ -44,7 +46,7 @@ export function buildProposalSnoozePresets(now: Date = new Date()): ProposalSnoo
     if (laterToday.getTime() > now.getTime()) {
       presets.push({
         id: "later_today",
-        label: "Later today",
+        label: m.agent_editors_later_today(),
         until: laterToday,
       });
     }
@@ -52,7 +54,7 @@ export function buildProposalSnoozePresets(now: Date = new Date()): ProposalSnoo
   const tomorrowNine = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 9, 0, 0, 0);
   presets.push({
     id: "tomorrow_9am",
-    label: "Tomorrow 9:00",
+    label: m.agent_editors_tomorrow_9_00(),
     until: tomorrowNine,
   });
   return presets;
@@ -69,23 +71,25 @@ export function validateCustomSnoozeUntil(
   now: Date = new Date()
 ): string | null {
   if (!value || Number.isNaN(value.getTime())) {
-    return "Pick a date and time to snooze until.";
+    return m.agent_editors_pick_a_date_and_time_to_snooze_until();
   }
   if (value.getTime() <= now.getTime()) {
-    return "Snooze time must be in the future.";
+    return m.agent_editors_snooze_time_must_be_in_the_future();
   }
   if (value.getTime() > maxSnoozeUntil(now).getTime()) {
-    return `Snooze time must be within the next ${SNOOZE_MAX_DAYS} days.`;
+    return m.agent_editors_snooze_time_must_be_within_the_next_snooze({
+      snooze_max_days: SNOOZE_MAX_DAYS,
+    });
   }
   return null;
 }
 
-const CLOCK_FORMAT = new Intl.DateTimeFormat(undefined, {
+const CLOCK_FORMAT = agentDateTimeFormatter({
   hour: "2-digit",
   minute: "2-digit",
 });
 
-const DATE_TIME_FORMAT = new Intl.DateTimeFormat(undefined, {
+const DATE_TIME_FORMAT = agentDateTimeFormatter({
   month: "short",
   day: "numeric",
   hour: "2-digit",
@@ -109,11 +113,11 @@ export function formatSnoozedUntilLabel(
   const at = new Date(iso);
   if (Number.isNaN(at.getTime())) return iso;
   if (sameCalendarDay(at, now)) {
-    return `Today ${CLOCK_FORMAT.format(at)}`;
+    return m.agent_editors_today_value({ value: String(CLOCK_FORMAT().format(at)) });
   }
   const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
   if (sameCalendarDay(at, tomorrow)) {
-    return `Tomorrow ${CLOCK_FORMAT.format(at)}`;
+    return m.agent_editors_tomorrow_value({ value: String(CLOCK_FORMAT().format(at)) });
   }
-  return DATE_TIME_FORMAT.format(at);
+  return DATE_TIME_FORMAT().format(at);
 }

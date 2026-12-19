@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/agent";
 import { useSelector } from "@xstate/store-react";
 import { useNavigate } from "@tanstack/react-router";
 
@@ -193,11 +195,13 @@ function describeEditor(editor: AgentSettingsEditorState) {
   // The level picker lives only on the Permissions page, so name it instead of a bare count.
   const permissionsBlocked = saveBlocked && Boolean(validation?.fields.permissions);
   const saveBlockedCaption = mutationDenied
-    ? "Editing is not permitted for this agent."
+    ? m.agent_editing_is_not_permitted_for_this_agent()
     : permissionsBlocked
-      ? "Pick a permission level on the Permissions page first."
+      ? m.agent_pick_a_permission_level_on_the_permissions_page()
       : saveBlocked && fieldErrorCount > 0
-        ? `Fix ${fieldErrorCount} field${fieldErrorCount === 1 ? "" : "s"} before saving`
+        ? (fieldErrorCount === 1 ? m.agent_fix_fields_one : m.agent_fix_fields_many)({
+            count: fieldErrorCount.toLocaleString(getLocale()),
+          })
         : undefined;
   return {
     draft,

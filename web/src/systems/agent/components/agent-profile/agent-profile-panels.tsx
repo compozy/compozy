@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/agent";
+import { useLocale } from "@compozy/i18n/react";
 /** The focused side panels: each edits one thing with the product's own control. */
 import {
   Alert,
@@ -20,7 +22,9 @@ import { AgentSettingsAccessSection } from "../agent-settings-access-section";
 import { AgentSettingsMcpSection } from "../agent-settings-mcp-section";
 
 const TITLES: Record<AgentProfilePanel, string> = {
-  tools: "Tools",
+  get tools() {
+    return m.agent_tools();
+  },
 };
 
 function PanelBody({
@@ -58,13 +62,15 @@ function PanelFoot({
   page: ReturnType<typeof useAgentSettingsPage>;
   onClose: () => void;
 }) {
+  const locale = useLocale();
+
   const saving = page.phase === "saving";
   return (
     <SheetFooter className="flex-row items-center justify-end gap-2">
       {page.dirty ? (
         <span className="mr-auto">
           <Pill size="sm" tone="warning">
-            Unsaved
+            {m.agent_unsaved({}, { locale })}
           </Pill>
         </span>
       ) : null}
@@ -77,7 +83,7 @@ function PanelFoot({
         type="button"
         variant="ghost"
       >
-        {page.dirty ? "Discard" : "Close"}
+        {page.dirty ? m.agent_discard({}, { locale }) : m.agent_close({}, { locale })}
       </Button>
       <Button
         aria-busy={saving}
@@ -87,7 +93,7 @@ function PanelFoot({
         title={page.saveBlockedCaption}
         type="button"
       >
-        Save
+        {m.agent_save({}, { locale })}
       </Button>
     </SheetFooter>
   );
@@ -108,6 +114,8 @@ export function AgentProfilePanels({
   readOnly: boolean;
   onClose: () => void;
 }) {
+  const locale = useLocale();
+
   const page = useAgentSettingsPage({ name, section: "access" });
   return (
     <>
@@ -123,7 +131,9 @@ export function AgentProfilePanels({
           <SheetHeader>
             <SheetTitle>{panel ? TITLES[panel] : ""}</SheetTitle>
             <SheetDescription>
-              {readOnly ? `${owner} looks after this agent, so this can't be changed here.` : label}
+              {readOnly
+                ? m.agent_owner_looks_after_this_agent_so_this_cant({ owner }, { locale })
+                : label}
             </SheetDescription>
           </SheetHeader>
           <div className="min-h-0 flex-1 overflow-y-auto px-4">
@@ -143,7 +153,7 @@ export function AgentProfilePanels({
                     type="button"
                     variant="secondary"
                   >
-                    Open Permissions
+                    {m.agent_open_permissions({}, { locale })}
                   </Button>
                 </AlertActions>
               </Alert>

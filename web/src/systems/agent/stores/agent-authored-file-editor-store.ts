@@ -1,3 +1,8 @@
+import {
+  operationFailureFallback,
+  operationSuccessMessage,
+} from "../lib/agent-authored-file-messages";
+import * as m from "@compozy/i18n/messages/agent_editors";
 import { createStoreLogic, type EnqueueObject } from "@xstate/store";
 
 import { notifyUser } from "@/lib/user-feedback";
@@ -255,15 +260,10 @@ export function createAuthoredFileEditorLogic(retained?: AuthoredFileEditorState
         ) {
           return;
         }
-        const action =
-          context.operation === "save"
-            ? "saved"
-            : context.operation === "create"
-              ? "created"
-              : "restored";
+        const message = operationSuccessMessage(context.kind, context.operation);
         enqueue.effect(() =>
           notifyUser({
-            message: `${authoredFileLabel(context.kind)} ${action}`,
+            message,
             tone: "success",
           })
         );
@@ -340,7 +340,7 @@ function triggerWriteFailure(
     operation,
     conflict,
     error: conflict
-      ? "This file changed elsewhere. Reload and retry."
+      ? m.agent_editors_this_file_changed_elsewhere_reload_and_retry()
       : errorMessage(error, operationFailureFallback(kind, operation)),
   });
 }
@@ -388,7 +388,7 @@ function toAuthoredFileEditorInput(
   if (kind === "heartbeat" && isAgentHeartbeatPayload(payload)) {
     return { resourceKey, kind, payload };
   }
-  throw new TypeError("Authored-file response kind did not match the editor kind.");
+  throw new TypeError(m.agent_editors_authored_file_response_kind_did_not_match_the());
 }
 
 function isAgentHeartbeatPayload(payload: AuthoredFilePayload): payload is AgentHeartbeatPayload {
@@ -422,17 +422,6 @@ function sourceFingerprint(payload: AuthoredFilePayload | undefined): string {
     payload?.validation_status ?? null,
     payload?.diagnostics ?? [],
   ]);
-}
-
-function operationFailureFallback(
-  kind: AuthoredFileKind,
-  operation: "validate" | "save" | "create" | "restore"
-): string {
-  return `Couldn't ${operation} ${authoredFileLabel(kind)}`;
-}
-
-function authoredFileLabel(kind: AuthoredFileKind): string {
-  return kind === "soul" ? "SOUL.md" : "HEARTBEAT.md";
 }
 
 function seedFromPayload(input: AuthoredFileEditorInput) {

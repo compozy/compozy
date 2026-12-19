@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/agent";
 import type { AgentAvatarAppearance, AgentAvatarState } from "@compozy/ui";
 
 import { formatRelativeClock } from "./agent-time";
@@ -13,18 +14,27 @@ export const GLOBAL_SCOPE = "@user";
 const DERIVED_APPEARANCE_COLOR = "#7c5cff";
 
 export function agentScopeLabel(scope: string) {
-  return scope === GLOBAL_SCOPE ? "User" : scope;
+  return scope === GLOBAL_SCOPE ? m.agent_user() : scope;
 }
 
 type CountedReason = "" | "fatigue" | "unattended";
 
 const PAUSE_COPY: Record<Exclude<AgentInstancePauseReason, CountedReason>, string> = {
-  manual: "Paused by you.",
-  daily_budget: "Paused by its daily budget. Review today's usage and limits before resuming.",
-  daily_budget_recovery:
-    "Paused because today's usage ledger could not be verified. Review it before resuming.",
-  definition_not_always_on: "Paused because this agent is no longer always-on.",
-  definition_missing: "Paused because this agent's definition is gone. Its memory is kept.",
+  get manual() {
+    return m.agent_paused_by_you();
+  },
+  get daily_budget() {
+    return m.agent_paused_by_its_daily_budget_review_todays_usage();
+  },
+  get daily_budget_recovery() {
+    return m.agent_paused_because_todays_usage_ledger_could_not_be();
+  },
+  get definition_not_always_on() {
+    return m.agent_paused_because_this_agent_is_no_longer_always();
+  },
+  get definition_missing() {
+    return m.agent_paused_because_this_agents_definition_is_gone_its();
+  },
 };
 
 export type AgentPauseFacts = Pick<
@@ -42,29 +52,44 @@ export function agentUnattendedSteps({
 
 /** Standing check-in consent that waits for the operator; empty once approved or not needed. */
 export function agentAuthorityCopy(instance: { authority_status?: string }) {
-  return instance.authority_status === "unapproved" ? "Check-in changes need your approval" : "";
+  return instance.authority_status === "unapproved"
+    ? m.agent_check_in_changes_need_your_approval()
+    : "";
 }
 
 /** Why it's paused, with the limit the daemon applied. Empty when it isn't paused. */
 export function agentPauseCopy(instance: AgentPauseFacts) {
   const reason = instance.pause_reason;
   if (!reason) return "";
-  if (reason === "fatigue") return `Paused after ${instance.fatigue_limit} failed checks in a row.`;
+  if (reason === "fatigue")
+    return m.agent_paused_after_fatigue_limit_failed_checks_in_a({
+      fatigue_limit: instance.fatigue_limit,
+    });
   if (reason === "unattended") {
     const steps = agentUnattendedSteps(instance);
     return steps
-      ? `Paused after ${steps} steps without you.`
-      : "Paused after many steps without you.";
+      ? m.agent_paused_after_steps_steps_without_you({ steps })
+      : m.agent_paused_after_many_steps_without_you();
   }
   return PAUSE_COPY[reason];
 }
 
 const WAKE_KIND: Record<string, string> = {
-  check: "Its next heartbeat",
-  timer: "A timer it set",
-  terminal: "A terminal it's watching",
-  pull_request: "A pull request it's watching",
-  session: "A conversation it's waiting on",
+  get check() {
+    return m.agent_its_next_heartbeat();
+  },
+  get timer() {
+    return m.agent_a_timer_it_set();
+  },
+  get terminal() {
+    return m.agent_a_terminal_its_watching();
+  },
+  get pull_request() {
+    return m.agent_a_pull_request_its_watching();
+  },
+  get session() {
+    return m.agent_a_conversation_its_waiting_on();
+  },
 };
 
 /** What wakes it next and when, as one line; null when nothing is scheduled. */
@@ -74,7 +99,8 @@ export function agentNextWakeLine(
 ) {
   const wake = instance.next_wake;
   if (!wake) return null;
-  const what = wake.description.trim() || WAKE_KIND[wake.kind] || "Something it's waiting on";
+  const what =
+    wake.description.trim() || WAKE_KIND[wake.kind] || m.agent_something_its_waiting_on();
   const when = formatRelativeClock(wake.at, now);
   return when ? `${what}, ${when}` : what;
 }
@@ -181,7 +207,7 @@ export function agentInstanceCapacity(
 }
 
 export function agentLimitLine({ active, limit }: AgentInstanceCapacity) {
-  return `${active} of ${limit} always-on agents are active`;
+  return m.agent_active_of_limit_always_on_agents_are_active({ active, limit });
 }
 
 /**

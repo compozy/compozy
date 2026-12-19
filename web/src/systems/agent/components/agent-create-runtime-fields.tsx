@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/agent";
+import { useLocale } from "@compozy/i18n/react";
 import type { ComponentProps } from "react";
 
 import {
@@ -56,6 +58,8 @@ export function AgentCreateRuntimeFields({
   className,
   ...props
 }: AgentCreateRuntimeFieldsProps) {
+  const locale = useLocale();
+
   const runtimeValue: RuntimeSelectorValue = {
     provider: draft.provider,
     model: draft.model,
@@ -71,10 +75,9 @@ export function AgentCreateRuntimeFields({
     >
       <Field data-invalid={Boolean(errors.provider || errors.reasoningEffort)}>
         <FieldHeader className="w-full">
-          <Eyebrow id="agent-create-runtime-label">Model</Eyebrow>
-          <HelpTip label="About model">
-            Provider, model, Reasoning, Fast, and advanced options come from the live catalog. Leave
-            them unchanged to use the project defaults.
+          <Eyebrow id="agent-create-runtime-label">{m.agent_model({}, { locale })}</Eyebrow>
+          <HelpTip label={m.agent_about_model({}, { locale })}>
+            {m.agent_provider_model_reasoning_fast_and_advanced_options_come({}, { locale })}
           </HelpTip>
           {hasRuntimeOverride ? (
             <Button
@@ -94,13 +97,13 @@ export function AgentCreateRuntimeFields({
               type="button"
               variant="link"
             >
-              Use project defaults
+              {m.agent_use_project_defaults({}, { locale })}
             </Button>
           ) : null}
         </FieldHeader>
         {draft.provider.trim().length === 0 ? (
           <FieldDescription data-testid="agent-create-runtime-inherited">
-            Choose a model, or leave blank to use your default.
+            {m.agent_choose_a_model_or_leave_blank_to_use({}, { locale })}
           </FieldDescription>
         ) : null}
         <RuntimeSelector

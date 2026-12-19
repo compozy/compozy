@@ -1,3 +1,6 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/agent";
+import { useLocale } from "@compozy/i18n/react";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 
@@ -68,7 +71,11 @@ function workItem(session: SessionPayload, agentLabel: string): AgentWorkItem {
   return {
     id: session.id,
     title: getSessionDisplayTitle(session, () => agentLabel),
-    detail: failed ? "Didn't finish" : session.state === "active" ? "Still going" : "Finished",
+    detail: failed
+      ? m.agent_didnt_finish()
+      : session.state === "active"
+        ? m.agent_still_going()
+        : m.agent_finished(),
     when: formatRelativeClock(session.updated_at) ?? "",
     tone: failed ? "destructive" : session.state === "active" ? "neutral" : "success",
   };
@@ -86,6 +93,8 @@ function useFindings(places: readonly AgentTeamPlace[]) {
 }
 
 function useAddPlace(agent: AgentPayload, capacity: AgentInstanceCapacity): AgentAddPlaceActions {
+  const locale = useLocale();
+
   const navigate = useNavigate();
   const { workspaces } = useActiveWorkspace();
   const actions = useAgentInstanceActions();
@@ -94,7 +103,7 @@ function useAddPlace(agent: AgentPayload, capacity: AgentInstanceCapacity): Agen
   const scopes = team?.find(
     item => item.name === agent.name && item.definition_digest === agent.definition_digest
   )?.scopes;
-  const places = [{ id: GLOBAL_SCOPE, name: "User" }, ...workspaces];
+  const places = [{ id: GLOBAL_SCOPE, name: m.agent_user({}, { locale }) }, ...workspaces];
   return {
     places: scopes ? agentAddablePlaces(places, scopes) : places,
     capacity,
@@ -105,6 +114,8 @@ function useAddPlace(agent: AgentPayload, capacity: AgentInstanceCapacity): Agen
 }
 
 function useIdentitySave(agent: AgentPayload) {
+  const locale = useLocale();
+
   const update = useUpdateAgent();
   const { destination } = useProfileReadScope();
   const { workspace, projectId } = useAgentWindowScope();
@@ -112,7 +123,7 @@ function useIdentitySave(agent: AgentPayload) {
     const params = buildUpdateAgentParams(buildSettingsDraftFromAgent(agent), projectId);
     if (!params) {
       notifyUser({
-        message: "This agent's setup needs fixing before it can change.",
+        message: m.agent_this_agents_setup_needs_fixing_before_it_can({}, { locale }),
         tone: "error",
       });
       return;
@@ -136,7 +147,10 @@ function useIdentitySave(agent: AgentPayload) {
       {
         onError: error =>
           notifyUser({
-            message: error instanceof Error ? error.message : "Couldn't save this agent.",
+            message:
+              error instanceof Error
+                ? error.message
+                : m.agent_couldnt_save_this_agent({}, { locale }),
             tone: "error",
           }),
       }
@@ -146,8 +160,10 @@ function useIdentitySave(agent: AgentPayload) {
 
 function checkInsSummary(places: readonly AgentTeamPlace[]) {
   const on = places.filter(place => place.instance.checks_enabled).length;
-  if (on === 0) return "Off";
-  return `On in ${on} ${on === 1 ? "project" : "projects"}`;
+  if (on === 0) return m.agent_off();
+  return (on === 1 ? m.agent_active_projects_one : m.agent_active_projects_many)({
+    count: on.toLocaleString(getLocale()),
+  });
 }
 
 /** The profile's view model: one agent, its live places, and what they've done. */
