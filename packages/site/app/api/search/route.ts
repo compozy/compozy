@@ -1,6 +1,15 @@
 import { buildPublicSearchIndexes } from "@/lib/public-search-index";
 import { createSearchAPI } from "fumadocs-core/search/server";
 
-export const { GET } = createSearchAPI("advanced", {
-  indexes: buildPublicSearchIndexes,
+const english = createSearchAPI("advanced", {
+  indexes: () => buildPublicSearchIndexes("en"),
 });
+let portuguese: typeof english | undefined;
+
+export function GET(request: Request) {
+  if (new URL(request.url).searchParams.get("locale") !== "pt-BR") return english.GET(request);
+  portuguese ??= createSearchAPI("advanced", {
+    indexes: () => buildPublicSearchIndexes("pt-BR"),
+  });
+  return portuguese.GET(request);
+}

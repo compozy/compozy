@@ -1,6 +1,6 @@
 /** One preset-marketplace plugin on the entry detail layout, from snapshot fields only. */
 import { Pill } from "@compozy/ui";
-import Link from "next/link";
+import Link from "@/components/site/site-link";
 
 import {
   DetailCommand,

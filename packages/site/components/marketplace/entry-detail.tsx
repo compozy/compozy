@@ -1,7 +1,7 @@
 /** One catalog entry, from feed fields only: the public site has no daemon, so no install state. */
 import { Pill, cn } from "@compozy/ui";
 import { Lock } from "@compozy/ui/icons";
-import Link from "next/link";
+import Link from "@/components/site/site-link";
 
 import {
   ContentsBlock,

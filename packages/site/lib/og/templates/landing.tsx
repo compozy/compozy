@@ -1,3 +1,4 @@
+import type { Locale } from "@compozy/i18n";
 import { ImageResponse } from "next/og";
 import type { CSSProperties } from "react";
 import { loadOGFonts } from "../fonts";
@@ -59,7 +60,7 @@ const footerRailItemStyle: CSSProperties = {
   fontWeight: 500,
 };
 
-export async function renderLandingOG(): Promise<ImageResponse> {
+export async function renderLandingOG(locale: Locale = "en"): Promise<ImageResponse> {
   const fonts = await loadOGFonts();
 
   return new ImageResponse(
@@ -97,14 +98,14 @@ export async function renderLandingOG(): Promise<ImageResponse> {
         <div
           style={{
             fontFamily: FONTS.display,
-            fontSize: "80px",
+            fontSize: locale === "en" ? "80px" : "72px",
             lineHeight: 0.96,
             letterSpacing: "-0.03em",
             color: COLORS.textPrimary,
             fontWeight: 400,
           }}
         >
-          {HEADLINE}
+          {locale === "en" ? HEADLINE : "O plano de controle autônomo para seus agentes."}
         </div>
         <div
           style={{
@@ -116,7 +117,9 @@ export async function renderLandingOG(): Promise<ImageResponse> {
             fontWeight: 400,
           }}
         >
-          {SUBHEAD}
+          {locale === "en"
+            ? SUBHEAD
+            : "Acompanhe e conduza cada sessão do Claude Code, Codex e Cursor. Agentes sempre ativos verificam o trabalho por conta própria. Você só intervém quando precisam de ajuda."}
         </div>
       </div>
 
@@ -141,7 +144,13 @@ export async function renderLandingOG(): Promise<ImageResponse> {
               textTransform: entry.lowercase ? "lowercase" : "uppercase",
             }}
           >
-            {entry.label}
+            {locale === "en"
+              ? entry.label
+              : [
+                  "SISTEMA OPERACIONAL PARA AGENTES DE IA",
+                  "compozy.com",
+                  "MANTENHA SEUS AGENTES EM EXECUÇÃO",
+                ][idx]}
           </div>
         ))}
       </div>

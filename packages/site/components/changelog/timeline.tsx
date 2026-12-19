@@ -4,7 +4,7 @@
 import { Button, cn } from "@compozy/ui";
 import { GitBranch } from "@compozy/ui/icons";
 import { m, useInView, useScroll } from "motion/react";
-import Link from "next/link";
+import Link from "@/components/site/site-link";
 import { useRef, type RefObject } from "react";
 
 import { useReducedMotionSafe } from "@/components/site/hooks/use-reduced-motion-safe";

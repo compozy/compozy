@@ -1,0 +1,14 @@
+{
+    "docs_search_search": "Pesquisar na documentação",
+    "docs_search_search_pages": "Pesquisar em {count} páginas",
+    "docs_search_error": "A pesquisa está indisponível no momento.",
+    "docs_search_retry": "Tentar novamente",
+    "docs_search_empty": "Nenhuma página corresponde a “{query}”.",
+    "docs_search_start": "Comece aqui",
+    "docs_search_intro": "Documentação · {count}",
+    "docs_search_section": "Seção",
+    "docs_search_all": "Todas",
+    "docs_search_navigate": "Navegar",
+    "docs_search_open": "Abrir",
+    "docs_search_close": "Fechar"
+}

@@ -38,10 +38,14 @@ function findIndexChild(children: Node[], folderPath: string): Item | undefined 
  * internal bookkeeping from those exact objects after the tree is assembled. Returning copies would
  * detach the tree from that cleanup pass.
  */
-export function hoistOverviewPage(folder: Folder, folderPath: string): Folder {
+export function hoistOverviewPage(
+  folder: Folder,
+  folderPath: string,
+  label = OVERVIEW_LABEL
+): Folder {
   const overview = folder.index ?? findIndexChild(folder.children, folderPath);
   if (!overview) return folder;
-  overview.name = OVERVIEW_LABEL;
+  overview.name = label;
   folder.index = overview;
   folder.children = [overview, ...folder.children.filter(child => child !== overview)];
   return folder;
@@ -55,10 +59,10 @@ export function hoistOverviewPage(folder: Folder, folderPath: string): Folder {
  * here and the frontmatter `title` stays free to be the heading. Ordering is left alone: the root
  * `meta.json` already lists `index` first.
  */
-export function renameRootOverview(root: Root): Root {
+export function renameRootOverview(root: Root, label = OVERVIEW_LABEL): Root {
   const overview = findIndexChild(root.children, "");
   if (overview) {
-    overview.name = OVERVIEW_LABEL;
+    overview.name = label;
   }
   return root;
 }
@@ -68,13 +72,15 @@ export function renameRootOverview(root: Root): Root {
  * in its storage type, so a constant pinned to one storage cannot be shared by loaders that each
  * infer a collection-specific storage from their source.
  */
-export function overviewPageTransformer<S extends ContentStorage>(): PageTreeTransformer<S> {
+export function overviewPageTransformer<S extends ContentStorage>(
+  label = OVERVIEW_LABEL
+): PageTreeTransformer<S> {
   return {
     folder(node, folderPath) {
-      return hoistOverviewPage(node, folderPath);
+      return hoistOverviewPage(node, folderPath, label);
     },
     root(node) {
-      return renameRootOverview(node);
+      return renameRootOverview(node, label);
     },
   };
 }

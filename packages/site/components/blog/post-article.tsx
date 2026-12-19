@@ -1,7 +1,7 @@
 /** One post: an editorial opening, a numbered reading column, and a section rail that fills as you read. */
 import { cn } from "@compozy/ui";
 import { ArrowLeft } from "@compozy/ui/icons";
-import Link from "next/link";
+import Link from "@/components/site/site-link";
 import type { ReactNode } from "react";
 
 import { CONTAINER, HAIRLINE } from "@/components/site/layout";

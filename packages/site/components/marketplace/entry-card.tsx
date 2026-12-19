@@ -4,7 +4,7 @@
 import { CatalogCard, cn } from "@compozy/ui";
 import { ArrowUpRight } from "@compozy/ui/icons";
 import Image from "next/image";
-import Link from "next/link";
+import Link from "@/components/site/site-link";
 import { useState } from "react";
 
 import { categoryLabel, firstSentence, type MarketplaceCard } from "@/lib/marketplace-cards";

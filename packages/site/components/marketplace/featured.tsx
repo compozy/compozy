@@ -1,7 +1,7 @@
 /** Featured comes from the catalog's own curation; the art only frames it. */
 import { cn } from "@compozy/ui";
 import Image from "next/image";
-import Link from "next/link";
+import Link from "@/components/site/site-link";
 
 import { ASSET } from "@/components/landing/assets";
 import { EntryLogo } from "@/components/marketplace/entry-card";

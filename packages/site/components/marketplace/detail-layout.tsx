@@ -1,7 +1,7 @@
 /** The detail page frame shared by catalog entries and bundled extensions: identity, an install aside, neighbours. */
 import { cn } from "@compozy/ui";
 import { ArrowLeft, ArrowUpRight, Download, ShieldCheck } from "@compozy/ui/icons";
-import Link from "next/link";
+import Link from "@/components/site/site-link";
 import type { ReactNode } from "react";
 
 import { EntryCard } from "@/components/marketplace/entry-card";

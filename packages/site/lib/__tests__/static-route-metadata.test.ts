@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { metadata, viewport } from "@/app/layout";
+import { generateMetadata, viewport } from "@/app/[locale]/layout";
 import { siteConfig } from "../site-config";
 
 vi.mock("next/font/google", () => ({
@@ -13,7 +13,8 @@ vi.mock("next/font/local", () => ({
 
 describe("static public route metadata", () => {
   it("publishes canonical metadata for the blog index", async () => {
-    const { blogMetadata: metadata } = await import("@/app/blog/metadata");
+    const { blogMetadata } = await import("@/app/[locale]/blog/metadata");
+    const metadata = blogMetadata("en");
 
     expect(metadata.title).toBe("AI Agent Engineering Guides and Experiments");
     expect(metadata.description).toBe(
@@ -32,7 +33,8 @@ describe("static public route metadata", () => {
   });
 
   it("publishes canonical metadata for the changelog index", async () => {
-    const { changelogMetadata: metadata } = await import("@/app/changelog/metadata");
+    const { changelogMetadata } = await import("@/app/[locale]/changelog/metadata");
+    const metadata = changelogMetadata("en");
 
     expect(metadata.title).toBe("Changelog");
     expect(metadata.description).toBe(
@@ -53,7 +55,8 @@ describe("static public route metadata", () => {
     });
   });
 
-  it("keeps root metadata aligned with site identity and design tokens", () => {
+  it("keeps root metadata aligned with site identity and design tokens", async () => {
+    const metadata = await generateMetadata({ params: Promise.resolve({ locale: "en" }) });
     expect(siteConfig.description).toBe(
       "The autonomous control plane for your agents. See and steer every Claude Code, Codex, and Cursor session. Always-on agents check in on their own, and you step in only when one needs you."
     );

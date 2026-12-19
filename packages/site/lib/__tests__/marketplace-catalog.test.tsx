@@ -42,10 +42,10 @@ import {
 } from "@/components/marketplace/marketplace-browse";
 import BundledExtensionPage, {
   generateStaticParams as generateBundledExtensionParams,
-} from "@/app/marketplace/bundled/[name]/page";
+} from "@/app/[locale]/marketplace/bundled/[name]/page";
 import MarketplaceEntryPage, {
   generateStaticParams as generateMarketplaceEntryParams,
-} from "@/app/marketplace/[entryId]/page";
+} from "@/app/[locale]/marketplace/[entryId]/page";
 import presetsFeed from "../../../../catalog/v3/marketplaces.json";
 import { bundledExtensions, parseBundledSkillFrontmatter } from "../marketplace-bundled";
 import {

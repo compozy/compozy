@@ -1,3 +1,5 @@
+import type { Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/site_meta";
 import { authors, posts, type Author, type Post } from "#site/content";
 
 import type { BlogEntry } from "./blog-index";
@@ -14,27 +16,34 @@ const sortedPostsCache = posts.toSorted(
     a.slug.localeCompare(b.slug)
 );
 
-export function allPosts(): Post[] {
-  return sortedPostsCache;
+const localizedPosts = {
+  en: sortedPostsCache.filter(post => post.locale === "en"),
+  "pt-BR": sortedPostsCache.filter(post => post.locale === "pt-BR"),
+};
+
+export function allPosts(locale: Locale = "en"): Post[] {
+  return localizedPosts[locale];
 }
 
-export function postBySlug(slug: string): Post | undefined {
+export function postBySlug(slug: string, locale: Locale = "en"): Post | undefined {
   const target = slug.startsWith("posts/") ? slug : `posts/${slug}`;
-  return posts.find(post => post.slug === target);
+  return allPosts(locale).find(post => post.slug === target);
 }
 
-export function postsByCategory(category: BlogCategory): Post[] {
-  return sortedPostsCache.filter(post => post.category === category);
+export function postsByCategory(category: BlogCategory, locale: Locale = "en"): Post[] {
+  return allPosts(locale).filter(post => post.category === category);
 }
 
-export function featuredPost(): Post | undefined {
-  return sortedPostsCache.find(post => post.featured) ?? sortedPostsCache[0];
+export function featuredPost(locale: Locale = "en"): Post | undefined {
+  return allPosts(locale).find(post => post.featured) ?? allPosts(locale)[0];
 }
 
-export function blogPostCover(post: Pick<Post, "cover" | "title">): BlogCover {
+export function blogPostCover(
+  post: Pick<Post, "cover" | "title"> & { locale?: Locale }
+): BlogCover {
   return {
     src: post.cover.src,
-    alt: `${post.title} cover art`,
+    alt: m.site_meta_cover({ title: post.title }, { locale: post.locale ?? "en" }),
     width: post.cover.width,
     height: post.cover.height,
   };
@@ -42,8 +51,8 @@ export function blogPostCover(post: Pick<Post, "cover" | "title">): BlogCover {
 
 /** The post's issue number: the oldest post is 01, so a number never changes once published. */
 export function postNumber(post: Pick<Post, "slug">): string {
-  const index = sortedPostsCache.findIndex(candidate => candidate.slug === post.slug);
-  return String(sortedPostsCache.length - index).padStart(2, "0");
+  const index = allPosts().findIndex(candidate => candidate.slug === post.slug);
+  return String(allPosts().length - index).padStart(2, "0");
 }
 
 export function readingMinutes(post: Pick<Post, "metadata">): number {
@@ -71,12 +80,12 @@ export function blogEntry(post: Post): BlogEntry {
   };
 }
 
-export function blogEntries(): BlogEntry[] {
-  return sortedPostsCache.map(blogEntry);
+export function blogEntries(locale: Locale = "en"): BlogEntry[] {
+  return allPosts(locale).map(blogEntry);
 }
 
 export function relatedPosts(post: Post, limit = 3): Post[] {
-  const candidates = sortedPostsCache.filter(candidate => candidate.slug !== post.slug);
+  const candidates = allPosts(post.locale).filter(candidate => candidate.slug !== post.slug);
   const tagSet = new Set(post.tags);
   const scored = candidates.map(candidate => {
     let score = 0;
@@ -95,8 +104,8 @@ export function relatedPosts(post: Post, limit = 3): Post[] {
     .map(entry => entry.candidate);
 }
 
-export function authorByHandle(handle: string): Author | undefined {
-  return authors.find(author => author.handle === handle);
+export function authorByHandle(handle: string, locale: Locale = "en"): Author | undefined {
+  return authors.find(author => author.handle === handle && author.locale === locale);
 }
 
 export interface PostAuthor {
@@ -107,8 +116,8 @@ export interface PostAuthor {
 }
 
 /** The byline: the author's GitHub avatar when a profile is known. */
-export function postAuthor(post: Pick<Post, "author">): PostAuthor {
-  const author = authorByHandle(post.author);
+export function postAuthor(post: Pick<Post, "author"> & { locale?: Locale }): PostAuthor {
+  const author = authorByHandle(post.author, post.locale);
   if (!author) return { name: post.author };
   return {
     name: author.name,

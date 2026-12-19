@@ -1,3 +1,4 @@
+import type { Locale } from "@compozy/i18n";
 /** The changelog view model: one release as the timeline and the release page read it. */
 import {
   linkPullRequests,
@@ -94,8 +95,8 @@ export function sectionSlug(group: string) {
   return group.toLowerCase().replace(/\s+/g, "-");
 }
 
-export function formatDate(iso: string) {
-  return new Date(iso).toLocaleDateString("en-US", {
+export function formatDate(iso: string, locale: Locale = "en") {
+  return new Date(iso).toLocaleDateString(locale, {
     month: "short",
     day: "numeric",
     year: "numeric",

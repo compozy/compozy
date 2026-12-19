@@ -1,3 +1,4 @@
+import { siteLocales, sitePath } from "@/lib/site-locale";
 import type { MetadataRoute } from "next";
 import { BLOG_CATEGORIES, allPosts, postsByCategory } from "@/lib/blog";
 import { extensionEntries, marketplaceEntryPath } from "@/lib/marketplace-catalog";
@@ -60,8 +61,17 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     ])
   ).sort();
 
-  return paths.map(path => ({
-    ...pageEntry(path),
-    ...(blogModified.has(path) ? { lastModified: blogModified.get(path) } : {}),
-  }));
+  return siteLocales.flatMap(locale =>
+    paths.map(path => ({
+      ...pageEntry(sitePath(path, locale)),
+      alternates: {
+        languages: {
+          en: absoluteUrl(canonicalPath(path)),
+          "pt-BR": absoluteUrl(sitePath(canonicalPath(path), "pt-BR")),
+          "x-default": absoluteUrl(canonicalPath(path)),
+        },
+      },
+      ...(blogModified.has(path) ? { lastModified: blogModified.get(path) } : {}),
+    }))
+  );
 }

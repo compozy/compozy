@@ -1,7 +1,7 @@
 /** One release in full: what people need to know first, every merged change last. */
 import { Markdown, cn } from "@compozy/ui";
 import { ArrowLeft, ArrowRight, ChevronDown } from "@compozy/ui/icons";
-import Link from "next/link";
+import Link from "@/components/site/site-link";
 import type { ReactNode } from "react";
 
 import { formatBytes } from "@/components/blog/format";

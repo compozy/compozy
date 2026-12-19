@@ -1,7 +1,7 @@
 /** The release page's side rail: nearby releases, sections, contributors and GitHub links. */
 import { cn } from "@compozy/ui";
 import { ArrowUpRight } from "@compozy/ui/icons";
-import Link from "next/link";
+import Link from "@/components/site/site-link";
 
 import { HAIRLINE } from "@/components/site/layout";
 import { Small } from "@/components/site/primitives";

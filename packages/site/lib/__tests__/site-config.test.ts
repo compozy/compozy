@@ -25,11 +25,14 @@ describe("site config metadata helpers", () => {
       keywords: undefined,
       alternates: {
         canonical: "/docs/",
+        languages: { en: "/docs/", "pt-BR": "/pt-BR/docs/", "x-default": "/docs/" },
       },
       openGraph: {
         title: "Runtime Overview",
         description: siteConfig.description,
         url: "https://compozy.com/docs/",
+        locale: "en_US",
+        alternateLocale: "pt_BR",
         siteName: "CompozyOS",
         images: [
           {
@@ -47,6 +50,18 @@ describe("site config metadata helpers", () => {
         images: ["/og/docs/image.png"],
       },
     });
+  });
+
+  it("identifies the translated page and its unprefixed alternate", () => {
+    const metadata = createPageMetadata({
+      title: "Sessões",
+      path: "/docs/sessions",
+      locale: "pt-BR",
+    });
+    expect(metadata.alternates.canonical).toBe("/pt-BR/docs/sessions/");
+    expect(metadata.alternates.languages.en).toBe("/docs/sessions/");
+    expect(metadata.openGraph.locale).toBe("pt_BR");
+    expect(metadata.openGraph.images[0]?.url).toBe("/pt-BR/og/docs/sessions/image.png");
   });
 
   it("falls back to static OG image for the home page", () => {

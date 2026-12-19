@@ -2,7 +2,7 @@
 
 /** Every release on one line. Taller bars shipped more changes. */
 import { cn } from "@compozy/ui";
-import Link from "next/link";
+import Link from "@/components/site/site-link";
 import { Fragment, useState } from "react";
 
 import { formatDate, pulseSlots, type TimelineRelease } from "@/lib/changelog/timeline";

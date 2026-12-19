@@ -7,7 +7,7 @@
  */
 import { Empty, SearchInput, cn } from "@compozy/ui";
 import { SearchX } from "@compozy/ui/icons";
-import Link from "next/link";
+import Link from "@/components/site/site-link";
 import { useSearchParams } from "next/navigation";
 
 import { useUrlBackedValue } from "@/components/site/hooks/use-url-backed-value";

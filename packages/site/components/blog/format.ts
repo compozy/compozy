@@ -1,4 +1,7 @@
-export function categoryLabel(slug: string): string {
+import type { Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/site_meta";
+export function categoryLabel(slug: string, locale: Locale = "en"): string {
+  if (slug === "engineering") return m.site_meta_engineering({}, { locale });
   return slug.charAt(0).toUpperCase() + slug.slice(1);
 }
 

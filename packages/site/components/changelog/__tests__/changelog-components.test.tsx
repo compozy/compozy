@@ -1,8 +1,8 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
-import ChangelogPage from "@/app/changelog/page";
-import ChangelogReleaseError from "@/app/changelog/[version]/error";
-import ChangelogReleaseNotFound from "@/app/changelog/[version]/not-found";
-import ChangelogReleasePage, { generateMetadata } from "@/app/changelog/[version]/page";
+import ChangelogPage from "@/app/[locale]/changelog/page";
+import ChangelogReleaseError from "@/app/[locale]/changelog/[version]/error";
+import ChangelogReleaseNotFound from "@/app/[locale]/changelog/[version]/not-found";
+import ChangelogReleasePage, { generateMetadata } from "@/app/[locale]/changelog/[version]/page";
 import type { ChangelogRelease } from "@/lib/changelog/types";
 import type { AnchorHTMLAttributes, ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";

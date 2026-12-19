@@ -1,7 +1,7 @@
 /** Composed covers: brand art, a number and the title set on it, so no post ships a bare image. */
 import { cn } from "@compozy/ui";
 import { ArrowRight } from "@compozy/ui/icons";
-import Link from "next/link";
+import Link from "@/components/site/site-link";
 
 import type { PostAuthor } from "@/lib/blog";
 import { formatPostDate, type BlogEntry } from "@/lib/blog-index";

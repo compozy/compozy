@@ -1,6 +1,6 @@
 /** A bundled extension on the entry detail layout: what it contains instead of what it asks for. */
 import { Pill, cn } from "@compozy/ui";
-import Link from "next/link";
+import Link from "@/components/site/site-link";
 
 import {
   ContentsBlock,

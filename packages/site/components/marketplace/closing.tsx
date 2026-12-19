@@ -1,7 +1,7 @@
 /** After the catalog: how it reaches the agents, where else it can come from, and how to publish. */
 import { Pill, cn } from "@compozy/ui";
 import { CheckCircle2, Eye, FolderGit2, GitPullRequest, Search } from "@compozy/ui/icons";
-import Link from "next/link";
+import Link from "@/components/site/site-link";
 
 import marketplace from "@/components/marketplace/assets/app-marketplace.jpg";
 import { CONTAINER, HAIRLINE } from "@/components/site/layout";

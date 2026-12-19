@@ -21,3 +21,5 @@ export function sitePath(href: string, locale: Locale): string {
   if (!PUBLIC_ROUTE.test(path)) return href;
   return locale === "en" ? path : `/${locale}${path}`;
 }
+
+export type SitePageProps = { params: Promise<{ locale: string }> };
