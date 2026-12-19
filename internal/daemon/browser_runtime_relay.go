@@ -43,6 +43,8 @@ type browserRelayBinding struct {
 	tab        browser.DesktopTab
 	generation uint64
 	attached   chan struct{}
+	writerMu   sync.Mutex
+	writer     browser.ActorKind
 }
 
 type browserRelaySocket struct {

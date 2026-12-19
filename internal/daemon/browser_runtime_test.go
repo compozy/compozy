@@ -252,7 +252,13 @@ func TestBrowserDesktopTransport(t *testing.T) {
 			ProfileID:   "alpha",
 			WorkspaceID: "team",
 			Partition:   "persist:test",
-			Notify:      func(context.Context, string, bool, uint64, string) error { return nil },
+			Writer:      func() browser.ActorKind { return browser.ActorAgent },
+			Notify: func(_ context.Context, kind string, _ bool, _ uint64, _ string) error {
+				if kind == "human_input" {
+					return &browser.Error{Code: browser.ErrorCodeControlLost}
+				}
+				return nil
+			},
 		}
 		type opened struct {
 			driver browser.PageDriver
@@ -320,6 +326,17 @@ func TestBrowserDesktopTransport(t *testing.T) {
 			if err := output.Encode(stale); err != nil {
 				t.Fatal(err)
 			}
+		}
+		// The agent claimed the page before any command told the desktop about its turn.
+		press := desktoprelay.Envelope{
+			Type: "human_input", TabID: tab.ID, DriverGen: grant.DriverGen, GuestWCID: grant.GuestWCID,
+			DesktopInputSeq: 1, Epoch: 2,
+		}
+		if err := output.Encode(press); err != nil {
+			t.Fatal(err)
+		}
+		if turn := next("turn"); turn.TabID != tab.ID || turn.Active == nil || !*turn.Active || turn.Human {
+			t.Fatalf("The rejected press did not restore the active agent: %+v", turn)
 		}
 		read := make(chan error, 1)
 		workers.Go(func() {
