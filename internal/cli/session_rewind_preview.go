@@ -26,10 +26,10 @@ func (f *rewindFlags) confirmPreview(
 		return err
 	}
 	r := &f.request
-	if !r.StopIfRunning && p.ActiveTurnRunning {
-		return cliErrorf("cli: the session has an active turn. Use --stop-if-running to stop it")
-	}
 	if p.ActiveTurnRunning {
+		if !r.StopIfRunning {
+			return cliErrorf("cli: the session has an active turn. Use --stop-if-running to stop it")
+		}
 		if p.ActiveTurnID == "" {
 			return cliErrorf("cli: the preview has no active turn ID (rewind_expected_turn_required)")
 		}
@@ -67,11 +67,15 @@ func (f *rewindFlags) confirmPreview(
 		p.FilesNextCursor = ""
 		p.RestorePlanDigest = ""
 	}
+	return promptRewindConfirmation(cmd, format, rewindPreviewText(p, format), r.IdempotencyKey)
+}
+
+func promptRewindConfirmation(cmd *cobra.Command, format OutputFormat, preview, idempotencyKey string) error {
 	if _, err := fmt.Fprintf(
 		cmd.ErrOrStderr(),
 		format.label("%s\n--idempotency-key %s\nApply this rewind? [y/N] "),
-		rewindPreviewText(p, format),
-		r.IdempotencyKey,
+		preview,
+		idempotencyKey,
 	); err != nil {
 		return err
 	}
