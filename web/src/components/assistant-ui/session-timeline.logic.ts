@@ -1,3 +1,4 @@
+import type { Locale } from "@compozy/i18n";
 import {
   isInterruptedState,
   type SessionTimelinePart,
@@ -100,6 +101,7 @@ import type {
   SessionWorkEntry,
 } from "./session-timeline-rows";
 export interface DeriveSessionRowsOptions {
+  locale?: Locale;
   activeTurnId?: string;
   /** Turns the operator stopped (Stop / Interrupt / cancel): open, "You stopped after". */
   interruptedTurnIds?: ReadonlySet<string>;

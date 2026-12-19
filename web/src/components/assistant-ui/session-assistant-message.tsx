@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/web_chat";
+import { useLocale } from "@compozy/i18n/react";
 import { MessagePrimitive, useAuiState } from "@assistant-ui/react";
 import { AlertCircle } from "@compozy/ui/icons";
 
@@ -52,6 +54,8 @@ function SessionMessageErrorNotice() {
  * content mounts the error marker alone.
  */
 export function AssistantMessage() {
+  const locale = useLocale();
+
   const { traceCount, renders, hasRenderableContent, joinsPrevious, joinsNext } =
     useAssistantMessagePlacement();
   const hasContent = useAuiState(state => assistantMessageHasContent(state.message.content));
@@ -89,7 +93,7 @@ export function AssistantMessage() {
         {hasContent ? (
           <MessageActions
             align="start"
-            copyLabel="Copy message"
+            copyLabel={m.web_chat_copy_message({}, { locale })}
             testId="assistant-message-actions"
           />
         ) : null}

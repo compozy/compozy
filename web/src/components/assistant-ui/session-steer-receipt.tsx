@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/web_chat";
+import { useLocale } from "@compozy/i18n/react";
 import type { SteerProvenance } from "@/systems/session";
 
 import { SessionAutomatedCard } from "@/systems/session/components/session-messages/session-automated-card";
@@ -15,6 +17,8 @@ import { SessionUserSteerMeta } from "./session-user-steer-meta";
  * it disappears the moment the real user message is loaded.
  */
 export function SessionSteerReceipt({ provenance }: { provenance: SteerProvenance }) {
+  const locale = useLocale();
+
   const { sender } = provenance;
   if (sender && "source" in sender) {
     return (
@@ -22,10 +26,10 @@ export function SessionSteerReceipt({ provenance }: { provenance: SteerProvenanc
         source={sender.source}
         receipt={
           provenance.kind === "superseded"
-            ? "Superseded"
+            ? m.web_chat_superseded({}, { locale })
             : provenance.kind === "interrupt_fallback"
-              ? "Interrupted"
-              : "Pending"
+              ? m.web_chat_interrupted({}, { locale })
+              : m.web_chat_pending({}, { locale })
         }
       >
         <span className="whitespace-pre-wrap">{provenance.authoredText}</span>

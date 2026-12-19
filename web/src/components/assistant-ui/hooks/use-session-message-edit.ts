@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/web_chat";
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import { sessionRowKey } from "@/systems/session/lib/session-row-ref";
 import { sessionRowKeyFor } from "@/systems/session/lib/session-row-ref";
@@ -117,9 +118,11 @@ export function useSessionMessageEdit(composer: SessionComposerState): SessionMe
         });
       } catch (error) {
         store.trigger.settled({ accepted: false });
-        toast.error("Couldn't edit this message.", {
+        toast.error(m.web_chat_couldnt_edit_this_message(), {
           description:
-            error instanceof Error ? error.message : "Refresh the conversation and try again.",
+            error instanceof Error
+              ? error.message
+              : m.web_chat_refresh_the_conversation_and_try_again(),
         });
         return;
       }
@@ -128,7 +131,7 @@ export function useSessionMessageEdit(composer: SessionComposerState): SessionMe
         try {
           await runtime.sendDetachedPrompt(message);
         } catch (error) {
-          toast.error("Couldn't send the edited message.", {
+          toast.error(m.web_chat_couldnt_send_the_edited_message(), {
             description: error instanceof Error ? error.message : undefined,
           });
           if (!isSendAcknowledgmentLost(error)) return;

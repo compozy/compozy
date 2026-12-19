@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/web_chat";
+import { useLocale } from "@compozy/i18n/react";
 import { useAuiState } from "@assistant-ui/react";
 import { createStoreLogic } from "@xstate/store";
 import { useSelector } from "@xstate/store-react";
@@ -122,6 +124,8 @@ function InboundGroupToggle({
   expanded: boolean;
   onToggle: () => void;
 }) {
+  const locale = useLocale();
+
   const context = useSessionRuntimeRenderContext();
   const sender = useSessionLabel({
     sessionId: group.sender.sessionId,
@@ -130,8 +134,13 @@ function InboundGroupToggle({
     agentName: group.sender.agentName,
     titleAtSend: group.sender.titleAtSend,
   });
-  const count = `${group.memberIds.length} messages`;
-  const label = sender.pending ? count : `${sender.title ?? "A deleted session"} · ${count}`;
+  const count = (group.memberIds.length === 1 ? m.web_chat_message_one : m.web_chat_message_many)(
+    { count: group.memberIds.length.toLocaleString(locale) },
+    { locale }
+  );
+  const label = sender.pending
+    ? count
+    : `${sender.title ?? m.web_chat_a_deleted_session({}, { locale })} · ${count}`;
   return (
     <div className="flex min-w-0 pt-1">
       <TranscriptDisclosure
@@ -140,7 +149,11 @@ function InboundGroupToggle({
         expanded={expanded}
         onToggle={onToggle}
         label={label}
-        aria-label={expanded ? `${label}, showing all` : `${label}, showing the latest`}
+        aria-label={
+          expanded
+            ? m.web_chat_label_showing_all({ label }, { locale })
+            : m.web_chat_label_showing_the_latest({ label }, { locale })
+        }
         data-testid="session-inbound-group-toggle"
         data-count={group.memberIds.length}
         className="max-w-full"

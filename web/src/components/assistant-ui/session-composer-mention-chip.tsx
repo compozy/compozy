@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/web_chat";
+import { useLocale } from "@compozy/i18n/react";
 import { File, Folder, MessagesSquare, type LucideIcon } from "@compozy/ui/icons";
 import type { MouseEvent, ReactNode } from "react";
 
@@ -18,9 +20,15 @@ const MENTION_ICONS: Record<PathOrSessionKind, LucideIcon> = {
 };
 
 const KIND_NAMES: Record<PathOrSessionKind, string> = {
-  file: "File",
-  folder: "Folder",
-  session: "Session",
+  get file() {
+    return m.web_chat_file();
+  },
+  get folder() {
+    return m.web_chat_folder();
+  },
+  get session() {
+    return m.web_chat_session();
+  },
 };
 
 export interface SessionMentionChipProps {
@@ -42,6 +50,8 @@ export interface SessionMentionChipProps {
  * visually hidden text carry the full relative path or session id.
  */
 export function SessionMentionChip({ kind, ...props }: SessionMentionChipProps) {
+  const locale = useLocale();
+
   if (kind === "agent") return <AgentMentionChip {...props} />;
   const Icon = MENTION_ICONS[kind];
   // Screen readers get the kind and the full path or session id as hidden
@@ -52,7 +62,9 @@ export function SessionMentionChip({ kind, ...props }: SessionMentionChipProps) 
       {...props}
       kind={kind}
       hiddenDescription={
-        kind === "session" ? `Session ${label} (${target})` : `${KIND_NAMES[kind]} ${target}`
+        kind === "session"
+          ? m.web_chat_session_label_target({ label, target }, { locale })
+          : `${KIND_NAMES[kind]} ${target}`
       }
       mark={
         <Icon
@@ -66,6 +78,8 @@ export function SessionMentionChip({ kind, ...props }: SessionMentionChipProps) 
 
 /** An agent gone from the catalog keeps its chip, struck through; the sent text doesn't change. */
 function AgentMentionChip(props: Omit<SessionMentionChipProps, "kind">) {
+  const locale = useLocale();
+
   const { appearance, known, label: current, missing } = useAgentIdentityView(props.target);
   const label = known ? current : props.label;
   return (
@@ -73,7 +87,14 @@ function AgentMentionChip(props: Omit<SessionMentionChipProps, "kind">) {
       {...props}
       kind="agent"
       label={label}
-      hiddenDescription={`Agent ${label} (${props.target})${missing ? ", no longer available" : ""}`}
+      hiddenDescription={m.web_chat_agent_label_target_value(
+        {
+          label,
+          target: props.target,
+          value: String(missing ? m.web_chat_missing({}, { locale }) : ""),
+        },
+        { locale }
+      )}
       mark={
         <AgentMark
           aria-hidden="true"

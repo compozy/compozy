@@ -1,3 +1,6 @@
+import { useLocale } from "@compozy/i18n/react";
+import type { Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/web_chat";
 import {
   ArrowUp,
   Clock,
@@ -28,10 +31,10 @@ interface FeedbackNoteView {
   tone: "neutral" | "warning" | "info";
 }
 
-function dispositionView(outcome: SessionSendOutcome): FeedbackNoteView {
+function dispositionView(outcome: SessionSendOutcome, locale: Locale): FeedbackNoteView {
   // A replayed Later send still names the parked session, not a generic replay.
   if (outcome.replayed && outcome.disposition !== "later") {
-    return replayedView(outcome);
+    return replayedView(outcome, locale);
   }
   switch (outcome.disposition) {
     case "steering":
@@ -39,40 +42,40 @@ function dispositionView(outcome: SessionSendOutcome): FeedbackNoteView {
         case "pending_boundary":
           return {
             Glyph: CornerDownRight,
-            lead: "Steering",
-            rest: " — waiting for the active tool to finish",
+            lead: m.web_chat_steering({}, { locale }),
+            rest: m.web_chat_waiting_for_the_active_tool_to_finish({}, { locale }),
             suffix: outcome.steerDelivery,
             tone: "neutral",
           };
         case "after_turn":
           return {
             Glyph: CornerDownRight,
-            lead: "Queued",
-            rest: " — the agent sees it after the current turn",
+            lead: m.web_chat_queued({}, { locale }),
+            rest: m.web_chat_the_agent_sees_it_after_the_current_turn({}, { locale }),
             suffix: outcome.steerDelivery,
             tone: "neutral",
           };
         case "pending_injection":
           return {
             Glyph: CornerDownRight,
-            lead: "Steering",
-            rest: " — the agent sees it when the current tool finishes",
+            lead: m.web_chat_steering({}, { locale }),
+            rest: m.web_chat_the_agent_sees_it_when_the_current_tool({}, { locale }),
             suffix: outcome.steerDelivery,
             tone: "neutral",
           };
         case "interrupt_fallback":
           return {
             Glyph: Scissors,
-            lead: "Interrupted and replaced",
-            rest: " — this agent can't take guidance mid-turn",
+            lead: m.web_chat_interrupted_and_replaced({}, { locale }),
+            rest: m.web_chat_this_agent_cant_take_guidance_mid_turn({}, { locale }),
             suffix: outcome.steerDelivery,
             tone: "neutral",
           };
         default:
           return {
             Glyph: CornerDownRight,
-            lead: "Steering",
-            rest: " — delivered into the live turn",
+            lead: m.web_chat_steering({}, { locale }),
+            rest: m.web_chat_delivered_into_the_live_turn({}, { locale }),
             suffix: outcome.steerDelivery,
             tone: "neutral",
           };
@@ -80,32 +83,34 @@ function dispositionView(outcome: SessionSendOutcome): FeedbackNoteView {
     case "queued":
       return {
         Glyph: ListPlus,
-        lead: outcome.queuePosition ? `Queued #${outcome.queuePosition}` : "Queued",
-        rest: " — runs after the current turn",
+        lead: outcome.queuePosition
+          ? m.web_chat_queued_queue_position({ queue_position: outcome.queuePosition }, { locale })
+          : m.web_chat_queued({}, { locale }),
+        rest: m.web_chat_runs_after_the_current_turn({}, { locale }),
         suffix: outcome.entryId,
         tone: "neutral",
       };
     case "interrupting":
       return {
         Glyph: Scissors,
-        lead: "Interrupting",
-        rest: " — stopping the turn, then running your message",
+        lead: m.web_chat_interrupting({}, { locale }),
+        rest: m.web_chat_stopping_the_turn_then_running_your_message({}, { locale }),
         suffix: null,
         tone: "neutral",
       };
     case "later":
       return {
         Glyph: Clock,
-        lead: "Queued",
-        rest: " — this session is in Later",
+        lead: m.web_chat_queued({}, { locale }),
+        rest: m.web_chat_this_session_is_in_later({}, { locale }),
         suffix: outcome.entryId,
         tone: "neutral",
       };
     case "direct":
       return {
         Glyph: ArrowUp,
-        lead: "Turn ended",
-        rest: " — sent as your next message instead",
+        lead: m.web_chat_turn_ended({}, { locale }),
+        rest: m.web_chat_sent_as_your_next_message_instead({}, { locale }),
         suffix: null,
         tone: "neutral",
       };
@@ -116,21 +121,21 @@ function dispositionView(outcome: SessionSendOutcome): FeedbackNoteView {
  * A replay of a retained identity: the daemon already had it, so the original
  * outcome comes back and nothing was sent twice (US-007.AC-2).
  */
-function replayedView(outcome: SessionSendOutcome): FeedbackNoteView {
+function replayedView(outcome: SessionSendOutcome, locale: Locale): FeedbackNoteView {
   const lead =
     outcome.disposition === "queued"
       ? outcome.queuePosition
-        ? `Queued #${outcome.queuePosition}`
-        : "Queued"
+        ? m.web_chat_queued_queue_position({ queue_position: outcome.queuePosition }, { locale })
+        : m.web_chat_queued({}, { locale })
       : outcome.disposition === "steering"
-        ? "Steering"
+        ? m.web_chat_steering({}, { locale })
         : outcome.disposition === "interrupting"
-          ? "Interrupting"
-          : "Sent";
+          ? m.web_chat_interrupting({}, { locale })
+          : m.web_chat_sent({}, { locale });
   return {
     Glyph: outcome.disposition === "queued" ? ListPlus : CornerDownRight,
     lead,
-    rest: " — it had arrived; nothing was sent twice",
+    rest: m.web_chat_it_had_arrived_nothing_was_sent_twice({}, { locale }),
     suffix: "replayed",
     tone: "neutral",
   };
@@ -144,7 +149,7 @@ function splitSentence(sentence: string): Pick<FeedbackNoteView, "lead" | "rest"
   };
 }
 
-function feedbackView(feedback: ComposerFeedback): FeedbackNoteView {
+function feedbackView(feedback: ComposerFeedback, locale: Locale): FeedbackNoteView {
   if (feedback.kind === "prompt-refusal") {
     return {
       Glyph: TriangleAlert,
@@ -155,7 +160,7 @@ function feedbackView(feedback: ComposerFeedback): FeedbackNoteView {
     };
   }
   if (feedback.kind === "disposition") {
-    return dispositionView(feedback.outcome);
+    return dispositionView(feedback.outcome, locale);
   }
   if (feedback.kind === "unconfirmed") {
     // No proof either way: the daemon may have accepted the send before the
@@ -195,7 +200,8 @@ export function SessionComposerFeedbackNote({
   feedback: ComposerFeedback;
   className?: string;
 }) {
-  const view = feedbackView(feedback);
+  const locale = useLocale();
+  const view = feedbackView(feedback, locale);
   return (
     <p
       className={cn(

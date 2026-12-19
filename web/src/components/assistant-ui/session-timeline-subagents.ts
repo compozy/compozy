@@ -8,6 +8,7 @@
 //   parent flow and render inside that card;
 // - adjacent cards of one turn form one group.
 
+import * as m from "@compozy/i18n/messages/web_chat";
 import type { SubagentView } from "@/systems/session/components/subagents/types";
 import type { SubagentRoster } from "@/systems/session/lib/subagent-roster";
 import { isRecord, stringField } from "@/systems/session/lib/timeline-message-parts";
@@ -174,7 +175,7 @@ export function subagentCardModel(
       parent_session_id: "",
       child_session_id: null,
       origin: data?.origin === "provider_native" ? "provider_native" : "delegated",
-      title: data?.title?.trim() || "Subagent",
+      title: data?.title?.trim() || m.web_chat_subagent(),
       status: "running",
       progress: "",
       result_preview: "",

@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import { useAuiState } from "@assistant-ui/react";
 import { useSelector, useStore } from "@xstate/store-react";
 import { use, useLayoutEffect } from "react";
@@ -338,7 +339,9 @@ export function useAssistantMessageTimeline() {
     subagents.sessionId,
     settledSubagentIds
   );
+  const locale = useLocale();
   const rows = deriveSessionRows(parts, {
+    locale,
     settledSubagentIds: new Set(settledIds),
     activeTurnId: workingPart?.turnId,
     foldSettledTurns: true,

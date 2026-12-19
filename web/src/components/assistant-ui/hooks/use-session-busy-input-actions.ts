@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/web_chat";
+import { useLocale } from "@compozy/i18n/react";
 import { useSelector, useStore } from "@xstate/store-react";
 import { useAui } from "@assistant-ui/react";
 
@@ -58,6 +60,8 @@ export function useSessionBusyInputActions({
   draft,
   onDraftConsumed,
 }: UseSessionBusyInputActionsOptions) {
+  const locale = useLocale();
+
   const aui = useAui();
   const store = useStore(sessionBusyInputLogic);
   const feedback = useSelector(store, snapshot => snapshot.context.feedback);
@@ -124,7 +128,7 @@ export function useSessionBusyInputActions({
     annotation: string
   ): Promise<QueuedPromptEditOutcome> => {
     if (!onReplaceQueuedPrompt) {
-      return { kind: "failed", message: "Couldn't update queued prompt." };
+      return { kind: "failed", message: m.web_chat_couldnt_update_queued_prompt({}, { locale }) };
     }
     const { quote } = splitQuotedPrompt(prompt.text);
     const text = annotation.trim();
@@ -138,7 +142,7 @@ export function useSessionBusyInputActions({
         // The strip decides whether this is still the visible editor that started Save.
         return {
           kind: "refused",
-          message: reason ?? "This message is already sending.",
+          message: reason ?? m.web_chat_this_message_is_already_sending({}, { locale }),
           handOff: () => {
             const current = aui.composer.getState().text;
             const handedOff = current.trim().length > 0 ? `${current}\n\n${text}` : text;
@@ -151,7 +155,9 @@ export function useSessionBusyInputActions({
       // Only the strip knows whether the row is still available for retry.
       return {
         kind: "failed",
-        message: refusal ? (refusal.message ?? "Couldn't update queued prompt.") : null,
+        message: refusal
+          ? (refusal.message ?? m.web_chat_couldnt_update_queued_prompt({}, { locale }))
+          : null,
       };
     }
   };

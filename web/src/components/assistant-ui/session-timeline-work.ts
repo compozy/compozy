@@ -1,6 +1,7 @@
 // Same-turn work projection. Mixed activity retains chronological order in one
 // disclosure; tool-only activity keeps the existing live/settled presentation.
 
+import * as m from "@compozy/i18n/messages/web_chat";
 import { isDeliberateTerminalTool } from "@/systems/session/lib/session-terminal-tools";
 
 import {
@@ -108,14 +109,23 @@ export function workRowsFromCluster(
       const running = tools.filter(tool => tool.status === "running").length;
       const stopped = tools.filter(tool => tool.status === "interrupted").length;
       const thinking = reasoning.some(part => isStreamingState(part.state));
+      const locale = options.locale ?? getLocale();
       const label = [
-        `${tools.length} ${tools.length === 1 ? "tool" : "tools"}`,
+        (tools.length === 1 ? m.web_chat_tools_one : m.web_chat_tools_many)(
+          { count: tools.length.toLocaleString(locale) },
+          { locale }
+        ),
         ...(reasoning.length
-          ? [`${reasoning.length} ${reasoning.length === 1 ? "thought" : "thoughts"}`]
+          ? [
+              (reasoning.length === 1 ? m.web_chat_thoughts_one : m.web_chat_thoughts_many)(
+                { count: reasoning.length.toLocaleString(locale) },
+                { locale }
+              ),
+            ]
           : []),
-        ...(running ? [`${running} running`] : []),
-        ...(thinking ? ["thinking"] : []),
-        ...(stopped ? [`${stopped} stopped`] : []),
+        ...(running ? [m.web_chat_running_running({ running })] : []),
+        ...(thinking ? [m.web_chat_thinking({}, { locale })] : []),
+        ...(stopped ? [m.web_chat_stopped_stopped({ stopped })] : []),
       ].join(" · ");
       rows.push(
         settledWorkRow(
@@ -184,7 +194,9 @@ function settledWorkRows(
     } else {
       const groupId = workGroupId(tools, { ...options, usedGroupIds });
       usedGroupIds.add(groupId);
-      rows.push(settledWorkRow(chunk, summarizeToolGroup(tools), groupId, options, active));
+      rows.push(
+        settledWorkRow(chunk, summarizeToolGroup(tools, options.locale), groupId, options, active)
+      );
     }
     chunk = [];
   };

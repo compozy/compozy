@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/web_chat";
+import { useLocale } from "@compozy/i18n/react";
 import { Square } from "@compozy/ui/icons";
 import type { MouseEvent, ReactNode } from "react";
 
@@ -67,6 +69,8 @@ function SessionComposerStopControl({
   onCancelPrompt: () => void;
   stopping: boolean;
 }) {
+  const locale = useLocale();
+
   if (stopping) {
     return (
       <InputGroupButton
@@ -80,7 +84,7 @@ function SessionComposerStopControl({
         className="cursor-default text-subtle hover:bg-surface-2 hover:text-subtle"
       >
         <Spinner aria-hidden="true" className="size-3" />
-        <span className="@max-[400px]/composer:sr-only">Stopping…</span>
+        <span className="@max-[400px]/composer:sr-only">{m.web_chat_stopping({}, { locale })}</span>
       </InputGroupButton>
     );
   }
@@ -96,7 +100,7 @@ function SessionComposerStopControl({
             variant="secondary"
             size="send"
             onClick={handleClick}
-            aria-label="Stop generation"
+            aria-label={m.web_chat_stop_generation({}, { locale })}
             data-state="stop"
             data-testid="composer-stop-button"
             className="text-muted-foreground hover:bg-destructive-tint hover:text-destructive"
@@ -105,7 +109,7 @@ function SessionComposerStopControl({
       >
         <Square aria-hidden="true" className="size-3 fill-current" />
       </TooltipTrigger>
-      <TooltipContent>Stop</TooltipContent>
+      <TooltipContent>{m.web_chat_stop({}, { locale })}</TooltipContent>
     </Tooltip>
   );
 }

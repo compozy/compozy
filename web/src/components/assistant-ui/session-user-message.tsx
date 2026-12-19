@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/web_chat";
+import { useLocale } from "@compozy/i18n/react";
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import {
   type DataMessagePartProps,
@@ -139,6 +141,8 @@ export function UserMessageParts() {
 }
 
 export function UserMessage() {
+  const locale = useLocale();
+
   const message = useAuiState(state => state.message);
   const context = useSessionRuntimeRenderContext();
   const computerId = useCurrentComputerId();
@@ -190,10 +194,18 @@ export function UserMessage() {
         {steer ? (
           <SessionUserSteerMeta
             kind={steer.kind}
-            meta={steer.queuePosition === null ? null : `was #${steer.queuePosition}`}
+            meta={
+              steer.queuePosition === null
+                ? null
+                : m.web_chat_was_queue_position({ queue_position: steer.queuePosition }, { locale })
+            }
           />
         ) : null}
-        <MessageActions align="end" copyLabel="Copy message" testId="user-message-actions" />
+        <MessageActions
+          align="end"
+          copyLabel={m.web_chat_copy_message({}, { locale })}
+          testId="user-message-actions"
+        />
       </div>
     </MessagePrimitive.Root>
   );
