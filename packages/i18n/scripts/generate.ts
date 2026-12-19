@@ -1,3 +1,4 @@
+import { execFile } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import {
   existsSync,
@@ -11,6 +12,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { promisify } from "node:util";
 
 import { baseLocale, locales } from "../src/locales.ts";
 import { byLocale, compileDomain, readDomain } from "./catalog.ts";
@@ -38,6 +40,7 @@ export async function generate(messages = join(root, "messages"), out = join(roo
   const compiler = digest(
     read(join(root, "package.json")),
     read(join(root, "src/locales.ts")),
+    read(join(root, "src/locales.json")),
     read(join(root, "scripts/catalog.ts")),
     read(join(root, "scripts/generate.ts"))
   );
@@ -48,6 +51,8 @@ export async function generate(messages = join(root, "messages"), out = join(roo
   if (!domains.length) throw new Error("Supply at least one message domain.");
   mkdirSync(out, { recursive: true });
   const outputs = new Set<string>();
+  const nativeStamps = new Map<string, string>();
+  const nativeDomains: string[] = [];
   const pending: {
     domain: string;
     entries: ReturnType<typeof readDomain>;
@@ -60,16 +65,20 @@ export async function generate(messages = join(root, "messages"), out = join(roo
   for (const domain of domains) {
     const sources = byLocale(locale => read(join(messages, domain, locale + ".json")));
     for (const locale of locales) catalogBytes += Buffer.byteLength(sources[locale]);
+    const input = digest(compiler, domain, ...locales.map(locale => sources[locale]));
+    // Go embeds these sources directly. Cache their validation without publishing JS or types.
+    const native = domain.startsWith("native_");
     const [js, types, stamp] = [".js", ".d.ts", ".digest"].map(suffix => {
-      outputs.add(domain + suffix);
+      if (!native || suffix === ".digest") outputs.add(domain + suffix);
       return join(out, domain + suffix);
     }) as [string, string, string];
-    const input = digest(compiler, domain, ...locales.map(locale => sources[locale]));
     const cached =
       existsSync(stamp) &&
-      existsSync(js) &&
-      existsSync(types) &&
-      read(stamp) === digest(input, read(js), read(types));
+      (native
+        ? read(stamp) === input
+        : existsSync(js) &&
+          existsSync(types) &&
+          read(stamp) === digest(input, read(js), read(types)));
     const entries = cached ? undefined : readDomain(domain, sources);
     // The output digest covers all locales. A hit needs only the keys for cross-domain collisions.
     const keys = entries?.map(entry => entry.key) ?? Object.keys(JSON.parse(sources[baseLocale]));
@@ -78,7 +87,12 @@ export async function generate(messages = join(root, "messages"), out = join(roo
         throw new Error(`Duplicate message ${key} in ${owners.get(key)} and ${domain}.`);
       owners.set(key, domain);
     }
-    if (entries) pending.push({ domain, entries, input, js, types, stamp });
+    if (native) {
+      nativeDomains.push(domain);
+      if (entries) nativeStamps.set(stamp, input);
+    } else if (entries) {
+      pending.push({ domain, entries, input, js, types, stamp });
+    }
   }
 
   // Validate the complete input before publishing. Compile one domain at a time to bound memory.
@@ -102,11 +116,17 @@ export async function generate(messages = join(root, "messages"), out = join(roo
       compiledBytes += Buffer.byteLength(result.js) + Buffer.byteLength(result.types);
     }
   }
+  if (nativeStamps.size) {
+    const before = performance.now();
+    for (const [stamp, input] of nativeStamps) publish(stamp, input);
+    writeMs += performance.now() - before;
+  }
   for (const file of readdirSync(out)) {
     if (/\.(?:js|d\.ts|digest)$/.test(file) && !outputs.has(file)) unlinkSync(join(out, file));
   }
   return {
     out,
+    nativeDomains,
     domains: domains.length,
     messages: owners.size,
     catalogBytes,
@@ -128,7 +148,7 @@ if (import.meta.url === pathToFileURL(process.argv[1]!).href) {
   if (process.argv.includes("--ensure") && prepared) process.exit(0);
   const result = await generate();
   console.log(
-    `Paraglide compiled ${result.compiled.length}/${result.domains} domains (${result.messages} messages) in ${result.milliseconds} ms.`
+    `Paraglide compiled ${result.compiled.length}/${result.domains - result.nativeDomains.length} JS domains (${result.messages} messages) in ${result.milliseconds} ms.`
   );
   if (process.env.CI && result.compiled.length) {
     console.log(
@@ -143,17 +163,23 @@ if (import.meta.url === pathToFileURL(process.argv[1]!).href) {
   if (process.argv.includes("--watch")) {
     let timer: ReturnType<typeof setTimeout> | undefined;
     let queue = Promise.resolve();
-    watch(join(root, "messages"), { recursive: true }, () => {
+    const execute = promisify(execFile);
+    const refresh = () => {
       clearTimeout(timer);
       timer = setTimeout(() => {
         queue = queue.then(async () => {
           try {
-            await generate();
+            // A new process reads registry edits instead of retaining an imported JSON module.
+            await execute("bun", [fileURLToPath(import.meta.url)]);
           } catch (error) {
             console.error(error);
           }
         });
       }, 80);
+    };
+    watch(join(root, "messages"), { recursive: true }, refresh);
+    watch(join(root, "src"), (_event, name) => {
+      if (name === "locales.json" || name === "locales.ts") refresh();
     });
   }
 }

@@ -52,12 +52,12 @@ async function measure(temp: string) {
   const out = join(temp, "generated");
   cpSync(source, messages, { recursive: true });
   const cold = await generate(messages, out);
-  assert.equal(cold.compiled.length, cold.domains);
+  assert.equal(cold.compiled.length + cold.nativeDomains.length, cold.domains);
   const warm = await generate(messages, cold.out);
   assert.deepEqual(warm.compiled, []);
   assert.equal(warm.phases.importMs, 0);
   assert.equal(warm.compiledBytes, 0);
-  assert.equal(readdirSync(out).filter(file => file.endsWith(".js")).length, cold.domains);
+  assert.equal(readdirSync(out).filter(file => file.endsWith(".js")).length, cold.compiled.length);
 
   // Change one real domain in the scratch copy. The production output stays untouched.
   const target = "runtime_language";
@@ -71,16 +71,26 @@ async function measure(temp: string) {
   let rendered = 0;
   let pseudoMessages = 0;
   let generatedBytes = 0;
-  for (const domain of cold.compiled) {
+  const files = locales.map(locale => locale + ".json").sort();
+  for (const domain of [...cold.compiled, ...cold.nativeDomains]) {
+    assert.deepEqual(
+      readdirSync(join(source, domain))
+        .filter(file => file.endsWith(".json"))
+        .sort(),
+      files,
+      domain
+    );
     const sources = byLocale(locale => read(join(source, domain, locale + ".json")));
     const module = join(generated, domain + ".js");
-    generatedBytes += Buffer.byteLength(read(module));
     const entries = readDomain(domain, sources);
     const expanded = Object.fromEntries(
       entries.map(entry => [entry.key, pseudo(entry.messages[baseLocale])])
     );
     // Check input parity for the expanded catalog against every real locale.
     readDomain(domain, { ...sources, [baseLocale]: JSON.stringify(expanded) });
+    pseudoMessages += entries.length;
+    if (domain.startsWith("native_")) continue;
+    generatedBytes += Buffer.byteLength(read(module));
     for (const entry of entries) {
       for (const locale of locales) {
         render(module, entry.key, locale, entry.messages[locale], entry.names);
@@ -89,16 +99,16 @@ async function measure(temp: string) {
       if (domain === target) {
         render(join(out, domain + ".js"), entry.key, baseLocale, expanded[entry.key]!, entry.names);
       }
-      pseudoMessages++;
     }
   }
   const bundle = JSON.parse(read(join(evidence, "i18n-bundle.json")));
   assert.ok(
-    bundle.transforms > 0 && bundle.transforms <= cold.domains,
+    bundle.transforms > 0 && bundle.transforms <= cold.compiled.length,
     "Generate at most one client module per domain."
   );
   const metrics = {
     domains: cold.domains,
+    nativeDomains: cold.nativeDomains.length,
     messages: cold.messages,
     rendered,
     pseudoMessages,
