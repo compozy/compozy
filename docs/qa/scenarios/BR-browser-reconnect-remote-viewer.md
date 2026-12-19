@@ -39,6 +39,9 @@ Integrated Browser · S11 · US-020 · E2E-011 · IT-021
 19. Send a display update with a height of zero. Confirm that the viewer receives an error.
 20. Check that the viewer receives a fresh frame at the previous settings on the same connection.
 21. Click a field. Type a short word. Check that the word appears without a reconnect.
-22. Close the tab on the linked computer. Confirm the viewer shows the close reason and stops requesting tickets.
+22. Disconnect the operator. Let an agent take control and focus a text field. Reconnect the operator.
+23. Move the pointer, scroll, click and type. Confirm the page receives no operator input and the agent retains control.
+24. Select **Take control**. Type into the field. Check that only the new text appears.
+25. Close the tab on the linked computer. Confirm the viewer shows the close reason and stops requesting tickets.
 
 2026-12-19 · Local scope. Local stream and reconnect tests ran. No paired Remote Computer was available for device revocation or bandwidth comparison.

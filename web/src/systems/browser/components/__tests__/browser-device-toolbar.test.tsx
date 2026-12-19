@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { BrowserDeviceToolbar } from "../browser-device-toolbar";
-import { renderFrame } from "../../hooks/use-headless-browser-surface";
+import { acceptsStreamInput, renderFrame } from "../../hooks/use-headless-browser-surface";
 import {
   browserCanvasSize,
   browserCursor,
@@ -168,7 +168,28 @@ describe("BrowserDeviceToolbar", () => {
     expect(drawImage).toHaveBeenCalledTimes(1);
     expect(close).toHaveBeenCalledTimes(2);
   });
-  it("sends one release on blur, one IME or paste commit and scaled wheel deltas", () => {
+  it("allows a first press on a free page but blocks stale input during agent control", () => {
+    const control = {
+      owner: "unclaimed",
+      epoch: 1,
+      draining: false,
+      annotating: false,
+      devtools: false,
+    };
+    const viewer = { can_drive: true, driving: false, can_close: true };
+    const free = { control, viewer };
+    expect(acceptsStreamInput(free, true, false)).toBe(true);
+    expect(acceptsStreamInput(free, false, false)).toBe(false);
+    expect(acceptsStreamInput(free, true, true)).toBe(false);
+    const operator = {
+      control: { ...control, owner: "human:operator" },
+      viewer: { ...viewer, driving: true },
+    };
+    expect(acceptsStreamInput(operator, true, false)).toBe(true);
+    const handoff = { ...operator, control: { ...control, owner: "agent:checkout", epoch: 2 } };
+    expect(acceptsStreamInput(handoff, true, false)).toBe(false);
+  });
+  it("flushes held input on blur and discards queued motion and wheel events on disposal", () => {
     const canvas = document.createElement("canvas");
     const proxy = document.createElement("textarea");
     vi.spyOn(canvas, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 320, 160));
@@ -203,6 +224,8 @@ describe("BrowserDeviceToolbar", () => {
         [{ type: "text", text: "あ" }],
         [{ type: "text", text: "value" }],
       ]);
+      fireEvent.pointerMove(canvas, { clientX: 15, clientY: 25, buttons: 0 });
+      fireEvent.wheel(canvas, { deltaY: 10 });
     } finally {
       dispose();
     }
