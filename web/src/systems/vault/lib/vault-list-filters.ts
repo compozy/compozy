@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/vault";
 import type { Filter, FilterFieldsConfig } from "@compozy/ui";
 
 import { parseVaultNamespaceFilter, type VaultNamespaceFilter } from "./vault-route-search";
@@ -20,7 +21,7 @@ export function buildVaultFilterFields(): FilterFieldsConfig<string> {
   return [
     {
       key: "namespace",
-      label: "Namespace",
+      label: m.vault_namespace(),
       type: "select",
       options: VAULT_NAMESPACES.map(value => ({ value, label: value })),
     },

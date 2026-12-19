@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/dashboard";
+import { useLocale } from "@compozy/i18n/react";
 import { Link } from "@tanstack/react-router";
 import { Home } from "@compozy/ui/icons";
 
@@ -15,6 +17,8 @@ export interface HomeFirstRunProps {
  * a session (dialog), a Loop (/loops), and an Always-on agent (/agents).
  */
 export function HomeFirstRun({ workspaceName }: HomeFirstRunProps) {
+  const locale = useLocale();
+
   const sessionCreate = useSessionCreateActions();
 
   return (
@@ -27,28 +31,35 @@ export function HomeFirstRun({ workspaceName }: HomeFirstRunProps) {
             type="button"
             variant="primary"
           >
-            Start a session
+            {m.dashboard_start_a_session({}, { locale })}
           </Button>
           <Link
             className={buttonVariants({ variant: "ghost" })}
             data-testid="home-first-run-loop"
             to="/loops"
           >
-            Run a Loop
+            {m.dashboard_run_a_loop({}, { locale })}
           </Link>
           <Link
             className={buttonVariants({ variant: "ghost" })}
             data-testid="home-first-run-always-on"
             to="/agents"
           >
-            Set up an Always-on agent
+            {m.dashboard_set_up_an_always_on_agent({}, { locale })}
           </Link>
         </>
       }
       data-testid="home-first-run"
       icon={Home}
-      support="Start a session with an agent, run a Loop, or set up an Always-on agent that checks in on its own."
-      title={workspaceName ? `No agent work yet in ${workspaceName}` : "No agent work yet"}
+      support={m.dashboard_start_a_session_with_an_agent_run_a({}, { locale })}
+      title={
+        workspaceName
+          ? m.dashboard_no_agent_work_yet_in_workspace_name(
+              { workspace_name: workspaceName },
+              { locale }
+            )
+          : m.dashboard_no_agent_work_yet({}, { locale })
+      }
     />
   );
 }

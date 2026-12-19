@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/vault";
+import { useLocale } from "@compozy/i18n/react";
 import { AlertCircle, KeyRound } from "@compozy/ui/icons";
 
 import {
@@ -47,6 +49,8 @@ export function VaultEditor({
   onClose,
   onSave,
 }: VaultEditorProps) {
+  const locale = useLocale();
+
   if (editor.mode === "closed") {
     return null;
   }
@@ -62,14 +66,14 @@ export function VaultEditor({
       mode="create"
       icon={KeyRound}
       size="sm"
-      title="New secret"
+      title={m.vault_new_secret({}, { locale })}
       slug="vault"
-      description="Save an API key or token. Agents and extensions use it by name."
-      hint="You won't be able to see this value again after saving."
+      description={m.vault_save_an_api_key_or_token_agents_and({}, { locale })}
+      hint={m.vault_you_wont_be_able_to_see_this_value({}, { locale })}
       error={error}
       canSave={canSave}
       isSaving={isSaving}
-      saveLabel="Save secret"
+      saveLabel={m.vault_save_secret({}, { locale })}
       onSave={onSave}
       onOpenChange={next => {
         if (!next) onClose();
@@ -77,10 +81,10 @@ export function VaultEditor({
     >
       <div className="flex flex-col gap-4.5">
         <ModalSettingsFieldRow
-          label="Namespace"
+          label={m.vault_namespace({}, { locale })}
           control={
             <NativeSelect
-              aria-label="Namespace"
+              aria-label={m.vault_namespace({}, { locale })}
               value={namespace ?? ""}
               disabled={isSaving}
               onChange={event => {
@@ -90,7 +94,7 @@ export function VaultEditor({
               }}
             >
               <option value="" disabled>
-                Choose a namespace
+                {m.vault_choose_a_namespace({}, { locale })}
               </option>
               {VAULT_NAMESPACES.map(value => (
                 <option key={value} value={value}>
@@ -103,17 +107,20 @@ export function VaultEditor({
         <ModalSettingsFieldRow
           label={
             <>
-              Name
+              {m.vault_name({}, { locale })}
               <RequiredMark />
             </>
           }
-          help={nameHelp ?? "Enter the namespace and path, for example browser/checkout-reader."}
+          help={
+            nameHelp ?? m.vault_enter_the_namespace_and_path_for_example_browser({}, { locale })
+          }
           error={browserSecretNameError(savedAs)}
-          helpLabel="About name"
+          helpLabel={m.vault_about_name({}, { locale })}
           description={
             savedAs ? (
               <span data-testid="settings-vault-editor-ref-preview">
-                Saved as <MonoId preserveCase value={savedAs} />
+                {m.vault_saved_as({}, { locale })}
+                <MonoId preserveCase value={savedAs} />
               </span>
             ) : undefined
           }
@@ -133,8 +140,7 @@ export function VaultEditor({
           <Alert variant="warning" data-testid="settings-vault-editor-overwrite">
             <AlertCircle className="size-4" />
             <AlertDescription>
-              A secret with this name already exists. Saving replaces its value everywhere it's
-              used.
+              {m.vault_a_secret_with_this_name_already_exists_saving({}, { locale })}
             </AlertDescription>
             <AlertActions>
               <label className="flex items-center gap-2 text-form-label text-muted-foreground">
@@ -145,15 +151,15 @@ export function VaultEditor({
                     onChange(current => ({ ...current, overwriteConfirmed: next === true }))
                   }
                 />
-                Replace it
+                {m.vault_replace_it({}, { locale })}
               </label>
             </AlertActions>
           </Alert>
         ) : null}
         <SecretField
           id="settings-vault-editor-secret-value"
-          label="Secret value"
-          placeholder="Paste the secret value"
+          label={m.vault_secret_value({}, { locale })}
+          placeholder={m.vault_paste_the_secret_value({}, { locale })}
           required
           saving={isSaving}
           testIdPrefix="settings-vault-editor-secret-value"
@@ -162,11 +168,11 @@ export function VaultEditor({
         />
         <Disclosure
           data-testid="settings-vault-editor-more"
-          label="More options"
+          label={m.vault_more_options({}, { locale })}
           contentProps={{ className: "pt-3" }}
         >
           <ModalSettingsFieldRow
-            label="Label (optional)"
+            label={m.vault_label_optional({}, { locale })}
             data-testid="settings-vault-editor-kind"
             control={
               <Input

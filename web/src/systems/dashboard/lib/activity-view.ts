@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/dashboard";
 import type { HomeOverview } from "../types";
 
 export type ActivityFilter = "all" | "unattended";
@@ -68,22 +70,46 @@ export const ACTIVITY_WINDOW_DAYS = 14;
 export const ACTIVITY_ENTRIES_LIMIT = 1000;
 
 export const STARTER_LABEL: Record<ActivityStarter, string> = {
-  human: "You",
-  automation: "Automation",
-  daemon: "Heartbeat",
-  extension: "Extension",
-  agent_session: "Another agent",
-  app: "App",
-  unknown: "Unknown",
+  get human() {
+    return m.dashboard_you();
+  },
+  get automation() {
+    return m.dashboard_automation();
+  },
+  get daemon() {
+    return m.dashboard_heartbeat();
+  },
+  get extension() {
+    return m.dashboard_extension();
+  },
+  get agent_session() {
+    return m.dashboard_another_agent();
+  },
+  get app() {
+    return m.dashboard_app();
+  },
+  get unknown() {
+    return m.dashboard_unknown();
+  },
 };
 
 const STARTER_GROUP: Record<ActivityStarter, string> = {
   ...STARTER_LABEL,
-  automation: "Automations",
-  daemon: "Heartbeats",
-  extension: "Extensions",
-  agent_session: "Other agents",
-  app: "Apps",
+  get automation() {
+    return m.dashboard_automations();
+  },
+  get daemon() {
+    return m.dashboard_heartbeats();
+  },
+  get extension() {
+    return m.dashboard_extensions();
+  },
+  get agent_session() {
+    return m.dashboard_other_agents();
+  },
+  get app() {
+    return m.dashboard_apps();
+  },
 };
 
 const STARTERS = new Set<string>(Object.keys(STARTER_LABEL));
@@ -103,17 +129,52 @@ export function activityResult(decision: string): ActivityResult {
 }
 
 const ACTION_COPY: Record<string, { done: string; wanted: string }> = {
-  execute: { done: "Ran a command", wanted: "Wanted to run a command" },
-  edit: { done: "Edited a file", wanted: "Wanted to edit a file" },
-  write: { done: "Wrote a file", wanted: "Wanted to write a file" },
-  read: { done: "Read a file", wanted: "Wanted to read a file" },
-  fetch: { done: "Looked something up", wanted: "Wanted to look something up" },
+  execute: {
+    get done() {
+      return m.dashboard_ran_a_command();
+    },
+    get wanted() {
+      return m.dashboard_wanted_to_run_a_command();
+    },
+  },
+  edit: {
+    get done() {
+      return m.dashboard_edited_a_file();
+    },
+    get wanted() {
+      return m.dashboard_wanted_to_edit_a_file();
+    },
+  },
+  write: {
+    get done() {
+      return m.dashboard_wrote_a_file();
+    },
+    get wanted() {
+      return m.dashboard_wanted_to_write_a_file();
+    },
+  },
+  read: {
+    get done() {
+      return m.dashboard_read_a_file();
+    },
+    get wanted() {
+      return m.dashboard_wanted_to_read_a_file();
+    },
+  },
+  fetch: {
+    get done() {
+      return m.dashboard_looked_something_up();
+    },
+    get wanted() {
+      return m.dashboard_wanted_to_look_something_up();
+    },
+  },
 };
 
 export function activityActionLabel(action: string, result: ActivityResult) {
   const copy = ACTION_COPY[action.toLowerCase()];
   if (copy) return result === "allowed" ? copy.done : copy.wanted;
-  return action || "Used a tool";
+  return action || m.dashboard_used_a_tool();
 }
 
 function dayKey(date: Date) {
@@ -121,11 +182,11 @@ function dayKey(date: Date) {
 }
 
 function dayLabel(at: Date, now: Date) {
-  if (dayKey(at) === dayKey(now)) return "Today";
+  if (dayKey(at) === dayKey(now)) return m.dashboard_today();
   const yesterday = new Date(now);
   yesterday.setDate(now.getDate() - 1);
-  if (dayKey(at) === dayKey(yesterday)) return "Yesterday";
-  return at.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+  if (dayKey(at) === dayKey(yesterday)) return m.dashboard_yesterday();
+  return at.toLocaleDateString(getLocale(), { month: "short", day: "numeric" });
 }
 
 function clock(at: Date) {
@@ -157,7 +218,11 @@ function dailySeries(rollups: readonly PermissionRollupRow[], until: Date) {
     day.setUTCDate(until.getUTCDate() - back);
     days.push({
       key: day.toISOString().slice(0, 10),
-      date: day.toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" }),
+      date: day.toLocaleDateString(getLocale(), {
+        month: "short",
+        day: "numeric",
+        timeZone: "UTC",
+      }),
       allowed: 0,
       declined: 0,
       expired: 0,
@@ -199,14 +264,15 @@ export function deriveActivityModel(
   rollups: readonly PermissionRollupRow[],
   entries: readonly PermissionEntry[],
   until: Date,
-  now: Date
+  now: Date,
+  locale = getLocale()
 ): ActivityModel {
   const days = dailySeries(rollups, until);
   const allowed = days.reduce((sum, day) => sum + day.allowed, 0);
   const declined = days.reduce((sum, day) => sum + day.declined, 0);
   const expired = days.reduce((sum, day) => sum + day.expired, 0);
   const total = allowed + declined + expired;
-  const shown = total.toLocaleString("en-US");
+  const shown = total.toLocaleString(locale);
   const perAgent = new Map<string, number>();
   for (const row of rollups) {
     perAgent.set(row.agent_name, (perAgent.get(row.agent_name) ?? 0) + row.count);
@@ -218,8 +284,15 @@ export function deriveActivityModel(
     expired,
     sentence:
       filter === "unattended"
-        ? `${shown} actions ran with nobody in the conversation.`
-        : `${shown} actions in the last ${ACTIVITY_WINDOW_DAYS} days.`,
+        ? total === 1
+          ? m.dashboard_one_unattended({}, { locale })
+          : m.dashboard_shown_actions_ran_with_nobody_in_the_conversation({ shown })
+        : total === 1
+          ? m.dashboard_one_action({ days: ACTIVITY_WINDOW_DAYS }, { locale })
+          : m.dashboard_shown_actions_in_the_last_a_c_t({
+              shown,
+              a_c_t_i_v_i_t_y__w_i_n_d_o_w__d_a_y_s: ACTIVITY_WINDOW_DAYS,
+            }),
     days,
     starters: [...count(entries, entry => activityStarter(entry.initiator_kind))]
       .map(([key, value]) => ({

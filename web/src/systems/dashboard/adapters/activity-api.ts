@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/dashboard";
 import {
   apiClient,
   apiRequestFailed,
@@ -29,11 +30,11 @@ export async function fetchPermissionRollup(
   });
   if (apiRequestFailed(response, error)) {
     throw new DashboardApiError(
-      defaultApiErrorMessage("Failed to fetch activity totals", response, error),
+      defaultApiErrorMessage(m.dashboard_failed_to_fetch_activity_totals(), response, error),
       response.status
     );
   }
-  return requireResponseData(data, response, "Failed to fetch activity totals");
+  return requireResponseData(data, response, m.dashboard_failed_to_fetch_activity_totals());
 }
 
 export async function fetchPermissionEntries(
@@ -47,9 +48,9 @@ export async function fetchPermissionEntries(
   });
   if (apiRequestFailed(response, error)) {
     throw new DashboardApiError(
-      defaultApiErrorMessage("Failed to fetch activity", response, error),
+      defaultApiErrorMessage(m.dashboard_failed_to_fetch_activity(), response, error),
       response.status
     );
   }
-  return requireResponseData(data, response, "Failed to fetch activity").entries;
+  return requireResponseData(data, response, m.dashboard_failed_to_fetch_activity()).entries;
 }

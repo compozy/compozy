@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/dashboard";
+import { useLocale } from "@compozy/i18n/react";
 import { AlertTriangle } from "@compozy/ui/icons";
 
 import { Chart, Empty, Panel, Section, SkeletonRegion } from "@compozy/ui";
@@ -13,9 +15,27 @@ export interface HomeOutcomesChartProps {
 }
 
 const OUTCOME_SERIES = [
-  { key: "finished", fill: "var(--color-success)", label: "Finished" },
-  { key: "canceled", fill: "var(--color-viz-other)", label: "Canceled" },
-  { key: "failed", fill: "var(--color-destructive)", label: "Failed" },
+  {
+    key: "finished",
+    fill: "var(--color-success)",
+    get label() {
+      return m.dashboard_finished();
+    },
+  },
+  {
+    key: "canceled",
+    fill: "var(--color-viz-other)",
+    get label() {
+      return m.dashboard_canceled();
+    },
+  },
+  {
+    key: "failed",
+    fill: "var(--color-destructive)",
+    get label() {
+      return m.dashboard_failed();
+    },
+  },
 ] as const;
 
 function outcomeSeries(days: HomeOutcomesModel["days"]) {
@@ -36,9 +56,11 @@ export function HomeOutcomesChart({
   status = "ready",
   errorMessage,
 }: HomeOutcomesChartProps) {
+  const locale = useLocale();
+
   if (status === "loading" && !outcomes.hasData) {
     return (
-      <SkeletonRegion label="Loading outcomes">
+      <SkeletonRegion label={m.dashboard_loading_outcomes({}, { locale })}>
         <HomeOutcomesChartSkeleton />
       </SkeletonRegion>
     );
@@ -51,18 +73,22 @@ export function HomeOutcomesChart({
       bodyClassName="flex flex-1 flex-col"
       className="flex min-h-full flex-col"
       data-slot="home-outcomes"
-      label="How work ended"
+      label={m.dashboard_how_work_ended({}, { locale })}
       right={
-        <span className="text-eyebrow text-muted-foreground">Last {outcomes.windowDays} days</span>
+        <span className="text-eyebrow text-muted-foreground">
+          {m.dashboard_last({}, { locale })}
+          {outcomes.windowDays}
+          {m.dashboard_days({}, { locale })}
+        </span>
       }
     >
       <Panel bodyClassName="flex flex-1 flex-col gap-3" className="flex-1">
         {status === "error" ? (
           <Empty
             data-slot="home-outcomes-error"
-            description={errorMessage ?? "Try again in a moment."}
+            description={errorMessage ?? m.dashboard_try_again_in_a_moment({}, { locale })}
             icon={AlertTriangle}
-            title="Couldn't load Loop outcomes"
+            title={m.dashboard_couldnt_load_loop_outcomes({}, { locale })}
           />
         ) : outcomes.hasData ? (
           <>
@@ -71,11 +97,23 @@ export function HomeOutcomesChart({
                 {Math.round(outcomes.successPct)}%
               </span>
               <span className="text-small-body text-subtle">
-                finished — {outcomes.finished} of {total} Loop steps
+                {m.dashboard_finished_9({}, { locale })}
+                {outcomes.finished}
+                {m.dashboard_of({}, { locale })}
+                {total}
+                {m.dashboard_loop_steps({}, { locale })}
               </span>
             </div>
             <Chart
-              ariaLabel={`Stacked daily bars of Loop step outcomes for the last ${outcomes.windowDays} days: ${outcomes.finished} finished, ${outcomes.failed} failed, ${outcomes.canceled} canceled`}
+              ariaLabel={m.dashboard_stacked_daily_bars_of_loop_step_outcomes_for(
+                {
+                  window_days: outcomes.windowDays,
+                  finished: outcomes.finished,
+                  failed: outcomes.failed,
+                  canceled: outcomes.canceled,
+                },
+                { locale }
+              )}
               className="min-h-[120px] flex-1"
               height="fill"
               kind="stacked"
@@ -87,28 +125,36 @@ export function HomeOutcomesChart({
               <LegendEntry
                 color="var(--color-success)"
                 count={outcomes.finished}
-                label="Finished"
+                label={m.dashboard_finished({}, { locale })}
               />
               <LegendEntry
                 color="var(--color-viz-other)"
                 count={outcomes.canceled}
-                label="Canceled"
+                label={m.dashboard_canceled({}, { locale })}
               />
               <LegendEntry
                 color="var(--color-destructive)"
                 count={outcomes.failed}
-                label="Failed"
+                label={m.dashboard_failed({}, { locale })}
               />
             </div>
             <p className="text-micro leading-relaxed text-faint">
-              Each bar counts Loop steps that ended that day.
-              {outcomes.replaced > 0 ? ` ${outcomes.replaced} replaced on retry.` : ""}
+              {m.dashboard_each_bar_counts_loop_steps_that_ended_that({}, { locale })}
+              {outcomes.replaced > 0
+                ? m.dashboard_replaced_replaced_on_retry(
+                    { replaced: outcomes.replaced },
+                    { locale }
+                  )
+                : ""}
             </p>
           </>
         ) : (
           <Empty
-            description="Outcomes chart here once Loop steps finish."
-            title={`No Loop steps ended in the last ${outcomes.windowDays} days`}
+            description={m.dashboard_outcomes_chart_here_once_loop_steps_finish({}, { locale })}
+            title={m.dashboard_no_loop_steps_ended_in_the_last_window(
+              { window_days: outcomes.windowDays },
+              { locale }
+            )}
           />
         )}
       </Panel>

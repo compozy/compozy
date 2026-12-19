@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/dashboard";
 import { createStoreLogic, type EnqueueObject, type TriggerObject } from "@xstate/store";
 
 import { notifyUser } from "@/lib/user-feedback";
@@ -109,7 +110,7 @@ async function executeOperation(
     });
   } catch (error) {
     trigger.rowOperationFailed({
-      error: errorMessage(error, "Failed to retry Loop step"),
+      error: errorMessage(error, m.dashboard_failed_to_retry_loop_step()),
       id,
       requestId,
     });
@@ -122,7 +123,7 @@ function enqueueRefresh(enqueue: HomeAttentionActionsEnqueue, refresh: () => Pro
       await refresh();
     } catch (error) {
       trigger.refreshFailed({
-        message: errorMessage(error, "Failed to refresh dashboard"),
+        message: errorMessage(error, m.dashboard_failed_to_refresh_dashboard()),
       });
     }
   });

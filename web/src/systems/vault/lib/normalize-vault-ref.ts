@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/vault";
 const VAULT_REF_PREFIX = "vault:";
 
 /**
@@ -15,5 +16,5 @@ export function browserSecretNameError(ref: string): string | undefined {
   if (!ref.startsWith("vault:browser/") || ref === "vault:browser/") return undefined;
   return /^vault:browser\/[a-z0-9][a-z0-9_.-]*$/.test(ref)
     ? undefined
-    : "Use one lowercase name after browser/, for example browser/checkout-reader.";
+    : m.vault_use_one_lowercase_name_after_browser_for_example();
 }

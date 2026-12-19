@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/vault";
+import { useLocale } from "@compozy/i18n/react";
 import { KeyRound, X } from "@compozy/ui/icons";
 
 import {
@@ -44,6 +46,8 @@ export function VaultSecretSheet({
   onReplace,
   onRequestDelete,
 }: VaultSecretSheetProps) {
+  const locale = useLocale();
+
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent
@@ -73,7 +77,7 @@ export function VaultSecretSheet({
               data-testid="vault-secret-sheet-destructive"
             >
               <p className="min-w-0 flex-1 basis-40 text-form-hint leading-snug text-muted-foreground">
-                Anything that uses this secret stops working.
+                {m.vault_anything_that_uses_this_secret_stops_working({}, { locale })}
               </p>
               <Button
                 data-testid="vault-secret-sheet-delete"
@@ -83,7 +87,7 @@ export function VaultSecretSheet({
                 type="button"
                 variant="destructive"
               >
-                Delete
+                {m.vault_delete({}, { locale })}
               </Button>
             </footer>
           </>
@@ -94,6 +98,8 @@ export function VaultSecretSheet({
 }
 
 function SheetHead({ secret, onClose }: { secret: VaultSecret; onClose: () => void }) {
+  const locale = useLocale();
+
   return (
     <header className="flex max-h-[35dvh] overflow-y-auto items-start gap-3 border-b border-line px-5 py-4.5">
       <span
@@ -115,18 +121,18 @@ function SheetHead({ secret, onClose }: { secret: VaultSecret; onClose: () => vo
             {secret.ref}
           </span>
           <CopyIconButton
-            copiedLabel="Copied name"
-            copiedToastLabel="Secret name copied"
-            copyFailedLabel="Couldn't copy name"
-            copyFailedToastLabel="Couldn't copy the secret name"
-            copyLabel="Copy secret name"
+            copiedLabel={m.vault_copied_name({}, { locale })}
+            copiedToastLabel={m.vault_secret_name_copied({}, { locale })}
+            copyFailedLabel={m.vault_couldnt_copy_name({}, { locale })}
+            copyFailedToastLabel={m.vault_couldnt_copy_the_secret_name({}, { locale })}
+            copyLabel={m.vault_copy_secret_name({}, { locale })}
             data-testid="vault-secret-sheet-copy"
             value={secret.ref}
           />
         </div>
       </div>
       <Button
-        aria-label="Close"
+        aria-label={m.vault_close({}, { locale })}
         data-testid="vault-secret-sheet-close"
         onClick={onClose}
         size="icon-sm"
@@ -140,36 +146,44 @@ function SheetHead({ secret, onClose }: { secret: VaultSecret; onClose: () => vo
 }
 
 function SheetFacts({ secret }: { secret: VaultSecret }) {
+  const locale = useLocale();
+
   const trimmedKind = secret.kind?.trim();
   const edited = secret.created_at !== secret.updated_at;
   return (
     <MetadataList className="mb-4" data-testid="vault-secret-sheet-facts">
-      <MetadataList.Row label="Updated">
+      <MetadataList.Row label={m.vault_updated({}, { locale })}>
         <Time className="text-small-body text-fg" iso={secret.updated_at} />
       </MetadataList.Row>
       {edited ? (
-        <MetadataList.Row label="Created">
+        <MetadataList.Row label={m.vault_created({}, { locale })}>
           <Time className="text-small-body text-fg" iso={secret.created_at} />
         </MetadataList.Row>
       ) : null}
-      {trimmedKind ? <MetadataList.Row label="Label">{trimmedKind}</MetadataList.Row> : null}
+      {trimmedKind ? (
+        <MetadataList.Row label={m.vault_label({}, { locale })}>{trimmedKind}</MetadataList.Row>
+      ) : null}
     </MetadataList>
   );
 }
 
 function SheetValueSection({ present }: { present: boolean }) {
+  const locale = useLocale();
+
   return (
     <section className="mb-4.5" data-testid="vault-secret-sheet-value">
-      <Eyebrow className="mb-2.5 text-subtle">Value</Eyebrow>
+      <Eyebrow className="mb-2.5 text-subtle">{m.vault_value({}, { locale })}</Eyebrow>
       <div className="flex items-center gap-2.5 rounded-lg bg-sunken px-3.5 py-2.5">
         <span aria-hidden="true" className="flex-1 font-mono text-form-input text-faint">
           • • • • • • • •
         </span>
         {present ? (
-          <span className="text-small-body text-muted-foreground">Saved</span>
+          <span className="text-small-body text-muted-foreground">
+            {m.vault_saved({}, { locale })}
+          </span>
         ) : (
           <Pill size="sm" tone="warning">
-            Missing
+            {m.vault_missing({}, { locale })}
           </Pill>
         )}
       </div>
@@ -192,17 +206,19 @@ function SheetReplaceSection({
   onReplaceValueChange: (value: string) => void;
   onReplace: () => void;
 }) {
+  const locale = useLocale();
+
   return (
     <section className="mb-4.5" data-testid="vault-secret-sheet-replace">
-      <Eyebrow className="mb-2.5 text-subtle">Replace value</Eyebrow>
+      <Eyebrow className="mb-2.5 text-subtle">{m.vault_replace_value({}, { locale })}</Eyebrow>
       <div className="flex flex-wrap items-center gap-2">
         <Input
-          aria-label="New secret value"
+          aria-label={m.vault_new_secret_value({}, { locale })}
           autoComplete="off"
           className="min-w-0 flex-1 basis-44 font-mono"
           data-testid="vault-secret-sheet-replace-input"
           onChange={event => onReplaceValueChange(event.target.value)}
-          placeholder="Paste the new value"
+          placeholder={m.vault_paste_the_new_value({}, { locale })}
           spellCheck={false}
           type="password"
           value={replaceValue}
@@ -215,7 +231,7 @@ function SheetReplaceSection({
           type="button"
           variant="secondary"
         >
-          {isPending ? "Saving…" : "Save"}
+          {isPending ? m.vault_saving({}, { locale }) : m.vault_save({}, { locale })}
         </Button>
       </div>
       {error ? (
@@ -227,7 +243,7 @@ function SheetReplaceSection({
         </p>
       ) : (
         <p className="mt-1.5 text-form-hint leading-normal text-subtle">
-          Replacing updates everything that uses this secret.
+          {m.vault_replacing_updates_everything_that_uses_this_secret({}, { locale })}
         </p>
       )}
     </section>

@@ -1,5 +1,6 @@
+import * as m from "@compozy/i18n/messages/dashboard";
 // The frames and static copy the live Home zones and their placeholders share, so a zone in its
-// loading shape sits exactly where the loaded one will. Plain constants with no imports: the
+// loading shape sits exactly where the loaded one will. The
 // placeholders (`home-zone-skeletons.tsx`) stay free of hooks, queries and routing.
 
 /** The Home body's vertical padding inside the page gutter. */
@@ -13,16 +14,22 @@ export const HOME_ZONE_PAIR_CLASS = "grid grid-cols-1 items-stretch gap-5 @5xl/h
 
 /** The KPI tile labels. */
 export const HOME_KPI_LABELS = {
-  workingNow: "Working now",
-  needsYou: "Needs you",
-  finishedToday: "Finished today",
+  get workingNow() {
+    return m.dashboard_working_now();
+  },
+  get needsYou() {
+    return m.dashboard_needs_you();
+  },
+  get finishedToday() {
+    return m.dashboard_finished_today();
+  },
 } as const;
 
 /** The usage tile's sparkline height; the live chart can wrap below long totals. */
 export const HOME_KPI_SPARKLINE_HEIGHT = 22;
 
 export function homeUsageLabel(windowDays: number): string {
-  return `Usage, last ${windowDays} days`;
+  return m.dashboard_usage_last_window_days_days({ window_days: windowDays });
 }
 
 /** One live-work row: its grid and its two lines. */
@@ -33,7 +40,15 @@ export const HOME_RUN_SUBTITLE_CLASS =
   "mt-1 flex min-w-0 items-center gap-1.5 text-small-body text-muted-foreground";
 
 /** The pulse heatmap: weekday rows over 24 hour cells, plus its insights line. */
-export const HOME_PULSE_WEEKDAY_LABELS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
+export const HOME_PULSE_WEEKDAY_LABELS = [
+  m.dashboard_sun,
+  m.dashboard_mon,
+  m.dashboard_tue,
+  m.dashboard_wed,
+  m.dashboard_thu,
+  m.dashboard_fri,
+  m.dashboard_sat,
+] as const;
 /** Monday-first display order over the backend's Sunday-first weekday index. */
 export const HOME_PULSE_WEEKDAY_ROWS = [1, 2, 3, 4, 5, 6, 0] as const;
 /** Fixed weekday-label track + 24 hour cells, sized by the home-pulse tokens. */
