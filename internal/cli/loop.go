@@ -390,7 +390,10 @@ func newLoopConfigureCommand(deps commandDeps) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return writeCommandOutput(cmd, loopOutputBundle(response, fmt.Sprintf("Loop %s configured", loopName)))
+			return writeCommandOutput(
+				cmd,
+				loopOutputBundle(response, fmt.Sprintf(humanLabel("Loop %s configured"), loopName)),
+			)
 		},
 	}
 	cmd.Flags().StringVar(&workspaceRef, loopWorkspaceKey, "", "Override workspace (ID, name, or path)")

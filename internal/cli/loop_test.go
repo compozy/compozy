@@ -2648,3 +2648,35 @@ func TestLoopDefinitionLanguage(t *testing.T) {
 		}
 	})
 }
+
+func TestLoopConfigLanguage(t *testing.T) {
+	t.Run("Should keep the Loop name and send the original numeric value", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		deps := newTestDeps(t, &stubClient{
+			getWorkspaceFn: resolveTestLoopWorkspace(t),
+			putLoopConfigFn: func(
+				_ context.Context, _, name string, request contract.PutLoopConfigRequest, _ agentidentity.Credentials,
+			) (contract.LoopConfigResponse, error) {
+				if name != "active" || request.Config.IterationCap == nil || *request.Config.IterationCap != 9 {
+					t.Fatalf("name = %q, request = %#v", name, request)
+				}
+				return contract.LoopConfigResponse{Config: &request.Config}, nil
+			},
+		})
+		out, _, err := executeRootCommand(t, deps, "loop", "configure", "--workspace", "alpha",
+			"--name", "active", "--set", "iteration_cap=9")
+		if err != nil || strings.TrimSpace(out) != "Loop active configurado" {
+			t.Fatalf("config = %q, err = %v", out, err)
+		}
+	})
+
+	t.Run("Should explain repeated keys without translating them", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		_, err := parseLoopConfigSetFlags([]string{"running=true", "running=false"})
+		assertErrorContains(t, err, `duplicate --set key "running"`)
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, `chave "running" repetida em --set`) {
+			t.Fatalf("human error = %q", got)
+		}
+	})
+}

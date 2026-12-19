@@ -61,52 +61,52 @@ func loopDefinitionDocumentFromDefinition(definition dsl.Definition) (contract.L
 func readLoopConfigFile(path string) (looppkg.LoopConfig, error) {
 	body, err := os.ReadFile(strings.TrimSpace(path))
 	if err != nil {
-		return looppkg.LoopConfig{}, fmt.Errorf("cli: read loop config file: %w", err)
+		return looppkg.LoopConfig{}, wrapCLIError("cli: read loop config file", err)
 	}
 	// Web/Docs Impact: YAML is CLI-local; Web uses typed HTTP JSON and site docs cover the unchanged public fields.
 	decoder := yaml.NewDecoder(bytes.NewReader(body))
 	var document any
 	if err := decoder.Decode(&document); err != nil {
-		return looppkg.LoopConfig{}, fmt.Errorf("cli: parse loop config file: %w", err)
+		return looppkg.LoopConfig{}, wrapCLIError("cli: parse loop config file", err)
 	}
 	if err := decoder.Decode(&struct{}{}); err == nil {
-		return looppkg.LoopConfig{}, errors.New("cli: parse loop config file: expected one document")
+		return looppkg.LoopConfig{}, cliErrorf("cli: parse loop config file: expected one document")
 	} else if !errors.Is(err, io.EOF) {
-		return looppkg.LoopConfig{}, fmt.Errorf("cli: parse loop config file: expected one document: %w", err)
+		return looppkg.LoopConfig{}, wrapCLIError("cli: parse loop config file: expected one document", err)
 	}
 	encoded, err := json.Marshal(document)
 	if err != nil {
-		return looppkg.LoopConfig{}, fmt.Errorf("cli: encode loop config file as JSON: %w", err)
+		return looppkg.LoopConfig{}, wrapCLIError("cli: encode loop config file as JSON", err)
 	}
 	var cfg looppkg.LoopConfig
 	jsonDecoder := json.NewDecoder(bytes.NewReader(encoded))
 	jsonDecoder.DisallowUnknownFields()
 	if err := jsonDecoder.Decode(&cfg); err != nil {
-		return looppkg.LoopConfig{}, fmt.Errorf("cli: parse loop config file: %w", err)
+		return looppkg.LoopConfig{}, wrapCLIError("cli: parse loop config file", err)
 	}
 	return cfg, nil
 }
 
 func loopConfigPayloadFromDomain(ctx context.Context, cfg *looppkg.LoopConfig) (*contract.LoopConfig, error) {
 	if ctx == nil {
-		return nil, errors.New("cli: loop config context is required")
+		return nil, cliErrorf("cli: loop config context is required")
 	}
 	if err := ctx.Err(); err != nil {
-		return nil, fmt.Errorf("cli: validate loop config: %w", err)
+		return nil, wrapCLIError("cli: validate loop config", err)
 	}
 	if cfg == nil {
 		return nil, nil
 	}
 	if err := looppkg.ValidateLoopConfigRuntime(ctx, nil, *cfg); err != nil {
-		return nil, fmt.Errorf("cli: validate loop config runtime: %w", err)
+		return nil, wrapCLIError("cli: validate loop config runtime", err)
 	}
 	body, err := json.Marshal(cfg)
 	if err != nil {
-		return nil, fmt.Errorf("cli: marshal loop config: %w", err)
+		return nil, wrapCLIError("cli: marshal loop config", err)
 	}
 	var payload contract.LoopConfig
 	if err := json.Unmarshal(body, &payload); err != nil {
-		return nil, fmt.Errorf("cli: unmarshal loop config payload: %w", err)
+		return nil, wrapCLIError("cli: unmarshal loop config payload", err)
 	}
 	return &payload, nil
 }
@@ -142,19 +142,19 @@ func parseLoopConfigSetFlags(flags []string) (*looppkg.LoopConfig, error) {
 			return nil, err
 		}
 		if _, exists := values[key]; exists {
-			return nil, fmt.Errorf("cli: duplicate --set key %q", key)
+			return nil, cliErrorf("cli: duplicate --set key %q", key)
 		}
 		values[key] = parseLoopValue(value)
 	}
 	body, err := json.Marshal(values)
 	if err != nil {
-		return nil, fmt.Errorf("cli: marshal loop config flags: %w", err)
+		return nil, wrapCLIError("cli: marshal loop config flags", err)
 	}
 	var cfg looppkg.LoopConfig
 	decoder := json.NewDecoder(bytes.NewReader(body))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&cfg); err != nil {
-		return nil, fmt.Errorf("cli: parse loop config flags: %w", err)
+		return nil, wrapCLIError("cli: parse loop config flags", err)
 	}
 	return &cfg, nil
 }
@@ -186,9 +186,9 @@ func loopConfigFromFlags(filePath string, setFlags []string) (looppkg.LoopConfig
 	hasSet := len(setFlags) > 0
 	switch {
 	case !hasFile && !hasSet:
-		return looppkg.LoopConfig{}, errors.New("cli: --file or --set is required")
+		return looppkg.LoopConfig{}, cliErrorf("cli: --file or --set is required")
 	case hasFile && hasSet:
-		return looppkg.LoopConfig{}, errors.New("cli: --file and --set cannot be combined")
+		return looppkg.LoopConfig{}, cliErrorf("cli: --file and --set cannot be combined")
 	case hasFile:
 		return readLoopConfigFile(filePath)
 	default:

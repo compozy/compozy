@@ -4963,5 +4963,20 @@
     "cli: close temp loop definition": "cli: falha ao fechar o arquivo temporário da definição do Loop",
     "cli: run editor": "cli: falha ao executar o editor",
     "cli: EDITOR is required": "cli: defina a variável EDITOR",
-    "cli: resolve editor %q": "cli: falha ao localizar o editor %q"
+    "cli: resolve editor %q": "cli: falha ao localizar o editor %q",
+    "cli: read loop config file": "cli: falha ao ler o arquivo de configuração do Loop",
+    "cli: parse loop config file": "cli: falha ao interpretar o arquivo de configuração do Loop",
+    "cli: parse loop config file: expected one document": "cli: o arquivo de configuração do Loop deve conter um único documento",
+    "cli: encode loop config file as JSON": "cli: falha ao converter o arquivo de configuração do Loop em JSON",
+    "cli: loop config context is required": "cli: informe o contexto da configuração do Loop",
+    "cli: validate loop config": "cli: falha ao validar a configuração do Loop",
+    "cli: validate loop config runtime": "cli: falha ao validar o runtime configurado para o Loop",
+    "cli: marshal loop config": "cli: falha ao serializar a configuração do Loop",
+    "cli: unmarshal loop config payload": "cli: falha ao decodificar os dados de configuração do Loop",
+    "cli: duplicate --set key %q": "cli: chave %q repetida em --set",
+    "cli: marshal loop config flags": "cli: falha ao serializar as flags de configuração do Loop",
+    "cli: parse loop config flags": "cli: falha ao interpretar as flags de configuração do Loop",
+    "cli: --file or --set is required": "cli: informe --file ou --set",
+    "cli: --file and --set cannot be combined": "cli: não use --file e --set juntos",
+    "Loop %s configured": "Loop %s configurado"
 }
