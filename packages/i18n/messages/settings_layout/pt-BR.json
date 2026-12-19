@@ -269,5 +269,6 @@
     "settings_layout_local_surface": "uma área local",
     "settings_layout_local_action": "a ação local correspondente",
     "settings_layout_invalid_weights": "os elementos da divisão e os pesos devem ter a mesma quantidade",
-    "settings_layout_unsupported_version": "versão de layout incompatível: {version}"
+    "settings_layout_unsupported_version": "versão de layout incompatível: {version}",
+    "settings_layout_command": "Comando"
 }

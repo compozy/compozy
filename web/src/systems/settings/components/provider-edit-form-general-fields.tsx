@@ -119,7 +119,7 @@ export function ProviderGeneralFields({ mode, draft, onChange }: ProviderGeneral
         }
         label={
           <>
-            Command
+            {m.settings_providers_command({}, { locale })}
             {isCreate ? <RequiredMark /> : null}
           </>
         }

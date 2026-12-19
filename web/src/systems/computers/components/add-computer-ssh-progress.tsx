@@ -1,3 +1,4 @@
+import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/computers";
 import { useLocale } from "@compozy/i18n/react";
 import type { ReactNode } from "react";
@@ -103,20 +104,23 @@ function renderTrustPrompt({
   return undefined;
 }
 
-function renderSecretPrompt({
-  sshStage,
-  targetAddress,
-  live,
-  onSetSshStage,
-  onRequestCancel,
-}: Pick<
-  AddComputerSshProgressViewProps,
-  "sshStage" | "targetAddress" | "live" | "onSetSshStage" | "onRequestCancel"
->): ReactNode | undefined {
+function renderSecretPrompt(
+  locale: Locale,
+  {
+    sshStage,
+    targetAddress,
+    live,
+    onSetSshStage,
+    onRequestCancel,
+  }: Pick<
+    AddComputerSshProgressViewProps,
+    "sshStage" | "targetAddress" | "live" | "onSetSshStage" | "onRequestCancel"
+  >
+): ReactNode | undefined {
   if (sshStage !== "password" && sshStage !== "agent_secret") return undefined;
   const agentSessionTitle = live
     ? live.isAgentInitiated
-      ? m.computers_agent_setup()
+      ? m.computers_agent_setup({}, { locale })
       : null
     : sshStage === "agent_secret"
       ? SSH_SECRET_PROMPT_FIXTURE.agentSessionTitle
@@ -139,7 +143,6 @@ function renderSecretPrompt({
               toast.success(m.computers_authenticated_with_ssh());
             }
       }
-      promptLabel={SSH_SECRET_PROMPT_FIXTURE.promptLabel}
       target={targetAddress}
     />
   );
@@ -206,7 +209,7 @@ export function AddComputerSshProgressView({
   const locale = useLocale();
 
   const trustPromptNode = renderTrustPrompt({ sshStage, hostLabel, live, onSetSshStage });
-  const secretPromptNode = renderSecretPrompt({
+  const secretPromptNode = renderSecretPrompt(locale, {
     sshStage,
     targetAddress,
     live,

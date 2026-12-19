@@ -182,7 +182,9 @@ function CopyNameField({
         onChange={event => onChange(event.target.value)}
         value={name}
       />
-      {taken ? <FieldError>{takenMessage}. Pick another name.</FieldError> : null}
+      {taken ? (
+        <FieldError>{m.settings_mcp_taken_name({ message: takenMessage }, { locale })}</FieldError>
+      ) : null}
     </Field>
   );
 }

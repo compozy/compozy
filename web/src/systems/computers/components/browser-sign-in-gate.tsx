@@ -1,3 +1,4 @@
+import { computerInlineMessage } from "./computer-inline-message";
 import * as m from "@compozy/i18n/messages/computers";
 import { useLocale } from "@compozy/i18n/react";
 import {
@@ -415,9 +416,10 @@ function BrowserGateMessage({
             {m.computers_didnt_approve_this_device({}, { locale })}
           </h1>
           <p className="text-small-body leading-relaxed text-muted-foreground">
-            {m.computers_this_browser_was_not_approved_to_connect_to({}, { locale })}{" "}
-            <span className="font-medium text-fg">{computerName}</span>. Request approval again if
-            that was a mistake, or switch accounts.
+            {computerInlineMessage(
+              computer => m.computers_approval_refused({ computer }, { locale }),
+              <span className="font-medium text-fg">{computerName}</span>
+            )}
           </p>
         </>
       ) : null}

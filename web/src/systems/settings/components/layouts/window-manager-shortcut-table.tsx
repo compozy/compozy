@@ -139,7 +139,7 @@ export function WindowManagerShortcutTable({
         <Table>
           <TableHeader>
             <TableRow className="hover:bg-transparent">
-              <TableHead className="w-2/5">Command</TableHead>
+              <TableHead className="w-2/5">{m.settings_layout_command({}, { locale })}</TableHead>
               <TableHead>{m.settings_layout_effective_binding({}, { locale })}</TableHead>
               <TableHead>{m.settings_layout_alias({}, { locale })}</TableHead>
               <TableHead>{m.settings_layout_source({}, { locale })}</TableHead>

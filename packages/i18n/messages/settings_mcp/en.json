@@ -347,5 +347,6 @@
     "settings_mcp_this_project_fallback": "this project",
     "settings_mcp_tool_one": "{count} tool",
     "settings_mcp_enable_failure": "Couldn't turn {name} on",
-    "settings_mcp_disable_failure": "Couldn't turn {name} off"
+    "settings_mcp_disable_failure": "Couldn't turn {name} off",
+    "settings_mcp_taken_name": "{message}. Pick another name."
 }

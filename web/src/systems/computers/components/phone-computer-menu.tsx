@@ -1,3 +1,4 @@
+import { computerInlineMessage } from "./computer-inline-message";
 import * as m from "@compozy/i18n/messages/computers";
 import { useLocale } from "@compozy/i18n/react";
 import { ArrowUpRight, Check, Info, LogIn, X } from "@compozy/ui/icons";
@@ -174,9 +175,10 @@ export function PhoneComputerMenu({
       <div className="flex items-start gap-2 border-t border-line-soft bg-sunken/70 px-4 py-3 text-eyebrow text-subtle">
         <Info aria-hidden="true" className="mt-0.5 size-3.5 shrink-0 text-faint" />
         <p className="leading-relaxed">
-          {m.computers_this_browser_connects_directly_to({}, { locale })}{" "}
-          <span className="font-medium text-muted-foreground">{currentComputerName}</span>. Choosing
-          another computer opens its own hosted address.
+          {computerInlineMessage(
+            computer => m.computers_phone_connection({ computer }, { locale }),
+            <span className="font-medium text-muted-foreground">{currentComputerName}</span>
+          )}
         </p>
       </div>
 

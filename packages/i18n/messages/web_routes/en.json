@@ -494,5 +494,6 @@
     "web_routes_automation_many": "{count} automations",
     "web_routes_device_fallback": "device",
     "web_routes_computer_fallback": "computer",
-    "web_routes_via_workspace": " via {name}"
+    "web_routes_via_workspace": " via {name}",
+    "web_routes_no_sources": "none"
 }
