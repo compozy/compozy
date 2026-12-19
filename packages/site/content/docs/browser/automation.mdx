@@ -26,11 +26,13 @@ compozy browser journal export --tab "$TAB_ID" --format markdown-zip --out ./evi
 
 A screenshot creates an artifact. A snapshot only reads the page.
 After navigation, a control change or a runtime switch, obtain new references with another snapshot.
-For the next log page, pass `next_after_seq` unchanged to `--after-seq`. Check `dropped_before_seq` for gaps.
+If `has_more` is true, pass `next_after_seq` unchanged to `--after-seq` for the next log page.
+Check `dropped_before_seq` for gaps.
 
-The workspace Browser Journal at `/browser/journal` remains available after you close the tab.
-Filter by tab, session, kind or time. Both `markdown-zip` and `json-zip` include relative links to PNG files in `assets/`.
-Incognito tabs reject screenshot saves and journal exports.
+You can export [Journal entries](/docs/browser#review-the-workspace-journal) after you close a persistent tab.
+The CLI accepts tab, session, event kind and time filters.
+Both `markdown-zip` and `json-zip` use relative links to PNG files in `assets/`.
+Incognito tabs reject screenshot saves and Journal exports.
 
 ## Work with an existing tab
 
@@ -44,7 +46,7 @@ Set `TAB_ID` from the list before running commands on an existing page.
 | Visit another page                         | `compozy browser navigate "$TAB_ID" http://localhost:5173/settings --readiness network_idle` |
 | Take control                               | `compozy browser control take "$TAB_ID"`                                                     |
 | Release control                            | `compozy browser control release "$TAB_ID"`                                                  |
-| Inspect errors                             | `compozy browser journal list --tab "$TAB_ID" --kind error`                                  |
+| Inspect tab activity                       | `compozy browser journal list --tab "$TAB_ID"`                                               |
 
 Use `set_appearance` to change the zoom factor, the color scheme, or both for one tab.
 A zoom factor of `1.25` scales the viewport to 125%. The permitted range is 0.25 to 5.
@@ -54,10 +56,6 @@ The color scheme can be `light`, `dark` or `system`. Omitted settings keep their
 compozy browser act "$TAB_ID" --action set_appearance --zoom 1.25 --color-scheme dark
 compozy browser get "$TAB_ID" -o json
 ```
-
-When a page dialog interrupts an action, the result reports `ok: false` and `dialog_pending: true`.
-Inspect `pending_dialog` with `compozy browser get "$TAB_ID"` before you accept or cancel it.
-After your answer, check the page before you continue. The browser releases held input but does not repeat an interrupted action.
 
 CLI calls with `COMPOZY_SESSION_ID` retain the agent's identity. Operator-only commands return `browser_operator_only` for these calls.
 
@@ -72,12 +70,100 @@ Use the [tool registry](/docs/tools) to inspect available inputs and permissions
 | Open and close a tab                             | `compozy__browser_open`, `compozy__browser_close`                             |
 | Navigate and interact                            | `compozy__browser_navigate`, `compozy__browser_act`                           |
 | Inspect a page or wait for a condition           | `compozy__browser_snapshot`, `compozy__browser_wait`, `compozy__browser_logs` |
-| Save a PNG or read the journal                   | `compozy__browser_save_screenshot`, `compozy__browser_journal`                |
+| Save a PNG or read the Journal                   | `compozy__browser_save_screenshot`, `compozy__browser_journal`                |
 | Request control, change runtime or request login | `compozy__browser_control`, `compozy__browser_request_login`                  |
 | Evaluate JavaScript with approval by default     | `compozy__browser_evaluate`                                                   |
 
-Stop input on `browser_control_lost` or `browser_control_human`. Inspect the control owner before you resume.
 For file uploads, obtain the current `chooser_id` with `compozy__browser_get`. Agent paths must stay within authorized workspace roots.
+
+## Handle a dialog or popup
+
+Check `ActResult.human_action_required` after each `compozy__browser_act` call, even when `ok` is true.
+If the flag is true, stop input and ask the operator to resolve the dialog or popup.
+
+- **Dialog.** The action returns `ok: false` and `dialog_pending: true`. Read `pending_dialog` with `compozy__browser_get`.
+- **Popup.** The action can succeed and open another tab. A headless tab can return `popup_tab_id` once Browser registers the new tab.
+  Use that ID with `compozy__browser_get`. If the ID is absent, use `compozy__browser_list` to find the tab.
+
+After the operator responds, check the tab and obtain a new snapshot. Do not repeat the original action automatically.
+
+## Diagnose a page load failure
+
+Use `compozy__browser_get` or `compozy browser get "$TAB_ID" -o json` to read the tab.
+If the tab has a `load_error`, use `load_error.code` to choose the next step.
+
+| Code                                | What to check                                                                   |
+| ----------------------------------- | ------------------------------------------------------------------------------- |
+| `net::ERR_NAME_NOT_RESOLVED`        | Check the hostname and DNS.                                                     |
+| `net::ERR_CONNECTION_REFUSED`       | Check that the server listens on the specified port.                            |
+| `net::ERR_CONNECTION_RESET`         | Check why the connection closed during the request.                             |
+| `net::ERR_INTERNET_DISCONNECTED`    | Check the network on the computer that runs the tab.                            |
+| `net::ERR_TIMED_OUT`                | Check how long the page takes to load.                                          |
+| `net::ERR_CONNECTION_TIMED_OUT`     | Check whether the server accepts connections.                                   |
+| `net::ERR_SSL_PROTOCOL_ERROR`       | Check the server's TLS configuration.                                           |
+| `net::ERR_CERT_COMMON_NAME_INVALID` | Compare the hostname with the names on the certificate.                         |
+| `net::ERR_CERT_DATE_INVALID`        | Check the system clock and the certificate dates.                               |
+| `net::ERR_CERT_AUTHORITY_INVALID`   | Check the certificate issuer and trust chain.                                   |
+| `net::ERR_TOO_MANY_REDIRECTS`       | Check the redirect chain for a loop.                                            |
+| `net::ERR_ABORTED`                  | Check whether another navigation interrupted the load.                          |
+| `load_failed`                       | Check the URL and browser logs. Browser uses this code for other load failures. |
+
+## Respond to a native tool error
+
+Read `error.code` and `error.details`. The `phase` field identifies the stage that failed.
+Browser validates the request (`validate`), performs the operation (`execute`), then prepares the response (`result`).
+
+**Do not repeat an action if `retryable` is false or `effect_may_have_committed` is true.**
+The page may already reflect the action. Check the tab and its Journal before you continue.
+
+| Code                                                                              | Next step                                                                                            |
+| --------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `browser_stale_ref`                                                               | Obtain a new snapshot and identify the element again.                                                |
+| `browser_engine_installing`                                                       | Check `compozy__browser_status` for installation progress.                                           |
+| `browser_host_setup_required`                                                     | Ask the operator to check **Engine** in [Browser settings](/docs/browser/settings#prepare-chromium). |
+| `browser_control_human`, `browser_control_agent_conflict`, `browser_control_lost` | Stop input. Check who controls the tab and wait for release.                                         |
+| `browser_annotating`, `browser_devtools_open`                                     | Let the operator finish the annotation or close DevTools.                                            |
+| `browser_tab_not_found`, `browser_tab_limit_reached`                              | List open tabs. Check the tab ID or ask the operator to close an unused tab.                         |
+| `browser_profile_runtime_conflict`                                                | Check which runtime serves the profile. Ask the operator before a switch.                            |
+| `browser_process_limit_reached`                                                   | Ask the operator to close the tabs of an unused browser profile.                                     |
+| `browser_incognito_persistence_denied`                                            | Stop the screenshot save or Journal export. Incognito tabs cannot retain this evidence.              |
+| `browser_result_too_large`                                                        | Reduce the result size. For a Journal export, select a shorter time range.                           |
+| `browser_no_file_chooser`                                                         | Check the current tab for an active file chooser.                                                    |
+| `browser_login_request_pending`                                                   | Wait for the existing sign-in request.                                                               |
+| `browser_navigation_blocked`                                                      | Stop navigation and report the denied destination.                                                   |
+| `browser_secret_origin_mismatch`                                                  | Stop the fill. Check the receiving origin and Vault policy.                                          |
+| `browser_tab_tainted_evaluate_denied`                                             | Stop JavaScript evaluation. The tab contains a Vault secret.                                         |
+| `browser_disabled`, `permission_denied`, `browser_operator_only`                  | Check Browser availability, the active session and the operator's permissions.                       |
+| `invalid_request`                                                                 | Check the input against the tool descriptor.                                                         |
+| `browser_timeout`, `browser_failed`                                               | Inspect the page and the retry flags. A timeout can occur after an action takes effect.              |
+
+## Find and export Journal entries
+
+Use `compozy__browser_journal` with `action: "list"`. For example, this request finds failed agent operations that match `checkout`.
+
+```json
+{
+  "action": "list",
+  "actor_kind": "agent",
+  "outcome": "failed",
+  "q": "checkout"
+}
+```
+
+Use `actor_kind` to select `human`, `agent`, `extension`, `app` or `system`.
+You can also filter by `tab_id`, `session_id`, `kind`, `since` and `until`.
+For each additional page, pass `next_cursor` as `cursor` and keep the same filters.
+To export all matches, omit the cursor and specify `action: "export"` and `format: "markdown-zip"` or `format: "json-zip"`.
+Decode `bundle_base64` to save the ZIP file.
+
+Check the operation's `outcome` before you decide what to do next.
+
+| Outcome              | Meaning                                                                                                             |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `ok`                 | The operation succeeded.                                                                                            |
+| `failed`             | The operation failed. Check `error_code` when available. This filter also finds older error entries.                |
+| `interrupted`        | The operation stopped before completion. Check for a dialog, cancellation or loss of control.                       |
+| `applied_unrecorded` | Browser applied the action but could not write the Journal entry. Read `journal_warning`. Do not repeat the action. |
 
 ## Login handoff and Vault
 
