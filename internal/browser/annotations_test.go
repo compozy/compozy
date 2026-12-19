@@ -7,6 +7,7 @@ import (
 	"image/color"
 	"image/png"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -17,11 +18,11 @@ type testStyles struct{ current InlineStyle }
 
 type removalStyles struct {
 	testStyles
-	reads int
+	reads atomic.Int32
 }
 
 func (s *removalStyles) Read(context.Context, uint64, PickedTarget, string) (InlineStyle, error) {
-	s.reads++
+	s.reads.Add(1)
 	return InlineStyle{}, staleRef()
 }
 
@@ -54,12 +55,12 @@ func TestAnnotations(t *testing.T) {
 				requireOK(t, tab.annotationEvent(ctx, event, pageEvent{}, false))
 			}
 			synctest.Wait()
-			if styles.reads != 0 || !tab.control.Observe().Annotating {
+			if styles.reads.Load() != 0 || !tab.control.Observe().Annotating {
 				t.Fatal("A removal performed a synchronous style read.")
 			}
 			tab.workers.Wait()
-			if styles.reads != 1 || tab.control.Observe().Annotating {
-				t.Fatalf("reads = %d, control = %+v", styles.reads, tab.control.Observe())
+			if reads := styles.reads.Load(); reads != 1 || tab.control.Observe().Annotating {
+				t.Fatalf("reads = %d, control = %+v", reads, tab.control.Observe())
 			}
 		})
 	})

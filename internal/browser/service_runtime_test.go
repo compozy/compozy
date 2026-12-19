@@ -412,7 +412,7 @@ func TestServiceRuntime(t *testing.T) {
 		m.cleanup.Wait()
 		_, err = m.Get(ctx, a, tab.TabID)
 		requireCloseReason(t, err, CloseCrashed)
-		if !page.closed {
+		if !page.isClosed() {
 			t.Fatal("The crashed driver is still open.")
 		}
 		_, err = m.Open(ctx, a, OpenRequest{Runtime: RuntimeHeadless})
@@ -446,7 +446,7 @@ func TestServiceRuntime(t *testing.T) {
 		}
 		desktop.reject = true
 		_, err = m.SwitchRuntime(ctx, a, first.TabID, req)
-		if err == nil || len(desktop.pages) != 2 || !desktop.pages[0].closed || !desktop.pages[1].closed {
+		if err == nil || len(desktop.pages) != 2 || !desktop.pages[0].isClosed() || !desktop.pages[1].isClosed() {
 			t.Fatalf("Partial target remains after the failed import. Error = %v", err)
 		}
 		for _, id := range []string{first.TabID, second.TabID} {
@@ -488,6 +488,40 @@ func TestServiceRuntime(t *testing.T) {
 			t.Fatal("The committed checkpoint lacks the source cookie.")
 		}
 	})
+	t.Run("Should release the profile lease before joining a popup worker during a runtime switch", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, a, desktop, _ := runtimeService(t)
+		tab, err := m.Open(ctx, a, OpenRequest{Runtime: RuntimeHeadless})
+		requireOK(t, err)
+		source, err := m.lookup(ctx, a, tab.TabID)
+		requireOK(t, err)
+		registered := make(chan error, 1)
+		desktop.onAttach = func(context.Context, DesktopTab) {
+			source.workers.Go(func() {
+				<-source.watchDone
+				// Fail without blocking shutdown if the switch still holds the lease.
+				if !source.lease.mu.TryLock() {
+					registered <- errors.New("profile lease still locked during driver retirement")
+					return
+				}
+				source.lease.mu.Unlock()
+				registered <- source.registerPopup(ctx, &popupPage{opener: source, PageDriver: source.driver})
+			})
+		}
+		_, err = m.SwitchRuntime(ctx, a, tab.TabID, SwitchRuntimeRequest{Runtime: RuntimeDesktop})
+		requireOK(t, err)
+		select {
+		case err := <-registered:
+			requireCode(t, err, ErrorCodeProfileRuntimeConflict)
+		default:
+			t.Fatal("The switch returned before the popup worker stopped.")
+		}
+		runtime, _, ids := source.lease.State()
+		if runtime != RuntimeDesktop || !slices.Equal(ids, []string{tab.TabID}) {
+			t.Fatalf("Lease after the switch = %s, tabs = %v", runtime, ids)
+		}
+	})
 	t.Run("Should keep the original driver when a modal blocks the switch", func(t *testing.T) {
 		t.Parallel()
 		m, a, desktop, _ := runtimeService(t)
@@ -520,12 +554,12 @@ func TestServiceRuntime(t *testing.T) {
 		initial, err := m.Open(ctx, agent, OpenRequest{Reveal: true, Viewport: Viewport{Mode: viewportFill}})
 		requireOK(t, err)
 		page := desktop.pages[0]
-		if slices.Contains(page.methods, "Emulation.setDeviceMetricsOverride") {
+		beforeSize := page.recordedMethods()
+		if slices.Contains(beforeSize, "Emulation.setDeviceMetricsOverride") {
 			t.Fatal("The desktop applied a metrics override in fill mode.")
 		}
-		beforeSize := len(page.methods)
 		requireOK(t, binding.ViewerSize(ctx, 944, 733))
-		for _, method := range page.methods[beforeSize:] {
+		for _, method := range page.recordedMethods()[len(beforeSize):] {
 			if method == "Emulation.setDeviceMetricsOverride" || method == "Emulation.clearDeviceMetricsOverride" {
 				t.Fatalf("The size report sent %s back to the guest.", method)
 			}
@@ -543,7 +577,7 @@ func TestServiceRuntime(t *testing.T) {
 		}
 		desktop.offline = true
 		requireOK(t, binding.Notify(ctx, "disconnected", false, 0, a.ID))
-		if len(desktop.pages) != 1 || !desktop.pages[0].closed {
+		if len(desktop.pages) != 1 || !desktop.pages[0].isClosed() {
 			t.Fatal("The disconnected page was not retired.")
 		}
 		_, err = m.Open(ctx, a, OpenRequest{Runtime: RuntimeHeadless})

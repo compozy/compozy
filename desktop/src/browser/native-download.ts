@@ -95,15 +95,21 @@ export function saveBrowserDownload(
   }
   const path = file.path;
   let lastUpdate = Date.now();
-  const progress = () => {
+  const updated = (_event: Electron.Event, state: "progressing" | "interrupted") => {
+    // An interrupted update needs a decision before Electron can emit done.
+    if (state === "interrupted") {
+      if (item.canResume()) item.resume();
+      else item.cancel();
+      return;
+    }
     const now = Date.now();
     if (now - lastUpdate < 250) return;
     lastUpdate = now;
     notify("progressing");
   };
-  item.on("updated", progress);
+  item.on("updated", updated);
   item.once("done", (_event, state) => {
-    item.off("updated", progress);
+    item.off("updated", updated);
     if (state !== "completed") return fail();
     const files = completed.get(product) ?? new Map<string, string>();
     if (files.size >= 128) files.delete(files.keys().next().value!);

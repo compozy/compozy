@@ -183,7 +183,7 @@ func TestBrowserFind(t *testing.T) {
 		before := tab.control.Observe()
 		journal := &serviceJournal{}
 		m.cfg.Journal = journal
-		page.methods = nil
+		page.resetMethods()
 		for _, tc := range []struct {
 			req  FindRequest
 			want FindResult
@@ -210,7 +210,7 @@ func TestBrowserFind(t *testing.T) {
 			len(journal.operations) != 0 {
 			t.Fatalf("Find changed ownership or wrote to the journal: %+v, %v", after, journal.operations)
 		}
-		for _, method := range page.methods {
+		for _, method := range page.recordedMethods() {
 			if method == cdpEvaluate {
 				t.Fatal("Find used page evaluation.")
 			}
