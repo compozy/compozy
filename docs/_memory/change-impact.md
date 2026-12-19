@@ -10,13 +10,17 @@
   `ActResult.human_action_required` is true for a paused dialog or a new popup. `popup_tab_id` names a headless popup.
   `LogsResult.has_more` reports more log pages. Tab, journal and download DTOs add the `runtime_reason`, `actor_kind`, `outcome` and download `state` enums.
   Journal list and export accept `q`, `outcome` and `actor_kind`. New routes add journal facets, recent visits, the download list and download dismiss.
-  These new operations are not available to Apps. The stream endpoint accepts `paused`.
+  `GET /browser-profiles/{id}/clear-preview` (`browserProfileClearPreview`) reports the affected tabs and blockers. It changes nothing.
+  `POST /browser-profiles/{id}/clear` keeps its released shape. These new operations are not available to Apps.
+  `load_error.retry_url` gives the full failed address to a local operator viewer only. Shared snapshots and journal entries omit it.
+  Tab snapshots add `monitor_pinned` while an active browser monitor keeps the tab open. The stream endpoint accepts `paused`.
   An upload `files` list is optional, and an empty list cancels the chooser. Artifact thumbnails return an ETag and 304.
   `compozy__browser_journal` accepts the same filters. Error responses keep `phase`, `retryable` and `effect_may_have_committed`.
 - **Extensions, hooks and configuration.** The Host API journal methods accept `q`, `outcome` and `actor_kind`.
   Hook names, hook payloads and config keys are unchanged.
 - **Web and desktop (Regime 3).** The streamed page renders at the viewer's device pixel ratio. A display move keeps the page sharp and input live.
-  The stream wire removes the `gone` message, and the web client and daemon change together.
+  The stream wire removes the `gone` message and adds the `navigation` and `annotation_ended` events.
+  A page dialog or HTTP sign-in answer must send `dialog_id` and `document_gen`. The web client and daemon change together.
   The desktop keeps one persistent native guest per tab. Native downloads save to Downloads under a unique name with progress, done and failure toasts.
   Permission prompts use plain names. The window placement policy restores windows across display changes.
   The start view, Journal, tab strip, close path, dormant tabs, page prompts, load errors and "Release control" are redesigned.
