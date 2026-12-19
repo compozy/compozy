@@ -20,7 +20,7 @@
     "session_management_add_project_and_move": "Adicionar projeto e mover",
     "session_management_move_target": "Mover para {name}",
     "session_management_this_sessions_model": "O modelo desta sessão",
-    "session_management_the_agents_default_model": "o modelo padrão do agente",
+    "session_management_agent_model_fallback": "o modelo padrão do agente",
     "session_management_computer_name_cant_take_it": "{computer_name} não aceita este recurso.",
     "session_management_the_projects_folder": "a pasta de projetos",
     "session_management_the_pull_request": "O pull request",

@@ -184,7 +184,7 @@ export async function createAgent(
       !params.agent.provider?.trim() &&
       message.includes("agent provider is required;");
     throw new AgentApiError(
-      missingDefault ? m.agent_couldnt_create_this_agent_no_default_model_is() : message,
+      missingDefault ? m.agent_create_model_required() : message,
       response.status
     );
   }

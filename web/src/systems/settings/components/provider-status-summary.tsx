@@ -110,7 +110,7 @@ function ProviderStatusFacts({ provider }: { provider: SettingsProviderEntry }) 
         {providerAuthSummary(provider)}
       </MetadataListRow>
       {defaultModel ? (
-        <MetadataListRow label={m.settings_providers_default_model({}, { locale })}>
+        <MetadataListRow label={m.settings_providers_model_default({}, { locale })}>
           <span className="text-fg" data-testid="inspect-default-model">
             {defaultModel}
           </span>

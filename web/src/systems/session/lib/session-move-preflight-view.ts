@@ -117,7 +117,7 @@ function targetRow(
       ? {
           model: sessionModel || m.session_management_this_sessions_model(),
           // An agent without a pinned model runs its provider's default on the target.
-          fallback: target.runtime.model || m.session_management_the_agents_default_model(),
+          fallback: target.runtime.model || m.session_management_agent_model_fallback(),
         }
       : null;
   // A missing project the target can clone and a branch held by this session's kept worktree
