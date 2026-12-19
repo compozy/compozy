@@ -162,6 +162,7 @@ function useLoopSection(context: OsPaletteDomainContext, catalogs: OsPaletteWork
 }
 
 function useAutomationSection(context: OsPaletteDomainContext) {
+  const locale = useLocale();
   const enabled = paletteDomainEnabled(context, "Automations");
   const filters = paletteWorkspaceCatalogFilters(context.scope);
   const jobs = useAutomationJobs(filters, { enabled });
@@ -173,11 +174,16 @@ function useAutomationSection(context: OsPaletteDomainContext) {
   usePaletteInfiniteCatalog(jobs, enabled);
   usePaletteInfiniteCatalog(triggers, enabled);
   if (context.signals === null) return EMPTY_SECTION("Automations");
-  const views = paletteAutomationViews(jobs.jobs, triggers.triggers, {
-    timeZone,
-    names: context.workspaceNames,
-    projects: registeredWorkspaces,
-  });
+  const views = paletteAutomationViews(
+    jobs.jobs,
+    triggers.triggers,
+    {
+      timeZone,
+      names: context.workspaceNames,
+      projects: registeredWorkspaces,
+    },
+    locale
+  );
   const rows = projectAutomationRows(views, context.scope, context.workspaceNames);
   const failed = jobs.isError ? jobs : triggers;
   return section(

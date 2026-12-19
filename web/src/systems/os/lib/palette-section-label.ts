@@ -1,3 +1,4 @@
+import { shell_core_views } from "@compozy/i18n/messages/shell_core";
 import * as m from "@compozy/i18n/messages/shell_commands";
 import { type Locale, getLocale } from "@compozy/i18n";
 
@@ -58,6 +59,8 @@ export function paletteSectionLabel(group: string, locale: Locale = getLocale())
       return m.shell_commands_usage({}, { locale });
     case "Vault":
       return m.shell_commands_vault({}, { locale });
+    case "Views":
+      return shell_core_views({}, { locale });
     case "Window":
       return m.shell_commands_window({}, { locale });
     case "Workspaces":

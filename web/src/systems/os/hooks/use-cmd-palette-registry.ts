@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import { useQuery } from "@tanstack/react-query";
 
 import { browserQueries } from "@/systems/browser";
@@ -40,6 +41,7 @@ export function useCmdPaletteRegistry({
   client,
   enabled = true,
 }: UseCmdPaletteRegistryOptions): PaletteRegistry {
+  const locale = useLocale();
   const clientId = client?.clientId ?? null;
   const { catalog, daemonReachable, stale } = useCmdPaletteCatalog({
     workspaceId,
@@ -77,6 +79,7 @@ export function useCmdPaletteRegistry({
     enabled: false,
   });
   return buildPaletteRegistry({
+    locale,
     browserTab: browserTabId !== null,
     desktopBrowserTab:
       localBrowserTab !== null &&

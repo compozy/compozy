@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import { paletteStatusLabel } from "../lib/palette-status-label";
 import * as m from "@compozy/i18n/messages/shell_commands";
 import type { PaletteDomainChip } from "../components/os-palette-domain-chips";
 import type { OsPaletteDomainRow } from "./use-os-palette-domain-search";
@@ -12,13 +14,14 @@ export function domainFilter(row: OsPaletteDomainRow): string {
   return status;
 }
 
-export function filterLabel(filter: string): string {
-  return filter.replaceAll("-", " ").replace(/^./, value => value.toLocaleUpperCase());
+export function filterLabel(filter: string, locale = getLocale()): string {
+  return paletteStatusLabel(filter, locale).replaceAll("-", " ");
 }
 
 export function domainChips(
   _title: string,
-  rows: readonly OsPaletteDomainRow[]
+  rows: readonly OsPaletteDomainRow[],
+  locale = getLocale()
 ): readonly PaletteDomainChip[] {
   const counts = new Map<string, number>();
   for (const row of rows) {
@@ -27,10 +30,10 @@ export function domainChips(
   }
   const ordered = [...counts.keys()].sort();
   const chips: PaletteDomainChip[] = [
-    { id: "all", label: m.shell_commands_all(), count: rows.length },
+    { id: "all", label: m.shell_commands_all({}, { locale }), count: rows.length },
   ];
   for (const id of ordered) {
-    chips.push({ id, label: filterLabel(id), count: counts.get(id) ?? 0 });
+    chips.push({ id, label: filterLabel(id, locale), count: counts.get(id) ?? 0 });
   }
   return chips;
 }
