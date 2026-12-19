@@ -153,6 +153,7 @@ function BrowserTabContent({
           <BrowserViewportState
             state="failed"
             description={view.navigationError}
+            loadCode={tab.load_error?.code}
             onRetry={view.retryNavigation}
             pending={view.locked}
           />

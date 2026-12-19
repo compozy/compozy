@@ -64,7 +64,7 @@ export const viewportFixtures = {
     onRetry: noop,
     onBrowser: noop,
   },
-  failed: { state: "failed", description: "ERR_CONNECTION_REFUSED", onRetry: noop },
+  failed: { state: "failed", loadCode: "net::ERR_CONNECTION_REFUSED", onRetry: noop },
   unavailable: {
     state: "unavailable",
     description: "The computer is offline.",

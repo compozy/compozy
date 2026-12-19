@@ -15,6 +15,7 @@ import { useBrowserPageInbox } from "../../hooks/use-browser-page-events";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { browserDesktopBridge } from "../../lib/browser-desktop";
 import { BrowserWindowSkeleton } from "../browser-window-skeleton";
+import { BrowserViewportState } from "../browser-viewport-state";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -384,7 +385,7 @@ it("explains a streamed profile and confirms the switch before moving any tabs",
   await screen.findByText(/reloads 2 tabs in Default/);
   expect(change).not.toHaveBeenCalled();
   await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
-  await userEvent.click(screen.getByRole("button", { name: "Dismiss notice" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Dismiss notice" }));
   expect(screen.queryByText(/shares the streamed browser/)).toBeNull();
   expect(change).not.toHaveBeenCalled();
 });
@@ -394,14 +395,43 @@ it("uses the snapshot for history and renders navigation failures inside the vie
     ...tab,
     can_go_back: true,
     can_go_forward: false,
-    load_error: { code: "ERR_CONNECTION_REFUSED", url: tab.url },
+    load_error: { code: "net::ERR_CONNECTION_REFUSED", url: tab.url },
   });
   await screen.findByText("This page could not load");
-  expect(screen.getByText("ERR_CONNECTION_REFUSED")).toBeInTheDocument();
+  expect(screen.getByText(/server refused the connection/)).toBeInTheDocument();
+  expect(screen.getByText("net::ERR_CONNECTION_REFUSED")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Back" })).toBeEnabled();
   expect(screen.getByRole("button", { name: "Forward" })).toBeDisabled();
   expect(screen.getByRole("button", { name: "Retry" })).toBeEnabled();
 });
+
+it.each([
+  ["net::ERR_NAME_NOT_RESOLVED", /could not find this site/],
+  ["net::ERR_CONNECTION_RESET", /connection closed/],
+  ["net::ERR_INTERNET_DISCONNECTED", /browser is offline/],
+  ["net::ERR_TIMED_OUT", /page took too long to load/],
+  ["net::ERR_CONNECTION_TIMED_OUT", /server took too long to accept/],
+  ["net::ERR_SSL_PROTOCOL_ERROR", /could not establish a secure connection/],
+  ["net::ERR_CERT_COMMON_NAME_INVALID", /certificate does not match/],
+  ["net::ERR_CERT_DATE_INVALID", /certificate is not valid on the current date/],
+  ["net::ERR_CERT_AUTHORITY_INVALID", /does not trust the issuer/],
+  ["net::ERR_TOO_MANY_REDIRECTS", /redirected the browser too many times/],
+  ["net::ERR_ABORTED", /stopped loading the page/],
+  ["load_failed", /could not open this address/],
+] as const)("explains the navigation failure %s in the tab", (code, message) => {
+  render(<BrowserViewportState state="failed" loadCode={code} />);
+  expect(screen.getByText(message)).toBeInTheDocument();
+  expect(screen.getByText(code)).toBeInTheDocument();
+});
+
+it("shows the generic failure for unknown codes from older browsers", () => {
+  const code = "https://shop.example/?token=private";
+  render(<BrowserViewportState state="failed" loadCode={code} />);
+  expect(screen.getByText(/could not open this address/)).toBeInTheDocument();
+  expect(screen.getByText("load_failed")).toBeInTheDocument();
+  expect(screen.queryByText(/token=private/)).toBeNull();
+});
+
 it("stops only the navigation that the loading snapshot identifies", async () => {
   const navigate = vi.spyOn(browserApi, "navigate").mockResolvedValue({
     tab_id: tab.tab_id,
