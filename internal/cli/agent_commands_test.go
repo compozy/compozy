@@ -1171,6 +1171,45 @@ func TestAgentIdentityFlags(t *testing.T) {
 	})
 }
 
+func TestAgentInstanceLanguage(t *testing.T) {
+	t.Run(
+		"Should localize instance state and daily limits without rounding costs or changing data",
+		func(t *testing.T) {
+			t.Setenv("COMPOZY_LANG", cliPortuguese)
+			instance := contract.AgentInstancePayload{
+				ID: "running", AgentName: "active", State: "paused", Scope: "queued",
+				PauseReason: "daily_budget", ChecksEnabled: true,
+				DailyBudget: &contract.AgentInstanceDailyBudgetLimits{Tokens: new(int64(2500)), USD: new(1.25)},
+				DailyBudgetUsage: &contract.AgentInstanceDailyBudgetUsage{
+					Day: "2026-04-03", Tokens: 1, KnownUSD: "0.0000130", HasUnpricedUsage: true,
+				},
+			}
+			text := instanceText(instance)
+			for _, want := range []string{
+				"running\tactive\tpausada", "Motivo da pausa: limite diário atingido", "Verificações: ativadas",
+				"Orçamento diário: 2.500 tokens / US$ 1,25 estimados", "Hoje (03/04/2026): 1 token / US$ 0,0000130 estimados",
+				"parte do uso não tem preço definido",
+			} {
+				if !strings.Contains(text, want) {
+					t.Fatalf("missing %q in %q", want, text)
+				}
+			}
+			if got := instanceActionText(instance, "pause"); got != "Instância active pausada em queued\n" {
+				t.Fatalf("pause result = %q", got)
+			}
+			t.Setenv("COMPOZY_LANG", "en")
+			if got := instanceText(
+				instance,
+			); !strings.Contains(
+				got,
+				"Today (2026-04-03): 1 tokens / $0.0000130 estimated USD",
+			) {
+				t.Fatalf("original budget = %q", got)
+			}
+		},
+	)
+}
+
 func TestAgentInstanceCommands(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
