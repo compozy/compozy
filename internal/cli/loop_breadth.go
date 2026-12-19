@@ -25,14 +25,14 @@ func loopCatalogBatchBundle(batch contract.LoopCatalogBatchResponse, labels map[
 	bundle.human = func() (string, error) {
 		rows := make([][]string, 0, len(batch.Entries))
 		for _, entry := range batch.Entries {
-			rows = append(rows, []string{labels[entry.WorkspaceID], entry.Name, entry.Source.Layer})
+			rows = append(rows, []string{labels[entry.WorkspaceID], entry.Name, humanLoopValue(entry.Source.Layer)})
 		}
 		blocks := []string{renderHumanTable("Loops", []string{cliProjectHeader, "NAME", "LAYER"}, rows)}
 		for _, failure := range batch.Errors {
 			blocks = append(blocks, loopProjectLabel(failure.WorkspaceID)+": "+failure.Code+": "+failure.Message)
 		}
 		if batch.Truncated {
-			blocks = append(blocks, "Results truncated (200 per project, 2000 total).")
+			blocks = append(blocks, humanLabel("Results truncated (200 per project, 2000 total)."))
 		}
 		return renderHumanBlocks(blocks...), nil
 	}
@@ -41,13 +41,13 @@ func loopCatalogBatchBundle(batch contract.LoopCatalogBatchResponse, labels map[
 
 func loopProjectLabel(workspace string) string {
 	if workspace == "" {
-		return cliUserScopeLabel
+		return humanLabel(cliUserScopeLabel)
 	}
 	return workspace
 }
 
 func loopProjectNames(ctx context.Context, client loopCommandClient, ids []string) (map[string]string, error) {
-	labels := map[string]string{"": cliUserScopeLabel}
+	labels := map[string]string{"": loopProjectLabel("")}
 	if len(ids) == 0 {
 		return labels, nil
 	}

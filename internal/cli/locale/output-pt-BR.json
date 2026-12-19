@@ -4927,5 +4927,8 @@
     "loop_request.answered": "respondida",
     "loop_request.expired": "expirada",
     "loop_request.canceled": "cancelada",
-    "loop_request.resolved": "resolvida"
+    "loop_request.resolved": "resolvida",
+    "Results truncated (200 per project, 2000 total).": "Resultados limitados a 200 por projeto e 2.000 no total.",
+    "loop.profile": "perfil",
+    "loop.workspace_profile": "perfil do workspace"
 }

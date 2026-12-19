@@ -2493,3 +2493,43 @@ func TestLoopRequestLanguage(t *testing.T) {
 		}
 	})
 }
+
+func TestLoopProjectLanguage(t *testing.T) {
+	t.Run("Should translate the source layer and limits but keep project and Loop names", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		bundle := loopCatalogBatchBundle(contract.LoopCatalogBatchResponse{
+			Entries: []contract.LoopCatalogAggregateEntryPayload{
+				{
+					WorkspaceID: "ws",
+					Name:        "running",
+					Source:      contract.LoopCatalogSourcePayload{Layer: "workspace_profile"},
+				},
+			},
+			Truncated: true,
+		}, map[string]string{"ws": "User"})
+		got, err := bundle.human()
+		if err != nil || !strings.Contains(got, "User") || !strings.Contains(got, "running") ||
+			!strings.Contains(got, "perfil do workspace") || !strings.Contains(got, "2.000 no total") {
+			t.Fatalf("human catalog = %q, err = %v", got, err)
+		}
+		toon, err := bundle.toon()
+		if err != nil || !strings.Contains(toon, "workspace_profile") || strings.Contains(toon, "perfil do workspace") {
+			t.Fatalf("TOON = %q, err = %v", toon, err)
+		}
+	})
+
+	t.Run("Should show the user scope and keep the daemon code and workspace ID", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		bundle := loopCatalogBatchBundle(contract.LoopCatalogBatchResponse{
+			Errors: []contract.LoopCatalogWorkspaceError{
+				{Code: "loop_config_invalid", Message: "running"},
+				{WorkspaceID: "active", Code: "loop_config_invalid", Message: "paused"},
+			},
+		}, nil)
+		got, err := bundle.human()
+		if err != nil || !strings.Contains(got, "Usuário: loop_config_invalid: running") ||
+			!strings.Contains(got, "active: loop_config_invalid: paused") {
+			t.Fatalf("human catalog errors = %q, err = %v", got, err)
+		}
+	})
+}
