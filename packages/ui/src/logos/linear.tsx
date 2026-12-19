@@ -1,3 +1,5 @@
+"use client";
+
 import * as m from "@compozy/i18n/messages/ui";
 import { useLocale } from "@compozy/i18n/react";
 import { useId, type SVGProps } from "react";
