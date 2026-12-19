@@ -862,14 +862,21 @@ it("Should retain the edited name and schedule when the language changes", () =>
     const input = screen.getByTestId("automation-name-input");
     fireEvent.change(input, { target: { value: "my-name" } });
     fireEvent.click(screen.getByRole("button", { name: "Weekdays 9am" }));
+    const monday = screen.getByRole("button", { name: "Monday" });
+    monday.focus();
     act(() => {
       setLocalePreference("pt-BR");
     });
+    expect(screen.getByRole("button", { name: "segunda-feira" })).toBe(monday);
+    expect(monday).toHaveFocus();
+    expect(monday).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByRole("button", { name: "Dias úteis às 9h" })).toHaveAttribute(
       "aria-pressed",
       "true"
     );
     expect(screen.getByTestId("automation-name-input")).toHaveValue("my-name");
+    fireEvent.click(monday);
+    expect(readout()).toHaveTextContent("0 9 * * 2-5");
   } finally {
     act(() => {
       setLocalePreference(previous);

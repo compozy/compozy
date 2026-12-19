@@ -30,6 +30,7 @@ import {
 import type { AutomationFormModel } from "../../../hooks/use-automation-form";
 import type { AutomationFormDraft } from "../../../lib/automation-form-draft";
 import {
+  ALL_DAYS,
   CRON_PARTS_HINT,
   SCHEDULE_EVERY_PICKS,
   SCHEDULE_QUICK_PICKS,
@@ -278,16 +279,16 @@ function RepeatsBuilder({ expr, form }: { expr: string; form: AutomationFormMode
         <span>{m.automation_on_days({}, { locale })}</span>
         <fieldset className="flex gap-1" disabled={!builderApplies}>
           <legend className="sr-only">{m.automation_days({}, { locale })}</legend>
-          {days.DOW_LONG.map((day, index) => (
+          {ALL_DAYS.map(day => (
             <Toggle
-              aria-label={day}
+              aria-label={days.DOW_LONG[day]}
               disabled={!builderApplies}
-              key={index}
-              onPressedChange={() => form.onToggleDay(index)}
-              pressed={selectedDays.has(index)}
+              key={day}
+              onPressedChange={() => form.onToggleDay(day)}
+              pressed={selectedDays.has(day)}
               size="sm"
             >
-              {days.DOW_SHORT[index].slice(0, 2)}
+              {days.DOW_SHORT[day].slice(0, 2)}
             </Toggle>
           ))}
         </fieldset>
