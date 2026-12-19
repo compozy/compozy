@@ -78,7 +78,30 @@ export interface MCPRowStatus {
 }
 
 /** snake_case daemon value -> "Sentence case" label (matches the reference). */
+const statusLabels = new Map<string, () => string>([
+  ["unconfigured", m.settings_mcp_status_unconfigured],
+  ["needs_login", m.settings_mcp_status_needs_login],
+  ["authenticated", m.settings_mcp_status_authenticated],
+  ["expired", m.settings_mcp_status_expired],
+  ["invalid", m.settings_mcp_status_invalid],
+  ["off", m.settings_mcp_status_off],
+  ["ready", m.settings_mcp_status_ready],
+  ["config_error", m.settings_mcp_status_config_error],
+  ["auth_required", m.settings_mcp_status_auth_required],
+  ["auth_expired", m.settings_mcp_status_auth_expired],
+  ["auth_invalid", m.settings_mcp_status_auth_invalid],
+  ["auth_refresh_failed", m.settings_mcp_status_auth_refresh_failed],
+  ["permission_denied", m.settings_mcp_status_permission_denied],
+  ["runtime_unavailable", m.settings_mcp_status_runtime_unavailable],
+  ["dead", m.settings_mcp_status_dead],
+  ["skipped", m.settings_mcp_status_skipped],
+  ["succeeded", m.settings_mcp_status_succeeded],
+  ["failed", m.settings_mcp_status_failed],
+]);
+
 export function formatStatusLabel(value: string): string {
+  const label = statusLabels.get(value);
+  if (label) return label();
   const spaced = value.replace(/_/g, " ").trim();
   if (spaced.length === 0) return value;
   return spaced.charAt(0).toUpperCase() + spaced.slice(1);
@@ -225,7 +248,7 @@ function authCell(server: SettingsMCPServerEntry): MCPStatusCell {
     return {
       label: m.settings_mcp_unconfigured(),
       tone: "neutral",
-      code: "no OAuth configuration",
+      code: m.settings_mcp_no_oauth_configured(),
     };
   }
   const tokenPresent = Boolean(status.token_present);
@@ -241,7 +264,11 @@ function authCell(server: SettingsMCPServerEntry): MCPStatusCell {
 function runtimeCell(server: SettingsMCPServerEntry): MCPStatusCell {
   const runtime = server.runtime_status;
   if (!runtime) {
-    return { label: m.settings_mcp_unknown(), tone: "neutral", code: "no runtime status reported" };
+    return {
+      label: m.settings_mcp_unknown(),
+      tone: "neutral",
+      code: m.settings_mcp_runtime_unreported(),
+    };
   }
   const daemonDetail = runtime.diagnostic?.trim() || runtime.reason?.trim() || runtime.state;
   const protocol = runtime.protocol_version?.trim();
@@ -299,7 +326,7 @@ export function summarizeMCPStatus(server: SettingsMCPServerEntry): MCPStatusCel
     return {
       label: m.settings_mcp_sign_in_ended(),
       tone: "warning",
-      code: `The provider ended this sign-in (${ended}). Sign in again.`,
+      code: m.settings_mcp_provider_ended_detail({ ended }),
     };
   }
   const runtime = server.runtime_status;

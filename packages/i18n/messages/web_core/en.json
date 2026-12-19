@@ -274,5 +274,9 @@
     "web_core_favorite_removed": "Unfavorited {name} from {provider_name}",
     "web_core_favorite_added": "Favorited {name} from {provider_name}",
     "web_core_api_key": "api key",
-    "web_core_one_selected": "1 selected"
+    "web_core_one_selected": "1 selected",
+    "web_core_model_available_live": "live",
+    "web_core_model_available_stale": "stale",
+    "web_core_model_unavailable_live": "unavailable",
+    "web_core_model_unknown": "unknown"
 }

@@ -33,7 +33,8 @@ function foldedSummaryText(
   if (!enabled) return m.computers_off();
   const overrides: string[] = [];
   const labelFor = (weight: LoadBalancingWeight) =>
-    LOAD_BALANCING_WEIGHT_OPTIONS.find(option => option.value === weight)?.shortLabel ?? "normal";
+    LOAD_BALANCING_WEIGHT_OPTIONS.find(option => option.value === weight)?.shortLabel ??
+    m.computers_priority_short_normal();
 
   if (local.localRunAgents && local.loadBalancingWeight !== 50) {
     overrides.push(`${local.name} ${labelFor(local.loadBalancingWeight)}`);

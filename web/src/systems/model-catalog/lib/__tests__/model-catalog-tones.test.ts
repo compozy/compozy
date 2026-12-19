@@ -1,3 +1,4 @@
+import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -9,6 +10,19 @@ import {
 } from "../model-catalog-tones";
 
 describe("model-catalog tones", () => {
+  it("Should translate availability while preserving tones and unrecognized provider states", () => {
+    const previous = getLocalePreference();
+    try {
+      setLocalePreference("pt-BR");
+      expect(modelAvailabilityLabel("available_live")).toBe("atualizado");
+      expect(modelAvailabilityLabel("available_stale")).toBe("desatualizado");
+      expect(modelAvailabilityTone("available_stale")).toBe("warning");
+      expect(modelAvailabilityLabel("future_provider_state")).toBe("future_provider_state");
+    } finally {
+      setLocalePreference(previous);
+    }
+  });
+
   it.each([
     ["available_live", "success", "live"],
     ["available_stale", "warning", "stale"],

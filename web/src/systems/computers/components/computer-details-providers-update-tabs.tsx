@@ -26,10 +26,8 @@ import type {
   ComputerFixture,
   ComputerProviderAuthFixture,
 } from "../mocks/remote-computers-fixtures";
-import {
-  buildSshUpdateSteps,
-  type UpdateRunState,
-} from "../mocks/remote-computers-fixtures-lane-b";
+import { buildSshUpdateSteps } from "../lib/computer-setup-steps";
+import type { UpdateRunState } from "../mocks/remote-computers-fixtures-lane-b";
 import { StepProgressList, type StepProgressItem } from "./step-progress-list";
 
 const PROVIDER_STATUS_VIEW: Record<
