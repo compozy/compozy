@@ -247,6 +247,7 @@ func TestBrowserDesktopTransport(t *testing.T) {
 			desktop.Connected("beta", "desktop") {
 			t.Fatal("The relay used the wrong profile.")
 		}
+		var closing atomic.Bool
 		tab := browser.DesktopTab{
 			ID:          "test",
 			ProfileID:   "alpha",
@@ -255,6 +256,9 @@ func TestBrowserDesktopTransport(t *testing.T) {
 			Writer:      func() browser.ActorKind { return browser.ActorAgent },
 			Notify: func(_ context.Context, kind string, _ bool, _ uint64, _ string) error {
 				if kind == "human_input" {
+					if closing.Load() {
+						return &browser.Error{Code: browser.ErrorCodeProfileRuntimeConflict}
+					}
 					return &browser.Error{Code: browser.ErrorCodeControlLost}
 				}
 				return nil
@@ -327,11 +331,22 @@ func TestBrowserDesktopTransport(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		// The agent claimed the page before any command told the desktop about its turn.
 		press := desktoprelay.Envelope{
 			Type: "human_input", TabID: tab.ID, DriverGen: grant.DriverGen, GuestWCID: grant.GuestWCID,
 			DesktopInputSeq: 1, Epoch: 2,
 		}
+		closing.Store(true)
+		if err := output.Encode(press); err != nil {
+			t.Fatal(err)
+		}
+		rejected := next("human_input_rejected")
+		if rejected.TabID != tab.ID || rejected.DriverGen != grant.DriverGen ||
+			rejected.DesktopInputSeq != press.DesktopInputSeq {
+			t.Fatalf("Rejection during a close checkpoint = %+v", rejected)
+		}
+		// After rollback an agent claims the page before its first command.
+		closing.Store(false)
+		press.DesktopInputSeq++
 		if err := output.Encode(press); err != nil {
 			t.Fatal(err)
 		}

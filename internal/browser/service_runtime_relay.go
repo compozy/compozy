@@ -132,6 +132,11 @@ func (m *Manager) desktopTab(t *liveTab, p ProfileRecord) DesktopTab {
 			ready := m.tabs[t.id] == t && t.ready && !m.closed && m.removing[t.owner.WorkspaceID] == ""
 			m.mu.Unlock()
 			if !ready {
+				// A failed close can restore this guest. It needs a decision for
+				// every press, even when the tab cannot start a takeover.
+				if kind == "human_input" {
+					return failure(ErrorCodeProfileRuntimeConflict, "The browser tab is not ready for input.")
+				}
 				return nil
 			}
 			switch kind {

@@ -332,6 +332,9 @@ func (d *Driver) NotifyPointer(ctx context.Context, event browser.PointerEvent) 
 func (d *Driver) SetAgentTurnActive(ctx context.Context, active bool) error {
 	return d.SetWriter(ctx, active, false)
 }
+func (d *Driver) RejectInput(ctx context.Context, seq uint64) error {
+	return d.send(ctx, Envelope{Type: "human_input_rejected", DesktopInputSeq: seq})
+}
 func (d *Driver) ReloadTaintedGuest(ctx context.Context) error {
 	return d.send(ctx, Envelope{Type: "reload_tainted_guest"})
 }

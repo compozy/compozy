@@ -111,6 +111,47 @@ it("consumes the exact grant once and restricts the guest to its host window and
   expect(f.relay.guestForWindow(f.browserWindow, grant.tab_id)).toBeUndefined();
 });
 
+it("resumes commands and accepts another press when a close checkpoint rejects input", async () => {
+  const f = await attached();
+  const press = () =>
+    f.guest.emit("before-mouse-event", { preventDefault: vi.fn() }, { type: "mouseDown" });
+  const claim = { ...identity, type: "human_input", epoch: 2, desktop_input_seq: 1 };
+  const rejection = { ...identity, type: "human_input_rejected", desktop_input_seq: 1 };
+  const call = {
+    ...identity,
+    type: "cdp_call",
+    method: "Runtime.evaluate",
+    expected_epoch: 1,
+    request_id: "pending",
+  };
+  press();
+  expect(await f.next()).toEqual(claim);
+  f.receive({ ...rejection, driver_gen: grant.driver_gen + 1 });
+  f.receive(call);
+  expect(await f.next()).toEqual({
+    ...identity,
+    type: "cdp_reply",
+    request_id: "pending",
+    error: "Browser command failed.",
+  });
+  expect(f.guest.debugger.sendCommand).not.toHaveBeenCalled();
+  f.receive(rejection);
+  f.receive({ ...call, request_id: "retry" });
+  expect(await f.next()).toEqual({
+    ...identity,
+    type: "cdp_reply",
+    request_id: "retry",
+    result: {},
+  });
+  press();
+  expect(await f.next()).toEqual({ ...claim, desktop_input_seq: 2 });
+  f.receive(rejection);
+  f.receive({ ...identity, type: "fence_drain", epoch: 2 });
+  expect(await f.next()).toEqual({ ...identity, type: "fence_drained", epoch: 2 });
+  press();
+  expect(f.frames).toHaveLength(0);
+});
+
 it("routes only current-generation commands and closes the previous guest on migration", async () => {
   const f = await attached();
   f.product.send.mockClear();
