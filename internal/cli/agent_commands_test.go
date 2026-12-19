@@ -1797,7 +1797,9 @@ func TestAgentInstanceOccurrenceLanguage(t *testing.T) {
 		t.Setenv("COMPOZY_LANG", cliPortuguese)
 		result := contract.AgentInstanceOccurrenceResponse{
 			Preview: true, Result: "failed", Reason: "incomplete_read",
-			PreviewProposals: []agentinstance.PreviewProposal{{Title: "queued", Body: "cancelled"}},
+			PreviewProposals: []agentinstance.PreviewProposal{
+				{Title: "queued", Body: "cancelled"}, //nolint:misspell // persisted enum fixture
+			},
 			ReadStatus:       "incomplete_read",
 			UnsatisfiedReads: []model.UnsatisfiedRead{{ReadID: "waiting", Reason: "tool_error"}},
 			ReadEvidence: []agentinstance.ReadEvidence{
@@ -1830,7 +1832,7 @@ func TestAgentInstanceOccurrenceLanguage(t *testing.T) {
 			"Prévia: falhou (leitura incompleta)\n", "Estado da leitura: leitura incompleta\n",
 			"waiting erro da ferramenta\n",
 			"read write #3 queued ok completa=não failure\n", "3 write leitura erro permitida  error correspondências=read\n",
-			"queued\ncancelled\n",
+			"queued\ncancelled\n", //nolint:misspell // persisted enum fixture
 		} {
 			if !strings.Contains(got, want) {
 				t.Fatalf("missing %q in %q", want, got)
