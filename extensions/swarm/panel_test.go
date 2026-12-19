@@ -279,10 +279,10 @@ func testPanelAttention(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	assertPanelAttention(t, open, status, badges[lead.ID])
+	assertPanelAttention(t, open, &status, badges[lead.ID])
 }
 
-func assertPanelAttention(t *testing.T, tree contracts.Panel, status statusResult, badge contracts.PanelsBadgeParams) {
+func assertPanelAttention(t *testing.T, tree contracts.Panel, status *statusResult, badge contracts.PanelsBadgeParams) {
 	t.Helper()
 	metrics := tree.Header.Metrics
 	index := slices.IndexFunc(metrics, func(metric contracts.PanelMetric) bool { return metric.Label == "Needs you" })
@@ -699,7 +699,7 @@ func testPanelCurrency(t *testing.T) {
 	source.Limits.SpendTokens = new(int64(2000000))
 	view := source
 	view.locale = "pt-BR"
-	usage := panelUsage(view)
+	usage := panelUsage(&view)
 	if usage.Label != "1.234.567 de 2.000.000 tokens · USD 1.234,57" {
 		t.Fatalf("localized usage = %q", usage.Label)
 	}
@@ -710,7 +710,7 @@ func testPanelCurrency(t *testing.T) {
 		source.Usage.cost != 1234.567 || source.Usage.costCurrency != "USD" {
 		t.Fatal("formatting changed the stored usage")
 	}
-	if got := panelUsage(source).Label; got != "1234567 of 2000000 tokens · USD 1234.57" {
+	if got := panelUsage(&source).Label; got != "1234567 of 2000000 tokens · USD 1234.57" {
 		t.Fatalf("default usage after Portuguese render = %q", got)
 	}
 }

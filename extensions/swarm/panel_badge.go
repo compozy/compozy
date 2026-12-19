@@ -54,7 +54,7 @@ func (p *provider) refreshPanelBadges(
 				continue
 			}
 			r.applySessionActivity(catalog)
-			r.Counts.NeedsOperator = operatorAttention(r).count
+			r.Counts.NeedsOperator = operatorAttention(&r).count
 			projected[row.Annotation.Key] = r
 		}
 		params := contracts.PanelsBadgeParams{

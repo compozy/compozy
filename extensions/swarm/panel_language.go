@@ -14,6 +14,11 @@ var panelCatalog = sync.OnceValue(func() *panel.Messages {
 	return panel.MustLoadMessages(panelFiles)
 })
 
+const (
+	paramCount  = "count"
+	paramMember = "member"
+)
+
 type panelLanguage string
 
 func (l panelLanguage) text(key string) string {
@@ -29,5 +34,5 @@ func (l panelLanguage) tokens(count int64) string {
 	if count == 1 {
 		key = "swarm_token"
 	}
-	return l.format(key, map[string]any{"count": count})
+	return l.format(key, map[string]any{paramCount: count})
 }

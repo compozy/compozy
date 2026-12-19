@@ -35,7 +35,7 @@ func attachActivityMessages(
 	}
 	feed := panel.Feed(activityMessagesFeed, page.window, page.items...)
 	feed.Spans = []contracts.PanelSpan{{Type: panelSpanMention, Name: subject.From}}
-	feed.Title = locale.format("swarm_messages_involving", map[string]any{"member": subject.From})
+	feed.Title = locale.format("swarm_messages_involving", map[string]any{paramMember: subject.From})
 	if subject.To != "" {
 		feed.Spans = append(feed.Spans, contracts.PanelSpan{Type: panelSpanMention, Name: subject.To})
 		feed.Title = locale.format("swarm_messages_from", map[string]any{"from": subject.From, "to": subject.To})

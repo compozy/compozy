@@ -15,7 +15,7 @@ type swarmAttention struct {
 	items    []contracts.PanelItem
 }
 
-func operatorAttention(r statusResult) swarmAttention {
+func operatorAttention(r *statusResult) swarmAttention {
 	var a swarmAttention
 	if r.State == stateFinished {
 		return a
@@ -62,7 +62,7 @@ func (a *swarmAttention) member(m memberSummary, leadSession string, locale pane
 			Since:  since,
 			Text: locale.format(
 				"swarm_add_failed",
-				map[string]any{"member": m.Name, "reason": addFailure(m.providerError).Error()},
+				map[string]any{paramMember: m.Name, "reason": addFailure(m.providerError).Error()},
 			),
 			Spans: []contracts.PanelSpan{
 				{
@@ -83,12 +83,12 @@ func (a *swarmAttention) member(m memberSummary, leadSession string, locale pane
 				Author: m.Name,
 				Kind:   "failed",
 				Since:  m.lastTurnAt,
-				Text:   locale.format("swarm_session_failed", map[string]any{"member": m.Name}),
+				Text:   locale.format("swarm_session_failed", map[string]any{paramMember: m.Name}),
 				Spans: []contracts.PanelSpan{
 					{
 						Type: panelSpanSession,
 						ID:   m.SessionID,
-						Text: locale.format("swarm_open_member", map[string]any{"member": m.Name}),
+						Text: locale.format("swarm_open_member", map[string]any{paramMember: m.Name}),
 					},
 				},
 			})

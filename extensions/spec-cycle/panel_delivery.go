@@ -71,13 +71,13 @@ func hasOutstandingWork(run *checkpoint) bool {
 
 func (locale panelLanguage) assessForgeDelivery(s *snapshot, result deliveryView, headReady bool) deliveryView {
 	result.link = httpsLink(
-		locale.format("spec_cycle_open_pr", map[string]any{"number": fmt.Sprint(s.Run.PR)}),
+		locale.format("spec_cycle_open_pr", map[string]any{paramNumber: fmt.Sprint(s.Run.PR)}),
 		s.PR.URL,
 	)
 	result.progress = 0.5
 	if s.PR.State == "MERGED" {
 		result.state, result.progress = deliveryMerged, 1
-		result.story = locale.format("spec_cycle_pr_merged", map[string]any{"number": fmt.Sprint(s.Run.PR)})
+		result.story = locale.format("spec_cycle_pr_merged", map[string]any{paramNumber: fmt.Sprint(s.Run.PR)})
 	}
 	if s.PR.State == "CLOSED" {
 		result.state, result.story = deliveryClosed, locale.text("spec_cycle_pr_closed")
@@ -196,7 +196,7 @@ func checkStatus(check forgeCheck) string {
 	}
 }
 
-func (m *panelModel) deliveryBlocks() (string, []contracts.PanelBlock) {
+func (m *panelModel) deliveryTransit() contracts.PanelBlock {
 	d := m.delivery
 	to := contracts.PanelStop{
 		Code:  m.locale.text("spec_cycle_main_branch"),
@@ -227,7 +227,7 @@ func (m *panelModel) deliveryBlocks() (string, []contracts.PanelBlock) {
 	if d.ready {
 		badge, status = m.locale.text("spec_cycle_ready_merge"), waiting
 	}
-	transit := panel.RunTransit(contracts.PanelBlock{
+	return panel.RunTransit(contracts.PanelBlock{
 		Title:    m.locale.text("spec_cycle_merge_readiness"),
 		Subtitle: m.locale.text("spec_cycle_merge_help"),
 		To:       &to,
@@ -235,7 +235,7 @@ func (m *panelModel) deliveryBlocks() (string, []contracts.PanelBlock) {
 			Code: m.locale.text("spec_cycle_combined_work"),
 			Label: m.locale.format(
 				m.locale.plural("spec_cycle_parts_landed", m.landed),
-				map[string]any{"count": m.landed},
+				map[string]any{paramCount: m.landed},
 			),
 		},
 		Progress: &d.progress,
@@ -246,7 +246,11 @@ func (m *panelModel) deliveryBlocks() (string, []contracts.PanelBlock) {
 		Title: m.locale.text("spec_cycle_delivery_label"), Label: badge, Total: 1,
 		Segments: []contracts.PanelSegment{{Value: d.progress, Label: badge, Tone: neutralTone}},
 	}))
-	blocks := []contracts.PanelBlock{transit}
+}
+
+func (m *panelModel) deliveryBlocks() (string, []contracts.PanelBlock) {
+	d := m.delivery
+	blocks := []contracts.PanelBlock{m.deliveryTransit()}
 	if d.ready {
 		blocks = append(blocks, m.mergeNeeds())
 	}
@@ -277,8 +281,14 @@ func (m *panelModel) deliveryBlocks() (string, []contracts.PanelBlock) {
 		title, help, word string
 		items             []contracts.PanelItem
 	}{
-		{m.locale.text("spec_cycle_journeys"), m.locale.text("spec_cycle_journeys_help"), "spec_cycle_verified_status", journeys},
-		{m.locale.text("spec_cycle_reviews"), m.locale.text("spec_cycle_bots_help"), "spec_cycle_approved_status", d.bots},
+		{
+			m.locale.text("spec_cycle_journeys"), m.locale.text("spec_cycle_journeys_help"),
+			"spec_cycle_verified_status", journeys,
+		},
+		{
+			m.locale.text("spec_cycle_reviews"), m.locale.text("spec_cycle_bots_help"),
+			"spec_cycle_approved_status", d.bots,
+		},
 	} {
 		if len(group.items) > 0 {
 			blocks = append(
@@ -312,10 +322,10 @@ func (locale panelLanguage) checkSummary(items []contracts.PanelItem, word strin
 	result := locale.text(locale.plural(word, len(items)))
 	summary := locale.format(
 		"spec_cycle_check_summary",
-		map[string]any{"passed": passed, "total": len(items), "result": result},
+		map[string]any{"passed": passed, paramTotal: len(items), "result": result},
 	)
 	if failures > 0 {
-		summary += locale.format("spec_cycle_failure_count", map[string]any{"count": failures})
+		summary += locale.format("spec_cycle_failure_count", map[string]any{paramCount: failures})
 	}
 	return summary
 }
@@ -356,7 +366,7 @@ func (m *panelModel) mergedCard() contracts.PanelBlock {
 		Tone:     successTone,
 		Status:   done,
 		Label:    m.locale.text("spec_cycle_shipped"),
-		Subtitle: m.locale.format("spec_cycle_merged_pr", map[string]any{"number": fmt.Sprint(m.source.Run.PR)}),
+		Subtitle: m.locale.format("spec_cycle_merged_pr", map[string]any{paramNumber: fmt.Sprint(m.source.Run.PR)}),
 		Blocks: []contracts.PanelBlock{
 			textBlock(body),
 			tabLink(deliveryTab, m.locale.text("spec_cycle_view_delivery")),

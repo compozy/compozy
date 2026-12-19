@@ -91,14 +91,13 @@ func translateCommand(cmd *cobra.Command) {
 	cmd.Example = helpLines(cmd.Example, true)
 	cmd.InitDefaultHelpFlag()
 	cmd.Flags().VisitAll(func(f *pflag.Flag) {
-		switch {
-		case strings.HasPrefix(f.Usage, "help for "):
-			f.Usage = "ajuda para " + strings.TrimPrefix(f.Usage, "help for ")
-		case strings.HasPrefix(f.Usage, "version for "):
-			f.Usage = "versão de " + strings.TrimPrefix(f.Usage, "version for ")
-		default:
-			f.Usage = portugueseText(f.Usage)
+		for _, prefix := range []string{"help for ", "version for "} {
+			if name, ok := strings.CutPrefix(f.Usage, prefix); ok {
+				f.Usage = portugueseText(prefix) + name
+				return
+			}
 		}
+		f.Usage = portugueseText(f.Usage)
 	})
 }
 
@@ -129,17 +128,22 @@ func configureLocalizedHelp(root *cobra.Command) {
 		for _, child := range cmd.Commands() {
 			child.Short = portugueseText(child.Short)
 		}
-		usage := strings.NewReplacer(
-			"Usage:", "Uso:",
-			"Examples:", "Exemplos:",
-			"Available Commands:", "Comandos disponíveis:",
-			"Additional Commands:", "Comandos adicionais:",
-			"Global Flags:", "Opções globais:",
-			"Flags:", "Opções:",
-			"Additional help topics:", "Outros tópicos de ajuda:",
-			"[command]", "[comando]",
-			"for more information about a command.", "para obter mais informações sobre um comando.",
-		).Replace(cmd.UsageTemplate())
+		labels := []string{
+			"Usage:",
+			"Examples:",
+			"Available Commands:",
+			"Additional Commands:",
+			"Global Flags:",
+			"Flags:",
+			"Additional help topics:",
+			"[command]",
+			"for more information about a command.",
+		}
+		replacements := make([]string, 0, len(labels)*2)
+		for _, label := range labels {
+			replacements = append(replacements, label, portugueseText(label))
+		}
+		usage := strings.NewReplacer(replacements...).Replace(cmd.UsageTemplate())
 		cmd.SetUsageTemplate(usage)
 		show(cmd, args)
 	})

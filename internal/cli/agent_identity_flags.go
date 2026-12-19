@@ -85,7 +85,7 @@ func applyAgentIdentityFlags(cmd *cobra.Command, p *contract.CreateAgentPayload,
 	a := config.CloneAgentAppearance(p.Appearance)
 	if a == nil {
 		a = map[string]any{
-			"version":                1,
+			versionKey:               1,
 			agentAppearanceAvatarKey: "generated",
 			cliSeedKey:               p.Name,
 			loopGenerationKey:        1,

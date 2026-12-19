@@ -28,7 +28,7 @@ func kindFilters(locale panelLanguage) []contracts.PanelFilter {
 	}
 }
 
-func panelMessages(r statusResult, page panelMessagePage) contracts.PanelTab {
+func panelMessages(r *statusResult, page panelMessagePage) contracts.PanelTab {
 	feed := panel.Feed(messagesFeed, page.window, page.items...)
 	feed.Search = true
 	feed.Rail = true
@@ -58,7 +58,7 @@ func panelMessages(r statusResult, page panelMessagePage) contracts.PanelTab {
 	return tab
 }
 
-func messageFilters(r statusResult) []contracts.PanelFilter {
+func messageFilters(r *statusResult) []contracts.PanelFilter {
 	messageKindFilters := kindFilters(r.locale)
 	filters := make([]contracts.PanelFilter, 0, len(r.Members)+len(messageKindFilters)+1)
 	for _, member := range r.Members {
@@ -70,7 +70,7 @@ func messageFilters(r statusResult) []contracts.PanelFilter {
 	return append(filters, messageKindFilters...)
 }
 
-func messageComposer(r statusResult, target string, mentions []string) contracts.PanelBlock {
+func messageComposer(r *statusResult, target string, mentions []string) contracts.PanelBlock {
 	action := swarmAction(r, "post", r.locale.text("swarm_send"))
 	action.Fields = []string{fieldText}
 	block := contracts.PanelBlock{
@@ -81,7 +81,7 @@ func messageComposer(r statusResult, target string, mentions []string) contracts
 		block.ID += "-" + target
 		block.Submit.Action.ID = block.ID
 		block.Text = "@" + target + " "
-		block.Title = r.locale.format("swarm_message_target", map[string]any{"member": target})
+		block.Title = r.locale.format("swarm_message_target", map[string]any{paramMember: target})
 	}
 	if r.State == statePaused {
 		block.Hint = r.locale.text("swarm_paused_wakes")

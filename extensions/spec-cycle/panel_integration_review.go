@@ -108,7 +108,7 @@ func (m *panelModel) conflictMatrix() (contracts.PanelBlock, bool) {
 				columns,
 				contracts.PanelNode{
 					ID:    row.Part,
-					Title: m.locale.format("spec_cycle_part_number", map[string]any{"part": row.Part}),
+					Title: m.locale.format("spec_cycle_part_number", map[string]any{paramPart: row.Part}),
 				},
 			)
 			columnIDs[row.Part] = true
@@ -168,7 +168,7 @@ func (m *panelModel) review() (string, []contracts.PanelBlock) {
 		session := m.source.Sessions[reviewer.Session]
 		actor := contracts.PanelActor{
 			ID:     reviewer.Session,
-			Name:   m.locale.format("spec_cycle_reviewer_number", map[string]any{"number": i + 1}),
+			Name:   m.locale.format("spec_cycle_reviewer_number", map[string]any{paramNumber: i + 1}),
 			Status: running,
 		}
 		switch reviewer.State {

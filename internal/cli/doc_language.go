@@ -46,7 +46,7 @@ func requireCommandTranslations(root *cobra.Command) error {
 			}
 			seen[flag] = true
 			if _, generated := flag.Annotations[cobra.FlagSetByCobraAnnotation]; generated &&
-				(flag.Name == "help" || flag.Name == "version") {
+				(flag.Name == "help" || flag.Name == versionKey) {
 				return
 			}
 			require("--"+flag.Name, flag.Usage)

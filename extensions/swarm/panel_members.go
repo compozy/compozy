@@ -56,7 +56,7 @@ func (r *panelRoster) tab() contracts.PanelTab {
 		row := r.row(m, helpers[m.Name])
 		if m.Kind == roleHelper && m.AddedBy != "" && bucket != rosterPrevious {
 			row.SecondaryState = strings.TrimPrefix(
-				row.SecondaryState+r.locale.format("swarm_helper_of", map[string]any{"member": m.AddedBy}),
+				row.SecondaryState+r.locale.format("swarm_helper_of", map[string]any{paramMember: m.AddedBy}),
 				" · ",
 			)
 		}
@@ -183,7 +183,7 @@ func (r *panelRoster) row(m memberSummary, helpers []memberSummary) contracts.Pa
 	row.Detail = r.detail(m, helpers)
 	session := r.catalog[m.SessionID]
 	if r.State != stateFinished && m.State == stateLive && !r.retired(m) && !session.Archived {
-		row.Detail = append(row.Detail, messageComposer(r.statusResult, m.Name, nil))
+		row.Detail = append(row.Detail, messageComposer(&r.statusResult, m.Name, nil))
 		if m.Kind != roleLead {
 			row.Actions = r.actions(m)
 			row.Detail = append(row.Detail, r.runtimeForm(m))
@@ -318,8 +318,8 @@ func (r *panelRoster) actions(m memberSummary) []contracts.PanelAction {
 	if session.Activity == activityWorking || session.Turn != nil && session.Turn.State == turnStateRunning {
 		stop := r.action(m.Name, "stop_member", r.locale.text("swarm_stop_turn"))
 		stop.Confirm = &contracts.PanelConfirmation{
-			Title:       r.locale.format("swarm_stop_turn_title", map[string]any{"member": m.Name}),
-			Body:        r.locale.format("swarm_stop_turn_body", map[string]any{"member": m.Name}),
+			Title:       r.locale.format("swarm_stop_turn_title", map[string]any{paramMember: m.Name}),
+			Body:        r.locale.format("swarm_stop_turn_body", map[string]any{paramMember: m.Name}),
 			ActionLabel: stop.Label,
 		}
 		actions = append(actions, stop)
@@ -327,15 +327,15 @@ func (r *panelRoster) actions(m memberSummary) []contracts.PanelAction {
 	retire := r.action(m.Name, "retire", r.locale.text("swarm_retire"))
 	retire.Tone = panelToneDestructive
 	retire.Confirm = &contracts.PanelConfirmation{
-		Title:       r.locale.format("swarm_retire_title", map[string]any{"member": m.Name}),
-		Body:        r.locale.format("swarm_retire_body", map[string]any{"member": m.Name}),
+		Title:       r.locale.format("swarm_retire_title", map[string]any{paramMember: m.Name}),
+		Body:        r.locale.format("swarm_retire_body", map[string]any{paramMember: m.Name}),
 		ActionLabel: retire.Label,
 	}
 	return append(actions, retire)
 }
 
 func (r *panelRoster) action(name, tool, label string) contracts.PanelAction {
-	action := swarmAction(r.statusResult, tool, label)
+	action := swarmAction(&r.statusResult, tool, label)
 	action.ID += "-" + name
 	action.Input["name"] = panelJSON(name)
 	return action
