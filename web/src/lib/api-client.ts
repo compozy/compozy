@@ -178,9 +178,11 @@ function isDaemonMessage(key: string): key is keyof typeof daemon {
   return Object.hasOwn(daemon, key);
 }
 
-function localizedDaemonMessage(payload: unknown, code: string | undefined) {
+function localizedDaemonMessage(payload: object, code: string | undefined) {
   const locale = getLocale();
-  if (!code || locale === "en" || apiErrorStringField(payload, "provider_error")) return undefined;
+  if (!code || locale === "en") return undefined;
+  const providerError = Reflect.get(payload, "provider_error");
+  if (providerError != null && providerError !== "") return undefined;
   const key = "daemon_errors_" + code;
   return isDaemonMessage(key) ? daemon[key]({}, { locale }) : undefined;
 }

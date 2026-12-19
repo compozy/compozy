@@ -191,6 +191,13 @@ describe("api client helpers", () => {
       expect(apiErrorDiagnosticMessage({ ...payload, provider_error: "upstream" })).toBe(
         "Configuration: Wrong key"
       );
+      const upstream = {
+        ...payload,
+        provider_error: { message: "Provider detail", code: "limit" },
+      };
+      expect(apiErrorMessage(upstream)).toBe("Unknown session 27");
+      expect(apiErrorDiagnosticMessage(upstream)).toBe("Configuration: Wrong key");
+      expect(upstream.provider_error.message).toBe("Provider detail");
       setLocalePreference("en");
       expect(apiErrorMessage(payload)).toBe("Unknown session 27");
       expect(apiErrorDiagnosticMessage(payload)).toBe("Configuration: Wrong key");
