@@ -1,0 +1,18 @@
+{
+    "web_attachments_remove_unsupported": "Remove unsupported files",
+    "web_attachments_agent_no_images": "This agent does not accept images",
+    "web_attachments_agent_no_pdf": "This agent does not accept PDF files",
+    "web_attachments_images_blocked": "This agent does not accept images.",
+    "web_attachments_pdf_blocked": "This agent does not accept PDF files.",
+    "web_attachments_both_blocked": "This agent does not accept images or PDF files.",
+    "web_attachments_attachments": "Attachments",
+    "web_attachments_saving": "Saving…",
+    "web_attachments_saving_file": "Saving {name}",
+    "web_attachments_save_failed": "Couldn't save {name}",
+    "web_attachments_remove_unsupported_hint": "Remove files that are not supported",
+    "web_attachments_preview": "Preview {name}",
+    "web_attachments_remove": "Remove {name}",
+    "web_attachments_retry": "Retry upload",
+    "web_attachments_send": "Send message",
+    "web_attachments_inactive": "Session is not active"
+}

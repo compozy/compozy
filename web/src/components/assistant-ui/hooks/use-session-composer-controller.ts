@@ -1,3 +1,5 @@
+import { useLocale } from "@compozy/i18n/react";
+import * as m from "@compozy/i18n/messages/web_attachments";
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import { sessionRowKeyFor } from "@/systems/session/lib/session-row-ref";
 import { useAuiState } from "@assistant-ui/react";
@@ -63,7 +65,7 @@ export function useSessionComposerController({
   unconfirmedSends = EMPTY_UNCONFIRMED_SENDS,
   onRetryUnconfirmedSend,
   onDiscardUnconfirmedSend,
-  inactivePlaceholder = "Session is not active",
+  inactivePlaceholder,
   decisionDock,
   editorBanner,
   runtimeControl,
@@ -87,6 +89,7 @@ export function useSessionComposerController({
   backdrop = true,
   autoFocus = false,
 }: SessionComposerProps & { composerState: SessionComposerState }) {
+  const locale = useLocale();
   const edit = use(SessionMessageEditContext);
   const {
     consumeSubmittedDraft,
@@ -117,6 +120,7 @@ export function useSessionComposerController({
     attachmentsFromPromptMessageParts(attachment.content)
   );
   const attachmentBlocker = sessionComposerSendBlocker({
+    locale,
     attachments: composerAttachments,
     promptEmbeddedContextCapability,
     promptImageCapability,
@@ -297,7 +301,7 @@ export function useSessionComposerController({
       subagentControl,
       monitorControl,
       processControl,
-      inactivePlaceholder,
+      inactivePlaceholder: inactivePlaceholder ?? m.web_attachments_inactive({}, { locale }),
       isBusyInputPending,
       onCancelPrompt,
       onClearQueue,
