@@ -16,7 +16,10 @@ const (
 	docDocKey = "doc"
 )
 
-const defaultCLIDocsDir = "packages/site/content/docs/cli"
+const (
+	defaultCLIDocsDir    = "packages/site/content/docs/cli"
+	portugueseCLIDocsDir = "packages/site/content/docs-pt-BR/cli"
+)
 
 func newDocCommand() *cobra.Command {
 	var outputDir, language string
@@ -28,10 +31,16 @@ func newDocCommand() *cobra.Command {
 		Args:   cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) (runErr error) {
 			root := cmd.Root()
+			destination := outputDir
 			switch language {
 			case "en":
 			case cliPortuguese:
-				translateCommandTree(root)
+				if !cmd.Flags().Changed("output-dir") {
+					destination = portugueseCLIDocsDir
+				}
+				if err := translateCommandTree(root); err != nil {
+					return err
+				}
 			default:
 				return fmt.Errorf("doc: unsupported language %q", language)
 			}
@@ -50,7 +59,7 @@ func newDocCommand() *cobra.Command {
 				return fmt.Errorf("doc: generate markdown: %w", err)
 			}
 
-			absOutput, err := filepath.Abs(outputDir)
+			absOutput, err := filepath.Abs(destination)
 			if err != nil {
 				return fmt.Errorf("doc: resolve output path: %w", err)
 			}

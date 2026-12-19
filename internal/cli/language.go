@@ -102,8 +102,11 @@ func translateCommand(cmd *cobra.Command) {
 	})
 }
 
-func translateCommandTree(cmd *cobra.Command) {
+func translateCommandTree(cmd *cobra.Command) error {
 	cmd.InitDefaultCompletionCmd()
+	if err := requireCommandTranslations(cmd); err != nil {
+		return err
+	}
 	var visit func(*cobra.Command)
 	visit = func(c *cobra.Command) {
 		translateCommand(c)
@@ -112,6 +115,7 @@ func translateCommandTree(cmd *cobra.Command) {
 		}
 	}
 	visit(cmd)
+	return nil
 }
 
 func configureLocalizedHelp(root *cobra.Command) {
