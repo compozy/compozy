@@ -8,6 +8,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"image"
 	"image/png"
 	"io"
 	"net/http"
@@ -33,6 +34,106 @@ func (w *mediaPNGWriter) StorePNG(_ context.Context, _, _, session, _ string, da
 }
 
 func TestBrowserMediaChromium(t *testing.T) {
+	t.Run("Should render an attachment image without a download or a notice", func(t *testing.T) {
+		t.Parallel()
+		m, a, db := chromiumService(t)
+		ctx := t.Context()
+		site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/_next/image" {
+				w.Header().Set("Content-Type", "image/png")
+				w.Header().Set("Content-Disposition", `attachment; filename="bigdata-com.png"`)
+				if err := png.Encode(w, image.NewRGBA(image.Rect(0, 0, 3, 2))); err != nil {
+					t.Errorf("write image: %v", err)
+				}
+				return
+			}
+			if _, err := io.WriteString(w, `<!doctype html><img src="/_next/image">`); err != nil {
+				t.Errorf("write page: %v", err)
+			}
+		}))
+		defer site.Close()
+		tab, err := m.Open(ctx, a, OpenRequest{URL: site.URL})
+		requireOK(t, err)
+		got, err := m.Evaluate(ctx, a, tab.TabID, EvaluateRequest{
+			AwaitPromise: true,
+			Expression:   "document.images[0].decode().then(() => document.images[0].naturalWidth)",
+		})
+		requireOK(t, err)
+		rows, err := db.ListBrowserArtifacts(ctx, a.ProfileID, 1)
+		requireOK(t, err)
+		live, err := m.lookup(ctx, a, tab.TabID)
+		requireOK(t, err)
+		window := wire.NewFrameWindow(nil)
+		requireOK(t, live.replayMedia(&Viewer{window: window}))
+		notices, err := window.Flush(time.Now())
+		requireOK(t, err)
+		if string(got.Value) != "3" || len(rows) != 0 || len(notices) != 0 {
+			t.Fatalf("image width = %s, artifacts = %d, notices = %d", got.Value, len(rows), len(notices))
+		}
+	})
+
+	t.Run("Should serve a second resource while a download waits for more bytes", func(t *testing.T) {
+		t.Parallel()
+		m, a, db := chromiumService(t)
+		ctx, cancel := context.WithTimeout(t.Context(), 12*time.Second)
+		defer cancel()
+		started := make(chan struct{}, 1)
+		release := make(chan struct{})
+		site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch r.URL.Path {
+			case "/slow":
+				w.Header().Set("Content-Disposition", "attachment; filename=slow.txt")
+				if _, err := io.WriteString(w, "partial"); err != nil {
+					t.Errorf("write download: %v", err)
+					return
+				}
+				if err := http.NewResponseController(w).Flush(); err != nil {
+					t.Errorf("flush download: %v", err)
+					return
+				}
+				select {
+				case started <- struct{}{}:
+				case <-r.Context().Done():
+					return
+				}
+				select {
+				case <-release:
+				case <-r.Context().Done():
+				}
+			default:
+				if _, err := io.WriteString(w, "<!doctype html><title>Ready</title>"); err != nil {
+					t.Errorf("write page: %v", err)
+				}
+			}
+		}))
+		defer site.Close()
+		defer close(release)
+		tab, err := m.Open(ctx, a, OpenRequest{URL: site.URL})
+		requireOK(t, err)
+		_, err = m.Evaluate(ctx, a, tab.TabID, EvaluateRequest{
+			Expression: `document.body.appendChild(document.createElement("iframe")).src = "/slow"`,
+		})
+		requireOK(t, err)
+		select {
+		case <-started:
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		}
+		got, err := m.Evaluate(ctx, a, tab.TabID, EvaluateRequest{
+			AwaitPromise: true, Expression: `fetch("/second").then(r => r.ok)`,
+		})
+		requireOK(t, err)
+		if string(got.Value) != "true" {
+			t.Fatalf("second response = %s", got.Value)
+		}
+		requireOK(t, m.Close(ctx, a, tab.TabID))
+		rows, err := db.ListBrowserArtifacts(ctx, a.ProfileID, 1)
+		requireOK(t, err)
+		if len(rows) != 0 {
+			t.Fatal("The tab retained an incomplete download.")
+		}
+	})
+
 	t.Run("Should expose a PDF response and keep the tab ready for the next navigation", func(t *testing.T) {
 		t.Parallel()
 		m, a, _ := chromiumService(t)

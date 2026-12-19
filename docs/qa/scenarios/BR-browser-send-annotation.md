@@ -24,5 +24,10 @@ Integrated Browser · S6 · US-012 · E2E-008
 4. Choose the sibling session and attach the selection. Inspect the chip and cropped PNG before sending.
 5. Send the prompt. Repeat with a queued steer during a turn.
 6. Reopen the transcript. Verify the target received each annotation once and the other session received none.
+7. Start with no eligible session. Create one from the annotation panel, then attach the selection.
+8. Check for one draft chip. **Attach to session** must not submit the prompt.
+9. Reject a prompt. Check that its draft still contains one chip.
+10. Navigate during a style preview. Check that stale marks disappear and the page accepts input.
+11. Repeat with a private tab. Confirm that attachment requires consent.
 
 2026-12-19 · Local scope. The operator opened and canceled annotation mode. No prompt or queued steer reached a live provider.

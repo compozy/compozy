@@ -1,0 +1,72 @@
+import type { BrowserChromeBarProps } from "../components/browser-chrome-bar";
+import { checkout } from "./browser-fixtures";
+
+const noop = () => {};
+export const windowChrome: BrowserChromeBarProps = {
+  url: checkout,
+  desktop: false,
+  canUseDesktop: true,
+  protectedPage: false,
+  remote: false,
+  viewer: false,
+  locked: false,
+  loading: false,
+  active: true,
+  drawer: false,
+  device: false,
+  annotating: false,
+  devtools: false,
+  zoom: 100,
+  appearance: "System",
+  back: noop,
+  forward: noop,
+  navigate: noop,
+  reload: noop,
+  more: noop,
+  setZoom: noop,
+  setAppearance: noop,
+  onClose: noop,
+};
+
+export const downloadFixtures = [
+  { id: "receipt", name: "Order receipt.pdf", size: 68493 },
+  { id: "items", name: "Items.csv", size: 827 },
+];
+export const stripFixtures = {
+  idle: { state: "idle" },
+  agent: { state: "agent", detail: "Loading the page" },
+  paused: { state: "paused" },
+  login: { state: "login", host: "shop.example", detail: "Confirm your email." },
+  devtools: { state: "devtools" },
+  viewer: { state: "viewer" },
+  transfer: { state: "transfer" },
+} as const;
+export const noticeFixtures = {
+  popup: {
+    text: "This page wants to open a new tab at shop.example",
+    label: "Allow",
+    dismissLabel: "Block",
+  },
+  pdf: { text: "PDF ready", label: "Open" },
+  clipboard: { text: "Page text available", label: "Copy" },
+  reconnecting: { text: "Reconnecting…" },
+  error: { text: "Could not refresh this tab.", label: "Retry" },
+};
+export const viewportFixtures = {
+  closed: {
+    state: "closed",
+    description: "The agent closed this tab.",
+    onRetry: noop,
+    onBrowser: noop,
+  },
+  failed: { state: "failed", description: "ERR_CONNECTION_REFUSED", onRetry: noop },
+  unavailable: {
+    state: "unavailable",
+    description: "The computer is offline.",
+    onRetry: noop,
+    onBrowser: noop,
+  },
+  protected: { state: "protected" },
+  connecting: { state: "connecting" },
+} as const;
+export const fixtureAction = noop;

@@ -13,15 +13,45 @@ type Journal struct {
 	Facts ComputerMoveStatusResponse `json:"facts"`
 }
 
+// JournalDetail is a daemon API value.
+type JournalDetail struct {
+	Action     string `json:"action,omitempty"`
+	TargetRole string `json:"target_role,omitempty"`
+	TargetName string `json:"target_name,omitempty"`
+}
+
 // JournalEntry is a daemon API value.
 type JournalEntry struct {
-	ID         string    `json:"id"`
-	TabID      string    `json:"tab_id"`
-	Kind       string    `json:"kind"`
-	Summary    string    `json:"summary"`
-	URL        string    `json:"url"`
-	ArtifactID string    `json:"artifact_id"`
-	CreatedAt  time.Time `json:"created_at"`
+	ActorKind  ActorKind      `json:"actor_kind,omitempty"`
+	ActorLabel string         `json:"actor_label,omitempty"`
+	SessionID  string         `json:"session_id,omitempty"`
+	TabTitle   string         `json:"tab_title,omitempty"`
+	DurationMS int64          `json:"duration_ms,omitempty"`
+	Detail     *JournalDetail `json:"detail,omitempty"`
+	Outcome    ActionOutcome  `json:"outcome,omitempty"`
+	ErrorCode  ErrorCode      `json:"error_code,omitempty"`
+	ID         string         `json:"id"`
+	TabID      string         `json:"tab_id"`
+	Kind       string         `json:"kind"`
+	Summary    string         `json:"summary"`
+	URL        string         `json:"url"`
+	ArtifactID string         `json:"artifact_id"`
+	CreatedAt  time.Time      `json:"created_at"`
+}
+
+// JournalFacet is a daemon API value.
+type JournalFacet struct {
+	Value string `json:"value"`
+	Label string `json:"label"`
+	Count int    `json:"count"`
+}
+
+// JournalFacets is a daemon API value.
+type JournalFacets struct {
+	Tabs     []JournalFacet `json:"tabs"`
+	Sessions []JournalFacet `json:"sessions"`
+	Kinds    []JournalFacet `json:"kinds"`
+	Actors   []JournalFacet `json:"actors"`
 }
 
 // JournalPage is a daemon API value.
@@ -416,18 +446,4 @@ type LoopDiffResponse struct {
 type LoopDiffTerminalRow struct {
 	Base    LoopRunStatus `json:"base"`
 	Against LoopRunStatus `json:"against"`
-}
-
-// LoopDiffValue is a daemon API value.
-type LoopDiffValue struct {
-	Inline json.RawMessage `json:"inline,omitempty"`
-	Size   int             `json:"size,omitzero"`
-	Hash   string          `json:"hash,omitempty"`
-}
-
-// LoopEffectSpec is a daemon API value.
-type LoopEffectSpec struct {
-	Emit *LoopEmitSpec  `json:"emit,omitzero"`
-	Tool string         `json:"tool,omitempty"`
-	With map[string]any `json:"with,omitempty"`
 }

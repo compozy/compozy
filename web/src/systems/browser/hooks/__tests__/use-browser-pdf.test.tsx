@@ -50,6 +50,31 @@ describe("useBrowserPdf", () => {
     await waitFor(() => expect(client.getQueryCache().getAll()).toHaveLength(0));
   });
 
+  it("cancels the previous document when a second PDF replaces it in the same tab", async () => {
+    const pending = createDeferred<Blob>();
+    const receipt = new Blob(["second"], { type: "application/pdf" });
+    const read = vi
+      .spyOn(browserApi, "pdf")
+      .mockReturnValueOnce(pending.promise)
+      .mockResolvedValueOnce(receipt);
+    const client = new QueryClient();
+    const { result, rerender, unmount } = renderHook(
+      (doc: string) => useBrowserPdf(scope, "tab", doc),
+      {
+        initialProps: "first",
+        wrapper: ({ children }) => (
+          <QueryClientProvider client={client}>{children}</QueryClientProvider>
+        ),
+      }
+    );
+    rerender("second");
+    await waitFor(() => expect(result.current.data).toBe(receipt));
+    expect(read.mock.calls[0][3]?.aborted).toBe(true);
+    await act(async () => pending.resolve(new Blob(["first"])));
+    expect(result.current.data).toBe(receipt);
+    unmount();
+  });
+
   it("Should report an expired document without a retry", async () => {
     const read = vi.spyOn(browserApi, "pdf").mockRejectedValue(new Error("Expired"));
     const { result } = openPreview();

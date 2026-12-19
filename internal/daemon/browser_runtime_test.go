@@ -216,7 +216,7 @@ func TestBrowserDesktopTransport(t *testing.T) {
 				}
 				return version, browser.NavigationHook{}
 			},
-			ClientID: "desktop", ProfileID: "alpha", ProductWCID: 17,
+			OperatorID: "operator", ClientID: "desktop", ProfileID: "alpha", ProductWCID: 17,
 			Pending: func(context.Context) ([]browser.PartitionPurge, error) {
 				return []browser.PartitionPurge{
 					{ID: "p1", ProfileID: "alpha", Partition: "persist:pending"},
@@ -243,7 +243,8 @@ func TestBrowserDesktopTransport(t *testing.T) {
 		if p := next("pending_partition_purges"); len(p.Purges) != 1 || p.Purges[0].ID != "p1" {
 			t.Fatal("The relay sent a foreign purge.")
 		}
-		if !desktop.Connected("alpha", "desktop") || desktop.Connected("beta", "desktop") {
+		if !desktop.Connected("alpha", "operator") || !desktop.Connected("alpha", "desktop") ||
+			desktop.Connected("beta", "desktop") {
 			t.Fatal("The relay used the wrong profile.")
 		}
 		tab := browser.DesktopTab{
@@ -286,6 +287,16 @@ func TestBrowserDesktopTransport(t *testing.T) {
 		page := <-result
 		if page.err != nil || page.driver.Runtime() != browser.RuntimeDesktop {
 			t.Fatalf("Attach error = %v", page.err)
+		}
+		unmount := desktoprelay.Envelope{
+			Type:      "detached",
+			Reason:    "unmounted",
+			TabID:     tab.ID,
+			DriverGen: grant.DriverGen,
+			GuestWCID: grant.GuestWCID,
+		}
+		if err := output.Encode(unmount); err != nil {
+			t.Fatal(err)
 		}
 		pending := tab
 		pending.ID = "pending"

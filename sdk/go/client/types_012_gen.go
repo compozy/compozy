@@ -237,8 +237,8 @@ type HostedStatus struct {
 
 // Identity is a daemon API value.
 type Identity struct {
-	Kind ActorKind `json:"kind"`
-	Ref  string    `json:"ref"`
+	Kind ActorKind2 `json:"kind"`
+	Ref  string     `json:"ref"`
 }
 
 // IgnoredMoveEntry is a daemon API value.

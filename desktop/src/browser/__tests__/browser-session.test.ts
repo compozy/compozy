@@ -261,3 +261,20 @@ describe("Electron partition handlers", () => {
     expect(partition.closeAllConnections).toHaveBeenCalledOnce();
   });
 });
+
+it("keeps the opener for guarded popups and blocks hidden downloads", () => {
+  const { guest, partition, contents, window } = attachedSession();
+  const [open] = guest.setWindowOpenHandler.mock.calls[0]!;
+  expect(open({ url: b, disposition: "new-window" })).toMatchObject({
+    action: "allow",
+    outlivesOpener: false,
+  });
+  expect(open({ url: origin, disposition: "new-window" })).toEqual({ action: "deny" });
+  const event = { preventDefault: vi.fn() };
+  const item = { getURL: () => b, setSaveDialogOptions: vi.fn() };
+  partition.emit("will-download", event, item, contents);
+  expect(item.setSaveDialogOptions).toHaveBeenCalledOnce();
+  window.isVisible.mockReturnValue(false);
+  partition.emit("will-download", event, item, contents);
+  expect(event.preventDefault).toHaveBeenCalledOnce();
+});

@@ -4,7 +4,7 @@ import type { BrowserWindow, WebContents, WebPreferences } from "electron";
 
 import { isProductMainFrame } from "../product/product-bridge-controller";
 import { openBrowserTransport } from "./uds-transport";
-import { validBrowserID } from "./renderer-bridge";
+import { validBrowserID, validBrowserZoom } from "./renderer-bridge";
 import { CdpRelay } from "./cdp-relay";
 import { partitionHash } from "./browser-session";
 
@@ -77,6 +77,7 @@ export function validateWebviewAttach(
     webviewTag: false,
     allowRunningInsecureContent: false,
     plugins: false,
+    disableHtmlFullscreenWindowResize: true,
   });
   for (const key of Object.keys(params)) {
     if (key !== "src" && key !== "partition") Reflect.deleteProperty(params, key);
@@ -114,6 +115,27 @@ export function installWebviewGate(
   let generation = 0;
   const lifetime = new AbortController();
   let connecting: Promise<CdpRelay> | undefined;
+  let retry: ReturnType<typeof setTimeout> | undefined;
+  let delay = 250;
+  function reconnect() {
+    if (
+      retry ||
+      lifetime.signal.aborted ||
+      product.isDestroyed() ||
+      product.mainFrame.origin !== new URL(origin).origin
+    )
+      return;
+    retry = setTimeout(() => {
+      retry = undefined;
+      if (
+        !lifetime.signal.aborted &&
+        !product.isDestroyed() &&
+        product.mainFrame.origin === new URL(origin).origin
+      )
+        void connect().catch(reconnect);
+    }, delay);
+    delay = Math.min(10000, delay * 2);
+  }
   async function connect(): Promise<CdpRelay> {
     const existing = relays.get(product);
     if (existing) return existing;
@@ -128,7 +150,20 @@ export function installWebviewGate(
           ) {
             throw new Error("The product window is unavailable.");
           }
-          return bindBrowserRelay(product, stream, origins);
+          const relay = bindBrowserRelay(product, stream, origins);
+          clearTimeout(retry);
+          retry = undefined;
+          const stable = setTimeout(() => {
+            delay = 250;
+          }, 10000);
+          stream.once("close", () => {
+            clearTimeout(stable);
+            if (relays.has(product)) return;
+            pending.clear();
+            attaching = undefined;
+            reconnect();
+          });
+          return relay;
         } catch (error) {
           stream.destroy();
           throw error;
@@ -143,7 +178,7 @@ export function installWebviewGate(
   // The browser may be disabled. An explicit open retries and reports failure.
   product.on("did-finish-load", () => {
     if (product.mainFrame.origin === new URL(origin).origin) {
-      void connect().catch(() => undefined);
+      void connect().catch(reconnect);
     }
   });
   product.ipc.handle("browser:authorize", async (event, tab: unknown) => {
@@ -169,6 +204,21 @@ export function installWebviewGate(
     pending.set(grant.attach_nonce, { grant, expires });
     return { src: attachURL(grant), partition: grant.partition };
   });
+  product.ipc.handle(
+    "browser:display",
+    async (event, tab: unknown, fill: unknown, zoom: unknown) => {
+      if (
+        !isProductMainFrame(event, { window, origin }) ||
+        !validBrowserID(tab) ||
+        typeof fill !== "boolean" ||
+        !validBrowserZoom(zoom)
+      )
+        throw new Error("Browser resize denied.");
+      const relay = relays.get(product);
+      if (!relay) throw new Error("Browser guest unavailable.");
+      await relay.setDisplay(window, tab, fill, zoom);
+    }
+  );
   product.ipc.handle("browser:toggle-devtools", (event, tab: unknown) => {
     if (!isProductMainFrame(event, { window, origin }) || !validBrowserID(tab)) {
       throw new Error("Browser DevTools access denied.");
@@ -260,6 +310,7 @@ export function installWebviewGate(
   });
   product.once("destroyed", () => {
     lifetime.abort();
+    clearTimeout(retry);
     for (const cancel of picks.values()) cancel();
     relays.get(product)?.close();
     relays.delete(product);

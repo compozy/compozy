@@ -1,0 +1,31 @@
+---
+id: BR-browser-close-tab
+area: BR
+title: Close the last view of a browser tab
+persona: Marina
+journey: J-integrated-browser
+expected: Personal tabs close with their last view. Shared work continues until the operator explicitly closes it.
+entry_points: Browser window, window menu, keyboard
+qa_status: skipped
+bug_ids:
+fix_status:
+retest_status:
+fix_commits:
+evidence:
+last_report:
+overlaps: BR-browser-restore-window
+---
+
+1. Open two pages in one browser profile. Record both tab IDs.
+2. Close one window with its tab strip button. Check Browser and request the closed tab by ID.
+3. Verify that the closed tab is absent and the other page retains its form data.
+4. Repeat with the window toolbar, **Close tab**, and Command+W or Control+W.
+5. Open two views of one page. Close one view. Confirm that the other still accepts input.
+6. Close a split group. Verify one close request per eligible page.
+7. Repeat while an agent drives, during sign-in, and with a background task. Verify that each page remains available.
+8. Select **Close anyway** for a page you can close. Check that only that page closes.
+9. Close a read-only view. Verify that the server receives no delete request.
+10. Fail a close request. Check that the window stays open. Retry after recovery.
+11. Switch workspaces and profiles. Check that neither operation closes the original page.
+12. Close a page from an agent. Check the reason, then select **Reopen**.
+13. Repeat on a Remote Computer and with a local native tab.

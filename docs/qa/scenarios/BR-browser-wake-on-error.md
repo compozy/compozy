@@ -24,6 +24,10 @@ Integrated Browser · S10 · US-016 · IT-016 · UT-035
 4. Check that only the first watch fires. Confirm the wake contains no Vault value.
 5. Close the tab. Verify `browser_closed` reaches the remaining watch.
 6. Repeat with `console_error`, `url_match` and `text_match`. Check each corresponding event.
-7. Restart the daemon with a watch pending. Confirm the resumed owner receives `browser_unavailable`.
+7. Set a new `console_error` watch. Emit 100 warnings and one log message. Confirm that the watch stays pending.
+8. Select the warning filter with a limit of 100. Check that the page contains exactly 100 warnings.
+9. Emit another warning. Resume from `next_after_seq`. Check that only the new warning appears.
+10. Emit one console error. Confirm that the watch wakes its owner once.
+11. Restart the daemon with a watch pending. Confirm the resumed owner receives `browser_unavailable`.
 
 2026-12-19 · Local scope. TestBrowserMonitors ran. The fixture generated a console error. No managed session received a live wake.

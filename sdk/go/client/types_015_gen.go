@@ -7,6 +7,14 @@ import (
 	"time"
 )
 
+// LoopReattemptStrategy is a daemon API value.
+type LoopReattemptStrategy string
+
+// LoopRequestAggregates is a daemon API value.
+type LoopRequestAggregates struct {
+	Pending int `json:"pending"`
+}
+
 // LoopRequestPayload is a daemon API value.
 type LoopRequestPayload struct {
 	WorkspaceID      string          `json:"workspace_id,omitempty"`
@@ -436,11 +444,4 @@ type ManagedExtensionUpdatePayload struct {
 	Status         string           `json:"status"`
 	Warnings       []DiagnosticItem `json:"warnings,omitempty"`
 	Error          *DiagnosticItem  `json:"error,omitzero"`
-}
-
-// MarketplaceCategoryCount is a daemon API value.
-type MarketplaceCategoryCount struct {
-	ID    string `json:"id"`
-	Label string `json:"label"`
-	Count int    `json:"count"`
 }

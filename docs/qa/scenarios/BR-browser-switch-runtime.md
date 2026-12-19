@@ -6,10 +6,10 @@ persona: Bruno
 journey: J-integrated-browser
 expected: Both tabs retain their IDs and the operator sees the storage warning before continuing.
 entry_points: Electron Browser window; compozy browser runtime
-qa_status: pass
+qa_status: pending
 bug_ids: BUG-20261219-browser-desktop-attach;BUG-20261219-browser-inspector
 fix_status: fixed
-retest_status: pass
+retest_status: pending
 fix_commits: f47e46421;04030535a
 evidence: evidence/2026-12-19-integrated-browser/electron-start.png;evidence/2026-12-19-integrated-browser/switch-7.log;evidence/2026-12-19-integrated-browser/devtools-paused.png
 last_report: reports/2026-12-19-integrated-browser.md
@@ -26,5 +26,13 @@ Integrated Browser · S4 · US-002 · US-021 · E2E-002
 6. Reconnect to the stream and confirm the test account remains available through cookies.
 7. Open a fresh project tab in All projects with the desktop bridge connected.
 8. Read the title and snapshot. Confirm that the Electron guest stays visible after the window manager saves its layout.
+9. On a desktop tab, open DevTools, navigate, then close DevTools. Trigger a console message and a file chooser.
+10. Confirm that automation receives both events. Verify that a reference from the previous document fails.
+11. End one guest process. Confirm that only that page reconnects. Check both tab IDs and the desktop runtime.
+12. Disconnect the desktop relay. Restore connectivity. Confirm that both pages recover without an explicit runtime switch.
+13. Close one tab. Confirm that it does not reopen after the next relay reconnect.
+14. Open the download fixture. Confirm that the focused page asks for a destination and a hidden page cannot save.
+15. Open the sign-in popup. Confirm that it can send its result to the opener and cannot access protected origins.
+16. Request full screen. Confirm that the app window retains its bounds.
 
 2026-12-19 · Local scope. DevTools paused automation. A new snapshot succeeded after the inspector closed. Two desktop guests kept their IDs and login after an explicit profile switch. The response warned about localStorage and IndexedDB.

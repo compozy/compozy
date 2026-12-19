@@ -40,6 +40,50 @@ describe("browserApi", () => {
       expect(browserKeys.tab({ ...scope, ...other }, "tab")).not.toEqual(key);
     }
   });
+  it("scopes journal facets and encodes the active search without a page cursor", async () => {
+    const result = { tabs: [], sessions: [], actors: [], kinds: [] };
+    const request = respond(result);
+    const signal = new AbortController().signal;
+    const filters = { actor_kind: "agent", q: "A+B & C" };
+    await expect(browserApi.facets(scope, filters, signal)).resolves.toEqual(result);
+    const url = new URL(String(request.mock.calls[0]?.[0]));
+    expect(url.pathname).toBe("/c/runner/api/workspaces/store%202/browser-journal/facets");
+    expect(Object.fromEntries(url.searchParams)).toEqual({ ...filters, profile: "testing" });
+    expect(request.mock.calls[0]?.[1]?.signal).toBe(signal);
+    expect(browserKeys.facets(scope, filters)).not.toEqual(browserKeys.facets(scope));
+  });
+  it("separates download lists, visits and thumbnail variants in the cache", () => {
+    expect(browserKeys.downloads(scope, "one")).not.toEqual(browserKeys.downloads(scope, "two"));
+    expect(browserKeys.recentVisits(scope)).not.toEqual(
+      browserKeys.recentVisits({ ...scope, profile: "other" })
+    );
+    const preview = browserKeys.thumbnail(scope, "image", 320);
+    expect(preview).not.toEqual(browserKeys.thumbnail(scope, "image", 480));
+    expect(preview).not.toEqual(browserKeys.artifact(scope, "image"));
+  });
+  it("targets only the selected download when the operator dismisses it", async () => {
+    const request = respond({ ok: true });
+    await browserApi.dismissDownload(scope, "tab/2", "file#1");
+    expect(request).toHaveBeenCalledWith(
+      api.computerApiBaseUrl("runner") +
+        "/api/workspaces/store%202/browsers/tab%2F2/downloads/file%231/dismiss?profile=testing",
+      expect.objectContaining({ method: "POST" })
+    );
+  });
+  it("keeps the close reason when a tab no longer exists", async () => {
+    respond({ code: "browser_tab_not_found", message: "Tab closed.", reason: "idle" }, 404);
+    await expect(browserApi.get(scope, "tab")).rejects.toMatchObject({
+      code: "browser_tab_not_found",
+      status: 404,
+      reason: "idle",
+    });
+  });
+  it("submits a dialog answer for the original document", async () => {
+    const request = respond({ ok: true });
+    const dialog = { dialog_id: "prompt", document_gen: 9, accept: false };
+    await browserApi.answerDialog(scope, "tab", dialog);
+    expect(request.mock.calls[0]?.[1]?.body).toBe(JSON.stringify({ action: "dialog", dialog }));
+  });
   it("keeps a 202 install response separate from an open tab", async () => {
     const installing = { code: "installing", status: { engine: { state: "installing" } } };
     respond(installing, 202);
@@ -84,7 +128,9 @@ describe("browserApi", () => {
   it("sends the chooser id before file bytes without overriding the multipart boundary", async () => {
     const request = respond({ ok: true });
     const file = new File(["hello"], "note.txt");
-    await browserApi.uploads(scope, "tab", "chooser", [file]);
+    await browserApi.uploads(scope, "tab", "chooser", [file], undefined, 7);
+    const url = new URL(String(request.mock.calls[0]?.[0]));
+    expect(url.searchParams.get("document_gen")).toBe("7");
     const options = request.mock.calls[0]?.[1];
     const data = options?.body;
     expect(options?.headers).toBeUndefined();

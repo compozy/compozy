@@ -1196,6 +1196,8 @@ export interface Viewport {
 }
 
 export interface DialogResponse {
+  dialog_id?: string;
+  document_gen?: number;
   accept: boolean;
   prompt_text?: string;
 }
@@ -1223,7 +1225,14 @@ export interface BrowserActParams {
   timeout_ms?: number;
 }
 
+export type ActionOutcome = string;
+
+export type ErrorCode = string;
+
 export interface BrowserActResult {
+  outcome?: ActionOutcome;
+  error_code?: ErrorCode;
+  human_action_required?: boolean;
   tab_id: string;
   action: string;
   url: string;
@@ -1277,7 +1286,23 @@ export interface BrowserJournalListParams {
   limit?: number;
 }
 
+export type ActorKind = string;
+
+export interface JournalDetail {
+  action?: string;
+  target_role?: string;
+  target_name?: string;
+}
+
 export interface JournalEntry {
+  actor_kind?: ActorKind;
+  actor_label?: string;
+  session_id?: string;
+  tab_title?: string;
+  duration_ms?: number;
+  detail?: JournalDetail;
+  outcome?: ActionOutcome;
+  error_code?: ErrorCode;
   id: string;
   tab_id: string;
   kind: string;
@@ -1446,6 +1471,24 @@ export interface BrowserSnapshotResult {
   image?: number[];
 }
 
+export type TabState = string;
+
+export interface TabLoadError {
+  code: string;
+  url: string;
+}
+
+export interface TabOrigin {
+  creator_kind: ActorKind;
+  background: boolean;
+}
+
+export interface TabViewer {
+  can_drive: boolean;
+  driving: boolean;
+  can_close: boolean;
+}
+
 export type RuntimeKind = string;
 
 export interface ControlState {
@@ -1458,18 +1501,32 @@ export interface ControlState {
 }
 
 export interface FileChooser {
+  document_gen?: number;
   chooser_id: string;
   accept: string[];
   multiple: boolean;
 }
 
 export interface Dialog {
+  dialog_id?: string;
+  document_gen?: number;
   type: string;
   message: string;
   default_prompt: string;
 }
 
 export interface BrowserTabSnapshot {
+  state?: TabState;
+  can_go_back?: boolean;
+  can_go_forward?: boolean;
+  loading?: boolean;
+  load_error?: TabLoadError;
+  favicon_url?: string;
+  scale?: number;
+  last_activity_at?: ISODateTime;
+  origin?: TabOrigin;
+  runtime_reason?: string;
+  viewer?: TabViewer;
   zoom?: number;
   color_scheme?: string;
   tab_id: string;
@@ -6450,8 +6507,6 @@ export interface ResultViews {
   compact: ResultViewContract;
   full: ResultViewContract;
 }
-
-export type ErrorCode = string;
 
 export type SourceKind = "builtin" | "mcp" | "extension" | "dynamic";
 

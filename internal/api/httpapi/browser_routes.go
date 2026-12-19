@@ -74,4 +74,11 @@ func registerBrowserRoutes(api operatorRouteGroups, handlers *Handlers) {
 	admin.DELETE("/workspaces/:workspace_id/browser-vault-policies", handlers.BrowserOperation("vault-delete"))
 	r.GET("/workspaces/:workspace_id/browser-journal", handlers.BrowserOperation("journal-list"))
 	r.GET("/workspaces/:workspace_id/browser-journal/export", handlers.BrowserOperation("journal-export"))
+	r.GET("/workspaces/:workspace_id/browser-journal/facets", handlers.BrowserOperation("journal-facets"))
+	r.GET("/workspaces/:workspace_id/browser-journal/recent-visits", handlers.BrowserOperation("recent-visits"))
+	r.GET("/workspaces/:workspace_id/browsers/:tab_id/downloads", handlers.BrowserOperation("downloads"))
+	w.POST(
+		"/workspaces/:workspace_id/browsers/:tab_id/downloads/:download_id/dismiss",
+		handlers.BrowserOperation("download-dismiss"),
+	)
 }

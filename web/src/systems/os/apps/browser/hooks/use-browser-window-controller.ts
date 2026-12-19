@@ -2,12 +2,7 @@ import { shallowEqual } from "@xstate/store";
 import { useEffect } from "react";
 
 import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
-import {
-  BrowserApiError,
-  useBrowserTab,
-  pendingBrowserAnnotationsStore,
-  type BrowserWindowAppProps,
-} from "@/systems/browser";
+import { pendingBrowserAnnotationsStore, type BrowserWindowAppProps } from "@/systems/browser";
 import { useProfileReadScope } from "@/systems/profiles";
 import { getSessionDisplayTitle, useSessionCatalog } from "@/systems/session";
 import {
@@ -48,31 +43,44 @@ export function useBrowserWindowController(windowId: string) {
   const { destination: profile, aggregate } = useProfileReadScope();
   const scope = { workspaceId, computerId, profile };
   const view = browserWindowMode(route?.pathname ?? "/browser");
-  const tab = useBrowserTab(scope, view.tabId ?? "");
-  // Restore belongs to the daemon. A desktop tab can report missing before its first attachment.
-  const retired =
-    tab.data?.tab_id === view.tabId &&
-    tab.error instanceof BrowserApiError &&
-    tab.error.code === "browser_tab_not_found";
-  useEffect(() => {
-    if (view.tabId && retired) void coordinator.userClose(windowId, true);
-  }, [coordinator, view.tabId, retired, windowId]);
+  const focused = useDesktop(state => state.focusedId === windowId);
+  const visible = useDesktop(state => state.windows[windowId]?.shown ?? false);
   const { sessions, targetSessionId, onOpenSession } = useBrowserSessions(
     workspace,
     profile,
     computerId,
     view.mode === "tab"
   );
+  const staticWindows = useDesktop(state => {
+    const ids: Record<string, string> = {};
+    for (const win of Object.values(state.windows)) {
+      if (win.app !== "browser" || sessionWindowRouteComputer(win.route) !== computerId) continue;
+      if ((win.route.search.workspace ?? workspaceId) !== workspaceId) continue;
+      if (win.route.pathname === "/browser" || win.route.pathname === "/browser/journal")
+        ids[win.route.pathname] = win.id;
+    }
+    return ids;
+  }, shallowEqual);
   function openStatic(pathname: string) {
+    const existing = staticWindows[pathname];
+    if (existing) {
+      void coordinator.userFocus(existing);
+      return;
+    }
     void coordinator.userOpen({
       app: "browser",
       route: { pathname, search },
-      forceNewInstance: true,
+      instanceKey: [computerId, workspaceId, pathname === "/browser" ? "start" : "journal"].join(
+        ":"
+      ),
     });
   }
   return {
     ...scope,
     ...view,
+    focused,
+    visible,
+    onClose: () => void coordinator.userClose(windowId),
     readOnly: aggregate,
     sessions,
     targetSessionId,
@@ -102,7 +110,7 @@ export function useBrowserWindowController(windowId: string) {
       pendingBrowserAnnotationsStore.add({ ...scope, annotation, targetSessionId });
       onOpenSession(targetSessionId);
     },
-  } satisfies BrowserWindowAppProps;
+  } satisfies BrowserWindowAppProps & { focused: boolean; visible: boolean; onClose: () => void };
 }
 
 function useBrowserSessions(

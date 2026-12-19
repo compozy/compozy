@@ -1,6 +1,12 @@
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 import { browserApi as api } from "../adapters/browser-api";
-import type { BrowserScope, BrowserJournalFilters, BrowserLogFilters } from "../types";
+import type {
+  BrowserScope,
+  BrowserFacetFilters,
+  BrowserJournalFilters,
+  BrowserLogFilters,
+  BrowserThumbnailWidth,
+} from "../types";
 import { browserKeys as keys } from "./query-keys";
 
 const active = (scope: BrowserScope) => Boolean(scope.workspaceId.trim());
@@ -10,6 +16,33 @@ export const browserQueries = {
       queryKey: keys.pdf(scope, tab, doc),
       queryFn: ({ signal }) => api.pdf(scope, tab, doc, signal),
       enabled: active(scope) && Boolean(tab && doc),
+      gcTime: 0,
+      staleTime: Infinity,
+      retry: false,
+    }),
+  facets: (scope: BrowserScope, filters: BrowserFacetFilters = {}) =>
+    queryOptions({
+      queryKey: keys.facets(scope, filters),
+      queryFn: ({ signal }) => api.facets(scope, filters, signal),
+      enabled: active(scope),
+    }),
+  recentVisits: (scope: BrowserScope) =>
+    queryOptions({
+      queryKey: keys.recentVisits(scope),
+      queryFn: ({ signal }) => api.recentVisits(scope, signal),
+      enabled: active(scope),
+    }),
+  downloads: (scope: BrowserScope, tab: string) =>
+    queryOptions({
+      queryKey: keys.downloads(scope, tab),
+      queryFn: ({ signal }) => api.downloads(scope, tab, signal),
+      enabled: active(scope) && Boolean(tab),
+    }),
+  thumbnail: (scope: BrowserScope, id: string, width: BrowserThumbnailWidth) =>
+    queryOptions({
+      queryKey: keys.thumbnail(scope, id, width),
+      queryFn: ({ signal }) => api.thumbnail(scope, id, width, signal),
+      enabled: active(scope) && Boolean(id),
       gcTime: 0,
       staleTime: Infinity,
       retry: false,

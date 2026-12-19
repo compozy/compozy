@@ -16,6 +16,11 @@ const (
 	browserExportID      = "browserJournalExport"
 	browserPDFID         = "browserPdf"
 	browserUploadsID     = "browserUploads"
+	browserFacetsID      = "browserJournalFacets"
+	browserVisitsID      = "browserRecentVisits"
+	browserDownloadsID   = "browserDownloads"
+	browserDismissID     = "browserDownloadDismiss"
+	browserArtifactID    = "browserArtifact"
 )
 
 type browserRoute struct {
@@ -117,7 +122,7 @@ func browserInteractionRoutes() []browserRoute {
 		},
 		{
 			httpMethodGet, browserWorkspacePath + "/browser-artifacts/{id}",
-			"browserArtifact", "Browser artifact",
+			browserArtifactID, "Browser artifact",
 			AppAccessAllowed, nil, nil,
 		},
 		{
@@ -225,6 +230,14 @@ func browserAnnotationAndFileRoutes() []browserRoute {
 			AppAccessAllowed, nil, contract.BrowserActResult{},
 		},
 		{
+			httpMethodGet, browserTabPath + "/downloads", browserDownloadsID, "List tab downloads",
+			AppAccessDenied, nil, contract.BrowserDownloadList{},
+		},
+		{
+			httpMethodPost, browserTabPath + "/downloads/{download_id}/dismiss", browserDismissID, "Dismiss a download",
+			AppAccessDenied, nil, contract.BrowserOK{},
+		},
+		{
 			httpMethodGet, browserTabPath + "/downloads/{download_id}",
 			"browserDownload", "Browser download",
 			AppAccessAllowed, nil, nil,
@@ -274,6 +287,14 @@ func browserLoginAndAuditRoutes() []browserRoute {
 			AppAccessAllowed, nil, contract.BrowserJournalPage{},
 		},
 		{
+			httpMethodGet, journal + "/facets", browserFacetsID, "List journal facets",
+			AppAccessDenied, nil, contract.BrowserJournalFacets{},
+		},
+		{
+			httpMethodGet, journal + "/recent-visits", browserVisitsID, "List recent visits",
+			AppAccessDenied, nil, contract.BrowserRecentVisits{},
+		},
+		{
 			httpMethodGet, journal + "/export", browserExportID, "Browser journal export",
 			AppAccessAllowed, nil, nil,
 		},
@@ -295,11 +316,17 @@ func browserParameters(path, operationID string) []ParameterSpec {
 		params = append(params, queryParam("doc_id", "Current document identifier", true))
 	case "browserVaultDelete":
 		params = append(params, queryParam("ref", "Vault reference", true))
-	case "browserJournalList", browserExportID:
-		for _, key := range []string{specKindKey, "tab_id", specSessionIDKey, "since", "until", "cursor"} {
+	case browserArtifactID:
+		params = append(params, enumQueryParam("w", "Thumbnail width in pixels", []string{"320", "480"}))
+	case browserUploadsID:
+		params = append(params, decimalUint64QueryParam("document_gen", "Document generation for this file chooser"))
+	case "browserJournalList", browserExportID, browserFacetsID:
+		for _, key := range []string{specKindKey, "tab_id", specSessionIDKey, "actor_kind", "q", "since", "until"} {
 			params = append(params, queryParam(key, "Journal filter", false))
 		}
-		params = append(params, limit)
+		if operationID != browserFacetsID {
+			params = append(params, queryParam("cursor", "Next page cursor", false), limit)
+		}
 		if operationID == browserExportID {
 			params = append(params, queryParam("format", "Archive format", true))
 		}
@@ -333,7 +360,7 @@ func browserResponses(operationID string, body any) []ResponseSpec {
 	case browserStreamID, browserRelayID:
 		response.Status = 101
 		response.Description = "WebSocket upgrade"
-	case "browserArtifact":
+	case browserArtifactID:
 		response.ContentType = "image/png"
 	case browserPDFID:
 		response.ContentType = "application/pdf"
@@ -348,6 +375,12 @@ func browserResponses(operationID string, body any) []ResponseSpec {
 			responses,
 			ResponseSpec{Status: status, Description: "Browser operation failed", Body: contract.BrowserError{}},
 		)
+	}
+	switch operationID {
+	case browserFacetsID, browserVisitsID, browserDownloadsID, browserDismissID:
+		responses = append(responses, ResponseSpec{
+			Status: 501, Description: "The browser operation is not available.", Body: contract.BrowserError{},
+		})
 	}
 	if operationID == "browserOpen" || operationID == "browserInstall" {
 		responses = append(

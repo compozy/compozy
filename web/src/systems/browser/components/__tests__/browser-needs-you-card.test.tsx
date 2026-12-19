@@ -40,7 +40,7 @@ describe("BrowserNeedsYouCard", () => {
     await userEvent.click(screen.getByRole("button", { name: "Open tab" }));
     expect(onOpenTab).toHaveBeenCalledWith("checkout");
     expect(onResolve).not.toHaveBeenCalled();
-    await userEvent.click(screen.getByRole("button", { name: "Mark resolved" }));
+    await userEvent.click(screen.getByRole("button", { name: "Done signing in" }));
     expect(onResolve).toHaveBeenCalledWith("completed");
   });
   it("reports cancel separately", async () => {
@@ -50,7 +50,7 @@ describe("BrowserNeedsYouCard", () => {
   });
   it("does not allow viewer mutations", () => {
     card("pending", true);
-    expect(screen.getByRole("button", { name: "Mark resolved" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Done signing in" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Cancel" })).toBeDisabled();
   });
   it.each([
@@ -62,7 +62,7 @@ describe("BrowserNeedsYouCard", () => {
   ])("acknowledges %s without resolving twice", async (status, label) => {
     const { onAcknowledge, onResolve } = card(status);
     expect(screen.getAllByText(label).length).toBeGreaterThan(0);
-    expect(screen.queryByRole("button", { name: "Mark resolved" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Done signing in" })).toBeNull();
     if (status === "tab_closed")
       expect(screen.queryByRole("button", { name: "Open tab" })).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "Dismiss" }));
