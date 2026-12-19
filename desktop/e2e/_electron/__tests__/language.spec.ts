@@ -79,11 +79,14 @@ async function setDisplay(
       )
     )
     .toBe(width);
-  const root = page.locator("html");
-  if ((await root.getAttribute("data-theme")) !== theme) {
-    await page.locator('[data-slot="theme-toggle"]').click();
-  }
-  await expect(root).toHaveAttribute("data-theme", theme);
+  await page.evaluate(preference => {
+    const key = "compozy.theme";
+    const oldValue = localStorage.getItem(key);
+    localStorage.setItem(key, preference);
+    // Browsers send storage events only to other windows. Notify this renderer too.
+    window.dispatchEvent(new StorageEvent("storage", { key, oldValue, newValue: preference }));
+  }, theme);
+  await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
   await page.evaluate(async () => {
     await document.fonts.ready;
   });
