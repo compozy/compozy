@@ -42,22 +42,25 @@ func sessionStatusBundle(record SessionStatusRecord) outputBundle {
 				{Label: authoredContextSessionValue, Value: stringOrDash(record.SessionID)},
 				{Label: authoredContextWorkspaceValue, Value: stringOrDash(record.WorkspaceID)},
 				{Label: authoredContextAgentValue, Value: stringOrDash(record.AgentName)},
-				{Label: authoredContextStateValue, Value: stringOrDash(string(record.State))},
-				{Label: sessionBadgeValue, Value: stringOrDash(string(record.Badge))},
-				{Label: "Lifecycle", Value: stringOrDash(string(record.LifecycleState))},
-				{Label: "Verified", Value: formatOptionalBool(record.Verified)},
-				{Label: "Escalated", Value: formatOptionalBool(record.Escalated)},
-				{Label: "Attention", Value: stringOrDash(record.Attention)},
-				{Label: authoredContextHealthValue, Value: stringOrDash(string(record.Health))},
-				{Label: "Active Prompt", Value: boolString(record.ActivePrompt)},
-				{Label: "Attachable", Value: boolString(record.Attachable)},
-				{Label: "Eligible For Wake", Value: boolString(record.EligibleForWake)},
-				{Label: "Ineligibility Reason", Value: stringOrDash(string(record.IneligibilityReason))},
-				{Label: authoredContextUpdatedValue, Value: stringOrDash(formatTime(record.UpdatedAt))},
+				{Label: authoredContextStateValue, Value: stringOrDash(humanSessionState(string(record.State)))},
+				{Label: sessionBadgeValue, Value: stringOrDash(humanSessionState(string(record.Badge)))},
+				{Label: "Lifecycle", Value: stringOrDash(humanSessionState(string(record.LifecycleState)))},
+				{Label: "Verified", Value: humanLabel(formatOptionalBool(record.Verified))},
+				{Label: "Escalated", Value: humanLabel(formatOptionalBool(record.Escalated))},
+				{Label: "Attention", Value: stringOrDash(humanLabel(record.Attention))},
+				{Label: authoredContextHealthValue, Value: stringOrDash(humanSessionState(string(record.Health)))},
+				{Label: "Active Prompt", Value: humanBool(record.ActivePrompt)},
+				{Label: "Attachable", Value: humanBool(record.Attachable)},
+				{Label: "Eligible For Wake", Value: humanBool(record.EligibleForWake)},
+				{
+					Label: "Ineligibility Reason",
+					Value: stringOrDash(humanCheckReason(string(record.IneligibilityReason))),
+				},
+				{Label: authoredContextUpdatedValue, Value: stringOrDash(humanTime(record.UpdatedAt))},
 			}, derivationLines(record.Lineage, record.Derivation)...))
 			status = renderHumanBlocks(status, sessionReplyWatchesHuman(record.ReplyWatches))
 			for _, item := range record.Diagnostics {
-				status = renderHumanBlocks(status, item.Code+": "+item.Message)
+				status = renderHumanBlocks(status, item.Code+": "+authoredDiagnosticText(item.Code, item.Message))
 			}
 			if record.WakeState == nil {
 				return status, nil
@@ -141,15 +144,15 @@ func sessionHealthSection(title string, record SessionHealthRecord) string {
 		{Label: authoredContextSessionValue, Value: stringOrDash(record.SessionID)},
 		{Label: authoredContextWorkspaceValue, Value: stringOrDash(record.WorkspaceID)},
 		{Label: authoredContextAgentValue, Value: stringOrDash(record.AgentName)},
-		{Label: authoredContextStateValue, Value: stringOrDash(string(record.State))},
-		{Label: authoredContextHealthValue, Value: stringOrDash(string(record.Health))},
-		{Label: "Active Prompt", Value: boolString(record.ActivePrompt)},
-		{Label: "Attachable", Value: boolString(record.Attachable)},
-		{Label: "Eligible For Wake", Value: boolString(record.EligibleForWake)},
-		{Label: "Ineligibility Reason", Value: stringOrDash(string(record.IneligibilityReason))},
-		{Label: authoredContextLastActivityValue, Value: stringOrDash(formatTimePtr(record.LastActivityAt))},
-		{Label: "Last Presence", Value: stringOrDash(formatTimePtr(record.LastPresenceAt))},
-		{Label: authoredContextUpdatedValue, Value: stringOrDash(formatTime(record.UpdatedAt))},
+		{Label: authoredContextStateValue, Value: stringOrDash(humanSessionState(string(record.State)))},
+		{Label: authoredContextHealthValue, Value: stringOrDash(humanSessionState(string(record.Health)))},
+		{Label: "Active Prompt", Value: humanBool(record.ActivePrompt)},
+		{Label: "Attachable", Value: humanBool(record.Attachable)},
+		{Label: "Eligible For Wake", Value: humanBool(record.EligibleForWake)},
+		{Label: "Ineligibility Reason", Value: stringOrDash(humanCheckReason(string(record.IneligibilityReason)))},
+		{Label: authoredContextLastActivityValue, Value: stringOrDash(humanTimePtr(record.LastActivityAt))},
+		{Label: "Last Presence", Value: stringOrDash(humanTimePtr(record.LastPresenceAt))},
+		{Label: authoredContextUpdatedValue, Value: stringOrDash(humanTime(record.UpdatedAt))},
 	})
 }
 
@@ -158,12 +161,12 @@ func wakeStateSection(title string, state contract.HeartbeatWakeStatePayload) st
 		{Label: authoredContextSessionValue, Value: stringOrDash(state.SessionID)},
 		{Label: authoredContextAgentValue, Value: stringOrDash(state.AgentName)},
 		{Label: "Policy Snapshot", Value: stringOrDash(state.PolicySnapshotID)},
-		{Label: "Last Wake", Value: stringOrDash(formatTimePtr(state.LastWakeAt))},
-		{Label: "Next Allowed", Value: stringOrDash(formatTimePtr(state.NextAllowedAt))},
-		{Label: "Coalesced", Value: strconv.Itoa(state.CoalescedCount)},
-		{Label: "Last Result", Value: stringOrDash(string(state.LastResult))},
-		{Label: "Last Reason", Value: stringOrDash(string(state.LastReason))},
-		{Label: authoredContextUpdatedValue, Value: stringOrDash(formatTime(state.UpdatedAt))},
+		{Label: "Last Wake", Value: stringOrDash(humanTimePtr(state.LastWakeAt))},
+		{Label: "Next Allowed", Value: stringOrDash(humanTimePtr(state.NextAllowedAt))},
+		{Label: "Coalesced", Value: OutputHuman.count(state.CoalescedCount)},
+		{Label: "Last Result", Value: stringOrDash(humanCheckResult(string(state.LastResult)))},
+		{Label: "Last Reason", Value: stringOrDash(humanCheckReason(string(state.LastReason)))},
+		{Label: authoredContextUpdatedValue, Value: stringOrDash(humanTime(state.UpdatedAt))},
 	})
 }
 
@@ -175,10 +178,10 @@ func diagnosticsTable(items []contract.AuthoredContextDiagnosticPayload) string 
 	for _, item := range items {
 		location := firstNonEmpty(item.Field, item.Section)
 		rows = append(rows, []string{
-			stringOrDash(string(item.Severity)),
+			stringOrDash(humanLabel(string(item.Severity))),
 			stringOrDash(item.Code),
 			stringOrDash(location),
-			stringOrDash(item.Message),
+			stringOrDash(authoredDiagnosticText(item.Code, item.Message)),
 		})
 	}
 	return renderHumanTable(
@@ -194,10 +197,10 @@ func wakeEventsTable(items []contract.HeartbeatWakeEventPayload) string {
 		rows = append(rows, []string{
 			stringOrDash(item.ID),
 			stringOrDash(item.SessionID),
-			stringOrDash(string(item.Source)),
-			stringOrDash(string(item.Result)),
-			stringOrDash(string(item.Reason)),
-			stringOrDash(formatTime(item.CreatedAt)),
+			stringOrDash(humanState("wake_source.", string(item.Source))),
+			stringOrDash(humanCheckResult(string(item.Result))),
+			stringOrDash(humanCheckReason(string(item.Reason))),
+			stringOrDash(humanTime(item.CreatedAt)),
 		})
 	}
 	return renderHumanTable(
@@ -212,4 +215,13 @@ func wakeEventsTable(items []contract.HeartbeatWakeEventPayload) string {
 		},
 		rows,
 	)
+}
+
+func authoredDiagnosticText(code, message string) string {
+	if usePortuguese() {
+		if text, ok := portugueseOutput()[code+": "+message]; ok {
+			return text
+		}
+	}
+	return message
 }

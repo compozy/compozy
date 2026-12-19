@@ -2321,5 +2321,18 @@
     "cli: --%s cannot be empty": "cli: --%s não pode ficar vazio",
     "cli: exactly one of --revision-id or --target-digest is required": "cli: informe apenas uma das opções --revision-id ou --target-digest",
     "cli: --revision-id cannot be empty": "cli: --revision-id não pode ficar vazio",
-    "cli: --target-digest cannot be empty": "cli: --target-digest não pode ficar vazio"
+    "cli: --target-digest cannot be empty": "cli: --target-digest não pode ficar vazio",
+    "Session Health": "Integridade da sessão",
+    "Wake State": "Estado da reativação",
+    "ended_early": "turno encerrado antes do previsto",
+    "check_reason.session_health_stale": "dados de integridade da sessão desatualizados",
+    "check_reason.session_health_hung": "sessão sem resposta",
+    "check_reason.session_health_dead": "sessão inativa",
+    "check_reason.session_health_unknown": "integridade da sessão desconhecida",
+    "wake_source.scheduler": "agendador",
+    "wake_source.manual": "manual",
+    "wake_source.harness_reentry": "retorno ao harness",
+    "wake_source.timer": "temporizador",
+    "wake_source.instance_check": "verificação da instância",
+    "workspace_root_missing: The workspace folder is missing. Session state is retained; stop and archive remain available.": "A pasta do workspace não foi encontrada. O estado da sessão foi preservado. Você ainda pode encerrar ou arquivar a sessão."
 }

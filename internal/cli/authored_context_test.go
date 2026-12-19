@@ -457,6 +457,59 @@ func TestAgentHeartbeatCommands(t *testing.T) {
 	})
 }
 
+func TestSessionHealthLanguage(t *testing.T) {
+	t.Run("Should localize session health and wake events without changing wire values", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		record := SessionStatusRecord{
+			SessionID:           "pending",
+			AgentName:           "healthy",
+			State:               "idle",
+			Health:              "stale",
+			Verified:            new(true),
+			IneligibilityReason: "session_health_stale",
+			Attention:           "ended_early",
+			UpdatedAt:           fixedTestNow,
+			Diagnostics:         core.MissingWorkspaceDiagnostics("ws-test"),
+			WakeState: &contract.HeartbeatWakeStatePayload{
+				LastResult:     "coalesced",
+				LastReason:     "cooldown_active",
+				CoalescedCount: 1234,
+			},
+		}
+		bundle := sessionStatusBundle(record)
+		got, err := bundle.human()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range []string{
+			"pending", "healthy", "ociosa", "desatualizada", "turno encerrado antes do previsto",
+			"dados de integridade da sessão desatualizados", "03/04/2026 12:00:00 +00:00",
+			"workspace_root_missing: A pasta do workspace", "agrupada", "intervalo de espera em vigor", "1.234",
+		} {
+			if !strings.Contains(got, want) {
+				t.Fatalf("missing %q in %q", want, got)
+			}
+		}
+		toon, err := bundle.toon()
+		if err != nil || !strings.Contains(toon, "session_health_stale") ||
+			!strings.Contains(toon, "The workspace folder is missing.") {
+			t.Fatalf("TOON status = %q, error = %v", toon, err)
+		}
+		events := wakeEventsTable([]contract.HeartbeatWakeEventPayload{
+			{
+				ID:        "pending",
+				Source:    "scheduler",
+				Result:    "skipped",
+				Reason:    "outside_active_days",
+				CreatedAt: fixedTestNow,
+			},
+		})
+		if !strings.Contains(events, "agendador") || !strings.Contains(events, "fora dos dias de atividade") {
+			t.Fatalf("events = %q", events)
+		}
+	})
+}
+
 func TestSessionAuthoredContextCommands(t *testing.T) {
 	t.Run("Should return session health and inspect json with closed enum values", func(t *testing.T) {
 		t.Parallel()
