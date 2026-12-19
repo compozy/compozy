@@ -1,3 +1,5 @@
+import { useEffect, useRef } from "react";
+import { isRemoteComputerId } from "@/lib/computer-scope";
 import type { BrowserTab } from "../types";
 import { BrowserApiError } from "../adapters/browser-http";
 import { BrowserViewportState } from "./browser-viewport-state";
@@ -18,17 +20,30 @@ export function BrowserWindowApp(props: BrowserWindowOptions) {
   return <BrowserStartView key={key} {...props} />;
 }
 
+const closeReasons = {
+  closed_by_user: "You closed this tab.",
+  closed_by_agent: "The agent closed this tab.",
+  closed_by_page: null,
+  navigation_blocked: "The browser blocked this popup.",
+  idle: "This tab closed after a period of inactivity.",
+  loop_cancelled: "The loop stopped.",
+  profile_cleared: "The browser profile was cleared.",
+  runtime_switch: "This tab moved to another runtime.",
+  crashed: "The browser stopped unexpectedly.",
+};
 function TabBody({ app, id }: { app: BrowserWindowOptions; id: string }) {
   const tab = useBrowserTab(app, id);
   if (tab.isPending) return <BrowserWindowSkeleton page />;
   const error = tab.error;
   const denied = error instanceof BrowserApiError && (error.status === 401 || error.status === 403);
   if (error instanceof BrowserApiError && error.code === "browser_tab_not_found") {
-    if (tab.data) return <ClosedTab app={app} tab={tab.data} reason={error.message} />;
+    const reason = error.reason ? closeReasons[error.reason] : error.message;
+    if (reason === null && app.onClose) return <ClosedPopup onClose={app.onClose} />;
+    if (tab.data && reason) return <ClosedTab app={app} tab={tab.data} reason={reason} />;
     return (
       <BrowserViewportState
         state="closed"
-        description={error.message}
+        description={reason ?? undefined}
         onBrowser={app.onOpenStart}
       />
     );
@@ -43,7 +58,34 @@ function TabBody({ app, id }: { app: BrowserWindowOptions; id: string }) {
         onBrowser={app.onOpenStart}
       />
     );
-  return <BrowserTabWindow app={{ ...app, stale: Boolean(error) }} tab={tab.data} />;
+  // The daemon temporarily suspends input while the driver annotates or inspects a page.
+  // Keep the driver's host mounted. Remote readers have no viewer permissions.
+  const { viewer, state } = tab.data;
+  const localTransfer =
+    !isRemoteComputerId(app.computerId) && (state === "attaching" || state === "switching");
+  const readOnly = viewer
+    ? !viewer.can_drive && !viewer.driving && !localTransfer
+    : isRemoteComputerId(app.computerId);
+  return (
+    <BrowserTabWindow
+      app={{
+        ...app,
+        stale: Boolean(error),
+        readOnly: Boolean(app.readOnly || readOnly),
+      }}
+      tab={tab.data}
+    />
+  );
+}
+
+function ClosedPopup({ onClose }: { onClose: () => void }) {
+  const requested = useRef(false);
+  useEffect(() => {
+    if (requested.current) return;
+    requested.current = true;
+    onClose();
+  }, [onClose]);
+  return null;
 }
 
 function ClosedTab({
@@ -78,7 +120,11 @@ function ClosedTab({
     <BrowserViewportState
       state="closed"
       description={open.error?.message ?? reason}
-      onRetry={app.readOnly || !tab.url ? undefined : reopen}
+      onRetry={
+        app.readOnly || tab.viewer?.can_drive === false || !tab.url || tab.vault_tainted
+          ? undefined
+          : reopen
+      }
       pending={open.isPending}
       onBrowser={app.onOpenStart}
     />

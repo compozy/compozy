@@ -22,6 +22,7 @@ export const windowChrome: BrowserChromeBarProps = {
   forward: noop,
   navigate: noop,
   reload: noop,
+  stop: noop,
   more: noop,
   setZoom: noop,
   setAppearance: noop,
@@ -49,6 +50,10 @@ export const noticeFixtures = {
   },
   pdf: { text: "PDF ready", label: "Open" },
   clipboard: { text: "Page text available", label: "Copy" },
+  streamed: {
+    text: "This tab shares the streamed browser with other tabs in this profile.",
+    label: "Use this computer",
+  },
   reconnecting: { text: "Reconnecting…" },
   error: { text: "Could not refresh this tab.", label: "Retry" },
 };
@@ -59,7 +64,7 @@ export const viewportFixtures = {
     onRetry: noop,
     onBrowser: noop,
   },
-  failed: { state: "failed", description: "ERR_CONNECTION_REFUSED", onRetry: noop },
+  failed: { state: "failed", loadCode: "net::ERR_CONNECTION_REFUSED", onRetry: noop },
   unavailable: {
     state: "unavailable",
     description: "The computer is offline.",
@@ -70,3 +75,41 @@ export const viewportFixtures = {
   connecting: { state: "connecting" },
 } as const;
 export const fixtureAction = noop;
+
+export const promptFixtures = {
+  profile: "Shop",
+  count: 3,
+  host: "shop.example",
+  dialog: {
+    dialog_id: "dialog-1",
+    document_gen: 5,
+    type: "prompt",
+    message: "What name should appear on the receipt?",
+    default_prompt: "Jordan",
+  },
+  auth: {
+    dialog_id: "dialog-2",
+    document_gen: 5,
+    type: "http_auth",
+    message: "Sign in to your account.",
+    default_prompt: "",
+  },
+  chooser: {
+    chooser_id: "chooser-1",
+    document_gen: 5,
+    multiple: true,
+    accept: ["image/*", ".pdf"],
+  },
+  menu: {
+    type: "select_menu" as const,
+    x: 180,
+    y: 120,
+    selector: "#delivery",
+    options: [
+      { label: "Standard", selected: true },
+      { label: "Express" },
+      { label: "Pickup", disabled: true },
+    ],
+  },
+  viewport: { mode: "fill", width: 800, height: 600 },
+};

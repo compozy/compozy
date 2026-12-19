@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
-	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -141,11 +140,8 @@ func (t *liveTab) observe(kind, value string, status int) {
 		t.manager.mu.Lock()
 		ready := t.ready
 		t.manager.mu.Unlock()
-		t.mu.Lock()
-		direct := t.media.navigations == 0
-		t.mu.Unlock()
-		if ready && direct {
-			t.recordInteraction(t.media.life, opNavigate, value)
+		if ready {
+			t.journalNavigation(value)
 		}
 	}
 	if t.manager == nil || t.manager.cfg.Observe == nil || kind == monitor.ReasonBrowserClosed ||
@@ -276,76 +272,6 @@ func journalOperation(op string, raw []byte) JournalEntry {
 	return entry
 }
 
-func (t *liveTab) record(ctx context.Context, a Actor, e JournalEntry) error {
-	if e.Kind == "" || t.profile.Ephemeral || t.manager == nil || t.manager.cfg.Journal == nil {
-		return nil
-	}
-	a.LoopRunID = t.owner.LoopRunID
-	info := t.snapshot()
-	if e.URL == "" {
-		e.URL = info.URL
-	}
-	e.URL = journalLocation(e.URL, t.values)
-	if !info.VaultTainted && e.URL == journalLocation(info.URL, t.values) {
-		e.TabTitle = capChars(t.values.Scrub(info.Title), 160)
-	}
-	e.TabID = t.id
-	e.ActorKind = a.Kind
-	e.ActorLabel = journalActorLabel(a.Kind)
-	e.CreatedAt = time.Now().UTC()
-	if a.Kind == ActorAgent {
-		e.SessionID = a.ID
-	}
-	return t.manager.cfg.Journal.Record(ctx, a, info, t.values, e)
-}
-
-func (t *liveTab) recordInteraction(ctx context.Context, op, location string) {
-	if t.manager == nil || t.manager.cfg.Journal == nil || t.profile.Ephemeral {
-		return
-	}
-	t.control.mu.Lock()
-	a := t.control.owner
-	t.control.mu.Unlock()
-	if a.ID == "" {
-		a = t.owner
-	}
-	entry := journalOperation(op, nil)
-	entry.URL = location
-	if err := t.record(ctx, a, entry); err != nil {
-		slog.WarnContext(ctx, "Cannot record browser input", fieldTabID, t.id)
-	}
-}
-
-func journalLocation(raw string, values *RedactedValues) string {
-	if raw == blankURL {
-		return raw
-	}
-	loc, err := url.Parse(raw)
-	if err != nil || loc.Hostname() == "" || (loc.Scheme != schemeHTTP && loc.Scheme != schemeHTTPS) {
-		return ""
-	}
-	loc.User = nil
-	loc.RawQuery = ""
-	loc.ForceQuery = false
-	loc.Fragment = ""
-	return capChars(values.Scrub(loc.String()), 2048)
-}
-
-func journalActorLabel(kind ActorKind) string {
-	switch kind {
-	case ActorHuman:
-		return "You"
-	case ActorAgent:
-		return "Agent"
-	case ActorApp:
-		return "App"
-	case ActorExtension:
-		return "Extension"
-	default:
-		return "System"
-	}
-}
-
 func journalResult(e *JournalEntry, result any, err error) any {
 	if err != nil {
 		e.Outcome = journalFailed
@@ -387,7 +313,6 @@ func journalResult(e *JournalEntry, result any, err error) any {
 			e.Summary = "The action paused for a dialog."
 		}
 		v.Outcome = e.Outcome
-		v.HumanActionRequired = v.HumanActionRequired || v.DialogPending
 		return v
 	}
 	return result
@@ -434,6 +359,9 @@ func (m *Manager) executeRecorded(ctx context.Context, a Actor, op, id string, r
 	}
 	m.mu.Unlock()
 	entry := journalOperation(op, raw)
+	if entry.Detail != nil && t != nil && !t.profile.Ephemeral && m.cfg.Journal != nil {
+		ctx = context.WithValue(ctx, journalTargetKey{}, &entry)
+	}
 	started := time.Now()
 	out, err := m.dispatchRecorded(ctx, a, op, id, raw, t)
 	entry.DurationMS = time.Since(started).Milliseconds()

@@ -214,6 +214,7 @@ type BrowserActParams struct {
 }
 
 type BrowserActResult struct {
+	PopupTabID          string        `json:"popup_tab_id,omitempty"`
 	Outcome             ActionOutcome `json:"outcome,omitempty"`
 	ErrorCode           ErrorCode     `json:"error_code,omitempty"`
 	HumanActionRequired bool          `json:"human_action_required,omitempty"`

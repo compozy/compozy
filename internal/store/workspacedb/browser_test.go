@@ -80,6 +80,11 @@ func TestBrowserStorage(t *testing.T) {
 				VALUES ('tab','owner','default','human','operator','{}',1,1)`); err != nil {
 				return err
 			}
+			if _, err := db.ExecContext(ctx, `INSERT INTO browser_artifacts
+				(id,tab_id,profile_id,kind,filename,mime_type,digest,path,bytes,created_at,expires_at)
+				VALUES ('download','tab','owner','download','a.txt','text/plain','hash','path',3,1,4)`); err != nil {
+				return err
+			}
 			_, err = db.ExecContext(ctx, `INSERT INTO browser_journal_entries
 				(id,tab_id,profile_id,actor_kind,actor_id,kind,url,summary,created_at)
 				VALUES ('entry','tab','owner','human','operator','error','https://shop.test','Failed.',2)`)
@@ -96,6 +101,17 @@ func TestBrowserStorage(t *testing.T) {
 		tab, err := q.GetBrowserTab(ctx, sqlcgen.GetBrowserTabParams{ProfileID: "owner", ID: "tab"})
 		if err != nil || tab.CreatorKind != "human" || tab.CreatorID != "operator" || tab.Background.Valid {
 			t.Fatalf("tab after upgrade = %+v, error = %v", tab, err)
+		}
+		file, err := db.GetBrowserArtifact(ctx, "owner", "download")
+		if err != nil || file.TabID != tab.ID || file.Filename != "a.txt" || file.Bytes != 3 || file.DismissedAt.Valid {
+			t.Fatalf("download after upgrade = %+v, error = %v", file, err)
+		}
+		if err := db.DismissBrowserDownload(ctx, "owner", tab.ID, file.ID); err != nil {
+			t.Fatal(err)
+		}
+		expired, err := db.GetBrowserArtifact(ctx, "owner", file.ID)
+		if err != nil || expired.DismissedAt.Valid {
+			t.Fatalf("expired download changed = %+v, error = %v", expired, err)
 		}
 		entry, err := q.GetBrowserJournalEntry(
 			ctx,

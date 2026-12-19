@@ -45,6 +45,8 @@ func (t *liveTab) startWorkers(ctx context.Context, cfg ServiceConfig) error {
 		return err
 	}
 	t.nav.refresh = make(chan struct{}, 1)
+	t.iconRequests = make(chan iconRequest, 1)
+	t.workers.Go(func() { t.watchIcons(life) })
 	t.workers.Go(func() { t.watchMetadata(life) })
 	t.workers.Go(func() {
 		defer t.watches.lost()
@@ -90,7 +92,7 @@ func (t *liveTab) handle(ctx context.Context, cfg ServiceConfig, e CDPEvent) err
 	switch e.Method {
 	case "Page.windowOpen":
 		if e.SessionID == "" {
-			t.popupCount.Add(1)
+			t.expectPopup()
 		}
 		return nil
 	case contextCreated, contextDestroyed, contextsCleared, pageBindingCalled:
@@ -206,7 +208,7 @@ func (t *liveTab) continueRequest(ctx context.Context, cfg ServiceConfig, sid st
 	}
 	err := t.driver.Call(ctx, sid, 0, method, args, nil)
 	if method == cdpFailRequest && req.TopLevel && sid == "" && t.snapshot().OpenerTabID != "" {
-		t.retirePopup()
+		t.retirePopup(CloseBlocked)
 	}
 	return err
 }
@@ -237,11 +239,12 @@ func (t *liveTab) trackNavigationLocked(e CDPEvent, p pageEvent) {
 	case cdpPageFrameNavigated:
 		if p.Frame.ParentID == "" {
 			t.pageContext = 0
+			t.iconVersion++
+			t.info.FaviconURL = ""
 			if !strings.HasPrefix(p.Frame.URL, chromeErrorPrefix) {
 				t.info.URL = t.values.Scrub(p.Frame.URL)
 				t.info.LoadError = nil
 				t.info.Title = ""
-				t.info.FaviconURL = ""
 			}
 			t.queueMetadata()
 			t.media.mainFrameID = p.Frame.ID
@@ -255,6 +258,19 @@ func (t *liveTab) trackNavigationLocked(e CDPEvent, p pageEvent) {
 			t.info.LoadError = nil
 			t.queueMetadata()
 		}
+	}
+}
+
+func (t *liveTab) startRequestLocked(sid, key string, p pageEvent) {
+	t.networkAt = time.Now()
+	if sid == "" && p.Type == resourceDocument && p.FrameID != "" && p.FrameID == t.media.mainFrameID {
+		t.nav.documentRequest = key
+	}
+	t.requests[key] = LogEntry{
+		Kind:      logNetwork,
+		Method:    p.Request.Method,
+		URL:       p.Request.URL,
+		Timestamp: t.networkAt,
 	}
 }
 
@@ -280,13 +296,7 @@ func (t *liveTab) updatePageEvent(e CDPEvent, p pageEvent) error {
 	case cdpPageFrameNavigated, cdpPageNavigatedWithinDocument:
 		t.trackNavigationLocked(e, p)
 	case "Network.requestWillBeSent":
-		t.networkAt = time.Now()
-		t.requests[key] = LogEntry{
-			Kind:      logNetwork,
-			Method:    p.Request.Method,
-			URL:       p.Request.URL,
-			Timestamp: t.networkAt,
-		}
+		t.startRequestLocked(sid, key, p)
 	case cdpNetworkResponseReceived:
 		entry := t.requests[key]
 		entry.Kind = logNetwork
@@ -306,6 +316,7 @@ func (t *liveTab) updatePageEvent(e CDPEvent, p pageEvent) error {
 		entry.DurationMS = t.networkAt.Sub(entry.Timestamp).Milliseconds()
 		entry.Failed = e.Method == cdpNetworkLoadingFailed || entry.Status >= 400
 		entry.ErrorText = p.ErrorText
+		t.finishRequestLocked(key, entry)
 		return t.logs.Append(entry)
 	}
 	return nil

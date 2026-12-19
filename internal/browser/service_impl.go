@@ -6,7 +6,6 @@ import (
 	"errors"
 	"slices"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/compozy/compozy/internal/browser/driver/headless"
@@ -46,9 +45,13 @@ type Manager struct {
 }
 
 type liveTab struct {
+	iconVersion      uint64
+	iconRequests     chan iconRequest
+	findMu           sync.Mutex
+	findOverlay      bool
 	nav              tabNavigation
 	pageContext      int
-	popupCount       atomic.Uint64
+	popupResult      chan string // Protected by mu. The event worker completes each request.
 	popups           map[string]*popupPage
 	watchDone        <-chan struct{}
 	manager          *Manager
@@ -200,10 +203,19 @@ func (m *Manager) List(ctx context.Context, a Actor, r ListRequest) (TabPage, er
 			ids = append(ids, id)
 		}
 	}
+	for id, d := range m.dormant {
+		if id > r.Cursor && m.tabs[id] == nil && d.listed(a) {
+			ids = append(ids, id)
+		}
+	}
 	slices.Sort(ids)
 	page := TabPage{Tabs: []TabSnapshot{}}
 	for _, id := range ids[:min(len(ids), r.Limit)] {
-		page.Tabs = append(page.Tabs, m.tabs[id].viewLocked(a))
+		if t := m.tabs[id]; t != nil {
+			page.Tabs = append(page.Tabs, t.viewLocked(a))
+		} else {
+			page.Tabs = append(page.Tabs, m.dormant[id].snapshot(id))
+		}
 	}
 	if len(ids) > r.Limit {
 		page.NextCursor = ids[r.Limit-1]
@@ -373,7 +385,13 @@ func (m *Manager) Sweep(ctx context.Context, now time.Time) error {
 	if m.cfg.Pool != nil {
 		err = errors.Join(err, m.cfg.Pool.ReapIdle(now))
 	}
-	return errors.Join(err, m.sweepLogin(ctx), m.checkpointRuntime(ctx, now), m.pruneJournal(ctx, now))
+	return errors.Join(
+		err,
+		m.sweepDormant(ctx, now, idleTimeout),
+		m.sweepLogin(ctx),
+		m.checkpointRuntime(ctx, now),
+		m.pruneJournal(ctx, now),
+	)
 }
 
 func (m *Manager) Shutdown(ctx context.Context) error {

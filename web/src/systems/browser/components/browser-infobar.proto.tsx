@@ -10,6 +10,7 @@ export const meta = definePrototype({
     { id: "popup", label: "Popup" },
     { id: "pdf", label: "Pdf" },
     { id: "clipboard", label: "Clipboard" },
+    { id: "streamed", label: "Streamed profile" },
     { id: "reconnecting", label: "Reconnecting" },
     { id: "error", label: "Error" },
   ],

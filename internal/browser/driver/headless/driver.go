@@ -205,6 +205,7 @@ func (d *Driver) route(e cdp.Event) bool {
 	for ch := range d.subscribers {
 		if driver.DiscardTelemetry(e.Method, len(ch), cap(ch)) {
 			d.droppedTelemetry++
+			driver.LogTelemetryDrop("headless", d.droppedTelemetry)
 			continue
 		}
 		select {

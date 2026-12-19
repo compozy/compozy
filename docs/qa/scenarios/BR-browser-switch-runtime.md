@@ -36,5 +36,9 @@ Integrated Browser · S4 · US-002 · US-021 · E2E-002
 16. Open the download fixture. Confirm that the focused page asks for a destination and a hidden page cannot save.
 17. Open the sign-in popup. Confirm that it can send its result to the opener and cannot access protected origins.
 18. Request full screen. Confirm that the app window retains its bounds.
+19. On a fresh site, request clipboard access, full screen, pointer lock, camera and microphone access, and location access.
+20. Check each prompt for the site origin and a plain action. Distinguish “copy text” from “read the clipboard”.
+21. Open the same unused local port in separate desktop and headless profiles.
+22. Run `compozy browser get "$TAB_ID" -o json` for each tab. Confirm both report `net::ERR_CONNECTION_REFUSED` in `load_error.code`.
 
 2026-12-19 · Local scope. DevTools paused automation. A new snapshot succeeded after the inspector closed. Two desktop guests kept their IDs and login after an explicit profile switch. The response warned about localStorage and IndexedDB.

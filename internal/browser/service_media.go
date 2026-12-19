@@ -7,6 +7,7 @@ import (
 	"errors"
 	"log/slog"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -41,13 +42,12 @@ type tabMedia struct {
 	download                   *VolatileDownload
 	downloadID, downloadName   string
 	latest                     mediaNotice
-	dismissed                  map[string]bool
+	replayMu                   sync.Mutex
 	document                   uint64
 	answering                  *Dialog
 	transfers                  chan mediaTransfer
 	streamEpoch                uint64
-	lastInput                  time.Time
-	lastInputEpoch             uint64
+	journal                    interactionJournal
 	navigations                int
 }
 
@@ -61,6 +61,10 @@ func (t *liveTab) initMedia(life context.Context, cfg ServiceConfig) {
 	t.media.cfg = cfg.Media
 	t.media.life = life
 	t.media.document = 1
+	if cfg.Journal != nil && !t.profile.Ephemeral {
+		t.media.journal.queue = make(chan journalEvent, 8)
+		t.workers.Go(func() { t.writeInteractions(life) })
+	}
 	s := &t.media.annotation
 	s.mu.Lock()
 	s.doc++
@@ -167,16 +171,10 @@ func (t *liveTab) dispatchInput(ctx context.Context, session string, epoch uint6
 	err := t.driver.Call(input, session, epoch, method, params, nil)
 	t.mu.Lock()
 	t.media.inputCancel = nil
-	record := stream && (err == nil || errors.Is(context.Cause(input), errInputOpenedDialog)) &&
-		(t.media.lastInputEpoch != epoch || time.Since(t.media.lastInput) >= time.Second)
-	if record {
-		t.media.lastInputEpoch = epoch
-		t.media.lastInput = time.Now()
+	if stream && (err == nil || errors.Is(context.Cause(input), errInputOpenedDialog)) {
+		t.journalInputLocked(epoch)
 	}
 	t.mu.Unlock()
-	if record {
-		t.recordInteraction(ctx, opAct, "")
-	}
 	if errors.Is(err, context.Canceled) && errors.Is(context.Cause(input), errInputOpenedDialog) {
 		return errInputOpenedDialog
 	}

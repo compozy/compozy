@@ -3,6 +3,8 @@ package core
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"image"
 	"image/png"
@@ -11,10 +13,12 @@ import (
 	"mime/multipart"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"golang.org/x/image/draw"
 
 	"github.com/compozy/compozy/internal/browser"
+	"github.com/compozy/compozy/internal/browser/wire"
 	"github.com/gin-gonic/gin"
 )
 
@@ -200,28 +204,56 @@ func handleMediaUpload(c *gin.Context, svc browserMediaService, a browser.Actor,
 	c.JSON(http.StatusOK, result)
 }
 
-// BrowserThumbnail reads an authorized PNG. The artifact handler owns the source body.
-func BrowserThumbnail(src browser.ArtifactHandle, width string) (browser.ArtifactHandle, error) {
+const maxThumbnailSourceBytes = 32 << 20
+
+func thumbnailWidth(src browser.ArtifactHandle, width string) (int, error) {
 	w, err := strconv.Atoi(width)
 	if err != nil || (width != "320" && width != "480") || src.MIMEType != "image/png" {
-		return browser.ArtifactHandle{}, browserDenied(browser.ErrorCodeInvalidRequest)
+		return 0, browserDenied(browser.ErrorCodeInvalidRequest)
 	}
-	const maxPNG = 32 << 20
-	if src.Bytes > maxPNG {
-		return browser.ArtifactHandle{}, browserDenied(browser.ErrorCodeResultTooLarge)
+	if src.Bytes > maxThumbnailSourceBytes {
+		return 0, browserDenied(browser.ErrorCodeResultTooLarge)
 	}
-	data, err := io.ReadAll(io.LimitReader(src.Body, maxPNG+1))
+	return w, nil
+}
+
+// An artifact without a stored digest cannot identify a cached representation.
+func browserThumbnailTag(id, digest, width string) string {
+	if digest == "" {
+		return ""
+	}
+	key := sha256.Sum256([]byte(id + "\x00" + digest + "\x00" + width))
+	return `W/"` + hex.EncodeToString(key[:]) + `"`
+}
+
+func thumbnailMatches(value, tag string) bool {
+	for candidate := range strings.SplitSeq(value, ",") {
+		candidate = strings.TrimSpace(candidate)
+		if candidate == "*" || strings.TrimPrefix(candidate, "W/") == strings.TrimPrefix(tag, "W/") {
+			return true
+		}
+	}
+	return false
+}
+
+// BrowserThumbnail reads an authorized PNG. The artifact handler owns the source body.
+func BrowserThumbnail(src browser.ArtifactHandle, width string) (browser.ArtifactHandle, error) {
+	w, err := thumbnailWidth(src, width)
 	if err != nil {
 		return browser.ArtifactHandle{}, err
 	}
-	if len(data) > maxPNG {
+	data, err := io.ReadAll(io.LimitReader(src.Body, maxThumbnailSourceBytes+1))
+	if err != nil {
+		return browser.ArtifactHandle{}, err
+	}
+	if len(data) > maxThumbnailSourceBytes {
 		return browser.ArtifactHandle{}, browserDenied(browser.ErrorCodeResultTooLarge)
 	}
 	cfg, err := png.DecodeConfig(bytes.NewReader(data))
 	if err != nil {
 		return browser.ArtifactHandle{}, err
 	}
-	if cfg.Width > maxPNG/cfg.Height {
+	if cfg.Width > wire.MaxFramePixels/cfg.Height {
 		return browser.ArtifactHandle{}, browserDenied(browser.ErrorCodeResultTooLarge)
 	}
 	if cfg.Width > w {

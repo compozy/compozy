@@ -11,6 +11,8 @@ import (
 
 // BrowserTab contains the fields needed to persist and restore a tab.
 type BrowserTab struct {
+	UpdatedAt                                              int64
+	Background                                             bool
 	Zoom                                                   float64
 	ColorScheme                                            string
 	ID, ProfileID, BrowserProfile                          string
@@ -20,7 +22,13 @@ type BrowserTab struct {
 }
 
 func browserTab(row sqlcgen.BrowserTab) BrowserTab {
+	// Rows from before the origin contract have no background marker.
+	if !row.Background.Valid {
+		row.CreatorKind = "human"
+	}
 	return BrowserTab{
+		UpdatedAt:             row.UpdatedAt,
+		Background:            row.Background.Valid && row.Background.Int64 != 0,
 		ID:                    row.ID,
 		ProfileID:             row.ProfileID,
 		BrowserProfile:        row.BrowserProfile,
@@ -53,16 +61,15 @@ func (d *DB) SaveBrowserTab(ctx context.Context, tab BrowserTab, create bool) er
 		q := sqlcgen.New(tx)
 		if create {
 			err := q.InsertBrowserTab(ctx, sqlcgen.InsertBrowserTabParams{
-				ID:             tab.ID,
-				ProfileID:      tab.ProfileID,
-				BrowserProfile: tab.BrowserProfile,
-				CreatorKind:    tab.CreatorKind,
-				CreatorID:      tab.CreatorID,
-				OwnerSessionID: tab.OwnerSessionID,
-				OwnerLoopRunID: tab.OwnerLoopRunID,
-				Autonomous: boolInteger(
-					tab.Autonomous,
-				),
+				ID:                    tab.ID,
+				ProfileID:             tab.ProfileID,
+				BrowserProfile:        tab.BrowserProfile,
+				CreatorKind:           tab.CreatorKind,
+				CreatorID:             tab.CreatorID,
+				OwnerSessionID:        tab.OwnerSessionID,
+				OwnerLoopRunID:        tab.OwnerLoopRunID,
+				Autonomous:            boolInteger(tab.Autonomous),
+				Background:            sql.NullInt64{Int64: boolInteger(tab.Background), Valid: true},
 				VaultTainted:          boolInteger(tab.VaultTainted),
 				TaintedSecretRefsJson: tab.TaintedSecretRefsJSON,
 				LastUrl:               tab.LastURL,
@@ -137,21 +144,23 @@ func (d *DB) CloseBrowserTab(ctx context.Context, profile, id string) error {
 type BrowserArtifact struct {
 	ID, ProfileID, TabID, Kind, Path, Filename, MIMEType, Digest string
 	Bytes, CreatedAt, ExpiresAt                                  int64
+	DismissedAt                                                  sql.NullInt64
 }
 
 func browserArtifact(row sqlcgen.BrowserArtifact) BrowserArtifact {
 	return BrowserArtifact{
-		ID:        row.ID,
-		ProfileID: row.ProfileID,
-		TabID:     row.TabID.String,
-		Kind:      row.Kind,
-		Path:      row.Path,
-		Filename:  row.Filename,
-		MIMEType:  row.MimeType,
-		Digest:    row.Digest,
-		Bytes:     row.Bytes,
-		CreatedAt: row.CreatedAt,
-		ExpiresAt: row.ExpiresAt,
+		ID:          row.ID,
+		ProfileID:   row.ProfileID,
+		TabID:       row.TabID.String,
+		Kind:        row.Kind,
+		Path:        row.Path,
+		Filename:    row.Filename,
+		MIMEType:    row.MimeType,
+		Digest:      row.Digest,
+		Bytes:       row.Bytes,
+		CreatedAt:   row.CreatedAt,
+		ExpiresAt:   row.ExpiresAt,
+		DismissedAt: row.DismissedAt,
 	}
 }
 
@@ -187,6 +196,17 @@ func (d *DB) ListBrowserArtifacts(ctx context.Context, profile string, limit int
 		artifacts[i] = browserArtifact(row)
 	}
 	return artifacts, nil
+}
+
+// A stale notice has the same result as a repeated dismissal.
+func (d *DB) DismissBrowserDownload(ctx context.Context, profile, tab, id string) error {
+	_, err := sqlcgen.New(d.db).DismissBrowserDownload(ctx, sqlcgen.DismissBrowserDownloadParams{
+		ProfileID: profile,
+		TabID:     browserOptionalString(tab),
+		ID:        id,
+		NowMs:     sql.NullInt64{Int64: time.Now().UnixMilli(), Valid: true},
+	})
+	return err
 }
 
 func (d *DB) DeleteBrowserArtifact(ctx context.Context, profile, id string) error {

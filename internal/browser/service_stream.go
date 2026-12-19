@@ -22,6 +22,8 @@ type Stream struct {
 	guard           NavGuard
 	remote          bool
 	cursor          string
+	cursorMoves     chan cursorPoint
+	stopCursor      func()
 	latest          atomic.Pointer[castFrame]
 	castFailed      atomic.Bool
 }
@@ -58,6 +60,9 @@ func (m *Manager) Attach(ctx context.Context, a Actor, id, token string, window 
 	if err != nil {
 		return nil, errors.Join(err, viewer.Disconnect(ctx))
 	}
+	if viewer.mode == AttachOperate {
+		s.startCursor(ctx)
+	}
 	return s, nil
 }
 
@@ -67,6 +72,9 @@ func (s *Stream) Done() <-chan struct{} { return s.tab.media.life.Done() }
 
 func (s *Stream) Mode() string { return s.viewer.mode }
 func (s *Stream) Close(ctx context.Context) error {
+	if s.stopCursor != nil {
+		s.stopCursor()
+	}
 	err := errors.Join(s.setCasting(ctx, false), s.tab.disconnectMedia(s.viewer), s.viewer.Disconnect(ctx))
 	return errors.Join(err, s.setDisplay(ctx, displayRequest{}), s.tab.hub.BroadcastControl())
 }
@@ -126,8 +134,6 @@ func (s *Stream) Handle(ctx context.Context, raw []byte) error {
 
 func (msg streamInput) passiveInput(kind string) bool {
 	switch kind {
-	case inputWheel:
-		return true
 	case inputMouse:
 		return msg.Action != cdpMousePressed
 	case fieldKey:
@@ -160,7 +166,7 @@ func (s *Stream) handleInput(ctx context.Context, kind string, msg streamInput) 
 		s.applyFrameCap(msg)
 	}
 	if err == nil && kind == inputMouse && msg.Action == cdpMouseMoved {
-		s.sendCursor(ctx, msg)
+		s.queueCursor(cursorPoint{msg.X, msg.Y})
 	}
 	if before.Owner == Unclaimed && kind != inputTakeControl && t.control.Observe().Owner == s.viewer.actor.OwnerKey() {
 		return errors.Join(err, t.hub.BroadcastControl())
@@ -273,22 +279,67 @@ func (msg streamInput) virtualKey() int {
 		"ArrowLeft": 37, "ArrowUp": 38, "ArrowRight": 39, "ArrowDown": 40}[msg.Key]
 }
 
-func (s *Stream) sendCursor(ctx context.Context, msg streamInput) {
-	if s.tab.vault.Tainted(s.tab.id) {
+type cursorPoint struct{ x, y float64 }
+
+// Keep only the latest position while the page is busy or the next lookup is not due.
+func (s *Stream) queueCursor(point cursorPoint) {
+	select {
+	case <-s.cursorMoves:
+	default:
+	}
+	select {
+	case s.cursorMoves <- point:
+	default:
+	}
+}
+
+// A dialog can block Runtime.evaluate. The socket reader must remain free to answer it.
+func (s *Stream) startCursor(ctx context.Context) {
+	ctx, cancel := context.WithCancel(ctx)
+	s.cursorMoves = make(chan cursorPoint, 1)
+	done := make(chan struct{})
+	s.stopCursor = func() {
+		cancel()
+		<-done
+	}
+	go func() {
+		defer close(done)
+		timer := time.NewTimer(0)
+		defer timer.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-timer.C:
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case point := <-s.cursorMoves:
+				timer.Reset(100 * time.Millisecond)
+				s.sendCursor(ctx, point)
+			}
+		}
+	}()
+}
+
+func (s *Stream) sendCursor(ctx context.Context, point cursorPoint) {
+	if ctx.Err() != nil || s.tab.vault.Tainted(s.tab.id) || s.window.Paused() {
 		return
 	}
 	var css string
+	// At an iframe boundary, elementFromPoint returns the frame element.
 	const query = `(()=>{
   const element=document.elementFromPoint(%f,%f)
   return element ? getComputedStyle(element).cursor : "default"
 })()`
-	expr := fmt.Sprintf(query, msg.X, msg.Y)
+	expr := fmt.Sprintf(query, point.x, point.y)
 	work, cancel := context.WithTimeout(ctx, 250*time.Millisecond)
 	defer cancel()
 	if err := s.tab.read(work, expr, &css); err != nil || len(css) > 32 || strings.ContainsAny(css, "(,") {
 		return
 	}
-	if css == s.cursor {
+	if work.Err() != nil || css == s.cursor || s.tab.vault.Tainted(s.tab.id) {
 		return
 	}
 	data, err := json.Marshal(map[string]string{fieldType: "cursor", "css": css})

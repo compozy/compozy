@@ -10310,6 +10310,7 @@ export interface components {
       ok: boolean;
       /** @enum {string} */
       outcome?: "ok" | "failed" | "interrupted" | "applied_unrecorded";
+      popup_tab_id?: string;
       tab_id: string;
       title: string;
       url: string;
@@ -11658,6 +11659,8 @@ export interface components {
       reason?:
         | "closed_by_user"
         | "closed_by_agent"
+        | "closed_by_page"
+        | "navigation_blocked"
         | "idle"
         | "loop_cancelled"
         | "profile_cleared"
@@ -15547,6 +15550,7 @@ export interface components {
       /** Format: uint64 */
       dropped_before_seq: number;
       entries: components["schemas"]["LogEntry"][];
+      has_more: boolean;
       /** Format: uint64 */
       next_after_seq: number;
       tab_id: string;
@@ -17371,7 +17375,8 @@ export interface components {
       started_at?: string;
     };
     NavigateRequest: {
-      direction: string;
+      /** @enum {string} */
+      direction: "" | "back" | "forward" | "stop";
       /** Format: uint64 */
       navigation_id?: number;
       readiness: string;
@@ -23917,7 +23922,24 @@ export interface components {
       scope: string;
     };
     TabLoadError: {
-      code: string;
+      /**
+       * @description Both browser runtimes report the same network codes. Other failures use load_failed.
+       * @enum {string}
+       */
+      code:
+        | "net::ERR_NAME_NOT_RESOLVED"
+        | "net::ERR_CONNECTION_REFUSED"
+        | "net::ERR_CONNECTION_RESET"
+        | "net::ERR_INTERNET_DISCONNECTED"
+        | "net::ERR_TIMED_OUT"
+        | "net::ERR_CONNECTION_TIMED_OUT"
+        | "net::ERR_SSL_PROTOCOL_ERROR"
+        | "net::ERR_CERT_COMMON_NAME_INVALID"
+        | "net::ERR_CERT_DATE_INVALID"
+        | "net::ERR_CERT_AUTHORITY_INVALID"
+        | "net::ERR_TOO_MANY_REDIRECTS"
+        | "net::ERR_ABORTED"
+        | "load_failed";
       url: string;
     };
     TabOrigin: {
@@ -23960,7 +23982,7 @@ export interface components {
       /** Format: double */
       scale?: number;
       /** @enum {string} */
-      state?: "ready" | "attaching" | "switching" | "closing";
+      state?: "ready" | "attaching" | "switching" | "closing" | "dormant";
       tab_id: string;
       title: string;
       url: string;
@@ -36567,6 +36589,8 @@ export interface operations {
         replace?: boolean;
         /** @description Single-use browser ticket */
         ticket: string;
+        /** @description Start the stream without frames until the viewer resumes it */
+        paused?: boolean;
         /** @description Act as this profile by name */
         profile?: string;
       };
@@ -60061,15 +60085,6 @@ export interface operations {
           "application/json": components["schemas"]["BrowserError"];
         };
       };
-      /** @description The journal does not support the outcome filter yet. */
-      501: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BrowserError"];
-        };
-      };
       /** @description Browser operation failed */
       503: {
         headers: {
@@ -60197,15 +60212,6 @@ export interface operations {
           "application/json": components["schemas"]["BrowserError"];
         };
       };
-      /** @description The journal does not support the outcome filter yet. */
-      501: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BrowserError"];
-        };
-      };
       /** @description Browser operation failed */
       503: {
         headers: {
@@ -60322,15 +60328,6 @@ export interface operations {
       };
       /** @description Browser operation failed */
       500: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BrowserError"];
-        };
-      };
-      /** @description The journal does not support the outcome filter yet. */
-      501: {
         headers: {
           [name: string]: unknown;
         };
@@ -62075,7 +62072,7 @@ export interface operations {
           "application/json": components["schemas"]["BrowserError"];
         };
       };
-      /** @description Conflict. A stale prompt returns browser_stale_prompt. */
+      /** @description Conflict. A stale prompt returns browser_stale_ref. */
       409: {
         headers: {
           [name: string]: unknown;
@@ -64618,6 +64615,8 @@ export interface operations {
       query: {
         /** @description Single-use browser ticket */
         ticket: string;
+        /** @description Start the stream without frames until the viewer resumes it */
+        paused?: boolean;
         /** @description Act as this profile by name */
         profile?: string;
       };
@@ -64785,7 +64784,7 @@ export interface operations {
           "application/json": components["schemas"]["BrowserError"];
         };
       };
-      /** @description Conflict. A stale prompt returns browser_stale_prompt. */
+      /** @description Conflict. A stale prompt returns browser_stale_ref. */
       409: {
         headers: {
           [name: string]: unknown;

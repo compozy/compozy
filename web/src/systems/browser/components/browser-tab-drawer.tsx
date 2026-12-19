@@ -18,6 +18,8 @@ import {
   TabsTrigger,
 } from "@compozy/ui";
 import { ArrowRight, Lock, SearchX } from "@compozy/ui/icons";
+import { browserJournalKind } from "./browser-journal-kind";
+import { journalTitle } from "./browser-journal-rows";
 import { useBrowserJournal, useBrowserLogs } from "../hooks/use-browser-journal";
 import type { BrowserScope, BrowserTab } from "../types";
 
@@ -103,15 +105,19 @@ function TabHistory({ scope, tabId }: { scope: BrowserScope; tabId: string }) {
   return (
     <div className="min-h-0 flex-1 overflow-auto">
       <Timeline>
-        {history.entries.map(entry => (
-          <TimelineEvent
-            key={entry.id}
-            title={entry.summary || "Page activity"}
-            description={entry.url}
-            tone={entry.kind === "error" ? "destructive" : "neutral"}
-            time={new Date(entry.created_at).toLocaleTimeString()}
-          />
-        ))}
+        {history.entries.map(entry => {
+          const kind = browserJournalKind(entry.kind);
+          return (
+            <TimelineEvent
+              key={entry.id}
+              icon={kind.icon}
+              title={journalTitle(entry)}
+              description={entry.url}
+              tone={entry.outcome === "failed" ? "destructive" : kind.tone}
+              time={new Date(entry.created_at).toLocaleTimeString()}
+            />
+          );
+        })}
       </Timeline>
       {history.hasNextPage && (
         <Button
@@ -148,13 +154,16 @@ function BrowserLogs({
   const [follow, setFollow] = useState(false);
   const tail = useRef<HTMLDivElement>(null);
   // Follow the entire ring for this log kind. A paged read can miss the newest entry.
+  const limit = follow ? 200 : 100;
   const logs = useBrowserLogs(scope, tabId, {
     kind,
     ...filters,
     after_seq: follow ? "" : filters.after_seq,
-    limit: follow ? 200 : 100,
+    limit,
   });
   const entries = logs.data?.entries ?? [];
+  const hasMore =
+    logs.data && "has_more" in logs.data ? logs.data.has_more === true : entries.length === limit;
   const last = entries.at(-1)?.seq;
   useEffect(() => {
     if (follow) tail.current?.scrollIntoView({ block: "nearest" });
@@ -239,7 +248,7 @@ function BrowserLogs({
           Show earliest
         </Button>
       )}
-      {!follow && entries.length === 100 && logs.data?.next_after_seq && (
+      {!follow && hasMore && Boolean(logs.data?.next_after_seq) && (
         <Button
           variant="ghost"
           size="sm"

@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { rootCertificates } from "node:tls";
 import { describe, expect, it, vi } from "vitest";
 
-import { BrowserSession, guestPermission, PartitionGrants, tlsKey } from "../browser-session";
+import { BrowserSession, PartitionGrants, tlsKey } from "../browser-session";
 import { NavigationGuard } from "../navigation";
 import { electronFixture, origin, policy } from "./browser-fixture";
 
@@ -12,24 +12,6 @@ const a = "https://a.invalid";
 const b = "https://b.invalid";
 
 describe("partition decisions", () => {
-  it.each(["clipboard-sanitized-write", "fullscreen", "pointerLock"])(
-    "requires permission for a same-origin main frame %s",
-    permission => {
-      expect(guestPermission(permission, a, a, true)).toBe("prompt");
-      expect(guestPermission(permission, a, b, true)).toBe("deny");
-      expect(guestPermission(permission, a, a, false)).toBe("deny");
-    }
-  );
-
-  it.each(["media", "geolocation", "clipboard-read"])("requires approval for %s", permission => {
-    expect(guestPermission(permission, a, a, true)).toBe("prompt");
-    expect(guestPermission(permission, a, b, false)).toBe("deny");
-  });
-
-  it.each(["notifications", "local-fonts", "hid", "usb", "serial"])("denies %s", permission => {
-    expect(guestPermission(permission, a, a, true)).toBe("deny");
-  });
-
   it("binds exceptions to origin, fingerprint and error and forgets them on purge", async () => {
     const root = mkdtempSync(join(tmpdir(), "guest-grants-"));
     try {
@@ -118,6 +100,36 @@ function attachedSession() {
 }
 
 describe("Electron partition handlers", () => {
+  it.each([
+    ["clipboard-sanitized-write", "copy text"],
+    ["fullscreen", "enter full screen"],
+    ["pointerLock", "use pointer lock"],
+    ["media", "use your camera and microphone"],
+    ["geolocation", "access your location"],
+    ["clipboard-read", "read the clipboard"],
+  ])(
+    "names the site and action only for a same-origin main frame requesting %s",
+    async (permission, action) => {
+      const { request, guestPolicy, check } = attachedSession();
+      expect(await request(permission, { requestingUrl: b })).toBe(false);
+      expect(await request(permission, { isMainFrame: false })).toBe(false);
+      expect(guestPolicy.prompt).not.toHaveBeenCalled();
+      expect(await request(permission)).toBe(true);
+      expect(guestPolicy.prompt).toHaveBeenCalledExactlyOnceWith(`Allow ${a} to ${action}?`);
+      expect(check(permission)).toBe(true);
+    }
+  );
+
+  it.each(["notifications", "local-fonts", "hid", "usb", "serial"])(
+    "denies %s without a prompt",
+    async permission => {
+      const { request, guestPolicy, check } = attachedSession();
+      expect(await request(permission)).toBe(false);
+      expect(check(permission)).toBe(false);
+      expect(guestPolicy.prompt).not.toHaveBeenCalled();
+    }
+  );
+
   it("isolates device access and only caches visible, same-origin main-frame grants", async () => {
     const { partition, check, request, guestPolicy, window, guest, productContents } =
       attachedSession();
@@ -132,9 +144,7 @@ describe("Electron partition handlers", () => {
     expect(await request("fullscreen")).toBe(false);
     guest.isFocused.mockReturnValue(true);
     expect(await request("fullscreen")).toBe(true);
-    expect(guestPolicy.prompt).toHaveBeenCalledExactlyOnceWith(
-      "Allow fullscreen for https://a.invalid?"
-    );
+    expect(guestPolicy.prompt).toHaveBeenCalledOnce();
     guestPolicy.prompt.mockClear();
     expect(check("fullscreen", { embeddingOrigin: a, securityOrigin: a })).toBe(true);
     expect(await request("geolocation", { requestingUrl: b })).toBe(false);
@@ -143,9 +153,7 @@ describe("Electron partition handlers", () => {
     expect(await request("geolocation")).toBe(true);
     expect(check("geolocation")).toBe(true);
     expect(await request("geolocation")).toBe(true);
-    expect(guestPolicy.prompt).toHaveBeenCalledExactlyOnceWith(
-      "Allow geolocation for https://a.invalid?"
-    );
+    expect(guestPolicy.prompt).toHaveBeenCalledOnce();
     window.isVisible.mockReturnValue(false);
     expect(check("geolocation")).toBe(false);
     expect(await request("geolocation")).toBe(false);

@@ -147,7 +147,6 @@ func (t *liveTab) transfer(job mediaTransfer) error {
 	t.mu.Lock()
 	if event.DownloadID != "" && t.profile.Ephemeral {
 		t.media.latest = event
-		clear(t.media.dismissed)
 	}
 	if event.DocumentID != "" {
 		event.DocumentGen = t.media.document
@@ -367,6 +366,8 @@ func (m *Manager) Download(ctx context.Context, a Actor, tab, id string) (Artifa
 
 // A viewer can attach after the original navigation completed.
 func (t *liveTab) replayMedia(viewer *Viewer) error {
+	t.media.replayMu.Lock()
+	defer t.media.replayMu.Unlock()
 	ctx, cancel := context.WithTimeout(t.media.life, 3*time.Second)
 	defer cancel()
 	events, err := t.downloadNotices(ctx)
@@ -382,8 +383,7 @@ func (t *liveTab) replayMedia(viewer *Viewer) error {
 	}
 	t.media.pdf.mu.Unlock()
 	for _, event := range events {
-		if t.media.dismissed[event.DownloadID] ||
-			t.profile.Ephemeral && event.DownloadID != "" && event.DownloadID != t.media.downloadID {
+		if t.profile.Ephemeral && event.DownloadID != "" && event.DownloadID != t.media.downloadID {
 			continue
 		}
 		raw, err := json.Marshal(event)

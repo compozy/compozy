@@ -216,7 +216,7 @@ func (m *Manager) Act(ctx context.Context, a Actor, id string, r ActRequest) (ou
 	ctx, stop := context.WithTimeout(ctx, time.Duration(min(r.TimeoutMS, 120000))*time.Millisecond)
 	defer stop()
 	err = t.control.Mutate(ctx, a, func(ctx context.Context, epoch uint64) error {
-		before := t.popupCount.Load()
+		before := t.pendingPopup()
 		actionErr := t.act(ctx, a, epoch, r)
 		paused := errors.Is(actionErr, errInputOpenedDialog)
 		if actionErr != nil && !paused {
@@ -225,7 +225,13 @@ func (m *Manager) Act(ctx context.Context, a Actor, id string, r ActRequest) (ou
 		info := t.snapshot()
 		out = ActResult{
 			TabID: id, Action: r.Action, URL: info.URL, Title: info.Title, Epoch: epoch,
-			OK: !paused, DialogPending: paused, HumanActionRequired: before != t.popupCount.Load(),
+			OK: !paused, DialogPending: paused, HumanActionRequired: paused,
+		}
+		if popup := t.pendingPopup(); popup != before {
+			out.HumanActionRequired = true
+			if !paused && info.Runtime == RuntimeHeadless {
+				out.PopupTabID = actionPopupID(ctx, popup)
+			}
 		}
 		if r.Action == actionResize || r.Action == actionSetAppearance {
 			return m.persist(ctx, t, false)
@@ -255,6 +261,7 @@ func (t *liveTab) act(ctx context.Context, a Actor, epoch uint64, r ActRequest) 
 	if err != nil {
 		return err
 	}
+	t.captureJournalTarget(ctx, n)
 	target := actionTarget{node: n, call: func(method string, p any) error {
 		err := t.dispatchInput(ctx, n.CDPSessionID, epoch, method, p)
 		if errors.Is(err, errInputOpenedDialog) {

@@ -47,10 +47,11 @@ var schemaEnumValues = withSettingsWindowManagerSchemaEnumValues(
 			string(browser.ActorAgent), string(browser.ActorHuman), string(browser.ActorExtension),
 			string(browser.ActorApp), string(browser.ActorSystem),
 		},
-		reflect.TypeFor[browser.TabState]():      {"ready", "attaching", "switching", "closing"},
+		reflect.TypeFor[browser.TabState]():      {"ready", "attaching", "switching", "closing", "dormant"},
 		reflect.TypeFor[browser.ActionOutcome](): {"ok", specFailedKey, "interrupted", "applied_unrecorded"},
 		reflect.TypeFor[browser.CloseReason](): {
-			string(browser.CloseByUser), string(browser.CloseByAgent), string(browser.CloseIdle),
+			string(browser.CloseByUser), string(browser.CloseByAgent), string(browser.CloseByPage),
+			string(browser.CloseBlocked), string(browser.CloseIdle),
 			string(browser.CloseLoopCanceled), string(browser.CloseProfileCleared),
 			string(browser.CloseRuntimeSwitch), string(browser.CloseCrashed),
 		},

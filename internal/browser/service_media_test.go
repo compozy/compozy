@@ -351,6 +351,10 @@ func TestBrowserMediaEvents(t *testing.T) {
 		if _, err := io.ReadAll(f.Body); !errors.Is(err, io.ErrClosedPipe) {
 			t.Fatalf("old private reader = %v", err)
 		}
+		stale, err := json.Marshal(map[string]string{"download_id": old})
+		requireOK(t, err)
+		_, err = m.Execute(ctx, a, opDownloadDismiss, tab.TabID, stale)
+		requireOK(t, err)
 		list, err := m.Execute(ctx, a, "downloads", tab.TabID, nil)
 		requireOK(t, err)
 		downloads := list.(DownloadList).Downloads

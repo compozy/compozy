@@ -22,15 +22,17 @@ describe("Browser chrome", () => {
     expect(input).toHaveValue("https://shop.example/pay");
   });
   it("blocks mutation while locked and offers Stop during a load", async () => {
+    const stop = vi.fn();
     const reload = vi.fn();
     const { rerender } = render(
-      <BrowserChromeBar {...windowChrome} reload={reload} locked loading />
+      <BrowserChromeBar {...windowChrome} reload={reload} stop={stop} locked loading />
     );
     expect(screen.getByRole("button", { name: "Stop" })).toBeDisabled();
     expect(screen.getByRole("textbox", { name: "Address" })).toHaveAttribute("readonly");
-    rerender(<BrowserChromeBar {...windowChrome} reload={reload} loading />);
+    rerender(<BrowserChromeBar {...windowChrome} reload={reload} stop={stop} loading />);
     await userEvent.click(screen.getByRole("button", { name: "Stop" }));
-    expect(reload).toHaveBeenCalledOnce();
+    expect(stop).toHaveBeenCalledOnce();
+    expect(reload).not.toHaveBeenCalled();
   });
   it("uses adjacent zoom steps and stops at the limits", () => {
     expect(nextBrowserZoom(125, -1)).toBe(110);

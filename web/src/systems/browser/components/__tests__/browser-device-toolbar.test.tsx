@@ -37,7 +37,11 @@ describe("BrowserDeviceToolbar", () => {
     expect(screen.getAllByText("Fill")).toHaveLength(1);
     expect(screen.getByText("Width")).toBeVisible();
     expect(screen.getByText("Height")).toBeVisible();
-    expect(screen.getByRole("option", { name: /^Nest Hub · .*Size only/ })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "Nest Hub · Size only" })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "Nest Hub Max · Size only" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("option", { name: "iPhone 14 Pro Max · 3× · Touch" })
+    ).toBeInTheDocument();
     expect(screen.getByText(/640 × 320 · 100%/)).toBeVisible();
     await userEvent.selectOptions(screen.getByLabelText("Device"), "fill");
     expect(onResize).toHaveBeenLastCalledWith({ ...viewport, mode: "fill" });

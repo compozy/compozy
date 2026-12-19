@@ -1,15 +1,10 @@
-import {
-  Button,
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  Progress,
-  toast,
-  useTopbarSlot,
-} from "@compozy/ui";
-import { BrowserControlStrip } from "./browser-control-strip";
-import { BrowserInfobar } from "./browser-infobar";
+import type { RefObject } from "react";
+import { Pill, Progress, useTopbarSlot } from "@compozy/ui";
+import { BrowserPageContext, useBrowserPageFocus } from "../hooks/use-browser-page-events";
+import { BrowserDownloads } from "./browser-downloads";
+import { BrowserPagePrompts, ProfileActionDialog } from "./browser-page-prompts";
+import { BrowserControlBanner } from "./browser-control-strip";
+import { BrowserWindowNotice } from "./browser-infobar";
 import { BrowserViewportState } from "./browser-viewport-state";
 import {
   useBrowserWindow,
@@ -17,7 +12,6 @@ import {
   type BrowserWindowOptions,
   type BrowserWindowState,
 } from "../hooks/use-browser-window";
-import { useBrowserLoginRequests } from "../hooks/use-browser-login-requests";
 import type { BrowserTab } from "../types";
 
 import { BrowserChromeBar } from "./browser-chrome-bar";
@@ -33,9 +27,24 @@ type ControlProps = WindowProps & { view: BrowserWindowState };
 export function BrowserTabWindow({ app, tab }: WindowProps) {
   const view = useBrowserWindow(app, tab);
   const addressRef = useBrowserShortcuts(app, tab, view);
+  const { page, takeControl } = useBrowserPageFocus(
+    view.onFirstPress,
+    view.desktop && view.chrome.canUseDesktop ? tab.tab_id : undefined
+  );
   useTopbarSlot({
     tabLabel: tab.title || "Browser",
-    toolbar: <BrowserChromeBar {...view.chrome} addressRef={addressRef} />,
+    status: tab.vault_tainted ? (
+      <Pill>Vault protected</Pill>
+    ) : view.remote ? (
+      <Pill form="plain">Streamed</Pill>
+    ) : undefined,
+    toolbar: (
+      <BrowserChromeBar
+        {...view.chrome}
+        addressRef={addressRef}
+        downloads={view.downloads.items.length ? <BrowserDownloads {...view.downloads} /> : null}
+      />
+    ),
   });
   return (
     <>
@@ -46,39 +55,56 @@ export function BrowserTabWindow({ app, tab }: WindowProps) {
           className="relative z-10 -mb-0.5 shrink-0 [&_[data-slot=progress-track]]:h-0.5 [&_[data-slot=progress-indicator]]:w-full motion-safe:animate-pulse"
         />
       )}
-      <ControlBanner view={view} app={app} tab={tab} />
-      {app.stale ? (
-        <BrowserInfobar text="Could not refresh this tab." label="Retry" action={view.refresh} />
-      ) : view.popup ? (
-        <BrowserInfobar
-          text={
-            view.popupError ??
-            "This page wants to open a new tab at " + new URL(view.popup.url).host
-          }
-          label="Allow"
-          action={view.allowPopup}
-          pending={view.popupPending}
-          dismissLabel="Block"
-          dismiss={view.blockPopup}
-        />
-      ) : null}
+      <BrowserControlBanner view={view} app={app} tab={tab} onTake={() => void takeControl()} />
+      <BrowserWindowNotice
+        key={tab.runtime + ":" + tab.runtime_reason}
+        tab={tab}
+        view={view}
+        stale={app.stale}
+      />
       <BrowserTabDrawer
         scope={app}
         tab={tab}
         readOnly={app.readOnly}
         open={view.drawer}
         onClose={() => view.setDrawer(false)}
-        onOpenJournal={app.onOpenJournal}
+        onOpenJournal={() =>
+          app.onOpenJournal(tab.browser_profile === "incognito" ? undefined : tab.tab_id)
+        }
       >
-        <BrowserTabContent app={app} tab={tab} view={view} />
+        <BrowserPageContext value={view.pageEvents}>
+          <BrowserTabContent app={app} tab={tab} view={view} page={page} />
+        </BrowserPageContext>
       </BrowserTabDrawer>
-      <ProfileActionDialog view={view} />
+      {view.confirm && <ProfileActionDialog app={app} tab={tab} view={view} />}
     </>
   );
 }
 
-function BrowserTabContent({ app, tab, view }: ControlProps) {
+function BrowserTabContent({
+  app,
+  tab,
+  view,
+  page,
+}: ControlProps & {
+  page: RefObject<HTMLDivElement | null>;
+}) {
   const { editor } = view;
+  const native = view.desktop && view.chrome.canUseDesktop;
+  const surface = {
+    interactive:
+      (view.interactive ||
+        (native &&
+          editor.tool === "select" &&
+          Boolean(editor.session) &&
+          view.driving &&
+          !app.stale)) &&
+      app.visible !== false &&
+      !view.navigationError,
+    visible: app.visible !== false,
+    resolvedTheme: app.resolvedTheme,
+    onFirstPress: view.onFirstPress,
+  };
   return (
     <div className="@container/annotation relative flex size-full min-h-0 min-w-0 overflow-hidden">
       <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
@@ -91,21 +117,32 @@ function BrowserTabContent({ app, tab, view }: ControlProps) {
           autoFill={view.driving}
           onClose={() => view.setDevice(false)}
         >
-          <ElectronBrowserHost
-            scope={app}
-            tab={tab}
-            readOnly={Boolean(app.readOnly)}
-            interactive={view.driving && !view.locked}
-            agentName={view.agentName}
-            onPopup={view.openPopup}
-            onReveal={app.onReveal}
-            onDevTools={view.refresh}
-            annotationSessionId={
-              editor.tool === "select" ? editor.session?.annotation_session_id : undefined
-            }
-            onPick={point => editor.select({ point })}
-          />
-          {editor.session && <BrowserAnnotationOverlay editor={editor} viewport={tab.viewport} />}
+          <div
+            ref={page}
+            className="relative size-full"
+            inert={Boolean(app.stale || !surface.visible || view.navigationError)}
+          >
+            <ElectronBrowserHost
+              scope={app}
+              tab={tab}
+              readOnly={Boolean(app.readOnly)}
+              {...surface}
+              agentName={view.agentName}
+              onPopup={view.openPopup}
+              onReveal={app.onReveal}
+              onDevTools={view.refresh}
+              annotationSessionId={
+                editor.tool === "select" ? editor.session?.annotation_session_id : undefined
+              }
+              onPick={point => editor.select({ point })}
+            />
+          </div>
+          {native && surface.interactive && !editor.session && !tab.vault_tainted && (
+            <BrowserPagePrompts scope={app} tab={tab} onRefresh={view.refresh} />
+          )}
+          {editor.session && (!native || editor.tool !== "select") && (
+            <BrowserAnnotationOverlay editor={editor} viewport={tab.viewport} />
+          )}
         </BrowserDeviceToolbar>
         {view.find && !view.locked && !tab.vault_tainted && (
           <BrowserFindBar scope={app} tabId={tab.tab_id} onClose={() => view.setFind(false)} />
@@ -116,6 +153,7 @@ function BrowserTabContent({ app, tab, view }: ControlProps) {
           <BrowserViewportState
             state="failed"
             description={view.navigationError}
+            loadCode={tab.load_error?.code}
             onRetry={view.retryNavigation}
             pending={view.locked}
           />
@@ -124,113 +162,4 @@ function BrowserTabContent({ app, tab, view }: ControlProps) {
       {editor.session && <BrowserAnnotationPanel editor={editor} />}
     </div>
   );
-}
-
-function ProfileActionDialog({ view }: { view: BrowserWindowState }) {
-  return (
-    <Dialog
-      open={Boolean(view.confirm)}
-      onOpenChange={open => {
-        if (!open) view.setConfirm(undefined);
-      }}
-    >
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>
-            {view.confirm === "clear"
-              ? "Clear cookies and cache?"
-              : "Switch runtime for this profile?"}
-          </DialogTitle>
-        </DialogHeader>
-        <p className="text-small-body">
-          {view.confirm === "clear"
-            ? "This signs you out of sites in this profile."
-            : "All tabs in this profile will reload. Unsaved page changes may be lost."}
-        </p>
-        <div className="flex justify-end gap-2">
-          <Button variant="ghost" onClick={() => view.setConfirm(undefined)}>
-            Cancel
-          </Button>
-          <Button
-            disabled={view.profileAction.isPending || view.locked}
-            onClick={() => {
-              if (view.confirm) view.profileAction.mutate(view.confirm);
-            }}
-          >
-            {view.confirm === "clear" ? "Clear data" : "Switch runtime"}
-          </Button>
-        </div>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-function ControlBanner({ app, tab, view }: ControlProps) {
-  const login = useBrowserLoginRequests(
-    app,
-    tab.control.login_req_id && !app.readOnly ? [tab] : []
-  );
-  const request = login.requests[0];
-
-  if (app.readOnly) return <BrowserControlStrip state="viewer" agent={view.agentName} />;
-  if (request?.status === "pending") {
-    const resolve = (outcome: "completed" | "canceled") =>
-      login.resolve.mutate(
-        { tabId: tab.tab_id, requestId: request.request_id, outcome },
-        { onError: error => toast.error(error.message) }
-      );
-    return (
-      <BrowserControlStrip
-        state="login"
-        agent={app.sessions?.find(s => s.id === request.session_id)?.title ?? view.agentName}
-        host={URL.canParse(request.url) ? new URL(request.url).host : undefined}
-        detail={request.reason}
-        pending={login.resolve.isPending || app.stale}
-        onAction={() => resolve("completed")}
-        onCancel={() => resolve("canceled")}
-      />
-    );
-  }
-  return <DriverBanner view={view} tab={tab} />;
-}
-function DriverBanner({ tab, view }: Pick<ControlProps, "tab" | "view">) {
-  const pending = view.controlPending || view.control.isPending;
-  if (tab.control.draining || view.profileAction.isPending)
-    return <BrowserControlStrip state="transfer" agent={view.agentName} />;
-  if (tab.control.devtools)
-    return (
-      <BrowserControlStrip
-        state="devtools"
-        agent={view.agentName}
-        onAction={view.chrome.canUseDesktop ? () => view.chrome.more("devtools") : undefined}
-      />
-    );
-  if (tab.control.owner.startsWith("agent:"))
-    return (
-      <BrowserControlStrip
-        state="agent"
-        agent={view.agentName}
-        detail={view.chrome.loading ? "Loading the page" : undefined}
-        pending={pending}
-        onAction={() => view.control.mutate("take")}
-      />
-    );
-  if (view.pausedAgent)
-    return (
-      <BrowserControlStrip
-        state="paused"
-        agent={view.pausedAgent}
-        pending={pending}
-        onAction={() => view.control.mutate("release")}
-      />
-    );
-  if (!view.driving && tab.control.owner !== "unclaimed")
-    return (
-      <BrowserControlStrip
-        state="viewer"
-        agent={view.agentName}
-        detail="Another person is driving."
-      />
-    );
-  return null;
 }

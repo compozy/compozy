@@ -158,6 +158,35 @@ func TestBrowserMediaChromium(t *testing.T) {
 			t.Fatalf("disconnected owner: %+v", last)
 		}
 	})
+	t.Run("Should name the resolved button without logging its selector or secrets", func(t *testing.T) {
+		t.Parallel()
+		m, a, _ := chromiumService(t)
+		ctx := t.Context()
+		j := &serviceJournal{observed: make(chan JournalEntry, 4)}
+		m.cfg.Journal = j
+		view, err := m.Open(ctx, a, OpenRequest{URL: browserForm(t)})
+		requireOK(t, err)
+		tab, err := m.lookup(ctx, a, view.TabID)
+		requireOK(t, err)
+		tab.values.Register("private-label")
+		_, err = m.Evaluate(ctx, a, tab.id, EvaluateRequest{
+			Expression: `document.querySelector('#one').ariaLabel = 'Save private-label cmpz_abc ' + 'x'.repeat(120)`,
+		})
+		requireOK(t, err)
+		_, err = m.Execute(ctx, a, opAct, tab.id, []byte(`{"action":"click","selector":"#one"}`))
+		requireOK(t, err)
+		select {
+		case entry := <-j.observed:
+			if entry.Detail == nil || entry.Detail.TargetRole != "button" || len(entry.Detail.TargetName) != 80 ||
+				!strings.HasPrefix(entry.Detail.TargetName, "Save [redacted] [redacted]") ||
+				entry.Summary != "Clicked the button “"+entry.Detail.TargetName+"”." {
+				t.Fatalf("button entry = %+v", entry)
+			}
+		case <-time.After(3 * time.Second):
+			t.Fatal("Missing button entry")
+		}
+	})
+
 	t.Run("Should render an attachment image without a download or a notice", func(t *testing.T) {
 		t.Parallel()
 		m, a, db := chromiumService(t)
@@ -612,10 +641,17 @@ func TestBrowserMediaChromium(t *testing.T) {
 		}
 		payload, err := json.Marshal(map[string]string{"download_id": last.ArtifactID})
 		requireOK(t, err)
-		_, err = m.Execute(ctx, a, "download-dismiss", second.TabID, payload)
-		requireCode(t, err, ErrorCodeTabNotFound)
-		_, err = m.Execute(ctx, a, "download-dismiss", first.TabID, payload)
+		_, err = m.Execute(ctx, a, opDownloadDismiss, second.TabID, payload)
 		requireOK(t, err)
+		list, err = m.Execute(ctx, a, opDownloads, first.TabID, nil)
+		requireOK(t, err)
+		if len(list.(DownloadList).Downloads) != maxTabDownloads {
+			t.Fatal("Another tab dismissed a download.")
+		}
+		for range 2 {
+			_, err = m.Execute(ctx, a, opDownloadDismiss, first.TabID, payload)
+			requireOK(t, err)
+		}
 		list, err = m.Execute(ctx, a, "downloads", first.TabID, nil)
 		requireOK(t, err)
 		if len(list.(DownloadList).Downloads) != maxTabDownloads-1 {
@@ -623,6 +659,24 @@ func TestBrowserMediaChromium(t *testing.T) {
 		}
 		_, err = m.Download(ctx, a, second.TabID, last.ArtifactID)
 		requireCode(t, err, ErrorCodeTabNotFound)
+		requireOK(t, m.closeMatching(ctx, func(*liveTab) bool { return true }, false))
+		requireOK(t, m.RestoreWorkspace(ctx, a, map[string]bool{first.TabID: true}, nil))
+		restored, err := m.lookup(ctx, a, first.TabID)
+		requireOK(t, err)
+		window := wire.NewFrameWindow(nil)
+		requireOK(t, restored.replayMedia(&Viewer{window: window}))
+		messages, err := window.Flush(time.Now())
+		requireOK(t, err)
+		if len(messages) != maxTabDownloads-1 {
+			t.Fatalf("restored notices = %d", len(messages))
+		}
+		for _, message := range messages {
+			var notice mediaNotice
+			requireOK(t, json.Unmarshal(message.Data, &notice))
+			if notice.DownloadID == last.ArtifactID || !ids[notice.DownloadID] {
+				t.Fatal(notice)
+			}
+		}
 		file, err := m.Download(ctx, a, first.TabID, last.ArtifactID)
 		requireOK(t, err)
 		data, err := io.ReadAll(file.Body)

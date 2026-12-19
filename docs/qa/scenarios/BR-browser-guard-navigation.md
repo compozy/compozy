@@ -33,6 +33,16 @@ Integrated Browser · S10 · US-017 · IT-017
 12. Restart without resizing. Check the main URL and title. Verify Back and Forward at each history boundary.
 13. Stop a slow load. Start another load. Repeat the old Stop request and confirm the new load continues.
 14. Open an unreachable address. Check the error and retry in the same tab. Confirm a successful load removes the error.
-15. Find repeated text in both directions. Close Find. Confirm control and the journal did not change.
+15. Select text. Find a phrase across bold and plain text. Confirm the original selection stays intact.
+16. Find repeated text in both directions. Close Find. Confirm control and the journal did not change.
+17. Open a popup with an agent click. Confirm `popup_tab_id` identifies the child and `human_action_required` is true.
+18. Let the popup close itself. Read the child. Expect HTTP 404 with `closed_by_page` and no operator notification.
+19. Stop a completed load. Expect HTTP 200. Repeat after a new navigation. Expect HTTP 409 with `browser_stale_ref`.
+20. Compare failures on both runtimes. Confirm that the same refused connection gives `net::ERR_CONNECTION_REFUSED` on each runtime.
+21. Open a page without an icon link. Confirm the browser requests `/favicon.ico` without cookies.
+22. Use an icon on a public CDN. Deny its URL with the guard. Confirm the CDN receives no request.
+23. Open a 249-option country list in headless mode. Select the last country and confirm the value.
+24. Copy selected text from an input, a text area and an editable paragraph. Check the clipboard each time.
+25. Repeat with a password, a Vault-filled tab and a sign-in request. Confirm the clipboard stays unchanged.
 
 2026-12-19 · Local scope. Headless Chromium blocked the direct URL, link, form, redirect and popup. A required timeout blocked navigation. An optional timeout allowed it. No desktop hook or live login replay.

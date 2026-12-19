@@ -54,9 +54,28 @@ test.describe("Browser tab window", () => {
     runtime,
   }) => {
     await ensureProjectWorkspace(appPage, runtime);
-    await appPage.route(/\/browsers\/brw_window(?:\?.*)?$/, route =>
-      route.fulfill({
+    let closes = 0;
+    await appPage.route(/\/browsers\/brw_window(?:\?.*)?$/, route => {
+      if (route.request().method() === "DELETE") {
+        closes += 1;
+        return route.fulfill({ json: { closed: true, tab_id: "brw_window" } });
+      }
+      if (closes)
+        return route.fulfill({
+          status: 404,
+          json: {
+            error: {
+              code: "browser_tab_not_found",
+              message: "Tab closed",
+              reason: "closed_by_user",
+            },
+          },
+        });
+      return route.fulfill({
         json: {
+          viewer: { can_drive: true, driving: true, can_close: true },
+          origin: { creator_kind: "human", background: false },
+          state: "ready",
           tab_id: "brw_window",
           title: "Checkout",
           url: "https://shop.example/checkout",
@@ -74,8 +93,8 @@ test.describe("Browser tab window", () => {
           vault_tainted: false,
           viewport: { mode: "fill", width: 900, height: 600 },
         },
-      })
-    );
+      });
+    });
     await appPage.goto(runtime.url("/browser/brw_window"), { waitUntil: "domcontentloaded" });
     await completeOnboardingIfPrompted(appPage);
     const pane = appWindow(appPage, "browser");
@@ -92,6 +111,13 @@ test.describe("Browser tab window", () => {
     await expect(pane.getByLabel("Find on page")).toBeFocused();
     await appPage.keyboard.press("Escape");
     await expect(pane.getByLabel("Find on page")).toHaveCount(0);
+    await appPage.keyboard.press("Control+w");
+    await expect(address).toHaveCount(0);
+    expect(closes).toBe(1);
+    await appPage.goto(runtime.url("/browser"), { waitUntil: "domcontentloaded" });
+    const start = appWindow(appPage, "browser");
+    await expect(start.getByRole("combobox", { name: "Address" })).toBeVisible();
+    await expect(start.getByText("Checkout", { exact: true })).toHaveCount(0);
   });
 });
 

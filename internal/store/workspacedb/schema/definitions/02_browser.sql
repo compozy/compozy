@@ -61,7 +61,8 @@ CREATE TABLE browser_artifacts (
 	path TEXT NOT NULL,
 	bytes INTEGER NOT NULL,
 	created_at INTEGER NOT NULL,
-	expires_at INTEGER NOT NULL
+	expires_at INTEGER NOT NULL,
+	dismissed_at INTEGER
 );
 
 CREATE INDEX idx_browser_artifacts_profile

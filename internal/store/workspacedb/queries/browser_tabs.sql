@@ -2,12 +2,13 @@
 INSERT INTO browser_tabs (
   id, profile_id, browser_profile, creator_kind, creator_id, owner_session_id, owner_loop_run_id,
   autonomous, vault_tainted, tainted_secret_refs_json, last_url, title, viewport_json, zoom,
-  color_scheme, opener_tab_id, created_at, updated_at
+  color_scheme, opener_tab_id, created_at, updated_at, background
 ) VALUES (
   sqlc.arg(id), sqlc.arg(profile_id), sqlc.arg(browser_profile), sqlc.arg(creator_kind), sqlc.arg(creator_id),
   sqlc.arg(owner_session_id), sqlc.arg(owner_loop_run_id), sqlc.arg(autonomous), sqlc.arg(vault_tainted),
   sqlc.arg(tainted_secret_refs_json), sqlc.arg(last_url), sqlc.arg(title), sqlc.arg(viewport_json),
-  sqlc.arg(zoom), sqlc.arg(color_scheme), sqlc.narg(opener_tab_id), sqlc.arg(created_at), sqlc.arg(updated_at)
+  sqlc.arg(zoom), sqlc.arg(color_scheme), sqlc.narg(opener_tab_id), sqlc.arg(created_at), sqlc.arg(updated_at),
+  sqlc.narg(background)
 );
 
 -- name: GetBrowserTab :one

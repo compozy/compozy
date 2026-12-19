@@ -18,7 +18,6 @@ export const BROWSER_WIRE = {
     "login_request",
     "host_setup",
     "error",
-    "gone",
   ],
   client: [
     "ack",

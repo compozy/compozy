@@ -47,7 +47,9 @@ func browserToolFailure(err error, phase string, mutating bool) *browser.Error {
 		retry = true
 	case browser.ErrorCodeDisabled, browser.ErrorCodeInvalidRequest, browser.ErrorCodePermissionDenied,
 		browser.ErrorCodeControlAgentConflict, browser.ErrorCodeControlHuman, browser.ErrorCodeLoginRequestPending,
-		browser.ErrorCodeAnnotating, browser.ErrorCodeDevToolsOpen, browser.ErrorCodeTabNotFound:
+		browser.ErrorCodeAnnotating, browser.ErrorCodeDevToolsOpen, browser.ErrorCodeTabNotFound,
+		browser.ErrorCodeTabLimitReached, browser.ErrorCodeNoFileChooser,
+		browser.ErrorCodeProfileRuntimeConflict, browser.ErrorCodeSecretOriginMismatch:
 		committed = false
 	case browser.ErrorCodeTimeout:
 		retry = !committed
@@ -92,7 +94,7 @@ func browserNativeError(id toolspkg.ToolID, phase string, err error) error {
 	refusal.PublicMessage = failure.Message
 	refusal.Retryable = *failure.Retryable
 	details := map[string]any{
-		"phase":                     failure.Phase,
+		logKeyPhase:                 failure.Phase,
 		"retryable":                 refusal.Retryable,
 		"effect_may_have_committed": *failure.EffectMayHaveCommitted,
 	}
