@@ -18,6 +18,8 @@ import {
   TabsTrigger,
 } from "@compozy/ui";
 import { ArrowRight, Lock, SearchX } from "@compozy/ui/icons";
+import { browserJournalKind } from "./browser-journal-kind";
+import { journalTitle } from "./browser-journal-rows";
 import { useBrowserJournal, useBrowserLogs } from "../hooks/use-browser-journal";
 import type { BrowserScope, BrowserTab } from "../types";
 
@@ -103,15 +105,19 @@ function TabHistory({ scope, tabId }: { scope: BrowserScope; tabId: string }) {
   return (
     <div className="min-h-0 flex-1 overflow-auto">
       <Timeline>
-        {history.entries.map(entry => (
-          <TimelineEvent
-            key={entry.id}
-            title={entry.summary || "Page activity"}
-            description={entry.url}
-            tone={entry.kind === "error" ? "destructive" : "neutral"}
-            time={new Date(entry.created_at).toLocaleTimeString()}
-          />
-        ))}
+        {history.entries.map(entry => {
+          const kind = browserJournalKind(entry.kind);
+          return (
+            <TimelineEvent
+              key={entry.id}
+              icon={kind.icon}
+              title={journalTitle(entry)}
+              description={entry.url}
+              tone={entry.outcome === "failed" ? "destructive" : kind.tone}
+              time={new Date(entry.created_at).toLocaleTimeString()}
+            />
+          );
+        })}
       </Timeline>
       {history.hasNextPage && (
         <Button

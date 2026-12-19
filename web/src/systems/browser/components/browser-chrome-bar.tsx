@@ -27,7 +27,6 @@ import {
   ArrowLeft,
   ArrowRight,
   Ellipsis,
-  Globe,
   History,
   ImageIcon,
   MousePointerClick,
@@ -38,6 +37,7 @@ import {
   Plus,
   ShieldCheck,
 } from "@compozy/ui/icons";
+import { BrowserSiteIcon } from "./browser-site-icon";
 import { browserAddress } from "../lib/browser-address";
 
 import { nextBrowserZoom } from "../hooks/use-browser-window";
@@ -45,6 +45,7 @@ export interface BrowserChromeBarProps {
   canUseDesktop: boolean;
   protectedPage: boolean;
   url: string;
+  favicon?: string;
   desktop: boolean;
   remote: boolean;
   profile?: string;
@@ -63,6 +64,7 @@ export interface BrowserChromeBarProps {
   forward?: () => void;
   navigate: (url: string) => void;
   reload: () => void;
+  stop?: () => void;
   more: (action: string) => void;
   setZoom: (value: number) => void;
   setAppearance: (value: string) => void;
@@ -219,7 +221,7 @@ function BrowserHistoryButtons(props: BrowserChromeBarProps) {
       label: props.loading ? "Stop" : "Reload",
       key: props.loading ? undefined : "⌘R",
       icon: props.loading ? X : RotateCw,
-      run: props.reload,
+      run: props.loading ? props.stop : props.reload,
     },
   ];
   return actions.map(({ label, key, icon: Icon, run }) => (
@@ -252,7 +254,9 @@ function AddressBar(props: BrowserChromeBarProps) {
     <InputGroup
       className={props.incognito ? "min-w-0 flex-1 bg-info-tint" : "min-w-0 flex-1 bg-sunken"}
     >
-      <InputGroupAddon>{props.incognito ? <ShieldCheck /> : <Globe />}</InputGroupAddon>
+      <InputGroupAddon>
+        {props.incognito ? <ShieldCheck /> : <BrowserSiteIcon src={props.favicon} />}
+      </InputGroupAddon>
       <Tooltip>
         <TooltipTrigger
           render={

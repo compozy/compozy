@@ -156,25 +156,31 @@ export function BrowserAnnotationPanel({ editor }: PanelProps) {
             onChange={e => setComment(e.target.value)}
           />
           <div className="flex flex-wrap items-center gap-2">
-            <Select
-              items={sessions.map(item => ({ value: item.id, label: item.title }))}
-              value={target || null}
-              disabled={busy || !sessions.length}
-              onValueChange={value => {
-                if (value) setTarget(value);
-              }}
-            >
-              <SelectTrigger size="sm" aria-label="Target session">
-                <SelectValue placeholder="Choose session" />
-              </SelectTrigger>
-              <SelectContent>
-                {sessions.map(item => (
-                  <SelectItem key={item.id} value={item.id}>
-                    {item.title}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            {!sessions.length && editor.createSession ? (
+              <Button variant="secondary" size="sm" disabled={busy} onClick={editor.createSession}>
+                Start session
+              </Button>
+            ) : (
+              <Select
+                items={sessions.map(item => ({ value: item.id, label: item.title }))}
+                value={target || null}
+                disabled={busy || !sessions.length}
+                onValueChange={value => {
+                  if (value) setTarget(value);
+                }}
+              >
+                <SelectTrigger size="sm" aria-label="Target session">
+                  <SelectValue placeholder="Choose session" />
+                </SelectTrigger>
+                <SelectContent>
+                  {sessions.map(item => (
+                    <SelectItem key={item.id} value={item.id}>
+                      {item.title}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            )}
             <Button
               variant="ghost"
               size="sm"

@@ -1,11 +1,19 @@
 // The OS controller maps window routes to Browser modes and preserves the window's scope on actions.
-import { render } from "@testing-library/react";
+import { settingsKeys } from "@/systems/settings";
+import { themePreferenceStore } from "@/systems/theme";
+import { toast } from "@compozy/ui";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import type { OsWindow } from "../../../lib/os-types";
+import { browserCloseGuard } from "../browser-window-close";
+import { act, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   BrowserApiError,
-  pendingBrowserAnnotationsStore,
-  type BrowserWindowAppProps,
+  browserApi,
+  type BrowserTab,
+  type BrowserWindowOptions,
 } from "@/systems/browser";
 import { matchBrowserInstance } from "../../../lib/app-catalog";
 import { browserTabTarget, subscribeBrowserTabOpen } from "../../../lib/browser-open-target";
@@ -16,24 +24,36 @@ const harness = vi.hoisted(() => ({
   open: vi.fn(),
   close: vi.fn(),
   focus: vi.fn(),
+  navigate: vi.fn(),
+  filters: {} as Record<string, string>,
+  hasProject: true,
+  choose: vi.fn(),
   jump: vi.fn(),
-  app: vi.fn<(props: BrowserWindowAppProps) => null>(() => null),
+  create: vi.fn(),
+  app: vi.fn<(props: BrowserWindowOptions) => null>(() => null),
   tab: { data: undefined as { tab_id: string } | undefined, error: null as Error | null },
 }));
 
 vi.mock("@/systems/browser", async importOriginal => ({
   ...(await importOriginal<typeof import("@/systems/browser")>()),
-  BrowserWindowApp: (props: BrowserWindowAppProps) => harness.app(props),
+  BrowserWindowApp: (props: BrowserWindowOptions) => harness.app(props),
   useBrowserTab: () => harness.tab,
 }));
 vi.mock("@/systems/workspace", async importOriginal => ({
   ...(await importOriginal<typeof import("@/systems/workspace")>()),
-  useWindowDataWorkspace: () => ({ kind: "project", workspaceId: "ws_a" }),
+  useWindowDataWorkspace: () =>
+    harness.hasProject ? { kind: "project", workspaceId: "ws_a" } : null,
   useWindowBindingSearch: () => ({ workspace: "ws_a" }),
-  useActiveWorkspace: () => ({ focus: { kind: "user" }, pending: false }),
+  useActiveWorkspace: () => ({
+    focus: { kind: "user" },
+    pending: false,
+    workspaces: [{ id: "ws_a", name: "Checkout" }],
+    setActiveWorkspaceId: harness.choose,
+  }),
 }));
 vi.mock("@/systems/session", async importOriginal => ({
   ...(await importOriginal<typeof import("@/systems/session")>()),
+  useSessionCreateActions: () => ({ openForAgent: harness.create }),
   useSessionCatalog: () => ({
     sessions: [
       { id: "s1", state: "active", name: "Build", agent_name: "builder" },
@@ -48,6 +68,7 @@ vi.mock("@/systems/profiles", async importOriginal => ({
 }));
 vi.mock("../../../hooks/use-os-shell", () => ({
   useOsShell: () => ({
+    manager: { navigateWindow: harness.navigate },
     coordinator: { userOpen: harness.open, userClose: harness.close, userFocus: harness.focus },
   }),
 }));
@@ -59,7 +80,10 @@ vi.mock("../../../hooks/use-desktop", () => ({
         browser: {
           id: "browser",
           app: "browser",
-          route: { pathname: harness.pathname, search: { computer: "remote-a" } },
+          route: {
+            pathname: harness.pathname,
+            search: { computer: "remote-a", ...harness.filters },
+          },
         },
         local: { app: "session", route: { pathname: "/agents/builder/sessions/s1", search: {} } },
         review: {
@@ -75,14 +99,32 @@ const scope = { profile: "work", workspaceId: "ws_a", computerId: "remote-a" };
 
 function mount(pathname: string) {
   harness.pathname = pathname;
-  render(<BrowserWindow windowId="browser" />);
+  const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
+  client.setQueryData(settingsKeys.forComputer(scope.computerId).section("general"), {
+    config: {
+      browser: {
+        default_runtime: "desktop",
+        default_zoom: 1.25,
+        default_appearance: "dark",
+        default_viewport: "900x600",
+        search_engine: "brave",
+      },
+    },
+  });
+  render(
+    <QueryClientProvider client={client}>
+      <BrowserWindow windowId="browser" />
+    </QueryClientProvider>
+  );
   return harness.app.mock.calls.at(-1)![0];
 }
 
 afterEach(() => {
-  pendingBrowserAnnotationsStore.clear("s2", scope);
+  harness.hasProject = true;
+  harness.filters = {};
   harness.tab = { data: undefined, error: null };
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
   vi.clearAllMocks();
 });
 
@@ -136,9 +178,47 @@ describe("Browser window", () => {
     expect(harness.open).not.toHaveBeenCalled();
   });
 
+  it("offers the project picker before starting a browser without a workspace", async () => {
+    const user = userEvent.setup();
+    harness.hasProject = false;
+    harness.pathname = "/browser";
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <BrowserWindow windowId="browser" />
+      </QueryClientProvider>
+    );
+    expect(harness.app).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Project: No project" }));
+    await user.click(await screen.findByText("Checkout"));
+    expect(harness.choose).toHaveBeenCalledExactlyOnceWith("ws_a");
+  });
+
   it("focuses the existing Journal in the same workspace and computer", () => {
     const props = mount("/browser/journal");
     props.onOpenJournal();
+    expect(harness.focus).toHaveBeenCalledExactlyOnceWith("browser");
+    expect(harness.open).not.toHaveBeenCalled();
+  });
+
+  it("applies a new tab and kind to the existing scoped Journal", () => {
+    harness.filters = { tabId: "brw_1", journalKind: "navigate" };
+    const props = mount("/browser/journal");
+    expect(props.tabId).toBe("brw_1");
+    expect(props.journalKind).toBe("navigate");
+    props.onOpenJournal("brw_2", "save_screenshot");
+    expect(harness.navigate).toHaveBeenCalledExactlyOnceWith(
+      "browser",
+      {
+        pathname: "/browser/journal",
+        search: {
+          computer: "remote-a",
+          workspace: "ws_a",
+          tabId: "brw_2",
+          journalKind: "save_screenshot",
+        },
+      },
+      "replace"
+    );
     expect(harness.focus).toHaveBeenCalledExactlyOnceWith("browser");
     expect(harness.open).not.toHaveBeenCalled();
   });
@@ -168,37 +248,52 @@ describe("Browser window", () => {
     ]);
   });
 
-  it("Should queue the annotation for the most recent matching session before activation", async () => {
+  it("offers scoped session creation and keeps attachment separate from sending", () => {
     const props = mount("/browser/brw_1");
-    expect(props.sessions).toEqual([
-      { id: "s1", title: "Build" },
-      { id: "s2", title: "Review" },
-    ]);
     expect(props.targetSessionId).toBe("s2");
-    const item = {
-      ...scope,
-      targetSessionId: "s2",
-      annotation: {
-        id: "a1",
-        tab_id: "brw_1",
-        kind: "region",
-        comment: "Check this",
-        target_summary: "Title",
-        page_title: "Home",
-        page_url: "https://example.org",
-      },
-    };
-    harness.jump.mockImplementationOnce(() => {
-      expect(pendingBrowserAnnotationsStore.get("s2", scope)).toEqual([item]);
-    });
-    await props.onSendAnnotation?.(item);
+    expect(props.onSendAnnotation).toBeUndefined();
+    props.onCreateSession?.();
+    expect(harness.create).toHaveBeenCalledExactlyOnceWith("", { ...scope, fixedComputer: true });
+    props.onOpenSession("s2");
     expect(harness.jump).toHaveBeenCalledExactlyOnceWith({
-      workspaceId: "ws_a",
-      computerId: "remote-a",
-      agentName: "reviewer",
+      workspaceId: scope.workspaceId,
+      computerId: scope.computerId,
       sessionId: "s2",
+      agentName: "reviewer",
     });
-    expect(pendingBrowserAnnotationsStore.get("s2", { ...scope, profile: "other" })).toEqual([]);
+  });
+
+  it("applies the selected computer's Browser settings to its window", () => {
+    expect(mount("/browser")).toMatchObject({
+      defaultRuntime: "desktop",
+      defaultZoom: 125,
+      defaultAppearance: "Dark",
+      defaultViewport: { mode: "freeform", width: 900, height: 600 },
+      searchUrl: "https://search.brave.com/search?q=%s",
+    });
+  });
+
+  it("updates the active tab when the system theme changes without changing its Browser default", () => {
+    const { preference, systemPrefersDark } = themePreferenceStore.getSnapshot().context;
+    const { preferenceSynced, systemSchemeChanged } = themePreferenceStore.trigger;
+    try {
+      preferenceSynced({ preference: "system" });
+      systemSchemeChanged({ prefersDark: false });
+      expect(mount("/browser/brw_123abc")).toMatchObject({
+        resolvedTheme: "light",
+        defaultAppearance: "Dark",
+      });
+      act(() => systemSchemeChanged({ prefersDark: true }));
+      expect(harness.app.mock.calls.at(-1)?.[0]).toMatchObject({
+        resolvedTheme: "dark",
+        defaultAppearance: "Dark",
+      });
+    } finally {
+      act(() => {
+        preferenceSynced({ preference });
+        systemSchemeChanged({ prefersDark: systemPrefersDark });
+      });
+    }
   });
 
   it("Should keep the window available for recovery after a missing-tab response", () => {
@@ -210,5 +305,115 @@ describe("Browser window", () => {
     expect(harness.close).not.toHaveBeenCalled();
     mount("/browser/brw_1");
     expect(harness.close).not.toHaveBeenCalled();
+  });
+});
+
+function browserView(id: string, tabId = "brw_1"): OsWindow {
+  return {
+    id,
+    app: "browser",
+    instanceKey: tabId,
+    desktopId: "desktop",
+    tabId: "split",
+    route: { pathname: "/browser/" + tabId, search: { computer: "remote-a", workspace: "ws_a" } },
+    pinned: false,
+    shown: true,
+    tabActive: true,
+    inSplit: true,
+    nodeId: null,
+    navStack: [],
+  };
+}
+
+function closeSetup(windows: OsWindow[]) {
+  const page: BrowserTab = {
+    tab_id: "brw_1",
+    title: "Checkout",
+    url: "https://shop.example",
+    browser_profile: "default",
+    pending_dialog: null,
+    pending_file_choosers: [],
+    vault_tainted: false,
+    runtime: "headless",
+    viewport: { mode: "fill", width: 800, height: 600 },
+    control: { owner: "unclaimed", epoch: 1, draining: false, annotating: false, devtools: false },
+    viewer: { can_close: true, can_drive: true, driving: false },
+  };
+  const get = vi.spyOn(browserApi, "get").mockResolvedValue(page);
+  const close = vi
+    .spyOn(browserApi, "close")
+    .mockImplementation(async (_scope, id) => ({ closed: true, tab_id: id }));
+  const guard = browserCloseGuard({
+    workspaceId: "global",
+    profile: scope.profile,
+    readOnly: false,
+    client: new QueryClient(),
+    windows: () => windows,
+    active: () => true,
+  });
+  return { page, get, close, guard };
+}
+
+describe("Browser window close guard", () => {
+  it("keeps a second view alive, then closes each distinct page once for a group", async () => {
+    const first = browserView("first");
+    const windows = [first, browserView("second"), browserView("third", "brw_2")];
+    const { get, close, guard } = closeSetup(windows);
+    await expect(guard([first], () => true)).resolves.toBe(true);
+    expect(get).not.toHaveBeenCalled();
+    await expect(guard(windows, () => true)).resolves.toBe(true);
+    expect(close.mock.calls.map(([target, id]) => [target, id])).toEqual([
+      [scope, "brw_1"],
+      [scope, "brw_2"],
+    ]);
+  });
+  it.each(["agent", "login", "background"])(
+    "keeps a page open for %s until explicit confirmation",
+    async kind => {
+      const windows = [browserView("first")];
+      const { page, get, close, guard } = closeSetup(windows);
+      get.mockResolvedValue({
+        ...page,
+        origin: { creator_kind: "human", background: kind === "background" },
+        control: {
+          ...page.control,
+          owner: kind === "agent" ? "agent:s1" : "unclaimed",
+          login_req_id: kind === "login" ? "request" : undefined,
+        },
+      });
+      const notice = vi.spyOn(toast, "info");
+      await expect(guard(windows, () => true)).resolves.toBe(true);
+      expect(close).not.toHaveBeenCalled();
+      windows.length = 0;
+      const action = notice.mock.calls[0]?.[1]?.action;
+      expect(action?.label).toBe("Close anyway");
+      action?.onClick();
+      await waitFor(() => expect(close).toHaveBeenCalledOnce());
+      expect(get).toHaveBeenCalledTimes(2);
+    }
+  );
+  it("retains the window on a failed delete and admits a retry", async () => {
+    const windows = [browserView("first")];
+    const { close, guard } = closeSetup(windows);
+    close.mockRejectedValueOnce(new Error("Offline"));
+    await expect(guard(windows, () => true)).resolves.toBe(false);
+    await expect(guard(windows, () => true)).resolves.toBe(true);
+    expect(close).toHaveBeenCalledTimes(2);
+  });
+  it("never deletes a view-only page or a stale window target", async () => {
+    const windows = [browserView("first")];
+    const { page, get, close, guard } = closeSetup(windows);
+    get.mockResolvedValueOnce({
+      ...page,
+      viewer: { can_close: false, can_drive: false, driving: false },
+    });
+    await expect(guard(windows, () => true)).resolves.toBe(true);
+    const current = vi
+      .fn()
+      .mockReturnValueOnce(true)
+      .mockReturnValueOnce(true)
+      .mockReturnValue(false);
+    await expect(guard(windows, current)).resolves.toBe(false);
+    expect(close).not.toHaveBeenCalled();
   });
 });
