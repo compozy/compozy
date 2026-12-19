@@ -2,7 +2,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { BrowserDeviceToolbar } from "../browser-device-toolbar";
-import { browserPoint } from "../../lib/browser-input";
+import { browserCanvasSize, browserPoint } from "../../lib/browser-input";
 
 const viewport = { mode: "freeform", width: 640, height: 320 };
 function toolbar(readOnly = false) {
@@ -62,6 +62,17 @@ describe("BrowserDeviceToolbar", () => {
     expect(screen.getByLabelText("Resize height")).toBeDisabled();
     expect(screen.getByLabelText("Rotate")).toBeDisabled();
   });
+  it.each([1, 2, 3])("keeps the frame centered at DPR %i without stretching either axis", dpr => {
+    const wide = browserCanvasSize({ width: 900, height: 320 }, viewport, dpr);
+    expect(wide.frame).toEqual({ left: 130, top: 0, width: 640, height: 320 });
+    expect(wide.width).toBe(640 * dpr);
+    expect(wide.height).toBe(320 * dpr);
+    const tall = browserCanvasSize({ width: 320.5, height: 480 }, viewport, dpr);
+    expect(tall.frame).toEqual({ left: 0, top: 159.875, width: 320.5, height: 160.25 });
+    expect(tall.width).toBe(Math.round(320.5 * dpr));
+    expect(tall.height).toBe(Math.round(160.25 * dpr));
+  });
+
   it("translates scaled coordinates and clamps input to the viewport", () => {
     const canvas = document.createElement("canvas");
     vi.spyOn(canvas, "getBoundingClientRect").mockReturnValue(new DOMRect(50, 30, 320, 160));

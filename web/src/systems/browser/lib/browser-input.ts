@@ -1,6 +1,28 @@
 import type { BrowserViewport } from "../types";
 import type { BrowserWireInput } from "./browser-wire-client";
 
+type BrowserBox = { width: number; height: number };
+
+// All offsets and dimensions are local CSS pixels. Only the backing store uses DPR.
+export function browserFrameRect(box: BrowserBox, viewport: BrowserBox) {
+  const scale = Math.min(
+    box.width / Math.max(1, viewport.width),
+    box.height / Math.max(1, viewport.height)
+  );
+  const width = viewport.width * scale;
+  const height = viewport.height * scale;
+  return { left: (box.width - width) / 2, top: (box.height - height) / 2, width, height };
+}
+
+export function browserCanvasSize(box: BrowserBox, viewport: BrowserBox, dpr: number) {
+  const frame = browserFrameRect(box, viewport);
+  return {
+    frame,
+    width: Math.round(frame.width * dpr),
+    height: Math.round(frame.height * dpr),
+  };
+}
+
 export function browserPoint(
   el: Element,
   point: { clientX: number; clientY: number },
