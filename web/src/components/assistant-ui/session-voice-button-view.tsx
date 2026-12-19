@@ -91,7 +91,7 @@ function DictationPill({ children, testId }: { children: ReactNode; testId: stri
       role="group"
       aria-label={m.web_chat_voice_dictation({}, { locale })}
       data-slot="dictation"
-      className="flex h-(--size-button-icon-default) shrink-0 items-center gap-1 rounded-full whitespace-nowrap border border-line bg-canvas pr-0.5 pl-0.5"
+      className="flex h-(--size-button-icon-default) min-w-0 max-w-full items-center gap-1 rounded-full whitespace-nowrap border border-line bg-canvas pr-0.5 pl-0.5 [&>button]:shrink-0"
       data-testid={testId}
     >
       {children}
@@ -107,7 +107,7 @@ function RecordingClock({ elapsedMs, limitMs }: { elapsedMs: number; limitMs: nu
   return (
     <span
       className={cn(
-        "font-mono tracking-mono text-small-body",
+        "shrink-0 font-mono tracking-mono text-small-body",
         warning ? "text-warning" : "text-fg-2"
       )}
       data-testid="composer-voice-elapsed"
@@ -151,11 +151,11 @@ function RecordingPill({
   const locale = useLocale();
 
   const status = paused ? (
-    <Pause aria-hidden="true" className="size-3 text-subtle" />
+    <Pause aria-hidden="true" className="size-3 shrink-0 text-subtle" />
   ) : (
     <span
       aria-hidden="true"
-      className="size-2 rounded-full bg-destructive motion-safe:animate-pulse"
+      className="size-2 shrink-0 rounded-full bg-destructive motion-safe:animate-pulse"
       data-testid="composer-voice-recording-dot"
     />
   );
@@ -253,10 +253,20 @@ function FailedPill({
       >
         <X aria-hidden="true" />
       </InputGroupButton>
-      <TriangleAlert aria-hidden="true" className="size-3 text-warning" />
-      <span className="text-small-body text-fg-2" data-testid="composer-voice-failed-parts">
+      <TriangleAlert aria-hidden="true" className="size-3 shrink-0 text-warning" />
+      <span
+        className="min-w-0 truncate text-small-body text-fg-2 @max-[320px]/composer:sr-only"
+        data-testid="composer-voice-failed-parts"
+      >
         {parts}
         {m.web_chat_not_transcribed({}, { locale })}
+      </span>
+      {/* A narrow composer shows a short label, so the warning never needs truncation. */}
+      <span
+        aria-hidden="true"
+        className="hidden min-w-0 truncate text-small-body text-fg-2 @max-[320px]/composer:inline"
+      >
+        {m.web_chat_failed_parts_failed({ failed_parts: failedParts }, { locale })}
       </span>
       <InputGroupButton
         size="tool-icon"
