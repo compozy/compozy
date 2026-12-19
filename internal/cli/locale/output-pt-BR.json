@@ -1843,5 +1843,13 @@
     "cli: session layout client is unavailable": "cli: o cliente de organização de sessões está indisponível",
     "cli: session folders need a workspace": "cli: as pastas de sessões exigem uma workspace",
     "invalid --return-at %q: use RFC 3339, YYYY-MM-DD, or a duration like 72h": "valor inválido para --return-at %q: use RFC 3339, AAAA-MM-DD ou uma duração como 72h",
-    "set --parent <session-id> or --top-level": "informe --parent <session-id> ou --top-level"
+    "set --parent <session-id> or --top-level": "informe --parent <session-id> ou --top-level",
+    "cli: resolve session %q history owner": "cli: falha ao identificar o responsável pelo histórico da sessão %q",
+    "transcript: search query is required": "transcrição: informe o texto da busca",
+    "transcript: search query must be at most 4096 bytes": "transcrição: o texto da busca pode ter no máximo 4.096 bytes",
+    "transcript: search limit must be between 0 and 1000": "transcrição: o limite de resultados deve ficar entre 0 e 1.000",
+    "Session Search": "Busca na sessão",
+    "Session Search (more matches omitted; increase --limit)": "Busca na sessão (aumente --limit para exibir os demais resultados)",
+    "assistant": "assistente",
+    "system": "sistema"
 }

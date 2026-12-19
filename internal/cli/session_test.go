@@ -5257,6 +5257,50 @@ func TestSessionBundleRendersProviderInHumanAndToon(t *testing.T) {
 	}
 }
 
+func TestSessionNavigationLanguage(t *testing.T) {
+	t.Run("Should localize search roles and truncation without changing cursors or snippets", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		bundle := sessionSearchBundle(contract.SessionTranscriptSearchResponse{
+			Matches: []transcript.SearchMatch{
+				{Sequence: 1234, TurnID: "active", Role: "assistant", Snippet: "running"},
+			},
+			Truncated: true,
+		})
+		text, err := bundle.human()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range []string{"Busca na sessão", "--limit", "1234", "active", "assistente", "running"} {
+			if !strings.Contains(text, want) {
+				t.Fatalf("missing %q in %s", want, text)
+			}
+		}
+		toon, err := bundle.toon()
+		if err != nil || !strings.Contains(toon, "assistant") {
+			t.Fatalf("TOON search = %q, %v", toon, err)
+		}
+	})
+
+	t.Run("Should localize only the displayed time in the transcript outline", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		entry := transcript.OutlineEntry{
+			Sequence:     1234,
+			TurnID:       "active",
+			At:           fixedTestNow,
+			Preview:      "user",
+			ReplyPreview: "assistant",
+		}
+		want := []string{"1234", "active", fixedTestNow.UTC().Format("02/01/2006 15:04:05 -07:00"), "user", "assistant"}
+		if got := OutputHuman.sessionOutlineRow(entry); !slices.Equal(got, want) {
+			t.Fatalf("outline row = %q", got)
+		}
+		want[2] = fixedTestNow.UTC().Format(time.RFC3339)
+		if got := OutputToon.sessionOutlineRow(entry); !slices.Equal(got, want) {
+			t.Fatalf("TOON outline = %q", got)
+		}
+	})
+}
+
 // Invariant IT-040: CLI navigation preserves query bounds and shared JSON envelopes.
 // Owner: CLI session commands; canonical session_test.go suite.
 func TestSessionNavigationCommands(t *testing.T) {
