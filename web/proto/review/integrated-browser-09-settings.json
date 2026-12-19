@@ -1,0 +1,166 @@
+{
+    "version": 3,
+    "key": "integrated-browser-09-settings",
+    "sequence": 2,
+    "review": {
+        "status": "in_review",
+        "updatedAt": null
+    },
+    "events": [],
+    "comments": [
+        {
+            "id": "integrated-browser-09-settings-1",
+            "slug": "integrated-browser-09-settings",
+            "status": "resolved",
+            "createdAt": "2026-12-19T02:25:20.694Z",
+            "updatedAt": "2026-12-19T02:39:38.761Z",
+            "resolvedAt": "2026-12-19T02:39:37.897Z",
+            "context": {
+                "commit": "69e1da2c62997af2f75635bf2d4b10058c7e2459",
+                "state": "healthy",
+                "theme": "dark",
+                "role": "operator",
+                "viewport": {
+                    "width": 1861,
+                    "height": 1214
+                }
+            },
+            "target": {
+                "kind": "element",
+                "selector": "[data-testid=\"settings-page-browser-body\"] > div",
+                "testId": "settings-page-browser-body",
+                "tag": "div",
+                "text": "Browser settings for northstar. Engine Installed Chromium Pinned version 158.0.8127.88 Re-verify Executable path The da…",
+                "source": "src/systems/settings/components/settings-page-frame.tsx:69:9",
+                "sourceChain": [
+                    "src/systems/settings/components/settings-page-frame.tsx:69:9",
+                    "src/systems/settings/components/settings-page-frame.tsx:65:7",
+                    "src/systems/settings/components/settings-page-frame.tsx:107:5",
+                    "src/drafts/integrated-browser-shared/settings.tsx:142:13",
+                    "src/drafts/integrated-browser-shared/settings.tsx:140:11",
+                    "src/drafts/integrated-browser-shared/settings.tsx:139:9",
+                    "src/systems/os/components/os-window-surface.tsx:50:5",
+                    "src/systems/os/components/os-window-surface.tsx:177:9"
+                ],
+                "rect": {
+                    "x": 709,
+                    "y": 141,
+                    "width": 768,
+                    "height": 1913
+                },
+                "rectNormalized": {
+                    "x": 0.38097796883396023,
+                    "y": 0.11614497528830313,
+                    "width": 0.4126813541106932,
+                    "height": 1.5757825370675453
+                },
+                "offset": null
+            },
+            "thread": [
+                {
+                    "id": "63c08e9a-755a-4aa2-8f0d-0a35d5933a64",
+                    "at": "2026-12-19T02:25:20.714Z",
+                    "editedAt": null,
+                    "body": "é bom usar icones aqui para melhorar a UI",
+                    "author": "reviewer",
+                    "attachments": []
+                },
+                {
+                    "id": "64bcd6c8-6173-494a-aadb-1a2e41a26dda",
+                    "at": "2026-12-19T02:39:37.896Z",
+                    "editedAt": "2026-12-19T02:39:38.761Z",
+                    "body": "Added consistent Lucide and KindIcon icons across section headers, Engine rows, Browser profiles, Vault origin policies, and Cookie Import rows across all 14 states of integrated-browser-09-settings (settings.tsx, settings-label.tsx, profiles.tsx, preferences.tsx). Verified visually at 1861px dark.",
+                    "author": "agent",
+                    "attachments": [
+                        {
+                            "id": "ee01bbd1-bb9e-4289-9e5c-8362b4da1b49",
+                            "name": "healthy--dark--1861.png",
+                            "type": "image/png",
+                            "size": 124411,
+                            "width": 1861,
+                            "height": 900,
+                            "uploaderKind": "agent"
+                        }
+                    ]
+                }
+            ]
+        },
+        {
+            "id": "integrated-browser-09-settings-2",
+            "slug": "integrated-browser-09-settings",
+            "status": "resolved",
+            "createdAt": "2026-12-19T02:25:40.062Z",
+            "updatedAt": "2026-12-19T02:39:40.102Z",
+            "resolvedAt": "2026-12-19T02:39:39.266Z",
+            "context": {
+                "commit": "69e1da2c62997af2f75635bf2d4b10058c7e2459",
+                "state": "consent",
+                "theme": "dark",
+                "role": "operator",
+                "viewport": {
+                    "width": 1861,
+                    "height": 1214
+                }
+            },
+            "target": {
+                "kind": "element",
+                "selector": "[data-testid=\"settings-browser-import-editor-body\"]",
+                "testId": "settings-browser-import-editor-body",
+                "tag": "div",
+                "text": "Source Chrome · Work · northstar.example Destination This Mac / Work / northstar / staging-admin Allow access to these …",
+                "source": "src/systems/settings/components/settings-editor-dialog.tsx:105:9",
+                "sourceChain": [
+                    "src/systems/settings/components/settings-editor-dialog.tsx:105:9",
+                    "src/systems/settings/components/settings-editor-dialog.tsx:86:7",
+                    "src/systems/settings/components/settings-editor-dialog.tsx:85:5",
+                    "src/drafts/integrated-browser-shared/cookie-import.tsx:85:5",
+                    "src/drafts/integrated-browser-shared/profiles.tsx:240:9",
+                    "src/systems/settings/components/settings-group.tsx:45:9",
+                    "src/systems/settings/components/settings-group.tsx:40:5",
+                    "src/drafts/integrated-browser-shared/profiles.tsx:173:5"
+                ],
+                "rect": {
+                    "x": 570.5,
+                    "y": 463,
+                    "width": 720,
+                    "height": 306.5
+                },
+                "rectNormalized": {
+                    "x": 0.3065556152606126,
+                    "y": 0.38138385502471167,
+                    "width": 0.3868887694787749,
+                    "height": 0.2524711696869852
+                },
+                "offset": null
+            },
+            "thread": [
+                {
+                    "id": "5edc7af6-cf2e-4256-aa67-f20754473af7",
+                    "at": "2026-12-19T02:25:40.080Z",
+                    "editedAt": null,
+                    "body": "espaçamento interno errado",
+                    "author": "reviewer",
+                    "attachments": []
+                },
+                {
+                    "id": "f94b522f-9663-4a9d-9aec-b461ac79ad3f",
+                    "at": "2026-12-19T02:39:39.265Z",
+                    "editedAt": "2026-12-19T02:39:40.102Z",
+                    "body": "Fixed internal padding and section rhythm across all 6 Cookie Import wizard states in cookie-import.tsx using FormSection, ModalSettingsFieldRow, and MetadataList while leaving shared SettingsEditorDialog untouched. Verified visually at 1861px dark.",
+                    "author": "agent",
+                    "attachments": [
+                        {
+                            "id": "eb10ef85-ad82-43e1-be0b-dad4fbcd5bc0",
+                            "name": "consent--dark--1861.png",
+                            "type": "image/png",
+                            "size": 104565,
+                            "width": 1861,
+                            "height": 900,
+                            "uploaderKind": "agent"
+                        }
+                    ]
+                }
+            ]
+        }
+    ]
+}
