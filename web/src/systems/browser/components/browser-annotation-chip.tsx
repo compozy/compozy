@@ -1,5 +1,14 @@
 import { useState } from "react";
-import { Button, Eyebrow, Popover, PopoverContent, PopoverTrigger } from "@compozy/ui";
+import {
+  Button,
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+  Eyebrow,
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@compozy/ui";
 import { MousePointerClick, X } from "@compozy/ui/icons";
 import { sessionAttachmentBytesURL } from "@/systems/session/lib/attachment-url";
 import type { PendingBrowserAnnotation } from "../types";
@@ -66,14 +75,21 @@ export function BrowserAnnotationChip({ item, onRemove, onOpenTab }: BrowserAnno
         </PopoverContent>
       </Popover>
       {onRemove && (
-        <Button
-          size="icon-xs"
-          variant="quiet"
-          aria-label={"Remove " + title}
-          onClick={() => onRemove(annotation.id)}
-        >
-          <X />
-        </Button>
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <Button
+                size="icon-xs"
+                variant="quiet"
+                aria-label={"Remove " + title}
+                onClick={() => onRemove(annotation.id)}
+              >
+                <X />
+              </Button>
+            }
+          />
+          <TooltipContent>Remove annotation</TooltipContent>
+        </Tooltip>
       )}
     </div>
   );

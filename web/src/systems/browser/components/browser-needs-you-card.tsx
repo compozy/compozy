@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { Button, Eyebrow, Pill } from "@compozy/ui";
 import { Lock } from "@compozy/ui/icons";
 import { AgentMark } from "@/systems/agent/components/agent-mark";
@@ -57,7 +58,7 @@ export function BrowserNeedsYouCard(props: BrowserNeedsYouCardProps) {
           <p>{request.reason}</p>
           {Number.isFinite(deadline.valueOf()) && (
             <p className="text-meta text-muted-foreground">
-              Expires <time dateTime={request.deadline_at}>{deadline.toLocaleString()}</time>
+              <SignInDeadline value={request.deadline_at} />
             </p>
           )}
         </>
@@ -91,7 +92,7 @@ function LoginActions({
             disabled={disabled}
             onClick={() => onResolve("completed")}
           >
-            Mark resolved
+            Done signing in
           </Button>
           <Button
             variant="ghost"
@@ -113,5 +114,19 @@ function LoginActions({
         </>
       )}
     </div>
+  );
+}
+
+function SignInDeadline({ value }: { value: string }) {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 15000);
+    return () => window.clearInterval(timer);
+  }, []);
+  const minutes = Math.ceil((Date.parse(value) - now) / 60000);
+  return (
+    <time dateTime={value}>
+      {minutes > 0 ? "Expires in " + minutes + " min" : "Deadline reached"}
+    </time>
   );
 }
