@@ -146,10 +146,18 @@ export function JournalEvent({
   );
 }
 
-export function JournalDetails({ item, actions }: { item: JournalItem; actions: JournalActions }) {
+export function JournalDetails({
+  item,
+  actions,
+  ref,
+}: {
+  item: JournalItem;
+  actions: JournalActions;
+  ref: React.Ref<HTMLDivElement>;
+}) {
   const { entry } = item;
   return (
-    <div className="min-h-0 space-y-4 overflow-auto px-4 pb-5 text-small-body">
+    <div ref={ref} className="min-h-0 space-y-4 overflow-auto px-4 pb-5 text-small-body">
       <h3 className="text-body font-medium">{item.title}</h3>
       <p>{item.actor}</p>
       {item.session && item.sessionId && actions.onOpenSession && (

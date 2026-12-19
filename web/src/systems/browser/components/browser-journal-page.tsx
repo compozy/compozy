@@ -100,7 +100,7 @@ function JournalEmpty({ lockedTab, filters, onChange, onStart }: JournalProps) {
 
 function JournalContent(props: JournalProps) {
   const { items, filters, tabs, lockedTab, onChange } = props;
-  const { item, setSelected, width, setWidth } = useJournalSelection(items);
+  const { item, setSelected, width, setWidth, bindDrawer } = useJournalSelection(items);
   const title = filters.tab_id
     ? (tabs.find(t => t.value === filters.tab_id)?.label ?? items[0]?.tab)
     : "All tabs";
@@ -120,7 +120,7 @@ function JournalContent(props: JournalProps) {
       inlineBreakpoint={840}
       breakpointBasis="container"
       title="Entry details"
-      content={item && <JournalDetails item={item} actions={actions} />}
+      content={item && <JournalDetails ref={bindDrawer} item={item} actions={actions} />}
     >
       <div className="flex min-w-0 flex-1 flex-col px-5 pb-2">
         <div className="flex items-center justify-between gap-3 py-3">

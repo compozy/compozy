@@ -1,13 +1,15 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { journalRows, type JournalItem } from "../components/browser-journal-rows";
 export function useJournalSelection(items: JournalItem[]) {
   const [selected, setSelected] = useState<string>();
   const [width, setWidth] = useState(420);
   const index = items.findIndex(i => i.entry.id === selected);
   const item = items[index];
-  useEffect(() => {
-    if (!item) return;
+  function bindDrawer(content: HTMLDivElement | null) {
+    const drawer = content?.closest<HTMLElement>('[role="dialog"]');
+    if (!drawer) return;
     function move(event: KeyboardEvent) {
+      if (event.defaultPrevented || event.altKey || event.metaKey || event.ctrlKey) return;
       if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
       if (
         event.target instanceof HTMLElement &&
@@ -19,10 +21,10 @@ export function useJournalSelection(items: JournalItem[]) {
       event.preventDefault();
       setSelected(next.entry.id);
     }
-    document.addEventListener("keydown", move);
-    return () => document.removeEventListener("keydown", move);
-  }, [index, item, items]);
-  return { item, setSelected, width, setWidth };
+    drawer.addEventListener("keydown", move);
+    return () => drawer.removeEventListener("keydown", move);
+  }
+  return { item, setSelected, width, setWidth, bindDrawer };
 }
 export function useJournalRows(items: JournalItem[]) {
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());

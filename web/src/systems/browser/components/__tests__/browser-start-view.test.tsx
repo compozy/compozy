@@ -29,6 +29,10 @@ describe("Browser start", () => {
     expect(field).toHaveAttribute("aria-invalid", "true");
     expect(screen.getByRole("alert")).toHaveTextContent("Enter an HTTP or HTTPS address.");
     expect(onOpen).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Clear filters" }));
+    expect(field).toHaveValue("");
+    expect(screen.getByRole("button", { name: "Checkout" })).toBeVisible();
+    expect(screen.queryByRole("alert")).toBeNull();
   });
   it("opens by pointer or keyboard and closes without opening", async () => {
     const user = userEvent.setup(),

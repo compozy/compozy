@@ -103,7 +103,7 @@ export function BrowserStartPage(props: StartProps) {
         </div>
         <PendingSignIns {...props} />
         <EngineNotice {...props} />
-        <StartResults props={props} tabs={tabs} first={first} />
+        <StartResults props={props} tabs={tabs} first={first} onClear={() => setInput("")} />
         {!props.readOnly && (
           <>
             <QuickLinks title="Dev servers" links={props.servers} onOpen={props.onOpen} />
@@ -161,7 +161,8 @@ function PendingSignIns(props: StartProps) {
 function AddressField(props: StartProps & { input: string; onInput: (value: string) => void }) {
   const { input, onInput, readOnly } = props;
   const [show, setShow] = useState(false);
-  const [invalid, setInvalid] = useState(false);
+  const [rejected, setRejected] = useState<string>();
+  const invalid = rejected === input;
   const field = useRef<HTMLInputElement>(null);
   const errorId = useId();
   const text = input.trim();
@@ -188,7 +189,7 @@ function AddressField(props: StartProps & { input: string; onInput: (value: stri
   function submit(value: string) {
     const url = browserAddress(value, props.searchUrl);
     setShow(false);
-    setInvalid(!url);
+    setRejected(url ? undefined : value);
     if (url) props.onOpen(url);
   }
   return (
@@ -240,7 +241,7 @@ function AddressField(props: StartProps & { input: string; onInput: (value: stri
           onChange={event => {
             onInput(event.target.value);
             setShow(true);
-            setInvalid(false);
+            setRejected(undefined);
           }}
           onBlur={() => setShow(false)}
           onFocus={() => setShow(true)}
@@ -371,10 +372,12 @@ function StartResults({
   props,
   tabs,
   first,
+  onClear,
 }: {
   props: StartProps;
   tabs: StartTab[];
   first: boolean;
+  onClear: () => void;
 }) {
   return (
     <>
@@ -399,7 +402,12 @@ function StartResults({
       ) : tabs.length > 0 ? (
         <BrowserStartTabs {...props} tabs={tabs} />
       ) : props.tabs.length > 0 ? (
-        <p className="px-4 text-small-body text-muted-foreground">No matching tabs</p>
+        <div className="flex items-center gap-2 px-4 text-small-body text-muted-foreground">
+          No matching tabs
+          <Button size="sm" variant="ghost" onClick={onClear}>
+            Clear filters
+          </Button>
+        </div>
       ) : (
         first &&
         !props.readOnly &&

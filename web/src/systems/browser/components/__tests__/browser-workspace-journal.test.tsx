@@ -166,6 +166,8 @@ describe("Journal timeline", () => {
     );
     const details = await screen.findByRole("dialog", { name: "Entry details" });
     expect(within(details).getByText("Clicked the Pay button")).toBeVisible();
+    fireEvent.keyDown(document.body, { key: "ArrowDown" });
+    expect(within(details).getByText("Clicked the Pay button")).toBeVisible();
     await userEvent.keyboard("{ArrowDown}");
     expect(within(details).getByText("Visited checkout")).toBeVisible();
     await userEvent.keyboard("{ArrowUp}");
