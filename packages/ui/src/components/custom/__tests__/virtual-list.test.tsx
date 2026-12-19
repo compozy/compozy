@@ -20,9 +20,11 @@ const rows = (from: number, to: number): Row[] =>
 function Harness({
   items,
   initialScroll = "start",
+  listElement,
 }: {
   items: readonly Row[];
   initialScroll?: VirtualListInitialScroll;
+  listElement?: "ol" | "ul";
 }) {
   const list = useVirtualList({
     items,
@@ -56,6 +58,7 @@ function Harness({
         aria-label="Rows"
         data-testid="viewport"
         list={list}
+        listElement={listElement}
         renderItem={row => <p>{row.text}</p>}
       />
     </>
@@ -124,6 +127,20 @@ describe("VirtualList", () => {
       screen.getByTestId("viewport").querySelectorAll('[data-slot="virtual-list-row"]').length
     ).toBeLessThan(50);
   });
+
+  it.each(["ol", "ul"] as const)(
+    "Should position virtual rows inside one native %s",
+    listElement => {
+      render(<Harness items={rows(0, 500)} listElement={listElement} />);
+      const list = screen.getByRole("list", { name: "Rows" });
+      expect(list.localName).toBe(listElement);
+      const items = screen.getAllByRole("listitem");
+      expect(items.length).toBeLessThan(50);
+      expect(items[1]?.parentElement).toBe(list);
+      expect(items[1]).toHaveTextContent("Row 1");
+      expect(items[1]).toHaveStyle({ transform: "translateY(" + ROW_PX + "px)" });
+    }
+  );
 
   it("Should jump to a row by key and report a key that is not in the list", () => {
     render(<Harness items={rows(0, 20)} />);

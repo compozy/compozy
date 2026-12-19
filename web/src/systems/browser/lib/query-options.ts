@@ -1,4 +1,5 @@
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
+import { BrowserApiError } from "../adapters/browser-http";
 import { browserApi as api } from "../adapters/browser-api";
 import type {
   BrowserScope,
@@ -10,6 +11,14 @@ import type {
 import { browserKeys as keys } from "./query-keys";
 
 const recoveryInterval = 30_000;
+export function browserFeatureUnavailable(error: unknown) {
+  return error instanceof BrowserApiError && error.status === 501;
+}
+
+function journalRecovery(query: { state: { error: unknown } }) {
+  return browserFeatureUnavailable(query.state.error) ? false : recoveryInterval;
+}
+
 const active = (scope: BrowserScope) => Boolean(scope.workspaceId.trim());
 export const browserQueries = {
   pdf: (scope: BrowserScope, tab: string, doc: string) =>
@@ -25,14 +34,16 @@ export const browserQueries = {
     queryOptions({
       queryKey: keys.facets(scope, filters),
       queryFn: ({ signal }) => api.facets(scope, filters, signal),
-      refetchInterval: recoveryInterval,
+      refetchInterval: journalRecovery,
+      retry: false,
       enabled: active(scope),
     }),
   recentVisits: (scope: BrowserScope) =>
     queryOptions({
       queryKey: keys.recentVisits(scope),
       queryFn: ({ signal }) => api.recentVisits(scope, signal),
-      refetchInterval: recoveryInterval,
+      refetchInterval: journalRecovery,
+      retry: false,
       enabled: active(scope),
     }),
   downloads: (scope: BrowserScope, tab: string) =>
@@ -124,7 +135,7 @@ export const browserQueries = {
         api.journal(scope, { ...filters, cursor: pageParam }, signal),
       initialPageParam: "",
       getNextPageParam: page => page.next_cursor || undefined,
-      refetchInterval: recoveryInterval,
+      refetchInterval: journalRecovery,
       enabled: active(scope),
     }),
   logs: (scope: BrowserScope, tab: string, filters: BrowserLogFilters = {}) =>

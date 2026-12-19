@@ -5,20 +5,17 @@ import { Timeline } from "../timeline";
 import { TimelineEvent } from "../timeline-event";
 
 describe("Timeline", () => {
-  it("Should preserve the current compact event and its actions inside a virtual row", () => {
+  it("Should preserve the current compact event and its actions in the list", () => {
     render(
       <Timeline ariaLabel="Activity">
-        <li role="presentation">
-          <TimelineEvent
-            render={<div role="listitem" />}
-            variant="compact"
-            aria-current="true"
-            title="Published the release"
-            time="10:20"
-            description="Release bot"
-            meta={<button type="button">Open deployment</button>}
-          />
-        </li>
+        <TimelineEvent
+          variant="compact"
+          aria-current="true"
+          title="Published the release"
+          time="10:20"
+          description="Release bot"
+          meta={<button type="button">Open deployment</button>}
+        />
       </Timeline>
     );
     const item = screen.getByRole("listitem", { current: true });

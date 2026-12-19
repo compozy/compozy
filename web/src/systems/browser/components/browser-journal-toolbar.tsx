@@ -25,7 +25,8 @@ import {
 } from "@compozy/ui";
 import { Download } from "@compozy/ui/icons";
 import { browserJournalKind } from "./browser-journal-kind";
-import { JournalTime, rangeLabel, type JournalRange } from "./browser-journal-time";
+import { JournalTime } from "./browser-journal-time";
+import { rangeLabel, type JournalRange } from "../lib/browser-journal-range";
 import { BrowserSiteIcon } from "./browser-site-icon";
 
 export interface JournalFilters extends JournalRange {
@@ -52,6 +53,7 @@ export interface ToolbarProps {
   kinds: Choice[];
   actors: Choice[];
   outcomes?: Choice[];
+  noFacets?: boolean;
   exporting?: boolean;
   onExport?: (format: ExportFormat) => void;
 }
@@ -154,74 +156,84 @@ function journalChips({
     });
   return chips;
 }
+function JournalCatalogFilters(props: ToolbarProps) {
+  const { filters: f, tabs, sessions, kinds, actors, onChange } = props;
+  const update = (next: JournalFilters) => onChange({ ...f, ...next });
+  const error = f.outcome === "failed";
+  const count = (kind: string) => actors.find(a => a.value === kind)?.count;
+  return (
+    <>
+      <SearchInput
+        containerClassName="min-w-40 flex-1"
+        aria-label="Search the journal"
+        placeholder="Search the journal"
+        value={f.q ?? ""}
+        onChange={q => update({ q: q || undefined })}
+      />
+      <PillGroup
+        size="sm"
+        aria-label="Filter entries"
+        value={error ? "error" : (f.actor_kind ?? "all")}
+        items={[
+          { label: "All", value: "all" },
+          { label: "Agents", value: "agent", badge: count("agent") },
+          { label: "You", value: "human", badge: count("human") },
+          {
+            label: "Errors",
+            value: "error",
+            badge: props.outcomes?.find(o => o.value === "failed")?.count,
+          },
+        ]}
+        onChange={value =>
+          update({
+            actor_kind: value === "all" || value === "error" ? undefined : value,
+            outcome: value === "error" ? "failed" : undefined,
+          })
+        }
+      />
+      <JournalFacet
+        name="Tab"
+        options={tabs}
+        value={f.tab_id}
+        onChange={tab_id => update({ tab_id })}
+      />
+      <JournalFacet
+        name="Session"
+        options={sessions}
+        value={f.session_id}
+        onChange={session_id => update({ session_id })}
+      />
+      <Select value={f.kind ?? ""} onValueChange={kind => update({ kind: kind || undefined })}>
+        <SelectTrigger size="sm" aria-label="Event kind" className="max-w-44">
+          <SelectValue>{f.kind ? browserJournalKind(f.kind).label : "Event"}</SelectValue>
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value="">All events</SelectItem>
+          {kinds.map(k => {
+            const { icon: Icon, label } = browserJournalKind(k.value);
+            return (
+              <SelectItem key={k.value} value={k.value}>
+                <Icon />
+                {label} · {k.count}
+              </SelectItem>
+            );
+          })}
+        </SelectContent>
+      </Select>
+    </>
+  );
+}
+
 export function JournalToolbar(props: ToolbarProps) {
-  const { filters: f, tabs, sessions, kinds, actors, onChange, onExport, exporting } = props;
+  const { filters: f, onChange, onExport, exporting } = props;
   const update = (next: JournalFilters) => onChange({ ...f, ...next });
   const chips = journalChips(props);
   const clear = () => onChange({});
-  const error = f.outcome === "failed";
-  const count = (kind: string) => actors.find(a => a.value === kind)?.count;
   return (
     <div className="sticky top-0 z-10 space-y-2 border-b border-line bg-canvas px-4 py-3">
       <ListingToolbar>
         <ListingToolbar.Leading className="min-w-0 flex-wrap">
-          <SearchInput
-            containerClassName="min-w-40 flex-1"
-            aria-label="Search the journal"
-            placeholder="Search the journal"
-            value={f.q ?? ""}
-            onChange={q => update({ q: q || undefined })}
-          />
-          <PillGroup
-            size="sm"
-            aria-label="Filter entries"
-            value={error ? "error" : (f.actor_kind ?? "all")}
-            items={[
-              { label: "All", value: "all" },
-              { label: "Agents", value: "agent", badge: count("agent") },
-              { label: "You", value: "human", badge: count("human") },
-              {
-                label: "Errors",
-                value: "error",
-                badge: props.outcomes?.find(o => o.value === "failed")?.count,
-              },
-            ]}
-            onChange={value =>
-              update({
-                actor_kind: value === "all" || value === "error" ? undefined : value,
-                outcome: value === "error" ? "failed" : undefined,
-              })
-            }
-          />
-          <JournalFacet
-            name="Tab"
-            options={tabs}
-            value={f.tab_id}
-            onChange={tab_id => update({ tab_id })}
-          />
-          <JournalFacet
-            name="Session"
-            options={sessions}
-            value={f.session_id}
-            onChange={session_id => update({ session_id })}
-          />
-          <Select value={f.kind ?? ""} onValueChange={kind => update({ kind: kind || undefined })}>
-            <SelectTrigger size="sm" aria-label="Event kind" className="max-w-44">
-              <SelectValue>{f.kind ? browserJournalKind(f.kind).label : "Event"}</SelectValue>
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="">All events</SelectItem>
-              {kinds.map(k => {
-                const { icon: Icon, label } = browserJournalKind(k.value);
-                return (
-                  <SelectItem key={k.value} value={k.value}>
-                    <Icon />
-                    {label} · {k.count}
-                  </SelectItem>
-                );
-              })}
-            </SelectContent>
-          </Select>
+          {!props.noFacets && <JournalCatalogFilters {...props} />}
           <JournalTime range={f} onChange={update} />
           {chips.length > 0 && (
             <Button variant="ghost" size="sm" onClick={clear}>

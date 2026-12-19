@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { TopbarSlotProvider, useTopbarSlotValue } from "@compozy/ui";
 import { browserKeys } from "../../lib/query-keys";
 import { browserApi } from "../../adapters/browser-api";
+import { BrowserApiError } from "../../adapters/browser-http";
 import { saveBrowserFile } from "../../lib/browser-download";
 import { journalTitle } from "../browser-journal-rows";
 import { journalFixture } from "../../mocks/browser-journal";
@@ -31,7 +32,7 @@ const row = {
   outcome: "ok" as const,
   artifact_id: "",
 };
-function journal(readOnly = false, artifactId = "") {
+function journal(readOnly = false, artifactId = "", facetError?: Error) {
   journalLayout();
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   vi.spyOn(browserApi, "list").mockResolvedValue({ tabs: [], next_cursor: "" });
@@ -46,6 +47,7 @@ function journal(readOnly = false, artifactId = "") {
     outcomes: [{ value: "failed", label: "Errors", count: 2 }],
   };
   const facets = vi.spyOn(browserApi, "facets").mockResolvedValue(counts);
+  if (facetError) facets.mockRejectedValue(facetError);
   const list = vi.spyOn(browserApi, "journal").mockImplementation(async (_, filters) => {
     if (filters?.q === "unrelated") return { entries: [], next_cursor: "" };
     if (filters?.q === "invoice")
@@ -61,7 +63,7 @@ function journal(readOnly = false, artifactId = "") {
   });
   const archive = new Blob(["zip"]);
   const download = vi.spyOn(browserApi, "exportJournal").mockResolvedValue(archive);
-  render(
+  const { unmount } = render(
     <QueryClientProvider client={client}>
       <TopbarSlotProvider>
         <Toolbar />
@@ -73,7 +75,7 @@ function journal(readOnly = false, artifactId = "") {
       </TopbarSlotProvider>
     </QueryClientProvider>
   );
-  return { list, download, archive, facets, client };
+  return { list, download, archive, facets, client, unmount };
 }
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -97,7 +99,7 @@ describe("BrowserWorkspaceJournal", () => {
     const original = vi
       .spyOn(browserApi, "artifact")
       .mockResolvedValue(new Blob(["original"], { type: "image/png" }));
-    const { client } = journal(false, "shot");
+    const { client, unmount } = journal(false, "shot");
     const image = await screen.findByRole("img", { name: "Screenshot preview" });
     expect(image).toHaveAttribute("sizes", "160px");
     expect(image).toHaveAttribute("srcset", "blob:shot-320 320w, blob:shot-480 480w");
@@ -115,6 +117,10 @@ describe("BrowserWorkspaceJournal", () => {
       client.getQueryData(browserKeys.thumbnail({ workspaceId: "one" }, "shot", 320))
     ).toBeInstanceOf(Blob);
     expect(thumbnail).toHaveBeenCalledTimes(2);
+    unmount();
+    expect(ImageURL.revokeObjectURL).toHaveBeenCalledWith("blob:shot-320");
+    expect(ImageURL.revokeObjectURL).toHaveBeenCalledWith("blob:shot-480");
+    expect(ImageURL.revokeObjectURL).toHaveBeenCalledWith("blob:shot-8");
   });
   it("updates Journal and facets when the local stream changes a tab and preserves other workspaces", async () => {
     const { client, list, facets } = journal();
@@ -134,6 +140,46 @@ describe("BrowserWorkspaceJournal", () => {
     expect(facets).toHaveBeenCalledTimes(2);
     expect(client.getQueryState(other)?.isInvalidated).toBe(false);
     expect(client.getQueryState(image)?.isInvalidated).toBe(false);
+  });
+  it("cancels a queued refresh and stops listening when the Journal closes", async () => {
+    const { client, unmount } = journal();
+    await screen.findByText("Previous page");
+    const invalidate = vi.spyOn(client, "invalidateQueries");
+    const key = browserKeys.tab({ workspaceId: "one" }, "closed");
+    vi.useFakeTimers();
+    try {
+      client.setQueryData(key, { control: { epoch: 2 } });
+      unmount();
+      client.setQueryData(key, { control: { epoch: 3 } });
+      await vi.advanceTimersByTimeAsync(500);
+      expect(invalidate).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  it("keeps the Journal and date range usable when the computer cannot list filters", async () => {
+    const { facets } = journal(
+      false,
+      "",
+      new BrowserApiError("Unavailable", 501, "not_implemented")
+    );
+    expect(await screen.findByText("Previous page")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Time range" })).toBeEnabled();
+    expect(screen.queryByLabelText("Session")).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(facets).toHaveBeenCalledOnce();
+  });
+  it("lets the user clear an unsupported filter without exporting unfiltered entries", async () => {
+    const { list } = journal();
+    await screen.findByText("Previous page");
+    list.mockRejectedValueOnce(new BrowserApiError("Unavailable", 501, "not_implemented"));
+    await userEvent.click(screen.getByRole("button", { name: /^Agents/ }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "does not support the selected filters"
+    );
+    expect(screen.queryByRole("button", { name: "Export" })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+    expect(await screen.findByText("Checkout opened")).toBeVisible();
   });
   it("exports the selected closed tab and session with the selected format", async () => {
     const { download, archive } = journal();
@@ -263,8 +309,14 @@ describe("Journal timeline", () => {
     const props = journalFixture("scale");
     const { container, rerender } = render(<BrowserJournalPage {...props} />);
     await screen.findAllByText("Clicked the Pay button");
+    const timeline = screen.getByRole("list", { name: "Journal" });
     expect(container.querySelectorAll('[data-slot="timeline"]')).toHaveLength(1);
-    expect(container.querySelectorAll('[data-slot="timeline-event"]').length).toBeLessThan(40);
+    const entries = within(timeline).getAllByRole("listitem");
+    expect(entries.length).toBeLessThan(40);
+    expect(entries.every(entry => entry.parentElement === timeline)).toBe(true);
+    expect(
+      within(timeline).getAllByText("Clicked the Pay button")[0]?.closest("li")?.parentElement
+    ).toBe(timeline);
     const scroller = container.querySelector('[data-slot="virtual-list"]')!;
     fireEvent.scroll(scroller, { target: { scrollTop: 200 } });
     const item = props.items[0]!;

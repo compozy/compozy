@@ -22,6 +22,7 @@ export interface JournalProps extends ToolbarProps, JournalActions {
   total?: number;
   loading?: boolean;
   failed?: boolean;
+  unsupported?: boolean;
   fetching?: boolean;
   more?: boolean;
   onStart?: () => void;
@@ -36,15 +37,21 @@ export function BrowserJournalPage(props: JournalProps) {
       {props.failed && (
         <Alert variant="destructive">
           <AlertCircle />
-          <AlertTitle>The journal could not load.</AlertTitle>
-          <Button
-            size="sm"
-            className="justify-self-start"
-            variant="secondary"
-            onClick={props.onRetry}
-          >
-            Retry
-          </Button>
+          <AlertTitle>
+            {props.unsupported
+              ? "This computer does not support the selected filters."
+              : "The journal could not load."}
+          </AlertTitle>
+          {!props.unsupported && (
+            <Button
+              size="sm"
+              className="justify-self-start"
+              variant="secondary"
+              onClick={props.onRetry}
+            >
+              Retry
+            </Button>
+          )}
         </Alert>
       )}
       {props.loading ? (
@@ -144,6 +151,13 @@ function rowHeight(row: TimelineRow) {
   if (!("item" in row)) return row.id === "start" ? 1 : 36;
   return (row.item.entry.artifact_id ? 148 : 56) + (row.heading ? 28 : 0);
 }
+function useLoadOlderEntries(ready: boolean | undefined, onMore: () => void) {
+  const loadOlder = useEffectEvent(onMore);
+  useEffect(() => {
+    if (ready) loadOlder();
+  }, [ready]);
+}
+
 function JournalTimeline({
   items,
   timeline,
@@ -170,11 +184,7 @@ function JournalTimeline({
   useEffect(() => {
     if (selected) reveal(selected);
   }, [selected]);
-  const atEnd = list.visibleKeys.includes("footer");
-  const loadOlder = useEffectEvent(onMore);
-  useEffect(() => {
-    if (atEnd && more && !fetching && !failed) loadOlder();
-  }, [atEnd, more, fetching, failed]);
+  useLoadOlderEntries(list.visibleKeys.includes("footer") && more && !fetching && !failed, onMore);
   const [scrollTop, setScrollTop] = useState(0);
   const visible = list.virtualItems.find(r => r.end > scrollTop);
   const day = rows[Math.max(0, (visible?.index ?? 1) - 1)]?.day ?? rows.at(-1)?.day;
@@ -186,54 +196,54 @@ function JournalTimeline({
   }
 
   return (
-    <Timeline ariaLabel="Journal" className="min-h-0 flex-1">
-      <li role="presentation" className="relative flex min-h-0 flex-1 flex-col">
-        {offset > 0 && (
-          <Button
-            size="sm"
-            variant="secondary"
-            className="absolute top-1 z-20 self-center rounded-full shadow-pop"
-            onClick={() => {
-              setAnchor(undefined);
-              list.scrollToKey("start", "start");
-            }}
-          >
-            {offset} new {offset === 1 ? "entry" : "entries"}
-          </Button>
-        )}
-        <VirtualList
-          list={list}
-          className="min-h-0 flex-1"
-          onScrollCapture={scroll}
-          header={
-            scrollTop > 28 && (
-              <div className="sticky top-0 z-10 h-0">
-                <Eyebrow className="block h-7 bg-canvas py-1">{day}</Eyebrow>
-              </div>
-            )
-          }
-          renderItem={row =>
-            row.id === "start" ? (
-              <div className="h-px" />
-            ) : "item" in row ? (
-              <div className="flex flex-col" style={{ height: rowHeight(row) }}>
-                {row.heading && <Eyebrow className="block h-7 bg-canvas py-1">{row.day}</Eyebrow>}
-                <JournalEvent
-                  row={row}
-                  current={row.id === selected}
-                  {...actions}
-                  onSelect={onSelect}
-                  onToggle={toggle}
-                />
-              </div>
-            ) : (
-              <p className="px-6 py-2 text-meta text-muted-foreground" role="status">
-                {more ? (failed ? "" : "Loading older entries…") : "Start of the journal"}
-              </p>
-            )
-          }
-        />
-      </li>
-    </Timeline>
+    <div className="relative flex min-h-0 flex-1 flex-col">
+      {offset > 0 && (
+        <Button
+          size="sm"
+          variant="secondary"
+          className="absolute top-1 z-20 self-center rounded-full shadow-pop"
+          onClick={() => {
+            setAnchor(undefined);
+            list.scrollToKey("start", "start");
+          }}
+        >
+          {offset} new {offset === 1 ? "entry" : "entries"}
+        </Button>
+      )}
+      <VirtualList
+        list={list}
+        listElement={Timeline}
+        aria-label="Journal"
+        className="min-h-0 flex-1"
+        onScrollCapture={scroll}
+        header={
+          scrollTop > 28 && (
+            <div className="sticky top-0 z-10 h-0">
+              <Eyebrow className="block h-7 bg-canvas py-1">{day}</Eyebrow>
+            </div>
+          )
+        }
+        renderItem={row =>
+          row.id === "start" ? (
+            <div className="h-px" />
+          ) : "item" in row ? (
+            <div className="flex flex-col" style={{ height: rowHeight(row) }}>
+              {row.heading && <Eyebrow className="block h-7 bg-canvas py-1">{row.day}</Eyebrow>}
+              <JournalEvent
+                row={row}
+                current={row.id === selected}
+                {...actions}
+                onSelect={onSelect}
+                onToggle={toggle}
+              />
+            </div>
+          ) : (
+            <p className="px-6 py-2 text-meta text-muted-foreground" role="status">
+              {more ? (failed ? "" : "Loading older entries…") : "Start of the journal"}
+            </p>
+          )
+        }
+      />
+    </div>
   );
 }
