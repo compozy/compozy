@@ -311,14 +311,17 @@ func parseMediaHeader(value string) (string, map[string]string) {
 }
 
 func (t *liveTab) mediaHeaders(e CDPEvent, r mediaResponse) (bool, bool, string) {
+	// A disposition header does not turn an image or another subresource into a navigation.
+	if r.ResourceType != resourceDocument {
+		return false, false, ""
+	}
 	headers := http.Header{}
 	for _, h := range r.ResponseHeaders {
 		headers.Add(h.Name, h.Value)
 	}
 	disposition, params := parseMediaHeader(headers.Get("Content-Disposition"))
 	mediaType, _ := parseMediaHeader(headers.Get("Content-Type"))
-	attachment := disposition == "attachment" ||
-		mediaType == mimeOctetStream && r.ResourceType == resourceDocument
+	attachment := disposition == "attachment" || mediaType == mimeOctetStream
 	pdf := !attachment && mediaType == mimePDF
 	if pdf {
 		t.mu.Lock()

@@ -8,6 +8,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"image"
 	"image/png"
 	"io"
 	"net/http"
@@ -33,6 +34,43 @@ func (w *mediaPNGWriter) StorePNG(_ context.Context, _, _, session, _ string, da
 }
 
 func TestBrowserMediaChromium(t *testing.T) {
+	t.Run("Should render an attachment image without a download or a notice", func(t *testing.T) {
+		t.Parallel()
+		m, a, db := chromiumService(t)
+		ctx := t.Context()
+		site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/_next/image" {
+				w.Header().Set("Content-Type", "image/png")
+				w.Header().Set("Content-Disposition", `attachment; filename="bigdata-com.png"`)
+				if err := png.Encode(w, image.NewRGBA(image.Rect(0, 0, 3, 2))); err != nil {
+					t.Errorf("write image: %v", err)
+				}
+				return
+			}
+			if _, err := io.WriteString(w, `<!doctype html><img src="/_next/image">`); err != nil {
+				t.Errorf("write page: %v", err)
+			}
+		}))
+		defer site.Close()
+		tab, err := m.Open(ctx, a, OpenRequest{URL: site.URL})
+		requireOK(t, err)
+		got, err := m.Evaluate(ctx, a, tab.TabID, EvaluateRequest{
+			Expression: "document.images[0].decode().then(() => document.images[0].naturalWidth)",
+		})
+		requireOK(t, err)
+		rows, err := db.ListBrowserArtifacts(ctx, a.ProfileID, 1)
+		requireOK(t, err)
+		live, err := m.lookup(ctx, a, tab.TabID)
+		requireOK(t, err)
+		window := wire.NewFrameWindow(nil)
+		requireOK(t, live.replayMedia(&Viewer{window: window}))
+		notices, err := window.Flush(time.Now())
+		requireOK(t, err)
+		if string(got.Value) != "3" || len(rows) != 0 || len(notices) != 0 {
+			t.Fatalf("image width = %s, artifacts = %d, notices = %d", got.Value, len(rows), len(notices))
+		}
+	})
+
 	t.Run("Should expose a PDF response and keep the tab ready for the next navigation", func(t *testing.T) {
 		t.Parallel()
 		m, a, _ := chromiumService(t)

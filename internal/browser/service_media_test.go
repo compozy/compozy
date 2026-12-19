@@ -84,6 +84,21 @@ func TestBrowserMediaEvents(t *testing.T) {
 			t.Fatalf("dialog release error = %v, drain epoch = %d", err, drained)
 		}
 	})
+	t.Run("Should continue attachment responses for all subresources", func(t *testing.T) {
+		t.Parallel()
+		for _, kind := range []string{"Image", "Media", "Stylesheet", "Font", "Script", "XHR", "Fetch", "Other", ""} {
+			page := new(servicePage)
+			tab := &liveTab{driver: page}
+			params := `{"requestId":"asset","resourceType":"` + kind + `","responseStatusCode":200,` +
+				`"responseHeaders":[{"name":"Content-Disposition","value":"attachment; filename=asset.avif"},` +
+				`{"name":"Content-Type","value":"application/octet-stream"}]}`
+			handled, err := tab.mediaResponse(t.Context(), CDPEvent{Params: json.RawMessage(params)})
+			requireOK(t, err)
+			if !handled || len(page.methods) != 1 || page.methods[0] != "Fetch.continueRequest" {
+				t.Fatalf("resource %q, handled = %t, calls = %v", kind, handled, page.methods)
+			}
+		}
+	})
 	t.Run("Should invalidate a verified PDF on navigation and revoke a private download on close", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
@@ -141,7 +156,7 @@ func TestBrowserMediaEvents(t *testing.T) {
 		page.body = "private"
 		event(
 			"Fetch.requestPaused",
-			`{"requestId":"file","responseStatusCode":200,`+
+			`{"requestId":"file","resourceType":"Document","frameId":"child","responseStatusCode":200,`+
 				`"responseHeaders":[{"name":"Content-Disposition","value":"attachment; filename=note.txt"}]}`,
 		)
 		f, err := m.Download(ctx, a, tab.TabID, live.media.latest.DownloadID)
