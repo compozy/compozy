@@ -1,0 +1,148 @@
+---
+title: "Início rápido"
+description: "Inicie o daemon do CompozyOS, crie uma sessão real, conecte-se a ela, consulte o histórico persistente e encerre a sessão ao terminar."
+---
+
+Este tutorial parte de uma instalação inicializada do CompozyOS. Você vai criar uma sessão persistente, consultá-la, conectar-se a ela enquanto estiver ativa e encerrá-la sem excluir o histórico. Crie a sessão no próprio projeto que deseja gerenciar com o CompozyOS.
+
+**Antes de começar**, conclua a [Instalação](/docs/getting-started/installation), confira a autenticação do provider escolhido e use `cd` para entrar no repositório da sessão. Para providers ACP nativos, execute o comando de login do próprio provider antes de iniciar o CompozyOS. Para providers com chave de API, confirme que o daemon tem acesso à credencial `env:` ou `vault:` configurada.
+
+## 1. Inicie o daemon
+
+```bash
+compozy daemon start
+```
+
+Para acompanhar os logs do daemon no terminal atual, mantenha o processo em primeiro plano com o comando a seguir.
+
+```bash
+compozy daemon start --foreground
+```
+
+Confirme que o daemon está disponível.
+
+```bash
+compozy status
+```
+
+## 2. Entre na conta
+
+As versões oficiais exigem que você entre uma vez com Google ou GitHub na primeira execução.
+
+```bash
+compozy account login
+```
+
+Confira se o código do terminal corresponde ao da página no navegador. Depois, continue com Google ou GitHub. O primeiro login exige internet. Após o login, as sessões e os projetos locais continuam funcionando offline. Consulte [Por que o CompozyOS pede que você entre na conta](/docs/account/sign-in) ou, para CI e ambientes sem interface gráfica, [Tokens de conta](/docs/account/tokens).
+
+## 3. Registre o repositório atual como workspace
+
+O CompozyOS pode usar o diretório atual diretamente. Ao registrar o workspace, você define um nome estável para reutilizar nos próximos comandos.
+
+```bash
+compozy workspace add "$PWD" --name current
+```
+
+Confirme o registro.
+
+```bash
+compozy workspace info current
+```
+
+## 4. Crie sua primeira sessão
+
+Crie uma sessão para o workspace que acabou de registrar.
+
+```bash
+compozy session new --workspace current --agent general --name first-run
+```
+
+Para criar a sessão sem registrar um workspace antes, use o comando a seguir.
+
+```bash
+compozy session new --cwd "$PWD" --agent general
+```
+
+Indique o workspace explicitamente. Isso associa a primeira sessão ao repositório correto sem depender de um diretório de trabalho implícito.
+
+## 5. Localize o ID da sessão
+
+Liste as sessões e anote o ID.
+
+```bash
+compozy session list
+```
+
+Para usar o ID em scripts ou copiá-lo para outros comandos, a saída em JSON costuma ser mais prática.
+
+```bash
+compozy session list -o json
+```
+
+Nos exemplos a seguir, substitua `sess_1234` pelo ID real da sessão.
+
+## 6. Envie um prompt sobre o repositório
+
+Use um prompt que dependa do conteúdo do workspace.
+
+```bash
+compozy session prompt sess_1234 "Summarize the top-level structure of this repository and tell me what I should read first."
+```
+
+O CompozyOS registra o prompt, a resposta do agente, as chamadas de ferramentas, as decisões de permissão e os eventos de uso no histórico da sessão.
+
+## 7. Acompanhe os eventos em tempo real
+
+```bash
+compozy session events sess_1234 --follow
+```
+
+Esta é a forma mais rápida de entender uma sessão persistente no CompozyOS. Cada etapa importante aparece como um evento e continua acessível fora do terminal.
+
+Quando terminar de acompanhar os eventos, pressione `Ctrl+C`.
+
+## 8. Conecte-se à sessão ativa
+
+```bash
+compozy session list --resumable -o json
+compozy session resume sess_1234
+```
+
+Apesar do nome histórico, `session resume` obtém uma concessão de curta duração para conexão a uma sessão ativa elegível. O comando não reinicia processos de provider parados. A lista de sessões disponíveis para retomada indica quais aceitam essa operação no momento.
+
+## 9. Consulte o histórico persistente
+
+```bash
+compozy session history sess_1234
+compozy session recap sess_1234
+```
+
+O histórico e o resumo usam o registro salvo. Ambos independem da concessão de acesso e continuam disponíveis depois que o runtime para.
+
+## 10. Encerre a sessão ativa
+
+Para continuar na [interface web](/docs/getting-started/web-ui), deixe a sessão ativa e volte a esta etapa depois. Caso contrário, encerre-a agora.
+
+```bash
+compozy session stop sess_1234
+compozy session status sess_1234 -o json
+compozy session history sess_1234
+```
+
+A parada encerra o processo do provider e muda o estado da sessão para `stopped`. O diretório da sessão, o registro no catálogo, o runtime escolhido e o histórico permanecem intactos. Após a parada, `compozy session resume sess_1234` deve falhar porque sessões paradas não aceitam conexões. Envie um prompt comum para reiniciar uma sessão parada elegível com o mesmo histórico. Se o status indicar um `process_exit` definitivo, preserve a sessão original como histórico, consulte o resumo e crie uma derivação com `compozy session new --parent sess_1234`.
+
+## O que você demonstrou
+
+Você confirmou que o CompozyOS consegue realizar as ações a seguir.
+
+1. Executar um daemon local.
+2. Associar o trabalho a um repositório explícito.
+3. Guardar os eventos da sessão de forma persistente.
+4. Conectar outro cliente enquanto a sessão está ativa.
+5. Encerrar o trabalho em execução e preservar o histórico para reutilização.
+
+## Próximos passos
+
+- [Seu primeiro agente personalizado](/docs/getting-started/first-agent) mostra como adicionar um `AGENT.md` ao workspace.
+- [Interface web](/docs/getting-started/web-ui) mostra como consultar o mesmo estado do daemon pelo navegador.
+- [Ciclo de vida da sessão](/docs/sessions/lifecycle) explica o que o CompozyOS armazena e por quê.

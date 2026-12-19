@@ -1,0 +1,185 @@
+---
+title: "Documentação do CompozyOS"
+description: "O plano de controle autônomo para seus agentes. Veja o que o sistema já inclui e por onde começar."
+icon: BookOpen
+---
+
+Manter agentes de IA em atividade contínua ainda exige um projeto de engenharia. É preciso integrar loops, gatilhos, cron, permissões, aprovações, observabilidade e scripts. O CompozyOS reúne tudo isso em um só produto. Você pode criar, automatizar e supervisionar o trabalho dos agentes sem scripts, combinações de plugins ou frameworks de orquestração.
+
+Esta documentação apresenta o runtime que você instala e as interfaces que usa para controlá-lo. O CompozyOS executa as CLIs que você já usa, como Claude Code, Codex e Cursor, em sessões gerenciadas pelo daemon. O sistema já inclui loops, gatilhos, permissões, automação e supervisão.
+
+_Tudo funciona em conjunto_ porque há um único runtime e um único modelo de estado. Loops e aprovações fazem parte do núcleo. Um prompt continua em execução quando um cliente se desconecta. Você ainda pode consultar os eventos e a política do workspace continua em vigor. Pessoas e agentes operam sobre o mesmo estado em interfaces estruturadas.
+
+## Escolha seu caminho
+
+A documentação atende a três objetivos. Comece pelo seu. Todos os caminhos levam ao mesmo sistema e oferecem links para as páginas mais detalhadas.
+
+<PathGrid>
+  <PathCard
+    label="Quem opera agentes"
+    title="Inicie e oriente o trabalho dos agentes"
+    description="Instale o runtime, inicie sua primeira sessão e acompanhe o trabalho até o fim. As sessões permanecem disponíveis para consulta mesmo depois que você fecha a aba do terminal."
+  >
+    <PathLink href="/docs/getting-started/installation" icon="Rocket" cta>
+      Instalar o runtime
+    </PathLink>
+    <PathLink href="/docs/getting-started/quick-start" icon="Play">
+      Início rápido
+    </PathLink>
+    <PathLink href="/docs/getting-started/first-agent" icon="Bot">
+      Seu primeiro agente
+    </PathLink>
+    <PathLink href="/docs/getting-started/web-ui" icon="AppWindow">
+      Interface web
+    </PathLink>
+  </PathCard>
+  <PathCard
+    label="Quem desenvolve agentes e runtimes"
+    title="Desenvolva com o runtime"
+    description="Extensões, hooks, skills, ferramentas e SDKs usam os registros do daemon e os contratos públicos. Um agente pode usar a CLI, HTTP ou UDS para executar qualquer ação disponível na interface."
+  >
+    <PathLink href="/docs/extensions/develop" icon="Puzzle" cta>
+      Criar uma extensão
+    </PathLink>
+    <PathLink href="/docs/skills/skill-md" icon="FileCode">
+      Escrever uma skill
+    </PathLink>
+    <PathLink href="/docs/tools/toolsets" icon="Plug">
+      Ferramentas e conjuntos de ferramentas
+    </PathLink>
+    <PathLink href="/docs/cli" icon="Terminal">
+      Referência da CLI
+    </PathLink>
+  </PathCard>
+
+  <PathCard
+    label="Quem avalia o produto"
+    title="Veja os recursos disponíveis"
+    description="Os casos de uso e os exemplos executáveis mostram recursos já disponíveis e indicam o estágio de maturidade de cada um. Planos futuros ficam de fora."
+  >
+    <PathLink href="/docs/use-cases" icon="Workflow" cta>
+      Ler os casos de uso
+    </PathLink>
+    <PathLink href="/docs/examples" icon="FlaskConical">
+      Executar um exemplo
+    </PathLink>
+    <PathLink href="/marketplace" icon="Store">
+      Explorar o marketplace
+    </PathLink>
+  </PathCard>
+</PathGrid>
+
+## O que já vem incluído
+
+Todos os recursos desta documentação compartilham o estado gerenciado pelo daemon. Um Loop ou uma automação pode iniciar uma sessão. As permissões limitam suas ações. Outro agente pode continuar o trabalho sem precisar reconstruir o contexto manualmente.
+
+```bash
+# no Docker, no Postgres — one local binary
+compozy daemon start
+```
+
+## Como a documentação está organizada
+
+A barra lateral segue a ordem das tarefas. Você começa, pratica, entende os conceitos, automatiza, estende, opera e consulta. As tarefas vêm antes dos conceitos. As referências geradas ocupam duas linhas até você expandi-las.
+
+<GroupIndex>
+  <GroupRow name="Comece aqui">
+    Em [Primeiros passos](/docs/getting-started) e [Migração](/docs/migration), instale o sistema, siga o início rápido e conheça seu primeiro agente.
+  </GroupRow>
+  <GroupRow name="Guias e exemplos">
+    Consulte os [guias](/docs/guides) para tarefas específicas, execute os [exemplos](/docs/examples) como estão e veja os fluxos completos nos [casos de uso](/docs/use-cases).
+  </GroupRow>
+
+  <GroupRow name="Conceitos fundamentais">
+    [Sessões](/docs/sessions), [agentes](/docs/agents), [workspaces](/docs/workspaces) e [perfis](/docs/profiles).
+  </GroupRow>
+  <GroupRow name="Automação">
+    [Automações](/docs/automation) iniciadas por agendamentos, eventos e links, além de [Loops](/docs/loops) orientados a objetivos.
+  </GroupRow>
+  <GroupRow name="Extensibilidade">
+    Amplie o sistema com o [marketplace](/docs/marketplace), [skills](/docs/skills), [ferramentas](/docs/tools), [recursos](/docs/resources), [extensões](/docs/extensions) e [hooks](/docs/hooks).
+  </GroupRow>
+  <GroupRow name="Operações">
+    Para administrar o daemon, consulte [Operações](/docs/operations), [Computadores](/docs/computers), [Conta](/docs/account/sign-in) e as opções de [configuração](/docs/configuration), do `config.toml` aos locais dos arquivos.
+  </GroupRow>
+  <GroupRow name="Referência">
+    O runtime gera diretamente a [referência da CLI](/docs/cli) e a [referência da API](/docs/api).
+  </GroupRow>
+</GroupIndex>
+
+## O problema que o CompozyOS resolve
+
+A maioria das CLIs de agentes funciona bem durante uma sessão. As dificuldades aparecem ao redor dela.
+
+- A execução desaparece quando você fecha o terminal.
+- É difícil reproduzir os eventos ou consultar um histórico de auditoria.
+- Cada projeto precisa de contexto, padrões e limites próprios.
+- Coordenar vários agentes especializados exige código de integração específico.
+- Os operadores precisam conectar scripts, logs e painéis dispersos, sem chegar a um produto integrado.
+
+O CompozyOS já inclui essa camada de operação. Você tem loops, gatilhos, permissões, aprovações e supervisão. As CLIs dos seus agentes continuam funcionando como antes.
+
+## O que o runtime do CompozyOS acrescenta
+
+### Execute as CLIs dos agentes em sessões persistentes
+
+O CompozyOS orquestra as próprias CLIs dos agentes em sessões gerenciadas. Claude Code, Codex e Cursor conservam a lógica original, sem reimplementações por meio de APIs.
+
+Assim, você mantém as ferramentas nativas, o tratamento do contexto e a forma de interação de cada agente.
+
+### Mantenha sessões persistentes com reprodução e auditoria
+
+Cada sessão se torna uma unidade de trabalho persistente. Enquanto ela está ativa, outro cliente pode usar `compozy session resume` para obter uma concessão de acesso. Após a parada, o status, o resumo, os eventos e a transcrição continuam disponíveis. Um prompt comum pode reiniciar o provider com o mesmo histórico.
+
+O CompozyOS preserva o registro do trabalho e seu contexto mesmo após falhas, reinicializações ou transferências entre agentes.
+
+### Padronize o comportamento por workspace
+
+O CompozyOS aplica configurações e skills por workspace. Cada projeto pode ter seus próprios padrões sem impor uma configuração global a todas as equipes e repositórios.
+
+Isso permite que os operadores mantenham o comportamento dos agentes consistente sem reconstruir os prompts e o contexto a cada execução.
+
+### Use interfaces de controle compartilhadas
+
+A CLI, HTTP/SSE, UDS e a interface web oferecem acesso ao mesmo estado gerenciado pelo daemon. Os agentes gerenciados usam ferramentas nativas filtradas pela política. Clientes MCP externos de confiança podem receber uma projeção da Host API limitada ao workspace por meio de `compozy mcp serve`. Sessões, tarefas, automação e observabilidade compartilham o mesmo plano de controle.
+
+## Como o CompozyOS se compara a outros modelos
+
+Há muitas opções no ecossistema de agentes de IA. Para escolher entre elas, avalie o modelo de operação que você vai adotar.
+
+O CompozyOS combina execução local de agentes, estado persistente, políticas de workspace, tarefas, Loops, automação, extensibilidade, shell e coordenação opcional pelo Live. Esse conjunto oferece um modelo de operação próprio. Outras opções incluem assistentes integrados a canais, gateways hospedados, frameworks de agentes independentes e protocolos de ferramentas.
+
+| Modelo de operação | Quando usar | O que muda com o CompozyOS |
+| ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| Assistente pessoal ou integrado ao canal | Você quer uma única identidade de assistente em chats e canais de atendimento. | O CompozyOS prioriza trabalho persistente, estado compartilhado, políticas e coordenação entre agentes. |
+| Gateway hospedado ou multilocatário | Você precisa de um plano de controle centralizado e hospedado com infraestrutura compartilhada. | Os agentes rodam nos seus computadores. O Compozy Cloud cuida apenas do login, dos planos e das conexões entre computadores. Ele nunca acessa suas sessões. |
+| Framework de agentes | Você quer criar grafos de raciocínio ou orquestração no código da aplicação. | O CompozyOS gerencia CLIs existentes, Loops determinísticos, tarefas e o estado do runtime. |
+| Protocolo de ferramentas | Seu agente precisa chamar ferramentas e ler recursos. | O MCP se integra ao CompozyOS. Além do acesso às ferramentas, o sistema controla a execução, o estado e a governança. |
+| Sistema operacional para agentes | Você quer loops, gatilhos, permissões, automação e supervisão integrados, sem precisar montar e manter esses recursos. | Essa é a função principal do CompozyOS. |
+
+A maioria das alternativas se concentra em uma área. Pode ser uma interface de assistente, um gateway hospedado, um framework de orquestração ou um protocolo de acesso a ferramentas. O CompozyOS reúne essas funções em um único modelo de estado gerenciado pelo daemon.
+
+### Quando escolher o CompozyOS
+
+O CompozyOS é uma boa opção nas situações a seguir.
+
+- Você usa CLIs de agentes e precisa que o trabalho continue disponível após a conversa.
+- Você quer reprodução, auditoria e observabilidade sem planos de controle externos.
+- Você precisa definir políticas e comportamentos por projeto sem reescrever os prompts a cada execução.
+- Pessoas, agentes gerenciados e integrações de confiança precisam operar sobre o mesmo estado do runtime.
+- Agentes especializados precisam transferir trabalho por meio de tarefas e etapas de revisão.
+
+### Quando outro modelo pode ser mais adequado
+
+- Escolha um assistente integrado ao canal se o principal objetivo for atender usuários em ferramentas de chat.
+- Escolha um gateway hospedado para centralizar a operação de vários clientes.
+- Escolha um framework de agentes para criar sua própria lógica de orquestração do zero.
+- Escolha uma camada de protocolo se precisar apenas conectar ferramentas e dispensar o controle e a coordenação do runtime.
+
+O CompozyOS preenche o espaço entre essas categorias. Ele reúne a infraestrutura dos agentes em um produto e oferece um protocolo de coordenação que outros sistemas também podem usar.
+
+## O que o CompozyOS não é
+
+- **Não é um framework de agentes.** Você pode manter seus agentes sem reconstruí-los como cadeias, grafos ou camadas de abstração.
+- **Não é um wrapper de API.** As CLIs dos agentes permanecem intactas, com seus recursos além das chamadas ao modelo.
+- **Não é um runtime hospedado.** Os agentes rodam nos seus computadores, onde ficam prompts, arquivos e transcrições. O Compozy Cloud cuida apenas do login, dos planos e das conexões entre computadores. Ele nunca acessa suas sessões.

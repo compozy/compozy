@@ -1,0 +1,96 @@
+---
+title: "Interface web"
+description: "Abra a interface web do CompozyOS, consulte a sessão que você criou e compare o estado do daemon no navegador e na CLI."
+---
+
+A interface web acessa o mesmo daemon que você usou no Início rápido. Nesta página, consulte o mesmo estado do runtime pelo navegador sem iniciar uma segunda execução.
+
+**Antes de começar**, conclua o [Início rápido](/docs/getting-started/quick-start) até a etapa de consulta ao histórico. Deixe o encerramento da sessão para o fim deste tutorial. Se já encerrou a sessão, continue com ela. O prompt de comparação abaixo reinicia o processo do agente e mantém o histórico. `session resume` só conecta outro cliente enquanto o processo está ativo.
+
+## 1. Abra o runtime no navegador
+
+Por padrão, o CompozyOS serve a interface no mesmo endereço HTTP da API do daemon.
+
+```text
+http://localhost:2123
+```
+
+Se você alterou `[http].host` ou `[http].port` em `~/.compozy/config.toml`, use o endereço configurado.
+
+## 2. Localize a sessão criada no Início rápido
+
+Abra a sessão que criou pela CLI. O navegador deve mostrar o mesmo estado persistente da sessão, sem duplicar o trabalho.
+
+O navegador lê o mesmo catálogo de sessões do daemon e a mesma transcrição salva que a CLI. Este tutorial usa apenas os recursos de leitura da sessão. Algumas operações de gerenciamento da CLI podem não ter um controle equivalente no navegador.
+
+## 3. Compare o estado no navegador e na CLI
+
+Mantenha estes comandos à mão enquanto a interface estiver aberta.
+
+```bash
+compozy session list
+compozy session status sess_1234
+compozy session events sess_1234 --follow
+```
+
+Use os comandos para confirmar que a CLI e o navegador mostram os mesmos dados do runtime.
+
+- Identidade da sessão.
+- Estado da sessão.
+- Entradas salvas da transcrição.
+- Atividade em tempo real durante a execução do prompt.
+
+## 4. Acompanhe os eventos em tempo real
+
+Envie mais um prompt pela CLI.
+
+```bash
+compozy session prompt sess_1234 "Tell me the last thing you learned about this repository."
+```
+
+Observe a sessão no navegador. Ela se atualiza a partir do mesmo fluxo de eventos persistente. Essa é a forma mais rápida de entender como o CompozyOS mantém a CLI, a API e a interface sincronizadas.
+
+## 5. Use o navegador para a inspeção visual
+
+Use a interface web para examinar visualmente o catálogo de sessões e a transcrição. Se o navegador não expuser o contrato exato de uma operação, use a CLI, HTTP/SSE, UDS ou ferramentas nativas.
+
+A equipe do CompozyOS desenvolve e verifica a interface no Chromium, o mesmo motor de navegador do app desktop. Outros navegadores podem acessar a interface servida pelo daemon. A verificação das versões não garante que a aparência e o comportamento sejam idênticos nesses navegadores.
+
+Em ambos os casos, o daemon controla o estado. Fechar o navegador ou o fluxo de eventos desconecta apenas esse cliente. Um prompt já aceito continua em execução.
+
+## 6. Encerre a sessão
+
+Volte à etapa de encerramento do Início rápido.
+
+```bash
+compozy session stop sess_1234
+compozy session history sess_1234
+```
+
+A sessão parada permanece visível. Se for elegível, ainda poderá receber prompts, embora não aceite conexões. Uma sessão com `process_exit` definitivo permanece disponível para leitura. A interface oferece a opção de criar uma sessão filha e preservar o acesso à transcrição e ao diagnóstico originais.
+
+## Altere o endereço HTTP se necessário
+
+Alterar o endereço de escuta reinicia o daemon. Faça isso antes de criar uma sessão ou após encerrá-la.
+
+```toml
+[http]
+host = "localhost"
+port = 8080
+```
+
+Após alterar o endereço, reinicie o daemon.
+
+```bash
+compozy daemon stop
+compozy daemon start
+```
+
+> **Atenção** — usar um host não local expõe a interface web e a API a uma rede mais ampla.
+> Só faça isso se entender os limites de confiança do computador que executa o CompozyOS.
+
+## Próximos passos
+
+- [Sessões](/docs/sessions/lifecycle) explica o ciclo de vida exibido na interface.
+- [Streaming de eventos](/docs/sessions/events) explica os fluxos persistentes e em tempo real usados pelo navegador.
+- [Referência da CLI](/docs/cli) traz os comandos exatos para as mesmas operações.

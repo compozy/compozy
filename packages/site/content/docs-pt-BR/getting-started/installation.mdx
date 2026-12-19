@@ -1,0 +1,157 @@
+---
+title: "Instalação"
+description: "Instale o app desktop do CompozyOS ou o comando compozy e prepare o runtime local."
+---
+
+Use o app desktop para a configuração interativa. Use o comando `compozy` para gerenciar o runtime pelo terminal, operar sem interface gráfica ou automatizar tarefas. Ambos usam o mesmo runtime local e o diretório `~/.compozy`.
+
+## Antes de começar
+
+Antes de instalar o app desktop ou o comando `compozy`, confira os requisitos.
+
+- **Um método de instalação compatível com seu computador**. Para o app desktop, obtenha o pacote da sua arquitetura no GitHub Releases. Para o comando `compozy`, use o instalador verificado, Homebrew, npm ou um pacote para Linux. O instalador de binários verificados requer `curl`, `tar` e um dos comandos `sha256sum` ou `shasum`. Se houver uma cópia local do `cosign`, o instalador a utiliza. Caso contrário, ele baixa uma versão específica e temporária do cosign para verificar a origem da versão do CompozyOS.
+- **Conexão com a internet para o primeiro login**. As versões oficiais exigem que você entre uma vez com Google ou GitHub na primeira execução. Depois, sessões locais, projetos e worktrees continuam funcionando offline. Consulte [Por que o CompozyOS pede que você entre na conta](/docs/account/sign-in).
+- **Pelo menos uma CLI de agente compatível**, como Claude Code, Codex, Cursor ou outro runtime de agente compatível com ACP que você já use.
+- **Pelo menos um provider autenticado pelo método nativo**. Por padrão, providers ACP diretos como Claude Code, Codex, Gemini CLI, OpenCode e Cursor usam o login e a sessão da própria CLI. O provider direto `pi` usa o comando `/login` e o arquivo de autenticação do Pi por padrão. Providers que usam chaves de API via adaptador, como OpenRouter, z.ai, Moonshot/Kimi, Vercel AI Gateway e xAI, usam `auth_mode = "bound_secret"` por padrão. Configure uma credencial `env:` ou `vault:providers/<provider>/<slot>` para o daemon.
+
+Veja um exemplo para um provider integrado com adaptador.
+
+```bash
+export OPENROUTER_API_KEY="..."
+```
+
+## Instale o app desktop
+
+Na página de versões do CompozyOS no GitHub, baixe o pacote correspondente ao seu computador.
+
+| Sistema | Arquitetura | Pacote |
+| ------- | ------------- | ------------------------------------------------------------------------------- |
+| macOS | Apple silicon | `CompozyOS-<version>-mac-arm64.dmg` |
+| macOS | Intel | `CompozyOS-<version>-mac-x64.dmg` |
+| Linux | x64 | `CompozyOS-<version>-linux-x64.deb` ou `CompozyOS-<version>-linux-x64.AppImage` |
+| Windows | x64 | `CompozyOS-<version>-win-x64.exe` |
+
+No macOS, abra o `.dmg` correspondente autenticado pela Apple e arraste o CompozyOS para Aplicativos. No Linux, compare o pacote com o `checksums.txt` da versão antes de instalar ou executar.
+
+O instalador para Windows está disponível desde a versão v0.8.0. Acesse [Downloads](/download) e siga as [etapas de instalação no Windows](/docs/getting-started/desktop-app#install-on-windows).
+
+A AppImage inclui um runtime estático e dispensa o pacote `libfuse2`. Se o kernel não oferecer suporte a FUSE, como ocorre em alguns contêineres, use a opção de extração integrada.
+
+```bash
+./CompozyOS-<version>-linux-x64.AppImage --appimage-extract-and-run
+```
+
+Abra o app após a instalação. Primeiro, ele tenta se conectar a um runtime saudável já em execução no computador. Caso contrário, inicia o runtime instalado ou verifica e instala o runtime incluído no app, sem baixar binários. Na primeira execução, entre uma vez com Google ou GitHub. Esse login exige internet. Depois, você pode trabalhar offline. No macOS, a primeira execução também disponibiliza `compozy` em novos terminais se for seguro criar um link no diretório do instalador. O app usa `/usr/local/bin` ou, como alternativa, `~/.local/bin` se esse diretório já estiver no `PATH` do shell. O link aponta para o caminho estável `~/.compozy/bin/compozy`. Assim, o comando continua disponível após as atualizações do runtime.
+
+Para tentar de novo, selecione **CompozyOS → Instalar comando compozy…**. Se `/usr/local/bin` exigir acesso de administrador, o app oferece a instalação antes de o macOS solicitar a senha na primeira execução. A opção do menu solicita a senha diretamente pelo macOS. Você pode recusar e continuar usando o app. Se o comando `compozy` já existir, o app informa esse fato e preserva o comando. O app mantém os perfis do shell intactos. Se nenhum diretório do instalador estiver no `PATH`, adicione `~/.local/bin` pela configuração do shell e tente a opção do menu novamente. Isso também vale quando o shell de login difere do interativo, como fish e zsh. Abra um novo terminal e execute `compozy --version` para verificar.
+
+Continue em [App desktop](/docs/getting-started/desktop-app).
+
+## Instale o comando `compozy`
+
+### Opção 1 — instalador de binários verificados
+
+Use o instalador verificado para uma instalação independente no macOS ou Linux.
+
+```bash
+curl -fsSL https://compozy.com/install.sh | sh
+```
+
+O instalador fixa a versão publicada mais recente, atualmente <CurrentReleaseTag />. Se não encontrar `cosign` no `PATH`, baixa uma versão temporária específica do verificador cosign. Em seguida, baixa o arquivo da versão correspondente no GitHub, verifica `checksums.txt` com `checksums.txt.sigstore.json` e confere o checksum do arquivo. Por fim, instala `compozy`, executa `compozy version` e abre `compozy install` se houver um terminal interativo disponível.
+
+Use flags para fixar a versão ou automatizar a instalação por script.
+
+<InstallCommand method="curl-pinned" />
+
+```bash
+curl -fsSL https://compozy.com/install.sh | sh -s -- --skip-bootstrap
+curl -fsSL https://compozy.com/install.sh | sh -s -- --dry-run
+```
+
+Para automação, você também pode usar as variáveis de ambiente equivalentes.
+
+<InstallCommand method="curl-env" />
+
+Se o diretório de destino estiver fora do `PATH`, o instalador indica o diretório exato a adicionar.
+
+### Opção 2 — Homebrew
+
+Use o Homebrew no macOS ou Linux para que o gerenciador de pacotes controle as atualizações.
+
+```bash
+brew install compozy/compozy/compozy
+```
+
+### Opção 3 — npm
+
+Use o npm para que o gerenciador de pacotes do Node controle as atualizações.
+
+```bash
+npm install -g @compozy/cli
+```
+
+### Opção 4 — pacotes para Linux
+
+As versões com tag incluem checksums dos arquivos, `checksums.txt.sigstore.json`, listas de materiais de software (SBOMs) e pacotes `.deb` e `.rpm` para Linux. Baixe o pacote da sua arquitetura no GitHub. Verifique o pacote com `checksums.txt` e instale-o com o gerenciador de pacotes da sua distribuição.
+
+### Compile a partir do código-fonte
+
+O [guia de contribuição](https://github.com/compozy/compozy/blob/main/.github/CONTRIBUTING.md#building-from-source) explica como compilar o código-fonte. Esses builds são de desenvolvimento e o login é opcional. Para usar recursos do Compozy Cloud, execute `compozy account login`. Por padrão, o daemon usa `https://cloud.compozy.com`. Para usar o ambiente de staging, defina `COMPOZY_CLOUD_URL=https://staging.cloud.compozy.com` no ambiente do daemon.
+
+## Verifique a instalação do comando
+
+Confirme que o binário está disponível.
+
+```bash
+compozy version
+```
+
+Se o shell informar `command not found`, corrija o `PATH` antes de continuar.
+
+## Inicialize o diretório gerenciado pela CLI
+
+O instalador de binários verificados executa esta etapa automaticamente quando tem acesso a um terminal interativo. Se você usou `--skip-bootstrap`, uma instalação gerenciada ou um pacote Linux, execute a inicialização interativa uma vez.
+
+```bash
+compozy install
+```
+
+Essa etapa cria ou atualiza os itens a seguir.
+
+- `~/.compozy/config.toml`
+- `~/.compozy/agents/general/AGENT.md`
+
+Durante a inicialização, escolha o provider e o modelo padrão do agente integrado `general`.
+
+## Entre na conta
+
+As versões oficiais do CompozyOS pedem que você entre uma vez com Google ou GitHub.
+
+- **App desktop** — escolha **Continuar com Google** ou **Continuar com GitHub** na primeira tela.
+- **Terminal** — execute o comando a seguir.
+
+```bash
+compozy account login
+```
+
+O primeiro login exige internet para que o Compozy Cloud autentique o dispositivo. Após o registro, o CompozyOS armazena o estado do login localmente. As sessões locais continuam funcionando offline. Em runners de CI e ambientes sem interface gráfica, use um [token de conta](/docs/account/tokens). Para saber o que o serviço armazena e o que fica no seu computador, leia [Por que o CompozyOS pede que você entre na conta](/docs/account/sign-in).
+
+## Gerencie a instalação pela CLI
+
+Use `compozy config path` para consultar os arquivos exatos de configuração global e do workspace que o CompozyOS vai ler. Depois de edições manuais, use `compozy config validate`. Os comandos `compozy config show`, `compozy config list` e `compozy config get <path>` sempre ocultam os valores de MCP e de configuração obtidos do ambiente antes de exibi-los. Dentro da árvore do projeto, use `compozy config validate --repair-env` para fazer uma correção limitada no `.env` de um workspace. Informe `--workspace <id|name|path>` somente para substituir o projeto detectado.
+
+`compozy update` instala a versão estável mais recente. Se você ainda usa uma versão beta da v0.3.0, a atualização ocorre no mesmo local, sem reinstalação. Use `compozy update --check` para consultar apenas o status. As instalações gerenciadas deixam as alterações a cargo do gerenciador de pacotes e indicam qual comando executar. As opções são `brew upgrade compozy/compozy/compozy`, `npm install -g @compozy/cli` ou o instalador hospedado (<CurrentReleaseTag />). No Windows, a atualização de binários instalados diretamente ainda é manual nesta primeira versão. `compozy uninstall` remove os arquivos de inicialização do runtime e preserva `~/.compozy`, salvo se você informar `--purge --force` explicitamente. Você pode desinstalar mesmo sem login ou com o daemon parado.
+
+## Confira os requisitos do runtime
+
+Antes de seguir para o Início rápido, verifique estes cinco itens.
+
+1. `compozy version` funciona.
+2. `compozy install` foi concluído e criou `~/.compozy/config.toml`. Essa etapa pode ocorrer automaticamente pelo instalador verificado, em uma instalação gerenciada, por um pacote Linux ou em uma execução manual.
+3. `compozy account status` mostra a conta conectada.
+4. `compozy config validate` informa que a configuração é válida.
+5. O provider selecionado está autenticado. Para providers de CLI nativa, execute primeiro o comando de login do próprio provider. Para providers `bound_secret`, confirme que o daemon consegue resolver o segredo configurado com `env:` ou `vault:`.
+
+## Próxima etapa
+
+Se você usa o app desktop, continue em [App desktop](/docs/getting-started/desktop-app). Se usa a CLI, siga para [Início rápido](/docs/getting-started/quick-start). Esse guia pressupõe que o binário funciona, `~/.compozy` existe e o provider selecionado está autenticado.
