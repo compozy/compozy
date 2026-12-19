@@ -73,64 +73,63 @@ function startTab(
   };
 }
 
-export function BrowserStartView(
-  props: BrowserWindowAppProps & { focused?: boolean; onChooseProject?: () => void }
+function StartActions(props: Pick<BrowserWindowAppProps, "onOpenJournal" | "onOpenSettings">) {
+  return (
+    <>
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label="Journal"
+              onClick={() => props.onOpenJournal()}
+            >
+              <History />
+            </Button>
+          }
+        />
+        <TooltipContent>Journal</TooltipContent>
+      </Tooltip>
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label="Browser settings"
+              onClick={props.onOpenSettings}
+            >
+              <Settings />
+            </Button>
+          }
+        />
+        <TooltipContent>Settings</TooltipContent>
+      </Tooltip>
+    </>
+  );
+}
+
+function ProfileAction() {
+  return (
+    <Suspense
+      fallback={
+        <Button variant="secondary" size="sm" disabled>
+          Choose profile
+        </Button>
+      }
+    >
+      <ProfileChoice />
+    </Suspense>
+  );
+}
+
+type Controller = ReturnType<typeof useStartController>;
+
+function startLinks(
+  { tabs, servers, recent }: Controller,
+  sessions: BrowserWindowAppProps["sessions"]
 ) {
-  useTopbarSlot({
-    glyph: <Globe />,
-    crumb: "Browser",
-    actions: (
-      <>
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                aria-label="Journal"
-                onClick={() => props.onOpenJournal()}
-              >
-                <History />
-              </Button>
-            }
-          />
-          <TooltipContent>Journal</TooltipContent>
-        </Tooltip>
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                aria-label="Browser settings"
-                onClick={props.onOpenSettings}
-              >
-                <Settings />
-              </Button>
-            }
-          />
-          <TooltipContent>Settings</TooltipContent>
-        </Tooltip>
-      </>
-    ),
-  });
-  const {
-    tabs,
-    logins,
-    choices,
-    profile,
-    chooseProfile,
-    open,
-    close,
-    closing,
-    status,
-    installing,
-    engine,
-    queued,
-    send,
-    servers,
-    recent,
-  } = useStartController(props);
   const seen = new Set(tabs.tabs.map(tab => browserLocation(tab.url).href));
   function unused({ url }: { url: string }) {
     const { href } = browserLocation(url);
@@ -146,7 +145,7 @@ export function BrowserStartView(
       title:
         (port ? ":" + port : host) +
         (server.label && server.label !== server.url ? " · " + server.label : ""),
-      detail: props.sessions?.find(s => s.id === server.session_id)?.title ?? "",
+      detail: sessions?.find(s => s.id === server.session_id)?.title ?? "",
     };
   });
   const visits = (recent.data?.visits ?? [])
@@ -157,6 +156,10 @@ export function BrowserStartView(
       title: browserPageTitle(row.title, row.url),
       detail: formatRelativeTime(row.visited_at),
     }));
+  return { links, visits };
+}
+
+function startErrors({ tabs, engine, status, send }: Controller) {
   const error = tabs.open.error ?? engine.install.error ?? engine.error;
   const code = error instanceof BrowserApiError ? error.code : undefined;
   const openError =
@@ -171,6 +174,51 @@ export function BrowserStartView(
         ? "This address is blocked. Enter another address."
         : "Could not open this page. Check the address and try again."
       : undefined;
+  return {
+    openError,
+    onEdit: openError ? tabs.open.reset : undefined,
+    limit: code === "browser_tab_limit_reached",
+    setup:
+      code === "browser_host_setup_required" && error instanceof BrowserApiError
+        ? error.remediation || "compozy browser setup"
+        : undefined,
+    error: openError
+      ? undefined
+      : (error?.message ??
+        (status?.state === "failed" ? "Chromium could not install." : undefined)),
+    onRetry() {
+      if (tabs.open.error && tabs.open.variables) send(tabs.open.variables);
+      else if (engine.error) void engine.refetch();
+      else engine.install.mutate();
+    },
+  };
+}
+
+export function BrowserStartView(
+  props: BrowserWindowAppProps & { focused?: boolean; onChooseProject?: () => void }
+) {
+  useTopbarSlot({
+    glyph: <Globe />,
+    crumb: "Browser",
+    actions: (
+      <StartActions onOpenJournal={props.onOpenJournal} onOpenSettings={props.onOpenSettings} />
+    ),
+  });
+  const controller = useStartController(props);
+  const {
+    tabs,
+    logins,
+    choices,
+    profile,
+    chooseProfile,
+    open,
+    close,
+    closing,
+    status,
+    installing,
+    queued,
+  } = controller;
+  const { links, visits } = startLinks(controller, props.sessions);
   return (
     <BrowserStartPage
       tabs={tabs.tabs.map(tab =>
@@ -198,40 +246,10 @@ export function BrowserStartView(
       closing={closing}
       noProject={!props.workspaceId}
       onChoose={props.onChooseProject}
-      openError={openError}
-      onEdit={openError ? tabs.open.reset : undefined}
-      profileAction={
-        props.readOnly && (
-          <Suspense
-            fallback={
-              <Button variant="secondary" size="sm" disabled>
-                Choose profile
-              </Button>
-            }
-          >
-            <ProfileChoice />
-          </Suspense>
-        )
-      }
+      {...startErrors(controller)}
+      profileAction={props.readOnly && <ProfileAction />}
       queued={queued}
       installing={installing ? status : undefined}
-      limit={code === "browser_tab_limit_reached"}
-      setup={
-        code === "browser_host_setup_required" && error instanceof BrowserApiError
-          ? error.remediation || "compozy browser setup"
-          : undefined
-      }
-      error={
-        openError
-          ? undefined
-          : (error?.message ??
-            (status?.state === "failed" ? "Chromium could not install." : undefined))
-      }
-      onRetry={() => {
-        if (tabs.open.error && tabs.open.variables) send(tabs.open.variables);
-        else if (engine.error) void engine.refetch();
-        else engine.install.mutate();
-      }}
       onReload={() => void tabs.refetch()}
       onOpen={open}
       onClose={close}

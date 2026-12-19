@@ -26,28 +26,31 @@ function refreshCollections(client: QueryClient, scope: BrowserScope) {
 
 // The stream writes control and viewport snapshots to the tab cache. It invalidates
 // the same key on sign-in, dialog and gone events. Ordinary GETs do not fan out.
+function subscribeToBrowserActivity(client: QueryClient, scope: BrowserScope) {
+  const prefix = browserKeys.all(scope);
+  let pending: ReturnType<typeof setTimeout> | undefined;
+  const stop = client.getQueryCache().subscribe(event => {
+    if (event.type !== "updated" || pending !== undefined) return;
+    const { action, query } = event;
+    if (action.type !== "invalidate" && !(action.type === "success" && action.manual)) return;
+    const key = query.queryKey[prefix.length];
+    if ((key !== "tab" && key !== "login") || !matchQuery({ queryKey: prefix }, query)) return;
+    pending = setTimeout(() => {
+      pending = undefined;
+      void refreshCollections(client, scope);
+    }, 250);
+  });
+  return () => {
+    stop();
+    clearTimeout(pending);
+  };
+}
+
 function useBrowserActivity({ workspaceId, computerId, profile }: BrowserScope, enabled: boolean) {
   const client = useQueryClient();
   useEffect(() => {
     if (!enabled || !workspaceId) return;
-    const scope = { workspaceId, computerId, profile };
-    const prefix = browserKeys.all(scope);
-    let pending: ReturnType<typeof setTimeout> | undefined;
-    const stop = client.getQueryCache().subscribe(event => {
-      if (event.type !== "updated" || pending !== undefined) return;
-      const { action, query } = event;
-      if (action.type !== "invalidate" && !(action.type === "success" && action.manual)) return;
-      const key = query.queryKey[prefix.length];
-      if ((key !== "tab" && key !== "login") || !matchQuery({ queryKey: prefix }, query)) return;
-      pending = setTimeout(() => {
-        pending = undefined;
-        void refreshCollections(client, scope);
-      }, 250);
-    });
-    return () => {
-      stop();
-      clearTimeout(pending);
-    };
+    return subscribeToBrowserActivity(client, { workspaceId, computerId, profile });
   }, [client, workspaceId, computerId, profile, enabled]);
 }
 

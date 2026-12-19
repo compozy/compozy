@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { browserApi } from "../../adapters/browser-api";
+import { BrowserApiError } from "../../adapters/browser-http";
 import { browserKeys } from "../../lib/query-keys";
 import type { BrowserTab, BrowserWindowAppProps } from "../../types";
 import { BrowserStartView } from "../browser-start-view";
@@ -147,7 +148,7 @@ const tab: BrowserTab = {
   pending_dialog: null,
   pending_file_choosers: [],
 };
-function start(state = "installed", tabs = [tab]) {
+function start(state = "installed", tabs = [tab], recentError?: Error) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const props: BrowserWindowAppProps = {
     mode: "start",
@@ -180,7 +181,7 @@ function start(state = "installed", tabs = [tab]) {
   vi.spyOn(browserApi, "servers").mockResolvedValue({
     servers: [{ url: "http://localhost:5173", label: "Vite", session_id: "one" }],
   });
-  vi.spyOn(browserApi, "recentVisits").mockResolvedValue({
+  const recent = vi.spyOn(browserApi, "recentVisits").mockResolvedValue({
     visits: [
       { title: "Already open", url: "http://localhost:5173", visited_at: "2026-12-18T20:00:00Z" },
       {
@@ -190,6 +191,7 @@ function start(state = "installed", tabs = [tab]) {
       },
     ],
   });
+  if (recentError) recent.mockRejectedValue(recentError);
   const open = vi.spyOn(browserApi, "open").mockResolvedValue({ ...tab, tab_id: "new" });
   const close = vi
     .spyOn(browserApi, "close")
@@ -205,6 +207,17 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 describe("Browser start controller", () => {
+  it("keeps older tabs usable when recent visits are unavailable", async () => {
+    const { props } = start(
+      "installed",
+      [tab],
+      new BrowserApiError("Unavailable", 501, "not_implemented")
+    );
+    await userEvent.click(await screen.findByRole("button", { name: "Storefront" }));
+    expect(props.onOpenTab).toHaveBeenCalledWith("existing");
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByText("Recent")).toBeNull();
+  });
   it("uses the selected search engine, runtime and viewport after installation", async () => {
     const { client, status, props, open } = start("installing");
     await screen.findByText("Installing Chromium");
