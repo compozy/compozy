@@ -283,11 +283,12 @@ func AllowsApp(op string) bool {
 }
 
 type Stream struct {
-	maxWidth, quality int
-	tab               *liveTab
-	viewer            *Viewer
-	window            *wire.FrameWindow
-	guard             NavGuard
+	ceiling, limits captureLimits
+	lastCapture     time.Time
+	tab             *liveTab
+	viewer          *Viewer
+	window          *wire.FrameWindow
+	guard           NavGuard
 }
 
 func (m *Manager) Attach(ctx context.Context, a Actor, id, token string, window *wire.FrameWindow) (*Stream, error) {
@@ -313,28 +314,21 @@ func (m *Manager) Attach(ctx context.Context, a Actor, id, token string, window 
 	if err := t.hub.BroadcastControl(); err != nil {
 		return nil, errors.Join(err, viewer.Disconnect(ctx))
 	}
-	return &Stream{tab: t, viewer: viewer, window: window, guard: m.cfg.Guard, quality: 80}, nil
+	s := &Stream{tab: t, viewer: viewer, window: window, guard: m.cfg.Guard}
+	s.SetCaptureLimits(0, DefaultStreamQuality, DefaultStreamFPS)
+	return s, nil
 }
 
-func (s *Stream) Mode() string                        { return s.viewer.mode }
-func (s *Stream) SetCaptureLimits(width, quality int) { s.maxWidth = width; s.quality = quality }
+func (s *Stream) Mode() string { return s.viewer.mode }
 func (s *Stream) Close(ctx context.Context) error {
 	return errors.Join(s.tab.disconnectMedia(s.viewer), s.viewer.Disconnect(ctx))
 }
-func (s *Stream) Next(ctx context.Context, now time.Time) ([]wire.Message, error) {
-	s.viewer.mu.Lock()
-	closed := s.viewer.closed
-	s.viewer.mu.Unlock()
-	if closed {
-		return nil, io.EOF
-	}
-	if err := s.loginFrame(ctx, now); err != nil {
-		return nil, err
-	}
-	return s.window.Next(now)
-}
 
 type streamInput struct {
+	menuSelection
+	MaxWidth                                                        *int `json:"max_width"`
+	MaxQuality                                                      *int `json:"max_quality"`
+	MaxFPS                                                          *int `json:"max_fps"`
 	Username, Password, URL, Text, Key, Code, Button, Action, Event string
 	X, Y, DeltaX, DeltaY                                            float64
 	Width, Height, Modifiers, Buttons, ClickCount                   int
@@ -368,6 +362,8 @@ func (s *Stream) Handle(ctx context.Context, raw []byte) error {
 	err = s.viewer.Handle(ctx, kind, time.Now(), func(ctx context.Context, epoch uint64) error {
 		call := func(method string, p any) error { return t.driver.Call(ctx, "", epoch, method, p, nil) }
 		switch kind {
+		case inputSelectMenu:
+			return t.selectMenu(ctx, epoch, msg.menuSelection)
 		case "mouse", inputWheel:
 			return call(cdpDispatchMouseEvent, msg.mouseParams(kind))
 		case "key":
@@ -403,6 +399,9 @@ func (s *Stream) Handle(ctx context.Context, raw []byte) error {
 			return invalidAction()
 		}
 	})
+	if err == nil && kind == inputFrameCap {
+		s.applyFrameCap(msg)
+	}
 	return t.finishInput(kind, err)
 }
 

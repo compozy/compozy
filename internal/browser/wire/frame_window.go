@@ -32,6 +32,8 @@ type FrameWindow struct {
 	controls                      []control
 	controlBytes                  int
 	sent                          []transmission
+	probeReady                    chan struct{}
+	probes, motionQuality         int
 	latency                       time.Duration
 	sampled, fast, paused, closed bool
 	contrary                      int
@@ -40,7 +42,35 @@ type FrameWindow struct {
 	destroy                       func()
 }
 
-func NewFrameWindow(destroy func()) *FrameWindow { return &FrameWindow{destroy: destroy} }
+func NewFrameWindow(destroy func()) *FrameWindow {
+	return &FrameWindow{destroy: destroy, probeReady: make(chan struct{}, 1), motionQuality: jpeg.DefaultQuality}
+}
+
+// Discard images encoded before a viewer changed its limits.
+func (w *FrameWindow) ResetCapture(quality int) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.pending, w.crisp = nil, nil
+	w.motionQuality = min(quality, jpeg.DefaultQuality)
+}
+
+func (w *FrameWindow) ProbeReady() <-chan struct{} { return w.probeReady }
+
+func (w *FrameWindow) Probe() error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.closed {
+		return ErrBackpressure
+	}
+	if w.probes+len(w.sent) < 2*spec.Limits.Fast {
+		w.probes++
+		select {
+		case w.probeReady <- struct{}{}:
+		default:
+		}
+	}
+	return nil
+}
 
 // CheckBuffer closes the transport once. The socket owner calls this after writes.
 func (w *FrameWindow) CheckBuffer(buffered int) error {
@@ -88,6 +118,12 @@ func (w *FrameWindow) Control(data []byte) error {
 	w.controlBytes += len(data)
 	w.mu.Unlock()
 	return w.CheckBuffer(0)
+}
+
+func (w *FrameWindow) Paused() bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.paused
 }
 
 func (w *FrameWindow) Pause(paused bool) {
@@ -183,6 +219,15 @@ func (w *FrameWindow) StillAt() (time.Time, bool) {
 // Next returns pending text messages followed by an optional empty binary
 // probe and the latest JPEG. The client acknowledges each binary message.
 func (w *FrameWindow) Next(now time.Time) ([]Message, error) {
+	return w.next(now, true)
+}
+
+// Flush sends controls and probes without consuming JPEG credit.
+func (w *FrameWindow) Flush(now time.Time) ([]Message, error) {
+	return w.next(now, false)
+}
+
+func (w *FrameWindow) next(now time.Time, frames bool) ([]Message, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if w.closed {
@@ -194,11 +239,17 @@ func (w *FrameWindow) Next(now time.Time) ([]Message, error) {
 	}
 	w.controls = nil
 	w.controlBytes = 0
-	count := len(w.sent)
-	if count > 0 && w.sent[0].probe {
-		count--
+	for range w.probes {
+		out = w.appendProbe(out, now)
 	}
-	if w.paused || count >= w.limit(now) {
+	w.probes = 0
+	count := 0
+	for _, tx := range w.sent {
+		if !tx.probe {
+			count++
+		}
+	}
+	if !frames || w.paused || count >= w.limit(now) {
 		return out, nil
 	}
 	if w.crisp != nil && !now.Before(w.stillAt) {
@@ -211,7 +262,7 @@ func (w *FrameWindow) Next(now time.Time) ([]Message, error) {
 	}
 	w.pending = nil
 	if w.crisp != nil {
-		scaled, err := motionJPEG(data)
+		scaled, err := motionJPEG(data, w.motionQuality)
 		if err != nil {
 			w.crisp = nil
 			return out, err
@@ -219,14 +270,18 @@ func (w *FrameWindow) Next(now time.Time) ([]Message, error) {
 		data = scaled
 	}
 	if len(w.sent) == 0 {
-		out = append(out, Message{Binary: true, Data: []byte{}})
-		w.sent = append(w.sent, transmission{sent: now, probe: true})
+		out = w.appendProbe(out, now)
 	}
 	w.sent = append(w.sent, transmission{sent: now})
 	return append(out, Message{Binary: true, Data: data}), nil
 }
 
-func motionJPEG(data []byte) ([]byte, error) {
+func (w *FrameWindow) appendProbe(out []Message, now time.Time) []Message {
+	w.sent = append(w.sent, transmission{sent: now, probe: true})
+	return append(out, Message{Binary: true, Data: []byte{}})
+}
+
+func motionJPEG(data []byte, quality int) ([]byte, error) {
 	cfg, err := jpeg.DecodeConfig(bytes.NewReader(data))
 	if err != nil || int64(cfg.Width)*int64(cfg.Height) > 32<<20 {
 		return nil, ErrInvalidFrame
@@ -244,7 +299,7 @@ func motionJPEG(data []byte) ([]byte, error) {
 		}
 	}
 	var out bytes.Buffer
-	if err := jpeg.Encode(&out, dst, nil); err != nil {
+	if err := jpeg.Encode(&out, dst, &jpeg.Options{Quality: quality}); err != nil {
 		return nil, err
 	}
 	return out.Bytes(), nil

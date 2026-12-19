@@ -1,15 +1,24 @@
 package core
 
 import (
+	"bytes"
 	"context"
+	"encoding/base64"
+	"encoding/json"
+	"image"
+	"image/jpeg"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/compozy/compozy/internal/apptoken"
 	"github.com/compozy/compozy/internal/browser"
+	"github.com/compozy/compozy/internal/browser/driver/headless"
+	"github.com/compozy/compozy/internal/store"
 	"github.com/gin-gonic/gin"
+	"github.com/gorilla/websocket"
 )
 
 type browserHandlerStub struct {
@@ -71,4 +80,125 @@ func TestBrowserHandlers(t *testing.T) {
 			t.Fatalf("upgrade = %d", rec.Code)
 		}
 	})
+}
+
+func TestBrowserStream(t *testing.T) {
+	t.Parallel()
+	t.Run("Should send empty probe frames with a JPEG in flight and keep the socket open", func(t *testing.T) {
+		t.Parallel()
+		conn := openProbeSocket(t)
+		deadline := time.Now().Add(5 * time.Second)
+		if err := conn.SetReadDeadline(deadline); err != nil {
+			t.Fatal(err)
+		}
+		if err := conn.SetWriteDeadline(deadline); err != nil {
+			t.Fatal(err)
+		}
+		// Leave the initial probe and JPEG unacknowledged to exhaust the frame credit.
+		for {
+			kind, data, err := conn.ReadMessage()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if kind == websocket.BinaryMessage && len(data) > 0 {
+				break
+			}
+		}
+		for _, msg := range []string{`{"type":"pause"}`, `{"type":"frame_cap","max_fps":1}`} {
+			if err := conn.WriteMessage(websocket.TextMessage, []byte(msg)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for range 2 {
+			if err := conn.WriteMessage(websocket.TextMessage, []byte(`{"type":"probe"}`)); err != nil {
+				t.Fatal(err)
+			}
+			kind, data, err := conn.ReadMessage()
+			if err != nil || kind != websocket.BinaryMessage || len(data) != 0 {
+				t.Fatalf("probe type = %d, bytes = %d, error = %v", kind, len(data), err)
+			}
+		}
+	})
+}
+
+type probePage struct {
+	browser.PageDriver
+	frame []byte
+}
+
+func (*probePage) DriverGeneration() uint64                                         { return 1 }
+func (*probePage) SubscribeEvents(context.Context) (<-chan browser.CDPEvent, error) { return nil, nil }
+func (*probePage) Close(context.Context) error                                      { return nil }
+func (p *probePage) Call(_ context.Context, _ string, _ uint64, method string, _ any, result any) error {
+	if method == "Page.captureScreenshot" {
+		return json.Unmarshal(p.frame, result)
+	}
+	return nil
+}
+
+func openProbeSocket(t *testing.T) *websocket.Conn {
+	t.Helper()
+	var buf bytes.Buffer
+	if err := jpeg.Encode(&buf, image.NewRGBA(image.Rect(0, 0, 8, 8)), nil); err != nil {
+		t.Fatal(err)
+	}
+	page := &probePage{frame: []byte(`{"data":"` + base64.StdEncoding.EncodeToString(buf.Bytes()) + `"}`)}
+	m := browser.NewService(browser.ServiceConfig{
+		OpenPage: func(context.Context, headless.Profile) (browser.PageDriver, error) { return page, nil },
+	})
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(t.Context()), 5*time.Second)
+		defer cancel()
+		if err := m.Shutdown(ctx); err != nil {
+			t.Error(err)
+		}
+	})
+	owner := browser.Actor{
+		Kind: browser.ActorHuman, ID: "operator", ProfileID: store.DefaultProfileID, WorkspaceID: "ws",
+	}
+	tab, err := m.Open(t.Context(), owner, browser.OpenRequest{Ephemeral: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	app := owner
+	app.Kind, app.ID, app.AppAllowed = browser.ActorApp, "probe-client", true
+	ticket, err := m.MintAttachTicket(t.Context(), app, browser.AttachBinding{
+		WorkspaceID: app.WorkspaceID, ProfileID: app.ProfileID, TabID: tab.TabID, Mode: browser.AttachRead,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := NewBaseHandlers(nil)
+	h.Browser = m
+	router := gin.New()
+	done := make(chan struct{})
+	router.GET("/:workspace_id/:tab_id", func(c *gin.Context) {
+		defer close(done)
+		ctx := ContextWithAppToken(c.Request.Context(), apptoken.Token{ID: app.ID})
+		c.Request = c.Request.WithContext(ctx)
+		h.StreamBrowser(c)
+	})
+	server := httptest.NewServer(router)
+	t.Cleanup(server.Close)
+	url := "ws" + strings.TrimPrefix(server.URL, "http") + "/ws/" + tab.TabID + "?ticket=" + ticket.Token
+	conn, resp, err := websocket.DefaultDialer.DialContext(t.Context(), url, nil)
+	if resp != nil {
+		if closeErr := resp.Body.Close(); closeErr != nil {
+			t.Error(closeErr)
+		}
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := conn.Close(); err != nil {
+			t.Error(err)
+		}
+		select {
+		case <-done:
+		case <-time.After(5 * time.Second):
+			t.Error("The stream did not close.")
+		}
+	})
+	return conn
 }

@@ -93,9 +93,17 @@ const (
 )
 
 const (
+	DefaultStreamQuality = 80
+	DefaultStreamFPS     = 12
+)
+
+const (
 	inputTakeControl    = "take_control"
 	inputReleaseControl = "release_control"
 	inputWheel          = "wheel"
+	inputSelectMenu     = "select_menu"
+	inputProbe          = "probe"
+	inputFrameCap       = "frame_cap"
 	mouseButtonLeft     = "left"
 )
 

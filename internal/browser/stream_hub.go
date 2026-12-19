@@ -13,6 +13,7 @@ type ViewerWindow interface {
 	Control(data []byte) error
 	Pause(paused bool)
 	Ack(now time.Time)
+	Probe() error
 	CheckBuffer(bytes int) error
 }
 
@@ -92,8 +93,7 @@ func (h *StreamHub) Close(ctx context.Context) error {
 
 func (v *Viewer) Window() ViewerWindow { return v.window }
 
-// Handle dispatches one decoded client frame. Only local flow messages
-// bypass admission. The transport owns frame_cap and probe responses.
+// Only per-viewer flow controls bypass mutation admission.
 func (v *Viewer) Handle(
 	ctx context.Context,
 	kind string,
@@ -117,7 +117,10 @@ func (v *Viewer) Handle(
 		v.mu.Unlock()
 		v.window.Pause(kind == "pause")
 		return nil
-	case "probe", "frame_cap":
+	case inputProbe:
+		v.mu.Unlock()
+		return v.window.Probe()
+	case inputFrameCap:
 		v.mu.Unlock()
 		return nil
 	}
@@ -141,7 +144,7 @@ func (v *Viewer) Handle(
 			v.mu.Unlock()
 			return err
 		}
-	case actionResize, opNavigate, actionDialog, "select_menu":
+	case actionResize, opNavigate, actionDialog, inputSelectMenu:
 	default:
 		v.mu.Unlock()
 		return failure(ErrorCodeInvalidRequest, "The browser stream message type is invalid.")
@@ -216,4 +219,44 @@ func (h *StreamHub) BroadcastControl() error {
 		}
 	}
 	return first
+}
+
+type menuSelection struct {
+	Index    *int    `json:"index,omitempty"`
+	Value    *string `json:"value,omitempty"`
+	Selector string  `json:"selector,omitempty"`
+}
+
+const selectMenuScript = `(({index,value,selector})=>{
+ const select=document.activeElement;
+ if(!(select instanceof HTMLSelectElement)||select.matches(':disabled'))return false;
+ if(selector&&!select.matches(selector))return false;
+ const option=index===undefined?Array.from(select.options).find(o=>o.value===value):select.options[index];
+ if(!option||option.matches(':disabled')||(value!==undefined&&value!==option.value))return false;
+ select.selectedIndex=option.index;
+ for(const name of ['input','change'])select.dispatchEvent(new Event(name,{bubbles:true}));
+ return true;
+})`
+
+func (t *liveTab) selectMenu(ctx context.Context, epoch uint64, selection menuSelection) error {
+	if selection.Index == nil && selection.Value == nil || selection.Index != nil && *selection.Index < 0 {
+		return invalidAction()
+	}
+	data, err := json.Marshal(selection)
+	if err != nil {
+		return err
+	}
+	params := map[string]any{
+		fieldExpression:    selectMenuScript + "(" + string(data) + ")",
+		fieldReturnByValue: true,
+		fieldSilent:        true,
+	}
+	var reply evaluateReply
+	if err := t.driver.Call(ctx, "", epoch, cdpEvaluate, params, &reply); err != nil {
+		return err
+	}
+	if reply.ExceptionDetails != nil || string(reply.Result.Value) != "true" {
+		return invalidAction()
+	}
+	return nil
 }
