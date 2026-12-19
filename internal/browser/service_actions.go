@@ -256,11 +256,16 @@ func (m *Manager) Act(ctx context.Context, a Actor, id string, r ActRequest) (ou
 	ctx, stop := context.WithTimeout(ctx, time.Duration(min(r.TimeoutMS, 120000))*time.Millisecond)
 	defer stop()
 	err = t.control.Mutate(ctx, a, func(ctx context.Context, epoch uint64) error {
-		if err := t.act(ctx, a, epoch, r); err != nil && !errors.Is(err, errInputOpenedDialog) {
-			return driverError(err)
+		actionErr := t.act(ctx, a, epoch, r)
+		paused := errors.Is(actionErr, errInputOpenedDialog)
+		if actionErr != nil && !paused {
+			return driverError(actionErr)
 		}
 		info := t.snapshot()
-		out = ActResult{TabID: id, Action: r.Action, URL: info.URL, Title: info.Title, Epoch: epoch, OK: true}
+		out = ActResult{
+			TabID: id, Action: r.Action, URL: info.URL, Title: info.Title, Epoch: epoch,
+			OK: !paused, DialogPending: paused,
+		}
 		if r.Action == actionResize || r.Action == actionSetAppearance {
 			return m.persist(ctx, t, false)
 		}

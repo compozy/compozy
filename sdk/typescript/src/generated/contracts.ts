@@ -1229,6 +1229,7 @@ export interface BrowserActResult {
   url: string;
   title: string;
   ok: boolean;
+  dialog_pending?: boolean;
   epoch: number;
 }
 

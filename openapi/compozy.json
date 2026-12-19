@@ -815,6 +815,9 @@
           "action": {
             "type": "string"
           },
+          "dialog_pending": {
+            "type": "boolean"
+          },
           "epoch": {
             "format": "uint64",
             "minimum": 0,

@@ -186,16 +186,16 @@ func (v *VolatileDownload) Close() error {
 
 // PDFCache holds only the currently verified main document of one tab.
 type PDFCache struct {
-	mu      sync.Mutex
-	tab, id string
-	data    []byte
+	mu            sync.Mutex
+	tab, id, name string
+	data          []byte
 }
 type PDFDocument struct {
 	Content                            io.Reader
 	ContentType, ContentSecurityPolicy string
 }
 
-func (c *PDFCache) Store(tab, contentType string, mainFrame bool, body io.Reader) (string, error) {
+func (c *PDFCache) Store(tab, contentType, name string, mainFrame bool, body io.Reader) (string, error) {
 	media, _, err := mime.ParseMediaType(contentType)
 	if err != nil || tab == "" || !mainFrame || media != mimePDF {
 		return "", denied()
@@ -216,7 +216,7 @@ func (c *PDFCache) Store(tab, contentType string, mainFrame bool, body io.Reader
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.tab, c.id, c.data = tab, hex.EncodeToString(token[:]), data
+	c.tab, c.id, c.name, c.data = tab, hex.EncodeToString(token[:]), name, data
 	return c.id, nil
 }
 func (c *PDFCache) Get(tab, id string) (PDFDocument, error) {
@@ -230,5 +230,5 @@ func (c *PDFCache) Get(tab, id string) (PDFDocument, error) {
 func (c *PDFCache) Invalidate() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.tab, c.id, c.data = "", "", nil
+	c.tab, c.id, c.name, c.data = "", "", "", nil
 }

@@ -132,7 +132,7 @@ func (t *liveTab) consumeResponse(
 	event = mediaNotice{Type: mediaDownload, Name: name}
 	switch {
 	case pdf:
-		event.DocumentID, err = t.media.pdf.Store(t.id, mimePDF, true, source)
+		event.DocumentID, err = t.media.pdf.Store(t.id, mimePDF, name, true, source)
 	case t.profile.Ephemeral:
 		buf := new(VolatileDownload)
 		if _, err = io.Copy(buf, source); err != nil {
@@ -263,9 +263,9 @@ func (t *liveTab) replayMedia(viewer *Viewer) error {
 	download := t.media.latest
 	t.mu.Unlock()
 	t.media.pdf.mu.Lock()
-	doc := t.media.pdf.id
+	doc, name := t.media.pdf.id, t.media.pdf.name
 	t.media.pdf.mu.Unlock()
-	for _, event := range []mediaNotice{download, {Type: mediaDownload, DocumentID: doc, Name: "document.pdf"}} {
+	for _, event := range []mediaNotice{download, {Type: mediaDownload, DocumentID: doc, Name: name}} {
 		if event.DownloadID == "" && event.DocumentID == "" {
 			continue
 		}

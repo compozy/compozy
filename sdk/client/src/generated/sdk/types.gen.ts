@@ -213,6 +213,7 @@ export type ActRequest = {
 
 export type ActResult = {
   action: string;
+  dialog_pending?: boolean;
   epoch: number;
   ok: boolean;
   tab_id: string;

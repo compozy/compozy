@@ -8,8 +8,10 @@ import (
 	"io"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/compozy/compozy/internal/browser/driver/headless"
+	"github.com/compozy/compozy/internal/browser/wire"
 )
 
 type mediaPage struct {
@@ -65,10 +67,22 @@ func TestBrowserMediaEvents(t *testing.T) {
 		}
 		event(
 			"Fetch.requestPaused",
-			`{"requestId":"pdf","resourceType":"Document","frameId":"main","responseStatusCode":200,`+
+			`{"requestId":"pdf","resourceType":"Document","frameId":"main","responseStatusCode":200,"request":{"url":"https://example.com/receipt.pdf"},`+
 				`"responseHeaders":[{"name":"Content-Type","value":"application/pdf"}]}`,
 		)
-		id := live.media.pdf.id
+		window := wire.NewFrameWindow(nil)
+		requireOK(t, live.replayMedia(&Viewer{window: window}))
+		messages, err := window.Flush(time.Now())
+		requireOK(t, err)
+		if len(messages) != 1 {
+			t.Fatalf("replayed notices = %d", len(messages))
+		}
+		var notice mediaNotice
+		requireOK(t, json.Unmarshal(messages[0].Data, &notice))
+		if notice.Name != "receipt.pdf" || notice.DocumentID != live.media.pdf.id {
+			t.Fatalf("replayed receipt = %+v", notice)
+		}
+		id := notice.DocumentID
 		doc, err := m.PDF(ctx, a, tab.TabID, id)
 		requireOK(t, err)
 		data, err := io.ReadAll(doc.Content)

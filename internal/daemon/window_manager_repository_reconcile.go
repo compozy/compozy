@@ -11,7 +11,6 @@ import (
 	"github.com/compozy/compozy/internal/cmdpalette/corecmds"
 	"github.com/compozy/compozy/internal/windowmanager"
 	"github.com/compozy/compozy/internal/windowmanager/statekeys"
-	workspacepkg "github.com/compozy/compozy/internal/workspace"
 )
 
 func (r *windowManagerRepository) reconcileLoadedSnapshot(
@@ -173,10 +172,11 @@ func (r *windowManagerRepository) reconcileBrowserWindows(
 		ids, ok := byWorkspace[ws]
 		if !ok {
 			ids, readErr = r.browserTabs(ctx, r.profileID, ws)
-			// ReconcileStaleBindings owns removed projects. A missing root must not
-			// block the entire desktop or discard a temporarily unavailable tab.
-			if workspaceID == windowmanager.GlobalDesktopWorkspaceID &&
-				(errors.Is(readErr, workspacepkg.ErrWorkspaceNotFound) || workspacepkg.IsRootUnavailable(readErr)) {
+			// Preserve this project's windows until its store recovers. Other
+			// projects can still reconcile and use the shared desktop.
+			if readErr != nil && workspaceID == windowmanager.GlobalDesktopWorkspaceID && ctx.Err() == nil {
+				r.logger.WarnContext(ctx, "Cannot reconcile project Browser windows",
+					"workspace_id", ws, "profile_id", r.profileID, "error", readErr)
 				ids, readErr = nil, nil
 			}
 			byWorkspace[ws] = ids

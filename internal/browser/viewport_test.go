@@ -155,9 +155,9 @@ func TestUploadAndPDFGuards(t *testing.T) {
 			t.Fatal("retained download")
 		}
 		var c PDFCache
-		_, err = c.Store("tab", "application/pdf", false, strings.NewReader("%PDF-1.7"))
+		_, err = c.Store("tab", "application/pdf", "receipt.pdf", false, strings.NewReader("%PDF-1.7"))
 		requireCode(t, err, ErrorCodePermissionDenied)
-		id, err := c.Store("tab", "application/pdf", true, strings.NewReader("%PDF-1.7"))
+		id, err := c.Store("tab", "application/pdf", "receipt.pdf", true, strings.NewReader("%PDF-1.7"))
 		requireOK(t, err)
 		doc, err := c.Get("tab", id)
 		requireOK(t, err)

@@ -10217,6 +10217,7 @@ export interface components {
     };
     ActResult: {
       action: string;
+      dialog_pending?: boolean;
       /** Format: uint64 */
       epoch: number;
       ok: boolean;

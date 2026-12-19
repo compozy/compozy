@@ -17,6 +17,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/compozy/compozy/internal/browser/wire"
 )
 
 type mediaPNGWriter struct {
@@ -83,11 +85,49 @@ func TestBrowserMediaChromium(t *testing.T) {
 		requireCode(t, err, ErrorCodePermissionDenied)
 	})
 
+	t.Run("Should accept a streamed key release before the operator answers a dialog", func(t *testing.T) {
+		t.Parallel()
+		m, owner, _ := chromiumService(t)
+		ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
+		defer cancel()
+		tab, err := m.Open(ctx, owner, OpenRequest{URL: browserForm(t)})
+		requireOK(t, err)
+		human := Actor{Kind: ActorHuman, ID: "viewer", ProfileID: owner.ProfileID, WorkspaceID: owner.WorkspaceID}
+		binding := AttachBinding{human.ProfileID, human.WorkspaceID, tab.TabID, AttachOperate}
+		ticket, err := m.MintAttachTicket(ctx, human, binding)
+		requireOK(t, err)
+		stream, err := m.Attach(ctx, human, tab.TabID, ticket.Token, wire.NewFrameWindow(nil))
+		requireOK(t, err)
+		defer func() { requireOK(t, stream.Close(t.Context())) }()
+		requireOK(t, stream.Handle(ctx, []byte(`{"type":"take_control"}`)))
+		_, err = m.Evaluate(ctx, human, tab.TabID, EvaluateRequest{Expression: `(()=>{
+		  window.releases = 0;
+		  document.addEventListener("keydown", () => window.answer = confirm("Submit?"));
+		  document.addEventListener("keyup", () => window.releases++);
+		  return true;
+		})()`})
+		requireOK(t, err)
+		requireOK(t, stream.Handle(ctx, []byte(`{"type":"key","action":"rawKeyDown","key":"Enter","code":"Enter"}`)))
+		current, err := m.Get(ctx, human, tab.TabID)
+		requireOK(t, err)
+		if current.PendingDialog == nil {
+			t.Fatal("Expected a pending confirmation from the key press.")
+		}
+		requireOK(t, stream.Handle(ctx, []byte(`{"type":"key","action":"keyUp","key":"Enter","code":"Enter"}`)))
+		requireOK(t, stream.Handle(ctx, []byte(`{"type":"dialog","accept":true}`)))
+		got, err := m.Evaluate(ctx, human, tab.TabID, EvaluateRequest{Expression: "[window.answer,window.releases]"})
+		requireOK(t, err)
+		if string(got.Value) != "[true,1]" {
+			t.Fatalf("answer and release count = %s", got.Value)
+		}
+	})
+
 	for _, tc := range []struct {
 		name, event, release string
 		input                ActRequest
 		accept               bool
 	}{
+		{"the first click of a double-click", "click", "mouseup", ActRequest{Action: "double_click", Selector: "button"}, true},
 		{"a click", "click", "mouseup", ActRequest{Action: "click", Selector: "button"}, true},
 		{"mouse down", "mousedown", "mouseup", ActRequest{Action: "click", Selector: "button"}, false},
 		{"key down", "keydown", "keyup", ActRequest{Action: "press", Selector: "button", Key: "Enter"}, true},
@@ -108,20 +148,26 @@ func TestBrowserMediaChromium(t *testing.T) {
 				defer site.Close()
 				tab, err := m.Open(ctx, a, OpenRequest{URL: site.URL})
 				requireOK(t, err)
-				_, err = m.Act(ctx, a, tab.TabID, tc.input)
+				result, err := m.Act(ctx, a, tab.TabID, tc.input)
 				requireOK(t, err)
+				if result.OK || !result.DialogPending {
+					t.Fatalf("interrupted input = %+v", result)
+				}
 				current, err := m.Get(ctx, a, tab.TabID)
 				requireOK(t, err)
 				if current.PendingDialog == nil || current.PendingDialog.Message != "Submit?" {
 					t.Fatalf("pending dialog = %+v", current.PendingDialog)
 				}
-				_, err = m.Act(
+				answer, err := m.Act(
 					ctx,
 					a,
 					tab.TabID,
 					ActRequest{Action: "dialog", Dialog: &DialogResponse{Accept: tc.accept}},
 				)
 				requireOK(t, err)
+				if !answer.OK || answer.DialogPending {
+					t.Fatalf("dialog response = %+v", answer)
+				}
 				got, err := m.Evaluate(
 					ctx,
 					a,

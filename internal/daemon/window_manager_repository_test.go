@@ -392,6 +392,9 @@ func TestWindowManagerRepositoryReconcile(t *testing.T) {
 			"wrong":   {Pathname: "/browser/brw_second", Search: bound},
 			"remote":  {Pathname: "/browser/brw_remote", Search: remote},
 			"stale":   {Pathname: "/browser/brw_stale", Search: missing},
+			"unavailable": {Pathname: "/browser/brw_unavailable", Search: windowmanager.RouteSearch{
+				"workspace": json.RawMessage(`"ws_fedcba9876543210"`),
+			}},
 		} {
 			tab := daemonTestTab(id)
 			s.Desktops[0].Tabs = append(s.Desktops[0].Tabs, tab)
@@ -416,6 +419,8 @@ func TestWindowManagerRepositoryReconcile(t *testing.T) {
 				return map[string]bool{"brw_first": true}, nil
 			case windowmanager.UserDesktopWorkspaceID:
 				return map[string]bool{"brw_second": true}, nil
+			case "ws_fedcba9876543210":
+				return nil, errors.New("browser store unavailable")
 			default:
 				return nil, fmt.Errorf("unexpected browser database %q", ws)
 			}
@@ -424,9 +429,12 @@ func TestWindowManagerRepositoryReconcile(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, wrong := got.Windows["wrong"]; wrong || len(got.Windows) != 6 ||
+		if _, wrong := got.Windows["wrong"]; wrong || len(got.Windows) != 7 ||
 			reads[project] != 1 || reads[windowmanager.UserDesktopWorkspaceID] != 1 {
 			t.Fatalf("windows = %v, database reads = %v", got.Windows, reads)
+		}
+		if _, ok := got.Windows["unavailable"]; !ok {
+			t.Fatal("a failed Browser lookup removed the unavailable window")
 		}
 		windows := map[string]bool{}
 		collectBrowserWindows(got, project, windows)

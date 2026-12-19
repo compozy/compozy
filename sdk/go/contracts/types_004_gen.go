@@ -200,12 +200,13 @@ type BrowserActParams struct {
 }
 
 type BrowserActResult struct {
-	TabID  string `json:"tab_id"`
-	Action string `json:"action"`
-	URL    string `json:"url"`
-	Title  string `json:"title"`
-	OK     bool   `json:"ok"`
-	Epoch  uint64 `json:"epoch"`
+	TabID         string `json:"tab_id"`
+	Action        string `json:"action"`
+	URL           string `json:"url"`
+	Title         string `json:"title"`
+	OK            bool   `json:"ok"`
+	DialogPending bool   `json:"dialog_pending,omitempty"`
+	Epoch         uint64 `json:"epoch"`
 }
 
 type BrowserCloseParams struct {

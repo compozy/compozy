@@ -111,7 +111,7 @@ var browserSpecs = []struct {
 			`"delta_x":{"type":"number"},"delta_y":{"type":"number"},"viewport":{"type":"object"},` +
 			`"zoom":{"type":"number","minimum":0.25,"maximum":5},"color_scheme":{"type":"string"},"dialog":{"type":"object"},"timeout_ms":{"type":"integer"}},` +
 			`"additionalProperties":false,"required":["tab_id","action"]}`,
-		`{"type":"object","properties":{"tab_id":{},"action":{},"ok":{},"url":{},"title":{},"epoch":{}}}`,
+		`{"type":"object","properties":{"tab_id":{},"action":{},"ok":{},"dialog_pending":{},"url":{},"title":{},"epoch":{}}}`,
 	},
 	{
 		toolspkg.ToolIDBrowserWait,

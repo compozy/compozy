@@ -255,8 +255,23 @@ type dialogRelease struct {
 	params map[string]any
 }
 
+// A stream sends the release separately. Chromium can acknowledge it while
+// the dialog is open without delivering it to the page.
+func (t *liveTab) pauseStreamInput(epoch uint64, method string, params map[string]any) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.info.PendingDialog == nil || t.media.authRequest != "" || t.media.dialogSession != "" {
+		return false
+	}
+	isRelease := method == cdpDispatchKeyEvent && params[fieldType] == cdpKeyUp ||
+		method == cdpDispatchMouseEvent && params[fieldType] == cdpMouseReleased
+	if isRelease && t.media.dialogRelease == nil {
+		t.media.dialogRelease = &dialogRelease{epoch: epoch, method: method, params: params}
+	}
+	return true
+}
+
 // A compound action stops at the dialog. Keep only its matching release.
-// Stream clients send their own independent key and mouse releases.
 func (t *liveTab) deferDialogRelease(session string, epoch uint64, method string, input any) {
 	params, ok := input.(map[string]any)
 	if !ok {

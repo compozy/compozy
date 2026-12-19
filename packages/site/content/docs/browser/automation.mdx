@@ -55,8 +55,9 @@ compozy browser act "$TAB_ID" --action set_appearance --zoom 1.25 --color-scheme
 compozy browser get "$TAB_ID" -o json
 ```
 
-If a click opens a confirmation dialog, inspect `pending_dialog` before you accept or cancel it.
-The page waits for your answer.
+When a page dialog interrupts an action, the result reports `ok: false` and `dialog_pending: true`.
+Inspect `pending_dialog` with `compozy browser get "$TAB_ID"` before you accept or cancel it.
+After your answer, check the page before you continue. The browser releases held input but does not repeat an interrupted action.
 
 CLI calls with `COMPOZY_SESSION_ID` retain the agent's identity. Operator-only commands return `browser_operator_only` for these calls.
 

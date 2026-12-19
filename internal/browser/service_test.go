@@ -34,6 +34,31 @@ func (p *servicePage) FenceTakeover(context.Context, uint64) error              
 func TestBrowserService(t *testing.T) {
 	t.Parallel()
 	actor := Actor{Kind: ActorHuman, ID: "operator", ProfileID: "profile", WorkspaceID: "ws", IsOperator: true}
+	t.Run("Should recover project tabs without closing unknown tabs when the global desktop fails", func(t *testing.T) {
+		t.Parallel()
+		m, a, _, _ := loginService(t)
+		ctx := t.Context()
+		local, err := m.Open(ctx, a, OpenRequest{})
+		requireOK(t, err)
+		global, err := m.Open(ctx, a, OpenRequest{})
+		requireOK(t, err)
+		requireOK(t, m.closeMatching(ctx, func(*liveTab) bool { return true }, false))
+		unavailable := errors.New("global desktop unavailable")
+		err = m.ReconcileWorkspace(ctx, a, func() (map[string]bool, error) {
+			return map[string]bool{local.TabID: true}, unavailable
+		}, nil)
+		if !errors.Is(err, unavailable) {
+			t.Fatalf("global desktop error = %v", err)
+		}
+		ids, err := m.RestorableTabs(ctx, a, nil)
+		requireOK(t, err)
+		if !ids[global.TabID] {
+			t.Fatal("A partial snapshot closed a tab on the global desktop.")
+		}
+		_, err = m.Get(ctx, a, local.TabID)
+		requireOK(t, err)
+	})
+
 	t.Run("Should return a retryable conflict during a concurrent restore", func(t *testing.T) {
 		t.Parallel()
 		m, a, _, _ := loginService(t)

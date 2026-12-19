@@ -213,14 +213,13 @@ func (d *Daemon) reconcileBrowserTabs(ctx context.Context, s *bootState) {
 				if err != nil {
 					return nil, err
 				}
-				all, err := global()
-				if err != nil {
-					return nil, err
-				}
 				windows := map[string]bool{}
 				collectBrowserWindows(snap, desktop, windows)
-				collectBrowserWindows(all, desktop, windows)
-				return windows, nil
+				all, err := global()
+				if err == nil {
+					collectBrowserWindows(all, desktop, windows)
+				}
+				return windows, err
 			}, s.browserLoopRunLive(ctx, p.ID, ws))
 			if err != nil {
 				s.logger.WarnContext(ctx, "Cannot reconcile browser tabs", "workspace_id", ws, "error", err)

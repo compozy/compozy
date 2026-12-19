@@ -154,6 +154,34 @@ func TestServiceRuntime(t *testing.T) {
 			t.Fatalf("attachments = %d, ready = %+v", attaches, ready)
 		}
 	})
+	t.Run("Should keep an attaching guest only while its loop is active", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, operator, desktop, _ := runtimeService(t)
+		owner := operator
+		owner.Kind, owner.ID, owner.LoopRunID = ActorAgent, "agent", "loop"
+		owner.IsOperator = false
+		owner.RunID, owner.RunGeneration = "turn", 1
+		attached := false
+		desktop.onAttach = func(ctx context.Context, tab DesktopTab) {
+			attached = true
+			for _, live := range []bool{true, false} {
+				ids, err := m.RestorableTabs(ctx, operator, func(id string) (bool, error) {
+					return live && id == owner.LoopRunID, nil
+				})
+				requireOK(t, err)
+				if ids[tab.ID] != live {
+					t.Fatalf("guest retained = %t, loop active = %t", ids[tab.ID], live)
+				}
+			}
+		}
+		_, err := m.Open(ctx, owner, OpenRequest{Reveal: true, Runtime: RuntimeDesktop})
+		requireOK(t, err)
+		if !attached {
+			t.Fatal("The desktop guest never attached.")
+		}
+	})
+
 	t.Run("Should use live runtime defaults and limits without changing an open tab", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
