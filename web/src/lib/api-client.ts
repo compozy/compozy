@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as daemon from "@compozy/i18n/messages/daemon_errors";
 import * as m from "@compozy/i18n/messages/web_core";
 import createClient, { type Client } from "openapi-fetch";
 
@@ -172,6 +174,17 @@ export function clearRemoteApiClients(): void {
 
 onAccountScopeEvicted(clearRemoteApiClients);
 
+function isDaemonMessage(key: string): key is keyof typeof daemon {
+  return Object.hasOwn(daemon, key);
+}
+
+function localizedDaemonMessage(payload: unknown, code: string | undefined) {
+  const locale = getLocale();
+  if (!code || locale === "en" || apiErrorStringField(payload, "provider_error")) return undefined;
+  const key = "daemon_errors_" + code;
+  return isDaemonMessage(key) ? daemon[key]({}, { locale }) : undefined;
+}
+
 export function apiErrorMessage(error: unknown): string | undefined {
   if (typeof error === "string") {
     const normalized = error.trim();
@@ -182,6 +195,8 @@ export function apiErrorMessage(error: unknown): string | undefined {
     return undefined;
   }
 
+  const localized = localizedDaemonMessage(error, apiErrorCode(error));
+  if (localized) return localized;
   const candidate = Reflect.get(error, "error");
   if (typeof candidate !== "string") {
     return undefined;
@@ -267,6 +282,8 @@ export function apiErrorDiagnosticMessage(error: unknown): string | undefined {
     return undefined;
   }
   const diagnostic = Reflect.get(error, "diagnostic");
+  const localized = localizedDaemonMessage(error, apiErrorCode(diagnostic) ?? apiErrorCode(error));
+  if (localized) return localized;
   const title = apiErrorStringField(diagnostic, "title");
   const message = apiErrorStringField(diagnostic, "message");
   if (title && message && message !== title) {
