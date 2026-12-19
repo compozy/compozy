@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/loops";
+import { useLocale } from "@compozy/i18n/react";
 import { CodeBlock } from "@compozy/ui";
 
 import type { DslLine } from "../../lib/loop-dsl";
@@ -17,15 +19,18 @@ function dslHighlightLines(lines: DslLine[]): number[] {
 }
 
 export function LoopEditorDslView({ lines }: LoopEditorDslViewProps) {
+  const locale = useLocale();
+
   const code = lines.map(line => line.text).join("\n");
 
   return (
     <div className="min-h-0 overflow-auto p-6" data-testid="loop-editor-dsl">
       <p className="mb-3 max-w-[74ch] text-form-label leading-relaxed text-subtle">
-        A read-only view of the <span className="font-medium text-fg">compozy.loop/v1</span>{" "}
-        definition you&apos;re editing — persisted to disk (the source of truth) on Publish. String
-        values interpolate with Go templates <span className="font-mono">{"{{ }}"}</span>;
-        conditions are CEL; node ids are snake_case.
+        {m.loops_a_read_only_view_of_the({}, { locale })}{" "}
+        <span className="font-medium text-fg">compozy.loop/v1</span>{" "}
+        {m.loops_definition_youre_editing_persisted_to_disk_the_source({}, { locale })}{" "}
+        <span className="font-mono">{"{{ }}"}</span>
+        {m.loops_conditions_are_cel_node_ids_are_snake_case({}, { locale })}
       </p>
       <CodeBlock code={code} copyable highlightLines={dslHighlightLines(lines)} language="yaml" />
     </div>

@@ -1,3 +1,6 @@
+import { loopStartKindLabel } from "../../lib/loop-bindings";
+import * as m from "@compozy/i18n/messages/loops";
+import { useLocale } from "@compozy/i18n/react";
 import { useId } from "react";
 
 import {
@@ -46,18 +49,20 @@ export function LoopTargetFields({
   showMapping = false,
   workspaceId = "",
 }: LoopTargetFieldsProps) {
+  const locale = useLocale();
+
   const instanceId = useId();
   const loopControlId = `${instanceId}-loop-target`;
   const selected = catalog.selected;
   const inputs = selected?.inputs ?? {};
   const inputNames = Object.keys(inputs);
   const noticeId = `${instanceId}-loop-target-availability`;
-  const compatibilityMessage = loopTargetAvailabilityMessage(catalog, mode);
+  const compatibilityMessage = loopTargetAvailabilityMessage(catalog, mode, locale);
 
   return (
     <div className="space-y-4" data-testid="loop-target-fields">
       <Field>
-        <FieldLabel htmlFor={loopControlId}>Loop</FieldLabel>
+        <FieldLabel htmlFor={loopControlId}>{m.loops_loop({}, { locale })}</FieldLabel>
         <LoopTargetSelector
           catalog={catalog}
           value={value}
@@ -86,7 +91,9 @@ export function LoopTargetFields({
             type="button"
             variant="ghost"
           >
-            {catalog.isFetchingNextPage ? "Loading more Loops…" : "Load more Loops"}
+            {catalog.isFetchingNextPage
+              ? m.loops_loading_more_loops({}, { locale })
+              : m.loops_load_more_loops({}, { locale })}
           </Button>
         ) : null}
       </Field>
@@ -106,7 +113,9 @@ export function LoopTargetFields({
           </div>
         </LoopInputCatalogBoundary>
       ) : selected ? (
-        <p className="text-form-hint text-subtle">This Loop declares no inputs.</p>
+        <p className="text-form-hint text-subtle">
+          {m.loops_this_loop_declares_no_inputs({}, { locale })}
+        </p>
       ) : null}
 
       {selected && showMapping ? (
@@ -131,6 +140,8 @@ function LoopTargetSelector({
   controlId: string;
   describedBy?: string;
 }) {
+  const locale = useLocale();
+
   const selected = catalog.selected;
   const selectedIsUnavailable =
     value.loop_name !== "" &&
@@ -139,7 +150,7 @@ function LoopTargetSelector({
   const empty = catalog.options.length === 0 && !selected;
   if (catalog.isLoading && empty) {
     return (
-      <SkeletonRegion label="Loading Loops">
+      <SkeletonRegion label={m.loops_loading_loops({}, { locale })}>
         <Skeleton className="h-input w-full" />
       </SkeletonRegion>
     );
@@ -151,7 +162,7 @@ function LoopTargetSelector({
         catalog={{ options: [], loading: false, error: catalog.error.message }}
         controlId={controlId}
         disabled={identityDisabled}
-        label="Loop"
+        label={m.loops_loop({}, { locale })}
         onChange={next => onChange(setLoopTargetLoop(value, next))}
         testId="loop-target-select"
         value={value.loop_name}
@@ -162,8 +173,11 @@ function LoopTargetSelector({
     return (
       <p className="text-form-hint text-subtle">
         {catalog.hasNextPage
-          ? "No compatible Loops loaded yet."
-          : `No Loops in this workspace allow ${catalog.requiredStartKind} starts.`}
+          ? m.loops_no_compatible_loops_loaded_yet({}, { locale })
+          : m.loops_no_loops_in_this_workspace_allow_requiredstartkind_starts(
+              { requiredStartKind: loopStartKindLabel(catalog.requiredStartKind, locale) },
+              { locale }
+            )}
       </p>
     );
   }
@@ -178,7 +192,7 @@ function LoopTargetSelector({
       }}
       controlId={controlId}
       disabled={identityDisabled}
-      label="Loop"
+      label={m.loops_loop({}, { locale })}
       onChange={next => onChange(setLoopTargetLoop(value, next))}
       testId="loop-target-select"
       value={value.loop_name}

@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/loops";
 import type { LoopEnvironmentSpec, LoopInputSchema, LoopInputSchemaField } from "../types";
 import { LOOP_ENVIRONMENT_MODE_LABELS } from "./loop-node-schema-types";
 import { humanizeLoopNodeId } from "./loop-node-labels";
@@ -82,22 +84,25 @@ export function serializeRunInputs(
 }
 
 /** Folded Inputs takeaway: required vs optional counts from the declared schema. */
-export function declaredInputCountsGist(schema?: LoopInputSchema): string {
+export function declaredInputCountsGist(schema?: LoopInputSchema, locale = getLocale()): string {
   const names = schema ? Object.keys(schema) : [];
   const required = names.filter(name => schema?.[name]?.required).length;
-  return `${required} required · ${names.length - required} optional`;
+  return m.loops_required_required_count_optional(
+    { required, count: names.length - required },
+    { locale }
+  );
 }
 
 /** Folded Environment takeaway from the per-run override (inherit = loop default). */
-export function environmentGist(value: LoopEnvironmentSpec | null): string {
-  if (!value) return "Loop default";
+export function environmentGist(value: LoopEnvironmentSpec | null, locale = getLocale()): string {
+  if (!value) return m.loops_loop_default({}, { locale });
   if (value.mode === "worktree") {
     const ref = value.worktree_ref?.trim();
     return ref ? `worktree · ${ref}` : "worktree";
   }
   if (value.mode === "directory") {
     const path = value.directory?.trim();
-    return path ? `directory · ${path}` : "directory";
+    return path ? m.loops_directory_path({ path }, { locale }) : "directory";
   }
-  return LOOP_ENVIRONMENT_MODE_LABELS[value.mode];
+  return LOOP_ENVIRONMENT_MODE_LABELS(locale)[value.mode];
 }

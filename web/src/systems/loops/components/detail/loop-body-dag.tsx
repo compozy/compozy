@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/loops";
+import { useLocale } from "@compozy/i18n/react";
 import { ArrowRight } from "@compozy/ui/icons";
 import { createElement } from "react";
 
@@ -16,13 +18,15 @@ interface LoopBodyDagProps {
  * order. The class glyph carries identity; labels stay faint. Color is state-only.
  */
 export function LoopBodyDag({ graph }: LoopBodyDagProps) {
+  const locale = useLocale();
+
   if (graph.nodes.length === 0) {
     return (
       <div
         className="rounded-lg bg-sunken px-4 py-6 text-center text-small-body text-subtle"
         data-testid="loop-dag-empty"
       >
-        This Loop has no steps to show.
+        {m.loops_this_loop_has_no_steps_to_show({}, { locale })}
       </div>
     );
   }
@@ -45,12 +49,14 @@ export function LoopBodyDag({ graph }: LoopBodyDagProps) {
 }
 
 function DagNode({ node }: { node: LoopGraphNode }) {
+  const locale = useLocale();
+
   const isRoute = node.kind === "route";
   const isAsk = node.kind === "ask";
 
-  const summary = isRoute ? routeSummary(node) : fanOutSummary(node);
+  const summary = isRoute ? routeSummary(node, locale) : fanOutSummary(node, locale);
   const kindLabel = summary ?? node.kind;
-  const classLabel = nodeClassLabel(node);
+  const classLabel = nodeClassLabel(node, locale);
   const detail = [...new Set([classLabel, kindLabel].filter(Boolean))].join(" · ");
   const classIcon = node.nodeClass
     ? loopNodeClassIcon({

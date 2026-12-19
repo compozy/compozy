@@ -831,7 +831,7 @@ describe("LoopNodeControlMenu", () => {
     const trigger = screen.getByTestId("loop-node-menu-trigger-task_03");
     fireEvent.pointerDown(trigger, { button: 0, pointerType: "mouse" });
     await user.click(trigger);
-    expect(LOOP_NODE_VERB_PRESENTATION.cancel.label).toBe("Cancel…");
+    expect(LOOP_NODE_VERB_PRESENTATION().cancel.label).toBe("Cancel…");
     expect(await screen.findByTestId("loop-node-verb-requeue")).toBeInTheDocument();
     expect(screen.getByTestId("loop-node-verb-open-quarantine")).toBeInTheDocument();
     // Resume is never offered for quarantine — requeue is the recovery verb.

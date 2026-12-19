@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/loops";
 import { notifyUser } from "@/lib/user-feedback";
 
 import { LoopValidationError } from "../adapters/loops-api";
@@ -43,7 +44,10 @@ export const loopEditorPublishTransitions = {
     }
     const next = clearPublishPending(current, event.generation);
     const lint = buildLintState(event.result);
-    const publishError = `Publish rejected — ${lint.errorCount} issue${lint.errorCount === 1 ? "" : "s"} to resolve.`;
+    const publishError = m.loops_publish_rejected_errorcount_issue_value_to_resolve({
+      errorCount: lint.errorCount,
+      value: lint.errorCount === 1 ? "" : "s",
+    });
     // The strip lists what the daemon returned, even when the draft moved on and the dock's
     // lint state is intentionally left alone.
     const publishRejectedIssues = lint.issues;
@@ -92,7 +96,7 @@ export const loopEditorPublishTransitions = {
           return;
         }
         trigger.publishFailed({
-          error: error instanceof Error ? error.message : "Failed to publish loop",
+          error: error instanceof Error ? error.message : m.loops_failed_to_publish_loop(),
           generation,
           revision,
           scopeGeneration,
@@ -125,7 +129,10 @@ export const loopEditorPublishTransitions = {
     const baseDefinition = editorDefinitionFromLoop(event.loop);
     enqueue.effect(() =>
       notifyUser({
-        message: `Published ${event.loop.name} v${event.loop.version}`,
+        message: m.loops_published_name_v_version({
+          name: event.loop.name,
+          version: event.loop.version,
+        }),
         tone: "success",
       })
     );

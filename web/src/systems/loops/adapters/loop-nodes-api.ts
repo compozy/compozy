@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/loops";
 import type { ProfileMutationScopeParams } from "@/systems/profiles";
 import {
   apiClient,
@@ -47,21 +48,21 @@ function nodeControlError(
   error: unknown
 ): LoopsApiError {
   if (response.status === 404) {
-    return new LoopsApiError(`Loop run or node not found: ${nodeId}`, 404);
+    return new LoopsApiError(m.loops_loop_run_or_node_not_found_nodeid({ nodeId }), 404);
   }
   // 409 and 422 are the daemon's deterministic answers, not transport failures.
   // Keep the reason code and its details so the page can say which state won.
   if (response.status === 409 || response.status === 422) {
     const { code, details } = reasonEnvelope(error);
     return new LoopLifecycleConflictError(
-      defaultApiErrorMessage(`Cannot ${verb} node "${nodeId}"`, response, error),
+      defaultApiErrorMessage(m.loops_cannot_verb_node_nodeid({ verb, nodeId }), response, error),
       response.status,
       code,
       details
     );
   }
   return new LoopsApiError(
-    defaultApiErrorMessage(`Failed to ${verb} node "${nodeId}"`, response, error),
+    defaultApiErrorMessage(m.loops_failed_to_verb_node_nodeid({ verb, nodeId }), response, error),
     response.status
   );
 }
@@ -80,11 +81,19 @@ export async function listLoopNodes(
   );
   if (apiRequestFailed(response, error)) {
     throw new LoopsApiError(
-      defaultApiErrorMessage(`Failed to fetch ${filters.state} nodes`, response, error),
+      defaultApiErrorMessage(
+        m.loops_failed_to_fetch_state_nodes({ state: filters.state }),
+        response,
+        error
+      ),
       response.status
     );
   }
-  return requireResponseData(data, response, `Failed to fetch ${filters.state} nodes`);
+  return requireResponseData(
+    data,
+    response,
+    m.loops_failed_to_fetch_state_nodes({ state: filters.state })
+  );
 }
 
 export async function listLoopNodesAggregate(
@@ -97,11 +106,11 @@ export async function listLoopNodesAggregate(
   });
   if (apiRequestFailed(response, error)) {
     throw new LoopsApiError(
-      defaultApiErrorMessage("Failed to fetch loop nodes", response, error),
+      defaultApiErrorMessage(m.loops_failed_to_fetch_loop_nodes(), response, error),
       response.status
     );
   }
-  return requireResponseData(data, response, "Failed to fetch loop nodes");
+  return requireResponseData(data, response, m.loops_failed_to_fetch_loop_nodes());
 }
 
 export async function pauseLoopNode(
@@ -118,8 +127,9 @@ export async function pauseLoopNode(
       signal,
     }
   );
-  if (apiRequestFailed(response, error)) throw nodeControlError("pause", nodeId, response, error);
-  return requireResponseData(data, response, `Failed to pause node "${nodeId}"`);
+  if (apiRequestFailed(response, error))
+    throw nodeControlError(m.loops_pause_3(), nodeId, response, error);
+  return requireResponseData(data, response, m.loops_failed_to_pause_node_nodeid({ nodeId }));
 }
 
 export async function resumeLoopNode(
@@ -136,8 +146,9 @@ export async function resumeLoopNode(
       signal,
     }
   );
-  if (apiRequestFailed(response, error)) throw nodeControlError("resume", nodeId, response, error);
-  return requireResponseData(data, response, `Failed to resume node "${nodeId}"`);
+  if (apiRequestFailed(response, error))
+    throw nodeControlError(m.loops_resume_2(), nodeId, response, error);
+  return requireResponseData(data, response, m.loops_failed_to_resume_node_nodeid({ nodeId }));
 }
 
 export async function cancelLoopNode(
@@ -154,8 +165,9 @@ export async function cancelLoopNode(
       signal,
     }
   );
-  if (apiRequestFailed(response, error)) throw nodeControlError("cancel", nodeId, response, error);
-  return requireResponseData(data, response, `Failed to cancel node "${nodeId}"`);
+  if (apiRequestFailed(response, error))
+    throw nodeControlError(m.loops_cancel_3(), nodeId, response, error);
+  return requireResponseData(data, response, m.loops_failed_to_cancel_node_nodeid({ nodeId }));
 }
 
 export async function requeueLoopNode(
@@ -172,25 +184,26 @@ export async function requeueLoopNode(
       signal,
     }
   );
-  if (apiRequestFailed(response, error)) throw nodeControlError("requeue", nodeId, response, error);
-  return requireResponseData(data, response, `Failed to requeue node "${nodeId}"`);
+  if (apiRequestFailed(response, error))
+    throw nodeControlError(m.loops_requeue(), nodeId, response, error);
+  return requireResponseData(data, response, m.loops_failed_to_requeue_node_nodeid({ nodeId }));
 }
 
 function bulkControlError(action: string, response: Response, error: unknown): LoopsApiError {
   if (response.status === 404) {
-    return new LoopsApiError("Loop run not found", 404);
+    return new LoopsApiError(m.loops_loop_run_not_found(), 404);
   }
   if (response.status === 409 || response.status === 422) {
     const { code, details } = reasonEnvelope(error);
     return new LoopLifecycleConflictError(
-      defaultApiErrorMessage(`Cannot ${action} quarantined nodes`, response, error),
+      defaultApiErrorMessage(m.loops_cannot_action_quarantined_nodes({ action }), response, error),
       response.status,
       code,
       details
     );
   }
   return new LoopsApiError(
-    defaultApiErrorMessage(`Failed to ${action} quarantined nodes`, response, error),
+    defaultApiErrorMessage(m.loops_failed_to_action_quarantined_nodes({ action }), response, error),
     response.status
   );
 }
@@ -209,8 +222,8 @@ export async function bulkRequeueLoopNodes(
       signal,
     }
   );
-  if (apiRequestFailed(response, error)) throw bulkControlError("requeue", response, error);
-  return requireResponseData(data, response, "Failed to requeue quarantined nodes");
+  if (apiRequestFailed(response, error)) throw bulkControlError(m.loops_requeue(), response, error);
+  return requireResponseData(data, response, m.loops_failed_to_requeue_quarantined_nodes());
 }
 
 export async function bulkCancelLoopNodes(
@@ -227,8 +240,9 @@ export async function bulkCancelLoopNodes(
       signal,
     }
   );
-  if (apiRequestFailed(response, error)) throw bulkControlError("cancel", response, error);
-  return requireResponseData(data, response, "Failed to cancel quarantined nodes");
+  if (apiRequestFailed(response, error))
+    throw bulkControlError(m.loops_cancel_3(), response, error);
+  return requireResponseData(data, response, m.loops_failed_to_cancel_quarantined_nodes());
 }
 
 export async function bulkAmendLoopNodes(
@@ -245,6 +259,6 @@ export async function bulkAmendLoopNodes(
       signal,
     }
   );
-  if (apiRequestFailed(response, error)) throw bulkControlError("amend", response, error);
-  return requireResponseData(data, response, "Failed to amend quarantined nodes");
+  if (apiRequestFailed(response, error)) throw bulkControlError(m.loops_amend_2(), response, error);
+  return requireResponseData(data, response, m.loops_failed_to_amend_quarantined_nodes());
 }

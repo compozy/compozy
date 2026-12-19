@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/loops";
 import type { StateGlyphState } from "@compozy/ui";
 
 import { loopStatusGlyph } from "./loop-formatters";
@@ -84,28 +86,32 @@ function briefingWeight(tone: LoopBriefingTone): LoopBriefingWeight {
  * approval > quarantine > request > failure > backoff/quota, so the first entry
  * is always the one the headline is about.
  */
-const BLOCKER_LABELS: Record<string, string> = {
-  approval: "An approval is waiting for you",
-  quarantine: "A step needs a decision",
-  request: "A question is waiting for your answer",
-  failure: "A step failed",
-  backoff: "Waiting to retry",
-  quota: "Waiting on capacity",
-};
+const blockerLabelsForLocale = (locale = getLocale()): Record<string, string> => ({
+  approval: m.loops_an_approval_is_waiting_for_you({}, { locale }),
+  quarantine: m.loops_a_step_needs_a_decision_2({}, { locale }),
+  request: m.loops_a_question_is_waiting_for_your_answer({}, { locale }),
+  failure: m.loops_a_step_failed({}, { locale }),
+  backoff: m.loops_waiting_to_retry_2({}, { locale }),
+  quota: m.loops_waiting_on_capacity({}, { locale }),
+});
 
-function blockerLabel(kind: string): string {
-  return BLOCKER_LABELS[kind] ?? "Waiting on you";
+function blockerLabel(kind: string, locale = getLocale()): string {
+  return blockerLabelsForLocale(locale)[kind] ?? m.loops_waiting_on_you_2({}, { locale });
 }
 
 function blockerKey(blocker: LoopBriefingBlocker, index: number): string {
   return [blocker.kind, blocker.gate_id ?? "", blocker.node_id ?? "", index].join(":");
 }
 
-function projectBlocker(blocker: LoopBriefingBlocker, index: number): LoopBriefingBlockerView {
+function projectBlocker(
+  blocker: LoopBriefingBlocker,
+  index: number,
+  locale = getLocale()
+): LoopBriefingBlockerView {
   return {
     key: blockerKey(blocker, index),
     kind: blocker.kind,
-    label: blockerLabel(blocker.kind),
+    label: blockerLabel(blocker.kind, locale),
     nodeId: blocker.node_id ?? null,
     gateId: blocker.gate_id ?? null,
     waitingSince: blocker.waiting_since,
@@ -120,11 +126,12 @@ const ANSWERABLE_KINDS = new Set(["approval", "quarantine", "request"]);
 
 function briefingAction(
   tone: LoopBriefingTone,
-  blockers: readonly LoopBriefingBlockerView[]
+  blockers: readonly LoopBriefingBlockerView[],
+  locale = getLocale()
 ): LoopBriefingAction | null {
   if (blockers.some(blocker => ANSWERABLE_KINDS.has(blocker.kind))) {
     // Quiet, and it only leads: the card below owns the decision.
-    return { label: "Review the request", target: "needs-you" };
+    return { label: m.loops_review_the_request({}, { locale }), target: "needs-you" };
   }
   const hasFailureTarget = blockers.some(
     blocker => blocker.kind === "failure" && Boolean(blocker.nodeId || blocker.gateId)
@@ -132,14 +139,14 @@ function briefingAction(
   if (tone === "failed" && hasFailureTarget) {
     // No invented control. The register is where node verbs live, and the
     // daemon decides there which of them this node will actually accept.
-    return { label: "Open the failed step", target: "inspect" };
+    return { label: m.loops_open_the_failed_step({}, { locale }), target: "inspect" };
   }
   return null;
 }
 
-export function buildBriefingView(briefing: LoopBriefing): LoopBriefingView {
+export function buildBriefingView(briefing: LoopBriefing, locale = getLocale()): LoopBriefingView {
   const tone = readTone(briefing.tone);
-  const blockers = briefing.blockers.map(projectBlocker);
+  const blockers = briefing.blockers.map((item, index) => projectBlocker(item, index, locale));
   const detail = briefing.detail?.trim();
   return {
     tone,
@@ -147,7 +154,7 @@ export function buildBriefingView(briefing: LoopBriefing): LoopBriefingView {
     glyph: briefingGlyph(briefing, tone),
     headline: briefing.headline,
     detail: detail ? detail : null,
-    action: briefingAction(tone, blockers),
+    action: briefingAction(tone, blockers, locale),
     blockers,
     blockerCount: blockers.length,
   };

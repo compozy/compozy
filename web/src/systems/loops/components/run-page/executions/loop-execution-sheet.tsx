@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/loops";
 import { toast } from "@compozy/ui";
 
 import {
@@ -26,9 +27,12 @@ function formatStepHeading(target: LoopExecutionTarget | null): string {
 
 function notifyIncompleteSave(outcome: SaveExecutionResultOutcome): void {
   if (outcome.status !== "incomplete") return;
-  toast.warning("Saved file is incomplete", {
+  toast.warning(m.loops_saved_file_is_incomplete(), {
     description: outcome.partialSaved
-      ? `Stopped after ${outcome.bytesWritten} bytes: ${outcome.error}`
+      ? m.loops_stopped_after_byteswritten_bytes_error({
+          bytesWritten: outcome.bytesWritten,
+          error: outcome.error,
+        })
       : outcome.error,
   });
 }

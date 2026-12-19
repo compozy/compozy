@@ -1,3 +1,6 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/loops";
+import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
 import { Info } from "@compozy/ui/icons";
 
@@ -79,6 +82,8 @@ function LoopNodeAmendDialogForm({
   onOpenChange,
   onConfirm,
 }: OpenLoopNodeAmendDialogProps) {
+  const locale = useLocale();
+
   const fields = loopRequestFields(outputSchema);
   const entityKinds = new Set<LoopEntityKind>();
   for (const field of fields) {
@@ -91,34 +96,34 @@ function LoopNodeAmendDialogForm({
   const [rawPayload, setRawPayload] = useState(() => rawSeed(originalOutput));
   const [reason, setReason] = useState("");
   const check = structured
-    ? checkLoopRequestFields(fields, values)
-    : checkLoopRequestJson(rawPayload, outputSchema);
+    ? checkLoopRequestFields(fields, values, locale)
+    : checkLoopRequestJson(rawPayload, outputSchema, locale);
 
   const errors: Record<string, string> = { ...fieldErrors, ...check.errors };
   const disabled = Boolean(isPending);
   return (
     <ConfirmDialog
-      cancelLabel="Cancel"
+      cancelLabel={m.loops_cancel_2({}, { locale })}
       confirmButtonProps={{ "data-testid": "loop-amend-confirm", disabled: disabled || !check.ok }}
-      confirmLabel="Amend"
+      confirmLabel={m.loops_amend({}, { locale })}
       contentProps={{ "data-testid": "loop-node-amend-dialog", ...DIALOG_WIDTH }}
-      description="Correct the effective output. The recorded original stays in history and is never rewritten."
-      eyebrow="Node"
+      description={m.loops_correct_the_effective_output_the_recorded_original_stays({}, { locale })}
+      eyebrow={m.loops_node_2({}, { locale })}
       footNote={
         <>
           <Info aria-hidden="true" />
-          <span>{amendMicro(node)}</span>
+          <span>{amendMicro(node, locale)}</span>
         </>
       }
       icon={LOOP_NODE_VERB_ICONS.amend}
       iconTone={LOOP_NODE_VERB_ICON_TONE.amend}
       isPending={isPending}
-      note={loopNodeStateStrip(node)}
+      note={loopNodeStateStrip(node, locale)}
       noteTone="info"
       onConfirm={() => onConfirm({ payload: check.payload ?? {}, reason })}
       onOpenChange={onOpenChange}
       open={open}
-      title="Amend output"
+      title={m.loops_amend_output_2({}, { locale })}
       tone="brand"
       body={
         <>
@@ -126,7 +131,7 @@ function LoopNodeAmendDialogForm({
           <div className="grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,15rem),1fr))] gap-3">
             <section className="flex min-w-0 flex-col gap-1.5">
               <Eyebrow className="text-subtle" id={ORIGINAL_LABEL_ID}>
-                Original
+                {m.loops_original({}, { locale })}
               </Eyebrow>
               <pre
                 aria-labelledby={ORIGINAL_LABEL_ID}
@@ -134,12 +139,12 @@ function LoopNodeAmendDialogForm({
                 data-testid="loop-amend-original"
                 tabIndex={0}
               >
-                {readableOutput(originalOutput)}
+                {readableOutput(originalOutput, locale)}
               </pre>
             </section>
             <section className="flex min-w-0 flex-col gap-1.5">
               <Eyebrow className="text-subtle" id={EDITOR_LABEL_ID}>
-                Amended
+                {m.loops_amended({}, { locale })}
               </Eyebrow>
               {structured ? (
                 <LoopInputCatalogBoundary
@@ -185,14 +190,15 @@ function LoopNodeAmendDialogForm({
           </div>
           <Field>
             <FieldLabel htmlFor="loop-amend-reason">
-              Reason <span className="text-muted-foreground">optional</span>
+              {m.loops_reason({}, { locale })}{" "}
+              <span className="text-muted-foreground">{m.loops_optional({}, { locale })}</span>
             </FieldLabel>
             <Textarea
               data-testid="loop-amend-reason"
               disabled={disabled}
               id="loop-amend-reason"
               onChange={event => setReason(event.target.value)}
-              placeholder="Why this correction"
+              placeholder={m.loops_why_this_correction({}, { locale })}
               rows={2}
               value={reason}
             />
@@ -248,6 +254,8 @@ function AmendFieldControl({
   id,
   onChange,
 }: AmendFieldControlProps) {
+  const locale = useLocale();
+
   const shared = {
     "aria-invalid": invalid || undefined,
     "data-testid": id,
@@ -285,7 +293,7 @@ function AmendFieldControl({
   if (field.control.kind === "select") {
     return (
       <NativeSelect {...shared} className="w-full" onChange={event => onChange(event.target.value)}>
-        <NativeSelectOption value="">Not set</NativeSelectOption>
+        <NativeSelectOption value="">{m.loops_not_set({}, { locale })}</NativeSelectOption>
         {field.control.options.map(option => (
           <NativeSelectOption key={option.token} value={option.token}>
             {option.label}
@@ -297,7 +305,7 @@ function AmendFieldControl({
   if (field.control.kind === "boolean") {
     return (
       <NativeSelect {...shared} className="w-full" onChange={event => onChange(event.target.value)}>
-        <NativeSelectOption value="">Not set</NativeSelectOption>
+        <NativeSelectOption value="">{m.loops_not_set({}, { locale })}</NativeSelectOption>
         <NativeSelectOption value="true">true</NativeSelectOption>
         <NativeSelectOption value="false">false</NativeSelectOption>
       </NativeSelect>
@@ -324,8 +332,9 @@ function AmendFieldControl({
   );
 }
 
-function readableOutput(value: unknown): string {
-  if (value === undefined || value === null) return "This cell recorded no output.";
+function readableOutput(value: unknown, locale = getLocale()): string {
+  if (value === undefined || value === null)
+    return m.loops_this_cell_recorded_no_output({}, { locale });
   if (typeof value === "object" && !Array.isArray(value)) {
     const entries = Object.entries(value as Record<string, unknown>);
     if (entries.length === 0) return "{}";
@@ -339,6 +348,9 @@ function rawSeed(value: unknown): string {
   return JSON.stringify(value, null, 2) ?? "";
 }
 
-function amendMicro(node: LoopNodeLifecycle): string {
-  return `Round ${node.generation} · revision ${node.revision}`;
+function amendMicro(node: LoopNodeLifecycle, locale = getLocale()): string {
+  return m.loops_round_generation_revision_revision(
+    { generation: node.generation, revision: node.revision },
+    { locale }
+  );
 }

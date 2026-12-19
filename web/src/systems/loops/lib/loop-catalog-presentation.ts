@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/loops";
 import type { LoopCatalogEntry } from "../types";
 import { hasHumanGate, loopCategory } from "./loop-catalog";
 
@@ -14,11 +16,11 @@ export interface LoopLastRunFact {
  * this short on purpose: inputs, the round cap, and the best score live on the
  * detail page.
  */
-export function loopFactsSegments(entry: LoopCatalogEntry): string[] {
+export function loopFactsSegments(entry: LoopCatalogEntry, locale = getLocale()): string[] {
   const segments: string[] = [];
   const category = loopCategory(entry);
   if (category) segments.push(category);
-  if (hasHumanGate(entry)) segments.push("Asks you before finishing");
+  if (hasHumanGate(entry)) segments.push(m.loops_asks_you_before_finishing({}, { locale }));
   return segments;
 }
 
@@ -30,6 +32,6 @@ export function loopLastRunFact(entry: LoopCatalogEntry): LoopLastRunFact | null
 }
 
 /** True when the shared facts line has anything to say. */
-export function loopFactsPresent(entry: LoopCatalogEntry): boolean {
-  return loopFactsSegments(entry).length > 0 || loopLastRunFact(entry) !== null;
+export function loopFactsPresent(entry: LoopCatalogEntry, locale = getLocale()): boolean {
+  return loopFactsSegments(entry, locale).length > 0 || loopLastRunFact(entry) !== null;
 }

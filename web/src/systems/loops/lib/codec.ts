@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/loops";
 import type { Edge as FlowEdge, Node as FlowNode } from "@xyflow/react";
 
 import type { LoopDefinition, LoopDefinitionGraph, LoopEnvironmentSpec } from "../types";
@@ -111,10 +113,15 @@ export function definitionToGraph(definition: Pick<LoopDefinition, "graph">): Ed
   return { nodes: editorNodes, edges: editorEdges };
 }
 
-function definitionNode(raw: RawLoopNode): LoopDefinitionGraph["nodes"][number] {
+function definitionNode(
+  raw: RawLoopNode,
+  locale = getLocale()
+): LoopDefinitionGraph["nodes"][number] {
   const nodeClass = toLoopNodeClass(raw.class);
   if (!nodeClass) {
-    throw new Error(`Loop node ${raw.id} has unsupported class ${raw.class}`);
+    throw new Error(
+      m.loops_loop_node_id_has_unsupported_class_class({ id: raw.id, class: raw.class }, { locale })
+    );
   }
   return { ...raw, class: nodeClass, id: raw.id, kind: raw.kind };
 }
@@ -137,9 +144,10 @@ function synthesizeEdge(edge: EditorEdge): RawLoopEdge {
 export function graphToDefinition(
   base: LoopDefinition,
   nodes: EditorNode[],
-  edges: EditorEdge[]
+  edges: EditorEdge[],
+  locale = getLocale()
 ): LoopDefinition {
-  const rawNodes = nodes.map(node => definitionNode(node.data.raw));
+  const rawNodes = nodes.map(node => definitionNode(node.data.raw, locale));
   const rawEdges = edges.map(edge => edge.data?.raw ?? synthesizeEdge(edge));
   const graph: LoopDefinitionGraph = {
     ...base.graph,

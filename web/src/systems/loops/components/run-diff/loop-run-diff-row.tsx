@@ -1,3 +1,6 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/loops";
+import { useLocale } from "@compozy/i18n/react";
 import { ArrowRight, Gavel, Minus, Pencil, RotateCcw, type LucideIcon } from "@compozy/ui/icons";
 
 import type { LoopDiffChange } from "../../lib/loop-request-vocabulary";
@@ -22,25 +25,32 @@ const CHANGE_ICON: Record<LoopDiffChange, LucideIcon> = {
   verdict: Gavel,
 };
 
-const SIDE_LABEL: Record<LoopDiffSide, string> = { base: "Base", against: "Against" };
+const sideLabelForLocale = (locale = getLocale()): Record<LoopDiffSide, string> => ({
+  base: m.loops_base({}, { locale }),
+  against: m.loops_against({}, { locale }),
+});
 
 const SIDES: readonly LoopDiffSide[] = ["base", "against"];
 
-function valueText(value: LoopDiffValueView): string {
+function valueText(value: LoopDiffValueView, locale = getLocale()): string {
   if (value.isSummarized) return value.summary;
-  if (value.isAbsent) return "absent";
+  if (value.isAbsent) return m.loops_absent({}, { locale });
   return value.text === "" ? "—" : value.text;
 }
 
 export function LoopRunDiffValue({ value }: LoopRunDiffValueProps) {
+  const locale = useLocale();
+
   return (
     <span className="font-mono text-mono-id tabular-nums wrap-anywhere text-subtle">
-      {valueText(value)}
+      {valueText(value, locale)}
     </span>
   );
 }
 
 function LoopRunDiffSummary({ row }: LoopRunDiffRowProps) {
+  const locale = useLocale();
+
   return (
     <div
       className="mt-1.5 flex flex-col gap-1.5 rounded-md bg-sunken px-2.5 py-2"
@@ -48,7 +58,9 @@ function LoopRunDiffSummary({ row }: LoopRunDiffRowProps) {
     >
       {SIDES.map(side => (
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1" key={side}>
-          <span className="font-mono text-mono-id text-subtle">{SIDE_LABEL[side]}</span>
+          <span className="font-mono text-mono-id text-subtle">
+            {sideLabelForLocale(locale)[side]}
+          </span>
           <LoopRunDiffValue value={row[side]} />
         </div>
       ))}
@@ -57,8 +69,10 @@ function LoopRunDiffSummary({ row }: LoopRunDiffRowProps) {
 }
 
 function LoopRunDiffInline({ row }: { row: LoopDiffRowView }) {
-  const base = valueText(row.base);
-  const against = valueText(row.against);
+  const locale = useLocale();
+
+  const base = valueText(row.base, locale);
+  const against = valueText(row.against, locale);
   if (base === against) {
     return (
       <p className="mt-1 text-form-hint leading-relaxed wrap-anywhere text-muted-foreground">
@@ -78,9 +92,16 @@ function LoopRunDiffInline({ row }: { row: LoopDiffRowView }) {
 }
 
 export function LoopRunDiffRow({ row }: LoopRunDiffRowProps) {
+  const locale = useLocale();
+
   const Glyph = CHANGE_ICON[row.change];
   const summarized = row.base.isSummarized || row.against.isSummarized;
-  const micro = [row.itemIndex === null ? null : `item ${row.itemIndex}`, row.cause || null]
+  const micro = [
+    row.itemIndex === null
+      ? null
+      : m.loops_item_itemindex({ itemIndex: row.itemIndex }, { locale }),
+    row.cause || null,
+  ]
     .filter(Boolean)
     .join(" · ");
   return (

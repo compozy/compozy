@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/loops";
+import { useLocale } from "@compozy/i18n/react";
 import {
   Field,
   FieldDescription,
@@ -12,6 +14,7 @@ import {
 
 import type { NodeFieldEdit } from "../../lib/loop-editor-draft";
 import {
+  loopEditorChoiceLabel,
   LOOP_STRATEGY_KINDS,
   type LoopStrategyKind,
   type StrategyFieldSpec,
@@ -39,6 +42,7 @@ export function LoopEditorStrategyField({
   disabled = false,
   onChangeFields,
 }: LoopEditorStrategyFieldProps) {
+  const locale = useLocale();
   function apply(patch: Partial<StrategyDraft>) {
     onChangeFields(
       strategyEdits({
@@ -72,7 +76,7 @@ export function LoopEditorStrategyField({
               value={kind}
               variant="outline"
             >
-              {kind}
+              {loopEditorChoiceLabel(kind, locale)}
             </ToggleGroupItem>
           ))}
         </ToggleGroup>
@@ -90,17 +94,19 @@ interface StrategyRefinementsProps {
 }
 
 function StrategyRefinements({ spec, disabled, onApply }: StrategyRefinementsProps) {
+  const locale = useLocale();
+
   const bestEffort = spec.kind === "best_effort";
   return (
     <>
       {bestEffort || spec.threshold !== "" ? (
         <Field>
           <FieldHeader>
-            <FieldLabel>threshold</FieldLabel>
+            <FieldLabel>{m.loops_threshold({}, { locale })}</FieldLabel>
             {bestEffort ? <RequiredMark>*</RequiredMark> : null}
           </FieldHeader>
           <Input
-            aria-label="Strategy threshold"
+            aria-label={m.loops_strategy_threshold({}, { locale })}
             className="w-28 px-2.5 font-mono text-form-input"
             data-testid="loop-strategy-threshold"
             disabled={disabled}
@@ -109,12 +115,14 @@ function StrategyRefinements({ spec, disabled, onApply }: StrategyRefinementsPro
             type="text"
             value={spec.threshold}
           />
-          <FieldDescription>A share of the lanes like 66%, or a count like 3.</FieldDescription>
+          <FieldDescription>
+            {m.loops_a_share_of_the_lanes_like_66_or({}, { locale })}
+          </FieldDescription>
         </Field>
       ) : null}
       <div className="flex items-start gap-3 rounded-md bg-sunken px-3 py-2.5">
         <Switch
-          aria-label="Missing lanes are acceptable"
+          aria-label={m.loops_missing_lanes_are_acceptable({}, { locale })}
           checked={spec.missingAcceptable}
           className="mt-0.5"
           data-testid="loop-strategy-missing"
@@ -123,11 +131,11 @@ function StrategyRefinements({ spec, disabled, onApply }: StrategyRefinementsPro
         />
         <span className="min-w-0">
           <span className="block text-form-label font-medium text-fg-strong">
-            Missing lanes are acceptable
+            {m.loops_missing_lanes_are_acceptable({}, { locale })}
           </span>
           {bestEffort ? (
             <span className="text-form-hint text-subtle">
-              Required for best_effort — it acknowledges that some lanes may never materialize.
+              {m.loops_required_for_best_effort_it_acknowledges_that_some({}, { locale })}
             </span>
           ) : null}
         </span>

@@ -1,3 +1,6 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/loops";
+import { useLocale } from "@compozy/i18n/react";
 import type { ReactNode } from "react";
 import { History, Info, Lightbulb, Pencil, ShieldAlert } from "@compozy/ui/icons";
 
@@ -67,28 +70,39 @@ interface QuarantineFactTile {
   detail?: string;
 }
 
-function countGist(attempts: number, episodes: number): string {
+function countGist(attempts: number, episodes: number, locale = getLocale()): string {
   return [
-    attempts > 0 ? `${attempts} ${attempts === 1 ? "attempt" : "attempts"}` : null,
-    episodes > 0 ? `${episodes} ${episodes === 1 ? "episode" : "episodes"}` : null,
+    attempts > 0
+      ? `${attempts} ${attempts === 1 ? m.loops_attempt({}, { locale }) : m.loops_attempts({}, { locale })}`
+      : null,
+    episodes > 0
+      ? `${episodes} ${episodes === 1 ? m.loops_episode({}, { locale }) : m.loops_episodes({}, { locale })}`
+      : null,
   ]
     .filter(Boolean)
     .join(" · ");
 }
 
-function requeueDetail(requeues: number): string {
-  if (requeues === 0) return "first time";
-  return `after ${requeues} ${requeues === 1 ? "retry" : "retries"}`;
+function requeueDetail(requeues: number, locale = getLocale()): string {
+  if (requeues === 0) return m.loops_first_time({}, { locale });
+  return m.loops_after_requeues_value(
+    {
+      requeues,
+      value: requeues === 1 ? m.loops_retry_2({}, { locale }) : m.loops_retries({}, { locale }),
+    },
+    { locale }
+  );
 }
 
 function buildWatchFactTile(
   watchContext: NodeWatchContext | null,
-  target: string
+  target: string,
+  locale = getLocale()
 ): QuarantineFactTile | null {
   if (watchContext?.amendedKind) {
     return {
       key: "watch",
-      label: "Updated wait",
+      label: m.loops_updated_wait({}, { locale }),
       value: plainWaitEventLabel(watchContext.amendedKind),
       detail: watchContext.amendedFilter ?? watchContext.amendedKind,
     };
@@ -96,13 +110,13 @@ function buildWatchFactTile(
   if (watchContext?.savedKind) {
     return {
       key: "watch",
-      label: "Waiting for",
+      label: m.loops_waiting_for({}, { locale }),
       value: watchContext.savedKind,
       detail: watchContext.savedFilter || undefined,
     };
   }
   if (target) {
-    return { key: "target", label: "Target", value: target };
+    return { key: "target", label: m.loops_target({}, { locale }), value: target };
   }
   return null;
 }
@@ -111,7 +125,8 @@ function buildQuarantineFactTiles(
   node: LoopNodeLifecycle,
   entry: LoopQuarantineEntry,
   definition: LoopDefinition | undefined,
-  watchEvents: LoopWatchEventsState | null | undefined
+  watchEvents: LoopWatchEventsState | null | undefined,
+  locale = getLocale()
 ): QuarantineFactTile[] {
   const isWatch = isWatchQuarantineReason(entry.reason);
   const watchContext = isWatch ? extractNodeWatchContext(definition, node, watchEvents) : null;
@@ -121,25 +136,34 @@ function buildQuarantineFactTiles(
   if (!entry.reason || entry.attemptCount > 0) {
     tiles.push({
       key: "tries",
-      label: "Tries",
+      label: m.loops_tries_2({}, { locale }),
       value: entry.attemptCount,
-      detail: `across ${entry.episodes.length} ${entry.episodes.length === 1 ? "time" : "times"}`,
+      detail: m.loops_across_count_count2(
+        {
+          count: entry.episodes.length,
+          count2:
+            entry.episodes.length === 1
+              ? m.loops_time_2({}, { locale })
+              : m.loops_times({}, { locale }),
+        },
+        { locale }
+      ),
     });
   }
   if (!entry.reason || entry.episodes.length > 0) {
     tiles.push({
       key: "held",
-      label: "Times held",
+      label: m.loops_times_held({}, { locale }),
       value: entry.episodes.length,
-      detail: requeueDetail(entry.requeues.length),
+      detail: requeueDetail(entry.requeues.length, locale),
     });
   }
-  const watchTile = buildWatchFactTile(watchContext, entry.target);
+  const watchTile = buildWatchFactTile(watchContext, entry.target, locale);
   if (watchTile) tiles.push(watchTile);
   if (waitingSince) {
     tiles.push({
       key: "waiting",
-      label: "Waiting since",
+      label: m.loops_waiting_since({}, { locale }),
       value: formatRelativeTime(waitingSince),
       detail: formatAbsoluteTime(waitingSince),
     });
@@ -168,6 +192,8 @@ function QuarantineSingleNodeView({
   onVerb: (verb: LoopNodeVerb, node: LoopNodeLifecycle) => void;
   children?: ReactNode;
 }) {
+  const locale = useLocale();
+
   const showChain = entry.episodes.length > 0 || !entry.reason;
 
   return (
@@ -178,16 +204,16 @@ function QuarantineSingleNodeView({
           {entry.reason ? (
             <Alert data-testid="loop-quarantine-upgrade-reason" variant="warning">
               <ShieldAlert aria-hidden="true" />
-              <AlertTitle>What happened</AlertTitle>
+              <AlertTitle>{m.loops_what_happened({}, { locale })}</AlertTitle>
               <AlertDescription>
-                {quarantineReasonCopy(entry.reason, 1, node.label).whatHappened}
+                {quarantineReasonCopy(entry.reason, 1, node.label, locale).whatHappened}
               </AlertDescription>
             </Alert>
           ) : null}
           {entry.hint ? (
             <Alert data-testid="loop-quarantine-hint" variant="neutral">
               <Lightbulb aria-hidden="true" />
-              <AlertTitle>What to try</AlertTitle>
+              <AlertTitle>{m.loops_what_to_try({}, { locale })}</AlertTitle>
               <AlertDescription>{entry.hint}</AlertDescription>
             </Alert>
           ) : null}
@@ -283,11 +309,19 @@ function QuarantineSheetHeader({
   node: LoopNodeLifecycle;
   entry: LoopQuarantineEntry;
 }) {
+  const locale = useLocale();
+
   const description = entry.reason
-    ? quarantineReasonCopy(entry.reason, 1, node.label).title
-    : `Needs a decision after ${entry.attemptCount} ${
-        entry.attemptCount === 1 ? "try" : "tries"
-      } in round ${node.generation}`;
+    ? quarantineReasonCopy(entry.reason, 1, node.label, locale).title
+    : m.loops_needs_a_decision_after_attemptcount_value_in_round(
+        {
+          attemptCount: entry.attemptCount,
+          value:
+            entry.attemptCount === 1 ? m.loops_try({}, { locale }) : m.loops_tries({}, { locale }),
+          generation: node.generation,
+        },
+        { locale }
+      );
   return (
     <SheetHeader className="gap-2 border-b border-line px-5 py-4">
       <div className="flex items-start gap-3">
@@ -298,7 +332,7 @@ function QuarantineSheetHeader({
           <ShieldAlert className="size-4" />
         </span>
         <div className="min-w-0">
-          <Eyebrow className="text-warning">Needs a decision</Eyebrow>
+          <Eyebrow className="text-warning">{m.loops_needs_a_decision_2({}, { locale })}</Eyebrow>
           <SheetTitle className="mt-0.5 wrap-anywhere" title={node.nodeId}>
             {node.label}
           </SheetTitle>
@@ -320,10 +354,16 @@ function QuarantineFacts({
   definition?: LoopDefinition;
   watchEvents?: LoopWatchEventsState | null;
 }) {
-  const tiles = buildQuarantineFactTiles(node, entry, definition, watchEvents);
+  const locale = useLocale();
+
+  const tiles = buildQuarantineFactTiles(node, entry, definition, watchEvents, locale);
 
   return (
-    <LoopSection data-testid="loop-quarantine-facts" icon={<Info />} title="At a glance">
+    <LoopSection
+      data-testid="loop-quarantine-facts"
+      icon={<Info />}
+      title={m.loops_at_a_glance({}, { locale })}
+    >
       <div className="grid grid-cols-2 gap-2">
         {tiles.map(tile => (
           <MetadataTile detail={tile.detail} key={tile.key} label={tile.label} value={tile.value} />
@@ -331,7 +371,7 @@ function QuarantineFacts({
       </div>
       {entry.inputRef ? (
         <div className="mt-2 rounded-md bg-sunken px-3 py-2.5">
-          <Eyebrow className="text-muted-foreground">Input</Eyebrow>
+          <Eyebrow className="text-muted-foreground">{m.loops_input({}, { locale })}</Eyebrow>
           <p className="mt-1 wrap-anywhere select-text font-mono text-mono-id text-fg">
             {entry.inputRef}
           </p>
@@ -342,17 +382,19 @@ function QuarantineFacts({
 }
 
 function QuarantineChainSection({ entry }: { entry: LoopQuarantineEntry }) {
+  const locale = useLocale();
+
   return (
     <LoopSection
       data-testid="loop-quarantine-chain"
-      gist={countGist(entry.attemptCount, entry.episodes.length) || undefined}
+      gist={countGist(entry.attemptCount, entry.episodes.length, locale) || undefined}
       icon={<History />}
-      title="What failed, in order"
+      title={m.loops_what_failed_in_order({}, { locale })}
     >
       <LoopQuarantineChain entry={entry} />
       {entry.truncated ? (
         <p className="mt-2 text-form-hint text-subtle">
-          Older failures were dropped to keep this record short.
+          {m.loops_older_failures_were_dropped_to_keep_this_record({}, { locale })}
         </p>
       ) : null}
     </LoopSection>
@@ -374,18 +416,20 @@ function QuarantineSheetFooter({
   onVerb: (verb: LoopNodeVerb, node: LoopNodeLifecycle) => void;
   onAmendWatch?: (node: LoopNodeLifecycle) => void;
 }) {
+  const locale = useLocale();
+
   const CancelIcon = LOOP_NODE_VERB_ICONS.cancel;
   const needsAmend = quarantineEntryNeedsWatchAmend(entry);
-  const copy = entry.reason ? quarantineReasonCopy(entry.reason, 1, node.label) : null;
+  const copy = entry.reason ? quarantineReasonCopy(entry.reason, 1, node.label, locale) : null;
 
   return (
     <SheetFooter className="flex-row flex-wrap items-center justify-between gap-3 border-t border-line px-5 py-3">
       <span className="text-small-body text-muted-foreground" data-testid="loop-quarantine-foot">
         {runEnded
-          ? "This run has ended. The entry is kept as a record."
+          ? m.loops_this_run_has_ended_the_entry_is_kept({}, { locale })
           : needsAmend
-            ? "Update what this step waits for before retrying it."
-            : "The run keeps working. Holding a step for a decision never stops it."}
+            ? m.loops_update_what_this_step_waits_for_before_retrying({}, { locale })
+            : m.loops_the_run_keeps_working_holding_a_step_for({}, { locale })}
       </span>
       <span className="ms-auto flex flex-wrap items-center justify-end gap-2">
         {node.quarantined && !runEnded ? (
@@ -397,7 +441,7 @@ function QuarantineSheetFooter({
               variant="secondary"
             >
               <CancelIcon className="size-3.5" />
-              {LOOP_NODE_VERB_PRESENTATION.cancel.label}
+              {LOOP_NODE_VERB_PRESENTATION(locale).cancel.label}
             </Button>
             {needsAmend && onAmendWatch ? (
               <Button
@@ -408,7 +452,7 @@ function QuarantineSheetFooter({
                 variant="primary"
               >
                 <Pencil aria-hidden="true" className="size-3.5" />
-                {copy?.singleChangeLabel ?? "Change…"}
+                {copy?.singleChangeLabel ?? m.loops_change({}, { locale })}
               </Button>
             ) : !needsAmend ? (
               <Button
@@ -418,7 +462,7 @@ function QuarantineSheetFooter({
                 type="button"
                 variant="primary"
               >
-                Retry…
+                {m.loops_retry({}, { locale })}
               </Button>
             ) : null}
           </>
@@ -429,14 +473,16 @@ function QuarantineSheetFooter({
 }
 
 function QuarantineSheetEmpty({ node }: { node: LoopNodeLifecycle | null }) {
+  const locale = useLocale();
+
   return (
     <div className="px-5 py-6">
-      <SheetTitle>Nothing needs a decision</SheetTitle>
+      <SheetTitle>{m.loops_nothing_needs_a_decision({}, { locale })}</SheetTitle>
       <SheetDescription className="mt-1">
         {node
-          ? `${node.label} does not need a decision, so there is nothing to show. ` +
-            "If a step is waiting on one that needs a decision, open that step instead."
-          : "This step has nothing to show. Pick a step from the Needs you panel."}
+          ? m.loops_label_does_not_need_a_decision_so_there({ label: node.label }, { locale }) +
+            m.loops_if_a_step_is_waiting_on_one_that({}, { locale })
+          : m.loops_this_step_has_nothing_to_show_pick_a({}, { locale })}
       </SheetDescription>
     </div>
   );

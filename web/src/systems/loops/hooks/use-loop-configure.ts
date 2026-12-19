@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/loops";
+import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
 
 import { toast } from "@compozy/ui";
@@ -47,10 +49,12 @@ export function useLoopConfigure({
   effectiveConfig,
   onSaved,
 }: UseLoopConfigureOptions): UseLoopConfigureResult {
+  const locale = useLocale();
+
   const contract = loop.definition.contract;
-  const descriptors = buildCheckDescriptors(contract);
+  const descriptors = buildCheckDescriptors(contract, locale);
   const [draft, setDraft] = useState<LoopConfigDraft>(() =>
-    initialConfigDraft(descriptors, config, effectiveConfig)
+    initialConfigDraft(descriptors, config, effectiveConfig, locale)
   );
   const mutation = usePutLoopConfig();
 
@@ -86,7 +90,7 @@ export function useLoopConfigure({
 
   function handleReset() {
     setDraft(resetConfigDraft(descriptors, effectiveConfig));
-    toast.success("Reset to loop defaults");
+    toast.success(m.loops_reset_to_loop_defaults());
   }
 
   function handleSave() {
@@ -98,12 +102,14 @@ export function useLoopConfigure({
       },
       {
         onSuccess: () => {
-          toast.success("Configuration saved · applies to future runs");
+          toast.success(m.loops_configuration_saved_applies_to_future_runs());
           onSaved?.();
         },
         onError: error =>
           toast.error(
-            error instanceof Error ? error.message : `Failed to save ${loop.name} configuration`
+            error instanceof Error
+              ? error.message
+              : m.loops_failed_to_save_name_configuration({ name: loop.name })
           ),
       }
     );

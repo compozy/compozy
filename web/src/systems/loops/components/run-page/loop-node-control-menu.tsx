@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/loops";
+import { useLocale } from "@compozy/i18n/react";
 import { MoreHorizontal } from "@compozy/ui/icons";
 
 import {
@@ -48,6 +50,8 @@ export function LoopNodeControlMenu({
   timetravel,
   onVerb,
 }: LoopNodeControlMenuProps) {
+  const locale = useLocale();
+
   const verbs = loopNodeVerbs(node, runStatus, timetravel);
   if (verbs.length === 0) return null;
   const safeVerbs = verbs.filter(verb => !STOPPING_VERBS.has(verb));
@@ -57,7 +61,7 @@ export function LoopNodeControlMenu({
       <DropdownMenuTrigger
         render={
           <Button
-            aria-label={`Actions for ${node.label}`}
+            aria-label={m.loops_actions_for_label({ label: node.label }, { locale })}
             className="shrink-0"
             data-testid={`loop-node-menu-trigger-${node.nodeId}`}
             disabled={isPending}
@@ -71,7 +75,7 @@ export function LoopNodeControlMenu({
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="min-w-56">
         {safeVerbs.map(verb => {
-          const presentation = LOOP_NODE_VERB_PRESENTATION[verb];
+          const presentation = LOOP_NODE_VERB_PRESENTATION(locale)[verb];
           const Icon = LOOP_NODE_VERB_ICONS[verb];
           return (
             <DropdownMenuItem
@@ -89,7 +93,7 @@ export function LoopNodeControlMenu({
         })}
         {safeVerbs.length > 0 && stoppingVerbs.length > 0 ? <DropdownMenuSeparator /> : null}
         {stoppingVerbs.map(verb => {
-          const presentation = LOOP_NODE_VERB_PRESENTATION[verb];
+          const presentation = LOOP_NODE_VERB_PRESENTATION(locale)[verb];
           const Icon = LOOP_NODE_VERB_ICONS[verb];
           return (
             <DropdownMenuItem

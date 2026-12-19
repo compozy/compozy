@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/loops";
+import { useLocale } from "@compozy/i18n/react";
 import { Ban, Pause, Play } from "@compozy/ui/icons";
 
 import { Button, cn } from "@compozy/ui";
@@ -28,6 +30,8 @@ export function LoopRunControls({
   className,
   ...props
 }: LoopRunControlsProps) {
+  const locale = useLocale();
+
   const verbs = loopRunVerbs(status, Boolean(pauseRequested));
   if (verbs.length === 0) return null;
   const pausing = status === "running" && Boolean(pauseRequested);
@@ -47,7 +51,7 @@ export function LoopRunControls({
           onClick={onPause}
         >
           <Pause className="size-3.5" aria-hidden="true" />
-          Pause
+          {m.loops_pause_2({}, { locale })}
         </Button>
       ) : null}
       {/* A requested pause has committed but not yet landed at the generation
@@ -56,7 +60,7 @@ export function LoopRunControls({
       {pausing ? (
         <Button type="button" variant="secondary" size="sm" data-testid="loop-run-pausing" disabled>
           <Pause className="size-3.5" aria-hidden="true" />
-          Pausing…
+          {m.loops_pausing({}, { locale })}
         </Button>
       ) : null}
       {verbs.includes("resume") ? (
@@ -69,7 +73,7 @@ export function LoopRunControls({
           onClick={onResume}
         >
           <Play className="size-3.5" aria-hidden="true" />
-          Resume
+          {m.loops_resume({}, { locale })}
         </Button>
       ) : null}
       {verbs.includes("cancel") ? (
@@ -82,7 +86,7 @@ export function LoopRunControls({
           onClick={onCancel}
         >
           <Ban className="size-3.5" aria-hidden="true" />
-          Cancel run
+          {m.loops_cancel_run({}, { locale })}
         </Button>
       ) : null}
     </div>

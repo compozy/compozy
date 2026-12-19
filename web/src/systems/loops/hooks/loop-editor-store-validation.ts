@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/loops";
 import { notifyUser } from "@/lib/user-feedback";
 
 import { graphToDefinition } from "../lib/codec";
@@ -76,7 +77,7 @@ export const loopEditorValidationTransitions = {
     if (event.notifyFailure) {
       enqueue.effect(() =>
         notifyUser({
-          message: "Couldn't validate — CompozyOS isn't reachable. Try again.",
+          message: m.loops_couldnt_validate_compozyos_isnt_reachable_try_again(),
           tone: "error",
         })
       );

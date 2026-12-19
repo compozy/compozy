@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/loops";
+import { useLocale } from "@compozy/i18n/react";
 import { Play } from "@compozy/ui/icons";
 import type { ComponentProps } from "react";
 
@@ -9,6 +11,8 @@ interface LoopRunButtonProps extends ComponentProps<typeof Button> {
 }
 
 export function LoopRunButton({ loopName, onRun, className, ...props }: LoopRunButtonProps) {
+  const locale = useLocale();
+
   return (
     <Button
       aria-description={loopName}
@@ -21,7 +25,7 @@ export function LoopRunButton({ loopName, onRun, className, ...props }: LoopRunB
       {...props}
     >
       <Play aria-hidden="true" />
-      Run
+      {m.loops_run_2({}, { locale })}
     </Button>
   );
 }

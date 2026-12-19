@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/loops";
 import type { RawLoopNode } from "./codec";
 
 /**
@@ -53,35 +55,49 @@ function retrySummary(raw: RawLoopNode): string | undefined {
   return base ?? cap;
 }
 
-function onErrorRow(raw: RawLoopNode): LoopNodeCardRow | undefined {
+function onErrorRow(raw: RawLoopNode, locale = getLocale()): LoopNodeCardRow | undefined {
   const onError = asRecord(raw.on_error);
   if (!onError) return undefined;
   const route = asString(onError.route);
   if (route)
-    return { key: "on_error", label: "on_error", value: `route → ${route}`, destructive: true };
+    return {
+      key: "on_error",
+      label: "on_error",
+      value: m.loops_route_route({ route }, { locale }),
+      destructive: true,
+    };
   if (onError.allow_fail === true) {
     return { key: "on_error", label: "on_error", value: "allow_fail", destructive: true };
   }
   return undefined;
 }
 
-function criteriaRow(value: unknown): LoopNodeCardRow | undefined {
+function criteriaRow(value: unknown, locale = getLocale()): LoopNodeCardRow | undefined {
   if (!Array.isArray(value) || value.length === 0) return undefined;
   const first = asRecord(value[0]);
   if (!first) return undefined;
   const type = asString(first.type);
   const id = asString(first.id);
   const check = asString(first.check);
-  if (type === "human") return { key: "criteria", label: "human", value: id ?? "human" };
+  if (type === "human")
+    return {
+      key: "criteria",
+      label: m.loops_human({}, { locale }),
+      value: id ?? m.loops_human({}, { locale }),
+    };
   if (type === "command") {
-    return { key: "criteria", label: "check", value: check ?? id ?? "command" };
+    return {
+      key: "criteria",
+      label: m.loops_check({}, { locale }),
+      value: check ?? id ?? m.loops_command({}, { locale }),
+    };
   }
-  if (id) return { key: "criteria", label: "judge", value: id };
-  if (type) return { key: "criteria", label: "judge", value: type };
+  if (id) return { key: "criteria", label: m.loops_judge({}, { locale }), value: id };
+  if (type) return { key: "criteria", label: m.loops_judge({}, { locale }), value: type };
   return undefined;
 }
 
-function expiresSummary(value: unknown): string | undefined {
+function expiresSummary(value: unknown, locale = getLocale()): string | undefined {
   const expires = asRecord(value);
   if (!expires) return undefined;
   const after = asString(expires.after);
@@ -90,7 +106,7 @@ function expiresSummary(value: unknown): string | undefined {
   const hasEscalate = Array.isArray(escalate)
     ? escalate.length > 0
     : escalate !== undefined && escalate !== null && escalate !== "";
-  return hasEscalate ? `${after} · escalate` : after;
+  return hasEscalate ? m.loops_after_escalate({ after }, { locale }) : after;
 }
 
 function expectSummary(params: Record<string, unknown> | null): string | undefined {
@@ -103,15 +119,17 @@ function expectSummary(params: Record<string, unknown> | null): string | undefin
   return undefined;
 }
 
-function waitKindLabel(params: Record<string, unknown> | null): string {
-  if (!params) return "wait";
-  if (params.for !== undefined && params.for !== null) return "wait · for";
-  if (params.until !== undefined && params.until !== null) return "wait · until";
-  if (params.event !== undefined && params.event !== null) return "wait · event";
-  return "wait";
+function waitKindLabel(params: Record<string, unknown> | null, locale = getLocale()): string {
+  if (!params) return m.loops_wait_2({}, { locale });
+  if (params.for !== undefined && params.for !== null) return m.loops_wait_for({}, { locale });
+  if (params.until !== undefined && params.until !== null)
+    return m.loops_wait_until({}, { locale });
+  if (params.event !== undefined && params.event !== null)
+    return m.loops_wait_event({}, { locale });
+  return m.loops_wait_2({}, { locale });
 }
 
-function kindRows(raw: RawLoopNode): LoopNodeCardRow[] {
+function kindRows(raw: RawLoopNode, locale = getLocale()): LoopNodeCardRow[] {
   const rows: LoopNodeCardRow[] = [];
   const kind = asString(raw.kind);
   const params = paramsOf(raw);
@@ -141,22 +159,22 @@ function kindRows(raw: RawLoopNode): LoopNodeCardRow[] {
       pushRow(rows, "condition", "condition", asString(raw.condition));
       break;
     case "gate": {
-      const criterion = criteriaRow(raw.criteria);
+      const criterion = criteriaRow(raw.criteria, locale);
       if (criterion) rows.push(criterion);
       pushRow(rows, "verdict", "verdict", asString(raw.verdict_policy));
-      pushRow(rows, "expires", "expires", expiresSummary(raw.expires));
+      pushRow(rows, "expires", "expires", expiresSummary(raw.expires, locale));
       break;
     }
     case "wait":
-      pushRow(rows, "kind", "kind", waitKindLabel(params));
+      pushRow(rows, "kind", "kind", waitKindLabel(params, locale));
       pushRow(rows, "expect", "expect", expectSummary(params));
-      pushRow(rows, "expires", "expires", expiresSummary(params?.expires));
+      pushRow(rows, "expires", "expires", expiresSummary(params?.expires, locale));
       break;
     case "ask":
       pushRow(rows, "kind", "kind", kind);
       pushRow(rows, "prompt", "prompt", asString(params?.prompt));
       pushRow(rows, "expect", "expect", expectSummary(params));
-      pushRow(rows, "expires", "expires", expiresSummary(params?.expires));
+      pushRow(rows, "expires", "expires", expiresSummary(params?.expires, locale));
       break;
     case "route": {
       const routes = Array.isArray(raw.routes) ? raw.routes.length : 0;
@@ -187,8 +205,12 @@ function kindRows(raw: RawLoopNode): LoopNodeCardRow[] {
   return rows;
 }
 
-function appendOnError(rows: LoopNodeCardRow[], raw: RawLoopNode): LoopNodeCardRow[] {
-  const error = onErrorRow(raw);
+function appendOnError(
+  rows: LoopNodeCardRow[],
+  raw: RawLoopNode,
+  locale = getLocale()
+): LoopNodeCardRow[] {
+  const error = onErrorRow(raw, locale);
   if (!error) return rows.slice(0, MAX_CARD_ROWS);
   const without = rows.filter(row => row.key !== "on_error");
   if (without.length >= MAX_CARD_ROWS) {
@@ -198,6 +220,6 @@ function appendOnError(rows: LoopNodeCardRow[], raw: RawLoopNode): LoopNodeCardR
 }
 
 /** 2–4 declared-field rows for one canvas node card. */
-export function loopNodeCardRows(raw: RawLoopNode): LoopNodeCardRow[] {
-  return appendOnError(kindRows(raw), raw);
+export function loopNodeCardRows(raw: RawLoopNode, locale = getLocale()): LoopNodeCardRow[] {
+  return appendOnError(kindRows(raw, locale), raw, locale);
 }

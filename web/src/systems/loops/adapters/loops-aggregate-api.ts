@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/loops";
 import {
   apiClient,
   apiRequestFailed,
@@ -42,11 +43,11 @@ export async function listLoopsAggregate(
   });
   if (apiRequestFailed(response, error)) {
     throw new LoopsApiError(
-      defaultApiErrorMessage("Failed to fetch loops", response, error),
+      defaultApiErrorMessage(m.loops_failed_to_fetch_loops(), response, error),
       response.status
     );
   }
-  return requireResponseData(data, response, "Failed to fetch loops");
+  return requireResponseData(data, response, m.loops_failed_to_fetch_loops());
 }
 
 /** All projects runs, in recency order (the operational rank is workspace-only). */
@@ -74,11 +75,11 @@ export async function listLoopRunsAggregate(
   });
   if (apiRequestFailed(response, error)) {
     throw new LoopsApiError(
-      defaultApiErrorMessage("Failed to fetch loop runs", response, error),
+      defaultApiErrorMessage(m.loops_failed_to_fetch_loop_runs(), response, error),
       response.status
     );
   }
-  return requireResponseData(data, response, "Failed to fetch loop runs");
+  return requireResponseData(data, response, m.loops_failed_to_fetch_loop_runs());
 }
 
 /** All projects requests, in the shared pending order; each item names its `workspace_id`. */
@@ -93,9 +94,9 @@ export async function listLoopRequestsAggregate(
   });
   if (apiRequestFailed(response, error)) {
     throw new LoopsApiError(
-      defaultApiErrorMessage("Failed to fetch loop requests", response, error),
+      defaultApiErrorMessage(m.loops_failed_to_fetch_loop_requests(), response, error),
       response.status
     );
   }
-  return requireResponseData(data, response, "Failed to fetch loop requests");
+  return requireResponseData(data, response, m.loops_failed_to_fetch_loop_requests());
 }

@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import type { ComponentProps } from "react";
 
 import {
@@ -52,7 +53,9 @@ export function LoopRunsTableSkeleton({
   rows = 6,
   ...props
 }: Omit<ComponentProps<"section">, "children"> & { withProject?: boolean; rows?: number }) {
-  const columns = rosterColumns(withProject);
+  const locale = useLocale();
+
+  const columns = rosterColumns(withProject, locale);
   return (
     <section {...props}>
       <div className="overflow-hidden rounded-lg bg-card shadow-card">

@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/loops";
 import type { RawLoopNode } from "./codec";
 import { environmentFields } from "./loop-node-environment-fields";
 import type { FieldSpec } from "./loop-node-schema-types";
@@ -8,13 +10,13 @@ function nodeID(value: unknown): string {
   return "";
 }
 
-export function goalFields(raw: RawLoopNode): FieldSpec[] {
+export function goalFields(raw: RawLoopNode, locale = getLocale()): FieldSpec[] {
   return [
-    { type: "text", key: "id", label: "Node id", path: ["id"], mono: true },
+    { type: "text", key: "id", label: m.loops_node_id_2({}, { locale }), path: ["id"], mono: true },
     {
       type: "text",
       key: "agent",
-      label: "Agent",
+      label: m.loops_agent_2({}, { locale }),
       path: ["params", "agent"],
       mono: true,
       required: true,
@@ -23,7 +25,7 @@ export function goalFields(raw: RawLoopNode): FieldSpec[] {
     {
       type: "textarea",
       key: "objective",
-      label: "Objective",
+      label: m.loops_objective({}, { locale }),
       path: ["params", "objective"],
       required: true,
       reference: true,
@@ -31,49 +33,49 @@ export function goalFields(raw: RawLoopNode): FieldSpec[] {
     {
       type: "criteria",
       key: "judge",
-      label: "Judge criteria",
+      label: m.loops_judge_criteria({}, { locale }),
       path: ["params", "judge"],
       allowedTypes: ["command", "agent-judge", "extension"],
-      hint: "Goal v1 rejects human criteria; use command, agent-judge, or extension.",
+      hint: m.loops_goal_v1_rejects_human_criteria_use_command_agent({}, { locale }),
     },
     {
       type: "number",
       key: "max_turns",
-      label: "Max turns",
+      label: m.loops_max_turns({}, { locale }),
       path: ["params", "max_turns"],
     },
     {
       type: "select",
       key: "on_exhausted",
-      label: "On exhausted",
+      label: m.loops_on_exhausted({}, { locale }),
       path: ["params", "on_exhausted"],
       options: ["halt", "escalate"],
     },
     {
       type: "select",
       key: "session_mode",
-      label: "Session mode",
+      label: m.loops_session_mode({}, { locale }),
       path: ["session", "mode"],
       options: ["continuous"],
-      hint: "Goal turns reuse one durable continuous session binding.",
+      hint: m.loops_goal_turns_reuse_one_durable_continuous_session_binding({}, { locale }),
     },
-    ...environmentFields(raw, "Inherit"),
+    ...environmentFields(raw, m.loops_inherit({}, { locale }), locale),
     {
       type: "fold",
       key: "retry",
-      label: "Operational retry",
-      subLabel: "pre-submit only",
+      label: m.loops_operational_retry({}, { locale }),
+      subLabel: m.loops_pre_submit_only({}, { locale }),
       fields: [
         {
           type: "number",
           key: "max_attempts",
-          label: "Max attempts",
+          label: m.loops_max_attempts({}, { locale }),
           path: ["retry", "max_attempts"],
         },
         {
           type: "select",
           key: "on_failure",
-          label: "On failure",
+          label: m.loops_on_failure({}, { locale }),
           path: ["retry", "on_failure"],
           options: ["fresh_session"],
         },
@@ -82,18 +84,18 @@ export function goalFields(raw: RawLoopNode): FieldSpec[] {
     {
       type: "textarea",
       key: "output_schema",
-      label: "Output schema",
+      label: m.loops_output_schema({}, { locale }),
       path: ["params", "output_schema"],
       mono: true,
       json: true,
-      optionalLabel: "optional · JSON Schema",
+      optionalLabel: m.loops_optional_json_schema({}, { locale }),
     },
     {
       type: "static",
       key: "produces",
-      label: "Produces",
+      label: m.loops_produces({}, { locale }),
       value: `nodes.${nodeID(raw.id)}.output`,
-      badge: "goal result",
+      badge: m.loops_goal_result({}, { locale }),
     },
   ];
 }

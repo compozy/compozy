@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/loops";
+import { useLocale } from "@compozy/i18n/react";
 import { useState, type KeyboardEvent } from "react";
 
 import {
@@ -72,9 +74,11 @@ function QuickAddPanel({
   onAddNode,
   onRevealNode,
 }: QuickAddPanelProps) {
+  const locale = useLocale();
+
   const [query, setQuery] = useState("");
   const needle = query.trim().toLowerCase();
-  const items = readOnly ? [] : filterPaletteItems(loopPaletteItems(), query);
+  const items = readOnly ? [] : filterPaletteItems(loopPaletteItems(locale), query);
   const matchedNodes = nodes.filter(option => matchesNode(option, needle));
 
   const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -90,15 +94,21 @@ function QuickAddPanel({
         autoFocus
         data-testid="loop-quick-add-input"
         onValueChange={setQuery}
-        placeholder={readOnly ? "Jump to a node…" : "Add a node or jump to one…"}
+        placeholder={
+          readOnly
+            ? m.loops_jump_to_a_node({}, { locale })
+            : m.loops_add_a_node_or_jump_to_one({}, { locale })
+        }
         value={query}
       />
       <CommandList className="max-h-[46vh]">
         <CommandEmpty data-testid="loop-quick-add-empty">
-          {readOnly ? `No nodes match “${needle}”.` : `No kinds or nodes match “${needle}”.`}
+          {readOnly
+            ? m.loops_no_nodes_match_needle({ needle }, { locale })
+            : m.loops_no_kinds_or_nodes_match_needle({ needle }, { locale })}
         </CommandEmpty>
         {items.length > 0 ? (
-          <CommandGroup heading="Add node">
+          <CommandGroup heading={m.loops_add_node({}, { locale })}>
             {items.map(item => (
               <CommandItem
                 data-testid={`loop-quick-add-item-${item.kindLabel}`}
@@ -123,7 +133,7 @@ function QuickAddPanel({
           </CommandGroup>
         ) : null}
         {matchedNodes.length > 0 ? (
-          <CommandGroup heading="Jump to node">
+          <CommandGroup heading={m.loops_jump_to_node({}, { locale })}>
             {matchedNodes.map(option => (
               <CommandItem
                 data-testid={`loop-quick-add-node-${option.id}`}
@@ -155,13 +165,16 @@ function QuickAddPanel({
       </CommandList>
       <div className="flex items-center gap-5 border-t border-line px-2.5 py-2 text-micro text-subtle">
         <span className="flex items-center gap-1.5">
-          <Kbd>↑↓</Kbd>move
+          <Kbd>↑↓</Kbd>
+          {m.loops_move({}, { locale })}
         </span>
         <span className="flex items-center gap-1.5">
-          <Kbd>⏎</Kbd>select
+          <Kbd>⏎</Kbd>
+          {m.loops_select({}, { locale })}
         </span>
         <span className="ml-auto flex items-center gap-1.5">
-          <Kbd>esc</Kbd>cancel
+          <Kbd>esc</Kbd>
+          {m.loops_cancel_3({}, { locale })}
         </span>
       </div>
     </Command>
@@ -176,16 +189,18 @@ export function LoopEditorQuickAdd({
   onAddNode,
   onRevealNode,
 }: LoopEditorQuickAddProps) {
+  const locale = useLocale();
+
   return (
     <CommandDialog
       description={
         readOnly
-          ? "Jump to a node already on the canvas"
-          : "Add a node to the canvas or jump to one already on it"
+          ? m.loops_jump_to_a_node_already_on_the_canvas({}, { locale })
+          : m.loops_add_a_node_to_the_canvas_or_jump({}, { locale })
       }
       onOpenChange={onOpenChange}
       open={open}
-      title={readOnly ? "Jump to node" : "Quick add"}
+      title={readOnly ? m.loops_jump_to_node({}, { locale }) : m.loops_quick_add({}, { locale })}
     >
       <QuickAddPanel
         nodes={nodes}

@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/loops";
 import type { LoopFanoutRollup, LoopRosterNode } from "../types";
 import type { LoopGraph } from "./loop-graph";
 import {
@@ -98,8 +100,8 @@ export interface LoopFanOutBand {
  * One owner for the wording and the threshold: branch metadata and ordinary-step
  * metadata cannot disagree about when an attempt is worth mentioning.
  */
-export function loopAttemptLabel(attempt: number): string | null {
-  return attempt > 1 ? `attempt ${attempt}` : null;
+export function loopAttemptLabel(attempt: number, locale = getLocale()): string | null {
+  return attempt > 1 ? m.loops_attempt_attempt({ attempt }, { locale }) : null;
 }
 
 /**
@@ -150,19 +152,23 @@ function branchLabel(node: LoopRosterNode, fanOutNodeId: string): string {
  * appear here — a fan that quietly reads "10 done" when one of them came back
  * partial is the calm-but-false rollup Safety Invariant 12 forbids.
  */
-function summarySentence(rollup: LoopFanoutRollup, branches: LoopFanOutBranch[]): string {
+function summarySentence(
+  rollup: LoopFanoutRollup,
+  branches: LoopFanOutBranch[],
+  locale = getLocale()
+): string {
   const partial = branches.filter(branch => branch.chip.state === "partial").length;
-  const parts: string[] = [`${rollup.done} done`];
-  if (rollup.failed > 0) parts.push(`${rollup.failed} failed`);
-  if (partial > 0) parts.push(`${partial} partial`);
+  const parts: string[] = [m.loops_done_done({ done: rollup.done }, { locale })];
+  if (rollup.failed > 0) parts.push(m.loops_failed_failed({ failed: rollup.failed }, { locale }));
+  if (partial > 0) parts.push(m.loops_partial_partial({ partial }, { locale }));
   const running = branches.filter(branch => branch.segment === "active").length;
-  if (running > 0) parts.push(`${running} still running`);
+  if (running > 0) parts.push(m.loops_running_still_running({ running }, { locale }));
   const parked = branches.filter(branch => branch.segment === "parked").length;
-  if (parked > 0) parts.push(`${parked} waiting`);
+  if (parked > 0) parts.push(m.loops_parked_waiting({ parked }, { locale }));
   const canceled = branches.filter(branch => branch.segment === "canceled").length;
-  if (canceled > 0) parts.push(`${canceled} canceled`);
+  if (canceled > 0) parts.push(m.loops_canceled_canceled({ canceled }, { locale }));
   const skipped = branches.filter(branch => branch.segment === "never").length;
-  if (skipped > 0) parts.push(`${skipped} skipped`);
+  if (skipped > 0) parts.push(m.loops_skipped_skipped({ skipped }, { locale }));
   return parts.join(" · ");
 }
 
@@ -215,13 +221,13 @@ export function loopFanOutContainerState(
   return rollup.total > 0 && rollup.done === rollup.total ? "succeeded" : "pending";
 }
 
-function countLabel(rollup: LoopFanoutRollup): string {
+function countLabel(rollup: LoopFanoutRollup, locale = getLocale()): string {
   if (rollup.total > 0 && rollup.done === rollup.total && rollup.failed === 0) {
-    return `${rollup.done} of ${rollup.total} done`;
+    return m.loops_done_of_total_done({ done: rollup.done, total: rollup.total }, { locale });
   }
   if (rollup.failed > 0) {
     // The graph-eng lock: `partial` is spelled out and carries its coverage.
-    return `partial ${rollup.done} of ${rollup.total}`;
+    return m.loops_partial_done_of_total({ done: rollup.done, total: rollup.total }, { locale });
   }
   return `${rollup.done}/${rollup.total}`;
 }
@@ -237,19 +243,17 @@ export interface BuildFanOutBandInput {
   namedLimit: number;
 }
 
-export function buildFanOutBand({
-  rollup,
-  nodes,
-  graph,
-  namedLimit,
-}: BuildFanOutBandInput): LoopFanOutBand {
+export function buildFanOutBand(
+  { rollup, nodes, graph, namedLimit }: BuildFanOutBandInput,
+  locale = getLocale()
+): LoopFanOutBand {
   const rows = resolveFanOutBranches(rollup, nodes, graph);
   const branches: LoopFanOutBranch[] = rows.map(node => ({
     key: `${node.node_id}:${node.item_index}`,
     label: branchLabel(node, rollup.node_id),
-    chip: loopRosterStateChip(node.state),
+    chip: loopRosterStateChip(node.state, locale),
     segment: progressSegmentForState(node.state),
-    attemptLabel: loopAttemptLabel(node.attempt),
+    attemptLabel: loopAttemptLabel(node.attempt, locale),
     nodeId: node.node_id,
     itemIndex: node.item_index,
     childRunId: node.child_loop_run_id?.trim() || null,
@@ -262,7 +266,7 @@ export function buildFanOutBand({
     branches,
     wide: branches.length > namedLimit,
     segments: branches.map(branch => branch.segment),
-    summary: summarySentence(rollup, branches),
-    countLabel: countLabel(rollup),
+    summary: summarySentence(rollup, branches, locale),
+    countLabel: countLabel(rollup, locale),
   };
 }

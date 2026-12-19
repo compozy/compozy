@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/loops";
 import type { LoopRunRecord } from "../types";
 import type { LoopApprovalFact } from "./loop-events";
 import { isTerminalLoopStatus } from "./loop-formatters";
@@ -19,9 +21,18 @@ export interface LoopRunUsageRow {
 export const LOOP_COST_PER_1M_TOKENS = 5;
 
 /** `~$1.34` — the leading `~` keeps the estimate qualifier next to the value. */
-export function deriveCostEstimate(tokensUsed: number): string {
+export function deriveCostEstimate(tokensUsed: number, locale = getLocale()): string {
   const usd = (Math.max(0, tokensUsed) / 1_000_000) * LOOP_COST_PER_1M_TOKENS;
-  return `~$${usd.toFixed(2)}`;
+  return m.loops_value(
+    {
+      value: usd.toLocaleString(locale, {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+        useGrouping: false,
+      }),
+    },
+    { locale }
+  );
 }
 
 /** Warn at 90% of a ceiling, danger at/over it. */
@@ -81,32 +92,59 @@ export function terminalRunElapsedSeconds(
 }
 
 /** `22m 14s` / `1h 04m` — the ticking clock voice from the prototypes. */
-export function formatClockDuration(seconds: number): string {
+export function formatClockDuration(seconds: number, locale = getLocale()): string {
   const total = Math.max(0, Math.floor(seconds));
   const hours = Math.floor(total / 3600);
   const minutes = Math.floor((total % 3600) / 60);
   const secs = total % 60;
-  if (hours > 0) return `${hours}h ${String(minutes).padStart(2, "0")}m`;
-  return `${minutes}m ${String(secs).padStart(2, "0")}s`;
+  if (hours > 0)
+    return m.loops_hours_h_value_m({ hours, value: String(minutes).padStart(2, "0") }, { locale });
+  return m.loops_minutes_m_value_s({ minutes, value: String(secs).padStart(2, "0") }, { locale });
 }
 
 /** Compact wall-clock ceiling label (`45m`, `1.5h`, `2d`). */
-function wallLabel(seconds: number): string {
-  if (seconds <= 0) return "0s";
+function wallLabel(seconds: number, locale = getLocale()): string {
+  if (seconds <= 0) return m.loops_0s({}, { locale });
   const day = 86_400;
   const hour = 3_600;
   const minute = 60;
-  if (seconds >= day) return `${(seconds / day).toFixed(seconds % day === 0 ? 0 : 1)}d`;
+  if (seconds >= day)
+    return m.loops_value_d(
+      {
+        value: (seconds / day).toLocaleString(locale, {
+          maximumFractionDigits: 1,
+          minimumFractionDigits: seconds % day === 0 ? 0 : 1,
+          useGrouping: false,
+        }),
+      },
+      { locale }
+    );
   if (seconds >= hour) {
     const hours = seconds / hour;
-    return `${Number.isInteger(hours) ? hours : hours.toFixed(1)}h`;
+    return m.loops_value_h(
+      {
+        value: Number.isInteger(hours)
+          ? hours
+          : hours.toLocaleString(locale, {
+              minimumFractionDigits: 1,
+              maximumFractionDigits: 1,
+              useGrouping: false,
+            }),
+      },
+      { locale }
+    );
   }
-  if (seconds >= minute) return `${Math.round(seconds / minute)}m`;
-  return `${seconds}s`;
+  if (seconds >= minute)
+    return m.loops_value_m_2({ value: Math.round(seconds / minute) }, { locale });
+  return m.loops_seconds_s({ seconds }, { locale });
 }
 
 /** Builds the four Usage rows from the run projection + the ticking elapsed. */
-export function buildRunUsage(run: LoopRunRecord, elapsedSeconds: number): LoopRunUsageRow[] {
+export function buildRunUsage(
+  run: LoopRunRecord,
+  elapsedSeconds: number,
+  locale = getLocale()
+): LoopRunUsageRow[] {
   const wallCapped = run.budget_wall_sec > 0;
   const tokensCapped = run.budget_tokens > 0;
   const roundsCapped = run.iteration_cap > 0;
@@ -116,18 +154,20 @@ export function buildRunUsage(run: LoopRunRecord, elapsedSeconds: number): LoopR
   return [
     {
       key: "time",
-      label: "Time",
-      value: formatClockDuration(elapsedSeconds),
-      max: wallCapped ? `/ ${wallLabel(run.budget_wall_sec)}` : "/ ∞",
+      label: m.loops_time({}, { locale }),
+      value: formatClockDuration(elapsedSeconds, locale),
+      max: wallCapped ? `/ ${wallLabel(run.budget_wall_sec, locale)}` : "/ ∞",
       tone: wallCapped ? ratioTone(elapsedSeconds / run.budget_wall_sec) : "neutral",
     },
     {
       key: "tokens",
-      label: "Tokens",
-      value: tokensReported ? formatTokenCount(run.tokens_used) : "not reported",
+      label: m.loops_tokens({}, { locale }),
+      value: tokensReported
+        ? formatTokenCount(run.tokens_used, locale)
+        : m.loops_not_reported({}, { locale }),
       max: tokensReported
         ? tokensCapped
-          ? `/ ${formatTokenCount(run.budget_tokens)}`
+          ? `/ ${formatTokenCount(run.budget_tokens, locale)}`
           : "/ ∞"
         : "",
       tone:
@@ -135,14 +175,14 @@ export function buildRunUsage(run: LoopRunRecord, elapsedSeconds: number): LoopR
     },
     {
       key: "cost",
-      label: "Cost",
-      value: tokensReported ? deriveCostEstimate(run.tokens_used) : "—",
-      max: tokensReported ? "estimate" : "",
+      label: m.loops_cost({}, { locale }),
+      value: tokensReported ? deriveCostEstimate(run.tokens_used, locale) : "—",
+      max: tokensReported ? m.loops_estimate({}, { locale }) : "",
       tone: "neutral",
     },
     {
       key: "rounds",
-      label: "Rounds",
+      label: m.loops_rounds({}, { locale }),
       value: String(run.generation),
       max: roundsCapped ? `/ ${run.iteration_cap}` : "/ ∞",
       tone: roundsCapped ? ratioTone(run.generation / run.iteration_cap) : "neutral",
@@ -150,45 +190,56 @@ export function buildRunUsage(run: LoopRunRecord, elapsedSeconds: number): LoopR
   ];
 }
 
-export function usageNote(run: LoopRunRecord): string | null {
+export function usageNote(run: LoopRunRecord, locale = getLocale()): string | null {
   if (run.historical) return null;
   if (isTerminalLoopStatus(run.status)) return null;
   if (run.status === "watching") {
-    return "Watching costs nothing — time only counts while the run is working.";
+    return m.loops_watching_costs_nothing_time_only_counts_while_the({}, { locale });
   }
   if (run.status === "paused") {
-    return "Paused runs use nothing. Limits pick up where they left off on resume.";
+    return m.loops_paused_runs_use_nothing_limits_pick_up_where({}, { locale });
   }
   const escalate = run.budget_on_exceeded === "escalate";
   if (run.status === "needs-approval" && escalate) {
-    return "Cost is an estimate (tokens × rate), never a cap. This run escalates limits to you instead of failing.";
+    return m.loops_cost_is_an_estimate_tokens_rate_never_a_3({}, { locale });
   }
   return escalate
-    ? "Cost is an estimate (tokens × rate), never a cap. If a limit is reached, this run pauses and asks you — it doesn't fail silently."
-    : "Cost is an estimate (tokens × rate), never a cap. If a limit is reached, this run stops as exhausted.";
+    ? m.loops_cost_is_an_estimate_tokens_rate_never_a_2({}, { locale })
+    : m.loops_cost_is_an_estimate_tokens_rate_never_a({}, { locale });
 }
 
-export function usageSnapshotFacts(run: LoopRunRecord, elapsedSeconds: number): LoopApprovalFact[] {
+export function usageSnapshotFacts(
+  run: LoopRunRecord,
+  elapsedSeconds: number,
+  locale = getLocale()
+): LoopApprovalFact[] {
   return [
     {
-      label: "Time used",
-      value: `${formatClockDuration(elapsedSeconds)} of ${
-        run.budget_wall_sec > 0 ? wallLabel(run.budget_wall_sec) : "∞"
-      }`,
+      label: m.loops_time_used({}, { locale }),
+      value: m.loops_value_of_value2(
+        {
+          value: formatClockDuration(elapsedSeconds, locale),
+          value2: run.budget_wall_sec > 0 ? wallLabel(run.budget_wall_sec, locale) : "∞",
+        },
+        { locale }
+      ),
     },
     {
-      label: "Tokens",
+      label: m.loops_tokens({}, { locale }),
       value:
         run.tokens_used > 0
-          ? `${formatTokenCount(run.tokens_used)} / ${
-              run.budget_tokens > 0 ? formatTokenCount(run.budget_tokens) : "∞"
+          ? `${formatTokenCount(run.tokens_used, locale)} / ${
+              run.budget_tokens > 0 ? formatTokenCount(run.budget_tokens, locale) : "∞"
             }`
-          : "not reported",
+          : m.loops_not_reported({}, { locale }),
     },
     {
-      label: "Cost",
-      value: run.tokens_used > 0 ? `${deriveCostEstimate(run.tokens_used)} est.` : "—",
+      label: m.loops_cost({}, { locale }),
+      value:
+        run.tokens_used > 0
+          ? m.loops_value_est({ value: deriveCostEstimate(run.tokens_used, locale) }, { locale })
+          : "—",
     },
-    { label: "Round", value: String(run.generation) },
+    { label: m.loops_round({}, { locale }), value: String(run.generation) },
   ];
 }

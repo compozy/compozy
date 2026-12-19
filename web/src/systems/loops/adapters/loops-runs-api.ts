@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/loops";
 import type { ProfileMutationScopeParams } from "@/systems/profiles";
 import type { ProfileScopeParams } from "@/systems/profiles";
 import {
@@ -35,11 +36,11 @@ export function buildLoopStreamUrl(
 ): string {
   const trimmedWorkspace = workspaceId.trim();
   if (trimmedWorkspace === "") {
-    throw new LoopsApiError("workspace id is required to build stream url", 400);
+    throw new LoopsApiError(m.loops_workspace_id_is_required_to_build_stream_url(), 400);
   }
   const trimmedRun = runId.trim();
   if (trimmedRun === "") {
-    throw new LoopsApiError("loop run id is required to build stream url", 400);
+    throw new LoopsApiError(m.loops_loop_run_id_is_required_to_build_stream(), 400);
   }
   const path = `/api/workspaces/${encodeURIComponent(trimmedWorkspace)}/loop-runs/${encodeURIComponent(
     trimmedRun
@@ -78,24 +79,25 @@ export async function runLoop(
   );
 
   if (apiRequestFailed(response, error)) {
-    if (response.status === 404) throw new LoopsApiError(`Loop not found: ${name}`, 404);
+    if (response.status === 404)
+      throw new LoopsApiError(m.loops_loop_not_found_name({ name }), 404);
     if (response.status === 422) {
       const validation = inputValidationPayload(error);
       if (validation) throw new LoopInputValidationError(validation);
     }
     if (response.status === 409) {
       throw new LoopsApiError(
-        defaultApiErrorMessage(`Loop "${name}" is already running`, response, error),
+        defaultApiErrorMessage(m.loops_loop_name_is_already_running({ name }), response, error),
         409
       );
     }
     throw new LoopsApiError(
-      defaultApiErrorMessage(`Failed to run loop "${name}"`, response, error),
+      defaultApiErrorMessage(m.loops_failed_to_run_loop_name({ name }), response, error),
       response.status
     );
   }
 
-  return requireResponseData(data, response, `Failed to run loop "${name}"`);
+  return requireResponseData(data, response, m.loops_failed_to_run_loop_name({ name }));
 }
 
 /**
@@ -134,12 +136,12 @@ export async function listLoopRuns(
 
   if (apiRequestFailed(response, error)) {
     throw new LoopsApiError(
-      defaultApiErrorMessage("Failed to fetch loop runs", response, error),
+      defaultApiErrorMessage(m.loops_failed_to_fetch_loop_runs(), response, error),
       response.status
     );
   }
 
-  return requireResponseData(data, response, "Failed to fetch loop runs");
+  return requireResponseData(data, response, m.loops_failed_to_fetch_loop_runs());
 }
 
 export async function getLoopRun(
@@ -157,14 +159,15 @@ export async function getLoopRun(
   );
 
   if (apiRequestFailed(response, error)) {
-    if (response.status === 404) throw new LoopsApiError(`Loop run not found: ${runId}`, 404);
+    if (response.status === 404)
+      throw new LoopsApiError(m.loops_loop_run_not_found_runid({ runId }), 404);
     throw new LoopsApiError(
-      defaultApiErrorMessage(`Failed to fetch loop run "${runId}"`, response, error),
+      defaultApiErrorMessage(m.loops_failed_to_fetch_loop_run_runid({ runId }), response, error),
       response.status
     );
   }
 
-  return requireResponseData(data, response, `Failed to fetch loop run "${runId}"`);
+  return requireResponseData(data, response, m.loops_failed_to_fetch_loop_run_runid({ runId }));
 }
 
 function loopRunControlError(
@@ -173,18 +176,27 @@ function loopRunControlError(
   response: Response,
   error: unknown
 ): LoopsApiError {
-  if (response.status === 404) return new LoopsApiError(`Loop run not found: ${runId}`, 404);
+  if (response.status === 404)
+    return new LoopsApiError(m.loops_loop_run_not_found_runid({ runId }), 404);
   if (response.status === 409 || response.status === 422) {
     const { code, details } = reasonEnvelope(error);
     return new LoopLifecycleConflictError(
-      defaultApiErrorMessage(`Cannot ${action} loop run "${runId}"`, response, error),
+      defaultApiErrorMessage(
+        m.loops_cannot_action_loop_run_runid({ action, runId }),
+        response,
+        error
+      ),
       response.status,
       code,
       details
     );
   }
   return new LoopsApiError(
-    defaultApiErrorMessage(`Failed to ${action} loop run "${runId}"`, response, error),
+    defaultApiErrorMessage(
+      m.loops_failed_to_action_loop_run_runid({ action, runId }),
+      response,
+      error
+    ),
     response.status
   );
 }
@@ -204,9 +216,9 @@ export async function pauseLoopRun(
     }
   );
   if (apiRequestFailed(response, error)) {
-    throw loopRunControlError("pause", runId, response, error);
+    throw loopRunControlError(m.loops_pause_3(), runId, response, error);
   }
-  return requireResponseData(data, response, `Failed to pause loop run "${runId}"`);
+  return requireResponseData(data, response, m.loops_failed_to_pause_loop_run_runid({ runId }));
 }
 
 export async function resumeLoopRun(
@@ -224,9 +236,9 @@ export async function resumeLoopRun(
     }
   );
   if (apiRequestFailed(response, error)) {
-    throw loopRunControlError("resume", runId, response, error);
+    throw loopRunControlError(m.loops_resume_2(), runId, response, error);
   }
-  return requireResponseData(data, response, `Failed to resume loop run "${runId}"`);
+  return requireResponseData(data, response, m.loops_failed_to_resume_loop_run_runid({ runId }));
 }
 
 export async function cancelLoopRun(
@@ -244,9 +256,9 @@ export async function cancelLoopRun(
     }
   );
   if (apiRequestFailed(response, error)) {
-    throw loopRunControlError("cancel", runId, response, error);
+    throw loopRunControlError(m.loops_cancel_3(), runId, response, error);
   }
-  return requireResponseData(data, response, `Failed to cancel loop run "${runId}"`);
+  return requireResponseData(data, response, m.loops_failed_to_cancel_loop_run_runid({ runId }));
 }
 
 export async function approveLoopRun(
@@ -266,18 +278,23 @@ export async function approveLoopRun(
   );
 
   if (apiRequestFailed(response, error)) {
-    if (response.status === 404) throw new LoopsApiError(`Loop run not found: ${runId}`, 404);
+    if (response.status === 404)
+      throw new LoopsApiError(m.loops_loop_run_not_found_runid({ runId }), 404);
     if (response.status === 409 || response.status === 422) {
       throw new LoopsApiError(
-        defaultApiErrorMessage(`Cannot record gate decision for run "${runId}"`, response, error),
+        defaultApiErrorMessage(
+          m.loops_cannot_record_gate_decision_for_run_runid({ runId }),
+          response,
+          error
+        ),
         response.status
       );
     }
     throw new LoopsApiError(
-      defaultApiErrorMessage(`Failed to approve loop run "${runId}"`, response, error),
+      defaultApiErrorMessage(m.loops_failed_to_approve_loop_run_runid({ runId }), response, error),
       response.status
     );
   }
 
-  return requireResponseData(data, response, `Failed to approve loop run "${runId}"`);
+  return requireResponseData(data, response, m.loops_failed_to_approve_loop_run_runid({ runId }));
 }

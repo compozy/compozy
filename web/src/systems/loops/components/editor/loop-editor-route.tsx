@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/loops";
+import { useLocale } from "@compozy/i18n/react";
 import { useEffect, useRef } from "react";
 import { ChevronDown, ChevronUp, Plus, X } from "@compozy/ui/icons";
 
@@ -66,6 +68,8 @@ export function LoopEditorRoute({
   onChangeFields,
   suggestions,
 }: LoopEditorRouteProps) {
+  const locale = useLocale();
+
   const rowKeys = useLocalRowKeys(spec.routes, "route");
 
   const focus = useRef<{ root: HTMLDivElement | null; pending: string | null }>({
@@ -100,7 +104,7 @@ export function LoopEditorRoute({
         >
           {spec.routes.length === 0 ? (
             <p className="text-form-hint leading-relaxed text-subtle">
-              No routes declared. Every run takes the default.
+              {m.loops_no_routes_declared_every_run_takes_the_default({}, { locale })}
             </p>
           ) : null}
           {spec.routes.map((route, index) => (
@@ -146,25 +150,27 @@ export function LoopEditorRoute({
             variant="quiet"
           >
             <Plus aria-hidden="true" />
-            Add route
+            {m.loops_add_route({}, { locale })}
           </Button>
         </div>
         {spec.hint ? <FieldDescription>{spec.hint}</FieldDescription> : null}
       </Field>
       <Field data-slot="loop-node-route-default-field">
         <FieldHeader>
-          <FieldLabel>default</FieldLabel>
+          <FieldLabel>{m.loops_default({}, { locale })}</FieldLabel>
           <RequiredMark>*</RequiredMark>
         </FieldHeader>
         <TargetSelect
-          ariaLabel="Default route"
+          ariaLabel={m.loops_default_route({}, { locale })}
           disabled={disabled}
           onChange={next => onChangeFields(routeDefaultEdit(next))}
           targets={spec.targets}
           testId="loop-route-default"
           value={spec.defaultRoute}
         />
-        <FieldDescription>Where a run goes when no route matches.</FieldDescription>
+        <FieldDescription>
+          {m.loops_where_a_run_goes_when_no_route_matches({}, { locale })}
+        </FieldDescription>
       </Field>
     </>
   );
@@ -193,6 +199,8 @@ function RouteRow({
   onMove,
   onRemove,
 }: RouteRowProps) {
+  const locale = useLocale();
+
   const position = index + 1;
   return (
     <div className="rounded-md bg-sunken p-2.5" data-testid={`loop-route-row-${index}`}>
@@ -200,7 +208,7 @@ function RouteRow({
         <span className="font-mono text-mono-id text-fg-strong">#{position}</span>
         <div className="ml-auto flex items-center gap-0.5">
           <Button
-            aria-label={`Move route ${position} up`}
+            aria-label={m.loops_move_route_position_up({ position }, { locale })}
             data-focus-key={`up-${index}`}
             disabled={disabled || index === 0}
             onClick={() => onMove(-1)}
@@ -211,7 +219,7 @@ function RouteRow({
             <ChevronUp aria-hidden="true" />
           </Button>
           <Button
-            aria-label={`Move route ${position} down`}
+            aria-label={m.loops_move_route_position_down({ position }, { locale })}
             data-focus-key={`down-${index}`}
             disabled={disabled || index === total - 1}
             onClick={() => onMove(1)}
@@ -222,7 +230,7 @@ function RouteRow({
             <ChevronDown aria-hidden="true" />
           </Button>
           <Button
-            aria-label={`Remove route ${position}`}
+            aria-label={m.loops_remove_route_position({ position }, { locale })}
             data-focus-key={`remove-${index}`}
             data-testid={`loop-route-remove-${index}`}
             disabled={disabled}
@@ -237,9 +245,9 @@ function RouteRow({
       </div>
       <div className="flex flex-col gap-2">
         <Label className="text-badge text-faint">
-          when
+          {m.loops_when({}, { locale })}
           <CelConditionInput
-            ariaLabel={`Route ${position} when`}
+            ariaLabel={m.loops_route_position_when({ position }, { locale })}
             className="mt-1"
             disabled={disabled}
             onChange={next => onChange({ ...route, when: next })}
@@ -250,9 +258,9 @@ function RouteRow({
           />
         </Label>
         <Label className="text-badge text-faint">
-          to
+          {m.loops_to({}, { locale })}
           <TargetSelect
-            ariaLabel={`Route ${position} to`}
+            ariaLabel={m.loops_route_position_to({ position }, { locale })}
             className="mt-1"
             disabled={disabled}
             onChange={next => onChange({ ...route, to: next })}
@@ -337,6 +345,8 @@ function TargetSelect({
   testId,
   value,
 }: TargetSelectProps) {
+  const locale = useLocale();
+
   const stale = value !== "" && !targets.includes(value);
   return (
     <NativeSelect
@@ -348,9 +358,15 @@ function TargetSelect({
       value={value}
     >
       <NativeSelectOption value="">
-        {targets.length === 0 ? "No forward nodes" : "Select a target"}
+        {targets.length === 0
+          ? m.loops_no_forward_nodes({}, { locale })
+          : m.loops_select_a_target({}, { locale })}
       </NativeSelectOption>
-      {stale ? <NativeSelectOption value={value}>{value} (not forward)</NativeSelectOption> : null}
+      {stale ? (
+        <NativeSelectOption value={value}>
+          {value} {m.loops_not_forward({}, { locale })}
+        </NativeSelectOption>
+      ) : null}
       {targets.map(target => (
         <NativeSelectOption key={target} value={target}>
           {target}

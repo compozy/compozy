@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/loops";
+import { useLocale } from "@compozy/i18n/react";
 import type { ComponentProps } from "react";
 import { Link } from "@tanstack/react-router";
 import { ChevronDown, Info } from "@compozy/ui/icons";
@@ -49,8 +51,10 @@ export function LoopRunAboutRail({
   className,
   ...props
 }: LoopRunAboutRailProps) {
+  const locale = useLocale();
+
   const bindingSearch = useWindowBindingSearch();
-  const best = loopRunBestLabel(run);
+  const best = loopRunBestLabel(run, locale);
   const showBest = best && run.best_generation !== null && run.best_generation !== undefined;
   const hasStatusRows = Boolean(showBest || lastWakeAt);
   return (
@@ -61,9 +65,9 @@ export function LoopRunAboutRail({
     >
       {/* Operational status stays readable with About closed; metadata folds. */}
       {showBest ? (
-        <PropertyRow label="Best result" data-testid="loop-run-about-best">
+        <PropertyRow label={m.loops_best_result({}, { locale })} data-testid="loop-run-about-best">
           <a
-            aria-label={`Best result · ${best}`}
+            aria-label={m.loops_best_result_best({ best }, { locale })}
             className="inline-flex min-h-6 items-center rounded-xs font-mono text-mono-id text-fg underline-offset-3 hover:underline focus-visible:outline-none focus-visible:shadow-focus-ring"
             href={`#loop-generation-${run.best_generation}`}
             onClick={event => {
@@ -77,21 +81,24 @@ export function LoopRunAboutRail({
         </PropertyRow>
       ) : null}
       {lastWakeAt ? (
-        <PropertyRow label="Last woke" data-testid="loop-run-about-last-woke">
+        <PropertyRow
+          label={m.loops_last_woke({}, { locale })}
+          data-testid="loop-run-about-last-woke"
+        >
           <Time iso={lastWakeAt} />
         </PropertyRow>
       ) : null}
       <Collapsible className={hasStatusRows ? "mt-2" : undefined}>
         <CollapsibleTrigger className="group/about flex w-full items-center gap-1.5 rounded-xs text-start focus-visible:shadow-focus-ring focus-visible:outline-none">
           <Info aria-hidden="true" className="size-3 text-muted-foreground" />
-          <Eyebrow className="text-subtle">About this run</Eyebrow>
+          <Eyebrow className="text-subtle">{m.loops_about_this_run({}, { locale })}</Eyebrow>
           <ChevronDown
             aria-hidden="true"
             className="ms-auto size-3.5 text-subtle app-motion-safe:transition-transform group-data-panel-open/about:rotate-180"
           />
         </CollapsibleTrigger>
         <CollapsibleContent className="pt-2">
-          <PropertyRow label="Loop">
+          <PropertyRow label={m.loops_loop({}, { locale })}>
             <Link
               className="inline-flex min-h-6 items-center wrap-anywhere rounded-xs text-small-body font-medium text-fg hover:text-fg-strong focus-visible:outline-none focus-visible:shadow-focus-ring"
               data-testid="loop-run-about-loop"
@@ -103,7 +110,11 @@ export function LoopRunAboutRail({
             </Link>
           </PropertyRow>
           {versionLabel !== undefined ? (
-            <PropertyRow label="Version" mono data-testid="loop-run-about-version">
+            <PropertyRow
+              label={m.loops_version({}, { locale })}
+              mono
+              data-testid="loop-run-about-version"
+            >
               {versionLabel}
             </PropertyRow>
           ) : null}
@@ -133,17 +144,23 @@ export function LoopRunAboutRail({
               </PropertyRow>
             )
           )}
-          <PropertyRow label="Started by" data-testid="loop-run-about-started-by">
+          <PropertyRow
+            label={m.loops_started_by({}, { locale })}
+            data-testid="loop-run-about-started-by"
+          >
             {startedBy}
           </PropertyRow>
-          <PropertyRow label="Workspace" data-testid="loop-run-about-workspace">
+          <PropertyRow
+            label={m.loops_workspace({}, { locale })}
+            data-testid="loop-run-about-workspace"
+          >
             {workspaceLabel}
           </PropertyRow>
-          <PropertyRow label="Run id" mono>
+          <PropertyRow label={m.loops_run_id({}, { locale })} mono>
             <MonoId
               className="text-muted-foreground"
               copy
-              copyLabel="Copy run id"
+              copyLabel={m.loops_copy_run_id({}, { locale })}
               data-testid="loop-run-about-id"
               value={run.id}
             />

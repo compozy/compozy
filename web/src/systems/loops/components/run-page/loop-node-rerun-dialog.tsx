@@ -1,3 +1,6 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/loops";
+import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
 import { CornerDownRight, Info } from "@compozy/ui/icons";
 
@@ -43,35 +46,42 @@ function LoopNodeRerunDialogForm({
   onOpenChange,
   onConfirm,
 }: OpenLoopNodeRerunDialogProps) {
+  const locale = useLocale();
+
   const [reason, setReason] = useState("");
   const disabled = Boolean(isPending);
   const rerunNodes = rerunSet.rerunNodes;
   return (
     <ConfirmDialog
-      cancelLabel="Cancel"
+      cancelLabel={m.loops_cancel_2({}, { locale })}
       confirmButtonProps={{
         "data-testid": "loop-rerun-confirm",
         disabled: disabled || rerunNodes.length === 0,
       }}
-      confirmLabel="Rerun"
+      confirmLabel={m.loops_rerun({}, { locale })}
       contentProps={{ "data-testid": "loop-node-rerun-dialog" }}
-      description="Starts a new round. Everything else carries forward."
-      eyebrow="Node"
+      description={m.loops_starts_a_new_round_everything_else_carries_forward({}, { locale })}
+      eyebrow={m.loops_node_2({}, { locale })}
       footNote={
         <>
           <Info aria-hidden="true" />
-          <span>{`Starts a new round from round ${node.generation}`}</span>
+          <span>
+            {m.loops_starts_a_new_round_from_round_generation(
+              { generation: node.generation },
+              { locale }
+            )}
+          </span>
         </>
       }
       icon={LOOP_NODE_VERB_ICONS.rerun}
       iconTone={LOOP_NODE_VERB_ICON_TONE.rerun}
       isPending={isPending}
-      note={loopNodeStateStrip(node)}
+      note={loopNodeStateStrip(node, locale)}
       noteTone="info"
       onConfirm={() => onConfirm({ reason })}
       onOpenChange={onOpenChange}
       open={open}
-      title="Rerun from here"
+      title={m.loops_rerun_from_here_2({}, { locale })}
       tone="brand"
       body={
         <>
@@ -79,9 +89,11 @@ function LoopNodeRerunDialogForm({
           <section className="flex min-w-0 flex-col gap-1.5">
             <div className="flex items-baseline justify-between gap-2">
               <Eyebrow className="text-subtle" id={SET_LABEL_ID}>
-                Rerun set
+                {m.loops_rerun_set({}, { locale })}
               </Eyebrow>
-              <span className="font-mono text-mono-id text-faint">{countLabel(rerunNodes)}</span>
+              <span className="font-mono text-mono-id text-faint">
+                {countLabel(rerunNodes, locale)}
+              </span>
             </div>
             <div
               aria-labelledby={SET_LABEL_ID}
@@ -92,7 +104,7 @@ function LoopNodeRerunDialogForm({
             >
               {rerunNodes.length === 0 ? (
                 <p className="py-2.5 text-form-hint text-muted-foreground">
-                  This node has nothing to re-execute.
+                  {m.loops_this_node_has_nothing_to_re_execute({}, { locale })}
                 </p>
               ) : (
                 rerunNodes.map((nodeId, index) => (
@@ -106,29 +118,32 @@ function LoopNodeRerunDialogForm({
                       {nodeId}
                     </span>
                     <span className="ms-auto shrink-0 text-form-hint text-subtle">
-                      {index === 0 ? "start" : "dependent"}
+                      {index === 0
+                        ? m.loops_start({}, { locale })
+                        : m.loops_dependent({}, { locale })}
                     </span>
                   </div>
                 ))
               )}
             </div>
             <p className="text-form-hint text-muted-foreground" data-testid="loop-rerun-carried">
-              {carriedLabel(rerunSet.carriedNodes.length)}
+              {carriedLabel(rerunSet.carriedNodes.length, locale)}
             </p>
             <p className="text-form-hint text-subtle">
-              This preview comes from the pinned graph. CompozyOS returns the set it re-executes.
+              {m.loops_this_preview_comes_from_the_pinned_graph_compozyos({}, { locale })}
             </p>
           </section>
           <Field>
             <FieldLabel htmlFor="loop-rerun-reason">
-              Reason <span className="text-muted-foreground">optional</span>
+              {m.loops_reason({}, { locale })}{" "}
+              <span className="text-muted-foreground">{m.loops_optional({}, { locale })}</span>
             </FieldLabel>
             <Textarea
               data-testid="loop-rerun-reason"
               disabled={disabled}
               id="loop-rerun-reason"
               onChange={event => setReason(event.target.value)}
-              placeholder="Why this rerun"
+              placeholder={m.loops_why_this_rerun({}, { locale })}
               rows={2}
               value={reason}
             />
@@ -139,12 +154,12 @@ function LoopNodeRerunDialogForm({
   );
 }
 
-function countLabel(rerunNodes: readonly string[]): string {
-  return `${rerunNodes.length} ${rerunNodes.length === 1 ? "node" : "nodes"}`;
+function countLabel(rerunNodes: readonly string[], locale = getLocale()): string {
+  return `${rerunNodes.length} ${rerunNodes.length === 1 ? m.loops_node({}, { locale }) : m.loops_nodes({}, { locale })}`;
 }
 
-function carriedLabel(carried: number): string {
-  if (carried === 0) return "Nothing else carries forward.";
-  if (carried === 1) return "1 node carries forward unchanged.";
-  return `${carried} nodes carry forward unchanged.`;
+function carriedLabel(carried: number, locale = getLocale()): string {
+  if (carried === 0) return m.loops_nothing_else_carries_forward({}, { locale });
+  if (carried === 1) return m.loops_1_node_carries_forward_unchanged({}, { locale });
+  return m.loops_carried_nodes_carry_forward_unchanged({ carried }, { locale });
 }
