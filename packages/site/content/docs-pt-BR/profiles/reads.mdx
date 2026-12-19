@@ -1,0 +1,40 @@
+---
+title: "Consultas por perfil e agregadas"
+description: "Consulte um perfil por padrão ou solicite uma visão de vários perfis com identificação do responsável por cada item."
+---
+
+Por padrão, o CompozyOS consulta o trabalho do perfil efetivo. As listas de sessões, os catálogos de tarefas e automações e as demais consultas retornam apenas registros desse perfil.
+
+Use a flag global `--profile` para escolher outro perfil para um único comando.
+
+```bash
+compozy --profile marketing session list
+```
+
+Use `--all-profiles` somente quando precisar de uma visão agregada de vários perfis.
+
+```bash
+compozy session list --all-profiles -o json
+```
+
+As flags `--profile` e `--all-profiles` são incompatíveis. Escolha uma. Clientes HTTP e UDS solicitam a mesma visão agregada com `all_profiles=true`.
+
+## Identificação do perfil responsável
+
+As linhas agregadas incluem `profile_name`. A saída JSONL começa com um registro `profile_resolution` mesmo quando a consulta não retorna resultados. Assim, os consumidores podem distinguir consultas por perfil de consultas agregadas sem depender do conteúdo das linhas.
+
+A consulta de um item de outro perfil retorna “não encontrado” se a busca estiver restrita ao perfil atual. Uma consulta agregada pode retornar o item com a identificação do perfil responsável. A regra vale para links diretos, rotas de detalhes e listas.
+
+A rota de uma sessão segue o perfil ao qual ela pertence. Se você selecionar outro perfil, a rota retornará “não encontrado”. Você pode consultar uma sessão com `all_profiles=true`. Para enviar prompts, interromper, renomear ou fazer outras alterações, indique o perfil responsável. Uma solicitação local que omita o perfil ainda pode enviar prompts, acompanhar eventos e ler a transcrição da sessão indicada. Rotas de detalhes e ciclo de vida, como consulta, renomeação, parada e arquivamento, continuam usando o perfil efetivo.
+
+Os fluxos do catálogo de sessões seguem a mesma regra no estado inicial, na reprodução e nas atualizações ao vivo. Fluxos restritos a um perfil emitem apenas sessões desse perfil. Fluxos agregados incluem `profile_name` em cada linha de sessão.
+
+## Sessões vinculadas e exceções
+
+As consultas nativas dos agentes usam o perfil vinculado permanentemente à sessão. O solicitante não pode substituí-lo com parâmetros da requisição. `compozy__profile_list` e `compozy__profile_current` expõem o estado do catálogo de perfis sem alterá-lo.
+
+As worktrees permanecem visíveis em todos os perfis porque descrevem o estado do sistema de arquivos do workspace. Cada linha preserva o `profile_name` do perfil responsável.
+
+## Páginas relacionadas
+
+[Crie seu primeiro perfil](/docs/profiles/quickstart) apresenta uma consulta restrita e uma agregada em sequência. [Selecione um perfil](/docs/profiles/selection) explica como o sistema escolhe o perfil do filtro. [Erros de perfil](/docs/profiles/errors) mostra as respostas de consultas recusadas.

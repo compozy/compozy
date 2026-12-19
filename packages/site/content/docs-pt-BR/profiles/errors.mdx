@@ -1,0 +1,43 @@
+---
+title: "Erros de perfil"
+description: "Interprete o código estável, a mensagem e a ação dos erros de perfil retornados pela CLI, por HTTP e por UDS."
+---
+
+Os erros de perfil seguem o mesmo formato na saída estruturada da CLI, em HTTP e em UDS.
+
+```json
+{
+  "error": {
+    "code": "profile_archived",
+    "message": "profile \"finance\" is archived",
+    "action": "run compozy profile unarchive finance"
+  }
+}
+```
+
+A CLI termina com o status `1`. Com `-o json`, emite o objeto acima. JSONL emite o mesmo objeto em uma linha. A saída para leitura humana combina `message` e `action` sem alterar o significado.
+
+| Código | Significado |
+| ------------------------------ | --------------------------------------------------------- |
+| `profile_not_found` | O perfil solicitado não existe. |
+| `profile_archived` | A seleção exige um perfil ativo. |
+| `profile_name_invalid` | O nome não atende às regras de nomes de perfil. |
+| `profile_name_taken` | Outro perfil já usa esse nome. |
+| `profile_name_reserved` | O nome é reservado para uma visualização agregada ou permanente. |
+| `profile_permanent` | A operação alteraria o perfil permanente `default`. |
+| `profile_owns_work` | A exclusão do perfil não pode remover trabalho associado. |
+| `profile_sessions_running` | O arquivamento precisa aguardar o fim das sessões em execução. |
+| `profile_deliveries_in_flight` | Uma entrega protegida ainda controla trabalho do perfil. |
+| `profile_approvals_pending` | Resolva primeiro a aprovação pendente. |
+| `profile_plan_stale` | O estado mudou após a preparação do plano. |
+| `profile_unavailable` | O subsistema de perfis ainda não pode executar a operação. |
+| `profile_session_conflict` | O perfil solicitado difere do perfil da sessão. |
+| `profile_selection_conflict` | As flags de seleção solicitam visualizações incompatíveis. |
+| `profile_config_key_denied` | O perfil não pode substituir essa chave de configuração. |
+| `profile_secret_env_forbidden` | Um segredo de perfil não pode vir do ambiente compartilhado. |
+
+Siga a instrução de recuperação do campo `action`. Para `profile_plan_stale`, solicite um novo plano e revise-o antes de tentar novamente. Operações remotas exigem o escopo aplicável ao computador de destino.
+
+## Páginas relacionadas
+
+[Gerencie o ciclo de vida dos perfis](/docs/profiles/lifecycle) explica os planos relacionados a `profile_plan_stale` e `profile_unavailable`. [Selecione um perfil](/docs/profiles/selection) aborda `profile_session_conflict` e `profile_selection_conflict`. [Precedência das camadas do perfil](/docs/configuration#profile-layer-precedence) explica `profile_config_key_denied`.
