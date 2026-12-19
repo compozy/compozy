@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/web_chat";
 import { useEffect, useEffectEvent, useLayoutEffect, useRef } from "react";
 import { useAui, useAuiEvent, useAuiState } from "@assistant-ui/react";
 import { useSelector, useStore } from "@xstate/store-react";
@@ -118,7 +119,7 @@ export function useSessionComposerState(daemonSessionId: string): SessionCompose
   const prefillComposer = (text: string) => {
     const currentText = aui.composer.getState().text;
     if (currentText.trim().length > 0 && currentText !== text) {
-      toast.warning("Send or discard the current draft before prefilling a Goal command.");
+      toast.warning(m.web_chat_send_or_discard_the_current_draft_before_prefilling());
       composerInputHandleRef.current?.focus();
       return;
     }

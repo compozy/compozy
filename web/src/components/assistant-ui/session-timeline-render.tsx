@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/web_chat";
+import { useLocale } from "@compozy/i18n/react";
 import { useAuiState } from "@assistant-ui/react";
 import { Target } from "@compozy/ui/icons";
 import { createContext, memo, use } from "react";
@@ -250,6 +252,8 @@ function SessionSubagentRowContent({ row }: { row: SessionSubagentRow }) {
 // click, which also releases the jump's hold. While closed, the fold says how
 // many matches the daemon found inside it.
 function SessionTurnFoldRowContent({ row }: { row: SessionTurnFoldRow }) {
+  const locale = useLocale();
+
   const store = useTimelineRowContext();
   const scrollStore = useOptionalThreadScrollStore();
   const navigation = useOptionalSessionNavigationTarget();
@@ -270,10 +274,13 @@ function SessionTurnFoldRowContent({ row }: { row: SessionTurnFoldRow }) {
   const matchesInside = navigation?.foldMatchCounts.get(turnId) ?? 0;
   const note = openedForMatch
     ? navigation?.reveal?.subagentId
-      ? "opened for subagent activity"
-      : "opened for a match"
+      ? m.web_chat_opened_for_subagent_activity({}, { locale })
+      : m.web_chat_opened_for_a_match({}, { locale })
     : !expanded && matchesInside > 0
-      ? `${matchesInside} ${matchesInside === 1 ? "match" : "matches"} inside`
+      ? (matchesInside === 1 ? m.web_chat_matches_one : m.web_chat_matches_many)(
+          { count: matchesInside.toLocaleString(locale) },
+          { locale }
+        )
       : null;
   return (
     <TurnFailedContext.Provider value={row.cause === "failed"}>
@@ -343,14 +350,22 @@ function renderTimelineRows(rows: readonly SessionRow[]): ReactNode {
 }
 
 const GOAL_PROMPT_LABELS: Record<GoalPromptMeta["kind"], string> = {
-  "goal-work": "Working on goal",
-  "goal-continuation": "Working on goal",
-  "goal-compaction": "Tidying up goal notes",
+  get "goal-work"() {
+    return m.web_chat_working_on_goal();
+  },
+  get "goal-continuation"() {
+    return m.web_chat_working_on_goal();
+  },
+  get "goal-compaction"() {
+    return m.web_chat_tidying_up_goal_notes();
+  },
 };
 
 // `.marker--goal` — the goal prompt as one quiet marker line: a plain step
 // fact, the run link in `--info`. Node and generation stay on data attributes.
 function GoalPromptNotice({ goal }: { goal: GoalPromptMeta }) {
+  const locale = useLocale();
+
   // The Goal run lives with its session: a bound session window opens it bound the same way.
   const bindingSearch = useWindowBindingSearch();
   return (
@@ -365,7 +380,10 @@ function GoalPromptNotice({ goal }: { goal: GoalPromptMeta }) {
       <b>{GOAL_PROMPT_LABELS[goal.kind]}</b>{" "}
       {goal.turn === null ? null : (
         <>
-          <MarkerMeta>step {goal.turn}</MarkerMeta>{" "}
+          <MarkerMeta>
+            {m.web_chat_step({}, { locale })}
+            {goal.turn}
+          </MarkerMeta>{" "}
         </>
       )}
       <Link
@@ -374,7 +392,7 @@ function GoalPromptNotice({ goal }: { goal: GoalPromptMeta }) {
         search={bindingSearch}
         to="/loop-runs/$runId"
       >
-        Open run
+        {m.web_chat_open_run({}, { locale })}
       </Link>
     </Marker>
   );

@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/web_chat";
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -212,7 +213,7 @@ async function landNavigationSequence(
       setReleased(EMPTY_RELEASED);
     }
     const landing = landingMessageId(current, sequence);
-    if (landing === null) throw new Error("That part of the history is not loaded.");
+    if (landing === null) throw new Error(m.web_chat_that_part_of_the_history_is_not_loaded());
     // Rows for a page that just landed, and the disclosures the reveal opens,
     // commit on the next frames; the landing loop keeps waiting for them too.
     await nextFrame();
@@ -223,7 +224,7 @@ async function landNavigationSequence(
       partIndex === null ? NAVIGATION_LANDING_OFFSET_PX : NAVIGATION_CONTENT_OFFSET_PX,
       row => locateFindTarget(row, partIndex, needle)
     );
-    if (!landed) throw new Error("That message did not come into view.");
+    if (!landed) throw new Error(m.web_chat_that_message_did_not_come_into_view());
   } finally {
     setJumpActive(false);
   }

@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/web_chat";
 import { useEffect, useEffectEvent, useState } from "react";
 import { useSelector } from "@xstate/store-react";
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
@@ -48,7 +49,7 @@ async function revealSubagent(
       match = findSubagent(options.readIndex(), target.subagentId);
     }
     if (canceled()) return;
-    if (!match) throw new Error("Subagent activity is not available in this transcript.");
+    if (!match) throw new Error(m.web_chat_subagent_activity_is_not_available_in_this_transcript());
     commitReveal({
       key: target.key,
       messageId: match.entry.messageId,
@@ -74,7 +75,7 @@ async function revealSubagent(
       return range;
     });
     if (canceled()) return;
-    if (!landed || !card) throw new Error("Subagent activity did not come into view.");
+    if (!landed || !card) throw new Error(m.web_chat_subagent_activity_did_not_come_into_view());
     // A short token-colored focus tint; no new motion or visual vocabulary.
     (card as HTMLElement).animate?.(
       [{ backgroundColor: "var(--color-selected)" }, { backgroundColor: "var(--color-selected)" }],
@@ -83,7 +84,8 @@ async function revealSubagent(
   } catch (error) {
     if (!canceled())
       notifyUser({
-        message: error instanceof Error ? error.message : "Couldn't show subagent activity.",
+        message:
+          error instanceof Error ? error.message : m.web_chat_couldnt_show_subagent_activity(),
         tone: "error",
       });
   } finally {

@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/web_chat";
+import { useLocale } from "@compozy/i18n/react";
 import { Activity } from "@compozy/ui/icons";
 import { use, useMemo } from "react";
 
@@ -74,9 +76,11 @@ export function SessionAnswerText(props: SessionAnswerTextProps) {
  * inspectable through the session inspector, not the transcript.
  */
 export function SessionDataEventMarker({ name }: { name: string }) {
+  const locale = useLocale();
+
   return (
     <Marker data-testid="session-data-part" icon={<Activity />}>
-      <b>Data event</b> <MarkerMeta>{name}</MarkerMeta>
+      <b>{m.web_chat_data_event({}, { locale })}</b> <MarkerMeta>{name}</MarkerMeta>
     </Marker>
   );
 }

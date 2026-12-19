@@ -8,6 +8,7 @@
 // errors) never fold. This is a pure view over the `SessionRow` list produced by
 // the base derivation.
 
+import * as m from "@compozy/i18n/messages/web_chat";
 import { formatDuration } from "@compozy/ui";
 
 import { isAgentEventPayload } from "@/systems/session/lib/message-parts";
@@ -237,21 +238,26 @@ function foldLabel(
   const duration = durationMs != null ? formatDuration(Math.max(1_000, durationMs)) : null;
   switch (cause) {
     case "stopped":
-      return duration ? `You stopped after ${duration}` : "You stopped this response";
+      return duration
+        ? m.web_chat_you_stopped_after_duration({ duration })
+        : m.web_chat_you_stopped_this_response();
     case "session_stopped":
-      return duration ? `Stopped after ${duration}` : "Session stopped";
+      return duration
+        ? m.web_chat_stopped_after_duration({ duration })
+        : m.web_chat_session_stopped();
     case "failed":
-      return duration ? `Failed after ${duration}` : "Failed";
+      return duration ? m.web_chat_failed_after_duration({ duration }) : m.web_chat_failed();
     case "steer_fallback":
       return [
-        duration ? `Interrupted after ${duration}` : "Interrupted",
-        "replaced by your steer",
+        duration ? m.web_chat_interrupted_after_duration({ duration }) : m.web_chat_interrupted(),
+        m.web_chat_replaced_by_your_steer(),
         ...(counts ? [counts] : []),
       ].join(" · ");
     case "settled":
-      return [duration ? `Worked for ${duration}` : "Worked", ...(counts ? [counts] : [])].join(
-        " · "
-      );
+      return [
+        duration ? m.web_chat_worked_for_duration({ duration }) : m.web_chat_worked(),
+        ...(counts ? [counts] : []),
+      ].join(" · ");
   }
 }
 

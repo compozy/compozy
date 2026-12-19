@@ -1,3 +1,4 @@
+import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
 import { describe, expect, it } from "vitest";
 
 import { toThreadMessageLikes } from "@/systems/session/lib/session-thread-repository";
@@ -224,6 +225,24 @@ describe("session timeline derivation", () => {
         row.kind === "work" ? row.entries : row.kind === "data" ? row.parts : []
       )
     ).toEqual(parts);
+  });
+
+  it("Should translate the summary without changing the group identity or tool inputs", () => {
+    const previous = getLocalePreference();
+    const calls = [tool(1), tool(2)];
+    const before = deriveSessionRows(calls)[0];
+    try {
+      setLocalePreference("pt-BR");
+      const after = deriveSessionRows(calls)[0];
+      expect(after).toMatchObject({
+        id: before?.id,
+        kind: "work",
+        summary: { label: "Leu 2 arquivos" },
+      });
+      expect(calls).toEqual([tool(1), tool(2)]);
+    } finally {
+      setLocalePreference(previous);
+    }
   });
 
   it("Should collapse a settled run of 8 into one semantic summary row", () => {

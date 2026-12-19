@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/web_chat";
+import { useLocale } from "@compozy/i18n/react";
 import {
   ComposerPrimitive,
   type Unstable_DirectiveFormatter,
@@ -123,15 +125,20 @@ function CommandMenuItemRow({
 }
 
 function CommandMenuEmptyState() {
+  const locale = useLocale();
+
   const { query, isLoading } = useTriggerPopoverScopeContext();
   if (isLoading) {
     return (
       <TriggerMenuLoading data-testid="composer-command-empty">
-        Loading commands…
+        {m.web_chat_loading_commands({}, { locale })}
       </TriggerMenuLoading>
     );
   }
-  const message = query.length > 0 ? "No matching commands" : "No commands available";
+  const message =
+    query.length > 0
+      ? m.web_chat_no_matching_commands({}, { locale })
+      : m.web_chat_no_commands_available({}, { locale });
   return <TriggerMenuMessage data-testid="composer-command-empty">{message}</TriggerMenuMessage>;
 }
 
@@ -164,7 +171,9 @@ function CommandCatalogOpenReporter({ onOpen }: { onOpen?: () => void }) {
 
 const INLINE_SKILLS_SECTION: Pick<SessionComposerCommandSection, "id" | "label"> = {
   id: "skill",
-  label: "Skills",
+  get label() {
+    return m.web_chat_skills();
+  },
 };
 
 export function SessionComposerCommandMenu({
@@ -179,6 +188,8 @@ export function SessionComposerCommandMenu({
   isCatalogLoading?: boolean;
   onOpen?: () => void;
 }) {
+  const locale = useLocale();
+
   // Empty `categories` keeps assistant-ui permanently in flat search mode, so
   // one keyboard-navigable list renders with section headers as decoration
   // instead of the default two-level category drill-down.
@@ -197,7 +208,7 @@ export function SessionComposerCommandMenu({
       char={COMMAND_TRIGGER_CHARACTER}
       adapter={adapter}
       isLoading={isCatalogLoading}
-      aria-label="Session commands"
+      aria-label={m.web_chat_session_commands({}, { locale })}
       data-testid="composer-command-menu"
       className={TRIGGER_MENU_POPOVER_CLASS}
     >

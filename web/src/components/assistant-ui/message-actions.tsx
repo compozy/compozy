@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/web_chat";
+import { useLocale } from "@compozy/i18n/react";
 import { useAuiState } from "@assistant-ui/react";
 
 import { cn } from "@/lib/utils";
@@ -27,6 +29,8 @@ export interface MessageActionsProps {
 }
 
 export function MessageActions({ align, copyLabel, testId }: MessageActionsProps) {
+  const locale = useLocale();
+
   const message = useAuiState(
     state => state.message as { content?: unknown; status?: { type?: string } }
   );
@@ -57,9 +61,9 @@ export function MessageActions({ align, copyLabel, testId }: MessageActionsProps
     <CopyIconButton
       value={source}
       copyLabel={copyLabel}
-      copiedLabel="Copied"
-      copiedToastLabel="Message copied"
-      copyFailedToastLabel="Couldn't copy message"
+      copiedLabel={m.web_chat_copied({}, { locale })}
+      copiedToastLabel={m.web_chat_message_copied({}, { locale })}
+      copyFailedToastLabel={m.web_chat_couldnt_copy_message({}, { locale })}
       disabled={streaming && source.length === 0}
       variant="quiet"
       data-testid={`${testId}-copy`}

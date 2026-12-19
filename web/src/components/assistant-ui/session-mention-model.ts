@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/web_chat";
 import type { Unstable_DirectiveFormatter, Unstable_TriggerItem } from "@assistant-ui/react";
 
 import { agentIdentityOf, humanizeAgentSlug } from "@/systems/agent/lib/agent-identity";
@@ -276,7 +278,10 @@ function groupMessage(
  * other (US-001.EC-3, US-003.EC-3). Rows keep the previous answer while a new
  * one loads; a group in error offers no rows.
  */
-export function buildMentionMenuModel(sources: MentionMenuSources): MentionMenuModel {
+export function buildMentionMenuModel(
+  sources: MentionMenuSources,
+  locale = getLocale()
+): MentionMenuModel {
   const files = sources.files.status === "error" ? [] : fileItems(sources);
   const sessions =
     sources.sessions.status === "error" ? [] : sources.sessions.sessions.map(sessionMentionItem);
@@ -288,25 +293,25 @@ export function buildMentionMenuModel(sources: MentionMenuSources): MentionMenuM
   const groups: MentionMenuGroup[] = [
     {
       id: "files",
-      label: "Files",
+      label: m.web_chat_files({}, { locale }),
       status: sources.files.status,
       rows: files.map((item, index) => ({ item, flatIndex: index })),
       message: groupMessage(sources.files.status, files.length, {
-        loading: "Loading files…",
-        empty: "No matching files",
-        error: "Couldn't search files",
+        loading: m.web_chat_loading_files({}, { locale }),
+        empty: m.web_chat_no_matching_files({}, { locale }),
+        error: m.web_chat_couldnt_search_files({}, { locale }),
       }),
       truncated: sources.files.status === "ready" && sources.files.truncated && files.length > 0,
     },
     {
       id: "sessions",
-      label: "Sessions",
+      label: m.web_chat_sessions({}, { locale }),
       status: sources.sessions.status,
       rows: sessions.map((item, index) => ({ item, flatIndex: files.length + index })),
       message: groupMessage(sources.sessions.status, sessions.length, {
-        loading: "Loading sessions…",
-        empty: "No matching sessions",
-        error: "Couldn't load sessions",
+        loading: m.web_chat_loading_sessions({}, { locale }),
+        empty: m.web_chat_no_matching_sessions({}, { locale }),
+        error: m.web_chat_couldnt_load_sessions({}, { locale }),
       }),
       truncated: false,
     },
@@ -314,16 +319,16 @@ export function buildMentionMenuModel(sources: MentionMenuSources): MentionMenuM
   if (sources.agents) {
     groups.push({
       id: "agents",
-      label: "Agents",
+      label: m.web_chat_agents({}, { locale }),
       status: sources.agents.status,
       rows: agents.map((item, index) => ({
         item,
         flatIndex: files.length + sessions.length + index,
       })),
       message: groupMessage(sources.agents.status, agents.length, {
-        loading: "Loading agents…",
-        empty: "No matching agents",
-        error: "Couldn't load agents",
+        loading: m.web_chat_loading_agents({}, { locale }),
+        empty: m.web_chat_no_matching_agents({}, { locale }),
+        error: m.web_chat_couldnt_load_agents({}, { locale }),
       }),
       truncated: false,
     });

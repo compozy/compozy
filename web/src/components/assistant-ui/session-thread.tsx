@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/web_chat";
 import { ThreadPrimitive, useAuiState } from "@assistant-ui/react";
 import { useStore } from "@xstate/store-react";
 import type { ReactNode } from "react";
@@ -102,8 +103,8 @@ function inactivePlaceholder(
   sessionState: SessionState | undefined,
   startupFailed: boolean
 ): string | undefined {
-  if (sessionState === "starting") return "Session is starting…";
-  if (startupFailed) return "Session failed to start";
+  if (sessionState === "starting") return m.web_chat_session_is_starting();
+  if (startupFailed) return m.web_chat_session_failed_to_start();
   return undefined;
 }
 

@@ -1,3 +1,6 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/web_chat";
+import { useLocale } from "@compozy/i18n/react";
 import {
   Button,
   Dialog,
@@ -14,7 +17,7 @@ import {
 import type { VoiceEngine } from "@/systems/session/hooks/use-voice-engine";
 
 function megabytes(bytes: number): string {
-  return `${Math.round(bytes / 1_000_000).toLocaleString()} MB`;
+  return `${Math.round(bytes / 1_000_000).toLocaleString(getLocale())} MB`;
 }
 
 /** The size is unknown until the daemon answers; zero would read as an empty download. */
@@ -23,16 +26,25 @@ function sizeNote(total: number | undefined): string {
 }
 
 function progressText(done: number, total: number | undefined): string {
-  return total === undefined ? megabytes(done) : `${megabytes(done)} of ${megabytes(total)}`;
+  return total === undefined
+    ? megabytes(done)
+    : m.web_chat_megabytes_of_megabytes_1({
+        megabytes: String(megabytes(done)),
+        megabytes_1: String(megabytes(total)),
+      });
 }
 
 function acceptLabel(step: VoiceEngine["step"], total: number | undefined): string {
-  if (step === "failed") return "Try again";
-  return total === undefined ? "Download" : `Download ${megabytes(total)}`;
+  if (step === "failed") return m.web_chat_try_again();
+  return total === undefined
+    ? m.web_chat_download()
+    : m.web_chat_download_megabytes({ megabytes: String(megabytes(total)) });
 }
 
 function failureText(error: string): string {
-  return `The speech model could not be set up${error !== "" ? `: ${error}` : "."}`;
+  return m.web_chat_the_speech_model_could_not_be_set_up({
+    value: String(error !== "" ? `: ${error}` : "."),
+  });
 }
 
 export type VoiceModelDialogProps = Pick<
@@ -45,33 +57,37 @@ export type VoiceModelDialogProps = Pick<
  * into the browser. Closing it never stops a download: the daemon keeps going in the background.
  */
 export function VoiceModelDialog({ step, model, error, accept, close }: VoiceModelDialogProps) {
+  const locale = useLocale();
+
   const total = model?.totalBytes;
   const done = model?.downloadedBytes ?? 0;
   return (
     <Dialog open={step !== "closed"} onOpenChange={open => (open ? undefined : close())}>
       <DialogContent data-testid="composer-voice-model-dialog">
         <DialogHeader>
-          <DialogTitle>Set up dictation on this device</DialogTitle>
+          <DialogTitle>{m.web_chat_set_up_dictation_on_this_device({}, { locale })}</DialogTitle>
           <DialogDescription>
-            Dictation runs Whisper on this computer&apos;s graphics card. CompozyOS downloads the
-            speech model once{sizeNote(total)} and checks every file before keeping it. Your voice
-            never leaves this device.
+            {m.web_chat_dictation_runs_whisper_on_this_computers_graphics_card({}, { locale })}
+            {sizeNote(total)}
+            {m.web_chat_and_checks_every_file_before_keeping_it_your({}, { locale })}
           </DialogDescription>
         </DialogHeader>
         {step === "downloading" ? (
           <Progress
-            aria-label="Downloading the speech model"
+            aria-label={m.web_chat_downloading_the_speech_model({}, { locale })}
             data-testid="composer-voice-model-progress"
             max={total || 1}
             value={done}
           >
-            <ProgressLabel>Downloading the speech model…</ProgressLabel>
+            <ProgressLabel>
+              {m.web_chat_downloading_the_speech_model_9({}, { locale })}
+            </ProgressLabel>
             <ProgressValue>{() => progressText(done, total)}</ProgressValue>
           </Progress>
         ) : null}
         {step === "loading" ? (
           <p className="text-sm text-muted-foreground" role="status">
-            Loading the model into the browser. The first time takes about a minute.
+            {m.web_chat_loading_the_model_into_the_browser_the_first({}, { locale })}
           </p>
         ) : null}
         {step === "failed" ? (
@@ -81,7 +97,9 @@ export function VoiceModelDialog({ step, model, error, accept, close }: VoiceMod
         ) : null}
         <DialogFooter>
           <Button variant="ghost" onClick={close}>
-            {step === "downloading" || step === "loading" ? "Hide" : "Not now"}
+            {step === "downloading" || step === "loading"
+              ? m.web_chat_hide({}, { locale })
+              : m.web_chat_not_now({}, { locale })}
           </Button>
           {step === "offer" || step === "failed" ? (
             <Button data-testid="composer-voice-model-accept" onClick={accept}>

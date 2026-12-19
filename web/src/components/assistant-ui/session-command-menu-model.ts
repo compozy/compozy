@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/web_chat";
 import type { Unstable_TriggerItem } from "@assistant-ui/react";
 import type { LucideIcon } from "@compozy/ui/icons";
 import {
@@ -240,7 +241,7 @@ export function commandIcon(token: string, lane: SessionCommandLane): LucideIcon
 
 export function formatScopeLabel(scope: string | undefined): string {
   const normalized = scope?.trim() ?? "";
-  if (normalized.length === 0) return "Skill";
+  if (normalized.length === 0) return m.web_chat_skill();
   const words = normalized.replace(/[_-]+/gu, " ");
   return words.charAt(0).toLocaleUpperCase() + words.slice(1);
 }
