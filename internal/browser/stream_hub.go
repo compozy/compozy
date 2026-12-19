@@ -3,8 +3,11 @@ package browser
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"sync"
 	"time"
+
+	"github.com/compozy/compozy/internal/browser/driver/headless"
 )
 
 // ViewerWindow is the per-socket flow controller implemented by wire.FrameWindow.
@@ -18,6 +21,7 @@ type ViewerWindow interface {
 }
 
 type StreamHub struct {
+	cast                          tabCast
 	mu                            sync.Mutex
 	tickets                       *AttachTickets
 	control                       *SessionControl
@@ -27,12 +31,13 @@ type StreamHub struct {
 }
 
 type Viewer struct {
-	hub    *StreamHub
-	actor  Actor
-	mode   string
-	window ViewerWindow
-	mu     sync.Mutex
-	closed bool
+	hub     *StreamHub
+	actor   Actor
+	mode    string
+	window  ViewerWindow
+	display displayRequest // Protected by the tab viewport lock.
+	mu      sync.Mutex
+	closed  bool
 }
 
 func NewStreamHub(profileID, workspaceID, tabID string, tickets *AttachTickets, c *SessionControl) *StreamHub {
@@ -184,7 +189,11 @@ func (v *Viewer) Disconnect(ctx context.Context) error {
 	}
 	v.closed = true
 	h := v.hub
-	defer func() { h.mu.Lock(); delete(h.viewers, v); h.mu.Unlock() }()
+	defer func() {
+		h.mu.Lock()
+		delete(h.viewers, v)
+		h.mu.Unlock()
+	}()
 	if v.mode != AttachOperate {
 		return nil
 	}
@@ -204,11 +213,16 @@ func (v *Viewer) Disconnect(ctx context.Context) error {
 	return c.transfer(ctx, Actor{})
 }
 
-func (h *StreamHub) BroadcastControl() error {
-	data, err := json.Marshal(struct {
+func (h *StreamHub) controlMessage() ([]byte, error) {
+	return json.Marshal(struct {
 		Type string `json:"type"`
 		ControlState
-	}{opControl, h.control.Observe()})
+		Features []string `json:"features"`
+	}{opControl, h.control.Observe(), []string{"display", "frame_meta"}})
+}
+
+func (h *StreamHub) BroadcastControl() error {
+	data, err := h.controlMessage()
 	if err != nil {
 		return err
 	}
@@ -259,4 +273,122 @@ func (t *liveTab) selectMenu(ctx context.Context, epoch uint64, selection menuSe
 		return invalidAction()
 	}
 	return nil
+}
+
+// All visible viewers share one Chromium subscription. Each viewer keeps at
+// most one pending image. The socket writer owns encoding and frame credit.
+type castFrame struct {
+	data                 string
+	revision, generation uint64
+	scale                float64
+}
+
+type tabCast struct {
+	mu          sync.Mutex
+	readers     sync.RWMutex
+	subscribers map[*Stream]struct{}
+	cancel      context.CancelFunc
+	done        chan struct{}
+}
+
+func (s *Stream) setCasting(ctx context.Context, active bool) error {
+	t := s.tab
+	cast := &t.hub.cast
+	cast.mu.Lock()
+	defer cast.mu.Unlock()
+	_, attached := cast.subscribers[s]
+	if attached == active {
+		return nil
+	}
+	if !active {
+		cast.readers.Lock()
+		delete(cast.subscribers, s)
+		cast.readers.Unlock()
+		s.latest.Store(nil)
+		if len(cast.subscribers) > 0 {
+			return nil
+		}
+		cast.cancel()
+		<-cast.done
+		return headless.StopScreencast(ctx, t.driver)
+	}
+	if len(cast.subscribers) == 0 {
+		life, cancel := context.WithCancel(t.media.life)
+		events, err := t.driver.SubscribeEvents(life)
+		if err != nil {
+			cancel()
+			return err
+		}
+		if err := headless.StartScreencast(ctx, t.driver); err != nil {
+			cancel()
+			return errors.Join(err, headless.StopScreencast(ctx, t.driver))
+		}
+		cast.subscribers = make(map[*Stream]struct{})
+		cast.cancel = cancel
+		cast.done = make(chan struct{})
+		cast.subscribers[s] = struct{}{}
+		go t.forwardCast(life, events, cast.done)
+		return nil
+	}
+	cast.readers.Lock()
+	cast.subscribers[s] = struct{}{}
+	cast.readers.Unlock()
+	return nil
+}
+
+func (t *liveTab) forwardCast(ctx context.Context, events <-chan CDPEvent, done chan struct{}) {
+	defer close(done)
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case e, ok := <-events:
+			if !ok {
+				t.hub.failCast(ctx)
+				return
+			}
+			if e.SessionID != "" || e.Method != headless.ScreencastFrameEvent {
+				continue
+			}
+			data, err := headless.AcceptScreencastFrame(ctx, t.driver, e.Params)
+			if err != nil {
+				t.hub.failCast(ctx)
+				return
+			}
+			if t.vault.Tainted(t.id) {
+				continue
+			}
+			_, rev := t.media.viewport.Current()
+			frame := &castFrame{
+				data:       data,
+				revision:   rev,
+				generation: t.control.Refs().annotationSequence(),
+				scale:      t.snapshot().Scale,
+			}
+			t.hub.cast.publish(frame)
+		}
+	}
+}
+
+func (c *tabCast) publish(frame *castFrame) {
+	c.readers.RLock()
+	defer c.readers.RUnlock()
+	for stream := range c.subscribers {
+		if !stream.window.Paused() {
+			stream.latest.Store(frame)
+			stream.window.Wake()
+		}
+	}
+}
+
+func (h *StreamHub) failCast(ctx context.Context) {
+	h.cast.readers.RLock()
+	defer h.cast.readers.RUnlock()
+	if ctx.Err() != nil {
+		return
+	}
+	for s := range h.cast.subscribers {
+		s.castFailed.Store(true)
+		s.window.Wake()
+	}
 }

@@ -93,3 +93,130 @@ test.describe("Browser tab window", () => {
     await expect(pane.getByLabel("Find on page")).toHaveCount(0);
   });
 });
+
+// S1 owns the stream handshake, canvas density and page coordinates.
+test.describe("Streamed browser scale", () => {
+  test("paints at the display density and sends corner clicks in CSS pixels", async ({
+    appPage,
+    runtime,
+  }, testInfo) => {
+    await ensureProjectWorkspace(appPage, runtime);
+    const dpr = testInfo.project.use.deviceScaleFactor ?? 1;
+    const viewport = { mode: "freeform", width: 640, height: 320 };
+    const control = {
+      owner: "human:operator",
+      epoch: 1,
+      devtools: false,
+      draining: false,
+      annotating: false,
+    };
+    const data = await appPage.evaluate(
+      ({ viewport, dpr }) => {
+        const frame = document.createElement("canvas");
+        frame.width = viewport.width * dpr;
+        frame.height = viewport.height * dpr;
+        const ctx = frame.getContext("2d");
+        if (!ctx) throw new Error("Cannot create the browser fixture.");
+        ctx.fillStyle = "white";
+        ctx.fillRect(0, 0, frame.width, frame.height);
+        return frame.toDataURL("image/jpeg").split(",")[1] ?? "";
+      },
+      { viewport, dpr }
+    );
+    const jpeg = Buffer.from(data, "base64");
+    const clicks: { x: number; y: number }[] = [];
+    const densities: number[] = [];
+    await appPage.route(/\/browsers\/brw_stream(?:\?.*)?$/, route =>
+      route.fulfill({
+        json: {
+          tab_id: "brw_stream",
+          title: "Stream",
+          url: "https://shop.example/",
+          browser_profile: "default",
+          runtime: "headless",
+          control,
+          pending_dialog: null,
+          pending_file_choosers: [],
+          vault_tainted: false,
+          viewport,
+          scale: dpr,
+        },
+      })
+    );
+    await appPage.route(/\/browsers\/brw_stream\/attach-ticket(?:\?.*)?$/, route =>
+      route.fulfill({
+        json: {
+          ticket: "stream",
+          mode: "operate",
+          expires_at: new Date(Date.now() + 60000).toISOString(),
+        },
+      })
+    );
+    await appPage.routeWebSocket(/\/browsers\/brw_stream\/stream\?/, socket => {
+      const frame = () => {
+        socket.send(JSON.stringify({ type: "frame_meta", revision: 1, generation: 1, scale: dpr }));
+        socket.send(jpeg);
+      };
+      socket.onMessage(raw => {
+        const message = JSON.parse(raw.toString()) as {
+          type: string;
+          action?: string;
+          dpr: number;
+          x: number;
+          y: number;
+        };
+        if (message.type === "display") {
+          densities.push(message.dpr);
+          frame();
+        }
+        if (message.type === "resume") frame();
+        if (message.type === "mouse" && message.action === "mousePressed")
+          clicks.push({ x: message.x, y: message.y });
+      });
+      socket.send(
+        JSON.stringify({ type: "control", ...control, features: ["display", "frame_meta"] })
+      );
+      socket.send(JSON.stringify({ type: "viewport", viewport, revision: 1, scale: dpr }));
+    });
+    await appPage.goto(runtime.url("/browser/brw_stream"), { waitUntil: "domcontentloaded" });
+    await completeOnboardingIfPrompted(appPage);
+    const canvas = appWindow(appPage, "browser").getByLabel("Browser page", { exact: true });
+    await expect(canvas).toHaveAttribute("tabindex", "0");
+    await expect.poll(() => densities.at(-1)).toBe(dpr);
+    await expect
+      .poll(() =>
+        canvas.evaluate(element => {
+          if (!(element instanceof HTMLCanvasElement)) return false;
+          const { width, height } = element.getBoundingClientRect();
+          return (
+            element.width === Math.round(width * window.devicePixelRatio) &&
+            element.height === Math.round(height * window.devicePixelRatio)
+          );
+        })
+      )
+      .toBe(true);
+    const box = await canvas.boundingBox();
+    if (!box) throw new Error("The browser canvas has no bounds.");
+    for (const [x, y] of [
+      [0, 0],
+      [1, 0],
+      [1, 1],
+      [0, 1],
+    ] as const) {
+      await canvas.click({ position: { x: x ? box.width - 2 : 2, y: y ? box.height - 2 : 2 } });
+    }
+    await expect.poll(() => clicks.length).toBe(4);
+    expect(
+      clicks.map(({ x, y }) => [Math.round(x / viewport.width), Math.round(y / viewport.height)])
+    ).toEqual([
+      [0, 0],
+      [1, 0],
+      [1, 1],
+      [0, 1],
+    ]);
+    for (const { x, y } of clicks) {
+      expect(Math.min(x, viewport.width - 1 - x)).toBeLessThan(12);
+      expect(Math.min(y, viewport.height - 1 - y)).toBeLessThan(12);
+    }
+  });
+});
