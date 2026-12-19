@@ -2193,5 +2193,18 @@
     "check_reason.triage_failed": "falha na triagem",
     "check_reason.incomplete_read": "leitura incompleta",
     "check_reason.scheduled_briefing": "resumo agendado",
-    "check_reason.outside_active_days": "fora dos dias de atividade"
+    "check_reason.outside_active_days": "fora dos dias de atividade",
+    "cli: --days must be from 1 to 365": "cli: --days deve estar entre 1 e 365",
+    "cli: agent activity unavailable": "cli: a atividade do agente está indisponível",
+    "cli: instance reads unavailable": "cli: os dados da instância estão indisponíveis",
+    "Instance marked as seen.\n": "Instância marcada como vista.\n",
+    "WHEN\tOUTCOME\tTOOLS\tPROPOSALS": "QUANDO\tRESULTADO\tFERRAMENTAS\tPROPOSTAS",
+    "Projects: %s\nReport days: %s\n": "Projetos: %s\nDias com relatório: %s\n",
+    "Quiet check-ins: %s\nReports: %s\n": "Check-ins sem novidades: %s\nRelatórios: %s\n",
+    "1 write": "1 gravação",
+    "%s writes": "%s gravações",
+    "1 auto-accepted": "1 aceita automaticamente",
+    "%s auto-accepted": "%s aceitas automaticamente",
+    "%s waiting": "%s aguardando",
+    "  Proposal %s %s\n": "  Proposta %s %s\n"
 }

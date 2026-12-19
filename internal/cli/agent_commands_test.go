@@ -1772,6 +1772,46 @@ func TestAgentProposalReportLanguage(t *testing.T) {
 	})
 }
 
+func TestAgentCheckInLanguage(t *testing.T) {
+	t.Run("Should format check-in dates, counts and proposal states for the operator", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		check := contract.AgentInstanceCheckInPayload{
+			CreatedAt: fixedTestNow, Result: "quiet",
+			ToolCalls: []agentinstance.CheckInToolCall{
+				{Access: "write", Decision: "allowed", Outcome: "error"},
+				{Access: "read", Decision: "denied"},
+			},
+			Proposals: agentinstance.CheckInProposalSummary{
+				AutoAccepted: 1,
+				Waiting:      1000,
+				Dispositions: []agentinstance.ProposalDisposition{
+					{ProposalIndex: 1, State: agentinstance.ProposalDispositionDismissed},
+				},
+			},
+		}
+		result := contract.AgentInstanceCheckInsResponse{CheckIns: []contract.AgentInstanceCheckInPayload{check}}
+		got := instanceCheckInsText(result)
+		for _, want := range []string{
+			"QUANDO\tRESULTADO\tFERRAMENTAS\tPROPOSTAS\n",
+			"03/04/2026 12:00:00 +00:00\tsem novidades\t2 (1 gravação, 1 chamada negada)",
+			"1 aceita automaticamente, 1.000 aguardando\n  Proposta 2 dispensada\n  1 erro\n",
+		} {
+			if !strings.Contains(got, want) {
+				t.Fatalf("missing %q in %q", want, got)
+			}
+		}
+		t.Setenv("COMPOZY_LANG", "en")
+		if got := instanceCheckInsText(
+			result,
+		); !strings.Contains(
+			got,
+			"2 (1 writes, 1 denied)\t1 auto-accepted, 1000 waiting\n  Proposal 2 dismissed\n  1 errors\n",
+		) {
+			t.Fatalf("English check-in = %q", got)
+		}
+	})
+}
+
 func TestAgentReadCommands(t *testing.T) {
 	t.Run("Should render proposal state and tool summaries in CLI text", func(t *testing.T) {
 		t.Parallel()
