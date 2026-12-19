@@ -35,7 +35,8 @@ Integrated Browser · S4 · US-002 · US-021 · E2E-002
 15. Close one tab. Confirm that it does not reopen after the next relay reconnect.
 16. Download the same attachment twice from a desktop tab. Check the progress and completion notices for each file.
     - Select **Show in folder**. Confirm that Downloads contains the original and a numbered copy.
-    - Interrupt a third transfer. Confirm that the failure notice appears and that both saved files remain intact.
+    - Interrupt a resumable transfer. Restore the connection. Check that the transfer completes with the same filename.
+    - Interrupt a transfer that cannot resume. Check that a failure notice replaces progress and all saved files remain intact.
 17. Open the sign-in popup. Confirm that it can send its result to the opener and cannot access protected origins.
 18. Request full screen. Confirm that the app window retains its bounds.
 19. On a fresh site, request clipboard access, full screen, pointer lock, camera and microphone access, and location access.
