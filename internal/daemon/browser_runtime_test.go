@@ -13,8 +13,50 @@ import (
 
 	"github.com/compozy/compozy/internal/browser"
 	"github.com/compozy/compozy/internal/browser/driver/desktoprelay"
+	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/vault"
 )
+
+type browserReleaseRecorder struct {
+	turn    browser.Actor
+	stopped string
+}
+
+func (r *browserReleaseRecorder) TurnSettled(_ context.Context, owner browser.Actor) error {
+	r.turn = owner
+	return nil
+}
+
+func (r *browserReleaseRecorder) SessionStopped(_ context.Context, id string) error {
+	r.stopped = id
+	return nil
+}
+
+func TestBrowserControlLifecycle(t *testing.T) {
+	t.Parallel()
+	t.Run("Should forward the completed run identity and stopped session to browser control", func(t *testing.T) {
+		t.Parallel()
+		controls := &browserReleaseRecorder{}
+		observer := browserLifecycleObserver{controls: controls}
+		sessions := &fakeSessionManager{}
+		sessions.AddTurnEndNotifier(observer.turnEnded)
+		run := session.PromptRunIdentity{
+			SessionID: "agent", ProfileID: "profile", WorkspaceID: "workspace", RunID: "run", Generation: 3,
+		}
+		sessions.turnEndNotifier(t.Context(), run)
+		want := browser.Actor{
+			Kind: browser.ActorAgent, ID: run.SessionID, ProfileID: run.ProfileID, WorkspaceID: run.WorkspaceID,
+			RunID: run.RunID, RunGeneration: 3,
+		}
+		if controls.turn != want {
+			t.Fatalf("settled owner = %+v, want %+v", controls.turn, want)
+		}
+		newSessionLifecycleFanout(observer).OnSessionStopped(t.Context(), &session.Session{ID: run.SessionID})
+		if controls.stopped != run.SessionID {
+			t.Fatalf("stopped session = %q", controls.stopped)
+		}
+	})
+}
 
 func TestBrowserRuntimeStorage(t *testing.T) {
 	t.Parallel()

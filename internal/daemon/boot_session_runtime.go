@@ -83,6 +83,9 @@ func (d *Daemon) bootSessionRuntime(
 }
 
 func configureSessionObservers(state *bootState, sessions SessionManager) {
+	if registrar, ok := sessions.(turnEndNotifierRegistrar); ok && state.browser != nil {
+		registrar.AddTurnEndNotifier(browserLifecycleObserver{controls: state.browser.Manager}.turnEnded)
+	}
 	if state.notifier != nil {
 		state.notifier.setSessionProfileResolver(
 			daemonSessionProfileResolver(sessions, "daemon: hook session profile is unavailable"),
