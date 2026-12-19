@@ -140,6 +140,7 @@ export type SessionBusyInputHandler = (
 ) => void | Promise<SessionSendOutcome | void>;
 
 export interface SessionPromptRequest {
+  browser_annotations?: OperationRequestBody<"sendSessionPrompt">["browser_annotations"];
   attachments?: SessionPromptAttachment[];
   expected_turn_id?: string;
   idempotency_key: string;

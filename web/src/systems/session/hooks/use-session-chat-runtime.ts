@@ -1,3 +1,8 @@
+import {
+  acceptSessionBrowserAnnotations,
+  sessionBrowserAnnotations,
+  type SessionBrowserAnnotations,
+} from "../lib/session-browser-annotations";
 import { sessionRowKeyFor } from "../lib/session-row-ref";
 import { startTransition, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
@@ -164,6 +169,7 @@ function buildSessionRuntimeConfig(
   promptDispatch: SessionPromptDispatchStore,
   promptRecovery: SessionPromptRecovery,
   promptOutcome: SessionPromptOutcome,
+  annotations: Map<string, SessionBrowserAnnotations>,
   getRuntimeSnapshot?: () => SessionPromptRuntimeSnapshot | null,
   idempotencyKeys?: Map<string, string>,
   preparedUserMessages?: Map<string, UIMessage>,
@@ -317,6 +323,11 @@ function buildSessionRuntimeConfig(
         `/api/workspaces/${encodeURIComponent(workspaceId)}/sessions/${encodeURIComponent(sessionId)}/prompt`
       ),
       fetch: trackedFetch,
+      getBrowserAnnotations: id => {
+        const items = annotations.get(id) ?? sessionBrowserAnnotations(sessionId, recoveryScope);
+        annotations.set(id, items);
+        return items;
+      },
       ...(getRuntimeSnapshot ? { getRuntimeSnapshot } : {}),
       ...(idempotencyKeys ? { idempotencyKeys } : {}),
       ...(preparedUserMessages ? { preparedUserMessages } : {}),
@@ -353,6 +364,7 @@ export function useSessionChatRuntime({
   const queryClient = useQueryClient();
   const promptRuntime = useOptionalSessionPromptRuntimeContext();
   const [idempotencyKeys] = useState(() => new Map<string, string>());
+  const [annotations] = useState(() => new Map<string, SessionBrowserAnnotations>());
   const [preparedUserMessages] = useState(() => new Map<string, UIMessage>());
   const attachmentAdapter = useSessionAttachmentAdapter(workspaceId, sessionId, computerId);
   const recoveryScope = { computerId, workspaceId, sessionId };
@@ -367,6 +379,8 @@ export function useSessionChatRuntime({
   };
   const promptOutcome: SessionPromptOutcome = {
     accepted: messageId => {
+      if (messageId)
+        acceptSessionBrowserAnnotations(sessionId, recoveryScope, annotations.get(messageId));
       dismissSessionPromptNotSent(sessionKey);
       consumeDraft(messageId);
     },
@@ -383,6 +397,7 @@ export function useSessionChatRuntime({
     promptDispatch,
     promptRecovery,
     promptOutcome,
+    annotations,
     promptRuntime ? () => getSessionPromptRuntimeSnapshot(promptRuntime) : undefined,
     idempotencyKeys,
     preparedUserMessages,

@@ -12,6 +12,7 @@ import type { SessionPromptRequest } from "../types";
 interface SessionPromptChatTransportOptions {
   api: string;
   fetch: typeof globalThis.fetch;
+  getBrowserAnnotations?: (messageId: string) => SessionPromptRequest["browser_annotations"];
   getRuntimeSnapshot?: () => SessionPromptRuntimeSnapshot | null;
   idempotencyKeys?: Map<string, string>;
   onPromptPrepared?: (request: {
@@ -45,6 +46,7 @@ function latestUserMessage(messages: readonly UIMessage[]): UIMessage {
 export function createSessionPromptChatTransport({
   api,
   fetch,
+  getBrowserAnnotations,
   getRuntimeSnapshot,
   idempotencyKeys = new Map<string, string>(),
   onPromptPrepared,
@@ -84,10 +86,12 @@ export function createSessionPromptChatTransport({
       idempotencyKeys.set(messageId, idempotencyKey);
       const runtime = getRuntimeSnapshot?.() ?? null;
       const attachments = attachmentsFromPromptMessageParts(message.parts);
+      const annotations = getBrowserAnnotations?.(messageId);
       const body: SessionPromptRequestBody = {
         idempotency_key: idempotencyKey,
         message_id: messageId,
         messages: [message],
+        ...(annotations?.length ? { browser_annotations: annotations } : {}),
         ...(attachments.length > 0 ? { attachments } : {}),
         ...(runtime ? { runtime } : {}),
       };
