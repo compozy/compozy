@@ -1,4 +1,11 @@
-import { Button, ListGroup, ListingRow, Popover, PopoverContent, PopoverTrigger } from "@compozy/ui";
+import {
+  Button,
+  ListGroup,
+  ListingRow,
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@compozy/ui";
 import { Globe, ServerIcon } from "@compozy/ui/icons";
 import {
   useSessionBrowserActions,
