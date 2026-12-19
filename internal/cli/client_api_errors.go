@@ -20,6 +20,7 @@ const (
 	apiErrorBodyLimit       int64 = 1 << 20
 	responseBodyDrainLimit  int64 = 64 << 10
 	skillExposureFailedCode       = "expose_failed"
+	sessionLabelCodePrefix        = "session_label"
 )
 
 type daemonAPIError struct {
@@ -227,14 +228,14 @@ func (e *daemonAPIError) Error() string {
 	if e == nil {
 		return nilToolErrorString
 	}
-	if strings.HasPrefix(e.payload.Code, "session_label") {
+	if strings.HasPrefix(e.payload.Code, sessionLabelCodePrefix) {
 		return e.payload.Code + ": " + e.payload.Error
 	}
 	return apiErrorMessage(e.payload.Error, e.status) + checkpointErrorHint(e.payload)
 }
 
 func (e *daemonAPIError) cliExitCode() int {
-	if e == nil || strings.HasPrefix(e.payload.Code, "session_label") ||
+	if e == nil || strings.HasPrefix(e.payload.Code, sessionLabelCodePrefix) ||
 		e.payload.Code == account.ErrSignInRequired.Code ||
 		e.payload.Code == contract.SessionToolGrantNotFoundCode {
 		return 1

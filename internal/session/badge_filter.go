@@ -26,6 +26,18 @@ var publicBadgeFilterOrder = []Badge{
 	BadgeNeedsAttention,
 }
 
+// InvalidBadgeFilterError carries the rejected token and the allowed public values.
+type InvalidBadgeFilterError struct {
+	Badge Badge
+	Valid string
+}
+
+func (e *InvalidBadgeFilterError) Error() string {
+	return fmt.Sprintf("%v: unknown session badge %q (valid: %s)", ErrBadgeFilterInvalid, e.Badge, e.Valid)
+}
+
+func (*InvalidBadgeFilterError) Unwrap() error { return ErrBadgeFilterInvalid }
+
 // ParseBadgeFilters validates, deduplicates, and canonically orders public badge filters.
 func ParseBadgeFilters(values []string) ([]Badge, error) {
 	selected := make(map[Badge]struct{}, len(values))
@@ -36,12 +48,9 @@ func ParseBadgeFilters(values []string) ([]Badge, error) {
 				continue
 			}
 			if !publicBadgeFilterAllowed(badge) {
-				return nil, fmt.Errorf(
-					"%w: unknown session badge %q (valid: %s)",
-					ErrBadgeFilterInvalid,
-					badge,
-					strings.Join(publicBadgeFilterStrings(), ", "),
-				)
+				return nil, &InvalidBadgeFilterError{
+					Badge: badge, Valid: strings.Join(publicBadgeFilterStrings(), ", "),
+				}
 			}
 			selected[badge] = struct{}{}
 		}

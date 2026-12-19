@@ -9,11 +9,20 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/session"
+	"github.com/compozy/compozy/internal/store"
 )
 
 func renderSessionExecutionError(err error) (string, bool) {
 	if !usePortuguese() {
 		return "", false
+	}
+	if badge, ok := errors.AsType[*session.InvalidBadgeFilterError](err); ok && badge.Error() == err.Error() {
+		return humanLabel(humanErrorPrefix) + fmt.Sprintf(
+			humanLabel("unknown session badge %q (valid: %s)"), badge.Badge, badge.Valid,
+		), true
+	}
+	if label, ok := errors.AsType[*store.LabelError](err); ok && label.Error() == err.Error() {
+		return humanLabel(humanErrorPrefix) + label.Code + ": " + humanLabel(label.Message), true
 	}
 	if state, ok := errors.AsType[*session.InvalidWaitStateError](err); ok && state.Error() == err.Error() {
 		return humanLabel(humanErrorPrefix) + fmt.Sprintf(
@@ -25,6 +34,9 @@ func renderSessionExecutionError(err error) (string, bool) {
 		return "", false
 	}
 	code := api.payload.Code
+	if strings.HasPrefix(code, sessionLabelCodePrefix) {
+		return humanLabel(humanErrorPrefix) + code + ": " + humanLabel(api.payload.Error), true
+	}
 	switch code {
 	case "session_not_side", "session_side_family_changed", "checkpoint_cursor_stale", "session_archived",
 		"session_moved", "session_not_found", "invalid_cursor", "remote_scope_required":

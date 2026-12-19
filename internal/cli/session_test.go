@@ -1094,6 +1094,44 @@ func TestSessionNewRejectsRelativeCWD(t *testing.T) {
 	}
 }
 
+func TestSessionFilterLanguage(t *testing.T) {
+	t.Run("Should retain rejected tokens, accepted values and the badge exit status", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		deps := newWorkspaceTestDeps(t, &stubClient{})
+		_, _, err := executeRootCommand(t, deps, "session", "list", "--badge", "not-a-badge")
+		if !errors.Is(err, session.ErrBadgeFilterInvalid) || cliExitCodeForError(err) != 65 {
+			t.Fatalf("badge failure = %v", err)
+		}
+		if text, ok := renderHumanExecutionError(
+			err,
+		); !ok || !strings.Contains(text, "indicador de sessão desconhecido") ||
+			!strings.Contains(text, "not-a-badge") ||
+			!strings.Contains(text, string(session.BadgeRunning)) {
+			t.Fatalf("localized badge failure = %q", text)
+		}
+	})
+
+	t.Run("Should display the same label code and translation for local and remote failures", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		local := store.LabelFailure("stale", nil)
+		remote := &daemonAPIError{
+			statusCode: 409,
+			payload:    contract.ErrorPayload{Code: local.Code, Error: local.Message},
+		}
+		for _, err := range []error{local, remote} {
+			if text, ok := renderHumanExecutionError(
+				err,
+			); !ok ||
+				!strings.Contains(text, "session_label_stale: Os rótulos mudaram.") {
+				t.Fatalf("localized label failure = %q", text)
+			}
+			if err.Error() != "session_label_stale: Labels changed. Reload and try again." {
+				t.Fatalf("original label failure = %v", err)
+			}
+		}
+	})
+}
+
 func TestSessionListLanguage(t *testing.T) {
 	t.Run("Should localize session state and dates but preserve names and machine values", func(t *testing.T) {
 		item := SessionRecord{

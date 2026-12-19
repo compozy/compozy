@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"errors"
 	"net/url"
 	"strconv"
 
@@ -54,11 +53,11 @@ func (f *sessionListFacetFlags) registerFacets(cmd *cobra.Command) {
 func (f *sessionListFlags) validateFacets(cmd *cobra.Command) error {
 	switch {
 	case cmd.Flags().Changed("agent") && cmd.Flags().Changed(cliAgentsKey):
-		return errors.New("cli: --agent and --agents are mutually exclusive")
+		return cliErrorf("cli: --agent and --agents are mutually exclusive")
 	case cmd.Flags().Changed("workspace-match") && len(trimNonEmptyStrings(f.workspaceIDs)) == 0:
-		return errors.New("cli: --workspace-match requires --workspace-ids")
+		return cliErrorf("cli: --workspace-match requires --workspace-ids")
 	case len(trimNonEmptyStrings(f.workspaceIDs)) != 0 && !f.allWorkspaces:
-		return errors.New("cli: --workspace-ids requires --all-workspaces")
+		return cliErrorf("cli: --workspace-ids requires --all-workspaces")
 	default:
 		return nil
 	}
