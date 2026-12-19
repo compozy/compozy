@@ -1,5 +1,7 @@
 "use client";
 
+import * as m from "@compozy/i18n/messages/ui";
+import { useLocale } from "@compozy/i18n/react";
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 import { useMergedRefs } from "@base-ui/utils/useMergedRefs";
 import * as React from "react";
@@ -148,6 +150,7 @@ function DialogContentPopup({
   ref,
   ...props
 }: DialogContentProps) {
+  const locale = useLocale();
   const overlayContainer = useOverlayContainer();
   const windowScoped = overlayContainer !== null;
   const popupRef = React.useRef<HTMLDivElement | null>(null);
@@ -226,7 +229,7 @@ function DialogContentPopup({
           }
         >
           <XIcon />
-          <span className="sr-only">Close</span>
+          <span className="sr-only">{m.ui_close({}, { locale })}</span>
         </DialogPrimitive.Close>
       ) : null}
     </DialogPrimitive.Popup>
@@ -260,6 +263,7 @@ function DialogFooter({
   children,
   ...props
 }: DialogFooterProps) {
+  const locale = useLocale();
   return (
     <div
       data-slot="dialog-footer"
@@ -269,7 +273,9 @@ function DialogFooter({
     >
       {children}
       {showCloseButton ? (
-        <DialogClose render={<Button variant="outline" />}>Close</DialogClose>
+        <DialogClose render={<Button variant="outline" />}>
+          {m.ui_close({}, { locale })}
+        </DialogClose>
       ) : null}
     </div>
   );

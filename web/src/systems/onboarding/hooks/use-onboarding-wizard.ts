@@ -108,9 +108,7 @@ export function useOnboardingWizard(onComplete: () => void): OnboardingWizardApi
         await defaultModel.commit();
       } catch (error) {
         const message =
-          error instanceof Error
-            ? error.message
-            : m.onboarding_failed_to_save_your_default_model({}, { locale });
+          error instanceof Error ? error.message : m.onboarding_model_save_failed({}, { locale });
         setCommitError(message);
         toast.error(message);
         return;

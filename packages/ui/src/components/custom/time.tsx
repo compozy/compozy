@@ -1,5 +1,7 @@
 "use client";
 
+import { useLocale } from "@compozy/i18n/react";
+
 import * as React from "react";
 
 import {
@@ -37,15 +39,16 @@ function Time({
   ...props
 }: TimeProps) {
   // Every mode ticks: absolute mode still shows the relative time as its tooltip.
+  const locale = useLocale();
   const now = useRelativeTick(refreshMs, iso);
 
-  const relative = formatRelativeTime(iso, now);
-  const absolute = formatAbsoluteTime(iso);
+  const relative = formatRelativeTime(iso, now, locale);
+  const absolute = formatAbsoluteTime(iso, locale);
   const primary =
     mode === "absolute"
       ? absolute
       : mode === "compact"
-        ? formatCompactRelativeTime(iso, now)
+        ? formatCompactRelativeTime(iso, now, locale)
         : relative;
   const title = mode === "absolute" ? relative : absolute;
 

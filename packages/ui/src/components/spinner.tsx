@@ -1,5 +1,7 @@
 "use client";
 
+import * as m from "@compozy/i18n/messages/ui";
+import { useLocale } from "@compozy/i18n/react";
 import { useReducedMotionConfig } from "motion/react";
 import type * as React from "react";
 
@@ -11,11 +13,12 @@ import { cn } from "../lib/utils";
 // items) still reaches the spinner and sizes it like any other icon. An
 // explicit `size-*` from the caller wins everywhere.
 function Spinner({ className, ...props }: React.ComponentProps<"svg">) {
+  const locale = useLocale();
   const reduced = useReducedMotionConfig();
   return (
     <Loader2Icon
       role="status"
-      aria-label="Loading"
+      aria-label={m.ui_loading({}, { locale })}
       className={cn(
         "h-4 w-4",
         !reduced &&

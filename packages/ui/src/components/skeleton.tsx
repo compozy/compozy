@@ -1,5 +1,7 @@
 "use client";
 
+import * as m from "@compozy/i18n/messages/ui";
+import { useLocale } from "@compozy/i18n/react";
 import { useReducedMotionConfig } from "motion/react";
 import * as React from "react";
 
@@ -46,7 +48,14 @@ export interface SkeletonRegionProps extends React.ComponentProps<"div"> {
  * The label comes first so `:last-child` selectors on the placeholder rows (the last row drops
  * its divider) still hold.
  */
-function SkeletonRegion({ label = "Loading", className, children, ...props }: SkeletonRegionProps) {
+function SkeletonRegion({
+  label: providedLabel,
+  className,
+  children,
+  ...props
+}: SkeletonRegionProps) {
+  const locale = useLocale();
+  const label = providedLabel === undefined ? m.ui_loading({}, { locale }) : providedLabel;
   return (
     <div
       data-slot="skeleton-region"

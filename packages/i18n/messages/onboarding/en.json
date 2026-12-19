@@ -41,7 +41,7 @@
     "onboarding_choose_a_project_folder": "Choose a project folder",
     "onboarding_agents_can_read_and_change_files_in_the": "Agents can read and change files in the folders you add. You can add more later.",
     "onboarding_failed_to_finish_onboarding": "Failed to finish onboarding.",
-    "onboarding_failed_to_save_your_default_model": "Failed to save your default model.",
+    "onboarding_model_save_failed": "Failed to save your default model.",
     "onboarding_failed_to_register_that_folder_as_a_workspace": "Failed to register that folder as a workspace.",
     "onboarding_failed_to_remove_workspace": "Failed to remove workspace.",
     "onboarding_failed_to_load_registered_workspaces": "Failed to load registered workspaces.",

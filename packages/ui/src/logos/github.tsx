@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/ui";
+import { useLocale } from "@compozy/i18n/react";
 import type { SVGProps } from "react";
 
 type GithubLogoProps = SVGProps<SVGSVGElement> & {
@@ -9,6 +11,7 @@ function GithubPath({ d, ...props }: SVGProps<SVGPathElement> & { d: string }) {
 }
 
 export function GithubLogo({ className, variant = "invertocat", ...props }: GithubLogoProps) {
+  const locale = useLocale();
   if (variant === "invertocat") {
     return (
       <svg
@@ -41,7 +44,7 @@ export function GithubLogo({ className, variant = "invertocat", ...props }: Gith
         xmlns="http://www.w3.org/2000/svg"
         className={className}
       >
-        <title>GitHub Wordmark</title>
+        <title>{m.ui_git_hub_wordmark({}, { locale })}</title>
         <GithubPath
           fill="currentColor"
           d="M103.4,55.9h-0.1C103.3,55.9,103.3,56,103.4,55.9L103.4,55.9L103.4,55.9z M103.4,56c-0.5,0-1.8,0.3-3.2,0.3
@@ -75,7 +78,7 @@ export function GithubLogo({ className, variant = "invertocat", ...props }: Gith
         xmlns="http://www.w3.org/2000/svg"
         className={className}
       >
-        <title>GitHub Lockup</title>
+        <title>{m.ui_git_hub_lockup({}, { locale })}</title>
         <g>
           <GithubPath
             fill="currentColor"
