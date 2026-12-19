@@ -2321,3 +2321,43 @@ func TestBootstrapEventLanguage(t *testing.T) {
 		}
 	})
 }
+
+func TestBootstrapProvisionLanguage(t *testing.T) {
+	t.Run("Should show the missing bundle path and keep the original event message", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		dir := t.TempDir()
+		path := filepath.Join(dir, "running")
+		cause := provisionBundledRuntime(path, filepath.Join(dir, "target"))
+		assertErrorContains(t, cause, "is missing or is not a regular file")
+		var out bytes.Buffer
+		cmd := &cobra.Command{}
+		cmd.SetOut(&out)
+		cmd.Flags().String(outputFlagName, string(OutputHuman), "")
+		err := writeBootstrapFailure(cmd, bootstrapPhaseProvision, bootstrapProbeUnavailable, cause)
+		if !errors.Is(err, cause) || !strings.Contains(out.String(), "o runtime incluído em") ||
+			!strings.Contains(out.String(), path) {
+			t.Fatalf("human event = %q, err = %v", out.String(), err)
+		}
+		out.Reset()
+		if err := cmd.Flags().Set(outputFlagName, string(OutputJSON)); err != nil {
+			t.Fatal(err)
+		}
+		err = writeBootstrapFailure(cmd, bootstrapPhaseProvision, bootstrapProbeUnavailable, cause)
+		var event bootstrapEvent
+		if !errors.Is(err, cause) || json.Unmarshal(out.Bytes(), &event) != nil || event.Message != cause.Error() {
+			t.Fatalf("JSON event = %q, err = %v", out.String(), err)
+		}
+	})
+
+	t.Run("Should identify the path that blocks a recovery copy", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		path := filepath.Join(t.TempDir(), "active")
+		writeFile(t, path, "running")
+		_, err := bootstrapReplacementBackupPath(filepath.Join(path, "binary"))
+		assertErrorContains(t, err, "is not a directory")
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, path) || !strings.Contains(got, "não é uma pasta") {
+			t.Fatalf("human backup error = %q", got)
+		}
+	})
+}
