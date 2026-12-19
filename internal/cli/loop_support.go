@@ -24,7 +24,7 @@ import (
 func requiredLoopFlag(field string, value string) (string, error) {
 	trimmed := strings.TrimSpace(value)
 	if trimmed == "" {
-		return "", fmt.Errorf("cli: --%s is required", field)
+		return "", cliErrorf("cli: --%s is required", field)
 	}
 	return trimmed, nil
 }
@@ -124,7 +124,7 @@ func parseLoopInputFlagText(flags []string) (map[string]string, error) {
 			return nil, err
 		}
 		if _, exists := values[key]; exists {
-			return nil, fmt.Errorf("cli: duplicate --input key %q", key)
+			return nil, cliErrorf("cli: duplicate --input key %q", key)
 		}
 		values[key] = value
 	}
@@ -362,19 +362,19 @@ func loopRunOutputBundle(response contract.RunLoopResponse, summary string) outp
 			for _, key := range keys {
 				encoded, err := json.Marshal(response.DryRun.ResolvedInputs[key])
 				if err != nil {
-					return "", fmt.Errorf("cli: render effective Loop input %q: %w", key, err)
+					return "", wrapCLIError("cli: render effective Loop input %q", err, key)
 				}
 				lines = append(lines, fmt.Sprintf(
-					"Input %s=%s (origin: %s)",
+					humanLabel("Input %s=%s (origin: %s)"),
 					key,
 					encoded,
-					response.DryRun.InputOrigins[key],
+					OutputHuman.domainLabel(loopInputDomain, string(response.DryRun.InputOrigins[key])),
 				))
 			}
 			lines = append(lines, fmt.Sprintf(
-				"Effective iteration cap=%d (source: %s)",
-				response.DryRun.EffectiveConfig.IterationCap,
-				response.DryRun.EffectiveConfig.Sources["/iteration_cap"],
+				humanLabel("Effective iteration cap=%s (source: %s)"),
+				OutputHuman.count(response.DryRun.EffectiveConfig.IterationCap),
+				OutputHuman.domainLabel("loop_source.", response.DryRun.EffectiveConfig.Sources["/iteration_cap"]),
 			))
 		}
 		if strings.TrimSpace(response.WebURL) != "" {

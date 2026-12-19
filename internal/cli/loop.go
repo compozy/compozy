@@ -308,7 +308,10 @@ func executeLoopRun(cmd *cobra.Command, deps commandDeps, options loopRunOptions
 	if err != nil {
 		return err
 	}
-	return writeCommandOutput(cmd, loopRunOutputBundle(response, fmt.Sprintf("Loop %s run requested", loopName)))
+	return writeCommandOutput(
+		cmd,
+		loopRunOutputBundle(response, fmt.Sprintf(humanLabel("Loop %s run requested"), loopName)),
+	)
 }
 
 func prepareLoopRunInputs(
@@ -329,7 +332,7 @@ func prepareLoopRunInputs(
 	}
 	var definition dsl.Definition
 	if err := loopResponse.Loop.Definition.Decode(&definition); err != nil {
-		return nil, fmt.Errorf("cli: decode Loop input declarations: %w", err)
+		return nil, wrapCLIError("cli: decode Loop input declarations", err)
 	}
 	values, err := normalizeLoopRunInputs(definition, rawInputs)
 	if err != nil {

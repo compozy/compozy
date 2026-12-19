@@ -4978,5 +4978,12 @@
     "cli: parse loop config flags": "cli: falha ao interpretar as flags de configuração do Loop",
     "cli: --file or --set is required": "cli: informe --file ou --set",
     "cli: --file and --set cannot be combined": "cli: não use --file e --set juntos",
-    "Loop %s configured": "Loop %s configurado"
+    "Loop %s configured": "Loop %s configurado",
+    "cli: duplicate --input key %q": "cli: chave %q repetida em --input",
+    "cli: render effective Loop input %q": "cli: falha ao exibir a entrada efetiva %q do Loop",
+    "Input %s=%s (origin: %s)": "Entrada %s=%s (origem: %s)",
+    "Effective iteration cap=%s (source: %s)": "Limite efetivo de iterações=%s (origem: %s)",
+    "cli: daemon client does not support loop commands": "cli: o cliente do daemon não oferece suporte aos comandos de Loop",
+    "cli: decode Loop input declarations": "cli: falha ao decodificar as declarações de entrada do Loop",
+    "Loop %s run requested": "Solicitação de execução do Loop %s enviada"
 }

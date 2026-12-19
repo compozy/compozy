@@ -2680,3 +2680,41 @@ func TestLoopConfigLanguage(t *testing.T) {
 		}
 	})
 }
+
+func TestLoopDryRunLanguage(t *testing.T) {
+	t.Run("Should format limits and origins but leave input JSON and the Web URL intact", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		const link = "https://example.com/loop-runs/running"
+		response := contract.RunLoopResponse{
+			WebURL: link,
+			DryRun: &contract.LoopPlanPayload{
+				ResolvedInputs: map[string]any{"active": "running"},
+				InputOrigins:   map[string]contract.LoopInputOrigin{"active": contract.LoopInputOriginRun},
+				EffectiveConfig: contract.LoopEffectiveConfig{
+					IterationCap: 1234, Sources: map[string]string{"/iteration_cap": "per_run"},
+				},
+			},
+		}
+		bundle := loopRunOutputBundle(response, "Loop")
+		got, err := bundle.human()
+		if err != nil || !strings.Contains(got, `Entrada active="running" (origem: execução)`) ||
+			!strings.Contains(got, "Limite efetivo de iterações=1.234 (origem: por execução)") ||
+			!strings.HasSuffix(got, link) {
+			t.Fatalf("human plan = %q, err = %v", got, err)
+		}
+		toon, err := bundle.toon()
+		if err != nil || !strings.Contains(toon, "per_run") || !strings.Contains(toon, "1234") {
+			t.Fatalf("TOON = %q, err = %v", toon, err)
+		}
+	})
+
+	t.Run("Should keep the repeated input name and the original error", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		_, err := parseLoopInputFlagText([]string{"pending=1", "pending=2"})
+		assertErrorContains(t, err, `duplicate --input key "pending"`)
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, `chave "pending" repetida em --input`) {
+			t.Fatalf("human input error = %q", got)
+		}
+	})
+}
