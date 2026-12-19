@@ -368,6 +368,7 @@ it.each(["l", "r", "f", "[", "]", "=", "+", "-", "0", "w"])(
     f.product.send.mockClear();
     const event = { preventDefault: vi.fn() };
     const input = { key, type: "keyDown", meta: true, shift: key === "+" };
+    f.guest.emit("before-input-event", event, { ...input, key: "Meta" });
     f.guest.emit("before-input-event", event, input);
     f.guest.emit("before-input-event", event, { ...input, type: "keyUp" });
     expect(event.preventDefault).toHaveBeenCalledTimes(2);

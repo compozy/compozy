@@ -183,6 +183,9 @@ export class GuestDriver {
 
   async setDisplay(fill: boolean, zoom: number) {
     if (this.#closed) return;
+    // The daemon can receive the initial resize before it creates the viewport.
+    // The first display update comes from the ready tab and confirms its size.
+    if (this.#zoom === undefined) this.#size = "";
     if (this.#zoom !== zoom) {
       this.#guest.setZoomFactor(zoom);
       this.#zoom = zoom;

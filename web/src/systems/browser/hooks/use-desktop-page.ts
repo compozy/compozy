@@ -47,10 +47,11 @@ export function useDesktopPage({
       return leaseDesktopGuest(bridge, id, {
         element,
         failure: setFailure,
+        ready: !tab.control.draining,
         fill: tab.viewport.mode === "fill",
         zoom: tab.zoom ?? 1,
       });
-  }, [bridge, id, tab.viewport.mode, tab.zoom]);
+  }, [bridge, id, tab.control.draining, tab.viewport.mode, tab.zoom]);
   useEffect(() => {
     const listen = (
       name: Parameters<BrowserDesktopBridge["on"]>[0],

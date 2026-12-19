@@ -409,6 +409,8 @@ it.each([1, 2])("keeps the guest at native DPR %i and reports layout pixels", as
     "Page.getLayoutMetrics",
   ]);
   expect(emit).toHaveBeenCalledWith("viewer_size", { width: 960, height: 640 });
+  await driver.setDisplay(true, 1);
+  expect(emit.mock.calls.filter(([event]) => event === "viewer_size")).toHaveLength(2);
   await driver.setDisplay(false, 1);
   expect(send).toHaveBeenLastCalledWith(
     "Emulation.setDeviceMetricsOverride",

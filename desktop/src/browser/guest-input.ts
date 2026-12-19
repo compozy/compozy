@@ -26,7 +26,8 @@ export class GuestInput {
           shortcut(input.key.toLowerCase(), input.meta);
         return;
       }
-      if (!blocked(input.type === "keyDown")) return;
+      const modifier = input.key === "Meta" || input.key === "Control";
+      if (!blocked(!modifier && input.type === "keyDown")) return;
       event.preventDefault();
       if (input.type !== "keyDown" && input.type !== "keyUp") return;
       const modifiers: NonNullable<Electron.KeyboardInputEvent["modifiers"]> = [];

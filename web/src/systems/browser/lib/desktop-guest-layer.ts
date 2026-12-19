@@ -3,6 +3,7 @@ import { subscribeToBrowser, type BrowserDesktopBridge } from "./browser-desktop
 
 interface Slot {
   element: HTMLElement;
+  ready: boolean;
   fill: boolean;
   zoom: number;
   failure: (message: string) => void;
@@ -137,7 +138,11 @@ class DesktopGuest {
       });
       return;
     }
-    if (this.#ready && active && (this.#fill !== active.fill || this.#zoom !== active.zoom)) {
+    if (
+      this.#ready &&
+      active?.ready &&
+      (this.#fill !== active.fill || this.#zoom !== active.zoom)
+    ) {
       this.#fill = active.fill;
       this.#zoom = active.zoom;
       const attempt = this.#attempt;
