@@ -190,6 +190,42 @@ func TestMeContextCommandJSONKeepsStableSectionOrder(t *testing.T) {
 	})
 }
 
+func TestSpawnLanguage(t *testing.T) {
+	t.Run(
+		"Should localize wake policy, expiry and prompt status while preserving child identifiers",
+		func(t *testing.T) {
+			t.Setenv("COMPOZY_LANG", cliPortuguese)
+			expiry := fixedTestNow.Add(time.Hour)
+			record := AgentSpawnRecord{
+				Session: SessionRecord{ID: "active", AgentName: "running"},
+				Lineage: contract.SessionLineagePayload{
+					NotifyCreator: true,
+					TTLExpiresAt:  &expiry,
+					SpawnRole:     "queued",
+				},
+				Prompt: &contract.SpawnPromptPayload{MessageID: "failed", Status: "accepted"},
+			}
+			bundle := agentSpawnBundle(&record)
+			text, err := bundle.human()
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, want := range []string{
+				"active", "running", "queued", "ao concluir (padrão)", "failed aceito", expiry.UTC().Format("02/01/2006"),
+			} {
+				if !strings.Contains(text, want) {
+					t.Fatalf("missing %q in %q", want, text)
+				}
+			}
+			toon, err := bundle.toon()
+			if err != nil || !strings.Contains(toon, "accepted") ||
+				!strings.Contains(toon, expiry.UTC().Format(time.RFC3339)) {
+				t.Fatalf("TOON spawn = %q, %v", toon, err)
+			}
+		},
+	)
+}
+
 func TestSpawnCommandMapsBoundedChildRequest(t *testing.T) {
 	t.Parallel()
 

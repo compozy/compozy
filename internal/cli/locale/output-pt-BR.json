@@ -1967,5 +1967,9 @@
     "Resolve conflicting labels first.": "Resolva primeiro os conflitos entre os rótulos.",
     "Restore the label before adding it.": "Restaure o rótulo antes de adicioná-lo.",
     "The label catalog is full.": "O catálogo de rótulos está cheio.",
-    "Labels are unavailable. Try again.": "Os rótulos estão indisponíveis. Tente novamente."
+    "Labels are unavailable. Try again.": "Os rótulos estão indisponíveis. Tente novamente.",
+    "cli: --ttl-seconds must be positive": "cli: --ttl-seconds deve ser positivo",
+    "cli: coordinator spawn role is not supported": "cli: a função coordinator não está disponível na criação de sessões filhas",
+    "cli: --base and --branch require --new-worktree": "cli: --base e --branch exigem --new-worktree",
+    "on-settle (default)": "ao concluir (padrão)"
 }

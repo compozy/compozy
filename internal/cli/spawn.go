@@ -174,13 +174,13 @@ func (flags *spawnCommandFlags) request(
 	options spawnRequestOptions,
 ) (AgentSpawnRequest, error) {
 	if strings.TrimSpace(flags.agentName) == "" {
-		return AgentSpawnRequest{}, fmt.Errorf("cli: --agent is required")
+		return AgentSpawnRequest{}, cliErrorf("cli: --agent is required")
 	}
 	if flags.ttlSeconds <= 0 {
-		return AgentSpawnRequest{}, fmt.Errorf("cli: --ttl-seconds must be positive")
+		return AgentSpawnRequest{}, cliErrorf("cli: --ttl-seconds must be positive")
 	}
 	if strings.EqualFold(strings.TrimSpace(flags.spawnRole), "coordinator") {
-		return AgentSpawnRequest{}, fmt.Errorf("cli: coordinator spawn role is not supported")
+		return AgentSpawnRequest{}, cliErrorf("cli: coordinator spawn role is not supported")
 	}
 	if options.reasoningEffortFlagChanged {
 		if err := validateAgentReasoningEffort(flags.reasoningEffort); err != nil {
@@ -239,7 +239,7 @@ func (flags *spawnCommandFlags) newWorktreeRequest(changed bool) (*contract.Spaw
 	baseRef, branch := strings.TrimSpace(flags.baseRef), strings.TrimSpace(flags.branch)
 	if !changed {
 		if baseRef != "" || branch != "" {
-			return nil, fmt.Errorf("cli: --base and --branch require --new-worktree")
+			return nil, cliErrorf("cli: --base and --branch require --new-worktree")
 		}
 		return nil, nil
 	}
@@ -286,10 +286,10 @@ func agentSpawnBundle(record *AgentSpawnRecord) outputBundle {
 					{Label: spawnWorkspaceValue, Value: stringOrDash(record.Session.WorkspaceID)},
 					{Label: spawnParentValue, Value: stringOrDash(record.Lineage.ParentSessionID)},
 					{Label: spawnRootValue, Value: stringOrDash(record.Lineage.RootSessionID)},
-					{Label: "Depth", Value: fmt.Sprintf("%d", record.Lineage.SpawnDepth)},
+					{Label: "Depth", Value: OutputHuman.count(record.Lineage.SpawnDepth)},
 					{Label: roleOutputLabel, Value: stringOrDash(record.Lineage.SpawnRole)},
-					{Label: "TTL Expires", Value: stringOrDash(formatTimePtr(record.Lineage.TTLExpiresAt))},
-					{Label: spawnWakeValue, Value: wake},
+					{Label: "TTL Expires", Value: stringOrDash(humanTimePtr(record.Lineage.TTLExpiresAt))},
+					{Label: spawnWakeValue, Value: humanLabel(wake)},
 					{Label: "Worktree", Value: spawnWorktreeSummary(record.Worktree)},
 					{Label: "First Prompt", Value: spawnPromptSummary(record.Prompt)},
 				}),
@@ -312,5 +312,5 @@ func spawnPromptSummary(prompt *contract.SpawnPromptPayload) string {
 	if prompt == nil {
 		return "-"
 	}
-	return fmt.Sprintf("%s %s", prompt.MessageID, prompt.Status)
+	return fmt.Sprintf("%s %s", prompt.MessageID, humanLabel(prompt.Status))
 }
