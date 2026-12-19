@@ -1,0 +1,92 @@
+---
+title: Marketplace
+description: "Explore o catálogo de extensões, examine uma entrada e instale os recursos dela."
+---
+
+Abra o Marketplace para navegar pelo catálogo de extensões e plugins agrupados por categoria. Uma extensão pode oferecer servidores MCP, skills, ferramentas, perfis e outros recursos. A lista de conteúdo mostra o que você vai adicionar. Use a busca para filtrar o catálogo. As entradas instaladas continuam identificadas na lista. Clique na contagem de extensões instaladas para abrir [Instaladas](/docs/marketplace/installed) e gerenciar as extensões locais.
+
+<OperatorNote>
+  Inicie o daemon antes de usar o Marketplace no app, pela CLI ou pela API. O [catálogo](/marketplace) público é um retrato do momento do build. O daemon gerencia o catálogo ativo e o estado das instalações.
+</OperatorNote>
+
+## Explore e examine o catálogo
+
+O app abre o catálogo em `/marketplace`. Abaixo da lista de instaladas, **Destaques** aparece primeiro quando uma fonte com curadoria do CompozyOS destaca alguma entrada. Em seguida, as categorias aparecem em uma ordem fixa. São elas Produtividade, Comunicação, Design, Desenvolvimento, Dados e análises, Nuvem e infraestrutura, Finanças e pagamentos, Vendas e marketing, Pesquisa e aprendizado, Segurança, IA e agentes e Mais. O app omite categorias vazias. Cada seção lista até seis entradas e termina com **Ver tudo · N**, em que N é o total da categoria. A fonte não interfere no agrupamento.
+
+**Ver tudo** abre `/marketplace/categories/<id>`, que lista todas as entradas da categoria. A busca se limita à categoria e **Carregar mais** aparece no fim de cada página. Para uma categoria desconhecida, o app mostra “Esta categoria não existe” e um link para voltar ao Marketplace.
+
+Cada entrada pertence a uma única categoria. O CompozyOS usa uma tabela fixa de aliases para interpretar o texto de `category` da fonte. Por exemplo, `DATA_ANALYTICS`, `analytics` e `database` entram em Dados e análises. O que não tem correspondência vai para Mais. Os rótulos vêm do daemon e são os mesmos no app, na CLI e na API.
+
+Ao digitar na busca superior, você substitui as seções por uma lista única de resultados de todas as categorias. Cada resultado mostra a categoria. Selecione uma entrada para examinar a descrição, o conteúdo, a versão, a fonte (`From <source>`) e a decisão de confiança. Atualizar busca o catálogo mais recente. Se uma fonte estiver inacessível, as entradas em cache continuarão visíveis com indicação de que estão desatualizadas. Uma fonte indisponível não significa que o catálogo esteja vazio.
+
+O aviso de atualização identifica cada fonte com falha. As fontes disponíveis continuam atualizadas. Quando a consulta funciona, **Tentar novamente** remove o aviso. O app carrega os logos incluídos no catálogo a partir dos próprios recursos. Ele também exibe ícones incorporados nos formatos PNG, SVG e WebP compatíveis. Para outras URLs remotas de ícones, o app usa a marca da entrada ou uma imagem gerada, sem fazer uma solicitação externa. Atualizar o app atualiza os logos incluídos. Atualizar só o catálogo não baixa novos arquivos de logo.
+
+As interfaces HTTP e UDS expõem o mesmo catálogo.
+
+```http
+GET /api/marketplace?q=herdr&limit=20
+GET /api/marketplace?category=design&limit=50
+GET /api/marketplace/sections?per_section=6
+GET /api/marketplace/entries/herdr-bridge?source=compozy-catalog
+```
+
+Cada entrada inclui `category`, `category_label` e `featured`. A página da lista também retorna `categories`, com as contagens por categoria para a consulta `q` atual, ignorando `category`. Isso permite ao cliente exibir as contagens das outras categorias. Uma chamada a `GET /api/marketplace/sections` retorna a página inicial completa, com Destaques e cada categoria não vazia, seu `total` e as primeiras `per_section` entradas (de 1 a 12, com padrão 6). Uma categoria desconhecida retorna `400 marketplace_category_unknown`. Um valor de `per_section` fora do intervalo de 1 a 12 retorna `400 invalid_request`.
+
+Uma página contém `items`, o `total` filtrado, `sources`, `revision` e `stale`, além de `next_cursor` quando há mais entradas. Passe o cursor sem alterações e mantenha a consulta, a categoria, o perfil e o workspace. Instalar um pacote também invalida o cursor porque a origem das instalações afeta as linhas exibidas. Se o servidor retornar `marketplace_cursor_stale` com `restart: true`, descarte as páginas anteriores e recomece. Atualizações idênticas mantêm a revisão do conteúdo. Enquanto `refreshing` for verdadeiro, leia o catálogo completo de novo para acompanhar as fontes pendentes. Uma falha em uma fonte não impede que outra conclua a atualização. Quando `refreshing` for falso ou estiver ausente, o trabalho pendente terminou, mesmo que `stale` e erros de fontes persistam.
+
+O par `(source_ref, entry_id)` identifica uma entrada. O sistema usa essa origem para associar o estado da instalação, independentemente do nome de exibição. Use `installed_name` para selecionar uma instalação local específica. Entradas sem informações de procedência do catálogo também aparecem em Instaladas. Para gerenciá-las, acesse o `manage_path` retornado.
+
+Catálogos com curadoria publicam as versões mínimas do CompozyOS junto ao feed. Entradas incompatíveis continuam disponíveis para consulta com `installable: false` e um motivo em `install_blocker`. O app desativa Instalar. Atualize o catálogo depois que o responsável corrigir o pacote. O sistema ainda lê catálogos antigos sem esses requisitos. A inspeção e a instalação sempre exigem a versão mínima indicada no pacote.
+
+A atualização de fontes de plugins valida cada pacote obtido antes de liberá-lo para instalação. Um manifesto de plugin inválido bloqueia a instalação. Se a consulta de detalhes ou a prévia da instalação encontrar um manifesto inválido, a resposta HTTP ou UDS terá o status `422` e o diagnóstico do manifesto.
+
+## Adicione uma extensão
+
+Cada linha oferece uma ação. **Adicionar** instala e ativa a entrada de uma só vez. Durante a operação, a linha mostra **Adicionando…**. A mensagem `<name> added` confirma a adição. A caixa de revisão só abre quando você precisa decidir algo, como autorizar um publicador não verificado, resolver um conflito de nome ou fornecer uma chave de API ou host obrigatório. Nos demais casos, a operação termina na própria linha.
+
+Depois da adição, a linha mostra o que a extensão instalada ainda exige.
+
+| Linha | Significado |
+| ----------- | -------------------------------------------------------------------------------------------- |
+| **Configurar** | Falta um valor obrigatório ou um servidor MCP aguarda login. Configurar abre essa etapa. |
+| **Tudo pronto** | Não há pendências. |
+| **Ativar** | A extensão está instalada e desativada. |
+
+Se a instalação funcionar e a ativação falhar, a extensão continuará instalada. A linha mostrará “Não foi possível ativar” com **Tentar novamente**. Uma notificação exibirá `Added <name> but couldn't turn it on`. Tente de novo ou ative a extensão depois em [Instaladas](/docs/marketplace/installed).
+
+**Adicionar ▾** também instala a partir do GitHub ou de uma pasta local. Pela CLI, use o `install_slug` da entrada para instalar e `--enable` para ativar na mesma operação.
+
+```bash
+compozy extension install compozy/herdr-bridge --enable -o json
+compozy extension provenance herdr-bridge -o json
+```
+
+Novas instalações vêm ativadas por padrão, inclusive extensões nativas e pacotes de cliente ou plugin. Use `--enable` para solicitar explicitamente a ativação na mesma operação. Se a instalação funcionar e a ativação falhar, o comando ainda retornará o código 0. A resposta JSON inclui `enable_error` com o respectivo `code`. A saída para leitura informa o comando para tentar de novo (`compozy extension enable <name>`). Em HTTP e UDS, envie `"enable": true` no corpo de `POST /api/extensions`. Uma falha de ativação retorna `201` com `extension.enabled: false` e `enable_error`. Falhas de instalação mantêm as respostas existentes, inclusive `extension_inputs_required` quando falta um valor obrigatório.
+
+Para entradas com curadoria, o daemon baixa o arquivo na URL HTTPS exata de `artifact_url`, verifica `digest_sha256` antes da extração e registra a procedência. Uma divergência retorna `extension_archive_digest_mismatch` e impede a instalação. A flag `--allow-unverified` não contorna essa verificação. O relatório de confiança anterior à instalação e a verificação do download são evidências distintas.
+
+Para instalar sem curadoria, você precisa de permissão na política do daemon e de consentimento explícito.
+
+```bash
+compozy config set extensions.trust.allow_unverified true -o json
+compozy config reload -o json
+compozy extension install acme/private-extension --allow-unverified --yes -o json
+```
+
+Se a política bloquear a solicitação, consulte `extension_unverified_policy_blocked` e a ação de correção indicada. A instalação bem-sucedida não garante que o recurso esteja pronto para uso. Ele ainda pode exigir valores de entrada ou autorização. Consulte o estado da configuração com `compozy extension status <name> -o json` e `compozy mcp auth status`. Veja como configurar e autorizar o MCP em [Operações do catálogo MCP](/docs/marketplace/mcp-catalog).
+
+## Descoberta pela CLI
+
+Os comandos existentes da CLI continuam disponíveis. Examine a saída estruturada antes de escolher o que instalar.
+
+```bash
+compozy marketplace categories -o json
+compozy marketplace search --category productivity -o json
+compozy marketplace search "herdr" -o json
+compozy marketplace info herdr-bridge --source compozy-catalog -o json
+compozy marketplace refresh -o json
+```
+
+O comando `marketplace categories` lista Destaques e cada categoria não vazia com sua contagem. A saída JSON também mantém categorias com zero entradas. Uma consulta opcional restringe as contagens à busca. O comando `search --category <id>` lista uma categoria. Um ID desconhecido retorna o código 2 e a lista de IDs válidos (`marketplace_category_unknown`). Os agentes usam as ferramentas nativas `compozy__marketplace_categories`, `compozy__marketplace_search` com `category` e `compozy__extensions_install` com `enable`.
+
+A CLI consulta o mesmo catálogo do app. Para continuar, use o cursor retornado e mantenha a consulta e o escopo. Seletores de tipo obsoletos e solicitações de informações com dois argumentos falham na validação. Consulte os parâmetros de rota e os formatos de resposta na [referência da API do Marketplace](/docs/api/marketplace) gerada automaticamente.
