@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { Button } from "@compozy/ui";
+import { buttonVariants } from "@compozy/ui";
 import { Lock, ShieldCheck } from "@compozy/ui/icons";
 
 /** The line above the secrets: what the vault keeps and what it never shows again. */
@@ -22,14 +22,9 @@ export function BrowserPolicyNote() {
   return (
     <div className="flex flex-wrap items-center gap-x-2 text-form-hint text-subtle">
       Approve each origin before the browser can use this secret.
-      <Button
-        nativeButton={false}
-        render={<Link to="/settings/browser" />}
-        size="sm"
-        variant="ghost"
-      >
+      <Link to="/settings/browser" className={buttonVariants({ size: "sm", variant: "ghost" })}>
         <ShieldCheck aria-hidden /> Configure origin policy
-      </Button>
+      </Link>
     </div>
   );
 }

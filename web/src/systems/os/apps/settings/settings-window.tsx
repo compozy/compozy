@@ -51,6 +51,10 @@ const SECTION_LOADERS = {
     import("@/routes/_app/settings/-terminal-settings-page").then(m => ({
       default: m.TerminalSettingsPage,
     })),
+  browser: () =>
+    import("@/routes/_app/settings/-browser-settings-page").then(m => ({
+      default: m.BrowserSettingsPage,
+    })),
   appearance: () =>
     import("./appearance-settings-pane").then(m => ({
       default: m.AppearanceSettingsPane,

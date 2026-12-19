@@ -4,13 +4,13 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
-import { VaultSecurityNote } from "../vault-security-note";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import type { VaultSecret } from "../../types";
 import { VaultSecretSheet } from "../vault-secret-sheet";
 import { VaultSecretsList } from "../vault-secrets-list";
+import { VaultSecurityNote } from "../vault-security-note";
 
 const secrets: VaultSecret[] = [
   {
@@ -153,6 +153,34 @@ describe("VaultSecretsList", () => {
 
 describe("VaultSecretSheet", () => {
   const secret = secrets[0];
+
+  it("Should expose origin settings for a browser secret opened from all namespaces", async () => {
+    const router = createRouter({
+      history: createMemoryHistory({ initialEntries: ["/"] }),
+      routeTree: createRootRoute({
+        component: () => (
+          <VaultSecretSheet
+            deleteIsDisabled={false}
+            onOpenChange={vi.fn()}
+            onReplace={vi.fn()}
+            onReplaceValueChange={vi.fn()}
+            onRequestDelete={vi.fn()}
+            open
+            replaceError={null}
+            replaceIsPending={false}
+            replaceIsValid={false}
+            replaceValue=""
+            secret={{ ...secret, namespace: "browser", ref: "vault:browser/checkout" }}
+          />
+        ),
+      }),
+    });
+    render(<RouterProvider router={router} />);
+    expect(await screen.findByRole("link", { name: "Configure origin policy" })).toHaveAttribute(
+      "href",
+      "/settings/browser"
+    );
+  });
 
   it("Should render the saved state and facts without plaintext values", () => {
     const { container } = render(

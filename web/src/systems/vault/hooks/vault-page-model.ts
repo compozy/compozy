@@ -2,7 +2,7 @@ import { VaultApiError } from "../adapters/vault-api";
 import type { VaultNamespaceFilter } from "../lib/vault-route-search";
 import type { VaultListFilter, VaultSecret } from "../types";
 import type { VaultDraft, VaultEditorState } from "./vault-page-logic";
-import { normalizeVaultRef } from "../lib/normalize-vault-ref";
+import { browserSecretNameError, normalizeVaultRef } from "../lib/normalize-vault-ref";
 
 function emptyVaultDraft(): VaultDraft {
   return {
@@ -70,6 +70,7 @@ function checkVaultEditor(
     editorIsValid:
       editorRef !== "" &&
       !editorRef.endsWith("/") &&
+      !browserSecretNameError(editorRef) &&
       editor.draft.secretValue.trim() !== "" &&
       !overwriteBlocked,
   };

@@ -120,7 +120,12 @@ describe("useVaultPage route state", () => {
     expect(result.current.filter).toEqual({ namespace: "browser" });
     act(() => result.current.openCreate());
     expect(result.current.editor).toMatchObject({ draft: { ref: "browser/" } });
+    act(() => result.current.updateDraft(draft => ({ ...draft, secretValue: "synthetic" })));
     expect(result.current.editorIsValid).toBe(false);
+    act(() => result.current.updateDraft(draft => ({ ...draft, ref: "browser/checkout/extra" })));
+    expect(result.current.editorIsValid).toBe(false);
+    act(() => result.current.updateDraft(draft => ({ ...draft, ref: "browser/checkout" })));
+    expect(result.current.editorIsValid).toBe(true);
   });
 
   it("Should derive the API filter and write prefix, namespace, and view through route search", () => {
