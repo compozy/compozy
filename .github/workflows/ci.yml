@@ -249,6 +249,8 @@ jobs:
       CI_WEB_SHARD: ${{ matrix.shard }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: ${{ matrix.lane == 'lint' && 2 || 1 }}
 
       - name: Set up Go for scaffold tests
         if: matrix.lane == 'site-sdk'
@@ -278,6 +280,20 @@ jobs:
         uses: vercel/setup-turborepo-remote-cache-action@135046f5efcadb17337d9b29b8d5b4035ae64b10 # v1.0.0
         with:
           team: ${{ vars.TURBO_TEAM }}
+
+      - name: Reject new hardcoded UI text
+        if: matrix.lane == 'lint'
+        run: node lint-plugins/localized-copy.mjs
+
+      - name: Upload the UI text inventory
+        if: always() && matrix.lane == 'lint'
+        uses: actions/upload-artifact@v7
+        with:
+          name: i18n-copy-inventory
+          path: .tmp/i18n-copy.json
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7
 
       - name: Run frontend verification
         env:
