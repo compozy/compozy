@@ -50,5 +50,7 @@ Integrated Browser · S8 · US-006 · E2E-005 · UT-045
 29. Request HTTP authentication from another host. Check that the sign-in title names the host that requested credentials.
 30. On **This computer**, select **Open streamed**. Verify a new Incognito tab at the challenge URL with separate cookies.
 31. Refuse a streamed answer and keep the same dialog ID. Verify the error, then retry without reloading the page.
+32. Select a file. Open the same chooser again and select **Cancel**. Verify that the previous file remains selected.
+33. Verify that cancellation sends one `cancel` event and no `input` or `change` events to the page.
 
 2026-12-19 · Local scope. Both dialog answers worked. A 5 MiB upload succeeded. Stale and oversized uploads failed. The PDF preview and both downloads matched. No remote upload.

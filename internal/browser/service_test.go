@@ -11,7 +11,9 @@ import (
 	"image/png"
 	"net/netip"
 	"net/url"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -24,6 +26,7 @@ import (
 
 type servicePage struct {
 	PageDriver
+	mu      sync.Mutex
 	methods []string
 	fail    string
 	closed  bool
@@ -31,6 +34,8 @@ type servicePage struct {
 
 func (p *servicePage) DriverGeneration() uint64 { return 1 }
 func (p *servicePage) Call(_ context.Context, _ string, _ uint64, method string, _, _ any) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
 	p.methods = append(p.methods, method)
 	if method == p.fail {
 		return errors.New("CDP unavailable")
@@ -38,8 +43,38 @@ func (p *servicePage) Call(_ context.Context, _ string, _ uint64, method string,
 	return nil
 }
 func (p *servicePage) SubscribeEvents(context.Context) (<-chan CDPEvent, error) { return nil, nil }
-func (p *servicePage) Close(context.Context) error                              { p.closed = true; return nil }
 func (p *servicePage) FenceTakeover(context.Context, uint64) error              { return nil }
+
+func (p *servicePage) Close(context.Context) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.closed = true
+	return nil
+}
+
+func (p *servicePage) isClosed() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.closed
+}
+
+func (p *servicePage) recordedMethods() []string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return slices.Clone(p.methods)
+}
+
+func (p *servicePage) resetMethods() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.methods = nil
+}
+
+func (p *servicePage) failOn(method string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.fail = method
+}
 
 type observedJournalEntry struct {
 	JournalEntry
@@ -129,15 +164,16 @@ func TestBrowserService(t *testing.T) {
 		requireOK(t, err)
 		m.cfg.MaxTabs = 1
 		page := tab.driver.(*servicePage)
-		page.methods = nil
+		page.resetMethods()
 		event := pageEvent{SessionID: "child"}
 		event.TargetInfo.Type = targetPage
 		event.TargetInfo.TargetID = "page"
 		requireOK(t, tab.attachPopup(ctx, event))
-		if page.methods[len(page.methods)-1] != "Target.closeTarget" {
-			t.Fatalf("Rejected popup calls = %v", page.methods)
+		methods := page.recordedMethods()
+		if len(methods) == 0 || methods[len(methods)-1] != "Target.closeTarget" {
+			t.Fatalf("Rejected popup calls = %v", methods)
 		}
-		for _, method := range page.methods {
+		for _, method := range methods {
 			if method == "Runtime.runIfWaitingForDebugger" {
 				t.Fatal("The rejected popup could run.")
 			}
@@ -201,15 +237,16 @@ func TestBrowserService(t *testing.T) {
 		}
 		_, err = m.Navigate(ctx, operator, tab.id, NavigateRequest{Direction: "stop", NavigationID: second})
 		requireOK(t, err)
-		calls := tab.driver.(*servicePage).methods
-		if calls[len(calls)-1] != "Page.stopLoading" || tab.snapshot().Loading {
+		page := tab.driver.(*servicePage)
+		calls := page.recordedMethods()
+		if len(calls) == 0 || calls[len(calls)-1] != "Page.stopLoading" || tab.snapshot().Loading {
 			t.Fatalf("Stop calls = %v", calls)
 		}
 		finished := tab.beginNavigation()
 		tab.finishNavigation(finished, true)
 		result, err := m.Navigate(ctx, operator, tab.id, NavigateRequest{Direction: "stop", NavigationID: finished})
 		requireOK(t, err)
-		if result.TabID != tab.id || len(tab.driver.(*servicePage).methods) != len(calls) {
+		if result.TabID != tab.id || len(page.recordedMethods()) != len(calls) {
 			t.Fatalf("Stop after completion = %+v", result)
 		}
 	})
@@ -308,7 +345,7 @@ func TestBrowserService(t *testing.T) {
 		m.cleanup.Wait()
 		_, err = m.Get(ctx, a, tab.id)
 		requireCloseReason(t, err, CloseCrashed)
-		if !page.closed {
+		if !page.isClosed() {
 			t.Fatal("The failed driver is still open.")
 		}
 	})
@@ -728,7 +765,7 @@ func TestBrowserService(t *testing.T) {
 		requireOK(t, err)
 		j := &serviceJournal{err: errors.New("journal unavailable")}
 		m.cfg.Journal = j
-		page.methods = nil
+		page.resetMethods()
 		raw := []byte(`{"action":"press","key":"Enter"}`)
 		result, err := m.Execute(ctx, a, opAct, tab.TabID, raw)
 		requireOK(t, err)
@@ -744,11 +781,11 @@ func TestBrowserService(t *testing.T) {
 			reply.Warning.Retryable {
 			t.Fatalf("action result = %s", data)
 		}
-		if len(j.operations) != 1 || len(page.methods) != 2 || page.methods[0] != cdpDispatchKeyEvent ||
-			page.methods[1] != cdpDispatchKeyEvent {
-			t.Fatalf("journal = %v, key events = %v", j.operations, page.methods)
+		methods := page.recordedMethods()
+		if len(j.operations) != 1 || !slices.Equal(methods, []string{cdpDispatchKeyEvent, cdpDispatchKeyEvent}) {
+			t.Fatalf("journal = %v, key events = %v", j.operations, methods)
 		}
-		page.fail = cdpDispatchKeyEvent
+		page.failOn(cdpDispatchKeyEvent)
 		_, err = m.Execute(ctx, a, opAct, tab.TabID, raw)
 		if len(j.operations) != 2 || j.operations[1].Kind != opAct || j.operations[1].Outcome != journalFailed ||
 			j.operations[1].Detail.Action != actionPress {
@@ -910,8 +947,9 @@ func TestBrowserService(t *testing.T) {
 		)
 		defer func() { requireOK(t, m.Shutdown(t.Context())) }()
 		_, err := m.Open(t.Context(), actor, OpenRequest{URL: "https://example.com", Ephemeral: true})
-		if err == nil || !page.closed || len(page.methods) == 0 || page.methods[0] != "Fetch.enable" {
-			t.Fatalf("open failure = %v, calls %v", err, page.methods)
+		methods := page.recordedMethods()
+		if err == nil || !page.isClosed() || len(methods) == 0 || methods[0] != "Fetch.enable" {
+			t.Fatalf("open failure = %v, calls %v", err, methods)
 		}
 		list, err := m.List(t.Context(), actor, ListRequest{})
 		requireOK(t, err)
@@ -969,7 +1007,7 @@ func TestBrowserService(t *testing.T) {
 		h, err = m.PrepareWorkspaceRemoval(ctx, actor.WorkspaceID)
 		requireOK(t, err)
 		requireOK(t, m.CommitWorkspaceRemoval(ctx, h))
-		if !page.closed {
+		if !page.isClosed() {
 			t.Fatal("the tab survived workspace removal")
 		}
 	})
@@ -1000,7 +1038,7 @@ func TestBrowserService(t *testing.T) {
 		requireOK(t, err)
 		defer release()
 		requireOK(t, m.Sweep(ctx, time.Now().Add(time.Hour)))
-		if page.closed {
+		if page.isClosed() {
 			t.Fatal("The monitor lost its idle pin")
 		}
 		live, err := m.lookup(ctx, actor, tab.TabID)
@@ -1027,7 +1065,7 @@ func TestBrowserService(t *testing.T) {
 		release()
 		release()
 		requireOK(t, m.Sweep(ctx, time.Now().Add(time.Hour)))
-		if !page.closed {
+		if !page.isClosed() {
 			t.Fatal("The idle tab retained the monitor pin")
 		}
 	})
@@ -1053,9 +1091,9 @@ func TestBrowserService(t *testing.T) {
 		} {
 			requireOK(t, tab.handle(t.Context(), cfg, CDPEvent{Method: "Fetch.requestPaused", Params: []byte(raw)}))
 		}
-		if len(calls) != 1 || len(page.methods) != 2 || page.methods[0] != "Fetch.failRequest" ||
-			page.methods[1] != "Fetch.failRequest" {
-			t.Fatalf("Hooks = %v, calls = %v", calls, page.methods)
+		methods := page.recordedMethods()
+		if len(calls) != 1 || !slices.Equal(methods, []string{"Fetch.failRequest", "Fetch.failRequest"}) {
+			t.Fatalf("Hooks = %v, calls = %v", calls, methods)
 		}
 		if got := calls[0]; !got.IsRedirect || got.FromURL != tab.info.URL || got.Actor != controller ||
 			got.URL != "https://example.org/" || !got.TopLevel {
