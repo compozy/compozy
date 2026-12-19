@@ -61,14 +61,7 @@ func diffGeneralSettings(cfg *compozyconfig.Config, desired GeneralSettings) []s
 	if desired.Timezone != nil && cfg.Defaults.Timezone != *desired.Timezone {
 		changed = append(changed, sectionsDefaultsKey+"."+sectionsTimezoneKey)
 	}
-	if desired.Browser != nil {
-		before := browserSettingUpdates(cfg.Browser)
-		for i, field := range browserSettingUpdates(*desired.Browser) {
-			if before[i].value != field.value {
-				changed = append(changed, strings.Join(field.path, "."))
-			}
-		}
-	}
+	changed = append(changed, diffBrowserSettings(cfg.Browser, desired.Browser)...)
 	changed = append(changed, diffVoiceSettings(cfg.Session.Voice, desired.Voice)...)
 	return changed
 }
@@ -187,6 +180,20 @@ func normalizeDaemonReloadTimeouts(
 		value.MCP = defaults.MCP
 	}
 	return value
+}
+
+func diffBrowserSettings(current compozyconfig.BrowserConfig, desired *compozyconfig.BrowserConfig) []string {
+	if desired == nil {
+		return nil
+	}
+	var changed []string
+	before := browserSettingUpdates(current)
+	for i, field := range browserSettingUpdates(*desired) {
+		if before[i].value != field.value {
+			changed = append(changed, strings.Join(field.path, "."))
+		}
+	}
+	return changed
 }
 
 // Only the editable browser fields can enter the general settings overlay.

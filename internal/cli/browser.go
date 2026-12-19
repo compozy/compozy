@@ -71,7 +71,7 @@ var browserCommands = []browserCommandSpec{
 	},
 	{
 		"profile-delete",
-		"delete",
+		loopDeleteKey,
 		"Delete a named browser profile.",
 		http.MethodDelete,
 		"/api/workspaces/:workspace_id/browser-profiles/:id",

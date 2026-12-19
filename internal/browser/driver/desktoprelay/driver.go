@@ -134,7 +134,7 @@ func (d *Driver) send(ctx context.Context, e Envelope) error {
 	d.relay.mu.Lock()
 	detached := d.detached
 	d.relay.mu.Unlock()
-	if detached && e.Type != "release" {
+	if detached && e.Type != envelopeRelease {
 		return lost()
 	}
 	e.TabID = d.binding.TabID
@@ -332,5 +332,5 @@ func (d *Driver) Close(ctx context.Context) error {
 	}
 	d.invalidateLocked()
 	d.relay.mu.Unlock()
-	return d.send(ctx, Envelope{Type: "release"})
+	return d.send(ctx, Envelope{Type: envelopeRelease})
 }

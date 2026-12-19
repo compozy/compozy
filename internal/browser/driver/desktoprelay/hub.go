@@ -180,7 +180,7 @@ func (r *Relay) Release(ctx context.Context, b TabBinding) error {
 		return nil
 	}
 	r.mu.Unlock()
-	return r.send(ctx, Envelope{Type: "release", TabID: b.TabID, DriverGen: b.DriverGen})
+	return r.send(ctx, Envelope{Type: envelopeRelease, TabID: b.TabID, DriverGen: b.DriverGen})
 }
 
 func (r *Relay) retiredLocked(e Envelope) bool {
