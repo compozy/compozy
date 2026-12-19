@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/site_blog";
+import type { Locale } from "@compozy/i18n";
 /** One post: an editorial opening, a numbered reading column, and a section rail that fills as you read. */
 import { cn } from "@compozy/ui";
 import { ArrowLeft } from "@compozy/ui/icons";
@@ -38,12 +40,14 @@ function AuthorLink({ author, children }: { author: PostAuthor; children: ReactN
 }
 
 export function PostArticle({
+  locale = "en",
   entry,
   author,
   sections,
   related,
   children,
 }: {
+  locale?: Locale;
   entry: BlogEntry;
   author: PostAuthor;
   sections: readonly RailSection[];
@@ -54,7 +58,7 @@ export function PostArticle({
   return (
     <article className={cn(CONTAINER, "pt-[120px] pb-28 md:pt-[136px]")}>
       <nav
-        aria-label="Breadcrumb"
+        aria-label={m.site_blog_crumb({}, { locale })}
         className="flex items-center gap-2.5 text-[14px] text-muted-foreground"
       >
         <Link
@@ -70,12 +74,14 @@ export function PostArticle({
           href={`/blog/categories/${entry.category}`}
           className="outline-none transition-colors hover:text-fg focus-visible:text-fg"
         >
-          {categoryLabel(entry.category)}
+          {categoryLabel(entry.category, locale)}
         </Link>
       </nav>
       <header className="mt-10 grid gap-x-16 gap-y-8 lg:grid-cols-[minmax(0,1fr)_300px] lg:items-end">
         <div>
-          <p className="m-0 font-mono text-[13.5px] text-subtle">No. {entry.number}</p>
+          <p className="m-0 font-mono text-[13.5px] text-subtle">
+            {m.site_blog_number({}, { locale })} {entry.number}
+          </p>
           <h1 className="m-0 mt-5 font-display text-[40px]/[1.04] font-normal tracking-[-0.03em] text-balance text-fg md:text-[72px]/[1]">
             {entry.title}
           </h1>
@@ -93,10 +99,14 @@ export function PostArticle({
         <dl className="m-0 flex flex-wrap items-center gap-x-12 gap-y-4">
           <AuthorLink author={author}>
             <AuthorAvatar author={author} className="size-10 text-[15px]" />
-            <Fact label="Written by">{author.name}</Fact>
+            <Fact label={m.site_blog_by({}, { locale })}>{author.name}</Fact>
           </AuthorLink>
-          <Fact label="Published">{formatPostDate(entry.date)}</Fact>
-          <Fact label="Reading time">{entry.minutes} min</Fact>
+          <Fact label={m.site_blog_published({}, { locale })}>
+            {formatPostDate(entry.date, locale)}
+          </Fact>
+          <Fact label={m.site_blog_time({}, { locale })}>
+            {entry.minutes.toLocaleString(locale)} min
+          </Fact>
         </dl>
         <CopyLink permalink={entry.permalink} />
       </div>
@@ -111,7 +121,7 @@ export function PostArticle({
               key={tag}
               className="rounded-pill border border-site-light-120 px-3.5 py-1 text-[13.5px] text-muted-foreground"
             >
-              {topicLabel(tag)}
+              {topicLabel(tag, locale)}
             </li>
           ))}
         </ul>
@@ -129,10 +139,10 @@ export function PostArticle({
         </div>
       </ReadingLayout>
       <section className={cn("mt-24 border-t pt-16", HAIRLINE)}>
-        <H2 size="sm">Keep reading</H2>
+        <H2 size="sm">{m.site_blog_more({}, { locale })}</H2>
         <div className="mt-10 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
           {related.map(item => (
-            <PosterCard key={item.slug} entry={item} />
+            <PosterCard locale={locale} key={item.slug} entry={item} />
           ))}
         </div>
       </section>

@@ -100,12 +100,13 @@ export default async function BlogPostPage({ params }: PageProps) {
       />
       <BreadcrumbListJsonLd items={breadcrumbs} />
       <PostArticle
+        locale={locale}
         entry={blogEntry(post)}
         author={postAuthor(post)}
         sections={railSections(post.toc, postBySlug(post.slug)?.toc)}
         related={relatedPosts(post).map(blogEntry)}
       >
-        <MdxContent code={post.body} />
+        <MdxContent locale={locale} code={post.body} />
       </PostArticle>
     </>
   );

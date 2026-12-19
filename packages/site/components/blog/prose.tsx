@@ -1,3 +1,6 @@
+import * as m from "@compozy/i18n/messages/site_blog";
+import { sitePath } from "@/lib/site-locale";
+import type { Locale } from "@compozy/i18n";
 /** The reading column: MDX elements set as long-form type, ported from the blog draft. */
 import { cn } from "@compozy/ui";
 import type { ComponentProps, ReactNode } from "react";
@@ -38,10 +41,16 @@ export function ProseH3({ id, children, className, ...props }: ComponentProps<"h
   );
 }
 
-export function ProseLink({ className, ...props }: ComponentProps<"a">) {
+export function ProseLink({
+  className,
+  href,
+  locale = "en",
+  ...props
+}: ComponentProps<"a"> & { locale?: Locale }) {
   return (
     <a
       {...props}
+      href={href ? sitePath(href, locale) : undefined}
       className={cn(
         "text-fg-2 underline decoration-fg-2 decoration-1 underline-offset-[3px] hover:decoration-2",
         className
@@ -92,12 +101,16 @@ export function ProseRule({ className, ...props }: ComponentProps<"hr">) {
 }
 
 /** Tables keep their columns and scroll inside the reading column instead of the page. */
-export function ProseTable({ className, ...props }: ComponentProps<"table">) {
+export function ProseTable({
+  className,
+  locale = "en",
+  ...props
+}: ComponentProps<"table"> & { locale?: Locale }) {
   return (
     <div
       data-slot="blog-table"
       role="region"
-      aria-label="Table"
+      aria-label={m.site_blog_table({}, { locale })}
       tabIndex={0}
       className="my-8 w-full overflow-x-auto rounded-sm border border-line-strong outline-none [scrollbar-width:thin] focus-visible:ring-2 focus-visible:ring-brand"
     >
