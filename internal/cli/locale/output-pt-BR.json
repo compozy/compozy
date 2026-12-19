@@ -1779,5 +1779,16 @@
     "%s changed": "%s arquivos alterados",
     "draft": "rascunho",
     "shared": "compartilhado",
-    "cancel_requested": "cancelamento solicitado"
+    "cancel_requested": "cancelamento solicitado",
+    "cli: session processes unavailable": "cli: os processos da sessão estão indisponíveis",
+    "cli: --include-tools requires --all": "cli: --include-tools exige --all",
+    "cli: provide --all or --pid > 1 with --started-at from the list": "cli: informe --all ou use --pid maior que 1 com o valor de --started-at da lista",
+    "cli: --all cannot be combined with --pid or --started-at": "cli: use --all sem --pid ou --started-at",
+    "cli: process termination unsupported on this host": "cli: este host não permite encerrar processos",
+    "background": "em segundo plano",
+    "terminated": "encerrado",
+    "already_exited": "já encerrado",
+    "identity_mismatch": "identidade divergente",
+    "unproven": "identidade não confirmada",
+    "cli: process %d is %s": "cli: processo %d: %s"
 }

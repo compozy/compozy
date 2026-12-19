@@ -6574,6 +6574,24 @@ func TestSessionLifecycleProcessPolicy(t *testing.T) {
 	}
 }
 
+func TestSessionProcessLanguage(t *testing.T) {
+	t.Run("Should keep the exact stop arguments and command in localized process lists", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		process := contract.SessionProcessPayload{
+			PID: 12345, StartedAt: fixedTestNow.Add(321 * time.Nanosecond), Kind: "background",
+			Command: "running", Ports: []int{12345},
+		}
+		row := OutputHuman.sessionProcessRow(process)
+		if row[0] != "12345" || row[1] != "em segundo plano" || row[2] != process.Command ||
+			row[3] != "12345" || row[4] != process.StartedAt.Format(time.RFC3339Nano) {
+			t.Fatalf("process row = %q", row)
+		}
+		if toon := OutputToon.sessionProcessRow(process); toon[1] != "background" || toon[4] != row[4] {
+			t.Fatalf("TOON process row = %q", toon)
+		}
+	})
+}
+
 // Invariant: an unsupported host cannot report successful CLI termination.
 // Owning layer/canonical suite: CLI session command exit status.
 func TestSessionProcessStopUnsupported(t *testing.T) {
