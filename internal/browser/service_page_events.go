@@ -100,6 +100,18 @@ func (t *liveTab) documentMessage(raw string) {
 	if view.VaultTainted || view.Control.LoginReqID != "" {
 		return
 	}
+	if !t.handlePageMessage(msg) || t.values.Scrub(raw) != raw {
+		return
+	}
+	data, err := json.Marshal(msg)
+	if err != nil {
+		return
+	}
+	t.sendPageGesture(view.Control.Owner, data)
+}
+
+// Handle icons locally. Only valid gestures can reach the operator.
+func (t *liveTab) handlePageMessage(msg pageMessage) bool {
 	switch msg.Type {
 	case "icon":
 		icon := safePageIcon(msg.Text)
@@ -107,32 +119,21 @@ func (t *liveTab) documentMessage(raw string) {
 		t.iconVersion++
 		t.info.FaviconURL = icon
 		t.mu.Unlock()
-		return
 	case "icon_url":
 		if len(msg.Text) <= 2048 && t.values.Scrub(msg.Text) == msg.Text {
 			t.queueIcon(msg.Text)
 		}
-		return
 	case "clipboard":
-		if msg.Text == "" || len(msg.Text) > 8192 {
-			return
-		}
+		return msg.Text != "" && len(msg.Text) <= 8192
 	case inputSelectMenu:
-		if len(msg.Options) == 0 || len(msg.Options) > 512 || msg.Selector == "" {
-			return
-		}
-	default:
-		return
+		return len(msg.Options) > 0 && len(msg.Options) <= 512 && msg.Selector != ""
 	}
-	if t.values.Scrub(raw) != raw {
-		return
-	}
-	data, err := json.Marshal(msg)
-	if err != nil {
-		return
-	}
+	return false
+}
+
+func (t *liveTab) sendPageGesture(owner string, data []byte) {
 	for _, v := range t.hub.Viewers() {
-		if v.mode == AttachOperate && v.actor.Kind == ActorHuman && v.actor.OwnerKey() == view.Control.Owner {
+		if v.mode == AttachOperate && v.actor.Kind == ActorHuman && v.actor.OwnerKey() == owner {
 			if err := v.Window().Control(data); err != nil {
 				slog.Debug("Cannot send the browser gesture.", fieldTabID, t.id)
 			}
