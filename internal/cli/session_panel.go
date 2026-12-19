@@ -86,13 +86,23 @@ func newSessionPanelReadCommand(deps commandDeps) *cobra.Command {
 				return err
 			}
 			return writeCommandOutput(cmd, simpleAppTokenOutput(value,
-				func() string { return value.Text }, func() string { return value.Text }))
+				func() string { return humanSessionPanelText(value) }, func() string { return value.Text }))
 		},
 	}
 	cmd.Flags().StringVar(&query.Tab, "tab", "", "Select one panel tab")
 	cmd.Flags().Int64Var(&query.After, "after", 0, "Read after this collection sequence")
 	cmd.Flags().IntVar(&query.Limit, "limit", 50, "Maximum collection items")
 	return cmd
+}
+
+func humanSessionPanelText(value sessionpanel.PanelReadResponse) string {
+	if !usePortuguese() || value.Tree == nil {
+		return value.Text
+	}
+	format := sessionpanel.TextFormat{
+		Label: humanLabel, Number: portugueseAmount, SessionState: humanSessionState, Quantity: humanQuantity,
+	}
+	return format.Render(value.Tree)
 }
 
 func (c *daemonClient) ListSessionPanels(ctx context.Context, id string) (sessionpanel.PanelListResponse, error) {

@@ -19,6 +19,7 @@ import (
 	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/agentidentity"
 	"github.com/compozy/compozy/internal/api/contract"
+	protocol "github.com/compozy/compozy/internal/extensionprotocol"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/sessionpanel"
 	"github.com/compozy/compozy/internal/store"
@@ -2975,6 +2976,60 @@ func TestSessionHistoryUsesCursorFlags(t *testing.T) {
 		}
 		if len(decoded) != 1 || decoded[0].TurnID != "turn-1" {
 			t.Fatalf("decoded history = %#v, want one turn", decoded)
+		}
+	})
+}
+
+func TestSessionPanelReadLanguage(t *testing.T) {
+	t.Run(
+		"Should render host facts from typed blocks and keep authored text and machine output intact",
+		func(t *testing.T) {
+			t.Setenv("COMPOZY_LANG", cliPortuguese)
+			tree := &protocol.Panel{Blocks: []protocol.PanelBlock{
+				{
+					Type: "stage_track", Title: "Failed",
+					Stages: []protocol.PanelStage{{Label: "active", Status: "running", Progress: new(0.125)}},
+				},
+				{
+					Type:   "branch_graph",
+					Branch: "running",
+					Commits: []protocol.PanelCommit{
+						{Title: "pending", Status: "landed", Files: new(1), Added: new(1234)},
+					},
+				},
+				{
+					Type: "text", Text: "Session unavailable",
+					Attention: &protocol.PanelAttention{
+						Pending: []protocol.PanelAttentionItem{
+							{Text: "active", Choices: []string{"user", "agent"}},
+						},
+						UnavailableSessions: 2,
+					},
+				},
+			}}
+			wire := sessionpanel.TextFormat{}.Render(tree)
+			value := sessionpanel.PanelReadResponse{Text: wire, Tree: tree}
+			text := humanSessionPanelText(value)
+			for _, want := range []string{
+				"Failed\nactive · em execução", "Progresso: 12,5%", "running\npending · integrado",
+				"1 arquivo · 1.234 adições", "Session unavailable\nactive\nOpções: user, agent", "2 sessões estão indisponíveis.",
+			} {
+				if !strings.Contains(text, want) {
+					t.Fatalf("missing %q in %q", want, text)
+				}
+			}
+			if value.Text != wire || (sessionpanel.TextFormat{}).Render(tree) != wire ||
+				!strings.Contains(wire, "Progress: 12.5%") || !strings.Contains(wire, "1 files · 1234 added") {
+				t.Fatalf("panel wire text changed to %q", value.Text)
+			}
+		},
+	)
+
+	t.Run("Should keep text supplied without a typed tree", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		value := sessionpanel.PanelReadResponse{Text: "Session unavailable"}
+		if got := humanSessionPanelText(value); got != value.Text {
+			t.Fatalf("plain text changed to %q", got)
 		}
 	})
 }
