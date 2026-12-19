@@ -5,7 +5,6 @@ import (
 	"math"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/spf13/cobra"
@@ -82,12 +81,7 @@ func instanceBudgetText(
 	if usage == nil {
 		return result
 	}
-	day := usage.Day
-	if usePortuguese() {
-		if parsed, err := time.Parse(time.DateOnly, day); err == nil {
-			day = parsed.Format("02/01/2006")
-		}
-	}
+	day := humanDateOnly(usage.Day)
 	result += fmt.Sprintf(humanLabel("Today (%s): %s / %s"), day,
 		humanQuantity(usage.Tokens, "1 token", "%s tokens"), instanceBudgetUSD(usage.KnownUSD))
 	if usage.HasUnpricedUsage {

@@ -202,6 +202,15 @@ func humanDuration(value string) string {
 	return value
 }
 
+func humanDateOnly(day string) string {
+	if usePortuguese() {
+		if parsed, err := time.Parse(time.DateOnly, day); err == nil {
+			return parsed.Format("02/01/2006")
+		}
+	}
+	return day
+}
+
 func humanTimestamp(value time.Time) string {
 	if usePortuguese() {
 		return value.Format("02/01/2006 15:04:05 -07:00")
