@@ -266,6 +266,23 @@ describe("paletteAutomationViews", () => {
     expect(rerun?.detail).toBe(
       "When a session stops in checkout-api with an error, start the Loop software-delivery."
     );
+    const localized = paletteAutomationViews(
+      automationStoryJobs,
+      automationStoryTriggers,
+      {
+        names: new Map(),
+        projects: [{ id: storyWorkspaceIds.hq, name: "checkout-api" }],
+      },
+      "pt-BR"
+    );
+    const translated = projectAutomationRows(
+      localized,
+      { kind: "project", workspaceId: storyWorkspaceIds.hq },
+      new Map()
+    ).find(row => row.key === rerun?.key);
+    expect(translated?.detail).toContain("uma sessão termina");
+    expect(translated?.detail).toContain("checkout-api");
+    expect(translated?.route).toEqual(rerun?.route);
     expect(rerun?.workspaceLabel).toBeUndefined();
     expect(rows.map(row => row.label)).toEqual(views.map(view => view.name));
   });

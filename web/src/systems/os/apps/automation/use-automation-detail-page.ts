@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 
@@ -181,6 +182,7 @@ function useAutomationDetailPresentation(
   workspaces: readonly { id: string; name: string }[],
   detailError: Error | null
 ) {
+  const locale = useLocale();
   const settingsQuery = useSettingsAutomation();
   const identityOf = useAgentIdentityResolverView({
     workspace: entity?.workspace_id || null,
@@ -198,6 +200,6 @@ function useAutomationDetailPresentation(
     ...automationSentenceContext(timeZone, workspaceNameById),
     agentLabel: (name: string) => identityOf(name).label,
   };
-  const view = entity ? toAutomationView(entity, sentenceContext) : undefined;
+  const view = entity ? toAutomationView(entity, sentenceContext, locale) : undefined;
   return { runtimeUnavailable, workspaceNameById, sentenceContext, view };
 }

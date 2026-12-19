@@ -1,3 +1,4 @@
+import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/shell_commands";
 import type { LucideIcon } from "@compozy/ui/icons";
 
@@ -277,7 +278,8 @@ export function paletteAutomationViews(
     timeZone?: string;
     names: ReadonlyMap<string, string>;
     projects: readonly { id: string; name: string }[];
-  }
+  },
+  locale = getLocale()
 ): AutomationView[] {
   const sentence = {
     timeZone: ctx.timeZone,
@@ -286,8 +288,8 @@ export function paletteAutomationViews(
       ctx.names.get(id) ?? ctx.projects.find(project => project.id === id)?.name,
   };
   return [
-    ...jobs.map(job => toAutomationView(job, sentence)),
-    ...triggers.map(trigger => toAutomationView(trigger, sentence)),
+    ...jobs.map(job => toAutomationView(job, sentence, locale)),
+    ...triggers.map(trigger => toAutomationView(trigger, sentence, locale)),
   ].sort(compareAutomationViews);
 }
 
