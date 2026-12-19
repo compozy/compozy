@@ -4,6 +4,7 @@ import {
   useAutomationTimeZone,
   useAutomationTriggers,
 } from "@/systems/automation";
+import { useBrowserTabs } from "@/systems/browser";
 import { useLoops } from "@/systems/loops";
 import { useActiveWorkspace, useWorktrees } from "@/systems/workspace";
 
@@ -43,6 +44,7 @@ export function useOsPaletteEntitySections(
     useAgentSection(context, catalogs),
     useLoopSection(context, catalogs),
     useAutomationSection(context),
+    useBrowserSection(context),
   ];
 }
 
@@ -189,4 +191,28 @@ function useAutomationSection(context: OsPaletteDomainContext) {
     context.signals,
     { limit: context.domainLimit, catalogTotal: jobs.total + triggers.total }
   );
+}
+
+function useBrowserSection(context: OsPaletteDomainContext) {
+  const workspaceId = context.scopedWorkspace ?? "";
+  const enabled = Boolean(workspaceId) && paletteDomainEnabled(context, "Browser");
+  const catalog = useBrowserTabs({ workspaceId, profile: context.profile }, enabled);
+  usePaletteInfiniteCatalog(catalog, enabled);
+  if (!enabled || context.signals === null) return EMPTY_SECTION("Browser");
+  const rows = catalog.tabs.map(tab =>
+    rowSeed(
+      "Browser",
+      {
+        key: "browser:" + tab.tab_id,
+        label: tab.title || "Browser tab",
+        detail: tab.runtime,
+        app: "browser",
+        route: { pathname: "/browser/" + tab.tab_id, search: {} },
+      },
+      ["browser", "tab"]
+    )
+  );
+  return section("Browser", rows, catalog, enabled, context.query, context.signals, {
+    limit: context.domainLimit,
+  });
 }

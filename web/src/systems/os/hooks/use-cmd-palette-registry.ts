@@ -1,3 +1,11 @@
+import { useQuery } from "@tanstack/react-query";
+
+import { browserQueries } from "@/systems/browser";
+import { useProfileReadScope } from "@/systems/profiles";
+import { focusedWorkspaceSelector, useActiveWorkspace, windowDataScope } from "@/systems/workspace";
+
+import { focusedBrowserTab } from "../lib/cmd-palette-client-ops";
+import { desktopBrowserBridge } from "../lib/desktop-shell-bridge";
 import { buildPaletteRegistry } from "../lib/cmd-palette-registry";
 import type { PaletteRegistry } from "../lib/cmd-palette-types";
 import type { WindowManagerAttachedClientView } from "../lib/window-manager-types";
@@ -50,7 +58,30 @@ export function useCmdPaletteRegistry({
     focusedSessionState: daemonContext?.focusedSessionState ?? "",
     attached: client !== null,
   });
+  const browserTabId = useDesktop(state => focusedBrowserTab(state));
+  const localBrowserTab = useDesktop(state => focusedBrowserTab(state, true));
+  const boundWorkspace = useDesktop(state => {
+    const route = state.focusedId === null ? undefined : state.windows[state.focusedId]?.route;
+    return focusedWorkspaceSelector(
+      windowDataScope(state.snapshot?.workspaceId, route?.search.workspace)
+    );
+  });
+  const { focus } = useActiveWorkspace();
+  const profile = useProfileReadScope().destination;
+  const currentTab = useQuery({
+    ...browserQueries.tab(
+      { workspaceId: boundWorkspace || focusedWorkspaceSelector(focus), profile },
+      localBrowserTab ?? ""
+    ),
+    // The window owns the read. Palette availability observes the same cached runtime.
+    enabled: false,
+  });
   return buildPaletteRegistry({
+    browserTab: browserTabId !== null,
+    desktopBrowserTab:
+      localBrowserTab !== null &&
+      currentTab.data?.runtime === "desktop" &&
+      Boolean(desktopBrowserBridge()),
     catalog,
     context,
     daemonReachable,
