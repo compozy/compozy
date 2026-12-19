@@ -1,3 +1,4 @@
+import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
 import { describe, expect, it } from "vitest";
 
 import type { ShellSnapshot } from "../../state/app-state";
@@ -16,6 +17,20 @@ function migrate(completed: number, total = 2554): ShellSnapshot {
 // is known, and a step that stops advancing surfaces logs and diagnostics without an error.
 // Owner: boot page journey model. Canonical suite: boot-journey.test.ts.
 describe("boot journey", () => {
+  it("Should localize boot actions and titles and preserve upgrade identifiers", () => {
+    const previous = getLocalePreference();
+    try {
+      setLocalePreference("pt-BR");
+      const snapshot = migrate(21);
+      const view = new BootJourney(0).observe(snapshot, 0);
+      expect(view.steps.find(step => step.id === "migrate")?.label).toBe("Atualizar dados");
+      expect(titleFor(snapshot, view)).toBe("Atualizando o CompozyOS");
+      expect(formatUpgradeStep("step_4_convert")).toBe("Etapa 4");
+      expect(formatUpgradeStep("custom")).toBe("custom");
+    } finally {
+      setLocalePreference(previous);
+    }
+  });
   it("Should keep a plain start in the centered layout without steps", () => {
     const journey = new BootJourney(0);
     journey.observe({ state: "resolving" }, 0);

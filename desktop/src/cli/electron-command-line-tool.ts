@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/desktop_dialog";
 import {
   access,
   constants,
@@ -132,9 +133,8 @@ export function createDesktopCommandLineTool(
         void dialog
           .showMessageBox({
             type: "info",
-            message: "Command installation is already running",
-            detail:
-              "Finish the current installation check or approval prompt, then try again if needed.",
+            message: m.desktop_dialog_running(),
+            detail: m.desktop_dialog_running_detail(),
           })
           .catch(error => logger.error("show command installation status", error));
       }
@@ -147,9 +147,8 @@ export function createDesktopCommandLineTool(
         if (!automatic) {
           await dialog.showMessageBox({
             type: "warning",
-            message: "The compozy command was not installed",
-            detail:
-              "Check access to your terminal's command directory, then try again. See the desktop log for details.",
+            message: m.desktop_dialog_failed(),
+            detail: m.desktop_dialog_access(),
           });
         }
       })

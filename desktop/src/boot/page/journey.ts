@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/desktop_boot";
 import type { ShellSnapshot } from "../../state/app-state";
 
 export type StepId = "download" | "verify" | "install" | "migrate" | "start" | "connect";
@@ -40,13 +42,13 @@ export interface JourneyView {
   readonly stalled: boolean;
 }
 
-const LABELS: Record<StepId, string> = {
-  download: "Download",
-  verify: "Verify",
-  install: "Install",
-  migrate: "Upgrade data",
-  start: "Start",
-  connect: "Connect",
+const LABELS: Record<StepId, () => string> = {
+  download: m.desktop_boot_download,
+  verify: m.desktop_boot_verify,
+  install: m.desktop_boot_install,
+  migrate: m.desktop_boot_migrate,
+  start: m.desktop_boot_start,
+  connect: m.desktop_boot_connect,
 };
 /** An app-driven runtime update downloads; the bundled runtime is verified, then installed. */
 const UPDATE_FLOW: readonly StepId[] = ["download", "verify", "install", "start", "connect"];
@@ -57,8 +59,6 @@ export const STALL_AFTER_MS = 120_000;
 export const LONG_AFTER_MS = 30_000;
 /** The estimate waits for this much observed work so a first burst does not promise too much. */
 const ESTIMATE_AFTER_MS = 10_000;
-
-const NUMBER = new Intl.NumberFormat("en-US");
 
 /** `18s`, `4m 07s`, `1h 02m`: compact durations for finished steps. */
 export function formatDuration(milliseconds: number): string {
@@ -214,10 +214,11 @@ export class BootJourney {
       const attempt = this.#snapshot.attempt;
       let meta: string | undefined;
       if (status === "done" && duration !== undefined) meta = formatDuration(duration);
-      else if (status === "failed" && id === "start" && attempt) meta = `${attempt} of 5`;
+      else if (status === "failed" && id === "start" && attempt)
+        meta = m.desktop_boot_attempt_short({ attempt });
       return meta === undefined
-        ? { id, label: LABELS[id], status }
-        : { id, label: LABELS[id], status, meta };
+        ? { id, label: LABELS[id](), status }
+        : { id, label: LABELS[id](), status, meta };
     });
   }
 
@@ -254,8 +255,8 @@ export class BootJourney {
       if (now - this.#stepStartedAt >= LONG_AFTER_MS) {
         return {
           tone: "info",
-          title: "This is a large upgrade",
-          text: "Large upgrades take a while. CompozyOS is still working.",
+          title: m.desktop_boot_large(),
+          text: m.desktop_boot_large_text(),
           diagnostics: false,
         };
       }
@@ -265,21 +266,21 @@ export class BootJourney {
       const minutes = Math.floor(idle / 60_000);
       return {
         tone: "warning",
-        title: work
-          ? `No progress for ${minutes} minutes`
-          : `Still on this step after ${minutes} minutes`,
-        text: "CompozyOS keeps trying. The logs show what it is waiting for.",
+        title: work ? m.desktop_boot_no_progress({ minutes }) : m.desktop_boot_stalled({ minutes }),
+        text: m.desktop_boot_waiting_logs(),
         diagnostics: true,
       };
     }
     if (this.#current === "migrate" && work && now - this.#stepStartedAt >= LONG_AFTER_MS) {
       return {
         tone: "info",
-        title: work.unit === "sessions" ? "You have a lot of history" : "This is a large upgrade",
+        title: work.unit === "sessions" ? m.desktop_boot_long_history() : m.desktop_boot_large(),
         text:
           work.unit === "sessions" && work.total > 0
-            ? `${NUMBER.format(work.total)} sessions take a while. CompozyOS is still working.`
-            : "Large upgrades take a while. CompozyOS is still working.",
+            ? work.total === 1
+              ? m.desktop_boot_history_one()
+              : m.desktop_boot_history_count({ count: work.total.toLocaleString(getLocale()) })
+            : m.desktop_boot_large_text(),
         diagnostics: false,
       };
     }

@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/desktop_dialog";
 import type { MessageBoxOptions } from "electron";
 
 import type { CommandLineToolState } from "./command-line-tool";
@@ -15,59 +16,59 @@ export interface CommandLineToolFlowDeps {
 
 const INSTALL_BUTTON = 0;
 
-const readyDetail = "Open a new terminal window and run compozy --version.";
-
 function resultDialog(state: CommandLineToolState): MessageBoxOptions {
   switch (state.status) {
     case "linked":
     case "current":
       return {
         type: "info",
-        message: "The compozy command is ready",
-        detail: `${state.path} runs this app's CompozyOS runtime. ${readyDetail}`,
+        message: m.desktop_dialog_ready(),
+        detail: m.desktop_dialog_ready_detail({
+          path: state.path,
+          detail: m.desktop_dialog_terminal(),
+        }),
       };
     case "existing":
       return {
         type: "info",
-        message: "A compozy command is already installed",
-        detail: `Your terminal runs ${state.path}. CompozyOS left it unchanged.`,
+        message: m.desktop_dialog_existing(),
+        detail: m.desktop_dialog_existing_detail({ path: state.path }),
       };
     case "conflict":
       return {
         type: "warning",
-        message: "An existing file blocks the compozy command",
-        detail: `${state.path} is not an executable command. CompozyOS left it unchanged. Move or repair that file, then choose Install compozy Command again.`,
+        message: m.desktop_dialog_conflict(),
+        detail: m.desktop_dialog_conflict_detail({ path: state.path }),
       };
     case "directory_unavailable":
       return {
         type: "warning",
-        message: "The command directory is not available",
-        detail: `CompozyOS could not create or write to ${state.path}. Check that it is a directory your account can write to, then choose Install compozy Command again.`,
+        message: m.desktop_dialog_directory(),
+        detail: m.desktop_dialog_directory_detail({ path: state.path }),
       };
     case "install_failed":
       return {
         type: "warning",
-        message: "The compozy command was not installed",
-        detail:
-          "Installation failed or was cancelled. You can try again from the CompozyOS menu. See the desktop log for details.",
+        message: m.desktop_dialog_failed(),
+        detail: m.desktop_dialog_failed_detail(),
       };
     case "needs_admin":
       return {
         type: "warning",
-        message: "The compozy command was not installed",
-        detail: `CompozyOS needs administrator access to create ${state.path}.`,
+        message: m.desktop_dialog_failed(),
+        detail: m.desktop_dialog_admin_detail({ path: state.path }),
       };
     case "path_required":
       return {
         type: "warning",
-        message: "The compozy command needs a terminal PATH",
-        detail: `Add ${state.path} to your shell's PATH, then choose Install compozy Command again. No shell profiles were changed.`,
+        message: m.desktop_dialog_path(),
+        detail: m.desktop_dialog_path_detail({ path: state.path }),
       };
     case "no_runtime":
       return {
         type: "info",
-        message: "This app uses a CompozyOS runtime it did not install",
-        detail: "Use the compozy command from that installation.",
+        message: m.desktop_dialog_external(),
+        detail: m.desktop_dialog_external_detail(),
       };
   }
 }
@@ -126,13 +127,11 @@ export async function exposeCommandLineToolOnFirstRun(
   }
   const { response } = await deps.showMessageBox({
     type: "question",
-    buttons: ["Install", "Not Now"],
+    buttons: [m.desktop_dialog_install(), m.desktop_dialog_later()],
     defaultId: INSTALL_BUTTON,
     cancelId: 1,
-    message: "Use CompozyOS from your terminal?",
-    detail:
-      "CompozyOS can install the compozy command so a new terminal window can run it. " +
-      "macOS asks for an administrator password. You can do this later from the CompozyOS menu.",
+    message: m.desktop_dialog_question(),
+    detail: m.desktop_dialog_intro() + m.desktop_dialog_approval(),
   });
   if (response !== INSTALL_BUTTON) return;
   await deps.showMessageBox(resultDialog(await linkAsAdministrator(deps, state.path)));

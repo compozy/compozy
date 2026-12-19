@@ -72,6 +72,7 @@ function validError(value: unknown): boolean {
 function validBootProgress(value: unknown): boolean {
   return (
     isRecord(value) &&
+    (value.failure === undefined || typeof value.failure === "string") &&
     (value.readiness === undefined || typeof value.readiness === "string") &&
     (value.step === undefined || typeof value.step === "string") &&
     (value.wait === undefined || (typeof value.wait === "string" && WAITS.has(value.wait))) &&
