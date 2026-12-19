@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell";
+import { useLocale } from "@compozy/i18n/react";
 import { MonitorUp, Plus, RefreshCw } from "@compozy/ui/icons";
 import type { PointerEvent } from "react";
 
@@ -96,6 +98,7 @@ export function DesktopsOverview({
   onRetry,
   onResolveConflict,
 }: DesktopsOverviewProps) {
+  const locale = useLocale();
   const ready = state.status === "ready" ? state : null;
   const { initialFocusRef, initialFocusDesktopId } = useDesktopsOverviewInitialFocus(
     open,
@@ -138,9 +141,11 @@ export function DesktopsOverview({
             <header className="flex items-center gap-3">
               <div className="flex min-w-0 flex-col">
                 <DialogTitle className="text-heading font-medium tracking-tight text-fg">
-                  Desktops
+                  {m.shell_desktops({}, { locale })}
                 </DialogTitle>
-                <p className="text-meta text-fg-2">Each desktop keeps its own tabs</p>
+                <p className="text-meta text-fg-2">
+                  {m.shell_each_desktop_keeps_its_own_tabs({}, { locale })}
+                </p>
               </div>
               <div className="ml-auto flex items-center gap-2">
                 {ready && !empty ? (
@@ -151,7 +156,7 @@ export function DesktopsOverview({
                   />
                 ) : null}
                 <Button type="button" variant="secondary" onClick={() => onOpenChange(false)}>
-                  Done
+                  {m.shell_done({}, { locale })}
                 </Button>
               </div>
             </header>
@@ -165,8 +170,8 @@ export function DesktopsOverview({
             {empty ? (
               <Empty
                 icon={MonitorUp}
-                title="No desktops"
-                description="Add a desktop to open tabs on it."
+                title={m.shell_no_desktops({}, { locale })}
+                description={m.shell_add_a_desktop_to_open_tabs_on_it({}, { locale })}
                 action={
                   <CreateDesktopButton disabled={mutationsDisabled} onClick={onCreateDesktop} />
                 }
@@ -218,10 +223,11 @@ function CreateDesktopButton({
   variant?: "default" | "secondary";
   onClick: () => void;
 }) {
+  const locale = useLocale();
   return (
     <Button type="button" variant={variant} disabled={disabled} onClick={onClick}>
       <Plus aria-hidden="true" data-icon="inline-start" />
-      New desktop
+      {m.shell_new_desktop({}, { locale })}
     </Button>
   );
 }
@@ -238,16 +244,17 @@ function DesktopsOverviewStatus({
   onRetry,
   onResolveConflict,
 }: DesktopsOverviewStatusProps) {
+  const locale = useLocale();
   if (state.status === "loading") {
     return <DesktopsOverviewSkeleton />;
   }
   if (state.status === "error") {
     return (
       <DesktopsOverviewAlert
-        actionLabel="Retry loading"
+        actionLabel={m.shell_retry_loading({}, { locale })}
         message={state.message}
         onAction={onRetry}
-        title="Couldn't load desktops"
+        title={m.shell_couldnt_load_desktops({}, { locale })}
         variant="destructive"
       />
     );
@@ -255,10 +262,10 @@ function DesktopsOverviewStatus({
   if (state.status === "conflict") {
     return (
       <DesktopsOverviewAlert
-        actionLabel="Reload desktops"
+        actionLabel={m.shell_reload_desktops({}, { locale })}
         message={state.message}
         onAction={onResolveConflict}
-        title="Desktop layout changed"
+        title={m.shell_desktop_layout_changed({}, { locale })}
         variant="warning"
       />
     );

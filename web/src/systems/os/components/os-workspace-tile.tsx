@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell";
+import { useLocale } from "@compozy/i18n/react";
 import { Check, GitBranch, Plus } from "@compozy/ui/icons";
 
 import { cn } from "@compozy/ui";
@@ -78,7 +80,8 @@ export function OsWorkspaceTile({
   className,
   ...props
 }: OsWorkspaceTileProps) {
-  const identity = current ? `${name} (current)` : name;
+  const locale = useLocale();
+  const identity = current ? m.shell_current({ name }, { locale }) : name;
   const label =
     workingSessions > 0 ? `${identity}, ${workspaceWorkingLabel(workingSessions)}` : identity;
   return (
@@ -89,7 +92,7 @@ export function OsWorkspaceTile({
       data-on={focused ? "true" : undefined}
       data-current={current ?? undefined}
       aria-selected={current !== null}
-      aria-label={rootMissing ? `${label}, Folder not found` : label}
+      aria-label={rootMissing ? m.shell_folder_not_found({ label }, { locale }) : label}
       className={cn(TILE_CLASS, className)}
       {...props}
     >
@@ -102,7 +105,9 @@ export function OsWorkspaceTile({
       </span>
       <span className={NAME_CLASS}>{name}</span>
       {rootMissing ? (
-        <span className="text-caption text-muted-foreground">Folder not found</span>
+        <span className="text-caption text-muted-foreground">
+          {m.shell_folder_not_found_2({}, { locale })}
+        </span>
       ) : null}
     </button>
   );
@@ -114,6 +119,7 @@ export interface OsWorkspaceAddTileProps extends Omit<React.ComponentProps<"butt
 
 /** Trailing dashed "New" tile — secondary by contract, never accent-filled. */
 export function OsWorkspaceAddTile({ focused, className, ...props }: OsWorkspaceAddTileProps) {
+  const locale = useLocale();
   return (
     <button
       type="button"
@@ -122,7 +128,7 @@ export function OsWorkspaceAddTile({ focused, className, ...props }: OsWorkspace
       data-add="true"
       data-on={focused ? "true" : undefined}
       aria-selected={false}
-      aria-label="New project"
+      aria-label={m.shell_new_project({}, { locale })}
       className={cn(TILE_CLASS, className)}
       {...props}
     >
@@ -140,7 +146,7 @@ export function OsWorkspaceAddTile({ focused, className, ...props }: OsWorkspace
       <span
         className={cn(NAME_CLASS, "text-muted-foreground", "group-hover/wsov-tile:text-fg-strong")}
       >
-        New
+        {m.shell_new({}, { locale })}
       </span>
     </button>
   );

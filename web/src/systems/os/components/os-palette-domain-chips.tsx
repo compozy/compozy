@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell";
+import { useLocale } from "@compozy/i18n/react";
 import { PaletteChipToolbar } from "./palette-chip-toolbar";
 
 export interface PaletteDomainChip {
@@ -15,11 +17,12 @@ export function OsPaletteDomainChips({
   chips: readonly PaletteDomainChip[];
   onChange: (id: string) => void;
 }) {
+  const locale = useLocale();
   return (
     <PaletteChipToolbar
       activeId={active}
       chips={chips}
-      label="Filter results"
+      label={m.shell_filter_results({}, { locale })}
       testIdPrefix="os-palette-domain-filter"
       onSelect={onChange}
     />

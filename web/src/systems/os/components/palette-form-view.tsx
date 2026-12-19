@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell";
+import { useLocale } from "@compozy/i18n/react";
 import { useRef, useState, type FormEvent } from "react";
 
 import {
@@ -29,6 +31,7 @@ export function PaletteFormView({
     values: Readonly<Record<string, FormValue>>
   ) => Promise<void>;
 }) {
+  const locale = useLocale();
   const [values, setValues] = useState<Record<string, FormValue>>(() => initialValues(form));
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [submitError, setSubmitError] = useState("");
@@ -40,7 +43,8 @@ export function PaletteFormView({
     const invalid: Record<string, string> = {};
     for (const field of form.fields) {
       if (field.error) invalid[field.id] = field.error;
-      else if (field.required && isEmptyValue(values[field.id])) invalid[field.id] = "Required";
+      else if (field.required && isEmptyValue(values[field.id]))
+        invalid[field.id] = m.shell_required({}, { locale });
     }
     setErrors(invalid);
     const first = form.fields.find(field => invalid[field.id] !== undefined);
@@ -56,7 +60,11 @@ export function PaletteFormView({
     try {
       await onSubmit(form.submit ?? undefined, values);
     } catch (error) {
-      setSubmitError(error instanceof Error ? error.message : "The form could not be submitted.");
+      setSubmitError(
+        error instanceof Error
+          ? error.message
+          : m.shell_the_form_could_not_be_submitted({}, { locale })
+      );
     }
     setSubmitting(false);
   };
@@ -113,7 +121,9 @@ export function PaletteFormView({
         disabled={submitting}
         type="submit"
       >
-        {submitting ? "Submitting…" : (form.submit?.title ?? "Submit")}
+        {submitting
+          ? m.shell_submitting({}, { locale })
+          : (form.submit?.title ?? m.shell_submit({}, { locale }))}
       </Button>
     </form>
   );
@@ -145,7 +155,7 @@ function renderField(
         onValueChange={next => onChange(next ?? "")}
       >
         <SelectTrigger id={id} className="w-full" aria-invalid={invalid} onBlur={onBlur}>
-          <SelectValue placeholder={field.placeholder ?? "Select"} />
+          <SelectValue placeholder={field.placeholder ?? m.shell_select_2()} />
         </SelectTrigger>
         <SelectContent>
           {field.options?.map(option => (

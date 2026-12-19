@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/shell";
 import { useState } from "react";
 
 import { isSessionRunning, useSessions } from "@/systems/session";
@@ -221,11 +222,10 @@ export function WorktreeMissingDialogBoundary({
   );
 }
 
-const WORKTREE_DISMISS_OUTCOME =
-  "Record dismissed. Files, branches, sessions and run history are preserved.";
+const WORKTREE_DISMISS_OUTCOME = m.shell_record_dismissed_files_branches_sessions_and_run_history();
 
 const WORKTREE_DISMISS_RECORD_OUTCOME =
-  "Record dismissed. Files, sessions and run history are preserved.";
+  m.shell_record_dismissed_files_sessions_and_run_history_are();
 
 /** Adoption confirm/refusal for a selected discovered row (ADR-002). */
 export function WorktreeAdoptDialogBoundary({

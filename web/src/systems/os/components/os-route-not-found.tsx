@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/shell";
 import { useEffect } from "react";
 import { toast } from "@compozy/ui";
 
@@ -7,8 +8,8 @@ import { toast } from "@compozy/ui";
  */
 export function OsRouteNotFound() {
   useEffect(() => {
-    toast.message("Page not found", {
-      description: "That link doesn't open anything.",
+    toast.message(m.shell_page_not_found(), {
+      description: m.shell_that_link_doesnt_open_anything(),
     });
   }, []);
   return null;

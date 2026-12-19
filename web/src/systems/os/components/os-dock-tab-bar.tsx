@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell";
+import { useLocale } from "@compozy/i18n/react";
 import { useCallback, useState } from "react";
 
 import { PillCount } from "@compozy/ui";
@@ -99,6 +101,7 @@ export function OsDockTabBar({
   className,
   ...props
 }: OsDockTabBarProps) {
+  const locale = useLocale();
   const [focusedId, setFocusedId] = useState<string | null>(null);
   const tabStopId = dockTabStopId(items, focusedId);
   return (
@@ -111,7 +114,7 @@ export function OsDockTabBar({
       {...props}
     >
       <nav
-        aria-label="Dock"
+        aria-label={m.shell_dock({}, { locale })}
         className="no-scrollbar flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto overscroll-x-contain px-2 py-2"
         style={{ paddingInlineStart: "calc(var(--spacing) * 2 + env(safe-area-inset-left, 0px))" }}
         onKeyDown={event => moveDockRovingFocus(event, "horizontal")}

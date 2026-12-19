@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell";
+import { useLocale } from "@compozy/i18n/react";
 import {
   ArrowRightLeft,
   CornerDownRight,
@@ -25,8 +27,13 @@ import { AgentIdentityLabel } from "@/systems/agent/components/agent-identity-ma
 const GROUP_CLASS = `${paletteGroupClass} ${paletteGroupFollowClass}`;
 
 function EntityOverflow({ shown, total }: { shown: number; total: number }) {
+  const locale = useLocale();
   if (total <= shown) return null;
-  return <div className="px-3 py-1 text-eyebrow text-faint">{`showing ${shown} of ${total}`}</div>;
+  return (
+    <div className="px-3 py-1 text-eyebrow text-faint">
+      {m.shell_showing_of({ shown, total }, { locale })}
+    </div>
+  );
 }
 
 export interface OsPaletteEntitySectionsProps {
@@ -70,41 +77,42 @@ function ThisSessionCommands({
   | "onMoveToComputer"
   | "onRewindSession"
 >) {
+  const locale = useLocale();
   const candidates: (Omit<ThisSessionCommand, "sessionId" | "run"> & {
     sessionId: string | null | undefined;
     run: ((sessionId: string) => void) | undefined;
   })[] = [
     {
       row: "session-rewind",
-      label: "Rewind to checkpoint…",
+      label: m.shell_rewind_to_checkpoint({}, { locale }),
       icon: RotateCcw,
       sessionId: entities.rewindSessionId,
       run: onRewindSession,
     },
     {
       row: "session-link",
-      label: "Link a pull request or branch…",
+      label: m.shell_link_a_pull_request_or_branch({}, { locale }),
       icon: Link2,
       sessionId: entities.linkSessionId,
       run: onLinkSession,
     },
     {
       row: "session-move-under",
-      label: "Move under another session…",
+      label: m.shell_move_under_another_session({}, { locale }),
       icon: CornerDownRight,
       sessionId: entities.moveSessionId,
       run: onMoveSession,
     },
     {
       row: "session-same-setup",
-      label: "New session with same setup",
+      label: m.shell_new_session_with_same_setup({}, { locale }),
       icon: MessageSquarePlus,
       sessionId: entities.sameSetupSessionId,
       run: onNewSessionSameSetup,
     },
     {
       row: "session-move-to-computer",
-      label: "Continue on another computer…",
+      label: m.shell_continue_on_another_computer({}, { locale }),
       icon: MonitorUp,
       sessionId: entities.moveToComputerSessionId,
       run: onMoveToComputer,
@@ -118,7 +126,7 @@ function ThisSessionCommands({
     <CommandGroup
       className={GROUP_CLASS}
       data-testid="os-palette-section-session-link"
-      heading="This session"
+      heading={m.shell_this_session({}, { locale })}
     >
       {commands.map(({ row, label, icon: Icon, sessionId, run }) => (
         <CommandItem
@@ -158,6 +166,7 @@ export function OsPaletteEntitySections({
   onMoveToComputer,
   onRewindSession,
 }: OsPaletteEntitySectionsProps) {
+  const locale = useLocale();
   return (
     <>
       <ThisSessionCommands
@@ -172,7 +181,7 @@ export function OsPaletteEntitySections({
         <CommandGroup
           className={GROUP_CLASS}
           data-testid="os-palette-section-sessions"
-          heading="Sessions"
+          heading={m.shell_sessions({}, { locale })}
         >
           {entities.sessions.map(session => (
             <CommandItem
@@ -209,7 +218,7 @@ export function OsPaletteEntitySections({
         <CommandGroup
           className={GROUP_CLASS}
           data-testid="os-palette-section-tabs"
-          heading="Go to tab"
+          heading={m.shell_go_to_tab({}, { locale })}
         >
           {entities.tabs.map(tab => (
             <CommandItem
@@ -242,7 +251,7 @@ export function OsPaletteEntitySections({
         <CommandGroup
           className={GROUP_CLASS}
           data-testid="os-palette-section-worktrees"
-          heading="Worktrees"
+          heading={m.shell_worktrees({}, { locale })}
         >
           {entities.worktrees.map(entry => (
             <CommandItem

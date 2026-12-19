@@ -8,6 +8,7 @@
 // area; the nav keeps working and another section still opens. A window still stored at the old
 // `/settings/layouts?command=<id>` shows Shortcuts focused on that command and replaces its route.
 // Owner: Settings window navigation.
+import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -165,6 +166,32 @@ async function renderNav(initialPath: string) {
 }
 
 describe("SettingsWindowNav", () => {
+  it("Should preserve the search field and match both languages during a locale change", async () => {
+    const preference = getLocalePreference();
+    const user = userEvent.setup();
+    try {
+      setLocalePreference("en");
+      const { onNavigate } = await renderNav("/settings/general");
+      const search = screen.getByRole("searchbox", { name: "Search settings" });
+      await user.type(search, "Profiles");
+      act(() => {
+        setLocalePreference("pt-BR");
+      });
+      expect(screen.getByRole("searchbox", { name: "Buscar nas configurações" })).toBe(search);
+      expect(search).toHaveFocus();
+      expect(search).toHaveValue("Profiles");
+      expect(screen.getByRole("link", { name: "Perfis" })).toBeInTheDocument();
+      await user.clear(search);
+      await user.type(search, "Perfis");
+      await user.click(screen.getByRole("link", { name: "Perfis" }));
+      expect(onNavigate).toHaveBeenCalledWith({ pathname: "/settings/profiles", search: {} });
+    } finally {
+      act(() => {
+        setLocalePreference(preference);
+      });
+    }
+  });
+
   it("Should find Browser by cookie import and route the window below Terminal", async () => {
     const user = userEvent.setup();
     const { onNavigate } = await renderNav("/settings/general");

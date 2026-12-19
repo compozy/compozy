@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell";
+import { useLocale } from "@compozy/i18n/react";
 import { RefreshCw, TriangleAlert, Unplug } from "@compozy/ui/icons";
 
 import { Button, Spinner } from "@compozy/ui";
@@ -11,6 +13,7 @@ export function OsPaletteProgramBand({
   phase: "busy" | "degraded";
   onRetry: () => void;
 }) {
+  const locale = useLocale();
   if (phase === "busy") {
     return (
       <div
@@ -19,7 +22,7 @@ export function OsPaletteProgramBand({
         role="status"
       >
         <Spinner aria-hidden="true" className="size-3.5" />
-        <span>Updating…</span>
+        <span>{m.shell_updating({}, { locale })}</span>
       </div>
     );
   }
@@ -30,9 +33,9 @@ export function OsPaletteProgramBand({
       role="status"
     >
       <TriangleAlert aria-hidden="true" className="size-3.5" />
-      <span>Some results may be out of date</span>
+      <span>{m.shell_some_results_may_be_out_of_date({}, { locale })}</span>
       <Button className="ms-auto" size="sm" variant="secondary" onClick={onRetry}>
-        Retry
+        {m.shell_retry({}, { locale })}
       </Button>
     </div>
   );
@@ -47,6 +50,7 @@ export function OsPaletteProgramFailure({
   phase: Extract<CmdPaletteViewProgramPhase, "circuit-open" | "unavailable">;
   source: string;
 }) {
+  const locale = useLocale();
   const broken = phase === "circuit-open";
   const Icon = broken ? Unplug : TriangleAlert;
   return (
@@ -60,11 +64,15 @@ export function OsPaletteProgramFailure({
         className={broken ? "mb-2 size-5 text-muted-foreground" : "mb-2 size-5 text-warning"}
       />
       <strong className="font-medium text-fg">
-        {broken ? "This view stopped working" : "This view isn't available"}
+        {broken
+          ? m.shell_this_view_stopped_working({}, { locale })
+          : m.shell_this_view_isnt_available({}, { locale })}
       </strong>
       <span className="text-muted-foreground">{source}</span>
       {broken ? (
-        <span className="text-faint">Close and reopen the palette to try again</span>
+        <span className="text-faint">
+          {m.shell_close_and_reopen_the_palette_to_try_again({}, { locale })}
+        </span>
       ) : null}
       {!broken && error ? <span className="mt-1 text-muted-foreground">{error}</span> : null}
     </div>
@@ -72,6 +80,7 @@ export function OsPaletteProgramFailure({
 }
 
 export function OsPaletteProgramReloaded() {
+  const locale = useLocale();
   return (
     <div
       className="flex items-center gap-2 bg-success-tint px-4 py-2 text-small-body text-success"
@@ -79,7 +88,7 @@ export function OsPaletteProgramReloaded() {
       role="status"
     >
       <RefreshCw aria-hidden="true" className="size-3.5" />
-      <span>View updated</span>
+      <span>{m.shell_view_updated({}, { locale })}</span>
     </div>
   );
 }

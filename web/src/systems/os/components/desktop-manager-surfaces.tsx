@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell";
+import { useLocale } from "@compozy/i18n/react";
 import { cn } from "@compozy/ui";
 import { lazy, Suspense, useState } from "react";
 
@@ -26,7 +28,7 @@ function overviewState(input: {
   if (input.hydration === "degraded" && input.desktops.length === 0) {
     return {
       status: "error",
-      message: input.diagnosticMessage ?? "The saved window layout is unavailable.",
+      message: input.diagnosticMessage ?? m.shell_the_saved_window_layout_is_unavailable(),
     };
   }
   return {
@@ -73,6 +75,7 @@ export function DesktopManagerSurfaces({
   onResolveConflict,
   className,
 }: DesktopManagerSurfacesProps) {
+  const locale = useLocale();
   // Keep command-progress subscriptions here instead of rerendering the shared shell.
   const model = useDesktopManagerSurfaces();
   // The overview portals into this host, which the shell places over the tab bar and the desk;
@@ -101,7 +104,7 @@ export function DesktopManagerSurfaces({
     activeDesktopId: model.activeDesktopId,
     desktops,
     conflictMessage: model.conflict
-      ? "Your desktops changed somewhere else. Reload to see the latest."
+      ? m.shell_your_desktops_changed_somewhere_else_reload_to_see({}, { locale })
       : null,
     diagnosticMessage: model.diagnostic?.message ?? null,
   });

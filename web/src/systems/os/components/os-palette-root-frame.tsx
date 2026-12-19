@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/shell";
 import type { RefObject } from "react";
 
 import { Command, CommandEmpty, CommandInput, CommandList } from "@compozy/ui";
@@ -15,10 +16,6 @@ import { OsPaletteDomainSections } from "./os-palette-domain-sections";
 import { OsPaletteEntitySections } from "./os-palette-entity-sections";
 import { OsPaletteFooter } from "./os-palette-footer";
 import { OsPaletteResults } from "./os-palette-results";
-
-const EMPTY_COPY = "No matches — try an app, a session title, or an action.";
-const DESTINATION_EMPTY_COPY = "No matches — try an app or a session title.";
-const ZERO_ELIGIBLE_COPY = "Nothing can open in this tab yet.";
 
 export interface OsPaletteRootFrameProps {
   model: OsPaletteRootModel;
@@ -52,17 +49,19 @@ function rootFrameView(model: OsPaletteRootModel, selected: string, values: read
     actionsChord,
     emptyCopy: rootEmptyCopy(model),
     placeholder: !model.destination
-      ? "Search apps, sessions, and actions…"
+      ? m.shell_search_apps_sessions_and_actions_2()
       : model.destinationWindowId === null
-        ? "Open on this desktop…"
-        : "Open in this tab…",
-    enterHint: model.destination ? "open here" : "open",
+        ? m.shell_open_on_this_desktop()
+        : m.shell_open_in_this_tab(),
+    enterHint: model.destination ? m.shell_open_here() : m.shell_open(),
   };
 }
 
 function rootEmptyCopy(model: OsPaletteRootModel): string {
-  if (model.destinationEmpty) return ZERO_ELIGIBLE_COPY;
-  return model.destination ? DESTINATION_EMPTY_COPY : EMPTY_COPY;
+  if (model.destinationEmpty) return m.shell_nothing_can_open_in_this_tab_yet();
+  return model.destination
+    ? m.shell_no_matches_try_an_app_or_a_session()
+    : m.shell_no_matches_try_an_app_a_session_title();
 }
 
 /**

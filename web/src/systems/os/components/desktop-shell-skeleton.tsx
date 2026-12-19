@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell";
+import { useLocale } from "@compozy/i18n/react";
 import { Skeleton, SkeletonRegion } from "@compozy/ui";
 
 const RAIL_SLOTS = [
@@ -16,9 +18,10 @@ const RAIL_SLOTS = [
  * instead of replacing a blank page. Static and query-free; it renders before any store exists.
  */
 export function DesktopShellSkeleton() {
+  const locale = useLocale();
   return (
     <SkeletonRegion
-      label="Loading CompozyOS"
+      label={m.shell_loading_compozy_os({}, { locale })}
       data-testid="os-desktop-loading"
       className="grid min-h-0 flex-1 grid-cols-[auto_minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)] overflow-hidden bg-rail"
     >

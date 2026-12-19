@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell";
+import { useLocale } from "@compozy/i18n/react";
 import { sessionWindowRouteComputer } from "../lib/session-window-identity";
 import type { ComputerId } from "@/lib/computer-scope";
 import {
@@ -258,10 +260,11 @@ function OsTabCloseButton({
   roving: TabRovingProps | undefined;
   onClose: (() => void) | undefined;
 }) {
+  const locale = useLocale();
   return (
     <button
       type="button"
-      aria-label="Close tab"
+      aria-label={m.shell_close_tab({}, { locale })}
       // The bar keeps one tab stop; the keyboard closes through the menu or shortcut.
       tabIndex={roving ? -1 : undefined}
       className={cn(

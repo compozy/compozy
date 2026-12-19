@@ -1,3 +1,6 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/shell";
+import { useLocale } from "@compozy/i18n/react";
 import type { WorktreeRemovalBatch } from "@/systems/workspace";
 import { useEffect, useRef } from "react";
 import { Plus } from "@compozy/ui/icons";
@@ -150,7 +153,9 @@ function flatNode(workspace: WorkspacePayload): WorkspaceTreeNode<WorkspacePaylo
 
 function subtitleFor(workspaceCount: number): string {
   // Worktree counts stay on each tile's nest; the headline counts projects only.
-  return `${workspaceCount} project${workspaceCount === 1 ? "" : "s"}`;
+  return workspaceCount === 1
+    ? m.shell_1_project()
+    : m.shell_projects({ workspaceCount: workspaceCount.toLocaleString(getLocale()) });
 }
 
 function captionFor(
@@ -160,15 +165,15 @@ function captionFor(
   if (!entry || entry.kind === "add") {
     return {
       key: WORKSPACES_ADD_TILE_KEY,
-      title: "New project",
-      meta: "Pick a project folder",
+      title: m.shell_new_project(),
+      meta: m.shell_pick_a_project_folder(),
     };
   }
   const rootDir = entry.node.workspace.root_dir;
   return {
     key: entry.key,
     title: entry.node.workspace.name,
-    meta: entry.node.workspace.root_missing ? "Folder not found" : undefined,
+    meta: entry.node.workspace.root_missing ? m.shell_folder_not_found_2() : undefined,
     path: rootDir ? contractHomePath(rootDir, userHomeDir) : rootDir,
   };
 }
@@ -176,7 +181,9 @@ function captionFor(
 const USER_CAPTION: OsWorkspacesCaptionModel = {
   key: "user",
   title: DESTINATION_COPY.user,
-  meta: "work outside any project",
+  get meta() {
+    return m.shell_work_outside_any_project();
+  },
   path: "~",
 };
 
@@ -201,6 +208,7 @@ function OsWorkspacesStage({
   escapeGuardRef,
   shortcutLabels,
 }: OsWorkspacesStageProps) {
+  const locale = useLocale();
   const { tree, empty, entries, readySelectedWorktreeKey, canCreate, menuModelByKey } =
     projectWorkspacesStage({
       workspaces,
@@ -282,7 +290,7 @@ function OsWorkspacesStage({
         )}
         onKeyDown={switcher.onStageKeyDown}
       >
-        <DialogTitle className="sr-only">Projects</DialogTitle>
+        <DialogTitle className="sr-only">{m.shell_projects_2({}, { locale })}</DialogTitle>
         <DialogDescription
           className="mb-3.5 text-center text-form-label text-muted-foreground"
           data-testid="os-workspaces-subtitle"
@@ -299,7 +307,7 @@ function OsWorkspacesStage({
             )}
           >
             <p className="max-w-workspaces-empty-copy text-small-body text-muted-foreground">
-              No project folders yet. Sessions run in User until you add one.
+              {m.shell_no_project_folders_yet_sessions_run_in_user({}, { locale })}
             </p>
             {/* The one primary on this surface — there is nothing to switch to. */}
             <Button
@@ -309,7 +317,7 @@ function OsWorkspacesStage({
               onClick={() => activateEntry(ADD_ENTRY)}
             >
               <Plus aria-hidden="true" data-icon="inline-start" />
-              New project
+              {m.shell_new_project({}, { locale })}
             </Button>
           </div>
         ) : (

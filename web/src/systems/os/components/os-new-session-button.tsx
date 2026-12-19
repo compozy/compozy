@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell";
+import { useLocale } from "@compozy/i18n/react";
 import { Plus } from "@compozy/ui/icons";
 
 import { Button } from "@compozy/ui";
@@ -20,10 +22,11 @@ export function OsNewSessionButton({
   busy = false,
   onNewSession,
 }: OsNewSessionButtonProps) {
+  const locale = useLocale();
   return (
     <Button disabled={!canStart || busy} onClick={onNewSession} variant="secondary" size="sm">
       <Plus aria-hidden="true" data-icon="inline-start" />
-      New session
+      {m.shell_new_session({}, { locale })}
     </Button>
   );
 }

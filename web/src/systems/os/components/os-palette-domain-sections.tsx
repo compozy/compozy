@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/shell";
 import { paletteSectionLabel } from "../lib/palette-section-label";
 import { useLocale } from "@compozy/i18n/react";
 import { AlertCircle } from "@compozy/ui/icons";
@@ -78,12 +79,21 @@ export function OsPaletteDomainSections({ sections, onOpen }: OsPaletteDomainSec
           // Rows already in place stay put: a read still out for the rest trails them as one row.
           <OsPaletteRowsSkeleton
             count={section.rows.length === 0 ? 3 : 1}
-            label={`Loading ${paletteSectionLabel(section.title, locale).toLowerCase()}`}
+            label={m.shell_loading(
+              { paletteSectionLabel: paletteSectionLabel(section.title, locale).toLowerCase() },
+              { locale }
+            )}
           />
         ) : null}
         {section.total > section.rows.length ? (
           <div className="px-3 py-1 text-eyebrow text-faint">
-            {section.rows.length} of {section.total} shown
+            {m.shell_of_shown(
+              {
+                shown: section.rows.length.toLocaleString(locale),
+                total: section.total.toLocaleString(locale),
+              },
+              { locale }
+            )}
           </div>
         ) : null}
       </CommandGroup>

@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell";
+import { useLocale } from "@compozy/i18n/react";
 import {
   Button,
   Tooltip,
@@ -144,6 +146,7 @@ export function OsWindowSurface({
   children,
   ...props
 }: OsWindowSurfaceProps) {
+  const locale = useLocale();
   const [scrolled, setScrolled] = React.useState(false);
   const controls =
     onClose || onUnsplit ? (
@@ -152,12 +155,12 @@ export function OsWindowSurface({
         data-slot="os-window-controls"
       >
         {onUnsplit ? (
-          <OsWindowHeadControl label="Move to new tab" onClick={onUnsplit}>
+          <OsWindowHeadControl label={m.shell_move_to_new_tab({}, { locale })} onClick={onUnsplit}>
             <ArrowUpRight aria-hidden="true" className="size-3.75" />
           </OsWindowHeadControl>
         ) : null}
         {onClose ? (
-          <OsWindowHeadControl label="Close window" onClick={onClose}>
+          <OsWindowHeadControl label={m.shell_close_window({}, { locale })} onClick={onClose}>
             <X aria-hidden="true" className="size-3.75" />
           </OsWindowHeadControl>
         ) : null}
