@@ -13,8 +13,8 @@
  *   - Inner function declarations
  *
  * Does NOT count:
- *   - Locale reads (useLocale). The active language is a render input like a
- *     prop. It adds no behavior to the component.
+ *   - Locale reads (useLocale and its site alias useSiteLocale). The active
+ *     language is a render input like a prop. It adds no behavior to the component.
  *   - Inline JSX callbacks (onClick={() => ...})
  *   - Callbacks passed directly to hooks (useEffect(() => ..., []))
  *   - Functions defined inside nested scopes
@@ -39,7 +39,7 @@ function isHookCall(node) {
 }
 
 // Hooks that only read a render input. They do not add behavior to a component.
-const RENDER_INPUT_HOOKS = new Set(["useLocale"]);
+const RENDER_INPUT_HOOKS = new Set(["useLocale", "useSiteLocale"]);
 
 function isBehaviorHookCall(node) {
   if (!isHookCall(node)) return false;

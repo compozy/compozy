@@ -29,5 +29,6 @@ describe("React component complexity", () => {
 
   it("Should not count a locale read as behavior", () => {
     expect(reportsFor([...fiveBehaviorHooks, "useLocale"])).toEqual([]);
+    expect(reportsFor([...fiveBehaviorHooks, "useSiteLocale"])).toEqual([]);
   });
 });
