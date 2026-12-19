@@ -1,0 +1,43 @@
+---
+title: "compozy hooks"
+description: "Inspecionar hooks configurados e executados"
+---
+
+## compozy hooks
+
+Inspecionar hooks configurados e executados
+
+### Opções
+
+```
+  -h, --help   ajuda para hooks
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+Este comando mostra a ajuda e a lista de subcomandos. As flags herdadas `-o, --output` e `--json` não serializam a ajuda.
+
+| Formato | Saída                        |
+| ------- | ---------------------------- |
+| `human` | Ajuda e lista de subcomandos |
+| `json`  | Sem saída para a ajuda       |
+| `jsonl` | Sem saída para a ajuda       |
+| `toon`  | Sem saída para a ajuda       |
+
+## Subcomandos
+
+| Comando                                        | Descrição                                                    |
+| ---------------------------------------------- | ------------------------------------------------------------ |
+| [compozy hooks events](/docs/cli/hooks/events) | Listar eventos de hooks compatíveis                          |
+| [compozy hooks info](/docs/cli/hooks/info)     | Mostrar informações detalhadas de um ou mais hooks pelo nome |
+| [compozy hooks list](/docs/cli/hooks/list)     | Listar hooks efetivos na ordem do pipeline                   |
+| [compozy hooks runs](/docs/cli/hooks/runs)     | Mostrar o histórico salvo de execução dos hooks              |

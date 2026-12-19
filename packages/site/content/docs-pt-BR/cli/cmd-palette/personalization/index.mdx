@@ -1,0 +1,41 @@
+---
+title: "compozy cmd-palette personalization"
+description: "Inspecionar ou redefinir a personalização da paleta"
+---
+
+## compozy cmd-palette personalization
+
+Inspecionar ou redefinir a personalização da paleta
+
+### Opções
+
+```
+  -h, --help   ajuda para personalization
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+Este comando mostra a ajuda e a lista de subcomandos. As flags herdadas `-o, --output` e `--json` não serializam a ajuda.
+
+| Formato | Saída                        |
+| ------- | ---------------------------- |
+| `human` | Ajuda e lista de subcomandos |
+| `json`  | Sem saída para a ajuda       |
+| `jsonl` | Sem saída para a ajuda       |
+| `toon`  | Sem saída para a ajuda       |
+
+## Subcomandos
+
+| Comando                                                                                  | Descrição                                         |
+| ---------------------------------------------------------------------------------------- | ------------------------------------------------- |
+| [compozy cmd-palette personalization reset](/docs/cli/cmd-palette/personalization/reset) | Redefinir a personalização da paleta do workspace |
+| [compozy cmd-palette personalization show](/docs/cli/cmd-palette/personalization/show)   | Mostrar a personalização da paleta do workspace   |

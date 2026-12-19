@@ -1,0 +1,56 @@
+---
+title: "compozy vault put"
+description: "Armazenar um segredo do Vault protegido contra leitura via stdin"
+---
+
+## compozy vault put
+
+Armazenar um segredo do Vault protegido contra leitura via stdin
+
+```
+compozy vault put <ref> [flags]
+```
+
+### Exemplos
+
+```
+  # Armazenar um segredo de sessão no Vault
+  printf "%s" "$TOKEN" | compozy vault put vault:sessions/sess_123/github-token --kind token --value-stdin
+
+  # Renovar um valor sem alterar os metadados de tipo existentes
+  printf "%s" "$TOKEN" | compozy vault put vault:sessions/sess_123/github-token --value-stdin
+```
+
+### Opções
+
+```
+  -h, --help          ajuda para put
+      --kind string   Metadados opcionais do tipo de segredo
+      --value-stdin   Ler o valor do segredo de stdin
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+A flag global `-o, --output` aceita estes valores. O formato só é compatível quando o comando produz o resultado correspondente. Use `jsonl` para comandos que emitem um registro JSON por linha.
+
+| Formato | Resultado do comando                         |
+| ------- | -------------------------------------------- |
+| `human` | Exibição interativa no terminal              |
+| `json`  | Saída JSON legível por máquinas              |
+| `jsonl` | Um registro JSON por linha quando disponível |
+| `toon`  | Saída compacta para agentes                  |
+
+Exemplo:
+
+```bash
+compozy vault put <ref> -o json
+```

@@ -1,0 +1,76 @@
+---
+title: "compozy loop"
+description: "Gerenciar definições e execuções de Loops"
+---
+
+## compozy loop
+
+Gerenciar definições e execuções de Loops
+
+```
+compozy loop [flags]
+```
+
+### Opções
+
+```
+  -h, --help   ajuda para loop
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+A flag global `-o, --output` aceita estes valores. O formato só é compatível quando o comando produz o resultado correspondente. Use `jsonl` para comandos que emitem um registro JSON por linha.
+
+| Formato | Resultado do comando                         |
+| ------- | -------------------------------------------- |
+| `human` | Exibição interativa no terminal              |
+| `json`  | Saída JSON legível por máquinas              |
+| `jsonl` | Um registro JSON por linha quando disponível |
+| `toon`  | Saída compacta para agentes                  |
+
+Exemplo:
+
+```bash
+compozy loop -o json
+```
+
+## Subcomandos
+
+| Comando                                              | Descrição                                                        |
+| ---------------------------------------------------- | ---------------------------------------------------------------- |
+| [compozy loop approve](/docs/cli/loop/approve)       | Aplicar uma decisão humana em uma etapa de aprovação do Loop     |
+| [compozy loop cancel](/docs/cli/loop/cancel)         | Cancelar uma execução de Loop                                    |
+| [compozy loop configure](/docs/cli/loop/configure)   | Gravar opções específicas de runtime para cada Loop              |
+| [compozy loop create](/docs/cli/loop/create)         | Criar, derivar ou publicar uma definição de Loop                 |
+| [compozy loop delete](/docs/cli/loop/delete)         | Excluir uma definição de Loop criada pelo usuário                |
+| [compozy loop diff](/docs/cli/loop/diff)             | Comparar gerações ou execuções de Loop                           |
+| [compozy loop edit](/docs/cli/loop/edit)             | Editar e publicar uma definição de Loop com $EDITOR              |
+| [compozy loop events](/docs/cli/loop/events)         | Ler a linha do tempo de uma execução de Loop                     |
+| [compozy loop execution](/docs/cli/loop/execution)   | Inspecionar uma execução de Loop                                 |
+| [compozy loop executions](/docs/cli/loop/executions) | Listar tentativas de execução do Loop                            |
+| [compozy loop fork](/docs/cli/loop/fork)             | Derivar uma nova execução de Loop a partir do histórico          |
+| [compozy loop inspect](/docs/cli/loop/inspect)       | Inspecionar uma definição de Loop                                |
+| [compozy loop list](/docs/cli/loop/list)             | Listar definições de Loops                                       |
+| [compozy loop node](/docs/cli/loop/node)             | Gerenciar um nó definido no Loop ou vários nós em quarentena     |
+| [compozy loop nodes](/docs/cli/loop/nodes)           | Listar o estado dos nós de Loops do workspace                    |
+| [compozy loop pause](/docs/cli/loop/pause)           | Pausar uma execução de Loop                                      |
+| [compozy loop request](/docs/cli/loop/request)       | Inspecionar uma solicitação de intervenção humana                |
+| [compozy loop requests](/docs/cli/loop/requests)     | Listar solicitações de intervenção humana                        |
+| [compozy loop rerun](/docs/cli/loop/rerun)           | Executar novamente a partir de um nó concluído do Loop           |
+| [compozy loop respond](/docs/cli/loop/respond)       | Responder ou decidir uma solicitação de intervenção humana       |
+| [compozy loop resume](/docs/cli/loop/resume)         | Retomar uma execução de Loop                                     |
+| [compozy loop run](/docs/cli/loop/run)               | Iniciar ou simular um Loop                                       |
+| [compozy loop runs](/docs/cli/loop/runs)             | Listar execuções de Loops do workspace                           |
+| [compozy loop status](/docs/cli/loop/status)         | Inspecionar uma execução de Loop                                 |
+| [compozy loop turns](/docs/cli/loop/turns)           | Listar a auditoria de turnos de uma Meta em uma execução de Loop |
+| [compozy loop validate](/docs/cli/loop/validate)     | Validar uma definição de Loop sem salvar                         |
+| [compozy loop why](/docs/cli/loop/why)               | Explicar uma execução de Loop                                    |

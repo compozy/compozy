@@ -1,0 +1,57 @@
+---
+title: "compozy session remove"
+description: "Remover uma sessão e seu histórico salvo"
+---
+
+## compozy session remove
+
+Remover uma sessão e seu histórico salvo
+
+```
+compozy session remove <id> [flags]
+```
+
+### Exemplos
+
+```
+  # Remover uma sessão parada
+  compozy session remove sess_1234
+
+  # Remover uma sessão e suas sessões filhas
+  compozy session remove sess_1234 --with-children
+```
+
+### Opções
+
+```
+  -h, --help                  ajuda para remove
+      --keep-processes        Manter os processos da sessão em execução (padrão)
+      --terminate-processes   Encerrar os processos em segundo plano e os terminais da sessão
+      --with-children         Também remover sessões filhas recursivamente, das mais profundas para as mais próximas. Uma falha preserva as restantes
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+A flag global `-o, --output` aceita estes valores. O formato só é compatível quando o comando produz o resultado correspondente. Use `jsonl` para comandos que emitem um registro JSON por linha.
+
+| Formato | Resultado do comando                         |
+| ------- | -------------------------------------------- |
+| `human` | Exibição interativa no terminal              |
+| `json`  | Saída JSON legível por máquinas              |
+| `jsonl` | Um registro JSON por linha quando disponível |
+| `toon`  | Saída compacta para agentes                  |
+
+Exemplo:
+
+```bash
+compozy session remove <id> -o json
+```

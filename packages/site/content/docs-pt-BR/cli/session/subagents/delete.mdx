@@ -1,0 +1,48 @@
+---
+title: "compozy session subagents delete"
+description: "Excluir permanentemente subagentes e suas sessões filhas"
+---
+
+## compozy session subagents delete
+
+Excluir permanentemente subagentes e suas sessões filhas
+
+```
+compozy session subagents delete <subagent-id> [<subagent-id>...] [flags]
+```
+
+### Opções
+
+```
+  -h, --help                  ajuda para delete
+      --keep-processes        Manter os processos da sessão em execução (padrão)
+      --terminate-processes   Encerrar os processos em segundo plano e os terminais da sessão
+      --with-children         Excluir também os descendentes da sessão filha do subagente
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string    Selecionar um computador pelo nome ou ID
+      --json               Gerar saída JSON
+  -o, --output string      Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string     Usar um perfil neste comando
+      --workspace string   Substituir workspace (ID, nome ou caminho). Acelera show/cancel/delete ao evitar a busca em vários workspaces
+```
+
+## Formatos de saída
+
+A flag global `-o, --output` aceita estes valores. O formato só é compatível quando o comando produz o resultado correspondente. Use `jsonl` para comandos que emitem um registro JSON por linha.
+
+| Formato | Resultado do comando                         |
+| ------- | -------------------------------------------- |
+| `human` | Exibição interativa no terminal              |
+| `json`  | Saída JSON legível por máquinas              |
+| `jsonl` | Um registro JSON por linha quando disponível |
+| `toon`  | Saída compacta para agentes                  |
+
+Exemplo:
+
+```bash
+compozy session subagents delete <subagent-id> [<subagent-id>...] -o json
+```

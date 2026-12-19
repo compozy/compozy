@@ -1,0 +1,55 @@
+---
+title: "compozy session move-to-profile"
+description: "Copiar uma sessão parada para outro perfil e arquivar a original"
+---
+
+## compozy session move-to-profile
+
+Copiar uma sessão parada para outro perfil e arquivar a original
+
+### Sinopse
+
+Copie uma sessão de usuário parada para outro perfil e arquive a original. A cópia pertence ao perfil de destino e preserva a conversa. A original mantém seu perfil, histórico e uso anterior. A worktree é liberada e a branch ganha uma nova worktree no perfil de destino. O comando recusa sessões ativas, arquivadas ou filhas, descendentes ativos e descendentes não arquivados fora da família de arquivamento dos subagentes. Também recusa worktrees com alterações sem commit. Subagentes parados da família de arquivamento são arquivados junto com a original. Descendentes arquivados e parados ficam no perfil de origem. Para colocar a sessão em uma pasta, use session move.
+
+```
+compozy session move-to-profile <id> <profile> [flags]
+```
+
+### Exemplos
+
+```
+  # Mover uma sessão parada para o perfil "work"
+  compozy session move-to-profile sess_abc work
+```
+
+### Opções
+
+```
+  -h, --help   ajuda para move-to-profile
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+A flag global `-o, --output` aceita estes valores. O formato só é compatível quando o comando produz o resultado correspondente. Use `jsonl` para comandos que emitem um registro JSON por linha.
+
+| Formato | Resultado do comando                         |
+| ------- | -------------------------------------------- |
+| `human` | Exibição interativa no terminal              |
+| `json`  | Saída JSON legível por máquinas              |
+| `jsonl` | Um registro JSON por linha quando disponível |
+| `toon`  | Saída compacta para agentes                  |
+
+Exemplo:
+
+```bash
+compozy session move-to-profile <id> <profile> -o json
+```

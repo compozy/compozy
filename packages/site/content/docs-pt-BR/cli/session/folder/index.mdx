@@ -1,0 +1,48 @@
+---
+title: "compozy session folder"
+description: "Organizar sessões em pastas"
+---
+
+## compozy session folder
+
+Organizar sessões em pastas
+
+### Sinopse
+
+Gerencie as pastas de sessões do workspace e perfil atuais. Ao excluir uma pasta, as sessões voltam à raiz do workspace. Todas as sessões permanecem disponíveis.
+
+### Opções
+
+```
+  -h, --help   ajuda para folder
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+Este comando mostra a ajuda e a lista de subcomandos. As flags herdadas `-o, --output` e `--json` não serializam a ajuda.
+
+| Formato | Saída                        |
+| ------- | ---------------------------- |
+| `human` | Ajuda e lista de subcomandos |
+| `json`  | Sem saída para a ajuda       |
+| `jsonl` | Sem saída para a ajuda       |
+| `toon`  | Sem saída para a ajuda       |
+
+## Subcomandos
+
+| Comando                                                            | Descrição                                                              |
+| ------------------------------------------------------------------ | ---------------------------------------------------------------------- |
+| [compozy session folder create](/docs/cli/session/folder/create)   | Criar uma pasta de sessões                                             |
+| [compozy session folder delete](/docs/cli/session/folder/delete)   | Excluir uma pasta de sessões e devolver as sessões à raiz do workspace |
+| [compozy session folder list](/docs/cli/session/folder/list)       | Listar pastas de sessões na ordem manual                               |
+| [compozy session folder rename](/docs/cli/session/folder/rename)   | Renomear uma pasta de sessões                                          |
+| [compozy session folder reorder](/docs/cli/session/folder/reorder) | Definir a ordem completa das pastas                                    |

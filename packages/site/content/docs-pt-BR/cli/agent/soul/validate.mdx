@@ -1,0 +1,53 @@
+---
+title: "compozy agent soul validate"
+description: "Validar uma proposta de Soul ou o SOUL.md atual"
+---
+
+## compozy agent soul validate
+
+Validar uma proposta de Soul ou o SOUL.md atual
+
+```
+compozy agent soul validate <agent> [flags]
+```
+
+### Exemplos
+
+```
+  compozy agent soul validate coder --file SOUL.md --workspace checkout-api --json
+```
+
+### Opções
+
+```
+      --file string        Ler o conteúdo do contexto criado de um arquivo
+  -h, --help               ajuda para validate
+      --stdin              Ler o conteúdo do contexto criado de stdin
+      --workspace string   Substituir contexto do workspace (ID, nome ou caminho)
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+A flag global `-o, --output` aceita estes valores. O formato só é compatível quando o comando produz o resultado correspondente. Use `jsonl` para comandos que emitem um registro JSON por linha.
+
+| Formato | Resultado do comando                         |
+| ------- | -------------------------------------------- |
+| `human` | Exibição interativa no terminal              |
+| `json`  | Saída JSON legível por máquinas              |
+| `jsonl` | Um registro JSON por linha quando disponível |
+| `toon`  | Saída compacta para agentes                  |
+
+Exemplo:
+
+```bash
+compozy agent soul validate <agent> -o json
+```

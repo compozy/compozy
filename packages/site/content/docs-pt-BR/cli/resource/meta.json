@@ -1,0 +1,4 @@
+{
+    "title": "Recurso",
+    "pages": ["index", "delete", "get", "list", "put"]
+}

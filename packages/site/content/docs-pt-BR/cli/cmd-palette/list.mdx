@@ -1,0 +1,55 @@
+---
+title: "compozy cmd-palette list"
+description: "Listar comandos e sua disponibilidade atual"
+---
+
+## compozy cmd-palette list
+
+Listar comandos e sua disponibilidade atual
+
+```
+compozy cmd-palette list [flags]
+```
+
+### Exemplos
+
+```
+  compozy cmd-palette list --available=false
+```
+
+### Opções
+
+```
+      --all-profiles       Consultar todos os perfis e incluir os nomes dos responsáveis
+      --available          Filtrar por disponibilidade atual. Omita para listar todos os comandos
+      --client string      Resolver com base em um cliente conectado
+  -h, --help               ajuda para list
+      --source string      Filtrar por origem (core ou ext.<name>)
+      --workspace string   Substituir workspace (ID, nome ou caminho)
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+A flag global `-o, --output` aceita estes valores. O formato só é compatível quando o comando produz o resultado correspondente. Use `jsonl` para comandos que emitem um registro JSON por linha.
+
+| Formato | Resultado do comando                         |
+| ------- | -------------------------------------------- |
+| `human` | Exibição interativa no terminal              |
+| `json`  | Saída JSON legível por máquinas              |
+| `jsonl` | Um registro JSON por linha quando disponível |
+| `toon`  | Saída compacta para agentes                  |
+
+Exemplo:
+
+```bash
+compozy cmd-palette list -o json
+```

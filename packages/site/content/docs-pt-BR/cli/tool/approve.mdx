@@ -1,0 +1,50 @@
+---
+title: "compozy tool approve"
+description: "Emitir um token de aprovação de uso único para uma chamada de ferramenta"
+---
+
+## compozy tool approve
+
+Emitir um token de aprovação de uso único para uma chamada de ferramenta
+
+```
+compozy tool approve <tool_id> [flags]
+```
+
+### Opções
+
+```
+      --agent string          Nome do agente para diagnóstico por escopo
+  -h, --help                  ajuda para approve
+      --input string          Entrada JSON direta
+      --input-digest string   Digest da entrada calculado previamente
+      --input-file string     Caminho do arquivo JSON de entrada ou '-' para stdin
+      --session string        ID da sessão para diagnóstico por escopo
+      --workspace string      Substituir workspace de diagnóstico (ID, nome ou caminho)
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+A flag global `-o, --output` aceita estes valores. O formato só é compatível quando o comando produz o resultado correspondente. Use `jsonl` para comandos que emitem um registro JSON por linha.
+
+| Formato | Resultado do comando                         |
+| ------- | -------------------------------------------- |
+| `human` | Exibição interativa no terminal              |
+| `json`  | Saída JSON legível por máquinas              |
+| `jsonl` | Um registro JSON por linha quando disponível |
+| `toon`  | Saída compacta para agentes                  |
+
+Exemplo:
+
+```bash
+compozy tool approve <tool_id> -o json
+```

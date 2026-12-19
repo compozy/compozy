@@ -1,0 +1,46 @@
+---
+title: "compozy skill enable"
+description: "Ativar uma skill gerenciada pelo daemon"
+---
+
+## compozy skill enable
+
+Ativar uma skill gerenciada pelo daemon
+
+```
+compozy skill enable <name> [flags]
+```
+
+### Opções
+
+```
+      --for-agent string   Resolver o conjunto efetivo de skills de um agente lógico
+  -h, --help               ajuda para enable
+      --workspace string   Substituir o contexto do workspace (ID, nome ou caminho)
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+A flag global `-o, --output` aceita estes valores. O formato só é compatível quando o comando produz o resultado correspondente. Use `jsonl` para comandos que emitem um registro JSON por linha.
+
+| Formato | Resultado do comando                         |
+| ------- | -------------------------------------------- |
+| `human` | Exibição interativa no terminal              |
+| `json`  | Saída JSON legível por máquinas              |
+| `jsonl` | Um registro JSON por linha quando disponível |
+| `toon`  | Saída compacta para agentes                  |
+
+Exemplo:
+
+```bash
+compozy skill enable <name> -o json
+```

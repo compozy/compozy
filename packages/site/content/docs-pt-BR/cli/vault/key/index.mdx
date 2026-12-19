@@ -1,0 +1,40 @@
+---
+title: "compozy vault key"
+description: "Gerenciar o provider de chaves de criptografia do Vault local"
+---
+
+## compozy vault key
+
+Gerenciar o provider de chaves de criptografia do Vault local
+
+### Opções
+
+```
+  -h, --help   ajuda para key
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+Este comando mostra a ajuda e a lista de subcomandos. As flags herdadas `-o, --output` e `--json` não serializam a ajuda.
+
+| Formato | Saída                        |
+| ------- | ---------------------------- |
+| `human` | Ajuda e lista de subcomandos |
+| `json`  | Sem saída para a ajuda       |
+| `jsonl` | Sem saída para a ajuda       |
+| `toon`  | Sem saída para a ajuda       |
+
+## Subcomandos
+
+| Comando                                                  | Descrição                                                                             |
+| -------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| [compozy vault key migrate](/docs/cli/vault/key/migrate) | Migrar explicitamente a chave local do Vault de um arquivo para o chaveiro do sistema |

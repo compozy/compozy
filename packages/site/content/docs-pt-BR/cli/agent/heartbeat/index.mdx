@@ -1,0 +1,49 @@
+---
+title: "compozy agent heartbeat"
+description: "Inspecionar e gerenciar arquivos HEARTBEAT.md de agentes"
+---
+
+## compozy agent heartbeat
+
+Inspecionar e gerenciar arquivos HEARTBEAT.md de agentes
+
+### Opções
+
+```
+  -h, --help   ajuda para heartbeat
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+Este comando mostra a ajuda e a lista de subcomandos. As flags herdadas `-o, --output` e `--json` não serializam a ajuda.
+
+| Formato | Saída                        |
+| ------- | ---------------------------- |
+| `human` | Ajuda e lista de subcomandos |
+| `json`  | Sem saída para a ajuda       |
+| `jsonl` | Sem saída para a ajuda       |
+| `toon`  | Sem saída para a ajuda       |
+
+## Subcomandos
+
+| Comando                                                                  | Descrição                                                                       |
+| ------------------------------------------------------------------------ | ------------------------------------------------------------------------------- |
+| [compozy agent heartbeat authority](/docs/cli/agent/heartbeat/authority) | Revisar e aprovar a autorização para check-ins                                  |
+| [compozy agent heartbeat delete](/docs/cli/agent/heartbeat/delete)       | Excluir HEARTBEAT.md pelo editor gerenciado                                     |
+| [compozy agent heartbeat history](/docs/cli/agent/heartbeat/history)     | Listar as revisões gerenciadas do Heartbeat                                     |
+| [compozy agent heartbeat inspect](/docs/cli/agent/heartbeat/inspect)     | Inspecionar a política efetiva de Heartbeat de um agente                        |
+| [compozy agent heartbeat rollback](/docs/cli/agent/heartbeat/rollback)   | Restaurar HEARTBEAT.md por revisão gerenciada ou digest do snapshot             |
+| [compozy agent heartbeat sources](/docs/cli/agent/heartbeat/sources)     | Listar origens de check-in disponíveis                                          |
+| [compozy agent heartbeat status](/docs/cli/agent/heartbeat/status)       | Consultar o status da política de Heartbeat e se o agente pode receber um aviso |
+| [compozy agent heartbeat validate](/docs/cli/agent/heartbeat/validate)   | Validar o conteúdo de uma proposta de política de Heartbeat                     |
+| [compozy agent heartbeat wake](/docs/cli/agent/heartbeat/wake)           | Solicitar um aviso manual de orientação pelo Heartbeat                          |
+| [compozy agent heartbeat write](/docs/cli/agent/heartbeat/write)         | Criar ou substituir HEARTBEAT.md pelo editor gerenciado                         |

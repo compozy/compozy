@@ -1,0 +1,106 @@
+---
+title: "compozy"
+description: "CompozyOS — o plano de controle autônomo dos seus agentes"
+---
+
+## compozy
+
+CompozyOS — o plano de controle autônomo dos seus agentes
+
+```
+compozy [flags]
+```
+
+### Exemplos
+
+```
+  # Iniciar o daemon e criar uma sessão no workspace atual
+  compozy daemon start
+  compozy session new --agent general
+
+  # Imprimir uma saída legível por máquinas para automação
+  compozy session list -o json
+```
+
+### Opções
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+  -h, --help              ajuda para compozy
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+  -v, --version           versão de compozy
+```
+
+## Formatos de saída
+
+Este comando mostra a ajuda e a lista de subcomandos. As flags herdadas `-o, --output` e `--json` não serializam a ajuda.
+
+| Formato | Saída                        |
+| ------- | ---------------------------- |
+| `human` | Ajuda e lista de subcomandos |
+| `json`  | Sem saída para a ajuda       |
+| `jsonl` | Sem saída para a ajuda       |
+| `toon`  | Sem saída para a ajuda       |
+
+## Subcomandos
+
+| Comando                                            | Descrição                                                                                  |
+| -------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| [compozy account](/docs/cli/account)               | Gerenciar a conta do Compozy Cloud neste computador                                        |
+| [compozy agent](/docs/cli/agent)                   | Inspecionar definições de agentes do CompozyOS                                             |
+| [compozy app](/docs/cli/app)                       | Gerenciar o app do CompozyOS para desktop                                                  |
+| [compozy app-token](/docs/cli/app-token)           | Gerenciar tokens de acesso de apps                                                         |
+| [compozy approvals](/docs/cli/approvals)           | Inspecionar, decidir ou cancelar aprovações de ferramentas pendentes                       |
+| [compozy automation](/docs/cli/automation)         | Gerenciar tarefas, gatilhos, sugestões e execuções de automações                           |
+| [compozy browser](/docs/cli/browser)               | Gerenciar abas do navegador integrado                                                      |
+| [compozy cmd-palette](/docs/cli/cmd-palette)       | Listar, inspecionar e executar comandos da paleta                                          |
+| [compozy completion](/docs/cli/completion)         | Gerar o script de preenchimento automático para o shell indicado                           |
+| [compozy computer](/docs/cli/computer)             | Gerenciar os computadores usados por este controlador                                      |
+| [compozy config](/docs/cli/config)                 | Inspecionar e alterar a configuração do CompozyOS                                          |
+| [compozy daemon](/docs/cli/daemon)                 | Gerenciar o daemon do CompozyOS                                                            |
+| [compozy desktop](/docs/cli/desktop)               | Gerenciar desktops virtuais em um workspace                                                |
+| [compozy doctor](/docs/cli/doctor)                 | Executar o diagnóstico do runtime                                                          |
+| [compozy drain](/docs/cli/drain)                   | Suspender a entrada de trabalho até concluir o trabalho em andamento                       |
+| [compozy extension](/docs/cli/extension)           | Gerenciar extensões do CompozyOS                                                           |
+| [compozy hooks](/docs/cli/hooks)                   | Inspecionar hooks configurados e executados                                                |
+| [compozy install](/docs/cli/install)               | Inicializar o CompozyOS e criar o agente padrão general                                    |
+| [compozy layout](/docs/cli/layout)                 | Inspecionar, visualizar e alterar layouts do workspace                                     |
+| [compozy layout-profile](/docs/cli/layout-profile) | Listar, ler, salvar e excluir layouts salvos                                               |
+| [compozy logs](/docs/cli/logs)                     | Ler logs do runtime de várias sessões                                                      |
+| [compozy loop](/docs/cli/loop)                     | Gerenciar definições e execuções de Loops                                                  |
+| [compozy marketplace](/docs/cli/marketplace)       | Descobrir recursos do CompozyOS disponíveis para instalação                                |
+| [compozy mcp](/docs/cli/mcp)                       | Gerenciar integrações MCP                                                                  |
+| [compozy me](/docs/cli/me)                         | Inspecionar a sessão atual do agente gerenciada pelo CompozyOS                             |
+| [compozy notify](/docs/cli/notify)                 | Enviar uma notificação ao operador                                                         |
+| [compozy observe](/docs/cli/observe)               | Inspecionar os modelos de leitura de observabilidade do runtime                            |
+| [compozy onboarding](/docs/cli/onboarding)         | Inspecionar e gerenciar o estado da configuração inicial                                   |
+| [compozy open](/docs/cli/open)                     | Abrir a interface web do CompozyOS no navegador padrão                                     |
+| [compozy process](/docs/cli/process)               | Inspecionar processos que continuam em execução após as sessões                            |
+| [compozy profile](/docs/cli/profile)               | Gerenciar perfis                                                                           |
+| [compozy provider](/docs/cli/provider)             | Inspecionar e gerenciar a autenticação de providers                                        |
+| [compozy remote](/docs/cli/remote)                 | Gerenciar o acesso a este computador                                                       |
+| [compozy resource](/docs/cli/resource)             | Gerenciar recursos de estado desejado                                                      |
+| [compozy roles](/docs/cli/roles)                   | Inspecionar a configuração efetiva de funções em segundo plano                             |
+| [compozy scheduler](/docs/cli/scheduler)           | Inspecionar e controlar o envio de trabalho pelo agendador de Loops                        |
+| [compozy secret](/docs/cli/secret)                 | Gerenciar credenciais do perfil ativo                                                      |
+| [compozy service](/docs/cli/service)               | Gerenciar o daemon persistente do usuário                                                  |
+| [compozy session](/docs/cli/session)               | Gerenciar sessões do CompozyOS                                                             |
+| [compozy skill](/docs/cli/skill)                   | Gerenciar AgentSkills locais                                                               |
+| [compozy spawn](/docs/cli/spawn)                   | Criar uma sessão filha de agente com limites                                               |
+| [compozy status](/docs/cli/status)                 | Mostrar o status consolidado do runtime                                                    |
+| [compozy support](/docs/cli/support)               | Criar artefatos de suporte gerenciados pelo daemon                                         |
+| [compozy tasks-archive](/docs/cli/tasks-archive)   | Exportar registros arquivados de Task preservados durante a atualização                    |
+| [compozy terminal](/docs/cli/terminal)             | Abrir e gerenciar terminais do workspace                                                   |
+| [compozy tool](/docs/cli/tool)                     | Inspecionar e executar ferramentas do registro                                             |
+| [compozy toolsets](/docs/cli/toolsets)             | Inspecionar conjuntos de ferramentas do registro                                           |
+| [compozy undrain](/docs/cli/undrain)               | Retomar a entrada de novos trabalhos                                                       |
+| [compozy uninstall](/docs/cli/uninstall)           | Parar o CompozyOS e remover os artefatos de inicialização do runtime                       |
+| [compozy update](/docs/cli/update)                 | Verificar e aplicar atualizações do runtime e do app do CompozyOS                          |
+| [compozy vault](/docs/cli/vault)                   | Gerenciar metadados criptografados e segredos protegidos contra leitura no Vault do daemon |
+| [compozy version](/docs/cli/version)               | Imprimir a versão do CompozyOS                                                             |
+| [compozy whoami](/docs/cli/whoami)                 | Imprimir a identidade do agente atual do CompozyOS a partir das variáveis de ambiente      |
+| [compozy window](/docs/cli/window)                 | Gerenciar janelas em desktops virtuais                                                     |
+| [compozy workspace](/docs/cli/workspace)           | Gerenciar workspaces registrados                                                           |
+| [compozy worktree](/docs/cli/worktree)             | Gerenciar worktrees do workspace                                                           |

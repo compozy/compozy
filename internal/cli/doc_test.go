@@ -12,6 +12,33 @@ import (
 	"github.com/compozy/compozy/internal/cli/docpost"
 )
 
+func TestLocalizedCommandHelp(t *testing.T) {
+	t.Run("Should translate help while preserving commands, flag names and examples", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		root := newRootCommand(commandDeps{})
+		var output strings.Builder
+		root.SetOut(&output)
+		root.SetErr(&output)
+		root.SetArgs([]string{"session", "new", "--help"})
+		if err := root.ExecuteContext(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		for _, part := range []string{"Criar uma nova sessão", "Opções globais:", "compozy session new --agent reviewer", "--workspace", "Substituir workspace", "Gerar saída JSON"} {
+			if !strings.Contains(output.String(), part) {
+				t.Errorf("help lacks %q: %s", part, output.String())
+			}
+		}
+	})
+	t.Run("Should preserve English when the caller only sets the OS language", func(t *testing.T) {
+		t.Setenv("LANG", "pt_BR.UTF-8")
+		t.Setenv("COMPOZY_LANG", "")
+		root := newRootCommand(commandDeps{})
+		if !strings.Contains(root.UsageString(), "Available Commands:") {
+			t.Fatal("expected English help")
+		}
+	})
+}
+
 func TestNewDocCommand_Hidden(t *testing.T) {
 	t.Parallel()
 

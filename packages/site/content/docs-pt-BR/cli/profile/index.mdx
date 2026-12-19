@@ -1,0 +1,49 @@
+---
+title: "compozy profile"
+description: "Gerenciar perfis"
+---
+
+## compozy profile
+
+Gerenciar perfis
+
+### Opções
+
+```
+  -h, --help   ajuda para profile
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+Este comando mostra a ajuda e a lista de subcomandos. As flags herdadas `-o, --output` e `--json` não serializam a ajuda.
+
+| Formato | Saída                        |
+| ------- | ---------------------------- |
+| `human` | Ajuda e lista de subcomandos |
+| `json`  | Sem saída para a ajuda       |
+| `jsonl` | Sem saída para a ajuda       |
+| `toon`  | Sem saída para a ajuda       |
+
+## Subcomandos
+
+| Comando                                                  | Descrição                                    |
+| -------------------------------------------------------- | -------------------------------------------- |
+| [compozy profile archive](/docs/cli/profile/archive)     | Arquivar um perfil                           |
+| [compozy profile create](/docs/cli/profile/create)       | Criar e ativar um perfil                     |
+| [compozy profile current](/docs/cli/profile/current)     | Mostrar o perfil ativo                       |
+| [compozy profile delete](/docs/cli/profile/delete)       | Excluir um perfil vazio                      |
+| [compozy profile list](/docs/cli/profile/list)           | Listar perfis                                |
+| [compozy profile ops](/docs/cli/profile/ops)             | Listar operações do ciclo de vida dos perfis |
+| [compozy profile rename](/docs/cli/profile/rename)       | Renomear um perfil                           |
+| [compozy profile unarchive](/docs/cli/profile/unarchive) | Desarquivar um perfil                        |
+| [compozy profile update](/docs/cli/profile/update)       | Atualizar a identidade do perfil             |
+| [compozy profile use](/docs/cli/profile/use)             | Lembrar o perfil ativo                       |

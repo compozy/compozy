@@ -1,0 +1,55 @@
+---
+title: "compozy loop node amend"
+description: "Alterar a saída de um nó do Loop ou uma assinatura de monitoramento em quarentena"
+---
+
+## compozy loop node amend
+
+Alterar a saída de um nó do Loop ou uma assinatura de monitoramento em quarentena
+
+```
+compozy loop node amend [flags]
+```
+
+### Opções
+
+```
+      --event stringArray    Novo tipo de evento monitorado (repetível)
+      --filter stringArray   Novo filtro de eventos em CEL (repetível)
+  -h, --help                 ajuda para amend
+      --item int             Índice do item de distribuição (exige --node e --payload)
+      --limit int            Máximo de nós em quarentena a alterar em lote
+      --node string          ID do nó do Loop
+      --note string          Nota do operador para alteração em lote do monitoramento
+      --payload string       Nova saída JSON (exige --node)
+      --reason string        Motivo da quarentena (lote) ou do operador (com --node)
+      --run-id string        ID da execução do Loop
+      --wait string          Novo tipo de evento de espera
+      --workspace string     Substituir workspace (ID, nome ou caminho)
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+A flag global `-o, --output` aceita estes valores. O formato só é compatível quando o comando produz o resultado correspondente. Use `jsonl` para comandos que emitem um registro JSON por linha.
+
+| Formato | Resultado do comando                         |
+| ------- | -------------------------------------------- |
+| `human` | Exibição interativa no terminal              |
+| `json`  | Saída JSON legível por máquinas              |
+| `jsonl` | Um registro JSON por linha quando disponível |
+| `toon`  | Saída compacta para agentes                  |
+
+Exemplo:
+
+```bash
+compozy loop node amend -o json
+```

@@ -1,0 +1,55 @@
+---
+title: "compozy window"
+description: "Gerenciar janelas em desktops virtuais"
+---
+
+## compozy window
+
+Gerenciar janelas em desktops virtuais
+
+### Opções
+
+```
+  -h, --help   ajuda para window
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+Este comando mostra a ajuda e a lista de subcomandos. As flags herdadas `-o, --output` e `--json` não serializam a ajuda.
+
+| Formato | Saída                        |
+| ------- | ---------------------------- |
+| `human` | Ajuda e lista de subcomandos |
+| `json`  | Sem saída para a ajuda       |
+| `jsonl` | Sem saída para a ajuda       |
+| `toon`  | Sem saída para a ajuda       |
+
+## Subcomandos
+
+| Comando                                              | Descrição                                                                        |
+| ---------------------------------------------------- | -------------------------------------------------------------------------------- |
+| [compozy window activate](/docs/cli/window/activate) | Ativar a aba da janela                                                           |
+| [compozy window close](/docs/cli/window/close)       | Fechar uma janela ou abas por escopo                                             |
+| [compozy window float](/docs/cli/window/float)       | Comando obsoleto sem efeito. Use window move --placement tab. Removido na v0.8.0 |
+| [compozy window focus](/docs/cli/window/focus)       | Focar uma janela por ID ou direção para um cliente conectado                     |
+| [compozy window group](/docs/cli/window/group)       | Obsoleto. Posicione as janelas em abas adjacentes. Removido na v0.8.0            |
+| [compozy window list](/docs/cli/window/list)         | Listar janelas nos desktops do workspace                                         |
+| [compozy window move](/docs/cli/window/move)         | Mover uma janela ou aba para um destino explícito                                |
+| [compozy window navigate](/docs/cli/window/navigate) | Salvar a rota interna do aplicativo de uma janela                                |
+| [compozy window open](/docs/cli/window/open)         | Abrir uma janela como aba ou parte de uma divisão                                |
+| [compozy window pin](/docs/cli/window/pin)           | Fixar a aba da janela                                                            |
+| [compozy window reopen](/docs/cli/window/reopen)     | Restaurar a janela fechada mais recentemente                                     |
+| [compozy window reorder](/docs/cli/window/reorder)   | Reordenar a aba da janela                                                        |
+| [compozy window resize](/docs/cli/window/resize)     | Comando obsoleto sem efeito. Use layout resize. Removido na v0.8.0               |
+| [compozy window swap](/docs/cli/window/swap)         | Trocar a posição de duas janelas                                                 |
+| [compozy window unpin](/docs/cli/window/unpin)       | Desafixar a aba da janela                                                        |
+| [compozy window zoom](/docs/cli/window/zoom)         | Comando obsoleto sem efeito. Use window move --placement tab. Removido na v0.8.0 |

@@ -1,0 +1,4 @@
+{
+    "title": "Autenticação",
+    "pages": ["index", "login", "logout", "status"]
+}

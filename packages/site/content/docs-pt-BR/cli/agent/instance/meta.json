@@ -1,0 +1,29 @@
+{
+    "title": "Instância",
+    "pages": [
+        "index",
+        "adopt",
+        "archive",
+        "away",
+        "budget",
+        "check",
+        "check-ins",
+        "clear-main",
+        "create",
+        "dismiss",
+        "ensure-main",
+        "list",
+        "mark-seen",
+        "occurrence",
+        "pause",
+        "pick",
+        "reports",
+        "resume",
+        "show",
+        "snooze",
+        "unarchive",
+        "unsnooze",
+        "checks",
+        "skill-auto-approve"
+    ]
+}

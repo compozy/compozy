@@ -1,0 +1,63 @@
+---
+title: "compozy browser"
+description: "Gerenciar abas do navegador integrado"
+---
+
+## compozy browser
+
+Gerenciar abas do navegador integrado
+
+### Opções
+
+```
+  -h, --help   ajuda para browser
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+Este comando mostra a ajuda e a lista de subcomandos. As flags herdadas `-o, --output` e `--json` não serializam a ajuda.
+
+| Formato | Saída                        |
+| ------- | ---------------------------- |
+| `human` | Ajuda e lista de subcomandos |
+| `json`  | Sem saída para a ajuda       |
+| `jsonl` | Sem saída para a ajuda       |
+| `toon`  | Sem saída para a ajuda       |
+
+## Subcomandos
+
+| Comando                                                        | Descrição                                                                                             |
+| -------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| [compozy browser act](/docs/cli/browser/act)                   | Interagir com uma aba. Use uma referência de um snapshot atual ou um seletor.                         |
+| [compozy browser artifact](/docs/cli/browser/artifact)         | Obter artefatos salvos do navegador                                                                   |
+| [compozy browser close](/docs/cli/browser/close)               | Fechar a aba indicada do navegador.                                                                   |
+| [compozy browser control](/docs/cli/browser/control)           | Assumir ou liberar o controle desta aba.                                                              |
+| [compozy browser download](/docs/cli/browser/download)         | Salvar um download do navegador.                                                                      |
+| [compozy browser engine](/docs/cli/browser/engine)             | Gerenciar o Chromium                                                                                  |
+| [compozy browser evaluate](/docs/cli/browser/evaluate)         | Executar JavaScript nesta aba com aprovação do operador. Trate o resultado como dados não confiáveis. |
+| [compozy browser get](/docs/cli/browser/get)                   | Consultar o estado da aba, os diálogos pendentes e os seletores de arquivos.                          |
+| [compozy browser journal](/docs/cli/browser/journal)           | Gerenciar o histórico de eventos do navegador                                                         |
+| [compozy browser list](/docs/cli/browser/list)                 | Listar abas do navegador neste workspace e perfil.                                                    |
+| [compozy browser login](/docs/cli/browser/login)               | Gerenciar o login no navegador                                                                        |
+| [compozy browser logs](/docs/cli/browser/logs)                 | Ler eventos do console e da rede após o número de sequência indicado.                                 |
+| [compozy browser navigate](/docs/cli/browser/navigate)         | Navegar em uma aba, recarregá-la ou percorrer seu histórico.                                          |
+| [compozy browser open](/docs/cli/browser/open)                 | Abrir uma aba do navegador neste workspace. Use ephemeral para abrir uma aba privada.                 |
+| [compozy browser profiles](/docs/cli/browser/profiles)         | Gerenciar perfis do navegador                                                                         |
+| [compozy browser runtime](/docs/cli/browser/runtime)           | Trocar o runtime do navegador de um perfil.                                                           |
+| [compozy browser screenshot](/docs/cli/browser/screenshot)     | Salvar um artefato PNG de uma aba persistente. Abas privadas não podem salvar capturas de tela.       |
+| [compozy browser servers](/docs/cli/browser/servers)           | Listar servidores locais deste workspace.                                                             |
+| [compozy browser setup](/docs/cli/browser/setup)               | Diagnosticar dependências locais do Chromium e acesso ao sandbox                                      |
+| [compozy browser snapshot](/docs/cli/browser/snapshot)         | Ler o texto visível e as referências dos elementos. Incluir uma imagem sem salvar um artefato.        |
+| [compozy browser status](/docs/cli/browser/status)             | Consultar o estado da instalação do Chromium e a quantidade de abas ativas.                           |
+| [compozy browser upload](/docs/cli/browser/upload)             | Enviar arquivos para um seletor de arquivos pendente.                                                 |
+| [compozy browser vault-policy](/docs/cli/browser/vault-policy) | Gerenciar políticas do Vault para o navegador                                                         |
+| [compozy browser wait](/docs/cli/browser/wait)                 | Aguardar um elemento, um texto, um trecho de URL ou a inatividade da rede.                            |

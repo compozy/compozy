@@ -1,0 +1,42 @@
+---
+title: "compozy approvals"
+description: "Inspecionar, decidir ou cancelar aprovações de ferramentas pendentes"
+---
+
+## compozy approvals
+
+Inspecionar, decidir ou cancelar aprovações de ferramentas pendentes
+
+### Opções
+
+```
+  -h, --help   ajuda para approvals
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+Este comando mostra a ajuda e a lista de subcomandos. As flags herdadas `-o, --output` e `--json` não serializam a ajuda.
+
+| Formato | Saída                        |
+| ------- | ---------------------------- |
+| `human` | Ajuda e lista de subcomandos |
+| `json`  | Sem saída para a ajuda       |
+| `jsonl` | Sem saída para a ajuda       |
+| `toon`  | Sem saída para a ajuda       |
+
+## Subcomandos
+
+| Comando                                                  | Descrição                                               |
+| -------------------------------------------------------- | ------------------------------------------------------- |
+| [compozy approvals cancel](/docs/cli/approvals/cancel)   | Cancelar uma aprovação de ferramenta pendente           |
+| [compozy approvals resolve](/docs/cli/approvals/resolve) | Aprovar ou negar uma solicitação de ferramenta pendente |
+| [compozy approvals show](/docs/cli/approvals/show)       | Mostrar o ciclo de vida de uma aprovação de ferramenta  |

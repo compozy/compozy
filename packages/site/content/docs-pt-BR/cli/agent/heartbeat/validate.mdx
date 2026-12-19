@@ -1,0 +1,53 @@
+---
+title: "compozy agent heartbeat validate"
+description: "Validar o conteúdo de uma proposta de política de Heartbeat"
+---
+
+## compozy agent heartbeat validate
+
+Validar o conteúdo de uma proposta de política de Heartbeat
+
+```
+compozy agent heartbeat validate <agent> [flags]
+```
+
+### Exemplos
+
+```
+  compozy agent heartbeat validate coder --file HEARTBEAT.md --workspace checkout-api --json
+```
+
+### Opções
+
+```
+      --file string        Ler o conteúdo do contexto criado de um arquivo
+  -h, --help               ajuda para validate
+      --stdin              Ler o conteúdo do contexto criado de stdin
+      --workspace string   Substituir contexto do workspace (ID, nome ou caminho)
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+A flag global `-o, --output` aceita estes valores. O formato só é compatível quando o comando produz o resultado correspondente. Use `jsonl` para comandos que emitem um registro JSON por linha.
+
+| Formato | Resultado do comando                         |
+| ------- | -------------------------------------------- |
+| `human` | Exibição interativa no terminal              |
+| `json`  | Saída JSON legível por máquinas              |
+| `jsonl` | Um registro JSON por linha quando disponível |
+| `toon`  | Saída compacta para agentes                  |
+
+Exemplo:
+
+```bash
+compozy agent heartbeat validate <agent> -o json
+```

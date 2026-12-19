@@ -1,0 +1,60 @@
+---
+title: "compozy session events"
+description: "Ler eventos da sessão"
+---
+
+## compozy session events
+
+Ler eventos da sessão
+
+```
+compozy session events <id> [flags]
+```
+
+### Exemplos
+
+```
+  # Ler os últimos eventos salvos
+  compozy session events sess_1234 --last 20
+
+  # Acompanhar novos eventos até a interrupção
+  compozy session events sess_1234 --follow
+```
+
+### Opções
+
+```
+      --after int        Mostrar eventos após a sequência indicada
+      --archive string   Selecionar eventos active, archived ou all (padrão "active")
+      --follow           Acompanhar novos eventos por SSE
+  -h, --help             ajuda para events
+      --last int         Mostrar somente os N eventos mais recentes
+      --since string     Mostrar eventos desde um horário RFC3339 ou uma duração relativa
+      --type string      Filtrar por tipo de evento
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+A flag global `-o, --output` aceita estes valores. O formato só é compatível quando o comando produz o resultado correspondente. Use `jsonl` para comandos que emitem um registro JSON por linha.
+
+| Formato | Resultado do comando                         |
+| ------- | -------------------------------------------- |
+| `human` | Exibição interativa no terminal              |
+| `json`  | Saída JSON legível por máquinas              |
+| `jsonl` | Um registro JSON por linha quando disponível |
+| `toon`  | Saída compacta para agentes                  |
+
+Exemplo:
+
+```bash
+compozy session events <id> -o json
+```

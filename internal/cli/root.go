@@ -156,6 +156,7 @@ func newRootCommand(deps commandDeps) *cobra.Command {
 	configureAccountGate(cmd, deps)
 	configureProfileIndependentCompletionCommands(cmd)
 	configureDynamicCompletions(cmd, deps)
+	configureLocalizedHelp(cmd)
 
 	return cmd
 }

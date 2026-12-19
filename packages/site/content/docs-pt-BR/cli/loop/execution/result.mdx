@@ -1,0 +1,58 @@
+---
+title: "compozy loop execution result"
+description: "Ler ou salvar o resultado de uma execução de Loop"
+---
+
+## compozy loop execution result
+
+Ler ou salvar o resultado de uma execução de Loop
+
+```
+compozy loop execution result [flags]
+```
+
+### Exemplos
+
+```
+  # Exemplo de saída
+  compozy loop execution result --workspace <workspace> --run-id <run> --execution <execution>
+```
+
+### Opções
+
+```
+      --all-profiles       Consultar todos os perfis e incluir os nomes dos responsáveis
+      --execution string   ID da execução
+  -o, --format string      Formato de saída: human, json, jsonl ou toon (padrão "human")
+  -h, --help               ajuda para result
+      --limit int          Bytes por página (0 usa 65536, máximo de 65536)
+      --offset int         Primeiro byte a ler
+      --output string      Salvar todos os bytes restantes em um novo arquivo
+      --run-id string      ID da execução do Loop
+      --workspace string   Substituir workspace (ID, nome ou caminho)
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+A flag `-o, --format` aceita estes valores. O formato só é compatível quando o comando produz o resultado correspondente. Use `jsonl` para comandos que emitem um registro JSON por linha.
+
+| Formato | Resultado do comando                         |
+| ------- | -------------------------------------------- |
+| `human` | Exibição interativa no terminal              |
+| `json`  | Saída JSON legível por máquinas              |
+| `jsonl` | Um registro JSON por linha quando disponível |
+| `toon`  | Saída compacta para agentes                  |
+
+Exemplo:
+
+```bash
+compozy loop execution result --workspace <workspace> --run-id <run> --execution <execution> -o json
+```

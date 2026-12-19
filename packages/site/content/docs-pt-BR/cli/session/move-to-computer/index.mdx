@@ -1,0 +1,76 @@
+---
+title: "compozy session move-to-computer"
+description: "Continuar uma sessão em outro computador"
+---
+
+## compozy session move-to-computer
+
+Continuar uma sessão em outro computador
+
+### Sinopse
+
+Mova uma sessão, sua conversa e seu código para outro computador vinculado. A branch, os commits locais e as alterações dentro e fora do stage chegam sem push. A CLI faz a verificação inicial e mostra o destino, os processos que vão parar e os avisos. Depois pede confirmação uma vez. Se o projeto faltar no destino, adicione --add-project para clonar origin nele. Se uma worktree retida pela sessão ocupar a branch no destino, a CLI mostra a prévia de liberação e solicita autorização. Após a transferência, a cópia de origem fica arquivada e somente para leitura. Códigos de saída: 0 para transferência concluída ou aceita, 1 para falha após o início, 2 para recusa inicial e 3 para cancelamento. Use --computer para mover uma sessão que roda em outro computador. O comando session move apenas coloca uma sessão em uma pasta.
+
+```
+compozy session move-to-computer <session> [flags]
+```
+
+### Exemplos
+
+```
+  # Mover uma sessão para devbox e aguardar sua execução no destino
+  compozy session move-to-computer sess_abc --to devbox
+
+  # Trazer a sessão de devbox para este computador com um prompt inicial
+  compozy session move-to-computer sess_def --computer devbox --to local --message "Run the e2e suite"
+
+  # Clonar o projeto no destino se estiver ausente e retornar imediatamente
+  compozy session move-to-computer sess_abc --to buildbox --add-project --yes --no-wait
+```
+
+### Opções
+
+```
+      --add-project             Clonar o projeto no destino se estiver ausente
+  -h, --help                    ajuda para move-to-computer
+      --message string          Primeiro prompt no destino
+      --no-wait                 Retornar quando a transferência for aceita
+      --target-profile string   Nome ou ID do perfil de destino
+      --to string               Nome ou ID do computador de destino ou local
+      --yes                     Confirmar a transferência
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+```
+
+## Formatos de saída
+
+A flag global `-o, --output` aceita estes valores. O formato só é compatível quando o comando produz o resultado correspondente. Use `jsonl` para comandos que emitem um registro JSON por linha.
+
+| Formato | Resultado do comando                         |
+| ------- | -------------------------------------------- |
+| `human` | Exibição interativa no terminal              |
+| `json`  | Saída JSON legível por máquinas              |
+| `jsonl` | Um registro JSON por linha quando disponível |
+| `toon`  | Saída compacta para agentes                  |
+
+Exemplo:
+
+```bash
+compozy session move-to-computer <session> -o json
+```
+
+## Subcomandos
+
+| Comando                                                                                | Descrição                                                  |
+| -------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
+| [compozy session move-to-computer cancel](/docs/cli/session/move-to-computer/cancel)   | Cancelar uma transferência antes da confirmação definitiva |
+| [compozy session move-to-computer confirm](/docs/cli/session/move-to-computer/confirm) | Confirmar a lista atualizada de responsáveis pela escrita  |
+| [compozy session move-to-computer dismiss](/docs/cli/session/move-to-computer/dismiss) | Dispensar a proposta de transferência de um agente         |
+| [compozy session move-to-computer list](/docs/cli/session/move-to-computer/list)       | Listar transferências entre computadores                   |
+| [compozy session move-to-computer status](/docs/cli/session/move-to-computer/status)   | Consultar o status de uma transferência entre computadores |
