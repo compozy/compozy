@@ -1,6 +1,6 @@
 import type { Filter, FilterFieldsConfig } from "@compozy/ui";
 
-import type { VaultNamespaceFilter } from "./vault-route-search";
+import { parseVaultNamespaceFilter, type VaultNamespaceFilter } from "./vault-route-search";
 import { VAULT_NAMESPACES } from "../types";
 
 export interface VaultFilterState {
@@ -46,12 +46,5 @@ export function applyVaultFilterChips(
   handlers: VaultFilterHandlers
 ): void {
   const value = chips.find(chip => chip.field === "namespace")?.values[0];
-  handlers.onNamespaceChange(asVaultNamespace(value));
-}
-
-function asVaultNamespace(value: string | undefined): VaultNamespaceFilter {
-  if (!value) return "all";
-  return (VAULT_NAMESPACES as readonly string[]).includes(value)
-    ? (value as VaultNamespaceFilter)
-    : "all";
+  handlers.onNamespaceChange(parseVaultNamespaceFilter(value) ?? "all");
 }

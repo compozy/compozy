@@ -1,3 +1,10 @@
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRouter,
+  RouterProvider,
+} from "@tanstack/react-router";
+import { VaultSecurityNote } from "../vault-security-note";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
@@ -25,6 +32,26 @@ const secrets: VaultSecret[] = [
 ];
 
 describe("VaultSecretsList", () => {
+  it("Should link the browser filter to origin policy settings even without secrets", async () => {
+    const router = createRouter({
+      history: createMemoryHistory({ initialEntries: ["/"] }),
+      routeTree: createRootRoute({
+        component: () => (
+          <>
+            <VaultSecurityNote browser />
+            <VaultSecretsList namespace="browser" secrets={[]} />
+          </>
+        ),
+      }),
+    });
+    render(<RouterProvider router={router} />);
+    expect(await screen.findByRole("link", { name: "Configure origin policy" })).toHaveAttribute(
+      "href",
+      "/settings/browser"
+    );
+    expect(screen.getByText("No browser secrets")).toBeInTheDocument();
+  });
+
   it("Should title rows by the friendly name and keep the full ref reachable", () => {
     render(<VaultSecretsList onSelect={vi.fn()} secrets={secrets} />);
 

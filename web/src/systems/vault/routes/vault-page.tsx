@@ -37,7 +37,7 @@ export function VaultPage({ search = {} }: { search?: VaultRouteSearch }) {
 
   return (
     <ListingPage data-testid="vault-shell">
-      <VaultSecurityNote />
+      <VaultSecurityNote browser={page.namespace === "browser"} />
 
       <VaultPageContent page={page} />
 
@@ -182,8 +182,7 @@ function VaultPageContent({ page }: { page: VaultPageModel }) {
           New secret
         </Button>
       }
-      emptyDescription="Add an API key or token so agents and extensions can use it."
-      emptyTitle="No secrets yet"
+      namespace={page.namespace}
       error={page.queryError ? new Error(page.queryError) : null}
       isLoading={page.isLoading}
       onDelete={page.openDelete}

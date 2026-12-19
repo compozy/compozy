@@ -67,7 +67,11 @@ function checkVaultEditor(
   return {
     editorRef,
     editorRefExists,
-    editorIsValid: editorRef !== "" && editor.draft.secretValue.trim() !== "" && !overwriteBlocked,
+    editorIsValid:
+      editorRef !== "" &&
+      !editorRef.endsWith("/") &&
+      editor.draft.secretValue.trim() !== "" &&
+      !overwriteBlocked,
   };
 }
 
