@@ -390,7 +390,7 @@ func TestBrowserInteractions(t *testing.T) {
 		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 		defer cancel()
 		site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-			fmt.Fprint(w, `<input id="secret" type="password" value="hidden">
+			fmt.Fprint(w, `<!doctype html><input id="secret" type="password" value="hidden">
 				<textarea id="text">before selected after</textarea>
 				<button onclick="copyRanges()">Copy</button>
 				<script>
@@ -430,6 +430,37 @@ func TestBrowserInteractions(t *testing.T) {
 			}
 			return false, err
 		}))
+	})
+	t.Run("Should require human action only while a dialog interrupts the click", func(t *testing.T) {
+		t.Parallel()
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		defer cancel()
+		m, agent, _ := chromiumService(t)
+		site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			fmt.Fprint(w, `<!doctype html><button onclick="confirm('Continue?')">Continue</button>`)
+		}))
+		defer site.Close()
+		view, err := m.Open(ctx, agent, OpenRequest{URL: site.URL})
+		requireOK(t, err)
+		click, err := m.Act(ctx, agent, view.TabID, ActRequest{Action: actionClick, Selector: "button"})
+		requireOK(t, err)
+		if !click.HumanActionRequired || !click.DialogPending || click.OK || click.PopupTabID != "" {
+			t.Fatalf("Interrupted click = %+v", click)
+		}
+		current, err := m.Get(ctx, agent, view.TabID)
+		requireOK(t, err)
+		dialog := current.PendingDialog
+		if dialog == nil {
+			t.Fatal("The dialog is missing.")
+		}
+		answer, err := m.Act(ctx, agent, view.TabID, ActRequest{
+			Action: actionDialog,
+			Dialog: &DialogResponse{DialogID: dialog.DialogID, DocumentGen: dialog.DocumentGen, Accept: true},
+		})
+		requireOK(t, err)
+		if answer.HumanActionRequired || answer.DialogPending || !answer.OK || answer.PopupTabID != "" {
+			t.Fatalf("Dialog answer = %+v", answer)
+		}
 	})
 	t.Run("Should register the original login popup and preserve its opener", func(t *testing.T) {
 		t.Parallel()

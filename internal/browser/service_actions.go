@@ -225,7 +225,7 @@ func (m *Manager) Act(ctx context.Context, a Actor, id string, r ActRequest) (ou
 		info := t.snapshot()
 		out = ActResult{
 			TabID: id, Action: r.Action, URL: info.URL, Title: info.Title, Epoch: epoch,
-			OK: !paused, DialogPending: paused,
+			OK: !paused, DialogPending: paused, HumanActionRequired: paused,
 		}
 		if popup := t.pendingPopup(); popup != before {
 			out.HumanActionRequired = true
