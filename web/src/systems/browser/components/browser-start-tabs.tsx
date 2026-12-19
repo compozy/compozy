@@ -223,7 +223,7 @@ function TabRow({
           <BrowserSiteIcon src={tab.icon} />
         </ListingRow.Icon>
         <ListingRow.Main>
-          <ListingRow.Name>
+          <ListingRow.Name className="@max-md/listing-row:flex-nowrap">
             <ListingRow.Title>
               <Button
                 size="sm"
@@ -243,36 +243,38 @@ function TabRow({
           </ListingRow.Description>
         </ListingRow.Main>
         <ListingRow.Trail className="relative flex gap-1 opacity-0 group-focus-within/tab:opacity-100 group-hover/tab:opacity-100 has-data-popup-open:opacity-100 [@media(hover:none)]:opacity-100">
-          {tab.canClose && (
-            <Tooltip>
-              <TooltipTrigger
+          <span className="flex items-center gap-1">
+            {tab.canClose && (
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <Button
+                      size="icon-sm"
+                      variant="ghost"
+                      aria-label="Close tab"
+                      disabled={closing}
+                      onClick={close}
+                    >
+                      <X />
+                    </Button>
+                  }
+                />
+                <TooltipContent>Close tab</TooltipContent>
+              </Tooltip>
+            )}
+            <DropdownMenu>
+              <DropdownMenuTrigger
                 render={
-                  <Button
-                    size="icon-sm"
-                    variant="ghost"
-                    aria-label="Close tab"
-                    disabled={closing}
-                    onClick={close}
-                  >
-                    <X />
+                  <Button size="icon-sm" variant="ghost" aria-label="Tab actions">
+                    <Ellipsis />
                   </Button>
                 }
               />
-              <TooltipContent>Close tab</TooltipContent>
-            </Tooltip>
-          )}
-          <DropdownMenu>
-            <DropdownMenuTrigger
-              render={
-                <Button size="icon-sm" variant="ghost" aria-label="Tab actions">
-                  <Ellipsis />
-                </Button>
-              }
-            />
-            <DropdownMenuContent>
-              <MenuTreeItems host="dropdown" nodes={nodes} />
-            </DropdownMenuContent>
-          </DropdownMenu>
+              <DropdownMenuContent>
+                <MenuTreeItems host="dropdown" nodes={nodes} />
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </span>
         </ListingRow.Trail>
       </ContextMenuTrigger>
       <ContextMenuContent>

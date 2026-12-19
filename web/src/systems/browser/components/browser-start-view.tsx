@@ -109,10 +109,11 @@ export function BrowserStartView(props: BrowserWindowAppProps & { focused?: bool
     servers,
     recent,
   } = useStartController(props);
-  const seen = new Set(tabs.tabs.map(tab => tab.url));
+  const seen = new Set(tabs.tabs.map(tab => browserLocation(tab.url).href));
   function unused({ url }: { url: string }) {
-    if (seen.has(url) || !browserLocation(url).host) return false;
-    seen.add(url);
+    const { href } = browserLocation(url);
+    if (!href || seen.has(href)) return false;
+    seen.add(href);
     return true;
   }
   const links = (servers.data?.servers ?? []).flatMap(server => {

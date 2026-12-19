@@ -25,15 +25,10 @@ export function useBrowserTabs(scope: BrowserScope, enabled = true) {
       void refresh();
     },
   });
-  const closeKey = [...browserKeys.all(scope), "close"];
   const close = useMutation({
-    mutationKey: closeKey,
     mutationFn: (id: string) => browserApi.close(scope, id),
     onSuccess: result => {
       client.removeQueries({ queryKey: browserKeys.tab(scope, result.tab_id) });
-    },
-    onSettled: () => {
-      if (client.isMutating({ mutationKey: closeKey }) === 1) void refresh();
     },
   });
   async function closeBatch(ids: string[]) {
@@ -50,6 +45,7 @@ export function useBrowserTabs(scope: BrowserScope, enabled = true) {
       return next();
     }
     await Promise.all(Array.from({ length: Math.min(ids.length, 4) }, next));
+    await refresh();
     return failed;
   }
   return {

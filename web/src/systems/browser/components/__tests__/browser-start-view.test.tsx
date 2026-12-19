@@ -91,7 +91,7 @@ const tab: BrowserTab = {
   pending_dialog: null,
   pending_file_choosers: [],
 };
-function start(state = "installed") {
+function start(state = "installed", tabs = [tab]) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const props: BrowserWindowAppProps = {
     mode: "start",
@@ -120,9 +120,9 @@ function start(state = "installed") {
   };
   vi.spyOn(browserApi, "status").mockResolvedValue(status);
   vi.spyOn(browserApi, "profiles").mockResolvedValue({ profiles: [] });
-  vi.spyOn(browserApi, "list").mockResolvedValue({ tabs: [tab], next_cursor: "" });
+  const list = vi.spyOn(browserApi, "list").mockResolvedValue({ tabs, next_cursor: "" });
   vi.spyOn(browserApi, "servers").mockResolvedValue({
-    servers: [{ url: tab.url, label: "Vite", session_id: "one" }],
+    servers: [{ url: "http://localhost:5173", label: "Vite", session_id: "one" }],
   });
   vi.spyOn(browserApi, "journal").mockResolvedValue({ entries: [], next_cursor: "" });
   const open = vi.spyOn(browserApi, "open").mockResolvedValue({ ...tab, tab_id: "new" });
@@ -134,7 +134,7 @@ function start(state = "installed") {
       <BrowserStartView {...props} />
     </QueryClientProvider>
   );
-  return { client, status, props, open, close };
+  return { client, status, props, open, close, list };
 }
 afterEach(() => {
   vi.restoreAllMocks();
@@ -175,5 +175,17 @@ describe("Browser start controller", () => {
       )
     );
     expect(props.onOpenTab).not.toHaveBeenCalled();
+  });
+  it("refreshes the tab list once after concurrent closes finish", async () => {
+    const tabs = Array.from({ length: 6 }, (_, index) => ({ ...tab, tab_id: "open-" + index }));
+    const { close, list } = start("installed", tabs);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Close all…" }));
+    list.mockResolvedValue({ tabs: [], next_cursor: "" });
+    close.mockImplementation(async (_, tab_id) => ({ tab_id, closed: true }));
+    await user.click(await screen.findByRole("button", { name: "Close tabs" }));
+    expect(await screen.findByText(/Open a page, or let an agent/)).toBeVisible();
+    expect(close.mock.calls.map(([, id]) => id).sort()).toEqual(tabs.map(t => t.tab_id));
+    expect(list).toHaveBeenCalledTimes(2);
   });
 });

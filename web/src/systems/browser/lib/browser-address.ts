@@ -20,13 +20,13 @@ export function browserAddress(input: string, searchUrl = "https://duckduckgo.co
 
 export function browserLocation(address: string) {
   try {
-    const { host, pathname, port, protocol } = new URL(address);
-    if (host && (protocol === "http:" || protocol === "https:"))
-      return { host, path: host + (pathname === "/" ? "" : pathname), port };
+    const { href, host, pathname, port, protocol, username, password } = new URL(address);
+    if (host && !username && !password && (protocol === "http:" || protocol === "https:"))
+      return { href, host, path: host + (pathname === "/" ? "" : pathname), port };
   } catch {
     // Historical entries can contain a redacted address.
   }
-  return { host: "", path: "", port: "" };
+  return { href: "", host: "", path: "", port: "" };
 }
 
 export function browserPageTitle(title: string | undefined, url: string) {

@@ -51,14 +51,12 @@ function JournalController(props: BrowserWorkspaceJournalProps & { lockedTab?: b
   });
   const query = useDebouncedValue(filters.q?.trim() ?? "");
   const applied = { ...filters, q: filters.q ? query || undefined : undefined };
-  const journal = useBrowserJournal(props, applied, true, {
-    ...filters,
-    q: filters.q?.trim() || undefined,
-  });
+  const exportFilters: JournalFilters = { ...filters, q: filters.q?.trim() || undefined };
+  const journal = useBrowserJournal(props, applied, true, exportFilters);
   const tabs = useBrowserTabs(props);
   const live = new Map(tabs.tabs.map(t => [t.tab_id, t]));
   const tabsKnown = tabs.isSuccess && !tabs.hasNextPage;
-  const now = new Date();
+  const now = new Date(journal.dataUpdatedAt);
   const items = journal.entries.map((entry): JournalItem => {
     const tab = live.get(entry.tab_id);
     return {

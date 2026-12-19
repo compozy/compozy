@@ -168,7 +168,7 @@ function JournalTimeline({
 
   return (
     <Timeline ariaLabel="Journal" className="min-h-0 flex-1">
-      <li className="relative flex min-h-0 flex-1 flex-col">
+      <div role="presentation" className="relative flex min-h-0 flex-1 flex-col">
         {offset > 0 && (
           <Button
             size="sm"
@@ -232,7 +232,7 @@ function JournalTimeline({
             )
           }
         />
-      </li>
+      </div>
     </Timeline>
   );
 }
