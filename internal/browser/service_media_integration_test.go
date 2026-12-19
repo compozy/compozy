@@ -55,7 +55,8 @@ func TestBrowserMediaChromium(t *testing.T) {
 		tab, err := m.Open(ctx, a, OpenRequest{URL: site.URL})
 		requireOK(t, err)
 		got, err := m.Evaluate(ctx, a, tab.TabID, EvaluateRequest{
-			Expression: "document.images[0].decode().then(() => document.images[0].naturalWidth)",
+			AwaitPromise: true,
+			Expression:   "document.images[0].decode().then(() => document.images[0].naturalWidth)",
 		})
 		requireOK(t, err)
 		rows, err := db.ListBrowserArtifacts(ctx, a.ProfileID, 1)
