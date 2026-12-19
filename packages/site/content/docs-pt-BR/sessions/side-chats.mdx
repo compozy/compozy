@@ -1,0 +1,96 @@
+---
+title: "Conversas laterais"
+description: "Faça perguntas em paralelo sem interromper o trabalho da sessão."
+---
+
+Uma conversa lateral é uma conversa separada, vinculada à sua sessão. Ela começa com uma cópia fixa do contexto da sessão, inclusive o turno atual se ainda estiver em execução. A sessão principal continua trabalhando. As perguntas e respostas da conversa lateral ficam no histórico dela. Você pode manter várias conversas laterais abertas ao mesmo tempo, cada uma com agente, modelo, arquivos e rascunho próprios.
+
+## Faça uma pergunta em paralelo
+
+Envie `/side what is it doing right now?` ou `/btw what is it doing right now?` na sessão principal. Os dois comandos aceitam anexos. Se você usar apenas `/side` ou `/btw` com arquivos, o comando envia só os arquivos. Você também pode abrir **Mais ações da sessão → Conversas laterais** e escrever a pergunta no painel. O atalho é **Command+Option+S** no macOS e **Control+Alt+S** nas demais plataformas.
+
+Para citar a sessão principal, selecione um trecho do histórico e escolha **Perguntar na conversa lateral**. O CompozyOS abre um novo rascunho com a citação de até 2.000 caracteres.
+
+O rascunho só cria uma conversa lateral quando você envia a primeira pergunta ou o primeiro arquivo. Se a abertura falhar, o rascunho mantém o texto, os arquivos, o agente e o runtime. **Tentar novamente** repete a mesma solicitação uma vez.
+
+## Escolha o agente e o runtime
+
+O campo de mensagem do rascunho oferece os mesmos controles da sessão principal. Você pode escolher agente, modelo, esforço de raciocínio, velocidade e opções do ACP. Também pode usar arquivos, ditado, MCP, comandos de barra e menções com `@`. O seletor de worktree e o medidor de contexto ficam ocultos porque a conversa lateral usa a worktree da sessão principal.
+
+Por padrão, a conversa lateral usa o agente e o runtime efetivo da sessão principal. Se a sessão principal estiver ociosa e o runtime for o mesmo, o provider pode criar um clone nativo. O CompozyOS reproduz um contexto limitado quando a sessão principal está ocupada ou parada, ou quando o agente ou o runtime muda. Um agente diferente começa com os próprios padrões. As mensagens herdadas fornecem contexto e ficam fora do histórico da conversa lateral. O progresso posterior da sessão principal não altera a cópia inicial.
+
+O modo e o limite de permissões, o diretório de trabalho e a worktree sempre vêm da sessão principal. Abrir uma conversa lateral nunca altera a sessão principal.
+
+Em uma conversa lateral ativa, use o controle de agente para trocar de agente na própria conversa. Ela mantém a posição no painel, a sessão principal e o limite de permissões.
+
+## Alterne entre conversas laterais
+
+O cabeçalho do painel lateral ocupa uma linha. Selecione o título da conversa atual para abrir o seletor. Ele mostra todas as conversas abertas e todos os rascunhos, com status, título e agente. Com mais de seis itens, o seletor inclui um filtro por título ou agente. **Nova conversa lateral** aparece no fim do seletor e no botão `+`.
+
+Cada conversa mostra o status mais urgente entre **Requer atenção**, **Trabalhando**, **Falha**, **Resposta não lida** e **Interrompida**. **Requer atenção** inclui pedidos de aprovação e perguntas dos subagentes da conversa. Uma resposta que você lê enquanto chega não aparece depois como não lida. **Mais ações da sessão** mostra o total de conversas laterais abertas e os mesmos indicadores.
+
+Cada rascunho mantém seu texto, seus arquivos, seu agente e seu runtime quando você alterna entre conversas. Para renomear, pressione **F2** sobre o título, clique duas vezes nele ou escolha **Renomear** no menu `…`. Pressione **Enter** para salvar ou **Escape** para cancelar. **Escape** primeiro encerra a edição do nome, depois sai da visualização de subagente e, por fim, oculta o painel.
+
+## Use subagentes em uma conversa lateral
+
+Uma conversa lateral pode delegar trabalho a subagentes com `compozy__subagent_delegate`. Os subagentes delegados continuam em execução após o fim do turno e seus resultados ativam apenas essa conversa. As listas e contagens da sessão principal omitem esses subagentes.
+
+Selecione um subagente na conversa lateral para abri-lo no painel. Se o subagente for delegado, você pode responder a pedidos de aprovação e perguntas ali mesmo, interrompê-lo ou abri-lo como sessão. Um subagente nativo do provider permite apenas leitura. Você pode acompanhar a atividade e o agente que o iniciou controla o trabalho. **Voltar para** leva à conversa lateral.
+
+Uma conversa lateral não pode iniciar Loops, Goals ou workers sujeitos a regras de governança. Também não pode mudar de worktree, ir para Mais tarde, criar um fork ou abrir conversas laterais próprias. O CompozyOS recusa essas ações. Por exemplo, tentar iniciar um Loop retorna `session_side_loop_unsupported`. Execute essas ações na sessão principal ou promova a conversa lateral primeiro.
+
+## Leve respostas para a sessão principal
+
+Cada resposta da conversa lateral tem a ação **Enviar para a principal**. Ela adiciona a resposta ou o trecho selecionado ao rascunho da sessão principal. A ação nunca envia o rascunho. **Enviar para a principal** fica indisponível se a sessão principal foi arquivada, movida ou substituída.
+
+## Interrompa, feche, reabra e exclua conversas
+
+Ocultar o painel mantém todas as conversas laterais e rascunhos. O menu `…` da conversa selecionada oferece as ações a seguir.
+
+- **Interromper** encerra o turno em execução e os subagentes delegados. A conversa lateral permanece aberta. Envie uma mensagem para retomá-la.
+- **Fechar** arquiva a conversa lateral. Se ela estiver em execução, o CompozyOS pede confirmação e a interrompe. O botão **Conversas laterais fechadas** no cabeçalho lista as conversas fechadas com opções para reabrir ou excluir.
+- **Excluir** remove de forma permanente a conversa lateral e as conversas dos agentes anteriores após uma troca de agente. Também exclui todos os subagentes delegados dessas conversas, inclusive os arquivados. A caixa de diálogo lista apenas o que você perde, incluindo turno ativo, total de subagentes, rascunho não enviado e histórico. Se um subagente iniciar com a caixa aberta, ela mostra o novo total e pede outra confirmação.
+
+Interromper a sessão principal explicitamente também interrompe suas conversas laterais. Arquivar a sessão principal interrompe e arquiva as conversas laterais abertas. Restaurar a sessão principal recupera as conversas arquivadas nessa operação. As que já estavam fechadas continuam fechadas. Excluir a sessão principal também exclui todas as conversas laterais, inclusive as arquivadas.
+
+Ao mover a sessão principal para outro perfil, as conversas laterais ficam com a original arquivada. A nova cópia começa sem conversas laterais. Mover a sessão principal para Mais tarde não move suas conversas laterais. Elas ficam fora dos catálogos de sessões, quadros, listas de subagentes, resumos de pendências e seleções de limpeza do histórico. O uso ainda conta nas métricas dos agentes. Se você excluir uma conversa lateral isoladamente, uma sessão filha antiga que permanecer fica oculta nas listas e nos catálogos do workspace. Ainda é possível abri-la pelo ID.
+
+## Promova a conversa a sessão
+
+**Promover a sessão** transforma a conversa lateral em sessão independente. Ela mantém o ID, o histórico e os subagentes. Os agentes anteriores a acompanham. A conversa sai do painel e o aviso oferece **Abrir sessão**. A sessão promovida aparece na lista de sessões e deixa de ter as restrições de uma conversa lateral. Ela pode vincular uma worktree, definir um Goal, iniciar Loops, criar um fork e abrir conversas laterais. Excluir a antiga sessão principal deixa de excluir essa sessão. Reabra uma conversa fechada antes de promovê-la. O CompozyOS recusa a promoção de conversas arquivadas.
+
+## CLI e API
+
+```bash
+compozy session attachments upload sess_1234 ./error.log --json
+compozy session side open sess_1234 "Why did it choose this approach?" \
+  --agent reviewer --provider claude --model claude-sonnet-5-5 \
+  --reasoning-effort high --acp-option mode=default \
+  --attachment att_01j9 --json
+compozy session side list sess_1234 --json
+compozy session side list sess_1234 --archived --json
+compozy session side promote sess_side1 --json
+compozy session side delete sess_side2 --json
+compozy session prompt sess_1234 "/btw why did this migration lock?" --attachment ./error.log
+```
+
+`open` exige uma mensagem ou pelo menos um `--attachment`. Um anexo pode ser um ID `att_...` da origem ou um caminho de arquivo local. Você pode repetir `--acp-option id=value`. Campos de runtime omitidos usam os padrões do agente escolhido ou o runtime efetivo da sessão principal se o agente continuar o mesmo. Para as demais operações, use os comandos padrão de sessão. `session stop`, `session archive`, `session unarchive` e `session rename` aceitam o ID de uma conversa lateral. Consulte [`compozy session side`](/docs/cli/session/side) para ver todas as flags.
+
+HTTP e UDS compartilham as rotas a seguir.
+
+| Método | Rota                                                                       | Resultado                                                                     |
+| ------ | -------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| POST   | `/api/workspaces/{workspace_id}/sessions/{session_id}/sides`               | `SessionDeriveResponse` com status 201 na criação ou 200 na repetição         |
+| GET    | `/api/workspaces/{workspace_id}/sessions/{session_id}/sides?archived=true` | `{ "sides": [...] }`                                                          |
+| POST   | `/api/workspaces/{workspace_id}/sessions/{session_id}/promote`             | `{ "session": {...}, "former_parent_session_id": "..." }`                     |
+| DELETE | `/api/workspaces/{workspace_id}/sessions/{session_id}/sides/{side_id}`     | `{ "deleted_session_id", "deleted_subagent_ids", "deleted_predecessor_ids" }` |
+
+POST `.../sides` exige `idempotency_key` e uma `message` ou pelo menos um item em `attachments`. Os campos opcionais são `name`, `agent_name` e `runtime` (`provider`, `model`, `reasoning_effort`, `speed` e `acp_options`). Repita a mesma solicitação com a mesma chave para receber a mesma sessão filha. Alterar os dados e manter a chave retorna `idempotency_conflict`. Na resposta, `derived` inclui `child_session_id`, `source_session_id`, `seed`, `source_turn_in_progress` e `replayed`. Uma falha após a criação inclui `child_session_id` para permitir a abertura da conversa já registrada.
+
+Cada item da lista inclui `id`, `name`, `agent_name`, `state`, `badge`, `prompting`, `has_failure`, `last_reply_revision`, `owned_subagent_count`, `delete_family_revision`, `pending_permission_count`, `pending_clarify_count`, o campo opcional `subagent_summary`, `archived_at` (que aceita nulo), `created_at` e `updated_at`. O valor de `last_reply_revision` só muda quando uma resposta visível termina. Compare-o com o último valor exibido para identificar respostas não lidas. A lista é completa, exclui conversas substituídas e mostra primeiro as atualizadas mais recentemente. O stream do catálogo emite `session_side_changed` com o `session_id` da sessão principal e o `side_session_id` da conversa alterada. Consulte a lista novamente após o evento.
+
+A rota DELETE exclusiva de conversas laterais exige o parâmetro de consulta `expected_family_revision`. Use o `delete_family_revision` da conversa que você revisou na lista. A CLI lê a lista e envia esse valor automaticamente. Se a revisão estiver ausente ou vazia, a rota retorna 400. Se a família mudou, o daemon retorna 409 `session_side_family_changed` antes de interromper qualquer sessão. Se o destino foi promovido ou não é uma conversa lateral, a resposta é 409 `session_not_side`. Uma falha parcial retorna 500 com `code: "session_delete_partial"`, `phase`, `deleted_ids` e `failed_id`. Consulte a lista novamente. Com `rolled_back`, o catálogo manteve todos os membros e os arquivos estão intactos. Com `rollback_failed`, o catálogo manteve todos os membros, mas talvez seja necessário recuperar alguns arquivos. Com `post_commit_cleanup`, a exclusão terminou e a limpeza falhou. A rota DELETE genérica de sessões mantém a resposta 204.
+
+As ferramentas nativas são `compozy__session_side_open`, `compozy__session_side_list`, `compozy__session_side_promote` e `compozy__session_side_delete`. A ferramenta de abertura aceita os mesmos parâmetros `agent_name`, `runtime` e `attachments`. Um anexo é um ID `att_...` da origem ou o caminho de um arquivo do workspace. A ferramenta de exclusão exige aprovação e `expected_family_revision`. Use o `delete_family_revision` da conversa que você revisou com `compozy__session_side_list`. Um prompt humano com `/side <question>` ou `/btw <question>` retorna `prompt.status: "side_opened"`, `delivery: "none"` e `side: { session_id, seed, source_turn_in_progress }`. Quando um agente escreve `/side` ou `/btw`, o texto permanece literal. Uma sessão de origem vazia ou arquivada, uma sessão iniciada por outra ou uma conversa lateral não pode abrir uma nova conversa lateral.
+
+O contexto dos hooks de sessão inclui os campos opcionais `lineage_kind: "side"` e `parent_session_id` para uma conversa lateral. Sessões raiz, inclusive conversas promovidas, omitem os dois campos. Consulte [Hooks](/docs/hooks) para saber como os hooks são entregues.
