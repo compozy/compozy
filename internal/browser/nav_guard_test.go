@@ -42,7 +42,10 @@ func TestNavGuardOriginBlock(t *testing.T) {
 		g := NavGuard{
 			Origins: []string{"http://0.0.0.0:4190", "http://[::]:4191"},
 			interfaceAddrs: func() ([]net.Addr, error) {
-				return []net.Addr{&net.IPNet{IP: net.ParseIP("192.0.2.3")}, &net.IPNet{IP: net.ParseIP("2001:db8::3")}}, nil
+				return []net.Addr{
+					&net.IPNet{IP: net.ParseIP("192.0.2.3")},
+					&net.IPNet{IP: net.ParseIP("2001:db8::3")},
+				}, nil
 			},
 			LookupIP: func(context.Context, string, string) ([]netip.Addr, error) {
 				return []netip.Addr{netip.MustParseAddr("192.0.2.9"), netip.MustParseAddr("192.0.2.3")}, nil

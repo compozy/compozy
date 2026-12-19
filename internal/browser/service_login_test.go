@@ -119,7 +119,8 @@ func TestBrowserServiceLogin(t *testing.T) {
 		requireOK(t, err)
 		current, err := m.Get(ctx, op, tab.TabID)
 		requireOK(t, err)
-		if current.Control.Owner != op.OwnerKey() || current.Control.Epoch != before.Epoch || current.Control.LoginReqID != "" {
+		if current.Control.Owner != op.OwnerKey() || current.Control.Epoch != before.Epoch ||
+			current.Control.LoginReqID != "" {
 			t.Fatal("The login changed the human owner.")
 		}
 	})

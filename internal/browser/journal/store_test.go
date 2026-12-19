@@ -237,7 +237,8 @@ func TestJournalStore(t *testing.T) {
 		if err := p.Prune(t.Context(), Scope{"p", "ws"}, now); err != nil {
 			t.Fatal(err)
 		}
-		if len(db.entries) != 1 || len(db.assets) != 2 || db.assets["live"] != 1 || db.assets["recent"] != now.UnixMilli()+1 {
+		if len(db.entries) != 1 || len(db.assets) != 2 || db.assets["live"] != 1 ||
+			db.assets["recent"] != now.UnixMilli()+1 {
 			t.Fatal(db)
 		}
 	})

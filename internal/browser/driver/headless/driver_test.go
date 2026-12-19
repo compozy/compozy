@@ -204,7 +204,8 @@ func TestDriverEvents(t *testing.T) {
 			}
 		}
 		seen := <-calls
-		if len(seen) != 2 || seen[0].Params["targetId"] != "child" || seen[1].Params["targetId"] != "page" || releases != 1 {
+		if len(seen) != 2 || seen[0].Params["targetId"] != "child" || seen[1].Params["targetId"] != "page" ||
+			releases != 1 {
 			t.Fatalf("calls = %v, releases = %d", seen, releases)
 		}
 	})

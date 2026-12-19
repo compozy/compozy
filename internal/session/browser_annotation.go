@@ -48,7 +48,11 @@ const (
 
 func ValidateBrowserAnnotations(items []PromptBrowserAnnotation) error {
 	if len(items) > maxBrowserAnnotations {
-		return fmt.Errorf("%w: a prompt can contain at most %d browser annotations", ErrValidation, maxBrowserAnnotations)
+		return fmt.Errorf(
+			"%w: a prompt can contain at most %d browser annotations",
+			ErrValidation,
+			maxBrowserAnnotations,
+		)
 	}
 	seen := make(map[string]bool, len(items))
 	for _, item := range items {
@@ -65,7 +69,11 @@ func ValidateBrowserAnnotations(items []PromptBrowserAnnotation) error {
 		}
 		for _, element := range item.Elements {
 			if len(element.OuterHTML) > maxAnnotationElementBytes || len(element.Text) > maxAnnotationElementBytes {
-				return fmt.Errorf("%w: browser annotation HTML or text exceeds %d bytes", ErrValidation, maxAnnotationElementBytes)
+				return fmt.Errorf(
+					"%w: browser annotation HTML or text exceeds %d bytes",
+					ErrValidation,
+					maxAnnotationElementBytes,
+				)
 			}
 		}
 		if item.AttachmentID != "" {
