@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/workspace";
+import { useLocale } from "@compozy/i18n/react";
 import type { ComponentProps, ReactNode } from "react";
 import { ListChecks, Trash2 } from "@compozy/ui/icons";
 import { Button, MenubarItem, cn } from "@compozy/ui";
@@ -18,7 +20,7 @@ interface ToolbarAction {
 }
 
 function worktreeRemoveSelectedLabel(count: number) {
-  return `Remove ${count} ${count === 1 ? "worktree" : "worktrees"}…`;
+  return count === 1 ? m.workspace_remove_one() : m.workspace_remove_many({ count: count });
 }
 
 /**
@@ -38,6 +40,8 @@ export function WorktreeSelectionToolbar({
   selection: WorktreeRemovalSelection;
   menu?: boolean;
 }) {
+  const locale = useLocale();
+
   if (!selection.enabled) return null;
   const render = (action: ToolbarAction, rowClassName?: string) =>
     menu ? (
@@ -92,14 +96,15 @@ export function WorktreeSelectionToolbar({
           data-testid="worktree-selection-count"
           className="min-w-0 flex-1 truncate pl-2 text-micro text-subtle tabular-nums"
         >
-          {selection.count} selected
+          {selection.count}
+          {m.workspace_selected({}, { locale })}
         </span>
       ) : null}
       {selection.mode
         ? render(
             {
               id: "all",
-              label: "Select all",
+              label: m.workspace_select_all({}, { locale }),
               run: selection.selectAll,
               disabled: selection.allEligibleSelected,
             },
@@ -108,10 +113,15 @@ export function WorktreeSelectionToolbar({
         : null}
       {render(
         selection.mode
-          ? { id: "mode", label: "Cancel", run: selection.clear, disabled: false }
+          ? {
+              id: "mode",
+              label: m.workspace_cancel({}, { locale }),
+              run: selection.clear,
+              disabled: false,
+            }
           : {
               id: "mode",
-              label: "Select worktrees…",
+              label: m.workspace_select_worktrees({}, { locale }),
               run: selection.start,
               disabled: selection.eligibleCount === 0,
               icon: <ListChecks aria-hidden="true" className="size-3.5 text-faint" />,

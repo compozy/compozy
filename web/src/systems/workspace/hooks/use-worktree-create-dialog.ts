@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/workspace";
+import { useLocale } from "@compozy/i18n/react";
 import { useEffect, useRef, useState } from "react";
 import { hashKey, useQuery, useQueryClient } from "@tanstack/react-query";
 
@@ -112,6 +114,8 @@ export function useWorktreeCreateDialog(
     computerId?: ComputerId;
   }
 ): WorktreeCreateDialogModel {
+  const locale = useLocale();
+
   const { generatedName, onCreated, computerId } = options;
   const scopedComputerId = useCurrentComputerId(computerId);
   const keys = workspaceKeys.forComputer(scopedComputerId);
@@ -222,14 +226,16 @@ export function useWorktreeCreateDialog(
     listedAccepted && listedAccepted.state !== "pending" && listedAccepted.state !== "ready"
       ? listedAccepted.create_error?.trim() ||
         listedAccepted.setup_error?.trim() ||
-        "Worktree creation failed and was rolled back."
+        m.workspace_worktree_creation_failed_and_was_rolled_back({}, { locale })
       : null;
   const acceptedRowVanished =
     trackedPending !== null && listing !== undefined && acceptedCatalogSeen && !listedAccepted;
   const materializationError =
     creationFailure.data?.trim() ||
     catalogFailure ||
-    (acceptedRowVanished ? "Worktree creation failed and was rolled back." : null);
+    (acceptedRowVanished
+      ? m.workspace_worktree_creation_failed_and_was_rolled_back({}, { locale })
+      : null);
 
   // Keep cancellation live until the catalog reaches a terminal outcome. The
   // accepted payload covers the short interval before the first stream refresh.

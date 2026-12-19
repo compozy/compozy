@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/workspace";
 import {
   WORKTREE_ERROR_CODES,
   type WorktreeRefusal,
@@ -44,13 +45,17 @@ export function resolveRemoveStage(
 export function removeDialogTitle(stage: WorktreeRemoveStage, worktreeName: string): string {
   switch (stage) {
     case "bound-running":
-      return `A session is mid-turn in ${worktreeName}`;
+      return m.workspace_a_session_is_mid_turn_in_worktree_name({ worktree_name: worktreeName });
     case "dirty-refusal":
-      return `${worktreeName} holds work that exists nowhere else`;
+      return m.workspace_worktree_name_holds_work_that_exists_nowhere_else({
+        worktree_name: worktreeName,
+      });
     case "orphaned":
-      return `${worktreeName} lost its Git metadata`;
+      return m.workspace_worktree_name_lost_its_git_metadata({ worktree_name: worktreeName });
     default:
-      return `Remove “${worktreeName}” from disk? This cannot be undone.`;
+      return m.workspace_remove_worktree_name_from_disk_this_cannot_be({
+        worktree_name: worktreeName,
+      });
   }
 }
 
@@ -62,47 +67,50 @@ export function removeDialogDescription(
 ): string {
   switch (stage) {
     case "bound-running":
-      return "Nothing was removed. Removal waits until the turn ends or the session is stopped.";
+      return m.workspace_nothing_was_removed_removal_waits_until_the_turn();
     case "dirty-refusal":
-      return "Nothing was removed. Commit & push the work out first, or force remove and lose it.";
+      return m.workspace_nothing_was_removed_commit_push_the_work_out();
     case "orphaned":
-      return "Nothing was removed. Its .git link is gone, most likely from an interrupted removal, so Git cannot check the folder for unsaved work.";
+      return m.workspace_nothing_was_removed_its_git_link_is_gone();
     case "force":
       if (risk && risk.leftoverFiles > 0) return orphanedForceDescription(risk);
       return risk
-        ? `${risk.changedFiles} changed ${risk.changedFiles === 1 ? "file" : "files"} (+${risk.insertions} −${risk.deletions}) and ${risk.unpushedCommits} unpushed ${risk.unpushedCommits === 1 ? "commit" : "commits"} are deleted permanently. They exist nowhere else.`
-        : "This deletes work that was never pushed anywhere.";
+        ? m.workspace_permanent({
+            files:
+              risk.changedFiles === 1
+                ? m.workspace_changed_one()
+                : m.workspace_changed_many({ count: risk.changedFiles }),
+            insertions: risk.insertions,
+            deletions: risk.deletions,
+            commits:
+              risk.unpushedCommits === 1
+                ? m.workspace_unpushed_one()
+                : m.workspace_unpushed_many({ count: risk.unpushedCommits }),
+          })
+        : m.workspace_this_deletes_work_that_was_never_pushed_anywhere();
     default:
       return deleteBranch
-        ? `The worktree directory is deleted, then the local branch ${branch} unless Git keeps it.`
-        : `The worktree directory is deleted. The branch ${branch} is not deleted.`;
+        ? m.workspace_the_worktree_directory_is_deleted_then_the_local({ branch })
+        : m.workspace_the_worktree_directory_is_deleted_the_branch_branch({ branch });
   }
 }
 
 function orphanedForceDescription(risk: WorktreeRemovalRisk): string {
-  const files = `${risk.leftoverFiles} leftover ${risk.leftoverFiles === 1 ? "file" : "files"}`;
+  const files =
+    risk.leftoverFiles === 1
+      ? m.workspace_leftover_one()
+      : m.workspace_leftover_many({ count: risk.leftoverFiles });
   const commits =
     risk.unpushedCommits > 0
-      ? ` and ${risk.unpushedCommits} ${risk.unpushedCommits === 1 ? "commit" : "commits"} only its detached HEAD holds`
+      ? risk.unpushedCommits === 1
+        ? m.workspace_detached_one()
+        : m.workspace_detached_many({ count: risk.unpushedCommits })
       : "";
-  return `${files}${commits} are deleted permanently, and Git’s entry for this checkout is cleared.`;
+  return m.workspace_files_commits_are_deleted_permanently_and_gits_entry({ files, commits });
 }
 
-export const REMOVE_HISTORY_NOTE = "Branch and run history stay in the workspace.";
-
-export const REMOVE_BRANCH_HISTORY_NOTE = "Run history stays in the workspace.";
-
-/** Force remove deletes with `git branch -D`, so the hint must not promise to keep unmerged commits. */
-export const FORCE_DELETE_BRANCH_HINT =
-  "Force remove also deletes this branch when it has unmerged commits, and those commits are lost permanently. The main checkout’s branch and the default branch are still kept.";
-
-/** Shown under the opt-in; the daemon refuses these branches and reports why. */
-export const DELETE_BRANCH_HINT =
-  "Kept if it is the main checkout’s branch or the default branch. A branch with unmerged commits is kept until you choose Delete anyway.";
-
-export const REMOVE_DOWNGRADE_NOTE =
-  "Branch has unique local commits, but the branch also exists on a remote — safe to delete locally.";
-
 export function boundIdleNote(idleSessions: number): string {
-  return `${idleSessions} idle ${idleSessions === 1 ? "session" : "sessions"} bound to this worktree will be stopped. Its history remains readable in the workspace.`;
+  return idleSessions === 1
+    ? m.workspace_idle_one()
+    : m.workspace_idle_many({ count: idleSessions });
 }

@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/workspace";
+import { useLocale } from "@compozy/i18n/react";
 import {
   useWorktreeRemovalSelection,
   type WorktreeRemovalBatch,
@@ -80,6 +82,8 @@ function WorktreeSubmenuRowActions({
   onResolveMissing?: (entry: WorktreeNestEntry) => void;
   onOpenContext?: (entry: WorktreeNestEntry) => void;
 }) {
+  const locale = useLocale();
+
   const canRemove = Boolean(onRemoveWorktree) && canRemoveWorktree(entry);
   const canResolve = Boolean(onResolveMissing) && entry.displayState === "missing";
   const canOpenContext = Boolean(onOpenContext) && entry.displayState === "ready";
@@ -93,7 +97,7 @@ function WorktreeSubmenuRowActions({
         onSelect={() => copyWorktreePath(entry.path)}
         icon={Copy}
       >
-        Copy path
+        {m.workspace_copy_path({}, { locale })}
       </ActionItem>
       {canOpenContext ? (
         <ActionItem
@@ -102,7 +106,7 @@ function WorktreeSubmenuRowActions({
           onSelect={() => onOpenContext?.(entry)}
           icon={FileSearch}
         >
-          Context…
+          {m.workspace_context({}, { locale })}
         </ActionItem>
       ) : null}
       {canResolve ? (
@@ -113,7 +117,7 @@ function WorktreeSubmenuRowActions({
           onSelect={() => onResolveMissing?.(entry)}
           icon={Eraser}
         >
-          Clean up missing record…
+          {m.workspace_clean_up_missing_record({}, { locale })}
         </ActionItem>
       ) : null}
       {canRemove ? (
@@ -126,8 +130,8 @@ function WorktreeSubmenuRowActions({
           icon={Trash2}
         >
           {entry.discovered && isStaleDiscovered(entry.discovered)
-            ? "Remove stale entry…"
-            : "Remove…"}
+            ? m.workspace_remove_stale_entry({}, { locale })
+            : m.workspace_remove_10({}, { locale })}
         </ActionItem>
       ) : null}
     </>
@@ -138,7 +142,7 @@ function WorktreeSubmenuRowActions({
       <MenubarSub>
         <MenubarSubTrigger
           openOnHover={false}
-          aria-label={`Actions for ${entry.name}`}
+          aria-label={m.workspace_actions_for_name({ name: entry.name }, { locale })}
           data-testid={`${testIdPrefix}-worktree-actions-${entry.key}`}
           className={cn(triggerClass, "[&>svg:last-child]:hidden")}
         >
@@ -152,7 +156,7 @@ function WorktreeSubmenuRowActions({
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
-        aria-label={`Actions for ${entry.name}`}
+        aria-label={m.workspace_actions_for_name({ name: entry.name }, { locale })}
         data-testid={`${testIdPrefix}-worktree-actions-${entry.key}`}
         className={triggerClass}
       >
@@ -249,6 +253,8 @@ export function WorktreeSubmenuPanel({
   onClose,
   onRemoveWorktrees,
 }: WorktreeSubmenuPanelProps) {
+  const locale = useLocale();
+
   const workspaceId = node.workspace.id;
   const selection = useWorktreeRemovalSelection(workspaceId, node.worktrees, onRemoveWorktrees);
   const hasListRows = node.worktrees.length > 0;
@@ -279,7 +285,7 @@ export function WorktreeSubmenuPanel({
           className="group/wtnest min-w-0 pr-2.5 *:data-[slot=dropdown-menu-checkbox-item-indicator]:hidden"
           disabled={Boolean(reason)}
           closeOnClick={false}
-          aria-label={`Select ${entry.name}`}
+          aria-label={m.workspace_select_name({ name: entry.name }, { locale })}
           title={reason ?? undefined}
           onClick={event => selection.toggle(entry, event.shiftKey)}
         >
@@ -292,7 +298,7 @@ export function WorktreeSubmenuPanel({
           role="checkbox"
           aria-checked={selected}
           disabled={Boolean(reason)}
-          aria-label={`Select ${entry.name}`}
+          aria-label={m.workspace_select_name({ name: entry.name }, { locale })}
           title={reason ?? undefined}
           className="group/wtnest flex min-h-control-compact w-full min-w-0 items-center rounded-md px-1.5 py-1 text-left hover:bg-surface-2 disabled:hover:bg-transparent"
           onClick={event => selection.toggle(entry, event.shiftKey)}
@@ -371,7 +377,7 @@ export function WorktreeSubmenuPanel({
           }}
         >
           <Plus className="size-3.5 text-faint" />
-          New worktree
+          {m.workspace_new_worktree({}, { locale })}
         </MenubarItem>
       </>
     ) : (
@@ -390,7 +396,7 @@ export function WorktreeSubmenuPanel({
           }}
         >
           <Plus className="size-3.5 text-faint" />
-          New worktree
+          {m.workspace_new_worktree({}, { locale })}
         </button>
       </>
     )
@@ -410,7 +416,7 @@ export function WorktreeSubmenuPanel({
       >
         <MenubarRadioGroup
           value={selectedWorktreeId ?? ""}
-          aria-label={`Worktrees in ${node.workspace.name}`}
+          aria-label={m.workspace_worktrees_in_name({ name: node.workspace.name }, { locale })}
         >
           {rows}
         </MenubarRadioGroup>
@@ -422,7 +428,7 @@ export function WorktreeSubmenuPanel({
     <WorktreeNest
       onKeyDown={selection.onKeyDown}
       role="group"
-      aria-label={`Worktrees in ${node.workspace.name}`}
+      aria-label={m.workspace_worktrees_in_name({ name: node.workspace.name }, { locale })}
       className={PANEL_FRAME_MAX_CLASS}
       viewportClassName={PANEL_VIEWPORT_MAX_CLASS}
       listClassName="pr-2"

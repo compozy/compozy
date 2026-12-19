@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/workspace";
+import { useLocale } from "@compozy/i18n/react";
 import { Layers } from "@compozy/ui/icons";
 import { useState } from "react";
 
@@ -32,6 +34,8 @@ interface WorkspaceSetupDialogProps {
 }
 
 function WorkspaceSetupDialog({ open, onOpenChange, model }: WorkspaceSetupDialogProps) {
+  const locale = useLocale();
+
   const { setup, defaults } = model;
   const isSubmitting = setup.submissionMode !== null;
   // Every default is optional, so Simple is one pane: pick the folder, then Add.
@@ -59,7 +63,7 @@ function WorkspaceSetupDialog({ open, onOpenChange, model }: WorkspaceSetupDialo
       >
         <EntityDialogHeader
           description={WORKSPACE_SETUP_COPY.dialog.description}
-          eyebrow="Projects"
+          eyebrow={m.workspace_projects({}, { locale })}
           icon={Layers}
           onClose={isSubmitting ? undefined : () => onOpenChange(false)}
           title={WORKSPACE_SETUP_COPY.dialog.title}

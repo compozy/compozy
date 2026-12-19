@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/workspace";
+import { useLocale } from "@compozy/i18n/react";
 import { GitMerge, TriangleAlert } from "@compozy/ui/icons";
 
 import { cn, Eyebrow, Icon, StateGlyph } from "@compozy/ui";
@@ -22,6 +24,8 @@ export function WorktreeDirtySignal({
   deletions,
   changedFiles,
 }: WorktreeDirtySignalProps) {
+  const locale = useLocale();
+
   if (dirty !== true) return null;
 
   const hasCounts = typeof insertions === "number" && typeof deletions === "number";
@@ -39,10 +43,13 @@ export function WorktreeDirtySignal({
       ) : (
         // The list payload carries only a boolean; claiming a magnitude here
         // would invent numbers the daemon never sent.
-        <span className="text-warning">uncommitted</span>
+        <span className="text-warning">{m.workspace_uncommitted({}, { locale })}</span>
       )}
       {typeof changedFiles === "number" ? (
-        <span className="text-subtle">· {changedFiles} files</span>
+        <span className="text-subtle">
+          · {changedFiles}
+          {m.workspace_files({}, { locale })}
+        </span>
       ) : null}
     </span>
   );
@@ -55,6 +62,8 @@ export interface WorktreeAheadBehindSignalProps {
 
 /** Renders only against a known upstream — nullable counts hide, never zero. */
 export function WorktreeAheadBehindSignal({ ahead, behind }: WorktreeAheadBehindSignalProps) {
+  const locale = useLocale();
+
   const showAhead = typeof ahead === "number" && ahead > 0;
   const showBehind = typeof behind === "number" && behind > 0;
   if (!showAhead && !showBehind) return null;
@@ -70,7 +79,7 @@ export function WorktreeAheadBehindSignal({ ahead, behind }: WorktreeAheadBehind
           <span aria-hidden="true" className="text-faint">
             ↑
           </span>
-          <span className="sr-only">ahead by </span>
+          <span className="sr-only">{m.workspace_ahead_by({}, { locale })}</span>
           {ahead}
         </span>
       ) : null}
@@ -79,7 +88,7 @@ export function WorktreeAheadBehindSignal({ ahead, behind }: WorktreeAheadBehind
         // reading as neutral metadata.
         <span className="text-warning" data-hot="true">
           <span aria-hidden="true">↓</span>
-          <span className="sr-only">behind by </span>
+          <span className="sr-only">{m.workspace_behind_by({}, { locale })}</span>
           {behind}
         </span>
       ) : null}
@@ -99,9 +108,14 @@ export interface WorktreeAgentSignalProps {
 
 /** Idle renders nothing in rows — silence is the idle signal. */
 export function WorktreeAgentSignal({ activity, title, showLabel }: WorktreeAgentSignalProps) {
+  const locale = useLocale();
+
   if (activity !== "running" && activity !== "awaiting_input") return null;
 
-  const label = activity === "running" ? "agent running" : "awaiting input";
+  const label =
+    activity === "running"
+      ? m.workspace_agent_running({}, { locale })
+      : m.workspace_awaiting_input({}, { locale });
   return (
     <span
       data-slot="worktree-agent"
@@ -143,11 +157,16 @@ export function WorktreeSetupFlagSignal({
   setupError,
   iconOnly,
 }: WorktreeSetupFlagSignalProps) {
+  const locale = useLocale();
+
   if (setupState !== "failed") return null;
 
   const reason = setupError?.trim()
-    ? `Setup failed — ${setupError.trim()}; worktree is usable`
-    : "Setup failed; worktree is usable";
+    ? m.workspace_setup_failed_value_worktree_is_usable(
+        { value: String(setupError.trim()) },
+        { locale }
+      )
+    : m.workspace_setup_failed_worktree_is_usable({}, { locale });
   return (
     <span
       data-slot="worktree-setup-flag"
@@ -156,12 +175,14 @@ export function WorktreeSetupFlagSignal({
       className="inline-flex shrink-0 items-center gap-1 text-mono-id font-medium text-warning"
     >
       <Icon as={TriangleAlert} size="xs" />
-      {iconOnly ? null : "setup failed"}
+      {iconOnly ? null : m.workspace_setup_failed({}, { locale })}
     </span>
   );
 }
 
 export function WorktreeMergedSignal({ merged }: { merged: boolean | null | undefined }) {
+  const locale = useLocale();
+
   if (merged !== true) return null;
 
   return (
@@ -170,18 +191,21 @@ export function WorktreeMergedSignal({ merged }: { merged: boolean | null | unde
       className="inline-flex shrink-0 items-center gap-1 text-mono-id font-semibold text-success"
     >
       <Icon as={GitMerge} size="xs" />
-      Merged
+      {m.workspace_merged({}, { locale })}
     </span>
   );
 }
 
 /** Stamps every remote-derived value so freshness is never implied. */
 export function WorktreeStaleSignal({ label }: { label: string | null | undefined }) {
+  const locale = useLocale();
+
   if (!label?.trim()) return null;
 
   return (
     <span data-slot="worktree-stale" className="shrink-0 font-mono text-micro text-faint">
-      as of {label}
+      {m.workspace_as_of({}, { locale })}
+      {label}
     </span>
   );
 }
@@ -191,6 +215,8 @@ export function WorktreeStaleSignal({ label }: { label: string | null | undefine
  * — inventing a branch name here is the failure US-012 EC-1 guards against.
  */
 export function WorktreeDetachedPin({ sha, className }: { sha: string; className?: string }) {
+  const locale = useLocale();
+
   const shortSha = sha.trim().slice(0, 7);
   if (shortSha === "") return null;
 
@@ -199,7 +225,8 @@ export function WorktreeDetachedPin({ sha, className }: { sha: string; className
       data-slot="worktree-detached-pin"
       className={cn("font-mono text-mono-id text-subtle", className)}
     >
-      pinned at {shortSha}
+      {m.workspace_pinned_at({}, { locale })}
+      {shortSha}
     </span>
   );
 }

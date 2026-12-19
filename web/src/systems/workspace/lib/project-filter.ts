@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/workspace";
 import type { Filter, FilterFieldConfig } from "@compozy/ui";
 
 import { USER_SCOPE, type ProjectFilterValue } from "./breadth-query";
@@ -9,8 +10,12 @@ export const PROJECT_FILTER_FIELD = "project";
 const PROJECT_FILTER_OPERATOR = "is_any_of";
 
 export const PROJECT_FILTER_COPY = {
-  label: "Project",
-  operator: "is any of",
+  get label() {
+    return m.workspace_project();
+  },
+  get operator() {
+    return m.workspace_is_any_of();
+  },
 } as const;
 
 /**

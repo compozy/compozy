@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/workspace";
+import { useLocale } from "@compozy/i18n/react";
 import { useSelector, useStore } from "@xstate/store-react";
 import { useEffect } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -90,6 +92,8 @@ export function useWorktreeMaterialization(
   workspaceId: string,
   computerId?: ComputerId
 ): WorktreeMaterialization {
+  const locale = useLocale();
+
   const scopedComputerId = useCurrentComputerId(computerId);
   const keys = workspaceKeys.forComputer(scopedComputerId);
   const store = useStore(worktreeMaterializationLogic);
@@ -124,7 +128,7 @@ export function useWorktreeMaterialization(
     if (!observedError && (worktree || !worktrees.isFetched || worktrees.isFetching)) return;
     store.trigger.failureObserved({
       worktreeId: request.worktreeId,
-      error: observedError || "Worktree creation failed and was rolled back.",
+      error: observedError || m.workspace_worktree_creation_failed_and_was_rolled_back(),
     });
   }, [
     failure.data,
@@ -153,7 +157,7 @@ export function useWorktreeMaterialization(
         message:
           cause instanceof Error && cause.message.trim() !== ""
             ? cause.message
-            : "Failed to cancel worktree creation.",
+            : m.workspace_failed_to_cancel_worktree_creation_9({}, { locale }),
         tone: "error",
       });
     }

@@ -209,12 +209,31 @@ export function getSettingsSectionGroups(
   return groupDefinitions.map(({ id, label }) => ({ id, label: label({}, { locale }) }));
 }
 
-function getSettingsSections(locale: Locale): readonly SettingsSectionDescriptor[] {
-  return sectionDefinitions.map(({ label, keywords, ...section }) => ({
-    ...section,
-    label: label({}, { locale }),
-    keywords: keywords({}, { locale }),
-  }));
+interface SearchableSection extends SettingsSectionDescriptor {
+  searchText: string;
+}
+
+const sectionsByLocale = new Map<Locale, readonly SearchableSection[]>();
+
+function getSettingsSections(locale: Locale): readonly SearchableSection[] {
+  const cached = sectionsByLocale.get(locale);
+  if (cached) return cached;
+  const sections = sectionDefinitions.map(({ label, keywords, ...section }) => {
+    const title = label({}, { locale });
+    const terms = keywords({}, { locale });
+    const english =
+      locale === "en"
+        ? ""
+        : [label({}, { locale: "en" }), keywords({}, { locale: "en" })].join(" ");
+    return {
+      ...section,
+      label: title,
+      keywords: terms,
+      searchText: searchTerm([title, terms, english].join(" ")),
+    };
+  });
+  sectionsByLocale.set(locale, sections);
+  return sections;
 }
 
 /** Fixed English metadata for prototypes. Live settings use the locale-aware accessors. */
@@ -258,16 +277,7 @@ export function filterSettingsSections(
   const sections = getSettingsSections(locale);
   const normalized = searchTerm(query.trim());
   if (!normalized) return sections;
-  return sections.filter((section, index) =>
-    searchTerm(
-      [
-        section.label,
-        section.keywords,
-        SETTINGS_SECTIONS[index]?.label,
-        SETTINGS_SECTIONS[index]?.keywords,
-      ].join(" ")
-    ).includes(normalized)
-  );
+  return sections.filter(section => section.searchText.indexOf(normalized) !== -1);
 }
 
 function searchTerm(text: string) {

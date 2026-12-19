@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/workspace";
 import { WorktreeApiError } from "../adapters/worktree-api";
 
 /**
@@ -128,34 +129,34 @@ export function refusalBranchHolder(refusal: WorktreeRefusal | null): string | n
 function refusalMessage(code: string, fallback: string): string {
   switch (code) {
     case WORKTREE_ERROR_CODES.nameTaken:
-      return "A worktree with this name already exists.";
+      return m.workspace_a_worktree_with_this_name_already_exists();
     case WORKTREE_ERROR_CODES.pathExists:
-      return "This path is already in use.";
+      return m.workspace_this_path_is_already_in_use();
     case WORKTREE_ERROR_CODES.branchHeld:
-      return "This branch is already checked out in another worktree.";
+      return m.workspace_this_branch_is_already_checked_out_in_another();
     case WORKTREE_ERROR_CODES.branchAtRoot:
-      return "This branch is checked out in the project folder.";
+      return m.workspace_this_branch_is_checked_out_in_the_project();
     case WORKTREE_ERROR_CODES.baseRefNotFound:
-      return "The base ref could not be found.";
+      return m.workspace_the_base_ref_could_not_be_found();
     case WORKTREE_ERROR_CODES.repoHasNoCommits:
-      return "Create the repository's first commit before adding a worktree.";
+      return m.workspace_create_the_repositorys_first_commit_before_adding_a();
     case WORKTREE_ERROR_CODES.dirtyRequiresForce:
     case WORKTREE_ERROR_CODES.unpushedRequiresForce:
-      return "Removing this worktree would discard local work.";
+      return m.workspace_removing_this_worktree_would_discard_local_work();
     case WORKTREE_ERROR_CODES.sessionActive:
-      return "A session is running a turn on this worktree.";
+      return m.workspace_a_session_is_running_a_turn_on_this_worktree();
     case WORKTREE_ERROR_CODES.adoptionMainCheckout:
-      return "Its metadata resolves into the main checkout, not a linked worktree. Nothing was changed.";
+      return m.workspace_its_metadata_resolves_into_the_main_checkout_not();
     case WORKTREE_ERROR_CODES.adoptionForeignRepository:
-      return "Its metadata belongs to a different repository. Nothing was changed.";
+      return m.workspace_its_metadata_belongs_to_a_different_repository_nothing();
     case WORKTREE_ERROR_CODES.adoptionUnreadable:
-      return "Its linked-worktree metadata could not be verified. Nothing was changed.";
+      return m.workspace_its_linked_worktree_metadata_could_not_be_verified();
     case WORKTREE_ERROR_CODES.checkoutOrphaned:
-      return "Its Git metadata (.git) is missing, so this folder is left over from an interrupted removal. Nothing was removed.";
+      return m.workspace_its_git_metadata_git_is_missing_so_this();
     case WORKTREE_ERROR_CODES.removalFailed:
-      return "Git could not remove this worktree. The daemon log has the details.";
+      return m.workspace_git_could_not_remove_this_worktree_the_daemon();
     case WORKTREE_ERROR_CODES.safetyCheckFailed:
-      return "CompozyOS could not check this worktree for unsaved work. Nothing was removed.";
+      return m.workspace_compozyos_could_not_check_this_worktree_for_unsaved();
     default:
       return fallback;
   }

@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/workspace";
+import { useLocale } from "@compozy/i18n/react";
 import { useState, type ReactNode } from "react";
 
 import {
@@ -81,9 +83,11 @@ function WorktreeRefOptions({
   footer: ReactNode;
   onSelect: (next: string) => void;
 }) {
+  const locale = useLocale();
+
   return (
     <CommandList>
-      <CommandEmpty>No worktrees match your search.</CommandEmpty>
+      <CommandEmpty>{m.workspace_no_worktrees_match_your_search({}, { locale })}</CommandEmpty>
       {emptyOption ? (
         <CommandSelectGroup>
           <CommandItem onSelect={() => onSelect(emptyOption.value)} value={emptyOption.label}>
@@ -92,7 +96,7 @@ function WorktreeRefOptions({
         </CommandSelectGroup>
       ) : null}
       {ready.length > 0 ? (
-        <CommandSelectGroup heading="Worktrees">
+        <CommandSelectGroup heading={m.workspace_worktrees({}, { locale })}>
           {ready.map(worktree => (
             <CommandItem
               key={worktree.id}
@@ -129,7 +133,7 @@ export function WorktreeRefSelect({
   disabled,
   emptyOption,
   footer,
-  placeholder = "Select a worktree",
+  placeholder = m.workspace_select_a_worktree(),
   testId,
   triggerId,
   displayValue,
@@ -137,6 +141,8 @@ export function WorktreeRefSelect({
   describedBy,
   className,
 }: WorktreeRefSelectProps) {
+  const locale = useLocale();
+
   const [open, setOpen] = useState(false);
   const selection = resolveWorktreeRefSelection(value, worktrees, emptyOption);
   const { missing } = selection;
@@ -170,7 +176,10 @@ export function WorktreeRefSelect({
           </span>
         </span>
       </CommandSelectTrigger>
-      <CommandSelectShell className="min-w-64" inputPlaceholder="Search worktrees...">
+      <CommandSelectShell
+        className="min-w-64"
+        inputPlaceholder={m.workspace_search_worktrees({}, { locale })}
+      >
         <WorktreeRefOptions
           emptyOption={emptyOption}
           footer={footer}

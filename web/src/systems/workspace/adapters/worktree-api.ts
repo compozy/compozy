@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/workspace";
 import {
   apiClient,
   apiClientFor,
@@ -45,13 +46,13 @@ export async function fetchWorktrees(
   );
   if (apiRequestFailed(response, error)) {
     throw new WorktreeApiError(
-      defaultApiErrorMessage("Failed to fetch worktrees", response, error),
+      defaultApiErrorMessage(m.workspace_failed_to_fetch_worktrees(), response, error),
       response.status,
       error
     );
   }
 
-  return requireResponseData(data, response, "Failed to fetch worktrees");
+  return requireResponseData(data, response, m.workspace_failed_to_fetch_worktrees());
 }
 
 /**
@@ -73,13 +74,13 @@ export async function fetchWorktreesAggregate(
   });
   if (apiRequestFailed(response, error)) {
     throw new WorktreeApiError(
-      defaultApiErrorMessage("Failed to fetch worktrees", response, error),
+      defaultApiErrorMessage(m.workspace_failed_to_fetch_worktrees(), response, error),
       response.status,
       error
     );
   }
 
-  return requireResponseData(data, response, "Failed to fetch worktrees");
+  return requireResponseData(data, response, m.workspace_failed_to_fetch_worktrees());
 }
 
 /**
@@ -110,13 +111,13 @@ export async function createWorktree(
   );
   if (apiRequestFailed(response, error)) {
     throw new WorktreeApiError(
-      defaultApiErrorMessage("Failed to create worktree", response, error),
+      defaultApiErrorMessage(m.workspace_failed_to_create_worktree(), response, error),
       response.status,
       error
     );
   }
 
-  return requireResponseData(data, response, "Failed to create worktree").worktree;
+  return requireResponseData(data, response, m.workspace_failed_to_create_worktree()).worktree;
 }
 
 export async function cancelWorktreeCreate(
@@ -134,7 +135,7 @@ export async function cancelWorktreeCreate(
   );
   if (apiRequestFailed(response, error)) {
     throw new WorktreeApiError(
-      defaultApiErrorMessage("Failed to cancel worktree creation", response, error),
+      defaultApiErrorMessage(m.workspace_failed_to_cancel_worktree_creation(), response, error),
       response.status,
       error
     );
@@ -163,13 +164,13 @@ export async function adoptWorktree(
   );
   if (apiRequestFailed(response, error)) {
     throw new WorktreeApiError(
-      defaultApiErrorMessage("Failed to adopt worktree", response, error),
+      defaultApiErrorMessage(m.workspace_failed_to_adopt_worktree(), response, error),
       response.status,
       error
     );
   }
 
-  return requireResponseData(data, response, "Failed to adopt worktree").worktree;
+  return requireResponseData(data, response, m.workspace_failed_to_adopt_worktree()).worktree;
 }
 
 /**
@@ -214,7 +215,7 @@ export async function removeWorktree(
   );
   if (apiRequestFailed(response, error)) {
     throw new WorktreeApiError(
-      defaultApiErrorMessage("Failed to remove worktree", response, error),
+      defaultApiErrorMessage(m.workspace_failed_to_remove_worktree(), response, error),
       response.status,
       error
     );
@@ -248,7 +249,7 @@ export async function removeDiscoveredWorktree(
   );
   if (apiRequestFailed(response, error)) {
     throw new WorktreeApiError(
-      defaultApiErrorMessage("Failed to remove discovered worktree", response, error),
+      defaultApiErrorMessage(m.workspace_failed_to_remove_discovered_worktree(), response, error),
       response.status,
       error
     );
@@ -277,7 +278,7 @@ export async function dismissWorktree(
   );
   if (apiRequestFailed(response, error)) {
     throw new WorktreeApiError(
-      defaultApiErrorMessage("Failed to dismiss worktree", response, error),
+      defaultApiErrorMessage(m.workspace_failed_to_dismiss_worktree(), response, error),
       response.status,
       error
     );

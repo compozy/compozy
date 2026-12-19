@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/workspace";
 import type {
   DiscoveredWorktreePayload,
   WorktreeDisplayState,
@@ -98,10 +99,18 @@ export function toWorktreeDisplayState(
 }
 
 const INERT_REASONS: Partial<Record<WorktreeDisplayState, string>> = {
-  pending: "materializing",
-  missing: "directory missing",
-  failed: "creation failed",
-  error: "status read failed",
+  get pending() {
+    return m.workspace_materializing_9();
+  },
+  get missing() {
+    return m.workspace_directory_missing();
+  },
+  get failed() {
+    return m.workspace_creation_failed();
+  },
+  get error() {
+    return m.workspace_status_read_failed();
+  },
 };
 
 function worktreeEntry(worktree: WorktreePayload): WorktreeNestEntry {

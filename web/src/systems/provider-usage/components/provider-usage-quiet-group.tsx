@@ -36,8 +36,9 @@ export function ProviderUsageQuietGroup({
   onAction,
   pendingProviderIds,
 }: ProviderUsageQuietGroupProps) {
+  const locale = useLocale();
   if (rows.length === 0) return null;
-  const label = quietGroupLabel(rows.length, useLocale());
+  const label = quietGroupLabel(rows.length, locale);
   return (
     <Collapsible data-slot="provider-usage-quiet-group" className="flex min-w-0 flex-col">
       <CollapsibleTrigger className="group/quiet flex w-full items-center gap-1 rounded-lg px-2 py-2 text-start text-meta text-muted-foreground transition-colors duration-fast hover:bg-surface-2 hover:text-fg focus-visible:shadow-focus-inset data-panel-open:text-fg focus-visible:outline-none">

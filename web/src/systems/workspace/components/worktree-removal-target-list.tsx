@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/workspace";
 import { Check, CircleX, TriangleAlert } from "@compozy/ui/icons";
 
 import { Spinner, cn } from "@compozy/ui";
@@ -23,7 +24,7 @@ function describeRemovalTarget(target: WorktreeRemovalTarget) {
       name: row.name,
       path: row.path,
       branch: row.branch,
-      action: row.state === "missing" ? "Dismiss record" : "Remove",
+      action: row.state === "missing" ? m.workspace_dismiss_record() : m.workspace_remove(),
       owner: row.profile_name,
     };
   }
@@ -32,8 +33,8 @@ function describeRemovalTarget(target: WorktreeRemovalTarget) {
     name: discovered.name,
     path: discovered.path,
     // A detached checkout has no branch; the risk copy still needs a subject.
-    branch: discovered.branch || "This detached checkout",
-    action: isStaleDiscovered(discovered) ? "Clear stale entry" : "Remove",
+    branch: discovered.branch || m.workspace_this_detached_checkout(),
+    action: isStaleDiscovered(discovered) ? m.workspace_clear_stale_entry() : m.workspace_remove(),
     owner: null,
   };
 }

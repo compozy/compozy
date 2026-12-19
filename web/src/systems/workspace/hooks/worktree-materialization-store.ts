@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/workspace";
 import { createStoreLogic } from "@xstate/store";
 
 import type { WorktreePayload } from "../types";
@@ -163,5 +164,5 @@ export const worktreeMaterializationLogic = createStoreLogic<
 function materializationError(error: unknown): string {
   return error instanceof Error && error.message.trim() !== ""
     ? error.message
-    : "Failed to create the worktree.";
+    : m.workspace_failed_to_create_the_worktree();
 }

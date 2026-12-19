@@ -47,6 +47,13 @@ describe("settings sections metadata", () => {
     ]);
     expect(filterSettingsSections("idioma", "pt-BR")[0]?.label).toBe("Aparência");
     expect(filterSettingsSections("recording", "pt-BR")[0]?.slug).toBe("terminal");
+    expect(filterSettingsSections("arênc", "pt-BR").map(section => section.slug)).toContain(
+      "appearance"
+    );
+    expect(filterSettingsSections("perfil", "pt-BR").map(section => section.slug)).toContain(
+      "account"
+    );
+    expect(filterSettingsSections("perfil", "en")).toEqual([]);
     expect(findSettingsSection("appearance", "en")?.label).toBe("Appearance");
   });
 

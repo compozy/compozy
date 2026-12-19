@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/workspace";
 import type { WorktreePrActionRow } from "../components/worktree-pr-action-rows";
 import type { WorktreeExitLadder } from "./worktree-exit-ladder";
 
@@ -32,7 +33,9 @@ export function toWorktreePrDialogModel(ladder: WorktreeExitLadder): WorktreePrD
     if (ladder.forge.supports_draft) {
       rows.push({
         key: "draft",
-        label: `${ladder.forge.open_action_label} (draft)`,
+        label: m.workspace_open_action_label_draft({
+          open_action_label: ladder.forge.open_action_label,
+        }),
         blocked: !openRow.enabled,
         reason: openRow.blockedReason,
       });
@@ -50,7 +53,11 @@ export function toWorktreePrDialogModel(ladder: WorktreeExitLadder): WorktreePrD
   if (browserURL) {
     rows.push({
       key: "browser",
-      label: browserRow?.label ?? `Open ${ladder.forge?.request_noun ?? "pull request"} in browser`,
+      label:
+        browserRow?.label ??
+        m.workspace_open_value_in_browser({
+          value: String(ladder.forge?.request_noun ?? "pull request"),
+        }),
       primary: rows.length === 0,
       url: browserURL,
     });
