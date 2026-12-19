@@ -2312,3 +2312,51 @@ func TestLoopNodeBulkQuarantineAndWatchAmendCommands(t *testing.T) {
 		}
 	})
 }
+
+func TestLoopCatalogLanguage(t *testing.T) {
+	t.Run("Should localize scores, counts and status but keep catalog data and TOON", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		bundle := loopListBundle(contract.LoopsResponse{
+			Loops: []contract.LoopCatalogEntryPayload{
+				{
+					Name:    "paused",
+					Source:  contract.LoopSourceUser,
+					Catalog: contract.LoopCatalogResourceSpec{Category: "active"},
+					LastRun: &contract.LoopCatalogLastRunPayload{
+						Status:    contract.LoopRunStatusRunning,
+						BestScore: new(0.75),
+					},
+					Aggregate30d:  contract.LoopCatalogAggregatePayload{Runs: 1234},
+					SuccessRate30: 0.5,
+				},
+			},
+			Page: contract.CountedCursorPagePayload{Total: 1234, Limit: 1, HasMore: true, NextCursor: "blocked"},
+		})
+		got, err := bundle.human()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range []string{"paused", "active", "em execução", "0,75", "1.234", "50,0%", "blocked"} {
+			if !strings.Contains(got, want) {
+				t.Fatalf("catalog = %q, want %q", got, want)
+			}
+		}
+		toon, err := bundle.toon()
+		if err != nil || !strings.Contains(toon, "paused,read_only,active,running,--,0.75,1234,0.5") {
+			t.Fatalf("catalog TOON = %q, %v", toon, err)
+		}
+	})
+	t.Run("Should preserve config paths while translating the effective strategy and sources", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		response := testLoopResponse(t, testLoopDefinition("running", 1))
+		response.Loop.EffectiveConfig = &contract.LoopEffectiveConfig{
+			IterationCap: 1234, ReattemptStrategy: contract.LoopReattemptFailedOnly,
+			Sources: map[string]string{"/iteration_cap": "per_run"},
+		}
+		got, err := loopInspectOutputBundle(&response).human()
+		if err != nil || !strings.Contains(got, "running") || !strings.Contains(got, "1.234") ||
+			!strings.Contains(got, "apenas os nós com falha") || !strings.Contains(got, "/iteration_cap=por execução") {
+			t.Fatalf("inspection = %q, %v", got, err)
+		}
+	})
+}
