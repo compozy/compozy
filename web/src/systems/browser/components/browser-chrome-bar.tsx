@@ -71,6 +71,7 @@ export interface BrowserChromeBarProps {
   addressRef?: Ref<HTMLInputElement>;
   downloads?: ReactNode;
   onClose?: () => void;
+  onRelease?: () => void;
 }
 
 function pageActions(p: BrowserChromeBarProps) {
@@ -370,6 +371,11 @@ function BrowserRuntimeItems(p: BrowserChromeBarProps) {
   const { more, locked } = p;
   return (
     <>
+      {p.onRelease && (
+        <DropdownMenuItem disabled={locked || !p.active} onClick={p.onRelease}>
+          Release control
+        </DropdownMenuItem>
+      )}
       {!p.viewer && p.active && p.canUseDesktop && p.desktop && (
         <DropdownMenuItem disabled={p.annotating} onClick={() => more("devtools")}>
           {p.devtools ? "Close DevTools" : "Open DevTools"}

@@ -21,7 +21,7 @@ import { ArrowRight, Lock, SearchX } from "@compozy/ui/icons";
 import { browserJournalKind } from "./browser-journal-kind";
 import { journalTitle } from "./browser-journal-rows";
 import { useBrowserJournal, useBrowserLogs } from "../hooks/use-browser-journal";
-import type { BrowserScope, BrowserTab } from "../types";
+import type { BrowserLog, BrowserScope, BrowserTab } from "../types";
 
 interface BrowserTabDrawerProps {
   open: boolean;
@@ -219,27 +219,7 @@ function BrowserLogs({
       )}
       <Timeline>
         {entries.map(item => (
-          <TimelineEvent
-            key={item.seq}
-            tone={
-              item.failed || item.level === "error"
-                ? "destructive"
-                : item.level === "warn"
-                  ? "warning"
-                  : "neutral"
-            }
-            time={new Date(item.timestamp).toLocaleTimeString()}
-            title={
-              <span className="wrap-anywhere">{item.text || item.url || item.error_text}</span>
-            }
-            description={item.url && item.error_text ? item.error_text : undefined}
-            meta={
-              <span className="text-meta">
-                {item.level || item.method} {item.status}{" "}
-                {item.duration_ms !== undefined && " · " + item.duration_ms + " ms"}
-              </span>
-            }
-          />
+          <BrowserLogEvent key={item.seq} item={item} />
         ))}
       </Timeline>
       <div ref={tail} />
@@ -258,5 +238,28 @@ function BrowserLogs({
         </Button>
       )}
     </div>
+  );
+}
+
+function BrowserLogEvent({ item }: { item: BrowserLog }) {
+  return (
+    <TimelineEvent
+      tone={
+        item.failed || item.level === "error"
+          ? "destructive"
+          : item.level === "warn"
+            ? "warning"
+            : "neutral"
+      }
+      time={new Date(item.timestamp).toLocaleTimeString()}
+      title={<span className="wrap-anywhere">{item.text || item.url || item.error_text}</span>}
+      description={item.url && item.error_text ? item.error_text : undefined}
+      meta={
+        <span className="text-meta">
+          {item.level || item.method} {item.status}{" "}
+          {item.duration_ms !== undefined && " · " + item.duration_ms + " ms"}
+        </span>
+      }
+    />
   );
 }

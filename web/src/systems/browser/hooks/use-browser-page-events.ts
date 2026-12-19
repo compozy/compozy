@@ -174,7 +174,7 @@ export function useBrowserPageInbox(
         };
       case "clipboard":
         return {
-          text: copyFailed ? "Could not copy the page text." : "Page text available",
+          text: copyFailed ? "Could not copy the page text." : "Copy the page's selected text",
           label: copyFailed ? "Retry" : "Copy",
           pending: !interactive,
           action: async () => {
@@ -197,6 +197,21 @@ export function useBrowserPageInbox(
   };
 }
 
+async function clearDownloads(
+  scope: BrowserScope,
+  id: string,
+  items: DownloadRow[],
+  signal: AbortSignal
+): Promise<void> {
+  if (!items.length || signal.aborted) return;
+  const batch = await Promise.allSettled(
+    items.slice(0, 4).map(item => browserApi.dismissDownload(scope, id, item.id, signal))
+  );
+  if (batch.some(result => result.status === "rejected" || !result.value.ok))
+    throw new Error("Could not clear all downloads. Try again.");
+  return clearDownloads(scope, id, items.slice(4), signal);
+}
+
 function useDownloads(scope: BrowserScope, tab: BrowserTab, blocked: boolean) {
   const id = tab.tab_id;
   const client = useQueryClient();
@@ -217,7 +232,6 @@ function useDownloads(scope: BrowserScope, tab: BrowserTab, blocked: boolean) {
     ? []
     : supported
       ? (list.data?.downloads ?? [])
-          .filter(file => file.state !== "expired" && file.state !== "dismissed")
           .map(file => ({ id: file.download_id, name: file.filename, size: file.size }))
           .reverse()
       : legacy;
@@ -245,10 +259,7 @@ function useDownloads(scope: BrowserScope, tab: BrowserTab, blocked: boolean) {
             if (!result.ok) throw new Error("The file was saved. Clear the list to dismiss it.");
           } else setLegacy(previous => previous.filter(row => row.id !== file.id));
         } else if (supported) {
-          for (const item of items) {
-            const result = await browserApi.dismissDownload(scope, id, item.id, controller.signal);
-            if (!result.ok) throw new Error("Could not clear all downloads. Try again.");
-          }
+          await clearDownloads(scope, id, items, controller.signal);
         } else setLegacy([]);
       } finally {
         operation.current = null;

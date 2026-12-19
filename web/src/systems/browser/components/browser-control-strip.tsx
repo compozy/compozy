@@ -121,8 +121,9 @@ export function BrowserControlBanner({ app, tab, view, onTake }: ControlProps) {
   }
   return <DriverBanner view={view} tab={tab} onTake={onTake} />;
 }
-function DriverBanner({ tab, view, onTake }: Omit<ControlProps, "app">) {
-  const pending = view.controlPending || view.control.isPending;
+type DriverProps = Omit<ControlProps, "app">;
+
+function DriverBanner({ tab, view, onTake }: DriverProps) {
   if (tab.state === "switching" || tab.state === "attaching" || view.profileAction.isPending)
     return (
       <BrowserControlStrip
@@ -139,6 +140,11 @@ function DriverBanner({ tab, view, onTake }: Omit<ControlProps, "app">) {
     );
   if (tab.control.draining || view.staleViewer)
     return <BrowserControlStrip state="transfer" agent={view.agentName} />;
+  return <DriverActions tab={tab} view={view} onTake={onTake} />;
+}
+
+function DriverActions({ tab, view, onTake }: DriverProps) {
+  const pending = view.controlPending || view.control.isPending;
   if (tab.control.devtools)
     return (
       <BrowserControlStrip

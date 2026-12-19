@@ -464,21 +464,42 @@ it("resolves view-only access before mounting the surface", async () => {
   expect(request).not.toHaveBeenCalled();
   expect(screen.getByText("View only")).toBeInTheDocument();
 });
-it("keeps the native driver attached while DevTools suspends page input", async () => {
-  vi.stubGlobal("compozyShell", { browser: { on: () => () => {} } });
-  vi.spyOn(browserApi, "downloads").mockResolvedValue({ downloads: [] });
-  displayTab({
-    ...tab,
-    runtime: "desktop",
-    viewer: { can_close: true, can_drive: false, driving: true },
-    control: { ...tab.control, devtools: true },
-  });
-  const page = await screen.findByLabelText("Page");
-  expect(page).toHaveAttribute("data-read-only", "false");
-  expect(page).toHaveAttribute("data-interactive", "false");
-  expect(screen.getByRole("button", { name: "Close DevTools" })).toBeEnabled();
-});
+it.each(["human:operator", "unclaimed"])(
+  "keeps the native host while DevTools suspends input for %s",
+  async owner => {
+    const toggleDevTools = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal("compozyShell", { browser: { on: () => () => {}, toggleDevTools } });
+    vi.spyOn(browserApi, "downloads").mockResolvedValue({ downloads: [] });
+    displayTab({
+      ...tab,
+      runtime: "desktop",
+      viewer: { can_close: true, can_drive: false, driving: owner !== "unclaimed" },
+      control: { ...tab.control, owner, devtools: true },
+    });
+    const page = await screen.findByLabelText("Page");
+    expect(page).toHaveAttribute("data-read-only", "false");
+    expect(page).toHaveAttribute("data-interactive", "false");
+    await userEvent.click(screen.getByRole("button", { name: "Close DevTools" }));
+    expect(toggleDevTools).toHaveBeenCalledExactlyOnceWith(tab.tab_id);
+  }
+);
 
+it("releases an operator tab from More without showing the agent strip", async () => {
+  const control = vi.spyOn(browserApi, "control").mockResolvedValue({
+    control: { ...tab.control, owner: "unclaimed", epoch: 2 },
+    tab_id: tab.tab_id,
+  });
+  displayTab(tab);
+  await screen.findByLabelText("Page");
+  expect(screen.queryByRole("button", { name: "Hand back" })).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: "More" }));
+  await userEvent.click(await screen.findByRole("menuitem", { name: "Release control" }));
+  expect(control).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ workspaceId: app.workspaceId }),
+    tab.tab_id,
+    { action: "release" }
+  );
+});
 it("keeps a native tab quiet when it shares a profile with other native tabs", async () => {
   vi.stubGlobal("compozyShell", { browser: { on: () => () => {} } });
   displayTab({ ...tab, runtime: "desktop", runtime_reason: "profile_lease" });
@@ -497,7 +518,7 @@ it("explains a streamed profile and confirms the switch before moving any tabs",
   displayTab({ ...tab, runtime_reason: "profile_lease" });
   await screen.findByText(/shares the streamed browser/);
   await userEvent.click(screen.getByRole("button", { name: "Use this computer" }));
-  await screen.findByText(/reloads 2 tabs in Default/);
+  await screen.findByRole("dialog", { name: /Move 2 tabs to this computer/i });
   expect(change).not.toHaveBeenCalled();
   await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
   await userEvent.click(await screen.findByRole("button", { name: "Dismiss notice" }));
@@ -598,7 +619,7 @@ it("answers a native prompt once and recovers from a document conflict", async (
   expect(screen.getByText("shop.example says")).toBeInTheDocument();
   fireEvent.click(confirm);
   fireEvent.click(confirm);
-  expect(answer).toHaveBeenCalledOnce();
+  await waitFor(() => expect(answer).toHaveBeenCalledOnce());
   expect(answer.mock.calls[0]?.[2]).toEqual({
     dialog_id: "dialog-1",
     document_gen: 5,
@@ -636,7 +657,10 @@ it("binds a native file selection to its document and chooser", async () => {
   });
   displayTab({ ...tab, runtime: "desktop", pending_file_choosers: [promptFixtures.chooser] });
   const file = new File(["receipt"], "receipt.pdf", { type: "application/pdf" });
-  await userEvent.upload(await screen.findByLabelText("Choose files"), file);
+  const dialog = await screen.findByRole("dialog", { name: "Choose files" });
+  const input = await screen.findByLabelText("Choose files", { selector: 'input[type="file"]' });
+  expect(dialog).toContainElement(input);
+  await userEvent.upload(input, file);
   expect(upload).toHaveBeenCalledExactlyOnceWith(
     expect.objectContaining({ workspaceId: app.workspaceId }),
     tab.tab_id,
