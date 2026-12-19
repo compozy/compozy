@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell_apps";
+import { useLocale } from "@compozy/i18n/react";
 import { Plus } from "@compozy/ui/icons";
 import { lazy, Suspense, type ReactNode } from "react";
 
@@ -66,6 +68,7 @@ export function SessionBoardWindow({
   /** The window's session view, shown in the drawer while the route asks for it. */
   session: ReactNode;
 }) {
+  const locale = useLocale();
   const scope = useDataScope();
   const launcher = useOsAppLauncher();
   const runtime = useSessionWindowRuntime(windowId);
@@ -132,7 +135,7 @@ export function SessionBoardWindow({
         windowScopeId={windowId}
       />
     ),
-    crumb: "Sessions",
+    crumb: m.shell_apps_sessions({}, { locale }),
     actions: (
       <>
         {labelBoardButtonOrFold(board, sidebar, labelColumnsActive, labelSwimlanesActive)}
@@ -175,7 +178,7 @@ export function SessionBoardWindow({
           testId="sessions-board"
         />
         <Button
-          aria-label="New session"
+          aria-label={m.shell_apps_new_session({}, { locale })}
           data-testid="sessions-board-new-session"
           onClick={() =>
             openForAgent(
@@ -188,7 +191,7 @@ export function SessionBoardWindow({
           variant="secondary"
         >
           <Plus aria-hidden="true" data-icon="inline-start" />
-          {!phone && "New session"}
+          {!phone && m.shell_apps_new_session({}, { locale })}
         </Button>
       </>
     ),

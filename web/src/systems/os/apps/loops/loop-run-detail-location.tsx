@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell_apps";
+import { useLocale } from "@compozy/i18n/react";
 import { AlertCircle } from "@compozy/ui/icons";
 
 import { useNavigate } from "@tanstack/react-router";
@@ -34,6 +36,7 @@ export function LoopRunDetailLocation({
   runId: string;
   requestFocus?: { generation?: number; nodeId: string; itemIndex: number };
 }) {
+  const locale = useLocale();
   const navigate = useNavigate();
   const { registeredWorkspaces } = useActiveWorkspace();
   const liveDataEnabled = useCurrentWindowLiveDataEnabled();
@@ -57,7 +60,7 @@ export function LoopRunDetailLocation({
   if (workspaceId === "") {
     return (
       <LoopUnboundState
-        description="Open this run from Runs."
+        description={m.shell_apps_open_this_run_from_runs({}, { locale })}
         scope={scope}
         testId="loop-run-detail-no-workspace"
       />
@@ -105,6 +108,7 @@ function LoopRunDetail({
   bindingSearch,
   requestFocus,
 }: LoopRunDetailProps) {
+  const locale = useLocale();
   const detail = useLoopRunDetail(workspaceId, runId, { liveDataEnabled });
   const {
     page,
@@ -131,9 +135,11 @@ function LoopRunDetail({
       >
         <Empty
           className="max-w-md"
-          description={page.runQuery.error?.message || "This run no longer exists."}
+          description={
+            page.runQuery.error?.message || m.shell_apps_this_run_no_longer_exists({}, { locale })
+          }
           icon={AlertCircle}
-          title="Couldn't open this run"
+          title={m.shell_apps_couldnt_open_this_run({}, { locale })}
         />
       </div>
     );

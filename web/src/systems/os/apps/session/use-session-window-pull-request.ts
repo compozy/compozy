@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell_apps";
+import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
 import { toast } from "@compozy/ui";
 
@@ -28,6 +30,7 @@ export function useSessionWindowPullRequest(input: {
   running: boolean;
   queuePrompt: SessionBusyInputHandler;
 }) {
+  const locale = useLocale();
   const { session, workspaceId, worktreeId, bound, liveDataEnabled, running, queuePrompt } = input;
   const sendIdlePrompt = useSendSessionPrompt({ workspaceId });
   const pullRequestRefresh = useSessionPullRequestRefresh(session);
@@ -83,7 +86,11 @@ export function useSessionWindowPullRequest(input: {
           message: text,
         });
     void Promise.resolve(sent).catch((error: unknown) => {
-      toast.error(error instanceof Error ? error.message : "Couldn't send the prompt.");
+      toast.error(
+        error instanceof Error
+          ? error.message
+          : m.shell_apps_couldnt_send_the_prompt({}, { locale })
+      );
     });
   };
 

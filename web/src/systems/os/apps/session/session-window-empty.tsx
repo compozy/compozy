@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell_apps";
+import { useLocale } from "@compozy/i18n/react";
 import { lazy, Suspense, use, type ReactNode } from "react";
 import { MessagesSquare, Plus } from "@compozy/ui/icons";
 
@@ -44,6 +46,7 @@ export function SessionWindowEmpty({ windowId }: { windowId: string }) {
 }
 
 function EmptySessionPane({ windowId }: { windowId: string }) {
+  const locale = useLocale();
   const { setBody, sidebar, manageComputers } = useEmptySessionPane(windowId);
   return (
     <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden" ref={setBody}>
@@ -77,12 +80,12 @@ function EmptySessionPane({ windowId }: { windowId: string }) {
                 variant="primary"
               >
                 <Plus aria-hidden="true" data-icon="inline-start" />
-                New session
+                {m.shell_apps_new_session({}, { locale })}
               </Button>
             }
-            description="Pick one from the list, or start a new one."
+            description={m.shell_apps_pick_one_from_the_list_or_start_a({}, { locale })}
             icon={MessagesSquare}
-            title="No session selected"
+            title={m.shell_apps_no_session_selected({}, { locale })}
           />
         </div>
       </SessionSidebarLayout>

@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell_apps";
+import { useLocale } from "@compozy/i18n/react";
 import { useEffect } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { useStore } from "@xstate/store-react";
@@ -30,7 +32,6 @@ import type { ProfileScopeParams } from "@/systems/profiles";
 import { LoopsApiError, useLoop } from "@/systems/loops";
 
 export const RUN_LIMIT = { limit: 10 } as const;
-export const MISSING_MESSAGE = "This automation is no longer available.";
 
 function isNotFound(error: unknown): boolean {
   return error instanceof AutomationApiError && error.status === 404;
@@ -61,8 +62,8 @@ export function automationDetailStatusMessage(
   error: unknown
 ): string {
   if (status === "elsewhere") return accessError?.message ?? "";
-  if (status === "error") return errorMessage(error, "Failed to load this automation.");
-  return MISSING_MESSAGE;
+  if (status === "error") return errorMessage(error, m.shell_apps_failed_to_load_this_automation());
+  return m.shell_apps_this_automation_is_no_longer_available();
 }
 
 /** A queued Run now row leads the persisted list until the refetch includes it. */
@@ -212,6 +213,7 @@ export function useAutomationDetailActions({
   mutations,
   onQueued,
 }: DetailActionsInput) {
+  const locale = useLocale();
   const navigate = useNavigate();
   const { update, remove, runNow } = mutations;
 
@@ -219,9 +221,17 @@ export function useAutomationDetailActions({
     if (!entity || isRetiredAutomationTarget(entity) || update.isPending) return;
     try {
       await update.mutateAsync({ data: { enabled }, id: entity.id, profile: entity.profile_name });
-      toast.success(`${enabled ? "Turned on" : "Turned off"} ${entity.name}.`);
+      toast.success(
+        enabled
+          ? m.shell_apps_turned_on({ name: entity.name }, { locale })
+          : m.shell_apps_turned_off({ name: entity.name }, { locale })
+      );
     } catch {
-      toast.error(`Couldn't turn ${enabled ? "on" : "off"} ${entity.name}. Try again.`);
+      toast.error(
+        enabled
+          ? m.shell_apps_couldnt_turn_on_try_again({ name: entity.name }, { locale })
+          : m.shell_apps_couldnt_turn_off_try_again({ name: entity.name }, { locale })
+      );
     }
   };
 
@@ -238,21 +248,21 @@ export function useAutomationDetailActions({
     try {
       const run = await runNow.mutateAsync({ id: entity.id, profile: entity.profile_name });
       onQueued(run);
-      toast.success(`Queued run ${run.id}.`);
+      toast.success(m.shell_apps_queued_run({ id: run.id }, { locale }));
     } catch (error) {
-      toast.error(errorMessage(error, "Couldn't start this automation."));
+      toast.error(errorMessage(error, m.shell_apps_couldnt_start_this_automation({}, { locale })));
     }
   };
 
   const deleteEntity = async () => {
-    if (!entity) throw new Error(MISSING_MESSAGE);
+    if (!entity) throw new Error(m.shell_apps_this_automation_is_no_longer_available());
     try {
       await remove.mutateAsync({ id: entity.id, profile: entity.profile_name });
     } catch (error) {
       // Deleted elsewhere already: the user's intent is satisfied.
       if (!isNotFound(error)) throw error;
     }
-    toast.success(`Deleted ${entity.name}.`);
+    toast.success(m.shell_apps_deleted({ name: entity.name }, { locale }));
     void navigate({ to: "/automations", search: automationListingSearch(search), replace: true });
   };
 

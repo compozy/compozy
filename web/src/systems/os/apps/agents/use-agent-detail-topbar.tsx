@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell_apps";
+import { useLocale } from "@compozy/i18n/react";
 import type { ReactNode } from "react";
 
 import { useTopbarSlot } from "@compozy/ui";
@@ -17,8 +19,13 @@ export function useAgentDetailTopbar(
   leaf?: string,
   { actions, publish = true }: { actions?: ReactNode; publish?: boolean } = {}
 ) {
+  const locale = useLocale();
   const label = page.agent?.label ?? humanizeAgentSlug(name);
-  const agents = { id: "agents", label: "Agents", onSelect: page.onBackToAgents };
+  const agents = {
+    id: "agents",
+    label: m.shell_apps_agents({}, { locale }),
+    onSelect: page.onBackToAgents,
+  };
   const slot = {
     onBack: leaf ? page.onBackToAgent : page.onBackToAgents,
     crumbs: leaf ? [agents, { id: name, label, onSelect: page.onBackToAgent }] : [agents],

@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell_apps";
+import { useLocale } from "@compozy/i18n/react";
 import { PillGroup, Switch, type PillGroupItem } from "@compozy/ui";
 
 import { FontPicker } from "./font-picker";
@@ -16,26 +18,6 @@ import {
   type TypeAppearance,
 } from "@/systems/theme/lib/type-appearance";
 import type { ThemePreference } from "@/systems/theme/types";
-
-const THEMES: ReadonlyArray<PillGroupItem<ThemePreference>> = [
-  { value: "light", label: "Light", testId: "os-appearance-theme-light" },
-  { value: "dark", label: "Dark", testId: "os-appearance-theme-dark" },
-  { value: "system", label: "System", testId: "os-appearance-theme-system" },
-];
-
-const TEXT_SIZES: ReadonlyArray<PillGroupItem<TextSize>> = TEXT_SIZE_STEPS.map(step => ({
-  value: step.value,
-  label: step.label,
-  testId: `os-appearance-text-size-${step.value}`,
-}));
-
-const LETTER_SPACINGS: ReadonlyArray<PillGroupItem<LetterSpacing>> = LETTER_SPACING_STEPS.map(
-  step => ({
-    value: step.value,
-    label: step.label,
-    testId: `os-appearance-letter-spacing-${step.value}`,
-  })
-);
 
 export interface AppearanceSettingsPaneViewProps {
   theme: ThemePreference;
@@ -76,13 +58,42 @@ export function AppearanceSettingsPaneView({
   onWallpaperChange,
   openFontPicker,
 }: AppearanceSettingsPaneViewProps) {
+  const locale = useLocale();
+  const THEMES: ReadonlyArray<PillGroupItem<ThemePreference>> = [
+    {
+      value: "light",
+      label: m.shell_apps_light({}, { locale }),
+      testId: "os-appearance-theme-light",
+    },
+    { value: "dark", label: m.shell_apps_dark({}, { locale }), testId: "os-appearance-theme-dark" },
+    {
+      value: "system",
+      label: m.shell_apps_system({}, { locale }),
+      testId: "os-appearance-theme-system",
+    },
+  ];
+
+  const TEXT_SIZES: ReadonlyArray<PillGroupItem<TextSize>> = TEXT_SIZE_STEPS.map(step => ({
+    value: step.value,
+    label: step.label(locale),
+    testId: `os-appearance-text-size-${step.value}`,
+  }));
+
+  const LETTER_SPACINGS: ReadonlyArray<PillGroupItem<LetterSpacing>> = LETTER_SPACING_STEPS.map(
+    step => ({
+      value: step.value,
+      label: step.label(locale),
+      testId: `os-appearance-letter-spacing-${step.value}`,
+    })
+  );
+
   return (
     <SettingsPageFrame slug="appearance">
       <div className="flex flex-col gap-6" data-testid="os-appearance-pane">
         <SettingsGroup>
           <LanguageSetting />
         </SettingsGroup>
-        <SettingsGroup title="Theme and motion">
+        <SettingsGroup title={m.shell_apps_theme_and_motion({}, { locale })}>
           <SettingRow
             control={
               <PillGroup<ThemePreference>
@@ -93,8 +104,8 @@ export function AppearanceSettingsPaneView({
               />
             }
             data-testid="os-appearance-theme-row"
-            help="System follows your computer's light or dark setting."
-            label="Theme"
+            help={m.shell_apps_system_follows_your_computers_light_or_dark_setting({}, { locale })}
+            label={m.shell_apps_theme({}, { locale })}
           />
           <SettingRow
             control={
@@ -107,46 +118,53 @@ export function AppearanceSettingsPaneView({
             data-testid="os-appearance-reduce-motion-row"
             description={
               systemReducedMotion
-                ? "Your system already prefers reduced motion — that preference wins while it is on."
+                ? m.shell_apps_your_system_already_prefers_reduced_motion_that_preference(
+                    {},
+                    { locale }
+                  )
                 : undefined
             }
-            help={systemReducedMotion ? undefined : "Window and dock animations become instant."}
-            label="Reduce motion"
+            help={
+              systemReducedMotion
+                ? undefined
+                : m.shell_apps_window_and_dock_animations_become_instant({}, { locale })
+            }
+            label={m.shell_apps_reduce_motion({}, { locale })}
           />
         </SettingsGroup>
         <SettingsGroup
-          description="Text settings apply to every app connected to this CompozyOS."
-          title="Text"
+          description={m.shell_apps_text_settings_apply_to_every_app_connected_to({}, { locale })}
+          title={m.shell_apps_text({}, { locale })}
         >
           <SettingRow
             control={
               <FontPicker
                 data-testid="os-appearance-font-sans"
                 defaultOpen={openFontPicker === "sans"}
-                label="Interface font"
+                label={m.shell_apps_interface_font({}, { locale })}
                 role="sans"
                 value={fonts.sans}
                 onChange={family => onFontChange("sans", family)}
               />
             }
             data-testid="os-appearance-font-sans-row"
-            help="Menus, lists, and conversations."
-            label="Interface"
+            help={m.shell_apps_menus_lists_and_conversations({}, { locale })}
+            label={m.shell_apps_interface({}, { locale })}
           />
           <SettingRow
             control={
               <FontPicker
                 data-testid="os-appearance-font-mono"
                 defaultOpen={openFontPicker === "mono"}
-                label="Code font"
+                label={m.shell_apps_code_font({}, { locale })}
                 role="mono"
                 value={fonts.mono}
                 onChange={family => onFontChange("mono", family)}
               />
             }
             data-testid="os-appearance-font-mono-row"
-            help="Code blocks, diffs, paths, and the terminal."
-            label="Code"
+            help={m.shell_apps_code_blocks_diffs_paths_and_the_terminal({}, { locale })}
+            label={m.shell_apps_code({}, { locale })}
           />
           <SettingRow
             control={
@@ -158,8 +176,8 @@ export function AppearanceSettingsPaneView({
               />
             }
             data-testid="os-appearance-text-size-row"
-            help="Scales all text in the app. The terminal keeps its own size."
-            label="Text size"
+            help={m.shell_apps_scales_all_text_in_the_app_the_terminal({}, { locale })}
+            label={m.shell_apps_text_size({}, { locale })}
           />
           <SettingRow
             control={
@@ -171,11 +189,11 @@ export function AppearanceSettingsPaneView({
               />
             }
             data-testid="os-appearance-letter-spacing-row"
-            help="Space between letters in interface text."
-            label="Letter spacing"
+            help={m.shell_apps_space_between_letters_in_interface_text({}, { locale })}
+            label={m.shell_apps_letter_spacing({}, { locale })}
           />
         </SettingsGroup>
-        <SettingsGroup bare title="Wallpaper">
+        <SettingsGroup bare title={m.shell_apps_wallpaper({}, { locale })}>
           <WallpaperPicker value={wallpaper} onChange={onWallpaperChange} />
         </SettingsGroup>
       </div>

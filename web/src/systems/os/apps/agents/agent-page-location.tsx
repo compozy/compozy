@@ -1,3 +1,5 @@
+import { useLocale } from "@compozy/i18n/react";
+import * as m from "@compozy/i18n/messages/shell_apps";
 import { PageContent } from "@compozy/ui";
 
 import {
@@ -21,13 +23,17 @@ import { useAgentDetail, type UseAgentDetailResult } from "./use-agent-detail";
 import { useOpenFileInEditor } from "../../hooks/use-open-file-in-editor";
 import { useAgentDetailTopbar } from "./use-agent-detail-topbar";
 
-const PAGE_TITLES: Record<AgentEditorPage, string> = {
-  "what-it-does": "Instructions",
-  "check-ins": "Heartbeat",
-  memory: "Memory",
-  where: "Where it works",
-  permissions: "Permissions",
-};
+function useAgentPageTitle(page: AgentEditorPage) {
+  const locale = useLocale();
+  const titles: Record<AgentEditorPage, string> = {
+    "what-it-does": m.shell_apps_instructions({}, { locale }),
+    "check-ins": m.shell_apps_heartbeat({}, { locale }),
+    memory: m.shell_apps_memory({}, { locale }),
+    where: m.shell_apps_where_it_works({}, { locale }),
+    permissions: m.shell_apps_permissions({}, { locale }),
+  };
+  return titles[page];
+}
 
 function noPanel() {
   return undefined;
@@ -59,7 +65,7 @@ function PageBody({
     state: profile.state,
     workspace,
   };
-  useAgentDetailTopbar(detail, agent.name, PAGE_TITLES[page], {
+  useAgentDetailTopbar(detail, agent.name, useAgentPageTitle(page), {
     actions:
       page === "where" ? (
         <AgentAddPlace
@@ -103,7 +109,7 @@ function PageBody({
 /** A focused page of the agent, with the crumb back to its home. */
 export function AgentPageLocation({ name, page }: { name: string; page: AgentEditorPage }) {
   const detail = useAgentDetail(name);
-  useAgentDetailTopbar(detail, name, PAGE_TITLES[page], { publish: !detail.agent });
+  useAgentDetailTopbar(detail, name, useAgentPageTitle(page), { publish: !detail.agent });
   if (detail.agentLoading) return <AgentDetailLoading />;
   if (detail.agentError || !detail.agent) {
     return <AgentNotFound error={detail.agentError} name={name} onBack={detail.onBackToAgents} />;

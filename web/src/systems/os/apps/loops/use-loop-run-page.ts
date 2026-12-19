@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell_apps";
+import { useLocale } from "@compozy/i18n/react";
 import { useProfileReadScope } from "@/systems/profiles";
 import { useState } from "react";
 import { useSelector } from "@xstate/store-react";
@@ -263,7 +265,7 @@ function useRunDefinition(workspaceId: string, runId: string, liveDataEnabled: b
 
 function runVersionLabel(version: number | undefined, pinned: boolean) {
   if (version === undefined) return undefined;
-  return pinned ? `v${version} · pinned` : `v${version}`;
+  return pinned ? m.shell_apps_v_pinned({ version }) : `v${version}`;
 }
 
 function runDisplayFields(view: ReturnType<typeof projectLoopRunPageView> | null) {
@@ -282,6 +284,7 @@ function runDisplayFields(view: ReturnType<typeof projectLoopRunPageView> | null
 }
 
 function useRunControls(workspaceId: string, runId: string) {
+  const locale = useLocale();
   const pauseMutation = usePauseLoopRun();
   const resumeMutation = useResumeLoopRun();
   const cancelMutation = useCancelLoopRun();
@@ -291,9 +294,16 @@ function useRunControls(workspaceId: string, runId: string) {
     pauseMutation.mutate(
       { workspaceId, runId },
       {
-        onSuccess: () => toast.success("Pause requested — pausing at the next generation boundary"),
+        onSuccess: () =>
+          toast.success(
+            m.shell_apps_pause_requested_pausing_at_the_next_generation_boundary({}, { locale })
+          ),
         onError: error =>
-          toast.error(error instanceof Error ? error.message : "Failed to pause run"),
+          toast.error(
+            error instanceof Error
+              ? error.message
+              : m.shell_apps_failed_to_pause_run({}, { locale })
+          ),
       }
     );
   };
@@ -302,9 +312,13 @@ function useRunControls(workspaceId: string, runId: string) {
     resumeMutation.mutate(
       { workspaceId, runId },
       {
-        onSuccess: () => toast.success("Run resumed"),
+        onSuccess: () => toast.success(m.shell_apps_run_resumed({}, { locale })),
         onError: error =>
-          toast.error(error instanceof Error ? error.message : "Failed to resume run"),
+          toast.error(
+            error instanceof Error
+              ? error.message
+              : m.shell_apps_failed_to_resume_run({}, { locale })
+          ),
       }
     );
   };
@@ -312,14 +326,14 @@ function useRunControls(workspaceId: string, runId: string) {
   const handleCancel = async (): Promise<boolean> => {
     try {
       await cancelMutation.mutateAsync({ workspaceId, runId });
-      toast.success("Cancellation requested");
+      toast.success(m.shell_apps_cancellation_requested({}, { locale }));
       return true;
     } catch (failure) {
       const feedback = runControlFeedback(failure, runId);
       if (feedback.answer) {
         toast.info(feedback.answer.title, { description: feedback.answer.detail });
       } else {
-        toast.error(feedback.error ?? "Failed to cancel run");
+        toast.error(feedback.error ?? m.shell_apps_failed_to_cancel_run({}, { locale }));
       }
       return false;
     }
@@ -333,9 +347,13 @@ function useRunControls(workspaceId: string, runId: string) {
     approveMutation.mutate(
       { workspaceId, runId, data: { decision, gate_id: gateId } },
       {
-        onSuccess: () => toast.success("Decision recorded"),
+        onSuccess: () => toast.success(m.shell_apps_decision_recorded({}, { locale })),
         onError: error =>
-          toast.error(error instanceof Error ? error.message : "Failed to record the decision"),
+          toast.error(
+            error instanceof Error
+              ? error.message
+              : m.shell_apps_failed_to_record_the_decision({}, { locale })
+          ),
       }
     );
   };

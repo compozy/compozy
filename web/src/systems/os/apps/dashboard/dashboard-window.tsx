@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell_apps";
+import { useLocale } from "@compozy/i18n/react";
 import { useNavigate } from "@tanstack/react-router";
 import { Home, ServerOff } from "@compozy/ui/icons";
 
@@ -25,6 +27,7 @@ export function DashboardWindow({ windowId }: { windowId: string }) {
 }
 
 function DashboardHome({ windowId }: { windowId: string }) {
+  const locale = useLocale();
   const navigate = useNavigate();
   const { connectionStatus, hasActiveWorkspace, isCreating, liveEnabled, openForAgent } =
     useDashboardWindowModel(windowId);
@@ -47,9 +50,9 @@ function DashboardHome({ windowId }: { windowId: string }) {
     return (
       <div className="flex flex-1 items-center justify-center p-8" data-testid="home-error">
         <Empty
-          description="Start CompozyOS on this computer to see your agents."
+          description={m.shell_apps_start_compozy_os_on_this_computer_to_see({}, { locale })}
           icon={ServerOff}
-          title="CompozyOS isn't running"
+          title={m.shell_apps_compozy_os_isnt_running({}, { locale })}
         />
       </div>
     );

@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell_apps";
+import { useLocale } from "@compozy/i18n/react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 
@@ -68,6 +70,7 @@ export function TerminalAggregateLocation({
   readOnly,
   viewer,
 }: TerminalAggregateLocationProps) {
+  const locale = useLocale();
   const queryClient = useQueryClient();
   // The requested id the operator chose the launcher over; a new request asks again.
   const [launcherFor, setLauncherFor] = useState<string | null>(null);
@@ -139,7 +142,11 @@ export function TerminalAggregateLocation({
       await retargetBound(terminal.id, terminal.workspace_id);
     },
     onError: error =>
-      toast.error(error instanceof Error ? error.message : "Failed to open terminal"),
+      toast.error(
+        error instanceof Error
+          ? error.message
+          : m.shell_apps_failed_to_open_terminal({}, { locale })
+      ),
   });
   const creating = create.isPending;
 
@@ -163,13 +170,13 @@ export function TerminalAggregateLocation({
               type="button"
               variant="secondary"
             >
-              Retry
+              {m.shell_apps_retry({}, { locale })}
             </Button>
           }
           className="max-w-md"
           description={catalog.error.message}
           icon={AlertCircle}
-          title="Couldn't load Terminal"
+          title={m.shell_apps_couldnt_load_terminal({}, { locale })}
         />
       </div>
     );
@@ -199,7 +206,9 @@ export function TerminalAggregateLocation({
         projectNames={new Map(workspaces.map(workspace => [workspace.id, workspace.name]))}
         readOnly={readOnly}
         running={runningTerminals(terminals)}
-        runningError={catalog.error ? "Couldn't load running terminals." : null}
+        runningError={
+          catalog.error ? m.shell_apps_couldnt_load_running_terminals({}, { locale }) : null
+        }
       />
     </div>
   );

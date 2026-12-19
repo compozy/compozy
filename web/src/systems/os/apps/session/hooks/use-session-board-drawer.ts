@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell_apps";
+import { useLocale } from "@compozy/i18n/react";
 import { useEffect, useEffectEvent, useRef, type PointerEvent, type RefObject } from "react";
 
 import { normalizeComputerId, type ComputerId } from "@/lib/computer-scope";
@@ -210,6 +212,7 @@ export function useSessionBoardDrawer({
   open: boolean;
   openSession: (target: SessionWindowSidebarTarget) => boolean;
 }) {
+  const locale = useLocale();
   const { coordinator, manager } = useOsShell();
   const routeComputer = manager.getState().windows[windowId]?.route?.search?.computer;
   const computerId = normalizeComputerId(
@@ -268,7 +271,7 @@ export function useSessionBoardDrawer({
   const step = (direction: SessionBoardDrawerCycleDirection) => {
     const target = steppedCard(boardRef.current, sessionKey, originFor(sessionKey), direction);
     if (!target) {
-      notifyUser({ message: "No other visible session.", tone: "info" });
+      notifyUser({ message: m.shell_apps_no_other_visible_session({}, { locale }), tone: "info" });
       return;
     }
     target.element.scrollIntoView({ block: "nearest", inline: "nearest" });

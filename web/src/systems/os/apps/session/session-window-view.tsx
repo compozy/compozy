@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell_apps";
+import { useLocale } from "@compozy/i18n/react";
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import { isRemoteComputerId } from "@/lib/computer-scope";
 import { lazy, Suspense, ViewTransition } from "react";
@@ -49,6 +51,7 @@ export function SessionWindowView({
   onRetry?: () => void;
   retrying?: boolean;
 }) {
+  const locale = useLocale();
   const computerId = useCurrentComputerId();
   const instances = useAgentInstances(isRemoteComputerId(computerId) ? computerId : undefined);
   const instance = instances.find(row => row.id === session?.instance_id);
@@ -80,7 +83,7 @@ export function SessionWindowView({
           <div className="flex min-w-0 flex-1 items-center gap-3 rounded-lg bg-surface-2 px-3 py-2.5 shadow-hairline-inset">
             <History aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
             <span className="min-w-0 flex-1 text-small-body text-muted-foreground">
-              This conversation moved on. You can read it here.
+              {m.shell_apps_this_conversation_moved_on_you_can_read_it({}, { locale })}
             </span>
             <a
               className="text-small-body text-fg underline"
@@ -90,7 +93,7 @@ export function SessionWindowView({
                   : `/session/${encodeURIComponent(currentSessionId)}`
               }
             >
-              Open the current one
+              {m.shell_apps_open_the_current_one({}, { locale })}
             </a>
           </div>
         </div>
@@ -166,16 +169,19 @@ function sessionWindowPlaceholder({
   if (error && !isSessionUnavailable(error)) {
     return (
       <SessionWindowNotice
-        title="Couldn't load this session"
+        title={m.shell_apps_couldnt_load_this_session()}
         detail={error.message}
         action={onRetry ? <SessionWindowRetry onRetry={onRetry} retrying={retrying} /> : undefined}
       />
     );
   }
-  return <SessionWindowNotice title="Couldn't find this session" detail={error?.message} />;
+  return (
+    <SessionWindowNotice title={m.shell_apps_couldnt_find_this_session()} detail={error?.message} />
+  );
 }
 
 function SessionWindowRetry({ onRetry, retrying }: { onRetry: () => void; retrying: boolean }) {
+  const locale = useLocale();
   return (
     <Button
       data-testid="session-window-retry"
@@ -186,7 +192,7 @@ function SessionWindowRetry({ onRetry, retrying }: { onRetry: () => void; retryi
       variant="secondary"
     >
       {retrying ? <Spinner aria-hidden="true" className="size-3" /> : null}
-      Try again
+      {m.shell_apps_try_again({}, { locale })}
     </Button>
   );
 }

@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell_apps";
+import { useLocale } from "@compozy/i18n/react";
 import { AlertCircle, GitCompare } from "@compozy/ui/icons";
 
 import { Empty, ListingPage, useTopbarSlot } from "@compozy/ui";
@@ -23,12 +25,13 @@ export function LoopRunDiffLocation({
   runId: string;
   search: LoopRunDiffRouteSearch;
 }) {
+  const locale = useLocale();
   const { scope, workspaceId } = useLoopWindowScope();
   return (
     <div className="flex min-h-0 flex-1 flex-col" data-testid="loop-run-diff-location">
       {workspaceId === "" ? (
         <LoopUnboundState
-          description="Open this run from Runs to compare it."
+          description={m.shell_apps_open_this_run_from_runs_to_compare_it({}, { locale })}
           scope={scope}
           testId="loop-run-diff-no-workspace"
         />
@@ -46,6 +49,7 @@ interface LoopRunDiffPageProps {
 }
 
 function LoopRunDiffPage({ runId, search, workspaceId }: LoopRunDiffPageProps) {
+  const locale = useLocale();
   const page = useLoopRunDiffPage(workspaceId, runId, search);
   useTopbarSlot({
     ...loopRunsTrail({
@@ -72,11 +76,11 @@ function LoopRunDiffPage({ runId, search, workspaceId }: LoopRunDiffPageProps) {
   if (page.runError || !page.run) {
     return (
       <DiffState
-        description={page.runError?.message ?? `Run ${runId} not found.`}
+        description={page.runError?.message ?? m.shell_apps_run_not_found({ runId }, { locale })}
         icon={AlertCircle}
         role="alert"
         testId="loop-run-diff-not-found"
-        title="Unable to load run"
+        title={m.shell_apps_unable_to_load_run({}, { locale })}
       />
     );
   }
@@ -108,10 +112,10 @@ function LoopRunDiffPage({ runId, search, workspaceId }: LoopRunDiffPageProps) {
         <Empty
           className="mt-4"
           data-testid="loop-run-diff-unselected"
-          description="Pick what to compare with: another round of this run, or another run of this Loop."
+          description={m.shell_apps_pick_what_to_compare_with_another_round_of({}, { locale })}
           framed
           icon={GitCompare}
-          title="Nothing compared yet"
+          title={m.shell_apps_nothing_compared_yet({}, { locale })}
           titleAs="h3"
         />
       )}

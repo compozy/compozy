@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell_apps";
+import { useLocale } from "@compozy/i18n/react";
 import { AlertCircle } from "@compozy/ui/icons";
 
 import { Alert, AlertDescription, AlertTitle, Button } from "@compozy/ui";
@@ -21,15 +23,24 @@ export function AutomationListFooter({
   loadedCount: number;
   nextRunAt: string | null;
 }) {
-  const next = nextRunAt ? formatRelativeTime(nextRunAt).replace(/^In /, "") : null;
+  const locale = useLocale();
+  const next = nextRunAt ? formatRelativeTime(nextRunAt).replace(/^(?:In|Em|Daqui a) /i, "") : null;
   return (
     <p
       className="px-1 pt-3 text-caption text-subtle tabular-nums"
       data-testid="automations-list-footer"
     >
-      {total ?? "—"} {total === 1 ? "automation" : "automations"} ·{" "}
-      {enabledCount === null ? `${loadedCount} shown` : `${enabledCount} on`}
-      {next ? ` · next run in ${next}` : null}
+      {total === 1
+        ? m.shell_apps_1_automation({}, { locale })
+        : m.shell_apps_automations(
+            { value: total?.toLocaleString(locale) ?? "—" },
+            { locale }
+          )}{" "}
+      ·{" "}
+      {enabledCount === null
+        ? m.shell_apps_shown({ loadedCount: loadedCount.toLocaleString(locale) }, { locale })
+        : m.shell_apps_on({ enabledCount: enabledCount.toLocaleString(locale) }, { locale })}
+      {next ? m.shell_apps_next_run_in({ next }, { locale }) : null}
     </p>
   );
 }
@@ -45,10 +56,13 @@ export function AutomationPartialAlert({
   failed: "schedule" | "event" | "refresh";
   onRetry: () => void;
 }) {
+  const locale = useLocale();
   const title =
     failed === "refresh"
-      ? "Couldn't refresh automations."
-      : `Couldn't load ${failed === "schedule" ? "scheduled automations" : "event automations"}.`;
+      ? m.shell_apps_couldnt_refresh_automations({}, { locale })
+      : failed === "schedule"
+        ? m.shell_apps_couldnt_load_scheduled_automations({}, { locale })
+        : m.shell_apps_couldnt_load_event_automations({}, { locale });
   return (
     <div className="border-b border-line px-9 py-3">
       <Alert data-testid="automations-partial-alert" variant="warning">
@@ -56,7 +70,7 @@ export function AutomationPartialAlert({
         <AlertTitle>{title}</AlertTitle>
         <AlertDescription>
           <Button onClick={onRetry} size="sm" type="button" variant="secondary">
-            Try again
+            {m.shell_apps_try_again({}, { locale })}
           </Button>
         </AlertDescription>
       </Alert>

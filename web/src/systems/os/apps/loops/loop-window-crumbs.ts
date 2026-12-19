@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/shell_apps";
 import type { TopbarCrumb, TopbarSlotValue } from "@compozy/ui";
 
 export type LoopRunsTrailOptions =
@@ -39,17 +40,17 @@ export function loopRunsTrail(
 ): Pick<TopbarSlotValue, "crumb" | "crumbs" | "onBack"> {
   const loops: TopbarCrumb = {
     id: "loops",
-    label: "Loops",
+    label: m.shell_apps_loops(),
     onSelect: options.openLoops,
   };
 
   if (options.level === "runs") {
-    return { crumb: "Runs", crumbs: [loops], onBack: options.onBack };
+    return { crumb: m.shell_apps_runs(), crumbs: [loops], onBack: options.onBack };
   }
 
   const runs: TopbarCrumb = {
     id: "runs",
-    label: "Runs",
+    label: m.shell_apps_runs(),
     onSelect: options.openRuns,
   };
   const loop = loopCrumb(options.loopName, options.openLoop);
@@ -62,7 +63,7 @@ export function loopRunsTrail(
   }
 
   return {
-    crumb: "Compare",
+    crumb: m.shell_apps_compare(),
     crumbs: [...parents, { id: "run", label: runLabel, onSelect: options.openRun }],
     onBack: options.onBack,
   };

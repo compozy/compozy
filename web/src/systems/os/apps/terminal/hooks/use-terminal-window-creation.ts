@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell_apps";
+import { useLocale } from "@compozy/i18n/react";
 import {
   useMutation,
   useMutationState,
@@ -42,6 +44,7 @@ interface TerminalWindowCreation extends TerminalWindowCreationScope {
 
 /** A pending creation retains its request scope even when the shell rebinds. */
 export function useTerminalWindowCreation(scope: TerminalWindowCreationScope) {
+  const locale = useLocale();
   const queryClient = useQueryClient();
   const completed = useMutationState({
     filters: {
@@ -120,7 +123,7 @@ export function useTerminalWindowCreation(scope: TerminalWindowCreationScope) {
           ? remoteRejectionMessage(error.code, error.message, error.details)
           : error instanceof Error
             ? error.message
-            : "Failed to open terminal";
+            : m.shell_apps_failed_to_open_terminal({}, { locale });
       toast.error(message);
     },
   });

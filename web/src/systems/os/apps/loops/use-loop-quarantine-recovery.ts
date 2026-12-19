@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/shell_apps";
 import { useState } from "react";
 
 import { toast } from "@compozy/ui";
@@ -18,11 +19,11 @@ import {
 } from "@/systems/loops";
 
 function errorText(failure: unknown): string {
-  return failure instanceof Error ? failure.message : "The request did not go through";
+  return failure instanceof Error ? failure.message : m.shell_apps_the_request_did_not_go_through();
 }
 
 function successCountMessage(verb: string, count: number): string {
-  return `${verb} ${count} ${count === 1 ? "step" : "steps"}`;
+  return `${verb} ${count} ${count === 1 ? m.shell_apps_step() : m.shell_apps_steps_2()}`;
 }
 
 function findGroupByReason(
@@ -95,7 +96,10 @@ async function runBulkReasonMutation(
       ctx.setOpenCauseReason(null);
       if (response.succeeded > 0) {
         toast.success(
-          successCountMessage(action === "requeue" ? "Retried" : "Canceled", response.succeeded)
+          successCountMessage(
+            action === "requeue" ? m.shell_apps_retried() : m.shell_apps_canceled_2(),
+            response.succeeded
+          )
         );
       }
       return;
@@ -133,7 +137,7 @@ async function runBulkAmendMutation(
     });
     ctx.closeDialog();
     if (response.failed === 0 && response.skipped === 0) {
-      toast.success(successCountMessage("Updated", response.succeeded));
+      toast.success(successCountMessage(m.shell_apps_updated(), response.succeeded));
     }
     ctx.setReport(
       projectBulkQuarantineReport(
@@ -171,7 +175,7 @@ async function runSingleAmendMutation(
         reason: trimmed === "" ? undefined : trimmed,
       },
     });
-    toast.success(`Updated ${node.label} — ready to retry`);
+    toast.success(m.shell_apps_updated_ready_to_retry({ label: node.label }));
     ctx.closeDialog();
   } catch (failure) {
     const message = errorText(failure);
@@ -228,7 +232,7 @@ async function runRepeatFailedMutation(
       if (response.succeeded > 0) {
         toast.success(
           successCountMessage(
-            prevReport.action === "requeue" ? "Retried" : "Canceled",
+            prevReport.action === "requeue" ? m.shell_apps_retried() : m.shell_apps_canceled_2(),
             response.succeeded
           )
         );
@@ -243,7 +247,7 @@ async function runRepeatFailedMutation(
       response.skipped === 0 &&
       response.succeeded > 0
     ) {
-      toast.success(successCountMessage("Updated", response.succeeded));
+      toast.success(successCountMessage(m.shell_apps_updated(), response.succeeded));
     }
     ctx.setReport(
       projectBulkQuarantineReport(

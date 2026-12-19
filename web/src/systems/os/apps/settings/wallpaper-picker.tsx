@@ -1,15 +1,10 @@
+import * as m from "@compozy/i18n/messages/shell_apps";
+import { useLocale } from "@compozy/i18n/react";
 import { useRef } from "react";
 
 import { cn } from "@compozy/ui";
 
 import type { OsWallpaper } from "../../lib/os-types";
-
-const WALLPAPERS: Array<{ id: OsWallpaper; label: string }> = [
-  { id: "flat", label: "Flat" },
-  { id: "ember", label: "Ember" },
-  { id: "mesh", label: "Mesh" },
-  { id: "carbon", label: "Carbon" },
-];
 
 const THUMB_BACKGROUND: Record<OsWallpaper, string> = {
   flat: "var(--wallpaper-thumb-flat)",
@@ -29,6 +24,14 @@ export function WallpaperPicker({
   value: OsWallpaper;
   onChange: (wallpaper: OsWallpaper) => void;
 }) {
+  const locale = useLocale();
+  const WALLPAPERS: Array<{ id: OsWallpaper; label: string }> = [
+    { id: "flat", label: m.shell_apps_flat({}, { locale }) },
+    { id: "ember", label: m.shell_apps_ember({}, { locale }) },
+    { id: "mesh", label: m.shell_apps_mesh({}, { locale }) },
+    { id: "carbon", label: m.shell_apps_carbon({}, { locale }) },
+  ];
+
   const groupRef = useRef<HTMLDivElement>(null);
 
   const moveSelection = (offset: number) => {
@@ -54,7 +57,7 @@ export function WallpaperPicker({
     <div
       ref={groupRef}
       role="radiogroup"
-      aria-label="Wallpaper"
+      aria-label={m.shell_apps_wallpaper({}, { locale })}
       className="grid w-full grid-cols-[repeat(auto-fit,minmax(min(100%,180px),1fr))] gap-3"
       onKeyDown={handleKeyDown}
     >

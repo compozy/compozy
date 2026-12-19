@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell_apps";
+import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
 
 import { toast } from "@compozy/ui";
@@ -30,6 +32,7 @@ function sameTarget(left: LoopRequestTarget | null, right: LoopRequestTarget): b
 }
 
 export function useLoopRunRequestsState(workspaceId: string, runId: string) {
+  const locale = useLocale();
   const [engaged, setEngaged] = useState<LoopRequestTarget | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Readonly<Record<string, string>> | undefined>(
     undefined
@@ -81,7 +84,7 @@ export function useLoopRunRequestsState(workspaceId: string, runId: string) {
           payload: input.payload,
         },
       });
-      toast.success("Answer recorded");
+      toast.success(m.shell_apps_answer_recorded({}, { locale }));
       setEngaged(null);
       setWantsFullContext(false);
       clearFeedback();
@@ -105,7 +108,11 @@ export function useLoopRunRequestsState(workspaceId: string, runId: string) {
         return;
       }
       clearFeedback();
-      toast.error(failure instanceof Error ? failure.message : "The answer did not go through");
+      toast.error(
+        failure instanceof Error
+          ? failure.message
+          : m.shell_apps_the_answer_did_not_go_through({}, { locale })
+      );
     }
   };
 

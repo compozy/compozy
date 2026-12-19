@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell_apps";
+import { useLocale } from "@compozy/i18n/react";
 import { Eraser } from "@compozy/ui/icons";
 
 import {
@@ -22,6 +24,7 @@ export function SessionClearDialog({
   isClearing: boolean;
   onConfirm: () => void;
 }) {
+  const locale = useLocale();
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
@@ -30,10 +33,9 @@ export function SessionClearDialog({
         data-testid="composer-clear-dialog"
       >
         <DialogHeader>
-          <DialogTitle>Clear conversation</DialogTitle>
+          <DialogTitle>{m.shell_apps_clear_conversation({}, { locale })}</DialogTitle>
           <DialogDescription>
-            This removes the visible transcript for this session and starts a fresh runtime
-            conversation on the same session id.
+            {m.shell_apps_this_removes_the_visible_transcript_for_this_session({}, { locale })}
           </DialogDescription>
         </DialogHeader>
         <DialogFooter className="gap-2">
@@ -44,7 +46,7 @@ export function SessionClearDialog({
             disabled={isClearing}
             data-testid="composer-clear-cancel"
           >
-            Cancel
+            {m.shell_apps_cancel({}, { locale })}
           </Button>
           <Button
             type="button"
@@ -56,12 +58,12 @@ export function SessionClearDialog({
             {isClearing ? (
               <>
                 <Spinner data-icon="inline-start" />
-                Clearing
+                {m.shell_apps_clearing({}, { locale })}
               </>
             ) : (
               <>
                 <Eraser aria-hidden="true" data-icon="inline-start" />
-                Clear conversation
+                {m.shell_apps_clear_conversation({}, { locale })}
               </>
             )}
           </Button>

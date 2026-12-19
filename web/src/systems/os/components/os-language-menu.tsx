@@ -1,4 +1,4 @@
-import { setLocalePreference } from "@compozy/i18n";
+import { isLocalePreference, setLocalePreference } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/shell_language";
 import { useLocale, useLocalePreference } from "@compozy/i18n/react";
 import {
@@ -33,8 +33,7 @@ export function OsLanguageMenu({ side }: { side: "right" | "top" }) {
         <DropdownMenuRadioGroup
           value={preference}
           onValueChange={value => {
-            const choice = options.find(option => option.value === value);
-            if (choice) setLocalePreference(choice.value);
+            if (isLocalePreference(value)) setLocalePreference(value);
           }}
         >
           {options.map(({ value, label }) => (

@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell_apps";
+import { useLocale } from "@compozy/i18n/react";
 import { Button, Empty, toast } from "@compozy/ui";
 import { AlertCircle, FolderOpen, TerminalSquare } from "@compozy/ui/icons";
 
@@ -74,6 +76,7 @@ function TerminalWindowController({ windowId }: { windowId: string }) {
 }
 
 function TerminalWindowLoadBoundary({ windowId }: { windowId: string }) {
+  const locale = useLocale();
   const {
     aggregate,
     catalog,
@@ -104,23 +107,34 @@ function TerminalWindowLoadBoundary({ windowId }: { windowId: string }) {
   if (workspaceId === "") {
     return (
       <div className="flex min-h-0 flex-1 items-center justify-center px-6 py-10">
-        <Empty className="max-w-md" icon={FolderOpen} title="Choose a project to use Terminal" />
+        <Empty
+          className="max-w-md"
+          icon={FolderOpen}
+          title={m.shell_apps_choose_a_project_to_use_terminal({}, { locale })}
+        />
       </div>
     );
   }
   if (catalog.isPending || inputRequests.isPending) {
-    return <TerminalWindowSkeleton label="Loading terminals" />;
+    return <TerminalWindowSkeleton label={m.shell_apps_loading_terminals({}, { locale })} />;
   }
   const error = catalog.error ?? inputRequests.error;
   if (error) {
     const retry = catalog.error ? catalog.refetch : inputRequests.refetch;
-    return <TerminalWindowError error={error} retry={retry} title="Couldn't load Terminal" />;
+    return (
+      <TerminalWindowError
+        error={error}
+        retry={retry}
+        title={m.shell_apps_couldnt_load_terminal({}, { locale })}
+      />
+    );
   }
   return <TerminalWindowLoaded windowId={windowId} />;
 }
 
 /** Wires a resolved window to process controls while preserving its data binding on retarget and new tabs. */
 function TerminalWindowLoaded({ windowId }: { windowId: string }) {
+  const locale = useLocale();
   const activeSessionKey = useDesktop(state => mostRecentSessionKey(state, windowId));
   const {
     answer,
@@ -211,12 +225,12 @@ function TerminalWindowLoaded({ windowId }: { windowId: string }) {
         <Empty
           action={
             <Button onClick={() => retargetTerminal(terminal.id)} type="button" variant="primary">
-              Open terminal
+              {m.shell_apps_open_terminal({}, { locale })}
             </Button>
           }
           className="max-w-md"
           icon={TerminalSquare}
-          title="Terminal ready"
+          title={m.shell_apps_terminal_ready({}, { locale })}
         />
       </div>
     );
@@ -265,6 +279,7 @@ function TerminalWindowJournal({
   openTerminal?: () => void;
   retargetTerminal: (terminalId: string) => void;
 }) {
+  const locale = useLocale();
   const {
     journal,
     journalUnlocked,
@@ -285,7 +300,7 @@ function TerminalWindowJournal({
       <TerminalWindowError
         error={journal.error}
         retry={journal.refetch}
-        title="Couldn't load the journal"
+        title={m.shell_apps_couldnt_load_the_journal({}, { locale })}
       />
     );
   }
@@ -303,7 +318,9 @@ function TerminalWindowJournal({
       onCopyCommand={
         canCopyCommand
           ? command =>
-              void navigator.clipboard.writeText(command).catch(() => toast.error("Copy failed"))
+              void navigator.clipboard
+                .writeText(command)
+                .catch(() => toast.error(m.shell_apps_copy_failed({}, { locale })))
           : undefined
       }
       onFiltersChange={setJournalChips}
@@ -330,6 +347,7 @@ function TerminalWindowJournal({
 }
 
 function TerminalWindowReplay({ retentionDays }: { retentionDays?: number }) {
+  const locale = useLocale();
   const { recording, replay, setReplay } = useTerminalWindowControllerContext();
   const isHostShortcut = useTerminalHostShortcut();
   if (replay === null) return null;
@@ -341,7 +359,7 @@ function TerminalWindowReplay({ retentionDays }: { retentionDays?: number }) {
       <TerminalWindowError
         error={recording.error}
         retry={recording.refetch}
-        title="Couldn't load the recording"
+        title={m.shell_apps_couldnt_load_the_recording({}, { locale })}
       />
     );
   }
@@ -350,7 +368,16 @@ function TerminalWindowReplay({ retentionDays }: { retentionDays?: number }) {
       isHostShortcut={isHostShortcut}
       onOpenJournal={() => setReplay(null)}
       recordingId={replay.id}
-      retentionNote={retentionDays === undefined ? undefined : `Kept for ${retentionDays} days`}
+      retentionNote={
+        retentionDays === undefined
+          ? undefined
+          : retentionDays === 1
+            ? m.shell_apps_kept_for_1_day({}, { locale })
+            : m.shell_apps_kept_for_days(
+                { retentionDays: retentionDays.toLocaleString(locale) },
+                { locale }
+              )
+      }
       source={recording.data ?? ""}
       title={replay.title}
     />
@@ -366,6 +393,7 @@ function TerminalWindowError({
   retry: () => Promise<unknown>;
   title: string;
 }) {
+  const locale = useLocale();
   const description =
     error instanceof TerminalApiError
       ? remoteRejectionMessage(error.code, error.message, error.details)
@@ -377,7 +405,7 @@ function TerminalWindowError({
       <Empty
         action={
           <Button onClick={() => void retry()} size="sm" type="button" variant="secondary">
-            Retry
+            {m.shell_apps_retry({}, { locale })}
           </Button>
         }
         className="max-w-md"
