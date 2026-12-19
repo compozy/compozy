@@ -5008,5 +5008,17 @@
     "resource_kind.hook.binding": "vínculo de hook",
     "resource_kind.tool": "ferramenta",
     "resource_kind.automation.job": "tarefa de automação",
-    "resource_kind.automation.trigger": "gatilho de automação"
+    "resource_kind.automation.trigger": "gatilho de automação",
+    "cli: --expected-version must be positive": "cli: --expected-version deve ser maior que zero",
+    "cli: --workspace cannot be combined with --scope-kind user": "cli: não combine --workspace com --scope-kind user",
+    "cli: provide --spec or --spec-file, not both": "cli: use apenas uma das flags --spec ou --spec-file",
+    "cli: --spec or --spec-file is required": "cli: informe --spec ou --spec-file",
+    "cli: read resource spec stdin": "cli: falha ao ler a especificação do recurso de stdin",
+    "cli: read resource spec file": "cli: falha ao ler o arquivo de especificação do recurso",
+    "cli: --%s requires valid JSON": "cli: --%s exige um JSON válido",
+    "cli: invalid --%s JSON": "cli: JSON inválido em --%s",
+    "cli: user scope requires an empty ID": "cli: o ID deve ficar vazio no escopo user",
+    "cli: workspace_profile requires an ID of the form <workspace_id>@pf:<profile_name>": "cli: o escopo workspace_profile exige um ID no formato <workspace_id>@pf:<profile_name>",
+    "cli: scope %q requires an ID": "cli: o escopo %q exige um ID",
+    "cli: invalid %s value %q. Use user, workspace, profile, or workspace_profile": "cli: valor inválido de %s: %q. Use user, workspace, profile ou workspace_profile"
 }

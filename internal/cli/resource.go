@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -75,7 +76,7 @@ func newResourceListCommand(deps commandDeps) *cobra.Command {
 			query.ScopeKind = resources.ResourceScopeKind(scopeKindRaw).Normalize()
 			if query.ScopeKind != "" {
 				if err := query.ScopeKind.Validate("scope_kind"); err != nil {
-					return err
+					return resourceScopeError(err, "--scope-kind", query.ScopeKind)
 				}
 			}
 			workspaceID, err := resolveResourceListWorkspace(
@@ -181,7 +182,7 @@ func newResourceDeleteCommand(deps commandDeps) *cobra.Command {
 		Args:  exactTwoNonBlankArgs(),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if expectedVersion <= 0 {
-				return fmt.Errorf("cli: --expected-version must be positive")
+				return cliErrorf("cli: --expected-version must be positive")
 			}
 			client, err := clientFromDeps(deps)
 			if err != nil {
@@ -221,7 +222,7 @@ func resolveResourceListWorkspace(
 		return resolution.ID, nil
 	}
 	if scope == resources.ResourceScopeKindUser && strings.TrimSpace(workspaceRef) != "" {
-		return "", fmt.Errorf("cli: --workspace cannot be combined with --scope-kind user")
+		return "", cliErrorf("cli: --workspace cannot be combined with --scope-kind user")
 	}
 	return resolveOptionalWorkspaceOverride(
 		cmd.Context(),
@@ -241,7 +242,7 @@ func resolveResourcePutWorkspace(
 	scope := resources.ResourceScopeKind(strings.TrimSpace(input.scopeKind))
 	if scope != resources.ResourceScopeKindWorkspace {
 		if strings.TrimSpace(input.workspaceRef) != "" {
-			return "", fmt.Errorf("cli: --workspace requires --scope workspace")
+			return "", cliErrorf("cli: --workspace requires --scope workspace")
 		}
 		return "", nil
 	}
@@ -272,7 +273,7 @@ func buildResourcePutRequest(
 		ID:   strings.TrimSpace(workspaceID),
 	}
 	if err := scope.Validate(automationScopeKey); err != nil {
-		return ResourcePutRequest{}, fmt.Errorf("cli: %w", err)
+		return ResourcePutRequest{}, resourceScopeError(fmt.Errorf("cli: %w", err), "--scope", scope.Kind)
 	}
 	return ResourcePutRequest{
 		Scope:           scope.Normalize(),
@@ -281,29 +282,53 @@ func buildResourcePutRequest(
 	}, nil
 }
 
+func resourceScopeError(cause error, flag string, kind resources.ResourceScopeKind) error {
+	return &cliContextError{cause: cause, render: func(format OutputFormat) string {
+		if format != OutputHuman || !usePortuguese() {
+			return cause.Error()
+		}
+		if errors.Is(cause, resources.ErrInvalidScopeBinding) {
+			switch kind {
+			case resources.ResourceScopeKindUser:
+				return format.label("cli: user scope requires an empty ID")
+			case resources.ResourceScopeKindWorkspaceProfile:
+				return format.label(
+					"cli: workspace_profile requires an ID of the form <workspace_id>@pf:<profile_name>",
+				)
+			default:
+				return fmt.Sprintf(format.label("cli: scope %q requires an ID"), kind)
+			}
+		}
+		return fmt.Sprintf(
+			format.label("cli: invalid %s value %q. Use user, workspace, profile, or workspace_profile"),
+			flag, kind,
+		)
+	}}
+}
+
 func resolveResourceSpec(cmd *cobra.Command, inline string, filePath string) (json.RawMessage, error) {
 	inlineChanged := cmd.Flags().Lookup("spec") != nil && cmd.Flags().Lookup("spec").Changed
 	filePath = strings.TrimSpace(filePath)
 	if inlineChanged && filePath != "" {
-		return nil, fmt.Errorf("cli: provide --spec or --spec-file, not both")
+		return nil, cliErrorf("cli: provide --spec or --spec-file, not both")
 	}
 	if inlineChanged {
 		return compactResourceJSON("spec", inline)
 	}
 	if filePath == "" {
-		return nil, fmt.Errorf("cli: --spec or --spec-file is required")
+		return nil, cliErrorf("cli: --spec or --spec-file is required")
 	}
 	var payload []byte
 	var err error
 	if filePath == "-" {
 		payload, err = io.ReadAll(cmd.InOrStdin())
 		if err != nil {
-			return nil, fmt.Errorf("cli: read resource spec stdin: %w", err)
+			return nil, wrapCLIError("cli: read resource spec stdin", err)
 		}
 	} else {
 		payload, err = os.ReadFile(filePath)
 		if err != nil {
-			return nil, fmt.Errorf("cli: read resource spec file: %w", err)
+			return nil, wrapCLIError("cli: read resource spec file", err)
 		}
 	}
 	return compactResourceJSON("spec", string(payload))
@@ -312,11 +337,11 @@ func resolveResourceSpec(cmd *cobra.Command, inline string, filePath string) (js
 func compactResourceJSON(name string, raw string) (json.RawMessage, error) {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" {
-		return nil, fmt.Errorf("cli: --%s requires valid JSON", name)
+		return nil, cliErrorf("cli: --%s requires valid JSON", name)
 	}
 	var compacted bytes.Buffer
 	if err := json.Compact(&compacted, []byte(trimmed)); err != nil {
-		return nil, fmt.Errorf("cli: invalid --%s JSON: %w", name, err)
+		return nil, wrapCLIError("cli: invalid --%s JSON", err, name)
 	}
 	return json.RawMessage(compacted.String()), nil
 }

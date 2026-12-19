@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"reflect"
 	"strings"
 	"testing"
@@ -333,6 +334,35 @@ func TestResourceLanguage(t *testing.T) {
 		toon, err := bundle.toon()
 		if err != nil || !strings.Contains(toon, "deleted") || !strings.Contains(toon, "1234") {
 			t.Fatalf("TOON = %q, err = %v", toon, err)
+		}
+	})
+}
+
+func TestResourceValidationLanguage(t *testing.T) {
+	t.Run("Should keep the rejected scope value and the validation cause", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		deps := newWorkspaceTestDeps(t, &stubClient{})
+		_, _, err := executeRootCommand(t, deps, "resource", "list", "--scope-kind", "active")
+		if !errors.Is(err, resources.ErrValidation) || !strings.Contains(err.Error(), "scope_kind") {
+			t.Fatalf("scope error = %v", err)
+		}
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, `--scope-kind: "active"`) ||
+			!strings.Contains(got, "user, workspace, profile ou workspace_profile") {
+			t.Fatalf("human scope error = %q", got)
+		}
+	})
+
+	t.Run("Should keep JSON syntax errors when the spec flag is invalid", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		_, err := compactResourceJSON("spec", "{")
+		syntax, ok := errors.AsType[*json.SyntaxError](err)
+		if !ok || !strings.Contains(err.Error(), "invalid --spec JSON") {
+			t.Fatalf("spec error = %v", err)
+		}
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "JSON inválido em --spec: "+syntax.Error()) {
+			t.Fatalf("human spec error = %q", got)
 		}
 	})
 }
