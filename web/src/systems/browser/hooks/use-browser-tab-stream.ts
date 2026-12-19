@@ -13,6 +13,7 @@ export function useBrowserTabStream({
   readOnly,
   onFrame,
   onEvent,
+  onTabMissing,
   display,
   paused = false,
   enabled = true,
@@ -27,6 +28,7 @@ export function useBrowserTabStream({
   const client = useRef<BrowserWireClient | null>(null);
   const frame = useEffectEvent(onFrame);
   const event = useEffectEvent(onEvent);
+  const tabMissing = useEffectEvent(() => onTabMissing?.());
   const isPaused = useEffectEvent(() => paused);
   useEffect(() => {
     if (!enabled) return;
@@ -35,6 +37,7 @@ export function useBrowserTabStream({
       tabId,
       readOnly,
       onEvent: message => event(message),
+      onTabMissing: () => tabMissing(),
       onFrame: (jpeg, signal, viewport) => frame(jpeg, signal, viewport),
       onStatus: (state, reason) =>
         setStatus(previous =>

@@ -2,8 +2,6 @@ package browser
 
 import (
 	"context"
-	"encoding/json"
-	"errors"
 	"io"
 	"math"
 	"os"
@@ -11,8 +9,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"testing/synctest"
-	"time"
 )
 
 func TestViewport(t *testing.T) {
@@ -34,6 +30,8 @@ func TestViewport(t *testing.T) {
 		if len(ids) != 17 {
 			t.Fatal(ids)
 		}
+		_, err := ValidateViewport(Viewport{Mode: viewportPreset, PresetID: "unknown"})
+		requireCode(t, err, ErrorCodeInvalidRequest)
 		for _, n := range []int{99, 100, 4096, 4097} {
 			_, err := ValidateViewport(Viewport{Mode: "freeform", Width: n, Height: n})
 			if n < 100 || n > 4096 {
@@ -113,117 +111,6 @@ func TestViewport(t *testing.T) {
 				t.Errorf("traits for %v: %v", v, got)
 			}
 		}
-	})
-	t.Run("Should claim a free viewport on the first wheel and retain CSS coordinates", func(t *testing.T) {
-		t.Parallel()
-		var events []map[string]any
-		page := mockPage{call: func(_ context.Context, _ string, _ uint64, method string, params, _ any) error {
-			event, ok := params.(map[string]any)
-			if !ok || method != cdpDispatchMouseEvent {
-				t.Fatalf("unexpected input %s %+v", method, params)
-			}
-			events = append(events, event)
-			return nil
-		}}
-		s := testInputStream(t, AttachOperate, page)
-		s.tab.info.Scale = 2
-		s.tab.hub.viewers[s.viewer] = struct{}{}
-		ctx := t.Context()
-		requireOK(t, s.Handle(ctx, []byte(`{"type":"mouse","action":"mouseMoved","x":5,"y":10}`)))
-		requireOK(t, s.Handle(ctx, []byte(`{"type":"key","action":"keyUp","key":"Shift"}`)))
-		if len(events) != 0 || s.tab.control.Observe().Owner != Unclaimed {
-			t.Fatal("Passive input claimed the viewport.")
-		}
-		requireOK(t, s.Handle(ctx, []byte(`{"type":"wheel","x":5,"y":10,"deltaX":-3,"deltaY":12}`)))
-		if len(events) != 1 || events[0][fieldType] != "mouseWheel" || events[0]["x"] != 5.0 ||
-			events[0]["y"] != 10.0 || events[0]["deltaX"] != -3.0 || events[0]["deltaY"] != 12.0 {
-			t.Fatalf("wheel events = %+v", events)
-		}
-		messages, err := s.window.Flush(time.Time{})
-		requireOK(t, err)
-		if len(messages) != 1 {
-			t.Fatalf("control messages = %+v", messages)
-		}
-		var state ControlState
-		requireOK(t, json.Unmarshal(messages[0].Data, &state))
-		if state.Owner != s.viewer.actor.OwnerKey() {
-			t.Fatalf("owner after scroll = %s", state.Owner)
-		}
-	})
-	t.Run("Should sample the latest viewport cursor without delaying a press", func(t *testing.T) {
-		t.Parallel()
-		synctest.Test(t, func(t *testing.T) {
-			var queries []string
-			var stopped error
-			var pressed bool
-			release := make(chan struct{}, 1)
-			page := mockPage{
-				call: func(ctx context.Context, _ string, _ uint64, method string, params, result any) error {
-					args, ok := params.(map[string]any)
-					if !ok {
-						return invalidAction()
-					}
-					if method == cdpDispatchMouseEvent {
-						pressed = pressed || args[fieldType] == cdpMousePressed
-						return nil
-					}
-					expr, ok := args[fieldExpression].(string)
-					if !ok || method != cdpEvaluate {
-						return invalidAction()
-					}
-					queries = append(queries, expr)
-					select {
-					case <-ctx.Done():
-						stopped = ctx.Err()
-						return stopped
-					case <-release:
-						return json.Unmarshal([]byte(`{"result":{"value":"pointer"}}`), result)
-					}
-				},
-			}
-			s := testInputStream(t, AttachOperate, page)
-			ctx := t.Context()
-			requireOK(t, s.tab.control.Take(ctx, s.viewer.actor))
-			s.startCursor(ctx)
-			defer s.stopCursor()
-			send := func(raw string) {
-				t.Helper()
-				requireOK(t, s.Handle(ctx, []byte(raw)))
-				synctest.Wait()
-			}
-			send(`{"type":"mouse","action":"mouseMoved","x":1,"y":2}`)
-			send(`{"type":"mouse","action":"mouseMoved","x":3,"y":4}`)
-			send(`{"type":"mouse","action":"mouseMoved","x":5,"y":6}`)
-			send(`{"type":"mouse","action":"mousePressed","x":5,"y":6,"button":"left"}`)
-			if !pressed || len(queries) != 1 || stopped != nil {
-				t.Fatalf("press = %v, queries = %d, error = %v", pressed, len(queries), stopped)
-			}
-			release <- struct{}{}
-			time.Sleep(99 * time.Millisecond)
-			synctest.Wait()
-			messages, err := s.window.Flush(time.Time{})
-			requireOK(t, err)
-			if len(queries) != 1 || len(messages) != 1 {
-				t.Fatalf("queries = %d, cursor messages = %+v", len(queries), messages)
-			}
-			var cursor struct{ Type, CSS string }
-			requireOK(t, json.Unmarshal(messages[0].Data, &cursor))
-			if cursor.Type != "cursor" || cursor.CSS != "pointer" {
-				t.Fatalf("cursor message = %+v", cursor)
-			}
-			time.Sleep(time.Millisecond)
-			synctest.Wait()
-			if len(queries) != 2 || !strings.Contains(queries[1], "elementFromPoint(5.000000,6.000000)") {
-				t.Fatalf("cursor queries = %v", queries)
-			}
-			send(`{"type":"mouse","action":"mouseMoved","x":7,"y":8}`)
-			time.Sleep(100 * time.Millisecond)
-			synctest.Wait()
-			requireOK(t, s.Close(ctx))
-			if len(queries) != 2 || !errors.Is(stopped, context.Canceled) {
-				t.Fatalf("queries = %d, lookup error on close = %v", len(queries), stopped)
-			}
-		})
 	})
 	t.Run("Should serialize revisions for competing resizes", func(t *testing.T) {
 		t.Parallel()

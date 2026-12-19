@@ -3,6 +3,7 @@ package browser
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"math"
 	"strconv"
 	"strings"
@@ -210,6 +211,38 @@ func (s *Stream) sendViewport() error {
 	return s.window.Control(data)
 }
 
+// A reconnect would submit the same display again. Report failures to this viewer only.
+func (s *Stream) handleDisplay(ctx context.Context, raw []byte) error {
+	var next displayRequest
+	if err := json.Unmarshal(raw, &next); err != nil || !next.valid() {
+		return s.displayError(ErrorCodeInvalidRequest, "The browser display settings are invalid.")
+	}
+	if s.remote {
+		next.DPR = min(next.DPR, 2)
+	} else {
+		next.DPR = min(next.DPR, 3)
+	}
+	if err := s.setDisplay(ctx, next); err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		return s.displayError("browser_display_failed", "The browser could not apply the display settings.")
+	}
+	return nil
+}
+
+func (s *Stream) displayError(code ErrorCode, message string) error {
+	data, err := json.Marshal(struct {
+		Type    string    `json:"type"`
+		Code    ErrorCode `json:"code"`
+		Message string    `json:"message"`
+	}{eventError, code, message})
+	if err != nil {
+		return err
+	}
+	return s.window.Control(data)
+}
+
 // A density change affects rasterization only. Keep the CSS revision and the document.
 func (s *Stream) setDisplay(ctx context.Context, next displayRequest) error {
 	t := s.tab
@@ -225,7 +258,8 @@ func (s *Stream) setDisplay(ctx context.Context, next displayRequest) error {
 	if s.viewer.mode == AttachOperate {
 		work, cancel := context.WithTimeout(ctx, 5*time.Second)
 		defer cancel()
-		if info.ColorScheme == systemColorScheme && previous.Theme != next.Theme {
+		updateTheme := info.ColorScheme == systemColorScheme && previous.Theme != next.Theme
+		if updateTheme {
 			if err := t.applyTheme(work, info.Control.Epoch, t.viewerTheme()); err != nil {
 				s.viewer.display = previous
 				return err
@@ -234,6 +268,11 @@ func (s *Stream) setDisplay(ctx context.Context, next displayRequest) error {
 		if info.Runtime != RuntimeDesktop {
 			if err := t.fitDisplay(work, info, previous, next); err != nil {
 				s.viewer.display = previous
+				if updateTheme {
+					rollback, stop := context.WithTimeout(ctx, time.Second)
+					defer stop()
+					return errors.Join(err, t.applyTheme(rollback, info.Control.Epoch, t.viewerTheme()))
+				}
 				return err
 			}
 		}
