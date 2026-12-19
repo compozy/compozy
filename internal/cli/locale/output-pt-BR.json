@@ -5040,5 +5040,10 @@
     "cli: flush human section rows": "cli: falha ao concluir a exibição das linhas da seção",
     "cli: write human section row %q": "cli: falha ao exibir a linha %q da seção",
     "accepts 1 arg(s), received %s": "o comando exige 1 argumento e recebeu %s",
-    "accepts %s arg(s), received %s": "o comando exige %s argumentos e recebeu %s"
+    "accepts %s arg(s), received %s": "o comando exige %s argumentos e recebeu %s",
+    "unknown flag: ": "flag desconhecida: ",
+    "flag needs an argument: ": "a flag exige um argumento: ",
+    "unknown shorthand flag: ": "flag abreviada desconhecida: ",
+    "invalid argument %q for %q flag: ": "valor %q inválido para a flag %q: ",
+    "unknown shorthand flag: %s in -%s": "flag abreviada desconhecida: %s em -%s"
 }

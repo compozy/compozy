@@ -30,7 +30,7 @@ func registerRemovedGatewayCommands(root *cobra.Command) {
 		if ok && flag.GetSpecifiedName() == "confirm-gateway-requirement" {
 			return removedGatewayUsage("--confirm-gateway-requirement")
 		}
-		return err
+		return commandFlagError(err)
 	})
 }
 

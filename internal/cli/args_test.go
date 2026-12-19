@@ -70,3 +70,33 @@ func TestPositionalArgumentLanguage(t *testing.T) {
 		}
 	})
 }
+
+func TestCommandFlagLanguage(t *testing.T) {
+	t.Run("Should retain unknown flags and account usage exit codes", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		deps := newTestDeps(t, &stubClient{})
+		_, _, err := executeRootCommand(t, deps, "account", "status", "--active")
+		assertErrorContains(t, err, "unknown flag: --active")
+		got, ok := renderHumanExecutionError(err)
+		if !ok || cliExitCodeForError(err) != 2 || !strings.Contains(got, "flag desconhecida: --active") {
+			t.Fatalf("human flag error = %q, code = %d", got, cliExitCodeForError(err))
+		}
+	})
+
+	t.Run("Should translate missing and invalid values only at flag parsing", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		deps := newTestDeps(t, &stubClient{})
+		_, _, err := executeRootCommand(t, deps, "version", "--output")
+		assertErrorContains(t, err, "flag needs an argument: --output")
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "a flag exige um argumento: --output") {
+			t.Fatalf("human missing value = %q", got)
+		}
+		_, _, err = executeRootCommand(t, deps, "resource", "list", "--last", "running")
+		assertErrorContains(t, err, `invalid argument "running"`)
+		got, ok = renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, `valor "running" inválido para a flag "--last"`) {
+			t.Fatalf("human invalid value = %q, err = %v", got, err)
+		}
+	})
+}

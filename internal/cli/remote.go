@@ -47,7 +47,7 @@ func remoteVerb(deps commandDeps, use, short string, arguments cobra.PositionalA
 		}
 		return nil
 	}}
-	cmd.SetFlagErrorFunc(func(_ *cobra.Command, err error) error { return newCLIUsageError(err.Error()) })
+	cmd.SetFlagErrorFunc(commandFlagUsageError)
 	return cmd
 }
 

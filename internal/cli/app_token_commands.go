@@ -26,7 +26,7 @@ func newAppTokenCommand(deps commandDeps) *cobra.Command {
 		},
 	}
 	cmd.SetFlagErrorFunc(func(_ *cobra.Command, err error) error {
-		return withCommandExitCode(2, err)
+		return withCommandExitCode(2, commandFlagError(err))
 	})
 	cmd.AddCommand(
 		newAppTokenCreateCommand(deps),

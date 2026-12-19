@@ -26,7 +26,7 @@ const (
 
 func newAccountCommand(deps commandDeps) *cobra.Command {
 	cmd := &cobra.Command{Use: accountCommandName, Short: "Manage the Compozy Cloud account on this computer"}
-	cmd.SetFlagErrorFunc(func(_ *cobra.Command, err error) error { return newCLIUsageError(err.Error()) })
+	cmd.SetFlagErrorFunc(commandFlagUsageError)
 	cmd.AddCommand(
 		newAccountLoginCommand(deps),
 		accountVerb(deps, "status", "Show account, plan, and device status", runAccountStatus),
