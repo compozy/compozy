@@ -115,7 +115,7 @@ func TestCrossSurfaceParityAudit(t *testing.T) {
 		)
 		denied := strings.Fields(
 			"Find JournalFacets RecentVisits Downloads DownloadDismiss " +
-				"Install Evaluate Control RelayTicket DesktopRelay Runtime ProfileCreate ProfileClear ProfileDelete ImportSources ProfileImport CookieBatch AnnotationStart Pick StylePreview AnnotationCommit AnnotationCancel RequestLogin LoginGet LoginResolve LoginAck VaultPolicies VaultPut VaultDelete",
+				"Install Evaluate Control RelayTicket DesktopRelay Runtime ProfileCreate ProfileClear ProfileClearPreview ProfileDelete ImportSources ProfileImport CookieBatch AnnotationStart Pick StylePreview AnnotationCommit AnnotationCancel RequestLogin LoginGet LoginResolve LoginAck VaultPolicies VaultPut VaultDelete",
 		)
 		seen := map[string]bool{}
 		for _, op := range browserOperations() {
