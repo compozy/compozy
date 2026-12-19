@@ -1,0 +1,76 @@
+---
+title: "Worktrees"
+description: "Execute sessões e Loops em checkouts Git isolados que compartilham o contexto de runtime do workspace pai."
+---
+
+Uma worktree é um checkout Git vinculado a um workspace do CompozyOS. Ela tem branch e arquivos próprios, mas preserva identidade, agentes, skills, configuração e permissões do workspace pai. Use worktrees quando agentes paralelos precisarem de diretórios de trabalho independentes no mesmo repositório.
+
+O workspace continua definindo a propriedade e o isolamento dos dados. Uma worktree é um contexto de execução dentro dele. Sessões, execuções de Loops, eventos, cache de status e consultas à API incluem o `workspace_id` do workspace pai e um `worktree_id`.
+
+<OperatorNote>
+  A worktree mantém a configuração no escopo do workspace. Ela muda o checkout Git e o diretório
+  atual usados no trabalho. Os dados do runtime continuam pertencendo ao workspace pai.
+</OperatorNote>
+
+## Ciclo de vida
+
+| Estado      | Significado                                                                                 |
+| ----------- | ------------------------------------------------------------------------------------------- |
+| `pending`   | A criação passa pelas fases `branch`, `checkout`, `copy` e `setup`.                         |
+| `ready`     | Sessões e execuções podem se vincular à worktree.                                           |
+| `failed`    | A recuperação na inicialização não conseguiu preservar um checkout utilizável.              |
+| `missing`   | O Git deixou de informar o caminho registrado. O histórico permanece vinculado.             |
+| `removing`  | O processo de remoção controla a worktree durante as verificações de segurança e a limpeza. |
+| `removed`   | O checkout vinculado foi removido. A branch e o histórico Git permanecem.                   |
+| `dismissed` | O registro residual foi retirado explicitamente do catálogo.                                |
+
+O Git determina quais checkouts vinculados existem. O CompozyOS combina os dados do Git com seus registros para mostrar e adotar checkouts não gerenciados. Também preserva o histórico quando caminhos desaparecem e recusa remoções inseguras.
+
+Uma falha em `setup_command` difere do estado de ciclo de vida `failed`. O checkout permanece `ready`. Os campos `setup_state: "failed"` e `setup_error` indicam o resultado da preparação.
+
+## Como o trabalho se vincula
+
+- Antes do primeiro prompt, a sessão escolhe a raiz do workspace, uma worktree existente pronta ou uma nova worktree. Alterar o ambiente depois cria uma sessão e nunca move uma sessão em execução.
+- Uma ação de agente ou ferramenta de extensão em um Loop resolve `root`, `worktree`, `per_run` ou `directory`. O valor do nó tem prioridade sobre o padrão do Loop. `run-loop` repassa o ambiente pai, exceto quando o filho resolve um ambiente próprio. Uma worktree nomeada limita ao checkout o diretório atual do agente e os recursos de extensões relativos ao workspace.
+
+## Nesta seção
+
+<RouteList>
+  <RouteRow
+    href="/docs/worktrees/create-and-adopt"
+    label="Começar"
+    title="Crie ou adote uma worktree"
+    description="Crie um checkout gerenciado ou vincule um que o Git já reconhece."
+    meta="Ciclo de vida"
+  />
+  <RouteRow
+    href="/docs/worktrees/loop-environments"
+    label="Loops"
+    title="Isole execuções de Loops"
+    description="Vincule execuções e ações de Loops à raiz do workspace, a uma worktree nomeada ou a um novo checkout por execução."
+    meta="Execução"
+  />
+  <RouteRow
+    href="/docs/worktrees/assisted-exit"
+    label="Saída"
+    title="Faça commit, publique e abra um pull request"
+    description="Siga o plano de saída calculado pelo daemon e acompanhe o fluxo persistente de progresso."
+    meta="Git"
+  />
+  <RouteRow
+    href="/docs/worktrees/agent-surface"
+    label="Referência"
+    title="Interfaces de gerenciamento por agentes"
+    description="CLI, HTTP, UDS, ferramentas nativas, eventos e códigos de erro determinísticos."
+    meta="Automação"
+  />
+</RouteList>
+
+## Comece aqui
+
+1. [Crie ou adote](/docs/worktrees/create-and-adopt) um checkout.
+2. [Selecione o checkout para uma sessão](/docs/worktrees/navigation) ou um [Loop](/docs/worktrees/loop-environments).
+3. Use a [saída assistida](/docs/worktrees/assisted-exit) para fazer commit e publicar o trabalho.
+4. [Remova ou recupere](/docs/worktrees/removal-and-recovery) o checkout sem perder o histórico.
+
+Use o Git 2.37 ou posterior. Se o Git estiver ausente ou desatualizado ou o workspace não usar Git, a interface retorna um diagnóstico estruturado. As ações do ciclo de vida permanecem indisponíveis.

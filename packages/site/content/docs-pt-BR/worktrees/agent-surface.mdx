@@ -1,0 +1,89 @@
+---
+title: "Interfaces de gerenciamento por agentes"
+description: "Opere worktrees pela CLI estruturada, HTTP, UDS, ferramentas nativas, eventos, hooks e códigos de erro estáveis."
+---
+
+Os agentes podem gerenciar todo o ciclo de vida de uma worktree sem usar o app web nem editar o armazenamento do daemon. Prefira a ferramenta nativa quando disponível. Para ações sem ferramenta correspondente, use a CLI ou HTTP/UDS.
+
+## CLI
+
+Todos os subcomandos de worktree aceitam saída estruturada.
+
+| Objetivo             | Comando                                                |
+| -------------------- | ------------------------------------------------------ |
+| Listar e consultar   | `worktree list`, `inspect`, `status`                   |
+| Criar ou adotar      | `worktree create`, `cancel`, `adopt`                   |
+| Planejar e publicar  | `worktree exit`, `commit`, `push`, `pr`, `exit-cancel` |
+| Remover ou recuperar | `worktree remove`, `dismiss`                           |
+| Vincular uma sessão  | `session new --worktree` ou `--new-worktree`           |
+
+Use `-o json` ou `-o toon`. Preserve `workspace_id`, `worktree_id`, `run_id` e `op_id` exatamente como recebidos. A lista JSON é um array de registros cadastrados. As respostas de listagem por HTTP/UDS e ferramentas nativas incluem os dados de descoberta e diagnóstico do repositório. Consulte a [referência gerada de `compozy worktree`](/docs/cli/worktree).
+
+## HTTP e UDS
+
+Os transportes HTTP e por socket de domínio Unix usam os mesmos handlers e payloads.
+
+| Método   | Caminho                                                               |
+| -------- | --------------------------------------------------------------------- |
+| `GET`    | `/api/workspaces/{workspace_id}/worktrees`                            |
+| `POST`   | `/api/workspaces/{workspace_id}/worktrees`                            |
+| `POST`   | `/api/workspaces/{workspace_id}/worktrees/remove`                     |
+| `POST`   | `/api/workspaces/{workspace_id}/worktrees/adopt`                      |
+| `POST`   | `/api/workspaces/{workspace_id}/worktrees/discovered/remove`          |
+| `GET`    | `/api/workspaces/{workspace_id}/worktrees/{worktree_id}`              |
+| `GET`    | `/api/workspaces/{workspace_id}/worktrees/{worktree_id}/status`       |
+| `GET`    | `/api/workspaces/{workspace_id}/worktrees/{worktree_id}/exit`         |
+| `POST`   | `/api/workspaces/{workspace_id}/worktrees/{worktree_id}/exit/actions` |
+| `POST`   | `/api/workspaces/{workspace_id}/worktrees/{worktree_id}/exit/cancel`  |
+| `POST`   | `/api/workspaces/{workspace_id}/worktrees/{worktree_id}/cancel`       |
+| `DELETE` | `/api/workspaces/{workspace_id}/worktrees/{worktree_id}?force=<bool>` |
+| `POST`   | `/api/workspaces/{workspace_id}/worktrees/{worktree_id}/dismiss`      |
+| `GET`    | `/api/workspaces/{workspace_id}/worktrees/{worktree_id}/stream`       |
+| `GET`    | `/api/worktrees/catalog-stream`                                       |
+
+A consulta de status aceita os parâmetros `refresh` e `forge`. O fluxo SSE de cada worktree permite retomada com `after_sequence` ou `Last-Event-ID`. Mantenha os mesmos `workspace_id` e `worktree_id` ao reconectar. A criação de sessões aceita `worktree` ou `new_worktree`. As execuções de Loops configuram o isolamento de worktrees por `environment`.
+
+A rota do catálogo também aceita upgrade para WebSocket. Cada mensagem de texto contém um frame SSE completo. Os mesmos eventos de notificação mantêm o vínculo com o workspace. Consulte o catálogo de worktrees ao abrir e reconectar, pois essas notificações não mantêm um cursor de reprodução. Os fluxos de cada worktree continuam usando SSE.
+
+A [referência gerada da API de worktrees](/docs/api/worktrees) define os schemas e códigos de status exatos.
+
+## Ferramentas nativas
+
+O conjunto de ferramentas `compozy__worktree` é carregado sob demanda e contém estas ferramentas.
+
+| Ferramenta                  | Risco      | Finalidade                                             |
+| --------------------------- | ---------- | ------------------------------------------------------ |
+| `compozy__worktree_list`    | Leitura    | Lista worktrees registradas e descobertas.             |
+| `compozy__worktree_inspect` | Leitura    | Consulta status, estado da plataforma Git e atividade. |
+| `compozy__worktree_create`  | Alteração  | Aceita uma criação persistente por fases.              |
+| `compozy__worktree_remove`  | Destrutivo | Remove após avaliação de segurança e aprovação.        |
+
+`compozy__worktree_remove` aceita `path` no lugar de `ref` para remover um checkout descoberto pelo caminho informado por `compozy__worktree_list`. Essa forma preserva a branch. A ferramenta também aceita `delete_branch: true` com `ref` para excluir a branch local após remover o checkout. Nesse caso, a resposta inclui o resultado em `branch`. Consulte [Exclua a branch local](/docs/worktrees/removal-and-recovery#delete-the-local-branch) para conhecer as regras de segurança e os motivos para manter a branch.
+
+Para vários destinos, passe `targets: [{"ref":"feature-auth"},{"ref":"feature-search"}]`. Adicione `dry_run: true` para avaliar o risco de cada destino sem hooks, limpeza ou alterações. Chamadas em lote e prévias retornam `{dry_run, results}` na ordem de entrada. Consulte cada resultado, pois uma recusa não interrompe os demais destinos. O endpoint HTTP/UDS de lote aceita o mesmo corpo e retorna 200 com resultados individuais. Na CLI, use `worktree remove <ref> [<ref>...] --dry-run -o json`. Consulte [Visualize e remova um lote](/docs/worktrees/removal-and-recovery#preview-and-remove-a-batch).
+
+Adoção, saída, commit, push, criação de pull request, cancelamento e dispensa de registro não têm ferramentas nativas diretas. Use a CLI estruturada ou HTTP/UDS para essas ações. As ferramentas relacionadas incluem `compozy__session_create` (`worktree` ou `new_worktree`) e as ferramentas de configuração de Loops com `environment`.
+
+## Eventos persistentes e hooks
+
+Os eventos do ciclo de vida incluem `worktree.created`, `worktree.adopted`, `worktree.removed`, `worktree.missing`, `worktree.dismissed`, `worktree.creation_canceled`, `worktree.creation_failed` (com `pending_phase` e `error` sem dados sensíveis), `worktree.setup_failed`, `worktree.status_refreshed` e `worktree.branch_reclaimed`. O evento `worktree.status_refreshed` ocorre após uma atualização de status, por exemplo, `GET .../status?refresh=true`, uma atualização pela CLI, o fim de um turno ou a conclusão de uma ação. Ler o plano de saída atualiza o status em cache sem emitir esse evento, pois a interface web relê o plano ao receber esse frame. A remoção também emite `worktree.teardown_output` com a saída do comando sem dados sensíveis e `worktree.teardown_failed` se a limpeza falhar ou exceder o prazo. A remoção continua. O progresso da saída inclui `worktree.exit_action_started`, `worktree.exit_action_step`, `worktree.exit_hook_output` e exatamente um dos eventos finais `worktree.exit_action_completed`, `worktree.exit_action_failed` ou `worktree.exit_action_canceled`.
+
+Extensões podem registrar controles síncronos em `worktree.pre_create` e `worktree.pre_remove`. Uma recusa explícita bloqueia a operação. Uma falha de execução do hook fica registrada e permite que a operação continue. Para checkouts descobertos, o payload de `worktree.pre_remove` contém `discovered: true`, um `worktree_id` vazio e omite `origin`. Entradas desatualizadas pulam essa verificação porque nenhum arquivo será removido do disco. Os hooks `worktree.created`, `worktree.adopted` e `worktree.removed` servem apenas para observação e falhas neles não bloqueiam a operação.
+
+## Códigos de erro determinísticos
+
+Use estes códigos estáveis do protocolo para tomar decisões.
+
+| Área                   | Códigos                                                                                                                                                                                                                                                                     |
+| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Host e repositório     | `worktree_git_unavailable`, `worktree_git_version_unsupported`, `workspace_not_git_backed`, `repo_has_no_commits`                                                                                                                                                           |
+| Nome, caminho e branch | `worktree_name_taken`, `worktree_path_exists`, `branch_held_by_worktree`, `branch_checked_out_at_root`, `base_ref_not_found`                                                                                                                                                |
+| Consulta e estado      | `worktree_not_found`, `worktree_not_ready`, `worktree_pending`, `worktree_missing`, `worktree_ref_invalid`, `worktree_not_pending`, `worktree_operation_in_progress`                                                                                                        |
+| Adoção                 | `adoption_main_checkout`, `adoption_foreign_repository`, `adoption_unreadable`                                                                                                                                                                                              |
+| Segurança e remoção    | `worktree_session_active`, `worktree_status_unreadable`, `worktree_dirty_requires_force`, `worktree_unpushed_requires_force`, `worktree_safety_check_failed`, `worktree_removal_failed`, `worktree_checkout_orphaned`, `worktree_registered`, `worktree_discovered_changed` |
+| Criação e política     | `per_run_materialization_failed`, `worktree_config_invalid`, `worktree_denied_by_hook`                                                                                                                                                                                      |
+| Plataforma Git e saída | `forge_unavailable`, `forge_error`, `worktree_exit_action_invalid`                                                                                                                                                                                                          |
+
+Trate primeiro o código e depois o texto livre. Conflitos na remoção de alterações locais ou sem push também incluem um objeto `risk` de tamanho limitado. Diagnósticos da plataforma Git preservam apenas as causas consideradas seguras e ocultam segredos e credenciais remotas.
+
+Por padrão, as listas omitem worktrees removidas. Nas ferramentas nativas, passe `include_removed: true`. Em HTTP/UDS, use `include_removed=true`. Na CLI, use `worktree list --include-removed`. A mesma regra vale para Todos os projetos. Os registros permanecem salvos e disponíveis para consulta.

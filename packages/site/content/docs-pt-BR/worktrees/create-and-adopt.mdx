@@ -1,0 +1,121 @@
+---
+title: "Crie ou adote uma worktree"
+description: "Crie um checkout vinculado gerenciado, acompanhe as fases de preparação ou adote uma worktree Git existente."
+---
+
+Crie uma worktree para que o CompozyOS escolha o caminho gerenciado e execute a preparação do workspace. Adote uma worktree quando o checkout já aparecer em `git worktree list`.
+
+## Crie uma worktree gerenciada
+
+### 1. Verifique o repositório
+
+```bash
+compozy worktree list --workspace . --refresh -o json
+```
+
+Resultado esperado
+
+```json
+[]
+```
+
+A lista da CLI mostra os registros do catálogo. Use `compozy__worktree_list` ou `GET /api/workspaces/{workspace_id}/worktrees` quando a automação também precisar dos checkouts descobertos e do diagnóstico de recursos do repositório. Se a criação retornar `workspace_not_git_backed`, registre a raiz do repositório como workspace antes de continuar.
+
+### 2. Crie a partir de uma referência base
+
+```bash
+compozy worktree create feature-auth --workspace . --base main -o json
+```
+
+O sistema aceita a solicitação antes de terminar as operações no sistema de arquivos. IDs e caminhos variam. A resposta inicial tem o formato a seguir.
+
+```json
+{
+  "id": "wt_01...",
+  "name": "feature-auth",
+  "branch": "feature-auth",
+  "state": "pending",
+  "pending_phase": "branch",
+  "origin": "manual"
+}
+```
+
+Use `--branch <branch>` para escolher a nova branch, `--existing-branch <branch>` para vincular uma branch existente ou `--path <absolute-path>` para substituir o caminho gerenciado. Para escolher a base de uma branch nova, o sistema considera `--base`, o padrão remoto do repositório e a branch atual, nessa ordem.
+
+### 3. Aguarde a conclusão
+
+```bash
+compozy worktree inspect feature-auth --workspace . -o json
+```
+
+A criação passa pelas fases `branch`, `checkout`, `copy` e `setup`. A worktree só fica disponível para seleção quando atinge o estado a seguir.
+
+```json
+{
+  "worktree": {
+    "name": "feature-auth",
+    "state": "ready",
+    "setup_state": "none"
+  }
+}
+```
+
+Se `setup_command` tiver conteúdo, `setup_state` passa a `ok` após a preparação bem-sucedida. O diálogo web acompanha a worktree aceita pelo ID durante essas fases. Quando a linha chega a `ready`, o app seleciona a worktree e fecha o diálogo. Mesmo se `setup_command` falhar, a worktree permanece utilizável em `ready` com `setup_state: "failed"`. Se a branch ou o checkout falhar, o sistema desfaz primeiro o checkout e seu registro Git e depois a branch criada pela operação. A worktree continua na lista como `failed`. O campo `pending_phase` identifica a fase que falhou e `create_error` informa a causa. O diálogo web mostra essa causa. A worktree com falha reserva o nome até você dispensar o registro.
+
+```bash
+compozy worktree inspect feature-auth --workspace . -o json
+compozy worktree dismiss feature-auth --workspace . -o json
+```
+
+O checkout usa o prazo `worktrees.checkout_timeout`, cujo padrão é `15m`. Se um repositório muito grande retornar `checkout exceeded worktrees.checkout_timeout`, aumente o prazo e crie a worktree novamente.
+
+Só é possível cancelar enquanto a criação estiver pendente.
+
+```bash
+compozy worktree cancel feature-auth --workspace . -o json
+```
+
+## Use o checkout em uma sessão existente
+
+No controle de ambiente de uma sessão ociosa, escolha **Usar worktree…** ou **Alterar worktree…**. Selecione um checkout pronto ou escolha **Nova worktree…** e aguarde o fim da criação. Depois, confirme em **Usar worktree**. A criação por si só mantém a sessão inalterada. O vínculo preserva o ID, a transcrição e a janela. O próximo turno usa o checkout selecionado. Os arquivos permanecem nos checkouts originais. Consulte [Alterações de ambiente da sessão](/docs/worktrees/navigation#change-an-existing-sessions-environment) para conhecer os motivos de recusa, comandos da CLI e controles de concorrência.
+
+## Adote um checkout vinculado existente
+
+### 1. Confirme o registro no Git
+
+```bash
+git -C /src/acme worktree list
+```
+
+O checkout precisa ser uma worktree vinculada ao mesmo repositório. O sistema recusa o checkout principal, repositórios sem relação, checkouts bare e ponteiros `.git` ilegíveis.
+
+### 2. Adote o caminho absoluto
+
+```bash
+compozy worktree adopt /src/acme-feature-auth --workspace /src/acme -o json
+```
+
+Resultado esperado
+
+```json
+{
+  "id": "wt_01...",
+  "name": "feature-auth",
+  "path": "/src/acme-feature-auth",
+  "state": "ready",
+  "origin": "adopted"
+}
+```
+
+A adoção é idempotente. Repetir a operação retorna o registro existente. Se o caminho exato registrado estava em `missing`, a adoção verifica a identidade Git e restaura o mesmo registro para `ready`.
+
+## Contrato de preparação
+
+A criação gerenciada aplica `[worktrees]` nesta ordem.
+
+1. Cria ou vincula a branch e o checkout associado.
+2. Copia os arquivos ignorados e não rastreados que correspondem aos pathspecs Git relativos de `copy_list`, sem sobrescrever arquivos do repositório.
+3. Executa `setup_command` dentro da nova worktree com `setup_timeout`.
+4. Publica `worktree.created` apenas quando o registro está pronto.
+
+Consulte [Configuração de worktrees](/docs/worktrees/configuration) para ver um exemplo comentado e as regras de validação.

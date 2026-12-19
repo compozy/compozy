@@ -1,0 +1,256 @@
+---
+title: "Remoção e recuperação"
+description: "Remova um checkout vinculado após as verificações de segurança ou recupere uma worktree que desapareceu fora do CompozyOS."
+---
+
+A remoção exclui o checkout vinculado e preserva o histórico Git e as branches do operador. A exceção é quando você escolhe explicitamente [excluir a branch local](#delete-the-local-branch). Antes de alterar o Git, o CompozyOS verifica as sessões vinculadas, arquivos modificados, commits sem push, identidade do repositório e evidências atuais para a limpeza.
+
+## Remova uma worktree sem alterações
+
+### 1. Consulte as evidências para a limpeza
+
+```bash
+compozy worktree exit feature-auth --workspace . -o json
+```
+
+Continue apenas se `cleanup.safe` for verdadeiro e as evidências corresponderem à branch desejada ou ao pull request incorporado.
+
+O Git ainda pode informar o estado após a exclusão do upstream. O valor de `has_upstream` continua verdadeiro, mas `ahead` e `behind` ficam desconhecidos. Isso é comum após um squash merge e a exclusão da branch remota. Esses dados não comprovam a incorporação dos commits locais.
+
+Atualize o status da plataforma Git antes da limpeza.
+
+```bash
+compozy worktree status feature-auth --workspace . --refresh --forge -o json
+```
+
+Uma confirmação recente de merge do PR com o mesmo SHA de ponta do checkout atual permite a remoção sem `--force`. Isso vale mesmo se o squash merge deixar o SHA fora das branches remotas. O plano de saída informa as evidências da plataforma Git e a remoção desconsidera esses commits incorporados ao avaliar o risco de trabalho sem push. O cache persistente não guarda o SHA de ponta do PR. Quando o merge no cache é recente, a limpeza consulta o provider para obter essa comprovação. Se as evidências estiverem ausentes, vencidas ou divergentes, o bloqueio por trabalho sem push permanece. Arquivos modificados e sessões ativas ainda impedem a remoção. A remoção verifica as evidências novamente após os hooks de pré-remoção. Um commit local posterior exige novas evidências.
+
+### 2. Remova o checkout vinculado
+
+```bash
+compozy worktree remove feature-auth --workspace . -o json
+```
+
+Resultado esperado
+
+```json
+{
+  "action": "removed",
+  "worktree": {
+    "id": "wt_01...",
+    "name": "feature-auth",
+    "state": "removed"
+  }
+}
+```
+
+Os comprovantes de alteração sempre informam o ID canônico da worktree, mesmo quando o comando usa o nome.
+
+Uma sessão ativa vinculada bloqueia a remoção com `worktree_session_active`. A remoção nunca encerra sessões silenciosamente. Encerre a sessão pelos controles dela antes de tentar de novo.
+
+## Revise a recusa antes de forçar a remoção
+
+O sistema desconsidera commits cujos patches já estejam na base de comparação, na branch padrão local ou em uma referência local de rastreamento remoto. Isso inclui integrações por cherry-pick ou rebase com IDs diferentes, mesmo sem upstream ou PR. Commits exclusivos continuam protegidos. As evidências remotas usam as referências disponíveis localmente. Se necessário, atualize essas referências com as mudanças remotas recentes antes de tentar novamente.
+
+Se houver alterações sem commit ou trabalho sem push, o sistema preserva o trabalho e retorna um conflito estruturado.
+
+```json
+{
+  "code": "worktree_dirty_requires_force",
+  "error": "The worktree has uncommitted changes. Force removal discards them.",
+  "risk": {
+    "changed_files": 2,
+    "insertions": 4,
+    "deletions": 1,
+    "unpushed_commits": 3,
+    "exists_on_remote": false,
+    "leftover_files": 0
+  },
+  "downgrade": false
+}
+```
+
+Volte primeiro à [Saída assistida](/docs/worktrees/assisted-exit). Se o operador revisar as quantidades exatas e ainda quiser descartar o checkout, confirme explicitamente.
+
+```bash
+compozy worktree remove feature-auth --workspace . --force -o json
+```
+
+`--force` por si só preserva a branch do operador. Uma branch remota pode reduzir o risco indicado para trabalho sem push, mas nunca oculta arquivos modificados ou verificações de segurança ilegíveis. A única exceção é uma branch por execução gerenciada pelo runtime que permaneceu inalterada. O CompozyOS verifica se ela ainda aponta para o commit de criação registrado, exclui-a somente nesse caso e emite `worktree.branch_reclaimed`.
+
+## Recupere um checkout parcialmente removido
+
+Uma interrupção pode deixar a pasta do checkout no disco depois que o Git excluiu o link `.git`. O Git ainda lista a entrada como `prunable`, mas recusa a remoção mesmo com `--force`. O CompozyOS informa essa situação tanto para worktrees registradas quanto para caminhos descobertos.
+
+```json
+{
+  "code": "worktree_checkout_orphaned",
+  "error": "The checkout's Git metadata (.git) is missing; the directory is left over from an interrupted removal. Force removal deletes the leftover files and clears Git's entry.",
+  "risk": {
+    "changed_files": 0,
+    "insertions": 0,
+    "deletions": 0,
+    "unpushed_commits": 1,
+    "exists_on_remote": false,
+    "leftover_files": 1284
+  },
+  "downgrade": false
+}
+```
+
+Nesse ponto, o sistema preserva os dados. `leftover_files` conta todos os arquivos restantes na pasta, pois o Git já não distingue quais mudaram. `unpushed_commits` conta os commits que só um HEAD destacado ainda preserva. Cada branch mantém os próprios commits. Copie o que precisar para fora da pasta e confirme.
+
+```bash
+compozy worktree remove perf-baseline --workspace . --force -o json
+compozy worktree remove --path /private/tmp/perf-baseline --workspace . --force -o json
+```
+
+O CompozyOS exclui primeiro a pasta residual e depois limpa apenas a entrada correspondente da lista do Git. Se houver uma interrupção entre as etapas, o mesmo comando repete a limpeza pendente do Git antes de concluir a remoção. Ele verifica a identidade Git salva e preserva as demais entradas. Um bloqueio do Git ainda exige `--force`, mesmo se a pasta residual estiver vazia. No app, a linha com falha exibe o motivo. **Forçar remoção…** lista os arquivos restantes antes da confirmação.
+
+O CompozyOS executa a remoção do checkout independentemente da solicitação que a iniciou e reserva tempo suficiente para pastas grandes. Fechar o app ou uma exclusão lenta já não interrompe o Git no meio da operação. Se o daemon parar durante a remoção, a próxima inicialização conclui a limpeza quando a pasta já tiver desaparecido e a entrada Git estiver desbloqueada. Arquivos restantes, bloqueio ou identidade ilegível devolvem o registro ao estado pronto para sua revisão.
+
+## Remoção rápida e limpeza em segundo plano
+
+Após as verificações de segurança, os hooks de remoção e a limpeza configurada, o CompozyOS move o checkout registrado para `<worktrees-root>/.compozy-trash/<worktree-id>`. Em seguida, limpa o registro Git e marca a worktree como removida. A solicitação termina antes da exclusão dos arquivos separados. Um único worker do daemon exclui os arquivos em lotes espaçados, pausa sob alta carga de CPU e procura sobras na inicialização. Isso inclui as raízes configuradas por perfil. O worker só coleta arquivos descartados pelo CompozyOS com marcador de propriedade correspondente. Diretórios anteriores sem marcador permanecem intactos. O worker libera o bloqueio do repositório durante a exclusão. A adoção recusa caminhos nessas pastas de descarte. O coletor preserva checkouts ativos registrados que encontrar nelas. Se a renomeação falhar, inclusive entre volumes diferentes, a remoção ocorre de forma síncrona. Reutilizar um ID com arquivos aguardando coleta também aciona a remoção síncrona e preserva o checkout anterior. Checkouts com metadados de submódulos mantêm a remoção síncrona pelo Git e suas proteções. As verificações de segurança e a limpeza configurada ainda afetam a duração da solicitação.
+
+Sem `--force`, a remoção verifica novamente o checkout separado antes de limpar o registro Git. Se houver novas alterações, o sistema restaura o checkout.
+
+Se a restauração de um checkout recusado falhar, o registro permanece em `removing` e o coletor preserva os arquivos. Libere o caminho original e repita a remoção. A recuperação verifica o ponteiro Git salvo, restaura o checkout e repete as verificações de segurança antes de permitir qualquer descarte. Ponteiros Git relativos e checkouts órfãos usam remoção síncrona. Após verificar a segurança do checkout separado, o CompozyOS grava uma aprovação persistente antes de limpar o registro Git. Se a limpeza terminar e a gravação do estado for interrompida, a recuperação usa a aprovação para concluir o registro da remoção. Assim, evita restaurar um checkout sem metadados Git. Se uma limpeza externa do Git ocorrer sem essa aprovação, o registro continua em `removing` e os arquivos separados ficam preservados para recuperação. Quando há links simbólicos nos diretórios pais das raízes gerenciadas, a separação, a recuperação e a limpeza usam o caminho resolvido. O próprio diretório de descarte precisa passar pelas verificações de propriedade e de links simbólicos. Nomes configurados preservam sinais de porcentagem literais, sequências semelhantes a escapes e caracteres Unicode.
+
+Se a leitura do destino protegido falhar, o registro original volta a `ready`. Se uma interrupção deixar o registro em `removing`, repita a remoção pelo ID para reconciliá-lo sem reiniciar o daemon. Uma operação ainda em andamento mantém o bloqueio exclusivo de uso.
+
+## Visualize e remova um lote
+
+Consulte a prévia dos destinos registrados em conjunto antes de decidir o que descartar.
+
+```bash
+compozy worktree remove feature-auth feature-search --workspace . --dry-run -o json
+```
+
+O resultado tem a forma `{ "dry_run": true, "results": [...] }`. Cada item inclui o `target` original, o `worktree_id` canônico quando registrado, um `state` e um inventário `risk` quando a avaliação chega ao Git. A prévia informa `ready`, `refused` ou `failed`. Recusas e falhas incluem `code` e `error`. A prévia preserva o registro e todos os arquivos e não executa hooks de remoção nem a limpeza configurada. A remoção real repete todas as verificações de segurança.
+
+Omita `--dry-run` para remover os mesmos destinos. Os resultados seguem a ordem de entrada. Cada item informa `removed`, `refused` ou `failed`. Uma falha não desfaz nem interrompe os demais destinos. A CLI termina com erro se algum destino falhar em uma remoção real em lote. Ela reserva o prazo normal de uma solicitação para cada destino sem alterar o prazo de outros comandos. `--force` e `--delete-branch` valem para todo o lote. Revise a prévia antes de usá-los. O limite é de 100 destinos. Chamadas de destino único mantêm a saída anterior. `remove --path <listed-path> --dry-run` mostra a prévia de um checkout descoberto.
+
+HTTP e UDS usam `POST /api/workspaces/{workspace_id}/worktrees/remove`.
+
+```json
+{
+  "targets": [
+    { "ref": "feature-auth" },
+    { "path": "/src/discovered-worktree", "expect_stale": true }
+  ],
+  "dry_run": true,
+  "force": false,
+  "delete_branch": false
+}
+```
+
+Cada destino exige exatamente uma `ref` ou um `path` da lista. Caminhos preservam as branches e são incompatíveis com `delete_branch`. `expect_stale` só se aplica a caminhos. Um lote válido retorna HTTP 200 com resultados por item, inclusive quando há falhas parciais. Seletores de perfil explícitos e agentes solicitantes mantêm os limites de acesso do perfil em cada destino registrado. A ferramenta nativa `compozy__worktree_remove` aceita os mesmos campos `targets`, `dry_run`, `force` e `delete_branch`. Ela também aceita `dry_run: true` com um único `ref` ou `path` e retorna uma prévia.
+
+## Exclua a branch local
+
+A exclusão da branch é opcional. Adicione `--delete-branch` a `remove` ou, para um registro ausente, a `dismiss`. O CompozyOS exclui a branch local registrada após remover o checkout.
+
+```bash
+compozy worktree remove feature-auth --workspace . --delete-branch -o json
+```
+
+O resultado esperado inclui o campo `branch`.
+
+```json
+{
+  "action": "removed",
+  "worktree": { "id": "wt_01...", "name": "feature-auth", "state": "removed" },
+  "branch": { "name": "feature-auth", "deleted": true }
+}
+```
+
+A exclusão segue a regra de merge do Git (`git branch -d`). A branch precisa estar incorporada ao upstream ou, se não tiver upstream, ao `HEAD` do checkout principal. Adicione `--force` para excluir também uma branch com commits ainda não incorporados. Algumas branches permanecem sempre protegidas. O resultado indica o motivo.
+
+| `reason`                | Motivo para manter a branch                                                              |
+| ----------------------- | ---------------------------------------------------------------------------------------- |
+| `root_checkout_branch`  | O checkout principal está usando a branch.                                               |
+| `default_branch`        | É a branch padrão do remoto (`origin/HEAD`) ou `main` quando não há remoto.              |
+| `not_fully_merged`      | Há commits sem merge. Para excluí-los, repita a operação com `--force`.                  |
+| `checked_out_elsewhere` | Outra worktree está usando a branch.                                                     |
+| `checkout_present`      | Um diretório reapareceu no caminho registrado. O sistema preserva todo o conteúdo.       |
+| `registration_present`  | O Git ainda mantém a worktree registrada, por exemplo, por causa de um bloqueio.         |
+| `branch_absent`         | A branch já não existe, por exemplo, após a recuperação de uma branch por execução.      |
+| `no_branch`             | A worktree não tinha branch registrada.                                                  |
+| `delete_failed`         | O Git recusou a exclusão ou a etapa da branch não pôde ser executada. Consulte `detail`. |
+
+Manter a branch é um resultado válido. A remoção do checkout ou a dispensa do registro continua concluída. Repetir o comando para um registro já removido ou dispensado repete apenas a etapa da branch. Para excluir uma branch sem merge que você já revisou, use `remove --delete-branch --force`.
+
+Para um registro ausente, `dismiss --delete-branch` libera primeiro o registro obsoleto do Git apenas naquele caminho e depois exclui a branch. Outras worktrees que podem ser limpas permanecem registradas. O registro precisa corresponder à branch e à identidade Git salvas. O sistema preserva um registro substituto. Se houver um remoto, mas `origin/HEAD` for desconhecido, a exclusão retorna `delete_failed` e detalhes do diagnóstico até que a branch padrão seja conhecida. Uma falha de leitura do Git sempre indica erro e nunca serve como prova de que a branch já está ausente.
+
+Clientes HTTP e UDS passam `delete_branch=true` e, para branches sem merge, `force=true` em `DELETE /api/workspaces/{workspace_id}/worktrees/{worktree_id}` ou `POST .../{worktree_id}/dismiss`. A resposta é `200` com `{"branch": {...}}`. Solicitações sem `delete_branch` mantêm a resposta `204 No Content`. A ferramenta nativa `compozy__worktree_remove` aceita o mesmo parâmetro `delete_branch` e retorna o resultado em `branch`.
+
+## Recupere um caminho ausente
+
+Execute uma nova descoberta após a remoção ou movimentação de um checkout fora do CompozyOS.
+
+```bash
+compozy worktree list --workspace . --refresh -o json
+```
+
+O registro passa a `missing`, mantém o histórico e deixa de aceitar novas sessões ou execuções.
+
+Se o mesmo checkout vinculado voltar ao caminho registrado, adote o caminho para restaurar o registro.
+
+```bash
+compozy worktree adopt /src/acme-feature-auth --workspace . -o json
+```
+
+O resultado esperado contém o ID original da worktree com `state: "ready"`. O sistema recusa um repositório diferente nesse caminho.
+
+Se não for possível restaurar o caminho, retire apenas o registro mantido no catálogo.
+
+```bash
+compozy worktree dismiss feature-auth --workspace . -o json
+```
+
+O resultado esperado informa `action: "dismissed"`. Dispensar o registro preserva o caminho no disco, a branch e os históricos de sessões e tarefas. Adicione `--delete-branch` para excluir também a branch local, conforme [Exclua a branch local](#delete-the-local-branch). O registro permanece acessível pelo ID, mas o nome fica disponível para outra worktree. Todo registro ainda não dispensado, inclusive em `removed`, continua reservando seu nome.
+
+Se a remoção preservou a branch, reutilize o nome liberado da worktree vinculando essa branch.
+
+```bash
+compozy worktree create feature-auth --workspace . --existing-branch <retained-branch> -o json
+```
+
+Use `feature-auth` no lugar de `<retained-branch>` se a worktree original usava a branch padrão. O comando cria outro ID de worktree. O registro dispensado e seu histórico continuam acessíveis pelo ID antigo. Use `--branch <new-branch>` se a substituta precisar começar em uma branch diferente.
+
+## Remova uma worktree descoberta
+
+Uma linha descoberta representa um checkout vinculado listado pelo Git que o CompozyOS nunca criou nem adotou. Pode ser um checkout criado por outra ferramenta. Você pode removê-lo sem adotá-lo antes.
+
+### 1. Localize o caminho exato
+
+```bash
+compozy worktree list --workspace . --refresh -o json
+```
+
+Copie o `path` da entrada em `discovered[]` exatamente como aparece. O Git usa essa grafia para identificar entradas desatualizadas. No macOS, `/private/tmp/...` e `/tmp/...` são caminhos diferentes.
+
+### 2. Remova pelo caminho
+
+```bash
+compozy worktree remove --path /private/tmp/detached-a217e52e --workspace . -o json
+```
+
+O resultado esperado informa `action: "removed"` com o `path` indicado. Se o Git marcar a entrada como disponível para limpeza porque o diretório desapareceu, apenas o registro Git será removido. Um checkout existente passa pelas mesmas verificações de um registrado. Alterações sem commit ou commits que nenhuma branch, tag ou remoto preserva geram `worktree_dirty_requires_force` ou `worktree_unpushed_requires_force` com o inventário `risk`. Revise o inventário. Para descartar o trabalho, repita a operação com `--force`.
+
+Remover uma worktree descoberta sempre preserva a branch. Por isso, `--path` é incompatível com um nome de worktree ou com `--delete-branch`. Se o caminho já tiver um registro do CompozyOS neste ou em outro workspace do mesmo repositório, a operação retornará `worktree_registered`. Remova esse registro pelo nome. Ao confirmar a limpeza de uma entrada desatualizada, o app envia `expect_stale`. Se o checkout tiver reaparecido, a operação retorna `worktree_discovered_changed` e preserva o checkout. No app, escolha **Excluir worktree…** em uma linha descoberta ou **Remover entrada desatualizada…** em uma entrada disponível para limpeza. Ambas abrem a confirmação em lote descrita a seguir.
+
+## Remova várias worktrees no app
+
+No submenu de workspaces da barra de menus ou na visão geral de Workspaces, escolha **Selecionar worktrees…**. Selecione linhas individuais, use Shift para selecionar um intervalo ou escolha **Selecionar tudo**. Essa opção inclui somente as linhas elegíveis presentes na lista naquele momento. Novas linhas ficam fora da seleção. Pressione Esc para limpar a seleção. Selecionar uma linha não abre o checkout nem adota uma worktree descoberta.
+
+Você pode combinar linhas prontas, ausentes e descobertas. Linhas descobertas usam o caminho Git na remoção, dispensam perfil responsável e sempre preservam a branch. **Remover N worktrees…** fixa os IDs do workspace e das worktrees. A confirmação separa a remoção de checkouts da dispensa de registros ausentes. A opção **Também excluir branches locais** vem desmarcada. Para resolver uma linha ausente individualmente, selecione **Limpar registro ausente…**. O diálogo mantém a opção **Voltou** e oferece a mesma escolha sobre a branch. A confirmação individual **Remover…** oferece **Também excluir branch local**. Quando o sistema mantém uma branch sem merge, a notificação oferece **Excluir mesmo assim**.
+
+O servidor faz novas verificações para cada destino e usa o perfil responsável, como nas ações individuais. Assim, você pode limpar linhas de outros perfis sem mudar de perfil. Na primeira tentativa, o sistema recusa worktrees ativas ou ocupadas, estados desconhecidos, status ilegíveis, recusas de hooks, alterações locais e trabalho não publicado. Para recusas por alterações locais ou commits sem push, **Forçar remoção…** abre outra confirmação. Ela lista os arquivos alterados e os commits exclusivos de cada worktree elegível. Confirmar repete a remoção com força apenas para esses destinos. Cancelar preserva todos eles. Se **Também excluir branches locais** estiver marcada, a confirmação avisa que branches sem merge podem ser excluídas. As branches da raiz e padrão permanecem protegidas. As demais recusas não permitem remoção forçada. O lote nunca encerra sessões. Linhas com sessão ativa ou com perfil responsável arquivado ou inexistente ficam inelegíveis. A ação continua visível, desativada e com o motivo indicado.
+
+Os resultados mostram cada sucesso e recusa separadamente, inclusive o destino de cada branch e o motivo. Os destinos concluídos permanecem na lista. **Repetir falhas** confere os IDs originais e repete apenas os itens com falha ou sem confirmação. Uma mudança de estado do ciclo de vida exige nova seleção e confirmação. As remoções são independentes. Uma recusa não desfaz as remoções concluídas.
+
+Dispensar um registro ausente preserva os arquivos, mesmo que algo tenha reaparecido naquele caminho. Também preserva o histórico Git, sessões, históricos de tarefas e Loops e a branch, salvo se você tiver solicitado sua exclusão. Sem essa opção, a dispensa mantém as entradas administrativas do Git. Um checkout Git desatualizado e sem registro pode aparecer separadamente como descoberta indisponível. Repetir a dispensa pelo ID preservado é seguro. Atualizar a lista ou reiniciar o sistema não reativa o registro dispensado.
+
+Clientes HTTP/UDS existentes de remoção e dispensa podem omitir `profile`. Nas solicitações do operador, o sistema identifica o perfil responsável pelo registro de destino. Seletores explícitos precisam corresponder a esse perfil. Agentes autenticados continuam vinculados ao perfil da sessão. O sistema recusa perfis arquivados. O app web envia explicitamente o perfil de cada linha na limpeza individual ou em lote. Perfis arquivados ou que já não existem impedem a operação.
