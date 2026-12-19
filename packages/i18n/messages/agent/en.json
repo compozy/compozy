@@ -4,7 +4,7 @@
     "agent_agent_not_found_name": "Agent not found: {name}",
     "agent_failed_to_fetch_agent_name": "Failed to fetch agent \"{name}\"",
     "agent_failed_to_create_agent": "Failed to create agent",
-    "agent_couldnt_create_this_agent_no_default_model_is": "Couldn't create this agent. No default model is set. Choose a model and try again.",
+    "agent_create_model_required": "Couldn't create this agent. No default model is set. Choose a model and try again.",
     "agent_failed_to_update_agent_name": "Failed to update agent \"{name}\"",
     "agent_failed_to_delete_agent_name": "Failed to delete agent \"{name}\"",
     "agent_failed_to_duplicate_agent_source_name": "Failed to duplicate agent \"{source_name}\"",

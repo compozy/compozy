@@ -87,7 +87,7 @@
     "settings_providers_base_url": "Base URL",
     "settings_providers_leave_blank_to_use_the_provider_default": "Leave blank to use the provider default",
     "settings_providers_used_when_the_agent_has_no_model_set": "Used when the agent has no model set.",
-    "settings_providers_default_model": "Default model",
+    "settings_providers_model_default": "Default model",
     "settings_providers_about_curated_models": "About curated models",
     "settings_providers_enter_one_model_id_per_line": "Enter one model ID per line.",
     "settings_providers_these_ids_are_stored_in_models_curated_for": "These IDs are stored in models.curated for this provider.",

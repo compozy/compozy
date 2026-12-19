@@ -4,7 +4,7 @@
     "agent_agent_not_found_name": "Agente não encontrado: {name}",
     "agent_failed_to_fetch_agent_name": "Não foi possível carregar o agente “{name}”",
     "agent_failed_to_create_agent": "Não foi possível criar o agente",
-    "agent_couldnt_create_this_agent_no_default_model_is": "Não foi possível criar este agente. Não há um modelo padrão. Escolha um modelo e tente de novo.",
+    "agent_create_model_required": "Não foi possível criar este agente. Não há um modelo padrão. Escolha um modelo e tente de novo.",
     "agent_failed_to_update_agent_name": "Não foi possível atualizar o agente “{name}”",
     "agent_failed_to_delete_agent_name": "Não foi possível excluir o agente “{name}”",
     "agent_failed_to_duplicate_agent_source_name": "Não foi possível duplicar o agente “{source_name}”",

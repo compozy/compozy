@@ -173,7 +173,7 @@ export function ProviderRuntimeFields({ draft, onChange }: ProviderRuntimeFields
           description={m.settings_providers_used_when_the_agent_has_no_model_set({}, { locale })}
           label={
             <>
-              {m.settings_providers_default_model({}, { locale })}
+              {m.settings_providers_model_default({}, { locale })}
               <Eyebrow className="ms-1.5 text-subtle">
                 {m.settings_providers_optional({}, { locale })}
               </Eyebrow>

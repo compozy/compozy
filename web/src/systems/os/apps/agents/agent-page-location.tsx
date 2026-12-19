@@ -1,5 +1,3 @@
-import { useLocale } from "@compozy/i18n/react";
-import * as m from "@compozy/i18n/messages/shell_apps";
 import { PageContent } from "@compozy/ui";
 
 import {
@@ -20,20 +18,9 @@ import {
 import { AgentDetailLoading, AgentNotFound } from "./agent-detail-location";
 import { AGENT_PAGE_SCROLL_CLASS } from "./agent-page-frame";
 import { useAgentDetail, type UseAgentDetailResult } from "./use-agent-detail";
+import { useAgentPageTitle } from "../../hooks/use-agent-page-title";
 import { useOpenFileInEditor } from "../../hooks/use-open-file-in-editor";
 import { useAgentDetailTopbar } from "./use-agent-detail-topbar";
-
-function useAgentPageTitle(page: AgentEditorPage) {
-  const locale = useLocale();
-  const titles: Record<AgentEditorPage, string> = {
-    "what-it-does": m.shell_apps_instructions({}, { locale }),
-    "check-ins": m.shell_apps_heartbeat({}, { locale }),
-    memory: m.shell_apps_memory({}, { locale }),
-    where: m.shell_apps_where_it_works({}, { locale }),
-    permissions: m.shell_apps_permissions({}, { locale }),
-  };
-  return titles[page];
-}
 
 function noPanel() {
   return undefined;

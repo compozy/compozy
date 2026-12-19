@@ -20,7 +20,7 @@
     "session_management_add_project_and_move": "Add project and move",
     "session_management_move_target": "Move to {name}",
     "session_management_this_sessions_model": "This session's model",
-    "session_management_the_agents_default_model": "the agent's default model",
+    "session_management_agent_model_fallback": "the agent's default model",
     "session_management_computer_name_cant_take_it": "{computer_name} can't take it.",
     "session_management_the_projects_folder": "the projects folder",
     "session_management_the_pull_request": "The pull request",
