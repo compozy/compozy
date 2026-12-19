@@ -1,0 +1,68 @@
+---
+title: "Revise o trabalho de uma sessão"
+description: "Acompanhe um arquivo da conversa até o visualizador, revise o diff da sessão e consulte as mesmas alterações no terminal."
+---
+
+Este tutorial usa uma sessão de projeto em que o agente editou alguns arquivos. As instruções funcionam em uma aba do navegador e no app desktop. A etapa 6 exige o app desktop.
+
+## 1. Abra um arquivo pela conversa
+
+Quando o agente mencionar um caminho como `` `internal/server/handler.go:42` ``, clique nele. O app **Arquivos** do projeto abre em uma aba ao lado da sessão, na worktree da sessão ou na pasta do projeto. O app mostra o arquivo na árvore e rola o visualizador até a linha 42, que fica destacada. A aba exibe o nome do arquivo aberto. Se você clicar em outro caminho, o app reutilizará a mesma aba de Arquivos.
+
+Um caminho fora do projeto exibe **Fora deste projeto** e aparece como foi escrito. Se o arquivo não existir, você verá **Arquivo não encontrado** com **Atualizar árvore**.
+
+## 2. Revise o diff
+
+Volte à aba da sessão e selecione **Alterações** no cabeçalho, depois de **Parar**. O **painel de revisão** abre no diff da sessão. Se a barra lateral de contexto estiver aberta, o painel de revisão ocupará o lugar dela. Só um deles pode ficar aberto por vez. Arraste a borda para redimensionar o painel. O CompozyOS salva a largura e o estado de abertura por sessão.
+
+O cabeçalho mostra os itens a seguir.
+
+- O escopo **Branch** inclui tudo desde que a branch se separou da base, inclusive arquivos sem commit e não rastreados. **Sem commit** inclui apenas o que ainda não entrou em um commit.
+- As contagens totais de linhas `+` e `−`.
+- A comparação, como `feat/login → main ▾`, que abre o seletor de base.
+- O pull request vinculado, quando houver.
+- **Atualizar**, a alternância entre diff dividido e unificado, **Recolher tudo** e o controle da árvore de arquivos alterados.
+
+O cabeçalho de cada arquivo mostra a letra de status, o caminho (ou `old → new` em caso de renomeação), as contagens de linhas e as ações de recolher, **Abrir em Arquivos** e **Copiar caminho**. Lockfiles e arquivos gerados começam recolhidos com a etiqueta **Gerado**.
+
+Você também pode acessar Alterações de outros dois lugares.
+
+- No menu do indicador de pull request, **Revisar alterações** abre o escopo Branch.
+- Na linha **Arquivos alterados** de um turno, clique em um arquivo para abrir Alterações nele. Se o escopo atual não o listar, ele abrirá no app Arquivos.
+
+## 3. Compare com outra base
+
+Abra o seletor de base e digite para filtrar as branches. A base padrão tem a marca **padrão**. Você também pode digitar qualquer referência que o Git consiga resolver, como `main~1`. Se a base desaparecer, Alterações mostrará **Base não encontrada** com **Escolher base**.
+
+## 4. Acompanhe o trabalho do agente pelo diff
+
+Peça outra edição ao agente. Quando as chamadas de ferramentas terminarem ou o turno acabar, Alterações atualizará o resumo uma vez e recarregará apenas os arquivos modificados. Você também pode selecionar **Atualizar** ou voltar à janela. Ela é atualizada ao receber o foco.
+
+## 5. Localize um arquivo e faça buscas no projeto
+
+Volte à aba **Arquivos**.
+
+1. Pressione <kbd>Cmd</kbd>/<kbd>Ctrl</kbd>+<kbd>P</kbd> e digite parte do nome de um arquivo. Acrescente `:120` para abri-lo na linha 120.
+2. Pressione <kbd>Cmd</kbd>/<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd> e busque uma palavra. Clique em uma ocorrência para abrir o arquivo nessa linha.
+3. Com o foco no visualizador, pressione <kbd>Cmd</kbd>/<kbd>Ctrl</kbd>+<kbd>F</kbd> para localizar texto no arquivo aberto.
+
+Consulte as opções em [Buscar arquivos](/docs/files/search).
+
+## 6. Abra o arquivo no editor pelo app desktop
+
+No cabeçalho do visualizador, escolha **Abrir em** e selecione um aplicativo, como Cursor ou VS Code. O arquivo abre na linha atual e o aplicativo passa a ser a opção padrão de **Abrir em**.
+
+A partir daí, pressione <kbd>Cmd</kbd> no macOS ou <kbd>Ctrl</kbd> nos demais sistemas e clique em um caminho na conversa para abri-lo diretamente nesse aplicativo. Consulte [Abrir em outro app](/docs/files/open-in).
+
+## 7. Consulte as mesmas alterações no terminal
+
+```bash
+compozy session changes sess_1234
+compozy session changes sess_1234 --scope uncommitted
+compozy session changes sess_1234 --base main --patch internal/server/handler.go
+compozy session changes sess_1234 -o json
+```
+
+A saída para leitura começa com a linha de comparação, como `Branch · feat/login → main (merge base 1a2b3c4)`. Depois, mostra uma tabela com status, `+ADD`, `−DEL` e caminho, seguida dos totais. A flag `--patch` acrescenta o patch de cada caminho relativo à raiz listado, até o limite de 20. Para um arquivo confidencial, o comando imprime `<path> (sensitive)`, a menos que você adicione `--reveal`.
+
+Os agentes leem os mesmos dados com a ferramenta nativa `compozy__session_changes`.

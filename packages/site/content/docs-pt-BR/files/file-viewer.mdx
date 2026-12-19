@@ -1,0 +1,48 @@
+---
+title: "Visualizador de arquivos"
+description: "Como o visualizador do app exibe texto, imagens e arquivos binários, grandes, confidenciais, ausentes ou fora do projeto."
+---
+
+O visualizador de arquivos é somente para leitura. Ele mostra texto com destaque de sintaxe e números de linha, oferece prévias de imagens e informa quando não pode exibir um arquivo. Abra um arquivo pela árvore, por Ir para arquivo ou Buscar, por um caminho na conversa ou por **Abrir em Arquivos** no painel Alterações. As duas últimas opções abrem o [app Arquivos](/docs/files/files-app) do projeto em uma aba ao lado da sessão.
+
+O cabeçalho mostra o caminho, o tamanho, **Copiar caminho** e, no app desktop, o botão [Abrir em](/docs/files/open-in).
+
+## Abra um arquivo em uma linha
+
+Um caminho com linha na conversa, como `src/main.tsx:12` ou `src/main.tsx:12:4`, abre o arquivo no app Arquivos com a linha em destaque. A árvore mostra o arquivo. Se a linha não existir, o visualizador rola até o fim e informa **A linha 420 ultrapassa o fim do arquivo (40 linhas)**.
+
+Os caminhos usam a raiz da sessão. O app Arquivos abre nessa raiz, que corresponde à worktree da sessão ou, na ausência dela, à pasta do projeto. Um caminho relativo nunca ultrapassa a raiz. Caminhos absolutos ou iniciados por `~/` que apontem para dentro da raiz abrem como caminhos relativos. Se você clicar em vários caminhos em sequência rápida, só o último abrirá.
+
+## Como cada arquivo aparece
+
+| Arquivo | O que você vê |
+| ------------------------------------------------ | -------------------------------------------------------------------------------------------- |
+| Texto de até 1 MB | O arquivo inteiro, com destaque de sintaxe conforme a linguagem. |
+| Texto acima de 1 MB | O primeiro 1 MB com **Mostrando os primeiros 1 MB de 14,2 MB**. |
+| Imagem de até 5 MB | Uma prévia centralizada com dimensões e tamanho, como “1280 × 720 · 245 KB”. |
+| Imagem acima de 5 MB | **Imagem grande demais para a prévia** e o tamanho. |
+| Binário | **Arquivo binário** · “2,3 MB · Sem prévia”. |
+| Confidencial (`.env`, chaves, credenciais) | **Arquivo confidencial** · “O conteúdo fica oculto até você exibi-lo.” com **Mostrar conteúdo**. |
+| Caminho inexistente | **Arquivo não encontrado** com **Atualizar árvore**. |
+| Caminho fora do projeto ou da worktree | **Fora deste projeto** com o caminho original. |
+| Pasta | **Não é um arquivo**. |
+| Link simbólico para `.git` ou outro local protegido | **Não é possível exibir este arquivo** · “O caminho leva a um local protegido.” |
+| Worktree removida | **Esta worktree não está mais no disco**. |
+| Falha de leitura | **Não foi possível ler este arquivo** e o motivo. |
+
+**Mostrar conteúdo** revela um arquivo nesta visualização. O texto revelado não fica em cache. Ao reabrir o arquivo, você precisa confirmar de novo. Links simbólicos que permanecem dentro da raiz abrem o destino. Um link para um arquivo confidencial exige a mesma confirmação que o arquivo.
+
+As prévias de PDFs, vídeos, áudios e imagens grandes são transmitidas da pasta do projeto durante a visualização. Assim, você pode avançar em um vídeo longo sem carregá-lo por inteiro. O visualizador nunca transmite arquivos confidenciais.
+
+## Localizar no arquivo
+
+Com o foco no visualizador, <kbd>Cmd</kbd>/<kbd>Ctrl</kbd>+<kbd>F</kbd> abre a barra de busca. Ela conta as ocorrências em todo o arquivo carregado, inclusive nas linhas fora da tela, e mostra, por exemplo, “3 de 17”.
+
+- Use <kbd>Enter</kbd> ou <kbd>↓</kbd> para ir à próxima ocorrência. Use <kbd>Shift</kbd>+<kbd>Enter</kbd> ou <kbd>↑</kbd> para voltar à anterior. Nos dois sentidos, a busca recomeça quando chega ao limite.
+- **Diferenciar maiúsculas e minúsculas** leva em conta a capitalização do texto.
+- Pressione <kbd>Esc</kbd> para fechar a barra sem mudar a posição de rolagem.
+- Para arquivos acima de 1 MB, a barra informa **Buscando no primeiro 1 MB**.
+
+Localizar no arquivo busca texto literal. Ao abrir um arquivo a partir de uma busca por expressão regular, a barra exibe o texto encontrado com Diferenciar maiúsculas e minúsculas ativado.
+
+O atalho <kbd>Cmd</kbd>/<kbd>Ctrl</kbd>+<kbd>F</kbd> só atua no visualizador enquanto o foco está nele. Em outros lugares, a busca do navegador funciona normalmente.
