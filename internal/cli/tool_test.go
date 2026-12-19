@@ -1606,3 +1606,54 @@ func TestToolTitleLanguage(t *testing.T) {
 		}
 	})
 }
+
+func TestToolInvocationLanguage(t *testing.T) {
+	t.Run("Should keep result previews verbatim and machine metrics ungrouped", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		response := sampleInvokeResponse()
+		response.Result.Preview = "running"
+		response.DurationMS = 1234
+		response.Result.Bytes = 5678
+		response.Truncated = true
+		bundle := toolInvokeBundle(response)
+		got, err := bundle.human()
+		if err != nil || !strings.Contains(got, "concluída") || !strings.Contains(got, "1.234 ms") ||
+			!strings.Contains(got, "5.678") || !strings.Contains(got, "sim") || !strings.Contains(got, "running") {
+			t.Fatalf("invocation = %q, %v", got, err)
+		}
+		toon, err := bundle.toon()
+		if err != nil || !strings.Contains(toon, "completed,true,1234,5678") {
+			t.Fatalf("invocation TOON = %q, %v", toon, err)
+		}
+	})
+	t.Run("Should preserve approval identifiers and the machine timestamp", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		bundle := toolApprovalBundle(ToolApprovalRecord{
+			ToolID: toolspkg.ToolIDSkillView, ApprovalToken: "active", InputDigest: "running", ExpiresAt: fixedTestNow,
+		})
+		got, err := bundle.human()
+		if err != nil || !strings.Contains(got, "03/04/2026 12:00:00") ||
+			!strings.Contains(got, "active") || !strings.Contains(got, "running") {
+			t.Fatalf("approval = %q, %v", got, err)
+		}
+		toon, err := bundle.toon()
+		if err != nil || !strings.Contains(toon, formatTime(fixedTestNow)) {
+			t.Fatalf("approval TOON = %q, %v", toon, err)
+		}
+	})
+	t.Run("Should localize a size mismatch without changing any artifact bytes", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		cmd, out := newOutputTestCommand(t, OutputHuman)
+		content := []byte("active\x00running\n")
+		page := ToolArtifactPageRecord{DataBase64: base64.StdEncoding.EncodeToString(content), Bytes: 1234}
+		err := writeToolArtifactPage(cmd, page)
+		if err == nil || !strings.Contains(err.Error(), "expected 1234") ||
+			!strings.Contains(humanCLIErrorText(err), "Total esperado: 1.234") || out.Len() != 0 {
+			t.Fatalf("artifact size = %v, output = %q", err, out)
+		}
+		page.Bytes = int64(len(content))
+		if err := writeToolArtifactPage(cmd, page); err != nil || !bytes.Equal(out.Bytes(), content) {
+			t.Fatalf("artifact = %q, %v", out, err)
+		}
+	})
+}

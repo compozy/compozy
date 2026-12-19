@@ -4204,5 +4204,10 @@
     "tool_title.Agent Instance get": "Consultar instância do agente",
     "tool_title.Agent Instance away": "Consultar período de ausência da instância do agente",
     "tool_title.Agent Instance mark_seen": "Marcar instância do agente como vista",
-    "tool_title.Agent Instance check_ins": "Listar registros de atividade da instância do agente"
+    "tool_title.Agent Instance check_ins": "Listar registros de atividade da instância do agente",
+    "cli: decode tool artifact page": "cli: falha ao decodificar a página do artefato da ferramenta",
+    "cli: write tool artifact page": "cli: falha ao gravar a página do artefato da ferramenta",
+    "cli: tool artifact human output is handled as exact bytes": "cli: a saída do artefato da ferramenta preserva os bytes originais no modo de leitura humana",
+    "%sms": "%s ms",
+    "cli: decoded tool artifact page has %s bytes, expected %s": "cli: a página decodificada do artefato da ferramenta tem %s bytes. Total esperado: %s"
 }

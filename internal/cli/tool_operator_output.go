@@ -144,7 +144,7 @@ func toolApprovalBundle(response ToolApprovalRecord) outputBundle {
 				{Label: toolOperatorToolIDValue, Value: response.ToolID.String()},
 				{Label: "Approval Token", Value: stringOrDash(response.ApprovalToken)},
 				{Label: "Input Digest", Value: stringOrDash(response.InputDigest)},
-				{Label: toolOperatorExpiresValue, Value: stringOrDash(formatTime(response.ExpiresAt))},
+				{Label: toolOperatorExpiresValue, Value: stringOrDash(humanTime(response.ExpiresAt))},
 			}), nil
 		},
 		toon: func() (string, error) {
@@ -171,10 +171,10 @@ func toolInvokeBundle(response ToolInvokeResponseRecord) outputBundle {
 		human: func() (string, error) {
 			rows := []keyValue{
 				{Label: toolOperatorToolIDValue, Value: response.ToolID.String()},
-				{Label: toolOperatorStatusValue, Value: stringOrDash(response.Status)},
-				{Label: "Truncated", Value: formatBool(response.Truncated)},
-				{Label: cliDurationValue, Value: fmt.Sprintf("%dms", response.DurationMS)},
-				{Label: "Bytes", Value: fmt.Sprintf("%d", response.Result.Bytes)},
+				{Label: toolOperatorStatusValue, Value: stringOrDash(humanLabel(response.Status))},
+				{Label: "Truncated", Value: humanBool(response.Truncated)},
+				{Label: cliDurationValue, Value: fmt.Sprintf(humanLabel("%sms"), humanNumber(response.DurationMS))},
+				{Label: "Bytes", Value: humanNumber(response.Result.Bytes)},
 			}
 			if preview := strings.TrimSpace(response.Result.Preview); preview != "" {
 				rows = append(rows, keyValue{Label: cliOutputToolOperatorPreviewValue, Value: preview})
@@ -182,7 +182,7 @@ func toolInvokeBundle(response ToolInvokeResponseRecord) outputBundle {
 			if len(response.Result.Redactions) > 0 {
 				rows = append(
 					rows,
-					keyValue{Label: "Redactions", Value: fmt.Sprintf("%d", len(response.Result.Redactions))},
+					keyValue{Label: "Redactions", Value: OutputHuman.count(len(response.Result.Redactions))},
 				)
 			}
 			return renderHumanSection("Tool Invocation", rows), nil
