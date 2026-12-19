@@ -618,6 +618,32 @@ func TestSessionPromptIdentity(t *testing.T) {
 	})
 }
 
+func TestSessionRuntimeLanguage(t *testing.T) {
+	t.Run("Should keep the rejected speed and accepted tokens in localized errors", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		_, err := parseAgentSpeedFlag(" active ")
+		if err == nil || err.Error() != "cli: invalid --speed: speed \"active\" is invalid; expected normal or fast" {
+			t.Fatalf("original speed error = %v", err)
+		}
+		text, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(text, "--speed: velocidade \"active\" inválida. Use normal ou fast") {
+			t.Fatalf("localized speed error = %q", text)
+		}
+	})
+
+	t.Run("Should preserve the conflicting ACP option ID and flag names", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		_, err := parseACPFlags([]string{"active=fast"}, []string{"active=true"})
+		if err == nil || !strings.Contains(err.Error(), "duplicate ACP option ID") {
+			t.Fatalf("original option error = %v", err)
+		}
+		text, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(text, "\"active\" se repete em --acp-option e --acp-toggle") {
+			t.Fatalf("localized option error = %q", text)
+		}
+	})
+}
+
 func TestSessionPromptRejectsInvalidSpeed(t *testing.T) {
 	t.Parallel()
 

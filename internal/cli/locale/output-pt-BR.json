@@ -1913,5 +1913,11 @@
     "cli: session worktree client is unavailable": "cli: o cliente de worktrees da sessão está indisponível",
     "cli: worktree ref is required": "cli: informe a referência da worktree",
     "session linked work client unavailable": "o cliente de trabalho vinculado à sessão está indisponível",
-    "branch is required": "informe a branch"
+    "branch is required": "informe a branch",
+    "cli: duplicate ACP option ID %q across --%s and --%s": "cli: o ID de opção ACP %q se repete em --%s e --%s",
+    "cli: invalid --%s %q: expected id=value_id": "cli: valor inválido para --%s %q: use id=value_id",
+    "cli: duplicate --%s ID %q": "cli: --%s tem o ID duplicado %q",
+    "cli: invalid --%s %q: expected id=true|false": "cli: valor inválido para --%s %q: use id=true|false",
+    "cli: invalid --speed": "cli: valor inválido para --speed",
+    "speed %q is invalid; expected normal or fast": "velocidade %q inválida. Use normal ou fast"
 }

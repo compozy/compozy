@@ -191,7 +191,7 @@ func (flags *spawnCommandFlags) request(
 	if options.speedFlagChanged {
 		parsedSpeed, err := speedpkg.Parse(flags.speed)
 		if err != nil {
-			return AgentSpawnRequest{}, fmt.Errorf("cli: invalid --speed: %w", err)
+			return AgentSpawnRequest{}, wrapCLIError("cli: invalid --speed", err)
 		}
 		requestedSpeed = parsedSpeed
 	}

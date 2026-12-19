@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"fmt"
 	"strconv"
 	"strings"
 
@@ -16,7 +15,7 @@ func parseAgentSpeedFlag(value string) (contract.Speed, error) {
 	}
 	parsed, err := speedpkg.Parse(trimmed)
 	if err != nil {
-		return "", fmt.Errorf("cli: invalid --speed: %w", err)
+		return "", wrapCLIError("cli: invalid --speed", err)
 	}
 	return parsed, nil
 }

@@ -40,6 +40,15 @@ type Resolution struct {
 	Reason    ResolutionReason `json:"reason,omitempty"`
 }
 
+// InvalidValueError retains the rejected speed for localized diagnostics.
+type InvalidValueError struct {
+	Value string
+}
+
+func (e *InvalidValueError) Error() string {
+	return fmt.Sprintf("speed %q is invalid; expected normal or fast", e.Value)
+}
+
 // Parse returns one canonical speed value.
 func Parse(value string) (Speed, error) {
 	parsed := Speed(strings.TrimSpace(value))
@@ -47,7 +56,7 @@ func Parse(value string) (Speed, error) {
 	case SpeedNormal, SpeedFast:
 		return parsed, nil
 	default:
-		return "", fmt.Errorf("speed %q is invalid; expected normal or fast", strings.TrimSpace(value))
+		return "", &InvalidValueError{Value: string(parsed)}
 	}
 }
 

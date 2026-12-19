@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	speedpkg "github.com/compozy/compozy/internal/speed"
 	"github.com/compozy/compozy/internal/uilocale"
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
@@ -143,6 +144,9 @@ func renderCLIContextError(err error) (string, bool) {
 func humanCLIErrorText(err error) string {
 	contextErr, ok := errors.AsType[*cliContextError](err)
 	if !ok {
+		if speed, invalid := errors.AsType[*speedpkg.InvalidValueError](err); invalid && speed.Error() == err.Error() {
+			return fmt.Sprintf(humanLabel("speed %q is invalid; expected normal or fast"), speed.Value)
+		}
 		return err.Error()
 	}
 	if contextErr.Error() == err.Error() {
