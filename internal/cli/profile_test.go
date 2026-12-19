@@ -256,6 +256,31 @@ func TestLoopExecutionCommandProfileSelection(t *testing.T) {
 	})
 }
 
+func TestProfileOutputLanguage(t *testing.T) {
+	t.Run("Should localize the archive notice without changing names or TOON", func(t *testing.T) {
+		result := contract.ArchiveProfileResponse{FrozenQueuedRuns: 1234, PausedAutomations: []string{"default"}}
+		t.Setenv("COMPOZY_LANG", "")
+		original, err := profileArchiveBundle("active", result).toon()
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		archived := profileArchiveBundle("active", result)
+		human, err := archived.human()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range []string{"Perfil active arquivado", "Automações pausadas (1): default", "1.234 execuções"} {
+			if !strings.Contains(human, want) {
+				t.Fatalf("profile archive = %q, want %q", human, want)
+			}
+		}
+		if got, err := archived.toon(); err != nil || got != original {
+			t.Fatalf("TOON = %q, %v, want %q", got, err, original)
+		}
+	})
+}
+
 func TestProfileCommandOutputContract(t *testing.T) {
 	t.Parallel()
 

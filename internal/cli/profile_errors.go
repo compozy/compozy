@@ -66,11 +66,11 @@ func renderProfileExecutionError(err error) (string, bool) {
 		return "", false
 	}
 	payload := typed.profileErrorPayload().Error
-	message := cmp.Or(strings.TrimSpace(payload.Message), "profile operation failed")
+	message := humanLabel(cmp.Or(strings.TrimSpace(payload.Message), "profile operation failed"))
 	if action := strings.TrimSpace(payload.Action); action != "" {
-		return fmt.Sprintf("Error: %s — %s", message, action), true
+		return fmt.Sprintf(humanLabel("Error: %s — %s"), message, humanLabel(action)), true
 	}
-	return "Error: " + message, true
+	return humanLabel("Error: ") + message, true
 }
 
 func newProfileSelectionError(code, message, action string) error {

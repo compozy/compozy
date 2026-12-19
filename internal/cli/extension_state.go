@@ -146,7 +146,7 @@ func promptExtensionUnverifiedConsent(cmd *cobra.Command, flag, message string) 
 		return fmt.Errorf("cli: read extension trust prompt: %w", err)
 	}
 	answer := strings.ToLower(strings.TrimSpace(line))
-	if !extensionPromptYes(answer) {
+	if !promptYes(answer) {
 		return errors.New(humanLabel("cli: extension install declined"))
 	}
 	return nil

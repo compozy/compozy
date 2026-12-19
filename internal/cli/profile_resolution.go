@@ -211,12 +211,16 @@ func resolveExplicitProfile(
 	selected, found := profiles[name]
 	if !found {
 		return profileResolution{}, newProfileSelectionError(
-			"profile_not_found", fmt.Sprintf("profile %q was not found", name), "run compozy profile list",
+			"profile_not_found",
+			fmt.Sprintf(commandLabel(cmd, "profile %q was not found"), name),
+			"run compozy profile list",
 		)
 	}
 	if selected.State == "archived" && !allowArchived {
 		return profileResolution{}, newProfileSelectionError(
-			"profile_archived", fmt.Sprintf("profile %q is archived", name), "run compozy profile unarchive "+name,
+			"profile_archived",
+			fmt.Sprintf(commandLabel(cmd, "profile %q is archived"), name),
+			commandLabel(cmd, "run compozy profile unarchive ")+name,
 		)
 	}
 	base.Profile, base.Source = selected, source
@@ -250,9 +254,9 @@ func warnLegacyWorkspaceProfile(cmd *cobra.Command, workspace, profile string) {
 		return
 	}
 	cmd.PrintErrf(
-		"warning: profile %q is remembered only for workspace %q; per-workspace profile choices are "+
+		commandLabel(cmd, "warning: profile %q is remembered only for workspace %q; per-workspace profile choices are "+
 			"deprecated and stop applying in v0.5.0. Run \"compozy profile use <name>\" to set the "+
-			"choice for every workspace\n",
+			"choice for every workspace\n"),
 		profile, workspace,
 	)
 }

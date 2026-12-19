@@ -65,10 +65,10 @@ func profileRepoSelectionForCommand(
 	if err != nil {
 		return nil, err
 	}
-	if answer == "" || answer == "y" || answer == yesFlagName {
+	if answer == "" || promptYes(answer) {
 		return selectedProfileRepoCandidates(plan.RepoCandidates), nil
 	}
-	if answer == "n" || answer == "no" {
+	if promptNo(answer) {
 		return []string{profileRepoNoneValue}, nil
 	}
 	return profileRepoSelection(answer)
@@ -78,7 +78,7 @@ func promptProfileRepoSelection(
 	cmd *cobra.Command,
 	candidates []contract.ProfileFolderRef,
 ) (string, error) {
-	if _, err := fmt.Fprintln(cmd.ErrOrStderr(), "Repository folders found:"); err != nil {
+	if _, err := fmt.Fprintln(cmd.ErrOrStderr(), humanLabel("Repository folders found:")); err != nil {
 		return "", fmt.Errorf("cli: write profile rename repository candidates: %w", err)
 	}
 	for _, candidate := range candidates {
@@ -87,7 +87,7 @@ func promptProfileRepoSelection(
 			return "", fmt.Errorf("cli: write profile rename repository candidate: %w", err)
 		}
 	}
-	if _, err := fmt.Fprint(cmd.ErrOrStderr(), "Rename these repository folders? [Y/n] "); err != nil {
+	if _, err := fmt.Fprint(cmd.ErrOrStderr(), humanLabel("Rename these repository folders? [Y/n] ")); err != nil {
 		return "", fmt.Errorf("cli: write profile rename confirmation: %w", err)
 	}
 	line, readErr := bufio.NewReader(cmd.InOrStdin()).ReadString('\n')
@@ -211,10 +211,10 @@ func confirmProfileDelete(
 		return errors.New("cli: profile delete requires --yes for structured output")
 	}
 	if deps.inputIsTerminal == nil || !deps.inputIsTerminal(cmd.InOrStdin()) {
-		return errors.New("cli: profile delete requires --yes when stdin is not interactive")
+		return errors.New(humanLabel("cli: profile delete requires --yes when stdin is not interactive"))
 	}
 	preview := renderProfileDeletePreview(name, plan.Removed)
-	if _, err := fmt.Fprint(cmd.ErrOrStderr(), preview+"\nDelete? [y/N] "); err != nil {
+	if _, err := fmt.Fprint(cmd.ErrOrStderr(), preview+humanLabel("\nDelete? [y/N] ")); err != nil {
 		return fmt.Errorf("cli: write profile delete confirmation: %w", err)
 	}
 	line, err := bufio.NewReader(cmd.InOrStdin()).ReadString('\n')
@@ -222,8 +222,8 @@ func confirmProfileDelete(
 		return fmt.Errorf("cli: read profile delete confirmation: %w", err)
 	}
 	answer := strings.ToLower(strings.TrimSpace(line))
-	if answer != "y" && answer != yesFlagName {
-		return errors.New("cli: profile deletion declined")
+	if !promptYes(answer) {
+		return errors.New(humanLabel("cli: profile deletion declined"))
 	}
 	return nil
 }

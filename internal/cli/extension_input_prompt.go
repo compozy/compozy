@@ -153,10 +153,9 @@ func extensionPromptAnswer(input extensionPromptInput, answer string) (json.RawM
 	if input.Type == extensionInputTypeBoolean {
 		answer = strings.ToLower(answer)
 		switch {
-		case extensionPromptYes(answer), answer == toolBoolTrue:
+		case promptYes(answer), answer == toolBoolTrue:
 			raw = json.RawMessage(toolBoolTrue)
-		case answer == "n", answer == "no", answer == toolBoolFalse,
-			usePortuguese() && (answer == "não" || answer == "nao"):
+		case promptNo(answer), answer == toolBoolFalse:
 			raw = json.RawMessage(toolBoolFalse)
 		default:
 			return nil, false, humanLabel("Answer y or n.")
@@ -167,10 +166,6 @@ func extensionPromptAnswer(input extensionPromptInput, answer string) (json.RawM
 		return nil, false, humanLabel("Invalid value for the declared type (maximum 8 KB).")
 	}
 	return normalized, true, ""
-}
-
-func extensionPromptYes(answer string) bool {
-	return answer == "y" || answer == yesFlagName || (usePortuguese() && (answer == "s" || answer == "sim"))
 }
 
 func extensionInputPromptText(input extensionPromptInput) string {

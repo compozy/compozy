@@ -60,6 +60,29 @@ func localizedCommand(cmd *cobra.Command) bool {
 	return err == nil && mode == OutputHuman
 }
 
+// Some TOON records also include the original English message.
+func (format OutputFormat) label(text string) string {
+	if format == OutputHuman {
+		return humanLabel(text)
+	}
+	return text
+}
+
+func (format OutputFormat) count(value int) string {
+	if format == OutputHuman {
+		return humanNumber(int64(value))
+	}
+	return strconv.Itoa(value)
+}
+
+func promptYes(answer string) bool {
+	return answer == "y" || answer == yesFlagName || (usePortuguese() && (answer == "s" || answer == "sim"))
+}
+
+func promptNo(answer string) bool {
+	return answer == "n" || answer == "no" || (usePortuguese() && (answer == "não" || answer == "nao"))
+}
+
 func commandLabel(cmd *cobra.Command, label string) string {
 	if localizedCommand(cmd) {
 		return humanLabel(label)
