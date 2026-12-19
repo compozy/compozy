@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/theme";
 /**
  * Appearance text size and letter spacing (`[shell.appearance]` `text_size` /
  * `letter_spacing`): a few named steps rather than free numbers, so every
@@ -26,17 +27,65 @@ export interface TypeStep<T extends string> {
 }
 
 export const TEXT_SIZE_STEPS: readonly (TypeStep<TextSize> & { scale: string })[] = [
-  { value: "small", label: "Small", scale: "0.95" },
-  { value: "default", label: "Default", scale: "1" },
-  { value: "large", label: "Large", scale: "1.075" },
-  { value: "larger", label: "Larger", scale: "1.15" },
+  {
+    value: "small",
+    get label() {
+      return m.theme_small();
+    },
+    scale: "0.95",
+  },
+  {
+    value: "default",
+    get label() {
+      return m.theme_default();
+    },
+    scale: "1",
+  },
+  {
+    value: "large",
+    get label() {
+      return m.theme_large();
+    },
+    scale: "1.075",
+  },
+  {
+    value: "larger",
+    get label() {
+      return m.theme_larger();
+    },
+    scale: "1.15",
+  },
 ];
 
 export const LETTER_SPACING_STEPS: readonly (TypeStep<LetterSpacing> & { tracking: string })[] = [
-  { value: "tight", label: "Tight", tracking: "-0.02em" },
-  { value: "default", label: "Default", tracking: "-0.01em" },
-  { value: "relaxed", label: "Relaxed", tracking: "0em" },
-  { value: "wide", label: "Wide", tracking: "0.01em" },
+  {
+    value: "tight",
+    get label() {
+      return m.theme_tight();
+    },
+    tracking: "-0.02em",
+  },
+  {
+    value: "default",
+    get label() {
+      return m.theme_default();
+    },
+    tracking: "-0.01em",
+  },
+  {
+    value: "relaxed",
+    get label() {
+      return m.theme_relaxed();
+    },
+    tracking: "0em",
+  },
+  {
+    value: "wide",
+    get label() {
+      return m.theme_wide();
+    },
+    tracking: "0.01em",
+  },
 ];
 
 /**

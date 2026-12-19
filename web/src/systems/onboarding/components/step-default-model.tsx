@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/onboarding";
+import { useLocale } from "@compozy/i18n/react";
 import { Fragment } from "react";
 import { Check, KeyRound } from "@compozy/ui/icons";
 
@@ -16,19 +18,6 @@ import type { OnboardingModelFact } from "../lib/model-facts";
 import { ONBOARDING_SUMMARY_ID } from "../lib/onboarding-summary";
 import type { OnboardingAuthMode } from "../stores/use-onboarding-draft-store";
 import { RuntimeSelector } from "@/systems/runtime";
-
-const AUTH_OPTIONS: { mode: OnboardingAuthMode; title: string; description: string }[] = [
-  {
-    mode: "native_cli",
-    title: "Use my existing sign-in",
-    description: "Reuse the sign-in already on this computer. Nothing to paste.",
-  },
-  {
-    mode: "bound_secret",
-    title: "Use an API key",
-    description: "Read a key from your computer's settings, or paste one now.",
-  },
-];
 
 function ModelFacts({ facts }: { facts: OnboardingModelFact[] }) {
   if (facts.length === 0) return null;
@@ -59,14 +48,27 @@ interface StepDefaultModelProps {
 }
 
 export function StepDefaultModel({ model }: StepDefaultModelProps) {
+  const locale = useLocale();
+  const AUTH_OPTIONS: { mode: OnboardingAuthMode; title: string; description: string }[] = [
+    {
+      mode: "native_cli",
+      title: m.onboarding_use_my_existing_sign_in({}, { locale }),
+      description: m.onboarding_reuse_the_sign_in_already_on_this_computer({}, { locale }),
+    },
+    {
+      mode: "bound_secret",
+      title: m.onboarding_use_an_api_key({}, { locale }),
+      description: m.onboarding_read_a_key_from_your_computers_settings_or({}, { locale }),
+    },
+  ];
   return (
     <div className="mt-5.5 flex flex-col gap-5.5" data-testid="onboarding-step-default-model">
       <section>
         <Eyebrow id="onboarding-runtime-label" className="mb-2.5 block text-subtle">
-          Model
+          {m.onboarding_model({}, { locale })}
         </Eyebrow>
         {model.providersLoading ? (
-          <SkeletonRegion label="Loading providers">
+          <SkeletonRegion label={m.onboarding_loading_providers({}, { locale })}>
             <Skeleton className="h-button-lg w-64 rounded-pill" />
           </SkeletonRegion>
         ) : model.providersError ? (
@@ -100,7 +102,7 @@ export function StepDefaultModel({ model }: StepDefaultModelProps) {
 
       <section>
         <Eyebrow id="onboarding-auth-label" className="mb-2.5 block text-subtle">
-          Sign-in
+          {m.onboarding_sign_in({}, { locale })}
         </Eyebrow>
         <div
           role="radiogroup"
@@ -133,7 +135,7 @@ export function StepDefaultModel({ model }: StepDefaultModelProps) {
         {model.authMode === "bound_secret" ? (
           <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
             <Field>
-              <FieldLabel>Key name (environment variable)</FieldLabel>
+              <FieldLabel>{m.onboarding_key_name_environment_variable({}, { locale })}</FieldLabel>
               <Input
                 value={model.envVar}
                 spellCheck={false}
@@ -148,7 +150,10 @@ export function StepDefaultModel({ model }: StepDefaultModelProps) {
             </Field>
             <Field>
               <FieldLabel>
-                API key <span className="font-normal text-faint">(optional)</span>
+                {m.onboarding_api_key({}, { locale })}{" "}
+                <span className="font-normal text-faint">
+                  {m.onboarding_optional({}, { locale })}
+                </span>
               </FieldLabel>
               <div className="relative">
                 <KeyRound className="pointer-events-none absolute top-1/2 start-2.5 size-3.5 -translate-y-1/2 text-subtle" />

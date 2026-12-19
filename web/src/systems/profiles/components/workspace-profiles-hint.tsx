@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/profiles";
+import { useLocale } from "@compozy/i18n/react";
 import { Info } from "@compozy/ui/icons";
 import { useState } from "react";
 
@@ -17,6 +19,7 @@ export interface WorkspaceProfilesHintProps {
 
 /** Offers the canonical create flow for dormant repository profile folders. */
 export function WorkspaceProfilesHint({ hints, workspaceId }: WorkspaceProfilesHintProps) {
+  const locale = useLocale();
   const profiles = useProfiles();
   const [dismissedWorkspaces, setDismissedWorkspaces] = useState<ReadonlySet<string>>(
     () => new Set()
@@ -48,7 +51,7 @@ export function WorkspaceProfilesHint({ hints, workspaceId }: WorkspaceProfilesH
             type="button"
             variant="neutral"
           >
-            Create {hint.name}
+            {m.profiles_create({}, { locale })} {hint.name}
           </Button>
         ))}
         <Button
@@ -57,7 +60,7 @@ export function WorkspaceProfilesHint({ hints, workspaceId }: WorkspaceProfilesH
           type="button"
           variant="ghost"
         >
-          Not now
+          {m.profiles_not_now({}, { locale })}
         </Button>
       </div>
     </aside>
@@ -67,8 +70,13 @@ export function WorkspaceProfilesHint({ hints, workspaceId }: WorkspaceProfilesH
 function workspaceProfileHintLabel(hints: readonly WorkspaceProfileHint[]): string {
   const names = hints.map(hint => hint.name);
   if (names.length === 1) {
-    return `This project includes settings for the profile “${names[0]}”. Create it to use them.`;
+    return m.profiles_this_project_includes_settings_for_the_profile_create({
+      value: names[0] ?? "",
+    });
   }
-  const last = names.at(-1);
-  return `This project includes settings for the profiles ${names.slice(0, -1).join(", ")} and ${last}. Create them to use them.`;
+  const last = names.at(-1) ?? "";
+  return m.profiles_this_project_includes_settings_for_the_profiles_and({
+    names: names.slice(0, -1).join(", "),
+    last,
+  });
 }

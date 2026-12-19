@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/profiles";
+import { useLocale } from "@compozy/i18n/react";
 import type { Ref } from "react";
 import { Check, Palette, Plus } from "@compozy/ui/icons";
 
@@ -13,7 +15,7 @@ import {
   SkeletonRegion,
 } from "@compozy/ui";
 
-import { PROFILE_BOUNDARY_ANSWER } from "../lib/profile-copy";
+import { profileBoundaryAnswer } from "../lib/profile-copy";
 import type { ProfileRow } from "../lib/profile-rows";
 import { ProfileGlyph } from "./profile-glyph";
 
@@ -49,13 +51,14 @@ export function ProfileSwitcherMenu({
   onRetry,
   ref,
 }: ProfileSwitcherMenuProps) {
+  const locale = useLocale();
   const showAggregate = aggregate || rows.length > 1 || archivedCount > 0;
 
   return (
     <Command className="bg-transparent p-0 shadow-none" ref={ref}>
       <CommandList className="max-h-none">
         {isLoading ? (
-          <SkeletonRegion label="Loading profiles">
+          <SkeletonRegion label={m.profiles_loading_profiles({}, { locale })}>
             <ItemSkeleton className="py-1.5" count={3} description={false} size="xs" />
           </SkeletonRegion>
         ) : error ? (
@@ -66,7 +69,7 @@ export function ProfileSwitcherMenu({
             <span>{error.message}</span>
             {onRetry ? (
               <Button onClick={onRetry} size="sm" type="button" variant="ghost">
-                Retry
+                {m.profiles_retry({}, { locale })}
               </Button>
             ) : null}
           </div>
@@ -97,7 +100,9 @@ export function ProfileSwitcherMenu({
               <span className="min-w-0 wrap-anywhere whitespace-normal">{row.name}</span>
               {row.disabledReason !== "" ? (
                 <span className="ms-auto shrink-0 text-form-hint font-medium text-warning">
-                  {row.disabledReason}
+                  {row.archived
+                    ? m.profiles_archived({}, { locale })
+                    : m.profiles_needs_setup({}, { locale })}
                 </span>
               ) : manageable && onEditProfile ? (
                 // Touch needs both the current marker and a visible edit target.
@@ -115,7 +120,7 @@ export function ProfileSwitcherMenu({
                   <Button
                     size="icon-xs"
                     variant="ghost"
-                    aria-label={`Edit identity for ${row.name}`}
+                    aria-label={m.profiles_edit_identity_for({ name: row.name }, { locale })}
                     data-testid={`profile-switcher-edit-${row.name}`}
                     onClick={event => {
                       event.stopPropagation();
@@ -145,7 +150,7 @@ export function ProfileSwitcherMenu({
               aria-current={aggregate ? "true" : undefined}
             >
               <ProfileGlyph decorative size="sm" aggregate name="All profiles" />
-              <span>All profiles</span>
+              <span>{m.profiles_all_profiles({}, { locale })}</span>
               {aggregate ? (
                 <Check aria-hidden="true" className="ms-auto size-3.5 shrink-0 text-fg" />
               ) : null}
@@ -163,14 +168,21 @@ export function ProfileSwitcherMenu({
               >
                 <Plus className="size-3.5 text-subtle" />
               </span>
-              <span>Create profile…</span>
+              <span>{m.profiles_create_profile_2({}, { locale })}</span>
             </CommandItem>
           ) : null}
         </CommandGroup>
       </CommandList>
       {archivedCount > 0 ? (
         <div className="flex items-center gap-1.5 px-2 pt-1 pb-1 text-micro text-faint">
-          <span>{archivedCount} archived</span>
+          <span>
+            {archivedCount === 1
+              ? m.profiles_1_archived({}, { locale })
+              : m.profiles_archived_3(
+                  { archivedCount: archivedCount.toLocaleString(locale) },
+                  { locale }
+                )}
+          </span>
           <span aria-hidden="true">·</span>
           <button
             type="button"
@@ -181,12 +193,12 @@ export function ProfileSwitcherMenu({
               "hover:text-fg focus-visible:shadow-focus-ring"
             )}
           >
-            Settings
+            {m.profiles_settings({}, { locale })}
           </button>
         </div>
       ) : null}
       <p className="-mx-1 mt-1 border-t border-line px-3 pt-2 pb-1.5 text-micro leading-normal text-subtle">
-        {PROFILE_BOUNDARY_ANSWER}
+        {profileBoundaryAnswer(locale)}
       </p>
     </Command>
   );

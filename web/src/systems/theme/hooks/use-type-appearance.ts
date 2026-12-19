@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/theme";
+import { useLocale } from "@compozy/i18n/react";
 import { toast } from "@compozy/ui";
 
 import { useSettingsShell, useUpdateSettingsShell } from "@/systems/settings";
@@ -27,6 +29,7 @@ export interface TypeAppearanceHandle {
  * keys, so it never rewrites the fonts or session-list preferences.
  */
 export function useTypeAppearance(): TypeAppearanceHandle {
+  const locale = useLocale();
   const query = useSettingsShell();
   const mutation = useUpdateSettingsShell();
   const stored = query.data?.config.appearance;
@@ -65,13 +68,16 @@ export function useTypeAppearance(): TypeAppearanceHandle {
           ) {
             void query.refetch();
           }
-          const subject = [size && "text size", spacing && "letter spacing"]
+          const subject = [
+            size && m.theme_text_size({}, { locale }),
+            spacing && m.theme_letter_spacing({}, { locale }),
+          ]
             .filter(Boolean)
-            .join(" and ");
+            .join(m.theme_and({}, { locale }));
           toast.error(
             error instanceof Error && error.message
-              ? `Couldn't save the ${subject}: ${error.message}`
-              : `Couldn't save the ${subject}. Try again.`
+              ? m.theme_couldnt_save_the({ subject, message: error.message }, { locale })
+              : m.theme_couldnt_save_the_try_again({ subject }, { locale })
           );
         });
     },

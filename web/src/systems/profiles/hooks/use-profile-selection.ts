@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/profiles";
+import { useLocale } from "@compozy/i18n/react";
 import { useEffect } from "react";
 import { useMutation, useMutationState, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSelector } from "@xstate/store-react";
@@ -161,6 +163,7 @@ async function rememberProfileView(view: ProfileView): Promise<ProfileView> {
  * the daemon never stores it; the client keeps it across reloads instead.
  */
 export function useSwitchProfile() {
+  const locale = useLocale();
   const queryClient = useQueryClient();
   const invalidateSelection = (view: ProfileView) => {
     if (view.kind === "profile") {
@@ -200,7 +203,10 @@ export function useSwitchProfile() {
         failProfileSwitch(context.switchId, { refused: refusedWrite(error) });
       }
       notifyUser({
-        message: error instanceof Error ? error.message : "Could not switch profile.",
+        message:
+          error instanceof Error
+            ? error.message
+            : m.profiles_could_not_switch_profile({}, { locale }),
         tone: "error",
       });
     },

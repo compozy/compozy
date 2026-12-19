@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/onboarding";
 import type { ReasoningEffort, RuntimeSpeed } from "@/lib/api-contract";
 
 import type { OnboardingAuthMode } from "../stores/use-onboarding-draft-store";
@@ -63,7 +64,7 @@ export function buildOnboardingProviderRequest(
 
   const targetEnv = inputs.envVar.trim() || existingApiKeyTargetEnv(current);
   if (targetEnv.length === 0) {
-    throw new Error("Enter the environment variable the provider expects.");
+    throw new Error(m.onboarding_enter_the_environment_variable_the_provider_expects());
   }
   const hasKey = inputs.apiKey.trim().length > 0;
   const secretRef = hasKey ? `vault:providers/${inputs.provider}/api_key` : `env:${targetEnv}`;

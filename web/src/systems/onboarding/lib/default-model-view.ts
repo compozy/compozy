@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/onboarding";
 import type {
   OnboardingAuthMode,
   OnboardingDraftState,
@@ -58,7 +59,7 @@ function reasoningLabelFor(
   // `none` is not a selectable stop, so a model advertising only it has no levels.
   const selectableEfforts = selectedModel?.efforts.filter(effort => effort !== "none") ?? [];
   if (selectableEfforts.length === 0) return null;
-  return reasoning === "" ? "Default effort" : reasoningEffortLabel(reasoning);
+  return reasoning === "" ? m.onboarding_default_effort() : reasoningEffortLabel(reasoning);
 }
 
 /** Display names and effort label for the draft's provider/model pick. */
@@ -119,16 +120,16 @@ export function onboardingConfigurationState(
   // The semantic flag, not its sentence, is what the field's invalid state reads.
   const missingEnvVar = hasProvider && providerDetail.isSuccess && missingBoundSecretTarget;
   const providerSettingsError = hasProvider
-    ? loadError(providerDetail, "Failed to load provider settings.")
+    ? loadError(providerDetail, m.onboarding_failed_to_load_provider_settings())
     : null;
   const credentialTargetError = missingEnvVar
-    ? "Enter the environment variable the provider expects."
+    ? m.onboarding_enter_the_environment_variable_the_provider_expects()
     : null;
   return {
     missingEnvVar,
     configurationError:
       providerSettingsError ??
-      loadError(persona, "Failed to load profile defaults.") ??
+      loadError(persona, m.onboarding_failed_to_load_profile_defaults()) ??
       credentialTargetError,
     canCommit:
       provider.trim().length > 0 &&

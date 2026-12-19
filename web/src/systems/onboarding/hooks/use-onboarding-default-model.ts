@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/onboarding";
+import { useLocale } from "@compozy/i18n/react";
 import { isReasoningEffort, type ReasoningEffort, type RuntimeSpeed } from "@/lib/api-contract";
 import { useSelector } from "@xstate/store-react";
 
@@ -99,6 +101,7 @@ function updateApiKey(apiKey: string): void {
 }
 
 export function useOnboardingDefaultModel(): OnboardingDefaultModelApi {
+  const locale = useLocale();
   const draft = useSelector(onboardingDraftStore, state => state.context);
   const providersQuery = useProviders();
   const provider = draft.provider;
@@ -136,15 +139,15 @@ export function useOnboardingDefaultModel(): OnboardingDefaultModelApi {
   const commit = async () => {
     const trimmedProvider = draft.provider.trim();
     if (trimmedProvider.length === 0) {
-      throw new Error("Select a provider before continuing.");
+      throw new Error(m.onboarding_select_a_provider_before_continuing({}, { locale }));
     }
     const detail = requireLoaded(providerDetailQuery.data, providerDetailQuery.error, {
-      failed: "Failed to load provider settings.",
-      loading: "Provider settings are still loading.",
+      failed: m.onboarding_failed_to_load_provider_settings({}, { locale }),
+      loading: m.onboarding_provider_settings_are_still_loading({}, { locale }),
     });
     const config = requireLoaded(personaQuery.data?.config, personaQuery.error, {
-      failed: "Failed to load profile defaults.",
-      loading: "Profile defaults are still loading.",
+      failed: m.onboarding_failed_to_load_profile_defaults({}, { locale }),
+      loading: m.onboarding_profile_defaults_are_still_loading({}, { locale }),
     });
     const body = buildOnboardingProviderRequest(detail.settings, {
       model: draft.model.trim(),
@@ -165,7 +168,7 @@ export function useOnboardingDefaultModel(): OnboardingDefaultModelApi {
   return {
     providersLoading: providersQuery.isLoading,
     providersError: providersQuery.error
-      ? describeError("Failed to load providers.", providersQuery.error)
+      ? describeError(m.onboarding_failed_to_load_providers({}, { locale }), providersQuery.error)
       : null,
     runtimeValue: {
       provider: draft.provider,
@@ -179,7 +182,7 @@ export function useOnboardingDefaultModel(): OnboardingDefaultModelApi {
     providerName: selection.providerName,
     modelName: selection.modelName,
     reasoningLabel: selection.reasoningLabel,
-    facts: onboardingModelFacts(selection.selectedModel),
+    facts: onboardingModelFacts(selection.selectedModel, locale),
     authMode,
     envVar: draft.envVar,
     apiKey: draft.apiKey,

@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/onboarding";
+import { getLocale, type Locale } from "@compozy/i18n";
 import type { RuntimeModelOption } from "@/systems/runtime";
 
 /**
@@ -14,10 +16,10 @@ export interface OnboardingModelFact {
  * Two decimals read cleanly for the common rates, but a configured sub-cent rate
  * must never round to `0` — that would state a price the provider does not charge.
  */
-function formatRate(rate: number): string {
+function formatRate(rate: number, locale: Locale): string {
   const rounded = Number(rate.toFixed(2));
-  if (rounded > 0 || rate === 0) return String(rounded);
-  return `<0.01`;
+  if (rounded > 0 || rate === 0) return rounded.toLocaleString(locale);
+  return `<${(0.01).toLocaleString(locale)}`;
 }
 
 /**
@@ -25,15 +27,21 @@ function formatRate(rate: number): string {
  * context size, tool support, and reasoning levels live in the model picker.
  * An unknown price is omitted rather than rendered as zero.
  */
-export function onboardingModelFacts(model: RuntimeModelOption | undefined): OnboardingModelFact[] {
+export function onboardingModelFacts(
+  model: RuntimeModelOption | undefined,
+  locale: Locale = getLocale()
+): OnboardingModelFact[] {
   const input = model?.cost_input ?? null;
   const output = model?.cost_output ?? null;
   if (input === null || output === null) return [];
   return [
     {
       id: "price",
-      value: `$${formatRate(input)} in / $${formatRate(output)} out`,
-      label: "per million tokens",
+      value: m.onboarding_in_out(
+        { rate: formatRate(input, locale), rate2: formatRate(output, locale) },
+        { locale }
+      ),
+      label: m.onboarding_per_million_tokens({}, { locale }),
     },
   ];
 }

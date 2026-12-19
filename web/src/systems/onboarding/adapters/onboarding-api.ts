@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/onboarding";
 import {
   apiClient,
   apiClientFor,
@@ -23,33 +24,35 @@ export async function fetchOnboardingStatus(signal?: AbortSignal): Promise<Onboa
   const { data, error, response } = await apiClient.GET("/api/onboarding", { signal });
   if (apiRequestFailed(response, error)) {
     throw new OnboardingApiError(
-      defaultApiErrorMessage("Failed to load onboarding status", response, error),
+      defaultApiErrorMessage(m.onboarding_failed_to_load_onboarding_status(), response, error),
       response.status
     );
   }
-  return requireResponseData(data, response, "Failed to load onboarding status").onboarding;
+  return requireResponseData(data, response, m.onboarding_failed_to_load_onboarding_status())
+    .onboarding;
 }
 
 export async function completeOnboarding(signal?: AbortSignal): Promise<OnboardingStatus> {
   const { data, error, response } = await apiClient.POST("/api/onboarding/complete", { signal });
   if (apiRequestFailed(response, error)) {
     throw new OnboardingApiError(
-      defaultApiErrorMessage("Failed to complete onboarding", response, error),
+      defaultApiErrorMessage(m.onboarding_failed_to_complete_onboarding(), response, error),
       response.status
     );
   }
-  return requireResponseData(data, response, "Failed to complete onboarding").onboarding;
+  return requireResponseData(data, response, m.onboarding_failed_to_complete_onboarding())
+    .onboarding;
 }
 
 export async function resetOnboarding(signal?: AbortSignal): Promise<OnboardingStatus> {
   const { data, error, response } = await apiClient.DELETE("/api/onboarding", { signal });
   if (apiRequestFailed(response, error)) {
     throw new OnboardingApiError(
-      defaultApiErrorMessage("Failed to reset onboarding", response, error),
+      defaultApiErrorMessage(m.onboarding_failed_to_reset_onboarding(), response, error),
       response.status
     );
   }
-  return requireResponseData(data, response, "Failed to reset onboarding").onboarding;
+  return requireResponseData(data, response, m.onboarding_failed_to_reset_onboarding()).onboarding;
 }
 
 export async function browseDirectory(
@@ -69,9 +72,9 @@ export async function browseDirectory(
   });
   if (apiRequestFailed(response, error)) {
     throw new OnboardingApiError(
-      defaultApiErrorMessage("Failed to browse directory", response, error),
+      defaultApiErrorMessage(m.onboarding_failed_to_browse_directory(), response, error),
       response.status
     );
   }
-  return requireResponseData(data, response, "Failed to browse directory");
+  return requireResponseData(data, response, m.onboarding_failed_to_browse_directory());
 }

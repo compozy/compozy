@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/onboarding";
 import { OnboardingApiError } from "../adapters/onboarding-api";
 import type { FSBrowseResponse } from "../types";
 import {
@@ -11,14 +12,30 @@ import {
 export type DirectoryPathStatus = "empty" | "incomplete" | "checking" | "invalid" | "valid";
 
 export const DIRECTORY_PATH_COPY = {
-  relative: "Use an absolute path, like ~/code/app.",
-  missing: "No folder at this path.",
-  notDirectory: "This path is a file, not a folder.",
-  unreadable: "This folder can't be read. Check its permissions.",
-  alreadyProject: "This folder is already a project.",
-  home: "Your home folder can't be a project. Choose a folder inside it.",
-  homeUnavailable: "Couldn't read your home folder. Use a full path, like /code/app.",
-  browseFailed: "Couldn't open the folder dialog.",
+  get relative() {
+    return m.onboarding_use_an_absolute_path_like_code_app();
+  },
+  get missing() {
+    return m.onboarding_no_folder_at_this_path();
+  },
+  get notDirectory() {
+    return m.onboarding_this_path_is_a_file_not_a_folder();
+  },
+  get unreadable() {
+    return m.onboarding_this_folder_cant_be_read_check_its_permissions();
+  },
+  get alreadyProject() {
+    return m.onboarding_this_folder_is_already_a_project();
+  },
+  get home() {
+    return m.onboarding_your_home_folder_cant_be_a_project_choose();
+  },
+  get homeUnavailable() {
+    return m.onboarding_couldnt_read_your_home_folder_use_a_full();
+  },
+  get browseFailed() {
+    return m.onboarding_couldnt_open_the_folder_dialog();
+  },
 } as const;
 
 type FSEntry = FSBrowseResponse["entries"][number];

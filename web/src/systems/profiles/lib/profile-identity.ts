@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/profiles";
 import spriteUrl from "lucide-static/sprite.svg?url";
 
 import type { SymbolIconOption, SymbolSwatch, SymbolValue } from "@compozy/ui";
@@ -33,14 +34,54 @@ export async function loadProfileIconCatalog(): Promise<SymbolIconOption[]> {
  * the operator's data, and the picker accepts it.
  */
 export const PROFILE_IDENTITY_SWATCHES: readonly SymbolSwatch[] = [
-  { label: "Gray", value: "#8a8f98" },
-  { label: "Blue", value: "#4ea7fc" },
-  { label: "Teal", value: "#2aa8a8" },
-  { label: "Green", value: "#4cb782" },
-  { label: "Violet", value: "#c26ad6" },
-  { label: "Pink", value: "#e56aa2" },
-  { label: "Amber", value: "#e8b04a" },
-  { label: "Brown", value: "#b58e5f" },
+  {
+    get label() {
+      return m.profiles_gray();
+    },
+    value: "#8a8f98",
+  },
+  {
+    get label() {
+      return m.profiles_blue();
+    },
+    value: "#4ea7fc",
+  },
+  {
+    get label() {
+      return m.profiles_teal();
+    },
+    value: "#2aa8a8",
+  },
+  {
+    get label() {
+      return m.profiles_green();
+    },
+    value: "#4cb782",
+  },
+  {
+    get label() {
+      return m.profiles_violet();
+    },
+    value: "#c26ad6",
+  },
+  {
+    get label() {
+      return m.profiles_pink();
+    },
+    value: "#e56aa2",
+  },
+  {
+    get label() {
+      return m.profiles_amber();
+    },
+    value: "#e8b04a",
+  },
+  {
+    get label() {
+      return m.profiles_brown();
+    },
+    value: "#b58e5f",
+  },
 ];
 
 const STARTER_ICONS = [

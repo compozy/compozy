@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/profiles";
+import { useLocale } from "@compozy/i18n/react";
 import type { ProfileRow } from "../lib/profile-rows";
 import { ProfileGlyph } from "./profile-glyph";
 
@@ -15,6 +17,7 @@ export interface ProfilePaletteRowProps {
  * into decoration.
  */
 export function ProfilePaletteRow({ row, meta }: ProfilePaletteRowProps) {
+  const locale = useLocale();
   return (
     <span
       className="flex min-w-0 flex-1 items-center gap-2"
@@ -37,7 +40,9 @@ export function ProfilePaletteRow({ row, meta }: ProfilePaletteRowProps) {
           data-slot="os-palette-reason"
           className="ml-auto shrink-0 text-micro font-medium text-warning"
         >
-          {row.disabledReason}
+          {row.archived
+            ? m.profiles_archived({}, { locale })
+            : m.profiles_needs_setup({}, { locale })}
         </span>
       ) : meta ? (
         <span className="ml-auto shrink-0 text-micro text-subtle">{meta}</span>
