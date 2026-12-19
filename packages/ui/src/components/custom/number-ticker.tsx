@@ -19,7 +19,7 @@ const DIGIT_SLOTS = [
   { id: "slot-wrap", label: 0 },
 ] as const;
 
-const numberFormat = localeFormatter(locale => new Intl.NumberFormat(locale));
+const numberFormat = localeFormatter(Intl.NumberFormat);
 
 export interface NumberTickerProps {
   value: number;

@@ -11,23 +11,16 @@ import type { ChartFormat, ChartTone } from "./chart-types";
 const MINUS = "−";
 const NBSP = " ";
 
-const WHOLE_NUMBER = localeFormatter(
-  locale => new Intl.NumberFormat(locale, { maximumFractionDigits: 0 })
-);
-const SHORT_NUMBER = localeFormatter(
-  locale => new Intl.NumberFormat(locale, { maximumFractionDigits: 2 })
-);
+const WHOLE_NUMBER = localeFormatter(Intl.NumberFormat, { maximumFractionDigits: 0 });
+const SHORT_NUMBER = localeFormatter(Intl.NumberFormat, { maximumFractionDigits: 2 });
 const PERCENT_0 = WHOLE_NUMBER;
-const PERCENT_1 = localeFormatter(
-  locale => new Intl.NumberFormat(locale, { maximumFractionDigits: 1 })
-);
+const PERCENT_1 = localeFormatter(Intl.NumberFormat, { maximumFractionDigits: 1 });
 const PERCENT_2 = SHORT_NUMBER;
-const DECIMAL = localeFormatter(
-  locale => new Intl.NumberFormat(locale, { useGrouping: false, maximumSignificantDigits: 15 })
-);
-const SHORT_DATE = localeFormatter(
-  locale => new Intl.DateTimeFormat(locale, { month: "short", day: "numeric" })
-);
+const DECIMAL = localeFormatter(Intl.NumberFormat, {
+  useGrouping: false,
+  maximumSignificantDigits: 15,
+});
+const SHORT_DATE = localeFormatter(Intl.DateTimeFormat, { month: "short", day: "numeric" });
 
 export function isFiniteNumber(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value);
@@ -126,9 +119,10 @@ function currencyCode(format: string): string | null {
   return match ? (match[1] ?? null) : null;
 }
 
-const CURRENCY_DECIMALS = localeFormatter(
-  locale => new Intl.NumberFormat(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-);
+const CURRENCY_DECIMALS = localeFormatter(Intl.NumberFormat, {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+});
 const currencySymbols = new Map<string, string>();
 function currencySymbol(code: string, locale: Locale): string {
   try {

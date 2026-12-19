@@ -1,4 +1,5 @@
 "use client";
+import { localizedLabel } from "../../lib/localized-label";
 
 import * as m from "@compozy/i18n/messages/ui_controls";
 import { useLocale } from "@compozy/i18n/react";
@@ -61,12 +62,12 @@ export function ConflictMatrix({
   className,
 }: ConflictMatrixProps) {
   const locale = useLocale();
-  const title =
-    providedTitle === undefined ? m.ui_controls_file_conflicts({}, { locale }) : providedTitle;
-  const emptyMessage =
-    providedEmptyMessage === undefined
-      ? m.ui_controls_no_overlapping_file_edits({}, { locale })
-      : providedEmptyMessage;
+  const title = localizedLabel(providedTitle, m.ui_controls_file_conflicts, locale);
+  const emptyMessage = localizedLabel(
+    providedEmptyMessage,
+    m.ui_controls_no_overlapping_file_edits,
+    locale
+  );
   const [selectedPath, setSelectedPath] = useState<string | null>(null);
   const [calmExpanded, setCalmExpanded] = useState(false);
 

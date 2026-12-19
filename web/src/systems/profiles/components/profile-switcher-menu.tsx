@@ -124,30 +124,7 @@ export function ProfileSwitcherMenu({
           ) : null}
         </CommandGroup>
       </CommandList>
-      {archivedCount > 0 ? (
-        <div className="flex items-center gap-1.5 px-2 pt-1 pb-1 text-micro text-faint">
-          <span>
-            {archivedCount === 1
-              ? m.profiles_1_archived({}, { locale })
-              : m.profiles_archived_3(
-                  { archivedCount: archivedCount.toLocaleString(locale) },
-                  { locale }
-                )}
-          </span>
-          <span aria-hidden="true">·</span>
-          <button
-            type="button"
-            onClick={onOpenSettings}
-            data-testid="profile-switcher-settings-link"
-            className={cn(
-              "text-muted-foreground underline underline-offset-2 outline-none",
-              "hover:text-fg focus-visible:shadow-focus-ring"
-            )}
-          >
-            {m.profiles_settings({}, { locale })}
-          </button>
-        </div>
-      ) : null}
+      <ArchivedProfilesLink archivedCount={archivedCount} onOpenSettings={onOpenSettings} />
       <p className="-mx-1 mt-1 border-t border-line px-3 pt-2 pb-1.5 text-micro leading-normal text-subtle">
         {profileBoundaryAnswer(locale)}
       </p>
@@ -229,5 +206,37 @@ function ProfileSwitcherOption({
         <Check aria-hidden="true" className="ms-auto size-3.5 shrink-0 text-fg" />
       ) : null}
     </CommandItem>
+  );
+}
+
+function ArchivedProfilesLink({
+  archivedCount,
+  onOpenSettings,
+}: Pick<ProfileSwitcherMenuProps, "archivedCount" | "onOpenSettings">) {
+  const locale = useLocale();
+  if (archivedCount <= 0) return null;
+  return (
+    <div className="flex items-center gap-1.5 px-2 pt-1 pb-1 text-micro text-faint">
+      <span>
+        {archivedCount === 1
+          ? m.profiles_1_archived({}, { locale })
+          : m.profiles_archived_3(
+              { archivedCount: archivedCount.toLocaleString(locale) },
+              { locale }
+            )}
+      </span>
+      <span aria-hidden="true">·</span>
+      <button
+        type="button"
+        onClick={onOpenSettings}
+        data-testid="profile-switcher-settings-link"
+        className={cn(
+          "text-muted-foreground underline underline-offset-2 outline-none",
+          "hover:text-fg focus-visible:shadow-focus-ring"
+        )}
+      >
+        {m.profiles_settings({}, { locale })}
+      </button>
+    </div>
   );
 }

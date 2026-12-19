@@ -1,3 +1,4 @@
+import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/shell";
 import { useLocale } from "@compozy/i18n/react";
 import { useId } from "react";
@@ -173,6 +174,15 @@ export function TerminalLauncher({
   );
 }
 
+function worktreeToggleLabel(expanded: boolean, count: number, label: string, locale: Locale) {
+  if (count === 1) {
+    const message = expanded ? m.shell_hide_1_worktree_of : m.shell_show_1_worktree_of;
+    return message({ label }, { locale });
+  }
+  const message = expanded ? m.shell_hide_worktrees_of : m.shell_show_worktrees_of;
+  return message({ count: count.toLocaleString(locale), label }, { locale });
+}
+
 /** A project row and, unfolded, its worktrees hanging from the project's rail. */
 function TerminalLauncherProjectRows({
   project,
@@ -214,21 +224,7 @@ function TerminalLauncherProjectRows({
           <button
             aria-expanded={expanded}
             aria-controls={expanded ? branchId : undefined}
-            aria-label={
-              expanded
-                ? count === 1
-                  ? m.shell_hide_1_worktree_of({ label: destination.label }, { locale })
-                  : m.shell_hide_worktrees_of(
-                      { count: count.toLocaleString(locale), label: destination.label },
-                      { locale }
-                    )
-                : count === 1
-                  ? m.shell_show_1_worktree_of({ label: destination.label }, { locale })
-                  : m.shell_show_worktrees_of(
-                      { count: count.toLocaleString(locale), label: destination.label },
-                      { locale }
-                    )
-            }
+            aria-label={worktreeToggleLabel(expanded, count, destination.label, locale)}
             className="pointer-events-auto ms-auto inline-flex min-h-6 pointer-coarse:min-h-9 shrink-0 items-center gap-1 rounded-pill px-1.5 font-mono text-micro text-subtle tabular-nums transition-colors duration-fast ease-out outline-none hover:bg-line-strong hover:text-fg focus-visible:shadow-focus-ring motion-reduce:transition-none"
             data-testid={`terminal-launcher-fold-${destination.value}`}
             onClick={event => {
@@ -242,7 +238,7 @@ function TerminalLauncherProjectRows({
             type="button"
           >
             <GitBranch aria-hidden="true" className="size-3" />
-            {count}
+            {count.toLocaleString(locale)}
             <ChevronRight
               aria-hidden="true"
               className={cn(

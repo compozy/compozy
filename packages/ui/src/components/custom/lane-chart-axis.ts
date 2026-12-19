@@ -126,14 +126,11 @@ export function laneAxisCssBetween(
   return `max(6px, calc(${deltaFrac.toFixed(5)} * (100% - ${fixed}px) + ${deltaBreaks * LANE_AXIS_BREAK_PX}px))`;
 }
 
-const CLOCK_FORMATTER = localeFormatter(
-  locale =>
-    new Intl.DateTimeFormat(locale, {
-      hour: "2-digit",
-      minute: "2-digit",
-      hour12: false,
-    })
-);
+const CLOCK_FORMATTER = localeFormatter(Intl.DateTimeFormat, {
+  hour: "2-digit",
+  minute: "2-digit",
+  hour12: false,
+});
 
 /** Epoch milliseconds as a 24-hour clock (`16:19`). */
 export function formatLaneClock(ms: number, locale = getLocale()): string {

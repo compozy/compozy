@@ -1,4 +1,5 @@
 "use client";
+import { localizedLabel } from "../../lib/localized-label";
 
 import * as m from "@compozy/i18n/messages/ui_controls";
 import { useLocale } from "@compozy/i18n/react";
@@ -337,14 +338,12 @@ function SecretField({
   className,
 }: SecretFieldProps) {
   const locale = useLocale();
-  const replaceLabel =
-    providedReplaceLabel === undefined
-      ? m.ui_controls_replace({}, { locale })
-      : providedReplaceLabel;
-  const sourceModeLabel =
-    providedSourceModeLabel === undefined
-      ? m.ui_controls_use_stored_secret({}, { locale })
-      : providedSourceModeLabel;
+  const replaceLabel = localizedLabel(providedReplaceLabel, m.ui_controls_replace, locale);
+  const sourceModeLabel = localizedLabel(
+    providedSourceModeLabel,
+    m.ui_controls_use_stored_secret,
+    locale
+  );
   const state = resolveState({ saving, error, rotated, present, editing });
   /** Accessible names read better from the visible label than from the input id. */
   const fieldName = typeof label === "string" ? label : id;

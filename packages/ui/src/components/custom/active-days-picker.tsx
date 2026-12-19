@@ -1,4 +1,5 @@
 "use client";
+import { localizedLabel } from "../../lib/localized-label";
 
 import * as m from "@compozy/i18n/messages/ui_controls";
 import { useLocale } from "@compozy/i18n/react";
@@ -173,18 +174,13 @@ export function ActiveDaysPicker({
   "data-testid": dataTestId,
 }: ActiveDaysPickerProps) {
   const locale = useLocale();
-  const lastDayHint =
-    providedLastDayHint === undefined
-      ? m.ui_controls_at_least_one_day_must_stay_selected({}, { locale })
-      : providedLastDayHint;
-  const groupLabel =
-    providedGroupLabel === undefined
-      ? m.ui_controls_active_weekdays({}, { locale })
-      : providedGroupLabel;
-  const presetsLabel =
-    providedPresetsLabel === undefined
-      ? m.ui_controls_day_presets({}, { locale })
-      : providedPresetsLabel;
+  const lastDayHint = localizedLabel(
+    providedLastDayHint,
+    m.ui_controls_at_least_one_day_must_stay_selected,
+    locale
+  );
+  const groupLabel = localizedLabel(providedGroupLabel, m.ui_controls_active_weekdays, locale);
+  const presetsLabel = localizedLabel(providedPresetsLabel, m.ui_controls_day_presets, locale);
   const presets = overridePresets ?? activeDaysPresets(locale);
   const { blocked, normalized, selectedSet, toggleDay, applyPreset } = useActiveDaysPicker({
     value,
