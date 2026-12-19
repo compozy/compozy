@@ -2,6 +2,7 @@ package browser
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"math"
 	"os"
@@ -9,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 func TestViewport(t *testing.T) {
@@ -77,6 +79,73 @@ func TestViewport(t *testing.T) {
 			d.DPR = dpr
 			if d.valid() {
 				t.Errorf("accepted invalid density %v", dpr)
+			}
+		}
+	})
+	t.Run("Should zoom a streamed page without resizing the configured preview", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct {
+			box           Viewport
+			zoom, scale   float64
+			width, height int
+		}{
+			{Viewport{Mode: viewportFreeform, Width: 1000, Height: 600}, 1.25, 2.5, 800, 480},
+			{Viewport{Mode: viewportFreeform, Width: 200, Height: 100}, 2, 4, 100, 50},
+			{Viewport{Mode: viewportPreset, PresetID: "nest-hub", Width: 1024, Height: 600}, 2, 4, 512, 300},
+			{Viewport{Mode: viewportPreset, PresetID: "iphone-12-pro", Width: 390, Height: 844}, 2, 6, 195, 422},
+		} {
+			var metrics map[string]any
+			page := mockPage{call: func(_ context.Context, _ string, _ uint64, method string, args, _ any) error {
+				if method == "Emulation.setDeviceMetricsOverride" {
+					var ok bool
+					metrics, ok = args.(map[string]any)
+					if !ok {
+						t.Fatal(args)
+					}
+				}
+				return nil
+			}}
+			s := testInputStream(t, AttachOperate, page)
+			s.tab.hub.viewers[s.viewer] = struct{}{}
+			s.viewer.display = displayRequest{CSSWidth: 1000, CSSHeight: 600, DPR: 2}
+			s.tab.info.Zoom = 1
+			ctx := t.Context()
+			requireOK(t, s.tab.resizeMedia(ctx, 1, tc.box))
+			_, before := s.tab.media.viewport.Current()
+			requireOK(t, s.tab.setAppearance(ctx, 1, "", &tc.zoom))
+			if metrics[fieldWidth] != tc.width || metrics[fieldHeight] != tc.height ||
+				metrics["deviceScaleFactor"] != tc.scale {
+				t.Fatalf("metrics for %+v at zoom %v = %+v", tc.box, tc.zoom, metrics)
+			}
+			info := s.tab.snapshot()
+			if info.Viewport != tc.box || info.Zoom != tc.zoom || info.Scale != tc.scale {
+				t.Fatalf("saved preview = %+v, zoom %v, scale %v", info.Viewport, info.Zoom, info.Scale)
+			}
+			checkViewport := func() {
+				t.Helper()
+				messages, err := s.window.Flush(time.Time{})
+				requireOK(t, err)
+				if len(messages) != 1 {
+					t.Fatalf("expected one viewport event for %+v, got %d", tc.box, len(messages))
+				}
+				var event struct {
+					Viewport      Viewport
+					Width, Height int
+					Revision      uint64
+				}
+				requireOK(t, json.Unmarshal(messages[0].Data, &event))
+				if event.Viewport != tc.box || event.Width != tc.width || event.Height != tc.height ||
+					event.Revision != before+1 {
+					t.Fatalf("viewport event = %+v", event)
+				}
+			}
+			checkViewport()
+			requireOK(t, s.sendViewport())
+			checkViewport()
+			reset := 1.0
+			requireOK(t, s.tab.setAppearance(ctx, 1, "", &reset))
+			if metrics[fieldWidth] != tc.box.Width || metrics[fieldHeight] != tc.box.Height {
+				t.Fatalf("metrics after zoom reset = %+v", metrics)
 			}
 		}
 	})

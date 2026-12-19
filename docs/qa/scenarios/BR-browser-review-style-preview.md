@@ -31,5 +31,9 @@ Integrated Browser · S7 · US-013 · E2E-013
 11. Click each corner. Compare the selected element, annotation crop and agent pointer in both orientations.
 12. Move between displays during the preview. Check that the last image stays visible until the next image replaces it.
 13. Select System appearance. Change the app theme and confirm that the page follows it.
+14. Select Freeform at 1000 × 600 on a 2× display. Set page zoom to 125%.
+15. Check that the page shows 800 × 480 CSS pixels. The size fields must still show 1000 × 600.
+16. Select Nest Hub. Set page zoom to 200%. Check that text stays sharp and the preview stays at 1024 × 600.
+17. Repeat step 11. Reopen the tab. Check that the preset and zoom stay the same.
 
 2026-12-19 · Local scope. Escape restored the heading color. Resize resumed after cancellation in both themes. No live dictation or agent delivery.

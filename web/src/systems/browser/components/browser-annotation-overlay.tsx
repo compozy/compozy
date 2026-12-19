@@ -1,16 +1,19 @@
 import { useState, type PointerEvent } from "react";
 import type { BrowserAnnotationEditor } from "../hooks/use-browser-annotations";
 import type { BrowserViewport } from "../types";
-import { browserPoint, browserFrameRect } from "../lib/browser-input";
+import { browserPoint, browserFrameRect, browserPageViewport } from "../lib/browser-input";
 import { browserRegion, type BrowserMark } from "../lib/browser-annotations";
 
 export function BrowserAnnotationOverlay({
   editor,
-  viewport,
+  viewport: box,
+  zoom,
 }: {
   editor: BrowserAnnotationEditor;
   viewport: BrowserViewport;
+  zoom?: number;
 }) {
+  const viewport = browserPageViewport(box, zoom);
   const [mark, setMark] = useState<BrowserMark>();
   const { tool, marks, setMarks, targets, setTargets } = editor;
   const point = (event: PointerEvent<SVGSVGElement>) =>

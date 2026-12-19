@@ -6,6 +6,7 @@ import { renderFrame } from "../../hooks/use-headless-browser-surface";
 import {
   browserCanvasSize,
   browserCursor,
+  browserPageViewport,
   browserPoint,
   installBrowserInput,
 } from "../../lib/browser-input";
@@ -219,5 +220,13 @@ describe("BrowserDeviceToolbar", () => {
       y: 160,
     });
     expect(browserPoint(canvas, { clientX: 30, clientY: 201 }, viewport)).toEqual({ x: 0, y: 319 });
+  });
+  it("maps annotation points to page pixels without applying Fill zoom twice", () => {
+    const canvas = document.createElement("canvas");
+    vi.spyOn(canvas, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 320, 160));
+    const center = { clientX: 160, clientY: 80 };
+    const page = browserPageViewport(viewport, 1.25);
+    expect(browserPoint(canvas, center, page)).toEqual({ x: 256, y: 128 });
+    expect(browserPageViewport({ ...page, mode: "fill" }, 1.25)).toEqual({ ...page, mode: "fill" });
   });
 });

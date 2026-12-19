@@ -134,6 +134,26 @@ describe("BrowserWireClient", () => {
     expect(socket?.messages).toEqual([{ type: "ack" }, input, { type: "ack" }]);
     expect(browserApi.attachTicket).toHaveBeenCalledTimes(1);
   });
+  it("keeps session identifiers out of stream errors", async () => {
+    const { socket, onStatus } = await connect();
+    socket?.receive(
+      JSON.stringify({ type: "error", message: "Control belongs to agent:sess-a7." })
+    );
+    expect(onStatus).toHaveBeenLastCalledWith("degraded", "Browser action failed.");
+    socket?.receive(JSON.stringify({ type: "error", message: "The session sess-ab12 closed." }));
+    expect(onStatus).toHaveBeenLastCalledWith("degraded", "Browser action failed.");
+  });
+  it("paints with page coordinates and preserves the configured preset on a zoom change", async () => {
+    const { socket, onFrame, onEvent } = await connect();
+    const viewport = { mode: "preset", preset_id: "nest-hub", width: 1024, height: 600 };
+    const event = { type: "viewport", revision: 2, viewport, width: 512, height: 300, scale: 4 };
+    socket?.receive(JSON.stringify(event));
+    socket?.receive(JSON.stringify({ type: "frame_meta", generation: 1, revision: 2, scale: 4 }));
+    socket?.receive(new ArrayBuffer(8));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(onEvent).toHaveBeenCalledWith(event);
+    expect(onFrame.mock.calls[0]?.[2]).toEqual({ ...viewport, width: 512, height: 300 });
+  });
   it("rejects input until the current revision has finished painting", async () => {
     const gate = createDeferred<void>();
     const onFrame = vi

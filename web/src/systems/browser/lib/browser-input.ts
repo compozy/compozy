@@ -3,6 +3,13 @@ import type { BrowserWireInput } from "./browser-wire-client";
 
 type BrowserBox = { width: number; height: number };
 
+// Fill already reports page dimensions. Fixed previews keep their configured size.
+export function browserPageViewport(viewport: BrowserViewport, zoom = 1): BrowserViewport {
+  if (viewport.mode === "fill" || zoom <= 0 || zoom === 1) return viewport;
+  const css = (size: number) => Math.min(4096, Math.max(1, Math.round(size / zoom)));
+  return { ...viewport, width: css(viewport.width), height: css(viewport.height) };
+}
+
 // All offsets and dimensions are local CSS pixels. Only the backing store uses DPR.
 export function browserFrameRect(box: BrowserBox, viewport: BrowserBox) {
   const scale = Math.min(

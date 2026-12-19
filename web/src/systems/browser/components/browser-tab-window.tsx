@@ -141,7 +141,11 @@ function BrowserTabContent({
             <BrowserPagePrompts scope={app} tab={tab} onRefresh={view.refresh} />
           )}
           {editor.session && (!native || editor.tool !== "select") && (
-            <BrowserAnnotationOverlay editor={editor} viewport={tab.viewport} />
+            <BrowserAnnotationOverlay
+              editor={editor}
+              viewport={tab.viewport}
+              zoom={view.desktop ? 1 : tab.zoom}
+            />
           )}
         </BrowserDeviceToolbar>
         {view.find && !view.locked && !tab.vault_tainted && (

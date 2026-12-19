@@ -298,7 +298,7 @@ func (t *liveTab) pickNodes(ctx context.Context, r MediaPick) ([]NodeRef, error)
 		}
 		return t.marqueeNodes(ctx, *r.Region)
 	}
-	v := t.snapshot().Viewport
+	v := t.snapshot().pageViewport()
 	if r.X == nil || r.Y == nil ||
 		!(*r.X >= 0 && *r.X < float64(v.Width) && *r.Y >= 0 && *r.Y < float64(v.Height)) {
 		return nil, invalidAction()
