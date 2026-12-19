@@ -24,6 +24,42 @@ func TestSessionControl(t *testing.T) {
 	t.Parallel()
 	agent := Actor{Kind: ActorAgent, ID: "a", RunID: "r", RunGeneration: 1}
 	human := Actor{Kind: ActorHuman, ID: "h"}
+	t.Run("Should release a finished prompt across tabs without releasing another run or a human", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		next := agent
+		next.RunID = "next"
+		next.RunGeneration++
+		user := agent
+		user.WorkspaceID = userWorkspace
+		manager := &Manager{tabs: map[string]*liveTab{"opening": {}}}
+		for id, owner := range map[string]Actor{"first": agent, "user": user, "other": next, "manual": human} {
+			c := NewSessionControl(fenceDriver{})
+			t.Cleanup(c.Close)
+			requireOK(t, c.Take(ctx, owner))
+			manager.tabs[id] = &liveTab{control: c, ready: true}
+		}
+		requireOK(t, manager.TurnSettled(ctx, agent))
+		for _, id := range []string{"first", "user"} {
+			c := manager.tabs[id].control
+			if c.Observe().Owner != Unclaimed {
+				t.Fatalf("tab %q retained the settled prompt", id)
+			}
+		}
+		requireOK(t, manager.tabs["first"].control.Take(ctx, next))
+		requireOK(t, manager.TurnSettled(ctx, agent))
+		for _, id := range []string{"first", "other"} {
+			if manager.tabs[id].control.Observe().Owner != next.OwnerKey() {
+				t.Fatalf("late settlement released the next prompt on %q", id)
+			}
+		}
+		requireOK(t, manager.SessionStopped(ctx, agent.ID))
+		if manager.tabs["first"].control.Observe().Owner != Unclaimed ||
+			manager.tabs["other"].control.Observe().Owner != Unclaimed ||
+			manager.tabs["manual"].control.Observe().Owner != human.OwnerKey() {
+			t.Fatal("session stop released the wrong tabs")
+		}
+	})
 	t.Run("Should prevent concurrent writers and reject observer release", func(t *testing.T) {
 		t.Parallel()
 		for _, owner := range []Actor{

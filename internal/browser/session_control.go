@@ -2,6 +2,7 @@ package browser
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"slices"
 	"sync"
@@ -250,6 +251,10 @@ func (c *SessionControl) Recover(ctx context.Context, driver TakeoverDriver) err
 
 func (c *SessionControl) TurnSettled(ctx context.Context, a Actor) error {
 	c.mu.Lock()
+	// Prompt identities use an empty workspace for the HTTP user scope.
+	if a.WorkspaceID == "" && c.owner.WorkspaceID == userWorkspace {
+		a.WorkspaceID = userWorkspace
+	}
 	if a.Kind != ActorAgent || !c.owns(a) || c.state.Draining {
 		c.mu.Unlock()
 		return nil
@@ -264,6 +269,36 @@ func (c *SessionControl) SessionStopped(ctx context.Context, sessionID string) e
 		return nil
 	}
 	return c.transfer(ctx, Actor{})
+}
+
+// Snapshot published controls before fencing. A driver can block on the relay
+// while unrelated tabs still need the manager lock.
+func (m *Manager) tabControls() []*SessionControl {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	controls := make([]*SessionControl, 0, len(m.tabs))
+	for _, tab := range m.tabs {
+		if tab.ready {
+			controls = append(controls, tab.control)
+		}
+	}
+	return controls
+}
+
+func (m *Manager) TurnSettled(ctx context.Context, actor Actor) error {
+	var err error
+	for _, control := range m.tabControls() {
+		err = errors.Join(err, control.TurnSettled(ctx, actor))
+	}
+	return err
+}
+
+func (m *Manager) SessionStopped(ctx context.Context, sessionID string) error {
+	var err error
+	for _, control := range m.tabControls() {
+		err = errors.Join(err, control.SessionStopped(ctx, sessionID))
+	}
+	return err
 }
 
 func (c *SessionControl) stopIdle() {
