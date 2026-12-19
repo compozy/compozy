@@ -30,6 +30,7 @@ func renderHumanExecutionError(err error) (string, bool) {
 		renderAppTokenExecutionError,
 		renderSkillExposureExecutionError,
 		renderSkillSourceExecutionError,
+		renderProviderUsageExecutionError,
 		renderProfileExecutionError,
 		renderTerminalExecutionError,
 		renderSessionExecutionError,

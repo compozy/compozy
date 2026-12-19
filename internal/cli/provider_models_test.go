@@ -513,3 +513,57 @@ func TestProviderModelsLanguage(t *testing.T) {
 		}
 	})
 }
+
+func TestProviderUsageLanguage(t *testing.T) {
+	t.Run("Should format percentages, time and collector periods without translating model names", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		now := time.Date(2026, 10, 20, 22, 10, 0, 0, time.UTC)
+		usage := contract.ProviderUsageEnvelope{Enabled: true, Targets: []contract.ProviderUsageTarget{
+			{ProviderID: "codex", ProviderName: "running", Status: "ok", MeasuredAt: new(now.Add(-time.Minute)),
+				Windows: []contract.ProviderUsageWindow{{
+					Kind: "model", ID: "model:active:weekly", Label: "Weekly · active",
+					UsedPercent: new(72.5), ResetsAt: new(now.Add(50 * time.Hour)),
+				}}},
+			{ProviderID: "gemini", ProviderName: "Gemini", Status: "stale",
+				Windows: []contract.ProviderUsageWindow{{
+					Kind: "model", ID: "model:weekly", Label: "Weekly", UsedPercent: new(30.5),
+				}}},
+		}}
+		got := renderProviderUsage(usage, now)
+		for _, want := range []string{
+			"running", "em dia", "72,5%", "2 d 2 h", "há 1 min", "Semanal · active", "Weekly", "desatualizado",
+		} {
+			if !strings.Contains(got, want) {
+				t.Fatalf("usage = %q, want %q", got, want)
+			}
+		}
+		if *usage.Targets[0].Windows[0].UsedPercent != 72.5 || usage.Targets[0].Windows[0].Label != "Weekly · active" {
+			t.Fatalf("changed usage data = %#v", usage)
+		}
+	})
+	t.Run("Should preserve the consent command and its provider key", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		usage := contract.ProviderUsageEnvelope{Enabled: true, Targets: []contract.ProviderUsageTarget{
+			{ProviderID: "agy", ProviderName: "Antigravity", Status: "needs_consent",
+				Error: &contract.ProviderUsageError{Action: "allow_keychain", Message: "Needs credential access"}},
+		}}
+		got := renderProviderUsage(usage, time.Time{})
+		if !strings.Contains(got, "É preciso permitir o acesso às credenciais") ||
+			!strings.Contains(got, "compozy config set provider_usage.providers.agy.keychain_access true") {
+			t.Fatalf("usage consent = %q", got)
+		}
+	})
+	t.Run("Should retain the usage error code and original machine payload", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		cmd := newProviderUsageAction(commandDeps{}, true)
+		if err := cmd.Flags().Set("wait", "90s"); err != nil {
+			t.Fatal(err)
+		}
+		err := cmd.RunE(cmd, nil)
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "--wait deve estar entre 0s e 30s (invalid_request)") ||
+			err.Error() != "--wait must be between 0s and 30s (invalid_request)" {
+			t.Fatalf("usage error = %q, machine = %v", got, err)
+		}
+	})
+}
