@@ -1,3 +1,6 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/files";
+import { useLocale } from "@compozy/i18n/react";
 import type { KeyboardEvent } from "react";
 import { useEffect, useState } from "react";
 
@@ -25,8 +28,6 @@ export interface GoToFileBoxProps {
   onOpenFile: (path: string, line?: number) => void;
   onRevealFolder: (path: string) => void;
 }
-
-const COUNT = new Intl.NumberFormat("en-US");
 
 /** Splits full-path ranges into the basename's and the directory's. */
 function pathRanges(path: string, ranges: readonly CharRange[]) {
@@ -57,6 +58,8 @@ function PathRow({
   ranges: readonly CharRange[];
   onSelect: () => void;
 }) {
+  const locale = useLocale();
+
   const parts = pathRanges(path, ranges);
   const Icon = folder ? Folder : File;
   return (
@@ -74,7 +77,12 @@ function PathRow({
           className="min-w-0 wrap-anywhere text-xs text-muted-foreground empty:hidden"
         />
       </span>
-      {sensitive ? <Lock aria-label="Sensitive" className="size-3 text-muted-foreground" /> : null}
+      {sensitive ? (
+        <Lock
+          aria-label={m.files_sensitive({}, { locale })}
+          className="size-3 text-muted-foreground"
+        />
+      ) : null}
     </CommandItem>
   );
 }
@@ -87,15 +95,24 @@ function Notice({ children, testId }: { children: React.ReactNode; testId: strin
   );
 }
 
-function footerText(state: FilesFindState, line?: number): string | null {
+function footerText(state: FilesFindState, line?: number, locale = getLocale()): string | null {
   const parts: string[] = [];
   if (state.kind === "results") {
-    const indexed = `Indexed ${COUNT.format(state.response.indexed_files)} files`;
+    const indexed =
+      state.response.indexed_files === 1
+        ? m.files_indexed_value_file({ value: (1).toLocaleString(locale) }, { locale })
+        : m.files_indexed_value_files(
+            { value: state.response.indexed_files.toLocaleString(locale) },
+            { locale }
+          );
     parts.push(
-      state.response.index_truncated ? `${indexed} · some files aren't searchable by name` : indexed
+      state.response.index_truncated
+        ? m.files_indexed_some_files_arent_searchable_by_name({ indexed }, { locale })
+        : indexed
     );
   }
-  if (line !== undefined) parts.push(`Opens at line ${COUNT.format(line)}`);
+  if (line !== undefined)
+    parts.push(m.files_opens_at_line_value({ value: line.toLocaleString(locale) }, { locale }));
   return parts.length > 0 ? parts.join(" · ") : null;
 }
 
@@ -110,6 +127,8 @@ export function GoToFileBox({
   onOpenFile,
   onRevealFolder,
 }: GoToFileBoxProps) {
+  const locale = useLocale();
+
   const [input, setInput] = useState("");
   // Closing returns focus where it was, so explorer shortcuts keep working (no focus trap).
   // Read during the first render, before the input's autoFocus moves focus.
@@ -134,13 +153,13 @@ export function GoToFileBox({
     event.stopPropagation();
     onClose();
   };
-  const footer = footerText(state, query.line);
+  const footer = footerText(state, query.line, locale);
 
   return (
     <div className="absolute inset-0 z-30" data-testid="go-to-file">
       <div aria-hidden className="absolute inset-0" onMouseDown={onClose} />
       <Command
-        label="Go to file"
+        label={m.files_go_to_file_2({}, { locale })}
         shouldFilter={false}
         loop
         onKeyDown={onKeyDown}
@@ -149,9 +168,9 @@ export function GoToFileBox({
         <CommandInput
           autoFocus
           variant="quiet"
-          aria-label="Go to file"
+          aria-label={m.files_go_to_file_2({}, { locale })}
           dir="ltr"
-          placeholder="Go to file…"
+          placeholder={m.files_go_to_file({}, { locale })}
           value={input}
           onValueChange={setInput}
           data-testid="go-to-file-input"
@@ -159,7 +178,7 @@ export function GoToFileBox({
         <CommandList className="min-h-0" aria-busy={state.kind === "results" && state.refreshing}>
           {state.kind === "recent" ? (
             recent.length > 0 ? (
-              <CommandGroup heading="Recent">
+              <CommandGroup heading={m.files_recent({}, { locale })}>
                 {recent.map(path => (
                   <PathRow
                     key={path}
@@ -172,14 +191,18 @@ export function GoToFileBox({
                 ))}
               </CommandGroup>
             ) : (
-              <Notice testId="go-to-file-no-recent">No recently opened files</Notice>
+              <Notice testId="go-to-file-no-recent">
+                {m.files_no_recently_opened_files({}, { locale })}
+              </Notice>
             )
           ) : null}
           {state.kind === "loading" ? (
-            <Notice testId="go-to-file-loading">Loading files…</Notice>
+            <Notice testId="go-to-file-loading">{m.files_loading_files({}, { locale })}</Notice>
           ) : null}
           {state.kind === "unavailable" ? (
-            <Notice testId="go-to-file-unavailable">This worktree is no longer on disk</Notice>
+            <Notice testId="go-to-file-unavailable">
+              {m.files_this_worktree_is_no_longer_on_disk({}, { locale })}
+            </Notice>
           ) : null}
           {state.kind === "error" ? (
             <Notice testId="go-to-file-error">{state.message}</Notice>
@@ -187,7 +210,7 @@ export function GoToFileBox({
           {state.kind === "results" ? (
             <>
               <CommandEmpty data-testid="go-to-file-empty">
-                No files match{" "}
+                {m.files_no_files_match({}, { locale })}{" "}
                 <code dir="ltr" className="font-mono wrap-anywhere">
                   {query.name}
                 </code>

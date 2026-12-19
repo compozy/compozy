@@ -1,3 +1,6 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/files";
+import { useLocale } from "@compozy/i18n/react";
 import { useQuery } from "@tanstack/react-query";
 import { lazy, Suspense, useState } from "react";
 
@@ -58,6 +61,8 @@ function svgSource(content: FileContentResponse): string | null {
 }
 
 function TruncationNotice({ size }: { size: number }) {
+  const locale = useLocale();
+
   return (
     <p
       role="status"
@@ -65,13 +70,16 @@ function TruncationNotice({ size }: { size: number }) {
       className="flex items-center gap-2 border-b border-line-soft px-3 py-1.5 text-xs text-muted-foreground"
     >
       <Info aria-hidden className="size-3.5 shrink-0" />
-      Showing the first {formatFileSize(FILE_TEXT_LIMIT)} of {formatFileSize(size)}
+      {m.files_showing_the_first({}, { locale })} {formatFileSize(FILE_TEXT_LIMIT, locale)}{" "}
+      {m.files_of({}, { locale })} {formatFileSize(size, locale)}
     </p>
   );
 }
 
 /** The latest refresh failed but the file may still exist: the text shown is the last good read. */
 function StaleNotice() {
+  const locale = useLocale();
+
   return (
     <p
       role="status"
@@ -79,7 +87,7 @@ function StaleNotice() {
       className="flex items-center gap-2 border-b border-line-soft px-3 py-1.5 text-xs text-muted-foreground"
     >
       <Info aria-hidden className="size-3.5 shrink-0" />
-      Couldn't refresh this file. Showing the last loaded version.
+      {m.files_couldnt_refresh_this_file_showing_the_last_loaded({}, { locale })}
     </p>
   );
 }
@@ -102,6 +110,8 @@ function OpenFileView({
   line?: number;
   findSeed?: ViewerFindSeed;
 } & Pick<FileViewerPaneProps, "onRevealInTree" | "onRefreshTree" | "onOpenFile">) {
+  const locale = useLocale();
+
   const [revealed, setRevealed] = useState(false);
   const gated = useQuery(fileContentOptions(root, path, false));
   const reveal = useQuery({ ...fileContentOptions(root, path, true), enabled: revealed });
@@ -154,16 +164,20 @@ function OpenFileView({
     <div className="flex h-full min-h-0 flex-col">
       {header()}
       <div className="flex min-h-0 flex-1 flex-col overflow-auto">
-        {stateBody(state, {
-          root,
-          line,
-          path,
-          version: active.dataUpdatedAt,
-          revealing: revealed && reveal.isPending,
-          onReveal: () => setRevealed(true),
-          onRetry: () => void active.refetch(),
-          onRefreshTree,
-        })}
+        {stateBody(
+          state,
+          {
+            root,
+            line,
+            path,
+            version: active.dataUpdatedAt,
+            revealing: revealed && reveal.isPending,
+            onReveal: () => setRevealed(true),
+            onRetry: () => void active.refetch(),
+            onRefreshTree,
+          },
+          locale
+        )}
       </div>
     </div>
   );
@@ -175,7 +189,8 @@ function OpenFileView({
  */
 function mediaBody(
   content: FileContentResponse,
-  props: { root: FilesRootRef; path: string; version: number }
+  props: { root: FilesRootRef; path: string; version: number },
+  locale = getLocale()
 ) {
   const kind = mediaPreviewKind(props.path);
   if (kind === null) return null;
@@ -193,7 +208,7 @@ function mediaBody(
       kind={kind}
       src={url}
       title={basename(props.path)}
-      meta={formatFileSize(content.size)}
+      meta={formatFileSize(content.size, locale)}
       fallback={fallback}
       data-testid={`file-viewer-${kind}`}
     />
@@ -212,7 +227,8 @@ function stateBody(
     onReveal: () => void;
     onRetry: () => void;
     onRefreshTree?: () => void;
-  }
+  },
+  locale = getLocale()
 ) {
   switch (state.kind) {
     case "loading":
@@ -230,17 +246,22 @@ function stateBody(
       return (
         <FileViewerMessageState
           testId="file-viewer-denied"
-          title="This file can't be shown"
-          description="It resolves into a protected location."
+          title={m.files_this_file_cant_be_shown({}, { locale })}
+          description={m.files_it_resolves_into_a_protected_location({}, { locale })}
         />
       );
     case "not_a_file":
-      return <FileViewerMessageState testId="file-viewer-not-a-file" title="Not a file" />;
+      return (
+        <FileViewerMessageState
+          testId="file-viewer-not-a-file"
+          title={m.files_not_a_file({}, { locale })}
+        />
+      );
     case "error":
       return (
         <FileViewerMessageState
           testId="file-viewer-error"
-          title="Couldn't read this file"
+          title={m.files_couldnt_read_this_file({}, { locale })}
           description={state.message}
           onRetry={props.onRetry}
         />
@@ -251,7 +272,7 @@ function stateBody(
           data={state.content.image_base64 ?? ""}
           mimeType={state.content.image_mime ?? ""}
           alt={basename(props.path)}
-          meta={formatFileSize(state.content.size)}
+          meta={formatFileSize(state.content.size, locale)}
           fallback={<FileViewerBinaryState size={state.content.size} />}
           data-testid="file-viewer-image"
         />
@@ -262,7 +283,7 @@ function stateBody(
         <FileImagePreview
           src={rawFileUrl(props.root, props.path, props.version)}
           alt={basename(props.path)}
-          meta={formatFileSize(state.content.size)}
+          meta={formatFileSize(state.content.size, locale)}
           fallback={<FileViewerImageTooLargeState size={state.content.size} />}
           data-testid="file-viewer-image"
         />
@@ -276,9 +297,13 @@ function stateBody(
         />
       );
     case "binary":
-      return mediaBody(state.content, props) ?? <FileViewerBinaryState size={state.content.size} />;
+      return (
+        mediaBody(state.content, props, locale) ?? (
+          <FileViewerBinaryState size={state.content.size} />
+        )
+      );
     case "text":
-      return mediaBody(state.content, props);
+      return mediaBody(state.content, props, locale);
   }
 }
 

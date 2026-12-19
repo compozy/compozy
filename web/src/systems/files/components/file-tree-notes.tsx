@@ -1,9 +1,12 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/files";
+import { useLocale } from "@compozy/i18n/react";
 import { Button } from "@compozy/ui";
 
 import type { FileTreeBridge } from "../hooks/use-file-tree-bridge";
 
-function folderLabel(path: string): string {
-  return path === "" ? "This folder" : path;
+function folderLabel(path: string, locale = getLocale()): string {
+  return path === "" ? m.files_this_folder({}, { locale }) : path;
 }
 
 /**
@@ -12,6 +15,8 @@ function folderLabel(path: string): string {
  * git status that timed out (EC-7).
  */
 export function FileTreeNotes({ bridge }: { bridge: FileTreeBridge }) {
+  const locale = useLocale();
+
   const statusUnavailable = bridge.root.status === "ready" && bridge.root.statusUnavailable;
   const quiet =
     bridge.truncated.length === 0 && bridge.empty.length === 0 && bridge.failed.length === 0;
@@ -23,12 +28,14 @@ export function FileTreeNotes({ bridge }: { bridge: FileTreeBridge }) {
     >
       {bridge.truncated.map(path => (
         <li key={`truncated:${path}`}>
-          <bdi dir="ltr">{folderLabel(path)}</bdi>: Showing 5,000 of many entries
+          <bdi dir="ltr">{folderLabel(path, locale)}</bdi>
+          {m.files_showing_5_000_of_many_entries({}, { locale })}
         </li>
       ))}
       {bridge.empty.map(path => (
         <li key={`empty:${path}`}>
-          <bdi dir="ltr">{path}</bdi>: Empty folder
+          <bdi dir="ltr">{path}</bdi>
+          {m.files_empty_folder({}, { locale })}
         </li>
       ))}
       {bridge.failed.map(failure => (
@@ -39,14 +46,15 @@ export function FileTreeNotes({ bridge }: { bridge: FileTreeBridge }) {
           title={failure.message}
         >
           <span className="min-w-0 truncate">
-            <bdi dir="ltr">{failure.path}</bdi>: Couldn't load this folder
+            <bdi dir="ltr">{failure.path}</bdi>
+            {m.files_couldnt_load_this_folder({}, { locale })}
           </span>
           <Button type="button" variant="link" size="xs" onClick={failure.retry}>
-            Retry
+            {m.files_retry({}, { locale })}
           </Button>
         </li>
       ))}
-      {statusUnavailable ? <li>Git status unavailable</li> : null}
+      {statusUnavailable ? <li>{m.files_git_status_unavailable({}, { locale })}</li> : null}
     </ul>
   );
 }

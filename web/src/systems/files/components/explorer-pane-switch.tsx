@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/files";
+import { useLocale } from "@compozy/i18n/react";
 import {
   Button,
   Kbd,
@@ -27,11 +29,13 @@ export function ExplorerPaneSwitch({
   /** "⌘" or "Ctrl", for the shortcut hints. */
   primaryKey: string;
 }) {
+  const locale = useLocale();
+
   return (
     <div className="flex shrink-0 items-center gap-1 px-2 pt-2 pb-1.5">
       <ToggleGroup
         size="sm"
-        aria-label="Explorer view"
+        aria-label={m.files_explorer_view({}, { locale })}
         value={[pane]}
         onValueChange={value => {
           const next = value[0];
@@ -40,10 +44,10 @@ export function ExplorerPaneSwitch({
         data-testid="files-pane-switch"
       >
         <ToggleGroupItem value="files" data-testid="files-pane-files">
-          Files
+          {m.files_files_2({}, { locale })}
         </ToggleGroupItem>
         <ToggleGroupItem value="search" data-testid="files-pane-search">
-          Search
+          {m.files_search({}, { locale })}
         </ToggleGroupItem>
       </ToggleGroup>
       <div className="flex-1" />
@@ -54,7 +58,7 @@ export function ExplorerPaneSwitch({
               type="button"
               variant="quiet"
               size="icon-xs"
-              aria-label="Go to file"
+              aria-label={m.files_go_to_file_2({}, { locale })}
               data-testid="files-go-to-file"
               onClick={onGoToFile}
             />
@@ -63,7 +67,7 @@ export function ExplorerPaneSwitch({
           <FileSearch aria-hidden className="size-3.5" />
         </TooltipTrigger>
         <TooltipContent>
-          Go to file <Kbd>{primaryKey}P</Kbd>
+          {m.files_go_to_file_2({}, { locale })} <Kbd>{primaryKey}P</Kbd>
         </TooltipContent>
       </Tooltip>
     </div>

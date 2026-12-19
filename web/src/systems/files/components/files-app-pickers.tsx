@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/files";
+import { useLocale } from "@compozy/i18n/react";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@compozy/ui";
 import { FolderGit2, GitBranch } from "@compozy/ui/icons";
 
@@ -20,6 +22,8 @@ export function FilesProjectSwitcher({
   projects: readonly WorkspacePayload[];
   onSwitch: (workspaceId: string) => void;
 }) {
+  const locale = useLocale();
+
   return (
     <Select
       value={workspaceId}
@@ -29,7 +33,7 @@ export function FilesProjectSwitcher({
     >
       <SelectTrigger
         size="sm"
-        aria-label="Project"
+        aria-label={m.files_project({}, { locale })}
         className="min-w-0 shrink"
         data-testid="files-project-switcher"
       >
@@ -65,6 +69,8 @@ export function FilesRootPicker({
   worktreeId: string | null;
   onSelect: (worktreeId: string | null) => void;
 }) {
+  const locale = useLocale();
+
   const value = worktreeId ?? CHECKOUT_VALUE;
   const current = options.find(option => (option.worktreeId ?? CHECKOUT_VALUE) === value);
   return (
@@ -77,14 +83,14 @@ export function FilesRootPicker({
     >
       <SelectTrigger
         size="sm"
-        aria-label="Root"
+        aria-label={m.files_root({}, { locale })}
         className="min-w-0 shrink-[2]"
         data-testid="files-root-picker"
       >
         <GitBranch aria-hidden className="size-3.5 text-subtle" />
         <SelectValue className="min-w-0">
           <span dir="auto" className="min-w-0 truncate">
-            {current?.label ?? "Worktree unavailable"}
+            {current?.label ?? m.files_worktree_unavailable({}, { locale })}
           </span>
         </SelectValue>
       </SelectTrigger>

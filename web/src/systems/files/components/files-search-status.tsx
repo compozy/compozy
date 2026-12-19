@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/files";
+import { useLocale } from "@compozy/i18n/react";
 import type { ReactNode } from "react";
 
 import { cn } from "@/lib/utils";
@@ -48,14 +50,24 @@ export function FilesSearchStatus({
   draft: string;
   options: FilesSearchOptions;
 }) {
+  const locale = useLocale();
+
   const busy = state.kind === "loading" || (state.kind === "results" && state.searching);
   let body: ReactNode = null;
   switch (state.kind) {
     case "idle":
-      body = <Line testId="files-search-idle">Search text across this project</Line>;
+      body = (
+        <Line testId="files-search-idle">
+          {m.files_search_text_across_this_project({}, { locale })}
+        </Line>
+      );
       break;
     case "short":
-      body = <Line testId="files-search-short">Type at least 2 characters</Line>;
+      body = (
+        <Line testId="files-search-short">
+          {m.files_type_at_least_2_characters({}, { locale })}
+        </Line>
+      );
       break;
     case "loading":
     case "invalid":
@@ -63,7 +75,7 @@ export function FilesSearchStatus({
     case "unavailable":
       body = (
         <Line testId="files-search-unavailable" tone="error">
-          This worktree is no longer on disk
+          {m.files_this_worktree_is_no_longer_on_disk({}, { locale })}
         </Line>
       );
       break;
@@ -77,11 +89,11 @@ export function FilesSearchStatus({
     case "results": {
       const { response } = state;
       if (response.files.length === 0) {
-        const filters = activeFilters(options);
+        const filters = activeFilters(options, locale);
         body = (
           <>
             <Line testId="files-search-empty" tone="fg">
-              No results for{" "}
+              {m.files_no_results_for({}, { locale })}{" "}
               <code dir={options.regex ? "ltr" : "auto"} className="font-mono">
                 {draft}
               </code>
@@ -92,11 +104,11 @@ export function FilesSearchStatus({
       } else {
         body = (
           <Line testId="files-search-summary" tone="fg">
-            {searchSummary(response)}
+            {searchSummary(response, locale)}
           </Line>
         );
       }
-      const notes = searchNotes(response);
+      const notes = searchNotes(response, locale);
       if (notes.length > 0) {
         body = (
           <>

@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/files";
+import { useLocale } from "@compozy/i18n/react";
 import type { ComponentProps, ReactNode } from "react";
 import { createContext, use } from "react";
 
@@ -43,11 +45,13 @@ function withFrontmatterBlock(text: string): string {
 }
 
 function Unreadable({ title }: { title: string }) {
+  const locale = useLocale();
+
   return (
     <FileViewerMessageState
       testId="file-viewer-preview-unreadable"
       title={title}
-      description="Switch to Source to see the file as written."
+      description={m.files_switch_to_source_to_see_the_file_as({}, { locale })}
     />
   );
 }
@@ -82,11 +86,17 @@ function PreviewLocalLink({ href, children }: { href: string; children: ReactNod
 
 /** Relative images load from the same root through the raw-bytes route; remote ones stay blocked. */
 function PreviewImage({ src, alt, title }: ComponentProps<"img">) {
+  const locale = useLocale();
+
   const scope = use(MarkdownLinkScopeContext);
   const label = alt || "image";
   const target = scope && typeof src === "string" ? resolveRelativePath(scope.path, src) : null;
   if (!scope || !target) {
-    return <span className="text-muted-foreground italic">{`[image: ${label}]`}</span>;
+    return (
+      <span className="text-muted-foreground italic">
+        {m.files_image_label({ label }, { locale })}
+      </span>
+    );
   }
   return (
     <img
@@ -131,6 +141,8 @@ function MarkdownPreview({ root, path, text, onOpenFile }: Omit<FileTextPreviewP
 }
 
 function NotebookPreview({ root, path, text, onOpenFile }: Omit<FileTextPreviewProps, "kind">) {
+  const locale = useLocale();
+
   const scope = useMarkdownLinkScope(root, path, onOpenFile);
   return (
     <MarkdownLinkScopeContext value={scope}>
@@ -141,7 +153,7 @@ function NotebookPreview({ root, path, text, onOpenFile }: Omit<FileTextPreviewP
           localLinkComponent: PreviewLocalLink,
           linkBase: dirname(path),
         }}
-        fallback={<Unreadable title="This notebook can't be rendered" />}
+        fallback={<Unreadable title={m.files_this_notebook_cant_be_rendered({}, { locale })} />}
         data-testid="file-viewer-notebook-preview"
       />
     </MarkdownLinkScopeContext>
@@ -150,6 +162,8 @@ function NotebookPreview({ root, path, text, onOpenFile }: Omit<FileTextPreviewP
 
 /** The rendered form of a text file whose kind has one (Markdown, HTML, CSV/TSV, Mermaid, notebook). */
 export function FileTextPreview({ kind, root, path, text, onOpenFile }: FileTextPreviewProps) {
+  const locale = useLocale();
+
   switch (kind) {
     case "markdown":
       return <MarkdownPreview root={root} path={path} text={text} onOpenFile={onOpenFile} />;
@@ -182,7 +196,7 @@ export function FileTextPreview({ kind, root, path, text, onOpenFile }: FileText
         <FileTablePreview
           text={text}
           delimiter={delimiterForPath(path)}
-          empty={<Unreadable title="This file has no rows" />}
+          empty={<Unreadable title={m.files_this_file_has_no_rows({}, { locale })} />}
           data-testid="file-viewer-table-preview"
         />
       );

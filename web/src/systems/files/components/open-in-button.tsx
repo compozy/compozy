@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/files";
+import { useLocale } from "@compozy/i18n/react";
 import type { ReactNode } from "react";
 import {
   Button,
@@ -65,6 +67,8 @@ function OpenTargetButton({
   request: OpenInRequest;
   copyPath: string;
 }) {
+  const locale = useLocale();
+
   const openIn = useOpenIn(root);
   const primary = openIn.primary;
   return (
@@ -77,7 +81,7 @@ function OpenTargetButton({
           onClick={() => void openIn.open(primary, request)}
         >
           <OpenTargetIcon target={primary} />
-          {openTargetActionLabel(primary)}
+          {openTargetActionLabel(primary, locale)}
         </Button>
       ) : null}
       <DropdownMenu>
@@ -86,7 +90,7 @@ function OpenTargetButton({
             <Button
               size="sm"
               variant="outline"
-              aria-label="Choose application"
+              aria-label={m.files_choose_application({}, { locale })}
               disabled={openIn.busy}
             />
           }
@@ -112,6 +116,8 @@ export function OpenRootInMenu({
   root: FilesRootRef;
   computerId?: ComputerId;
 }) {
+  const locale = useLocale();
+
   const effectiveComputerId = useCurrentComputerId(computerId ?? root.computerId);
   if (isRemoteComputerId(effectiveComputerId)) return null;
   if (!canOpenInTargets()) return null;
@@ -126,7 +132,7 @@ export function OpenRootInMenu({
                   type="button"
                   variant="quiet"
                   size="icon-xs"
-                  aria-label="Open folder in…"
+                  aria-label={m.files_open_folder_in({}, { locale })}
                   data-testid="files-root-open-in"
                 />
               }
@@ -135,7 +141,7 @@ export function OpenRootInMenu({
         >
           <ExternalLink aria-hidden className="size-3.5" />
         </TooltipTrigger>
-        <TooltipContent>Open folder in…</TooltipContent>
+        <TooltipContent>{m.files_open_folder_in({}, { locale })}</TooltipContent>
       </Tooltip>
       <DropdownMenuContent align="end" className="w-auto">
         <FileMenuItems host="dropdown" root={root} request={{ path: "", directory: true }} />
