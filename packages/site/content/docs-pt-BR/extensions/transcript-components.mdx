@@ -1,0 +1,293 @@
+---
+title: Componentes da transcrição
+description: Exiba resultados de extensões como blocos estruturados na transcrição de uma sessão do CompozyOS.
+---
+
+> Recurso experimental nesta versão. Os nomes e as estruturas podem mudar na próxima versão sem um período de transição. Fixe a versão exata.
+
+Um componente da transcrição é uma declaração da extensão. O renderizador retorna um `TranscriptBlock v1` composto de nós integrados que o CompozyOS exibe. Cada instância renderizada forma um bloco de componente.
+
+## Comece com um modelo
+
+Execute `compozy extension init linear --template transcript-component-ts` para TypeScript ou use `--template transcript-component-go` para Go. Os dois modelos declaram um cartão de issue e uma ferramenta somente leitura que retorna as props do cartão como resultado estruturado.
+
+As extensões declaram os componentes em `resources.transcript.components`. O manifesto gerado exige o CompozyOS 0.8.5 ou posterior. Os dois SDKs aumentam a versão mínima declarada quando necessário. No build a partir do código, use a definição do SDK como fonte.
+
+## Declare um componente
+
+```toml
+[capabilities]
+provides = ["tool.provider", "transcript.component_provider"]
+
+[resources.tools.get_issue]
+description = "Read one issue by ID"
+input_schema = { type = "object", properties.id = { type = "string" } }
+read_only = true
+risk = "read"
+result_component = "issue_card"
+
+[resources.tools.get_issue.backend]
+kind = "extension_host"
+handler = "get_issue"
+
+[[resources.transcript.components]]
+id = "issue_card"
+name = "IssueCard"
+title = "Issue"
+description = "Show the current issue status"
+args = ["id", "status"]
+live = false
+
+[resources.transcript.components.props_schema]
+type = "object"
+required = ["id"]
+properties.id = { type = "string" }
+properties.status = { type = "string" }
+```
+
+O ID completo do componente é `ext.linear.issue_card`. O campo `name` do manifesto é o último segmento do nome que o agente vê, `Ext_Linear_IssueCard`. Dê a cada componente um ID local exclusivo e um nome exclusivo em PascalCase. Cada extensão pode declarar até 64 componentes. O título aceita até 80 caracteres, a descrição até 280 caracteres e o schema do objeto de props até 16 KiB.
+
+O campo `args` define a ordem de até 12 argumentos posicionais para o agente. Cada argumento nomeia uma propriedade de `props_schema` e segue o padrão `^[A-Za-z_][A-Za-z0-9_]{0,63}$`. Inclua todas as propriedades obrigatórias ao declarar argumentos. Para um componente exclusivo de ferramenta, omita `args` ou deixe o campo vazio. O campo `result_component` aponta para o ID local e passa o resultado `structured` da ferramenta como props.
+
+Componentes estáticos usam `transcript.component_provider`. Componentes em tempo real também exigem `view.provider` e uma extensão em TypeScript.
+
+## Renderize um bloco estático
+
+Quando você registra um handler, o SDK registra `component/render` e anuncia o recurso. O CompozyOS passa o ID local do componente, as props e o contexto. O contexto inclui o workspace, a origem da renderização (`tool`, `agent` ou `preview`) e os IDs da sessão e da chamada da ferramenta, quando disponíveis.
+
+Em TypeScript, o renderizador pode retornar um nó. O SDK o inclui em um bloco v1. Use a declaração do manifesto acima em `resources.transcript` na definição do SDK e defina a opção `resultComponent` da ferramenta como `"issue_card"`.
+
+```ts
+import { badge, card } from "@compozy/extension-sdk/transcript";
+
+extension.component<{ id: string; status?: string }>("issue_card", ({ id, status }) =>
+  card({ title: id }, [badge(status ?? "Unknown", { tone: "info" })])
+);
+```
+
+Em Go, use `DescribeResources.Transcript` para declarar os componentes e `ToolOptions.ResultComponent` para vincular a ferramenta ao componente.
+
+```go
+import (
+	"context"
+	"encoding/json"
+
+	compozysdk "github.com/compozy/compozy/sdk/go"
+	"github.com/compozy/compozy/sdk/go/transcript"
+)
+
+err := ext.Component("issue_card", func(_ context.Context, req compozysdk.ComponentRenderRequest) (transcript.Block, error) {
+	var props struct {
+		ID     string `json:"id"`
+		Status string `json:"status"`
+	}
+	if err := json.Unmarshal(req.Props, &props); err != nil {
+		return transcript.Block{}, err
+	}
+	return transcript.NewBlock(transcript.Card(transcript.CardProps{Title: props.ID},
+		transcript.Badge(props.Status, transcript.ToneInfo),
+	)), nil
+})
+```
+
+## Resultados armazenados das ferramentas
+
+Quando uma chamada hospedada de ferramenta vinculada tem êxito, o agente recebe o resultado habitual. Em seguida, o CompozyOS envia o resultado estruturado ao renderizador do componente. Se a ferramenta retornar apenas texto, o renderizador recebe um objeto vazio. Ferramentas sem vínculo e erros de ferramentas mantêm as linhas habituais na transcrição.
+
+A transcrição da sessão preserva o snapshot validado mesmo após atualizar, desativar ou remover a extensão. Quando o provider encaminha o ID da chamada da ferramenta no ACP, o componente pertence à linha da ferramenta. Caso contrário, aparece como componente independente no turno em que a chamada começou.
+
+O renderizador tem três segundos para responder. Se a renderização falhar ou o daemon parar durante o processo, a transcrição mantém o resultado da ferramenta e exibe um erro de renderização. O daemon tenta renderizar uma vez por chamada.
+
+## O que o operador vê
+
+Durante a renderização, um esqueleto aparece abaixo da linha da ferramenta concluída. Se a renderização funcionar, o cartão substitui o esqueleto. Para ver a saída habitual, expanda a linha da ferramenta. O rodapé do cartão mostra “De `{Extension}`”.
+
+- **Cartão independente.** Se o provider não encaminhar o ID da chamada da ferramenta, o cartão ocupa uma linha própria no turno em que a chamada começou.
+- **Trabalho recolhido.** Um turno concluído pode recolher as chamadas de ferramentas ou resumir várias chamadas em uma linha. Os cartões permanecem visíveis abaixo dessa linha na ordem das chamadas. O cabeçalho identifica a ferramenta de origem, por exemplo, “de `linear.get_issue`”.
+- **Falha de renderização.** Se a renderização falhar, uma linha discreta aparece sob a linha da ferramenta no lugar do cartão. Ela informa “Não foi possível exibir `{component title}`. Motivo da falha — `{reason}`”. A tabela lista os motivos.
+
+| Causa                                               | Motivo                                      |
+| --------------------------------------------------- | ------------------------------------------- |
+| O renderizador demora mais de três segundos ou para | A extensão não respondeu a tempo.           |
+| A validação do bloco ou das props falha             | A extensão retornou um componente inválido. |
+| A extensão é desativada antes da renderização       | A extensão está desativada.                 |
+| O daemon para durante a renderização                | A renderização foi interrompida.            |
+
+O CompozyOS exibe o cartão com base no snapshot armazenado. Recarregar a página ou reabrir a sessão não chama a extensão novamente.
+
+## Liste os componentes e veja uma prévia
+
+```sh
+compozy extension components linear --json
+compozy extension component render ext.linear.issue_card --props '{"id":"ENG-142"}' --json
+```
+
+Com o preenchimento automático do shell ativado, `extension components` sugere os nomes das extensões e `extension component render` sugere os IDs dos componentes do workspace selecionado.
+
+Use `--props @issue.json` para ler as props de um arquivo. A prévia valida as props e retorna o bloco com as contagens de nós e bytes. A transcrição da sessão permanece intacta. Falhas de schema retornam `component_props_invalid` com o ponteiro JSON que identifica o problema. A prévia também retorna `component_unknown` para IDs ausentes da lista, `component_extension_inactive` para extensões desativadas e `component_block_invalid` para blocos inválidos. Se a renderização ultrapassar três segundos, a resposta será HTTP 504 com `component_render_timeout`.
+
+A lista exibe o ID, o nome OpenUI, os IDs de ferramentas vinculadas, os argumentos e o status de cada componente. Os nomes OpenUI seguem o formato `Ext_<Extension>_<Name>`, como `Ext_Linear_IssueCard`. O segmento da extensão segue o namespace da ferramenta. O CompozyOS coloca em maiúscula a inicial de cada parte separada por sublinhado e junta as partes. Se duas extensões ativas gerarem o mesmo nome, ambas informarão `name_conflict`. Extensões desativadas informam `extension_inactive`.
+
+HTTP e UDS expõem o mesmo JSON por `GET /api/extensions/components` com os filtros de consulta opcionais `extension` e `workspace`, e por `POST /api/extensions/components/render` com `{"component":"ext.linear.issue_card","props":{"id":"ENG-142"}}` e o campo opcional `workspace`. Na CLI, selecione o workspace com `--workspace`. Em um computador vinculado, use `--computer` ou o prefixo HTTP `/c/{computer_id}` com o escopo `settings:write`. Essas rotas de gerenciamento exigem acesso de operador.
+
+`compozy__extensions_info` e `compozy__extensions_list` incluem `transcript_components` para as extensões que declaram esses componentes. A visualização compacta mostra `id`, `openui_name`, `live` e `status`. Defina `result_view: "full"` para obter título, descrição, ferramentas vinculadas e ordem dos argumentos.
+
+## Nós integrados
+
+Um bloco v1 tem um campo `block: "v1"` e um nó `root`. Cada nó tem `type` e `props`. Os nós `card` e `stack` podem ter `children`. O daemon valida o bloco renderizado antes do uso. Aceita até 64 KiB de props de entrada e um bloco com até 256 KiB, 500 nós e oito níveis de profundidade.
+
+Consulte [Vocabulário dos componentes da transcrição](/docs/extensions/transcript-components-vocabulary) para ver um exemplo de cada nó.
+
+| Nó          | Props                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `card`      | Opcionais `title`, `subtitle`, `icon` e `badge` com `label` e `tone`.                                                                                                                                                                                                                                                                                                                                                            |
+| `stack`     | `direction` (`vertical` ou `horizontal`), `gap` (`sm`, `md` ou `lg`) e o campo opcional `columns` (2, 3 ou 4).                                                                                                                                                                                                                                                                                                                   |
+| `text`      | `content` de até 4 KiB. Campos opcionais `tone` (`default`, `muted`, `success`, `warning` ou `danger`), `weight` (`regular` ou `medium`) e `variant: "callout"`.                                                                                                                                                                                                                                                                 |
+| `markdown`  | `content` em Markdown seguro. O host trunca o conteúdo em 64 KiB e inclui um marcador.                                                                                                                                                                                                                                                                                                                                           |
+| `badge`     | `label` e `tone`.                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `metadata`  | Até 24 `items` com `label`, `value` e, se necessário, `image` ou `icon`.                                                                                                                                                                                                                                                                                                                                                         |
+| `table`     | `columns` com `key`, `label` e os campos opcionais `align`, `kind` e `format`. `rows` aceita até 100 entradas com um objeto `cells` indexado por coluna. O campo opcional `totals` representa outra linha. O campo opcional `highlight` é o índice de uma linha, a partir de zero.                                                                                                                                               |
+| `stat`      | `label` e `value` (texto ou número com `format`). Campos opcionais `previous`, `goodWhen` (`up` ou `down`), `delta`, `tone`, `spark` (até 60 números), `size` (`md` ou `hero`), `icon` e `caption`.                                                                                                                                                                                                                              |
+| `progress`  | `value` de 0 a 1 ou `null` para valor indeterminado. Campos opcionais `label`, `tone` e até 8 `segments` com `label`, `value` e um `tone` opcional. Também aceita `variant` (`bar` ou `ring`) e `warnAt` de 0 a 1. A soma dos valores dos segmentos não pode exceder 1.                                                                                                                                                          |
+| `image`     | `url` e `alt`, com `aspect` opcional (`square` ou `wide`).                                                                                                                                                                                                                                                                                                                                                                       |
+| `actions`   | `items` com IDs de ação exclusivos. Cada ação tem `title` e `kind`.                                                                                                                                                                                                                                                                                                                                                              |
+| `chart`     | `kind` (`line`, `area`, `bar`, `stacked`, `sparkline` ou `heatmap`), até 60 `labels` e até 3 `series` (7 para mapas de calor). Cada série tem `label` e um array de `values`. Os campos `previous` e `tone` são opcionais. Os dois arrays de valores têm o mesmo tamanho da lista de rótulos. Use `null` para indicar uma lacuna. Campos opcionais `format`, `limit` com `value` e `label`, `caption` e `height` (`sm` ou `md`). |
+| `breakdown` | Até 12 `items` com `label`, `value` e `tone` opcional. Campos opcionais `total`, `format` e `variant` (`bar` ou `ring`).                                                                                                                                                                                                                                                                                                         |
+| `list`      | Até 50 `items` com `title` e os campos opcionais `subtitle`, `lead`, `trailing` e `href`. Também aceita `variant` (`rows` ou `check`) e `max` para o número de linhas antes da expansão.                                                                                                                                                                                                                                         |
+| `timeline`  | `variant` (`steps` ou `agenda`) e até 50 `entries` com `title` e os campos opcionais `time`, `end`, `detail`, `state` (`done`, `current`, `upcoming` ou `failed`), `tag` e `people` com `name` e `image` opcional.                                                                                                                                                                                                               |
+| `gallery`   | Até 24 `items` com `image`, `title` e os campos opcionais `subtitle`, `badge`, strings em `meta` e `href`. Também aceita `columns` (2 ou 3) e `max`.                                                                                                                                                                                                                                                                             |
+| `draft`     | `kind` (`email`, `post` ou `message`) e `body` em Markdown de até 16 KiB. Campos opcionais `fields` com `label` e `value`, e até 4 `variants` com `id`, `label` e `body`.                                                                                                                                                                                                                                                        |
+| `sources`   | Até 20 `items` com `id`, `title`, `site`, `url` e `date` opcional. Um nó Markdown no mesmo nível pode referenciar um item com um marcador numerado como `[2]`.                                                                                                                                                                                                                                                                   |
+| `choice`    | `question` e de 2 a 5 `options` com `id`, `title` e os campos opcionais `summary` e `recommended`.                                                                                                                                                                                                                                                                                                                               |
+
+Use `https:` para URLs. Para as cores dos selos, use `neutral`, `info`, `success`, `warning` ou `danger`. Informe números sem formatação e defina `format` como `number`, `compact`, `currency:USD` (com um código ISO 4217 em letras maiúsculas), `percent`, `duration` ou `date`. Quando o conteúdo excede o limite, listas como as de linhas de tabela e itens de metadados preservam as primeiras entradas. O campo `overflow` registra quantas entradas foram descartadas.
+
+As colunas da tabela aceitam os tipos `text`, `number`, `delta`, `badge`, `bar`, `sparkline`, `person`, `link` e `date`. Uma célula pode conter texto, um número ou `{text, tone}`. Uma célula de minigráfico contém um array de até 60 números. Uma célula de pessoa usa `{text, image?}` e uma célula de link usa `{text, url}`.
+
+O elemento inicial de um item da lista usa `kind` (`icon`, `avatar`, `image`, `rank`, `check` ou `dot`) e os campos opcionais `value` e `tone`. O elemento final usa `kind` (`text`, `value`, `delta` ou `badge`), `value` e os campos opcionais `format` e `tone`.
+
+## Execute ações de um bloco
+
+> Recurso experimental nesta versão. Os nomes e as estruturas podem mudar na próxima versão sem um período de transição. Fixe a versão exata.
+
+Para ações no navegador, use `url` com `url` ou `copy` com `content`. Para chamar uma ferramenta da extensão que renderizou o bloco, use `tool` com `tool` e `input`. Um nome de ferramenta local como `assign_issue` identifica uma ferramenta dessa extensão. O daemon aplica a política de ferramentas da sessão e registra a chamada como atividade do operador. Use `navigate` com `app` para abrir um app do CompozyOS.
+
+Uma ação `prompt_session` exige que a extensão tenha a permissão `sessions/prompt` vigente. Declare o método em `permissions.requires` para solicitar a permissão. O app Web mostra o valor exato de `content` para confirmação e envia a ação quando o operador seleciona **Enviar**. A sessão registra uma mensagem do operador com `origin.kind = "component"`, `origin.provenance = "component:<component_id>"` e `origin.title_at_send` para identificar a origem. Se a sessão estiver ocupada, a mensagem entra na fila. Use `"$active_draft"` como conteúdo da ação para copiar ou enviar o corpo do rascunho selecionado. Após a confirmação, uma opção de `choice` segue o fluxo habitual do editor de mensagens do operador na sessão.
+
+Em um snapshot, o app Web só exibe um botão `tool`, `navigate` ou `prompt_session` se a rota de disponibilidade listar o ID da ação. Botões indisponíveis ficam ocultos. Cada bloco executa uma ação por vez. Um segundo clique durante a execução não envia nada. Se uma ação `tool` exigir aprovação, o app Web abre a solicitação. Quando a ferramenta termina, o app mostra **Concluído**. Se a ação for recusada, uma notificação informa o motivo. A mensagem do operador gerada por uma ação `prompt_session` exibe **via** e, logo abaixo, o título do componente.
+
+As rotas experimentais do operador aceitam HTTP e UDS. Ambas usam o perfil da sessão. Em um computador vinculado, adicione o prefixo `/c/{computer_id}` à rota e use um vínculo com acesso `sessions:operate`.
+
+| Rota                                                                        | Solicitação                                                                                                 | Resultado                                    |
+| --------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- | -------------------------------------------- |
+| `GET /api/sessions/{session_id}/components/{block_id}/actions`              | —                                                                                                           | `200` com `{available_action_ids: string[]}` |
+| `POST /api/sessions/{session_id}/components/{block_id}/actions/{action_id}` | `{}` para uma ação do snapshot ou `{draft_variant: "<id>"}` para selecionar uma variante de `$active_draft` | `200` ou `202` com `{result: {kind, …}}`     |
+
+Para `tool`, o resultado inclui `tool_call: {status: "completed"}` em caso de sucesso ou `approval_id` com HTTP `202`. Resolva uma aprovação pendente por `POST /api/tools/approvals/{id}/resolve` e consulte o status final da execução com `GET /api/tools/approvals/{id}`. Em um computador vinculado, use o prefixo dele nessas solicitações também. O resultado de `prompt_session` inclui `input_id`. O resultado de `navigate` inclui o valor armazenado de `app`.
+
+O daemon obtém as definições e entradas das ações do bloco armazenado. O snapshot mantém as ações `url` e `copy` mesmo depois de arquivar a sessão ou desativar a extensão. As outras ações exigem autorização vigente. Os erros de roteamento incluem `component_block_not_found`, `component_action_not_found`, `component_action_forbidden`, `component_extension_inactive` e `component_action_invalid_input`.
+
+## Crie um bloco em uma mensagem de agente
+
+Um agente pode escrever um bloco de código `openui` para gerar um resumo estruturado. Cada linha atribui um componente a um nome. A atribuição `root` determina o que aparece na transcrição. Passe os argumentos posicionais na ordem indicada pelo catálogo da sessão. Use `null` para pular uma posição opcional.
+
+````markdown
+```openui
+root = Card("Release summary", [Stat("Merged PRs", "12"), issue, links])
+issue = Ext_Linear_IssueCard("ENG-142")
+links = Actions([Link("Open the issue", "https://linear.app/acme/issue/ENG-142")])
+```
+````
+
+For a positional `Table`, pass column labels and rows in the same order. For example,
+`Table(["Stage", "Status"], [["Review", "Done"], ["Release", "Pending"]])`.
+Include one cell per column. Use a literal `null` for an empty cell. Pass an extra row as
+the third argument to display totals.
+
+For a keyed table, pass columns with `key` and `label`. Pass a `cells` object in each row.
+Use the column keys as the keys of `cells`. Use the same row format for totals.
+
+Enabled extension components with `args` appear under `Ext_<Extension>_<Name>`. The daemon
+resolves each extension node once per message position and keeps its snapshot in the transcript.
+Use `Link(title, url)` and `Copy(title, text)` for agent-authored actions.
+Use public HTTPS URLs for images. The local daemon reads PNG, JPEG, WebP, and GIF files up to 10 MiB.
+The host needs no CORS configuration. Requests omit cookies and referrers. Private addresses and redirects to private addresses are blocked.
+For a transcript from a linked computer, the viewing computer's daemon must also have access to the image.
+If the daemon cannot load it, the client keeps the alternative text or avatar initials. The browser does not contact the host directly.
+The fence supports static composition. OpenUI queries, mutations, runtime actions, and state
+variables produce no output.
+
+The session's library and resolver are available over HTTP and UDS at
+`GET /api/sessions/{session_id}/components/library` and
+`POST /api/sessions/{session_id}/components/resolve`. For a linked computer, prefix the route
+with `/c/{computer_id}` and use a link with `sessions:operate` access. The library response lists
+agent-callable extension components by `openui_name`, `id`, `title`, `args`, `live`, and `status`.
+Disabled extensions appear with `status: "extension_inactive"` in the descriptors. Their
+components are omitted from `library_schema`.
+On the local HTTP listener, browser apps can use both session routes from an origin on the
+app token's allowlist. A workspace agent needs access to User scope to call either route for a
+User session. A resolve request needs a single profile selection.
+
+## Update a visible component live
+
+For a TypeScript extension, set `live = true` on the component declaration and provide
+`view.provider` along with `transcript.component_provider`. Request the `view/patch` permission
+when the component changes between operator events, for example from a timer or a subscription.
+
+```tsx
+import {
+  Action,
+  Actions,
+  Card,
+  Progress,
+  registerReactComponents,
+  useComponentProps,
+} from "@compozy/extension-react/transcript";
+
+function CiRun() {
+  const { run_id } = useComponentProps<{ run_id: string }>();
+  const run = useCiRun(run_id);
+  return (
+    <Card title={`CI #${run.number}`}>
+      <Progress value={run.done / run.total} label={`${run.done}/${run.total} jobs`} />
+      <Actions>
+        <Action title="Re-run failed" onAction={() => rerunFailed(run_id)} />
+      </Actions>
+    </Card>
+  );
+}
+
+registerReactComponents(extension, { ci_run: CiRun });
+```
+
+`registerReactComponents` registra dois renderizadores para cada ID de componente. O renderizador estático gera o snapshot que a transcrição armazena e mostra quando não há uma sessão em tempo real aberta. O renderizador em tempo real atende `view/open` com `surface: "transcript"`. Não chame também `extension.component` para o mesmo ID. O snapshot corresponde à primeira renderização do componente, sem as ações `onAction`. Após essa renderização, o componente é desmontado. Assim, os efeitos não alteram o snapshot.
+
+`useComponentProps` retorna as props armazenadas do bloco. Coloque o texto em `Text` ou `Markdown`. O componente `Actions` só aceita elementos `Action` como filhos.
+
+| Elemento                             | Tipo de ação     |
+| ------------------------------------ | ---------------- |
+| `Action` com `onAction`              | `handler`        |
+| `Action.Open` com `url`              | `url`            |
+| `Action.Copy` com `content`          | `copy`           |
+| `Action.Tool` com `tool` e `input`   | `tool`           |
+| `Action.OpenApp` com `app`           | `navigate`       |
+| `Action.PromptSession` com `content` | `prompt_session` |
+
+Ações sem `id` recebem `action_1`, `action_2` e assim por diante, na ordem de renderização. A contagem inclui ações `onAction`. Assim, cada ação recebe o mesmo ID no snapshot e nos frames em tempo real. Defina um `id` estável quando o conjunto de ações mudar entre frames.
+
+No app Web, um cartão em tempo real abre a sessão enquanto está visível. A sessão termina dez segundos depois que o cartão sai da área visível ou assim que ele é desmontado. Cada cliente do navegador mantém até oito sessões em tempo real. O cartão que está há mais tempo fora da área visível fecha primeiro. Um cartão em tempo real exibe o selo “Ao vivo”. Quando a sessão termina, o cartão volta a mostrar o snapshot armazenado. Se o circuito abrir, o cartão mostra o snapshot com o aviso “Atualizações ao vivo pausadas” e não tenta se reconectar. Se a sessão terminar por outro motivo, um cartão visível abre uma nova sessão após três segundos. Se a rede ou um erro temporário do daemon impedir a abertura, o cartão repete a tentativa. A espera dobra a cada tentativa, até 30 segundos. Se o daemon recusar a abertura, o cartão não tenta novamente.
+
+Os frames em tempo real contêm o `block` completo ou um `patch` aplicado a uma revisão específica do bloco anterior. Um novo fluxo começa com o bloco completo na última revisão aceita. O daemon também envia um bloco completo quando a validação normaliza o resultado de um patch, por exemplo, ao atingir o limite de linhas de uma tabela. Ele permite os efeitos `toast`, `copy` e `open_url`. Se um handler perder o prazo de confirmação três vezes seguidas, o fluxo termina com o motivo `circuit_broken`. O daemon também encerra sessões em tempo real que passam 30 segundos sem assinantes. Cada sessão de agente admite até 16 sessões em tempo real.
+
+O campo `first_frame` da resposta de abertura e cada evento `component.live.frame` incluem `available_action_ids: string[]`. A lista contém os IDs das ações declarativas disponíveis para a revisão e segue as mesmas regras da rota de ações do snapshot. O array separado `handlers` lista os handlers de eventos em tempo real. Ao executar uma ação, o daemon verifica as permissões novamente. Enquanto o cartão está ao vivo, o app Web exibe as ações de `available_action_ids` e os `handlers` do frame atual. O botão de um handler fica pendente até o próximo frame, por até três segundos, o prazo de confirmação. Se o evento for recusado, uma notificação mostra o erro.
+
+Use as rotas a seguir por HTTP ou UDS. Em cada caminho, `L` representa `/api/sessions/{session_id}/components/{block_id}/live`. Para um computador vinculado, adicione o prefixo `/c/{computer_id}` ao caminho e use `sessions:operate`. Navegadores hospedados usam um ticket de transmissão além do token do fluxo em tempo real.
+
+| Método e caminho               | Solicitação                                                         | Resposta                                                                                                                  |
+| ------------------------------ | ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `POST L`                       | Vazia                                                               | `200` com `view_session`, `stream_token`, `live_token` e `first_frame`                                                    |
+| `GET L/{view_session}/stream`  | Parâmetro de consulta `token`                                       | Evento SSE `component.live.frame` e um evento final `component.live.closed` com `reason` quando o daemon encerra a sessão |
+| `POST L/{view_session}/events` | Cabeçalho `X-Compozy-Live-Token` e `{handler, args, revision, seq}` | `202` com `{accepted: true}`                                                                                              |
+| `DELETE L/{view_session}`      | Cabeçalho `X-Compozy-Live-Token`                                    | `200` com `{closed: true}`, inclusive para novas solicitações autenticadas de encerramento nos dez minutos de retenção    |
+
+Envie os argumentos do handler como um array posicional. Incremente `seq` a cada evento. Envie ações declarativas de ferramenta, navegação ou prompt de sessão pela rota de ações com `{view_session, revision}`. O daemon usa a ação da revisão indicada. Se a resposta for `409 component_action_stale`, leia o frame atual. Para prompts de sessão, mostre o texto atualizado e peça a confirmação do operador antes de enviar de novo.
