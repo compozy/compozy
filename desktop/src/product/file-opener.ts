@@ -1,3 +1,5 @@
+import { failure, OpenFailure } from "./file-open-errors";
+import * as m from "@compozy/i18n/messages/desktop_dialog";
 import { win32 } from "node:path";
 import type { ChildProcess, SpawnOptions } from "node:child_process";
 
@@ -17,7 +19,6 @@ import { lookPath, type CommandRunner } from "./login-shell-path";
 import {
   isNetworkOrDevicePath,
   isWindowsDrivePath,
-  type OpenInEditorErrorCode,
   type OpenInEditorParams,
   type OpenInEditorResult,
 } from "./open-in-editor-contract";
@@ -73,28 +74,6 @@ interface PreparedLaunch {
   awaitExit: boolean;
 }
 
-const ERROR_MESSAGES: Record<Exclude<OpenInEditorErrorCode, "not_found" | "not_a_file">, string> = {
-  target_unknown: "Unknown application target.",
-  target_unavailable: "This app is no longer available.",
-  editor_invalid: "The editor command is invalid.",
-  editor_unavailable: "Couldn't read the editor command. Try again.",
-  editor_not_configured: "No text editor found. Set an editor command in Settings.",
-  editor_failed: "Couldn't open the editor. Check the editor command in Settings.",
-};
-
-class OpenFailure extends Error {
-  readonly code: OpenInEditorErrorCode;
-
-  constructor(code: OpenInEditorErrorCode, message: string) {
-    super(message);
-    this.code = code;
-  }
-}
-
-function failure(code: keyof typeof ERROR_MESSAGES, detail?: string): OpenFailure {
-  return new OpenFailure(code, detail ? `${ERROR_MESSAGES[code]} ${detail}` : ERROR_MESSAGES[code]);
-}
-
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -123,7 +102,7 @@ export class ElectronFileOpener implements FileOpener {
     if (command.trim() !== "") {
       targets.push({
         id: "configured",
-        label: "Configured editor",
+        label: m.desktop_dialog_configured(),
         kind: "editor",
         supportsLine: true,
       });
@@ -147,7 +126,9 @@ export class ElectronFileOpener implements FileOpener {
 
   #revealLabel(): string {
     if (this.#deps.platform === "darwin") return "Finder";
-    return this.#deps.platform === "win32" ? "Show in Explorer" : "Show in folder";
+    return this.#deps.platform === "win32"
+      ? m.desktop_dialog_explorer()
+      : m.desktop_dialog_folder();
   }
 
   async openWith(
@@ -156,7 +137,11 @@ export class ElectronFileOpener implements FileOpener {
   ): Promise<OpenInEditorResult> {
     const known = ["configured", "reveal"].includes(params.target);
     if (!known && !openTargetEntry(params.target)) {
-      return { status: "error", code: "target_unknown", message: ERROR_MESSAGES.target_unknown };
+      return {
+        status: "error",
+        code: "target_unknown",
+        message: m.desktop_dialog_target_unknown(),
+      };
     }
     return this.open(params, window);
   }
@@ -233,12 +218,12 @@ export class ElectronFileOpener implements FileOpener {
     // A drive path names no file off Windows; resolving it would show a dialog for a path
     // the agent never wrote.
     if (this.#deps.platform !== "win32" && isWindowsDrivePath(params.path)) {
-      throw new OpenFailure("not_found", `File not found: ${params.path}`);
+      throw new OpenFailure("not_found", m.desktop_dialog_missing({ path: params.path }));
     }
     const policy = this.#policy;
     const home = policy.normalize(this.#deps.homedir());
     const lexical = policy.expand(params.path, home);
-    if (isNetworkOrDevicePath(lexical)) throw new TypeError("The file path is not local.");
+    if (isNetworkOrDevicePath(lexical)) throw new TypeError(m.desktop_dialog_local());
     const roots = params.roots.map(root => policy.normalize(root));
     const keptRoots = roots.filter(root => !policy.discardsRoot(root, [home]));
 
@@ -279,7 +264,10 @@ export class ElectronFileOpener implements FileOpener {
         const resolved = entry && (await this.#resolveTarget(entry, env));
         if (!entry) throw failure("target_unknown");
         if (!resolved) {
-          throw new OpenFailure("target_unavailable", `${entry.label} is no longer available.`);
+          throw new OpenFailure(
+            "target_unavailable",
+            m.desktop_dialog_unavailable({ app: entry.label })
+          );
         }
         launch = {
           template: [...resolved, ...targetTemplate(entry.id, params.line !== undefined)],
@@ -289,7 +277,7 @@ export class ElectronFileOpener implements FileOpener {
       }
     }
     if ((await this.#realpathOrNull(lexical)) !== real) {
-      throw new OpenFailure("not_found", `The file changed while opening: ${lexical}`);
+      throw new OpenFailure("not_found", m.desktop_dialog_changed({ path: lexical }));
     }
     if (!launch) {
       if (!this.#deps.showItemInFolder) throw failure("target_unavailable");
@@ -315,17 +303,17 @@ export class ElectronFileOpener implements FileOpener {
     const copy =
       reason === "sensitive"
         ? {
-            message: "Open a file that may contain credentials?",
-            detail: `${path}\n\nIt may contain credentials, such as keys or tokens.`,
+            message: m.desktop_dialog_sensitive(),
+            detail: m.desktop_dialog_sensitive_detail({ path }),
           }
         : {
-            message: "Open file outside this workspace?",
-            detail: `${path}\n\nAn agent mentioned this file. It is outside the session's workspace.`,
+            message: m.desktop_dialog_outside(),
+            detail: m.desktop_dialog_outside_detail({ path }),
           };
     const { response } = await this.#deps.showMessageBox(window, {
       type: "warning",
       ...copy,
-      buttons: ["Open", "Cancel"],
+      buttons: [m.desktop_dialog_open(), m.desktop_dialog_cancel()],
       defaultId: 1,
       cancelId: 1,
       noLink: true,
@@ -338,20 +326,20 @@ export class ElectronFileOpener implements FileOpener {
     try {
       real = await this.#deps.fs.realpath(lexical);
     } catch {
-      throw new OpenFailure("not_found", `File not found: ${lexical}`);
+      throw new OpenFailure("not_found", m.desktop_dialog_missing({ path: lexical }));
     }
     // A local link can resolve to a UNC or device path; never stat or open it.
     if (isNetworkOrDevicePath(real)) {
-      throw new OpenFailure("not_a_file", `Not a local file: ${lexical}`);
+      throw new OpenFailure("not_a_file", m.desktop_dialog_not_local({ path: lexical }));
     }
     let file = false;
     try {
       const entry = await this.#deps.fs.stat(real);
       file = entry.isFile() || (allowDirectory && entry.isDirectory?.() === true);
     } catch {
-      throw new OpenFailure("not_found", `File not found: ${lexical}`);
+      throw new OpenFailure("not_found", m.desktop_dialog_missing({ path: lexical }));
     }
-    if (!file) throw new OpenFailure("not_a_file", `Not a file: ${lexical}`);
+    if (!file) throw new OpenFailure("not_a_file", m.desktop_dialog_not_file({ path: lexical }));
     return real;
   }
 
@@ -402,14 +390,14 @@ export class ElectronFileOpener implements FileOpener {
     } else {
       const parsed = parseEditorCommand(command);
       if (parsed instanceof EditorTemplateError) {
-        throw failure("editor_invalid", `It ${parsed.message}.`);
+        throw failure(
+          "editor_invalid",
+          m.desktop_dialog_invalid_reason({ reason: parsed.message })
+        );
       }
       template = parsed;
       if (isWindowsBatchExecutable(this.#deps.platform, template[0] ?? "")) {
-        throw new OpenFailure(
-          "editor_invalid",
-          "The editor command is invalid: use the editor's .exe path."
-        );
+        throw new OpenFailure("editor_invalid", m.desktop_dialog_exe());
       }
     }
     const [executable = "", ...args] = template;

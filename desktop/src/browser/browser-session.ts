@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/desktop_dialog";
 import { randomUUID, X509Certificate } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -133,7 +134,9 @@ export class BrowserSession {
       if (guest.window.isDestroyed() || !guest.window.isVisible()) return reply(false);
       const key = JSON.stringify([site(top), permission]);
       void grants
-        .request(key, () => guest.prompt("Allow " + permission + " for " + site(top) + "?"))
+        .request(key, () =>
+          guest.prompt(m.desktop_dialog_allow_site({ permission, site: site(top) }))
+        )
         .then(
           ok =>
             reply(
@@ -194,7 +197,7 @@ export class BrowserSession {
         const key = tlsKey(url, fingerprint, error);
         void this.#grants
           .request(key, () =>
-            policy.prompt("Trust " + site(url) + " for " + error + "?\nSHA-256 " + fingerprint)
+            policy.prompt(m.desktop_dialog_trust_site({ site: site(url), error, fingerprint }))
           )
           .then(
             ok => reply(ok && this.#guests.get(id) === policy && !this.#purging),

@@ -1,17 +1,12 @@
+import { getLocale } from "@compozy/i18n";
+import "./language";
+import * as m from "@compozy/i18n/messages/desktop_boot";
 // The boot window's page script, bundled by scripts/build-main.ts into pages/boot.js. It renders the
 // shell snapshots main publishes over the preload bridge; it has no other data source.
 import type { BootMethod } from "../boot-contract";
 import type { ShellSnapshot, ShellStateName } from "../../state/app-state";
 import { publicSafeText } from "../../state/public-safe-text";
-import {
-  UPGRADE_REPORT_SAVED_DETAIL,
-  clock,
-  detailFor,
-  estimateFor,
-  statusWordFor,
-  titleFor,
-  workNameFor,
-} from "./copy";
+import { clock, detailFor, estimateFor, statusWordFor, titleFor, workNameFor } from "./copy";
 import { renderLoadedDiagnosticRows, renderSnapshotDiagnosticRows } from "./diagnostics";
 import { BootJourney, type JourneyView } from "./journey";
 import { PointField } from "./points";
@@ -28,7 +23,7 @@ declare global {
   }
 }
 
-const NUMBER = new Intl.NumberFormat("en-US");
+const NUMBER = new Intl.NumberFormat(getLocale());
 const STATES = new Set<ShellStateName>([
   "resolving",
   "provisioning",
@@ -97,6 +92,22 @@ const copy = byId<HTMLButtonElement>("boot-copy");
 const exportButton = byId<HTMLButtonElement>("boot-export");
 const backToProgress = byId<HTMLButtonElement>("boot-back");
 const result = byId("boot-result");
+controls.setAttribute("aria-label", m.desktop_boot_actions());
+panel.setAttribute("aria-label", m.desktop_boot_progress());
+byId("boot-diagnostic-actions").setAttribute("aria-label", m.desktop_boot_diagnostic_actions());
+byId("boot-details-title").textContent = m.desktop_boot_details();
+releaseNotes.textContent = m.desktop_boot_whats_new();
+retry.textContent = m.desktop_boot_retry();
+saveReport.textContent = m.desktop_boot_save_report();
+openIssues.textContent = m.desktop_boot_open_issues();
+openConfig.textContent = m.desktop_boot_open_config();
+openLogs.textContent = noticeLogs.textContent = m.desktop_boot_logs();
+quit.textContent = m.desktop_boot_quit();
+noticeDiagnose.textContent = m.desktop_boot_diagnostics();
+backToProgress.textContent = m.desktop_boot_back();
+diagnose.textContent = m.desktop_boot_load();
+copy.textContent = m.desktop_boot_copy();
+exportButton.textContent = m.desktop_boot_export();
 
 // The center pulse never knows a total: its band of light keeps crossing.
 new PointField(byId("boot-pulse"), 24, 1).paint(null);
@@ -162,10 +173,7 @@ async function invoke(
   try {
     onSuccess(await window.compozyBoot.invoke(method, params));
   } catch (error) {
-    setResult(
-      error instanceof Error ? error.message : "The requested action could not be completed.",
-      "error"
-    );
+    setResult(error instanceof Error ? error.message : m.desktop_boot_request_failed(), "error");
   } finally {
     button.disabled = false;
     button.removeAttribute("aria-busy");
@@ -174,9 +182,11 @@ async function invoke(
 }
 
 const onLogs = (button: HTMLButtonElement) => () =>
-  void invoke(button, "open_logs", {}, "Opening…", () => setResult("Logs opened.", "success"));
+  void invoke(button, "open_logs", {}, m.desktop_boot_opening(), () =>
+    setResult(m.desktop_boot_logs_opened(), "success")
+  );
 const onDiagnose = (button: HTMLButtonElement) => () =>
-  void invoke(button, "diagnose", {}, "Loading…", response => {
+  void invoke(button, "diagnose", {}, m.desktop_boot_loading(), response => {
     showDiagnostics(response);
     if (snapshot.state !== "error") {
       diagnosticsRequested = true;
@@ -186,32 +196,41 @@ const onDiagnose = (button: HTMLButtonElement) => () =>
 
 retry.addEventListener(
   "click",
-  () => void invoke(retry, "retry", {}, "Retrying…", () => setResult("Retry started.", "success"))
+  () =>
+    void invoke(retry, "retry", {}, m.desktop_boot_retrying(), () =>
+      setResult(m.desktop_boot_retried(), "success")
+    )
 );
 saveReport.addEventListener(
   "click",
   () =>
-    void invoke(saveReport, "export_diagnostics", { consent: true }, "Saving…", response => {
-      const value = response as { bundle_path?: unknown } | null;
-      if (!value || typeof value.bundle_path !== "string") {
-        throw new Error("Report could not be saved.");
+    void invoke(
+      saveReport,
+      "export_diagnostics",
+      { consent: true },
+      m.desktop_boot_saving(),
+      response => {
+        const value = response as { bundle_path?: unknown } | null;
+        if (!value || typeof value.bundle_path !== "string") {
+          throw new Error(m.desktop_boot_report_failed());
+        }
+        upgradeReportSaved = true;
+        show(saveReport, false);
+        show(openIssues, true);
+        detail.textContent = m.desktop_boot_report_detail();
+        setResult(m.desktop_boot_report_saved({ path: value.bundle_path }), "success");
       }
-      upgradeReportSaved = true;
-      show(saveReport, false);
-      show(openIssues, true);
-      detail.textContent = UPGRADE_REPORT_SAVED_DETAIL;
-      setResult(`Report saved to ${value.bundle_path}`, "success");
-    })
+    )
 );
 openIssues.addEventListener(
   "click",
-  () => void invoke(openIssues, "open_issues", {}, "Opening…", () => {}, true)
+  () => void invoke(openIssues, "open_issues", {}, m.desktop_boot_opening(), () => {}, true)
 );
 openConfig.addEventListener(
   "click",
   () =>
-    void invoke(openConfig, "open_config", {}, "Opening…", () =>
-      setResult("Config file opened.", "success")
+    void invoke(openConfig, "open_config", {}, m.desktop_boot_opening(), () =>
+      setResult(m.desktop_boot_config_opened(), "success")
     )
 );
 openLogs.addEventListener("click", onLogs(openLogs));
@@ -221,25 +240,34 @@ diagnose.addEventListener("click", onDiagnose(diagnose));
 quit.addEventListener("click", () => void window.compozyBoot.invoke("quit", {}));
 releaseNotes.addEventListener(
   "click",
-  () => void invoke(releaseNotes, "open_release_notes", {}, "Opening…", () => setResult(""))
+  () =>
+    void invoke(releaseNotes, "open_release_notes", {}, m.desktop_boot_opening(), () =>
+      setResult("")
+    )
 );
 copy.addEventListener(
   "click",
   () =>
-    void invoke(copy, "copy_diagnostics", {}, "Copying…", () =>
-      setResult("Diagnostics copied.", "success")
+    void invoke(copy, "copy_diagnostics", {}, m.desktop_boot_copying(), () =>
+      setResult(m.desktop_boot_copied(), "success")
     )
 );
 exportButton.addEventListener(
   "click",
   () =>
-    void invoke(exportButton, "export_diagnostics", { consent: true }, "Exporting…", response => {
-      const value = response as { bundle_path?: unknown } | null;
-      if (!value || typeof value.bundle_path !== "string") {
-        throw new Error("Diagnostics could not be exported.");
+    void invoke(
+      exportButton,
+      "export_diagnostics",
+      { consent: true },
+      m.desktop_boot_exporting(),
+      response => {
+        const value = response as { bundle_path?: unknown } | null;
+        if (!value || typeof value.bundle_path !== "string") {
+          throw new Error(m.desktop_boot_export_failed());
+        }
+        setResult(m.desktop_boot_exported(), "success");
       }
-      setResult("Diagnostics export created.", "success");
-    })
+    )
 );
 
 /** A slow step's Diagnostics button reveals the loaded report in place of the work. */
@@ -291,13 +319,23 @@ function renderWork(view: JourneyView): void {
   show(work, Boolean(running) && technical.hidden === true);
   if (!running || !view.current) return;
   const counted = view.work;
-  const unit = counted?.unit === "sessions" ? "sessions" : "records";
+  const unit =
+    counted?.unit === "sessions"
+      ? counted.total === 1
+        ? m.desktop_boot_session()
+        : m.desktop_boot_sessions()
+      : counted?.total === 1
+        ? m.desktop_boot_record()
+        : m.desktop_boot_records();
   workName.textContent = workNameFor(view.current, snapshot.work);
   show(workCount, counted !== null && counted.total > 0);
   if (counted && counted.total > 0) {
     const done = document.createElement("b");
     done.textContent = NUMBER.format(counted.completed);
-    workCount.replaceChildren(done, ` of ${NUMBER.format(counted.total)} ${unit}`);
+    workCount.replaceChildren(
+      done,
+      m.desktop_boot_of_total({ total: NUMBER.format(counted.total), unit })
+    );
   }
   // Counts are exact; a stage that reports only a percentage still fills the field by it.
   const percentOnly = counted !== null && counted.total <= 0 && counted.percent !== null;
@@ -317,13 +355,14 @@ function renderWork(view: JourneyView): void {
       "aria-valuetext",
       percentOnly
         ? `${counted.percent}%`
-        : `${NUMBER.format(counted.completed)} of ${NUMBER.format(counted.total)} ${unit}`
+        : NUMBER.format(counted.completed) +
+            m.desktop_boot_of_total({ total: NUMBER.format(counted.total), unit })
     );
   }
   workHint.textContent = view.stalled
-    ? "Waiting for the runtime"
+    ? m.desktop_boot_waiting_runtime()
     : percentOnly
-      ? "Estimating time left"
+      ? m.desktop_boot_estimating()
       : counted
         ? estimateFor(counted.minutesLeft, counted.total, view.stalled)
         : "";
@@ -379,23 +418,25 @@ function paint(view: JourneyView): void {
   title.setAttribute("aria-live", failed ? "assertive" : "polite");
   const reason =
     failed && snapshot.error?.code === "database_upgrade_failed" && upgradeReportSaved
-      ? UPGRADE_REPORT_SAVED_DETAIL
+      ? m.desktop_boot_report_detail()
       : detailFor(snapshot, view);
   detail.textContent = reason ?? "";
   show(detail, reason !== null);
   detail.setAttribute("role", failed ? "alert" : "status");
   const attempt = snapshot.attempt;
   errorCode.textContent = failed
-    ? [snapshot.error?.code, attempt ? `attempt ${attempt} of 5` : ""].filter(Boolean).join(" · ")
+    ? [snapshot.error?.code, attempt ? m.desktop_boot_attempt({ attempt }) : ""]
+        .filter(Boolean)
+        .join(" · ")
     : "";
   show(errorCode, failed && errorCode.textContent !== "");
   show(byId("boot-pulse"), view.layout === "center" && alive);
   statusWord.textContent = statusWordFor(snapshot, view);
   show(elapsed, alive);
   elapsed.textContent = clock(view.elapsed);
-  elapsed.setAttribute("aria-label", `Elapsed time ${clock(view.elapsed)}`);
+  elapsed.setAttribute("aria-label", m.desktop_boot_elapsed({ time: clock(view.elapsed) }));
   const retrying = state === "starting" && attempt !== undefined && attempt > 1;
-  activity.textContent = retrying ? `attempt ${attempt} of 5` : "";
+  activity.textContent = retrying ? m.desktop_boot_attempt({ attempt }) : "";
   show(activity, retrying);
   show(panel, view.layout === "journey");
   renderSteps(view);

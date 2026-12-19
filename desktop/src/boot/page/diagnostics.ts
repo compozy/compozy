@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/desktop_boot";
 import type { ShellSnapshot } from "../../state/app-state";
 import { publicSafeText } from "../../state/public-safe-text";
 import { formatUpgradeStep } from "./copy";
@@ -39,8 +40,8 @@ export function renderSnapshotDiagnosticRows(
   snapshot: ShellSnapshot
 ): void {
   container.replaceChildren();
-  appendDiagnosticRow(container, "Stopped at", formatUpgradeStep(snapshot.error?.step));
-  appendDiagnosticRow(container, "Error code", snapshot.error?.code);
+  appendDiagnosticRow(container, m.desktop_boot_stopped(), formatUpgradeStep(snapshot.error?.step));
+  appendDiagnosticRow(container, m.desktop_boot_error_code(), snapshot.error?.code);
 }
 
 /** Validates and renders a loaded diagnostic report into the technical details list. */
@@ -51,36 +52,40 @@ export function renderLoadedDiagnosticRows(
 ): void {
   const value = report as DiagnosticReportView | null;
   if (!value || typeof value !== "object" || value.schema_version !== 1) {
-    throw new Error("Diagnostics could not be loaded.");
+    throw new Error(m.desktop_boot_diagnostics_failed());
   }
   container.replaceChildren();
   const isUpgradeFailed = snapshot.error?.code === "database_upgrade_failed";
   appendDiagnosticRow(
     container,
-    "Stopped at",
+    m.desktop_boot_stopped(),
     formatUpgradeStep(value.current_error?.step ?? snapshot.error?.step)
   );
   if (isUpgradeFailed) {
-    appendDiagnosticRow(container, "App version", value.app_version);
-    appendDiagnosticRow(container, "Boot ID", value.boot_id);
+    appendDiagnosticRow(container, m.desktop_boot_version(), value.app_version);
+    appendDiagnosticRow(container, m.desktop_boot_boot_id(), value.boot_id);
     return;
   }
-  appendDiagnosticRow(container, "Error code", value.current_error?.code);
-  appendDiagnosticRow(container, "Current error", value.current_error?.safe_message);
-  appendDiagnosticRow(container, "Boot phase", value.boot_phase);
-  appendDiagnosticRow(container, "Boot ID", value.boot_id);
-  appendDiagnosticRow(container, "App version", value.app_version);
-  appendDiagnosticRow(container, "Runtime version", value.runtime_version);
+  appendDiagnosticRow(container, m.desktop_boot_error_code(), value.current_error?.code);
   appendDiagnosticRow(
     container,
-    "Runtime owner",
+    m.desktop_boot_current_error(),
+    snapshot.boot?.failure || value.current_error?.safe_message
+  );
+  appendDiagnosticRow(container, m.desktop_boot_phase(), value.boot_phase);
+  appendDiagnosticRow(container, m.desktop_boot_boot_id(), value.boot_id);
+  appendDiagnosticRow(container, m.desktop_boot_version(), value.app_version);
+  appendDiagnosticRow(container, m.desktop_boot_runtime(), value.runtime_version);
+  appendDiagnosticRow(
+    container,
+    m.desktop_boot_owner(),
     value.runtime_owned === true
-      ? "Managed by CompozyOS"
+      ? m.desktop_boot_managed()
       : value.runtime_owned === false
-        ? "External"
+        ? m.desktop_boot_external()
         : ""
   );
-  appendDiagnosticRow(container, "Previous crash phase", value.previous_crash?.boot_phase);
-  appendDiagnosticRow(container, "Previous crash boot ID", value.previous_crash?.boot_id);
-  appendDiagnosticRow(container, "Previous crash started", value.previous_crash?.started_at);
+  appendDiagnosticRow(container, m.desktop_boot_previous_phase(), value.previous_crash?.boot_phase);
+  appendDiagnosticRow(container, m.desktop_boot_previous_id(), value.previous_crash?.boot_id);
+  appendDiagnosticRow(container, m.desktop_boot_previous_start(), value.previous_crash?.started_at);
 }

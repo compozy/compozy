@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/desktop_boot";
 import { RUNNER, RUNNER_AGENTS, RunnerEngine, type RunnerMood } from "./runner-engine";
 
 /** Build-time faces: `assets/faces/<agent>-<mood>-<theme>.svg`, rendered with the product generator. */
@@ -48,7 +49,7 @@ export class BootRunner {
     hud.append(label, this.#score);
     const track = element("button", "boot__runner-track");
     track.type = "button";
-    track.setAttribute("aria-label", "Jump");
+    track.setAttribute("aria-label", m.desktop_boot_jump());
     track.addEventListener("click", () => this.#engine.press(performance.now()));
     this.#face.alt = "";
     this.#face.width = RUNNER.size;
@@ -108,8 +109,8 @@ export class BootRunner {
     this.#hint.textContent = this.#still
       ? ""
       : engine.running
-        ? "Space to jump"
-        : "Press Space to play";
+        ? m.desktop_boot_space_jump()
+        : m.desktop_boot_play();
     this.#score.textContent = String(engine.score).padStart(3, "0");
     this.#agent.style.transform = `translateY(${-engine.y}px)`;
     this.#ground.style.transform = `translateX(${-(engine.travelled % 8)}px)`;
