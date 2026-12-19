@@ -29,6 +29,7 @@ import {
 } from "../lib/agent-create-draft";
 import {
   AGENT_INSTRUCTION_TEMPLATES,
+  isStarterDescription,
   type AgentInstructionTemplate,
 } from "../lib/agent-instruction-templates";
 import type { AgentInstanceCapacity } from "../lib/agent-instance";
@@ -127,14 +128,12 @@ function applyStarterTemplate(
   const nameIsDefault =
     draft.displayName.trim() === "" ||
     AGENT_INSTRUCTION_TEMPLATES.some(item => item.suggestedName === draft.displayName);
-  const descIsDefault =
-    draft.description.trim() === "" ||
-    AGENT_INSTRUCTION_TEMPLATES.some(item => item.description === draft.description);
+  const descIsDefault = draft.description.trim() === "" || isStarterDescription(draft.description);
   return {
     ...draft,
     prompt: nextPrompt,
     ...(nameIsDefault ? { displayName: template.suggestedName } : {}),
-    ...(descIsDefault ? { description: template.description } : {}),
+    ...(descIsDefault ? { description: template.describe() } : {}),
   };
 }
 

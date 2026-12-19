@@ -1,12 +1,16 @@
+import { locales } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/agent";
 export type AgentInstructionTemplateGroup = "Everyday" | "Developer";
+
+type StarterDescription = typeof m.agent_follows_up_on_quiet_threads_and_drafts_polite;
 
 export interface AgentInstructionTemplate {
   id: string;
   group: AgentInstructionTemplateGroup;
   label: string;
   suggestedName: string;
-  description: string;
+  /** Returns the description in the active language, or in the given locale. */
+  describe: StarterDescription;
   scheduleHint: string;
   body: string;
 }
@@ -19,9 +23,7 @@ export const AGENT_INSTRUCTION_TEMPLATES: readonly AgentInstructionTemplate[] = 
       return m.agent_inbox_follow_up();
     },
     suggestedName: "Inbox Helper",
-    get description() {
-      return m.agent_follows_up_on_quiet_threads_and_drafts_polite();
-    },
+    describe: m.agent_follows_up_on_quiet_threads_and_drafts_polite,
     get scheduleHint() {
       return m.agent_checks_every_2_hours_weekday_active_hours();
     },
@@ -34,9 +36,7 @@ export const AGENT_INSTRUCTION_TEMPLATES: readonly AgentInstructionTemplate[] = 
       return m.agent_daily_calendar_brief();
     },
     suggestedName: "Calendar Brief",
-    get description() {
-      return m.agent_sends_a_concise_morning_agenda_and_flags_conflicts();
-    },
+    describe: m.agent_sends_a_concise_morning_agenda_and_flags_conflicts,
     get scheduleHint() {
       return m.agent_mon_fri_at_08_00_always_sends_briefing();
     },
@@ -49,9 +49,7 @@ export const AGENT_INSTRUCTION_TEMPLATES: readonly AgentInstructionTemplate[] = 
       return m.agent_personal_reminders();
     },
     suggestedName: "Reminder Pal",
-    get description() {
-      return m.agent_tracks_deadlines_and_nudges_you_before_things_slip();
-    },
+    describe: m.agent_tracks_deadlines_and_nudges_you_before_things_slip,
     get scheduleHint() {
       return m.agent_runs_on_your_scheduled_dates();
     },
@@ -64,9 +62,7 @@ export const AGENT_INSTRUCTION_TEMPLATES: readonly AgentInstructionTemplate[] = 
       return m.agent_research_monitor();
     },
     suggestedName: "Research Scout",
-    get description() {
-      return m.agent_tracks_topics_launches_and_release_notes_on_schedule();
-    },
+    describe: m.agent_tracks_topics_launches_and_release_notes_on_schedule,
     get scheduleHint() {
       return m.agent_daily_at_09_00_quiet_when_nothing_new();
     },
@@ -79,9 +75,7 @@ export const AGENT_INSTRUCTION_TEMPLATES: readonly AgentInstructionTemplate[] = 
       return m.agent_watch_issues();
     },
     suggestedName: "Triage Lead",
-    get description() {
-      return m.agent_watches_issues_and_proposes_the_next_step();
-    },
+    describe: m.agent_watches_issues_and_proposes_the_next_step,
     get scheduleHint() {
       return m.agent_every_30_min_active_hours();
     },
@@ -94,12 +88,20 @@ export const AGENT_INSTRUCTION_TEMPLATES: readonly AgentInstructionTemplate[] = 
       return m.agent_review_code();
     },
     suggestedName: "Code Reviewer",
-    get description() {
-      return m.agent_reads_pull_requests_and_highlights_real_risks();
-    },
+    describe: m.agent_reads_pull_requests_and_highlights_real_risks,
     get scheduleHint() {
       return m.agent_on_demand_or_every_1_hour();
     },
     body: "Read each change before it goes in.\n\n- Say what could break, and why\n- Point to the exact place\n- Skip style opinions",
   },
 ];
+
+/**
+ * Reports whether a description is starter text in any language.
+ * A draft keeps the description from the language that was active when the user chose the starter.
+ */
+export function isStarterDescription(description: string): boolean {
+  return AGENT_INSTRUCTION_TEMPLATES.some(template =>
+    locales.some(locale => template.describe({}, { locale }) === description)
+  );
+}
