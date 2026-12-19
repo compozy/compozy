@@ -17,18 +17,17 @@ export function useMenubarAttentionSelection(
   onOverlayOpenChange: (overlay: DesktopOverlay, open: boolean) => void
 ) {
   const locale = useLocale();
+  const failureMessage = m.shell_commands_couldnt_open_this_notification_try_again({}, { locale });
   const { coordinator } = useOsShell();
   const jumpToSession = useAttentionJump();
   const openItem = useOpenTarget();
   const open = (target: OsOpenTarget) => {
-    void coordinator
-      .userOpen(target)
-      .catch(() =>
-        notifyUser({
-          message: m.shell_commands_couldnt_open_this_notification_try_again(),
-          tone: "error",
-        })
-      );
+    void coordinator.userOpen(target).catch(() =>
+      notifyUser({
+        message: failureMessage,
+        tone: "error",
+      })
+    );
   };
 
   return (row: OsAttentionRow) => {
@@ -59,10 +58,7 @@ export function useMenubarAttentionSelection(
           open({ app: "loops", route });
           return;
         }
-        openItem(
-          { app: "loops", binding: ownerDataScope(row.workspaceId), route },
-          m.shell_commands_couldnt_open_this_notification_try_again()
-        );
+        openItem({ app: "loops", binding: ownerDataScope(row.workspaceId), route }, failureMessage);
         return;
       }
       case "loop-request":
@@ -72,7 +68,7 @@ export function useMenubarAttentionSelection(
             binding: ownerDataScope(row.workspaceId),
             route: loopRequestLocation(row),
           },
-          m.shell_commands_couldnt_open_this_notification_try_again()
+          failureMessage
         );
         return;
       case "terminal-input":
@@ -84,7 +80,7 @@ export function useMenubarAttentionSelection(
             binding: ownerDataScope(row.workspaceId),
             route: terminalAttentionLocation(row.terminalId),
           },
-          m.shell_commands_couldnt_open_this_notification_try_again({}, { locale })
+          failureMessage
         );
         return;
       case "retired-hook":
@@ -101,7 +97,7 @@ export function useMenubarAttentionSelection(
               search: { from_bell: true },
             },
           },
-          m.shell_commands_couldnt_open_this_notification_try_again()
+          failureMessage
         );
         return;
       }
