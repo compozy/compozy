@@ -1,3 +1,6 @@
+import type { Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/settings_providers";
+import { useLocale } from "@compozy/i18n/react";
 import { Button } from "@compozy/ui";
 
 import type { RolesDisclosure } from "../hooks/use-roles-disclosure";
@@ -28,14 +31,20 @@ export interface RoleListProps {
   registerFieldRef: (id: string) => (element: HTMLElement | null) => void;
 }
 
-function summarize(roles: readonly RoleViewModel[]): string {
+function summarize(roles: readonly RoleViewModel[], locale: Locale): string {
   const off = roles.filter(role => !role.enabled).length;
-  const roleCount = `${roles.length} ${roles.length === 1 ? "role" : "roles"}`;
-  return off > 0 ? `${roleCount} · ${off} off` : roleCount;
+  const roleCount = (
+    roles.length === 1 ? m.settings_providers_roles_one : m.settings_providers_roles_many
+  )({ count: roles.length.toLocaleString(locale) }, { locale });
+  return off > 0
+    ? m.settings_providers_role_count_off_off({ role_count: roleCount, off })
+    : roleCount;
 }
 
 /** The background roles as one list of disclosure rows. */
 export function RoleList({ roles, disclosure, ...panelProps }: RoleListProps) {
+  const locale = useLocale();
+
   const allExpanded = roles.every(role => disclosure.isOpen(role.role));
 
   return (
@@ -45,7 +54,7 @@ export function RoleList({ roles, disclosure, ...panelProps }: RoleListProps) {
           className="text-small-body text-muted-foreground"
           data-testid={`${TEST_PREFIX}-count`}
         >
-          {summarize(roles)}
+          {summarize(roles, locale)}
         </span>
         <Button
           type="button"
@@ -54,7 +63,9 @@ export function RoleList({ roles, disclosure, ...panelProps }: RoleListProps) {
           data-testid={`${TEST_PREFIX}-expand-toggle`}
           onClick={allExpanded ? disclosure.collapseAll : disclosure.expandAll}
         >
-          {allExpanded ? "Collapse all" : "Expand all"}
+          {allExpanded
+            ? m.settings_providers_collapse_all({}, { locale })
+            : m.settings_providers_expand_all({}, { locale })}
         </Button>
       </header>
       <div className={LIST_PANEL_CLASS}>

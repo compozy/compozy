@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/settings_forms";
+import { useLocale } from "@compozy/i18n/react";
 import type { Dispatch, SetStateAction } from "react";
 
 import { SettingsAdvancedFold } from "./settings-advanced-fold";
@@ -31,6 +33,8 @@ export function TerminalSettingsSections({
   validationErrors,
   onValidationError,
 }: TerminalSettingsSectionsProps) {
+  const locale = useLocale();
+
   const patch: PatchTerminalSetting = (key, value) => {
     setDraft(current => (current === null ? current : { ...current, [key]: value }));
   };
@@ -43,7 +47,7 @@ export function TerminalSettingsSections({
       <TerminalRecordingSettingsSection {...sectionProps} />
       <SettingsAdvancedFold
         data-testid="settings-page-terminal-advanced"
-        label="Advanced — limits"
+        label={m.settings_forms_advanced_limits({}, { locale })}
         padded
       >
         <TerminalLimitsSettingsSection {...sectionProps} />

@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/settings_forms";
 import type { SettingsSkillSource } from "../types";
 
 /**
@@ -14,9 +15,6 @@ export interface SkillSourceEntryError {
   /** The daemon code this mirrors, kept verbatim for support and logs. */
   code: string;
 }
-
-const WORKSPACE_SCOPE_HINT =
-  "Folders inside a project can only be added in Workspace scope — switch the scope above.";
 
 function isWorkspaceRelative(path: string): boolean {
   return !path.startsWith("/") && !path.startsWith("~");
@@ -74,12 +72,15 @@ export function validateSkillSourceEntry(
   const trimmed = entry.trim();
   if (trimmed === "") return null;
   if (!options.workspaceScope && isWorkspaceRelative(trimmed)) {
-    return { message: WORKSPACE_SCOPE_HINT, code: "invalid_source_path" };
+    return {
+      message: m.settings_forms_folders_inside_a_project_can_only_be_added(),
+      code: "invalid_source_path",
+    };
   }
   const owner = owningSource(trimmed, options.customEntries, options.sources);
   if (owner !== null) {
     return {
-      message: `This folder is already on the list as ${owner}.`,
+      message: m.settings_forms_this_folder_is_already_on_the_list_as({ owner }),
       code: "duplicate_skill_source",
     };
   }

@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/settings_providers";
+import { useLocale } from "@compozy/i18n/react";
 import type { ReactNode } from "react";
 
 import { Eyebrow, MetadataList, MetadataListRow, MonoId, Pill, type PillTone } from "@compozy/ui";
@@ -23,12 +25,18 @@ interface ProviderInspectViewProps {
  * I do?", with the raw configuration behind a closed "Technical details" fold.
  */
 export function ProviderInspectView({ provider, onAction }: ProviderInspectViewProps) {
+  const locale = useLocale();
+
   const showLogin = providerShowsLogin(provider);
   return (
     <div className="flex flex-col gap-5">
       <ProviderStatusSummary onAction={onAction} provider={provider} />
 
-      <SettingsAdvancedFold bare data-testid="provider-detail-technical" label="Technical details">
+      <SettingsAdvancedFold
+        bare
+        data-testid="provider-detail-technical"
+        label={m.settings_providers_technical_details({}, { locale })}
+      >
         <ProviderTechnicalDetails provider={provider} showLogin={!showLogin} />
       </SettingsAdvancedFold>
     </div>
@@ -42,6 +50,8 @@ function ProviderTechnicalDetails({
   provider: SettingsProviderEntry;
   showLogin: boolean;
 }) {
+  const locale = useLocale();
+
   return (
     <div className="flex flex-col gap-5 pb-1">
       <RuntimeSection provider={provider} />
@@ -50,7 +60,7 @@ function ProviderTechnicalDetails({
       <CredentialsSection provider={provider} />
       <SessionEnvironmentSection provider={provider} />
 
-      <InspectSection id="source" label="Defined in">
+      <InspectSection id="source" label={m.settings_providers_defined_in({}, { locale })}>
         <SettingsSourceBadge
           data-testid="inspect-source"
           source={provider.source_metadata.effective_source}
@@ -59,7 +69,7 @@ function ProviderTechnicalDetails({
       </InspectSection>
 
       <section className="flex min-w-0 flex-col gap-2.5" data-section="catalog">
-        <Eyebrow className="text-subtle">Model list</Eyebrow>
+        <Eyebrow className="text-subtle">{m.settings_providers_model_list({}, { locale })}</Eyebrow>
         <ProviderModelCatalogStatus
           providerId={provider.name}
           enabled={provider.command_available}
@@ -72,11 +82,13 @@ function ProviderTechnicalDetails({
 }
 
 function RuntimeSection({ provider }: { provider: SettingsProviderEntry }) {
+  const locale = useLocale();
+
   const harness = provider.settings.harness ?? null;
   const runtime = provider.settings.runtime_provider ?? null;
   return (
-    <InspectSection id="runtime" label="How it runs">
-      <MetadataListRow label="Name">
+    <InspectSection id="runtime" label={m.settings_providers_how_it_runs({}, { locale })}>
+      <MetadataListRow label={m.settings_providers_name({}, { locale })}>
         <MonoId preserveCase value={provider.name} />
       </MetadataListRow>
       <MetadataListRow label="Command" valueProps={{ "data-testid": "inspect-command" }}>
@@ -89,11 +101,15 @@ function RuntimeSection({ provider }: { provider: SettingsProviderEntry }) {
         )}
       </MetadataListRow>
       {harness ? (
-        <MetadataListRow label="Adapter" valueProps={{ "data-testid": "inspect-harness" }}>
+        <MetadataListRow
+          label={m.settings_providers_adapter({}, { locale })}
+          valueProps={{ "data-testid": "inspect-harness" }}
+        >
           <MonoId preserveCase value={harness} />
           {runtime && runtime !== harness ? (
             <span className="ml-2 text-subtle">
-              via <MonoId preserveCase value={runtime} />
+              {m.settings_providers_via({}, { locale })}
+              <MonoId preserveCase value={runtime} />
             </span>
           ) : null}
         </MetadataListRow>
@@ -103,13 +119,15 @@ function RuntimeSection({ provider }: { provider: SettingsProviderEntry }) {
 }
 
 function CuratedModelsSection({ provider }: { provider: SettingsProviderEntry }) {
+  const locale = useLocale();
+
   const curated = (provider.settings.models?.curated ?? []).flatMap(model =>
     model.id ? [model.id] : []
   );
   if (curated.length === 0) return null;
   return (
-    <InspectSection id="models" label="Models">
-      <MetadataListRow label="Available">
+    <InspectSection id="models" label={m.settings_providers_models({}, { locale })}>
+      <MetadataListRow label={m.settings_providers_available({}, { locale })}>
         <ul className="flex flex-wrap gap-1.5" data-testid="inspect-curated-models">
           {curated.map(id => (
             <li key={id}>
@@ -131,22 +149,24 @@ function AuthenticationSection({
   provider: SettingsProviderEntry;
   showLogin: boolean;
 }) {
+  const locale = useLocale();
+
   const authStatus = provider.auth_status;
   return (
-    <InspectSection id="authentication" label="Sign-in">
-      <MetadataListRow label="Mode">
+    <InspectSection id="authentication" label={m.settings_providers_sign_in({}, { locale })}>
+      <MetadataListRow label={m.settings_providers_mode({}, { locale })}>
         <code className="font-mono text-mono-id text-fg" data-testid="inspect-auth-mode">
           {provider.settings.auth_mode ?? "—"}
         </code>
       </MetadataListRow>
-      <MetadataListRow label="Env policy">
+      <MetadataListRow label={m.settings_providers_env_policy({}, { locale })}>
         <MonoId preserveCase value={provider.settings.env_policy ?? "—"} />
       </MetadataListRow>
-      <MetadataListRow label="Home policy">
+      <MetadataListRow label={m.settings_providers_home_policy({}, { locale })}>
         <MonoId preserveCase value={provider.settings.home_policy ?? "—"} />
       </MetadataListRow>
       {authStatus?.state ? (
-        <MetadataListRow label="Status">
+        <MetadataListRow label={m.settings_providers_status({}, { locale })}>
           <span className="flex flex-col gap-1" data-testid="inspect-auth-status">
             <span className="text-fg">{providerAuthStateLabel(authStatus.state)}</span>
             {authStatus.message ? <span>{authStatus.message}</span> : null}
@@ -154,7 +174,7 @@ function AuthenticationSection({
         </MetadataListRow>
       ) : null}
       {showLogin && authStatus?.login ? (
-        <MetadataListRow label="Login app">
+        <MetadataListRow label={m.settings_providers_login_app({}, { locale })}>
           <ProviderLoginDescriptorView login={authStatus.login} testId="inspect-login-descriptor" />
         </MetadataListRow>
       ) : null}
@@ -163,13 +183,18 @@ function AuthenticationSection({
 }
 
 function CredentialsSection({ provider }: { provider: SettingsProviderEntry }) {
+  const locale = useLocale();
+
   const credentials = provider.credentials ?? [];
   const credentialSlots = provider.settings.credential_slots ?? [];
   if (credentials.length === 0 && credentialSlots.length === 0) return null;
   return (
     <InspectSection
       id="credentials"
-      label={`Keys (${credentials.length || credentialSlots.length})`}
+      label={m.settings_providers_keys_value(
+        { value: String(credentials.length || credentialSlots.length) },
+        { locale }
+      )}
     >
       <CredentialList slots={credentialSlots} credentials={credentials} />
     </InspectSection>
@@ -177,10 +202,18 @@ function CredentialsSection({ provider }: { provider: SettingsProviderEntry }) {
 }
 
 function SessionEnvironmentSection({ provider }: { provider: SettingsProviderEntry }) {
+  const locale = useLocale();
+
   const statuses = provider.session_env_status ?? [];
   if (statuses.length === 0) return null;
   return (
-    <InspectSection id="session-environment" label={`Session environment (${statuses.length})`}>
+    <InspectSection
+      id="session-environment"
+      label={m.settings_providers_session_environment_length(
+        { length: statuses.length },
+        { locale }
+      )}
+    >
       <CredentialList slots={[]} credentials={statuses} />
     </InspectSection>
   );
@@ -216,6 +249,8 @@ function CredentialList({
   slots: readonly CredentialSlot[];
   credentials: readonly CredentialStatus[];
 }) {
+  const locale = useLocale();
+
   const byName = new Map<string, CredentialStatus>(credentials.map(item => [item.name, item]));
   const items = slots.length > 0 ? slots : credentials.map(toSlotShape);
 
@@ -225,7 +260,12 @@ function CredentialList({
         const status = byName.get(slot.name);
         const present = status?.present ?? false;
         const required = slot.required ?? status?.required ?? false;
-        const stateLabel: string = required && !present ? "Missing" : present ? "Set" : "Optional";
+        const stateLabel: string =
+          required && !present
+            ? m.settings_providers_missing({}, { locale })
+            : present
+              ? m.settings_providers_set({}, { locale })
+              : m.settings_providers_optional_9({}, { locale });
         const stateTone: PillTone = required && !present ? "warning" : "neutral";
         return (
           <li
@@ -241,10 +281,10 @@ function CredentialList({
               </Pill>
             </div>
             <MetadataList>
-              <MetadataListRow label="Variable">
+              <MetadataListRow label={m.settings_providers_variable({}, { locale })}>
                 <MonoId preserveCase value={slot.target_env} />
               </MetadataListRow>
-              <MetadataListRow label="Stored in">
+              <MetadataListRow label={m.settings_providers_stored_in({}, { locale })}>
                 <MonoId preserveCase value={slot.secret_ref} />
               </MetadataListRow>
             </MetadataList>

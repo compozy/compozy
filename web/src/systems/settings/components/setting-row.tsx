@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/settings_forms";
 import { mergeProps } from "@base-ui/react/merge-props";
 import { useRender } from "@base-ui/react/use-render";
 import { ChevronRight } from "@compozy/ui/icons";
@@ -177,7 +178,9 @@ export function ModalSettingRow({
 
 /** Names the help trigger after its row when the label is plain text. */
 function helpTriggerLabel(label: ReactNode) {
-  return typeof label === "string" ? `About ${label.toLowerCase()}` : "More information";
+  return typeof label === "string"
+    ? m.settings_forms_about_value({ value: String(label.toLowerCase()) })
+    : m.settings_forms_more_information();
 }
 
 interface SettingNavigationRowContentProps {

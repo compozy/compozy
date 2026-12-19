@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/settings_layout";
 /**
  * Row derivation for the Settings shortcut table (S12).
  *
@@ -95,12 +96,17 @@ export function buildShortcutTableRows(
         conflictWith === undefined
           ? null
           : conflictWith === null
-            ? "default unavailable"
-            : `default unavailable — conflicts with ${conflictWith}`,
+            ? m.settings_layout_default_unavailable()
+            : m.settings_layout_default_unavailable_conflicts_with_conflict_with({
+                conflict_with: conflictWith,
+              }),
       shadowedReason:
         shadow === undefined
           ? null
-          : `Shadowed while ${shadow.winner?.surface ?? "a local surface"} is focused — ${shadow.winner?.label ?? "its local action"} wins there.`,
+          : m.settings_layout_shadowed_while_value_is_focused_value_1_wins({
+              value: String(shadow.winner?.surface ?? m.settings_layout_local_surface()),
+              value_1: String(shadow.winner?.label ?? m.settings_layout_local_action()),
+            }),
       retired: isRetiredShortcutId(command.id),
     };
   });

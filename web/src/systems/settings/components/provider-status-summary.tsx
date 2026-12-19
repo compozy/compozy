@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/settings_providers";
+import { useLocale } from "@compozy/i18n/react";
 import { Button, MetadataList, MetadataListRow, Spinner, Time } from "@compozy/ui";
 
 import { useCheckProviderSignIn } from "../hooks/use-check-provider-sign-in";
@@ -75,6 +77,8 @@ function ProviderStatusNotes({
   checkedAt?: string | null;
   error?: string;
 }) {
+  const locale = useLocale();
+
   return (
     <>
       {hint ? <p className="text-small-body text-muted-foreground">{hint}</p> : null}
@@ -83,7 +87,8 @@ function ProviderStatusNotes({
           className="text-small-body text-muted-foreground"
           data-testid="provider-detail-checked-at"
         >
-          Checked <Time iso={checkedAt} mode="relative" />
+          {m.settings_providers_checked({}, { locale })}
+          <Time iso={checkedAt} mode="relative" />
         </p>
       ) : null}
       {error ? (
@@ -96,12 +101,16 @@ function ProviderStatusNotes({
 }
 
 function ProviderStatusFacts({ provider }: { provider: SettingsProviderEntry }) {
+  const locale = useLocale();
+
   const defaultModel = provider.settings.models?.default ?? null;
   return (
     <MetadataList>
-      <MetadataListRow label="Sign-in">{providerAuthSummary(provider)}</MetadataListRow>
+      <MetadataListRow label={m.settings_providers_sign_in({}, { locale })}>
+        {providerAuthSummary(provider)}
+      </MetadataListRow>
       {defaultModel ? (
-        <MetadataListRow label="Default model">
+        <MetadataListRow label={m.settings_providers_default_model({}, { locale })}>
           <span className="text-fg" data-testid="inspect-default-model">
             {defaultModel}
           </span>
@@ -112,13 +121,18 @@ function ProviderStatusFacts({ provider }: { provider: SettingsProviderEntry }) 
 }
 
 function ProviderRuntimeMCPSwitch({ provider }: { provider: SettingsProviderEntry }) {
+  const locale = useLocale();
+
   if (!providerCanDisableRuntimeMCP(provider.name)) return null;
   const displayName = provider.settings.display_name?.trim() || provider.name;
   return (
     <MCPRuntimeModeSwitch
       className="items-start"
       data-testid="provider-detail-runtime-mcp"
-      label={`Use ${displayName}'s own MCP servers in CompozyOS sessions`}
+      label={m.settings_providers_use_display_name_s_own_mcp_servers_in(
+        { display_name: displayName },
+        { locale }
+      )}
       mode={provider.settings.runtime_mcp ?? "load"}
       provider={provider.name}
       runtimeName={displayName}

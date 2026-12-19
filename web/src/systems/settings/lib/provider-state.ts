@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/settings_providers";
 import type { PillTone } from "@compozy/ui";
 
 import { isProviderEnabled } from "@/systems/providers";
@@ -64,7 +65,7 @@ function signInCheckCta(provider: SettingsProviderEntry): ProviderStateView["cta
   const checkable =
     Boolean(provider.settings.auth_status_command?.trim()) ||
     Boolean(provider.settings.auth_acp_method?.trim());
-  return { label: "Check sign-in", intent: checkable ? "check" : "edit" };
+  return { label: m.settings_providers_check_sign_in(), intent: checkable ? "check" : "edit" };
 }
 
 export function getProviderStateView(provider: SettingsProviderEntry): ProviderStateView {
@@ -74,26 +75,28 @@ export function getProviderStateView(provider: SettingsProviderEntry): ProviderS
       return {
         tone: "neutral",
         label,
-        display: "Disabled",
+        display: m.settings_providers_disabled(),
         hint: null,
-        cta: { label: "Edit settings", intent: "edit" },
+        cta: { label: m.settings_providers_edit_settings(), intent: "edit" },
       };
     case "installed":
       return {
         tone: "success",
         label,
-        display: "Ready",
+        display: m.settings_providers_ready(),
         hint: null,
-        cta: { label: "Edit settings", intent: "edit" },
+        cta: { label: m.settings_providers_edit_settings(), intent: "edit" },
       };
     case "unconfigured": {
       const slot = firstMissingRequiredSlot(provider);
       return {
         tone: "warning",
         label,
-        display: "Needs setup",
-        hint: slot ? `Add a value for ${slot} to continue.` : "A required key is missing.",
-        cta: { label: "Add key", intent: "configure" },
+        display: m.settings_providers_needs_setup(),
+        hint: slot
+          ? m.settings_providers_add_a_value_for_slot_to_continue({ slot })
+          : m.settings_providers_a_required_key_is_missing(),
+        cta: { label: m.settings_providers_add_key(), intent: "configure" },
       };
     }
     case "binary-missing": {
@@ -102,43 +105,49 @@ export function getProviderStateView(provider: SettingsProviderEntry): ProviderS
         return {
           tone: "warning",
           label,
-          display: "Command unavailable",
-          hint: status.message?.trim() || "Check the provider command in settings.",
-          cta: { label: "Edit settings", intent: "edit" },
+          display: m.settings_providers_command_unavailable(),
+          hint:
+            status.message?.trim() || m.settings_providers_check_the_provider_command_in_settings(),
+          cta: { label: m.settings_providers_edit_settings(), intent: "edit" },
         };
       }
       // Absence is a fact, not a warning: the amber stays for broken setups.
       return {
         tone: "neutral",
         label,
-        display: "Not installed",
-        hint: "The app for this provider isn't installed on this computer yet.",
-        cta: { label: "Edit settings", intent: "edit" },
+        display: m.settings_providers_not_installed(),
+        hint: m.settings_providers_the_app_for_this_provider_isnt_installed_on(),
+        cta: { label: m.settings_providers_edit_settings(), intent: "edit" },
       };
     }
     case "needs-sign-in":
       return {
         tone: "warning",
         label,
-        display: "Needs sign-in",
-        hint: provider.auth_status?.message?.trim() || "Sign in before starting a session.",
-        cta: { label: "Sign in", intent: "configure" },
+        display: m.settings_providers_needs_sign_in(),
+        hint:
+          provider.auth_status?.message?.trim() ||
+          m.settings_providers_sign_in_before_starting_a_session(),
+        cta: { label: m.settings_providers_sign_in_9(), intent: "configure" },
       };
     case "auth-unknown":
       return {
         tone: "info",
         label,
-        display: "Sign-in unverified",
+        display: m.settings_providers_sign_in_unverified(),
         hint:
-          provider.auth_status?.message?.trim() || "CompozyOS couldn't confirm you're signed in.",
+          provider.auth_status?.message?.trim() ||
+          m.settings_providers_compozyos_couldnt_confirm_youre_signed_in(),
         cta: signInCheckCta(provider),
       };
     case "auth-unavailable":
       return {
         tone: "destructive",
         label,
-        display: "Sign-in unavailable",
-        hint: provider.auth_status?.message?.trim() || "CompozyOS couldn't check the sign-in.",
+        display: m.settings_providers_sign_in_unavailable(),
+        hint:
+          provider.auth_status?.message?.trim() ||
+          m.settings_providers_compozyos_couldnt_check_the_sign_in(),
         cta: signInCheckCta(provider),
       };
   }

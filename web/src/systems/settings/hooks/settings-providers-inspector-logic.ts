@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/settings_providers";
 import { createStoreLogic } from "@xstate/store";
 
 import type {
@@ -235,5 +236,5 @@ export const settingsProvidersInspectorLogic = createStoreLogic({
 function saveErrorMessage(error: unknown): string {
   return error instanceof Error && error.message.trim() !== ""
     ? error.message
-    : "Failed to save provider.";
+    : m.settings_providers_failed_to_save_provider();
 }

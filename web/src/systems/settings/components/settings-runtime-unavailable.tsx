@@ -1,12 +1,16 @@
+import * as m from "@compozy/i18n/messages/settings_forms";
+import { useLocale } from "@compozy/i18n/react";
 import { AlertTriangle } from "@compozy/ui/icons";
 
 export function SettingsRuntimeUnavailable({
   slug,
-  description = "Live runtime data is unavailable. Saved configuration remains editable.",
+  description = m.settings_forms_live_runtime_data_is_unavailable_saved_configuration_remains(),
 }: {
   slug: string;
   description?: string;
 }) {
+  const locale = useLocale();
+
   return (
     <div
       className="flex items-start gap-2.5 rounded-md bg-warning-tint px-3.5 py-3 text-form-label leading-normal text-muted-foreground"
@@ -15,7 +19,9 @@ export function SettingsRuntimeUnavailable({
     >
       <AlertTriangle aria-hidden="true" className="mt-0.5 size-3.5 shrink-0 text-warning" />
       <div className="min-w-0">
-        <span className="block text-body font-medium text-fg">Runtime data unavailable</span>
+        <span className="block text-body font-medium text-fg">
+          {m.settings_forms_runtime_data_unavailable({}, { locale })}
+        </span>
         {description}
       </div>
     </div>

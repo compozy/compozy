@@ -1,3 +1,4 @@
+import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
@@ -72,6 +73,18 @@ describe("SettingsRestartNotice", () => {
     const notice = screen.getByRole("status");
     expect(notice).toHaveTextContent("CompozyOS 1.2.3 is installed. The daemon is running 1.2.2.");
     expect(notice).toHaveTextContent("Restart may interrupt 2 active sessions.");
+    const previous = getLocalePreference();
+    try {
+      act(() => {
+        setLocalePreference("pt-BR");
+      });
+      expect(notice).toHaveTextContent("Reiniciar pode interromper 2 sessões ativas.");
+      expect(trigger).not.toHaveBeenCalled();
+    } finally {
+      act(() => {
+        setLocalePreference(previous);
+      });
+    }
     await user.click(screen.getByRole("button", { name: "Restart daemon" }));
     expect(trigger).toHaveBeenCalledOnce();
   });

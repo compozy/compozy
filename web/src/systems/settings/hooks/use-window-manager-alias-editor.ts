@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/settings_layout";
+import { useLocale } from "@compozy/i18n/react";
 import { useEffect, useRef } from "react";
 import { useSelector, useStore } from "@xstate/store-react";
 
@@ -10,8 +12,6 @@ import {
 import { withExpectedRevisionOption } from "../lib/revision";
 import { aliasEditorLogic, type AliasConflict } from "../stores/window-manager-alias-editor-store";
 import type { WindowManagerBindingMutations } from "./use-window-manager-binding-mutations";
-
-export const ALIAS_RULE_HINT = "1–32 characters, no whitespace";
 
 export interface AliasCellState {
   value: string;
@@ -48,6 +48,8 @@ export function useWindowManagerAliasEditor(
   mutations: WindowManagerBindingMutations,
   titleFor: (commandId: string) => string
 ): AliasEditorModel {
+  const locale = useLocale();
+
   const store = useStore(aliasEditorLogic);
   const drafts = useSelector(store, snapshot => snapshot.context.drafts);
   const problems = useSelector(store, snapshot => snapshot.context.problems);
@@ -88,7 +90,10 @@ export function useWindowManagerAliasEditor(
       }
       store.trigger.problemSet({
         commandId,
-        problem: cause instanceof Error ? cause.message : "Unable to save the alias.",
+        problem:
+          cause instanceof Error
+            ? cause.message
+            : m.settings_layout_unable_to_save_the_alias({}, { locale }),
       });
     }
   };
@@ -145,7 +150,10 @@ export function useWindowManagerAliasEditor(
         .catch((cause: unknown) => {
           store.trigger.problemSet({
             commandId,
-            problem: cause instanceof Error ? cause.message : `Unable to move ${alias}.`,
+            problem:
+              cause instanceof Error
+                ? cause.message
+                : m.settings_layout_unable_to_move_alias({ alias }, { locale }),
           });
         });
     },

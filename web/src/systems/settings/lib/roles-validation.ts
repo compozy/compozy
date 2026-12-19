@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/settings_providers";
 import type { RoleName, SettingsRolesConfig } from "../types";
 import { isReasoningEffortOptionValue, ROLE_ORDER } from "./roles-config";
 
@@ -37,11 +38,11 @@ export function collectRoleValidationErrors(config: SettingsRolesConfig): RoleFi
     config[role].fallback_chain.forEach((entry, index) => {
       const id = fallbackFieldId(role, index);
       if (entry.provider.trim() === "" || entry.model.trim() === "") {
-        errors.push({ id, message: "Choose a provider and model." });
+        errors.push({ id, message: m.settings_providers_choose_a_provider_and_model() });
         return;
       }
       if (!isReasoningEffortOptionValue(entry.reasoning_effort)) {
-        errors.push({ id, message: "Choose a valid reasoning effort." });
+        errors.push({ id, message: m.settings_providers_choose_a_valid_reasoning_effort() });
       }
     });
   }

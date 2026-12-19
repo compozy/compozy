@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/settings_providers";
 import type {
   RoleFallbackEntry,
   RoleName,
@@ -62,13 +63,17 @@ export function computeRouteSummary(status: RoleStatus): string | null {
 export function computeResolutionLine(status: RoleStatus): string {
   switch (status.resolution_mode) {
     case "inherit":
-      return "Uses your default agent.";
+      return m.settings_providers_uses_your_default_agent();
     case "builtin":
-      return status.agent ? `Built in · ${status.agent}` : "Built in.";
+      return status.agent
+        ? m.settings_providers_built_in_agent({ agent: status.agent })
+        : m.settings_providers_built_in();
     case "catalog":
-      return status.agent ? `Agent · ${status.agent}` : "Uses a chosen agent.";
+      return status.agent
+        ? m.settings_providers_agent_agent({ agent: status.agent })
+        : m.settings_providers_uses_a_chosen_agent();
     default:
-      return "Uses your default agent.";
+      return m.settings_providers_uses_your_default_agent();
   }
 }
 

@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/settings_forms";
+import { useLocale } from "@compozy/i18n/react";
 import { useSelector } from "@xstate/store-react";
 import { useEffect, useRef } from "react";
 
@@ -57,6 +59,8 @@ function envelopeScopeKey(envelope: SettingsSkillsSection): string {
 }
 
 export function useSettingsSkillsPage() {
+  const locale = useLocale();
+
   const page = useSettingsPage({ currentSlug: "skills" });
   const scope = useSettingsSkillsScope();
   const disabledMutation = useUpdateSettingsSkills();
@@ -156,7 +160,7 @@ export function useSettingsSkillsPage() {
           filter: scope.filter,
         }),
       kind: "disabled",
-      label: "Saved · applied immediately",
+      label: m.settings_forms_saved_applied_immediately({}, { locale }),
       submittedRevision: expectedRevision,
     });
   };
@@ -231,7 +235,7 @@ export function useSettingsSkillsPage() {
           filter: scope.filter,
         }),
       kind: "policy",
-      label: "Saved · restart required to apply",
+      label: m.settings_forms_saved_restart_required_to_apply({}, { locale }),
       submittedRevision: expectedRevision,
     });
   };

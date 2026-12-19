@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/settings_providers";
+import { useLocale } from "@compozy/i18n/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { toast } from "@compozy/ui";
@@ -67,6 +69,8 @@ export function useUpdateSettingsProviderUsage() {
 export function useAllowProviderUsageKeychain(
   profile: string
 ): (providerId: string) => Promise<void> {
+  const locale = useLocale();
+
   const mutation = useUpdateSettingsProviderUsage();
   return async providerId => {
     try {
@@ -74,8 +78,8 @@ export function useAllowProviderUsageKeychain(
     } catch (error) {
       const message =
         providerId === "agy"
-          ? "Couldn't allow credential access"
-          : "Couldn't allow Keychain access";
+          ? m.settings_providers_couldnt_allow_credential_access({}, { locale })
+          : m.settings_providers_couldnt_allow_keychain_access({}, { locale });
       toast.error(
         error instanceof Error && error.message ? `${message}: ${error.message}` : message
       );

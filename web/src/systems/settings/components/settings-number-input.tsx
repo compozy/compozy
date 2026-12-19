@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/settings_forms";
 import { useState, type ComponentProps } from "react";
 
 import { Input } from "@compozy/ui";
@@ -16,20 +17,20 @@ interface SettingsNumberInputProps extends Omit<
 function validateIntegerInput(rawValue: string, min: number): string | null {
   const trimmed = rawValue.trim();
   if (trimmed === "") {
-    return "Enter a value.";
+    return m.settings_forms_enter_a_value();
   }
 
   const integerPattern = min < 0 ? /^-?\d+$/ : /^\d+$/;
   if (!integerPattern.test(trimmed)) {
-    return "Enter a whole number.";
+    return m.settings_forms_enter_a_whole_number();
   }
 
   const parsed = Number.parseInt(trimmed, 10);
   if (!Number.isSafeInteger(parsed)) {
-    return "Enter a safely representable whole number.";
+    return m.settings_forms_enter_a_safely_representable_whole_number();
   }
   if (parsed < min) {
-    return `Value must be ${min} or greater.`;
+    return m.settings_forms_value_must_be_min_or_greater({ min });
   }
 
   return null;

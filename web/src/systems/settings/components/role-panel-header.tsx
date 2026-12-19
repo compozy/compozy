@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/settings_providers";
+import { useLocale } from "@compozy/i18n/react";
 import { ChevronRight, TriangleAlert } from "@compozy/ui/icons";
 
 import { cn, CollapsibleTrigger, Skeleton, SkeletonText, Switch } from "@compozy/ui";
@@ -28,6 +30,8 @@ export function RolePanelHeader({
   testId,
   onEnabledChange,
 }: RolePanelHeaderProps) {
+  const locale = useLocale();
+
   return (
     <div className={HEADER_ROW_CLASS}>
       <CollapsibleTrigger
@@ -60,7 +64,7 @@ export function RolePanelHeader({
       </CollapsibleTrigger>
       {vm.hasDiagnostics ? (
         <TriangleAlert
-          aria-label="This role has a configuration warning"
+          aria-label={m.settings_providers_this_role_has_a_configuration_warning({}, { locale })}
           className="size-3.5 shrink-0 text-warning"
           data-testid={`${testId}-warning-mark`}
         />
@@ -74,7 +78,7 @@ export function RolePanelHeader({
         </span>
       ) : null}
       <Switch
-        aria-label={`Enable ${vm.label}`}
+        aria-label={m.settings_providers_enable_label({ label: vm.label }, { locale })}
         checked={vm.enabled}
         disabled={disabled}
         data-testid={`${testId}-enabled-switch`}

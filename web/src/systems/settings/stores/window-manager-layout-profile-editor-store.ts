@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/settings_layout";
 import { createStoreLogic } from "@xstate/store";
 
 import { layoutProfileResourceKey } from "../lib/window-manager-layout-profile-key";
@@ -139,7 +140,9 @@ export const windowManagerLayoutProfileEditorLogic = createStoreLogic<
         } catch (cause) {
           trigger.deleteFailed({
             error:
-              cause instanceof Error ? cause : new Error("Unable to delete the layout profile."),
+              cause instanceof Error
+                ? cause
+                : new Error(m.settings_layout_unable_to_delete_the_layout_profile_9()),
             operation,
             revision,
           });
@@ -268,7 +271,10 @@ export const windowManagerLayoutProfileEditorLogic = createStoreLogic<
           trigger.saveSucceeded({ operation, previous, record, revision });
         } catch (cause) {
           trigger.saveFailed({
-            error: cause instanceof Error ? cause : new Error("Unable to save the layout profile."),
+            error:
+              cause instanceof Error
+                ? cause
+                : new Error(m.settings_layout_unable_to_save_the_layout_profile_9()),
             operation,
             revision,
           });

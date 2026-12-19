@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/settings_layout";
+import { useLocale } from "@compozy/i18n/react";
 import { useEffect } from "react";
 import { useSelector, useStore } from "@xstate/store-react";
 
@@ -30,6 +32,8 @@ export function useGlobalShortcutRecorder(
   section: WindowManagerSettingsSection,
   mutations: WindowManagerBindingMutations
 ): GlobalShortcutRecorderModel {
+  const locale = useLocale();
+
   const store = useStore(globalShortcutRecorderLogic);
   const recording = useSelector(store, snapshot => snapshot.context.recording);
   const announcement = useSelector(store, snapshot => snapshot.context.announcement);
@@ -43,7 +47,7 @@ export function useGlobalShortcutRecorder(
       if (event.key === "Escape") {
         event.preventDefault();
         event.stopPropagation();
-        store.trigger.cancelled({ announcement: "Recording cancelled." });
+        store.trigger.cancelled({ announcement: m.settings_layout_recording_cancelled() });
         return;
       }
       const chord = chordFromKeyboardEvent(event);
@@ -51,7 +55,7 @@ export function useGlobalShortcutRecorder(
         if (!["Meta", "Control", "Alt", "Shift"].includes(event.key)) {
           event.preventDefault();
           store.trigger.announced({
-            announcement: "A shortcut needs at least one modifier key.",
+            announcement: m.settings_layout_a_shortcut_needs_at_least_one_modifier_key(),
           });
         }
         return;
@@ -67,13 +71,17 @@ export function useGlobalShortcutRecorder(
         .then(() => {
           store.trigger.conflictDismissed();
           store.trigger.announced({
-            announcement: `Global hotkey set to ${shortcutLabel(chord)}.`,
+            announcement: m.settings_layout_global_hotkey_set_to_shortcut_label({
+              shortcut_label: String(shortcutLabel(chord)),
+            }),
           });
         })
         .catch((cause: unknown) => {
           if (cause instanceof WindowManagerSettingsError && cause.code === "shortcut_conflict") {
             store.trigger.conflictSet({
-              announcement: `${shortcutLabel(chord)} is already used by another command.`,
+              announcement: m.settings_layout_shortcut_label_is_already_used_by_another_command({
+                shortcut_label: String(shortcutLabel(chord)),
+              }),
               conflict: withExpectedRevisionOption(
                 { commandId, chord, owner: cause.owner ?? "", desired },
                 expectedRevision
@@ -82,7 +90,10 @@ export function useGlobalShortcutRecorder(
             return;
           }
           store.trigger.errorSet({
-            error: cause instanceof Error ? cause.message : "Unable to save the global hotkey.",
+            error:
+              cause instanceof Error
+                ? cause.message
+                : m.settings_layout_unable_to_save_the_global_hotkey(),
           });
         });
     };
@@ -97,7 +108,10 @@ export function useGlobalShortcutRecorder(
     conflict,
     saving: mutations.saving,
     start: commandId => {
-      store.trigger.started({ announcement: "Press the keys you want.", commandId });
+      store.trigger.started({
+        announcement: m.settings_layout_press_the_keys_you_want({}, { locale }),
+        commandId,
+      });
     },
     overwrite: () => {
       if (conflict === null) return;
@@ -111,12 +125,18 @@ export function useGlobalShortcutRecorder(
         .then(() => {
           store.trigger.conflictDismissed();
           store.trigger.announced({
-            announcement: `Global hotkey moved to ${conflict.commandId}.`,
+            announcement: m.settings_layout_global_hotkey_moved_to_command_id(
+              { command_id: conflict.commandId },
+              { locale }
+            ),
           });
         })
         .catch((cause: unknown) => {
           store.trigger.errorSet({
-            error: cause instanceof Error ? cause.message : "Unable to move the global hotkey.",
+            error:
+              cause instanceof Error
+                ? cause.message
+                : m.settings_layout_unable_to_move_the_global_hotkey({}, { locale }),
           });
         });
     },

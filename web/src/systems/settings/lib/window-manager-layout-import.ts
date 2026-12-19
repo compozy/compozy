@@ -1,13 +1,10 @@
-export const LAYOUT_FILE_UNREADABLE = "The selected file could not be read.";
-export const LAYOUT_FILE_NOT_A_DOCUMENT = "The selected file is not a layout document.";
+import * as m from "@compozy/i18n/messages/settings_layout";
 
 /**
  * Refusals that are not about the document: the project or profile is gone, or
  * this caller may not act on it. Retrying the same file cannot help, and the
  * file is not to blame.
  */
-export const LAYOUT_SCOPE_UNAVAILABLE =
-  "Layouts for this project and profile aren't available here.";
 
 /** What the editor says when a document it sent for conversion does not come back. */
 export interface LayoutConversionMessages {
@@ -23,17 +20,27 @@ export interface LayoutConversionMessages {
 }
 
 export const LAYOUT_FILE_CONVERSION: LayoutConversionMessages = {
-  refused: "CompozyOS can't open this layout document. It may come from a newer version.",
-  tooLarge: "This layout document is too large to open.",
-  failed: "Couldn't check the layout file. Try again.",
+  get refused() {
+    return m.settings_layout_compozyos_cant_open_this_layout_document_it_may();
+  },
+  get tooLarge() {
+    return m.settings_layout_this_layout_document_is_too_large_to_open();
+  },
+  get failed() {
+    return m.settings_layout_couldnt_check_the_layout_file_try_again();
+  },
 };
 
-const SAVED_LAYOUT_REFUSED = "This saved layout could not be opened.";
-
 export const SAVED_LAYOUT_CONVERSION: LayoutConversionMessages = {
-  refused: SAVED_LAYOUT_REFUSED,
-  tooLarge: SAVED_LAYOUT_REFUSED,
-  failed: "Couldn't open this saved layout. Try again.",
+  get refused() {
+    return m.settings_layout_this_saved_layout_could_not_be_opened();
+  },
+  get tooLarge() {
+    return m.settings_layout_this_saved_layout_could_not_be_opened();
+  },
+  get failed() {
+    return m.settings_layout_couldnt_open_this_saved_layout_try_again();
+  },
 };
 
 /** A failure the editor already words for people; its message is shown as is. */
@@ -54,16 +61,16 @@ export async function readLayoutFile(file: File): Promise<Record<string, unknown
   try {
     text = await file.text();
   } catch {
-    throw new LayoutImportError(LAYOUT_FILE_UNREADABLE);
+    throw new LayoutImportError(m.settings_layout_the_selected_file_could_not_be_read());
   }
   let value: unknown;
   try {
     value = JSON.parse(text);
   } catch {
-    throw new LayoutImportError(LAYOUT_FILE_NOT_A_DOCUMENT);
+    throw new LayoutImportError(m.settings_layout_the_selected_file_is_not_a_layout_document());
   }
   if (value === null || typeof value !== "object" || Array.isArray(value)) {
-    throw new LayoutImportError(LAYOUT_FILE_NOT_A_DOCUMENT);
+    throw new LayoutImportError(m.settings_layout_the_selected_file_is_not_a_layout_document());
   }
   return value as Record<string, unknown>;
 }
@@ -125,5 +132,9 @@ export function layoutConversionError(
 ): LayoutImportError {
   if (cause instanceof LayoutImportError) return cause;
   const failure = conversionFailure(cause);
-  return new LayoutImportError(failure === "scope" ? LAYOUT_SCOPE_UNAVAILABLE : messages[failure]);
+  return new LayoutImportError(
+    failure === "scope"
+      ? m.settings_layout_layouts_for_this_project_and_profile_arent_available()
+      : messages[failure]
+  );
 }

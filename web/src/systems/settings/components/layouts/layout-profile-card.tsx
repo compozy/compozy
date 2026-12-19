@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/settings_layout";
+import { useLocale } from "@compozy/i18n/react";
 import { Trash2 } from "@compozy/ui/icons";
 
 import { Button, Pill, cn } from "@compozy/ui";
@@ -24,6 +26,8 @@ export function LayoutProfileCard({
   onLoad,
   onDelete,
 }: LayoutProfileCardProps) {
+  const locale = useLocale();
+
   const slots = record.spec.participantSlots.length;
   const tabs =
     record.spec.source.kind === "current"
@@ -58,20 +62,34 @@ export function LayoutProfileCard({
           </span>
           <span className="mt-2 flex flex-wrap items-center gap-1.5">
             <Pill size="xs" tone={record.scope.kind === "user" ? "info" : "neutral"}>
-              {record.scope.kind === "user" ? "Every project" : "This project"}
+              {record.scope.kind === "user"
+                ? m.settings_layout_every_project({}, { locale })
+                : m.settings_layout_this_project({}, { locale })}
             </Pill>
             {record.spec.aspectVariant === "any" ? null : (
               <Pill size="xs" tone="neutral">
-                {record.spec.aspectVariant === "landscape" ? "Landscape" : "Portrait"}
+                {record.spec.aspectVariant === "landscape"
+                  ? m.settings_layout_landscape({}, { locale })
+                  : m.settings_layout_portrait({}, { locale })}
               </Pill>
             )}
             {tabs === null ? null : (
               <Pill size="xs" tone="neutral">
-                {tabs} tab{tabs === 1 ? "" : "s"}
+                {(tabs === 1
+                  ? m.settings_layout_change_tab_one
+                  : m.settings_layout_change_tab_many)(
+                  { count: tabs.toLocaleString(locale) },
+                  { locale }
+                )}
               </Pill>
             )}
             <Pill size="xs" tone="neutral">
-              {slots} window{slots === 1 ? "" : "s"}
+              {(slots === 1
+                ? m.settings_layout_change_window_one
+                : m.settings_layout_change_window_many)(
+                { count: slots.toLocaleString(locale) },
+                { locale }
+              )}
             </Pill>
           </span>
         </span>
@@ -84,11 +102,14 @@ export function LayoutProfileCard({
           variant="secondary"
           onClick={onLoad}
         >
-          Load
+          {m.settings_layout_load({}, { locale })}
         </Button>
         <span className="flex-1" />
         <Button
-          aria-label={`Delete ${record.spec.displayName}`}
+          aria-label={m.settings_layout_delete_display_name(
+            { display_name: record.spec.displayName },
+            { locale }
+          )}
           data-testid={`layout-profile-delete-${record.id}`}
           size="icon-xs"
           type="button"
@@ -103,6 +124,8 @@ export function LayoutProfileCard({
 }
 
 function LayoutProfileThumbnail({ record }: { record: WindowManagerLayoutResourceRecord }) {
+  const locale = useLocale();
+
   const source = record.spec.source;
   if (source.kind === "earlier") {
     // Saved before tabs and splits: the daemon converts it when it is loaded,
@@ -112,8 +135,8 @@ function LayoutProfileThumbnail({ record }: { record: WindowManagerLayoutResourc
         className="flex h-full flex-col items-center justify-center gap-0.5 text-center text-form-hint text-faint"
         data-testid={`layout-profile-earlier-${record.id}`}
       >
-        <span>Saved before tabs</span>
-        <span>Opens as tabs when loaded</span>
+        <span>{m.settings_layout_saved_before_tabs({}, { locale })}</span>
+        <span>{m.settings_layout_opens_as_tabs_when_loaded({}, { locale })}</span>
       </span>
     );
   }
@@ -122,7 +145,7 @@ function LayoutProfileThumbnail({ record }: { record: WindowManagerLayoutResourc
   if (thumbnail.tiles.length === 0) {
     return (
       <span className="flex h-full items-center justify-center text-form-hint text-faint">
-        Empty layout
+        {m.settings_layout_empty_layout({}, { locale })}
       </span>
     );
   }

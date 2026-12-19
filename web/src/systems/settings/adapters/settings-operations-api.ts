@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/settings_forms";
 import {
   apiClient,
   apiRequestFailed,
@@ -30,22 +31,22 @@ export async function triggerSettingsRestart(
   });
   if (apiRequestFailed(response, error)) {
     throw new SettingsApiError(
-      defaultApiErrorMessage("Failed to restart CompozyOS", response, error),
+      defaultApiErrorMessage(m.settings_forms_failed_to_restart_compozyos(), response, error),
       response.status
     );
   }
-  return requireResponseData(data, response, "Failed to restart CompozyOS");
+  return requireResponseData(data, response, m.settings_forms_failed_to_restart_compozyos());
 }
 
 export async function reloadSettings(signal?: AbortSignal): Promise<SettingsApplyResponse> {
   const { data, error, response } = await apiClient.POST("/api/settings/reload", { signal });
   if (apiRequestFailed(response, error)) {
     throw new SettingsApiError(
-      defaultApiErrorMessage("Failed to reload settings", response, error),
+      defaultApiErrorMessage(m.settings_forms_failed_to_reload_settings(), response, error),
       response.status
     );
   }
-  return requireResponseData(data, response, "Failed to reload settings");
+  return requireResponseData(data, response, m.settings_forms_failed_to_reload_settings());
 }
 
 export async function listSettingsApplyRecords(
@@ -58,11 +59,19 @@ export async function listSettingsApplyRecords(
   });
   if (apiRequestFailed(response, error)) {
     throw new SettingsApiError(
-      defaultApiErrorMessage("Failed to load config apply records", response, error),
+      defaultApiErrorMessage(
+        m.settings_forms_failed_to_load_config_apply_records(),
+        response,
+        error
+      ),
       response.status
     );
   }
-  return requireResponseData(data, response, "Failed to load config apply records");
+  return requireResponseData(
+    data,
+    response,
+    m.settings_forms_failed_to_load_config_apply_records()
+  );
 }
 
 export async function getSettingsRestartStatus(
@@ -75,14 +84,27 @@ export async function getSettingsRestartStatus(
   );
   if (apiRequestFailed(response, error)) {
     if (response.status === 404) {
-      throw new SettingsApiError(`Restart operation not found: ${operationId}`, 404);
+      throw new SettingsApiError(
+        m.settings_forms_restart_operation_not_found_operation_id({ operation_id: operationId }),
+        404
+      );
     }
     throw new SettingsApiError(
-      defaultApiErrorMessage(`Failed to load restart status for "${operationId}"`, response, error),
+      defaultApiErrorMessage(
+        m.settings_forms_failed_to_load_restart_status_for_operation_id({
+          operation_id: operationId,
+        }),
+        response,
+        error
+      ),
       response.status
     );
   }
-  return requireResponseData(data, response, `Failed to load restart status for "${operationId}"`);
+  return requireResponseData(
+    data,
+    response,
+    m.settings_forms_failed_to_load_restart_status_for_operation_id({ operation_id: operationId })
+  );
 }
 
 export const OBSERVABILITY_LOG_TAIL_PATH = "/api/settings/observability/log-tail" as const;

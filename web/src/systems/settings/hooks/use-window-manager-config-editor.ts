@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/settings_layout";
 import { createStoreLogic } from "@xstate/store";
 import { useSelector } from "@xstate/store-react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -223,7 +224,9 @@ export const windowManagerConfigEditorLogic = createStoreLogic<
           trigger.saveSucceeded({ draftRevision, operation, revision, result });
         } catch (cause) {
           const error =
-            cause instanceof Error ? cause : new Error("Unable to save window-manager settings.");
+            cause instanceof Error
+              ? cause
+              : new Error(m.settings_layout_unable_to_save_window_manager_settings());
           trigger.saveFailed({ draftRevision, error, operation, revision });
         }
       });
@@ -270,13 +273,19 @@ function collectProblems(config: WindowManagerConfig): WindowManagerConfigProble
   if (!Object.values(config.gaps).every(gap => inRange(gap, ranges.gap))) {
     problems.push({
       field: "gaps",
-      message: `Gaps run from ${ranges.gap.min} to ${ranges.gap.max} pixels.`,
+      message: m.settings_layout_gaps_run_from_min_to_max_pixels({
+        min: ranges.gap.min,
+        max: ranges.gap.max,
+      }),
     });
   }
   if (!inRange(config.historyLimit, ranges.historyLimit)) {
     problems.push({
       field: "historyLimit",
-      message: `Layout history runs from ${ranges.historyLimit.min} to ${ranges.historyLimit.max} steps.`,
+      message: m.settings_layout_layout_history_runs_from_min_to_max_steps({
+        min: ranges.historyLimit.min,
+        max: ranges.historyLimit.max,
+      }),
     });
   }
   return problems;

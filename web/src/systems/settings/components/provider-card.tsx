@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/settings_providers";
+import { useLocale } from "@compozy/i18n/react";
 import type { ComponentProps } from "react";
 
 import { CatalogCard, CatalogCardSkeleton, cn, Pill, Skeleton, SkeletonText } from "@compozy/ui";
@@ -28,6 +30,8 @@ interface ProviderCardProps {
 
 /** Provider tile: identity, readiness, and how it signs in. */
 export function ProviderCard({ provider, onOpen }: ProviderCardProps) {
+  const locale = useLocale();
+
   const view = providerListingView(provider);
   const testId = `settings-page-providers-card-${provider.name}`;
   const disabled = view.state.label === "disabled";
@@ -57,7 +61,7 @@ export function ProviderCard({ provider, onOpen }: ProviderCardProps) {
         <span className="flex flex-wrap items-center gap-2">
           {provider.default ? (
             <Pill data-testid={`${testId}-default`} tone="neutral">
-              Default
+              {m.settings_providers_default({}, { locale })}
             </Pill>
           ) : null}
           <ProviderStatusLabel

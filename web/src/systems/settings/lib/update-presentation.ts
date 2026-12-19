@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/settings_forms";
 import type { PillTone } from "@compozy/ui";
 
 import type {
@@ -68,16 +69,36 @@ const STATUS_TONES: Record<SettingsUpdateStatusKind, PillTone> = {
 };
 
 const STATUS_LABELS: Record<SettingsUpdateStatusKind, string> = {
-  "up-to-date": "Up to date",
-  updated: "Updated",
-  available: "Update available",
-  accepted: "Starting",
-  applying: "Updating",
-  staged: "Staged",
-  blocked: "Blocked",
-  failed: "Update failed",
-  unsupported: "Unsupported",
-  canceled: "Canceled",
+  get "up-to-date"() {
+    return m.settings_forms_up_to_date();
+  },
+  get updated() {
+    return m.settings_forms_updated_9();
+  },
+  get available() {
+    return m.settings_forms_update_available();
+  },
+  get accepted() {
+    return m.settings_forms_starting_9();
+  },
+  get applying() {
+    return m.settings_forms_updating();
+  },
+  get staged() {
+    return m.settings_forms_staged();
+  },
+  get blocked() {
+    return m.settings_forms_blocked();
+  },
+  get failed() {
+    return m.settings_forms_update_failed();
+  },
+  get unsupported() {
+    return m.settings_forms_unsupported();
+  },
+  get canceled() {
+    return m.settings_forms_canceled();
+  },
 };
 
 export function settingsUpdateStatusTone(status: SettingsUpdateStatusKind): PillTone {
@@ -89,7 +110,7 @@ export function settingsUpdateStatusLabel(status: SettingsUpdateStatusKind): str
 }
 
 function updateErrorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : "Update check failed";
+  return error instanceof Error ? error.message : m.settings_forms_update_check_failed();
 }
 
 function text(value: string | undefined | null): string | null {
@@ -114,7 +135,7 @@ export function settingsUpdateView(input: {
   if (input.isError) {
     return { kind: "error", message: updateErrorMessage(input.error) };
   }
-  return { kind: "unavailable", message: "Update status is unavailable." };
+  return { kind: "unavailable", message: m.settings_forms_update_status_is_unavailable() };
 }
 
 /**
@@ -254,7 +275,7 @@ export function settingsUpdateTracks(snapshot: SettingsUpdateStatus): SettingsUp
   const tracks: SettingsUpdateTrackView[] = [
     buildTrackView({
       id: "runtime",
-      label: "Runtime",
+      label: m.settings_forms_runtime(),
       source: runtime,
       managed: runtime.managed,
       recommendation: text(runtime.recommendation),
@@ -267,7 +288,7 @@ export function settingsUpdateTracks(snapshot: SettingsUpdateStatus): SettingsUp
     tracks.push(
       buildTrackView({
         id: "app",
-        label: "App",
+        label: m.settings_forms_app(),
         source: app,
         managed: false,
         recommendation: null,

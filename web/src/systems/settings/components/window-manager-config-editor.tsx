@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/settings_layout";
+import { useLocale } from "@compozy/i18n/react";
 import { HelpTip, Slider } from "@compozy/ui";
 
 import type { WindowManagerConfigEditorModel } from "../hooks/use-window-manager-config-editor";
@@ -15,32 +17,37 @@ import { WindowManagerGapEditor } from "./layouts/window-manager-gap-editor";
  * own page because they apply live instead of joining this draft.
  */
 export function WindowManagerConfigEditor({ editor }: { editor: WindowManagerConfigEditorModel }) {
+  const locale = useLocale();
+
   return (
     <>
-      <SettingsGroup description="Takes effect as soon as you save." title="Window behavior">
+      <SettingsGroup
+        description={m.settings_layout_takes_effect_as_soon_as_you_save({}, { locale })}
+        title={m.settings_layout_window_behavior({}, { locale })}
+      >
         <WindowManagerBehaviorPicks draft={editor.draft} setDraft={editor.setDraft} />
       </SettingsGroup>
 
       <SettingsAdvancedFold data-testid="settings-page-layouts-advanced" padded>
         <SettingsGroup
           bare
-          help="Drag the guides. Every value is measured in screen pixels."
-          title="Spacing"
+          help={m.settings_layout_drag_the_guides_every_value_is_measured_in({}, { locale })}
+          title={m.settings_layout_spacing({}, { locale })}
         >
           <WindowManagerConfigCard
-            help="Drag the four outer guides for screen insets, and the cross in the middle for the space between windows in a split."
+            help={m.settings_layout_drag_the_four_outer_guides_for_screen_insets({}, { locale })}
             problem={editor.problems.find(problem => problem.field === "gaps")?.message}
-            title="Gaps"
+            title={m.settings_layout_gaps({}, { locale })}
           >
             <WindowManagerGapEditor draft={editor.draft} setDraft={editor.setDraft} />
           </WindowManagerConfigCard>
         </SettingsGroup>
-        <SettingsGroup title="History">
+        <SettingsGroup title={m.settings_layout_history({}, { locale })}>
           <SettingRow
             control={
               <div className="flex items-center gap-3">
                 <Slider
-                  aria-label="Layout history steps"
+                  aria-label={m.settings_layout_layout_history_steps({}, { locale })}
                   className="w-44"
                   max={WINDOW_MANAGER_RANGES.historyLimit.max}
                   min={WINDOW_MANAGER_RANGES.historyLimit.min}
@@ -50,22 +57,32 @@ export function WindowManagerConfigEditor({ editor }: { editor: WindowManagerCon
                   }
                 />
                 <span className="w-16 shrink-0 font-mono text-form-hint tabular-nums text-fg">
-                  {editor.draft.historyLimit} steps
+                  {editor.draft.historyLimit}
+                  {m.settings_layout_steps({}, { locale })}
                 </span>
               </div>
             }
-            description="Older steps fall off the end."
+            description={m.settings_layout_older_steps_fall_off_the_end({}, { locale })}
             error={editor.problems.find(problem => problem.field === "historyLimit")?.message}
             label={
               <>
-                Layout history <SettingsProvChip>history_limit</SettingsProvChip>
+                {m.settings_layout_layout_history({}, { locale })}
+                <SettingsProvChip>history_limit</SettingsProvChip>
               </>
             }
           />
           <SettingsTiles className="p-4">
-            <SettingsTile label="Config section" mono value="[window_manager]" />
-            <SettingsTile label="Scope" value="Everywhere" />
-            <SettingsTile detail="No restart needed" label="Lifecycle" value="Live" />
+            <SettingsTile
+              label={m.settings_layout_config_section({}, { locale })}
+              mono
+              value="[window_manager]"
+            />
+            <SettingsTile label={m.settings_layout_scope({}, { locale })} value="Everywhere" />
+            <SettingsTile
+              detail={m.settings_layout_no_restart_needed({}, { locale })}
+              label={m.settings_layout_lifecycle({}, { locale })}
+              value="Live"
+            />
           </SettingsTiles>
         </SettingsGroup>
       </SettingsAdvancedFold>
@@ -87,6 +104,8 @@ function WindowManagerConfigCard({
   className?: string;
   children: React.ReactNode;
 }) {
+  const locale = useLocale();
+
   return (
     <section
       className={`flex flex-col overflow-hidden rounded-lg bg-card shadow-card ${className ?? ""}`}
@@ -94,7 +113,14 @@ function WindowManagerConfigCard({
       <header className="border-b border-line-soft px-3.5 py-3">
         <div className="flex items-center gap-1.5">
           <h3 className="text-body font-medium text-fg">{title}</h3>
-          <HelpTip label={`About ${title.toLowerCase()}`}>{help}</HelpTip>
+          <HelpTip
+            label={m.settings_layout_about_value(
+              { value: String(title.toLowerCase()) },
+              { locale }
+            )}
+          >
+            {help}
+          </HelpTip>
         </div>
       </header>
       <div className="flex flex-1 flex-col gap-3 p-3.5">

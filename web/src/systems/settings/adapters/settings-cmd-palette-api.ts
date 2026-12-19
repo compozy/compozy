@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/settings_forms";
 import {
   apiClient,
   apiRequestFailed,
@@ -30,11 +31,19 @@ export async function getSettingsCmdPalette(
   });
   if (apiRequestFailed(response, error)) {
     throw new SettingsApiError(
-      defaultApiErrorMessage("Failed to load command palette settings", response, error),
+      defaultApiErrorMessage(
+        m.settings_forms_failed_to_load_command_palette_settings(),
+        response,
+        error
+      ),
       response.status
     );
   }
-  return requireResponseData(data, response, "Failed to load command palette settings");
+  return requireResponseData(
+    data,
+    response,
+    m.settings_forms_failed_to_load_command_palette_settings()
+  );
 }
 
 export async function updateSettingsCmdPalette(
@@ -49,10 +58,14 @@ export async function updateSettingsCmdPalette(
   });
   if (apiRequestFailed(response, error)) {
     throw settingsApiErrorFromResponse(
-      "Failed to update command palette settings",
+      m.settings_forms_failed_to_update_command_palette_settings(),
       response,
       error
     );
   }
-  return requireResponseData(data, response, "Failed to update command palette settings");
+  return requireResponseData(
+    data,
+    response,
+    m.settings_forms_failed_to_update_command_palette_settings()
+  );
 }

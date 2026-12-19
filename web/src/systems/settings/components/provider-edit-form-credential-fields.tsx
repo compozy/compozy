@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/settings_providers";
+import { useLocale } from "@compozy/i18n/react";
 import { Plus, X } from "@compozy/ui/icons";
 import { useState } from "react";
 
@@ -38,6 +40,8 @@ export function ProviderCredentialFields({
   entry,
   onChange,
 }: ProviderCredentialFieldsProps) {
+  const locale = useLocale();
+
   const [rotating, setRotating] = useState<Record<number, boolean>>({});
   const presence = credentialPresence(entry);
 
@@ -71,7 +75,7 @@ export function ProviderCredentialFields({
         variant="secondary"
       >
         <Plus aria-hidden="true" />
-        Add credential slot
+        {m.settings_providers_add_credential_slot({}, { locale })}
       </Button>
     </div>
   );
@@ -100,6 +104,8 @@ function CredentialSlotBlock({
   onChange,
   onRemove,
 }: CredentialSlotBlockProps) {
+  const locale = useLocale();
+
   const testId = `settings-providers-editor-credential-slot-${index}`;
   const vaultBacked = isVaultSecretRef(slot.secret_ref);
   const present = mode === "edit" && Boolean(presence?.present);
@@ -111,11 +117,15 @@ function CredentialSlotBlock({
     >
       <header className="flex items-center gap-2">
         <span className="min-w-0 flex-1 truncate font-mono text-mono-id tracking-normal text-muted-foreground">
-          {slot.name.trim() || `slot ${index + 1}`}
+          {slot.name.trim() ||
+            m.settings_providers_slot_value({ value: String(index + 1) }, { locale })}
         </span>
         {onRemove ? (
           <Button
-            aria-label={`Remove credential slot ${index + 1}`}
+            aria-label={m.settings_providers_remove_credential_slot_value(
+              { value: String(index + 1) },
+              { locale }
+            )}
             data-testid={`${testId}-remove`}
             onClick={onRemove}
             size="icon-sm"
@@ -143,11 +153,14 @@ function CredentialSlotBlock({
             />
           }
           data-testid={`${testId}-name`}
-          help="Use the slot name declared by the provider."
-          helpLabel={`About credential slot ${index + 1} name`}
+          help={m.settings_providers_use_the_slot_name_declared_by_the_provider({}, { locale })}
+          helpLabel={m.settings_providers_about_credential_slot_value_name(
+            { value: String(index + 1) },
+            { locale }
+          )}
           label={
             <>
-              Slot name
+              {m.settings_providers_slot_name({}, { locale })}
               <RequiredMark />
             </>
           }
@@ -168,10 +181,10 @@ function CredentialSlotBlock({
             />
           }
           data-testid={`${testId}-target-env`}
-          description="Passed to the agent when it starts."
+          description={m.settings_providers_passed_to_the_agent_when_it_starts({}, { locale })}
           label={
             <>
-              Variable name
+              {m.settings_providers_variable_name({}, { locale })}
               <RequiredMark />
             </>
           }
@@ -192,10 +205,13 @@ function CredentialSlotBlock({
           />
         }
         data-testid={`${testId}-secret-ref`}
-        description="Use env: to read an environment variable or vault: to store the key in the Vault."
+        description={m.settings_providers_use_env_to_read_an_environment_variable_or(
+          {},
+          { locale }
+        )}
         label={
           <>
-            Key source
+            {m.settings_providers_key_source({}, { locale })}
             <RequiredMark />
           </>
         }
@@ -206,40 +222,47 @@ function CredentialSlotBlock({
           badges={<Eyebrow className="text-subtle">write-only</Eyebrow>}
           description={
             present
-              ? "The stored value is never revealed. Rotate only when replacing it."
-              : "Stored in the CompozyOS vault under this ref. It is never displayed again."
+              ? m.settings_providers_the_stored_value_is_never_revealed_rotate_only({}, { locale })
+              : m.settings_providers_stored_in_the_compozyos_vault_under_this_ref({}, { locale })
           }
           editing={isEditing}
           id={`${testId}-value`}
-          label="Credential value"
+          label={m.settings_providers_credential_value({}, { locale })}
           onEditingChange={onEditingChange}
           onValueChange={next =>
             onChange(current => setProviderCredentialSecretValue(current, index, next))
           }
-          placeholder="Enter write-only value"
+          placeholder={m.settings_providers_enter_write_only_value({}, { locale })}
           present={present}
           presenceLabel={`${presence?.secretRef || slot.secret_ref} → ${slot.target_env}`}
-          replaceLabel="Rotate"
+          replaceLabel={m.settings_providers_rotate({}, { locale })}
           testIdPrefix={`${testId}-value`}
           value={secretValue}
         />
       ) : (
         <p className="text-form-hint text-subtle" data-testid={`${testId}-value-unavailable`}>
-          Set a value only when the ref is managed by the CompozyOS vault. This ref resolves at
-          launch from outside CompozyOS.
+          {m.settings_providers_set_a_value_only_when_the_ref_is({}, { locale })}
         </p>
       )}
 
       <div className="flex items-center gap-4">
         <div className="min-w-0 flex-1">
-          <p className="text-form-label font-medium text-fg">Required credential</p>
+          <p className="text-form-label font-medium text-fg">
+            {m.settings_providers_required_credential({}, { locale })}
+          </p>
           <p className="text-form-hint text-muted-foreground" id={`${testId}-required-description`}>
-            When required, a missing credential prevents the provider from starting.
+            {m.settings_providers_when_required_a_missing_credential_prevents_the_provider(
+              {},
+              { locale }
+            )}
           </p>
         </div>
         <Switch
           aria-describedby={`${testId}-required-description`}
-          aria-label={`Credential slot ${index + 1} required`}
+          aria-label={m.settings_providers_credential_slot_value_required(
+            { value: String(index + 1) },
+            { locale }
+          )}
           checked={slot.required}
           data-testid={`${testId}-required`}
           onCheckedChange={checked =>

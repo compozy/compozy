@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/settings_forms";
 import type { SetStateAction } from "react";
 
 import {
@@ -32,18 +33,20 @@ function applyResultLabel(result: {
   skipped_reason?: string;
 }) {
   if (result.skipped) {
-    return result.skipped_reason ?? "No config changes detected";
+    return result.skipped_reason ?? m.settings_forms_no_config_changes_detected();
   }
   if (result.restart_required || result.next_action === "restart-daemon") {
-    return "Saved · restart required to apply";
+    return m.settings_forms_saved_restart_required_to_apply();
   }
   if (result.next_action === "new-session") {
-    return "Saved · new sessions use this config";
+    return m.settings_forms_saved_new_sessions_use_this_config();
   }
   if (result.next_action === "retry") {
-    return "Saved · reload required";
+    return m.settings_forms_saved_reload_required();
   }
-  return `Saved · active generation ${result.active_generation}`;
+  return m.settings_forms_saved_active_generation_active_generation({
+    active_generation: result.active_generation,
+  });
 }
 
 function updateActionError(error: unknown): string | null {

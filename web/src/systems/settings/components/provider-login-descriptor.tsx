@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/settings_providers";
+import { useLocale } from "@compozy/i18n/react";
 import { Pill, type PillTone } from "@compozy/ui";
 
 import type { SettingsProviderLoginDescriptor } from "../types";
@@ -11,35 +13,65 @@ const PRESENCE_VIEW: Record<
   SettingsProviderLoginDescriptor["presence"],
   { label: string; tone: PillTone }
 > = {
-  present: { label: "Available", tone: "success" },
-  missing: { label: "Not found", tone: "warning" },
-  unknown: { label: "Not checked", tone: "neutral" },
+  present: {
+    get label() {
+      return m.settings_providers_available();
+    },
+    tone: "success",
+  },
+  missing: {
+    get label() {
+      return m.settings_providers_not_found();
+    },
+    tone: "warning",
+  },
+  unknown: {
+    get label() {
+      return m.settings_providers_not_checked();
+    },
+    tone: "neutral",
+  },
 };
 
 const ACTION_LABEL: Record<
   NonNullable<SettingsProviderLoginDescriptor["recommended_action"]>,
   string
 > = {
-  install_cli: "Install the provider CLI.",
-  login: "Sign in with the provider CLI.",
-  bind_secret: "Bind the required credential.",
-  retry: "Retry the authentication check.",
-  inspect: "Inspect the provider status.",
-  no_retry: "Review the failure before retrying.",
+  get install_cli() {
+    return m.settings_providers_install_the_provider_cli();
+  },
+  get login() {
+    return m.settings_providers_sign_in_with_the_provider_cli();
+  },
+  get bind_secret() {
+    return m.settings_providers_bind_the_required_credential();
+  },
+  get retry() {
+    return m.settings_providers_retry_the_authentication_check();
+  },
+  get inspect() {
+    return m.settings_providers_inspect_the_provider_status();
+  },
+  get no_retry() {
+    return m.settings_providers_review_the_failure_before_retrying();
+  },
 };
 
 /** Safe public projection of a write-only provider login command. */
 export function ProviderLoginDescriptorView({ login, testId }: ProviderLoginDescriptorViewProps) {
+  const locale = useLocale();
+
   if (!login?.configured) {
     return (
       <Pill data-testid={testId} size="xs" tone="neutral">
-        Not configured
+        {m.settings_providers_not_configured({}, { locale })}
       </Pill>
     );
   }
 
   const presence = PRESENCE_VIEW[login.presence];
-  const executable = login.executable?.trim() || "Configured CLI";
+  const executable =
+    login.executable?.trim() || m.settings_providers_configured_cli({}, { locale });
   const action = login.recommended_action ? ACTION_LABEL[login.recommended_action] : null;
 
   return (
@@ -62,7 +94,8 @@ export function ProviderLoginDescriptorView({ login, testId }: ProviderLoginDesc
       </div>
       {action ? (
         <span className="text-form-hint text-muted-foreground" data-testid={`${testId}-action`}>
-          Next: {action}
+          {m.settings_providers_next({}, { locale })}
+          {action}
         </span>
       ) : null}
     </div>

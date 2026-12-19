@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/settings_providers";
+import { useLocale } from "@compozy/i18n/react";
 import { useSelector } from "@xstate/store-react";
 
 import {
@@ -90,6 +92,8 @@ function useUsageCatalogNames(profile: string, enabled: boolean): ReadonlyMap<st
  * envelope. User scope only — the daemon rejects these keys in overlays.
  */
 export function useSettingsProviderUsagePage() {
+  const locale = useLocale();
+
   const query = useSettingsProviderUsage();
   const providersQuery = useSettingsProviders();
   const mutation = useUpdateSettingsProviderUsage();
@@ -134,8 +138,8 @@ export function useSettingsProviderUsagePage() {
             submittedDraft,
             result.revision,
             result.restart_required
-              ? "Saved · restart required to apply"
-              : "Saved · applied immediately"
+              ? m.settings_providers_saved_restart_required_to_apply({}, { locale })
+              : m.settings_providers_saved_applied_immediately({}, { locale })
           );
         },
       }

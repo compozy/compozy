@@ -1,18 +1,30 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/settings_layout";
 import type {
   WindowManagerLayoutNode,
   WindowManagerLayoutPreview,
 } from "./window-manager-layout-types";
 
-type CountedNoun = readonly [one: string, many: string];
+type CountMessage = typeof m.settings_layout_change_desktop_one;
+type CountedNoun = readonly [one: CountMessage, many: CountMessage];
 
-const DESKTOP: CountedNoun = ["desktop", "desktops"];
-const TAB: CountedNoun = ["tab", "tabs"];
-const SPLIT: CountedNoun = ["split", "splits"];
-const WINDOW: CountedNoun = ["window", "windows"];
+const DESKTOP: CountedNoun = [
+  m.settings_layout_change_desktop_one,
+  m.settings_layout_change_desktop_many,
+];
+const TAB: CountedNoun = [m.settings_layout_change_tab_one, m.settings_layout_change_tab_many];
+const SPLIT: CountedNoun = [
+  m.settings_layout_change_split_one,
+  m.settings_layout_change_split_many,
+];
+const WINDOW: CountedNoun = [
+  m.settings_layout_change_window_one,
+  m.settings_layout_change_window_many,
+];
 
 function counted(count: number, [one, many]: CountedNoun): string | null {
   if (count === 0) return null;
-  return `${count} ${count === 1 ? one : many}`;
+  return (count === 1 ? one : many)({ count: count.toLocaleString(getLocale()) });
 }
 
 function collectSplitIds(node: WindowManagerLayoutNode, into: Set<string>): void {
@@ -43,5 +55,7 @@ export function layoutChangeSummary(preview: WindowManagerLayoutPreview): string
     counted(changedSplitCount(preview), SPLIT),
     counted(changes.windowIds.length, WINDOW),
   ].filter((part): part is string => part !== null);
-  return parts.length === 0 ? "nothing changes" : `changes ${parts.join(", ")}`;
+  return parts.length === 0
+    ? m.settings_layout_nothing_changes()
+    : m.settings_layout_changes_value({ value: String(parts.join(", ")) });
 }

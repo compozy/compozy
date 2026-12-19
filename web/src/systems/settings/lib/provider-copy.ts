@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/settings_providers";
 import type { ProviderStateView } from "./provider-state";
 import type { SettingsProviderEntry } from "../types";
 
@@ -16,26 +17,29 @@ export function providerAuthSummary(provider: SettingsProviderEntry): string {
     const secretRef = credentialReference(provider);
     if (secretRef.startsWith("env:")) {
       const envName = secretRef.slice("env:".length).trim();
-      return envName ? `Uses ${envName} from the environment` : "Uses an environment variable";
+      return envName
+        ? m.settings_providers_uses_env_name_from_the_environment({ env_name: envName })
+        : m.settings_providers_uses_an_environment_variable();
     }
-    if (secretRef.startsWith("vault:")) return "Key stored in Vault";
-    return "Credential binding needs attention";
+    if (secretRef.startsWith("vault:")) return m.settings_providers_key_stored_in_vault();
+    return m.settings_providers_credential_binding_needs_attention();
   }
-  if (mode === "none" || provider.auth_status?.state === "none") return "No sign-in needed";
+  if (mode === "none" || provider.auth_status?.state === "none")
+    return m.settings_providers_no_sign_in_needed();
   if (mode === "native_cli" || !mode) {
     switch (provider.auth_status?.state) {
       case "authenticated":
-        return "Signed in with the local CLI";
+        return m.settings_providers_signed_in_with_the_local_cli();
       case "needs_login":
-        return "Sign in with the local CLI";
+        return m.settings_providers_sign_in_with_the_local_cli();
       case "unknown":
       case undefined:
-        return "Local sign-in not verified";
+        return m.settings_providers_local_sign_in_not_verified();
       default:
-        return "Local sign-in unavailable";
+        return m.settings_providers_local_sign_in_unavailable();
     }
   }
-  return "Authentication mode not recognized";
+  return m.settings_providers_authentication_mode_not_recognized();
 }
 
 export function providerStatusCopy(
@@ -43,21 +47,36 @@ export function providerStatusCopy(
   modelCount: number
 ): { label: string; tone: ProviderStateView["tone"] } {
   if (state.label === "installed" && modelCount > 0) {
-    return { label: `Ready · ${modelCount} models`, tone: state.tone };
+    return {
+      label: m.settings_providers_ready_model_count_models({ model_count: modelCount }),
+      tone: state.tone,
+    };
   }
   return { label: state.display, tone: state.tone };
 }
 
 const AUTH_STATE_LABEL: Record<string, string> = {
-  authenticated: "Signed in",
-  needs_login: "Needs sign-in",
-  missing_cli: "App not installed",
-  missing_credential: "Key missing",
-  none: "No sign-in needed",
-  unknown: "Not verified",
+  get authenticated() {
+    return m.settings_providers_signed_in();
+  },
+  get needs_login() {
+    return m.settings_providers_needs_sign_in();
+  },
+  get missing_cli() {
+    return m.settings_providers_app_not_installed();
+  },
+  get missing_credential() {
+    return m.settings_providers_key_missing();
+  },
+  get none() {
+    return m.settings_providers_no_sign_in_needed();
+  },
+  get unknown() {
+    return m.settings_providers_not_verified();
+  },
 };
 
 /** Plain label for a raw `auth_status.state` value; unknown values read as unavailable. */
 export function providerAuthStateLabel(state: string): string {
-  return AUTH_STATE_LABEL[state.trim()] ?? "Unavailable";
+  return AUTH_STATE_LABEL[state.trim()] ?? m.settings_providers_unavailable();
 }

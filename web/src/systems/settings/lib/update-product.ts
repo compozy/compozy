@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/settings_forms";
 import type { PillTone } from "@compozy/ui";
 
 import type {
@@ -51,10 +52,16 @@ export interface SettingsProductUpdateView {
 export type ProductUpdateIndicatorState = "hidden" | "available" | "updating" | "failed";
 
 const HOLDER_SURFACE_LABEL: Record<SettingsUpdateHolder["surface"], string> = {
-  cli: "the command line",
+  get cli() {
+    return m.settings_forms_the_command_line();
+  },
   daemon: "CompozyOS",
-  web: "another browser window",
-  shell: "the desktop app",
+  get web() {
+    return m.settings_forms_another_browser_window();
+  },
+  get shell() {
+    return m.settings_forms_the_desktop_app();
+  },
 };
 
 export function settingsUpdateHolderLabel(holder: SettingsUpdateHolder): string {
@@ -117,26 +124,28 @@ function productDescription(input: {
     case "available":
       if (!input.recommendation) return null;
       return input.targets
-        ? "Update installs what it can here; do the rest by hand with:"
-        : "Update with your package manager to get the new version.";
+        ? m.settings_forms_update_installs_what_it_can_here_do_the()
+        : m.settings_forms_update_with_your_package_manager_to_get_the();
     case "staged":
-      return "The update finishes the next time you open the CompozyOS app.";
+      return m.settings_forms_the_update_finishes_the_next_time_you_open();
     case "blocked": {
       const holder = snapshot.operation?.holder;
       return holder
-        ? `An update is already running from ${settingsUpdateHolderLabel(holder)}.`
-        : "An update is already running.";
+        ? m.settings_forms_an_update_is_already_running_from_settings_update({
+            settings_update_holder_label: String(settingsUpdateHolderLabel(holder)),
+          })
+        : m.settings_forms_an_update_is_already_running();
     }
     case "failed": {
       const restored = tracks.find(track => track.restoredVersion)?.restoredVersion;
       return restored
-        ? `The update didn't finish, so CompozyOS went back to ${restored}.`
-        : "The update didn't finish.";
+        ? m.settings_forms_the_update_didnt_finish_so_compozyos_went_back({ restored })
+        : m.settings_forms_the_update_didnt_finish();
     }
     default:
       // An install this surface cannot update (unsupported platform, managed
       // runtime) still owes the user its manual path.
-      return input.recommendation ? "Update this install manually with:" : null;
+      return input.recommendation ? m.settings_forms_update_this_install_manually_with() : null;
   }
 }
 

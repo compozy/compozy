@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/settings_forms";
 import { useEffect, useState } from "react";
 
 import { SettingsApiError, type SettingsErrorDetail } from "../adapters/settings-api-error";
@@ -100,8 +101,6 @@ interface ArmState {
   keys: Record<SkillSourceKey, boolean>;
 }
 
-const APPLIED_LABEL = "Saved · applied immediately";
-
 function errorMessage(error: unknown): string | null {
   return error instanceof Error ? error.message : null;
 }
@@ -191,7 +190,7 @@ export function useSettingsSkillSources(
           body: withExpectedRevision({ config }, expectedRevision),
           filter,
         }),
-      label: APPLIED_LABEL,
+      label: m.settings_forms_saved_applied_immediately(),
       submittedRevision: expectedRevision,
     });
   };
@@ -222,7 +221,7 @@ export function useSettingsSkillSources(
           body: withExpectedRevision({ override }, expectedRevision),
           filter,
         }),
-      label: APPLIED_LABEL,
+      label: m.settings_forms_saved_applied_immediately(),
       submittedRevision: expectedRevision,
     });
   };

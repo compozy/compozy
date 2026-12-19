@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/settings_layout";
 import { createStoreLogic } from "@xstate/store";
 import { useSelector } from "@xstate/store-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -167,7 +168,10 @@ export const windowManagerLayoutEditorLogic = createStoreLogic<
           await event.execute(revision, draft);
           trigger.applySucceeded({ fingerprint, operation, revision });
         } catch (cause) {
-          const error = cause instanceof Error ? cause : new Error("Unable to apply the layout.");
+          const error =
+            cause instanceof Error
+              ? cause
+              : new Error(m.settings_layout_unable_to_apply_the_layout_9());
           trigger.applyFailed({ error, fingerprint, operation, revision });
         }
       });
