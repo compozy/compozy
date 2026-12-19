@@ -1,7 +1,7 @@
 import * as m from "@compozy/i18n/messages/session_subagents";
 import { useLocale } from "@compozy/i18n/react";
 import { useState, type ReactNode } from "react";
-import { AnimatePresence, m, useReducedMotionConfig } from "motion/react";
+import { AnimatePresence, m as motionElement, useReducedMotionConfig } from "motion/react";
 
 import { PopoverTitle } from "@compozy/ui";
 
@@ -114,7 +114,7 @@ export function SubagentPanel({
   return (
     <div className="relative overflow-hidden">
       <AnimatePresence custom={direction} initial={false} mode="popLayout">
-        <m.div
+        <motionElement.div
           animate="center"
           className="w-full"
           custom={direction}
@@ -150,7 +150,7 @@ export function SubagentPanel({
               view={subagentRosterViewWith(subagents, view, returningTo)}
             />
           )}
-        </m.div>
+        </motionElement.div>
       </AnimatePresence>
     </div>
   );

@@ -1,7 +1,7 @@
 import * as m from "@compozy/i18n/messages/composer";
 import { useLocale } from "@compozy/i18n/react";
 import { Trash2 } from "@compozy/ui/icons";
-import { AnimatePresence, m, useReducedMotionConfig } from "motion/react";
+import { AnimatePresence, m as motionElement, useReducedMotionConfig } from "motion/react";
 import { useState, type KeyboardEvent, type ReactNode } from "react";
 
 import { cn } from "@/lib/utils";
@@ -247,7 +247,7 @@ function SessionQueueRowExit({
   reducedMotion: boolean;
 }) {
   return (
-    <m.div
+    <motionElement.div
       className="shrink-0"
       layout={false}
       initial={false}
@@ -255,7 +255,7 @@ function SessionQueueRowExit({
       transition={reducedMotion ? { duration: 0 } : ROW_EXIT_TRANSITION}
     >
       {children}
-    </m.div>
+    </motionElement.div>
   );
 }
 

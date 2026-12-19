@@ -1,3 +1,4 @@
+import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
 import {
   QueryClient,
   QueryClientProvider,
@@ -3319,6 +3320,30 @@ describe("SessionList Pinned", () => {
   });
   afterEach(() => {
     vi.unstubAllGlobals();
+  });
+
+  it("Should keep the pin, title, and fold key while translating the header", () => {
+    const previous = getLocalePreference();
+    const toggleGroup = vi.fn();
+    try {
+      setLocalePreference("en");
+      renderList({ sessions: [], view: { ...view, pinned: pinnedRead([pinned]), toggleGroup } });
+      const section = screen.getByTestId("session-sidebar-pinned");
+      expect(section).toHaveAccessibleName("Pinned");
+      act(() => {
+        setLocalePreference("pt-BR");
+      });
+      expect(section).toHaveAccessibleName("Fixadas");
+      expect(within(section).getByTestId("session-sidebar-session-pinned")).toHaveTextContent(
+        "Launch plan"
+      );
+      fireEvent.click(screen.getByTestId("session-sidebar-pinned-toggle"));
+      expect(toggleGroup).toHaveBeenCalledExactlyOnceWith("pinned");
+    } finally {
+      act(() => {
+        setLocalePreference(previous);
+      });
+    }
   });
 
   it("Should list pinned sessions above the list and show no empty state below them", async () => {

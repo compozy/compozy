@@ -158,5 +158,10 @@
     "session_work_element": "element",
     "session_work_elements": "elements",
     "session_work_mark": "mark",
-    "session_work_marks": "marks"
+    "session_work_marks": "marks",
+    "session_work_phase_creating": "creating",
+    "session_work_phase_branch": "branch",
+    "session_work_phase_checkout": "checkout",
+    "session_work_phase_copy": "copy",
+    "session_work_phase_setup": "setup"
 }

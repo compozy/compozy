@@ -1,3 +1,4 @@
+import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
 import type { ReactNode } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
@@ -327,8 +328,22 @@ describe("MessageMarkdown file paths", () => {
     localStorage.setItem("compozy.open-target", "cursor");
     renderTranscript(<MessageMarkdown openPaths content="See `src/a.ts:12:3`." />);
     fireEvent.focus(screen.getByRole("button", { name: "Open a.ts in Files" }));
-    expect(await screen.findByText(/opens in Cursor/)).toBeInTheDocument();
-    localStorage.removeItem("compozy.open-target");
+    const previous = getLocalePreference();
+    try {
+      expect(await screen.findByText(/opens in Cursor/)).toBeInTheDocument();
+      act(() => {
+        setLocalePreference("pt-BR");
+      });
+      const link = screen.getByRole("button", { name: "Abrir a.ts em Arquivos" });
+      expect(link).toHaveAttribute("data-file-path", "src/a.ts:12:3");
+      expect(await screen.findByText(/abre em Cursor/)).toBeInTheDocument();
+      expect(screen.getByText("⌘ + clique")).toBeInTheDocument();
+    } finally {
+      act(() => {
+        setLocalePreference(previous);
+      });
+      localStorage.removeItem("compozy.open-target");
+    }
   });
 
   it("Should open an inline path on Cmd+click with the resolved path and roots (UT-040)", async () => {

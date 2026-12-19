@@ -73,6 +73,7 @@ export interface SessionListPinnedProps {
  */
 export function SessionListPinned(props: SessionListPinnedProps) {
   const { view, pinnedOverride, filtering, testIdPrefix, shelf = false } = props;
+  const locale = useLocale();
   const headerId = useId();
   const pinned: MultiComputerPinnedRead | undefined = pinnedOverride ?? view.pinned;
   if (!pinned || pinned.loading) return null;
@@ -100,7 +101,7 @@ export function SessionListPinned(props: SessionListPinnedProps) {
           sectionIcon={<Icon as={Pin} size="lg" className="text-subtle" aria-hidden="true" />}
           identity={
             <span id={headerId} className="min-w-0 truncate text-item-title font-semibold text-fg">
-              Pinned
+              {m.session_sidebar_pinned_heading({}, { locale })}
             </span>
           }
           onToggle={() => view.toggleGroup(SESSION_LIST_PINNED_FOLD_KEY)}

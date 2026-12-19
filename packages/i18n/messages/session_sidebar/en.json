@@ -224,5 +224,6 @@
     "session_sidebar_never": "never",
     "session_sidebar_nested_session_many": "nested sessions",
     "session_sidebar_child_session_many": "child sessions",
-    "session_sidebar_subagent_many": "subagents"
+    "session_sidebar_subagent_many": "subagents",
+    "session_sidebar_pinned_heading": "Pinned"
 }

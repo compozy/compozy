@@ -1,4 +1,3 @@
-import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_inspector";
 import { useLocale } from "@compozy/i18n/react";
 import { FilePenLine, RefreshCw } from "@compozy/ui/icons";
@@ -20,10 +19,35 @@ function formatPercent(value: number): string {
   return `${Math.round(clampRatio(value) * 100)}%`;
 }
 
-function sentenceCase(value: string): string {
-  const normalized = value.replaceAll("_", " ").replaceAll("-", " ");
-  return normalized.charAt(0).toUpperCase() + normalized.slice(1);
-}
+const runStatusLabels: Record<
+  SessionGoalSnapshot["run_status"],
+  typeof m.session_inspector_failed
+> = {
+  queued: m.session_inspector_run_queued,
+  running: m.session_inspector_run_running,
+  watching: m.session_inspector_run_watching,
+  "needs-approval": m.session_inspector_needs_approval,
+  paused: m.session_inspector_paused,
+  done: m.session_inspector_run_done,
+  "no-op": m.session_inspector_run_no_op,
+  blocked: m.session_inspector_run_blocked,
+  failed: m.session_inspector_failed,
+  exhausted: m.session_inspector_run_exhausted,
+  stalled: m.session_inspector_run_stalled,
+  canceled: m.session_inspector_run_canceled,
+};
+
+type LastVerdict = NonNullable<SessionGoalSnapshot["last_verdict"]>;
+
+const verdictLabels: Record<LastVerdict["outcome"], typeof m.session_inspector_failed> = {
+  approved: m.session_inspector_verdict_approved,
+  rejected: m.session_inspector_verdict_rejected,
+  awaiting_approval: m.session_inspector_verdict_awaiting_approval,
+  blocked: m.session_inspector_blocked,
+  error: m.session_inspector_verdict_error,
+  timeout: m.session_inspector_verdict_timeout,
+  invalid_output: m.session_inspector_verdict_invalid_output,
+};
 
 function prefillCommand(affordance: GoalComposerAffordance): string {
   if (affordance.kind === "replace") {
@@ -82,8 +106,8 @@ function ContextRow({ context }: { context: SessionGoalSnapshot["context"] }) {
         {context.used !== null && context.size !== null
           ? m.session_inspector_token_usage(
               {
-                used: context.used.toLocaleString(getLocale()),
-                size: context.size.toLocaleString(getLocale()),
+                used: context.used.toLocaleString(locale),
+                size: context.size.toLocaleString(locale),
                 threshold,
               },
               { locale }
@@ -94,20 +118,16 @@ function ContextRow({ context }: { context: SessionGoalSnapshot["context"] }) {
   );
 }
 
-function LastVerdictRow({
-  verdict,
-}: {
-  verdict: NonNullable<SessionGoalSnapshot["last_verdict"]>;
-}) {
+function LastVerdictRow({ verdict }: { verdict: LastVerdict }) {
   const locale = useLocale();
+  const outcome = verdictLabels[verdict.outcome]?.({}, { locale }) ?? verdict.outcome;
+  const count = verdict.blocking_issues.length.toLocaleString(locale);
 
   return (
     <StripRow label={m.session_inspector_last_verdict({}, { locale })}>
-      {sentenceCase(verdict.outcome)} · {verdict.blocking_issues.length}{" "}
-      {m.session_inspector_blocking({}, { locale })}{" "}
       {verdict.blocking_issues.length === 1
-        ? m.session_inspector_issue({}, { locale })
-        : m.session_inspector_issues({}, { locale })}
+        ? m.session_inspector_verdict_one({ outcome, count }, { locale })
+        : m.session_inspector_verdict_other({ outcome, count }, { locale })}
       {verdict.evidence_ref ? (
         <>
           {" "}
@@ -186,6 +206,7 @@ export function SessionGoalStripBody({
 
   // The Goal run lives with its session: a bound session window opens it bound the same way.
   const bindingSearch = useWindowBindingSearch();
+  const status = runStatusLabels[snapshot.run_status]?.({}, { locale }) ?? snapshot.run_status;
   return (
     <div
       id={id}
@@ -211,7 +232,10 @@ export function SessionGoalStripBody({
         >
           {m.session_inspector_open_run({}, { locale })}
         </Link>{" "}
-        · {sentenceCase(snapshot.run_status)} · {snapshot.live ? "live" : "settled"}
+        ·{" "}
+        {snapshot.live
+          ? m.session_inspector_run_live({ status }, { locale })
+          : m.session_inspector_run_settled({ status }, { locale })}
       </StripRow>
       <ContextRow context={snapshot.context} />
       {snapshot.last_verdict ? <LastVerdictRow verdict={snapshot.last_verdict} /> : null}

@@ -12,6 +12,7 @@ import type { WorktreePayload } from "@/systems/workspace/types";
 import {
   isEnvironmentTargetMissing,
   getNewWorktreeLabel,
+  worktreePhaseLabel,
   getWorkspaceRootLabel,
   type SessionEnvironmentTarget,
 } from "../lib/session-environment-target";
@@ -80,7 +81,8 @@ export function SessionEnvironmentField({
                     : { kind: "root" },
               })
             }
-            value={m.session_dialogs_new_worktree({}, { locale })}
+            value={m.session_dialogs_new_worktree({}, { locale: "en" })}
+            keywords={[m.session_dialogs_new_worktree({}, { locale })]}
           >
             <PlusIcon aria-hidden="true" className="size-3" />
             {getNewWorktreeLabel({}, { locale })}
@@ -98,7 +100,9 @@ export function SessionEnvironmentField({
       {pending ? (
         <FieldDescription className="flex items-center gap-2" data-slot="session-environment-phase">
           <WorktreeStateChip state="pending" />
-          <span className="font-mono text-mono-id text-subtle">{materialization?.phase ?? ""}</span>
+          <span className="font-mono text-mono-id text-subtle">
+            {worktreePhaseLabel(materialization?.phase, locale) ?? ""}
+          </span>
           {/* The launch dialog owns Cancel once it holds the pending request. */}
           {!disabled ? (
             <Button

@@ -1,3 +1,5 @@
+import type { Locale } from "@compozy/i18n";
+import * as work from "@compozy/i18n/messages/session_work";
 import * as m from "@compozy/i18n/messages/session_status";
 import type { WorktreePayload } from "@/systems/workspace";
 
@@ -25,6 +27,21 @@ export const ROOT_ENVIRONMENT_TARGET: SessionEnvironmentTarget = { kind: "root" 
 /** Locked mode vocabulary. Never "None", "Unset", "Root", or "Inherit workspace". */
 export const getWorkspaceRootLabel = m.session_status_workspace_root;
 export const getNewWorktreeLabel = m.session_status_new_worktree;
+
+export function worktreePhaseLabel(phase: string | undefined, locale: Locale): string | undefined {
+  switch (phase) {
+    case "branch":
+      return work.session_work_phase_branch({}, { locale });
+    case "checkout":
+      return work.session_work_phase_checkout({}, { locale });
+    case "copy":
+      return work.session_work_phase_copy({}, { locale });
+    case "setup":
+      return work.session_work_phase_setup({}, { locale });
+    default:
+      return phase;
+  }
+}
 
 /** Only a ready worktree can host a session; pending and missing rows are not offers. */
 export function selectableWorktrees(

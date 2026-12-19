@@ -109,17 +109,20 @@ function ModifierClickHint({ modifier }: { modifier: "meta" | "ctrl" }) {
   const remembered = lastOpenTarget();
   const target = targets.find(item => item.id === remembered);
   // An unset editor command opens in the system's default editor.
-  const name = target
-    ? target.label
+  const hint = target
+    ? m.transcript_opens_in_target({ name: target.label }, { locale })
     : remembered === "configured"
-      ? m.transcript_your_default_editor({}, { locale })
-      : null;
+      ? m.transcript_opens_in_default({}, { locale })
+      : m.transcript_opens_in_last_app({}, { locale });
   return (
     <>
       {" · "}
-      <Kbd>{modifier === "meta" ? "⌘-click" : m.transcript_ctrl_click({}, { locale })}</Kbd>{" "}
-      {m.transcript_opens_in({}, { locale })}{" "}
-      {name ?? m.transcript_the_last_used_app({}, { locale })}
+      <Kbd>
+        {modifier === "meta"
+          ? m.transcript_meta_click({}, { locale })
+          : m.transcript_ctrl_click({}, { locale })}
+      </Kbd>{" "}
+      {hint}
     </>
   );
 }
