@@ -67,7 +67,7 @@ func (q *Queries) DeleteBrowserTab(ctx context.Context, arg DeleteBrowserTabPara
 }
 
 const getBrowserTab = `-- name: GetBrowserTab :one
-SELECT id, profile_id, browser_profile, creator_kind, creator_id, owner_session_id, owner_loop_run_id, autonomous, vault_tainted, tainted_secret_refs_json, last_url, title, viewport_json, zoom, color_scheme, opener_tab_id, closed_at, created_at, updated_at FROM browser_tabs WHERE profile_id = ?1 AND id = ?2
+SELECT id, profile_id, browser_profile, creator_kind, creator_id, owner_session_id, owner_loop_run_id, autonomous, vault_tainted, tainted_secret_refs_json, last_url, title, viewport_json, zoom, color_scheme, opener_tab_id, closed_at, created_at, updated_at, background FROM browser_tabs WHERE profile_id = ?1 AND id = ?2
 `
 
 type GetBrowserTabParams struct {
@@ -98,6 +98,7 @@ func (q *Queries) GetBrowserTab(ctx context.Context, arg GetBrowserTabParams) (B
 		&i.ClosedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Background,
 	)
 	return i, err
 }
@@ -161,7 +162,7 @@ func (q *Queries) InsertBrowserTab(ctx context.Context, arg InsertBrowserTabPara
 }
 
 const listOpenBrowserTabs = `-- name: ListOpenBrowserTabs :many
-SELECT id, profile_id, browser_profile, creator_kind, creator_id, owner_session_id, owner_loop_run_id, autonomous, vault_tainted, tainted_secret_refs_json, last_url, title, viewport_json, zoom, color_scheme, opener_tab_id, closed_at, created_at, updated_at FROM browser_tabs
+SELECT id, profile_id, browser_profile, creator_kind, creator_id, owner_session_id, owner_loop_run_id, autonomous, vault_tainted, tainted_secret_refs_json, last_url, title, viewport_json, zoom, color_scheme, opener_tab_id, closed_at, created_at, updated_at, background FROM browser_tabs
 WHERE profile_id = ?1 AND closed_at IS NULL
 ORDER BY updated_at DESC, id DESC
 `
@@ -195,6 +196,7 @@ func (q *Queries) ListOpenBrowserTabs(ctx context.Context, profileID string) ([]
 			&i.ClosedAt,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.Background,
 		); err != nil {
 			return nil, err
 		}

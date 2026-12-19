@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"net/url"
+	"strings"
 	"sync"
 	"time"
 
@@ -135,6 +137,17 @@ func (t *liveTab) observe(kind, value string, status int) {
 		value = t.values.Scrub(value)
 	}
 	t.watches.send(monitor.BrowserEvent{Condition: kind, Status: status, Value: value})
+	if kind == monitor.UntilURLMatch && t.manager != nil && t.manager.cfg.Journal != nil {
+		t.manager.mu.Lock()
+		ready := t.ready
+		t.manager.mu.Unlock()
+		t.mu.Lock()
+		direct := t.media.navigations == 0
+		t.mu.Unlock()
+		if ready && direct {
+			t.recordInteraction(t.media.life, opNavigate, value)
+		}
+	}
 	if t.manager == nil || t.manager.cfg.Observe == nil || kind == monitor.ReasonBrowserClosed ||
 		kind == monitor.UntilHTTPError {
 		return
@@ -163,7 +176,8 @@ func (m *Manager) ListDevServers(ctx context.Context, a Actor) ([]DevServerInfo,
 }
 
 type JournalBackend interface {
-	Record(context.Context, Actor, TabSnapshot, *RedactedValues, string, string) error
+	Record(context.Context, Actor, TabSnapshot, *RedactedValues, JournalEntry) error
+	Facets(context.Context, Actor, JournalListRequest) (JournalFacets, error)
 	List(context.Context, Actor, JournalListRequest) (JournalPage, error)
 	Export(context.Context, Actor, JournalExportRequest) (JournalExport, error)
 	Prune(context.Context, time.Time) error
@@ -208,13 +222,175 @@ func (m *Manager) ExportJournal(ctx context.Context, a Actor, r JournalExportReq
 	return m.cfg.Journal.Export(ctx, a, r)
 }
 
-// Record only the operation name, scrubbed location and optional artifact. Never store request bodies.
-func (m *Manager) record(ctx context.Context, t *liveTab, a Actor, op, artifact string) error {
-	if t == nil || t.profile.Ephemeral || m.cfg.Journal == nil {
+const (
+	journalOK          ActionOutcome = "ok"
+	journalFailed      ActionOutcome = "failed"
+	journalInterrupted ActionOutcome = "interrupted"
+	journalUnrecorded  ActionOutcome = "applied_unrecorded"
+)
+
+var actionSummaries = map[string]string{
+	actionClick: "Clicked an element.", actionDoubleClick: "Double-clicked an element.",
+	actionHover: "Moved the pointer over an element.", actionFill: "Filled a field.",
+	actionType: "Entered text.", actionSelect: "Selected an option.", actionDrag: "Dragged an element.",
+	actionPress: "Pressed a key.", actionScroll: "Scrolled the page.", actionUpload: "Uploaded a file.",
+	actionDialog: "Answered a dialog.",
+}
+
+var operationSummaries = map[string]string{
+	opOpen:             "Opened a tab.",
+	opClose:            "Closed the tab.",
+	opNavigate:         "Navigated to a page.",
+	opSaveScreenshot:   "Saved a screenshot.",
+	opEvaluate:         "Ran JavaScript.",
+	opControl:          "Changed control of the tab.",
+	opRuntime:          "Changed the browser runtime.",
+	opRequestLogin:     "Requested sign-in.",
+	opAnnotationCommit: "Sent an annotation.",
+	opAct:              "Interacted with the page.",
+	opSnapshot:         "Read the page.",
+	opWait:             "Waited for the page.",
+	opLogs:             "Read the page logs.",
+	opGet:              "Read the tab state.",
+}
+
+// Only known actions cross the journal boundary. Never copy arbitrary input, selectors or page text.
+func journalOperation(op string, raw []byte) JournalEntry {
+	entry := JournalEntry{Kind: op, Summary: operationSummaries[op], Outcome: journalOK}
+	if op != opAct {
+		return entry
+	}
+	var r struct {
+		Action string `json:"action"`
+	}
+	if json.Unmarshal(raw, &r) != nil {
+		return entry
+	}
+	if r.Action == actionResize || r.Action == actionSetAppearance {
+		return JournalEntry{}
+	}
+	if summary, ok := actionSummaries[r.Action]; ok {
+		entry.Summary = summary
+		entry.Detail = &JournalDetail{Action: r.Action}
+	}
+	return entry
+}
+
+func (t *liveTab) record(ctx context.Context, a Actor, e JournalEntry) error {
+	if e.Kind == "" || t.profile.Ephemeral || t.manager == nil || t.manager.cfg.Journal == nil {
 		return nil
 	}
 	a.LoopRunID = t.owner.LoopRunID
-	return m.cfg.Journal.Record(ctx, a, t.snapshot(), t.values, op, artifact)
+	info := t.snapshot()
+	if e.URL == "" {
+		e.URL = info.URL
+	}
+	e.URL = journalLocation(e.URL, t.values)
+	if !info.VaultTainted && e.URL == journalLocation(info.URL, t.values) {
+		e.TabTitle = capChars(t.values.Scrub(info.Title), 160)
+	}
+	e.TabID = t.id
+	e.ActorKind = a.Kind
+	e.ActorLabel = journalActorLabel(a.Kind)
+	e.CreatedAt = time.Now().UTC()
+	if a.Kind == ActorAgent {
+		e.SessionID = a.ID
+	}
+	return t.manager.cfg.Journal.Record(ctx, a, info, t.values, e)
+}
+
+func (t *liveTab) recordInteraction(ctx context.Context, op, location string) {
+	if t.manager == nil || t.manager.cfg.Journal == nil || t.profile.Ephemeral {
+		return
+	}
+	t.control.mu.Lock()
+	a := t.control.owner
+	t.control.mu.Unlock()
+	if a.ID == "" {
+		a = t.owner
+	}
+	entry := journalOperation(op, nil)
+	entry.URL = location
+	if err := t.record(ctx, a, entry); err != nil {
+		slog.WarnContext(ctx, "Cannot record browser input", fieldTabID, t.id)
+	}
+}
+
+func journalLocation(raw string, values *RedactedValues) string {
+	if raw == blankURL {
+		return raw
+	}
+	loc, err := url.Parse(raw)
+	if err != nil || loc.Hostname() == "" || (loc.Scheme != schemeHTTP && loc.Scheme != schemeHTTPS) {
+		return ""
+	}
+	loc.User = nil
+	loc.RawQuery = ""
+	loc.ForceQuery = false
+	loc.Fragment = ""
+	return capChars(values.Scrub(loc.String()), 2048)
+}
+
+func journalActorLabel(kind ActorKind) string {
+	switch kind {
+	case ActorHuman:
+		return "You"
+	case ActorAgent:
+		return "Agent"
+	case ActorApp:
+		return "App"
+	case ActorExtension:
+		return "Extension"
+	default:
+		return "System"
+	}
+}
+
+func journalResult(e *JournalEntry, result any, err error) any {
+	if err != nil {
+		e.Outcome = journalFailed
+		e.ErrorCode = "browser_failed"
+		if failure, ok := errors.AsType[*Error](err); ok {
+			e.ErrorCode = failure.Code
+		}
+		if errors.Is(err, context.Canceled) || e.ErrorCode == ErrorCodeControlLost {
+			e.Outcome = journalInterrupted
+		}
+		e.Summary = "The operation failed."
+		if e.Detail != nil {
+			e.Summary = "The " + strings.ReplaceAll(e.Detail.Action, "_", " ") + " action failed."
+		}
+		if e.Outcome == journalInterrupted {
+			e.Summary = "The operation stopped before completion."
+		}
+		return result
+	}
+	switch v := result.(type) {
+	case SaveScreenshotResult:
+		e.ArtifactID = v.ArtifactID
+	case TabSnapshot:
+		if e.Kind == opOpen && v.LoadError != nil {
+			e.Outcome = journalFailed
+			e.ErrorCode = ErrorCode(v.LoadError.Code)
+			e.Summary = "The page failed to load."
+		}
+	case NavigateResult:
+		e.URL = v.URL
+		if v.LoadError != "" || v.HTTPStatus >= 400 {
+			e.Outcome = journalFailed
+			e.ErrorCode = "browser_load_failed"
+			e.Summary = "The page failed to load."
+		}
+	case ActResult:
+		if !v.OK {
+			e.Outcome = journalInterrupted
+			e.Summary = "The action paused for a dialog."
+		}
+		v.Outcome = e.Outcome
+		v.HumanActionRequired = v.HumanActionRequired || v.DialogPending
+		return v
+	}
+	return result
 }
 
 // JournalWarning accompanies the original result when only the audit write failed.
@@ -244,6 +420,9 @@ func (r UnrecordedResult) MarshalJSON() ([]byte, error) {
 		return nil, err
 	}
 	fields["journal_warning"] = warning
+	if _, ok := fields["outcome"]; !ok {
+		fields["outcome"] = json.RawMessage(`"applied_unrecorded"`)
+	}
 	return json.Marshal(fields)
 }
 
@@ -254,7 +433,13 @@ func (m *Manager) executeRecorded(ctx context.Context, a Actor, op, id string, r
 		t = nil
 	}
 	m.mu.Unlock()
-	out, err := m.execute(ctx, a, op, id, raw)
+	entry := journalOperation(op, raw)
+	started := time.Now()
+	out, err := m.dispatchRecorded(ctx, a, op, id, raw, t)
+	entry.DurationMS = time.Since(started).Milliseconds()
+	if reused, ok := out.(reusedTab); ok {
+		return reused.TabSnapshot, err
+	}
 	if opened, ok := out.(TabSnapshot); ok && op == opOpen && err == nil {
 		m.mu.Lock()
 		t = m.tabs[opened.TabID]
@@ -264,26 +449,18 @@ func (m *Manager) executeRecorded(ctx context.Context, a Actor, op, id string, r
 		errors.Is(err, &Error{Code: ErrorCodeOperatorOnly}) {
 		return out, err
 	}
-	if result, ok := out.(ActResult); ok && (result.Action == actionResize || result.Action == actionSetAppearance) {
-		return out, err
-	}
-	artifact := ""
-	if shot, ok := out.(SaveScreenshotResult); ok {
-		artifact = shot.ArtifactID
-	}
-	if err != nil {
-		op = eventError
-	}
-	if recordErr := m.record(ctx, t, a, op, artifact); recordErr != nil {
+	out = journalResult(&entry, out, err)
+	if recordErr := t.record(ctx, a, entry); recordErr != nil {
 		slog.WarnContext(ctx, "Cannot record the browser operation", fieldTabID, t.id, "operation", op)
-		if err == nil {
-			return UnrecordedResult{
-				Result: out,
-				Warning: JournalWarning{
-					Code:    "applied_unrecorded",
-					Message: "The browser applied the action. The journal could not record it. Do not repeat the action.",
-				},
-			}, nil
+		if err == nil && entry.Outcome == journalOK && !journalRead(op) {
+			if action, ok := out.(ActResult); ok {
+				action.Outcome = journalUnrecorded
+				out = action
+			}
+			return UnrecordedResult{Result: out, Warning: JournalWarning{
+				Code:    string(journalUnrecorded),
+				Message: "The browser applied the action. The journal could not record it. Do not repeat the action.",
+			}}, nil
 		}
 	}
 	return out, err

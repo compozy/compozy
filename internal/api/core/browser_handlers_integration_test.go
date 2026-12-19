@@ -3,6 +3,7 @@
 package core_test
 
 import (
+	"archive/zip"
 	"bytes"
 	"context"
 	"encoding/base64"
@@ -143,7 +144,82 @@ func (p *delayedBrowserPage) FenceTakeover(ctx context.Context, _ uint64) error 
 	}
 }
 
+type journalTransport struct{ core.BrowserService }
+
+func (journalTransport) Execute(_ context.Context, _ browser.Actor, op, id string, raw []byte) (any, error) {
+	if op == "journal-export" {
+		var req browser.JournalExportRequest
+		if err := json.Unmarshal(raw, &req); err != nil {
+			return nil, err
+		}
+		var b bytes.Buffer
+		z := zip.NewWriter(&b)
+		f, err := z.Create(req.Format)
+		if err != nil {
+			return nil, err
+		}
+		_, err = io.WriteString(f, "evidence")
+		if err = errors.Join(err, z.Close()); err != nil {
+			return nil, err
+		}
+		return browser.JournalExport{Format: req.Format, Content: b.Bytes()}, nil
+	}
+	if id == "stale" {
+		return nil, &browser.Error{Code: browser.ErrorCodeStaleRef, Message: "Get a new snapshot."}
+	}
+	return browser.UnrecordedResult{
+		Result:  browser.ActResult{TabID: id, OK: true, Outcome: "applied_unrecorded"},
+		Warning: browser.JournalWarning{Code: "applied_unrecorded"},
+	}, nil
+}
+
 func TestBrowserLocalTransports(t *testing.T) {
+	t.Run("Should preserve applied actions, conflicts and journal archives over HTTP", func(t *testing.T) {
+		t.Parallel()
+		base := browserHTTP(t, journalTransport{}) + "/api/workspaces/ws"
+		client := http.Client{Timeout: 5 * time.Second}
+		for _, tc := range []struct {
+			id     string
+			status int
+		}{{"applied", 200}, {"stale", 409}} {
+			req, err := http.NewRequestWithContext(
+				t.Context(),
+				http.MethodPost,
+				base+"/browsers/"+tc.id+"/act",
+				strings.NewReader(`{"action":"click","selector":"button"}`),
+			)
+			browserCheck(t, err)
+			req.Header.Set("Content-Type", "application/json")
+			resp, err := client.Do(req)
+			browserCheck(t, err)
+			data, err := io.ReadAll(resp.Body)
+			browserCheck(t, errors.Join(err, resp.Body.Close()))
+			if resp.StatusCode != tc.status ||
+				tc.status == 200 &&
+					(!bytes.Contains(data, []byte(`"outcome":"applied_unrecorded"`)) || !bytes.Contains(data, []byte(`"retryable":false`))) {
+				t.Fatalf("HTTP %d: %s", resp.StatusCode, data)
+			}
+		}
+		for _, format := range []string{"markdown-zip", "json-zip"} {
+			req, err := http.NewRequestWithContext(
+				t.Context(),
+				http.MethodGet,
+				base+"/browser-journal/export?format="+format,
+				nil,
+			)
+			browserCheck(t, err)
+			resp, err := client.Do(req)
+			browserCheck(t, err)
+			data, err := io.ReadAll(resp.Body)
+			browserCheck(t, errors.Join(err, resp.Body.Close()))
+			archive, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
+			browserCheck(t, err)
+			if resp.StatusCode != 200 || len(archive.File) != 1 || archive.File[0].Name != format ||
+				resp.Header.Get("Content-Type") != "application/zip" {
+				t.Fatal(resp.Status, resp.Header)
+			}
+		}
+	})
 	t.Run("Should return the same browser status on HTTP and UDS", func(t *testing.T) { // IT-008
 		t.Parallel()
 		service := browser.NewService(browser.ServiceConfig{})

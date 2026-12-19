@@ -22,6 +22,31 @@ func (mediaSessionLookup) Status(context.Context, string) (*session.Info, error)
 
 func TestBrowserMediaAttachments(t *testing.T) {
 	t.Parallel()
+	t.Run("Should prohibit a retry when a browser action can have an effect", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct {
+			code                       browser.ErrorCode
+			phase                      string
+			mutating, committed, retry bool
+		}{
+			{browser.ErrorCodePermissionDenied, "validate", true, false, false},
+			{browser.ErrorCodeStaleRef, "execute", true, false, true},
+			{browser.ErrorCodeControlHuman, "execute", true, false, false},
+			{browser.ErrorCodeTimeout, "execute", true, true, false},
+			{browser.ErrorCodeTimeout, "execute", false, false, true},
+			{browser.ErrorCodeControlLost, "execute", true, true, false},
+			{"browser_failed", "result", true, true, false},
+		} {
+			original := &browser.Error{Code: tc.code}
+			got := browserToolFailure(original, tc.phase, tc.mutating)
+			if got.Phase != tc.phase || got.Code != tc.code || got.Retryable == nil || *got.Retryable != tc.retry ||
+				got.EffectMayHaveCommitted == nil ||
+				*got.EffectMayHaveCommitted != tc.committed ||
+				original.Retryable != nil {
+				t.Fatalf("failure for %s = %+v", tc.code, got)
+			}
+		}
+	})
 	t.Run("Should store one content-addressed PNG only in its target session scope", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()

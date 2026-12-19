@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"sync"
+	"time"
 )
 
 // Only targets that the daemon picked in this document may receive preview writes.
@@ -139,6 +140,10 @@ func (t *liveTab) invalidateAnnotation() error {
 	s := &t.media.annotation
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.invalidate()
+}
+
+func (s *mediaAnnotation) invalidate() error {
 	s.doc++
 	if s.engine == nil {
 		return nil
@@ -152,6 +157,13 @@ func (t *liveTab) invalidateAnnotation() error {
 func (t *liveTab) disconnectMedia(v *Viewer) error {
 	if v.mode != AttachOperate {
 		return nil
+	}
+	if t.hub != nil {
+		for _, viewer := range t.hub.Viewers() {
+			if viewer != v && viewer.mode == AttachOperate && viewer.actor == v.actor {
+				return nil
+			}
+		}
 	}
 	return t.releaseMedia(v.actor)
 }
@@ -204,6 +216,15 @@ func (m *Manager) StartAnnotation(ctx context.Context, a Actor, id string) (Anno
 		return AnnotationSession{}, controlLost()
 	}
 	engine := NewAnnotationEngine(t.control, CDPAnnotationStyles{Driver: t.driver, Epoch: state.Epoch})
+	engine.ended = func(session AnnotationSession) {
+		t.broadcastMedia(
+			map[string]any{
+				fieldType:               "annotation_ended",
+				"annotation_session_id": session.ID,
+				"document_seq":          session.DocumentGen,
+			},
+		)
+	}
 	session, err := engine.Start(t.media.life, a, id, s.doc)
 	if err != nil {
 		return AnnotationSession{}, err
@@ -292,13 +313,61 @@ func (m *Manager) CommitAnnotation(
 		return AnnotationRecord{}, err
 	}
 	request := MediaCommit{
-		Session:       sid,
-		TargetSession: r.SessionID,
-		Comment:       r.Comment,
+		AnnotationIdentity: AnnotationIdentity{Session: sid},
+		TargetSession:      r.SessionID,
+		Comment:            r.Comment,
 	}
 	for _, target := range r.Elements {
 		request.TargetIDs = append(request.TargetIDs, s.targetID(target))
 	}
 	result, err := m.commitMedia(ctx, t, a, request)
 	return result.record, err
+}
+
+// CDP invalidates the reference registry for every frame. Only a selected frame
+// or the top document can invalidate the annotation itself.
+func (t *liveTab) annotationEvent(ctx context.Context, e CDPEvent, p pageEvent, main bool) error {
+	s := &t.media.annotation
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if main {
+		return s.invalidate()
+	}
+	if s.engine == nil {
+		return nil
+	}
+	if e.Method == cdpChildRemoved {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, time.Second)
+		defer cancel()
+	}
+	for _, element := range s.picked {
+		target := element.target
+		switch e.Method {
+		case cdpPageFrameNavigated, cdpFrameDetached:
+			frame := p.Frame.ID
+			if frame == "" {
+				frame = p.FrameID
+			}
+			if frame != "" && frame == target.Binding.FrameID {
+				return s.invalidate()
+			}
+		case cdpTargetDetachedFromTarget:
+			if p.SessionID != "" && p.SessionID == target.SessionID {
+				return s.invalidate()
+			}
+		case cdpDocumentUpdated:
+			if e.SessionID == target.SessionID {
+				return s.invalidate()
+			}
+		case cdpChildRemoved:
+			if e.SessionID == target.SessionID {
+				if _, err := s.engine.styles.Read(ctx, s.doc, target, "color"); err != nil && ctx.Err() == nil {
+					return s.invalidate()
+				}
+			}
+		}
+	}
+	s.refsSeq = t.control.Refs().annotationSequence()
+	return nil
 }

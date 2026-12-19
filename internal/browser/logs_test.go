@@ -15,27 +15,27 @@ func TestLogBuffers(t *testing.T) {
 		for range 99 {
 			requireOK(t, l.Append(LogEntry{Kind: logConsole, Level: "warning"}))
 		}
-		page, err := l.Read(req)
+		page, err := l.page(req)
 		requireOK(t, err)
-		if len(page.Entries) != 99 || page.NextAfterSeq != 99 {
+		if len(page.Entries) != 99 || page.HasMore || page.NextAfterSeq != 99 {
 			t.Fatal(page)
 		}
 		requireOK(t, l.Append(LogEntry{Kind: logConsole, Level: "warning"}))
 		requireOK(t, l.Append(LogEntry{Kind: logConsole, Level: "log"}))
-		page, err = l.Read(req)
+		page, err = l.page(req)
 		requireOK(t, err)
-		if len(page.Entries) != 100 || page.NextAfterSeq != 101 {
+		if len(page.Entries) != 100 || page.HasMore || page.NextAfterSeq != 101 {
 			t.Fatal(page)
 		}
 		requireOK(t, l.Append(LogEntry{Kind: logConsole, Level: "warning"}))
 		req.Level = "warning"
-		page, err = l.Read(req)
+		page, err = l.page(req)
 		requireOK(t, err)
-		if len(page.Entries) != 100 || page.NextAfterSeq != 100 {
+		if len(page.Entries) != 100 || !page.HasMore || page.NextAfterSeq != 100 {
 			t.Fatal(page)
 		}
 		req.AfterSeq = page.NextAfterSeq
-		page, err = l.Read(req)
+		page, err = l.page(req)
 		requireOK(t, err)
 		if len(page.Entries) != 1 || page.Entries[0].Seq != 102 {
 			t.Fatal(page)

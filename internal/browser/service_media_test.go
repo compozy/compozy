@@ -45,6 +45,42 @@ func (p *mediaPage) Call(ctx context.Context, sid string, epoch uint64, method s
 
 func TestBrowserMediaEvents(t *testing.T) {
 	t.Parallel()
+	t.Run("Should reject a repeated answer and keep the next dialog open", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		page := new(servicePage)
+		tab := &liveTab{driver: page, hub: &StreamHub{}}
+		tab.media.document = 1
+		open := func() *Dialog {
+			_, err := tab.mediaEvent(
+				ctx,
+				CDPEvent{
+					Method: "Page.javascriptDialogOpening",
+					Params: []byte(`{"type":"confirm","message":"Continue?"}`),
+				},
+			)
+			requireOK(t, err)
+			return tab.info.PendingDialog
+		}
+		first := open()
+		if first.DialogID == "" || first.DocumentGen == 0 {
+			t.Fatal(first)
+		}
+		actor := Actor{Kind: ActorHuman}
+		answer := DialogAnswer{
+			DialogResponse: DialogResponse{DialogID: first.DialogID, DocumentGen: first.DocumentGen, Accept: true},
+		}
+		requireOK(t, tab.answerDialog(ctx, actor, 1, answer))
+		requireCode(t, tab.answerDialog(ctx, actor, 1, answer), ErrorCodeStaleRef)
+		second := open()
+		requireCode(t, tab.answerDialog(ctx, actor, 1, answer), ErrorCodeStaleRef)
+		answer.DialogID = second.DialogID
+		answer.DocumentGen++
+		requireCode(t, tab.answerDialog(ctx, actor, 1, answer), ErrorCodeStaleRef)
+		if len(page.methods) != 1 || second.DialogID == first.DialogID || tab.info.PendingDialog != second {
+			t.Fatalf("pending = %+v, calls = %v", tab.info.PendingDialog, page.methods)
+		}
+	})
 	t.Run("Should finish input after the dialog answer cancels its caller", func(t *testing.T) {
 		t.Parallel()
 		ctx, cancel := context.WithCancel(t.Context())
@@ -64,7 +100,15 @@ func TestBrowserMediaEvents(t *testing.T) {
 			released = method == cdpDispatchKeyEvent && epoch == 1 && bounded
 			return work.Err()
 		}}
-		requireOK(t, tab.answerDialog(ctx, Actor{Kind: ActorHuman}, 1, DialogAnswer{Accept: true}))
+		requireOK(
+			t,
+			tab.answerDialog(
+				ctx,
+				Actor{Kind: ActorHuman},
+				1,
+				DialogAnswer{DialogResponse: DialogResponse{Accept: true}},
+			),
+		)
 		if !released {
 			t.Fatal("The page did not receive the pending key release within a bounded cleanup.")
 		}
@@ -88,6 +132,33 @@ func TestBrowserMediaEvents(t *testing.T) {
 		); err == nil ||
 			drained != 2 {
 			t.Fatalf("dialog release error = %v, drain epoch = %d", err, drained)
+		}
+	})
+	t.Run("Should guard every request and intercept only document responses", func(t *testing.T) {
+		t.Parallel()
+		for _, target := range []string{targetPage, targetIFrame} {
+			var fetch struct {
+				Patterns []struct{ RequestStage, ResourceType string }
+			}
+			page := mockPage{
+				call: func(_ context.Context, _ string, _ uint64, method string, params, _ any) error {
+					if method != "Fetch.enable" {
+						return nil
+					}
+					raw, err := json.Marshal(params)
+					if err != nil {
+						return err
+					}
+					return json.Unmarshal(raw, &fetch)
+				},
+			}
+			tab := &liveTab{driver: page, control: NewSessionControl(fenceDriver{})}
+			requireOK(t, tab.guard(t.Context(), "", target))
+			if len(fetch.Patterns) != 2 || fetch.Patterns[0].RequestStage != "Request" ||
+				fetch.Patterns[0].ResourceType != "" || fetch.Patterns[1].RequestStage != "Response" ||
+				fetch.Patterns[1].ResourceType != resourceDocument {
+				t.Fatalf("target = %s, patterns = %+v", target, fetch.Patterns)
+			}
 		}
 	})
 	t.Run("Should continue attachment responses for all subresources", func(t *testing.T) {
@@ -237,8 +308,40 @@ func TestBrowserMediaEvents(t *testing.T) {
 		if page.closedStreams != 2 || f.Bytes != 7 || f.Filename != "note.txt" {
 			t.Fatalf("streams = %d, file = %+v", page.closedStreams, f)
 		}
-		requireOK(t, m.Close(ctx, a, tab.TabID))
+		old := live.media.latest.DownloadID
+		event(
+			"Fetch.requestPaused",
+			`{"requestId":"second","resourceType":"Document","frameId":"child","responseStatusCode":200,"responseHeaders":[{"name":"Content-Disposition","value":"attachment; filename=note.txt"}]}`,
+		)
+		waitForDownload()
+		_, err = m.Download(ctx, a, tab.TabID, old)
+		requireCode(t, err, ErrorCodeTabNotFound)
 		if _, err := io.ReadAll(f.Body); !errors.Is(err, io.ErrClosedPipe) {
+			t.Fatalf("old private reader = %v", err)
+		}
+		list, err := m.Execute(ctx, a, "downloads", tab.TabID, nil)
+		requireOK(t, err)
+		downloads := list.(DownloadList).Downloads
+		if len(downloads) != 1 || downloads[0].DownloadID == old || downloads[0].Size != 7 ||
+			downloads[0].State != "ready" {
+			t.Fatal(downloads)
+		}
+		dismiss, err := json.Marshal(map[string]string{"download_id": downloads[0].DownloadID})
+		requireOK(t, err)
+		_, err = m.Execute(ctx, a, "download-dismiss", tab.TabID, dismiss)
+		requireOK(t, err)
+		window = wire.NewFrameWindow(nil)
+		requireOK(t, live.replayMedia(&Viewer{window: window}))
+		messages, err = window.Flush(time.Now())
+		requireOK(t, err)
+		if len(messages) != 0 {
+			t.Fatal("dismissed download replayed")
+		}
+		current, err := m.Download(ctx, a, tab.TabID, downloads[0].DownloadID)
+		requireOK(t, err)
+		defer func() { requireOK(t, current.Body.Close()) }()
+		requireOK(t, m.Close(ctx, a, tab.TabID))
+		if _, err := io.ReadAll(current.Body); !errors.Is(err, io.ErrClosedPipe) {
 			t.Fatalf("private download after close = %v", err)
 		}
 	})
@@ -277,17 +380,17 @@ func TestBrowserMediaEvents(t *testing.T) {
 			requireOK(t, err)
 			input, err := json.Marshal(
 				MediaPreview{
-					Session:  s.ID,
-					TargetID: "other",
-					Property: "color",
-					Value:    "red",
+					AnnotationIdentity: AnnotationIdentity{Session: s.ID},
+					TargetID:           "other",
+					Property:           "color",
+					Value:              "red",
 				},
 			)
 			requireOK(t, err)
 			_, err = m.Execute(ctx, a, "style-preview", tab.TabID, input)
 			requireCode(t, err, ErrorCodeStaleRef)
 			input, err = json.Marshal(
-				MediaCommit{Session: s.ID, TargetSession: "session"},
+				MediaCommit{AnnotationIdentity: AnnotationIdentity{Session: s.ID}, TargetSession: "session"},
 			)
 			requireOK(t, err)
 			_, err = m.Execute(ctx, a, "annotation-commit", tab.TabID, input)

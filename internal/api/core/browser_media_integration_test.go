@@ -7,6 +7,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"image"
+	"image/png"
 	"io"
 	"mime/multipart"
 	"net/http"
@@ -60,6 +62,37 @@ func (browserMediaFixture) PDF(_ context.Context, _ browser.Actor, tab, id strin
 }
 
 func TestBrowserMediaRoutes(t *testing.T) {
+	t.Run("Should limit thumbnail widths and preserve small PNG dimensions", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct {
+			source int
+			width  string
+			want   int
+		}{{800, "320", 320}, {800, "480", 480}, {240, "480", 240}, {800, "321", 0}} {
+			var b bytes.Buffer
+			browserCheck(t, png.Encode(&b, image.NewRGBA(image.Rect(0, 0, tc.source, tc.source/2))))
+			handle := browser.ArtifactHandle{
+				MIMEType: "image/png",
+				Body:     io.NopCloser(&b),
+				Digest:   "capture",
+				Bytes:    int64(b.Len()),
+			}
+			thumb, err := core.BrowserThumbnail(handle, tc.width)
+			browserCheck(t, handle.Body.Close())
+			if tc.want == 0 {
+				if !errors.Is(err, &browser.Error{Code: browser.ErrorCodeInvalidRequest}) {
+					t.Fatal(err)
+				}
+				continue
+			}
+			browserCheck(t, err)
+			cfg, err := png.DecodeConfig(thumb.Body)
+			browserCheck(t, errors.Join(err, thumb.Body.Close()))
+			if cfg.Width != tc.want || cfg.Height != tc.want/2 || !strings.Contains(thumb.Digest, tc.width) {
+				t.Fatalf("thumbnail = %v, key = %s", cfg, thumb.Digest)
+			}
+		}
+	})
 	t.Run("Should stream a five MiB multipart upload through the HTTP route limit", func(t *testing.T) {
 		t.Parallel()
 		base := browserHTTP(t, browserMediaFixture{}) + "/api/workspaces/ws/browsers/tab"
@@ -105,6 +138,8 @@ func TestBrowserMediaRoutes(t *testing.T) {
 			return resp.Header
 		}
 		get("pdf?doc_id=unknown", 403, "permission_denied")
+		get("pdf?doc_id=live&document_gen=invalid", 400, "invalid_request")
+		get("pdf?doc_id=live&document_gen=2", 409, "browser_stale_ref")
 		pdf := get("pdf?doc_id=live", 200, "%PDF-")
 		if pdf.Get("Content-Security-Policy") != "sandbox" || pdf.Get("Content-Type") != "application/pdf" {
 			t.Fatalf("PDF headers = %v", pdf)

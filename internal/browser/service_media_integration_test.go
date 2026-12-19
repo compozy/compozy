@@ -168,6 +168,9 @@ func TestBrowserMediaChromium(t *testing.T) {
 		live.media.pdf.mu.Lock()
 		id := live.media.pdf.id
 		live.media.pdf.mu.Unlock()
+		live.mu.Lock()
+		gen := live.media.document
+		live.mu.Unlock()
 		doc, err := m.PDF(ctx, a, tab.TabID, id)
 		requireOK(t, err)
 		data, err := io.ReadAll(doc.Content)
@@ -184,6 +187,8 @@ func TestBrowserMediaChromium(t *testing.T) {
 		requireOK(t, err)
 		_, err = m.PDF(ctx, a, tab.TabID, id)
 		requireCode(t, err, ErrorCodePermissionDenied)
+		_, err = m.PDFForDocument(ctx, a, tab.TabID, id, gen)
+		requireCode(t, err, ErrorCodeStaleRef)
 	})
 
 	t.Run("Should deliver distinct streamed releases in order after a dialog", func(t *testing.T) {
@@ -272,16 +277,25 @@ func TestBrowserMediaChromium(t *testing.T) {
 				if current.PendingDialog == nil || current.PendingDialog.Message != "Submit?" {
 					t.Fatalf("pending dialog = %+v", current.PendingDialog)
 				}
-				answer, err := m.Act(
-					ctx,
-					a,
-					tab.TabID,
-					ActRequest{Action: "dialog", Dialog: &DialogResponse{Accept: tc.accept}},
-				)
+				dialog := current.PendingDialog
+				if dialog.DialogID == "" || dialog.DocumentGen == 0 {
+					t.Fatal("dialog without identity")
+				}
+				req := ActRequest{
+					Action: actionDialog,
+					Dialog: &DialogResponse{
+						Accept:      tc.accept,
+						DialogID:    dialog.DialogID,
+						DocumentGen: dialog.DocumentGen,
+					},
+				}
+				answer, err := m.Act(ctx, a, tab.TabID, req)
 				requireOK(t, err)
 				if !answer.OK || answer.DialogPending {
 					t.Fatalf("dialog response = %+v", answer)
 				}
+				_, err = m.Act(ctx, a, tab.TabID, req)
+				requireCode(t, err, ErrorCodeStaleRef)
 				got, err := m.Evaluate(
 					ctx,
 					a,
@@ -377,10 +391,10 @@ func TestBrowserMediaChromium(t *testing.T) {
 		privateSession, err := m.StartAnnotation(ctx, human, private.TabID)
 		requireOK(t, err)
 		raw, err := json.Marshal(MediaCommit{
-			Session:       privateSession.ID,
-			TargetSession: "private-target",
-			Confirm:       true,
-			Region:        &AnnotationRect{X: 10, Y: 10, Width: 80, Height: 40},
+			AnnotationIdentity: AnnotationIdentity{Session: privateSession.ID},
+			TargetSession:      "private-target",
+			Confirm:            true,
+			Region:             &AnnotationRect{X: 10, Y: 10, Width: 80, Height: 40},
 		})
 		requireOK(t, err)
 		privateResult, err := m.Execute(ctx, human, "annotation-commit", private.TabID, raw)
@@ -458,6 +472,30 @@ func TestBrowserMediaChromium(t *testing.T) {
 				strings.NewReader(fmt.Sprint(i)),
 			)
 			requireOK(t, err)
+		}
+		list, err := m.Execute(ctx, a, "downloads", first.TabID, nil)
+		requireOK(t, err)
+		items := list.(DownloadList).Downloads
+		ids := map[string]bool{}
+		for _, item := range items {
+			if item.Filename != "data.txt" || ids[item.DownloadID] {
+				t.Fatal(item)
+			}
+			ids[item.DownloadID] = true
+		}
+		if len(ids) != maxTabDownloads || !ids[last.ArtifactID] {
+			t.Fatal(ids)
+		}
+		payload, err := json.Marshal(map[string]string{"download_id": last.ArtifactID})
+		requireOK(t, err)
+		_, err = m.Execute(ctx, a, "download-dismiss", second.TabID, payload)
+		requireCode(t, err, ErrorCodeTabNotFound)
+		_, err = m.Execute(ctx, a, "download-dismiss", first.TabID, payload)
+		requireOK(t, err)
+		list, err = m.Execute(ctx, a, "downloads", first.TabID, nil)
+		requireOK(t, err)
+		if len(list.(DownloadList).Downloads) != maxTabDownloads-1 {
+			t.Fatal(list)
 		}
 		_, err = m.Download(ctx, a, second.TabID, last.ArtifactID)
 		requireCode(t, err, ErrorCodeTabNotFound)

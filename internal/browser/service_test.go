@@ -39,12 +39,21 @@ func (p *servicePage) FenceTakeover(context.Context, uint64) error              
 
 type serviceJournal struct {
 	JournalBackend
-	operations []string
+	operations []JournalEntry
 	err        error
 }
 
-func (j *serviceJournal) Record(_ context.Context, _ Actor, _ TabSnapshot, _ *RedactedValues, op, _ string) error {
-	j.operations = append(j.operations, op)
+func (*serviceJournal) Watch(Actor)            {}
+func (*serviceJournal) ForgetWorkspace(string) {}
+
+func (j *serviceJournal) Record(
+	_ context.Context,
+	_ Actor,
+	_ TabSnapshot,
+	_ *RedactedValues,
+	entry JournalEntry,
+) error {
+	j.operations = append(j.operations, entry)
 	return j.err
 }
 
@@ -271,6 +280,62 @@ func TestBrowserService(t *testing.T) {
 		_, err = m.Get(ctx, agent, tab.TabID)
 		requireCloseReason(t, err, CloseIdle)
 	})
+	t.Run("Should keep action details free of text and expressions", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct{ op, raw string }{
+			{opAct, `{"action":"type","text":"sensitive"}`},
+			{opAct, `{"action":"fill","text":"sensitive"}`},
+			{"evaluate", `{"expression":"sensitive"}`},
+		} {
+			e := journalOperation(tc.op, []byte(tc.raw))
+			data, err := json.Marshal(e)
+			requireOK(t, err)
+			if strings.Contains(string(data), "sensitive") || e.Summary == "" {
+				t.Fatalf("entry = %s", data)
+			}
+		}
+		e := journalOperation(opAct, []byte(`{"action":"click","selector":"sensitive"}`))
+		journalResult(&e, nil, staleRef())
+		if e.Kind != opAct || e.Outcome != journalFailed || e.ErrorCode == "" || e.Detail.Action != actionClick {
+			t.Fatal(e)
+		}
+		if u := journalLocation(
+			"https://user:secret@example.com/path?token=secret#secret",
+			nil,
+		); u != "https://example.com/path" {
+			t.Fatal(u)
+		}
+	})
+	t.Run("Should record one open, coalesced direct input and a committed navigation", func(t *testing.T) {
+		t.Parallel()
+		m, a, _, _ := loginService(t)
+		ctx := t.Context()
+		j := new(serviceJournal)
+		m.cfg.Journal = j
+		first, err := m.Execute(ctx, a, opOpen, "", nil)
+		requireOK(t, err)
+		tab := first.(TabSnapshot)
+		again, err := m.Execute(ctx, a, opOpen, "", []byte(`{"reuse_existing":true}`))
+		requireOK(t, err)
+		if again.(TabSnapshot).TabID != tab.TabID {
+			t.Fatal("new tab on reuse")
+		}
+		live, err := m.lookup(ctx, a, tab.TabID)
+		requireOK(t, err)
+		for range 2 {
+			params := map[string]any{fieldType: "mousePressed"}
+			if live.pauseStreamInput(1, cdpDispatchMouseEvent, params) {
+				t.Fatal("input paused")
+			}
+			requireOK(t, live.dispatchInput(ctx, "", 1, cdpDispatchMouseEvent, params))
+		}
+		live.observe(monitor.UntilURLMatch, "https://example.com/path?secret=value", 0)
+		if len(j.operations) != 3 || j.operations[0].Kind != opOpen || j.operations[1].Kind != opAct ||
+			j.operations[2].Kind != opNavigate ||
+			j.operations[2].URL != "https://example.com/path" {
+			t.Fatal(j.operations)
+		}
+	})
 	t.Run("Should report a journal failure without repeating an applied action", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
@@ -292,7 +357,8 @@ func TestBrowserService(t *testing.T) {
 			Warning JournalWarning `json:"journal_warning"`
 		}
 		requireOK(t, json.Unmarshal(data, &reply))
-		if !reply.OK || reply.TabID != tab.TabID || reply.Warning.Code != "applied_unrecorded" ||
+		if !reply.OK || reply.Outcome != journalUnrecorded || reply.TabID != tab.TabID ||
+			reply.Warning.Code != "applied_unrecorded" ||
 			reply.Warning.Retryable {
 			t.Fatalf("action result = %s", data)
 		}
@@ -302,6 +368,10 @@ func TestBrowserService(t *testing.T) {
 		}
 		page.fail = cdpDispatchKeyEvent
 		_, err = m.Execute(ctx, a, opAct, tab.TabID, raw)
+		if len(j.operations) != 2 || j.operations[1].Kind != opAct || j.operations[1].Outcome != journalFailed ||
+			j.operations[1].Detail.Action != actionPress {
+			t.Fatalf("failed action = %+v", j.operations)
+		}
 		if err == nil || errors.Is(err, j.err) {
 			t.Fatalf("driver failure = %v", err)
 		}

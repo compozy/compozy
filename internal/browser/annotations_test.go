@@ -25,6 +25,40 @@ func (s *testStyles) Set(_ context.Context, _ uint64, _ PickedTarget, _ string, 
 
 func TestAnnotations(t *testing.T) {
 	t.Parallel()
+	t.Run("Should keep an annotation until its selected frame detaches", func(t *testing.T) {
+		t.Parallel()
+		a := Actor{Kind: ActorHuman, ID: "viewer"}
+		c := NewSessionControl(fenceDriver{})
+		requireOK(t, c.Take(t.Context(), a))
+		tab := &liveTab{control: c, hub: &StreamHub{}}
+		engine := NewAnnotationEngine(c, &testStyles{})
+		var ended []string
+		engine.ended = func(session AnnotationSession) { ended = append(ended, session.ID) }
+		session, err := engine.Start(t.Context(), a, "tab", 1)
+		requireOK(t, err)
+		state := &tab.media.annotation
+		state.engine, state.actor, state.id, state.doc = engine, a, session.ID, 1
+		state.picked = map[string]MediaElement{
+			"button": {target: PickedTarget{Binding: FocusedReceiverBinding{FrameID: "selected", DocumentGen: 1}}},
+		}
+		requireOK(t, tab.disconnectMedia(&Viewer{mode: AttachOperate, actor: Actor{Kind: ActorHuman, ID: "another"}}))
+		event := CDPEvent{Method: cdpPageFrameNavigated, Params: []byte(`{"frame":{"id":"other","parentId":"main"}}`)}
+		c.Refs().HandleEvent(event)
+		_, err = tab.mediaEvent(t.Context(), event)
+		requireOK(t, err)
+		requireOK(t, state.verify(a, AnnotationIdentity{Session: session.ID, Document: 1}))
+		if !c.Observe().Annotating || len(ended) != 0 {
+			t.Fatal(ended)
+		}
+		_, err = tab.mediaEvent(
+			t.Context(),
+			CDPEvent{Method: "Page.frameDetached", Params: []byte(`{"frameId":"selected"}`)},
+		)
+		requireOK(t, err)
+		if c.Observe().Annotating || len(ended) != 1 || ended[0] != session.ID {
+			t.Fatal(ended)
+		}
+	})
 	t.Run("Should sanitize hostile fields before projecting annotations", func(t *testing.T) {
 		t.Parallel()
 		values := &RedactedValues{}
