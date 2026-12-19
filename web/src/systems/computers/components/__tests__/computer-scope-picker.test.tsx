@@ -3,7 +3,8 @@
 //            marks an active one-computer scope with border-brand-dim (R21); supports searching
 //            at scale (C6) and selecting All computers, This computer, or any remote computer.
 // Owning layer: component (systems/computers/components)
-import { render, screen, waitFor } from "@testing-library/react";
+import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
@@ -51,6 +52,20 @@ describe("ComputerScopePicker (T-F8)", () => {
     const search = screen.getByRole("combobox", { name: "Search computers" });
     await user.type(search, "workstation");
     expect(screen.queryByTestId("computer-scope-item-cmp_devbox")).not.toBeInTheDocument();
+    const previous = getLocalePreference();
+    try {
+      act(() => {
+        setLocalePreference("pt-BR");
+      });
+      expect(screen.getByRole("combobox", { name: "Buscar computadores" })).toBe(search);
+      expect(search).toHaveValue("workstation");
+      expect(screen.getByRole("button", { name: "Reconectar" })).toBeInTheDocument();
+      expect(onChange).not.toHaveBeenCalled();
+    } finally {
+      act(() => {
+        setLocalePreference(previous);
+      });
+    }
     const reconnect = screen.getByRole("button", { name: "Reconnect" });
     reconnect.focus();
     await user.keyboard("{Enter}");

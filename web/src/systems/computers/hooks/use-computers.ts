@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import { useContext, useEffect, useMemo } from "react";
 import { QueryClient, QueryClientContext, useQuery } from "@tanstack/react-query";
 
@@ -65,14 +66,17 @@ export function useComputers({
     includeLocal: local?.run_agents ?? true,
   });
 
+  const locale = useLocale();
   const computerViews = useMemo(
     () =>
-      computers.map(computer => toComputerView(computer, { load: hostResources.get(computer.id) })),
-    [computers, hostResources]
+      computers.map(computer =>
+        toComputerView(computer, { locale, load: hostResources.get(computer.id) })
+      ),
+    [computers, hostResources, locale]
   );
   const localView = useMemo(
-    () => toLocalComputerView(local, { load: hostResources.get(LOCAL_COMPUTER_ID) }),
-    [local, hostResources]
+    () => toLocalComputerView(local, { locale, load: hostResources.get(LOCAL_COMPUTER_ID) }),
+    [local, hostResources, locale]
   );
 
   return {

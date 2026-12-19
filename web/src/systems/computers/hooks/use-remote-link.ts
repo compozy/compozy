@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/computers";
+import { useLocale } from "@compozy/i18n/react";
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
@@ -57,7 +59,7 @@ function linkActivation(
   const url = result.verification_uri_complete || result.verification_uri;
   const expiresAt = Date.parse(result.expires_at ?? "");
   if (!url || !result.user_code || !Number.isFinite(expiresAt)) {
-    throw new Error("Compozy Cloud returned incomplete verification details.");
+    throw new Error(m.computers_compozy_cloud_returned_incomplete_verification_details());
   }
   return { attemptId, url, code: result.user_code, expiresAt };
 }
@@ -101,7 +103,7 @@ function waitForLinkSignIn(
       read.abort();
       if (linked) finish("linked");
       else if (signedIn) finish("signed_in");
-      else if (expiring) finish(null, new Error("Sign-in timed out. Try again."));
+      else if (expiring) finish(null, new Error(m.computers_sign_in_timed_out_try_again()));
     };
     const reconcile = () => {
       clearTimeout(statusTimer);
@@ -156,7 +158,7 @@ function waitForRemoteStatusRefresh(refresh: Promise<void>) {
 
 function requireEnabledLink(result: RemoteLinkResponse) {
   if (!result.computer_id || !result.enabled) {
-    throw new Error("Could not turn on remote access.");
+    throw new Error(m.computers_could_not_turn_on_remote_access());
   }
 }
 
@@ -182,7 +184,7 @@ function preserveLinkOnGateRefusal(
     email: account.email.toLowerCase(),
     run: async () => {
       requireEnabledLink(await linkRemoteHost());
-      toast.success("Linked this computer and turned on remote access.");
+      toast.success(m.computers_linked_this_computer_and_turned_on_remote_access());
     },
   });
 }
@@ -190,6 +192,8 @@ function preserveLinkOnGateRefusal(
 export function useRemoteLink(
   options: { onLinked?: () => void; onError?: (error: Error) => void } = {}
 ) {
+  const locale = useLocale();
+
   const queryClient = useQueryClient();
   const router = useRouter({ warn: false });
   const active = useRef<RemoteLinkOperation | null>(null);
@@ -231,7 +235,7 @@ export function useRemoteLink(
           try {
             await cancelLinkSignIn(operation);
           } catch {
-            toast.error("Could not cancel sign-in. The verification code can still be used.");
+            toast.error(m.computers_could_not_cancel_sign_in_the_verification_code());
           }
         }
       }
@@ -280,7 +284,7 @@ export function useRemoteLink(
         setCancelError(null);
         return true;
       } catch {
-        const message = "Could not cancel sign-in. Try again.";
+        const message = m.computers_could_not_cancel_sign_in_try_again({}, { locale });
         setCancelError(message);
         options.onError?.(new Error(message));
         return false;

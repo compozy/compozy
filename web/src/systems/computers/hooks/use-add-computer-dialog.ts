@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/computers";
 import { useState } from "react";
 
 import { toast } from "@compozy/ui";
@@ -100,12 +101,12 @@ export function useAddComputerDialog({
 
   const handleAddAccountItem = (item: AccountUnaddedComputerFixture) => {
     setAddedIds(current => [...current, item.id]);
-    toast.success(`Added ${item.name} to your computers.`);
+    toast.success(m.computers_added_name_to_your_computers({ name: item.name }));
   };
 
   const handleRetryFailed = () => {
     setSshStage("running");
-    toast.message("Resuming setup from Installing CompozyOS 0.8.0…");
+    toast.message(m.computers_resuming_setup_from_installing_compozyos_0_8_0());
   };
 
   return {

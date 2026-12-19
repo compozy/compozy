@@ -1,3 +1,5 @@
+import { getLocale, type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/computers";
 import { ComputersApiError } from "../adapters/computers-api";
 import type {
   AccountUnaddedComputerFixture,
@@ -63,9 +65,24 @@ const KNOWN_SCOPES: ReadonlySet<RemoteScope> = new Set([
 
 const DIAGNOSIS_HOPS: readonly { hop: DiagnosisHop; label: string }[] = [
   { hop: "cloud", label: "Compozy Cloud" },
-  { hop: "route", label: "Route" },
-  { hop: "computer", label: "Computer" },
-  { hop: "sign_in", label: "Sign-in" },
+  {
+    hop: "route",
+    get label() {
+      return m.computers_route();
+    },
+  },
+  {
+    hop: "computer",
+    get label() {
+      return m.computers_computer();
+    },
+  },
+  {
+    hop: "sign_in",
+    get label() {
+      return m.computers_sign_in();
+    },
+  },
 ];
 
 export function isComputersCloudUnreachableError(error: unknown): boolean {
@@ -103,10 +120,12 @@ function normalizeRouteKind(kind: string): ComputerRouteKind {
   return "direct";
 }
 
-function routeDisplayLabel(route: ComputerRoutePayload): string {
-  if (route.kind === "direct") return `via LAN ${route.address}`;
-  if (route.kind === "ssh") return `via SSH ${route.address}`;
-  if (route.kind === "cloud") return "via hosted route";
+function routeDisplayLabel(route: ComputerRoutePayload, locale = getLocale()): string {
+  if (route.kind === "direct")
+    return m.computers_via_lan_address({ address: route.address }, { locale });
+  if (route.kind === "ssh")
+    return m.computers_via_ssh_address({ address: route.address }, { locale });
+  if (route.kind === "cloud") return m.computers_via_hosted_route({}, { locale });
   return route.address;
 }
 
@@ -120,17 +139,20 @@ function isRouteIdentityMismatch(lastError: string | null | undefined): boolean 
   );
 }
 
-function formatRelativeLabel(iso: string | null | undefined, emptyFallback = "never"): string {
+function formatRelativeLabel(
+  iso: string | null | undefined,
+  emptyFallback = m.computers_never()
+): string {
   if (!iso) return emptyFallback;
   const parsed = Date.parse(iso);
   if (Number.isNaN(parsed)) return iso;
   const diffSeconds = Math.max(0, Math.floor((Date.now() - parsed) / 1000));
-  if (diffSeconds < 60) return "just now";
+  if (diffSeconds < 60) return m.computers_just_now();
   const minutes = Math.floor(diffSeconds / 60);
-  if (minutes < 60) return `${minutes}m ago`;
+  if (minutes < 60) return m.computers_minutes_ago({ minutes });
   const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours}h ago`;
-  return `${Math.floor(hours / 24)}d ago`;
+  if (hours < 24) return m.computers_hours_ago({ hours });
+  return m.computers_days_ago({ value: String(Math.floor(hours / 24)) });
 }
 
 function buildDiagnosisView(computer: ComputerPayload): ComputerDiagnosisFixture | null {
@@ -153,9 +175,9 @@ function buildDiagnosisView(computer: ComputerPayload): ComputerDiagnosisFixture
         status: "done",
         message:
           item.hop === "cloud"
-            ? "Account verified"
+            ? m.computers_account_verified()
             : item.hop === "route"
-              ? (computer.route_in_use?.label ?? "Route reachable")
+              ? (computer.route_in_use?.label ?? m.computers_route_reachable())
               : `CompozyOS ${computer.version || "connected"}`,
         at: relativeAt || undefined,
       };
@@ -173,22 +195,22 @@ function buildDiagnosisView(computer: ComputerPayload): ComputerDiagnosisFixture
       step: item.hop,
       label: item.label,
       status: "skipped",
-      message: "Not checked",
+      message: m.computers_not_checked(),
     };
   });
 
   const whatToTry: string[] = [];
   if (failingStep === "route") {
-    whatToTry.push(`Check that ${computer.name} is powered on and reachable on your network.`);
-    whatToTry.push("Open the Routes tab to remove stale or mismatched learned addresses.");
-  } else if (failingStep === "sign_in") {
     whatToTry.push(
-      `Open CompozyOS on ${computer.name} or a device trusted for admin to approve this device.`
+      m.computers_check_that_name_is_powered_on_and_reachable({ name: computer.name })
     );
+    whatToTry.push(m.computers_open_the_routes_tab_to_remove_stale_or());
+  } else if (failingStep === "sign_in") {
+    whatToTry.push(m.computers_open_compozyos_on_name_or_a_device_trusted({ name: computer.name }));
   } else if (failingStep === "computer") {
-    whatToTry.push(`Check that CompozyOS is running and up to date on ${computer.name}.`);
+    whatToTry.push(m.computers_check_that_compozyos_is_running_and_up_to({ name: computer.name }));
   } else if (failingStep === "cloud") {
-    whatToTry.push("Check your internet connection and Compozy Cloud status.");
+    whatToTry.push(m.computers_check_your_internet_connection_and_compozy_cloud_status());
   }
 
   return {
@@ -211,12 +233,12 @@ function buildAttentionReason(
       : "$USER";
     return {
       kind: "linger_off",
-      summary: `Runs only while you're logged in on ${computer.name}`,
+      summary: m.computers_runs_only_while_youre_logged_in_on_name({ name: computer.name }),
       detail:
         computer.diagnosis.message ||
-        "Enable Linux user lingering so agents keep running after SSH closes.",
+        m.computers_enable_linux_user_lingering_so_agents_keep_running(),
       command: `sudo loginctl enable-linger ${userPart}`,
-      actionLabel: "Fix",
+      actionLabel: m.computers_fix(),
     };
   }
   return undefined;
@@ -228,14 +250,14 @@ function buildAttentionReason(
  */
 export function toComputerView(
   computer: ComputerPayload,
-  options: { load?: HostResourcesResponse | null } = {}
+  options: { load?: HostResourcesResponse | null; locale?: Locale } = {}
 ): ComputerFixture {
   const platform = normalizeComputerPlatform(computer.platform);
   const routes: ComputerRouteFixture[] = computer.routes.map(route => ({
     id: route.id,
     kind: normalizeRouteKind(route.kind),
     address: route.address,
-    label: routeDisplayLabel(route),
+    label: routeDisplayLabel(route, options.locale),
     inUse: route.in_use,
     learned: route.learned,
     lastError: route.last_error,
@@ -304,6 +326,7 @@ export function toLocalComputerView(
   local: LocalComputerPayload | undefined,
   options: {
     name?: string;
+    locale?: Locale;
     platform?: ComputerPlatform;
     remote?: RemoteStatusPayload;
     activeLocalSessions?: number;
@@ -322,7 +345,10 @@ export function toLocalComputerView(
 
   return {
     id: "local",
-    name: remote?.name?.trim() || options.name || "This computer",
+    name:
+      remote?.name?.trim() ||
+      options.name ||
+      m.computers_this_computer({}, { locale: options.locale ?? getLocale() }),
     linked: Boolean(remote?.computer_id),
     platform,
     iconKind: platform.startsWith("darwin") ? "laptop" : iconKindForPlatform(platform),
@@ -406,7 +432,7 @@ export function runOnOptions(
         name: computer.name,
         status,
         selectable: false,
-        hint: "Needs Pro",
+        hint: m.computers_needs_pro(),
       });
       continue;
     }
@@ -416,7 +442,7 @@ export function runOnOptions(
         name: computer.name,
         status,
         selectable: false,
-        hint: "Incompatible",
+        hint: m.computers_incompatible(),
       });
       continue;
     }
@@ -426,7 +452,7 @@ export function runOnOptions(
         name: computer.name,
         status,
         selectable: true,
-        hint: "Offline",
+        hint: m.computers_offline(),
       });
       continue;
     }

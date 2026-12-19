@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/computers";
+import { useLocale } from "@compozy/i18n/react";
 import {
   Check,
   ChevronRight,
@@ -36,12 +38,12 @@ function formatUpdatedAge(iso: string | undefined): string {
   const parsed = Date.parse(iso);
   if (Number.isNaN(parsed)) return "";
   const seconds = Math.max(0, Math.floor((Date.now() - parsed) / 1000));
-  if (seconds < 60) return "now";
+  if (seconds < 60) return m.computers_now();
   const minutes = Math.floor(seconds / 60);
-  if (minutes < 60) return `${minutes}m`;
+  if (minutes < 60) return m.computers_minutes_m({ minutes });
   const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours}h`;
-  return `${Math.floor(hours / 24)}d`;
+  if (hours < 24) return m.computers_hours_h({ hours });
+  return m.computers_value_d({ value: String(Math.floor(hours / 24)) });
 }
 
 function sessionStatusTone(
@@ -62,12 +64,12 @@ function sessionStatusTone(
 
 function sessionStatusLabel(session: SessionPayload): string {
   const badge = toSessionBadge(session.badge);
-  if (badge === "waiting-for-auth") return "Needs approval";
-  if (badge === "waiting-for-input") return "Needs input";
-  if (badge === "failed" || badge === "hung" || badge === "unhealthy") return "Error";
-  if (badge === "running" || session.state === "starting") return "Running";
-  if (session.state === "stopped" || badge === "stopped") return "Stopped";
-  return "Idle";
+  if (badge === "waiting-for-auth") return m.computers_needs_approval();
+  if (badge === "waiting-for-input") return m.computers_needs_input();
+  if (badge === "failed" || badge === "hung" || badge === "unhealthy") return m.computers_error();
+  if (badge === "running" || session.state === "starting") return m.computers_running();
+  if (session.state === "stopped" || badge === "stopped") return m.computers_stopped();
+  return m.computers_idle();
 }
 
 export interface HostedPhoneSessionListProps {
@@ -93,12 +95,14 @@ export function HostedPhoneSessionList({
   onRetry,
   onOpenSession,
 }: HostedPhoneSessionListProps) {
+  const locale = useLocale();
+
   const titleOf = useSessionTitleOf();
   if (loading && sessions.length === 0) {
     return (
       <div className="flex flex-1 items-center-safe justify-center overflow-y-auto p-6 text-small-body text-muted-foreground">
         <Spinner aria-hidden="true" className="mr-2 size-4" />
-        Loading sessions…
+        {m.computers_loading_sessions({}, { locale })}
       </div>
     );
   }
@@ -110,12 +114,15 @@ export function HostedPhoneSessionList({
           action={
             <Button onClick={onRetry} size="sm" type="button" variant="secondary">
               <RefreshCw className="size-3.5" />
-              Retry
+              {m.computers_retry({}, { locale })}
             </Button>
           }
           description={error.message}
           icon={MessageSquare}
-          title={`Couldn't load sessions on ${computerName}`}
+          title={m.computers_couldnt_load_sessions_on_computer_name(
+            { computer_name: computerName },
+            { locale }
+          )}
         />
       </div>
     );
@@ -125,9 +132,12 @@ export function HostedPhoneSessionList({
     return (
       <div className="flex flex-1 items-center-safe justify-center overflow-y-auto p-6">
         <Empty
-          description={`Start a session on ${computerName} and it will appear here.`}
+          description={m.computers_start_a_session_on_computer_name_and_it(
+            { computer_name: computerName },
+            { locale }
+          )}
           icon={MessageSquare}
-          title="No sessions yet"
+          title={m.computers_no_sessions_yet({}, { locale })}
         />
       </div>
     );
@@ -141,8 +151,10 @@ export function HostedPhoneSessionList({
       {sessions.map(session => {
         const title = titleOf(session);
         const projectName = session.workspace_id
-          ? (workspaceNameById.get(session.workspace_id) ?? session.workspace_path ?? "Project")
-          : "User";
+          ? (workspaceNameById.get(session.workspace_id) ??
+            session.workspace_path ??
+            m.computers_project({}, { locale }))
+          : m.computers_user({}, { locale });
         const reason = pendingInteractionReason(session);
         const tone = sessionStatusTone(session);
         const statusText = sessionStatusLabel(session);
@@ -214,6 +226,8 @@ export function HostedPhoneApprovalsPane({
   onDeny,
   onOpenSession,
 }: HostedPhoneApprovalsPaneProps) {
+  const locale = useLocale();
+
   if (approvals.length === 0) {
     return (
       <div
@@ -221,9 +235,12 @@ export function HostedPhoneApprovalsPane({
         data-testid="phone-approvals-empty"
       >
         <Empty
-          description="Pending tool and command approvals from your sessions will appear here."
+          description={m.computers_pending_tool_and_command_approvals_from_your_sessions(
+            {},
+            { locale }
+          )}
           icon={CircleCheck}
-          title="No pending approvals"
+          title={m.computers_no_pending_approvals({}, { locale })}
         />
       </div>
     );
@@ -253,7 +270,9 @@ export function HostedPhoneApprovalsPane({
                 <span className="wrap-anywhere text-eyebrow text-subtle">{item.projectName}</span>
               </div>
               <Pill size="xs" tone="warning">
-                {item.kind === "permission" ? "Approval" : "Question"}
+                {item.kind === "permission"
+                  ? m.computers_approval({}, { locale })
+                  : m.computers_question({}, { locale })}
               </Pill>
             </div>
 
@@ -272,7 +291,7 @@ export function HostedPhoneApprovalsPane({
                   variant="outline"
                 >
                   <X aria-hidden="true" className="size-3.5" />
-                  Deny
+                  {m.computers_deny({}, { locale })}
                 </Button>
                 <Button
                   className="min-h-11 flex-1"
@@ -282,7 +301,7 @@ export function HostedPhoneApprovalsPane({
                   type="button"
                 >
                   <Check aria-hidden="true" className="size-3.5" />
-                  Approve
+                  {m.computers_approve_9({}, { locale })}
                 </Button>
               </div>
             ) : (
@@ -294,7 +313,7 @@ export function HostedPhoneApprovalsPane({
                 variant="secondary"
               >
                 <TerminalSquare aria-hidden="true" className="size-3.5" />
-                Open session to answer
+                {m.computers_open_session_to_answer({}, { locale })}
               </Button>
             )}
           </div>

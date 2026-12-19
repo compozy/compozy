@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/computers";
+import { useLocale } from "@compozy/i18n/react";
 import {
   ChevronDown,
   MessageSquare,
@@ -116,6 +118,8 @@ function HostedPhoneMainPane({
  * and dismissible install-as-app hint.
  */
 export function HostedPhoneApp() {
+  const locale = useLocale();
+
   const model = useHostedPhoneApp();
   const hosted = model.hosted;
   if (!hosted) return null;
@@ -136,7 +140,10 @@ export function HostedPhoneApp() {
         <div className="flex min-w-0 items-center gap-2">
           <Logo className="size-5 shrink-0" decorative variant="symbol" />
           <button
-            aria-label={`Connected to ${computer.name}. Switch computer`}
+            aria-label={m.computers_connected_to_name_switch_computer(
+              { name: computer.name },
+              { locale }
+            )}
             className="inline-flex min-h-10 min-w-0 max-w-52 items-center gap-1.5 rounded-pill border border-line bg-surface px-2.5 text-small-body font-medium text-fg transition-colors hover:bg-surface-2 focus-visible:shadow-focus-ring focus-visible:outline-none"
             data-testid="phone-computer-pill"
             onClick={() => model.setComputerMenuOpen(true)}
@@ -168,7 +175,10 @@ export function HostedPhoneApp() {
         >
           <span className="inline-flex min-w-0 items-center gap-1.5">
             <WifiOff aria-hidden="true" className="size-3.5 shrink-0" />
-            <span className="line-clamp-2 wrap-anywhere">Reconnecting to {computer.name}…</span>
+            <span className="line-clamp-2 wrap-anywhere">
+              {m.computers_reconnecting_to({}, { locale })}
+              {computer.name}…
+            </span>
           </span>
           <Button
             className="min-h-10 shrink-0"
@@ -178,7 +188,7 @@ export function HostedPhoneApp() {
             variant="ghost"
           >
             <RefreshCw aria-hidden="true" className="size-3" />
-            Retry
+            {m.computers_retry({}, { locale })}
           </Button>
         </div>
       ) : null}
@@ -191,11 +201,12 @@ export function HostedPhoneApp() {
           <span className="inline-flex min-w-0 items-center gap-1.5">
             <Smartphone aria-hidden="true" className="size-3.5 shrink-0 text-subtle" />
             <span className="line-clamp-2 wrap-anywhere">
-              Add to Home Screen for quick access to {computer.name}
+              {m.computers_add_to_home_screen_for_quick_access_to({}, { locale })}
+              {computer.name}
             </span>
           </span>
           <Button
-            aria-label="Dismiss install hint"
+            aria-label={m.computers_dismiss_install_hint({}, { locale })}
             className="size-10 shrink-0"
             onClick={model.dismissInstallHint}
             size="icon-xs"
@@ -212,14 +223,14 @@ export function HostedPhoneApp() {
       </main>
 
       <nav
-        aria-label="Phone navigation"
+        aria-label={m.computers_phone_navigation({}, { locale })}
         className="flex shrink-0 items-stretch border-t border-line-soft bg-rail pb-[env(safe-area-inset-bottom,0px)]"
         data-testid="phone-bottom-dock"
       >
         <PhoneTabButton
           active={model.activeTab === "sessions"}
           icon={<MessageSquare aria-hidden="true" className="size-4" />}
-          label="Sessions"
+          label={m.computers_sessions({}, { locale })}
           onClick={() => handleSelectTab("sessions")}
           testId="phone-tab-sessions"
         />
@@ -227,7 +238,7 @@ export function HostedPhoneApp() {
           active={model.activeTab === "approvals"}
           badgeCount={model.approvals.length}
           icon={<ShieldCheck aria-hidden="true" className="size-4" />}
-          label="Approvals"
+          label={m.computers_approvals({}, { locale })}
           onClick={() => handleSelectTab("approvals")}
           testId="phone-tab-approvals"
         />

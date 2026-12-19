@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/computers";
 import { useCallback, useMemo, useState } from "react";
 
 import { toast } from "@compozy/ui";
@@ -70,7 +71,7 @@ export function useComputerProviders(
       try {
         const terminal = await createTerminal(
           USER_SCOPE_SELECTOR,
-          { title: `${provider.name} sign-in` },
+          { title: m.computers_name_sign_in({ name: provider.name }) },
           { profile },
           null,
           undefined,
@@ -94,7 +95,7 @@ export function useComputerProviders(
             ? remoteRejectionMessage(error.code, error.message, error.details)
             : error instanceof Error
               ? error.message
-              : `Couldn't open a sign-in terminal on ${computer.name}.`;
+              : m.computers_couldnt_open_a_sign_in_terminal_on_name({ name: computer.name });
         toast.error(message);
       } finally {
         setSigningInProviderId(null);

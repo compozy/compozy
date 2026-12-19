@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/computers";
+import { useLocale } from "@compozy/i18n/react";
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
@@ -48,6 +50,8 @@ export function useLocalRemoteControls({
   currentDeviceIsAdmin?: boolean;
   onPlanRequired?: () => void;
 }) {
+  const locale = useLocale();
+
   const queryClient = useQueryClient();
 
   const remoteStatusQuery = useQuery(remoteStatusOptions());
@@ -129,7 +133,7 @@ export function useLocalRemoteControls({
     ) {
       toast.error(
         err.code === "plan_limit_reached"
-          ? "Free includes 1 remote computer. Upgrade to Pro for unlimited computers."
+          ? m.computers_free_includes_1_remote_computer_upgrade_to_pro()
           : err.message
       );
       onPlanRequired?.();
@@ -138,7 +142,8 @@ export function useLocalRemoteControls({
     toast.error(err instanceof Error ? err.message : fallback);
   };
   const remoteLink = useRemoteLink({
-    onError: err => reportRemoteError(err, "Could not link this computer."),
+    onError: err =>
+      reportRemoteError(err, m.computers_could_not_link_this_computer({}, { locale })),
   });
   const remotePatchMutation = useMutation({
     mutationFn: (body: Parameters<typeof patchRemoteStatus>[0]) => patchRemoteStatus(body),
@@ -149,7 +154,7 @@ export function useLocalRemoteControls({
     },
     onError: (err, body) => {
       if (body.enabled === true && isUnlinkedRemoteHostError(err)) return;
-      reportRemoteError(err, "Failed to update remote access.");
+      reportRemoteError(err, m.computers_failed_to_update_remote_access());
     },
   });
 
@@ -166,7 +171,7 @@ export function useLocalRemoteControls({
       void queryClient.invalidateQueries({ queryKey: accountKeys.approvals() });
     },
     onError: err => {
-      toast.error(err instanceof Error ? err.message : "Failed to update device.");
+      toast.error(err instanceof Error ? err.message : m.computers_failed_to_update_device());
     },
   });
 
@@ -207,10 +212,12 @@ export function useLocalRemoteControls({
       void queryClient.invalidateQueries({ queryKey: accountKeys.devices() });
       void queryClient.invalidateQueries({ queryKey: computerRegistryKeys.remoteDevices() });
       void queryClient.invalidateQueries({ queryKey: computerRegistryKeys.remoteStatus() });
-      toast.success(vars.approved ? "Device approved." : "Request denied.");
+      toast.success(vars.approved ? m.computers_device_approved() : m.computers_request_denied());
     },
     onError: err => {
-      toast.error(err instanceof Error ? err.message : "Failed to decide device approval.");
+      toast.error(
+        err instanceof Error ? err.message : m.computers_failed_to_decide_device_approval()
+      );
     },
   });
 
@@ -229,7 +236,7 @@ export function useLocalRemoteControls({
         } catch (err) {
           return {
             approvalFailed:
-              err instanceof Error ? err.message : "Couldn't turn on device approval.",
+              err instanceof Error ? err.message : m.computers_couldnt_turn_on_device_approval(),
           };
         }
       }
@@ -245,10 +252,10 @@ export function useLocalRemoteControls({
       }
       setRevokeTarget(null);
       setRevokeApprovalFailure(null);
-      toast.success(`Revoked ${vars.device.name}.`);
+      toast.success(m.computers_revoked_name({ name: vars.device.name }));
     },
     onError: err => {
-      toast.error(err instanceof Error ? err.message : "Failed to revoke device.");
+      toast.error(err instanceof Error ? err.message : m.computers_failed_to_revoke_device());
     },
   });
 
@@ -258,11 +265,11 @@ export function useLocalRemoteControls({
       void queryClient.invalidateQueries({ queryKey: computerRegistryKeys.remoteStatus() });
       setRevokeTarget(null);
       setRevokeApprovalFailure(null);
-      toast.success("Enabled approval for new devices on this computer.");
+      toast.success(m.computers_enabled_approval_for_new_devices_on_this_computer());
     },
     onError: err => {
       setRevokeApprovalFailure(
-        err instanceof Error ? err.message : "Couldn't turn on device approval."
+        err instanceof Error ? err.message : m.computers_couldnt_turn_on_device_approval()
       );
     },
   });

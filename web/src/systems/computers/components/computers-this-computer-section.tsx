@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/computers";
+import { useLocale } from "@compozy/i18n/react";
 import { useState, type ReactNode } from "react";
 import { Check, ShieldCheck, Sparkles, TriangleAlert, X } from "@compozy/ui/icons";
 
@@ -52,11 +54,15 @@ function HostedRouteDescription({
   account,
   local,
 }: Pick<ComputersThisComputerSectionProps, "account" | "local">) {
+  const locale = useLocale();
+
   if (!local.hostedRouteEnabled) {
     return (
       <span>
-        Reach this computer from any network or your phone ({account.cloudRoutesUsed} of{" "}
-        {account.cloudRoutesLimit} hosted routes used).
+        {m.computers_reach_this_computer_from_any_network_or_your({}, { locale })}
+        {account.cloudRoutesUsed}
+        {m.computers_of({}, { locale })} {account.cloudRoutesLimit}
+        {m.computers_hosted_routes_used({}, { locale })}
       </span>
     );
   }
@@ -65,7 +71,7 @@ function HostedRouteDescription({
       <span className="inline-flex flex-wrap items-center gap-1.5">
         <Pill form="plain" size="xs" tone="success">
           <Pill.Dot />
-          Hosted route ready
+          {m.computers_hosted_route_ready({}, { locale })}
         </Pill>
         {local.hostedUrl ? (
           <>
@@ -73,9 +79,9 @@ function HostedRouteDescription({
             <span className="font-mono text-mono-id text-fg">{local.hostedUrl}</span>
             <CopyIconButton
               className="size-5 text-subtle hover:text-fg"
-              copiedLabel="Hosted address copied"
-              copiedToastLabel="Hosted address copied"
-              copyLabel="Copy hosted route address"
+              copiedLabel={m.computers_hosted_address_copied({}, { locale })}
+              copiedToastLabel={m.computers_hosted_address_copied({}, { locale })}
+              copyLabel={m.computers_copy_hosted_route_address({}, { locale })}
               value={`https://${local.hostedUrl}`}
             />
           </>
@@ -87,7 +93,7 @@ function HostedRouteDescription({
     return (
       <span className="inline-flex items-center gap-1.5 text-muted-foreground">
         <Spinner aria-hidden="true" className="size-3" />
-        <span>Starting hosted route…</span>
+        <span>{m.computers_starting_hosted_route({}, { locale })}</span>
       </span>
     );
   }
@@ -95,7 +101,8 @@ function HostedRouteDescription({
     <span className="inline-flex items-center gap-1.5 text-warning">
       <TriangleAlert aria-hidden="true" className="size-3.5 shrink-0" />
       <span className="wrap-anywhere">
-        {local.hostedRouteError ?? "Hosted route is temporarily unreachable"}
+        {local.hostedRouteError ??
+          m.computers_hosted_route_is_temporarily_unreachable({}, { locale })}
       </span>
     </span>
   );
@@ -110,6 +117,8 @@ function HostedRouteSubRow({
   ComputersThisComputerSectionProps,
   "account" | "local" | "onToggleHostedRoute" | "onUpgrade"
 >) {
+  const locale = useLocale();
+
   if (account.plan !== "pro") {
     return (
       <SettingRow
@@ -117,18 +126,18 @@ function HostedRouteSubRow({
         control={
           <div className="flex items-center gap-2">
             <Pill size="xs" tone="brand">
-              Part of Pro
+              {m.computers_part_of_pro({}, { locale })}
             </Pill>
             {onUpgrade ? (
               <Button onClick={onUpgrade} size="xs" type="button" variant="secondary">
                 <Sparkles aria-hidden="true" />
-                Upgrade
+                {m.computers_upgrade({}, { locale })}
               </Button>
             ) : null}
           </div>
         }
-        description="Hosted route is part of Pro. Reach this computer from any network or your phone."
-        label="Hosted route"
+        description={m.computers_hosted_route_is_part_of_pro_reach_this({}, { locale })}
+        label={m.computers_hosted_route({}, { locale })}
       />
     );
   }
@@ -139,35 +148,39 @@ function HostedRouteSubRow({
       control={
         onToggleHostedRoute ? (
           <Switch
-            aria-label="Hosted route"
+            aria-label={m.computers_hosted_route({}, { locale })}
             checked={local.hostedRouteEnabled}
             onCheckedChange={onToggleHostedRoute}
             size="sm"
           />
         ) : (
           <Pill size="xs" tone={local.hostedRouteEnabled ? "success" : "neutral"}>
-            {local.hostedRouteEnabled ? "On" : "Off"}
+            {local.hostedRouteEnabled
+              ? m.computers_on_9({}, { locale })
+              : m.computers_off({}, { locale })}
           </Pill>
         )
       }
       description={<HostedRouteDescription account={account} local={local} />}
-      label="Hosted route"
+      label={m.computers_hosted_route({}, { locale })}
     />
   );
 }
 
 function LocalDeviceBadges({ admin, thisDevice }: { admin: boolean; thisDevice: boolean }) {
+  const locale = useLocale();
+
   return (
     <>
       {thisDevice ? (
         <Pill size="xs" tone="neutral">
-          This device
+          {m.computers_this_device({}, { locale })}
         </Pill>
       ) : null}
       {admin ? (
         <Pill size="xs" tone="info">
           <ShieldCheck aria-hidden="true" className="size-3" />
-          Trusted for admin
+          {m.computers_trusted_for_admin({}, { locale })}
         </Pill>
       ) : null}
     </>
@@ -181,10 +194,15 @@ function LocalDeviceSummary({
   device: AccountDeviceFixture;
   grantedCount: number;
 }) {
+  const locale = useLocale();
+
   const permissionsSummary =
     grantedCount === DISPLAYED_REMOTE_SCOPES.length
-      ? "All permissions"
-      : `${grantedCount} of ${DISPLAYED_REMOTE_SCOPES.length} permissions`;
+      ? m.computers_all_permissions({}, { locale })
+      : m.computers_granted_count_of_length_permissions(
+          { granted_count: grantedCount, length: DISPLAYED_REMOTE_SCOPES.length },
+          { locale }
+        );
 
   return (
     <div className="flex min-w-0 items-center gap-2.5">
@@ -195,7 +213,10 @@ function LocalDeviceSummary({
           <LocalDeviceBadges admin={device.admin} thisDevice={device.thisDevice} />
         </div>
         <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-eyebrow text-faint">
-          <span>Last seen {device.lastSeenLabel}</span>
+          <span>
+            {m.computers_last_seen({}, { locale })}
+            {device.lastSeenLabel}
+          </span>
           <span aria-hidden="true" className="size-0.5 rounded-full bg-faint" />
           <span>{permissionsSummary}</span>
         </div>
@@ -213,6 +234,8 @@ function LocalDeviceRow({
   onToggleDeviceScope: (deviceId: string, scope: RemoteScope, next: boolean) => void;
   onRequestRevokeDevice: (device: AccountDeviceFixture) => void;
 }) {
+  const locale = useLocale();
+
   const [scopesOpen, setScopesOpen] = useState(false);
   const granted = new Set(device.scopesOnLocal);
   const grantedCount = DISPLAYED_REMOTE_SCOPES.filter(item => granted.has(item.scope)).length;
@@ -233,7 +256,9 @@ function LocalDeviceRow({
               type="button"
               variant="ghost"
             >
-              {scopesOpen ? "Hide permissions" : "Permissions"}
+              {scopesOpen
+                ? m.computers_hide_permissions({}, { locale })
+                : m.computers_permissions({}, { locale })}
             </Button>
           ) : null}
           {!device.thisDevice ? (
@@ -243,7 +268,7 @@ function LocalDeviceRow({
               type="button"
               variant="outline"
             >
-              Revoke
+              {m.computers_revoke({}, { locale })}
             </Button>
           ) : null}
         </div>
@@ -302,6 +327,8 @@ export function ComputersThisComputerSection({
   onRequestRename,
   onUpgrade,
 }: ComputersThisComputerSectionProps) {
+  const locale = useLocale();
+
   const localApprovals = pendingApprovals.filter(
     item => item.state === "pending" || item.state === "delivering"
   );
@@ -312,8 +339,8 @@ export function ComputersThisComputerSection({
       data-testid="computers-this-computer"
       title={
         local.name && local.name !== "This computer"
-          ? `This computer · ${local.name}`
-          : "This computer"
+          ? m.computers_this_computer_name_9({ name: local.name }, { locale })
+          : m.computers_this_computer({}, { locale })
       }
     >
       {local.linked && onRequestRename ? <ThisComputerNameRow onRename={onRequestRename} /> : null}
@@ -321,7 +348,7 @@ export function ComputersThisComputerSection({
       <SettingRow
         control={
           <Switch
-            aria-label="Run agents on this computer"
+            aria-label={m.computers_run_agents_on_this_computer({}, { locale })}
             checked={local.localRunAgents}
             disabled={runAgentsDisabled}
             onCheckedChange={onRequestToggleRunAgents}
@@ -330,18 +357,21 @@ export function ComputersThisComputerSection({
         }
         description={
           runAgentsDisabled
-            ? "Add a computer first before turning off agents on this computer."
+            ? m.computers_add_a_computer_first_before_turning_off_agents({}, { locale })
             : local.localRunAgents
-              ? "Turn off to use this app only to control your other computers."
-              : "This computer only controls your other computers. Existing local sessions stay readable."
+              ? m.computers_turn_off_to_use_this_app_only_to({}, { locale })
+              : m.computers_this_computer_only_controls_your_other_computers_existing(
+                  {},
+                  { locale }
+                )
         }
-        label="Run agents on this computer"
+        label={m.computers_run_agents_on_this_computer({}, { locale })}
       />
 
       <SettingRow
         control={
           <Switch
-            aria-label="Remote access"
+            aria-label={m.computers_remote_access({}, { locale })}
             checked={local.remoteEnabled}
             disabled={remoteToggleDisabled}
             onCheckedChange={onToggleRemoteEnabled}
@@ -350,10 +380,10 @@ export function ComputersThisComputerSection({
         }
         description={
           local.remoteEnabled
-            ? "Your other devices can connect to this computer over LAN, SSH, or a hosted route."
-            : "No other device can connect to this computer while remote access is off."
+            ? m.computers_your_other_devices_can_connect_to_this_computer({}, { locale })
+            : m.computers_no_other_device_can_connect_to_this_computer({}, { locale })
         }
-        label="Remote access"
+        label={m.computers_remote_access({}, { locale })}
       />
 
       {remoteLinkActivation}
@@ -371,15 +401,18 @@ export function ComputersThisComputerSection({
             className="pl-8"
             control={
               <Switch
-                aria-label="Require approval for new devices"
+                aria-label={m.computers_require_approval_for_new_devices({}, { locale })}
                 checked={local.requireDeviceApproval}
                 onCheckedChange={onToggleRequireApproval}
                 size="sm"
               />
             }
-            description="Hold the first connection from an unknown device until you approve it here or on a device trusted for admin."
-            help="When off, any device signed in to your CompozyOS account can connect automatically."
-            label="Require approval for new devices"
+            description={m.computers_hold_the_first_connection_from_an_unknown_device(
+              {},
+              { locale }
+            )}
+            help={m.computers_when_off_any_device_signed_in_to_your({}, { locale })}
+            label={m.computers_require_approval_for_new_devices({}, { locale })}
           />
 
           <div className="border-t border-line-soft px-4 py-2.5 pl-8">
@@ -387,10 +420,14 @@ export function ComputersThisComputerSection({
               defaultOpen={defaultDevicesOpen}
               label={
                 <span className="inline-flex items-center gap-2 text-body font-medium text-fg">
-                  <span>Devices ({devices.length})</span>
+                  <span>
+                    {m.computers_devices({}, { locale })}
+                    {devices.length})
+                  </span>
                   {localApprovals.length > 0 ? (
                     <Pill size="xs" tone="warning">
-                      {localApprovals.length} waiting for approval
+                      {localApprovals.length}
+                      {m.computers_waiting_for_approval({}, { locale })}
                     </Pill>
                   ) : null}
                 </span>
@@ -428,8 +465,8 @@ export function ComputersThisComputerSection({
                             )}
                             <span className="text-eyebrow font-medium text-attn">
                               {approval.state === "delivering"
-                                ? "Delivering decision…"
-                                : "Waiting for approval"}
+                                ? m.computers_delivering_decision({}, { locale })
+                                : m.computers_waiting_for_approval_9({}, { locale })}
                             </span>
                             <span aria-hidden="true" className="size-0.5 rounded-full bg-faint" />
                             <span className="text-eyebrow text-faint">{approval.createdLabel}</span>
@@ -438,7 +475,10 @@ export function ComputersThisComputerSection({
                             <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5">
                               <KeyFingerprint layout="inline" value={approval.keyFingerprint} />
                               <span className="text-badge text-faint">
-                                Approve only if the device shows this fingerprint
+                                {m.computers_approve_only_if_the_device_shows_this_fingerprint(
+                                  {},
+                                  { locale }
+                                )}
                               </span>
                             </div>
                           ) : null}
@@ -453,7 +493,7 @@ export function ComputersThisComputerSection({
                           variant="outline"
                         >
                           <X aria-hidden="true" />
-                          Deny
+                          {m.computers_deny({}, { locale })}
                         </Button>
                         <Button
                           disabled={approval.state === "delivering"}
@@ -463,7 +503,7 @@ export function ComputersThisComputerSection({
                           variant="default"
                         >
                           <Check aria-hidden="true" />
-                          Approve
+                          {m.computers_approve_9({}, { locale })}
                         </Button>
                       </div>
                     </div>
@@ -472,7 +512,7 @@ export function ComputersThisComputerSection({
 
                 {devices.length === 0 && localApprovals.length === 0 ? (
                   <p className="py-2 text-meta text-muted-foreground">
-                    No other devices have connected to this computer yet.
+                    {m.computers_no_other_devices_have_connected_to_this_computer({}, { locale })}
                   </p>
                 ) : (
                   devices.map(device => (

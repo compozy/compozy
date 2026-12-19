@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/computers";
+import { useLocale } from "@compozy/i18n/react";
 import { AlertCircle, RefreshCw } from "@compozy/ui/icons";
 
 import { Button, Skeleton, cn } from "@compozy/ui";
@@ -19,6 +21,8 @@ export function ScopedComputerSkeleton({
   rows = 2,
   className,
 }: ScopedComputerSkeletonProps) {
+  const locale = useLocale();
+
   return (
     <div
       className={cn(
@@ -32,7 +36,8 @@ export function ScopedComputerSkeleton({
       role="status"
     >
       <span className="text-micro leading-snug wrap-anywhere text-muted-foreground rtl:text-right rtl:[unicode-bidi:plaintext]">
-        Loading sessions from {computerName}…
+        {m.computers_loading_sessions_from({}, { locale })}
+        {computerName}…
       </span>
       {Array.from({ length: rows }, (_, index) => (
         <Skeleton className="h-5 w-full rounded" key={index} />
@@ -60,6 +65,8 @@ export function ScopedComputerError({
   denied = false,
   className,
 }: ScopedComputerErrorProps) {
+  const locale = useLocale();
+
   return (
     <div
       className={cn(
@@ -80,14 +87,20 @@ export function ScopedComputerError({
         <AlertCircle aria-hidden="true" className="size-3.5 shrink-0 text-warning" />
         <span className="min-w-0 text-pretty wrap-anywhere rtl:text-right rtl:[unicode-bidi:plaintext]">
           {denied
-            ? `Access to sessions on ${computerName} was denied.`
-            : `Couldn't load sessions from ${computerName}`}
+            ? m.computers_access_to_sessions_on_computer_name_was_denied(
+                { computer_name: computerName },
+                { locale }
+              )
+            : m.computers_couldnt_load_sessions_from_computer_name(
+                { computer_name: computerName },
+                { locale }
+              )}
         </span>
       </span>
       {denied ? null : (
         <Button className="min-h-6" onClick={onRetry} size="xs" type="button" variant="secondary">
           <RefreshCw aria-hidden="true" data-icon="inline-start" />
-          Retry
+          {m.computers_retry({}, { locale })}
         </Button>
       )}
     </div>

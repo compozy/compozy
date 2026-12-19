@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/computers";
+import { useLocale } from "@compozy/i18n/react";
 import { RefreshCw, Sparkles, TriangleAlert } from "@compozy/ui/icons";
 import type { MouseEvent, ReactNode } from "react";
 
@@ -8,12 +10,16 @@ import { ComputerLoadMeter } from "./computer-load-meter";
 import { ComputerPlatformIcon } from "./computer-platform-icon";
 
 function routeShortLabel(computer: ComputerFixture): string {
-  if (computer.status === "connecting") return "Connecting…";
-  if (computer.status === "offline") return `Offline · last seen ${computer.lastConnectedLabel}`;
-  if (computer.status === "incompatible") return `Incompatible · ${computer.version}`;
-  if (computer.status === "needs_pro") return "Needs Pro plan";
-  if (computer.status === "needs_attention") return "Needs attention";
-  return computer.routeInUse?.label ?? "Connected";
+  if (computer.status === "connecting") return m.computers_connecting();
+  if (computer.status === "offline")
+    return m.computers_offline_last_seen_last_connected_label({
+      last_connected_label: computer.lastConnectedLabel,
+    });
+  if (computer.status === "incompatible")
+    return m.computers_incompatible_version({ version: computer.version });
+  if (computer.status === "needs_pro") return m.computers_needs_pro_plan();
+  if (computer.status === "needs_attention") return m.computers_needs_attention();
+  return computer.routeInUse?.label ?? m.computers_connected();
 }
 
 function handleInlineAction(event: MouseEvent<HTMLButtonElement>, callback?: () => void) {
@@ -41,6 +47,8 @@ function ComputerItemDetails({
   dimmed: boolean;
   reconnecting: boolean;
 }) {
+  const locale = useLocale();
+
   return (
     <span className="flex min-w-0 flex-1 flex-col gap-0.5">
       <span
@@ -52,7 +60,9 @@ function ComputerItemDetails({
         <span className="min-w-0 wrap-anywhere">{computer.name}</span>
         {computer.status === "needs_attention" && (
           <TriangleAlert
-            aria-label={computer.attentionReason?.summary ?? "Needs attention"}
+            aria-label={
+              computer.attentionReason?.summary ?? m.computers_needs_attention({}, { locale })
+            }
             className="size-3 shrink-0 text-warning"
           />
         )}
@@ -64,7 +74,7 @@ function ComputerItemDetails({
           <StatusDot size="sm" tone={STATUS_TONES[computer.status]} />
         )}
         <span className="min-w-0 wrap-anywhere">
-          {reconnecting ? "Reconnecting…" : routeShortLabel(computer)}
+          {reconnecting ? m.computers_reconnecting({}, { locale }) : routeShortLabel(computer)}
         </span>
       </span>
     </span>
@@ -95,6 +105,8 @@ function ComputerItemAction({
   RunOnComputerItemProps,
   "computer" | "highlightReconnect" | "reconnecting" | "onReconnect" | "onUpgrade" | "trailing"
 >) {
+  const locale = useLocale();
+
   if (computer.status === "connected" || computer.status === "needs_attention") {
     return trailing ?? <ComputerLoadMeter computerName={computer.name} load={computer.load} />;
   }
@@ -114,7 +126,9 @@ function ComputerItemAction({
         ) : (
           <RefreshCw aria-hidden="true" className="size-3" />
         )}
-        {reconnecting ? "Reconnecting" : "Reconnect"}
+        {reconnecting
+          ? m.computers_reconnecting_9({}, { locale })
+          : m.computers_reconnect({}, { locale })}
       </Button>
     );
   }
@@ -129,7 +143,7 @@ function ComputerItemAction({
       variant="secondary"
     >
       <Sparkles aria-hidden="true" className="size-3" />
-      Upgrade
+      {m.computers_upgrade({}, { locale })}
     </Button>
   );
 }

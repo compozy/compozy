@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/computers";
 import type { ComputerFixture, ComputerStatus, RemoteScope } from "../mocks/remote-computers-types";
 
 /**
@@ -59,10 +60,18 @@ export function mapComputerRead({
 }
 
 const READ_DETAIL: Partial<Record<ComputerRead, string>> = {
-  connecting: "Connecting…",
-  denied: "Access denied",
-  needs_pro: "Needs Pro",
-  incompatible: "Update needed",
+  get connecting() {
+    return m.computers_connecting();
+  },
+  get denied() {
+    return m.computers_access_denied();
+  },
+  get needs_pro() {
+    return m.computers_needs_pro();
+  },
+  get incompatible() {
+    return m.computers_update_needed();
+  },
 };
 
 /** Subtitle shown next to a computer's name in section and band headers. */
@@ -71,11 +80,13 @@ export function computerReadDetail(
   read: ComputerRead,
   isLocal = false
 ): string {
-  if (isLocal) return "This computer";
+  if (isLocal) return m.computers_this_computer();
   if (read === "offline" || read === "offline_empty") {
-    return `Offline · ${computer?.lastConnectedLabel || "never"}`;
+    return m.computers_offline_value({
+      value: String(computer?.lastConnectedLabel || m.computers_never()),
+    });
   }
-  return READ_DETAIL[read] ?? computer?.routeInUse?.label ?? "Connected";
+  return READ_DETAIL[read] ?? computer?.routeInUse?.label ?? m.computers_connected();
 }
 
 /** True when this computer's header and totals carry a known session count (`S11`). */

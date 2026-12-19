@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/computers";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
@@ -47,7 +48,7 @@ export function useHostedPhoneTerminal(workspaceId: string, enabled: boolean) {
       void queryClient.invalidateQueries({ queryKey: terminalKeys.catalog(scope.key) });
     },
     onError: err => {
-      toast.error(err instanceof Error ? err.message : "Couldn't close terminal.");
+      toast.error(err instanceof Error ? err.message : m.computers_couldnt_close_terminal());
     },
   });
 
@@ -57,7 +58,7 @@ export function useHostedPhoneTerminal(workspaceId: string, enabled: boolean) {
       void queryClient.invalidateQueries({ queryKey: terminalKeys.catalog(scope.key) });
     },
     onError: err => {
-      toast.error(err instanceof Error ? err.message : "Couldn't stop command.");
+      toast.error(err instanceof Error ? err.message : m.computers_couldnt_stop_command());
     },
   });
 
@@ -76,7 +77,7 @@ export function useHostedPhoneTerminal(workspaceId: string, enabled: boolean) {
       void queryClient.invalidateQueries({ queryKey: terminalKeys.inputRequests(scope.key) });
     },
     onError: err => {
-      toast.error(err instanceof Error ? err.message : "Couldn't send answer.");
+      toast.error(err instanceof Error ? err.message : m.computers_couldnt_send_answer());
     },
   });
 
@@ -89,7 +90,7 @@ export function useHostedPhoneTerminal(workspaceId: string, enabled: boolean) {
       void queryClient.invalidateQueries({ queryKey: terminalKeys.inputRequests(scope.key) });
     },
     onError: err => {
-      toast.error(err instanceof Error ? err.message : "Couldn't dismiss request.");
+      toast.error(err instanceof Error ? err.message : m.computers_couldnt_dismiss_request());
     },
   });
 

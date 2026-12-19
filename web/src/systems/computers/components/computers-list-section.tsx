@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/computers";
+import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
 import { CloudOff, Laptop, Plus, RefreshCw, Sparkles, TriangleAlert } from "@compozy/ui/icons";
 
@@ -50,6 +52,8 @@ export function ComputersBanners({
   onRetryCloud,
   onDismissUninstallWarning,
 }: ComputersBannersProps) {
+  const locale = useLocale();
+
   return (
     <>
       {cloudUnreachable ? (
@@ -60,14 +64,14 @@ export function ComputersBanners({
         >
           <CloudOff aria-hidden="true" />
           <AlertTitle className="flex flex-wrap items-center justify-between gap-2">
-            <span>Can&apos;t reach Compozy Cloud.</span>
+            <span>{m.computers_cant_reach_compozy_cloud({}, { locale })}</span>
             <Button onClick={onRetryCloud} size="xs" type="button" variant="secondary">
               <RefreshCw aria-hidden="true" />
-              Try again
+              {m.computers_try_again({}, { locale })}
             </Button>
           </AlertTitle>
           <AlertDescription>
-            Local work is unaffected. Computers reachable over LAN or SSH stay connected.
+            {m.computers_local_work_is_unaffected_computers_reachable_over_lan({}, { locale })}
           </AlertDescription>
         </Alert>
       ) : null}
@@ -80,9 +84,9 @@ export function ComputersBanners({
         >
           <TriangleAlert aria-hidden="true" />
           <AlertTitle className="flex flex-wrap items-center justify-between gap-2">
-            <span>Removed locally; uninstall didn&apos;t finish</span>
+            <span>{m.computers_removed_locally_uninstall_didnt_finish({}, { locale })}</span>
             <Button onClick={onDismissUninstallWarning} size="xs" type="button" variant="ghost">
-              Dismiss
+              {m.computers_dismiss({}, { locale })}
             </Button>
           </AlertTitle>
           <AlertDescription>{uninstallWarning}</AlertDescription>
@@ -118,6 +122,8 @@ export function ComputersListSection({
   onRename,
   onToggleEnabled,
 }: ComputersListSectionProps) {
+  const locale = useLocale();
+
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<ComputerFilter>("all");
 
@@ -139,22 +145,30 @@ export function ComputersListSection({
               onUpgrade ? (
                 <Button onClick={onUpgrade} size="xs" type="button" variant="secondary">
                   <Sparkles aria-hidden="true" />
-                  Upgrade
+                  {m.computers_upgrade({}, { locale })}
                 </Button>
               ) : undefined
             }
             compact
-            label="Remote computers"
+            label={m.computers_remote_computers({}, { locale })}
             limit={account.remoteComputersLimit}
             needsProCount={needsProCount}
-            unitLabel="remote computers"
+            unitLabel={m.computers_remote_computers_9({}, { locale })}
             used={needsProCount > 0 ? Math.max(1, activeCount) : account.remoteComputersUsed}
           />
         ) : undefined
       }
       data-testid="computers-list"
-      description={needsProCount > 0 ? "Pro ended. 1 computer stays active on Free." : undefined}
-      title={computers.length > 0 ? `Computers (${computers.length})` : "Computers"}
+      description={
+        needsProCount > 0
+          ? m.computers_pro_ended_1_computer_stays_active_on_free({}, { locale })
+          : undefined
+      }
+      title={
+        computers.length > 0
+          ? m.computers_computers_length({ length: computers.length }, { locale })
+          : m.computers_computers({}, { locale })
+      }
     >
       {showFilterBar ? (
         <div
@@ -162,28 +176,40 @@ export function ComputersListSection({
           data-testid="computers-filter-bar"
         >
           <SearchInput
-            aria-label="Filter computers"
+            aria-label={m.computers_filter_computers({}, { locale })}
             containerClassName="w-60 bg-canvas"
             kbd={null}
             onChange={setQuery}
-            placeholder="Filter computers"
+            placeholder={m.computers_filter_computers({}, { locale })}
             value={query}
           />
           <PillGroup
-            aria-label="Filter by status"
+            aria-label={m.computers_filter_by_status({}, { locale })}
             items={[
-              { value: "all", label: `All ${computers.length}` },
+              {
+                value: "all",
+                label: m.computers_all_length({ length: computers.length }, { locale }),
+              },
               {
                 value: "connected",
-                label: `Connected ${computers.filter(c => c.status === "connected").length}`,
+                label: m.computers_connected_length(
+                  { length: String(computers.filter(c => c.status === "connected").length) },
+                  { locale }
+                ),
               },
               {
                 value: "offline",
-                label: `Offline ${computers.filter(c => c.status === "offline").length}`,
+                label: m.computers_offline_length(
+                  { length: String(computers.filter(c => c.status === "offline").length) },
+                  { locale }
+                ),
               },
               {
                 value: "disabled",
-                label: `Turned off ${computers.filter(c => c.status === "disabled").length}`,
+                label: m.computers_turned_off_length(
+                  { length: String(computers.filter(c => c.status === "disabled").length) },
+                  { locale }
+                ),
               },
             ]}
             onChange={next => setFilter(next as ComputerFilter)}
@@ -198,15 +224,15 @@ export function ComputersListSection({
           action={
             <Button onClick={onAddComputer} size="sm" type="button">
               <Plus aria-hidden="true" />
-              Add computer
+              {m.computers_add_computer({}, { locale })}
             </Button>
           }
           className="px-6 py-10"
           data-testid="computers-empty"
-          description="Add one over SSH or link one to your account."
+          description={m.computers_add_one_over_ssh_or_link_one_to({}, { locale })}
           fill={false}
           icon={Laptop}
-          title="No other computers yet"
+          title={m.computers_no_other_computers_yet({}, { locale })}
         />
       ) : visibleComputers.length === 0 ? (
         <Empty
@@ -220,15 +246,18 @@ export function ComputersListSection({
               type="button"
               variant="outline"
             >
-              Clear filter
+              {m.computers_clear_filter({}, { locale })}
             </Button>
           }
           className="px-6 py-8"
-          description={`No computers match "${query.trim()}".`}
+          description={m.computers_no_computers_match_value(
+            { value: String(query.trim()) },
+            { locale }
+          )}
           fill={false}
           icon={Laptop}
           size="compact"
-          title="Nothing matches"
+          title={m.computers_nothing_matches({}, { locale })}
         />
       ) : (
         visibleComputers.map(computer => (

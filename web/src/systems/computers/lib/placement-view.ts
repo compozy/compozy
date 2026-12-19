@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/computers";
 import type { RunOnTarget } from "../components/run-on-picker";
 import {
   LOAD_BALANCING_WEIGHT_OPTIONS,
@@ -29,16 +30,19 @@ export function normalizeLoadBalancingWeight(weight: number): LoadBalancingWeigh
 }
 
 export function loadBalancingWeightLabel(weight: LoadBalancingWeight): string {
-  return LOAD_BALANCING_WEIGHT_OPTIONS.find(option => option.value === weight)?.label ?? "Normal";
+  return (
+    LOAD_BALANCING_WEIGHT_OPTIONS.find(option => option.value === weight)?.label ??
+    m.computers_normal()
+  );
 }
 
 function formatSampleAgeLabel(ageMs: number): string {
   const seconds = Math.max(0, Math.floor(ageMs / 1000));
-  if (seconds < 2) return "just now";
-  if (seconds < 60) return `${seconds}s ago`;
+  if (seconds < 2) return m.computers_just_now();
+  if (seconds < 60) return m.computers_seconds_ago({ seconds });
   const minutes = Math.floor(seconds / 60);
-  if (minutes < 60) return `${minutes}m ago`;
-  return `${Math.floor(minutes / 60)}h ago`;
+  if (minutes < 60) return m.computers_minutes_ago({ minutes });
+  return m.computers_placement_hours_ago({ value: String(Math.floor(minutes / 60)) });
 }
 
 /**
@@ -152,7 +156,7 @@ export function buildAutoPlacementCandidates(
   if (local.localRunAgents && local.loadBalancingWeight > 0) {
     rows.push({
       id: "local",
-      name: "This computer",
+      name: m.computers_this_computer(),
       load: local.load,
       weight: local.loadBalancingWeight,
       weightLabel: loadBalancingWeightLabel(local.loadBalancingWeight),
@@ -195,24 +199,24 @@ export function describeNoEligibleComputerReason(
   projectName: string | null | undefined,
   reasons?: Record<string, string>
 ): string {
-  const label = projectName?.trim() || "This project";
+  const label = projectName?.trim() || m.computers_this_project_9();
   if (!reasons || Object.keys(reasons).length === 0) {
-    return `${label} isn't ready on any eligible computer. Pick another project or check Load balancing in Settings.`;
+    return m.computers_label_isnt_ready_on_any_eligible_computer_pick({ label });
   }
 
   const values = new Set(Object.values(reasons));
   if (values.has("cpu_busy") || values.has("memory_busy")) {
-    return `Every eligible computer for ${label} is currently at capacity. Wait a moment or pick a specific computer.`;
+    return m.computers_every_eligible_computer_for_label_is_currently_at({ label });
   }
   if (
     values.has("manual_only") &&
     !values.has("project_not_found") &&
     !values.has("computer_offline")
   ) {
-    return `Every connected computer is set to Manual only. Change load balancing weights in Settings or pick a specific computer.`;
+    return m.computers_every_connected_computer_is_set_to_manual_only();
   }
   if (values.has("computer_offline") && !values.has("project_not_found")) {
-    return `${label} is only on computers that are currently offline. Pick another project or reconnect a computer.`;
+    return m.computers_label_is_only_on_computers_that_are_currently({ label });
   }
-  return `${label} isn't available on any connected computer eligible for Auto. Pick another project or choose a computer directly.`;
+  return m.computers_label_isnt_available_on_any_connected_computer_eligible({ label });
 }
