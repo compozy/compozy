@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/web_core";
 /**
  * The RFC 6902 subset that the daemon accepts for programmable views and session panels
  * (`add`, `remove`, `replace`, `test`). Shared by the command palette, session panels, and live transcript
@@ -23,13 +24,14 @@ export function applyJSONPatch(document: unknown, ops: readonly JSONPatchOperati
 function applyOperation(document: unknown, op: string, pointer: string, value: unknown): unknown {
   const path = parsePointer(pointer);
   if (op === "test") {
-    if (!sameJSON(readAt(document, path), value)) throw new Error("View patch test failed.");
+    if (!sameJSON(readAt(document, path), value))
+      throw new Error(m.web_core_view_patch_test_failed());
     return document;
   }
   if (path.length === 0) {
     if (op === "remove") return null;
     if (op === "add" || op === "replace") return structuredClone(value);
-    throw new Error(`Unsupported view patch operation: ${op}`);
+    throw new Error(m.web_core_unsupported_view_patch_operation_op({ op }));
   }
   const { parent, key } = parentAt(document, path);
   if (Array.isArray(parent)) {
@@ -37,20 +39,20 @@ function applyOperation(document: unknown, op: string, pointer: string, value: u
     if (op === "add") parent.splice(index, 0, structuredClone(value));
     else if (op === "remove") parent.splice(index, 1);
     else if (op === "replace") parent[index] = structuredClone(value);
-    else throw new Error(`Unsupported view patch operation: ${op}`);
+    else throw new Error(m.web_core_unsupported_view_patch_operation_op({ op }));
     return document;
   }
-  if (!isRecord(parent)) throw new Error("View patch target is not a container.");
+  if (!isRecord(parent)) throw new Error(m.web_core_view_patch_target_is_not_a_container());
   if (op === "remove") {
-    if (!(key in parent)) throw new Error(`View patch member does not exist: ${key}`);
+    if (!(key in parent)) throw new Error(m.web_core_view_patch_member_does_not_exist_key({ key }));
     delete parent[key];
   } else if (op === "add" || op === "replace") {
     if (op === "replace" && !(key in parent)) {
-      throw new Error(`View patch member does not exist: ${key}`);
+      throw new Error(m.web_core_view_patch_member_does_not_exist_key({ key }));
     }
     parent[key] = structuredClone(value);
   } else {
-    throw new Error(`Unsupported view patch operation: ${op}`);
+    throw new Error(m.web_core_unsupported_view_patch_operation_op({ op }));
   }
   return document;
 }
@@ -60,7 +62,7 @@ function readAt(document: unknown, path: readonly string[]): unknown {
   for (const key of path) {
     if (Array.isArray(current)) current = current[arrayIndex(key, current.length, false)];
     else if (isRecord(current) && key in current) current = current[key];
-    else throw new Error(`View patch member does not exist: ${key}`);
+    else throw new Error(m.web_core_view_patch_member_does_not_exist_key({ key }));
   }
   return current;
 }
@@ -71,14 +73,14 @@ function parentAt(
 ): { parent: JSONContainer; key: string } {
   const parent = readAt(document, path.slice(0, -1));
   if (!Array.isArray(parent) && !isRecord(parent)) {
-    throw new Error("View patch target is not a container.");
+    throw new Error(m.web_core_view_patch_target_is_not_a_container());
   }
   return { parent, key: path.at(-1)! };
 }
 
 function parsePointer(pointer: string): string[] {
   if (pointer === "") return [];
-  if (!pointer.startsWith("/")) throw new Error("View patch path is not a JSON pointer.");
+  if (!pointer.startsWith("/")) throw new Error(m.web_core_view_patch_path_is_not_a_json_pointer());
   return pointer
     .slice(1)
     .split("/")
@@ -89,7 +91,7 @@ function arrayIndex(segment: string, length: number, allowAppend: boolean): numb
   if (allowAppend && segment === "-") return length;
   const index = Number(segment);
   if (!Number.isInteger(index) || index < 0 || index >= length + (allowAppend ? 1 : 0)) {
-    throw new Error(`Invalid view patch array index: ${segment}`);
+    throw new Error(m.web_core_invalid_view_patch_array_index_segment({ segment }));
   }
   return index;
 }

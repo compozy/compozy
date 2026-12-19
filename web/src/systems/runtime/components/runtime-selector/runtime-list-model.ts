@@ -1,3 +1,5 @@
+import type { Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/web_core";
 import { runtimeModelKey } from "./model-key";
 import type { RuntimeModelOption, RuntimeProviderOption, RuntimeSelectorValue } from "./types";
 
@@ -43,6 +45,7 @@ export interface RuntimeListModel {
 }
 
 interface BuildRuntimeListModelArgs {
+  locale?: Locale;
   exactEntry: boolean;
   query: string;
   railFilter: RailFilter;
@@ -56,7 +59,12 @@ interface BuildRuntimeListModelArgs {
   isFavoriteModel: (model: RuntimeModelOption) => boolean;
 }
 
-const HARNESS_BADGES: Record<string, string> = { acp: "cli", pi_acp: "api key" };
+const HARNESS_BADGES: Record<string, string> = {
+  acp: "cli",
+  get pi_acp() {
+    return m.web_core_api_key();
+  },
+};
 
 function providerBadge(harness: string | undefined): string | undefined {
   const key = (harness ?? "").trim().toLowerCase();
@@ -71,14 +79,14 @@ function groupAvailability(
   provider: RuntimeProviderOption | undefined,
   models: RuntimeModelOption[]
 ): GroupAvailability {
-  if (provider?.needs_auth) return { tone: "destructive", label: "Sign in" };
+  if (provider?.needs_auth) return { tone: "destructive", label: m.web_core_sign_in() };
   if (models.some(model => model.availability === "stale")) {
-    return { tone: "warning", label: "Stale" };
+    return { tone: "warning", label: m.web_core_stale() };
   }
   if (models.length > 0 && models.every(model => model.availability === "unavailable")) {
-    return { tone: "destructive", label: "Unavailable" };
+    return { tone: "destructive", label: m.web_core_unavailable() };
   }
-  return { tone: "success", label: "Live" };
+  return { tone: "success", label: m.web_core_live() };
 }
 
 function matchesQuery(model: RuntimeModelOption, providerName: string, tokens: string[]): boolean {
@@ -121,6 +129,7 @@ function rankModels(
 }
 
 export function buildRuntimeListModel({
+  locale,
   exactEntry,
   query,
   railFilter,
@@ -165,7 +174,7 @@ export function buildRuntimeListModel({
     const favoriteModels = models.filter(isFavoriteModel);
     if (railFilter === "fav") {
       pinned = favoriteModels.map(model => toRow(model, "pinned"));
-      pinnedHeading = "Favorites";
+      pinnedHeading = m.web_core_favorites({}, { locale });
     } else {
       const recentModels = recentKeys
         .map(key => modelByKey.get(key))
@@ -179,7 +188,7 @@ export function buildRuntimeListModel({
         merged.push(model);
       }
       pinned = merged.map(model => toRow(model, "pinned"));
-      pinnedHeading = "Recent & favorites";
+      pinnedHeading = m.web_core_recent_favorites({}, { locale });
     }
   }
 
@@ -222,10 +231,10 @@ export function buildRuntimeListModel({
     (exactEntry || !knownForActiveProvider);
   const customCommit = canCommitCustom ? customId : "";
   const customLabel = customCommit
-    ? `Use "${customCommit}"`
+    ? m.web_core_use_custom_commit({ custom_commit: customCommit })
     : exactEntry
-      ? "Use model ID"
-      : "Use an exact custom model ID…";
+      ? m.web_core_use_model_id({}, { locale })
+      : m.web_core_use_an_exact_custom_model_id({}, { locale });
   const showCustom =
     effectiveRail !== "fav" && (activeCustomProvider.length > 0 || allowCustomProvider);
 

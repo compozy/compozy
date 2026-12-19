@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/web_core";
+import { useLocale } from "@compozy/i18n/react";
 import { Brain } from "@compozy/ui/icons";
 import { useId, type ReactNode } from "react";
 
@@ -64,6 +66,8 @@ export function SelectorFooter({
   providerManaged = false,
   reasoningDisabled = false,
 }: SelectorFooterProps) {
+  const locale = useLocale();
+
   // Per-instance id so multiple mounted selectors never collide on one DOM id
   // (the label→slider `aria-labelledby` relationship must stay local).
   const labelId = useId();
@@ -79,8 +83,8 @@ export function SelectorFooter({
     return (
       <FooterNote mode="no-model" speedSwitch={speedSwitch}>
         {providerManaged
-          ? "Provider manages model and reasoning."
-          : "Select a model to set reasoning."}
+          ? m.web_core_provider_manages_model_and_reasoning({}, { locale })
+          : m.web_core_select_a_model_to_set_reasoning({}, { locale })}
       </FooterNote>
     );
   }
@@ -88,7 +92,7 @@ export function SelectorFooter({
   if (reasoning.mode === "unknown") {
     return (
       <FooterNote mode="unknown" speedSwitch={speedSwitch}>
-        Reasoning options haven't been confirmed.
+        {m.web_core_reasoning_options_havent_been_confirmed({}, { locale })}
       </FooterNote>
     );
   }
@@ -96,7 +100,7 @@ export function SelectorFooter({
   if (reasoning.mode === "none") {
     return (
       <FooterNote mode="none" speedSwitch={speedSwitch}>
-        No reasoning effort for this model.
+        {m.web_core_no_reasoning_effort_for_this_model({}, { locale })}
       </FooterNote>
     );
   }
@@ -104,7 +108,10 @@ export function SelectorFooter({
   if (reasoning.mode === "supported-nolevels") {
     return (
       <FooterNote mode="supported-nolevels" speedSwitch={speedSwitch}>
-        <b className="font-medium text-muted-foreground">Reasoning is on.</b> The provider decides.
+        <b className="font-medium text-muted-foreground">
+          {m.web_core_reasoning_is_on({}, { locale })}
+        </b>
+        {m.web_core_the_provider_decides({}, { locale })}
       </FooterNote>
     );
   }
@@ -116,7 +123,7 @@ export function SelectorFooter({
       data-reasoning-mode="levels"
     >
       <Eyebrow id={labelId} className="shrink-0 text-subtle">
-        Reasoning
+        {m.web_core_reasoning({}, { locale })}
       </Eyebrow>
       <ReasoningSlider
         levels={reasoning.levels}

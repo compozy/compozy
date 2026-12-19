@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/web_core";
+import { useLocale } from "@compozy/i18n/react";
 import { useRef, useState } from "react";
 import {
   Pill,
@@ -12,8 +14,6 @@ import {
 import { DAEMON_RECOVERY_STEPS, type DaemonRecovery } from "../lib/daemon-readiness";
 
 /** The pill keeps one short, steady label; the tooltip names the current step. */
-const PILL_LABEL = "Resuming";
-const WHAT_WORKS = "You can read your sessions now. Sending opens again when this finishes.";
 
 export interface DaemonRecoveryStatusProps {
   recovery: DaemonRecovery;
@@ -27,6 +27,8 @@ export interface DaemonRecoveryStatusProps {
  * says that reading works and sending opens when recovery ends.
  */
 export function DaemonRecoveryStatus({ recovery, defaultOpen }: DaemonRecoveryStatusProps) {
+  const locale = useLocale();
+
   const [open, setOpen] = useState(defaultOpen ?? false);
   const openedByTouch = useRef(false);
   const { label, stepIndex } = recovery;
@@ -35,7 +37,11 @@ export function DaemonRecoveryStatus({ recovery, defaultOpen }: DaemonRecoverySt
   const pill = (
     <Pill
       aria-atomic="true"
-      aria-label={position === null ? label : `${label}, step ${position} of ${total}`}
+      aria-label={
+        position === null
+          ? label
+          : m.web_core_label_step_position_of_total({ label, position, total }, { locale })
+      }
       aria-live="polite"
       className={cn(
         "min-h-8 shrink-0 cursor-help gap-1.5 px-2 hover:bg-rail-hover data-popup-open:bg-rail-selected",
@@ -58,7 +64,9 @@ export function DaemonRecoveryStatus({ recovery, defaultOpen }: DaemonRecoverySt
         className="size-3.5 justify-self-end text-muted-foreground"
         role={undefined}
       />
-      <span className="@max-[32rem]/bar:col-span-2 @max-[32rem]/bar:row-start-1">{PILL_LABEL}</span>
+      <span className="@max-[32rem]/bar:col-span-2 @max-[32rem]/bar:row-start-1">
+        {m.web_core_resuming({}, { locale })}
+      </span>
       {position === null ? null : (
         <span className="justify-self-start text-subtle tabular-nums">
           {position}/{total}
@@ -95,9 +103,11 @@ export function DaemonRecoveryStatus({ recovery, defaultOpen }: DaemonRecoverySt
       >
         <span className="flex flex-col gap-1">
           <span className="text-small-body font-semibold text-fg-strong">
-            Resuming after a restart
+            {m.web_core_resuming_after_a_restart({}, { locale })}
           </span>
-          <span className="text-muted-foreground">{WHAT_WORKS}</span>
+          <span className="text-muted-foreground">
+            {m.web_core_you_can_read_your_sessions_now_sending_opens({}, { locale })}
+          </span>
         </span>
         {stepIndex === null ? null : <DaemonRecoverySteps current={stepIndex} />}
       </TooltipContent>

@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/web_core";
 import type { OperationResponse } from "@/lib/api-contract";
 
 /**
@@ -47,20 +49,28 @@ const NO_AMOUNT = "—";
 const APPROX_PREFIX = "≈ ";
 
 const COST_SOURCE_LABELS: Record<CostSource, string | null> = {
-  agent_reported: "Reported by agent",
-  catalog_config: "Catalog rate",
-  models_dev: "models.dev rate",
-  builtin: "Built-in rate",
+  get agent_reported() {
+    return m.web_core_reported_by_agent();
+  },
+  get catalog_config() {
+    return m.web_core_catalog_rate();
+  },
+  get models_dev() {
+    return m.web_core_models_dev_rate();
+  },
+  get builtin() {
+    return m.web_core_built_in_rate();
+  },
   none: null,
 };
 
 const currencyFormatters = new Map<string, Intl.NumberFormat>();
 
 function currencyFormatter(currency: string, digits: number): Intl.NumberFormat {
-  const key = `${currency}:${digits}`;
+  const key = `${getLocale()}:${currency}:${digits}`;
   const cached = currencyFormatters.get(key);
   if (cached) return cached;
-  const formatter = Intl.NumberFormat(undefined, {
+  const formatter = Intl.NumberFormat(getLocale(), {
     style: "currency",
     currency,
     minimumFractionDigits: digits,
@@ -101,11 +111,11 @@ export function describeCost(input: CostInput): CostDisplay {
   if (rawStatus === "included") {
     return {
       status: "included",
-      value: "Included",
+      value: m.web_core_included(),
       isAmount: false,
       isEstimated: false,
       sourceLabel: null,
-      note: "Subscription",
+      note: m.web_core_subscription(),
       hasCost: true,
     };
   }
@@ -113,18 +123,20 @@ export function describeCost(input: CostInput): CostDisplay {
   if (rawStatus === "unknown") {
     return {
       status: "unknown",
-      value: "Unavailable",
+      value: m.web_core_unavailable(),
       isAmount: false,
       isEstimated: false,
       sourceLabel: null,
-      note: "Cost unavailable",
+      note: m.web_core_cost_unavailable(),
       hasCost: true,
     };
   }
 
   if (rawStatus === "estimated") {
     const isEstimated = formatted !== null;
-    const estimatedNote = sourceLabel ? `Estimated · ${sourceLabel}` : "Estimated";
+    const estimatedNote = sourceLabel
+      ? m.web_core_estimated_source_label({ source_label: sourceLabel })
+      : m.web_core_estimated();
     return {
       status: "estimated",
       value: isEstimated ? `${APPROX_PREFIX}${formatted}` : NO_AMOUNT,

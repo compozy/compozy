@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/web_core";
 import { type ReasoningEffort } from "@/lib/api-contract";
 
 /**
@@ -19,14 +20,30 @@ export const REASONING_EFFORT_ORDER = [
 ] as const satisfies readonly ReasoningEffort[];
 
 export const REASONING_EFFORT_LABELS: Record<ReasoningEffort, string> = {
-  none: "None",
-  minimal: "Minimal",
-  low: "Low",
-  medium: "Medium",
-  high: "High",
-  xhigh: "Extra high",
-  max: "Max",
-  ultra: "Ultra",
+  get none() {
+    return m.web_core_none();
+  },
+  get minimal() {
+    return m.web_core_minimal();
+  },
+  get low() {
+    return m.web_core_low();
+  },
+  get medium() {
+    return m.web_core_medium();
+  },
+  get high() {
+    return m.web_core_high();
+  },
+  get xhigh() {
+    return m.web_core_extra_high();
+  },
+  get max() {
+    return m.web_core_max();
+  },
+  get ultra() {
+    return m.web_core_ultra();
+  },
 };
 
 /** 1-based canonical position used to fill the intensity meter. */

@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/web_core";
 import createClient, { type Client } from "openapi-fetch";
 
 import type { paths as compozyPaths } from "@compozy/client";
@@ -208,7 +209,9 @@ export function requireResponseData<T>(
   fallback: string
 ): T {
   if (data === undefined) {
-    throw new Error(`${fallback}: empty response (${response.status})`);
+    throw new Error(
+      m.web_core_fallback_empty_response_status({ fallback, status: response.status })
+    );
   }
   return data;
 }

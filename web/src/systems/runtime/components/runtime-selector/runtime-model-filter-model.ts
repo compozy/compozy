@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/web_core";
 /**
  * The Model filter's values and list: `provider/model` for one model and `provider/*` for any model
  * of a provider, so one filter answers both "which model" and "which provider". The list is the
@@ -48,7 +49,7 @@ export function runtimeModelFilterOptions(
   const options: RuntimeModelFilterOption[] = [
     ...providers.map(provider => ({
       value: runtimeAnyModelFilterValue(provider.id),
-      label: `Any ${provider.name} model`,
+      label: m.web_core_any_name_model({ name: provider.name }),
       provider: provider.id,
     })),
     ...models.map(model => ({
@@ -64,7 +65,7 @@ export function runtimeModelFilterOptions(
     const model = value.slice(provider.length + 1);
     options.push({
       value,
-      label: model === ANY_MODEL ? `Any ${provider} model` : model,
+      label: model === ANY_MODEL ? m.web_core_any_provider_model({ provider }) : model,
       provider,
     });
   }
@@ -113,10 +114,10 @@ export function runtimeModelFilterList(input: {
     rail !== "all"
       ? list.pinnedHeading
       : chosen.length === 0
-        ? "Favorites"
+        ? m.web_core_favorites()
         : starred
-          ? "Selected & favorites"
-          : "Selected";
+          ? m.web_core_selected_favorites()
+          : m.web_core_selected();
   return {
     ...list,
     pinnedHeading,

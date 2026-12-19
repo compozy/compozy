@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/web_core";
+import { useLocale } from "@compozy/i18n/react";
 import { RefreshCw, Unplug } from "@compozy/ui/icons";
 
 import {
@@ -18,11 +20,7 @@ import {
 import { useUsageClock } from "../hooks/use-usage-clock";
 import { formatUpdated } from "../lib/format";
 import type { ProviderUsageRowAction } from "../lib/status";
-import {
-  partitionProviderUsageRows,
-  PROVIDER_USAGE_TITLE,
-  type ProviderUsageViewModel,
-} from "../lib/view-model";
+import { partitionProviderUsageRows, type ProviderUsageViewModel } from "../lib/view-model";
 
 import { ProviderUsageQuietGroup } from "./provider-usage-quiet-group";
 import { ProviderUsageRow } from "./provider-usage-row";
@@ -69,12 +67,18 @@ export interface ProviderUsagePanelProps {
 const NO_PENDING: ReadonlySet<string> = new Set();
 
 function PanelBody({ props, now }: { props: ProviderUsagePanelProps; now: number }) {
+  const locale = useLocale();
+
   const { viewModel, loading, errorMessage, chrome = "popover" } = props;
   if (!viewModel) {
     if (loading) return <ProviderUsageRowsSkeleton />;
     if (errorMessage) {
       return (
-        <Empty size="compact" title="Couldn't load provider usage" description={errorMessage} />
+        <Empty
+          size="compact"
+          title={m.web_core_couldnt_load_provider_usage({}, { locale })}
+          description={errorMessage}
+        />
       );
     }
     return null;
@@ -83,11 +87,11 @@ function PanelBody({ props, now }: { props: ProviderUsagePanelProps; now: number
     return (
       <Empty
         size="compact"
-        title="Provider usage is turned off"
+        title={m.web_core_provider_usage_is_turned_off({}, { locale })}
         action={
           props.onOpenSettings ? (
             <Button variant="outline" size="sm" onClick={props.onOpenSettings}>
-              Open settings
+              {m.web_core_open_settings({}, { locale })}
             </Button>
           ) : undefined
         }
@@ -98,8 +102,8 @@ function PanelBody({ props, now }: { props: ProviderUsagePanelProps; now: number
     return (
       <Empty
         size="compact"
-        title="No providers to show"
-        description="Configure a provider to see its usage here."
+        title={m.web_core_no_providers_to_show({}, { locale })}
+        description={m.web_core_configure_a_provider_to_see_its_usage_here({}, { locale })}
       />
     );
   }
@@ -111,7 +115,7 @@ function PanelBody({ props, now }: { props: ProviderUsagePanelProps; now: number
       className={cn("min-h-0", chrome === "popover" ? "max-h-[min(60vh,28rem)]" : "flex-1")}
       viewportClassName={chrome === "popover" ? "max-h-[min(60vh,28rem)]" : undefined}
     >
-      <ul aria-label="Providers" className={PROVIDER_USAGE_LIST_FRAME}>
+      <ul aria-label={m.web_core_providers({}, { locale })} className={PROVIDER_USAGE_LIST_FRAME}>
         {measured.map(row => (
           <li key={row.providerId}>
             <ProviderUsageRow
@@ -138,11 +142,17 @@ function PanelBody({ props, now }: { props: ProviderUsagePanelProps; now: number
 }
 
 function RefreshButton({ refreshing, onRefresh }: { refreshing: boolean; onRefresh: () => void }) {
+  const locale = useLocale();
+
   return (
     <Button
       variant="quiet"
       size="icon-sm"
-      aria-label={refreshing ? "Refreshing provider usage" : "Refresh provider usage"}
+      aria-label={
+        refreshing
+          ? m.web_core_refreshing_provider_usage({}, { locale })
+          : m.web_core_refresh_provider_usage({}, { locale })
+      }
       aria-busy={refreshing || undefined}
       disabled={refreshing}
       onClick={onRefresh}
@@ -160,19 +170,21 @@ function PanelFooter({
   onOpenUsage,
   onOpenSettings,
 }: Pick<ProviderUsagePanelProps, "onOpenUsage" | "onOpenSettings">) {
+  const locale = useLocale();
+
   if (!onOpenUsage && !onOpenSettings) return null;
   return (
     <footer className={PROVIDER_USAGE_FOOTER_FRAME}>
       {onOpenUsage ? (
         <Button variant="quiet" size="sm" onClick={onOpenUsage}>
-          Open Usage
+          {m.web_core_open_usage({}, { locale })}
         </Button>
       ) : (
         <span />
       )}
       {onOpenSettings ? (
         <Button variant="quiet" size="sm" onClick={onOpenSettings}>
-          Settings
+          {m.web_core_settings({}, { locale })}
         </Button>
       ) : null}
     </footer>
@@ -185,11 +197,13 @@ function PanelFooter({
  * `chrome="window"`, the Usage app.
  */
 export function ProviderUsagePanel(props: ProviderUsagePanelProps) {
+  const locale = useLocale();
+
   const {
     viewModel,
     daemonUnavailable = false,
     chrome = "popover",
-    title = PROVIDER_USAGE_TITLE,
+    title = m.web_core_provider_usage({}, { locale }),
     onRefresh,
     refreshing = false,
     className,
@@ -228,9 +242,11 @@ export function ProviderUsagePanel(props: ProviderUsagePanelProps) {
       {daemonUnavailable ? (
         <Alert variant="warning" className="mx-2 w-auto">
           <Icon as={Unplug} />
-          <AlertTitle>Daemon unavailable</AlertTitle>
+          <AlertTitle>{m.web_core_daemon_unavailable({}, { locale })}</AlertTitle>
           <AlertDescription>
-            {viewModel ? "Showing the last usage this window received." : "Usage can't load."}
+            {viewModel
+              ? m.web_core_showing_the_last_usage_this_window_received({}, { locale })
+              : m.web_core_usage_cant_load({}, { locale })}
           </AlertDescription>
         </Alert>
       ) : null}

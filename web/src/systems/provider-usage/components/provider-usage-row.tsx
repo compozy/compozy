@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/web_core";
+import { useLocale } from "@compozy/i18n/react";
 import { ChevronRight } from "@compozy/ui/icons";
 
 import {
@@ -54,14 +56,19 @@ function RowCue({
   row: ProviderUsageRowModel;
   status: ProviderUsageStatusPresentation | null;
 }) {
+  const locale = useLocale();
+
   const window = row.tightest;
   const known = window !== null && hasKnownPercent(window);
   const exhausted = row.severity === "exhausted";
   const text = known
     ? exhausted
-      ? "Limit reached"
-      : `${formatPercent(window.used_percent)} used`
-    : (status?.label ?? (window ? "Usage unknown" : null));
+      ? m.web_core_limit_reached({}, { locale })
+      : m.web_core_format_percent_used(
+          { format_percent: String(formatPercent(window.used_percent)) },
+          { locale }
+        )
+    : (status?.label ?? (window ? m.web_core_usage_unknown({}, { locale }) : null));
   if (!text) return null;
   return (
     <span data-slot="provider-usage-row-cue" className="flex shrink-0 items-center gap-1.5">
@@ -84,10 +91,12 @@ function rowAccessibleName(
   const parts = [row.target.provider_name, plan];
   if (window) {
     const usage = !hasKnownPercent(window)
-      ? "usage unknown"
+      ? m.web_core_usage_unknown_9()
       : row.severity === "exhausted"
-        ? "limit reached"
-        : `${formatPercent(window.used_percent)} used`;
+        ? m.web_core_limit_reached_9()
+        : m.web_core_format_percent_used({
+            format_percent: String(formatPercent(window.used_percent)),
+          });
     parts.push(`${window.label} ${usage}`, formatWindowReset(window, now) ?? "");
   }
   if (status) parts.push(status.label);
@@ -112,7 +121,8 @@ export function ProviderUsageRow({
 }: ProviderUsageRowProps) {
   const { target } = row;
   const plan = target.account?.plan ? formatPlan(target.account.plan) : "";
-  const status = describeProviderUsageStatus(target, { now, isMacHost, remoteClient });
+  const locale = useLocale();
+  const status = describeProviderUsageStatus(target, { now, isMacHost, remoteClient, locale });
   return (
     <Collapsible
       data-slot="provider-usage-row"

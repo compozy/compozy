@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/web_core";
 import type { RuntimeIdentityPayload } from "../types";
 
 /**
@@ -23,18 +24,41 @@ export interface DaemonRecovery {
   stepIndex: number | null;
 }
 
-const DEFAULT_RECOVERY_LABEL = "Resuming your sessions";
-
 /**
  * The serving-phase steps a user can wait on, in the order the runtime runs them
  * (`internal/daemon/boot_components.go`). Other steps use the default line.
  */
 export const DAEMON_RECOVERY_STEPS: readonly DaemonRecoveryStep[] = [
-  { id: "reconcileBootInstances", label: "Restoring your agents" },
-  { id: "recoverBootDelegatedSessions", label: "Reconnecting subagents" },
-  { id: "resumeBootInterruptedSessions", label: "Resuming interrupted sessions" },
-  { id: "recoverBootMonitors", label: "Restoring monitors" },
-  { id: "bootFinalize", label: "Checking the session list" },
+  {
+    id: "reconcileBootInstances",
+    get label() {
+      return m.web_core_restoring_your_agents();
+    },
+  },
+  {
+    id: "recoverBootDelegatedSessions",
+    get label() {
+      return m.web_core_reconnecting_subagents();
+    },
+  },
+  {
+    id: "resumeBootInterruptedSessions",
+    get label() {
+      return m.web_core_resuming_interrupted_sessions();
+    },
+  },
+  {
+    id: "recoverBootMonitors",
+    get label() {
+      return m.web_core_restoring_monitors();
+    },
+  },
+  {
+    id: "bootFinalize",
+    get label() {
+      return m.web_core_checking_the_session_list();
+    },
+  },
 ];
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -64,7 +88,7 @@ export function daemonRecovery(
   const readiness = daemonReadiness(daemon);
   if (readiness?.phase !== "serving") return null;
   const index = DAEMON_RECOVERY_STEPS.findIndex(step => step.id === readiness.step);
-  if (index < 0) return { label: DEFAULT_RECOVERY_LABEL, stepIndex: null };
+  if (index < 0) return { label: m.web_core_resuming_your_sessions(), stepIndex: null };
   return { label: DAEMON_RECOVERY_STEPS[index]!.label, stepIndex: index };
 }
 

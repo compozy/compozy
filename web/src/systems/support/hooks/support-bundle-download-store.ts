@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/web_core";
 import { createStoreLogic, type TriggerObject } from "@xstate/store";
 
 import type { SupportBundleDownloadResult, SupportBundleOperation } from "../types";
@@ -107,7 +108,11 @@ export function createSupportBundleDownloadLogic(options: SupportBundleDownloadO
       },
       lifecycleReset: (context, _event, enqueue) => {
         enqueue.effect(({ trigger }) => {
-          cancelActiveRequest(activeRequests, trigger, "Support bundle request was canceled");
+          cancelActiveRequest(
+            activeRequests,
+            trigger,
+            m.web_core_support_bundle_request_was_canceled()
+          );
         });
         return { error: null, operation: null, phase: "idle", requestId: context.requestId + 1 };
       },
@@ -123,7 +128,7 @@ function startRequest(
   requestId: number,
   timeoutMs: number
 ) {
-  cancelActiveRequest(activeRequests, trigger, "Support bundle request was replaced");
+  cancelActiveRequest(activeRequests, trigger, m.web_core_support_bundle_request_was_replaced());
   const controller = new AbortController();
   const activeRequest: ActiveRequest = {
     canceled: false,
@@ -147,7 +152,7 @@ async function executeRequest(
 ) {
   const timeout = new Promise<never>((_resolve, reject) => {
     activeRequest.timeoutId = globalThis.setTimeout(() => {
-      const error = new Error("Support bundle did not complete within 2 minutes");
+      const error = new Error(m.web_core_support_bundle_did_not_complete_within_2_minutes());
       activeRequest.timeoutError = error;
       activeRequest.controller.abort(error);
       reject(error);
@@ -202,5 +207,5 @@ function clearRequestTimer(request: ActiveRequest) {
 }
 
 function normalizeDownloadError(error: unknown): Error {
-  return error instanceof Error ? error : new Error("Failed to download support bundle");
+  return error instanceof Error ? error : new Error(m.web_core_failed_to_download_support_bundle());
 }

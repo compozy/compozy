@@ -1,3 +1,5 @@
+import type { Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/web_core";
 import type { ProviderUsageTarget } from "../types";
 
 import { formatAgo, formatWaitUntil } from "./format";
@@ -29,6 +31,7 @@ export interface ProviderUsageStatusPresentation {
 }
 
 export interface DescribeStatusOptions {
+  locale?: Locale;
   now: number;
   /** The daemon runs on macOS, where Claude uses the Keychain. */
   isMacHost: boolean;
@@ -36,12 +39,24 @@ export interface DescribeStatusOptions {
   remoteClient?: boolean;
 }
 
-export const UNSUPPORTED_TEXT = "Usage not available for this provider";
-export const REMOTE_CONSENT_NOTE = "Approve on the host Mac: open CompozyOS there and refresh";
-
-const RETRY: ProviderUsageStatusAction = { kind: "retry", label: "Retry" };
-const REFRESH: ProviderUsageStatusAction = { kind: "refresh", label: "Refresh" };
-const CONFIGURE: ProviderUsageStatusAction = { kind: "configure", label: "Open settings" };
+const RETRY: ProviderUsageStatusAction = {
+  kind: "retry",
+  get label() {
+    return m.web_core_retry();
+  },
+};
+const REFRESH: ProviderUsageStatusAction = {
+  kind: "refresh",
+  get label() {
+    return m.web_core_refresh();
+  },
+};
+const CONFIGURE: ProviderUsageStatusAction = {
+  kind: "configure",
+  get label() {
+    return m.web_core_open_settings();
+  },
+};
 
 function presentation(
   tone: ProviderUsageStatusTone | null,
@@ -67,22 +82,28 @@ function describeNeedsConsent(
   if (code === "keychain_token_expired" || code === "keychain_read_timeout") {
     return presentation(
       "warning",
-      "Needs refresh",
-      messageOr(target, "Refresh to reload your Claude login"),
+      m.web_core_needs_refresh(),
+      messageOr(target, m.web_core_refresh_to_reload_your_claude_login()),
       REFRESH,
       "solid",
-      options.remoteClient && options.isMacHost ? REMOTE_CONSENT_NOTE : null
+      options.remoteClient && options.isMacHost
+        ? m.web_core_approve_on_the_host_mac_open_compozyos_there()
+        : null
     );
   }
   const denied = code === "keychain_denied";
-  const label = denied ? "Access denied" : "Needs access";
-  const text = denied ? "Keychain access denied" : messageOr(target, "Needs Keychain access");
+  const label = denied
+    ? m.web_core_access_denied({}, { locale: options.locale })
+    : m.web_core_needs_access();
+  const text = denied
+    ? m.web_core_keychain_access_denied()
+    : messageOr(target, m.web_core_needs_keychain_access());
   if (!options.isMacHost && target.provider_id !== "agy") {
     return presentation("warning", label, text);
   }
   const action: ProviderUsageStatusAction = {
     kind: denied ? "retry" : "allow_keychain",
-    label: denied ? "Try again" : "Allow",
+    label: denied ? m.web_core_try_again() : m.web_core_allow(),
   };
   return presentation(
     "warning",
@@ -90,7 +111,9 @@ function describeNeedsConsent(
     text,
     action,
     "solid",
-    options.remoteClient && options.isMacHost ? REMOTE_CONSENT_NOTE : null
+    options.remoteClient && options.isMacHost
+      ? m.web_core_approve_on_the_host_mac_open_compozyos_there()
+      : null
   );
 }
 
@@ -99,8 +122,10 @@ function describeRateLimited(
   now: number
 ): ProviderUsageStatusPresentation {
   const wait = formatWaitUntil(target.error?.retry_after ?? null, now);
-  const text = wait ? `Rate limited · retry in ${wait}` : messageOr(target, "Rate limited");
-  return presentation("warning", "Rate limited", text, RETRY);
+  const text = wait
+    ? m.web_core_rate_limited_retry_in_wait({ wait })
+    : messageOr(target, m.web_core_rate_limited());
+  return presentation("warning", m.web_core_rate_limited(), text, RETRY);
 }
 
 /** The daemon names configuration as the fix (no plan, keyring store, turned off). */
@@ -110,9 +135,9 @@ function configureAction(target: ProviderUsageTarget): ProviderUsageStatusAction
 
 function describeStale(target: ProviderUsageTarget, now: number): ProviderUsageStatusPresentation {
   const ago = formatAgo(target.measured_at, now);
-  const text = ago ? `Stale · updated ${ago}` : "Stale";
+  const text = ago ? m.web_core_stale_updated_ago({ ago }) : m.web_core_stale();
   const action = target.error?.action === "refresh" ? REFRESH : RETRY;
-  return presentation("faint", "Stale", text, action, "ring");
+  return presentation("faint", m.web_core_stale(), text, action, "ring");
 }
 
 /**
@@ -128,15 +153,15 @@ export function describeProviderUsageStatus(
     case "ok":
       return null;
     case "refreshing":
-      return presentation("faint", "Loading…", "Loading…", null, "ring");
+      return presentation("faint", m.web_core_loading(), m.web_core_loading(), null, "ring");
     case "stale":
       return describeStale(target, options.now);
     case "signed_out": {
       const message = target.error?.message.trim();
       return presentation(
         "faint",
-        "Signed out",
-        message ? `Signed out · ${message}` : "Signed out"
+        m.web_core_signed_out(),
+        message ? m.web_core_signed_out_message({ message }) : m.web_core_signed_out()
       );
     }
     case "needs_consent":
@@ -146,22 +171,22 @@ export function describeProviderUsageStatus(
     case "error": {
       const text =
         target.provider_id === "agy" && target.error?.code === "provider_unavailable"
-          ? messageOr(target, "Couldn't load usage")
-          : "Couldn't load usage";
-      return presentation("destructive", "Couldn't load", text, RETRY);
+          ? messageOr(target, m.web_core_couldnt_load_usage())
+          : m.web_core_couldnt_load_usage();
+      return presentation("destructive", m.web_core_couldnt_load(), text, RETRY);
     }
     case "unsupported":
       return presentation(
         null,
-        "Unavailable",
-        messageOr(target, UNSUPPORTED_TEXT),
+        m.web_core_unavailable(),
+        messageOr(target, m.web_core_usage_not_available_for_this_provider()),
         configureAction(target)
       );
     case "disabled":
       return presentation(
         null,
-        "Turned off",
-        messageOr(target, "Turned off in settings"),
+        m.web_core_turned_off(),
+        messageOr(target, m.web_core_turned_off_in_settings()),
         configureAction(target)
       );
   }

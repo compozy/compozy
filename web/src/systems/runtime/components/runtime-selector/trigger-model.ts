@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/web_core";
 import type { RuntimeSpeed } from "@/lib/api-contract";
 
 import {
@@ -41,8 +42,8 @@ export interface RuntimeTriggerView {
 }
 
 function warningLabelFor(needsAuth: boolean, model: RuntimeModelOption | undefined): string | null {
-  if (needsAuth) return "Provider needs sign in";
-  return model?.availability === "unavailable" ? "Model unavailable" : null;
+  if (needsAuth) return m.web_core_provider_needs_sign_in();
+  return model?.availability === "unavailable" ? m.web_core_model_unavailable() : null;
 }
 
 // `||` not `??`: an unset model is "" (not nullish), so the placeholder must
@@ -50,7 +51,9 @@ function warningLabelFor(needsAuth: boolean, model: RuntimeModelOption | undefin
 function triggerModelName(input: RuntimeTriggerInput): string {
   const { model, value, provider, modelPlaceholder } = input;
   const fallback =
-    provider?.runtime_strategy === "provider_managed" ? "Provider managed" : modelPlaceholder;
+    provider?.runtime_strategy === "provider_managed"
+      ? m.web_core_provider_managed()
+      : modelPlaceholder;
   return model?.name || value.model || fallback;
 }
 
@@ -66,11 +69,16 @@ function triggerMeter(input: RuntimeTriggerInput): {
   }
   const currentEffort = input.value.reasoning_effort || reasoning.defaultEffort;
   if (currentEffort === "") {
-    return { meter: { position: 0, hollow: true }, spoken: "reasoning provider default" };
+    return {
+      meter: { position: 0, hollow: true },
+      spoken: m.web_core_reasoning_provider_default(),
+    };
   }
   return {
     meter: { position: reasoningEffortPosition(currentEffort), hollow: false },
-    spoken: `reasoning ${reasoningEffortLabel(currentEffort)}`,
+    spoken: m.web_core_reasoning_reasoning_effort_label({
+      reasoning_effort_label: String(reasoningEffortLabel(currentEffort)),
+    }),
   };
 }
 
@@ -87,8 +95,8 @@ export function runtimeTriggerView(input: RuntimeTriggerInput): RuntimeTriggerVi
   const summaryParts = [
     compact ? providerName : `${providerName} / ${modelName}`,
     reasoningSpoken,
-    providerDisabled ? "provider disabled" : null,
-    showFast ? "fast speed requested" : null,
+    providerDisabled ? m.web_core_provider_disabled() : null,
+    showFast ? m.web_core_fast_speed_requested() : null,
     warningLabel?.toLowerCase() ?? null,
   ].filter((part): part is string => part !== null);
 

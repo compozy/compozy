@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/web_core";
 import {
   buildBrowserAuthorizeUrl,
   deriveCodeChallenge,
@@ -129,7 +130,7 @@ export async function prepareBrowserAuthorizeRedirect(options: {
   replaceKey?: boolean;
 }): Promise<{ url: string; state: string; codeVerifier: string; publicJwk: BrowserPublicJwk }> {
   const cloudOrigin = hostedCloudOrigin();
-  if (!cloudOrigin) throw new Error("The hosted route has no trusted Cloud origin.");
+  if (!cloudOrigin) throw new Error(m.web_core_the_hosted_route_has_no_trusted_cloud_origin());
   const keyPair = options.replaceKey ? await replaceBrowserKeyPair() : await ensureBrowserKeyPair();
   const publicJwk = await exportPublicJwk(keyPair.publicKey);
   const codeVerifier = generateCodeVerifier();

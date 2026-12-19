@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/web_core";
+import { useLocale } from "@compozy/i18n/react";
 import { Zap } from "@compozy/ui/icons";
 import { useState } from "react";
 
@@ -24,6 +26,8 @@ export function RuntimeSpeedSwitch({
   disabled = false,
   onSpeedChange,
 }: RuntimeSpeedSwitchProps) {
+  const locale = useLocale();
+
   const fast = speed === "fast";
   // Remount key for the bolt so toggling fast on replays the zap animation.
   const [zap, setZap] = useState(0);
@@ -40,7 +44,7 @@ export function RuntimeSpeedSwitch({
       role="switch"
       aria-checked={fast}
       disabled={disabled}
-      title="Runtime speed. Fast applies only when the agent supports it."
+      title={m.web_core_runtime_speed_fast_applies_only_when_the_agent({}, { locale })}
       data-testid="runtime-selector-speed"
       data-speed={speed}
       className="group/speed flex h-6 shrink-0 select-none items-center gap-2 rounded-md outline-none transition-opacity focus-visible:shadow-focus-ring disabled:cursor-not-allowed disabled:opacity-40"
@@ -52,7 +56,7 @@ export function RuntimeSpeedSwitch({
           fast ? "text-fg" : "text-subtle group-hover/speed:text-fg"
         )}
       >
-        Fast
+        {m.web_core_fast({}, { locale })}
       </span>
       <span
         aria-hidden="true"
