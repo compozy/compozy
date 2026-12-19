@@ -2,7 +2,6 @@ package cli
 
 import (
 	"encoding/json"
-	"fmt"
 	"io"
 	"strconv"
 	"strings"
@@ -39,13 +38,13 @@ func buildCommandInput(
 	rawInput string,
 ) (json.RawMessage, error) {
 	if flags == nil {
-		return nil, fmt.Errorf("cli: projected flag set is required")
+		return nil, cliErrorf("cli: projected flag set is required")
 	}
 	changed := make(map[string]struct{})
 	flags.Visit(func(flag *pflag.Flag) { changed[flag.Name] = struct{}{} })
 	if rawInput != "" {
 		if len(changed) > 0 {
-			return nil, fmt.Errorf("cli: --input and projected command flags are mutually exclusive")
+			return nil, cliErrorf("cli: --input and projected command flags are mutually exclusive")
 		}
 		return parseToolInputJSON("input", rawInput)
 	}
@@ -55,8 +54,7 @@ func buildCommandInput(
 		_, present := changed[descriptorFlag.Name]
 		if !present {
 			if descriptorFlag.Required {
-				return nil, fmt.Errorf(
-					"cli: required flag --%s for input field %q is missing",
+				return nil, cliErrorf("cli: required flag --%s for input field %q is missing",
 					descriptorFlag.Name,
 					descriptorFlag.Field,
 				)
@@ -65,22 +63,18 @@ func buildCommandInput(
 		}
 		value, err := commandFlagValue(flags, descriptorFlag)
 		if err != nil {
-			return nil, fmt.Errorf(
-				"cli: convert flag --%s for input field %q: %w",
-				descriptorFlag.Name,
-				descriptorFlag.Field,
-				err,
-			)
+			return nil, wrapCLIError("cli: convert flag --%s for input field %q", err,
+				descriptorFlag.Name, descriptorFlag.Field)
 		}
 		input[descriptorFlag.Field] = value
 	}
 	raw, err := json.Marshal(input)
 	if err != nil {
-		return nil, fmt.Errorf("cli: encode command input: %w", err)
+		return nil, wrapCLIError("cli: encode command input", err)
 	}
 	canonical, err := toolspkg.CanonicalJSON(raw)
 	if err != nil {
-		return nil, fmt.Errorf("cli: canonicalize command input: %w", err)
+		return nil, wrapCLIError("cli: canonicalize command input", err)
 	}
 	return canonical, nil
 }
@@ -124,24 +118,24 @@ func convertCommandFlagScalar(value string, flagType toolspkg.CommandFlagType) (
 	case toolspkg.CommandFlagInteger:
 		parsed, err := strconv.ParseInt(value, 10, 64)
 		if err != nil {
-			return nil, fmt.Errorf("expected integer, got %q", value)
+			return nil, cliErrorf("expected integer, got %q", value)
 		}
 		return parsed, nil
 	case toolspkg.CommandFlagNumber:
 		parsed, err := strconv.ParseFloat(value, 64)
 		if err != nil {
-			return nil, fmt.Errorf("expected number, got %q", value)
+			return nil, cliErrorf("expected number, got %q", value)
 		}
 		return parsed, nil
 	default:
-		return nil, fmt.Errorf("unsupported projected type %q", flagType)
+		return nil, cliErrorf("unsupported projected type %q", flagType)
 	}
 }
 
 func parseCommandBoolean(value string) (bool, error) {
 	parsed, err := strconv.ParseBool(strings.TrimSpace(value))
 	if err != nil {
-		return false, fmt.Errorf("expected boolean, got %q", value)
+		return false, cliErrorf("expected boolean, got %q", value)
 	}
 	return parsed, nil
 }
