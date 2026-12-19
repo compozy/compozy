@@ -29,6 +29,49 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+func TestAgentSoulLanguage(t *testing.T) {
+	t.Run("Should translate known SOUL.md diagnostics and keep field names and unknown messages", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		record := AgentSoulMutationRecord{
+			Soul: AgentSoulRecord{
+				AgentName: "active", SourcePath: "pending/SOUL.md", Valid: false, ValidationStatus: "invalid",
+				Diagnostics: []contract.AuthoredContextDiagnosticPayload{
+					{
+						Code:     "forbidden_field",
+						Field:    "tools",
+						Severity: "error",
+						Message:  "SOUL.md frontmatter field \"tools\" belongs to AGENT.md",
+					},
+					{
+						Code:     "oversized_body",
+						Severity: "error",
+						Message:  "SOUL.md body exceeds agents.soul.max_body_bytes (1024)",
+					},
+					{Code: "external", Severity: "warning", Message: "waiting"},
+				},
+			},
+			Revision: AgentSoulRevisionRecord{ID: "pending", Action: "rollback", CreatedAt: fixedTestNow},
+		}
+		bundle := agentSoulMutationBundle(&record)
+		got, err := bundle.human()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range []string{
+			"pending/SOUL.md", "inválida", "o campo \"tools\" do frontmatter de SOUL.md pertence a AGENT.md",
+			"agents.soul.max_body_bytes (1.024)", "restauração", "03/04/2026 12:00:00 +00:00", "aviso", "external", "waiting",
+		} {
+			if !strings.Contains(got, want) {
+				t.Fatalf("missing %q in %q", want, got)
+			}
+		}
+		toon, err := bundle.toon()
+		if err != nil || !strings.Contains(toon, "rollback") || !strings.Contains(toon, "2026-04-03T12:00:00Z") {
+			t.Fatalf("revision TOON = %q, error = %v", toon, err)
+		}
+	})
+}
+
 func TestAgentSoulCommands(t *testing.T) {
 	t.Run("Should inspect soul as json and human with workspace scope", func(t *testing.T) {
 		t.Parallel()

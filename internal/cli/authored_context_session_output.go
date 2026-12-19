@@ -1,7 +1,9 @@
 package cli
 
 import (
+	"fmt"
 	"strconv"
+	"strings"
 
 	"github.com/compozy/compozy/internal/api/contract"
 )
@@ -181,7 +183,7 @@ func diagnosticsTable(items []contract.AuthoredContextDiagnosticPayload) string 
 			stringOrDash(humanLabel(string(item.Severity))),
 			stringOrDash(item.Code),
 			stringOrDash(location),
-			stringOrDash(authoredDiagnosticText(item.Code, item.Message)),
+			stringOrDash(authoredDocumentDiagnostic(item)),
 		})
 	}
 	return renderHumanTable(
@@ -224,4 +226,34 @@ func authoredDiagnosticText(code, message string) string {
 		}
 	}
 	return message
+}
+
+func authoredDocumentDiagnostic(item contract.AuthoredContextDiagnosticPayload) string {
+	if !usePortuguese() {
+		return item.Message
+	}
+	switch item.Code {
+	case "oversized_body":
+		return authoredLimitText(item.Message, "SOUL.md body exceeds agents.soul.max_body_bytes (%s)")
+	case "oversized_frontmatter":
+		return authoredLimitText(item.Message, "SOUL.md frontmatter exceeds agents.soul.max_body_bytes (%s)")
+	case "invalid_field_type", "unsupported_field", "forbidden_field", "reserved_section":
+		return soulFieldDiagnostic(item)
+	}
+	return authoredDiagnosticText(item.Code, item.Message)
+}
+
+// Match the full diagnostic before formatting its byte limit.
+func authoredLimitText(message, pattern string) string {
+	prefix, suffix, ok := strings.Cut(pattern, "%s")
+	raw, start := strings.CutPrefix(message, prefix)
+	raw, end := strings.CutSuffix(raw, suffix)
+	if !ok || !start || !end {
+		return message
+	}
+	limit, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil {
+		return message
+	}
+	return fmt.Sprintf(humanLabel(pattern), humanNumber(limit))
 }
