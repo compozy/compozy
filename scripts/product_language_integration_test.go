@@ -150,7 +150,7 @@ func TestProductLanguageGuardAgentKind(t *testing.T) {
 			as: "packages/site/content/docs-pt-BR/migration/index.mdx", allowed: true,
 			content: "Troque `kind: stays_on` por `kind: always_on`.\n"},
 		{name: "Should reject the retired word in other Portuguese docs",
-			as: "packages/site/content/docs-pt-BR/agents/index.mdx",
+			as:      "packages/site/content/docs-pt-BR/agents/index.mdx",
 			content: "Abra o agente stays-on.\n"},
 		{name: "Should reject the retired word in QA scenarios", as: "docs/qa/scenarios/X.md",
 			content: "Open the stays-on row.\n"},
