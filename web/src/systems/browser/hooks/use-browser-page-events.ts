@@ -32,6 +32,7 @@ interface DownloadRow {
   size?: number;
 }
 interface PageEvents {
+  annotationEnded?: (id: string, documentSeq: number) => void;
   notify: (notice: PageNotice) => void;
   download: (file: DownloadRow) => void;
 }
@@ -70,6 +71,10 @@ export function useBrowserPageEvents({
     inbox?.notify({ kind: "popup", tabId: child, url: event.url });
   }
   function onPageEvent(event: BrowserWireEvent) {
+    if (event.type === "annotation_ended") {
+      inbox?.annotationEnded?.(event.annotation_session_id, event.document_seq);
+      return;
+    }
     if (redacted || readOnly) return;
     if (event.type === "popup") return receivePopup(event);
     if (event.type === "clipboard" && interactive && event.text)

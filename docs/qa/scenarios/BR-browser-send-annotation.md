@@ -29,5 +29,8 @@ Integrated Browser · S6 · US-012 · E2E-008
 9. Reject a prompt. Check that its draft still contains one chip.
 10. Navigate during a style preview. Check that stale marks disappear and the page accepts input.
 11. Repeat with a private tab. Confirm that attachment requires consent.
+12. Pick an element just before the initial timeout. Verify the renewed annotation remains active after the original deadline.
+13. Let the renewed session expire. Verify styles return to their original values and the unsent comment remains available.
+14. Start another annotation. Verify a delayed end event for the previous session cannot dismiss the new panel.
 
 2026-12-19 · Local scope. The operator opened and canceled annotation mode. No prompt or queued steer reached a live provider.

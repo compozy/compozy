@@ -108,6 +108,7 @@ export function useBrowserWindow(props: BrowserWindowOptions, tab: BrowserTab) {
     zoom,
     ...panels,
     ...notices,
+    pageEvents: { ...notices.pageEvents, annotationEnded: editor.annotationEnded },
     refresh,
     resize,
     chrome: {
