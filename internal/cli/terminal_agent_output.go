@@ -13,7 +13,7 @@ func terminalExecBundle(result terminalpkg.ExecResult) outputBundle {
 		jsonValue: result,
 		human: func() (string, error) {
 			if result.StillRunning && result.TerminalID != nil {
-				return fmt.Sprintf("Still running in %s.", *result.TerminalID), nil
+				return fmt.Sprintf(humanLabel("Still running in %s."), *result.TerminalID), nil
 			}
 			return result.Output, nil
 		},
@@ -24,7 +24,7 @@ func terminalSignalBundle(id, signal string) outputBundle {
 	return outputBundle{
 		jsonValue: map[string]any{cliOutputDeliveredKey: true},
 		human: func() (string, error) {
-			return fmt.Sprintf("SIG%s delivered to %s.", signal, id), nil
+			return fmt.Sprintf(humanLabel("SIG%s delivered to %s."), signal, id), nil
 		},
 	}
 }
@@ -36,19 +36,27 @@ func terminalInputRequestsBundle(requests TerminalInputRequests) outputBundle {
 		json:      terminalHTTPJSON(value),
 		human: func() (string, error) {
 			if len(requests.Pending) == 0 && len(requests.Resolved) == 0 {
-				return "No pending input requests.", nil
+				return humanLabel("No pending input requests."), nil
 			}
-			lines := []string{"REQUEST\tTERMINAL\tPROFILE\tSTATE\tREDACTED"}
+			lines := []string{humanLabel("REQUEST\tTERMINAL\tPROFILE\tSTATE\tREDACTED")}
 			for _, request := range requests.Pending {
 				lines = append(lines, fmt.Sprintf(
-					"%s\t%s\t%s\t%s\t%t",
-					request.ID, request.TerminalID, request.ProfileName, "pending", request.Redacted,
+					"%s\t%s\t%s\t%s\t%s",
+					request.ID,
+					request.TerminalID,
+					request.ProfileName,
+					humanLabel(statusOTelPending),
+					humanBool(request.Redacted),
 				))
 			}
 			for _, request := range requests.Resolved {
 				lines = append(lines, fmt.Sprintf(
-					"%s\t%s\t%s\t%s\t%t",
-					request.ID, request.TerminalID, request.ProfileName, request.Outcome, request.Redacted,
+					"%s\t%s\t%s\t%s\t%s",
+					request.ID,
+					request.TerminalID,
+					request.ProfileName,
+					humanLabel(string(request.Outcome)),
+					humanBool(request.Redacted),
 				))
 			}
 			return strings.Join(lines, "\n"), nil
@@ -65,9 +73,9 @@ func terminalAnsweredInputBundle(requestID string, delivered int, redacted bool)
 		human: func() (string, error) {
 			label := ""
 			if redacted {
-				label = "redacted, "
+				label = humanLabel("redacted, ")
 			}
-			return fmt.Sprintf("Delivered (%s%d bytes).", label, delivered), nil
+			return fmt.Sprintf(humanLabel("Delivered (%s%s)."), label, humanBytes(int64(delivered))), nil
 		},
 	}
 }
@@ -76,7 +84,7 @@ func terminalRejectedInputBundle(requestID string) outputBundle {
 	return outputBundle{
 		jsonValue: map[string]any{terminalRequestIDKey: requestID, "outcome": terminalOutcomeRejected},
 		human: func() (string, error) {
-			return "Rejected — the agent was notified.", nil
+			return humanLabel("Rejected — the agent was notified."), nil
 		},
 	}
 }
@@ -92,17 +100,17 @@ func terminalJournalBundle(page terminalpkg.Page) outputBundle {
 		json:      terminalHTTPJSON(value),
 		human: func() (string, error) {
 			if len(page.Entries) == 0 {
-				return "No terminal commands matched.", nil
+				return humanLabel("No terminal commands matched."), nil
 			}
-			lines := []string{"STARTED\tPROFILE\tACTOR\tEXIT\tDETECTED\tCOMMAND"}
+			lines := []string{humanLabel("STARTED\tPROFILE\tACTOR\tEXIT\tDETECTED\tCOMMAND")}
 			for _, entry := range page.Entries {
-				exit := entry.ExitCause
+				exit := humanLabel(entry.ExitCause)
 				if entry.ExitCode != nil {
 					exit = fmt.Sprintf("%s:%d", exit, *entry.ExitCode)
 				}
 				lines = append(lines, fmt.Sprintf(
 					"%s\t%s\t%s\t%s\t%s\t%s",
-					entry.StartedAt.Format("2006-01-02T15:04:05Z07:00"), entry.ProfileName,
+					humanTimestamp(entry.StartedAt), entry.ProfileName,
 					entry.Actor.Kind, exit, entry.DetectedBy, entry.Command,
 				))
 			}
@@ -116,9 +124,9 @@ func terminalRecordingBundle(recording terminalpkg.RecordingRef, action string) 
 		jsonValue: map[string]any{"recording": recording},
 		human: func() (string, error) {
 			if action == terminalRecordingStartAction {
-				return fmt.Sprintf("Recording %s as %s.", recording.TerminalID, recording.ID), nil
+				return fmt.Sprintf(humanLabel("Recording %s as %s."), recording.TerminalID, recording.ID), nil
 			}
-			return fmt.Sprintf("%s saved (%d bytes).", recording.ID, recording.Bytes), nil
+			return fmt.Sprintf(humanLabel("%s saved (%s)."), recording.ID, humanBytes(recording.Bytes)), nil
 		},
 	}
 }

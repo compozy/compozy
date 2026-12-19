@@ -61,16 +61,24 @@ func (e *terminalTransportError) TerminalErrorEnvelope() contract.TerminalErrorR
 }
 
 func renderTerminalExecutionError(err error) (string, bool) {
+	if transport, ok := errors.AsType[*terminalTransportError](err); ok && usePortuguese() {
+		if text, found := portugueseOutput()[transport.message]; found && err.Error() == transport.message {
+			return humanLabel(humanErrorPrefix) + text, true
+		}
+	}
 	terminalErr, ok := errors.AsType[*terminalpkg.Error](err)
 	if !ok || !contract.IsTerminalErrorCode(contract.TerminalErrorCode(terminalErr.Code)) {
 		return "", false
 	}
 	code := string(terminalErr.Code)
 	message := strings.TrimSpace(terminalErr.Error())
-	if message == "" || message == code {
-		return "error: " + code, true
+	if terminalErr.Code == terminalpkg.ErrorCodeTimeoutOutOfRange {
+		message = humanLabel(message)
 	}
-	return "error: " + code + " — " + message, true
+	if message == "" || message == code {
+		return humanLabel(humanErrorPrefix) + code, true
+	}
+	return humanLabel(humanErrorPrefix) + code + " — " + message, true
 }
 
 func terminalExecutionErrorPayload(err *terminalpkg.Error) contract.TerminalErrorResponse {
