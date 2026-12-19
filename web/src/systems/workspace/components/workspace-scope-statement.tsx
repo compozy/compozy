@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/workspace";
 import { cn } from "@compozy/ui";
 
 import type { DestinationKind } from "../lib/workspace-scope-copy";
@@ -23,23 +24,23 @@ function statementParts(
   switch (kind) {
     case "install":
       return {
-        prefix: isUser ? "Installs at " : "Installs to ",
-        suffix: isUser ? " — available in every project." : ".",
+        prefix: isUser ? m.workspace_installs_at() : m.workspace_installs_to(),
+        suffix: isUser ? m.workspace_available_in_every_project() : ".",
       };
     case "session":
       return {
-        prefix: "Runs in ",
+        prefix: m.workspace_runs_in(),
         suffix: root && root.length > 0 ? ` — ${root}` : "",
       };
     case "edit":
-      return { prefix: "Lives in ", suffix: "" };
+      return { prefix: m.workspace_lives_in(), suffix: "" };
     case "subscribe":
       return {
-        prefix: isUser ? "Subscribes at " : "Subscribes in ",
-        suffix: isUser ? " — available in every project." : ".",
+        prefix: isUser ? m.workspace_subscribes_at() : m.workspace_subscribes_in(),
+        suffix: isUser ? m.workspace_available_in_every_project() : ".",
       };
     default:
-      return { prefix: "Creates in ", suffix: "." };
+      return { prefix: m.workspace_creates_in(), suffix: "." };
   }
 }
 

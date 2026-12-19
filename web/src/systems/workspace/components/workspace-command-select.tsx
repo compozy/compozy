@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/workspace";
+import { useLocale } from "@compozy/i18n/react";
 import { ChevronRight, ChevronsUpDown, Plus } from "@compozy/ui/icons";
 
 import {
@@ -75,6 +77,8 @@ export function WorkspaceCommandSelect({
   onCreateWorktree,
   onRemoveWorktree,
 }: WorkspaceCommandSelectProps) {
+  const locale = useLocale();
+
   const state = useWorkspaceCommandSelectState({
     workspaces,
     value,
@@ -84,7 +88,7 @@ export function WorkspaceCommandSelect({
     onOpenChange,
     worktreesByWorkspace,
   });
-  const label = state.selected?.name ?? "No project";
+  const label = state.selected?.name ?? m.workspace_no_project({}, { locale });
   const hasWorkspaces = state.projectWorkspaces.length > 0;
   const isDisabled = disabled || !hasWorkspaces;
 
@@ -94,7 +98,11 @@ export function WorkspaceCommandSelect({
         aria-haspopup="listbox"
         aria-expanded={state.open}
         aria-labelledby={ariaLabelledBy}
-        aria-label={hasWorkspaces ? `Project: ${label}` : "No project"}
+        aria-label={
+          hasWorkspaces
+            ? m.workspace_project_label({ label }, { locale })
+            : m.workspace_no_project({}, { locale })
+        }
         data-size={size}
         data-testid={triggerTestId}
         disabled={isDisabled}
@@ -146,7 +154,7 @@ export function WorkspaceCommandSelect({
             ? "min-w-[min(14rem,var(--available-width))]"
             : "min-w-[min(16rem,var(--available-width))]"
         )}
-        inputPlaceholder="Search projects…"
+        inputPlaceholder={m.workspace_search_projects({}, { locale })}
         commandProps={{
           value: state.activeCommandValue,
           onValueChange: state.changeCommandValue,
@@ -156,9 +164,12 @@ export function WorkspaceCommandSelect({
       >
         <CommandList>
           <CommandEmpty data-testid={`${testIdPrefix}-empty`}>
-            No projects match your search.
+            {m.workspace_no_projects_match_your_search({}, { locale })}
           </CommandEmpty>
-          <CommandSelectGroup heading="Projects" data-testid={`${testIdPrefix}-group`}>
+          <CommandSelectGroup
+            heading={m.workspace_projects({}, { locale })}
+            data-testid={`${testIdPrefix}-group`}
+          >
             {state.projectWorkspaces.map(workspace => {
               const isActive = workspace.id === value;
               const node = state.nodeByWorkspaceId.get(workspace.id);
@@ -207,7 +218,7 @@ export function WorkspaceCommandSelect({
                   open={state.submenuWorkspaceId === workspace.id}
                   onOpenChange={next => state.changeSubmenuOpen(workspace.id, next)}
                   testId={`${testIdPrefix}-worktree-submenu-${workspace.id}`}
-                  label={`Worktrees in ${workspace.name}`}
+                  label={m.workspace_worktrees_in_name({ name: workspace.name }, { locale })}
                   trigger={row}
                   focusOnOpen={state.focusedSubmenuWorkspaceId === workspace.id}
                   onReturnFocus={() => state.inputRef.current?.focus()}
@@ -242,7 +253,9 @@ export function WorkspaceCommandSelect({
                   data-testid={`${testIdPrefix}-add`}
                 >
                   <Plus aria-hidden="true" className="size-4 shrink-0 text-subtle" />
-                  <span className="text-small-body text-fg">Add project</span>
+                  <span className="text-small-body text-fg">
+                    {m.workspace_add_project({}, { locale })}
+                  </span>
                 </CommandItem>
               </CommandSelectGroup>
             </>

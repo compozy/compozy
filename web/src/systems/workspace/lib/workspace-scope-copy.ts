@@ -1,19 +1,32 @@
+import * as m from "@compozy/i18n/messages/workspace";
 import type { Focus } from "./destination";
 
 /** Destination vocabulary: All projects (the globe), User, and projects. Never "Global". */
 export const DESTINATION_COPY = {
-  allProjects: "All projects",
-  user: "User",
+  get allProjects() {
+    return m.workspace_all_projects();
+  },
+  get user() {
+    return m.workspace_user();
+  },
   /** An automation run whose source project could not be established. */
-  unknownProject: "Unknown project",
-  liveOn: "All projects on",
-  liveOff: "All projects off",
-  skipOnboarding: "Skip — use my home folder",
+  get unknownProject() {
+    return m.workspace_unknown_project();
+  },
+  get liveOn() {
+    return m.workspace_all_projects_on();
+  },
+  get liveOff() {
+    return m.workspace_all_projects_off();
+  },
+  get skipOnboarding() {
+    return m.workspace_skip_use_my_home_folder();
+  },
 } as const;
 
 /** Globe tooltip while All projects is on: where turning it off returns. */
 export function allProjectsTooltipOn(focusName: string): string {
-  return `Back to ${focusName}`;
+  return m.workspace_back_to_focus_name({ focus_name: focusName });
 }
 
 /** Where a new item lands: inside a project, or in User outside any project. */

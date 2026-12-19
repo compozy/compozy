@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/workspace";
 import {
   apiClientFor,
   apiRequestFailed,
@@ -36,13 +37,13 @@ export async function inspectWorktree(
   );
   if (apiRequestFailed(response, error)) {
     throw new WorktreeApiError(
-      defaultApiErrorMessage("Failed to inspect worktree", response, error),
+      defaultApiErrorMessage(m.workspace_failed_to_inspect_worktree(), response, error),
       response.status,
       error
     );
   }
 
-  return requireResponseData(data, response, "Failed to inspect worktree");
+  return requireResponseData(data, response, m.workspace_failed_to_inspect_worktree());
 }
 
 /**
@@ -69,13 +70,13 @@ export async function fetchWorktreeStatus(
   );
   if (apiRequestFailed(response, error)) {
     throw new WorktreeApiError(
-      defaultApiErrorMessage("Failed to read worktree status", response, error),
+      defaultApiErrorMessage(m.workspace_failed_to_read_worktree_status(), response, error),
       response.status,
       error
     );
   }
 
-  return requireResponseData(data, response, "Failed to read worktree status");
+  return requireResponseData(data, response, m.workspace_failed_to_read_worktree_status());
 }
 
 /**
@@ -97,13 +98,13 @@ export async function fetchWorktreeExitPlan(
   );
   if (apiRequestFailed(response, error)) {
     throw new WorktreeApiError(
-      defaultApiErrorMessage("Failed to read the exit plan", response, error),
+      defaultApiErrorMessage(m.workspace_failed_to_read_the_exit_plan(), response, error),
       response.status,
       error
     );
   }
 
-  return requireResponseData(data, response, "Failed to read the exit plan");
+  return requireResponseData(data, response, m.workspace_failed_to_read_the_exit_plan());
 }
 
 /** Resolve native PR support at the explicit action-preparation boundary. */
@@ -122,12 +123,12 @@ export async function prepareWorktreeExitPlan(
   );
   if (apiRequestFailed(response, error)) {
     throw new WorktreeApiError(
-      defaultApiErrorMessage("Failed to prepare the exit plan", response, error),
+      defaultApiErrorMessage(m.workspace_failed_to_prepare_the_exit_plan(), response, error),
       response.status,
       error
     );
   }
-  return requireResponseData(data, response, "Failed to prepare the exit plan");
+  return requireResponseData(data, response, m.workspace_failed_to_prepare_the_exit_plan());
 }
 
 /**
@@ -151,13 +152,13 @@ export async function runWorktreeExitAction(
   );
   if (apiRequestFailed(response, error)) {
     throw new WorktreeApiError(
-      defaultApiErrorMessage("Failed to start the exit action", response, error),
+      defaultApiErrorMessage(m.workspace_failed_to_start_the_exit_action(), response, error),
       response.status,
       error
     );
   }
 
-  return requireResponseData(data, response, "Failed to start the exit action").op_id;
+  return requireResponseData(data, response, m.workspace_failed_to_start_the_exit_action()).op_id;
 }
 
 /** Compare-and-cancel on the exact operation; a finished op is a deterministic no-op. */
@@ -178,7 +179,7 @@ export async function cancelWorktreeExitAction(
   );
   if (apiRequestFailed(response, error)) {
     throw new WorktreeApiError(
-      defaultApiErrorMessage("Failed to cancel the exit action", response, error),
+      defaultApiErrorMessage(m.workspace_failed_to_cancel_the_exit_action(), response, error),
       response.status,
       error
     );

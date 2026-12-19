@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/workspace";
+import { useLocale } from "@compozy/i18n/react";
 import { Check, Circle, CircleCheck } from "@compozy/ui/icons";
 
 import { cn } from "@compozy/ui";
@@ -16,11 +18,21 @@ import { ownerFromRow, ProfileOwnerTag } from "@/systems/profiles";
  * colour stays reserved for the leading glyph of states that need attention.
  */
 const NEST_STATE_LABEL: Record<Exclude<WorktreeDisplayState, "ready">, string> = {
-  pending: "Setting up",
-  discovered: "Discovered",
-  missing: "Missing",
-  error: "Unreadable",
-  failed: "Failed",
+  get pending() {
+    return m.workspace_setting_up();
+  },
+  get discovered() {
+    return m.workspace_discovered();
+  },
+  get missing() {
+    return m.workspace_missing();
+  },
+  get error() {
+    return m.workspace_unreadable();
+  },
+  get failed() {
+    return m.workspace_failed();
+  },
 };
 
 function NestRowLeading({ entry }: { entry: WorktreeNestEntry }) {
@@ -103,6 +115,8 @@ function NestRowMeta({
 }
 
 function NestRowTrailing({ entry, checked }: { entry: WorktreeNestEntry; checked: boolean }) {
+  const locale = useLocale();
+
   const worktree = entry.worktree;
   return (
     <>
@@ -114,7 +128,7 @@ function NestRowTrailing({ entry, checked }: { entry: WorktreeNestEntry; checked
             "group-data-[on=true]/wtnest:opacity-100"
           )}
         >
-          Adopt
+          {m.workspace_adopt({}, { locale })}
         </span>
       ) : entry.inertReason ? null : (
         <WorktreeSignals

@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/workspace";
 import { StateGlyph, cn, type StateGlyphState } from "@compozy/ui";
 
 import type {
@@ -12,9 +13,30 @@ interface WorktreePhaseStepsProps {
 
 /** Present tense while a phase runs, past tense once it has. */
 const PHASE_LABEL: Record<WorktreeExitPhase, { active: string; done: string }> = {
-  commit: { active: "Committing", done: "Committed" },
-  push: { active: "Pushing", done: "Pushed" },
-  pr: { active: "Opening pull request", done: "Opened pull request" },
+  commit: {
+    get active() {
+      return m.workspace_committing_9();
+    },
+    get done() {
+      return m.workspace_committed();
+    },
+  },
+  push: {
+    get active() {
+      return m.workspace_pushing();
+    },
+    get done() {
+      return m.workspace_pushed();
+    },
+  },
+  pr: {
+    get active() {
+      return m.workspace_opening_pull_request();
+    },
+    get done() {
+      return m.workspace_opened_pull_request();
+    },
+  },
 };
 
 const STAGE: Record<WorktreeExitPhaseState, string> = {

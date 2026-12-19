@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/workspace";
+import { useLocale } from "@compozy/i18n/react";
 import { FolderGit2, FolderSearch, FolderX, Loader } from "@compozy/ui/icons";
 import type { LucideIcon } from "@compozy/ui/icons";
 
@@ -68,6 +70,8 @@ export function WorktreeRow({
   className,
   ...props
 }: WorktreeRowProps) {
+  const locale = useLocale();
+
   const inert = entry.inertReason !== null;
 
   return (
@@ -128,7 +132,12 @@ export function WorktreeRow({
           {detachedSha ? (
             <WorktreeDetachedPin sha={detachedSha} />
           ) : (
-            <MonoId value={entry.branch} copy preserveCase copyLabel="Copy branch" />
+            <MonoId
+              value={entry.branch}
+              copy
+              preserveCase
+              copyLabel={m.workspace_copy_branch({}, { locale })}
+            />
           )}
           <WorktreePath className="min-w-0 flex-1" focusable={false} path={entry.path} />
         </span>

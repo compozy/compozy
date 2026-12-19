@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/workspace";
+import { useLocale } from "@compozy/i18n/react";
 import { ExternalLinkIcon, GitPullRequestDraftIcon, GitPullRequestIcon } from "@compozy/ui/icons";
 import type { ReactNode } from "react";
 
@@ -29,10 +31,18 @@ const ICON: Record<WorktreePrActionKey, ReactNode> = {
 };
 
 const PENDING_LABEL: Record<WorktreePrActionKey, string> = {
-  draft: "Opening draft…",
-  create: "Opening…",
-  view: "Opening…",
-  browser: "Opening…",
+  get draft() {
+    return m.workspace_opening_draft();
+  },
+  get create() {
+    return m.workspace_opening();
+  },
+  get view() {
+    return m.workspace_opening();
+  },
+  get browser() {
+    return m.workspace_opening();
+  },
 };
 
 /**
@@ -42,6 +52,8 @@ const PENDING_LABEL: Record<WorktreePrActionKey, string> = {
  * offers it; nothing is speculative.
  */
 export function WorktreePrActionRows({ rows, submittingKey, onSelect }: WorktreePrActionRowsProps) {
+  const locale = useLocale();
+
   const primary = rows.find(row => row.primary) ?? rows[0];
   if (!primary) return null;
   const alternatives = rows.filter(row => row.key !== primary.key);
@@ -55,7 +67,7 @@ export function WorktreePrActionRows({ rows, submittingKey, onSelect }: Worktree
       disabled={submittingKey !== undefined}
       icon={submittingKey === primary.key ? <Spinner className="size-3" /> : ICON[primary.key]}
       label={submittingKey === primary.key ? PENDING_LABEL[primary.key] : primary.label}
-      menuLabel="PR actions"
+      menuLabel={m.workspace_pr_actions({}, { locale })}
       onAction={() => onSelect(primary)}
     >
       {alternatives.length === 0

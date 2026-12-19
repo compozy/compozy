@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/workspace";
 import { useStore, useSelector } from "@xstate/store-react";
 import { useEffect } from "react";
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
@@ -103,7 +104,7 @@ function openWorktreeCatalogStream(
     if (payload.kind === "failed") {
       queryClient.setQueryData(
         keys.worktreeMaterializationFailure(payload.workspace_id, payload.worktree_id),
-        payload.error || "Worktree creation failed and was rolled back."
+        payload.error || m.workspace_worktree_creation_failed_and_was_rolled_back()
       );
     }
     pendingWorkspaces.add(payload.workspace_id);

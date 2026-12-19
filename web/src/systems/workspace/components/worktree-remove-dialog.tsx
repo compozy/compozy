@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/workspace";
+import { useLocale } from "@compozy/i18n/react";
 import { useId } from "react";
 import { Trash2, TriangleAlert } from "@compozy/ui/icons";
 
@@ -18,11 +20,6 @@ import type { WorktreeRefusal } from "../lib/worktree-refusal";
 import type { WorktreePayload } from "../types";
 import {
   boundIdleNote,
-  DELETE_BRANCH_HINT,
-  FORCE_DELETE_BRANCH_HINT,
-  REMOVE_BRANCH_HISTORY_NOTE,
-  REMOVE_DOWNGRADE_NOTE,
-  REMOVE_HISTORY_NOTE,
   removeDialogDescription,
   removeDialogTitle,
   resolveRemoveStage,
@@ -69,6 +66,8 @@ export function WorktreeRemoveDialog({
   onCommitAndPush,
   onOpenSession,
 }: WorktreeRemoveDialogProps) {
+  const locale = useLocale();
+
   const branchId = useId();
   const stage = resolveRemoveStage(refusal, forceRequested, boundSessions);
   const risk = refusal?.risk ?? null;
@@ -85,12 +84,16 @@ export function WorktreeRemoveDialog({
           onCheckedChange={checked => onDeleteBranchChange(checked === true)}
         />
         <div className="grid gap-1">
-          <FieldLabel htmlFor={branchId}>Also delete local branch</FieldLabel>
+          <FieldLabel htmlFor={branchId}>
+            {m.workspace_also_delete_local_branch({}, { locale })}
+          </FieldLabel>
           <FieldDescription
             className="rtl:text-right rtl:[unicode-bidi:plaintext]"
             id={`${branchId}-hint`}
           >
-            {stage === "force" ? FORCE_DELETE_BRANCH_HINT : DELETE_BRANCH_HINT}
+            {stage === "force"
+              ? m.workspace_force_remove_also_deletes_this_branch_when_it({}, { locale })
+              : m.workspace_kept_if_it_is_the_main_checkouts_branch_or_the_default({}, { locale })}
           </FieldDescription>
         </div>
       </Field>
@@ -98,7 +101,7 @@ export function WorktreeRemoveDialog({
 
   const facts = (
     <MetadataList data-testid="worktree-remove-facts">
-      <MetadataList.Row label="Branch">
+      <MetadataList.Row label={m.workspace_branch({}, { locale })}>
         <MonoId
           dir="ltr"
           className="max-w-full text-muted-foreground [&>[data-slot=mono-id-value]]:whitespace-normal [&>[data-slot=mono-id-value]]:wrap-anywhere"
@@ -107,7 +110,7 @@ export function WorktreeRemoveDialog({
           size="sm"
         />
       </MetadataList.Row>
-      <MetadataList.Row label="Path">
+      <MetadataList.Row label={m.workspace_path({}, { locale })}>
         <WorktreePath wrap path={worktree.path} />
       </MetadataList.Row>
     </MetadataList>
@@ -122,14 +125,14 @@ export function WorktreeRemoveDialog({
       description={removeDialogDescription(stage, worktree.branch, risk, deleteBranch)}
       note={
         stage === "downgrade"
-          ? REMOVE_DOWNGRADE_NOTE
+          ? m.workspace_branch_has_unique_local_commits_but_the_branch({}, { locale })
           : stage === "bound-idle"
             ? boundIdleNote(boundSessions.idle)
             : stage === "force"
-              ? "This deletes work that was never pushed anywhere."
+              ? m.workspace_this_deletes_work_that_was_never_pushed_anywhere({}, { locale })
               : deleteBranch
-                ? REMOVE_BRANCH_HISTORY_NOTE
-                : REMOVE_HISTORY_NOTE
+                ? m.workspace_run_history_stays_in_the_workspace({}, { locale })
+                : m.workspace_branch_and_run_history_stay_in_the_workspace({}, { locale })
       }
       noteTone={stage === "downgrade" ? "info" : stage === "force" ? "warning" : "neutral"}
       body={
@@ -139,7 +142,7 @@ export function WorktreeRemoveDialog({
               risk={risk}
               worktreeName={worktree.name}
               // A detached checkout has no branch; the risk copy still needs a subject.
-              branch={worktree.branch || "This detached checkout"}
+              branch={worktree.branch || m.workspace_this_detached_checkout({}, { locale })}
             />
           ) : null}
           {facts}
@@ -147,8 +150,7 @@ export function WorktreeRemoveDialog({
           {stage === "bound-running" ? (
             <Alert variant="warning" data-testid="worktree-remove-session-running">
               <AlertDescription>
-                A session is running a turn on this worktree. Stop it, or try again after the turn
-                ends. Session history stays readable either way.
+                {m.workspace_a_session_is_running_a_turn_on_this({}, { locale })}
               </AlertDescription>
             </Alert>
           ) : null}
@@ -165,7 +167,7 @@ export function WorktreeRemoveDialog({
                 onClick={onRequestForce}
               >
                 <TriangleAlert className="size-3.5" />
-                Force remove…
+                {m.workspace_force_remove({}, { locale })}
               </Button>
             </div>
           ) : null}
@@ -173,16 +175,16 @@ export function WorktreeRemoveDialog({
       }
       confirmLabel={
         stage === "bound-running"
-          ? "Open session"
+          ? m.workspace_open_session({}, { locale })
           : stage === "dirty-refusal"
-            ? "Commit & push first"
+            ? m.workspace_commit_push_first({}, { locale })
             : stage === "orphaned"
-              ? "Force remove…"
+              ? m.workspace_force_remove({}, { locale })
               : stage === "force"
-                ? "Force remove"
-                : "Remove worktree"
+                ? m.workspace_force_remove_9({}, { locale })
+                : m.workspace_remove_worktree({}, { locale })
       }
-      cancelLabel="Cancel"
+      cancelLabel={m.workspace_cancel({}, { locale })}
       isPending={isRemoving}
       confirmIcon={stage === "force" || stage === "orphaned" ? TriangleAlert : Trash2}
       onConfirm={() => {
@@ -202,7 +204,7 @@ export function WorktreeRemoveDialog({
           (stage === "dirty-refusal" && !onCommitAndPush),
         title:
           stage === "dirty-refusal" && !onCommitAndPush
-            ? "Commit and push is available from worktree details."
+            ? m.workspace_commit_and_push_is_available_from_worktree_details({}, { locale })
             : undefined,
       }}
       cancelButtonProps={{ "data-testid": "worktree-remove-cancel" }}

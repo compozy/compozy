@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/workspace";
 import { createStoreLogic } from "@xstate/store";
 import { useSelector } from "@xstate/store-react";
 import { useStoreBinding } from "@/hooks/use-store-binding";
@@ -24,12 +25,13 @@ export function worktreeCleanupReason(
 ): string | null {
   if (entry.discovered) return null;
   const row = entry.worktree;
-  if (!row) return "Worktree is not ready for removal";
-  if (row.workspace_id !== workspaceId) return "Belongs to another workspace";
-  if (!row.profile_name) return "Owning profile is unavailable";
-  if (row.profile_archived) return "Archived profile — restore the profile first";
-  if (row.agent_activity !== "idle") return "Worktree has an active session";
-  if (row.state !== "ready" && row.state !== "missing") return "Worktree is not ready for removal";
+  if (!row) return m.workspace_worktree_is_not_ready_for_removal();
+  if (row.workspace_id !== workspaceId) return m.workspace_belongs_to_another_workspace();
+  if (!row.profile_name) return m.workspace_owning_profile_is_unavailable();
+  if (row.profile_archived) return m.workspace_archived_profile_restore_the_profile_first();
+  if (row.agent_activity !== "idle") return m.workspace_worktree_has_an_active_session_9();
+  if (row.state !== "ready" && row.state !== "missing")
+    return m.workspace_worktree_is_not_ready_for_removal();
   return null;
 }
 

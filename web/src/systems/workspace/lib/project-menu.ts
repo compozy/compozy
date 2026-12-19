@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/workspace";
 /**
  * The one project menu every project surface opens, right-click or `…`: New ▸, Open files,
  * Move ▸, then Archive stopped, Archive and Remove last. A surface passes the verbs it can reach; a verb it
@@ -94,15 +95,27 @@ export function projectMenuTree({
     {
       kind: "sub",
       id: "new",
-      label: "New",
+      label: m.workspace_new(),
       icon: Plus,
       testId: `${testId}-new`,
       children: [
-        item("new-session", "New session", Plus, live.newSession, `${testId}-new-session`),
-        item("new-folder", "New folder", FolderPlus, live.newFolder, `${testId}-new-folder`),
+        item(
+          "new-session",
+          m.workspace_new_session(),
+          Plus,
+          live.newSession,
+          `${testId}-new-session`
+        ),
+        item(
+          "new-folder",
+          m.workspace_new_folder(),
+          FolderPlus,
+          live.newFolder,
+          `${testId}-new-folder`
+        ),
         item(
           "add-always-on",
-          "Add always-on agent",
+          m.workspace_add_always_on_agent(),
           Bot,
           live.addAlwaysOn,
           `${testId}-add-always-on`
@@ -110,7 +123,13 @@ export function projectMenuTree({
       ].filter(isNode),
     },
     ...[
-      item("open-files", "Open files", FolderOpen, live.openFiles, `${testId}-open-files`),
+      item(
+        "open-files",
+        m.workspace_open_files(),
+        FolderOpen,
+        live.openFiles,
+        `${testId}-open-files`
+      ),
     ].filter(isNode),
     { kind: "separator", id: "s-move" },
     ...(live.move ? [moveSubmenu(live.move, live.move.testId ?? testId)] : []),
@@ -139,7 +158,7 @@ function moveSubmenu(move: ProjectMenuMove, testId: string): MenuTreeNode {
     folderRows.push({
       kind: "item",
       id: "move-out",
-      label: "Move out of folder",
+      label: m.workspace_move_out_of_folder(),
       icon: FolderOutput,
       testId: `${testId}-move-out`,
       onSelect: () => move.onMove(null),
@@ -147,18 +166,24 @@ function moveSubmenu(move: ProjectMenuMove, testId: string): MenuTreeNode {
   }
   const order: MenuTreeNode[] = move.order
     ? [
-        orderItem("up", "Move project up", ArrowUp, move.order.up, `${testId}-up`),
-        orderItem("down", "Move project down", ArrowDown, move.order.down, `${testId}-down`),
+        orderItem("up", m.workspace_move_project_up(), ArrowUp, move.order.up, `${testId}-up`),
+        orderItem(
+          "down",
+          m.workspace_move_project_down(),
+          ArrowDown,
+          move.order.down,
+          `${testId}-down`
+        ),
       ]
     : [];
   return {
     kind: "sub",
     id: "move",
-    label: "Move",
+    label: m.workspace_move(),
     icon: FolderInput,
     testId: `${testId}-move-to`,
     children: [
-      { kind: "group", id: "folder", label: "Folder", children: folderRows },
+      { kind: "group", id: "folder", label: m.workspace_folder(), children: folderRows },
       { kind: "separator", id: "s-order" },
       ...order,
     ],
@@ -172,7 +197,7 @@ function archiveStoppedItem(
   return {
     kind: "item",
     id: "archive-stopped",
-    label: "Archive stopped",
+    label: m.workspace_archive_stopped(),
     icon: ArchiveX,
     disabled: archiveStopped.running,
     testId: `${testId}-archive-stopped`,
@@ -189,7 +214,7 @@ function lifecycleItems(
     {
       kind: "item",
       id: "archive",
-      label: archived ? "Unarchive project" : "Archive project",
+      label: archived ? m.workspace_unarchive_project() : m.workspace_archive_project(),
       icon: archived ? ArchiveRestore : Archive,
       testId: `${testId}-archive`,
       onSelect: () => choose("archive"),
@@ -197,7 +222,7 @@ function lifecycleItems(
     {
       kind: "item",
       id: "remove",
-      label: "Remove project",
+      label: m.workspace_remove_project(),
       icon: Trash2,
       destructive: true,
       testId: `${testId}-remove`,

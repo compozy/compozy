@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/workspace";
+import { useLocale } from "@compozy/i18n/react";
 import { Button, cn } from "@compozy/ui";
 
 import type { WorktreeExitHookChunk, WorktreeExitProgress } from "../lib/worktree-exit-progress";
@@ -52,6 +54,8 @@ export function WorktreeExitProgress({
   onDismiss,
   onCta,
 }: WorktreeExitProgressProps) {
+  const locale = useLocale();
+
   const failed = progress.phases.find(phase => phase.state === "failed");
   const lastWithOutput = [...progress.phases].reverse().find(phase => phase.output);
   const output = failed?.output ?? lastWithOutput?.output;
@@ -88,7 +92,7 @@ export function WorktreeExitProgress({
       <div className="flex flex-wrap items-center gap-2">
         {progress.status === "running" && onCancel ? (
           <Button onClick={onCancel} size="sm" type="button" variant="ghost">
-            Cancel
+            {m.workspace_cancel({}, { locale })}
           </Button>
         ) : null}
         {progress.status !== "running" && progress.cta ? (
@@ -105,7 +109,7 @@ export function WorktreeExitProgress({
         ) : null}
         {progress.status !== "running" && onDismiss ? (
           <Button onClick={onDismiss} size="sm" type="button" variant="ghost">
-            Dismiss
+            {m.workspace_dismiss({}, { locale })}
           </Button>
         ) : null}
       </div>

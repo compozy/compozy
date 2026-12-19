@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/workspace";
 import {
   useMutation,
   useQueries,
@@ -220,13 +221,14 @@ function reportBranchOutcome(
     tone: outcome.deleted ? "success" : "warning",
     action: retry
       ? {
-          label: "Delete anyway",
+          label: m.workspace_delete_anyway(),
           onClick: () => {
             void forceDelete().then(
               next => reportBranchOutcome(next, true, forceDelete),
               (error: unknown) =>
                 notifyUser({
-                  message: error instanceof Error ? error.message : "Branch deletion failed.",
+                  message:
+                    error instanceof Error ? error.message : m.workspace_branch_deletion_failed(),
                   tone: "error",
                 })
             );

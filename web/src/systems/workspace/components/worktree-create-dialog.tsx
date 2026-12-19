@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/workspace";
+import { useLocale } from "@compozy/i18n/react";
 import { ArrowRight, FolderGit2 } from "@compozy/ui/icons";
 import { useId, useState, type ComponentProps } from "react";
 
@@ -44,6 +46,8 @@ export function WorktreeCreateDialog({
   finalFocus,
   onSelectHoldingWorktree,
 }: WorktreeCreateDialogProps) {
+  const locale = useLocale();
+
   const [branchPickerOpen, setBranchPickerOpen] = useState(false);
   const { fieldError, refusal, isSubmitting, heldByWorktree } = model;
 
@@ -60,9 +64,15 @@ export function WorktreeCreateDialog({
       >
         <EntityDialogHeader
           icon={FolderGit2}
-          eyebrow={`Project · ${workspaceName}`}
-          title="New worktree"
-          description={`A separate checkout of ${workspaceName} on its own branch and directory.`}
+          eyebrow={m.workspace_project_workspace_name(
+            { workspace_name: workspaceName },
+            { locale }
+          )}
+          title={m.workspace_new_worktree({}, { locale })}
+          description={m.workspace_a_separate_checkout_of_workspace_name_on_its(
+            { workspace_name: workspaceName },
+            { locale }
+          )}
           // Closing never aborts the create: the daemon materializes in the
           // background and the row is already pending in every list.
           onClose={() => onOpenChange(false)}
@@ -80,7 +90,7 @@ export function WorktreeCreateDialog({
 
             <Disclosure
               className="mt-3"
-              label="Advanced"
+              label={m.workspace_advanced({}, { locale })}
               open={model.advancedOpen}
               onOpenChange={model.setAdvancedOpen}
               triggerProps={{
@@ -115,13 +125,15 @@ export function WorktreeCreateDialog({
                 }}
               >
                 <Icon as={ArrowRight} size="sm" />
-                Select that worktree instead
+                {m.workspace_select_that_worktree_instead({}, { locale })}
               </Button>
             ) : null}
           </EntityDialogBody>
 
           <EntityDialogFooter
-            cancelLabel={isSubmitting ? "Close" : "Cancel"}
+            cancelLabel={
+              isSubmitting ? m.workspace_close({}, { locale }) : m.workspace_cancel({}, { locale })
+            }
             cancelDisabled={false}
             cancelTestId="worktree-create-cancel"
             hint={<WorktreeCreateFooterHint model={model} />}
@@ -129,7 +141,11 @@ export function WorktreeCreateDialog({
             isSaving={isSubmitting}
             onCancel={() => onOpenChange(false)}
             primaryDisabled={!model.canSubmit}
-            primaryLabel={isSubmitting ? "Creating…" : "Create worktree"}
+            primaryLabel={
+              isSubmitting
+                ? m.workspace_creating({}, { locale })
+                : m.workspace_create_worktree({}, { locale })
+            }
             primaryTestId="worktree-create-submit"
             primaryType="submit"
           />
@@ -140,13 +156,15 @@ export function WorktreeCreateDialog({
 }
 
 function WorktreeNameField({ model }: { model: WorktreeCreateDialogModel }) {
+  const locale = useLocale();
+
   const nameId = useId();
   const descriptionId = useId();
   const { draft, setDraft, fieldError, refusal, isSubmitting } = model;
 
   return (
     <Field>
-      <FieldLabel htmlFor={nameId}>Name</FieldLabel>
+      <FieldLabel htmlFor={nameId}>{m.workspace_name({}, { locale })}</FieldLabel>
       <Input
         id={nameId}
         data-testid="worktree-create-name"
@@ -165,7 +183,7 @@ function WorktreeNameField({ model }: { model: WorktreeCreateDialogModel }) {
         </FieldError>
       ) : (
         <FieldDescription id={descriptionId}>
-          Leave blank to use the suggested name.
+          {m.workspace_leave_blank_to_use_the_suggested_name({}, { locale })}
         </FieldDescription>
       )}
     </Field>
@@ -173,6 +191,8 @@ function WorktreeNameField({ model }: { model: WorktreeCreateDialogModel }) {
 }
 
 function WorktreeCreationStatus({ model }: { model: WorktreeCreateDialogModel }) {
+  const locale = useLocale();
+
   const {
     isSubmitting,
     pendingWorktree,
@@ -186,7 +206,7 @@ function WorktreeCreationStatus({ model }: { model: WorktreeCreateDialogModel })
     <>
       {isSubmitting ? (
         <p className="mt-3 text-form-hint text-muted-foreground">
-          Closing this dialog leaves creation running in the background.
+          {m.workspace_closing_this_dialog_leaves_creation_running_in_the({}, { locale })}
         </p>
       ) : null}
       {pendingWorktree ? (
@@ -204,7 +224,7 @@ function WorktreeCreationStatus({ model }: { model: WorktreeCreateDialogModel })
             <span className="text-form-hint wrap-anywhere text-muted-foreground">
               {pendingWorktree.pending_phase
                 ? `${pendingWorktree.pending_phase}…`
-                : "materializing…"}
+                : m.workspace_materializing({}, { locale })}
             </span>
           </span>
           {/* Only this action cancels creation and unwinds daemon artifacts. */}
@@ -217,7 +237,9 @@ function WorktreeCreationStatus({ model }: { model: WorktreeCreateDialogModel })
             data-testid="worktree-create-cancel-creation"
             onClick={cancelCreate}
           >
-            {isCancelling ? "Cancelling…" : "Cancel creation"}
+            {isCancelling
+              ? m.workspace_cancelling({}, { locale })
+              : m.workspace_cancel_creation({}, { locale })}
           </Button>
         </Surface>
       ) : null}

@@ -1,3 +1,5 @@
+import { useLocale } from "@compozy/i18n/react";
+import * as m from "@compozy/i18n/messages/workspace";
 import {
   ExternalLinkIcon,
   GitBranchIcon,
@@ -35,8 +37,6 @@ const ACTION_ICON: Record<string, ComponentType<{ className?: string }>> = {
   view_pr: ExternalLinkIcon,
 };
 
-const MENU_LABEL = "Git actions";
-
 function ActionIcon({ action }: { action: string }) {
   const Glyph = ACTION_ICON[action];
   return Glyph ? <Glyph className="size-3.5" /> : null;
@@ -55,6 +55,7 @@ export function WorktreeExitControl({
   isRunning = false,
   onAction,
 }: WorktreeExitControlProps) {
+  const menuLabel = m.workspace_git_actions({}, { locale: useLocale() });
   const primary = ladder.primary;
   if (!primary) return null;
 
@@ -70,19 +71,19 @@ export function WorktreeExitControl({
       data-slot="worktree-exit-control"
     >
       <SplitButton
-        aria-label={MENU_LABEL}
+        aria-label={menuLabel}
         blocked={ladder.blocked || !primary.enabled}
         blockedReason={primaryReason}
         disabled={isRunning}
         icon={<ActionIcon action={primary.action} />}
         label={primary.label}
-        menuLabel={MENU_LABEL}
+        menuLabel={menuLabel}
         onAction={() => onAction(primary)}
         role="group"
       >
         <DropdownMenuGroup>
           <DropdownMenuLabel className="px-2 pt-1 pb-1">
-            <Eyebrow>{MENU_LABEL}</Eyebrow>
+            <Eyebrow>{menuLabel}</Eyebrow>
           </DropdownMenuLabel>
           {ladder.menuRows.map(row => {
             const blocked = ladder.blocked || !row.enabled;

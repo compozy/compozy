@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/workspace";
+import { useLocale } from "@compozy/i18n/react";
 import { useId } from "react";
 
 import {
@@ -35,6 +37,8 @@ export function WorktreeCreateAdvancedFields({
   branchPickerOpen,
   onBranchPickerOpenChange,
 }: WorktreeCreateAdvancedFieldsProps) {
+  const locale = useLocale();
+
   const branchId = useId();
   const baseRefId = useId();
   const existingBranchId = useId();
@@ -48,7 +52,7 @@ export function WorktreeCreateAdvancedFields({
     <div className="@container/branches flex min-w-0 flex-col gap-4">
       <div className="grid gap-4 @md/branches:grid-cols-2">
         <Field>
-          <FieldLabel htmlFor={branchId}>Branch</FieldLabel>
+          <FieldLabel htmlFor={branchId}>{m.workspace_branch({}, { locale })}</FieldLabel>
           <Input
             id={branchId}
             data-testid="worktree-create-branch"
@@ -68,7 +72,7 @@ export function WorktreeCreateAdvancedFields({
         </Field>
 
         <Field>
-          <FieldLabel htmlFor={baseRefId}>Base ref</FieldLabel>
+          <FieldLabel htmlFor={baseRefId}>{m.workspace_base_ref({}, { locale })}</FieldLabel>
           <Input
             id={baseRefId}
             data-testid="worktree-create-base-ref"
@@ -88,7 +92,9 @@ export function WorktreeCreateAdvancedFields({
         </Field>
       </div>
       <Field>
-        <FieldLabel htmlFor={existingBranchId}>Use existing branch</FieldLabel>
+        <FieldLabel htmlFor={existingBranchId}>
+          {m.workspace_use_existing_branch({}, { locale })}
+        </FieldLabel>
         <CommandSelect open={branchPickerOpen} onOpenChange={onBranchPickerOpenChange}>
           <CommandSelectTrigger
             id={existingBranchId}
@@ -102,17 +108,19 @@ export function WorktreeCreateAdvancedFields({
             {draft.existingBranch ? (
               <span className="min-w-0 font-mono wrap-anywhere">{draft.existingBranch}</span>
             ) : (
-              "None"
+              m.workspace_none({}, { locale })
             )}
           </CommandSelectTrigger>
           <CommandSelectShell
-            inputPlaceholder="Search branches…"
-            inputProps={{ "aria-label": "Search branches" }}
+            inputPlaceholder={m.workspace_search_branches({}, { locale })}
+            inputProps={{ "aria-label": m.workspace_search_branches_9({}, { locale }) }}
           >
             <CommandList>
-              <CommandEmpty>No branches match your search.</CommandEmpty>
+              <CommandEmpty>
+                {m.workspace_no_branches_match_your_search({}, { locale })}
+              </CommandEmpty>
               <BranchGroup
-                heading="Branches"
+                heading={m.workspace_branches({}, { locale })}
                 candidates={free}
                 onSelect={branch => {
                   setDraft({ existingBranch: branch });
@@ -122,7 +130,7 @@ export function WorktreeCreateAdvancedFields({
               {/* Held branches stay visible and badged rather than hidden: the
                   user needs to see that the branch exists and who holds it. */}
               <BranchGroup
-                heading="Already in a worktree"
+                heading={m.workspace_already_in_a_worktree({}, { locale })}
                 candidates={held}
                 onSelect={branch => {
                   setDraft({ existingBranch: branch });

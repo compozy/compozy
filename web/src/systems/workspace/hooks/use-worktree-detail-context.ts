@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/workspace";
 import { useState } from "react";
 
 import { formatRelativeTime } from "@compozy/ui";
@@ -58,8 +59,6 @@ interface UseWorktreeDetailContextParams {
   onPrepareError?: (message: string) => void;
 }
 
-const PREPARE_ERROR_FALLBACK = "Couldn't prepare the pull request.";
-
 const COMMIT_ACTIONS = new Set(["commit", "commit_push"]);
 
 /**
@@ -106,7 +105,9 @@ export function useWorktreeDetailContext({
         onSuccess: () => setDialog("pr"),
         onError: error =>
           onPrepareError?.(
-            error instanceof Error && error.message ? error.message : PREPARE_ERROR_FALLBACK
+            error instanceof Error && error.message
+              ? error.message
+              : m.workspace_couldnt_prepare_the_pull_request()
           ),
       });
       return;
