@@ -67,8 +67,9 @@ func TestNavGuardOriginBlock(t *testing.T) {
 		var p pageEvent
 		p.Response.URL, p.Response.RemoteIPAddress = raw, "::ffff:192.0.2.3"
 		requireOK(t, tab.handlePageEvent(ctx, ServiceConfig{Guard: g}, CDPEvent{Method: cdpNetworkResponseReceived}, p))
-		if tab.blockedCount() != 1 || !slices.Equal(page.methods, []string{"Page.stopLoading"}) {
-			t.Fatalf("response handling = %v", page.methods)
+		methods := page.recordedMethods()
+		if tab.blockedCount() != 1 || !slices.Equal(methods, []string{"Page.stopLoading"}) {
+			t.Fatalf("response handling = %v", methods)
 		}
 	})
 	t.Run("Should block disallowed schemes and protected origins before hook dispatch", func(t *testing.T) {
