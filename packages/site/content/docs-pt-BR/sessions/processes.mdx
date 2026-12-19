@@ -1,0 +1,49 @@
+---
+title: Processos da sessão
+description: Inspecione e interrompa processos em segundo plano e terminais da sessão, inclusive os que continuam em execução quando ela para.
+---
+
+Uma sessão pode iniciar um servidor de desenvolvimento, um monitor ou um comando em segundo plano que continua em execução após o agente terminar. O controle **Processos** do editor de mensagens lista o que a sessão deixou em execução, agrupado por árvore de processos. Há uma linha para um servidor de desenvolvimento iniciado por `bun run`, outra para um navegador sem interface e seus auxiliares e uma para cada terminal nativo. Cada linha identifica o comando que faz o trabalho, mostra o comando que o iniciou (`via bun run dev`) e as portas em escuta da árvore. O controle **+N auxiliares** exibe os demais processos da árvore. O indicador conta árvores. Os comandos incluem argumentos legíveis com os dados sensíveis ocultos pelas regras padrão. Quando o comando não está disponível, a interface mostra o nome do processo.
+
+Interromper uma linha encerra toda a árvore correspondente. **Interromper todos** encerra todas as árvores que a sessão deixou em execução. Comandos de ferramentas ainda ativos no turno do agente aparecem em **Em execução neste turno**. Eles não entram na contagem do indicador e **Interromper todos** os deixa a cargo do agente. Para interromper um deles, use a ação da própria linha.
+
+Ao interromper, arquivar ou excluir uma sessão, escolha entre manter e encerrar seus processos. O padrão é mantê-los. Cancelar um turno e liberar um agente ocioso não solicitam a limpeza de processos. Na paleta de comandos, **Processos ainda em execução** reúne os processos de sessões paradas, arquivadas, excluídas ou desconhecidas de todos os projetos e perfis.
+
+## Use a CLI
+
+```sh
+compozy session processes <session-id> -o json
+compozy session processes stop <session-id> --pid <pid> --started-at <timestamp> -o json
+compozy session processes stop <session-id> --all -o json
+compozy session processes stop <session-id> --all --include-tools -o json
+compozy session stop <session-id> --terminate-processes -o json
+compozy session archive <session-id> --stop --keep-processes -o json
+compozy session remove <session-id> --terminate-processes -o json
+compozy process list --orphaned --all-workspaces --all-profiles -o json
+```
+
+Copie da lista o `pid` e o valor exato de `started_at`. O PID por si só não basta porque o sistema operacional pode reutilizá-lo em outro processo. As opções `--keep-processes` e `--terminate-processes` são mutuamente exclusivas. Omitir ambas mantém os processos.
+
+## HTTP, UDS e ferramentas nativas
+
+As rotas da sessão são `GET /api/workspaces/{workspace_id}/sessions/{session_id}/processes` e `POST /api/workspaces/{workspace_id}/sessions/{session_id}/processes/terminate`. O encerramento aceita exatamente uma seleção, `{"all":true}` ou `{"targets":[{"pid":123,"started_at":"<timestamp>"}]}`. A lista retorna `items` e `trees`. Uma árvore tem um `id`, um `kind`, a raiz `root`, o processo `lead` que dá nome à árvore, os `wrappers` que iniciaram o processo principal, cada `member` e o conjunto de todas as `ports`. Cada item contém o próprio `tree_id`. Solicite `compozy__session_status` com `result_view: "full"` para ler o resumo da sessão pelas ferramentas nativas. O campo `process_summary.trees` conta árvores de processos em segundo plano e de terminais. Os campos `background` e `terminals` continuam a contar processos.
+
+Para cada alvo, o sistema interrompe todos os membros verificados da árvore, começando pela raiz. A seleção `{"all":true}` interrompe as árvores que a sessão deixou em execução e mantém as chamadas de ferramentas ainda ativas no turno. A seleção `{"all":true,"include_tools":true}` interrompe também essas chamadas. Interromper, arquivar e excluir com `processes: "terminate"` inclui as chamadas de ferramentas. As ferramentas nativas `compozy__session_processes_list` e `compozy__session_processes_terminate` usam as mesmas verificações de vínculo dos processos com a sessão. A ferramenta de encerramento é destrutiva e segue a política de aprovação da sessão.
+
+A operação de parada aceita `processes: "keep" | "terminate"` no corpo JSON junto com `wait`. A operação de arquivamento e o método DELETE aceitam o parâmetro de consulta `processes`. Em todas as interfaces, omitir o parâmetro equivale a `keep`. Uma falha ao atualizar os dados de vínculo não impede a manutenção dos processos. O encerramento explícito exige um mecanismo de inspeção compatível. Se a inspeção não estiver disponível, o sistema rejeita a solicitação antes da transição da sessão. Depois que o sistema aceita a parada ou conclui o arquivamento ou a exclusão, a limpeza solicitada continua por um período limitado, mesmo se o cliente se desconectar.
+
+Operadores podem consultar `GET /api/processes?all_workspaces=true&all_profiles=true&orphaned=true` e encerrar os processos identificados na lista, cada um com sua árvore, por `POST /api/processes/terminate` com um array `targets`. Cada grupo de sessão contém `trees` como na lista da sessão. Essa rota funciona mesmo quando a sessão original já não existe e não aceita `all`. A observação mantém os vínculos com o perfil e o workspace. O sistema nunca retorna o ambiente bruto dos processos.
+
+O resultado informa `terminated`, `already_exited`, `identity_mismatch`, `failed` ou `unproven` para cada alvo. Apenas os dois primeiros comprovam a conclusão. Cada membro verificado do grupo recebe um sinal individual pelo PID. Isso exclui processos que entraram no grupo após a inspeção. Uma solicitação bem-sucedida pode incluir um resultado sem confirmação. Inspecione cada linha. O evento persistente de auditoria é `session.processes.terminated`. Se a gravação da auditoria falhar, o sistema informa a falha após tentar encerrar os demais alvos selecionados. Se a inspeção inicial tiver uma falha transitória, o sistema registra o erro e tenta de novo. Isso não impede a inicialização do daemon nem expõe observações salvas sem verificação.
+
+## Atribuição e comportamento após reiniciar
+
+No macOS e no Linux, o CompozyOS usa o marcador herdado `COMPOZY_SESSION_ID` e observa os descendentes do agente ativo. As linhas identificam a origem em `attribution: "env" | "lineage"`. As identidades exatas dos processos e as observações de vínculo sobrevivem à reinicialização do daemon. O sistema as verifica de novo antes de exibi-las e descarta identidades inativas. PIDs e grupos de processos reutilizados não herdam vínculos anteriores.
+
+O mecanismo de inspeção compartilha um único snapshot, normalmente a cada cinco segundos enquanto houver clientes ou sessões que precisem dele. Durante chamadas de ferramentas, ele observa a árvore de processos a cada 250 milissegundos. A inspeção do ambiente e das portas mantém o intervalo mais longo. Abrir a lista de processos atualiza esses dados imediatamente. No macOS, uma consulta limitada de `lsof` acrescenta informações sobre as portas em escuta e o diretório de trabalho.
+
+**Encerrar o daemon preserva os processos descendentes desvinculados da sessão.** Os terminais nativos mantêm o comportamento de encerramento existente. O gerenciador de terminais os fecha. Não há suporte à manutenção de PTYs entre reinicializações. Manter os processos também não impede que um processo termine por conta própria, receba sinais do pai ou seja encerrado pelo ciclo de vida de um terminal existente.
+
+O macOS restringe a inspeção do ambiente de binários protegidos da plataforma. Se um processo protegido se desvincular e mudar de grupo antes da primeira observação de sua ascendência, o sistema não conseguirá atribuí-lo à sessão. A [implementação de `sysctl_procargsx` no XNU da Apple](https://github.com/apple-oss-distributions/xnu/blob/main/bsd/kern/kern_sysctl.c) contém essa restrição de ambiente. Um processo protegido já observado continua identificável após mudar de processo pai e após uma reinicialização. Não desative as proteções do sistema para torná-lo visível.
+
+Para confirmar o vínculo com uma sessão desconhecida, o marcador de ambiente precisa de marcadores correspondentes do diretório do daemon e do perfil. Um processo antigo que tem apenas um ID de sessão e nenhuma observação preservada não pode ser associado com segurança ao perfil de uma sessão excluída. No Windows, o sistema informa `supported: false` e oculta o controle de processos. O encerramento explícito pelo ciclo de vida fica indisponível nessa plataforma e a CLI retorna um erro ao tentar encerrar processos.
