@@ -51,16 +51,25 @@ func NewStreamHub(profileID, workspaceID, tabID string, tickets *AttachTickets, 
 	}
 }
 
-func (h *StreamHub) Attach(token, mode string, window ViewerWindow) (*Viewer, error) {
-	b := AttachBinding{ProfileID: h.profileID, WorkspaceID: h.workspaceID, TabID: h.tabID, Mode: mode}
-	t, err := h.tickets.Claim(token, b)
-	if err != nil {
-		return nil, err
+func (h *StreamHub) mintTicket(a Actor, b AttachBinding) (AttachTicket, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.closed {
+		return AttachTicket{}, missingTab()
 	}
+	return h.tickets.Mint(a, b)
+}
+
+func (h *StreamHub) Attach(token, mode string, window ViewerWindow) (*Viewer, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.closed {
 		return nil, failure(ErrorCodeTabNotFound, "The browser tab is closed.")
+	}
+	b := AttachBinding{ProfileID: h.profileID, WorkspaceID: h.workspaceID, TabID: h.tabID, Mode: mode}
+	t, err := h.tickets.Claim(token, b)
+	if err != nil {
+		return nil, err
 	}
 	for viewer := range h.viewers {
 		if mode == AttachOperate && viewer.mode == mode && viewer.actor.OwnerKey() == t.Actor.OwnerKey() {
@@ -82,11 +91,20 @@ func (h *StreamHub) Viewers() []*Viewer {
 	return out
 }
 
-func (h *StreamHub) Close(ctx context.Context) error {
+// A runtime switch reuses the tab ID. Revoke tickets once before publication,
+// even when the old viewers disconnect after the new hub starts issuing tickets.
+func (h *StreamHub) retire() {
 	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.closed {
+		return
+	}
 	h.closed = true
-	h.mu.Unlock()
 	h.tickets.InvalidateTab(h.profileID, h.workspaceID, h.tabID)
+}
+
+func (h *StreamHub) Close(ctx context.Context) error {
+	h.retire()
 	var first error
 	for _, v := range h.Viewers() {
 		if err := v.Disconnect(ctx); err != nil && first == nil {
