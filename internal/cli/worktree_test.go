@@ -786,3 +786,34 @@ func TestWorktreeRemovalLanguage(t *testing.T) {
 		}
 	})
 }
+
+func TestWorktreeExitLanguage(t *testing.T) {
+	t.Run("Should translate the action and pause reason without changing the base branch", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		const reason = "Git actions are paused while a bound session is running."
+		bundle := worktreeExitPlanBundle(WorktreeExitPlanRecord{
+			WorktreeID: "wt-1", Primary: "open_pr", Base: "active", GlobalPauseCause: reason,
+		})
+		got, err := bundle.human()
+		if err != nil || !strings.Contains(got, "abrir PR") || !strings.Contains(got, "active") ||
+			!strings.Contains(got, "uma sessão vinculada") {
+			t.Fatalf("exit plan = %q, %v", got, err)
+		}
+		toon, err := bundle.toon()
+		if err != nil || !strings.Contains(toon, "open_pr,active") || !strings.Contains(toon, reason) {
+			t.Fatalf("exit TOON = %q, %v", toon, err)
+		}
+	})
+	t.Run("Should translate only the cancellation status for humans", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		bundle := worktreeExitCancelBundle("wt-1", "running")
+		got, err := bundle.human()
+		if err != nil || !strings.Contains(got, "cancelamento solicitado") || !strings.Contains(got, "running") {
+			t.Fatalf("exit cancellation = %q, %v", got, err)
+		}
+		toon, err := bundle.toon()
+		if err != nil || !strings.Contains(toon, "wt-1,running,cancel_requested") {
+			t.Fatalf("cancellation TOON = %q, %v", toon, err)
+		}
+	})
+}

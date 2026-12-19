@@ -2,7 +2,6 @@ package cli
 
 import (
 	"context"
-	"errors"
 	"strings"
 
 	"github.com/compozy/compozy/internal/api/contract"
@@ -25,7 +24,7 @@ func newWorktreeExitCommand(deps commandDeps) *cobra.Command {
 					GetWorktreeExitPlanForPaths(context.Context, string, string, []string) (WorktreeExitPlanRecord, error)
 				})
 				if !ok {
-					return errors.New("cli: scoped exit plans unavailable")
+					return cliErrorf("cli: scoped exit plans unavailable")
 				}
 				plan, err = scoped.GetWorktreeExitPlanForPaths(cmd.Context(), workspaceID, args[0], includePaths)
 			} else {
@@ -107,7 +106,7 @@ func newWorktreeExitCancelCommand(deps commandDeps) *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opID = strings.TrimSpace(opID)
 			if opID == "" {
-				return errors.New("cli: --op is required")
+				return cliErrorf("cli: --op is required")
 			}
 			client, workspaceID, err := worktreeCommandContext(cmd, deps, workspaceRef)
 			if err != nil {

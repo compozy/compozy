@@ -11,9 +11,15 @@ func worktreeExitPlanBundle(plan WorktreeExitPlanRecord) outputBundle {
 		human: func() (string, error) {
 			return renderHumanSection("Worktree Exit", []keyValue{
 				{Label: worktreeLabel, Value: stringOrDash(plan.WorktreeID)},
-				{Label: "Primary", Value: stringOrDash(string(plan.Primary))},
+				{
+					Label: "Primary",
+					Value: stringOrDash(OutputHuman.worktreeText("worktree_exit.", string(plan.Primary))),
+				},
 				{Label: "Base", Value: stringOrDash(plan.Base)},
-				{Label: "Pause", Value: stringOrDash(plan.GlobalPauseCause)},
+				{
+					Label: "Pause",
+					Value: stringOrDash(OutputHuman.worktreeText("worktree_pause.", plan.GlobalPauseCause)),
+				},
 			}), nil
 		},
 		toon: func() (string, error) {
@@ -57,7 +63,7 @@ func worktreeExitCancelBundle(worktreeID, operationID string) outputBundle {
 			return renderHumanSection("Worktree Exit", []keyValue{
 				{Label: "Worktree", Value: stringOrDash(worktreeID)},
 				{Label: "Operation", Value: stringOrDash(operationID)},
-				{Label: authoredContextStateValue, Value: worktreeCancelRequested},
+				{Label: authoredContextStateValue, Value: humanLabel(worktreeCancelRequested)},
 			}), nil
 		},
 		toon: func() (string, error) {

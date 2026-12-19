@@ -4318,5 +4318,17 @@
     "worktree_detail.the worktree registration no longer matches the saved Git identity": "o registro da worktree não corresponde mais à identidade salva do Git",
     "worktree_refusal.The worktree has uncommitted changes. Force removal discards them.": "A worktree tem alterações sem commit. A remoção forçada descarta essas alterações.",
     "worktree_refusal.The worktree has commits that exist nowhere else. Force removal discards them.": "Há commits que só existem nesta worktree. A remoção forçada descarta esses commits.",
-    "worktree_refusal.The checkout's Git metadata (.git) is missing; the directory is left over from an interrupted removal. Force removal deletes the leftover files and clears Git's entry.": "Os metadados do Git (.git) estão ausentes. Uma remoção interrompida deixou este diretório. A remoção forçada exclui os arquivos restantes e limpa o registro do Git."
+    "worktree_refusal.The checkout's Git metadata (.git) is missing; the directory is left over from an interrupted removal. Force removal deletes the leftover files and clears Git's entry.": "Os metadados do Git (.git) estão ausentes. Uma remoção interrompida deixou este diretório. A remoção forçada exclui os arquivos restantes e limpa o registro do Git.",
+    "cli: scoped exit plans unavailable": "cli: os planos de saída por escopo estão indisponíveis",
+    "cli: --op is required": "cli: informe --op",
+    "cli: managed worktree delivery unavailable": "cli: a entrega de worktrees gerenciadas está indisponível",
+    "worktree_exit.deliver": "entregar",
+    "worktree_exit.commit": "fazer commit",
+    "worktree_exit.commit_push": "fazer commit e push",
+    "worktree_exit.push": "fazer push",
+    "worktree_exit.open_pr": "abrir PR",
+    "worktree_exit.view_pr": "ver PR",
+    "worktree_pause.Git actions are paused while a bound session is running.": "As ações do Git ficam em pausa enquanto uma sessão vinculada está em execução.",
+    "worktree_pause.Git status could not be read for this worktree.": "Não foi possível ler o status do Git nesta worktree.",
+    "worktree_pause.Git remote configuration could not be read for this worktree.": "Não foi possível ler a configuração dos remotes do Git nesta worktree."
 }
