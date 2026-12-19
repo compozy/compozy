@@ -2718,3 +2718,43 @@ func TestLoopDryRunLanguage(t *testing.T) {
 		}
 	})
 }
+
+func TestLoopDecisionLanguage(t *testing.T) {
+	t.Run("Should name the gate decision in Portuguese and keep the submitted value", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		var decision contract.LoopGateDecision
+		deps := newTestDeps(t, &stubClient{
+			getWorkspaceFn: resolveTestLoopWorkspace(t),
+			approveLoopRunFn: func(
+				_ context.Context, _, _ string, request contract.ApproveLoopRunRequest, _ agentidentity.Credentials,
+			) error {
+				decision = request.Decision
+				return nil
+			},
+		})
+		for _, tc := range []struct {
+			value contract.LoopGateDecision
+			want  string
+		}{
+			{contract.LoopGateDecisionApprove, "Loop active aprovado"},
+			{contract.LoopGateDecisionReject, "Loop active rejeitado"},
+			{contract.LoopGateDecisionRequestChanges, "Loop active com alterações solicitadas"},
+		} {
+			got, _, err := executeRootCommand(t, deps, "loop", "approve", "active", "--workspace", "alpha",
+				"--gate", "human-review", "--decision", string(tc.value))
+			if err != nil || strings.TrimSpace(got) != tc.want || decision != tc.value {
+				t.Fatalf("decision = %q, report = %q, err = %v", decision, got, err)
+			}
+		}
+	})
+
+	t.Run("Should keep the accepted decision tokens in the diagnostic", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		_, err := parseLoopGateDecision("unknown")
+		assertErrorContains(t, err, "--decision must be approve, request_changes, or reject")
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "use approve, request_changes ou reject em --decision") {
+			t.Fatalf("human error = %q", got)
+		}
+	})
+}

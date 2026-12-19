@@ -232,7 +232,12 @@ func newLoopApproveCommand(deps commandDeps) *cobra.Command {
 			}, agentCredentialsFromEnv(deps)); err != nil {
 				return err
 			}
-			return writeLoopMutationOK(cmd, "approved", id)
+			// The English command has always acknowledged every gate decision with "approved".
+			verb := "approved"
+			if localizedCommand(cmd) {
+				verb = string(normalizedDecision)
+			}
+			return writeLoopMutationOK(cmd, verb, id)
 		},
 	}
 	cmd.Flags().StringVar(&workspaceRef, loopWorkspaceKey, "", "Override workspace (ID, name, or path)")

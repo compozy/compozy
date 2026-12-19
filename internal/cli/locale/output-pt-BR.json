@@ -4985,5 +4985,11 @@
     "Effective iteration cap=%s (source: %s)": "Limite efetivo de iterações=%s (origem: %s)",
     "cli: daemon client does not support loop commands": "cli: o cliente do daemon não oferece suporte aos comandos de Loop",
     "cli: decode Loop input declarations": "cli: falha ao decodificar as declarações de entrada do Loop",
-    "Loop %s run requested": "Solicitação de execução do Loop %s enviada"
+    "Loop %s run requested": "Solicitação de execução do Loop %s enviada",
+    "cli: --decision must be approve, request_changes, or reject": "cli: use approve, request_changes ou reject em --decision",
+    "cli: unsupported loop run action %q": "cli: a execução do Loop não aceita a ação %q",
+    "loop_action.approve": "aprovado",
+    "loop_action.reject": "rejeitado",
+    "loop_action.request_changes": "com alterações solicitadas",
+    "loop_action.deleted": "excluído"
 }

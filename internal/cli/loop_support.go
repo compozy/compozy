@@ -209,7 +209,7 @@ func parseLoopGateDecision(raw string) (looppkg.GateDecision, error) {
 	case looppkg.GateDecisionApprove, looppkg.GateDecisionRequestChanges, looppkg.GateDecisionReject:
 		return decision, nil
 	default:
-		return "", fmt.Errorf("cli: --decision must be approve, request_changes, or reject")
+		return "", cliErrorf("cli: --decision must be approve, request_changes, or reject")
 	}
 }
 
@@ -233,7 +233,7 @@ func executeLoopRunAction(
 			return contract.LoopMutationResponse{}, err
 		}
 	default:
-		return contract.LoopMutationResponse{}, fmt.Errorf("cli: unsupported loop run action %q", verb)
+		return contract.LoopMutationResponse{}, cliErrorf("cli: unsupported loop run action %q", verb)
 	}
 	return contract.LoopMutationResponse{OK: true, RunID: runID}, nil
 }
@@ -388,6 +388,10 @@ func loopRunOutputBundle(response contract.RunLoopResponse, summary string) outp
 func writeLoopMutationOK(cmd *cobra.Command, verb string, id string) error {
 	return writeCommandOutput(cmd, loopOutputBundle(
 		map[string]any{"ok": true},
-		fmt.Sprintf("Loop %s %s", strings.TrimSpace(id), strings.TrimSpace(verb)),
+		fmt.Sprintf(
+			"Loop %s %s",
+			strings.TrimSpace(id),
+			OutputHuman.domainLabel("loop_action.", strings.TrimSpace(verb)),
+		),
 	))
 }
