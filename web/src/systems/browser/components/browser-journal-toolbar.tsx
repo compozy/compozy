@@ -24,7 +24,7 @@ import {
   Spinner,
 } from "@compozy/ui";
 import { Download } from "@compozy/ui/icons";
-import type { BrowserJournalFacets } from "../types";
+import type { BrowserJournalFacets, BrowserJournalFilters } from "../types";
 import { browserJournalKind } from "./browser-journal-kind";
 import { JournalTime } from "./browser-journal-time";
 import { rangeLabel, type JournalRange } from "../lib/browser-journal-range";
@@ -33,7 +33,7 @@ import { BrowserSiteIcon } from "./browser-site-icon";
 export interface JournalFilters extends JournalRange {
   outcome?: "failed";
   q?: string;
-  actor_kind?: string;
+  actor_kind?: BrowserJournalFilters["actor_kind"];
   kind?: string;
   tab_id?: string;
   session_id?: string;
@@ -184,7 +184,7 @@ function JournalCatalogFilters(props: ToolbarProps) {
         ]}
         onChange={value =>
           update({
-            actor_kind: value === "all" || value === "error" ? undefined : value,
+            actor_kind: value === "agent" || value === "human" ? value : undefined,
             outcome: value === "error" ? "failed" : undefined,
           })
         }
