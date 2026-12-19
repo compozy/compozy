@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/session_list";
 import type { QueryClient, UseQueryResult } from "@tanstack/react-query";
 
 import { normalizeComputerId, type ComputerId } from "@/lib/computer-scope";
@@ -443,7 +444,7 @@ export function finalizeTogetherLabelSectionsModel(input: {
   const groupTitle =
     facet && labelSources
       ? formatSharedGroupTitle(facet, labelSources.facets)
-      : (groupRef?.fallbackGroupName ?? "Labels");
+      : (groupRef?.fallbackGroupName ?? m.session_list_labels());
 
   return {
     groupRef,

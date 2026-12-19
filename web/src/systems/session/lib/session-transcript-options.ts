@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/session_status";
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 
 import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
@@ -49,7 +50,7 @@ export function sessionTranscriptOptions(workspace: string, id: string, computer
         ? await fetchSessionTranscript(workspace, id, request, signal, computerId)
         : await fetchSessionTranscript(workspace, id, request, signal);
       if (!transcriptPageMatchesFence(response, pageParam)) {
-        throw new Error("Session transcript changed while loading older messages");
+        throw new Error(m.session_status_session_transcript_changed_while_loading_older_messages());
       }
       const page = transcriptPageFromResponse(response);
       if (pageParam === undefined) pruneInactiveSessionTranscripts(client, queryKey);

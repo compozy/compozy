@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/session_status";
 // Giant payload truncation (US-019.EC-2): the frame never freezes for a tool
 // result. The expanded body shows the head of the output; a footer strip says
 // how much is shown of how much and offers Show all (renders the rest in the
@@ -18,7 +20,10 @@ export interface PayloadTruncation {
 }
 
 const BYTE_ENCODER = typeof TextEncoder === "undefined" ? null : new TextEncoder();
-const LINE_FORMATTER = new Intl.NumberFormat("en-US");
+const LINE_FORMATTER = {
+  en: new Intl.NumberFormat("en"),
+  "pt-BR": new Intl.NumberFormat("pt-BR"),
+};
 
 export function payloadByteSize(text: string): number {
   return BYTE_ENCODER ? BYTE_ENCODER.encode(text).length : text.length;
@@ -46,12 +51,15 @@ export function truncatePayload(
 export function formatPayloadSize(bytes: number): string {
   if (bytes < 1_024) return `${bytes} B`;
   if (bytes < 1_024 * 1_024) return `${Math.round(bytes / 1_024)} KB`;
-  return `${(bytes / (1_024 * 1_024)).toFixed(1)} MB`;
+  return `${(bytes / (1_024 * 1_024)).toLocaleString(getLocale(), { minimumFractionDigits: 1, maximumFractionDigits: 1, useGrouping: false })} MB`;
 }
 
 /** The strip sentence: "Showing the first 200 of 12,480 lines". */
 export function payloadTruncationNote(model: Pick<PayloadTruncation, "shownLines" | "totalLines">) {
-  return `Showing the first ${LINE_FORMATTER.format(model.shownLines)} of ${LINE_FORMATTER.format(model.totalLines)} lines`;
+  return m.session_status_showing_the_first_value_of_detail1_lines({
+    value: LINE_FORMATTER[getLocale()].format(model.shownLines),
+    detail1: LINE_FORMATTER[getLocale()].format(model.totalLines),
+  });
 }
 
 /** Whether a payload deserves the strip at all: it overflows the preview. */

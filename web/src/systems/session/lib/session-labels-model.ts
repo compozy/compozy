@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/session_list";
 import { normalizeComputerId, type ComputerId } from "@/lib/computer-scope";
 
 import type { SessionPayload } from "../types";
@@ -39,10 +40,11 @@ export function validateLabelName(
   editingId?: string
 ): string {
   const trimmed = name.trim();
-  if (!trimmed) return "Enter a name.";
-  if (hasControlCharacters(trimmed)) return "Remove control characters from the name.";
+  if (!trimmed) return m.session_list_enter_a_name();
+  if (hasControlCharacters(trimmed))
+    return m.session_list_remove_control_characters_from_the_name();
   if (unicodeCodePointCount(trimmed) > SESSION_LABEL_MAX_NAME_LENGTH) {
-    return `Use ${SESSION_LABEL_MAX_NAME_LENGTH} characters or fewer.`;
+    return m.session_list_use_value_characters_or_fewer({ value: SESSION_LABEL_MAX_NAME_LENGTH });
   }
   const key = normalizeLabelDraftKey(trimmed);
   if (
@@ -52,13 +54,13 @@ export function validateLabelName(
       return peerKey === key;
     })
   ) {
-    return "That name is already in use.";
+    return m.session_list_that_name_is_already_in_use();
   }
   return "";
 }
 
 export function validateLabelColor(color: string): string {
-  return /^#[0-9a-fA-F]{6}$/.test(color.trim()) ? "" : "Enter a six-digit hex color.";
+  return /^#[0-9a-fA-F]{6}$/.test(color.trim()) ? "" : m.session_list_enter_a_six_digit_hex_color();
 }
 
 export function validateLabelDraft(
@@ -70,7 +72,9 @@ export function validateLabelDraft(
   const colorError = validateLabelColor(draft.color);
   if (colorError) return colorError;
   if (!draft.id && activeLabels.length >= SESSION_LABEL_MAX_ACTIVE) {
-    return `Archive a label before adding another. This profile has ${SESSION_LABEL_MAX_ACTIVE} active labels.`;
+    return m.session_list_archive_a_label_before_adding_another_this_profile({
+      session_label_max_active: SESSION_LABEL_MAX_ACTIVE,
+    });
   }
   return "";
 }
@@ -82,7 +86,9 @@ export function validateGroupDraft(
   const nameError = validateLabelName(draft.name, groups, draft.id);
   if (nameError) return nameError;
   if (!draft.id && groups.length >= SESSION_LABEL_MAX_GROUPS) {
-    return `This profile already has ${SESSION_LABEL_MAX_GROUPS} groups.`;
+    return m.session_list_this_profile_already_has_session_label_max_groups({
+      session_label_max_groups: SESSION_LABEL_MAX_GROUPS,
+    });
   }
   return "";
 }
@@ -457,13 +463,14 @@ export function formatSharedGroupTitle(
   facet: SharedLabelFacet,
   allFacets: readonly SharedLabelFacet[]
 ): string {
-  if (!facet.group) return "Ungrouped";
+  if (!facet.group) return m.session_list_ungrouped();
   const sameName = allFacets.some(
     other => other !== facet && other.group && other.group.name_key === facet.group!.name_key
   );
   if (!sameName) return facet.group.name;
   const firstSource = [...facet.bySource.values()][0];
-  const modeLabel = facet.group.mode === "single" ? "Single" : "Multiple";
+  const modeLabel =
+    facet.group.mode === "single" ? m.session_list_single() : m.session_list_multiple();
   const parts = [facet.group.name, modeLabel];
   if (facet.ambiguousOnComputer && firstSource) {
     parts.push(`${firstSource.computerName} · ${firstSource.profileName}`);
@@ -480,7 +487,7 @@ export function namedLabelGroupFacets(facets: readonly SharedLabelFacet[]): Shar
 export function formatSharedChoiceTitle(choice: SharedLabelChoice, multiSource: boolean): string {
   const first = [...choice.bySource.values()][0];
   const parts = [choice.label.name];
-  if (choice.archived) parts.push("Archived");
+  if (choice.archived) parts.push(m.session_list_archived());
   if (choice.ambiguous && first) {
     parts.push(`${first.computerName} · ${first.profileName}`);
   } else if (multiSource && choice.bySource.size === 1 && first) {

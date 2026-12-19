@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/session_list";
 import { normalizeComputerId, type ComputerId } from "@/lib/computer-scope";
 
 import { normalizeLabelDraftKey, UNGROUPED_LABEL_GROUP_ID } from "./session-labels-model";
@@ -140,7 +141,7 @@ export function derivePickerVisibility(input: {
     })),
     {
       id: UNGROUPED_LABEL_GROUP_ID,
-      name: "Ungrouped",
+      name: m.session_list_ungrouped(),
       mode: "multiple" as const,
       isGroup: false,
     },
@@ -165,7 +166,7 @@ export function formatSingleToggleAnnouncement(
       )
     : undefined;
   return last.add && previous
-    ? `${last.label.name} replaced ${previous.name}.`
+    ? m.session_list_name_replaced_name1({ name: last.label.name, name1: previous.name })
     : `${last.label.name} ${last.add ? "added" : "removed"}.`;
 }
 

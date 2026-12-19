@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/transcript_tools";
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -24,7 +25,7 @@ export function toolPartErrorText(part: Record<string, unknown>): string {
   const outputText = nonEmptyString(output);
   if (outputText) return outputText;
 
-  return "Tool execution failed";
+  return m.transcript_tools_tool_execution_failed();
 }
 
 /** Convert an output-error part into a renderable result without dropping its output payload. */

@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/session_management";
 /**
  * The move dialog's view model (`_uiux.md` S2, UT-062): which computer is chosen, whether the
  * move can start, the primary label and the notes that apply to the chosen computer. Containers
@@ -59,10 +60,10 @@ export function sessionMoveInitialTarget(
 }
 
 function primaryLabelOf(target: SessionMoveTargetRow | null): string {
-  if (!target) return "Move";
-  if (target.releaseHold) return "Release and move";
-  if (target.clone) return "Add project and move";
-  return `Move to ${target.name}`;
+  if (!target) return m.session_management_move();
+  if (target.releaseHold) return m.session_management_release_and_move();
+  if (target.clone) return m.session_management_add_project_and_move();
+  return m.session_management_move_target({ name: target.name });
 }
 
 /** Notes for the chosen computer, in reading order. The dialog shows only what is true. */

@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/session_list";
 import {
   isRemoteComputerId,
   LOCAL_COMPUTER_ID,
@@ -163,7 +164,7 @@ export function resolveBoardLabelFacet(options: {
     anchor: sharedFacet?.anchor ?? groupRef,
     group: sharedFacet?.group ?? {
       id: groupRef.id,
-      name: groupRef.fallbackGroupName ?? "Label",
+      name: groupRef.fallbackGroupName ?? m.session_list_label_2(),
       name_key: groupRef.fallbackGroupNameKey ?? "",
       mode: groupRef.fallbackGroupMode ?? "single",
       position: 0,
@@ -329,7 +330,7 @@ export async function runRemoteCreateConfirmation(options: {
   }
   if (card.id !== rootId || (card.workspace_id ?? "") !== workspaceId) {
     setRemoteCreate(prev =>
-      prev ? { ...prev, error: "Target session changed. Cancel and try again." } : null
+      prev ? { ...prev, error: m.session_list_target_session_changed_cancel_and_try_again() } : null
     );
     return;
   }
@@ -381,13 +382,16 @@ export async function runRemoteCreateConfirmation(options: {
       await refetchComputer(plan.computerId, true);
       if (!canContinue()) return;
       completeMoveSuccess(
-        `Moved to ${plan.proposedName} on ${plan.computerName}.`,
+        m.session_list_moved_to_proposed_name_on_computer_name({
+          proposed_name: plan.proposedName,
+          computer_name: plan.computerName,
+        }),
         { cardId: card.id, cardComputer: plan.computerId, targetBucketId, sourceBucketId },
         true
       );
     } catch (err) {
       if (!canContinue()) return;
-      const msg = err instanceof Error ? err.message : "Assignment failed. Try again.";
+      const msg = err instanceof Error ? err.message : m.session_list_assignment_failed_try_again();
       setRemoteCreate(prev => (prev ? { ...prev, error: msg } : null));
     } finally {
       if (isStillCurrent()) updateUi({ pendingCardId: null });
@@ -426,14 +430,21 @@ export async function runRemoteCreateConfirmation(options: {
               ...prev,
               createdLabelId: result.createdLabel!.id,
               createdCatalogRevision: result.newCatalogRevision!,
-              error: `${result.createdLabel!.name} was created on ${plan.computerName}, but assigning it failed: ${result.applyError!.message}`,
+              error: m.session_list_name_was_created_on_computer_name_but_assigning({
+                name: result.createdLabel!.name,
+                computer_name: plan.computerName,
+                message: result.applyError!.message,
+              }),
             }
           : null
       );
       return;
     }
     completeMoveSuccess(
-      `Created ${plan.proposedName} on ${plan.computerName} and moved session.`,
+      m.session_list_created_proposed_name_on_computer_name_and_moved({
+        proposed_name: plan.proposedName,
+        computer_name: plan.computerName,
+      }),
       { cardId: card.id, cardComputer: plan.computerId, targetBucketId, sourceBucketId },
       true
     );
@@ -471,7 +482,7 @@ export function planBoardLabelDropForCard(options: {
   const cardComputer = sessionComputerOf(card, normalizedComputer);
   const cardProfile = resolveBoardCardOwnerProfile(card, cardComputer, activeSources);
   if (!cardProfile) {
-    return { kind: "refuse", reason: "Session profile owner is unavailable." };
+    return { kind: "refuse", reason: m.session_list_session_profile_owner_is_unavailable() };
   }
   const cardSk = sourceCatalogKey(cardComputer, cardProfile);
   const cardCatalog = labelSources.bySourceKey.get(cardSk);

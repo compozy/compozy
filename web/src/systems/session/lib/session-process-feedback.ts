@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/session_management";
 import { toast } from "@compozy/ui";
 
 import type { SessionProcessResult } from "../adapters/session-processes-api";
@@ -53,12 +54,13 @@ export function reportProcessStop(
   const commands = new Map(
     grouped.map(({ result, tree }) => [
       processIdentity(result),
-      tree ? processCommandLabel(tree.lead) : `pid ${result.pid}`,
+      tree ? processCommandLabel(tree.lead) : m.session_management_pid_pid({ pid: result.pid }),
     ])
   );
   const report = processStopReport(
     grouped.map(({ result }) => result),
-    result => commands.get(processIdentity(result)) ?? `pid ${result.pid}`
+    result =>
+      commands.get(processIdentity(result)) ?? m.session_management_pid_pid({ pid: result.pid })
   );
   const options = report.description ? { description: report.description } : undefined;
   if (report.tone === "success") toast.success(report.title, options);

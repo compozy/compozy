@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/session_status";
 // The session row metadata and accessible description.
 
 import { formatAbsoluteTime } from "@compozy/ui";
@@ -56,13 +57,18 @@ export function rowMeta({
   if (orphanedSubagent) notes.push(SUBAGENT_OF_DELETED_SESSION);
   // A moved copy reads where it went, like the status line (session-machine-handoff S8).
   const movedTo = sessionMovedTargetName(session.computer_move);
-  if (movedTo !== null) notes.push(`Moved to ${movedTo}`);
+  if (movedTo !== null) notes.push(m.session_status_moved_to_moved_to({ moved_to: movedTo }));
   else if (archiveShelf) {
-    if (session.archived_at === null) notes.push("Not archived");
-  } else if (session.archived_at !== null) notes.push("Archived");
+    if (session.archived_at === null) notes.push(m.session_status_not_archived());
+  } else if (session.archived_at !== null) notes.push(m.session_status_archived());
   const later = sessionLaterSpoken(sessionLaterDetails(session), formatAbsoluteTime);
   const spoken = [
-    runtime?.next ? `${runtime.label}, next message: ${runtime.next.label}` : runtime?.label,
+    runtime?.next
+      ? m.session_status_label_next_message_label1({
+          label: runtime.label,
+          label1: runtime.next.label,
+        })
+      : runtime?.label,
     [agentLabel ?? session.agent_name, ...attention, ...notes].join(" · "),
     later ? `· ${later}` : null,
   ]

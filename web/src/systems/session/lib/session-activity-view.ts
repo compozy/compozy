@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/transcript_status";
 import type { SessionGoalSnapshot, SessionUsagePayload } from "../types";
 import {
   agentCountLabel,
@@ -32,7 +34,11 @@ export function describeTotalWork(
     work.active_duration_ms + (live ? Math.max(0, nowMs - (startedAtMs ?? nowMs)) : 0);
   const turns = work.turn_count + (live ? 1 : 0);
   if (turns === 0) return undefined;
-  return `Total work ${formatWorkingElapsed(0, duration)} across ${turns.toLocaleString()} turn${turns === 1 ? "" : "s"}`;
+  return m.transcript_status_total_work_duration_across_turns_turn_suffix({
+    duration: formatWorkingElapsed(0, duration),
+    turns: turns.toLocaleString(getLocale()),
+    suffix: turns === 1 ? "" : "s",
+  });
 }
 
 /** "Working for 49m 20s · Running shell" · "Stopped by you after 1h 12m" · "Worked for 4m 12s". */
@@ -42,14 +48,23 @@ export function describeActivityStatus(
 ): string | undefined {
   switch (status.kind) {
     case "working":
-      return `${status.elapsed ? `Working for ${status.elapsed}` : "Working"}${status.activity ? ` · ${status.activity}` : ""}`;
+      return `${status.elapsed ? m.transcript_status_working_for_elapsed({ elapsed: status.elapsed }) : m.transcript_status_working()}${status.activity ? ` · ${status.activity}` : ""}`;
     case "stopped":
-      return `Stopped ${status.byYou ? "by you " : ""}after ${status.duration}${status.detail ? ` · ${status.detail}` : ""}`;
+      return m.transcript_status_stopped_actor_after_duration_detail({
+        actor: status.byYou ? m.transcript_status_by_you() : "",
+        duration: status.duration,
+        detail: status.detail ? ` · ${status.detail}` : "",
+      });
     case "failed":
-      return `Failed after ${status.duration}${status.cause ? ` · ${status.cause}` : ""}`;
+      return m.transcript_status_failed_after_duration_detail1({
+        duration: status.duration,
+        detail1: status.cause ? ` · ${status.cause}` : "",
+      });
     case "hidden":
       return lastTurn?.startedAtMs != null && lastTurn.endedAtMs != null
-        ? `Worked for ${formatFrozenDuration(lastTurn.endedAtMs - lastTurn.startedAtMs)}`
+        ? m.transcript_status_worked_for_value({
+            value: formatFrozenDuration(lastTurn.endedAtMs - lastTurn.startedAtMs),
+          })
         : undefined;
     default:
       return undefined;
@@ -80,12 +95,19 @@ export function deriveSessionActivityView(input: SessionActivityInput): SessionA
       status.kind === "working" && status.agentCount > 0
         ? agentCountLabel(status.agentCount)
         : undefined,
-    tools: countLabel(input.toolCount, "tool"),
-    thoughts: countLabel(input.thoughts, "thought"),
-    queued: queued != null && queued > 0 && !stopped ? `${queued} queued` : undefined,
+    tools: countLabel(input.toolCount, m.transcript_status_tool()),
+    thoughts: countLabel(input.thoughts, m.transcript_status_thought()),
+    queued:
+      queued != null && queued > 0 && !stopped
+        ? m.transcript_status_queued_queued({ queued })
+        : undefined,
     goal:
       goal && !stopped
-        ? `Goal · turn ${goal.turns_used}/${goal.turn_limit} · ${goal.status}`
+        ? m.transcript_status_goal_turn_turns_used_turn_limit_status({
+            turns_used: goal.turns_used,
+            turn_limit: goal.turn_limit,
+            status: goal.status,
+          })
         : undefined,
     warning: input.warning,
   };

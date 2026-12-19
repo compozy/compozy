@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/session_management";
 import { toast } from "@compozy/ui";
 
 import type { ComputerId } from "@/lib/computer-scope";
@@ -208,13 +209,16 @@ export function resolveDialogSnapshot({
 function showRecoveryAcknowledgedToast(result: RecoverCheckoutRewindResponse): void {
   const pendingCleanup = result.pending_cleanup_refs ?? 0;
   if (pendingCleanup > 0) {
-    const refWord = pendingCleanup === 1 ? "ref" : "refs";
+    const refWord = pendingCleanup === 1 ? m.session_management_ref() : m.session_management_refs();
     toast.success(
-      `Checkout recovery acknowledged (${pendingCleanup} safety ${refWord} pending cleanup)`
+      m.session_management_checkout_recovery_acknowledged_pending_cleanup_safety_ref_word({
+        pending_cleanup: pendingCleanup,
+        ref_word: refWord,
+      })
     );
     return;
   }
-  toast.success("Checkout recovery acknowledged");
+  toast.success(m.session_management_checkout_recovery_acknowledged());
 }
 
 async function loadPreviewFilePages({
@@ -257,7 +261,7 @@ async function loadPreviewFilePages({
         return {
           planChanged: true,
           error: new SessionApiError(
-            "Workspace files changed since the preview. Refresh the preview and confirm again.",
+            m.session_management_workspace_files_changed_since_the_preview_refresh_the(),
             409,
             sessionId,
             { code: "rewind_plan_changed" }

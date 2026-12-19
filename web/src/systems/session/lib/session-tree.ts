@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/session_list";
 import type { QueryClient } from "@tanstack/react-query";
 
 import { isRemoteComputerId } from "@/lib/computer-scope";
@@ -133,7 +134,7 @@ export async function readSessionChoiceTargets(
   if (action === "stop") return { current, trees: new Map() as SessionTrees };
   const { trees, errors } = await readSessionTrees(queryClient, current.sessions);
   if (sessions.length === 1 && errors.size > 0) {
-    throw new SessionTreeReadError("Couldn't read child sessions.", {
+    throw new SessionTreeReadError(m.session_list_couldnt_read_child_sessions(), {
       cause: errors.values().next().value,
     });
   }
@@ -181,7 +182,10 @@ export function sessionChildrenChoice(
 }
 
 export function childSessionCountLabel(count: number): string {
-  return `${count} child ${count === 1 ? "session" : "sessions"}`;
+  return m.session_list_count_child_unit({
+    count,
+    unit: count === 1 ? m.session_list_child_one() : m.session_list_child_many(),
+  });
 }
 
 /** The batch position and skip rule a tree opt-in adds to archive and delete. */
@@ -200,13 +204,13 @@ export function sessionArchiveChildrenCopy(sessions: number, children: number) {
   const label = childSessionCountLabel(children);
   return sessions === 1
     ? {
-        title: "Archive this session?",
-        description: `This session has ${label}.`,
-        confirmLabel: "Archive session",
+        title: m.session_list_archive_this_session(),
+        description: m.session_list_this_session_has_label({ label }),
+        confirmLabel: m.session_list_archive_session(),
       }
     : {
-        title: `Archive ${sessions} sessions?`,
-        description: `These sessions have ${label}.`,
-        confirmLabel: `Archive ${sessions} sessions`,
+        title: m.session_list_archive_sessions_sessions({ sessions }),
+        description: m.session_list_these_sessions_have_label({ label }),
+        confirmLabel: m.session_list_archive_sessions_sessions_2({ sessions }),
       };
 }

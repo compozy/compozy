@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/transcript_status";
 // Transcript component actions (`_uiux.md` S4, S5): which action kinds the session host runs,
 // whether a block has any action the daemon must authorize, and the operator-facing sentence
 // for a refused action. `url` and `copy` run in the renderer and never reach the daemon.
@@ -55,19 +56,31 @@ export function blockHasHostActions(block: TranscriptBlock): boolean {
 const INVALID_INPUT = "component_action_invalid_input";
 
 const ACTION_FAILURES: Record<string, string> = {
-  component_action_forbidden: "The extension isn't allowed to run this action.",
-  component_extension_inactive: "The extension is disabled.",
-  [INVALID_INPUT]: "The extension rejected the action's input.",
-  component_action_stale: "The card changed. Check it and try again.",
-  component_action_not_found: "This action is no longer on the card.",
-  component_block_not_found: "This card is no longer in the session.",
+  get component_action_forbidden() {
+    return m.transcript_status_the_extension_isnt_allowed_to_run_this_action();
+  },
+  get component_extension_inactive() {
+    return m.transcript_status_the_extension_is_disabled();
+  },
+  get [INVALID_INPUT]() {
+    return m.transcript_status_the_extension_rejected_the_actions_input();
+  },
+  get component_action_stale() {
+    return m.transcript_status_the_card_changed_check_it_and_try_again();
+  },
+  get component_action_not_found() {
+    return m.transcript_status_this_action_is_no_longer_on_the_card();
+  },
+  get component_block_not_found() {
+    return m.transcript_status_this_card_is_no_longer_in_the_session();
+  },
 };
 
 /** The sentence under a failed action's toast; the daemon message for an unknown code. */
 export function componentActionFailure(error: unknown): string {
   const code = error instanceof SessionApiError ? error.code : null;
   if (code && Object.hasOwn(ACTION_FAILURES, code)) return ACTION_FAILURES[code] ?? "";
-  return error instanceof Error ? error.message : "Something went wrong.";
+  return error instanceof Error ? error.message : m.transcript_status_something_went_wrong();
 }
 
 /**
@@ -76,10 +89,12 @@ export function componentActionFailure(error: unknown): string {
  */
 export function toastComponentActionFailure(title: string, error: unknown): void {
   if (error instanceof SessionApiError && error.code === INVALID_INPUT) {
-    toast.error("Action failed: invalid input", { description: title });
+    toast.error(m.transcript_status_action_failed_invalid_input(), { description: title });
     return;
   }
-  toast.error(`Couldn't run "${title}"`, { description: componentActionFailure(error) });
+  toast.error(m.transcript_status_couldnt_run_title({ title }), {
+    description: componentActionFailure(error),
+  });
 }
 
 /** True while an approval still waits for a decision or its tool still runs. */
@@ -124,14 +139,21 @@ export function componentApprovalOutcome(
 ): { tone: "success" | "error"; message: string } | null {
   if (status.approval_status === "denied") return null;
   if (status.approval_status === "timeout") {
-    return { tone: "error", message: "The approval expired. The action did not run." };
+    return {
+      tone: "error",
+      message: m.transcript_status_the_approval_expired_the_action_did_not_run(),
+    };
   }
   if (status.approval_status === "canceled") {
-    return { tone: "error", message: "The approval was canceled. The action did not run." };
+    return { tone: "error", message: m.transcript_status_canceled() };
   }
-  if (status.execution_status === "completed") return { tone: "success", message: "Done" };
+  if (status.execution_status === "completed")
+    return { tone: "success", message: m.transcript_status_done() };
   if (status.execution_status === "uncertain") {
-    return { tone: "error", message: "The action's result could not be confirmed." };
+    return {
+      tone: "error",
+      message: m.transcript_status_the_actions_result_could_not_be_confirmed(),
+    };
   }
-  return { tone: "error", message: "The action failed." };
+  return { tone: "error", message: m.transcript_status_the_action_failed() };
 }

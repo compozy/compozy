@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/session_status";
 import { notifyUser } from "@/lib/user-feedback";
 
 import { parseTerminalQuote } from "@/systems/terminal/parts";
@@ -7,7 +8,7 @@ import { sessionStore, type SessionFirstPrompt } from "../stores/session-store";
 
 /** What the operator is told when the runtime refuses the message they typed. */
 export const FIRST_PROMPT_SEND_FAILED =
-  "Couldn't send the first message. It is waiting in the composer.";
+  m.session_status_couldnt_send_the_first_message_it_is_waiting();
 
 /**
  * Hands a session's queued first message to the runtime, at most once.

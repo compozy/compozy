@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/session_list";
 import type { SessionCatalogPageResponse, SessionFolderPayload, SessionPayload } from "../types";
 import { isSubagentSession } from "./session-hierarchy";
 import {
@@ -409,7 +410,7 @@ function withFolder(session: SessionPayload, folderId: string | null): SessionPa
 
 /** Prototype-approved reason when a selection spans two computers (`list-bulk-two-computers`). */
 export const SESSION_BULK_MOVE_DIFFERENT_COMPUTERS =
-  "Sessions on different computers can't share a folder.";
+  m.session_list_sessions_on_different_computers_cant_share_a_folder();
 
 /** What a selection can move into a folder. */
 export interface SessionBulkMove {
@@ -481,13 +482,14 @@ export function sessionBulkMoveIds(
 
 /** Why the selection cannot move into a folder, or null when it can. */
 export function sessionBulkMoveBlockedReason(move: SessionBulkMove): string | null {
-  if (move.sessions.length === 0) return "Child sessions move with their parent.";
+  if (move.sessions.length === 0) return m.session_list_child_sessions_move_with_their_parent();
   if (move.computerIds.length > 1) return SESSION_BULK_MOVE_DIFFERENT_COMPUTERS;
-  if (move.profileIds.length > 1) return "Select sessions from one profile to move them.";
+  if (move.profileIds.length > 1)
+    return m.session_list_select_sessions_from_one_profile_to_move_them();
   return null;
 }
 
 /** "1 session" or "N sessions", for counts in menus, toasts, and the drag preview. */
 export function sessionCountLabel(count: number): string {
-  return `${count} ${count === 1 ? "session" : "sessions"}`;
+  return `${count} ${count === 1 ? m.session_list_session() : m.session_list_sessions()}`;
 }

@@ -159,12 +159,12 @@ export function withSubagentVerbs(
         [...sessions.map(session => session.id), ...entries.map(entry => entry.subagent.id)].join(
           "\n"
         ),
-        m.session_actions_ids()
+        "IDs"
       ),
     onCopyTitles: () =>
       void copySessionText(
         [...sessions.map(titleOf), ...entries.map(entry => entry.subagent.title)].join("\n"),
-        m.session_actions_titles()
+        "Titles"
       ),
     branches: verbs.branches + sub.branches,
     subagents: { count: entries.length, ...sub },
@@ -177,7 +177,7 @@ export function withSubagentVerbs(
             return branch ? [branch] : [];
           }),
         ].join("\n"),
-        m.session_actions_branch_names()
+        "Branch names"
       ),
   };
 }

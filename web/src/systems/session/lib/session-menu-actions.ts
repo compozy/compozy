@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/session_list";
 import {
   Archive,
   ArrowRightLeft,
@@ -28,74 +29,170 @@ import { sessionCanMakeTopLevel } from "@/systems/session/lib/session-reparent";
 
 /** Labels, icons and batch eligibility have one owner for row and selection menus. */
 export const SESSION_MENU_ACTIONS = {
-  rename: { label: "Rename session", icon: Pencil },
+  rename: {
+    get label() {
+      return m.session_list_rename_session();
+    },
+    icon: Pencil,
+  },
   "copy-id": {
-    label: "Copy session ID",
-    batchLabel: "Copy session IDs",
+    get label() {
+      return m.session_list_copy_session_id();
+    },
+    get batchLabel() {
+      return m.session_list_copy_session_ids();
+    },
     icon: Hash,
     eligible: () => true,
   },
   "copy-title": {
-    label: "Copy title",
-    batchLabel: "Copy titles",
+    get label() {
+      return m.session_list_copy_title();
+    },
+    get batchLabel() {
+      return m.session_list_copy_titles();
+    },
     icon: Copy,
     eligible: () => true,
   },
-  continue: { label: "Continue with another agent…", icon: ArrowRightLeft },
-  fork: { label: "Fork session…", icon: GitFork },
-  "same-setup": { label: "New session with same setup", icon: MessageSquarePlus },
-  pin: { label: "Pin to top", icon: Pin },
-  unpin: { label: "Unpin", icon: PinOff },
+  continue: {
+    get label() {
+      return m.session_list_continue_with_another_agent();
+    },
+    icon: ArrowRightLeft,
+  },
+  fork: {
+    get label() {
+      return m.session_list_fork_session();
+    },
+    icon: GitFork,
+  },
+  "same-setup": {
+    get label() {
+      return m.session_list_new_session_with_same_setup();
+    },
+    icon: MessageSquarePlus,
+  },
+  pin: {
+    get label() {
+      return m.session_list_pin_to_top();
+    },
+    icon: Pin,
+  },
+  unpin: {
+    get label() {
+      return m.session_list_unpin();
+    },
+    icon: PinOff,
+  },
   labels: {
-    label: "Labels…",
-    batchLabel: "Labels…",
+    get label() {
+      return m.session_list_labels_2();
+    },
+    get batchLabel() {
+      return m.session_list_labels_2();
+    },
     icon: Tag,
     eligible: isSessionLabelOwner,
   },
-  "move-to-profile": { label: "Move to profile", icon: UserRound },
-  "move-to-computer": { label: "Continue on another computer…", icon: MonitorUp },
-  "move-under": { label: "Move under…", icon: CornerDownRight },
+  "move-to-profile": {
+    get label() {
+      return m.session_list_move_to_profile();
+    },
+    icon: UserRound,
+  },
+  "move-to-computer": {
+    get label() {
+      return m.session_list_continue_on_another_computer();
+    },
+    icon: MonitorUp,
+  },
+  "move-under": {
+    get label() {
+      return m.session_list_move_under();
+    },
+    icon: CornerDownRight,
+  },
   "make-top-level": {
-    label: "Make top-level",
+    get label() {
+      return m.session_list_make_top_level();
+    },
     icon: CornerLeftUp,
     eligible: sessionCanMakeTopLevel,
   },
-  "take-over": { label: "Take over session", icon: CornerLeftUp },
+  "take-over": {
+    get label() {
+      return m.session_list_take_over_session();
+    },
+    icon: CornerLeftUp,
+  },
   "mark-seen": {
-    label: "Mark as seen",
+    get label() {
+      return m.session_list_mark_as_seen();
+    },
     icon: CheckCheck,
     eligible: (session: SessionPayload) => session.attention_dismissible === true,
   },
   stop: {
-    label: "Stop session",
-    batchLabel: "Stop",
+    get label() {
+      return m.session_list_stop_session();
+    },
+    get batchLabel() {
+      return m.session_list_stop();
+    },
     icon: Square,
     eligible: (session: SessionPayload) => batchSkipReason("stop", session) === null,
   },
   later: {
-    label: "Move to Later…",
+    get label() {
+      return m.session_list_move_to_later();
+    },
     icon: Bookmark,
     eligible: (session: SessionPayload) => batchSkipReason("later", session) === null,
   },
   "back-from-later": {
-    label: "Back from Later",
+    get label() {
+      return m.session_list_back_from_later();
+    },
     icon: Undo2,
     eligible: (session: SessionPayload) => batchSkipReason("back-from-later", session) === null,
   },
   archive: {
-    label: "Archive session",
-    batchLabel: "Archive",
+    get label() {
+      return m.session_list_archive_session();
+    },
+    get batchLabel() {
+      return m.session_list_archive();
+    },
     icon: Archive,
     eligible: (session: SessionPayload) => batchSkipReason("archive", session) === null,
   },
   unarchive: {
-    label: "Unarchive session",
-    batchLabel: "Unarchive",
+    get label() {
+      return m.session_list_unarchive_session();
+    },
+    get batchLabel() {
+      return m.session_list_unarchive();
+    },
     icon: RotateCcw,
     eligible: (session: SessionPayload) => batchSkipReason("unarchive", session) === null,
   },
-  clear: { label: "Clear conversation", icon: Eraser },
-  delete: { label: "Delete session", batchLabel: "Delete", icon: Trash2, eligible: () => true },
+  clear: {
+    get label() {
+      return m.session_list_clear_conversation();
+    },
+    icon: Eraser,
+  },
+  delete: {
+    get label() {
+      return m.session_list_delete_session();
+    },
+    get batchLabel() {
+      return m.session_list_delete();
+    },
+    icon: Trash2,
+    eligible: () => true,
+  },
 } as const;
 
 export type SessionMenuActionId = keyof typeof SESSION_MENU_ACTIONS;
@@ -112,7 +209,7 @@ export function sessionRowAction(id: SessionMenuActionId, session: SessionPayloa
     id,
     label:
       id === "archive" && session.state !== "stopped"
-        ? "Stop and archive session"
+        ? m.session_list_stop_and_archive_session()
         : definition.label,
     icon: definition.icon,
   };
@@ -125,7 +222,7 @@ export function sessionBatchAction(id: SessionBatchMenuActionId, liveArchive = f
     id,
     label:
       id === "archive" && liveArchive
-        ? "Stop and archive"
+        ? m.session_list_stop_and_archive()
         : "batchLabel" in definition
           ? definition.batchLabel
           : definition.label,

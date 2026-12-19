@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/transcript_status";
 // Transcript components (`_uiux.md` S1, S2): the one wire → view mapping for the
 // `data-compozy-component` part. The daemon projects one part per rendered
 // component (`internal/transcript/ui_messages_component.go`). The UI transcript's
@@ -115,8 +116,11 @@ export function componentNoticeCode(part: SessionComponentPart): ComponentBlockE
  */
 export function extensionTitleOf(block: TranscriptBlock | null, extension: string): string {
   const footer = block?.footer?.trim() ?? "";
-  if (footer.startsWith("From ") && footer.length > "From ".length) {
-    return footer.slice("From ".length).trim();
+  if (
+    footer.startsWith(m.transcript_status_from()) &&
+    footer.length > m.transcript_status_from().length
+  ) {
+    return footer.slice(m.transcript_status_from().length).trim();
   }
   return extension;
 }

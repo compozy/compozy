@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/session_status";
 /**
  * The one session badge → state glyph / tone / word dictionary.
  *
@@ -75,7 +76,9 @@ export const SESSION_BADGE_SIGNAL = {
     tone: "attn",
     speaks: true,
     label: "needs-attention",
-    displayLabel: "Needs attention",
+    get displayLabel() {
+      return m.session_status_needs_attention();
+    },
     attention: "needs-you",
   },
   "waiting-for-input": {
@@ -83,7 +86,9 @@ export const SESSION_BADGE_SIGNAL = {
     tone: "attn",
     speaks: true,
     label: "waiting-for-input",
-    displayLabel: "Needs your answer",
+    get displayLabel() {
+      return m.session_status_needs_your_answer();
+    },
     attention: "needs-you",
   },
   "waiting-for-auth": {
@@ -91,7 +96,9 @@ export const SESSION_BADGE_SIGNAL = {
     tone: "attn",
     speaks: true,
     label: "waiting-for-auth",
-    displayLabel: "Needs your approval",
+    get displayLabel() {
+      return m.session_status_needs_your_approval();
+    },
     attention: "needs-you",
   },
   failed: {
@@ -99,7 +106,9 @@ export const SESSION_BADGE_SIGNAL = {
     tone: "destructive",
     speaks: true,
     label: "failed",
-    displayLabel: "Failed",
+    get displayLabel() {
+      return m.session_status_failed();
+    },
     attention: "needs-you",
   },
   done: {
@@ -107,7 +116,9 @@ export const SESSION_BADGE_SIGNAL = {
     tone: "neutral",
     speaks: false,
     label: "done",
-    displayLabel: "Done",
+    get displayLabel() {
+      return m.session_status_done();
+    },
     attention: "finished",
   },
   running: {
@@ -115,7 +126,9 @@ export const SESSION_BADGE_SIGNAL = {
     tone: "neutral",
     speaks: false,
     label: "running",
-    displayLabel: "Working",
+    get displayLabel() {
+      return m.session_status_working();
+    },
     attention: "none",
   },
   // Idle with open work signals: never done (ADR-003). Like running, the word
@@ -127,7 +140,9 @@ export const SESSION_BADGE_SIGNAL = {
     tone: "neutral",
     speaks: true,
     label: "waiting",
-    displayLabel: "Waiting on sessions",
+    get displayLabel() {
+      return m.session_status_waiting_on_sessions();
+    },
     attention: "none",
   },
   idle: {
@@ -135,7 +150,9 @@ export const SESSION_BADGE_SIGNAL = {
     tone: "neutral",
     speaks: false,
     label: "idle",
-    displayLabel: "Idle",
+    get displayLabel() {
+      return m.session_status_idle();
+    },
     attention: "none",
   },
   hung: {
@@ -143,7 +160,9 @@ export const SESSION_BADGE_SIGNAL = {
     tone: "destructive",
     speaks: true,
     label: "hung",
-    displayLabel: "Stuck",
+    get displayLabel() {
+      return m.session_status_stuck();
+    },
     attention: "none",
   },
   unhealthy: {
@@ -151,7 +170,9 @@ export const SESSION_BADGE_SIGNAL = {
     tone: "destructive",
     speaks: true,
     label: "unhealthy",
-    displayLabel: "Having trouble",
+    get displayLabel() {
+      return m.session_status_having_trouble();
+    },
     attention: "none",
   },
   stopped: {
@@ -159,7 +180,9 @@ export const SESSION_BADGE_SIGNAL = {
     tone: "neutral",
     speaks: false,
     label: "stopped",
-    displayLabel: "Stopped",
+    get displayLabel() {
+      return m.session_status_stopped();
+    },
     attention: "none",
   },
   unknown: {
@@ -167,7 +190,9 @@ export const SESSION_BADGE_SIGNAL = {
     tone: "neutral",
     speaks: true,
     label: "unknown",
-    displayLabel: "Unknown",
+    get displayLabel() {
+      return m.session_status_unknown();
+    },
     attention: "none",
   },
 } as const satisfies Record<SessionBadgeToken, SessionBadgeSignal>;
@@ -189,7 +214,9 @@ const WAITING_ON_MONITOR_SIGNAL: SessionBadgeSignal = {
   tone: "neutral",
   speaks: true,
   label: "waiting",
-  displayLabel: "Monitoring",
+  get displayLabel() {
+    return m.session_status_monitoring();
+  },
   attention: "none",
 };
 

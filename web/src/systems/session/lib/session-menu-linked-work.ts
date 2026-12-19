@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/session_list";
 /**
  * The session's linked work inside its menu. One item is a `Pull request #N ▸` (or `Branch x ▸`)
  * submenu; two or more are `Linked work N ▸`, one submenu per item, grouped like the Linked work
@@ -119,7 +120,10 @@ export function sessionLinkedWorkNode(
     return {
       kind: "sub",
       id: "pull-request",
-      label: number === null ? `Branch ${item.branch}` : `Pull request #${number}`,
+      label:
+        number === null
+          ? m.session_list_branch_branch({ branch: item.branch })
+          : m.session_list_pull_request_number({ number }),
       icon: itemIcon(item),
       disabled: options.disabled,
       testId: options.testId("pull-request"),
@@ -143,7 +147,7 @@ export function sessionLinkedWorkNode(
   return {
     kind: "sub",
     id: "linked-work",
-    label: "Linked work",
+    label: m.session_list_linked_work(),
     icon: GitPullRequest,
     hint: String(total),
     disabled: options.disabled,
@@ -156,7 +160,7 @@ export function sessionLinkedWorkNode(
             {
               kind: "item",
               id: "links-show-all",
-              label: `Show all ${total}…`,
+              label: m.session_list_show_all_total({ total }),
               icon: ListTree,
               testId: options.testId("links-show-all"),
               onSelect: work.onShowAll,
@@ -168,7 +172,7 @@ export function sessionLinkedWorkNode(
             {
               kind: "item",
               id: "link-another",
-              label: "Link another…",
+              label: m.session_list_link_another(),
               icon: Link2,
               testId: options.testId("link-another"),
               onSelect: work.onLink,

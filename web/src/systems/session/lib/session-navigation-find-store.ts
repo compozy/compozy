@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/session_status";
 import { createStoreLogic } from "@xstate/store";
 
 import { reconcileFindMatches, stepFindMatch } from "./session-navigation";
@@ -71,7 +72,7 @@ function beginJump(
         const reached = await handlers.loadOlderUntil(sequence);
         if (!reached) {
           trigger.jumpFailed({
-            error: new Error("That part of the history is not loaded."),
+            error: new Error(m.session_status_that_part_of_the_history_is_not_loaded()),
             sequence,
           });
           return;

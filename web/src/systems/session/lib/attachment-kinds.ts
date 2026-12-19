@@ -1,6 +1,7 @@
+import * as m from "@compozy/i18n/messages/composer_files";
 import type { SessionPromptAttachment } from "../types";
 
-export const ATTACHMENT_ALLOWED_REASON = "PNG, JPEG, WebP, PDF, Markdown, or text";
+export const ATTACHMENT_ALLOWED_REASON = m.composer_files_allowed_types({}, { locale: "en" });
 
 export const SESSION_ATTACHMENT_PART_NAME = "compozy-attachment";
 export const SESSION_ATTACHMENT_DATA_TYPE = `data-${SESSION_ATTACHMENT_PART_NAME}`;
@@ -105,7 +106,7 @@ export function attachmentExtensionMark(name: string, mimeType?: string): string
   if (ext === "pdf") return "PDF";
   if (ext === "md" || ext === "markdown" || ext === "mdown") return "MD";
   if (ext === "txt") return "TXT";
-  if (ext.length === 0) return "FILE";
+  if (ext.length === 0) return m.composer_files_file();
   return ext.slice(0, 4).toUpperCase();
 }
 

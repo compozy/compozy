@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/session_status";
 import type { AgentEventPayload, ProviderErrorDiagnosticPayload } from "../types";
 
 export type ProviderErrorCode = "provider_auth_required" | "provider_rate_limited";
@@ -44,7 +45,7 @@ export function providerErrorView(event: AgentEventPayload): ProviderErrorView |
   const firstSeen = diagnostic.first_seen_at;
   return {
     code: diagnostic.code,
-    provider: diagnostic.provider?.trim() || "The provider",
+    provider: diagnostic.provider?.trim() || m.session_status_the_provider(),
     nextAction: NEXT_ACTIONS.has(diagnostic.next_action)
       ? (diagnostic.next_action as ProviderErrorNextAction)
       : "inspect",

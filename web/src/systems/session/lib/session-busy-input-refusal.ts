@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/composer_states";
 import { SessionApiError } from "../adapters/session-api-errors";
 import { isSendAcknowledgmentLost } from "./session-unconfirmed-send";
 
@@ -109,20 +110,20 @@ export function describeQueuedPromptRefusal(
   action: "edit" | "steer" | "remove"
 ): string | null {
   if (!(error instanceof SessionApiError)) return null;
-  if (error.status === 404) return "This queue item is no longer available.";
+  if (error.status === 404) return m.composer_states_this_queue_item_is_no_longer_available();
   if (error.status !== 409) return null;
   switch (error.code) {
     case "entry_terminal":
-      return "This message is no longer in the queue.";
+      return m.composer_states_this_message_is_no_longer_in_the_queue();
     case "entry_dispatching":
-      return "This message is already sending.";
+      return m.composer_states_this_message_is_already_sending();
     case "input_held":
-      return "This message is held until the agent resumes.";
+      return m.composer_states_this_message_is_held_until_the_agent_resumes();
     case "input_protected":
-      return "This automated message can’t be edited or steered.";
+      return m.composer_states_this_automated_message_cant_be_edited_or_steered();
     case "input_agent_authored":
-      if (action === "steer") return "You can only steer the original message.";
-      return action === "edit" ? "You can’t edit this message." : null;
+      if (action === "steer") return m.composer_states_you_can_only_steer_the_original_message();
+      return action === "edit" ? m.composer_states_you_cant_edit_this_message() : null;
     default:
       return null;
   }
@@ -132,34 +133,41 @@ export function describeQueuedPromptRefusal(
 export function describeSessionBusyInputRefusal(refusal: SessionBusyInputRefusal): string {
   switch (refusal.code) {
     case "active_turn_mismatch":
-      return "Not sent — the turn changed before this went out. Your draft is back.";
+      return m.composer_states_not_sent_the_turn_changed_before_this_went();
     case "turn_ended":
-      return "Not sent — the turn ended. Send it normally.";
+      return m.composer_states_not_sent_the_turn_ended_send_it_normally();
     case "session_not_promptable":
-      return "Not sent — this session is stopped. Resume it or pick another.";
+      return m.composer_states_not_sent_this_session_is_stopped_resume_it();
     case "steer_attachments_unsupported": {
       const files =
-        refusal.attachmentCount === 1 ? "the file" : `the ${refusal.attachmentCount} files`;
-      return `Not sent — this server doesn't support files in steer. Queue it, or remove ${files}.`;
+        refusal.attachmentCount === 1
+          ? m.composer_states_the_file()
+          : m.composer_states_the_attachment_count_files({
+              attachment_count: refusal.attachmentCount,
+            });
+      return m.composer_states_not_sent_this_server_doesnt_support_files_in({ files });
     }
     case "queue_full":
       return refusal.queueCap
-        ? `Not queued — the queue is full (${refusal.queueCap} of ${refusal.queueCap}). Steer or interrupt, or clear the queue.`
-        : "Not queued — the queue is full. Steer or interrupt, or clear the queue.";
+        ? m.composer_states_not_queued_the_queue_is_full_queue_cap({
+            queue_cap: refusal.queueCap,
+            queue_cap1: refusal.queueCap,
+          })
+        : m.composer_states_not_queued_the_queue_is_full_steer_or();
     case "entry_dispatching":
-      return "That one is already sending — your edit is here as a new message.";
+      return m.composer_states_that_one_is_already_sending_your_edit_is();
     case "send_conflict":
-      return "Not sent — this message changed while it was sending. Send it again as a new message.";
+      return m.composer_states_not_sent_this_message_changed_while_it_was();
     case "input_agent_authored":
-      return "You can’t edit this message.";
+      return m.composer_states_you_cant_edit_this_message();
     case "send_in_flight":
-      return "Not sent — another send is still in flight. Your draft is back.";
+      return m.composer_states_not_sent_another_send_is_still_in_flight();
     case "disconnected":
-      return "Not sent — you're disconnected right now. Your draft is kept; it sends when you press Enter after the connection is back.";
+      return m.composer_states_not_sent_youre_disconnected_right_now_your_draft();
     case "not_delivered":
       return refusal.message
-        ? `Not sent — ${refusal.message}`
-        : "Not sent — CompozyOS didn't answer. Your draft is back.";
+        ? m.composer_states_not_sent_message({ message: refusal.message })
+        : m.composer_states_not_sent_compozy_os_didnt_answer_your_draft();
   }
 }
 
@@ -191,6 +199,6 @@ export function classifySessionBusyInputFailure(
 
 /** The composer's line for a send whose acknowledgment was lost; the strip row carries Retry. */
 export function describeSessionBusyInputUnconfirmed(message: string | null): string {
-  const detail = message ?? "CompozyOS didn't answer";
-  return `Not confirmed — ${detail}. Retry replays the same message; nothing is sent twice.`;
+  const detail = message ?? m.composer_states_compozy_os_didnt_answer();
+  return m.composer_states_not_confirmed_detail_retry_replays_the_same_message({ detail });
 }

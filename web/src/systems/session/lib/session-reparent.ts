@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/session_management";
 import type { SessionPayload } from "../types";
 import { isSubagentSession } from "./session-hierarchy";
 import { sessionOriginKind } from "./session-origin";
@@ -9,18 +10,19 @@ import { isUserControllableSession } from "./session-running";
  * lineage parent (shown as provenance, not nesting), so they stay where they are.
  */
 export function sessionMoveUnderRefusal(source: SessionPayload): string | null {
-  if (isSubagentSession(source)) return "Subagent sessions stay with their parent.";
+  if (isSubagentSession(source))
+    return m.session_management_subagent_sessions_stay_with_their_parent();
   if (!isUserControllableSession(source)) {
-    return "Only your own sessions can move under another session.";
+    return m.session_management_only_your_own_sessions_can_move_under_another();
   }
-  if (source.archived_at !== null) return "Unarchive this session first.";
+  if (source.archived_at !== null) return m.session_management_unarchive_this_session_first();
   if (sessionOriginKind(source) !== null) {
-    return "Continued and forked sessions stay linked to the session they came from, so they can't move under another session.";
+    return m.session_management_continued_and_forked_sessions_stay_linked_to_the();
   }
   if ((source.lineage?.parent_session_id ?? "") !== "") {
     return sessionCanMakeTopLevel(source)
-      ? "Make this session top-level first, then move it under another session."
-      : "Only a top-level session can move under another session.";
+      ? m.session_management_make_this_session_top_level_first_then_move()
+      : m.session_management_only_a_top_level_session_can_move_under();
   }
   return null;
 }
@@ -31,22 +33,23 @@ export function sessionMoveUnderRefusal(source: SessionPayload): string | null {
  * keeps refused drops from looking possible.
  */
 export function sessionAdoptRefusal(source: SessionPayload, target: SessionPayload): string | null {
-  if (source.id === target.id) return "A session can't be its own child.";
+  if (source.id === target.id) return m.session_management_a_session_cant_be_its_own_child();
   if (!isUserControllableSession(source) || (source.lineage?.parent_session_id ?? "") !== "") {
-    return "Only a top-level session can move under another session.";
+    return m.session_management_only_a_top_level_session_can_move_under();
   }
   if (isSubagentSession(source) || isSubagentSession(target)) {
-    return "Subagent sessions stay with their parent.";
+    return m.session_management_subagent_sessions_stay_with_their_parent();
   }
-  if (!isUserControllableSession(target)) return "Only a user session can hold another session.";
+  if (!isUserControllableSession(target))
+    return m.session_management_only_a_user_session_can_hold_another_session();
   if (source.archived_at !== null || target.archived_at !== null) {
-    return "Unarchive both sessions first.";
+    return m.session_management_unarchive_both_sessions_first();
   }
   if (source.workspace_id !== target.workspace_id || source.profile_id !== target.profile_id) {
-    return "Both sessions must belong to one project and profile.";
+    return m.session_management_both_sessions_must_belong_to_one_project_and();
   }
   if (target.lineage?.root_session_id === source.id) {
-    return "A session can't move under one of its own children.";
+    return m.session_management_a_session_cant_move_under_one_of_its();
   }
   return null;
 }

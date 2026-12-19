@@ -1,4 +1,3 @@
-import * as m from "@compozy/i18n/messages/session_actions";
 import { useSessionTitleOf } from "./use-session-display-title";
 import { sessionBatchAction } from "../lib/session-menu-actions";
 import { use, useLayoutEffect, useRef, type KeyboardEvent } from "react";
@@ -254,18 +253,14 @@ function buildSessionSelectionVerbs(input: {
     onBackFromLater: bindToSelection(sessionActions.onBackFromLaterMany, selectedSessions),
     onMarkSeen: bindToSelection(sessionActions.onMarkSeenMany, selectedSessions),
     onMakeTopLevel: bindToSelection(sessionActions.onMakeTopLevelMany, selectedSessions),
-    onCopyTitles: () =>
-      void copySessionText(selectedSessions.map(titleOf).join("\n"), m.session_actions_titles()),
+    onCopyTitles: () => void copySessionText(selectedSessions.map(titleOf).join("\n"), "Titles"),
     onCopyIds: () =>
-      void copySessionText(
-        selectedSessions.map(session => session.id).join("\n"),
-        m.session_actions_session_ids()
-      ),
+      void copySessionText(selectedSessions.map(session => session.id).join("\n"), "Session IDs"),
     branches: selectedSessions.filter(session => session.branch).length,
     onCopyBranches: () =>
       void copySessionText(
         selectedSessions.flatMap(session => (session.branch ? [session.branch] : [])).join("\n"),
-        m.session_actions_branch_names()
+        "Branch names"
       ),
     moveUnder: selectionMoveUnder(
       sessionActions.onMoveUnderMany,

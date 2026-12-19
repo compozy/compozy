@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/transcript_status";
 // The one status line under the transcript (S3 / ADR-006 rule 3 / US-027):
 // "Thinking…" until the first content, then "Working for {elapsed} · {activity}"
 // from the daemon's durable turn start, still "working" while spawned agents run,
@@ -74,11 +75,11 @@ export function stopAttributionDetail(stop: SessionStopAttribution): string | nu
     case "user":
       return null;
     case "escalated":
-      return "the agent didn't answer the stop, so it was closed for you";
+      return m.transcript_status_the_agent_didnt_answer_the_stop_so_it();
     case "inactivity":
       return stop.noWorkMs === null
-        ? "no work signal from the agent"
-        : `no work for ${formatNoWorkDuration(stop.noWorkMs)}`;
+        ? m.transcript_status_no_work_signal_from_the_agent()
+        : m.transcript_status_no_work_for_value({ value: formatNoWorkDuration(stop.noWorkMs) });
     case "other":
       return stop.detail;
   }
@@ -169,12 +170,15 @@ export function runningAgentCount(
 // transcript, one line above; repeating it here said the same fact twice.
 function currentActivity(session: SessionWorkingStatusInput["session"]): string | null {
   return session.pending_interactions.some(interactionBlocksAgent)
-    ? "Waiting for your decision"
+    ? m.transcript_status_waiting_for_your_decision()
     : null;
 }
 
 export function agentCountLabel(count: number): string {
-  return `${count} ${count === 1 ? "agent" : "agents"} running`;
+  return m.transcript_status_count_detail1_running({
+    count,
+    detail1: count === 1 ? m.transcript_status_agent() : m.transcript_status_agents(),
+  });
 }
 
 export function deriveWorkingStatus(input: SessionWorkingStatusInput): SessionWorkingStatus {

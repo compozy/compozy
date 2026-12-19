@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/session_status";
 /**
  * The one pull request menu: the topbar PR chip, a Linked work row and the session menu's
  * `Pull request #N ▸` submenu render this tree, so the three cannot drift. Each host passes only
@@ -41,9 +42,15 @@ const EXIT_ICON: Record<string, LucideIcon> = {
 };
 
 const EXIT_BUSY_LABEL: Record<string, string> = {
-  commit_push: "Committing & pushing…",
-  push: "Pushing…",
-  open_pr: "Creating PR…",
+  get commit_push() {
+    return m.session_status_committing_pushing();
+  },
+  get push() {
+    return m.session_status_pushing();
+  },
+  get open_pr() {
+    return m.session_status_creating_pr();
+  },
 };
 
 const ITEM_ICON: Record<Exclude<PullRequestMenuItem["id"], "exit">, LucideIcon> = {
@@ -141,8 +148,8 @@ export function pullRequestMenuTree(input: PullRequestMenuTreeInput): MenuTreeNo
     const label = !busy
       ? item.label
       : item.id === "exit"
-        ? (EXIT_BUSY_LABEL[item.action] ?? "Working…")
-        : "Refreshing…";
+        ? (EXIT_BUSY_LABEL[item.action] ?? m.session_status_working_2())
+        : m.session_status_refreshing();
     const hint =
       item.id === "refresh" && !busy && input.observedAt
         ? formatRelativeTime(input.observedAt)
@@ -190,42 +197,47 @@ export function pullRequestMenuTree(input: PullRequestMenuTreeInput): MenuTreeNo
   return tidyMenuTree([
     ...(model.primary ? node(model.primary, model.primaryReason) : []),
     ...(open ? node(open) : []),
-    ...action("review-changes", "Review changes", FileDiffIcon, input.onReviewChanges),
+    ...action(
+      "review-changes",
+      m.session_status_review_changes(),
+      FileDiffIcon,
+      input.onReviewChanges
+    ),
     ...(refresh ? node(refresh) : []),
     {
       kind: "group",
       id: `${key}ask`,
-      label: "Ask the agent",
+      label: m.session_status_ask_the_agent(),
       children: model.prompts.flatMap(prompt => node(prompt)),
     },
     sep(key, "where"),
     ...(worktree
       ? action(
           "worktree",
-          `Worktree ${worktree.name}`,
+          m.session_status_worktree_name({ name: worktree.name }),
           FolderGit2,
           worktree.onOpen,
-          worktree.runsHere ? "Runs here" : undefined
+          worktree.runsHere ? m.session_status_runs_here() : undefined
         )
       : []),
-    ...action("open-session", "Open session", ArrowUpRight, input.onOpenSession),
+    ...action("open-session", m.session_status_open_session(), ArrowUpRight, input.onOpenSession),
     ...(url
       ? action(
           "copy-link",
-          "Copy pull request link",
+          m.session_status_copy_pull_request_link(),
           Link2,
           onCopy ? () => onCopy(url, "Pull request link") : undefined
         )
       : branch
         ? action(
             "copy-branch",
-            "Copy branch name",
+            m.session_status_copy_branch_name(),
             GitBranch,
             onCopy ? () => onCopy(branch, "Branch name") : undefined
           )
         : []),
     sep(key, "link"),
-    ...action("link", "Link another…", Link2, input.onLink),
-    ...action("unlink", "Unlink from this session", Unlink, input.onUnlink),
+    ...action("link", m.session_status_link_another(), Link2, input.onLink),
+    ...action("unlink", m.session_status_unlink_from_this_session(), Unlink, input.onUnlink),
   ]);
 }

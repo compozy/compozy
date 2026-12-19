@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/transcript_status";
 import { heldPhrase } from "./session-pause";
 import { isLostWake, pickedProposal } from "./session-report";
 
@@ -35,23 +37,23 @@ const SLOT_MS = 15 * 60 * 1000;
 const MAX_SLOTS = 48;
 
 const WORDS = [
-  "No",
-  "One",
-  "Two",
-  "Three",
-  "Four",
-  "Five",
-  "Six",
-  "Seven",
-  "Eight",
-  "Nine",
-  "Ten",
-  "Eleven",
-  "Twelve",
+  m.transcript_status_no,
+  m.transcript_status_one,
+  m.transcript_status_two,
+  m.transcript_status_three,
+  m.transcript_status_four,
+  m.transcript_status_five,
+  m.transcript_status_six,
+  m.transcript_status_seven,
+  m.transcript_status_eight,
+  m.transcript_status_nine,
+  m.transcript_status_ten,
+  m.transcript_status_eleven,
+  m.transcript_status_twelve,
 ];
 
 export function countWord(count: number) {
-  return WORDS[count] ?? String(count);
+  return WORDS[count]?.() ?? count.toLocaleString(getLocale());
 }
 
 export function reportClock(iso: string) {
@@ -82,8 +84,11 @@ function activityEvent(report: AgentInstanceReport, time: string): AwayEvent {
     return {
       id: report.id,
       tone: "reported",
-      title: report.summary?.title || "Scheduled briefing",
-      description: report.summary?.body || report.detail || "A scheduled briefing was delivered.",
+      title: report.summary?.title || m.transcript_status_scheduled_briefing(),
+      description:
+        report.summary?.body ||
+        report.detail ||
+        m.transcript_status_a_scheduled_briefing_was_delivered(),
       time,
     };
   }
@@ -94,12 +99,18 @@ function activityEvent(report: AgentInstanceReport, time: string): AwayEvent {
     tone: "reported",
     title:
       done === 0
-        ? "A check-in may have changed something"
-        : `A check-in made ${done} ${done === 1 ? "change" : "changes"}`,
+        ? m.transcript_status_a_check_in_may_have_changed_something()
+        : m.transcript_status_a_check_in_made_done_detail1({
+            done,
+            detail1: done === 1 ? m.transcript_status_change() : m.transcript_status_changes(),
+          }),
     description:
       maybe > 0
-        ? `${maybe} ${maybe === 1 ? "call" : "calls"} may have changed something.`
-        : "It used the tools you approved for check-ins.",
+        ? m.transcript_status_maybe_detail1_may_have_changed_something({
+            maybe,
+            detail1: maybe === 1 ? m.transcript_status_call() : m.transcript_status_calls(),
+          })
+        : m.transcript_status_it_used_the_tools_you_approved_for_check(),
     time,
   };
 }
@@ -113,7 +124,7 @@ function eventOf(report: AgentInstanceReport): AwayEvent {
     return {
       id: report.id,
       tone: "unanswered",
-      title: "A request went unanswered",
+      title: m.transcript_status_a_request_went_unanswered(),
       description: expiredLine(report),
       time,
     };
@@ -122,8 +133,8 @@ function eventOf(report: AgentInstanceReport): AwayEvent {
     return {
       id: report.id,
       tone: "failed",
-      title: "A wake-up didn't arrive",
-      description: "An update it was waiting for never reached it.",
+      title: m.transcript_status_a_wake_up_didnt_arrive(),
+      description: m.transcript_status_an_update_it_was_waiting_for_never_reached(),
       time,
     };
   }
@@ -131,8 +142,8 @@ function eventOf(report: AgentInstanceReport): AwayEvent {
     return {
       id: report.id,
       tone: "failed",
-      title: "Some work stopped",
-      description: "CompozyOS restarted while it was waiting for an answer.",
+      title: m.transcript_status_some_work_stopped(),
+      description: m.transcript_status_compozy_os_restarted_while_it_was_waiting_for(),
       time,
     };
   }
@@ -140,8 +151,8 @@ function eventOf(report: AgentInstanceReport): AwayEvent {
     return {
       id: report.id,
       tone: "failed",
-      title: "It paused until you're back",
-      description: "It reached its limit of steps without you.",
+      title: m.transcript_status_it_paused_until_youre_back(),
+      description: m.transcript_status_it_reached_its_limit_of_steps_without_you(),
       time,
     };
   }
@@ -149,9 +160,8 @@ function eventOf(report: AgentInstanceReport): AwayEvent {
     return {
       id: report.id,
       tone: "failed",
-      title: "It ran out of room",
-      description:
-        "The conversation is full. It continues in a new one once nothing is in the way.",
+      title: m.transcript_status_it_ran_out_of_room(),
+      description: m.transcript_status_the_conversation_is_full_it_continues_in_a(),
       time,
     };
   }
@@ -159,25 +169,27 @@ function eventOf(report: AgentInstanceReport): AwayEvent {
     return {
       id: report.id,
       tone: "failed",
-      title: "A check didn't finish",
-      description: report.detail || "It stopped before it was done.",
+      title: m.transcript_status_a_check_didnt_finish(),
+      description: report.detail || m.transcript_status_it_stopped_before_it_was_done(),
       time,
     };
   }
   return {
     id: report.id,
     tone: "reported",
-    title: "Still in the same conversation",
-    description: "You don't need to do anything.",
+    title: m.transcript_status_still_in_the_same_conversation(),
+    description: m.transcript_status_you_dont_need_to_do_anything(),
     time,
   };
 }
 
 function expiredLine({ tool, action, resource }: AgentInstanceReport) {
   const named = [tool && tool !== "provider" ? tool : "", action].filter(Boolean).join(" ");
-  if (named && resource) return `${named} for ${resource} wasn't allowed.`;
-  if (named || resource) return `${named || resource} wasn't allowed.`;
-  return "It wasn't allowed.";
+  if (named && resource)
+    return m.transcript_status_named_for_resource_wasnt_allowed({ named, resource });
+  if (named || resource)
+    return m.transcript_status_resource_wasnt_allowed({ resource: named || resource });
+  return m.transcript_status_it_wasnt_allowed();
 }
 
 function hourLabels(start: number, end: number) {
@@ -221,13 +233,17 @@ export function deriveAwayDigest(
     a.created_at.localeCompare(b.created_at)
   );
   const hours = Math.floor((now - start) / (60 * 60 * 1000));
-  const span = hours === 1 ? "hour" : "hours";
+  const span = hours === 1 ? m.transcript_status_hour() : m.transcript_status_hours();
   const decisions =
     needing.length === 0
-      ? "nothing for you to decide."
-      : `${countWord(needing.length).toLowerCase()} ${needing.length === 1 ? "decision" : "decisions"} for you.`;
+      ? m.transcript_status_nothing_for_you_to_decide()
+      : m.transcript_status_value_detail1_for_you({
+          value: countWord(needing.length).toLowerCase(),
+          detail1:
+            needing.length === 1 ? m.transcript_status_decision() : m.transcript_status_decisions(),
+        });
   const mostlyQuiet = away.quiet_check_ins >= reports.length;
-  const lead = mostlyQuiet ? "quiet " : "";
+  const lead = mostlyQuiet ? m.transcript_status_quiet() : "";
 
   const lastPause = reports
     .filter(report => report.kind === "failure" && report.reason === "unattended")
@@ -236,17 +252,29 @@ export function deriveAwayDigest(
   const pause = pausedNow ? lastPause : undefined;
   const waiting = heldPhrase(held);
   const headline = pause
-    ? `${hours === 0 ? "Under an hour" : `${countWord(hours)} ${span}`} of work, then it paused.`
+    ? m.transcript_status_value_of_work_then_it_paused({
+        value: hours === 0 ? m.transcript_status_under_an_hour() : `${countWord(hours)} ${span}`,
+      })
     : hours === 0
-      ? `Under an hour, ${decisions}`
+      ? m.transcript_status_under_an_hour_decisions({ decisions })
       : `${countWord(hours)} ${lead}${span}, ${decisions}`;
   const checkedIn = mostlyQuiet
-    ? `${agentLabel} checked in ${total} times. Most had nothing to report.`
-    : `${agentLabel} checked in ${total} times.`;
+    ? m.transcript_status_agent_label_checked_in_total_times_most_had({
+        agent_label: agentLabel,
+        total,
+      })
+    : m.transcript_status_agent_label_checked_in_total_times({ agent_label: agentLabel, total });
   const summary = pause
-    ? `${agentLabel} reached its limit at ${reportClock(pause.created_at)}.${waiting ? ` ${waiting}.` : ""}`
+    ? m.transcript_status_agent_label_reached_its_limit_at_detail1_detail2({
+        agent_label: agentLabel,
+        detail1: reportClock(pause.created_at),
+        detail2: waiting ? ` ${waiting}.` : "",
+      })
     : lastPause
-      ? `${checkedIn} It paused at ${reportClock(lastPause.created_at)}, then you resumed it.`
+      ? m.transcript_status_checked_in_it_paused_at_detail1_then_you({
+          checked_in: checkedIn,
+          detail1: reportClock(lastPause.created_at),
+        })
       : checkedIn;
 
   return {
@@ -255,14 +283,23 @@ export function deriveAwayDigest(
     headline,
     summary,
     paused: Boolean(pause),
-    stripLabel: `Heartbeats while you were away: ${needing.length} needs you, ${worth.length} worth knowing, ${wrong.length} went wrong, ${away.quiet_check_ins} with nothing to report`,
+    stripLabel: m.transcript_status_heartbeats_while_you_were_away_length_needs_you({
+      length: needing.length,
+      length1: worth.length,
+      length2: wrong.length,
+      quiet_check_ins: away.quiet_check_ins,
+    }),
     beats,
     hours: hourLabels(start, now),
     key: [
-      { beat: "needs-you", label: "Needs you", count: needing.length },
-      { beat: "reported", label: "Worth knowing", count: worth.length },
-      { beat: "failed", label: "Went wrong", count: wrong.length },
-      { beat: "quiet", label: "Nothing to report", count: away.quiet_check_ins },
+      { beat: "needs-you", label: m.transcript_status_needs_you(), count: needing.length },
+      { beat: "reported", label: m.transcript_status_worth_knowing(), count: worth.length },
+      { beat: "failed", label: m.transcript_status_went_wrong(), count: wrong.length },
+      {
+        beat: "quiet",
+        label: m.transcript_status_nothing_to_report(),
+        count: away.quiet_check_ins,
+      },
     ],
     events: told.map(eventOf),
   };

@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/transcript_status";
 // Live transcript components (`_spec.md` "Live data flow"): the one wire → view mapping of a
 // live frame. The first frame carries the whole `block`; later frames carry a `block` or an
 // RFC 6902 `patch` to the previous one. The daemon owns the footer, so the snapshot's footer
@@ -44,10 +45,10 @@ export function applyComponentLiveFrame(
   } else if (frame.patch && current && frame.patch.from === current.revision) {
     document = applyJSONPatch(current.block, frame.patch.ops);
   } else {
-    throw new Error("The live component sent a patch without its base frame.");
+    throw new Error(m.transcript_status_the_live_component_sent_a_patch_without_its());
   }
   if (!isRecord(document) || document.block !== "v1" || !isRecord(document.root)) {
-    throw new Error("The live component frame is not a v1 block.");
+    throw new Error(m.transcript_status_the_live_component_frame_is_not_a_v1());
   }
   const block = { ...document, footer } as unknown as TranscriptBlock;
   if (footer === undefined) delete block.footer;

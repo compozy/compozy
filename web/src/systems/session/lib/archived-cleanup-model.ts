@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/session_list";
 /**
  * The decisions behind "Clean up history" (#1717), as pure functions over the daemon's dry run.
  *
@@ -66,11 +68,36 @@ export type CleanupChoiceCounts = Record<keyof CleanupWhat, number>;
 export const TYPED_CONFIRM_THRESHOLD = 100;
 
 export const CLEANUP_RANGE_ITEMS: readonly { value: CleanupRange; label: string }[] = [
-  { value: "7", label: "7+ days ago" },
-  { value: "15", label: "15+ days ago" },
-  { value: "30", label: "30+ days ago" },
-  { value: "before", label: "Before a date" },
-  { value: "all", label: "Any time" },
+  {
+    value: "7",
+    get label() {
+      return m.session_list_7_days_ago();
+    },
+  },
+  {
+    value: "15",
+    get label() {
+      return m.session_list_15_days_ago();
+    },
+  },
+  {
+    value: "30",
+    get label() {
+      return m.session_list_30_days_ago();
+    },
+  },
+  {
+    value: "before",
+    get label() {
+      return m.session_list_before_a_date();
+    },
+  },
+  {
+    value: "all",
+    get label() {
+      return m.session_list_any_time();
+    },
+  },
 ];
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -187,13 +214,16 @@ export function cleanupPreviewable(options: CleanupOptions): boolean {
 }
 
 export function plural(count: number, one: string, many: string): string {
-  return `${count.toLocaleString()} ${count === 1 ? one : many}`;
+  return `${count.toLocaleString(getLocale())} ${count === 1 ? one : many}`;
 }
 
-const DAY_FORMAT = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
+const DAY_FORMAT = {
+  en: new Intl.DateTimeFormat("en", { month: "short", day: "numeric" }),
+  "pt-BR": new Intl.DateTimeFormat("pt-BR", { month: "short", day: "numeric" }),
+};
 
 export function formatCleanupDay(day: Date): string {
-  return DAY_FORMAT.format(day);
+  return DAY_FORMAT[getLocale()].format(day);
 }
 
 /** "Before a date" means before that day starts here, whatever time the picker carried. */
@@ -207,9 +237,11 @@ export function rangePhrase(options: CleanupOptions): string {
     case "all":
       return "";
     case "before":
-      return options.before ? ` before ${formatCleanupDay(options.before)}` : "";
+      return options.before
+        ? m.session_list_before_value({ value: formatCleanupDay(options.before) })
+        : "";
     default:
-      return ` more than ${options.range} days ago`;
+      return m.session_list_more_than_range_days_ago({ range: options.range });
   }
 }
 
@@ -217,72 +249,104 @@ export function rangePhrase(options: CleanupOptions): string {
 export function rangeKeeps(options: CleanupOptions): string {
   switch (options.range) {
     case "all":
-      return "Every archived session counts, however recent.";
+      return m.session_list_every_archived_session_counts_however_recent();
     case "before":
       return options.before
-        ? `Everything archived on or after ${formatCleanupDay(options.before)} stays.`
-        : "Sessions archived before the day you pick.";
+        ? m.session_list_everything_archived_on_or_after_value_stays({
+            value: formatCleanupDay(options.before),
+          })
+        : m.session_list_sessions_archived_before_the_day_you_pick();
     default:
-      return `Everything archived in the last ${options.range} days stays.`;
+      return m.session_list_everything_archived_in_the_last_range_days_stays({
+        range: options.range,
+      });
   }
 }
 
 /** The primary action carries the same number as the headline, so it doubles as confirmation. */
 export function cleanupActionLabel(impact: Pick<CleanupImpact, "total">): string {
-  return `Delete ${plural(impact.total, "session", "sessions")}`;
+  return m.session_list_delete_value({
+    value: plural(impact.total, m.session_list_session(), m.session_list_sessions()),
+  });
 }
 
 export function cleanupHeadline(impact: CleanupImpact): string {
-  return `${plural(impact.total, "session", "sessions")} will be deleted`;
+  return m.session_list_value_will_be_deleted({
+    value: plural(impact.total, m.session_list_session(), m.session_list_sessions()),
+  });
 }
 
 /** The parts behind the headline, what stays, and the one warning; zero parts never pad it. */
 export function cleanupDetail(what: CleanupWhat, impact: CleanupImpact, kept = ""): string {
   const parts: string[] = [];
   if (impact.sessions > 0) {
-    parts.push(plural(impact.sessions, "archived session", "archived sessions"));
+    parts.push(
+      plural(impact.sessions, m.session_list_archived_session(), m.session_list_archived_sessions())
+    );
   }
-  if (impact.children > 0) parts.push(plural(impact.children, "child session", "child sessions"));
-  if (impact.subagents > 0) parts.push(plural(impact.subagents, "subagent", "subagents"));
+  if (impact.children > 0)
+    parts.push(
+      plural(impact.children, m.session_list_child_session(), m.session_list_child_sessions())
+    );
+  if (impact.subagents > 0)
+    parts.push(plural(impact.subagents, m.session_list_subagent(), m.session_list_subagents()));
   const sentences: string[] = [];
   if (parts.length > 1) {
-    sentences.push(`${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}.`);
+    sentences.push(
+      m.session_list_items_and_last({
+        items: parts.slice(0, -1).join(", "),
+        last: parts.at(-1) ?? "",
+      })
+    );
   }
   if (!what.everything) {
     sentences.push(
-      what.children ? "The main sessions stay." : "The main sessions and child sessions stay."
+      what.children
+        ? m.session_list_the_main_sessions_stay()
+        : m.session_list_the_main_sessions_and_child_sessions_stay()
     );
   }
   if (kept) sentences.push(kept);
-  sentences.push("Deleted sessions can’t be brought back.");
+  sentences.push(m.session_list_deleted_sessions_cant_be_brought_back());
   return sentences.join(" ");
 }
 
 /** Why nothing matches, in the person's own terms. */
 export function emptyReason(options: CleanupOptions): string {
-  if (nothingChecked(options.what)) return "Choose what to delete.";
-  if (options.range === "before" && !options.before) return "Pick a date to see what goes.";
+  if (nothingChecked(options.what)) return m.session_list_choose_what_to_delete();
+  if (options.range === "before" && !options.before)
+    return m.session_list_pick_a_date_to_see_what_goes();
   const range = rangePhrase(options);
   if (options.what.everything) {
-    return range ? `No sessions were archived${range}.` : "Nothing is archived yet.";
+    return range
+      ? m.session_list_no_sessions_were_archived_range({ range })
+      : m.session_list_nothing_is_archived_yet();
   }
   const has =
     options.what.children && options.what.subagents
-      ? "child sessions or subagents"
+      ? m.session_list_child_sessions_or_subagents()
       : options.what.children
-        ? "child sessions"
-        : "subagents";
-  return range ? `No session archived${range} has ${has}.` : `No archived session has ${has}.`;
+        ? m.session_list_child_sessions()
+        : m.session_list_subagents();
+  return range
+    ? m.session_list_no_session_archived_range_has_has({ range, has })
+    : m.session_list_no_archived_session_has_has({ has });
 }
 
 /** The success toast: what went, in one sentence. */
 export function deletedSentence(deleted: number, scopeName: string): string {
-  return `Deleted ${plural(deleted, "session", "sessions")} from ${scopeName}.`;
+  return m.session_list_deleted_value_from_scope_name({
+    value: plural(deleted, m.session_list_session(), m.session_list_sessions()),
+    scope_name: scopeName,
+  });
 }
 
 /** The toast after a stop: what went before it stopped. */
 export function stoppedSentence(run: Pick<SessionHistoryCleanupRun, "deleted" | "total">): string {
-  return `Stopped after deleting ${run.deleted.toLocaleString()} of ${plural(run.total, "session", "sessions")}.`;
+  return m.session_list_stopped_after_deleting_value_of_detail1({
+    value: run.deleted.toLocaleString(getLocale()),
+    detail1: plural(run.total, m.session_list_session(), m.session_list_sessions()),
+  });
 }
 
 /** The typed confirmation matches when its digits spell the count, separators aside. */
@@ -338,7 +402,7 @@ export function cleanupPhase(run: SessionHistoryCleanupRun | null | undefined): 
     case "failed":
       return {
         kind: "failed",
-        reason: run.failures[0]?.message ?? "The sessions couldn’t be deleted.",
+        reason: run.failures[0]?.message ?? m.session_list_the_sessions_couldnt_be_deleted(),
       };
     default:
       return { kind: "form" };

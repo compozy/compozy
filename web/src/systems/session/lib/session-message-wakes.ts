@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/transcript_status";
 import {
   sessionMessageMetadata,
   sessionMonitorWakeMeta,
@@ -13,18 +14,18 @@ export interface SessionChildWake {
 }
 
 function childOutcome(kind: string, reason: string | undefined): string | null {
-  if (kind === "session_ended_early") return "Stopped early";
+  if (kind === "session_ended_early") return m.transcript_status_stopped_early();
   // Explicit notify_creator wakes predate the kind discriminator.
   if (kind !== "" && kind !== "session_child" && kind !== "session_child_settled") return null;
   switch (reason) {
     case "needs_attention":
-      return "Needs attention";
+      return m.transcript_status_needs_attention();
     case "stopped":
-      return "Stopped";
+      return m.transcript_status_stopped();
     case "failed":
-      return "Failed";
+      return m.transcript_status_failed();
     case "completed":
-      return "Completed";
+      return m.transcript_status_completed();
     default:
       return null;
   }

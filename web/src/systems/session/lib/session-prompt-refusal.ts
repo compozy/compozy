@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/transcript_status";
 import { sessionStore } from "../stores/session-store";
 import { toast } from "@compozy/ui";
 
@@ -46,8 +47,8 @@ export function notifySessionPromptNotSent(reason: string | null, sessionId: str
     reason && !/[\p{Sentence_Terminal}…]\p{Quotation_Mark}*$/u.test(reason) ? `${reason}.` : reason;
   toast.error(
     sentence
-      ? `Message not sent: ${sentence} Your draft was kept.`
-      : "Couldn't confirm the message was sent. Your draft was kept.",
+      ? m.transcript_status_message_not_sent_sentence_your_draft_was_kept({ sentence })
+      : m.transcript_status_couldnt_confirm_the_message_was_sent_your_draft(),
     { id: `session-prompt-refusal-${sessionId}` }
   );
 }
@@ -77,7 +78,7 @@ function codedRefusalReason(reason: string, code: string): string {
 /** Converts missing attachment diagnostics into recovery guidance for a retained draft. */
 function readableReason(reason: string): string {
   if (reason.includes("open prompt attachment") && reason.includes("attachment not found")) {
-    return "An attachment is no longer available. Send again to upload the retained file";
+    return m.transcript_status_an_attachment_is_no_longer_available_send_again();
   }
   return bounded(reason);
 }

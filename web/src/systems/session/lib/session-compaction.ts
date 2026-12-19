@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/session_status";
 import { SessionApiError } from "../adapters/session-api-errors";
 import type { SessionPayload } from "../types";
 import { hasActivePrompt } from "./session-running";
@@ -10,7 +11,7 @@ const COMPACTION_REFUSAL_CODES: ReadonlySet<string> = new Set([
   "compaction_unsupported",
 ]);
 
-export const COMPACTION_FAILURE_MESSAGE = "Couldn't request compaction. Try again.";
+export const COMPACTION_FAILURE_MESSAGE = m.session_status_couldnt_request_compaction_try_again();
 
 /**
  * Selects the agent's compaction command the way the daemon does

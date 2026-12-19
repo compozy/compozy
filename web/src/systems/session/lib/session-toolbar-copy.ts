@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/session_list";
 import { workspaceWorkingLabel } from "@/systems/workspace/labels";
 import type { SessionListGroupSpec } from "./session-list-groups";
 
@@ -7,27 +8,57 @@ import type { SessionListGroupSpec } from "./session-list-groups";
  * archive or the sessions parked in Later.
  */
 export const SESSION_ARCHIVED_COPY = {
-  controlName: "Archived",
-  tooltipOn: "Showing archived sessions",
-  tooltipOff: "Showing active sessions",
-  liveOn: "Archived sessions",
-  liveOff: "Active sessions",
+  get controlName() {
+    return m.session_list_archived();
+  },
+  get tooltipOn() {
+    return m.session_list_showing_archived_sessions();
+  },
+  get tooltipOff() {
+    return m.session_list_showing_active_sessions();
+  },
+  get liveOn() {
+    return m.session_list_archived_sessions_2();
+  },
+  get liveOff() {
+    return m.session_list_active_sessions();
+  },
 } as const;
 
 export const SESSION_LATER_COPY = {
-  controlName: "Later",
-  tooltipOn: "Showing sessions in Later",
-  tooltipOff: "Later",
-  liveOn: "Sessions in Later",
-  liveOff: "Active sessions",
+  get controlName() {
+    return m.session_list_later();
+  },
+  get tooltipOn() {
+    return m.session_list_showing_sessions_in_later();
+  },
+  get tooltipOff() {
+    return m.session_list_later();
+  },
+  get liveOn() {
+    return m.session_list_sessions_in_later_2();
+  },
+  get liveOff() {
+    return m.session_list_active_sessions();
+  },
 } as const;
 
 export const SESSION_PINNED_COPY = {
-  controlName: "Pinned",
-  tooltipOn: "Showing pinned sessions",
-  tooltipOff: "Pinned",
-  liveOn: "Pinned sessions",
-  liveOff: "Active sessions",
+  get controlName() {
+    return m.session_list_pinned();
+  },
+  get tooltipOn() {
+    return m.session_list_showing_pinned_sessions();
+  },
+  get tooltipOff() {
+    return m.session_list_pinned();
+  },
+  get liveOn() {
+    return m.session_list_pinned_sessions_2();
+  },
+  get liveOff() {
+    return m.session_list_active_sessions();
+  },
 } as const;
 
 /**
@@ -45,5 +76,5 @@ export function sessionListLeadingSignalLabel(
 }
 
 export function needsYouLabel(count: number): string {
-  return `${count} need${count === 1 ? "s" : ""} you`;
+  return count === 1 ? m.session_list_need_one({ count }) : m.session_list_need_many({ count });
 }

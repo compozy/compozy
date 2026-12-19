@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/transcript_status";
 import type { SessionUsageTurnsResponse } from "../types";
 import { formatContextPercent, formatContextTokens } from "./context-format";
 import {
@@ -45,19 +46,20 @@ export function describeSessionContextChip(
   context: SessionContextView
 ): SessionContextChipView | undefined {
   if (context.loading && context.used == null)
-    return { label: "loading", tone: "neutral", form: "tint" };
+    return { label: m.transcript_status_loading(), tone: "neutral", form: "tint" };
   if (context.state === "unavailable")
-    return { label: "unavailable", tone: "neutral", form: "hollow" };
-  if (context.stale) return { label: "stale", tone: "warning", form: "tint" };
+    return { label: m.transcript_status_unavailable(), tone: "neutral", form: "hollow" };
+  if (context.stale) return { label: m.transcript_status_stale(), tone: "warning", form: "tint" };
   if (context.state === "estimated_size")
-    return { label: "estimated size", tone: "neutral", form: "tint" };
+    return { label: m.transcript_status_estimated_size(), tone: "neutral", form: "tint" };
   return undefined;
 }
 
 /** Why a context reading is empty, in the sentence the tooltip and the meter share. */
-export const CONTEXT_NEVER_REPORTED_SENTENCE = "This agent hasn't reported context usage.";
+export const CONTEXT_NEVER_REPORTED_SENTENCE =
+  m.transcript_status_this_agent_hasnt_reported_context_usage();
 export const CONTEXT_COMPACTED_SENTENCE =
-  "Context compacted. Waiting for the agent's next usage report.";
+  m.transcript_status_context_compacted_waiting_for_the_agents_next_usage();
 
 function unknownReadingSentence(context: SessionContextView): string {
   return contextClearedBy(context) ? CONTEXT_COMPACTED_SENTENCE : CONTEXT_NEVER_REPORTED_SENTENCE;
@@ -82,14 +84,18 @@ function controlLabel(
   state: SessionContextRingState,
   unavailable: boolean
 ): string {
-  if (state === "loading") return "Context usage loading";
-  if (context.ratio != null) return `Context ${formatContextPercent(context.ratio)} used`;
-  if (context.used != null) return `Context ${formatContextTokens(context.used)} used`;
-  return unavailable ? "Context usage unavailable" : "Context usage unknown";
+  if (state === "loading") return m.transcript_status_context_usage_loading();
+  if (context.ratio != null)
+    return m.transcript_status_context_value_used({ value: formatContextPercent(context.ratio) });
+  if (context.used != null)
+    return m.transcript_status_context_value_used({ value: formatContextTokens(context.used) });
+  return unavailable
+    ? m.transcript_status_context_usage_unavailable()
+    : m.transcript_status_context_usage_unknown();
 }
 
 function amountLabel(used: number, size: number | null | undefined): string {
-  return `${formatContextTokens(used)}${size != null ? ` / ${formatContextTokens(size)}` : " used"}`;
+  return `${formatContextTokens(used)}${size != null ? ` / ${formatContextTokens(size)}` : m.transcript_status_used()}`;
 }
 
 function tooltipRows(
@@ -102,10 +108,10 @@ function tooltipRows(
   if (used == null) {
     const text =
       state === "loading"
-        ? "Loading context usage"
+        ? m.transcript_status_loading_context_usage()
         : unavailable
-          ? "Usage unavailable"
-          : "Context usage unknown";
+          ? m.transcript_status_usage_unavailable()
+          : m.transcript_status_context_usage_unknown();
     rows.push({ kind: "headline", text });
     if (state === "unknown" && !unavailable) {
       rows.push({ kind: "sentence", text: unknownReadingSentence(context) });
@@ -118,9 +124,9 @@ function tooltipRows(
     amount: amountLabel(used, context.size),
   });
   if (!unavailable && context.stale) rows.push({ kind: "stale" });
-  if (unavailable) rows.push({ kind: "sentence", text: "Usage unavailable" });
+  if (unavailable) rows.push({ kind: "sentence", text: m.transcript_status_usage_unavailable() });
   if (context.size_source === "catalog") {
-    rows.push({ kind: "sentence", text: "Size from the model's specs." });
+    rows.push({ kind: "sentence", text: m.transcript_status_size_from_the_models_specs() });
   }
   return rows;
 }
@@ -163,7 +169,7 @@ export type SessionContextMeterView =
 
 function meterEmpty(context: SessionContextView, unavailable: boolean): SessionContextMeterView {
   if (context.loading) return { kind: "loading" };
-  if (unavailable) return { kind: "empty", title: "Usage unavailable" };
+  if (unavailable) return { kind: "empty", title: m.transcript_status_usage_unavailable() };
   // Rows without a report, or a compaction that cleared the reading: the agent
   // has not said how full its window is.
   if (contextClearedBy(context) || (context.injected?.rows.length ?? 0) > 0) {
@@ -171,8 +177,8 @@ function meterEmpty(context: SessionContextView, unavailable: boolean): SessionC
   }
   return {
     kind: "empty",
-    title: "No context report yet",
-    description: "The meter fills once the agent reports its first turn.",
+    title: m.transcript_status_no_context_report_yet(),
+    description: m.transcript_status_the_meter_fills_once_the_agent_reports_its(),
   };
 }
 
@@ -201,7 +207,7 @@ export function describeSessionContextMeter(context: SessionContextView): Sessio
   return {
     kind: "reported",
     value: ratio != null ? formatContextPercent(ratio) : formatContextTokens(used),
-    amount: `${ratio != null ? formatContextTokens(used) : "used"}${size != null ? ` / ${formatContextTokens(size)}` : ""}`,
+    amount: `${ratio != null ? formatContextTokens(used) : m.transcript_status_used_2()}${size != null ? ` / ${formatContextTokens(size)}` : ""}`,
     chip: describeSessionContextChip(context),
     tiers: meterTiers(context, used),
   };
@@ -211,7 +217,7 @@ export interface SessionCompactionMarkerView {
   key: string;
   /** Position in the session's event ledger; markers interleave with turns by it. */
   sequence: number;
-  label: "Agent compaction" | "Requested compaction";
+  label: string;
   /** The daemon's status, vendor values included, verbatim. */
   status: string;
   statusLabel: string;
@@ -234,9 +240,13 @@ export function describeSessionCompactionMarkers(
   return markers.map(marker => ({
     key: marker.compaction_id,
     sequence: marker.sequence,
-    label: marker.trigger === "requested" ? "Requested compaction" : "Agent compaction",
+    label:
+      marker.trigger === "requested"
+        ? m.transcript_status_requested_compaction()
+        : m.transcript_status_agent_compaction(),
     status: marker.status,
-    statusLabel: marker.status === "in_progress" ? "in progress" : marker.status,
+    statusLabel:
+      marker.status === "in_progress" ? m.transcript_status_in_progress() : marker.status,
     trigger: marker.trigger,
     before: marker.context_used ?? undefined,
     after: marker.context_after?.used,

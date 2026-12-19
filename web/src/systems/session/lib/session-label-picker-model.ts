@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/session_list";
 import { fetchSessionRootLabels, SessionLabelApiError } from "../adapters/session-labels-api";
 import type { BulkRootLabelFailure } from "../hooks/use-session-label-catalog";
 import type { SessionPayload } from "../types";
@@ -132,14 +133,19 @@ export function reconcileRetrySnapshot(options: {
   if (rootFailed || !root) {
     return {
       ok: false,
-      message: rootError instanceof Error ? rootError.message : "Failed to refresh session labels.",
+      message:
+        rootError instanceof Error
+          ? rootError.message
+          : m.session_list_failed_to_refresh_session_labels(),
     };
   }
   if (catalogFailed || !catalog) {
     return {
       ok: false,
       message:
-        catalogError instanceof Error ? catalogError.message : "Failed to refresh label catalog.",
+        catalogError instanceof Error
+          ? catalogError.message
+          : m.session_list_failed_to_refresh_label_catalog(),
     };
   }
   const rootId = typeof root.root_id === "string" ? root.root_id.trim() : "";
@@ -157,10 +163,13 @@ export function reconcileRetrySnapshot(options: {
     !Array.isArray(catalog.groups) ||
     !Array.isArray(catalog.labels)
   ) {
-    return { ok: false, message: "Label state is incomplete. Retry again." };
+    return { ok: false, message: m.session_list_label_state_is_incomplete_retry_again() };
   }
   if (rootCatalogRevision !== catalogRevision) {
-    return { ok: false, message: "Label catalog changed while refreshing. Retry again." };
+    return {
+      ok: false,
+      message: m.session_list_label_catalog_changed_while_refreshing_retry_again(),
+    };
   }
 
   const groupIds = new Set(catalog.groups.map(group => group.id));
@@ -184,11 +193,16 @@ export function reconcileRetrySnapshot(options: {
       if (!freshLabel) {
         return {
           ok: false,
-          message: `Label "${edit.label.name}" is no longer available to add.`,
+          message: m.session_list_label_name_is_no_longer_available_to_add({
+            name: edit.label.name,
+          }),
         };
       }
       if (freshLabel.group_id !== null && !groupIds.has(freshLabel.group_id)) {
-        return { ok: false, message: "Label catalog data is inconsistent. Retry again." };
+        return {
+          ok: false,
+          message: m.session_list_label_catalog_data_is_inconsistent_retry_again(),
+        };
       }
       reconciledEdits.push({ label: freshLabel, add: true });
       continue;
@@ -279,7 +293,7 @@ export async function prepareBulkPatchRequests(options: {
           message:
             freshCatalogResult?.error instanceof Error
               ? freshCatalogResult.error.message
-              : "Failed to refresh label catalog.",
+              : m.session_list_failed_to_refresh_label_catalog(),
           code: null,
         });
         continue;

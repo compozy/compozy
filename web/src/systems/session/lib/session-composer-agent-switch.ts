@@ -1,30 +1,33 @@
+import * as m from "@compozy/i18n/messages/composer_states";
 import type { AgentPayload } from "@/systems/agent";
 
 import type { SessionPayload } from "../types";
 import { isUserControllableSession } from "./session-running";
 
 /** Shown when a composer switch fails without a daemon message. */
-export const SESSION_COMPOSER_SWITCH_FAILED = "Couldn't start the new session.";
+export const SESSION_COMPOSER_SWITCH_FAILED = m.composer_states_couldnt_start_the_new_session();
 
 /** A refusal after the commit: the new session exists, so the toast offers to open it. */
-export const SESSION_COMPOSER_SWITCH_COMMITTED = "The new session was already created.";
+export const SESSION_COMPOSER_SWITCH_COMMITTED =
+  m.composer_states_the_new_session_was_already_created();
 
 /** The refusal toast's action, worded like the Continue dialog's. */
-export const SESSION_COMPOSER_SWITCH_OPEN_CHILD = "Open new session";
+export const SESSION_COMPOSER_SWITCH_OPEN_CHILD = m.composer_states_open_new_session();
 
 /** Shown when opening the created session fails without a message. */
-export const SESSION_COMPOSER_SWITCH_OPEN_CHILD_FAILED = "Couldn't open the new session.";
+export const SESSION_COMPOSER_SWITCH_OPEN_CHILD_FAILED =
+  m.composer_states_couldnt_open_the_new_session();
 
 /** A chosen agent the composer can't switch to right now: the send waits, it never reaches this agent. */
 export const SESSION_COMPOSER_SWITCH_UNAVAILABLE =
-  "Can't switch agents right now. Try again, or cancel the switch.";
+  m.composer_states_cant_switch_agents_right_now_try_again_or();
 
 /** The note while a chosen switch can't start. */
-export const SESSION_COMPOSER_SWITCH_HELD = "Agent switch unavailable";
+export const SESSION_COMPOSER_SWITCH_HELD = m.composer_states_agent_switch_unavailable();
 
 /** The continue request carries text only, so files stay in the composer. */
 export const SESSION_COMPOSER_SWITCH_ATTACHMENTS_REFUSED =
-  "Files can't go to another agent yet. Send the message alone.";
+  m.composer_states_files_cant_go_to_another_agent_yet_send();
 
 /**
  * The composer offers another agent where Continue does: a live user session on this computer.

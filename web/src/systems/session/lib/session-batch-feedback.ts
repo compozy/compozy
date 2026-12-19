@@ -1,7 +1,12 @@
+import * as m from "@compozy/i18n/messages/session_list";
 import { toast } from "@compozy/ui";
 import { isRemoteComputerId, LOCAL_COMPUTER_ID, type ComputerId } from "@/lib/computer-scope";
 import type { SessionPayload } from "../types";
-import { sessionBatchFailureMessage, type SessionBatchResult } from "./session-batch";
+import {
+  batchActionLabel,
+  sessionBatchFailureMessage,
+  type SessionBatchResult,
+} from "./session-batch";
 import { BATCH_CHILD_SKIP, BATCH_SUBAGENT_SKIP, type BatchVerb } from "./session-batch-eligibility";
 import { SUBAGENT_PARENT_ARCHIVED_SKIP } from "./subagent-selection";
 import { getSessionDisplayTitle } from "./session-display-title";
@@ -9,33 +14,38 @@ import { parseSessionRowKey, sessionComputerOf, sessionRowKeyFor } from "./sessi
 
 type FeedbackVerb = BatchVerb | "mark-seen" | "make-top-level" | "move-under";
 
-const sessionCount = (count: number) => `${count} ${count === 1 ? "session" : "sessions"}`;
+const sessionCount = (count: number) =>
+  `${count} ${count === 1 ? m.session_list_session() : m.session_list_sessions()}`;
 
-export function batchVerbPast(action: FeedbackVerb): string {
-  if (action === "mark-seen") return "marked as seen";
-  if (action === "make-top-level") return "made top-level";
-  if (action === "move-under") return "moved";
-  if (action === "later") return "moved to Later";
-  if (action === "back-from-later") return "back from Later";
-  return action === "stop" ? "stopped" : `${action}d`;
+export function batchVerbPast(action: FeedbackVerb, count = 1): string {
+  if (action === "mark-seen") return m.session_list_marked_as_seen();
+  if (action === "make-top-level") return m.session_list_made_top_level();
+  if (action === "move-under") return m.session_list_moved();
+  if (action === "later") return m.session_list_moved_to_later();
+  if (action === "back-from-later") return m.session_list_back_from_later_2();
+  if (action === "stop") return m.session_list_stopped();
+  if (action === "archive")
+    return count === 1 ? m.session_list_archived_past() : m.session_list_archived_many();
+  return count === 1 ? m.session_list_unarchived_past() : m.session_list_unarchived_many();
 }
 
 /** "Couldn't move 2 sessions to Later". */
 function batchFailureTitle(action: FeedbackVerb, count: string): string {
-  if (action === "mark-seen") return `Couldn't mark ${count} as seen`;
-  if (action === "make-top-level") return `Couldn't make ${count} top-level`;
-  if (action === "move-under") return `Couldn't move ${count}`;
-  if (action === "later") return `Couldn't move ${count} to Later`;
-  if (action === "back-from-later") return `Couldn't bring ${count} back from Later`;
-  return `Couldn't ${action} ${count}`;
+  if (action === "mark-seen") return m.session_list_couldnt_mark_count_as_seen({ count });
+  if (action === "make-top-level") return m.session_list_couldnt_make_count_top_level({ count });
+  if (action === "move-under") return m.session_list_couldnt_move_count({ count });
+  if (action === "later") return m.session_list_couldnt_move_count_to_later({ count });
+  if (action === "back-from-later")
+    return m.session_list_couldnt_bring_count_back_from_later({ count });
+  return m.session_list_couldnt_action_count({ action: batchActionLabel(action), count });
 }
 
 /** The selection a verb skipped, by reason: "2 skipped: 1 already archived, 1 not running". */
 function skipReasonText(reason: string, count: number): string {
   if (reason === BATCH_CHILD_SKIP)
-    return `${count} ${count === 1 ? "child session follows its parent" : "child sessions follow their parent"}`;
+    return `${count} ${count === 1 ? m.session_list_child_session_follows_its_parent() : m.session_list_children_follow_parent()}`;
   if (reason === BATCH_SUBAGENT_SKIP)
-    return `${count} ${count === 1 ? "subagent follows its parent session" : "subagents follow their parent session"}`;
+    return `${count} ${count === 1 ? m.session_list_subagent_follows_its_parent_session() : m.session_list_subagents_follow_their_parent_session()}`;
   return `${count} ${reason}`;
 }
 
@@ -44,9 +54,9 @@ export function batchSkipNote(skipped: ReadonlyMap<string, number>): string | un
   if (total === 0) return undefined;
   const reasons = [...skipped].map(([reason, count]) => skipReasonText(reason, count)).join(", ");
   const next = skipped.has(SUBAGENT_PARENT_ARCHIVED_SKIP)
-    ? " Unarchive the parent session first."
+    ? m.session_list_unarchive_the_parent_session_first()
     : "";
-  return `${total} skipped: ${reasons}.${next}`;
+  return m.session_list_total_skipped_reasons_next({ total, reasons, next });
 }
 
 /**
@@ -62,8 +72,8 @@ export function reportBatch(
   computerNameOf?: (computerId: ComputerId) => string | undefined,
   titleOf: (session: SessionPayload) => string = getSessionDisplayTitle
 ): void {
-  const verb = batchVerbPast(action);
   const done = results.filter(result => result.status === "done").length;
+  const verb = batchVerbPast(action, done);
   const failures = results.filter(result => result.status === "failed");
   const skipNote = batchSkipNote(skipped);
   if (failures.length === 0) {
@@ -95,7 +105,7 @@ export function reportBatch(
       .map(([computerId, entries]) => {
         const name = isRemoteComputerId(computerId)
           ? (computerNameOf?.(computerId) ?? computerId)
-          : "This computer";
+          : m.session_list_this_computer();
         return `${name} — ${entries.join("; ")}`;
       })
       .join("; ");
@@ -111,7 +121,11 @@ export function reportBatch(
   const description = failureDetails.concat(skipNote ? ` ${skipNote}` : "");
   const title =
     done > 0
-      ? `${sessionCount(done)} ${verb}, ${failures.length} failed`
+      ? m.session_list_value_verb_length_failed({
+          value: sessionCount(done),
+          verb,
+          length: failures.length,
+        })
       : batchFailureTitle(action, sessionCount(failures.length));
   toast.error(title, { description });
 }

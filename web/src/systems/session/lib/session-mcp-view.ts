@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/session_status";
 import type { StatusDotTone } from "@compozy/ui";
 
 import type {
@@ -44,24 +45,24 @@ export function sessionMCPSummary(
 }
 
 export function sessionMCPToolCount(count: number): string {
-  return count === 1 ? "1 tool" : `${count} tools`;
+  return count === 1 ? m.session_status_1_tool() : m.session_status_count_tools({ count });
 }
 
 export function sessionMCPStateView(state: string): SessionMCPStateView {
   switch (state) {
     case "ready":
-      return { label: "Ready" };
+      return { label: m.session_status_ready() };
     case "applies_next_message":
-      return { label: "Next message" };
+      return { label: m.session_status_next_message() };
     case "needs_sign_in":
-      return { label: "Sign in", attention: "warning", action: "sign_in" };
+      return { label: m.session_status_sign_in(), attention: "warning", action: "sign_in" };
     case "waiting_approval":
-      return { label: "Review", attention: "warning", action: "allow" };
+      return { label: m.session_status_review_2(), attention: "warning", action: "allow" };
     case "failed":
-      return { label: "Not working", attention: "destructive", action: "check" };
+      return { label: m.session_status_not_working(), attention: "destructive", action: "check" };
     case "not_available":
     case "off":
-      return { label: "Off", quiet: true };
+      return { label: m.session_status_off(), quiet: true };
     default:
       return { label: state };
   }
@@ -76,10 +77,10 @@ export function sessionMCPRuntimeStateView(
     case "loaded_by_runtime":
       return null;
     case "waiting_in_runtime":
-      return { label: `Approve in ${runtime}`, attention: "warning" };
+      return { label: m.session_status_approve_in_runtime({ runtime }), attention: "warning" };
     case "off_in_compozy_sessions":
     case "off_in_runtime":
-      return { label: "Off", quiet: true };
+      return { label: m.session_status_off(), quiet: true };
     default:
       return { label: row.state };
   }
@@ -133,10 +134,15 @@ export function sessionMCPControlLabel(
   summary: SessionMCPSummary,
   options: { reloadFailed?: boolean } = {}
 ): string {
-  const parts = [`MCP servers: ${summary.usable} ready`];
-  if (summary.attention > 0) parts.push(`${summary.attention} need you`);
-  if (options.reloadFailed) parts.push("couldn't start with the new servers");
-  if (summary.pending_reload) parts.push("changes apply on your next message");
+  const parts = [m.session_status_mcp_servers_usable_ready({ usable: summary.usable })];
+  if (summary.attention > 0)
+    parts.push(
+      m.session_status_pending_proposals_count_need_you({
+        pending_proposals_count: summary.attention,
+      })
+    );
+  if (options.reloadFailed) parts.push(m.session_status_couldnt_start_with_the_new_servers());
+  if (summary.pending_reload) parts.push(m.session_status_changes_apply_on_your_next_message());
   return parts.join(", ");
 }
 

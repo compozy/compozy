@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/session_management";
 /**
  * The move dialog's step list (`_uiux.md` S3), from the move record
  * (`GET /api/session-moves/{move_id}`). Steps show only what the daemon reported: a phase that has
@@ -68,18 +69,32 @@ function titleOf(id: StepId, done: boolean, move: SessionMoveStatusResponse, tar
   const { bytes_done: copied, bytes_total: total } = move.progress;
   switch (id) {
     case "stop":
-      return done ? "Stopped processes" : "Stopping processes";
+      return done
+        ? m.session_management_stopped_processes()
+        : m.session_management_stopping_processes();
     case "copy":
-      if (done) return `Copied ${sessionMoveSizeLabel(total || move.bytes)}`;
+      if (done)
+        return m.session_management_copied_value({
+          value: sessionMoveSizeLabel(total || move.bytes),
+        });
       return total > 0
-        ? `Copying ${sessionMoveSizeLabel(copied)} of ${sessionMoveSizeLabel(total)}`
-        : "Copying changes";
+        ? m.session_management_copying_value_of_detail1({
+            value: sessionMoveSizeLabel(copied),
+            detail1: sessionMoveSizeLabel(total),
+          })
+        : m.session_management_copying_changes();
     case "prepare":
-      return done ? `Prepared on ${target}` : `Preparing on ${target}`;
+      return done
+        ? m.session_management_prepared_on_target({ target })
+        : m.session_management_preparing_on_target({ target });
     case "setup":
-      return done ? `Ran setup on ${target}` : `Running setup on ${target}`;
+      return done
+        ? m.session_management_ran_setup_on_target({ target })
+        : m.session_management_running_setup_on_target({ target });
     case "start":
-      return done ? `Started on ${target}` : `Starting on ${target}`;
+      return done
+        ? m.session_management_started_on_target({ target })
+        : m.session_management_starting_on_target({ target });
   }
 }
 
@@ -108,7 +123,12 @@ export function sessionMoveProgressView(move: SessionMoveStatusResponse): Sessio
     committed: move.phase === "committed",
     failed,
     moved: move.phase === "moved" || move.phase === "active",
-    note: failed && names ? `Stopped: ${names}. They were not restarted.` : null,
-    error: failed ? (move.error?.message ?? `Move to ${target} failed.`) : null,
+    note:
+      failed && names
+        ? m.session_management_stopped_names_they_were_not_restarted({ names })
+        : null,
+    error: failed
+      ? (move.error?.message ?? m.session_management_move_to_target_failed({ target }))
+      : null,
   };
 }

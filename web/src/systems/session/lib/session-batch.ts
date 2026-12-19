@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/session_list";
 import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
 import { settleBounded } from "@/lib/settle-bounded";
 import type { QueryClient } from "@tanstack/react-query";
@@ -24,14 +25,21 @@ export type SessionBatchAction =
   | "later"
   | "back-from-later";
 
+export function batchActionLabel(action: "stop" | "archive" | "unarchive" | "delete"): string {
+  if (action === "stop") return m.session_list_stop_verb();
+  if (action === "archive") return m.session_list_archive_verb();
+  if (action === "unarchive") return m.session_list_unarchive_verb();
+  return m.session_list_delete_verb();
+}
+
 /** The per-session failure line when the daemon's error carries no text. */
 export function sessionBatchFailureMessage(action: SessionBatchAction): string {
-  if (action === "mark-seen") return "Failed to mark session as seen.";
-  if (action === "make-top-level") return "Failed to make session top-level.";
-  if (action === "move-under") return "Failed to move session.";
-  if (action === "later") return "Failed to move session to Later.";
-  if (action === "back-from-later") return "Failed to bring session back from Later.";
-  return `Failed to ${action} session.`;
+  if (action === "mark-seen") return m.session_list_failed_to_mark_session_as_seen();
+  if (action === "make-top-level") return m.session_list_failed_to_make_session_top_level();
+  if (action === "move-under") return m.session_list_failed_to_move_session();
+  if (action === "later") return m.session_list_failed_to_move_session_to_later();
+  if (action === "back-from-later") return m.session_list_failed_to_bring_session_back_from_later();
+  return m.session_list_failed_to_action_session({ action: batchActionLabel(action) });
 }
 
 interface SessionBatchOptions {

@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/transcript_status";
 import { stripMarkdownLineMarkers } from "./markdown-plain-text";
 
 /**
@@ -10,7 +11,12 @@ export interface QueuedPromptPreview {
   text: string;
 }
 
-const EMPTY_PREVIEW: QueuedPromptPreview = { kind: "text", text: "Queued message" };
+const EMPTY_PREVIEW: QueuedPromptPreview = {
+  kind: "text",
+  get text() {
+    return m.transcript_status_queued_message();
+  },
+};
 const FENCE_PATTERN = /^(?:`{3,}|~{3,})/;
 
 export function queuedPromptPreview(text: string): QueuedPromptPreview {
@@ -24,7 +30,7 @@ export function queuedPromptPreview(text: string): QueuedPromptPreview {
     const inside = lines
       .slice(firstIndex + 1)
       .find(line => line.length > 0 && !FENCE_PATTERN.test(line));
-    return { kind: "code", text: inside ?? "Code block" };
+    return { kind: "code", text: inside ?? m.transcript_status_code_block() };
   }
   const normalized = stripMarkdownLineMarkers(first);
   return normalized.length > 0 ? { kind: "text", text: normalized } : EMPTY_PREVIEW;

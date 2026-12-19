@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/session_status";
 import { SESSION_TRANSCRIPT_SEARCH_MAX_BYTES } from "../adapters/session-navigation-api";
 import { findFoldedOccurrences } from "./session-find-text";
 import { componentMessageOrigin, extensionMessageSource } from "./session-message-payload";
@@ -59,13 +60,13 @@ export function findSnippetSegments(snippet: string, query: string): SessionFind
 export function findMatchSpeaker(role: string, agentName: string): string {
   switch (role.trim().toLowerCase()) {
     case "user":
-      return "You";
+      return m.session_status_you();
     case "assistant":
-      return agentName.trim() || "Agent";
+      return agentName.trim() || m.session_status_agent();
     case "tool":
-      return "Tool";
+      return m.session_status_tool();
     default:
-      return role.trim() || "Session";
+      return role.trim() || m.session_status_session();
   }
 }
 
@@ -124,11 +125,11 @@ export function reconcileFindMatches(
 
 /** The count slot's sentence for the whole session, never the loaded window. */
 export function findCountLabel(activeIndex: number, total: number, truncated: boolean): string {
-  if (total === 0) return "No matches";
+  if (total === 0) return m.session_status_no_matches();
   const shown = truncated ? `${total}+` : String(total);
   return activeIndex < 0
-    ? `${shown} ${total === 1 && !truncated ? "match" : "matches"}`
-    : `${activeIndex + 1} of ${shown}`;
+    ? `${shown} ${total === 1 && !truncated ? m.session_status_match() : m.session_status_matches()}`
+    : m.session_status_value_of_shown({ value: activeIndex + 1, shown });
 }
 
 // ---------------------------------------------------------------------------
@@ -271,16 +272,22 @@ export function trailMessageSource(entry: SessionTranscriptOutlineEntry): string
     case "session": {
       const name =
         origin.title_at_send?.trim() || origin.agent_name?.trim() || origin.session_id?.trim();
-      return name ? `From ${name}` : "From another session";
+      return name
+        ? m.session_status_from_value({ value: name })
+        : m.session_status_from_another_session();
     }
     case "extension":
-      return `Automated message from ${extensionMessageSource(entry)}`;
+      return m.session_status_automated_message_from_value({
+        value: extensionMessageSource(entry),
+      });
     case "component": {
       const component = componentMessageOrigin(entry);
-      return component ? `You via ${component.titleAtSend}` : "You via a component";
+      return component
+        ? m.session_status_you_via_title_at_send({ title_at_send: component.titleAtSend })
+        : m.session_status_you_via_a_component();
     }
     case "operator":
-      return "You";
+      return m.session_status_you();
     default:
       return null;
   }
@@ -297,7 +304,9 @@ export function trailTickLabel(
       .split(/\r?\n/)
       .find(line => line.trim().length > 0)
       ?.trim() ?? "";
-  const label = source ? `Message ${ordinal}, ${source}` : `Message ${ordinal}`;
+  const label = source
+    ? m.session_status_message_ordinal_source({ ordinal, source })
+    : m.session_status_message_ordinal({ ordinal });
   return preview.length > 0 ? `${label}: ${preview}` : label;
 }
 

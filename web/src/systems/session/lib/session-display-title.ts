@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/session_status";
 interface SessionDisplayIdentity {
   id: string;
   name?: string | null;
@@ -11,7 +12,7 @@ interface SessionDisplayIdentity {
 /** The agent's display label (`display_name`, else the humanized slug) for a catalog-known name. */
 export type SessionAgentLabelOf = (agentName: string) => string | null | undefined;
 
-export const UNTITLED_SESSION_TITLE = "New session";
+export const UNTITLED_SESSION_TITLE = m.session_status_new_session();
 
 /**
  * An operator's untitled session reads as "New session" until it earns a title. A session an

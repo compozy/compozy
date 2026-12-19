@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/session_list";
 import type {
   BoardLabelDropPlan,
   SessionBoardLabelColumnIdentity,
@@ -44,7 +45,9 @@ export function planMultipleGroupMove(input: {
   if (invalidSource) {
     return {
       kind: "refuse",
-      reason: `This session no longer has ${sourceColumn?.label ?? "this value"}. Reload and try again.`,
+      reason: m.session_list_this_session_no_longer_has_value_reload_and({
+        value: sourceColumn?.label ?? m.session_list_this_value(),
+      }),
     };
   }
   const removeLabelIds = source ? [source.id] : [];
@@ -56,7 +59,7 @@ export function planMultipleGroupMove(input: {
       groupId,
       groupName,
       catalogRevision: sourceCatalog.revision,
-      preview: `Remove ${source.name}`,
+      preview: m.session_list_remove_name({ name: source.name }),
       removeLabelIds,
     };
   }
@@ -73,7 +76,7 @@ export function planMultipleGroupMove(input: {
       labelId: assignedTarget.id,
       labelName: assignedTarget.name,
       catalogRevision: sourceCatalog.revision,
-      preview: `Remove ${source.name}`,
+      preview: m.session_list_remove_name({ name: source.name }),
       removeLabelIds,
       skipAdd: true,
     };

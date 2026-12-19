@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/composer_states";
 import { VoiceTranscriptionError } from "../adapters/session-voice-api";
 import type { Part } from "./voice-dictation-types";
 
@@ -47,46 +48,53 @@ export function voiceRecordingSupported(): boolean {
 
 /** Why capture ended before the operator finished, or null when it did not. */
 export function captureEndedNotice(microphoneLost: boolean, part: Part): string | null {
-  if (microphoneLost) return "The microphone disconnected. Transcribing what was recorded.";
+  if (microphoneLost)
+    return m.composer_states_the_microphone_disconnected_transcribing_what_was_recorded();
   if (part.captureFailed)
-    return "Recording stopped early with an error. Transcribing what was recorded.";
+    return m.composer_states_recording_stopped_early_with_an_error_transcribing_what();
   return null;
 }
 
 export const FALLBACK_MICROPHONE_NOTICE =
-  "The chosen microphone is not available. Recording from the system default.";
+  m.composer_states_the_chosen_microphone_is_not_available_recording_from();
 
 export function microphoneErrorMessage(error: unknown): string {
   const name = error instanceof DOMException ? error.name : "";
   if (name === "NotAllowedError" || name === "SecurityError") {
-    return "Microphone access was blocked. Allow it for this app and try again.";
+    return m.composer_states_microphone_access_was_blocked_allow_it_for_this();
   }
   if (name === "NotFoundError" || name === "OverconstrainedError") {
-    return "No microphone was found.";
+    return m.composer_states_no_microphone_was_found();
   }
   if (name === "NotReadableError") {
-    return "The microphone is in use by another app.";
+    return m.composer_states_the_microphone_is_in_use_by_another_app();
   }
-  return "Couldn't start the microphone.";
+  return m.composer_states_couldnt_start_the_microphone();
 }
 
 export function transcriptionErrorMessage(error: unknown): string {
   if (error instanceof VoiceTranscriptionError) {
     if (error.statusCode === 503) {
-      return "Dictation is off. Set session.voice.endpoint in the daemon config.";
+      return m.composer_states_dictation_is_off_set_session_voice_endpoint_in();
     }
-    if (error.statusCode === 413) return "The recording is too long to transcribe.";
-    if (error.statusCode === 504) return "The speech-to-text service took too long to answer.";
+    if (error.statusCode === 413)
+      return m.composer_states_the_recording_is_too_long_to_transcribe();
+    if (error.statusCode === 504)
+      return m.composer_states_the_speech_to_text_service_took_too_long();
     if (error.statusCode === 502) {
-      return "The speech-to-text service couldn't transcribe the recording. Check that it is running.";
+      return m.composer_states_the_speech_to_text_service_couldnt_transcribe_the();
     }
     return error.message;
   }
-  return "Couldn't transcribe the recording.";
+  return m.composer_states_couldnt_transcribe_the_recording();
 }
 
 /** Tells the operator that some parts failed and that their audio is kept for a retry. */
 export function untranscribedMessage(failed: number, error: unknown): string {
-  const parts = failed === 1 ? "1 part" : `${failed} parts`;
-  return `${parts} of the dictation couldn't be transcribed. ${transcriptionErrorMessage(error)} The audio is kept: retry, or keep the text transcribed so far.`;
+  const parts =
+    failed === 1 ? m.composer_states_1_part() : m.composer_states_failed_parts({ failed });
+  return m.composer_states_parts_of_the_dictation_couldnt_be_transcribed_detail1({
+    parts,
+    detail1: transcriptionErrorMessage(error),
+  });
 }

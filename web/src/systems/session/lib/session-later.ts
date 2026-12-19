@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/session_list";
 import type { SessionPayload } from "../types";
 import { Lexer, type Token, type Tokens } from "marked";
 
@@ -136,7 +138,10 @@ export function sessionIsInLater(session: Pick<SessionPayload, "later">): boolea
 
 /** "2 messages waiting". */
 export function laterPendingLabel(count: number): string {
-  return `${count} ${count === 1 ? "message" : "messages"} waiting`;
+  return m.session_list_count_detail1_waiting({
+    count,
+    detail1: count === 1 ? m.session_list_message() : m.session_list_messages(),
+  });
 }
 
 /** The parked facts in reading order, for an accessible name or description. */
@@ -146,10 +151,10 @@ export function sessionLaterSpoken(
 ): string | null {
   if (details === null) return null;
   return [
-    "In Later",
+    m.session_list_in_later(),
     details.reason,
-    details.returnAt ? `Back ${formatDate(details.returnAt)}` : null,
-    `Parked ${formatDate(details.parkedAt)}`,
+    details.returnAt ? m.session_list_back_value({ value: formatDate(details.returnAt) }) : null,
+    m.session_list_parked_value({ value: formatDate(details.parkedAt) }),
     details.pendingMessages > 0 ? laterPendingLabel(details.pendingMessages) : null,
   ]
     .filter(Boolean)
@@ -159,7 +164,7 @@ export function sessionLaterSpoken(
 /** Why the Reason field cannot be sent, or `null`; counts the Markdown source. */
 export function laterReasonError(reason: string): string | null {
   return Array.from(reason.trim()).length > SESSION_LATER_REASON_MAX
-    ? `Use ${SESSION_LATER_REASON_MAX} characters or fewer.`
+    ? m.session_list_use_value_characters_or_fewer({ value: SESSION_LATER_REASON_MAX })
     : null;
 }
 
@@ -173,8 +178,10 @@ export function laterReturnAtFromDate(
   now: number = Date.now()
 ): { returnAt: string | null; error: string | null } {
   if (value === null) return { returnAt: null, error: null };
-  if (!Number.isFinite(value.getTime())) return { returnAt: null, error: "Enter a date and time." };
-  if (value.getTime() <= now) return { returnAt: null, error: "Choose a time in the future." };
+  if (!Number.isFinite(value.getTime()))
+    return { returnAt: null, error: m.session_list_enter_a_date_and_time() };
+  if (value.getTime() <= now)
+    return { returnAt: null, error: m.session_list_choose_a_time_in_the_future() };
   return { returnAt: value.toISOString().replace(/\.\d{3}Z$/, "Z"), error: null };
 }
 
@@ -204,31 +211,40 @@ export function laterInThreeHours(now: number): Date {
 export function laterReturnPresets(): { label: string; value: () => Date }[] {
   return [
     {
-      label: "In 3 hours",
+      label: m.session_list_in_3_hours(),
       value: () => laterInThreeHours(Date.now()),
     },
-    { label: "Tomorrow", value: () => atNine(new Date(), 1) },
+    { label: m.session_list_tomorrow(), value: () => atNine(new Date(), 1) },
     {
-      label: "Next Monday",
+      label: m.session_list_next_monday(),
       value: () => {
         const now = new Date();
         return atNine(now, (8 - now.getDay()) % 7 || 7);
       },
     },
-    { label: "In 2 weeks", value: () => atNine(new Date(), 14) },
+    { label: m.session_list_in_2_weeks(), value: () => atNine(new Date(), 14) },
   ];
 }
 
-const RETURN_FORMATTER = new Intl.DateTimeFormat(undefined, {
-  month: "short",
-  day: "numeric",
-  hour: "2-digit",
-  minute: "2-digit",
-  hour12: false,
-});
+const RETURN_FORMATTER = {
+  en: new Intl.DateTimeFormat("en", {
+    month: "short",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }),
+  "pt-BR": new Intl.DateTimeFormat("pt-BR", {
+    month: "short",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }),
+};
 
 /** The return date in a dense row: "Nov 3, 09:00"; the hover title carries the full date. */
 export function formatLaterReturn(iso: string): string {
   const time = Date.parse(iso);
-  return Number.isFinite(time) ? RETURN_FORMATTER.format(new Date(time)) : "—";
+  return Number.isFinite(time) ? RETURN_FORMATTER[getLocale()].format(new Date(time)) : "—";
 }
