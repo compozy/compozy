@@ -1691,6 +1691,37 @@ func TestAgentInstanceCommands(t *testing.T) {
 	})
 }
 
+func TestAgentProposalReportLanguage(t *testing.T) {
+	t.Run("Should localize proposal reports and preserve user titles and IDs", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		report := contract.AgentInstanceReportPayload{
+			ID: "waiting", Kind: "proposal", State: "delivered",
+			Proposals: []contract.AgentInstanceProposal{
+				{Title: "failure", AutoAcceptStatus: contract.AutoAcceptPicked},
+				{Title: "pending", AutoAcceptStatus: contract.AutoAcceptNone},
+			},
+			Picks: []agentinstance.Pick{{ProposalIndex: 0, State: "queued"}},
+			Dispositions: []agentinstance.ProposalDisposition{
+				{ProposalIndex: 1, State: agentinstance.ProposalDispositionSnoozed, SnoozedUntil: new(fixedTestNow)},
+			},
+			ToolCalls: agentinstance.CheckInToolSummary{Total: 1200, WritesDone: 1, WritesMaybe: 2, Denied: 1},
+		}
+		got := instanceReportsText(
+			contract.AgentInstanceReportsResponse{Reports: []contract.AgentInstanceReportPayload{report}},
+		)
+		for _, want := range []string{
+			"waiting\tproposta\tentregue\n",
+			"1 failure [na fila; aceitação automática: selecionada]",
+			"2 pending [adiada até 03/04/2026 12:00:00 +00:00; aceitação automática: nenhuma]",
+			"ferramentas: 1.200 (1 gravação concluída, 2 possíveis gravações, 1 chamada negada) 0 erros",
+		} {
+			if !strings.Contains(got, want) {
+				t.Fatalf("missing %q in %q", want, got)
+			}
+		}
+	})
+}
+
 func TestAgentReadCommands(t *testing.T) {
 	t.Run("Should render proposal state and tool summaries in CLI text", func(t *testing.T) {
 		t.Parallel()
