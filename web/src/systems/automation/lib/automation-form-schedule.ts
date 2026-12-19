@@ -42,7 +42,7 @@ export const SCHEDULE_EVERY_PICKS = ["5m", "15m", "30m", "1h", "4h", "24h"] as c
 export const CRON_PARTS_HINT = (locale = getLocale()) =>
   m.automation_min_hour_day_month_weekday({}, { locale });
 
-const ALL_DAYS = [0, 1, 2, 3, 4, 5, 6] as const;
+export const ALL_DAYS = [0, 1, 2, 3, 4, 5, 6] as const;
 const DEFAULT_TIME = { hour: 9, minute: 0 };
 
 /** Days (0 = Sunday) and a clock the simple builder can show, or `null` for other shapes. */
