@@ -92,6 +92,7 @@ type BrowserLogsParams struct {
 }
 
 type BrowserLogsResult struct {
+	HasMore          bool       `json:"has_more"`
 	TabID            string     `json:"tab_id"`
 	Entries          []LogEntry `json:"entries"`
 	NextAfterSeq     uint64     `json:"next_after_seq"`

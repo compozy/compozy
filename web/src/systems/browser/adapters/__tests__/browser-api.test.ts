@@ -52,6 +52,11 @@ describe("browserApi", () => {
     expect(request.mock.calls[0]?.[1]?.signal).toBe(signal);
     expect(browserKeys.facets(scope, filters)).not.toEqual(browserKeys.facets(scope));
   });
+  it("accepts journal facets from a daemon without outcome counts", async () => {
+    const facets = { tabs: [], sessions: [], actors: [], kinds: [] };
+    respond(facets);
+    await expect(browserApi.facets(scope)).resolves.toEqual({ ...facets, outcomes: [] });
+  });
   it("separates download lists, visits and thumbnail variants in the cache", () => {
     expect(browserKeys.downloads(scope, "one")).not.toEqual(browserKeys.downloads(scope, "two"));
     expect(browserKeys.recentVisits(scope)).not.toEqual(

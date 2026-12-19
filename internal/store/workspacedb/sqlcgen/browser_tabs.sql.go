@@ -107,12 +107,13 @@ const insertBrowserTab = `-- name: InsertBrowserTab :exec
 INSERT INTO browser_tabs (
   id, profile_id, browser_profile, creator_kind, creator_id, owner_session_id, owner_loop_run_id,
   autonomous, vault_tainted, tainted_secret_refs_json, last_url, title, viewport_json, zoom,
-  color_scheme, opener_tab_id, created_at, updated_at
+  color_scheme, opener_tab_id, created_at, updated_at, background
 ) VALUES (
   ?1, ?2, ?3, ?4, ?5,
   ?6, ?7, ?8, ?9,
   ?10, ?11, ?12, ?13,
-  ?14, ?15, ?16, ?17, ?18
+  ?14, ?15, ?16, ?17, ?18,
+  ?19
 )
 `
 
@@ -135,6 +136,7 @@ type InsertBrowserTabParams struct {
 	OpenerTabID           sql.NullString `json:"opener_tab_id"`
 	CreatedAt             int64          `json:"created_at"`
 	UpdatedAt             int64          `json:"updated_at"`
+	Background            sql.NullInt64  `json:"background"`
 }
 
 func (q *Queries) InsertBrowserTab(ctx context.Context, arg InsertBrowserTabParams) error {
@@ -157,6 +159,7 @@ func (q *Queries) InsertBrowserTab(ctx context.Context, arg InsertBrowserTabPara
 		arg.OpenerTabID,
 		arg.CreatedAt,
 		arg.UpdatedAt,
+		arg.Background,
 	)
 	return err
 }

@@ -113,16 +113,33 @@ func (m *Manager) Get(ctx context.Context, a Actor, id string) (TabSnapshot, err
 }
 
 func (m *Manager) Close(ctx context.Context, a Actor, id string) error {
-	t, err := m.lookup(ctx, a, id)
-	if err != nil {
+	if err := m.authorize(ctx, a); err != nil {
 		return err
-	}
-	if !canCloseTab(a, t.control.Observe().Owner) {
-		return denied()
 	}
 	reason := CloseByAgent
 	if a.Kind == ActorHuman {
 		reason = CloseByUser
+	}
+	m.mu.Lock()
+	if m.closed || m.removing[a.WorkspaceID] != "" {
+		m.mu.Unlock()
+		return missingTab()
+	}
+	t := m.tabs[id]
+	if d, ok := m.dormant[id]; ok && t == nil && d.listed(a) {
+		d.closing = true
+		m.dormant[id] = d
+		m.mu.Unlock()
+		return m.closeDormant(ctx, id, d, reason)
+	}
+	if t == nil || !t.ready || !t.same(a) {
+		err := m.missingLocked(a, id)
+		m.mu.Unlock()
+		return err
+	}
+	m.mu.Unlock()
+	if !canCloseTab(a, t.control.Observe().Owner) {
+		return denied()
 	}
 	return m.closeTab(ctx, t, reason)
 }
@@ -135,16 +152,20 @@ func (m *Manager) closeTab(ctx context.Context, t *liveTab, reason CloseReason) 
 	}
 	t.ready = false
 	t.closing = true
+	var children []*liveTab
+	for _, candidate := range m.tabs {
+		if candidate.ready {
+			if p, ok := candidate.driver.(*popupPage); ok && p.opener == t {
+				children = append(children, candidate)
+			}
+		}
+	}
 	m.mu.Unlock()
-	childErr := m.retireMatching(ctx, func(candidate *liveTab) bool {
-		p, ok := candidate.driver.(*popupPage)
-		return ok && p.opener == t
-	}, reason)
 	var checkpointErr error
 	if reason != "" && !t.profile.Ephemeral {
 		release, err := m.prepareTabClose(ctx, t)
 		if err != nil {
-			if reason != CloseCrashed {
+			if reason != CloseCrashed && reason != CloseByPage && reason != CloseBlocked {
 				m.mu.Lock()
 				t.ready = true
 				t.closing = false
@@ -152,8 +173,17 @@ func (m *Manager) closeTab(ctx context.Context, t *liveTab, reason CloseReason) 
 				return err
 			}
 			checkpointErr = err
+		} else if len(children) > 0 {
+			// Each child needs the same profile gate to close.
+			release()
 		} else {
 			defer release()
+		}
+	}
+	var childErr error
+	for _, child := range children {
+		if err := m.closeTab(ctx, child, reason); !errors.Is(err, missingTab()) {
+			childErr = errors.Join(childErr, err)
 		}
 	}
 	m.mu.Lock()

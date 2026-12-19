@@ -8,6 +8,8 @@ import (
 	"errors"
 	"image"
 	"image/png"
+	"net/netip"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -130,6 +132,39 @@ func TestBrowserService(t *testing.T) {
 			t.Fatalf("Unexpected popup = %+v", list)
 		}
 	})
+	t.Run("Should keep a popup when its opener cannot close and identify a later page close", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, agent, operator, _ := loginService(t)
+		view, err := m.Open(ctx, agent, OpenRequest{})
+		requireOK(t, err)
+		opener, err := m.lookup(ctx, operator, view.TabID)
+		requireOK(t, err)
+		popup := &popupPage{
+			PageDriver: opener.driver, opener: opener, sid: "child", target: "target",
+			subs: make(map[chan CDPEvent]struct{}),
+		}
+		requireOK(t, opener.registerPopup(ctx, popup))
+		failed, cancel := context.WithCancel(ctx)
+		cancel()
+		if err := m.closeTab(failed, opener, CloseByUser); !errors.Is(err, context.Canceled) {
+			t.Fatalf("Canceled checkpoint = %v", err)
+		}
+		child, err := m.Get(ctx, operator, popup.tab.id)
+		requireOK(t, err)
+		if child.OpenerTabID != view.TabID || child.State != "ready" {
+			t.Fatalf("Child after failed close = %+v", child)
+		}
+		opener.detachPopup(popup)
+		m.cleanup.Wait()
+		_, err = m.Get(ctx, operator, child.TabID)
+		requireCloseReason(t, err, CloseByPage)
+		parent, err := m.Get(ctx, operator, view.TabID)
+		requireOK(t, err)
+		if parent.State != "ready" {
+			t.Fatalf("Opener after child closed = %+v", parent)
+		}
+	})
 	t.Run("Should stop only the current generation and ignore a stale failure", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
@@ -141,7 +176,7 @@ func TestBrowserService(t *testing.T) {
 		first := tab.beginNavigation()
 		second := tab.beginNavigation()
 		_, err = m.Navigate(ctx, operator, tab.id, NavigateRequest{Direction: "stop", NavigationID: first})
-		requireCode(t, err, ErrorCodeControlLost)
+		requireCode(t, err, ErrorCodeStaleRef)
 		_, err = tab.navigationResult(ctx, NavigateRequest{URL: "https://old.invalid"},
 			NavigateResult{}, 0, first, &DesktopNavigationError{Code: "net_101"})
 		requireOK(t, err)
@@ -153,6 +188,72 @@ func TestBrowserService(t *testing.T) {
 		calls := tab.driver.(*servicePage).methods
 		if calls[len(calls)-1] != "Page.stopLoading" || tab.snapshot().Loading {
 			t.Fatalf("Stop calls = %v", calls)
+		}
+		finished := tab.beginNavigation()
+		tab.finishNavigation(finished, true)
+		result, err := m.Navigate(ctx, operator, tab.id, NavigateRequest{Direction: "stop", NavigationID: finished})
+		requireOK(t, err)
+		if result.TabID != tab.id || len(tab.driver.(*servicePage).methods) != len(calls) {
+			t.Fatalf("Stop after completion = %+v", result)
+		}
+	})
+	t.Run("Should expose only the current main document failure after a link click", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, _, a, _ := loginService(t)
+		view, err := m.Open(ctx, a, OpenRequest{})
+		requireOK(t, err)
+		tab, err := m.lookup(ctx, a, view.TabID)
+		requireOK(t, err)
+		tab.media.mainFrameID = "root"
+		for _, request := range []struct{ id, frame string }{{"old", "root"}, {"active", "root"}, {"child", "sub"}} {
+			event := pageEvent{RequestID: request.id, Type: resourceDocument, FrameID: request.frame}
+			event.Request.URL = "https://site.test/" + request.id + "?token=secret"
+			requireOK(t, tab.updatePageEvent(CDPEvent{Method: "Network.requestWillBeSent"}, event))
+		}
+		fail := func(id string) {
+			t.Helper()
+			requireOK(t, tab.updatePageEvent(CDPEvent{Method: cdpNetworkLoadingFailed},
+				pageEvent{RequestID: id, ErrorText: "net::ERR_NAME_NOT_RESOLVED"}))
+		}
+		fail("child")
+		fail("old")
+		if tab.snapshot().LoadError != nil {
+			t.Fatal("An unrelated request replaced the page.")
+		}
+		fail("active")
+		load := tab.snapshot().LoadError
+		if load == nil || load.Code != "net::ERR_NAME_NOT_RESOLVED" || load.URL != "https://site.test/active" {
+			t.Fatalf("Link failure = %+v", load)
+		}
+	})
+	t.Run("Should expose only network codes and safe locations for failed navigations", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, _, operator, _ := loginService(t)
+		view, err := m.Open(ctx, operator, OpenRequest{})
+		requireOK(t, err)
+		tab, err := m.lookup(ctx, operator, view.TabID)
+		requireOK(t, err)
+		for _, tc := range []struct {
+			err  error
+			code string
+		}{
+			{&headless.NavigationError{Code: "net::ERR_CONNECTION_REFUSED"}, "net::ERR_CONNECTION_REFUSED"},
+			{&headless.NavigationError{Code: "net::ERR_FAILED?token=private"}, "load_failed"},
+			{&headless.NavigationAborted{LoaderID: "other"}, "net::ERR_ABORTED"},
+			{&DesktopNavigationError{Code: "net::ERR_CONNECTION_RESET"}, "net::ERR_CONNECTION_RESET"},
+			{&DesktopNavigationError{Code: "net_101"}, "load_failed"},
+			{&headless.NavigationError{Code: "net::ERR_UNKNOWN"}, "load_failed"},
+		} {
+			const location = "https://example.test/page"
+			req := NavigateRequest{URL: location + "?token=private#section"}
+			_, err := tab.navigationResult(ctx, req, NavigateResult{}, 0, tab.beginNavigation(), tc.err)
+			requireOK(t, err)
+			got := tab.snapshot().LoadError
+			if got == nil || got.Code != tc.code || got.URL != location {
+				t.Fatalf("Load error = %+v, want %s at %s", got, tc.code, location)
+			}
 		}
 	})
 	t.Run("Should keep a failed initial page and report the requested URL", func(t *testing.T) {
@@ -195,6 +296,27 @@ func TestBrowserService(t *testing.T) {
 			t.Fatal("The failed driver is still open.")
 		}
 	})
+	t.Run("Should pin a public icon address and reject local and protected destinations", func(t *testing.T) {
+		t.Parallel()
+		u, err := url.Parse("https://cdn.test/icon.png")
+		requireOK(t, err)
+		guard := NavGuard{Origins: []string{"https://192.0.2.12"}}
+		for _, tc := range []struct {
+			ip      string
+			allowed bool
+		}{
+			{"127.0.0.1", false}, {"::ffff:127.0.0.1", false}, {"169.254.169.254", false},
+			{"10.0.1.2", false}, {"192.0.2.12", false}, {"192.0.2.20", true},
+		} {
+			guard.LookupIP = func(context.Context, string, string) ([]netip.Addr, error) {
+				return []netip.Addr{netip.MustParseAddr(tc.ip)}, nil
+			}
+			got, ok := guard.iconAddress(t.Context(), u)
+			if ok != tc.allowed || ok && got.String() != tc.ip+":443" {
+				t.Fatalf("Icon target for %s = %v, allowed = %v", tc.ip, got, ok)
+			}
+		}
+	})
 	t.Run("Should accept only a bounded PNG from the current main document", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
@@ -206,6 +328,9 @@ func TestBrowserService(t *testing.T) {
 		var buf bytes.Buffer
 		requireOK(t, png.Encode(&buf, image.NewRGBA(image.Rect(0, 0, 16, 16))))
 		icon := iconPrefix + base64.StdEncoding.EncodeToString(buf.Bytes())
+		if safePageIcon(iconPNG(buf.Bytes())) == "" || iconPNG([]byte("<html>")) != "" {
+			t.Fatal("The icon decoder did not isolate image data.")
+		}
 		tab.media.mainFrameID = "main"
 		tab.pageEvent(CDPEvent{Method: contextCreated, Params: json.RawMessage(
 			`{"context":{"name":"compozy.page","id":9,"auxData":{"frameId":"main"}}}`)})
@@ -248,6 +373,12 @@ func TestBrowserService(t *testing.T) {
 		)
 		_, err = m.Get(ctx, operator, personal.TabID)
 		requireCode(t, err, ErrorCodeTabNotFound)
+		page, err := m.List(ctx, operator, ListRequest{})
+		requireOK(t, err)
+		if len(page.Tabs) != 1 || page.Tabs[0].TabID != tab.TabID || page.Tabs[0].State != "dormant" ||
+			page.Tabs[0].Origin == nil || !page.Tabs[0].Origin.Background || !page.Tabs[0].Viewer.CanClose {
+			t.Fatalf("Background tabs after restart = %+v", page)
+		}
 		restored, err := m.Get(ctx, operator, tab.TabID)
 		requireOK(t, err)
 		if restored.Origin == nil || restored.Origin.CreatorKind != ActorAgent || !restored.Origin.Background {
@@ -264,6 +395,47 @@ func TestBrowserService(t *testing.T) {
 		other.ProfileID = "different"
 		_, err = m.Get(ctx, other, tab.TabID)
 		requireCloseReason(t, err, "")
+	})
+	t.Run("Should list and retire background tabs without starting a browser after restart", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, agent, operator, _ := loginService(t)
+		first, err := m.Open(ctx, agent, OpenRequest{})
+		requireOK(t, err)
+		second, err := m.Open(ctx, agent, OpenRequest{})
+		requireOK(t, err)
+		requireOK(t, m.closeMatching(ctx, func(*liveTab) bool { return true }, false))
+		requireOK(t, m.ReconcileWorkspace(ctx, operator, func() (map[string]bool, error) {
+			return map[string]bool{}, nil
+		}, nil))
+		other := operator
+		other.ProfileID = "another"
+		page, err := m.List(ctx, other, ListRequest{})
+		requireOK(t, err)
+		if len(page.Tabs) != 0 {
+			t.Fatal("A background tab crossed profiles.")
+		}
+		page, err = m.List(ctx, operator, ListRequest{Limit: 1})
+		requireOK(t, err)
+		if len(page.Tabs) != 1 || page.NextCursor != page.Tabs[0].TabID || page.Tabs[0].LastActivityAt.IsZero() {
+			t.Fatalf("First background page = %+v", page)
+		}
+		next, err := m.List(ctx, operator, ListRequest{Cursor: page.NextCursor})
+		requireOK(t, err)
+		if len(next.Tabs) != 1 || next.Tabs[0].TabID <= page.NextCursor || next.NextCursor != "" {
+			t.Fatalf("Second background page = %+v", next)
+		}
+		requireOK(t, m.Close(ctx, operator, first.TabID))
+		requireOK(t, m.Sweep(ctx, time.Now().Add(time.Hour)))
+		_, err = m.Get(ctx, operator, first.TabID)
+		requireCloseReason(t, err, CloseByUser)
+		_, err = m.Get(ctx, operator, second.TabID)
+		requireCloseReason(t, err, CloseIdle)
+		ids, err := m.RestorableTabs(ctx, agent, nil)
+		requireOK(t, err)
+		if len(ids) != 0 {
+			t.Fatalf("Retired rows = %v", ids)
+		}
 	})
 	t.Run("Should expire an idle tab despite metadata reads", func(t *testing.T) {
 		t.Parallel()

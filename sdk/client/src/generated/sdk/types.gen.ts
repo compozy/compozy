@@ -219,6 +219,7 @@ export type ActResult = {
   human_action_required?: boolean;
   ok: boolean;
   outcome?: "ok" | "failed" | "interrupted" | "applied_unrecorded";
+  popup_tab_id?: string;
   tab_id: string;
   title: string;
   url: string;
@@ -1616,6 +1617,8 @@ export type BrowserError = {
   reason?:
     | "closed_by_user"
     | "closed_by_agent"
+    | "closed_by_page"
+    | "navigation_blocked"
     | "idle"
     | "loop_cancelled"
     | "profile_cleared"
@@ -5517,6 +5520,7 @@ export type LogsListResponse = {
 export type LogsResult = {
   dropped_before_seq: number;
   entries: Array<LogEntry>;
+  has_more: boolean;
   next_after_seq: number;
   tab_id: string;
 };
@@ -7249,7 +7253,7 @@ export type MoveWriter = {
 };
 
 export type NavigateRequest = {
-  direction: string;
+  direction: "" | "back" | "forward" | "stop";
   navigation_id?: number;
   readiness: string;
   reload: boolean;
@@ -13745,7 +13749,23 @@ export type SwitchRuntimeRequest = {
 };
 
 export type TabLoadError = {
-  code: string;
+  /**
+   * Both browser runtimes report the same network codes. Other failures use load_failed.
+   */
+  code:
+    | "net::ERR_NAME_NOT_RESOLVED"
+    | "net::ERR_CONNECTION_REFUSED"
+    | "net::ERR_CONNECTION_RESET"
+    | "net::ERR_INTERNET_DISCONNECTED"
+    | "net::ERR_TIMED_OUT"
+    | "net::ERR_CONNECTION_TIMED_OUT"
+    | "net::ERR_SSL_PROTOCOL_ERROR"
+    | "net::ERR_CERT_COMMON_NAME_INVALID"
+    | "net::ERR_CERT_DATE_INVALID"
+    | "net::ERR_CERT_AUTHORITY_INVALID"
+    | "net::ERR_TOO_MANY_REDIRECTS"
+    | "net::ERR_ABORTED"
+    | "load_failed";
   url: string;
 };
 
@@ -13785,7 +13805,7 @@ export type TabSnapshot = {
     | "profile_lease"
     | "runtime_switch";
   scale?: number;
-  state?: "ready" | "attaching" | "switching" | "closing";
+  state?: "ready" | "attaching" | "switching" | "closing" | "dormant";
   tab_id: string;
   title: string;
   url: string;
@@ -40021,10 +40041,6 @@ export type BrowserJournalListErrors = {
    */
   500: BrowserError;
   /**
-   * The journal does not support the outcome filter yet.
-   */
-  501: BrowserError;
-  /**
    * Browser operation failed
    */
   503: BrowserError;
@@ -40137,10 +40153,6 @@ export type BrowserJournalExportErrors = {
    */
   500: BrowserError;
   /**
-   * The journal does not support the outcome filter yet.
-   */
-  501: BrowserError;
-  /**
    * Browser operation failed
    */
   503: BrowserError;
@@ -40238,10 +40250,6 @@ export type BrowserJournalFacetsErrors = {
    * Browser operation failed
    */
   500: BrowserError;
-  /**
-   * The journal does not support the outcome filter yet.
-   */
-  501: BrowserError;
   /**
    * Browser operation failed
    */
@@ -41379,7 +41387,7 @@ export type BrowserActErrors = {
    */
   404: BrowserError;
   /**
-   * Conflict. A stale prompt returns browser_stale_prompt.
+   * Conflict. A stale prompt returns browser_stale_ref.
    */
   409: BrowserError;
   /**
@@ -43124,7 +43132,7 @@ export type BrowserUploadsErrors = {
    */
   404: BrowserError;
   /**
-   * Conflict. A stale prompt returns browser_stale_prompt.
+   * Conflict. A stale prompt returns browser_stale_ref.
    */
   409: BrowserError;
   /**

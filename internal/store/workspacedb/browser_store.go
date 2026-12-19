@@ -11,6 +11,8 @@ import (
 
 // BrowserTab contains the fields needed to persist and restore a tab.
 type BrowserTab struct {
+	UpdatedAt                                              int64
+	Background                                             bool
 	Zoom                                                   float64
 	ColorScheme                                            string
 	ID, ProfileID, BrowserProfile                          string
@@ -20,7 +22,13 @@ type BrowserTab struct {
 }
 
 func browserTab(row sqlcgen.BrowserTab) BrowserTab {
+	// Rows from before the origin contract have no background marker.
+	if !row.Background.Valid {
+		row.CreatorKind = "human"
+	}
 	return BrowserTab{
+		UpdatedAt:             row.UpdatedAt,
+		Background:            row.Background.Valid && row.Background.Int64 != 0,
 		ID:                    row.ID,
 		ProfileID:             row.ProfileID,
 		BrowserProfile:        row.BrowserProfile,
@@ -53,16 +61,15 @@ func (d *DB) SaveBrowserTab(ctx context.Context, tab BrowserTab, create bool) er
 		q := sqlcgen.New(tx)
 		if create {
 			err := q.InsertBrowserTab(ctx, sqlcgen.InsertBrowserTabParams{
-				ID:             tab.ID,
-				ProfileID:      tab.ProfileID,
-				BrowserProfile: tab.BrowserProfile,
-				CreatorKind:    tab.CreatorKind,
-				CreatorID:      tab.CreatorID,
-				OwnerSessionID: tab.OwnerSessionID,
-				OwnerLoopRunID: tab.OwnerLoopRunID,
-				Autonomous: boolInteger(
-					tab.Autonomous,
-				),
+				ID:                    tab.ID,
+				ProfileID:             tab.ProfileID,
+				BrowserProfile:        tab.BrowserProfile,
+				CreatorKind:           tab.CreatorKind,
+				CreatorID:             tab.CreatorID,
+				OwnerSessionID:        tab.OwnerSessionID,
+				OwnerLoopRunID:        tab.OwnerLoopRunID,
+				Autonomous:            boolInteger(tab.Autonomous),
+				Background:            sql.NullInt64{Int64: boolInteger(tab.Background), Valid: true},
 				VaultTainted:          boolInteger(tab.VaultTainted),
 				TaintedSecretRefsJson: tab.TaintedSecretRefsJSON,
 				LastUrl:               tab.LastURL,

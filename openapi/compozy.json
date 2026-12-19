@@ -841,6 +841,9 @@
             ],
             "type": "string"
           },
+          "popup_tab_id": {
+            "type": "string"
+          },
           "tab_id": {
             "type": "string"
           },
@@ -5938,6 +5941,8 @@
             "enum": [
               "closed_by_user",
               "closed_by_agent",
+              "closed_by_page",
+              "navigation_blocked",
               "idle",
               "loop_cancelled",
               "profile_cleared",
@@ -19881,6 +19886,9 @@
             },
             "type": "array"
           },
+          "has_more": {
+            "type": "boolean"
+          },
           "next_after_seq": {
             "format": "uint64",
             "minimum": 0,
@@ -19893,6 +19901,7 @@
         "required": [
           "dropped_before_seq",
           "entries",
+          "has_more",
           "next_after_seq",
           "tab_id"
         ],
@@ -26340,6 +26349,12 @@
       "NavigateRequest": {
         "properties": {
           "direction": {
+            "enum": [
+              "",
+              "back",
+              "forward",
+              "stop"
+            ],
             "type": "string"
           },
           "navigation_id": {
@@ -49967,6 +49982,22 @@
       "TabLoadError": {
         "properties": {
           "code": {
+            "description": "Both browser runtimes report the same network codes. Other failures use load_failed.",
+            "enum": [
+              "net::ERR_NAME_NOT_RESOLVED",
+              "net::ERR_CONNECTION_REFUSED",
+              "net::ERR_CONNECTION_RESET",
+              "net::ERR_INTERNET_DISCONNECTED",
+              "net::ERR_TIMED_OUT",
+              "net::ERR_CONNECTION_TIMED_OUT",
+              "net::ERR_SSL_PROTOCOL_ERROR",
+              "net::ERR_CERT_COMMON_NAME_INVALID",
+              "net::ERR_CERT_DATE_INVALID",
+              "net::ERR_CERT_AUTHORITY_INVALID",
+              "net::ERR_TOO_MANY_REDIRECTS",
+              "net::ERR_ABORTED",
+              "load_failed"
+            ],
             "type": "string"
           },
           "url": {
@@ -50124,7 +50155,8 @@
               "ready",
               "attaching",
               "switching",
-              "closing"
+              "closing",
+              "dormant"
             ],
             "type": "string"
           },
@@ -72973,6 +73005,14 @@
             "required": true,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "description": "Start the stream without frames until the viewer resumes it",
+            "in": "query",
+            "name": "paused",
+            "schema": {
+              "type": "boolean"
             }
           },
           {
@@ -106915,16 +106955,6 @@
             },
             "description": "Browser operation failed"
           },
-          "501": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BrowserError"
-                }
-              }
-            },
-            "description": "The journal does not support the outcome filter yet."
-          },
           "503": {
             "content": {
               "application/json": {
@@ -107156,16 +107186,6 @@
             },
             "description": "Browser operation failed"
           },
-          "501": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BrowserError"
-                }
-              }
-            },
-            "description": "The journal does not support the outcome filter yet."
-          },
           "503": {
             "content": {
               "application/json": {
@@ -107377,16 +107397,6 @@
               }
             },
             "description": "Browser operation failed"
-          },
-          "501": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BrowserError"
-                }
-              }
-            },
-            "description": "The journal does not support the outcome filter yet."
           },
           "503": {
             "content": {
@@ -109679,7 +109689,7 @@
                 }
               }
             },
-            "description": "Conflict. A stale prompt returns browser_stale_prompt."
+            "description": "Conflict. A stale prompt returns browser_stale_ref."
           },
           "413": {
             "content": {
@@ -113185,6 +113195,14 @@
             }
           },
           {
+            "description": "Start the stream without frames until the viewer resumes it",
+            "in": "query",
+            "name": "paused",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
             "description": "Act as this profile by name",
             "in": "query",
             "name": "profile",
@@ -113417,7 +113435,7 @@
                 }
               }
             },
-            "description": "Conflict. A stale prompt returns browser_stale_prompt."
+            "description": "Conflict. A stale prompt returns browser_stale_ref."
           },
           "413": {
             "content": {

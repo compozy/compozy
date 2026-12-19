@@ -186,11 +186,11 @@ func (t *liveTab) detachPopup(child *popupPage) {
 	child.closed = true
 	child.mu.Unlock()
 	if child.tab != nil {
-		child.tab.retirePopup()
+		child.tab.retirePopup(CloseByPage)
 	}
 }
 
-func (t *liveTab) retirePopup() {
+func (t *liveTab) retirePopup(reason CloseReason) {
 	m := t.manager
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -198,10 +198,38 @@ func (t *liveTab) retirePopup() {
 		m.cleanup.Go(func() {
 			ctx, cancel := context.WithTimeout(context.Background(), popupTimeout)
 			defer cancel()
-			if err := m.closeTab(ctx, t, CloseByUser); err != nil && !errors.Is(err, missingTab()) {
+			if err := m.closeTab(ctx, t, reason); err != nil && !errors.Is(err, missingTab()) {
 				slog.WarnContext(ctx, "Cannot close the popup.", fieldTabID, t.id)
 			}
 		})
+	}
+}
+
+// Chromium emits windowOpen before target attachment. Only a registered child has a usable tab ID.
+func (t *liveTab) expectPopup() {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.popupResult = make(chan string, 1)
+}
+
+func (t *liveTab) pendingPopup() chan string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.popupResult
+}
+
+func (t *liveTab) actionPopup(ctx context.Context, previous chan string) string {
+	result := t.pendingPopup()
+	if result == nil || result == previous {
+		return ""
+	}
+	wait, cancel := context.WithTimeout(ctx, popupTimeout)
+	defer cancel()
+	select {
+	case id := <-result:
+		return id
+	case <-wait.Done():
+		return ""
 	}
 }
 
@@ -214,6 +242,18 @@ func (t *liveTab) attachPopup(ctx context.Context, event pageEvent) error {
 		t.popups = make(map[string]*popupPage)
 	}
 	t.popups[p.sid] = p
+	if result := t.pendingPopup(); result != nil {
+		defer func() {
+			var id string
+			if p.tab != nil {
+				id = p.tab.id
+			}
+			select {
+			case result <- id:
+			default:
+			}
+		}()
+	}
 	if _, nested := t.driver.(*popupPage); nested {
 		return p.Close(ctx)
 	}
@@ -231,6 +271,7 @@ func (t *liveTab) startPopup(sid string) {
 	ctx, cancel := context.WithTimeout(t.media.life, popupTimeout)
 	defer cancel()
 	if err := t.registerPopup(ctx, p); err != nil {
+		p.tab = nil
 		clean, stop := context.WithTimeout(context.WithoutCancel(ctx), popupTimeout)
 		defer stop()
 		if closeErr := p.Close(clean); closeErr != nil {
@@ -243,7 +284,7 @@ func (t *liveTab) startPopup(sid string) {
 		boot, stop := context.WithTimeout(t.media.life, popupTimeout)
 		defer stop()
 		if err := p.resume(boot); err != nil {
-			p.tab.retirePopup()
+			p.tab.retirePopup(CloseCrashed)
 		}
 	})
 }

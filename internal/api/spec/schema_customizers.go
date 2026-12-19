@@ -19,6 +19,14 @@ const (
 )
 
 var schemaCustomizers = map[reflect.Type]func(*openapi3.Schema){
+	reflect.TypeFor[browser.NavigateRequest](): func(schema *openapi3.Schema) {
+		setStringEnum(schema.Properties["direction"].Value, []string{"", "back", "forward", "stop"})
+	},
+	reflect.TypeFor[browser.TabLoadError](): func(schema *openapi3.Schema) {
+		code := schema.Properties["code"].Value
+		setStringEnum(code, browser.NavigationErrorCodes())
+		code.Description = "Both browser runtimes report the same network codes. Other failures use load_failed."
+	},
 	reflect.TypeFor[browser.TabSnapshot](): func(schema *openapi3.Schema) {
 		setStringEnum(schema.Properties["runtime_reason"].Value, browserRuntimeReasons)
 	},
