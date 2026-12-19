@@ -5028,5 +5028,15 @@
     "cli: --timeout exceeds the supported maximum of %s seconds: %s": "cli: --timeout excede o limite de %s segundos: %s",
     "%s was removed in 0.8.0; use compozy computer — see https://compozy.com/docs/computers": "A versão 0.8.0 removeu %s. Use compozy computer. Consulte https://compozy.com/docs/computers",
     "compozy scheduler backlog was removed in %s. Use \"compozy loop executions --status queued\" instead.": "A versão %s removeu compozy scheduler backlog. Use \"compozy loop executions --status queued\".",
-    "Tasks were removed in %s. Use \"compozy loop executions\" for Loop work or \"compozy session\" for agent work. Old data: \"compozy tasks-archive export\".": "A versão %s removeu as Tarefas. Use \"compozy loop executions\" para Loops ou \"compozy session\" para agentes. Para exportar dados antigos, use \"compozy tasks-archive export\"."
+    "Tasks were removed in %s. Use \"compozy loop executions\" for Loop work or \"compozy session\" for agent work. Old data: \"compozy tasks-archive export\".": "A versão %s removeu as Tarefas. Use \"compozy loop executions\" para Loops ou \"compozy session\" para agentes. Para exportar dados antigos, use \"compozy tasks-archive export\".",
+    "cli: human list row renderer is required": "cli: defina como exibir cada linha da lista em texto",
+    "cli: toon list row renderer is required": "cli: defina como exibir cada linha da lista em TOON",
+    "cli: read output flag": "cli: falha ao ler a flag de saída",
+    "cli: jsonl formatter is required": "cli: é necessário um formatador JSONL",
+    "cli: toon formatter is required": "cli: é necessário um formatador TOON",
+    "cli: human formatter is required": "cli: é necessário um formatador de texto",
+    "cli: write human section title": "cli: falha ao exibir o título da seção",
+    "cli: write human section underline": "cli: falha ao sublinhar o título da seção",
+    "cli: flush human section rows": "cli: falha ao concluir a exibição das linhas da seção",
+    "cli: write human section row %q": "cli: falha ao exibir a linha %q da seção"
 }

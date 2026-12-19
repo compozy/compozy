@@ -346,3 +346,33 @@ func TestHumanOutputLanguage(t *testing.T) {
 		}
 	})
 }
+
+func TestOutputFormatLanguage(t *testing.T) {
+	t.Run("Should keep invalid format names intact in human and programmatic errors", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		cmd := &cobra.Command{Use: "example"}
+		cmd.Flags().StringP(outputFlagName, "o", "running", "")
+		_, err := resolveOutputFormat(cmd)
+		assertErrorContains(t, err, `invalid output format "running"`)
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, `formato de saída inválido "running"`) {
+			t.Fatalf("human format error = %q", got)
+		}
+	})
+
+	t.Run("Should keep conflicting flags in the output error", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		cmd := &cobra.Command{Use: "example"}
+		cmd.Flags().StringP(outputFlagName, "o", string(OutputHuman), "")
+		cmd.Flags().Bool(jsonFlagName, true, "")
+		if err := cmd.Flags().Set(outputFlagName, string(OutputToon)); err != nil {
+			t.Fatal(err)
+		}
+		_, err := resolveOutputFormat(cmd)
+		assertErrorContains(t, err, "--json cannot be combined with a non-json output format")
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "não combine --json com um formato de saída diferente de JSON") {
+			t.Fatalf("human flag conflict = %q", got)
+		}
+	})
+}
