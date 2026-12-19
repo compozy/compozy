@@ -87,6 +87,62 @@ func attach(t *testing.T, r *Relay, s *testSocket) *Driver {
 
 func TestRelay(t *testing.T) {
 	t.Parallel()
+	t.Run("Should fence page reads at the current guest epoch after takeover", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			r, s := connect(t, &Hub{})
+			d := attach(t, r, s)
+			ctx := t.Context()
+			done := make(chan error, 1)
+			go func() { done <- d.FenceTakeover(ctx, 2) }()
+			if frame := <-s.frames; frame.Type != "fence_drain" {
+				t.Fatal(frame)
+			}
+			must(t, send(t, r, Envelope{Type: "fence_drained", TabID: "tab", DriverGen: 1, Epoch: 2}))
+			must(t, <-done)
+			params := map[string]any{"expression": "document.title", "silent": true, "returnByValue": true}
+			if d.Call(ctx, "", 1, "Runtime.evaluate", params, nil) == nil {
+				t.Fatal("a stale epoch must not be upgraded")
+			}
+			go func() { done <- d.Call(ctx, "", 0, "Runtime.evaluate", params, nil) }()
+			select {
+			case err := <-done:
+				t.Fatalf("read failed before dispatch: %v", err)
+			case frame := <-s.frames:
+				if frame.ExpectedEpoch != 2 || frame.Method != "Runtime.evaluate" {
+					t.Fatal(frame)
+				}
+				must(t, send(t, r, Envelope{
+					Type:      "cdp_reply",
+					RequestID: frame.RequestID,
+					TabID:     "tab",
+					DriverGen: 1,
+					Result:    json.RawMessage("{}"),
+				}))
+				must(t, <-done)
+			}
+		})
+	})
+	t.Run("Should encode the focused receiver for the desktop guest", func(t *testing.T) {
+		t.Parallel()
+		frame, err := json.Marshal(Envelope{Type: "cdp_call", Binding: &browser.FocusedReceiverBinding{
+			FrameID: "child", Origin: "https://form.invalid", DocumentGen: 1, BackendNodeID: 42,
+		}})
+		must(t, err)
+		var guest struct {
+			Binding struct {
+				FrameID       string `json:"frame_id"`
+				Origin        string `json:"origin"`
+				DocumentGen   uint64 `json:"document_gen"`
+				BackendNodeID int64  `json:"backend_node_id"`
+			} `json:"binding"`
+		}
+		must(t, json.Unmarshal(frame, &guest))
+		b := guest.Binding
+		if b.FrameID != "child" || b.Origin != "https://form.invalid" || b.DocumentGen != 1 || b.BackendNodeID != 42 {
+			t.Fatalf("guest receiver = %+v", b)
+		}
+	})
 	t.Run("Should allow replacement only from the same registered client", func(t *testing.T) {
 		t.Parallel()
 		h := &Hub{}

@@ -151,6 +151,18 @@ func (d *Driver) Call(ctx context.Context, session string, epoch uint64, method 
 	)
 }
 
+// liveTab.read uses zero for daemon-owned page observations. Give them the
+// current fence so the guest never has to accept an unfenced evaluation.
+func (d *Driver) bindReadLocked(e *Envelope, params any) {
+	if e.Method != "Runtime.evaluate" || e.ExpectedEpoch != 0 {
+		return
+	}
+	read, ok := params.(map[string]any)
+	if ok && read["silent"] == true && read["returnByValue"] == true {
+		e.ExpectedEpoch = d.epoch
+	}
+}
+
 func (d *Driver) call(ctx context.Context, e Envelope, params, result any) error {
 	if ctx.Err() != nil {
 		return ctx.Err()
@@ -167,6 +179,7 @@ func (d *Driver) call(ctx context.Context, e Envelope, params, result any) error
 		strings.HasPrefix(e.Method, "Page.navigate") || e.Method == "DOM.setFileInputFiles"
 	r := d.relay
 	r.mu.Lock()
+	d.bindReadLocked(&e, params)
 	if d.detached || mutation && (e.ExpectedEpoch < d.epoch || d.fence != nil) {
 		r.mu.Unlock()
 		return lost()
