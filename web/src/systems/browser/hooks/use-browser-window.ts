@@ -13,6 +13,7 @@ import type {
 import { browserAddress } from "../lib/browser-address";
 import { browserDesktopBridge } from "../lib/browser-desktop";
 import { browserKeys } from "../lib/query-keys";
+import { useBrowserTabs } from "./use-browser-tabs";
 import { useBrowserProfiles } from "./use-browser-profiles";
 import { useBrowserAnnotations } from "./use-browser-annotations";
 
@@ -31,16 +32,7 @@ export function useBrowserWindow(props: BrowserWindowOptions, tab: BrowserTab) {
   const scope = { computerId, workspaceId, profile };
   const client = useQueryClient();
   const id = tab.tab_id;
-  const incognito = tab.browser_profile === "incognito";
-  const profiles = useBrowserProfiles(
-    scope,
-    !incognito && tab.browser_profile !== "default" && !readOnly
-  );
-  const profileName = incognito
-    ? "Incognito"
-    : tab.browser_profile === "default"
-      ? undefined
-      : profiles.profiles.find(item => item.id === tab.browser_profile)?.name;
+  const { incognito, profileName } = useProfileLabel(scope, tab, readOnly);
   const [device, setDevice] = useState(false);
   const [drawer, setDrawer] = useState(false);
   const [find, setFind] = useState(false);
@@ -59,7 +51,7 @@ export function useBrowserWindow(props: BrowserWindowOptions, tab: BrowserTab) {
   const refresh = () => void client.invalidateQueries({ queryKey: browserKeys.tab(scope, id) });
   const invalidateBrowser = () =>
     void client.invalidateQueries({ queryKey: browserKeys.all(scope) });
-  const { control, controlPending, driving, agentName, locked } = useBrowserControl(
+  const { control, controlPending, driving, agentName, locked, pausedAgent } = useBrowserControl(
     props,
     tab,
     Boolean(editor.session) || editor.busy || Boolean(props.stale),
@@ -139,33 +131,7 @@ export function useBrowserWindow(props: BrowserWindowOptions, tab: BrowserTab) {
     window.addEventListener("compozy:browser-annotate", onAnnotate);
     return () => window.removeEventListener("compozy:browser-annotate", onAnnotate);
   }, [id]);
-  const openPopup = (url: string) => {
-    if (readOnly || !/^https?:\/\//i.test(url) || !browserAddress(url)) return;
-    toast.info("Page requested a new tab", {
-      description: url,
-      action: {
-        label: "Open",
-        onClick: () => {
-          void browserApi
-            .open(scope, {
-              url,
-              browser_profile: tab.browser_profile,
-              ephemeral: tab.browser_profile === "incognito",
-              reuse_existing: false,
-              reveal: true,
-              runtime: tab.runtime,
-              viewport: tab.viewport,
-            })
-            .then(result => {
-              if ("tab_id" in result) props.onOpenTab(result.tab_id);
-              else toast.info("Chromium is installing.");
-              invalidateBrowser();
-            })
-            .catch(showError);
-        },
-      },
-    });
-  };
+  const notices = useBrowserPopup(props, tab);
   return {
     navigationError:
       nav.error?.name === "AbortError" ? undefined : nav.error?.message || nav.data?.load_error,
@@ -176,6 +142,7 @@ export function useBrowserWindow(props: BrowserWindowOptions, tab: BrowserTab) {
     control,
     controlPending,
     agentName,
+    pausedAgent,
     driving,
     locked,
     desktop,
@@ -190,7 +157,7 @@ export function useBrowserWindow(props: BrowserWindowOptions, tab: BrowserTab) {
     confirm,
     setConfirm,
     profileAction,
-    openPopup,
+    ...notices,
     refresh,
     resize,
     chrome: {
@@ -234,6 +201,7 @@ function useBrowserControl(
   const client = useQueryClient();
   const id = tab.tab_id;
   const [actor, setActor] = useState("");
+  const [pausedAgent, setPausedAgent] = useState<string>();
   const owner = tab.control.owner;
   const driving = !readOnly && (owner === "human:operator" || Boolean(actor && owner === actor));
   const agentName = sessions?.find(s => "agent:" + s.id === owner)?.title || "Agent";
@@ -243,6 +211,7 @@ function useBrowserControl(
   const control = useMutation({
     mutationFn: (action: "take" | "release") => browserApi.control(scope, id, { action }),
     onSuccess: result => {
+      setPausedAgent(owner.startsWith("agent:") ? agentName : undefined);
       setActor(result.control.owner.startsWith("human:") ? result.control.owner : "");
       client.setQueryData<BrowserTab>(
         browserKeys.tab(scope, id),
@@ -252,7 +221,14 @@ function useBrowserControl(
     },
     onError: showError,
   });
-  return { control, controlPending, driving, agentName, locked };
+  return {
+    control,
+    controlPending,
+    driving,
+    agentName,
+    locked,
+    pausedAgent: driving ? pausedAgent : undefined,
+  };
 }
 
 function useBrowserNavigation(
@@ -292,4 +268,147 @@ function useBrowserNavigation(
       else nav.mutate({ reload: true });
     },
   };
+}
+
+function useProfileLabel(scope: BrowserScope, tab: BrowserTab, readOnly: boolean) {
+  const incognito = tab.browser_profile === "incognito";
+  const profiles = useBrowserProfiles(
+    scope,
+    !incognito && tab.browser_profile !== "default" && !readOnly
+  );
+  const profileName = incognito
+    ? "Incognito"
+    : tab.browser_profile === "default"
+      ? undefined
+      : profiles.profiles.find(item => item.id === tab.browser_profile)?.name;
+  return { incognito, profileName };
+}
+function useBrowserPopup(props: BrowserWindowOptions, tab: BrowserTab) {
+  const { readOnly } = props;
+  const scope = props;
+  const incognito = tab.browser_profile === "incognito";
+  const [popup, setPopup] = useState<{ url: string; page: string }>();
+  const { open } = useBrowserTabs(scope, false);
+  const openPopup = (url: string) => {
+    if (readOnly || !/^https?:\/\//i.test(url) || !browserAddress(url) || tab.vault_tainted) return;
+    setPopup({ url, page: tab.url });
+  };
+  const allowPopup = () => {
+    if (!popup || popup.page !== tab.url || readOnly || open.isPending) return;
+    open.mutate(
+      {
+        url: popup.url,
+        browser_profile: tab.browser_profile,
+        ephemeral: incognito,
+        reuse_existing: false,
+        reveal: true,
+        runtime: tab.runtime,
+        viewport: tab.viewport,
+      },
+      {
+        onSuccess: result => {
+          setPopup(current => (current === popup ? undefined : current));
+          if ("tab_id" in result) props.onOpenTab(result.tab_id);
+          else props.onOpenStart?.();
+        },
+      }
+    );
+  };
+  return {
+    openPopup,
+    popup: popup?.page === tab.url && !tab.vault_tainted && !readOnly ? popup : undefined,
+    popupError: open.error?.message,
+    popupPending: open.isPending,
+    allowPopup,
+    blockPopup: () => {
+      setPopup(undefined);
+      open.reset();
+    },
+  };
+}
+const zoomSteps = [25, 33, 50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200, 250, 300, 400, 500];
+export function nextBrowserZoom(zoom: number, direction: number) {
+  if (direction === 0) return 100;
+  return direction > 0
+    ? zoomSteps.find(step => step > zoom)
+    : zoomSteps.filter(step => step < zoom).at(-1);
+}
+
+export function useBrowserShortcuts(
+  app: BrowserWindowOptions,
+  tab: BrowserTab,
+  view: BrowserWindowState
+) {
+  const addressRef = useRef<HTMLInputElement>(null);
+  const panel = view.find
+    ? "find"
+    : view.editor.session
+      ? "annotate"
+      : view.device
+        ? "device"
+        : view.drawer
+          ? "journal"
+          : undefined;
+  useEffect(() => {
+    if (!panel) return;
+    const pane = addressRef.current?.closest("[data-window-id]");
+    const opener =
+      pane?.querySelector<HTMLElement>('[data-browser-action="' + panel + '"]') ??
+      pane?.querySelector<HTMLElement>('[data-browser-action="more"]');
+    return () => {
+      if (opener?.isConnected && pane?.contains(document.activeElement))
+        opener.focus({ preventScroll: true });
+    };
+  }, [panel]);
+  const shortcut = useEffectEvent((event: KeyboardEvent) => {
+    if (
+      event.defaultPrevented ||
+      event.isComposing ||
+      event.altKey ||
+      app.focused === false ||
+      app.visible === false
+    )
+      return;
+    if (
+      event.target instanceof Element &&
+      event.target.closest('[role="dialog"],[role="menu"],[role="listbox"]')
+    )
+      return;
+    const key = event.key.toLowerCase();
+    const chrome = view.chrome;
+    if (key === "escape") {
+      if (view.find) view.setFind(false);
+      else if (view.editor.session && !view.editor.busy) view.editor.cancel();
+      else if (view.device) view.setDevice(false);
+      else if (view.drawer) view.setDrawer(false);
+      else return;
+    } else {
+      if (!(event.metaKey || event.ctrlKey) || (event.shiftKey && key !== "+")) return;
+      if (!["l", "r", "f", "[", "]", "=", "+", "-", "0", "w"].includes(key)) return;
+      if (key === "l") {
+        addressRef.current?.focus();
+        addressRef.current?.select();
+      } else if (key === "w") app.onClose?.();
+      else if (!view.locked) {
+        if (key === "r" && !chrome.loading) chrome.reload();
+        if (key === "f" && !tab.vault_tainted) view.setFind(true);
+        if (key === "[") chrome.back?.();
+        if (key === "]") chrome.forward?.();
+        if (["=", "+", "-", "0"].includes(key)) {
+          const value = nextBrowserZoom(view.zoom, key === "0" ? 0 : key === "-" ? -1 : 1);
+          if (value !== undefined) chrome.setZoom(value);
+        }
+      }
+    }
+    event.preventDefault();
+    event.stopPropagation();
+  });
+  useEffect(() => {
+    function listener(event: KeyboardEvent) {
+      shortcut(event);
+    }
+    window.addEventListener("keydown", listener, true);
+    return () => window.removeEventListener("keydown", listener, true);
+  }, []);
+  return addressRef;
 }

@@ -1,4 +1,13 @@
-import { Button, Dialog, DialogContent, DialogTitle, FilePdfPreview, Spinner } from "@compozy/ui";
+import {
+  Button,
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogDescription,
+  DialogTitle,
+  FilePdfPreview,
+  Spinner,
+} from "@compozy/ui";
 import { createPdfWorker } from "@compozy/ui/lib/pdf-worker";
 import { useBrowserPdf } from "../hooks/use-browser-pdf";
 import { saveBrowserFile } from "../lib/browser-download";
@@ -21,7 +30,8 @@ export function BrowserPdfDialog({ scope, tabId, document, onClose }: BrowserPdf
       }}
     >
       <DialogContent className="flex h-[85dvh] flex-col sm:max-w-5xl">
-        <div className="flex items-center gap-3 pr-8">
+        <DialogHeader className="flex-row items-center gap-3 pr-8">
+          <DialogDescription className="sr-only">PDF preview</DialogDescription>
           <DialogTitle className="min-w-0 flex-1 truncate">{document.name}</DialogTitle>
           {preview && (
             <Button
@@ -32,7 +42,7 @@ export function BrowserPdfDialog({ scope, tabId, document, onClose }: BrowserPdf
               Save
             </Button>
           )}
-        </div>
+        </DialogHeader>
         {isPending && <Spinner className="m-auto" />}
         {isError && (
           <p role="alert" className="m-auto text-small-body text-muted-foreground">

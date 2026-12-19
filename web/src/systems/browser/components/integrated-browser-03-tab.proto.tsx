@@ -1,5 +1,5 @@
 import { definePrototype, type PrototypeProps } from "@protohq/cli";
-import { BrowserScene } from "../integrated-browser-shared/window";
+import { BrowserScene } from "@/drafts/integrated-browser-shared/window";
 
 export const meta = definePrototype({
   title: "Browser window",
@@ -8,11 +8,11 @@ export const meta = definePrototype({
   route: "/browser/brw_checkout",
   roles: ["operator", "viewer"],
   states: [
-    { id: "agent", label: "Headless · Atlas is driving" },
+    { id: "agent", label: "Streamed · Atlas is driving" },
     { id: "human", label: "You are driving" },
     { id: "viewer", label: "Another viewer is driving" },
-    { id: "desktop", label: "Desktop · Checkout" },
-    { id: "devtools", label: "Desktop · Automation paused" },
+    { id: "desktop", label: "On this computer · Checkout" },
+    { id: "devtools", label: "On this computer · Automation paused" },
     { id: "find", label: "Find on page" },
     { id: "remote", label: "Mac Studio · Live" },
     { id: "degraded", label: "Mac Studio · Reduced frame rate" },

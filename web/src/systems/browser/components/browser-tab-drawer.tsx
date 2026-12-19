@@ -2,7 +2,13 @@ import { useState, type ReactNode } from "react";
 import {
   Button,
   Empty,
-  NativeSelect,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+  Timeline,
+  TimelineEvent,
   ResizableDrawer,
   Spinner,
   Switch,
@@ -12,9 +18,8 @@ import {
   TabsTrigger,
 } from "@compozy/ui";
 import { ArrowRight, Lock, SearchX } from "@compozy/ui/icons";
-import { useBrowserLogs } from "../hooks/use-browser-journal";
+import { useBrowserJournal, useBrowserLogs } from "../hooks/use-browser-journal";
 import type { BrowserScope, BrowserTab } from "../types";
-import { BrowserJournalResults } from "./browser-workspace-journal";
 
 interface BrowserTabDrawerProps {
   open: boolean;
@@ -31,7 +36,7 @@ export function BrowserTabDrawer({
   open,
   onClose,
   onOpenJournal,
-  readOnly,
+
   children,
 }: BrowserTabDrawerProps) {
   const [width, setWidth] = useState(420);
@@ -43,7 +48,7 @@ export function BrowserTabDrawer({
       onOpenChange={next => {
         if (!next) onClose();
       }}
-      title="Tab activity"
+      title="Journal and logs"
       inlineBreakpoint={840}
       breakpointBasis="container"
       modal={false}
@@ -62,14 +67,10 @@ export function BrowserTabDrawer({
               {tab.browser_profile === "incognito" ? (
                 <Empty icon={Lock} title="Incognito tabs are not recorded in the journal" />
               ) : (
-                <BrowserJournalResults
-                  scope={scope}
-                  filters={{ tab_id: tab.tab_id }}
-                  readOnly={readOnly}
-                />
+                <TabHistory scope={scope} tabId={tab.tab_id} />
               )}
               <Button variant="ghost" size="sm" onClick={onOpenJournal}>
-                Workspace Journal
+                Open Journal
                 <ArrowRight />
               </Button>
             </TabsContent>
@@ -86,6 +87,54 @@ export function BrowserTabDrawer({
     </ResizableDrawer>
   );
 }
+
+function TabHistory({ scope, tabId }: { scope: BrowserScope; tabId: string }) {
+  const history = useBrowserJournal(scope, { tab_id: tabId });
+  if (history.isPending) return <Spinner />;
+  if (history.error)
+    return (
+      <Empty
+        size="compact"
+        title="Could not load the Journal"
+        action={<Button onClick={() => void history.refetch()}>Retry</Button>}
+      />
+    );
+  if (!history.entries.length)
+    return <Empty size="compact" icon={SearchX} title="No activity yet" />;
+  return (
+    <div className="min-h-0 flex-1 overflow-auto">
+      <Timeline>
+        {history.entries.map(entry => (
+          <TimelineEvent
+            key={entry.id}
+            title={entry.summary || "Page activity"}
+            description={entry.url}
+            tone={entry.kind === "error" ? "destructive" : "neutral"}
+            time={new Date(entry.created_at).toLocaleTimeString()}
+          />
+        ))}
+      </Timeline>
+      {history.hasNextPage && (
+        <Button
+          size="sm"
+          variant="ghost"
+          disabled={history.isFetchingNextPage}
+          onClick={() => void history.fetchNextPage()}
+        >
+          Show more
+        </Button>
+      )}
+    </div>
+  );
+}
+
+const levels = [
+  { value: "", label: "All levels" },
+  { value: "debug", label: "Debug" },
+  { value: "info", label: "Information" },
+  { value: "warn", label: "Warnings" },
+  { value: "error", label: "Errors" },
+];
 
 function BrowserLogs({
   scope,
@@ -110,20 +159,25 @@ function BrowserLogs({
   return (
     <div className="space-y-3">
       {kind === "console" ? (
-        <NativeSelect
-          size="sm"
-          aria-label="Level"
+        <Select
+          items={levels}
           value={level}
-          onChange={e => {
-            setLevel(e.target.value);
+          onValueChange={value => {
+            setLevel(value ?? "");
             setAfter("");
           }}
         >
-          <option value="">All levels</option>
-          {["debug", "info", "warn", "error"].map(name => (
-            <option key={name}>{name}</option>
-          ))}
-        </NativeSelect>
+          <SelectTrigger size="sm" aria-label="Level">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {levels.map(item => (
+              <SelectItem value={item.value} key={item.value}>
+                {item.label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
       ) : (
         <label className="flex items-center gap-2 text-meta">
           <Switch
@@ -146,24 +200,34 @@ function BrowserLogs({
       ) : (
         !entries.length && <Empty icon={SearchX} title="No matching logs" />
       )}
-      <ol className="divide-y divide-line font-mono text-meta">
+      <Timeline>
         {entries.map(item => (
-          <li key={item.seq} className="space-y-1 break-all py-2">
-            <time className="text-muted-foreground">
-              {new Date(item.timestamp).toLocaleTimeString()}
-            </time>{" "}
-            <span
-              className={item.failed || item.level === "error" ? "text-destructive" : undefined}
-            >
-              {item.level || item.method} {item.status} {item.url} {item.text} {item.error_text}
-            </span>
-            {item.duration_ms !== undefined && <span> · {item.duration_ms} ms</span>}
-          </li>
+          <TimelineEvent
+            key={item.seq}
+            tone={
+              item.failed || item.level === "error"
+                ? "destructive"
+                : item.level === "warn"
+                  ? "warning"
+                  : "neutral"
+            }
+            time={new Date(item.timestamp).toLocaleTimeString()}
+            title={
+              <span className="wrap-anywhere">{item.text || item.url || item.error_text}</span>
+            }
+            description={item.url && item.error_text ? item.error_text : undefined}
+            meta={
+              <span className="text-meta">
+                {item.level || item.method} {item.status}{" "}
+                {item.duration_ms !== undefined && " · " + item.duration_ms + " ms"}
+              </span>
+            }
+          />
         ))}
-      </ol>
+      </Timeline>
       {after && (
         <Button size="sm" variant="ghost" onClick={() => setAfter("")}>
-          First page
+          Show earliest
         </Button>
       )}
       {entries.length === 100 && logs.data?.next_after_seq && (
@@ -172,7 +236,7 @@ function BrowserLogs({
           size="sm"
           onClick={() => setAfter(String(logs.data?.next_after_seq))}
         >
-          Next page
+          Show newer
         </Button>
       )}
     </div>

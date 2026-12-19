@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode, type Ref } from "react";
+import { useState, type ReactNode, type Ref } from "react";
 import {
   Button,
   DropdownMenu,
@@ -20,6 +20,7 @@ import {
   TooltipContent,
   TooltipTrigger,
   Kbd,
+  useMeasure,
   toast,
 } from "@compozy/ui";
 import {
@@ -39,14 +40,7 @@ import {
 } from "@compozy/ui/icons";
 import { browserAddress } from "../lib/browser-address";
 
-const zoomSteps = [25, 33, 50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200, 250, 300, 400, 500];
-export function nextBrowserZoom(zoom: number, direction: number) {
-  if (direction === 0) return 100;
-  return direction > 0
-    ? zoomSteps.find(step => step > zoom)
-    : zoomSteps.findLast(step => step < zoom);
-}
-
+import { nextBrowserZoom } from "../hooks/use-browser-window";
 export interface BrowserChromeBarProps {
   canUseDesktop: boolean;
   protectedPage: boolean;
@@ -114,20 +108,16 @@ function pageActions(p: BrowserChromeBarProps) {
 }
 
 export function BrowserChromeBar(props: BrowserChromeBarProps) {
-  const row = useRef<HTMLDivElement>(null);
-  const [width, setWidth] = useState(0);
-  useEffect(() => {
-    const node = row.current;
-    if (!node || typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(([entry]) => {
-      if (entry) setWidth(entry.contentRect.width);
-    });
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, []);
+  const [row, { width }] = useMeasure<HTMLDivElement>();
   const named = props.profile && props.profile !== "default";
   const space = width - (named && width >= 540 ? 96 : 0) - (props.downloads ? 60 : 0);
   const actions = pageActions(props);
+  const visible: typeof actions = [];
+  const overflow: typeof actions = [];
+  for (const item of actions) {
+    if (space < item.min) overflow.push(item);
+    else if (item.id !== "journal") visible.push(item);
+  }
   return (
     <div ref={row} className="flex h-10 min-w-0 flex-1 items-center gap-1">
       <BrowserHistoryButtons {...props} />
@@ -137,28 +127,27 @@ export function BrowserChromeBar(props: BrowserChromeBarProps) {
         </Pill>
       )}
       <AddressBar {...props} />
-      {actions
-        .filter(item => space >= item.min && item.id !== "journal")
-        .map(item => (
-          <Tooltip key={item.id}>
-            <TooltipTrigger
-              render={
-                <Button
-                  variant="quiet"
-                  size={item.id === "annotate" && space >= 620 ? "sm" : "icon"}
-                  aria-label={item.label}
-                  aria-pressed={item.pressed}
-                  disabled={item.disabled}
-                  onClick={() => props.more(item.id)}
-                />
-              }
-            >
-              <item.icon />
-              {item.id === "annotate" && space >= 620 && item.label}
-            </TooltipTrigger>
-            <TooltipContent>{item.label}</TooltipContent>
-          </Tooltip>
-        ))}
+      {visible.map(item => (
+        <Tooltip key={item.id}>
+          <TooltipTrigger
+            render={
+              <Button
+                variant="quiet"
+                size={item.id === "annotate" && space >= 620 ? "sm" : "icon"}
+                data-browser-action={item.id}
+                aria-label={item.label}
+                aria-pressed={item.pressed}
+                disabled={item.disabled}
+                onClick={() => props.more(item.id)}
+              />
+            }
+          >
+            <item.icon />
+            {item.id === "annotate" && space >= 620 && item.label}
+          </TooltipTrigger>
+          <TooltipContent>{item.label}</TooltipContent>
+        </Tooltip>
+      ))}
       {props.downloads}
       {space >= 600 && (
         <Tooltip>
@@ -167,6 +156,7 @@ export function BrowserChromeBar(props: BrowserChromeBarProps) {
               <Button
                 variant="quiet"
                 size="icon"
+                data-browser-action="journal"
                 aria-label="Journal and logs"
                 aria-pressed={props.drawer}
                 onClick={() => props.more("journal")}
@@ -183,7 +173,14 @@ export function BrowserChromeBar(props: BrowserChromeBarProps) {
           <TooltipTrigger
             render={
               <DropdownMenuTrigger
-                render={<Button variant="quiet" size="icon" aria-label="More" />}
+                render={
+                  <Button
+                    variant="quiet"
+                    size="icon"
+                    data-browser-action="more"
+                    aria-label="More"
+                  />
+                }
               />
             }
           >
@@ -197,18 +194,16 @@ export function BrowserChromeBar(props: BrowserChromeBarProps) {
               <DropdownMenuLabel>{props.profile}</DropdownMenuLabel>
             </DropdownMenuGroup>
           )}
-          {actions
-            .filter(item => space < item.min)
-            .map(item => (
-              <DropdownMenuItem
-                key={item.id}
-                disabled={item.disabled}
-                onClick={() => props.more(item.id)}
-              >
-                <item.icon />
-                {item.label}
-              </DropdownMenuItem>
-            ))}
+          {overflow.map(item => (
+            <DropdownMenuItem
+              key={item.id}
+              disabled={item.disabled}
+              onClick={() => props.more(item.id)}
+            >
+              <item.icon />
+              {item.label}
+            </DropdownMenuItem>
+          ))}
           <BrowserMenuItems {...props} />
         </DropdownMenuContent>
       </DropdownMenu>
@@ -394,6 +389,14 @@ function BrowserMenuItems(p: BrowserChromeBarProps) {
         </DropdownMenuRadioGroup>
       </DropdownMenuGroup>
       <DropdownMenuSeparator />
+      <BrowserRuntimeItems {...p} />
+    </>
+  );
+}
+function BrowserRuntimeItems(p: BrowserChromeBarProps) {
+  const { more, locked } = p;
+  return (
+    <>
       {!p.viewer && p.active && p.canUseDesktop && p.desktop && (
         <DropdownMenuItem disabled={p.annotating} onClick={() => more("devtools")}>
           {p.devtools ? "Close DevTools" : "Open DevTools"}

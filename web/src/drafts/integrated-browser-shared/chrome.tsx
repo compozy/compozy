@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Button, SearchInput } from "@compozy/ui";
-import { ChevronDown, ChevronUp, X } from "@compozy/ui/icons";
+import { BrowserFindView } from "@/systems/browser/components/browser-find-bar";
 export function FindBar({
   query,
   onChange,
@@ -43,47 +42,17 @@ export function FindBar({
   }, [query, match]);
   const move = (delta: number) => count && setMatch((match + delta + count) % count);
   return (
-    <div
-      ref={host}
-      className="absolute top-2 right-3 flex max-w-full items-center gap-1 rounded-md border border-line bg-popover p-2 shadow-pop"
-    >
-      <SearchInput
-        autoFocus
-        aria-label="Find on page"
-        value={query}
+    <div ref={host}>
+      <BrowserFindView
+        text={query}
         onChange={next => {
           setMatch(0);
           onChange(next);
         }}
-        onKeyDown={event => {
-          if (event.key === "Enter") move(event.shiftKey ? -1 : 1);
-          if (event.key === "Escape") close();
-        }}
+        onClose={close}
+        result={count ? match + 1 + "/" + count : "No match"}
+        onMove={move}
       />
-      <span className="mx-2 text-meta text-muted-foreground tabular-nums">
-        {count ? match + 1 : 0}/{count}
-      </span>
-      <Button
-        variant="quiet"
-        size="icon-sm"
-        aria-label="Previous match"
-        disabled={!count}
-        onClick={() => move(-1)}
-      >
-        <ChevronUp />
-      </Button>
-      <Button
-        variant="quiet"
-        size="icon-sm"
-        aria-label="Next match"
-        disabled={!count}
-        onClick={() => move(1)}
-      >
-        <ChevronDown />
-      </Button>
-      <Button variant="quiet" size="icon-sm" aria-label="Close find" onClick={close}>
-        <X />
-      </Button>
     </div>
   );
 }

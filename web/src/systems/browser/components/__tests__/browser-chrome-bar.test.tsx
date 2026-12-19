@@ -1,8 +1,11 @@
+import { BrowserControlStrip } from "../browser-control-strip";
+import { BrowserDownloads } from "../browser-downloads";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, it, expect, vi } from "vitest";
-import { windowChrome } from "../../mocks/browser-window-fixtures";
-import { BrowserChromeBar, nextBrowserZoom } from "../browser-chrome-bar";
+import { downloadFixtures, windowChrome } from "../../mocks/browser-window-fixtures";
+import { nextBrowserZoom } from "../../hooks/use-browser-window";
+import { BrowserChromeBar } from "../browser-chrome-bar";
 
 describe("Browser chrome", () => {
   it("preserves the address draft through redirects and restores the latest location on Escape", async () => {
@@ -36,4 +39,22 @@ describe("Browser chrome", () => {
     expect(nextBrowserZoom(25, -1)).toBeUndefined();
     expect(nextBrowserZoom(500, 1)).toBeUndefined();
   });
+});
+
+it("keeps the idle strip silent and separates status from actions", async () => {
+  const take = vi.fn();
+  const { rerender } = render(<BrowserControlStrip state="idle" agent="Atlas" />);
+  expect(screen.queryByRole("status")).toBeNull();
+  rerender(<BrowserControlStrip state="agent" agent="Atlas" onAction={take} />);
+  const button = screen.getByRole("button", { name: "Take control" });
+  expect(screen.getByRole("status")).not.toContainElement(button);
+  await userEvent.click(button);
+  expect(take).toHaveBeenCalledOnce();
+});
+it("offers a single list of downloads and saves the selected file", async () => {
+  const save = vi.fn();
+  render(<BrowserDownloads items={downloadFixtures} onSave={save} />);
+  await userEvent.click(screen.getByRole("button", { name: "Downloads (2)" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Save Items.csv" }));
+  expect(save).toHaveBeenCalledExactlyOnceWith(downloadFixtures[1]);
 });
