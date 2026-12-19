@@ -9,7 +9,8 @@ import { createDeferred } from "@/test/event-recorder";
 import { BrowserTabDrawer } from "../browser-tab-drawer";
 import userEvent from "@testing-library/user-event";
 import type { BrowserWindowAppProps, BrowserTab } from "../../types";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
+import { useBrowserPageInbox } from "../../hooks/use-browser-page-events";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { browserDesktopBridge } from "../../lib/browser-desktop";
 import { BrowserWindowSkeleton } from "../browser-window-skeleton";
@@ -410,6 +411,28 @@ it("keeps a page popup and the download list in the current window", async () =>
     expect.any(AbortSignal)
   );
 });
+it("keeps a replayed download when the daemon does not implement the list", async () => {
+  const pending = createDeferred<Awaited<ReturnType<typeof browserApi.downloads>>>();
+  const list = vi.spyOn(browserApi, "downloads").mockReturnValue(pending.promise);
+  const dismiss = vi.spyOn(browserApi, "dismissDownload");
+  const client = new QueryClient();
+  const current = { ...tab, viewer: { can_drive: true, can_close: true, driving: true } };
+  const { result } = renderHook(() => useBrowserPageInbox(app, current, true), {
+    wrapper: ({ children }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    ),
+  });
+  const file = { id: "d1", name: "Receipt.pdf" };
+  act(() => result.current.pageEvents.download(file));
+  pending.reject(new BrowserApiError("Unavailable", 501, "not_implemented"));
+  await waitFor(() => expect(result.current.downloads.items).toEqual([file]));
+  expect(result.current.downloads.error).toBeUndefined();
+  act(() => result.current.downloads.onClear());
+  await waitFor(() => expect(result.current.downloads.items).toEqual([]));
+  expect(list).toHaveBeenCalledOnce();
+  expect(dismiss).not.toHaveBeenCalled();
+});
+
 it("names the profile and counts only its affected tabs before clearing data", async () => {
   vi.spyOn(browserApi, "list").mockResolvedValue({
     next_cursor: "",

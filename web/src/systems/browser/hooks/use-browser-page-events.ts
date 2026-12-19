@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { browserApi } from "../adapters/browser-api";
 import { browserAddress } from "../lib/browser-address";
 import { saveBrowserFile } from "../lib/browser-download";
-import { browserQueries } from "../lib/query-options";
+import { browserFeatureUnavailable, browserQueries } from "../lib/query-options";
 import { browserKeys } from "../lib/query-keys";
 import type { BrowserWireEvent } from "../lib/browser-wire-client";
 import type { BrowserScope, BrowserTab, BrowserWindowAppProps } from "../types";
@@ -186,12 +186,15 @@ function useDownloads(scope: BrowserScope, tab: BrowserTab, blocked: boolean) {
   const id = tab.tab_id;
   const client = useQueryClient();
   const options = browserQueries.downloads(scope, id);
-  const supported = Boolean(tab.viewer);
   const list = useQuery({
     ...options,
-    enabled: !blocked && supported && Boolean(scope.workspaceId),
+    enabled: query =>
+      !blocked &&
+      Boolean(tab.viewer && scope.workspaceId) &&
+      !browserFeatureUnavailable(query.state.error),
     retry: false,
   });
+  const supported = Boolean(tab.viewer) && !browserFeatureUnavailable(list.error);
   const [legacy, setLegacy] = useState<DownloadRow[]>([]);
   const operation = useRef<AbortController | null>(null);
   useEffect(() => () => operation.current?.abort(), [id, blocked]);
@@ -207,8 +210,10 @@ function useDownloads(scope: BrowserScope, tab: BrowserTab, blocked: boolean) {
     void client.invalidateQueries({ queryKey: browserKeys.downloads(scope, id) });
   function receive(row: DownloadRow) {
     if (blocked) return;
+    // A stream can replay a download while the first list request is still in flight.
+    if (!supported || list.isPending)
+      setLegacy(prev => [row, ...prev.filter(file => file.id !== row.id)].slice(0, 100));
     if (supported) refresh();
-    else setLegacy(prev => [row, ...prev.filter(file => file.id !== row.id)].slice(0, 100));
   }
   const mutation = useMutation({
     mutationFn: async (file: DownloadRow | null) => {
@@ -245,7 +250,7 @@ function useDownloads(scope: BrowserScope, tab: BrowserTab, blocked: boolean) {
       onSave: (item: DownloadRow) => mutation.mutate(item),
       onClear: () => mutation.mutate(null),
       busy: mutation.isPending,
-      error: mutation.error?.message ?? list.error?.message,
+      error: mutation.error?.message ?? (supported ? list.error?.message : undefined),
     },
   };
 }
