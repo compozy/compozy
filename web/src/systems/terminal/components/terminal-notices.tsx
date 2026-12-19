@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/terminal";
+import { useLocale } from "@compozy/i18n/react";
 import {
   ScissorsLineDashed,
   ShieldAlert,
@@ -59,7 +61,9 @@ export function TerminalStreamNotice({
   onReconnect,
   onViewJournal,
 }: TerminalStreamNoticeProps) {
-  const copy = terminalErrorCopy(code, message);
+  const locale = useLocale();
+
+  const copy = terminalErrorCopy(code, message, locale);
   const Icon = NOTICE_ICONS[code];
   // A terminal that no longer exists cannot be reconnected to; its journal is
   // the only thing left to open.
@@ -95,13 +99,13 @@ export function TerminalStreamNotice({
             type="button"
             variant="secondary"
           >
-            View journal
+            {m.terminal_view_journal({}, { locale })}
           </Button>
         </AlertActions>
       ) : retryable && onReconnect ? (
         <AlertActions>
           <Button onClick={onReconnect} size="xs" type="button" variant="secondary">
-            Reconnect
+            {m.terminal_reconnect({}, { locale })}
           </Button>
         </AlertActions>
       ) : null}
@@ -116,6 +120,8 @@ export function TerminalStreamNotice({
  * clean current picture — never a splice that reads as continuous output.
  */
 export function TerminalGapSeam({ gap }: { gap: TerminalGapNotice }) {
+  const locale = useLocale();
+
   return (
     <div
       className="my-1.5 flex items-center gap-2 font-mono text-micro wrap-anywhere text-warning"
@@ -124,7 +130,7 @@ export function TerminalGapSeam({ gap }: { gap: TerminalGapNotice }) {
     >
       <span aria-hidden="true" className="h-px flex-1 bg-line-strong" />
       <ScissorsLineDashed aria-hidden="true" className="size-3" />
-      {terminalGapCopy(gap.droppedBytes)}
+      {terminalGapCopy(gap.droppedBytes, locale)}
       <span aria-hidden="true" className="h-px flex-1 bg-line-strong" />
     </div>
   );

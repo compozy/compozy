@@ -1,5 +1,7 @@
 "use client";
 
+import * as m from "@compozy/i18n/messages/terminal";
+import { useLocale } from "@compozy/i18n/react";
 import { ArrowLeft, ScrollText } from "@compozy/ui/icons";
 import { useState, type ReactNode } from "react";
 
@@ -41,6 +43,8 @@ export function TerminalJournalHead({
   /** Returns to the terminal underneath the overlay. */
   onBack?: () => void;
 }) {
+  const locale = useLocale();
+
   return (
     <header
       className="flex min-h-window-head flex-none items-center gap-2.5 border-line border-b bg-canvas px-4"
@@ -48,7 +52,7 @@ export function TerminalJournalHead({
     >
       {onBack ? (
         <Button
-          aria-label="Back to terminal"
+          aria-label={m.terminal_back_to_terminal({}, { locale })}
           data-testid="terminal-journal-back"
           onClick={onBack}
           size="icon-sm"
@@ -59,7 +63,9 @@ export function TerminalJournalHead({
         </Button>
       ) : null}
       <ScrollText aria-hidden="true" className="size-3.5 text-muted-foreground" />
-      <span className="truncate font-medium text-fg text-heading tracking-tight">Journal</span>
+      <span className="truncate font-medium text-fg text-heading tracking-tight">
+        {m.terminal_journal({}, { locale })}
+      </span>
       {projectLabel ? (
         <span className="truncate text-eyebrow text-subtle">{projectLabel}</span>
       ) : null}

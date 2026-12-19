@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/terminal";
 /**
  * Assembly of the frame-consumer pipeline behind one live terminal connection.
  *
@@ -83,7 +84,8 @@ export function createTerminalFrameConsumers(host: TerminalConsumerHost): Termin
     isStopped: () => host.isStopped(),
     commit: seqEnd => host.commit(seqEnd),
     onReplayComplete: () => host.onReplayComplete(),
-    reportError: cause => host.reportError(cause, "The terminal could not render its output."),
+    reportError: cause =>
+      host.reportError(cause, m.terminal_the_terminal_could_not_render_its_output()),
     reconnect: () => host.reconnectFromCommitted(),
   });
   const redactedInput = new TerminalRedactedInputConsumer({
@@ -100,7 +102,7 @@ export function createTerminalFrameConsumers(host: TerminalConsumerHost): Termin
     commit: seqEnd => host.commit(seqEnd),
     onReplayComplete: () => host.onReplayComplete(),
     reportError: cause =>
-      host.reportError(cause, "The terminal could not render a redacted input marker."),
+      host.reportError(cause, m.terminal_the_terminal_could_not_render_a_redacted_input()),
     reconnect: () => host.reconnectFromCommitted(),
   });
   return { emulator, output, redactedInput, resync };

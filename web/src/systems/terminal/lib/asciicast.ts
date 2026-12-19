@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/terminal";
 /**
  * asciicast v2 parsing and playback.
  *
@@ -56,7 +57,7 @@ export class AsciicastParseError extends Error {
 export function parseAsciicast(source: string): Asciicast {
   const lines = source.split("\n").filter(line => line.trim() !== "");
   if (lines.length === 0) {
-    throw new AsciicastParseError("The recording is empty.");
+    throw new AsciicastParseError(m.terminal_the_recording_is_empty());
   }
   const header = parseHeader(lines[0]);
   const frames: AsciicastFrame[] = [];
@@ -68,7 +69,7 @@ export function parseAsciicast(source: string): Asciicast {
     // is unreadable rather than silently reordered into something plausible.
     const previous = frames.at(-1);
     if (previous && frame.atMs < previous.atMs) {
-      throw new AsciicastParseError("The recording's timestamps go backwards.");
+      throw new AsciicastParseError(m.terminal_the_recordings_timestamps_go_backwards());
     }
     frames.push(frame);
   }
@@ -79,7 +80,7 @@ export function parseAsciicast(source: string): Asciicast {
 function readDimension(value: unknown, fallback: number, field: string): number {
   if (value === undefined || value === null) return fallback;
   if (typeof value !== "number" || !Number.isInteger(value) || value <= 0) {
-    throw new AsciicastParseError(`The recording's ${field} is not a usable size.`);
+    throw new AsciicastParseError(m.terminal_the_recordings_field_is_not_a_usable_size({ field }));
   }
   return value;
 }
@@ -89,22 +90,24 @@ function parseHeader(line: string): AsciicastHeader {
   try {
     parsed = JSON.parse(line);
   } catch {
-    throw new AsciicastParseError("The recording header is not readable.");
+    throw new AsciicastParseError(m.terminal_the_recording_header_is_not_readable());
   }
   if (typeof parsed !== "object" || parsed === null) {
-    throw new AsciicastParseError("The recording header is not readable.");
+    throw new AsciicastParseError(m.terminal_the_recording_header_is_not_readable());
   }
   const header = parsed as Record<string, unknown>;
   if (header.version !== 2) {
-    throw new AsciicastParseError(`Unsupported recording format: version ${header.version}.`);
+    throw new AsciicastParseError(
+      m.terminal_unsupported_recording_format_version_version({ version: header.version })
+    );
   }
   if (header.title !== undefined && typeof header.title !== "string") {
-    throw new AsciicastParseError("The recording's title is not readable.");
+    throw new AsciicastParseError(m.terminal_the_recordings_title_is_not_readable());
   }
   return {
     version: 2,
-    width: readDimension(header.width, 80, "width"),
-    height: readDimension(header.height, 24, "height"),
+    width: readDimension(header.width, 80, m.terminal_width()),
+    height: readDimension(header.height, 24, m.terminal_height()),
     ...(header.title === undefined ? {} : { title: header.title }),
   };
 }
@@ -114,20 +117,20 @@ function parseFrame(line: string): AsciicastFrame | null {
   try {
     parsed = JSON.parse(line);
   } catch {
-    throw new AsciicastParseError("A recording event is not readable.");
+    throw new AsciicastParseError(m.terminal_a_recording_event_is_not_readable());
   }
   if (!Array.isArray(parsed) || parsed.length < 3) {
-    throw new AsciicastParseError("A recording event is not readable.");
+    throw new AsciicastParseError(m.terminal_a_recording_event_is_not_readable());
   }
   const [at, kind, data] = parsed as [unknown, unknown, unknown];
   if (kind !== "o" && kind !== "m") return null;
   if (typeof at !== "number" || !Number.isFinite(at) || at < 0) {
-    throw new AsciicastParseError("A recording event has an invalid timestamp.");
+    throw new AsciicastParseError(m.terminal_a_recording_event_has_an_invalid_timestamp());
   }
   const atMs = Math.round(at * 1000);
   if (kind === "o") {
     if (typeof data !== "string") {
-      throw new AsciicastParseError("A recording output event is not readable.");
+      throw new AsciicastParseError(m.terminal_a_recording_output_event_is_not_readable());
     }
     return { atMs, kind: "output", data };
   }
@@ -140,7 +143,7 @@ function parseFrame(line: string): AsciicastFrame | null {
     !Number.isSafeInteger(record.characters) ||
     record.characters < 0
   ) {
-    throw new AsciicastParseError("A recording redacted-input event is not readable.");
+    throw new AsciicastParseError(m.terminal_a_recording_redacted_input_event_is_not_readable());
   }
   return {
     atMs,

@@ -1,3 +1,5 @@
+import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
+import { act as localeAct } from "@testing-library/react";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
@@ -198,4 +200,33 @@ describe("TerminalInputResolvedRow", () => {
     expect(expired.container.textContent).toContain("Expired");
     expect(expired.container.textContent).toContain("unanswered for 15 minutes");
   });
+});
+
+it("Should keep a masked input and its pending request when the language changes", async () => {
+  const previous = getLocalePreference();
+  try {
+    const onAnswer = vi.fn();
+    const { container } = render(
+      <TerminalInputRequestCard
+        now={ONE_MINUTE_IN}
+        onAnswer={onAnswer}
+        onReject={vi.fn()}
+        request={PASSWORD_REQUEST}
+      />
+    );
+    const field = screen.getByTestId("terminal-input-request-field-" + PASSWORD_REQUEST.id);
+    await userEvent.type(field, "test-input");
+    localeAct(() => {
+      setLocalePreference("pt-BR");
+    });
+    expect(screen.getByText("claude-code precisa de uma senha")).toBeInTheDocument();
+    expect(field).toHaveAttribute("type", "password");
+    expect(container.textContent).not.toContain("test-input");
+    await userEvent.click(screen.getByTestId("terminal-input-request-send-" + PASSWORD_REQUEST.id));
+    expect(onAnswer).toHaveBeenCalledWith("test-input");
+  } finally {
+    localeAct(() => {
+      setLocalePreference(previous);
+    });
+  }
 });

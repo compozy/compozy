@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/terminal";
 /**
  * The live terminal connection.
  *
@@ -233,7 +234,7 @@ export class TerminalProtocolClient {
         this.setStatus("closed");
         return;
       }
-      this.reportClientError(cause, "Failed to open a connection pass.");
+      this.reportClientError(cause, m.terminal_failed_to_open_a_connection_pass());
       this.scheduleReconnect();
       return;
     }
@@ -268,7 +269,7 @@ export class TerminalProtocolClient {
         this.options.handlers?.onStreamError?.({
           error: {
             code: "remote_entitlement_unavailable",
-            message: event.reason || "Remote access paused: your Pro plan is inactive.",
+            message: event.reason || m.terminal_remote_access_paused_your_pro_plan_is_inactive(),
           },
         });
         this.setStatus("closed");
@@ -279,7 +280,7 @@ export class TerminalProtocolClient {
         this.options.handlers?.onStreamError?.({
           error: {
             code: "remote_scope_denied",
-            message: event.reason || "Permission denied on this computer.",
+            message: event.reason || m.terminal_permission_denied_on_this_computer(),
           },
         });
         this.setStatus("closed");
@@ -297,8 +298,8 @@ export class TerminalProtocolClient {
     const data = event.data;
     if (!(data instanceof ArrayBuffer) && !(data instanceof Uint8Array)) {
       this.reportClientError(
-        new Error("The terminal stream sent a non-binary frame."),
-        "The terminal stream sent a non-binary frame."
+        new Error(m.terminal_the_terminal_stream_sent_a_non_binary_frame()),
+        m.terminal_the_terminal_stream_sent_a_non_binary_frame()
       );
       this.reconnectFromCommitted();
       return;
@@ -307,7 +308,7 @@ export class TerminalProtocolClient {
     try {
       frame = decodeTerminalServerFrame(data);
     } catch (cause) {
-      this.reportClientError(cause, "The terminal stream sent a frame this client cannot read.");
+      this.reportClientError(cause, m.terminal_the_terminal_stream_sent_a_frame_this_client());
       this.reconnectFromCommitted();
       return;
     }
@@ -356,7 +357,7 @@ export class TerminalProtocolClient {
         onError: frame => handlers?.onStreamError?.(frame),
       });
     } catch (cause) {
-      this.reportClientError(cause, "The terminal stream sent an unreadable frame.");
+      this.reportClientError(cause, m.terminal_the_terminal_stream_sent_an_unreadable_frame());
       this.reconnectFromCommitted();
     }
   }
@@ -474,7 +475,9 @@ export class TerminalProtocolClient {
     this.options.handlers?.onStreamError?.({
       error: {
         code: "attach_timeout",
-        message: `The terminal did not connect after ${TERMINAL_MAX_STALLED_ATTACHES} attempts.`,
+        message: m.terminal_the_terminal_did_not_connect_after_value_attempts({
+          value: TERMINAL_MAX_STALLED_ATTACHES,
+        }),
       },
     });
     this.setStatus("closed");

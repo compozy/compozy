@@ -1,3 +1,6 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/terminal";
+import { useLocale } from "@compozy/i18n/react";
 import { Eye, FileText, GitBranch, TerminalSquare } from "@compozy/ui/icons";
 
 import { Pill, StateGlyph, type StateGlyphState, useTopbarSlot } from "@compozy/ui";
@@ -42,13 +45,17 @@ export interface TerminalHeaderProps {
   hostChrome?: boolean;
 }
 
-function terminalCapCount(terminalCount: number | undefined, limit: number | undefined) {
+function terminalCapCount(
+  terminalCount: number | undefined,
+  limit: number | undefined,
+  locale = getLocale()
+) {
   if (terminalCount === undefined || limit === undefined || terminalCount < limit || limit <= 0) {
     return null;
   }
   return (
     <span data-testid="terminal-cap-count">
-      {terminalCount} of {limit}
+      {terminalCount} {m.terminal_of({}, { locale })} {limit}
     </span>
   );
 }
@@ -104,11 +111,13 @@ function TerminalHeaderStatus({
   showViewers: boolean;
   viewers: number;
 }) {
+  const locale = useLocale();
+
   return (
     <>
       {worktree ? (
         <Pill
-          aria-label={`Worktree ${worktree}`}
+          aria-label={m.terminal_worktree_worktree({ worktree }, { locale })}
           data-testid="terminal-worktree-chip"
           form="plain"
           size="sm"
@@ -121,18 +130,18 @@ function TerminalHeaderStatus({
       {recording ? (
         <Pill data-testid="terminal-recording-chip" form="plain" size="sm" tone="neutral">
           <Pill.Dot pulse tone="destructive" />
-          Recording {recording.elapsed}
+          {m.terminal_recording({}, { locale })} {recording.elapsed}
         </Pill>
       ) : null}
       {isPipe ? (
         <Pill data-testid="terminal-pipe-chip" form="plain" size="sm" tone="neutral">
           <Pill.Dot />
-          read-only log
+          {m.terminal_read_only_log({}, { locale })}
         </Pill>
       ) : null}
       {showViewers ? (
         <Pill
-          aria-label={`${viewers} ${viewers === 1 ? "viewer" : "viewers"}`}
+          aria-label={`${viewers} ${viewers === 1 ? m.terminal_viewer({}, { locale }) : m.terminal_viewers({}, { locale })}`}
           data-testid="terminal-viewers"
           form="plain"
           mono
@@ -175,6 +184,8 @@ export function TerminalHeader({
   statusExtra,
   hostChrome = false,
 }: TerminalHeaderProps) {
+  const locale = useLocale();
+
   const { isPipe, showViewers, hasStatus, hasTerminalActions } = terminalHeaderFlags({
     terminal,
     worktree,
@@ -186,7 +197,7 @@ export function TerminalHeader({
   });
   const anyStatus = hasStatus || Boolean(statusExtra);
   // The raw terminal id lives in the journal detail; the head only shows the cap count.
-  const identityCount = terminalCapCount(terminalCount, limit) ?? undefined;
+  const identityCount = terminalCapCount(terminalCount, limit, locale) ?? undefined;
   // One hairline between groups, never a leading or doubled one: the OS head
   // already rules status off from actions, so only the in-window row needs it.
   const chipsLeadActions = anyStatus && !hostChrome;
@@ -234,7 +245,7 @@ export function TerminalHeader({
                 glyphPresentation: "state" as const,
               }
             : {}),
-          crumb: terminalDisplayTitle(terminal),
+          crumb: terminalDisplayTitle(terminal, locale),
           count: identityCount,
           status,
           actions,
@@ -250,7 +261,7 @@ export function TerminalHeader({
       <span className="flex min-w-0 items-center gap-2">
         <TerminalIdentityIcon isPipe={isPipe} />
         <span className="truncate font-medium text-fg text-heading tracking-tight">
-          {terminalDisplayTitle(terminal)}
+          {terminalDisplayTitle(terminal, locale)}
         </span>
         {identityCount}
       </span>

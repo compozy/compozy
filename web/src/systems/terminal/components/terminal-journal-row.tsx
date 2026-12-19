@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/terminal";
+import { useLocale } from "@compozy/i18n/react";
 import { Play } from "@compozy/ui/icons";
 
 import {
@@ -42,8 +44,10 @@ export interface TerminalJournalRowProps {
  */
 /** An id that is a machine id has no agent to name, so the kind label keeps standing in. */
 function TerminalJournalActor({ actor }: { actor: TerminalJournalEntry["actor"] }) {
+  const locale = useLocale();
+
   const identity = useAgentIdentityView(actor.id);
-  const label = terminalJournalActorLabel(actor);
+  const label = terminalJournalActorLabel(actor, locale);
   if (actor.kind !== "agent") {
     return (
       <>
@@ -77,11 +81,16 @@ export function TerminalJournalRow({
   onSelect,
   onReplay,
 }: TerminalJournalRowProps) {
-  const outcome = terminalExitCopy({
-    cause: entry.exit_cause,
-    code: entry.exit_code,
-    signal: entry.signal,
-  });
+  const locale = useLocale();
+
+  const outcome = terminalExitCopy(
+    {
+      cause: entry.exit_cause,
+      code: entry.exit_code,
+      signal: entry.signal,
+    },
+    locale
+  );
   return (
     <TableRow
       aria-selected={selected}
@@ -158,7 +167,7 @@ export function TerminalJournalRow({
         <>
           <TableCell>
             <span className="text-form-input text-subtle">
-              {terminalApprovalCopy(entry.approval)}
+              {terminalApprovalCopy(entry.approval, locale)}
             </span>
           </TableCell>
           <TableCell>
@@ -173,7 +182,7 @@ export function TerminalJournalRow({
                 <TooltipTrigger
                   render={
                     <Button
-                      aria-label={`Replay ${entry.command}`}
+                      aria-label={m.terminal_replay_command({ command: entry.command }, { locale })}
                       data-testid={`terminal-journal-replay-${entry.command_id}`}
                       onClick={event => {
                         event.stopPropagation();
@@ -187,7 +196,9 @@ export function TerminalJournalRow({
                 >
                   <Play aria-hidden="true" />
                 </TooltipTrigger>
-                <TooltipContent side="left">Replay this recording</TooltipContent>
+                <TooltipContent side="left">
+                  {m.terminal_replay_this_recording({}, { locale })}
+                </TooltipContent>
               </Tooltip>
             ) : null}
           </TableCell>
