@@ -438,14 +438,18 @@ func TestServiceRuntime(t *testing.T) {
 		}
 		desktop.reject = false
 		result, err := m.SwitchRuntime(ctx, a, first.TabID, req)
+		desktop.onAttach = nil
 		requireOK(t, err)
 		if len(result.MigratedTabs) != 2 || len(desktop.pages[2].cookies) != 1 {
 			t.Fatal("The switch did not migrate both tabs with the shared jar.")
 		}
-		switched, err := m.Get(ctx, a, first.TabID)
-		requireOK(t, err)
-		if switched.RuntimeReason != runtimeSwitched {
-			t.Fatalf("Runtime switch reason = %q", switched.RuntimeReason)
+		for _, id := range []string{first.TabID, second.TabID} {
+			switched, err := m.Get(ctx, a, id)
+			requireOK(t, err)
+			if switched.RuntimeReason != runtimeSwitched || switched.State != "ready" ||
+				!switched.Viewer.CanDrive || !switched.Viewer.CanClose {
+				t.Fatalf("Tab after the runtime switch = %+v", switched)
+			}
 		}
 		joined, err := m.Open(ctx, a, OpenRequest{Runtime: RuntimeAuto})
 		requireOK(t, err)
