@@ -180,7 +180,12 @@ func (h *BaseHandlers) renderMCPOAuthPage(c *gin.Context, code int, page mcpoaut
 		c.Data(
 			http.StatusInternalServerError,
 			"text/plain; charset=utf-8",
-			[]byte(page.Locale.Text("MCP sign-in page failed to render.", "Não foi possível exibir a página de login do MCP.")),
+			[]byte(
+				page.Locale.Text(
+					"MCP sign-in page failed to render.",
+					"Não foi possível exibir a página de login do MCP.",
+				),
+			),
 		)
 		return
 	}
