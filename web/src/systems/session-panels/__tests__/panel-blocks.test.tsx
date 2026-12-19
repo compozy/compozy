@@ -1281,6 +1281,37 @@ describe("panel assignment overview", () => {
 });
 
 describe("panel presentation hints [UT-044]", () => {
+  it("Should advertise the locale on open and retain a mounted view across language changes", async () => {
+    const previous = getLocalePreference();
+    const open = vi.mocked(openSessionPanel);
+    const close = vi.mocked(closePanelViewSession);
+    open.mockClear();
+    close.mockClear();
+    try {
+      act(() => {
+        setLocalePreference("pt-BR");
+      });
+      const host = renderHost(hintedTree(false), "people");
+      const row = await screen.findByTestId("panel-list-row-alpha");
+      expect(open.mock.calls[0]?.[2].capabilities).toContain("locale:pt-BR");
+
+      act(() => {
+        setLocalePreference("en");
+      });
+      expect(screen.getByTestId("panel-list-row-alpha")).toBe(row);
+      expect(open).toHaveBeenCalledTimes(1);
+      expect(close).not.toHaveBeenCalled();
+
+      host.replaceAttachment({ current: { token: "new-proof", workspace: "global" } });
+      await waitFor(() => expect(open).toHaveBeenCalledTimes(2));
+      expect(open.mock.calls[1]?.[2].capabilities).not.toContain("locale:pt-BR");
+    } finally {
+      act(() => {
+        setLocalePreference(previous);
+      });
+    }
+  });
+
   it("Should close with a rotated proof before reopening under the same desktop partition", async () => {
     const close = vi.mocked(closePanelViewSession);
     close.mockClear();
