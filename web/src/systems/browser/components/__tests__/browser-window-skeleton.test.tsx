@@ -4,6 +4,7 @@ import { browserApi } from "../../adapters/browser-api";
 import { BrowserApiError } from "../../adapters/browser-http";
 import { browserKeys } from "../../lib/query-keys";
 import { BrowserWindowApp } from "../browser-window-app";
+import { BrowserPagePrompts } from "../browser-page-prompts";
 import { promptFixtures } from "../../mocks/browser-window-fixtures";
 import { createDeferred } from "@/test/event-recorder";
 import { BrowserTabDrawer } from "../browser-tab-drawer";
@@ -53,6 +54,7 @@ vi.mock("../electron-browser-host", () => ({
   }) => (
     <canvas
       aria-label="Page"
+      tabIndex={0}
       data-interactive={interactive}
       data-read-only={readOnly}
       onPointerDown={() => {
@@ -109,8 +111,10 @@ it("retains the surface after a failed refresh and removes it when access expire
   await screen.findByText("Could not refresh this tab.");
   expect(screen.getByLabelText("Page")).toBe(page);
   expect(page).toHaveAttribute("data-interactive", "false");
+  expect(page.closest("[inert]")).not.toBeNull();
   await client.invalidateQueries({ queryKey });
   await waitFor(() => expect(page).toHaveAttribute("data-interactive", "true"));
+  expect(page.closest("[inert]")).toBeNull();
   await client.invalidateQueries({ queryKey });
   await screen.findByText("Tab unavailable");
   expect(page).not.toBeInTheDocument();
@@ -290,6 +294,50 @@ it("takes a free page once for two presses before the first response", async () 
   pending.resolve({ tab_id: tab.tab_id, control: { ...tab.control, epoch: 2 } });
 });
 
+it("focuses the page when Take control succeeds", async () => {
+  const control = { ...tab.control, epoch: 2 };
+  vi.spyOn(browserApi, "control").mockResolvedValue({ tab_id: tab.tab_id, control });
+  vi.spyOn(browserApi, "downloads").mockResolvedValue({ downloads: [] });
+  displayTab({ ...tab, control: { ...tab.control, owner: "agent:review" } });
+  const take = await screen.findByRole("button", { name: "Take control" });
+  vi.mocked(browserApi.get).mockResolvedValue({ ...tab, control });
+  await userEvent.click(take);
+  await screen.findByRole("button", { name: "Hand back" });
+  expect(screen.getByLabelText("Page")).toHaveFocus();
+});
+
+it("confirms a streamed takeover before enabling Hand back without a second take", async () => {
+  const client = new QueryClient();
+  const agentTab = {
+    ...tab,
+    control: { ...tab.control, owner: "agent:review" },
+    viewer: { can_close: true, can_drive: true, driving: false },
+  };
+  const control = { ...tab.control, epoch: 2 };
+  const snapshot = createDeferred<BrowserTab>();
+  const get = vi
+    .spyOn(browserApi, "get")
+    .mockResolvedValueOnce(agentTab)
+    .mockReturnValue(snapshot.promise);
+  const take = vi.spyOn(browserApi, "control");
+  vi.spyOn(browserApi, "downloads").mockResolvedValue({ downloads: [] });
+  render(
+    <QueryClientProvider client={client}>
+      <BrowserWindowApp {...app} />
+    </QueryClientProvider>
+  );
+  await screen.findByRole("button", { name: "Take control" });
+  act(() => {
+    client.setQueryData(browserKeys.tab(app, tab.tab_id), { ...agentTab, control });
+  });
+  await screen.findByText("Transferring control…");
+  expect(screen.queryByRole("button", { name: "Hand back" })).toBeNull();
+  snapshot.resolve({ ...agentTab, control, viewer: { ...agentTab.viewer, driving: true } });
+  expect(await screen.findByRole("button", { name: "Hand back" })).toBeEnabled();
+  expect(get).toHaveBeenCalledTimes(2);
+  expect(take).not.toHaveBeenCalled();
+});
+
 it("resolves view-only access before mounting the surface", async () => {
   const request = vi.spyOn(browserApi, "control");
   displayTab({ ...tab, viewer: { can_close: false, can_drive: false, driving: false } });
@@ -345,6 +393,29 @@ it("stops only the navigation that the loading snapshot identifies", async () =>
     expect.objectContaining({ direction: "stop", navigation_id: 42, url: "", reload: false }),
     expect.any(AbortSignal)
   );
+});
+
+it("opens page options directly and sends one choice to the original select", async () => {
+  const send = vi.fn(() => true);
+  const dismiss = vi.fn();
+  render(
+    <BrowserPagePrompts
+      scope={app}
+      tab={tab}
+      menu={promptFixtures.menu}
+      send={send}
+      onRefresh={vi.fn()}
+      onDismissMenu={dismiss}
+    />
+  );
+  await screen.findByRole("listbox");
+  expect(screen.getByRole("option", { name: "Standard", selected: true })).toBeInTheDocument();
+  expect(screen.getByRole("option", { name: "Pickup" })).toHaveAttribute("aria-disabled", "true");
+  await userEvent.click(screen.getByRole("option", { name: "Express" }));
+  expect(send).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ type: "select_menu", index: 1, selector: "#delivery" })
+  );
+  expect(dismiss).toHaveBeenCalledOnce();
 });
 
 it("answers a native prompt once and recovers from a document conflict", async () => {

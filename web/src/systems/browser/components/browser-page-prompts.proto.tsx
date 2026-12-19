@@ -59,12 +59,14 @@ export default function Prototype({ state }: PrototypeProps) {
   };
   if (state === "options")
     return (
-      <BrowserPageOptions
-        menu={fixtures.menu}
-        viewport={fixtures.viewport}
-        onSelect={fixtureAction}
-        onDismiss={fixtureAction}
-      />
+      <div className="relative h-80 w-full bg-sunken">
+        <BrowserPageOptions
+          menu={fixtures.menu}
+          viewport={fixtures.viewport}
+          onSelect={fixtureAction}
+          onDismiss={fixtureAction}
+        />
+      </div>
     );
   if (["chooser", "uploading", "failure"].includes(state))
     return <BrowserFileChooser {...common} chooser={fixtures.chooser} upload={fixtureAction} />;

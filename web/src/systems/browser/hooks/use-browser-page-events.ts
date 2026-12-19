@@ -35,6 +35,21 @@ interface PageEvents {
 }
 export const BrowserPageContext = createContext<PageEvents | null>(null);
 
+export function useBrowserPageFocus(take: () => Promise<boolean>, guestId?: string) {
+  const page = useRef<HTMLDivElement>(null);
+  async function takeControl() {
+    const trigger = document.activeElement;
+    if (!(await take()) || !page.current || page.current.closest("[inert]")) return;
+    if (document.activeElement !== trigger && document.activeElement !== document.body) return;
+    // The native guest stays in its own stage when its window changes panes.
+    const target = guestId
+      ? document.querySelector<HTMLElement>(`[data-browser-guest="${CSS.escape(guestId)}"] webview`)
+      : page.current.querySelector("canvas");
+    target?.focus({ preventScroll: true });
+  }
+  return { page, takeControl };
+}
+
 export function useBrowserPageEvents({
   canvas,
   readOnly,

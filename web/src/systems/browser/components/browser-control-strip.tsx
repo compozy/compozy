@@ -81,8 +81,13 @@ export function BrowserControlStrip({
   );
 }
 
-type ControlProps = { app: BrowserWindowOptions; tab: BrowserTab; view: BrowserWindowState };
-export function BrowserControlBanner({ app, tab, view }: ControlProps) {
+type ControlProps = {
+  app: BrowserWindowOptions;
+  tab: BrowserTab;
+  view: BrowserWindowState;
+  onTake: () => void;
+};
+export function BrowserControlBanner({ app, tab, view, onTake }: ControlProps) {
   const login = useBrowserLoginRequests(
     app,
     tab.control.login_req_id && !app.readOnly ? [tab] : []
@@ -90,7 +95,7 @@ export function BrowserControlBanner({ app, tab, view }: ControlProps) {
   const request = login.requests[0];
 
   if (tab.state === "attaching" || tab.state === "switching")
-    return <DriverBanner view={view} tab={tab} />;
+    return <DriverBanner view={view} tab={tab} onTake={onTake} />;
   if (app.readOnly) return <BrowserControlStrip state="viewer" agent={view.agentName} />;
   if (request?.status === "pending") {
     const resolve = (outcome: "completed" | "canceled") =>
@@ -110,9 +115,9 @@ export function BrowserControlBanner({ app, tab, view }: ControlProps) {
       />
     );
   }
-  return <DriverBanner view={view} tab={tab} />;
+  return <DriverBanner view={view} tab={tab} onTake={onTake} />;
 }
-function DriverBanner({ tab, view }: Pick<ControlProps, "tab" | "view">) {
+function DriverBanner({ tab, view, onTake }: Omit<ControlProps, "app">) {
   const pending = view.controlPending || view.control.isPending;
   if (tab.state === "switching" || tab.state === "attaching" || view.profileAction.isPending)
     return (
@@ -128,7 +133,8 @@ function DriverBanner({ tab, view }: Pick<ControlProps, "tab" | "view">) {
         }
       />
     );
-  if (tab.control.draining) return <BrowserControlStrip state="transfer" agent={view.agentName} />;
+  if (tab.control.draining || view.staleViewer)
+    return <BrowserControlStrip state="transfer" agent={view.agentName} />;
   if (tab.control.devtools)
     return (
       <BrowserControlStrip
@@ -145,7 +151,7 @@ function DriverBanner({ tab, view }: Pick<ControlProps, "tab" | "view">) {
         agent={view.agentName}
         detail={view.chrome.loading ? "Loading the page" : undefined}
         pending={pending}
-        onAction={() => view.control.mutate("take")}
+        onAction={onTake}
       />
     );
   if (view.pausedAgent)

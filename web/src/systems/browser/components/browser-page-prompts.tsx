@@ -15,8 +15,10 @@ import {
   SelectContent,
   SelectItem,
   SelectTrigger,
+  useMeasure,
 } from "@compozy/ui";
 import type { BrowserTab, BrowserScope } from "../types";
+import { browserFrameRect } from "../lib/browser-input";
 import type { BrowserWireEvent, BrowserWireInput } from "../lib/browser-wire-client";
 import { browserApi } from "../adapters/browser-api";
 import { BrowserApiError } from "../adapters/browser-http";
@@ -49,12 +51,8 @@ export function BrowserPagePrompts(props: PagePromptsProps) {
       onDismiss={onDismissMenu}
       onSelect={index => {
         const entry = menu.options[index];
-        if (
-          entry &&
-          !entry.disabled &&
-          send({ type: "select_menu", index, value: entry.value, selector: menu.selector })
-        )
-          onDismissMenu();
+        if (entry && !entry.disabled)
+          send({ type: "select_menu", index, value: entry.value, selector: menu.selector });
       }}
     />
   );
@@ -333,10 +331,13 @@ export function BrowserPageOptions({
   onSelect: (index: number) => void;
   onDismiss: () => void;
 }) {
+  const [measure, box] = useMeasure<HTMLDivElement>();
+  const frame = browserFrameRect(box, viewport);
+  const selected = menu.options.findIndex(entry => entry.selected);
   return (
     <Select
       open
-      value={null}
+      value={selected < 0 ? null : String(selected)}
       onOpenChange={open => {
         if (!open) onDismiss();
       }}
@@ -344,14 +345,16 @@ export function BrowserPageOptions({
         if (index !== null) onSelect(Number(index));
       }}
     >
-      <SelectTrigger
-        aria-label="Page options"
-        className="pointer-events-none absolute size-px min-w-0 border-0 p-0 opacity-0"
-        style={{
-          left: (100 * (menu.x ?? 0)) / Math.max(viewport.width, 1) + "%",
-          top: (100 * (menu.y ?? 0)) / Math.max(viewport.height, 1) + "%",
-        }}
-      />
+      <div ref={measure} className="pointer-events-none absolute inset-0">
+        <SelectTrigger
+          aria-label="Page options"
+          className="absolute size-px min-w-0 border-0 p-0 opacity-0 data-[size=default]:h-px"
+          style={{
+            left: frame.left + ((menu.x ?? 0) * frame.width) / Math.max(1, viewport.width),
+            top: frame.top + ((menu.y ?? 0) * frame.height) / Math.max(1, viewport.height),
+          }}
+        />
+      </div>
       <SelectContent align="start" alignItemWithTrigger={false} className="min-w-40">
         {menu.options.map((entry, index) => (
           <SelectItem

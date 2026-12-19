@@ -50,6 +50,7 @@ export function useBrowserWindow(props: BrowserWindowOptions, tab: BrowserTab) {
   const {
     control,
     controlPending,
+    staleViewer,
     driving,
     agentName,
     locked,
@@ -168,6 +169,7 @@ export function useBrowserWindow(props: BrowserWindowOptions, tab: BrowserTab) {
     onFirstPress,
     control,
     controlPending,
+    staleViewer,
     agentName,
     pausedAgent,
     driving,
@@ -236,16 +238,28 @@ function useBrowserControl(
   const client = useQueryClient();
   const id = tab.tab_id;
   const [actor, setActor] = useState("");
-  const [pausedAgent, setPausedAgent] = useState<string>();
   const owner = tab.control.owner;
+  const human = owner.startsWith("human:");
+  const [handoff, setHandoff] = useState({ owner, paused: "" });
+  if (handoff.owner !== owner) {
+    setHandoff({ owner, paused: human && handoff.owner.startsWith("agent:") ? handoff.owner : "" });
+  }
+  // A stream control event updates the owner, but only a tab snapshot identifies this viewer.
+  const staleViewer =
+    tab.viewer && (human ? !tab.viewer.driving && tab.viewer.can_drive : tab.viewer.driving);
+  const refreshViewer = useEffectEvent(refresh);
+  useEffect(() => {
+    if (staleViewer) refreshViewer();
+  }, [staleViewer, tab.control.epoch]);
   const driving =
     !readOnly &&
-    !owner.startsWith("agent:") &&
+    human &&
     (tab.viewer?.driving ?? (owner === "human:operator" || Boolean(actor && owner === actor)));
   const free = owner === "unclaimed";
   const agent = owner.startsWith("agent:");
   const takeover = useRef<Promise<boolean> | null>(null);
-  const agentName = sessions?.find(s => "agent:" + s.id === owner)?.title || "Agent";
+  const agentName =
+    sessions?.find(s => "agent:" + s.id === (handoff.paused || owner))?.title || "Agent";
   const controlPending = tab.control.draining || annotating || tab.control.annotating;
   const blocked =
     readOnly || controlPending || tab.control.devtools || tab.viewer?.can_drive === false;
@@ -253,7 +267,6 @@ function useBrowserControl(
   const control = useMutation({
     mutationFn: (action: "take" | "release") => browserApi.control(scope, id, { action }),
     onSuccess: (result, action) => {
-      setPausedAgent(agent && action === "take" ? agentName : undefined);
       setActor(result.control.owner.startsWith("human:") ? result.control.owner : "");
       client.setQueryData<BrowserTab>(browserKeys.tab(scope, id), current =>
         current && result.control.epoch >= current.control.epoch
@@ -291,10 +304,11 @@ function useBrowserControl(
     onFirstPress,
     control,
     controlPending,
+    staleViewer,
     driving,
     agentName,
     locked,
-    pausedAgent: driving ? pausedAgent : undefined,
+    pausedAgent: driving && handoff.paused ? agentName : undefined,
   };
 }
 
@@ -327,9 +341,9 @@ function useBrowserNavigation(
         ? tab
         : await browserApi.get(scope, id, AbortSignal.timeout(3000));
       if (request !== abort.current || request?.signal.aborted || !current.loading) return;
-      const generation = navigationId(current);
+      const generation = current.navigation_id;
       if (!generation) throw new Error("This browser cannot stop the current navigation.");
-      const command = {
+      const command: BrowserNavigateRequest = {
         direction: "stop",
         navigation_id: generation,
         url: "",
@@ -360,16 +374,10 @@ function useBrowserNavigation(
     navigate,
     reload: () => nav.mutate({ reload: true }),
     stop:
-      !stop.isPending && (navigationId(tab) || nav.isPending)
+      !stop.isPending && (tab.navigation_id || nav.isPending)
         ? () => stop.mutate(abort.current)
         : undefined,
   };
-}
-
-function navigationId(tab: BrowserTab) {
-  return "navigation_id" in tab && typeof tab.navigation_id === "number"
-    ? tab.navigation_id
-    : undefined;
 }
 
 function useProfileLabel(scope: BrowserScope, tab: BrowserTab, readOnly: boolean) {

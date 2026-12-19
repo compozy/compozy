@@ -1,5 +1,6 @@
+import type { RefObject } from "react";
 import { Pill, Progress, useTopbarSlot } from "@compozy/ui";
-import { BrowserPageContext } from "../hooks/use-browser-page-events";
+import { BrowserPageContext, useBrowserPageFocus } from "../hooks/use-browser-page-events";
 import { BrowserDownloads } from "./browser-downloads";
 import { BrowserPagePrompts, ProfileActionDialog } from "./browser-page-prompts";
 import { BrowserControlBanner } from "./browser-control-strip";
@@ -26,6 +27,10 @@ type ControlProps = WindowProps & { view: BrowserWindowState };
 export function BrowserTabWindow({ app, tab }: WindowProps) {
   const view = useBrowserWindow(app, tab);
   const addressRef = useBrowserShortcuts(app, tab, view);
+  const { page, takeControl } = useBrowserPageFocus(
+    view.onFirstPress,
+    view.desktop && view.chrome.canUseDesktop ? tab.tab_id : undefined
+  );
   useTopbarSlot({
     tabLabel: tab.title || "Browser",
     status: tab.vault_tainted ? (
@@ -50,7 +55,7 @@ export function BrowserTabWindow({ app, tab }: WindowProps) {
           className="relative z-10 -mb-0.5 shrink-0 [&_[data-slot=progress-track]]:h-0.5 [&_[data-slot=progress-indicator]]:w-full motion-safe:animate-pulse"
         />
       )}
-      <BrowserControlBanner view={view} app={app} tab={tab} />
+      <BrowserControlBanner view={view} app={app} tab={tab} onTake={() => void takeControl()} />
       {app.stale ? (
         <BrowserInfobar text="Could not refresh this tab." label="Retry" action={view.refresh} />
       ) : view.notice ? (
@@ -67,7 +72,7 @@ export function BrowserTabWindow({ app, tab }: WindowProps) {
         }
       >
         <BrowserPageContext value={view.pageEvents}>
-          <BrowserTabContent app={app} tab={tab} view={view} />
+          <BrowserTabContent app={app} tab={tab} view={view} page={page} />
         </BrowserPageContext>
       </BrowserTabDrawer>
       {view.confirm && <ProfileActionDialog app={app} tab={tab} view={view} />}
@@ -75,7 +80,14 @@ export function BrowserTabWindow({ app, tab }: WindowProps) {
   );
 }
 
-function BrowserTabContent({ app, tab, view }: ControlProps) {
+function BrowserTabContent({
+  app,
+  tab,
+  view,
+  page,
+}: ControlProps & {
+  page: RefObject<HTMLDivElement | null>;
+}) {
   const { editor } = view;
   const native = view.desktop && view.chrome.canUseDesktop;
   const surface = {
@@ -103,20 +115,26 @@ function BrowserTabContent({ app, tab, view }: ControlProps) {
           autoFill={view.driving}
           onClose={() => view.setDevice(false)}
         >
-          <ElectronBrowserHost
-            scope={app}
-            tab={tab}
-            readOnly={Boolean(app.readOnly)}
-            {...surface}
-            agentName={view.agentName}
-            onPopup={view.openPopup}
-            onReveal={app.onReveal}
-            onDevTools={view.refresh}
-            annotationSessionId={
-              editor.tool === "select" ? editor.session?.annotation_session_id : undefined
-            }
-            onPick={point => editor.select({ point })}
-          />
+          <div
+            ref={page}
+            className="relative size-full"
+            inert={Boolean(app.stale || !surface.visible || view.navigationError)}
+          >
+            <ElectronBrowserHost
+              scope={app}
+              tab={tab}
+              readOnly={Boolean(app.readOnly)}
+              {...surface}
+              agentName={view.agentName}
+              onPopup={view.openPopup}
+              onReveal={app.onReveal}
+              onDevTools={view.refresh}
+              annotationSessionId={
+                editor.tool === "select" ? editor.session?.annotation_session_id : undefined
+              }
+              onPick={point => editor.select({ point })}
+            />
+          </div>
           {native && surface.interactive && !editor.session && !tab.vault_tainted && (
             <BrowserPagePrompts scope={app} tab={tab} onRefresh={view.refresh} />
           )}

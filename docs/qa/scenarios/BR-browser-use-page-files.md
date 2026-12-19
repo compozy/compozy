@@ -38,7 +38,8 @@ Integrated Browser · S8 · US-006 · E2E-005 · UT-045
 17. Download two files. Check the toolbar count, file names and sizes. Save one and clear the other.
 18. Reconnect the tab. Verify that neither file returns and inline images do not appear as downloads.
 19. Repeat the dialog and chooser steps on this computer. Submit twice and check for one result.
-20. Open the fixture selector. Select one enabled option in one click.
-21. Request a popup. Block it, then allow a second request. Check for exactly one new tab.
+20. Widen the window around a fixed viewport. Open the fixture selector. Verify that the list stays beside the field.
+21. Check the current and disabled options. Select another option in one click. Verify one change on the page.
+22. Request a popup. Block it, then allow a second request. Check for exactly one new tab.
 
 2026-12-19 · Local scope. Both dialog answers worked. A 5 MiB upload succeeded. Stale and oversized uploads failed. The PDF preview and both downloads matched. No remote upload.
