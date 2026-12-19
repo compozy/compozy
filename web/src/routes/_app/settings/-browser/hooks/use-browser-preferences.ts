@@ -95,7 +95,11 @@ export function useBrowserPreferences(computerId: string) {
           : {};
       if (!browserBlock.safeParse(previous).success)
         throw new Error("Reload the current browser preferences.");
-      const config = { ...existing, browser: { ...previous, ...input.value } };
+      const browser = { ...previous, ...input.value };
+      const config = {
+        ...existing,
+        browser: { ...browser, custom_search_url: browser.custom_search_url ?? "" },
+      };
       return saveBrowserConfig(computerId, { config, expected_revision: current.revision });
     },
     onSuccess: async () => {
