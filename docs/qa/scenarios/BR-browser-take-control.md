@@ -33,5 +33,19 @@ Integrated Browser · S3 · US-011 · E2E-007
 12. Open DevTools on an unclaimed native tab. Close DevTools and verify that the same page accepts input.
 13. On a free page, search with **Find**. Move between matches. Close the bar and verify the highlight disappears.
 14. Verify the tab remains unclaimed and the search creates no journal entry.
+15. Open the scrollable fixture on **This computer**. Verify the native tab has a paused, read-only viewer.
+16. Focus a text field. Let the agent take control and hold it. Verify the page loses keyboard focus.
+17. Record the field value, scroll position and event counts for pointer movement, presses, scrolling and keystrokes.
+18. Move the pointer over a button, press it, scroll and type. Verify the agent retains control throughout.
+19. Verify the page stays unfocused. Confirm the field value, scroll position and event counts remain unchanged.
+20. Select **Take control**. Verify the operator owns the tab and the page regains keyboard focus.
+21. Verify the page receives no queued events. Type one character in the field and verify it appears exactly once.
+22. Select **Hand back**. Verify the tab remains unclaimed as the pointer moves.
+23. Press the button once. Verify the operator gains control and the page registers exactly one press.
+24. Select **More**, then **Release control**. Verify the tab has no owner and the paused viewer received no image frames.
+25. Record the owner, `can_drive` and `driving`. Switch to another tab and verify the hidden tab's viewer disconnects.
+26. Return to the native tab. Verify the paused viewer reconnects without changing the owner, `can_drive` or `driving`.
+27. Leave the unpinned tab visible past the idle timeout. Verify it stays open.
+28. Hide the tab with no other viewers attached. Verify the idle sweep closes it with reason `idle`.
 
 2026-12-19 · Local scope. The operator took and released control. TestFenceTakeover covered stale input. No concurrent agent drag.
