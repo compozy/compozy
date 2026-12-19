@@ -5,9 +5,173 @@ package client
 import (
 	"context"
 	"net/url"
-	"strconv"
 	"strings"
 )
+
+// BrowserStatusParams carries the path, query, and header parameters.
+type BrowserStatusParams struct {
+	WorkspaceID *string `url:"workspace_id"`
+	Profile     *string `url:"profile"`
+}
+
+// BrowserStatus Browser status
+func (c *Client) BrowserStatus(ctx context.Context, params BrowserStatusParams) (*StatusResult, error) {
+	path := "/api/browser/engine"
+	query := url.Values{}
+	if params.WorkspaceID != nil {
+		query.Set("workspace_id", *params.WorkspaceID)
+	}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out StatusResult
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// BrowserStylePreviewParams carries the path, query, and header parameters.
+type BrowserStylePreviewParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	TabID       string  `url:"tab_id"`
+	Sid         string  `url:"sid"`
+	Profile     *string `url:"profile"`
+}
+
+// BrowserStylePreview Browser style preview
+func (c *Client) BrowserStylePreview(ctx context.Context, params BrowserStylePreviewParams, body MediaPreview) (*BrowserOK, error) {
+	path := "/api/workspaces/{workspace_id}/browsers/{tab_id}/annotations/{sid}/style-preview"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	path = strings.ReplaceAll(path, "{tab_id}", url.PathEscape(params.TabID))
+	path = strings.ReplaceAll(path, "{sid}", url.PathEscape(params.Sid))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out BrowserOK
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// BrowserUploadsParams carries the path, query, and header parameters.
+type BrowserUploadsParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	TabID       string  `url:"tab_id"`
+	DocumentGen *string `url:"document_gen"`
+	Profile     *string `url:"profile"`
+}
+
+// BrowserUploads Browser uploads
+func (c *Client) BrowserUploads(ctx context.Context, params BrowserUploadsParams, body *UploadFile) (*ActResult, error) {
+	path := "/api/workspaces/{workspace_id}/browsers/{tab_id}/uploads"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	path = strings.ReplaceAll(path, "{tab_id}", url.PathEscape(params.TabID))
+	query := url.Values{}
+	if params.DocumentGen != nil {
+		query.Set("document_gen", *params.DocumentGen)
+	}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out ActResult
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "multipart/form-data", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// BrowserVaultDeleteParams carries the path, query, and header parameters.
+type BrowserVaultDeleteParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	Ref         string  `url:"ref"`
+	Profile     *string `url:"profile"`
+}
+
+// BrowserVaultDelete Browser vault delete
+func (c *Client) BrowserVaultDelete(ctx context.Context, params BrowserVaultDeleteParams) (*BrowserVaultDeleted, error) {
+	path := "/api/workspaces/{workspace_id}/browser-vault-policies"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	query := url.Values{}
+	query.Set("ref", params.Ref)
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out BrowserVaultDeleted
+	if err := c.doContent(ctx, "DELETE", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// BrowserVaultPoliciesParams carries the path, query, and header parameters.
+type BrowserVaultPoliciesParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	Profile     *string `url:"profile"`
+}
+
+// BrowserVaultPolicies Browser vault policies
+func (c *Client) BrowserVaultPolicies(ctx context.Context, params BrowserVaultPoliciesParams) (*BrowserVaultPolicies, error) {
+	path := "/api/workspaces/{workspace_id}/browser-vault-policies"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out BrowserVaultPolicies
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// BrowserVaultPutParams carries the path, query, and header parameters.
+type BrowserVaultPutParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	Profile     *string `url:"profile"`
+}
+
+// BrowserVaultPut Browser vault put
+func (c *Client) BrowserVaultPut(ctx context.Context, params BrowserVaultPutParams, body SetVaultPolicyRequest) (*VaultBrowserPolicy, error) {
+	path := "/api/workspaces/{workspace_id}/browser-vault-policies"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out VaultBrowserPolicy
+	if err := c.doContent(ctx, "PUT", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// BrowserWaitParams carries the path, query, and header parameters.
+type BrowserWaitParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	TabID       string  `url:"tab_id"`
+	Profile     *string `url:"profile"`
+}
 
 // BrowserWait Browser wait
 func (c *Client) BrowserWait(ctx context.Context, params BrowserWaitParams, body WaitRequest) (*WaitResult, error) {
@@ -264,172 +428,4 @@ type CancelQueuedSessionPromptParams struct {
 	SessionID    string  `url:"session_id"`
 	QueueEntryID string  `url:"queue_entry_id"`
 	Profile      *string `url:"profile"`
-}
-
-// CancelQueuedSessionPrompt Cancel a queued session prompt entry
-func (c *Client) CancelQueuedSessionPrompt(ctx context.Context, params CancelQueuedSessionPromptParams) (*SendPromptResultResponse, error) {
-	path := "/api/workspaces/{workspace_id}/sessions/{session_id}/prompt/queue/{queue_entry_id}"
-	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
-	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))
-	path = strings.ReplaceAll(path, "{queue_entry_id}", url.PathEscape(params.QueueEntryID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out SendPromptResultResponse
-	if err := c.doContent(ctx, "DELETE", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// CancelSessionMonitorParams carries the path, query, and header parameters.
-type CancelSessionMonitorParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	SessionID   string  `url:"session_id"`
-	MonitorID   string  `url:"monitor_id"`
-	Profile     *string `url:"profile"`
-}
-
-// CancelSessionMonitor Cancel a session monitor without waking the session
-func (c *Client) CancelSessionMonitor(ctx context.Context, params CancelSessionMonitorParams) (*SessionMonitorResponse, error) {
-	path := "/api/workspaces/{workspace_id}/sessions/{session_id}/monitors/{monitor_id}/cancel"
-	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
-	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))
-	path = strings.ReplaceAll(path, "{monitor_id}", url.PathEscape(params.MonitorID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out SessionMonitorResponse
-	if err := c.doContent(ctx, "POST", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// CancelSessionPromptParams carries the path, query, and header parameters.
-type CancelSessionPromptParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	SessionID   string  `url:"session_id"`
-	Profile     *string `url:"profile"`
-}
-
-// CancelSessionPrompt Cancel the active session prompt
-func (c *Client) CancelSessionPrompt(ctx context.Context, params CancelSessionPromptParams) (*SessionPromptCancelResponse, error) {
-	path := "/api/workspaces/{workspace_id}/sessions/{session_id}/prompt/cancel"
-	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
-	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out SessionPromptCancelResponse
-	if err := c.doContent(ctx, "POST", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// CancelSettingsUpdate Cancel and archive a dormant software update operation
-func (c *Client) CancelSettingsUpdate(ctx context.Context) (*SettingsUpdateCancelResponse, error) {
-	path := "/api/settings/update/cancel"
-	var out SettingsUpdateCancelResponse
-	if err := c.doContent(ctx, "POST", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// CancelSubagentParams carries the path, query, and header parameters.
-type CancelSubagentParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	SubagentID  string  `url:"subagent_id"`
-	Profile     *string `url:"profile"`
-}
-
-// CancelSubagent Cancel a delegated subagent
-func (c *Client) CancelSubagent(ctx context.Context, params CancelSubagentParams, body SubagentCancelRequest) (*SubagentCancelPayload, error) {
-	path := "/api/workspaces/{workspace_id}/subagents/{subagent_id}/cancel"
-	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
-	path = strings.ReplaceAll(path, "{subagent_id}", url.PathEscape(params.SubagentID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out SubagentCancelPayload
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// CancelWorktreeCreateParams carries the path, query, and header parameters.
-type CancelWorktreeCreateParams struct {
-	WorkspaceID string `url:"workspace_id"`
-	WorktreeID  string `url:"worktree_id"`
-}
-
-// CancelWorktreeCreate Cancel a pending worktree creation
-func (c *Client) CancelWorktreeCreate(ctx context.Context, params CancelWorktreeCreateParams) error {
-	path := "/api/workspaces/{workspace_id}/worktrees/{worktree_id}/cancel"
-	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
-	path = strings.ReplaceAll(path, "{worktree_id}", url.PathEscape(params.WorktreeID))
-	return c.doContent(ctx, "POST", path, nil, nil, nil, "", "")
-}
-
-// CancelWorktreeExitActionParams carries the path, query, and header parameters.
-type CancelWorktreeExitActionParams struct {
-	WorkspaceID string `url:"workspace_id"`
-	WorktreeID  string `url:"worktree_id"`
-}
-
-// CancelWorktreeExitAction Cancel a worktree exit action
-func (c *Client) CancelWorktreeExitAction(ctx context.Context, params CancelWorktreeExitActionParams, body CancelWorktreeExitActionRequest) error {
-	path := "/api/workspaces/{workspace_id}/worktrees/{worktree_id}/exit/cancel"
-	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
-	path = strings.ReplaceAll(path, "{worktree_id}", url.PathEscape(params.WorktreeID))
-	return c.doContent(ctx, "POST", path, nil, body, nil, "", "")
-}
-
-// CaptureDaemonProfileParams carries the path, query, and header parameters.
-type CaptureDaemonProfileParams struct {
-	Kind    string `url:"kind"`
-	Seconds *int   `url:"seconds"`
-}
-
-// CaptureDaemonProfile Capture a runtime profile over the local socket Experimental: pin the exact SDK version.
-func (c *Client) CaptureDaemonProfile(ctx context.Context, params CaptureDaemonProfileParams) (*[]byte, error) {
-	path := "/api/daemon/profile/{kind}"
-	path = strings.ReplaceAll(path, "{kind}", url.PathEscape(params.Kind))
-	query := url.Values{}
-	if params.Seconds != nil {
-		query.Set("seconds", strconv.Itoa(*params.Seconds))
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out []byte
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", "application/octet-stream"); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// CheckAgentInstanceParams carries the path, query, and header parameters.
-type CheckAgentInstanceParams struct {
-	ID      string  `url:"id"`
-	Profile *string `url:"profile"`
 }

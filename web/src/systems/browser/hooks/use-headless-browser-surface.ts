@@ -1,11 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "@compozy/ui";
-import { browserApi } from "../adapters/browser-api";
+import { useBrowserPageEvents } from "./use-browser-page-events";
 import { useBrowserTabStream } from "../hooks/use-browser-tab-stream";
 import { installBrowserInput } from "../lib/browser-input";
 import { browserKeys } from "../lib/query-keys";
-import { saveBrowserFile } from "../lib/browser-download";
 import type { BrowserWireEvent, BrowserPoint } from "../lib/browser-wire-client";
 import type { BrowserScope, BrowserTab } from "../types";
 export interface BrowserSurfaceProps {
@@ -44,10 +43,19 @@ export function useHeadlessBrowserSurface({
   const tabId = tab.tab_id;
   const queryKey = browserKeys.tab(scope, tabId);
   const [cursor, setCursor] = useState<BrowserPoint>();
-  const [pdf, setPdf] = useState<{ id: string; name: string }>();
   const [menu, setMenu] = useState<Extract<BrowserWireEvent, { type: "select_menu" }>>();
   const refresh = () => void client.invalidateQueries({ queryKey });
   const redacted = tab.vault_tainted;
+  const { onPageEvent, pdf, closePdf } = useBrowserPageEvents({
+    scope,
+    tabId,
+    canvas,
+    readOnly,
+    interactive,
+    redacted,
+    onPopup,
+    onReveal,
+  });
   function onEvent(event: BrowserWireEvent) {
     switch (event.type) {
       case "control": {
@@ -80,56 +88,13 @@ export function useHeadlessBrowserSurface({
       case "gone":
         refresh();
         break;
-      case "popup":
-        if (!readOnly) onPopup(event.url);
-        break;
       case "select_menu":
         if (interactive) setMenu(event);
         break;
-      case "download": {
-        const { download_id, doc_id, filename } = event;
-        if (redacted) break;
-        if (download_id) {
-          toast.info(filename || "Download available", {
-            id: tabId + "-" + download_id,
-            action: {
-              label: "Save",
-              onClick: () => {
-                void browserApi
-                  .download(scope, tabId, download_id)
-                  .then(blob => saveBrowserFile(blob, filename || "download"))
-                  .catch(() => toast.error("Download failed."));
-              },
-            },
-          });
-        } else if (doc_id) {
-          const name = filename || "document.pdf";
-          toast.info(name, {
-            id: tabId + "-pdf",
-            action: {
-              label: "Open",
-              onClick: async () => {
-                // The toast is global, but the dialog belongs to this window.
-                if (!canvas.current) return;
-                await onReveal?.();
-                if (canvas.current) setPdf({ id: doc_id, name });
-              },
-            },
-          });
-        }
-        break;
-      }
+      case "popup":
+      case "download":
       case "clipboard":
-        if (interactive && event.text && !redacted)
-          toast.info("Page text available", {
-            action: {
-              label: "Copy",
-              onClick: () =>
-                void navigator.clipboard
-                  .writeText(event.text)
-                  .catch(() => toast.error("Clipboard unavailable.")),
-            },
-          });
+        onPageEvent(event);
         break;
       case "error":
         toast.error(event.message || event.code || "Browser action failed.");
@@ -164,7 +129,7 @@ export function useHeadlessBrowserSurface({
     menu,
     setMenu,
     pdf,
-    closePdf: () => setPdf(undefined),
+    closePdf,
     redacted,
     canInput,
     refresh,

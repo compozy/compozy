@@ -7,6 +7,29 @@ import (
 	"time"
 )
 
+// SessionActivityHealthPayload is a daemon API value.
+type SessionActivityHealthPayload struct {
+	SessionID          string     `json:"session_id"`
+	TurnID             string     `json:"turn_id,omitempty"`
+	TurnSource         string     `json:"turn_source,omitempty"`
+	TurnStartedAt      *time.Time `json:"turn_started_at,omitempty"`
+	DeadlineAt         *time.Time `json:"deadline_at,omitempty"`
+	LastActivityAt     *time.Time `json:"last_activity_at,omitempty"`
+	LastActivityKind   string     `json:"last_activity_kind,omitempty"`
+	LastActivityDetail string     `json:"last_activity_detail,omitempty"`
+	CurrentTool        string     `json:"current_tool,omitempty"`
+	ToolCallID         string     `json:"tool_call_id,omitempty"`
+	LastProgressAt     *time.Time `json:"last_progress_at,omitempty"`
+	IterationCurrent   int        `json:"iteration_current"`
+	IterationMax       int        `json:"iteration_max"`
+	IdleSeconds        int64      `json:"idle_seconds"`
+	ElapsedSeconds     int64      `json:"elapsed_seconds"`
+	ElapsedMS          int64      `json:"elapsed_ms"`
+	Status             string     `json:"status"`
+	StallState         string     `json:"stall_state,omitempty"`
+	StallReason        string     `json:"stall_reason,omitempty"`
+}
+
 // SessionAggregatePayload is a daemon API value.
 type SessionAggregatePayload struct {
 	Active   int            `json:"active"`
@@ -418,32 +441,4 @@ type SessionComponentLibraryResponse struct {
 // SessionComponentLiveClosedEvent is a daemon API value.
 type SessionComponentLiveClosedEvent struct {
 	Reason string `json:"reason"`
-}
-
-// SessionComponentLiveEventRequest is a daemon API value.
-type SessionComponentLiveEventRequest struct {
-	Handler      string        `json:"handler"`
-	Args         []any         `json:"args,omitempty"`
-	Revision     string        `json:"revision"`
-	Seq          int64         `json:"seq"`
-	AckEffects   []string      `json:"ack_effects,omitempty"`
-	EffectResult *EffectResult `json:"effect_result,omitempty"`
-}
-
-// SessionComponentLiveEventResponse is a daemon API value.
-type SessionComponentLiveEventResponse struct {
-	Accepted bool `json:"accepted"`
-}
-
-// SessionComponentLiveFrame is a daemon API value.
-type SessionComponentLiveFrame struct {
-	ViewSession        string     `json:"view_session"`
-	Revision           string     `json:"revision"`
-	InReplyTo          int64      `json:"in_reply_to,omitempty"`
-	Generation         uint64     `json:"generation"`
-	Block              *Block     `json:"block,omitempty"`
-	Patch              *ViewPatch `json:"patch,omitempty"`
-	Effects            []Effect   `json:"effects,omitempty"`
-	Handlers           []string   `json:"handlers"`
-	AvailableActionIDs []string   `json:"available_action_ids"`
 }

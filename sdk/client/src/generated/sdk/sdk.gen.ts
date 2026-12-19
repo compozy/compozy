@@ -149,8 +149,14 @@ import type {
   BrowserCookieBatchErrors,
   BrowserCookieBatchResponses,
   BrowserDownloadData,
+  BrowserDownloadDismissData,
+  BrowserDownloadDismissErrors,
+  BrowserDownloadDismissResponses,
   BrowserDownloadErrors,
   BrowserDownloadResponses,
+  BrowserDownloadsData,
+  BrowserDownloadsErrors,
+  BrowserDownloadsResponses,
   BrowserEvaluateData,
   BrowserEvaluateErrors,
   BrowserEvaluateResponses,
@@ -166,6 +172,9 @@ import type {
   BrowserJournalExportData,
   BrowserJournalExportErrors,
   BrowserJournalExportResponses,
+  BrowserJournalFacetsData,
+  BrowserJournalFacetsErrors,
+  BrowserJournalFacetsResponses,
   BrowserJournalListData,
   BrowserJournalListErrors,
   BrowserJournalListResponses,
@@ -211,6 +220,9 @@ import type {
   BrowserProfilesData,
   BrowserProfilesErrors,
   BrowserProfilesResponses,
+  BrowserRecentVisitsData,
+  BrowserRecentVisitsErrors,
+  BrowserRecentVisitsResponses,
   BrowserRelayTicketData,
   BrowserRelayTicketErrors,
   BrowserRelayTicketResponses,
@@ -5207,6 +5219,47 @@ export class workspaces extends HeyApiClient {
   }
 
   /**
+   * List journal facets
+   */
+  public browserJournalFacets<ThrowOnError extends boolean = true>(
+    options: Options<BrowserJournalFacetsData, ThrowOnError>
+  ): RequestResult<
+    BrowserJournalFacetsResponses,
+    BrowserJournalFacetsErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).get<
+      BrowserJournalFacetsResponses,
+      BrowserJournalFacetsErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/browser-journal/facets",
+      ...options,
+    });
+  }
+
+  /**
+   * List recent visits
+   */
+  public browserRecentVisits<ThrowOnError extends boolean = true>(
+    options: Options<BrowserRecentVisitsData, ThrowOnError>
+  ): RequestResult<BrowserRecentVisitsResponses, BrowserRecentVisitsErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).get<
+      BrowserRecentVisitsResponses,
+      BrowserRecentVisitsErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/browser-journal/recent-visits",
+      ...options,
+    });
+  }
+
+  /**
    * Browser profiles
    */
   public browserProfiles<ThrowOnError extends boolean = true>(
@@ -5660,6 +5713,24 @@ export class workspaces extends HeyApiClient {
   }
 
   /**
+   * List tab downloads
+   */
+  public browserDownloads<ThrowOnError extends boolean = true>(
+    options: Options<BrowserDownloadsData, ThrowOnError>
+  ): RequestResult<BrowserDownloadsResponses, BrowserDownloadsErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).get<
+      BrowserDownloadsResponses,
+      BrowserDownloadsErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/browsers/{tab_id}/downloads",
+      ...options,
+    });
+  }
+
+  /**
    * Browser download
    */
   public browserDownload<ThrowOnError extends boolean = true>(
@@ -5673,6 +5744,29 @@ export class workspaces extends HeyApiClient {
     >({
       responseStyle: "data",
       url: "/api/workspaces/{workspace_id}/browsers/{tab_id}/downloads/{download_id}",
+      ...options,
+    });
+  }
+
+  /**
+   * Dismiss a download
+   */
+  public browserDownloadDismiss<ThrowOnError extends boolean = true>(
+    options: Options<BrowserDownloadDismissData, ThrowOnError>
+  ): RequestResult<
+    BrowserDownloadDismissResponses,
+    BrowserDownloadDismissErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      BrowserDownloadDismissResponses,
+      BrowserDownloadDismissErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/browsers/{tab_id}/downloads/{download_id}/dismiss",
       ...options,
     });
   }

@@ -7,6 +7,12 @@ import (
 	"time"
 )
 
+// ProviderUsageSource is a daemon API value.
+type ProviderUsageSource struct {
+	Kind  string `json:"kind"`
+	Label string `json:"label"`
+}
+
 // ProviderUsageSpendCap is a daemon API value.
 type ProviderUsageSpendCap struct {
 	ID          string               `json:"id"`
@@ -181,6 +187,18 @@ type RecapSnapshotPayload struct {
 	TranscriptCursor int64     `json:"transcript_cursor"`
 	QueueGeneration  int64     `json:"queue_generation"`
 	Consistency      string    `json:"consistency"`
+}
+
+// RecentVisit is a daemon API value.
+type RecentVisit struct {
+	URL       string    `json:"url"`
+	Title     string    `json:"title"`
+	VisitedAt time.Time `json:"visited_at"`
+}
+
+// RecentVisits is a daemon API value.
+type RecentVisits struct {
+	Visits []RecentVisit `json:"visits"`
 }
 
 // ReconfirmRequest is a daemon API value.
@@ -427,24 +445,4 @@ type RenameSessionFolderRequest struct {
 // RenameSessionRequest is a daemon API value.
 type RenameSessionRequest struct {
 	Name string `json:"name"`
-}
-
-// RenameWorkspaceFolderRequest is a daemon API value.
-type RenameWorkspaceFolderRequest struct {
-	Name string `json:"name"`
-}
-
-// RenderExtensionComponentRequest is a daemon API value.
-type RenderExtensionComponentRequest struct {
-	Component string          `json:"component"`
-	Props     json.RawMessage `json:"props"`
-	Workspace string          `json:"workspace,omitempty"`
-}
-
-// RenderExtensionComponentResponse is a daemon API value.
-type RenderExtensionComponentResponse struct {
-	Component string `json:"component"`
-	Block     Block  `json:"block"`
-	Nodes     int    `json:"nodes"`
-	Bytes     int    `json:"bytes"`
 }

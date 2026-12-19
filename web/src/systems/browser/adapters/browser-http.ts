@@ -1,13 +1,14 @@
 import { computerApiBaseUrl, computerApiPath, daemonFetch } from "@/lib/api-client";
 import { isAutoComputerId } from "@/lib/computer-scope";
-import type { BrowserScope } from "../types";
+import type { BrowserCloseReason, BrowserScope } from "../types";
 
 export class BrowserApiError extends Error {
   constructor(
     message: string,
     readonly status: number,
     readonly code: string,
-    readonly remediation?: string
+    readonly remediation?: string,
+    readonly reason?: BrowserCloseReason
   ) {
     super(message);
     this.name = "BrowserApiError";
@@ -56,7 +57,8 @@ async function failure(response: Response) {
     typeof message === "string" ? message : "The browser request failed.",
     response.status,
     String(error?.code ?? data?.code ?? "browser_failed"),
-    error?.remediation_command
+    error?.remediation_command,
+    error?.reason
   );
 }
 

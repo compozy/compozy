@@ -4,6 +4,21 @@ package client
 
 import "time"
 
+// AgentMePayload is a daemon API value.
+type AgentMePayload struct {
+	Self                  AgentIdentityPayload           `json:"self"`
+	Workspace             AgentWorkspacePayload          `json:"workspace"`
+	Session               AgentSessionPayload            `json:"session"`
+	Capabilities          []AgentCapabilityPayload       `json:"capabilities"`
+	ActiveExecutionLeases []ExecutionLeaseSummaryPayload `json:"active_execution_leases"`
+	Limits                AgentLimitsPayload             `json:"limits"`
+}
+
+// AgentMeResponse is a daemon API value.
+type AgentMeResponse struct {
+	Me AgentMePayload `json:"me"`
+}
+
 // AgentMemoryAddRequest is a daemon API value.
 type AgentMemoryAddRequest struct {
 	Text  string `json:"text"`
@@ -431,17 +446,4 @@ type AgentSoulSectionPayload struct {
 	Truncated        bool                     `json:"truncated,omitempty"`
 	MaxBytes         int64                    `json:"max_bytes,omitempty"`
 	MaxBodyBytes     int64                    `json:"max_body_bytes,omitempty"`
-}
-
-// AgentSoulValidateByPathRequest is a daemon API value.
-type AgentSoulValidateByPathRequest struct {
-	WorkspaceID string `json:"workspace_id,omitempty"`
-	Body        string `json:"body,omitempty"`
-}
-
-// AgentSoulValidateRequest is a daemon API value.
-type AgentSoulValidateRequest struct {
-	WorkspaceID string `json:"workspace_id,omitempty"`
-	AgentName   string `json:"agent_name,omitempty"`
-	Body        string `json:"body,omitempty"`
 }
