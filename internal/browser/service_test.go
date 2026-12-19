@@ -41,10 +41,15 @@ func (p *servicePage) SubscribeEvents(context.Context) (<-chan CDPEvent, error) 
 func (p *servicePage) Close(context.Context) error                              { p.closed = true; return nil }
 func (p *servicePage) FenceTakeover(context.Context, uint64) error              { return nil }
 
+type observedJournalEntry struct {
+	JournalEntry
+	loopRunID string
+}
+
 type serviceJournal struct {
 	JournalBackend
 	operations []JournalEntry
-	observed   chan JournalEntry
+	observed   chan observedJournalEntry
 	err        error
 }
 
@@ -53,14 +58,14 @@ func (*serviceJournal) ForgetWorkspace(string) {}
 
 func (j *serviceJournal) Record(
 	ctx context.Context,
-	_ Actor,
+	a Actor,
 	_ TabSnapshot,
 	_ *RedactedValues,
 	entry JournalEntry,
 ) error {
 	if j.observed != nil {
 		select {
-		case j.observed <- entry:
+		case j.observed <- observedJournalEntry{JournalEntry: entry, loopRunID: a.LoopRunID}:
 			return j.err
 		case <-ctx.Done():
 			return ctx.Err()
@@ -565,7 +570,7 @@ func TestBrowserService(t *testing.T) {
 		t.Parallel()
 		m, a, _, _ := loginService(t)
 		ctx := t.Context()
-		j := &serviceJournal{observed: make(chan JournalEntry, 4)}
+		j := &serviceJournal{observed: make(chan observedJournalEntry, 4)}
 		m.cfg.Journal = j
 		first, err := m.Execute(ctx, a, opOpen, "", nil)
 		requireOK(t, err)
@@ -603,11 +608,15 @@ func TestBrowserService(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			ctx, cancel := context.WithCancel(t.Context())
-			j := &serviceJournal{observed: make(chan JournalEntry)}
+			j := &serviceJournal{observed: make(chan observedJournalEntry)}
 			page := new(servicePage)
+			owner := Actor{
+				Kind: ActorAgent, ID: "session", LoopRunID: "loop-run",
+				ProfileID: actor.ProfileID, WorkspaceID: actor.WorkspaceID,
+			}
 			tab := &liveTab{
 				manager: &Manager{cfg: ServiceConfig{Journal: j}}, ready: true, id: "tab",
-				owner: actor, driver: page, control: NewSessionControl(page),
+				owner: owner, driver: page, control: NewSessionControl(page),
 			}
 			tab.initMedia(ctx, tab.manager.cfg)
 			defer func() {
@@ -622,7 +631,7 @@ func TestBrowserService(t *testing.T) {
 				tab.observe(monitor.UntilURLMatch, "https://example.com/b", 0)
 			}
 			if entry := <-j.observed; entry.URL != "https://example.com/a" || entry.ActorKind != ActorSystem ||
-				entry.SessionID != "" {
+				entry.SessionID != "" || entry.loopRunID != owner.LoopRunID {
 				t.Fatal(entry)
 			}
 			time.Sleep(time.Minute)
@@ -641,7 +650,8 @@ func TestBrowserService(t *testing.T) {
 				requireOK(t, tab.dispatchInput(ctx, "", epoch, method, params))
 			}
 			input(cdpDispatchKeyEvent, cdpKeyDown)
-			if entry := <-j.observed; entry.Kind != opAct || entry.ActorKind != ActorHuman {
+			if entry := <-j.observed; entry.Kind != opAct || entry.ActorKind != ActorHuman ||
+				entry.SessionID != "" || entry.loopRunID != owner.LoopRunID {
 				t.Fatal(entry)
 			}
 			assertCoalesced := func() {

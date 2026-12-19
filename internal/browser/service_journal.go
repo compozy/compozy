@@ -12,7 +12,6 @@ func (t *liveTab) record(ctx context.Context, a Actor, e JournalEntry) error {
 	if e.Kind == "" || t.profile.Ephemeral || t.manager == nil || t.manager.cfg.Journal == nil {
 		return nil
 	}
-	a.LoopRunID = t.owner.LoopRunID
 	info := t.snapshot()
 	if (e.Kind == opNavigate || e.Kind == opOpen) && e.Outcome == journalOK {
 		t.mu.Lock()
@@ -24,6 +23,7 @@ func (t *liveTab) record(ctx context.Context, a Actor, e JournalEntry) error {
 }
 
 func (t *liveTab) recordAt(ctx context.Context, a Actor, info TabSnapshot, e JournalEntry) error {
+	a.LoopRunID = t.owner.LoopRunID
 	if e.URL == "" {
 		e.URL = info.URL
 	}
