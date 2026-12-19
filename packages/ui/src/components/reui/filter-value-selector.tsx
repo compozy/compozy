@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/ui";
+import { useLocale } from "@compozy/i18n/react";
 import type * as React from "react";
 
 import { cn } from "../../lib/utils";
@@ -215,6 +217,7 @@ function SelectOptionsPopover<T = unknown>({
   onClose,
   inline = false,
 }: SelectOptionsPopoverProps<T>) {
+  const locale = useLocale();
   const state = useSelectOptionsPopover({ field, values, onChange, onClose });
   const menuContent = field.optionsRenderer ? (
     field.optionsRenderer({ field, values, onChange, operator })
@@ -265,7 +268,7 @@ function SelectOptionsPopover<T = unknown>({
                   {state.selectedOptions.length === 1
                     ? state.selectedOptions[0].label
                     : state.selectedOptions.length > 1
-                      ? `${state.selectedOptions.length} ${state.context.i18n.selectedCount}`
+                      ? `${state.selectedOptions.length.toLocaleString(locale)} ${state.context.i18n.selectedCount}`
                       : state.context.i18n.select}
                 </>
               )}
@@ -298,6 +301,7 @@ function FilterValueSelector<T = unknown>({
   operator,
   focusOnMount,
 }: FilterValueSelectorProps<T>) {
+  const locale = useLocale();
   if (isValuelessOperator(operator) || field.type === "toggle") return null;
 
   if (field.customRenderer) {
@@ -314,7 +318,11 @@ function FilterValueSelector<T = unknown>({
         type="text"
         // A placeholder is never a label: the chip's field text is visual only,
         // so the input names itself for assistive tech.
-        aria-label={field.label ? `${field.label} value` : "Filter value"}
+        aria-label={
+          field.label
+            ? m.ui_value({ label: field.label }, { locale })
+            : m.ui_filter_value({}, { locale })
+        }
         value={(values[0] as string) || ""}
         onChange={event => onChange([event.target.value] as T[])}
         placeholder={field.placeholder}

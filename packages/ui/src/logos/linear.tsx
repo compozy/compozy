@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/ui";
+import { useLocale } from "@compozy/i18n/react";
 import { useId, type SVGProps } from "react";
 
 interface LinearLogoProps extends SVGProps<SVGSVGElement> {
@@ -25,6 +27,7 @@ const COLORS = {
  * - Monochrome usage preferred with brand colors
  */
 export function LinearLogo({ className, variant = "logo", mode, ...props }: LinearLogoProps) {
+  const locale = useLocale();
   const color = mode ? COLORS[mode] : "currentColor";
   const idPrefix = `linear-${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
   const iconId = (suffix: string) => `${idPrefix}-${suffix}`;
@@ -40,7 +43,7 @@ export function LinearLogo({ className, variant = "logo", mode, ...props }: Line
         fill="none"
         viewBox="0 0 512 512"
       >
-        <title>Linear Icon</title>
+        <title>{m.ui_linear_icon({}, { locale })}</title>
         <path fill={`url(#${iconId("a")})`} d="M0 0h512v512H0z" />
         <g filter={`url(#${iconId("b")})`} opacity=".8">
           <path
@@ -291,7 +294,7 @@ export function LinearLogo({ className, variant = "logo", mode, ...props }: Line
         height="200"
         viewBox="0 0 100 100"
       >
-        <title>Linear Logo</title>
+        <title>{m.ui_linear_logo({}, { locale })}</title>
         <path d="M1.22 61.52c-.22-.95.9-1.54 1.59-.86l36.52 36.51c.69.68.09 1.81-.86 1.59-18.42-4.31-32.93-18.82-37.25-37.24ZM0 46.88c-.02.28.09.55.29.76l52.06 52.06c.2.2.48.3.76.28 2.36-.15 4.69-.46 6.96-.93.76-.16 1.03-1.09.48-1.64L2.57 39.44c-.55-.55-1.49-.29-1.64.48C.46 42.18.15 44.51 0 46.88ZM4.21 29.7c-.17.37-.08.81.21 1.1l64.77 64.77c.29.28.73.37 1.1.2 1.78-.8 3.51-1.69 5.18-2.68.55-.33.63-1.08.18-1.54L8.43 24.33c-.45-.45-1.21-.37-1.54.18-.99 1.66-1.88 3.39-2.68 5.18ZM12.65 18.07c-.37-.37-.39-.96-.04-1.35C21.77 6.45 35.11 0 49.95 0 77.59 0 100 22.4 100 50.04c0 14.84-6.45 28.17-16.71 37.33-.39.34-.98.32-1.35-.04L12.65 18.07Z" />
       </svg>
     );
@@ -308,7 +311,7 @@ export function LinearLogo({ className, variant = "logo", mode, ...props }: Line
       viewBox="0 0 400 100"
       fill={color}
     >
-      <title>Linear Wordmark</title>
+      <title>{m.ui_linear_wordmark({}, { locale })}</title>
       <path
         fillRule="evenodd"
         clipRule="evenodd"

@@ -53,6 +53,16 @@ function Harness(
 }
 
 describe("schedule-picker helpers", () => {
+  it("Should localize the schedule without changing its recurrence or time zone", () => {
+    const before = computeNextScheduleRunDates(DEFAULT_VALUE, { now: ANCHOR_NOW });
+    expect(describeSchedule(DEFAULT_VALUE, "pt-BR")).toBe("Dias úteis às 08:00");
+    expect(describeSchedule({ ...DEFAULT_VALUE, mode: "every" }, "pt-BR")).toBe(
+      "A cada 30 minutos"
+    );
+    expect(describeSchedule(DEFAULT_VALUE, "en")).toBe("Weekdays at 08:00");
+    expect(computeNextScheduleRunDates(DEFAULT_VALUE, { now: ANCHOR_NOW })).toEqual(before);
+  });
+
   it("Should round-trip structured weekly schedules and 5-field cron expressions", () => {
     expect(buildCronExpression(ALL_WEEKDAYS, "08:00")).toBe("0 8 * * *");
     expect(parseCronExpression("0 8 * * *")).toEqual({

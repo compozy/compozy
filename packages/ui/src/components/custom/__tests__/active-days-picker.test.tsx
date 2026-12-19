@@ -1,4 +1,5 @@
-import { render, screen } from "@testing-library/react";
+import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import * as React from "react";
 import { describe, expect, it, vi } from "vitest";
@@ -53,6 +54,28 @@ describe("active-days helpers", () => {
 });
 
 describe("ActiveDaysPicker", () => {
+  it("Should preserve selected weekday tokens and custom labels when the language changes", () => {
+    const original = getLocalePreference();
+    const change = vi.fn();
+    try {
+      setLocalePreference("en");
+      render(<Harness initial={["mon", "wed"]} onChange={change} />);
+      const monday = screen.getByRole("button", { name: "Monday" });
+      act(() => {
+        setLocalePreference("pt-BR");
+      });
+      expect(screen.getByRole("button", { name: "Segunda-feira" })).toBe(monday);
+      expect(monday).toHaveAttribute("aria-pressed", "true");
+      expect(screen.getByText("Seg e Qua")).toBeInTheDocument();
+      expect(screen.getByText("Days")).toBeInTheDocument();
+      expect(change).not.toHaveBeenCalled();
+    } finally {
+      act(() => {
+        setLocalePreference(original);
+      });
+    }
+  });
+
   it("Should toggle days in canonical mon..sun order with accurate aria-pressed state", async () => {
     const user = userEvent.setup();
     const onChange = vi.fn();

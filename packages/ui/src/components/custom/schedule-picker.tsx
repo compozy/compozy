@@ -1,5 +1,7 @@
 "use client";
 
+import { useLocale } from "@compozy/i18n/react";
+
 import * as React from "react";
 
 import {
@@ -59,9 +61,6 @@ const MODE_OPTIONS: readonly { readonly value: ScheduleMode; readonly label: str
   { value: "at", label: "Once" },
 ];
 
-const DEFAULT_ONCE_PRESETS = createDefaultOncePresets();
-const DEFAULT_EXPIRES_PRESETS = createDefaultExpiresPresets();
-
 function emptyPreviewMessage(mode: ScheduleMode): string {
   if (mode === "at") return "Pick a date to preview run time";
   if (mode === "every") return "Enter an interval to preview runs";
@@ -101,6 +100,7 @@ export function SchedulePicker({
   testId,
   "data-testid": dataTestId,
 }: SchedulePickerProps) {
+  const locale = useLocale();
   const generatedId = React.useId();
   const baseId = id ?? generatedId;
   const resolvedTestId = testId ?? dataTestId;
@@ -112,17 +112,17 @@ export function SchedulePicker({
     };
 
   const resolvedOncePresets =
-    oncePresets ?? (now ? createDefaultOncePresets(() => now) : DEFAULT_ONCE_PRESETS);
+    oncePresets ?? createDefaultOncePresets(now ? () => now : undefined, locale);
   const resolvedExpiresPresets =
-    expiresPresets ?? (now ? createDefaultExpiresPresets(() => now) : DEFAULT_EXPIRES_PRESETS);
+    expiresPresets ?? createDefaultExpiresPresets(now ? () => now : undefined, locale);
   const showExpiration = showExpiresAt ?? value.expiresAt !== undefined;
 
   const runDates = computeNextScheduleRunDates(value, { count: previewCount, now });
   const runs = runDates.map(date => ({
     key: date.getTime(),
-    label: formatScheduleRun(date, value.timezone),
+    label: formatScheduleRun(date, value.timezone, locale),
   }));
-  const summary = describeSchedule(value);
+  const summary = describeSchedule(value, locale);
 
   const modeItems: ReadonlyArray<PillGroupItem<ScheduleMode>> = MODE_OPTIONS.map(option => ({
     value: option.value,

@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/ui";
+import { getLocale, type Locale } from "@compozy/i18n";
 import type React from "react";
 import { createContext, use } from "react";
 
@@ -65,69 +67,72 @@ export interface FilterI18nConfig {
   };
 }
 
-export const DEFAULT_I18N: FilterI18nConfig = {
-  addFilter: "Filter",
-  searchFields: "Filter...",
-  noFieldsFound: "No filters found.",
-  noResultsFound: "No results found.",
-  select: "Select...",
-  true: "True",
-  false: "False",
-  min: "Min",
-  max: "Max",
-  to: "to",
-  typeAndPressEnter: "Type and press Enter to add tag",
-  selected: "selected",
-  selectedCount: "selected",
-  percent: "%",
-  defaultCurrency: "$",
-  defaultColor: "#000000",
-  addFilterTitle: "Add filter",
-  operators: {
-    is: "is",
-    isNot: "is not",
-    isAnyOf: "is any of",
-    isNotAnyOf: "is not any of",
-    includesAll: "includes all",
-    excludesAll: "excludes all",
-    before: "before",
-    after: "after",
-    between: "between",
-    notBetween: "not between",
-    contains: "contains",
-    notContains: "does not contain",
-    startsWith: "starts with",
-    endsWith: "ends with",
-    isExactly: "is exactly",
-    equals: "equals",
-    notEquals: "not equals",
-    greaterThan: "greater than",
-    lessThan: "less than",
-    overlaps: "overlaps",
-    includes: "includes",
-    excludes: "excludes",
-    includesAllOf: "includes all of",
-    includesAnyOf: "includes any of",
-    empty: "is empty",
-    notEmpty: "is not empty",
-  },
-  placeholders: {
-    enterField: (fieldType: string) => `Enter ${fieldType}...`,
-    selectField: "Select...",
-    searchField: (fieldName: string) => `Search ${fieldName.toLowerCase()}...`,
-    enterKey: "Enter key...",
-    enterValue: "Enter value...",
-  },
-  helpers: {
-    formatOperator: (operator: string) => operator.replace(/_/g, " "),
-  },
-  validation: {
-    invalidEmail: "Invalid email format",
-    invalidUrl: "Invalid URL format",
-    invalidTel: "Invalid phone format",
-    invalid: "Invalid input format",
-  },
-};
+export function defaultFilterLabels(locale: Locale): FilterI18nConfig {
+  return {
+    addFilter: m.ui_filter({}, { locale }),
+    searchFields: m.ui_filter_2({}, { locale }),
+    noFieldsFound: m.ui_no_filters_found({}, { locale }),
+    noResultsFound: m.ui_no_results_found({}, { locale }),
+    select: m.ui_select({}, { locale }),
+    true: m.ui_true({}, { locale }),
+    false: m.ui_false({}, { locale }),
+    min: m.ui_min({}, { locale }),
+    max: m.ui_max({}, { locale }),
+    to: m.ui_to({}, { locale }),
+    typeAndPressEnter: m.ui_type_and_press_enter_to_add_tag({}, { locale }),
+    selected: m.ui_selected({}, { locale }),
+    selectedCount: m.ui_selected({}, { locale }),
+    percent: "%",
+    defaultCurrency: "$",
+    defaultColor: "#000000",
+    addFilterTitle: m.ui_add_filter({}, { locale }),
+    operators: {
+      is: m.ui_is({}, { locale }),
+      isNot: m.ui_is_not({}, { locale }),
+      isAnyOf: m.ui_is_any_of({}, { locale }),
+      isNotAnyOf: m.ui_is_not_any_of({}, { locale }),
+      includesAll: m.ui_includes_all({}, { locale }),
+      excludesAll: m.ui_excludes_all({}, { locale }),
+      before: m.ui_before({}, { locale }),
+      after: m.ui_after({}, { locale }),
+      between: m.ui_between({}, { locale }),
+      notBetween: m.ui_not_between({}, { locale }),
+      contains: m.ui_contains({}, { locale }),
+      notContains: m.ui_does_not_contain({}, { locale }),
+      startsWith: m.ui_starts_with({}, { locale }),
+      endsWith: m.ui_ends_with({}, { locale }),
+      isExactly: m.ui_is_exactly({}, { locale }),
+      equals: m.ui_equals({}, { locale }),
+      notEquals: m.ui_not_equals({}, { locale }),
+      greaterThan: m.ui_greater_than({}, { locale }),
+      lessThan: m.ui_less_than({}, { locale }),
+      overlaps: m.ui_overlaps({}, { locale }),
+      includes: m.ui_includes({}, { locale }),
+      excludes: m.ui_excludes({}, { locale }),
+      includesAllOf: m.ui_includes_all_of({}, { locale }),
+      includesAnyOf: m.ui_includes_any_of({}, { locale }),
+      empty: m.ui_is_empty({}, { locale }),
+      notEmpty: m.ui_is_not_empty({}, { locale }),
+    },
+    placeholders: {
+      enterField: (fieldType: string) => m.ui_enter({ fieldType }, { locale }),
+      selectField: m.ui_select({}, { locale }),
+      searchField: (fieldName: string) =>
+        m.ui_search({ fieldName: fieldName.toLowerCase() }, { locale }),
+      enterKey: m.ui_enter_key({}, { locale }),
+      enterValue: m.ui_enter_value({}, { locale }),
+    },
+    helpers: {
+      formatOperator: (operator: string) => operator.replace(/_/g, " "),
+    },
+    validation: {
+      invalidEmail: m.ui_invalid_email_format({}, { locale }),
+      invalidUrl: m.ui_invalid_url_format({}, { locale }),
+      invalidTel: m.ui_invalid_phone_format({}, { locale }),
+      invalid: m.ui_invalid_input_format({}, { locale }),
+    },
+  };
+}
 
 export interface FilterContextValue {
   variant: "solid" | "default";
@@ -143,7 +148,9 @@ export const FilterContext = createContext<FilterContextValue>({
   variant: "default",
   size: "default",
   radius: "default",
-  i18n: DEFAULT_I18N,
+  get i18n() {
+    return defaultFilterLabels(getLocale());
+  },
   className: undefined,
   trigger: undefined,
   allowMultiple: true,

@@ -1,3 +1,5 @@
+import * as messages from "@compozy/i18n/messages/ui";
+import { getLocale } from "@compozy/i18n";
 /**
  * Pure schedule formatting, interval parsing, and IANA timezone next-N-runs
  * calculation for `SchedulePicker`. Zero network or third-party timezone
@@ -139,45 +141,48 @@ function getPartsFormatter(timeZone: string): Intl.DateTimeFormat {
   return cached;
 }
 
-function getDateFormatter(timeZone: string): Intl.DateTimeFormat {
+function getDateFormatter(timeZone: string, locale: string): Intl.DateTimeFormat {
   const safe = resolveSafeTimezone(timeZone);
-  let cached = dateFormatterCache.get(safe);
+  const cacheKey = locale + ":" + safe;
+  let cached = dateFormatterCache.get(cacheKey);
   if (!cached) {
-    cached = new Intl.DateTimeFormat("en-US", {
+    cached = new Intl.DateTimeFormat(locale, {
       timeZone: safe,
       weekday: "short",
       month: "short",
       day: "numeric",
     });
-    dateFormatterCache.set(safe, cached);
+    dateFormatterCache.set(cacheKey, cached);
   }
   return cached;
 }
 
-function getClockFormatter(timeZone: string): Intl.DateTimeFormat {
+function getClockFormatter(timeZone: string, locale: string): Intl.DateTimeFormat {
   const safe = resolveSafeTimezone(timeZone);
-  let cached = clockFormatterCache.get(safe);
+  const cacheKey = locale + ":" + safe;
+  let cached = clockFormatterCache.get(cacheKey);
   if (!cached) {
-    cached = new Intl.DateTimeFormat("en-US", {
+    cached = new Intl.DateTimeFormat(locale, {
       timeZone: safe,
       hour: "2-digit",
       minute: "2-digit",
       hourCycle: "h23",
     });
-    clockFormatterCache.set(safe, cached);
+    clockFormatterCache.set(cacheKey, cached);
   }
   return cached;
 }
 
-function getTzNameFormatter(timeZone: string): Intl.DateTimeFormat {
+function getTzNameFormatter(timeZone: string, locale: string): Intl.DateTimeFormat {
   const safe = resolveSafeTimezone(timeZone);
-  let cached = tzNameFormatterCache.get(safe);
+  const cacheKey = locale + ":" + safe;
+  let cached = tzNameFormatterCache.get(cacheKey);
   if (!cached) {
-    cached = new Intl.DateTimeFormat("en-US", {
+    cached = new Intl.DateTimeFormat(locale, {
       timeZone: safe,
       timeZoneName: "short",
     });
-    tzNameFormatterCache.set(safe, cached);
+    tzNameFormatterCache.set(cacheKey, cached);
   }
   return cached;
 }
@@ -245,12 +250,12 @@ function zonedWallClockToUtc(
 }
 
 /** Formats a `Date` as `"Fri, Dec 18 · 08:00 UTC"` in the specified IANA timezone. */
-export function formatScheduleRun(date: Date, timeZone: string): string {
+export function formatScheduleRun(date: Date, timeZone: string, locale = getLocale()): string {
   const safeTz = resolveSafeTimezone(timeZone);
-  const datePart = getDateFormatter(safeTz).format(date);
-  const clockPart = getClockFormatter(safeTz).format(date).replace(/^24:/, "00:");
+  const datePart = getDateFormatter(safeTz, locale).format(date);
+  const clockPart = getClockFormatter(safeTz, locale).format(date).replace(/^24:/, "00:");
   const tzPart =
-    getTzNameFormatter(safeTz)
+    getTzNameFormatter(safeTz, locale)
       .formatToParts(date)
       .find(part => part.type === "timeZoneName")?.value ?? safeTz;
   return `${datePart} · ${clockPart} ${tzPart}`;
@@ -357,54 +362,79 @@ export function computeNextScheduleRuns(
 }
 
 /** Produces a live plain-language summary of a `ScheduleValue`. */
-export function describeSchedule(value: ScheduleValue): string {
+export function describeSchedule(value: ScheduleValue, locale = getLocale()): string {
   if (value.mode === "at") {
     if (!value.onceAt || !Number.isFinite(value.onceAt.getTime())) {
-      return "Pick a date and time";
+      return messages.ui_pick_a_date_and_time({}, { locale });
     }
-    return `Once · ${formatScheduleRun(value.onceAt, value.timezone)}`;
+    return messages.ui_once(
+      { scheduleRun: formatScheduleRun(value.onceAt, value.timezone, locale) },
+      { locale }
+    );
   }
 
   if (value.mode === "every") {
     const parsed = parseScheduleInterval(value.interval);
     if (!parsed) {
-      return value.interval.trim() ? `Every ${value.interval.trim()}` : "Set an interval";
+      return value.interval.trim()
+        ? messages.ui_every({ interval: value.interval.trim() }, { locale })
+        : messages.ui_set_an_interval({}, { locale });
     }
     if (parsed.amount === 1) {
-      if (parsed.unit === "minutes") return "Every minute";
-      if (parsed.unit === "hours") return "Every hour";
-      return "Every day";
+      if (parsed.unit === "minutes") return messages.ui_every_minute({}, { locale });
+      if (parsed.unit === "hours") return messages.ui_every_hour({}, { locale });
+      return messages.ui_every_day({}, { locale });
     }
-    return `Every ${parsed.amount} ${parsed.unit}`;
+    const unit =
+      parsed.unit === "minutes"
+        ? messages.ui_interval_minutes({}, { locale })
+        : parsed.unit === "days"
+          ? messages.ui_interval_days({}, { locale })
+          : messages.ui_interval_hours({}, { locale });
+    return messages.ui_every_interval(
+      { amount: parsed.amount.toLocaleString(locale), unit },
+      { locale }
+    );
   }
 
   const trimmedCron = value.cronExpr.trim();
   if (trimmedCron) {
     const simple = parseCronExpression(trimmedCron);
     if (simple) {
-      return `${formatActiveDaysSummary(simple.days)} at ${simple.time}`;
+      return messages.ui_schedule_at(
+        { activeDaysSummary: formatActiveDaysSummary(simple.days, locale), time: simple.time },
+        { locale }
+      );
     }
     if (parseCronFields(trimmedCron)) {
-      return `Cron ${trimmedCron}`;
+      return messages.ui_cron({ trimmedCron }, { locale });
     }
-    return "Invalid cron expression";
+    return messages.ui_invalid_cron_expression({}, { locale });
   }
 
   const parsedTime = parseTimeValue(value.time);
-  return `${formatActiveDaysSummary(value.days)} at ${parsedTime.hour}:${parsedTime.minute}`;
+  return messages.ui_schedule_at_time(
+    {
+      activeDaysSummary: formatActiveDaysSummary(value.days, locale),
+      hour: parsedTime.hour,
+      minute: parsedTime.minute,
+    },
+    { locale }
+  );
 }
 
 /** Default `Once` quick presets: `In 1 hour`, `Today 17:00`, `Tomorrow 09:00`. */
 export function createDefaultOncePresets(
-  getNow: () => Date = () => new Date()
+  getNow: () => Date = () => new Date(),
+  locale = getLocale()
 ): readonly DateTimePickerPreset[] {
   return [
     {
-      label: "In 1 hour",
+      label: messages.ui_in_1_hour({}, { locale }),
       value: () => new Date(getNow().getTime() + 60 * 60_000),
     },
     {
-      label: "Today 17:00",
+      label: messages.ui_today_17_00({}, { locale }),
       value: () => {
         const next = new Date(getNow());
         next.setHours(17, 0, 0, 0);
@@ -412,7 +442,7 @@ export function createDefaultOncePresets(
       },
     },
     {
-      label: "Tomorrow 09:00",
+      label: messages.ui_tomorrow_09_00({}, { locale }),
       value: () => {
         const next = new Date(getNow());
         next.setDate(next.getDate() + 1);
@@ -425,11 +455,12 @@ export function createDefaultOncePresets(
 
 /** Default optional expiration presets: `End of week`, `In 30 days`. */
 export function createDefaultExpiresPresets(
-  getNow: () => Date = () => new Date()
+  getNow: () => Date = () => new Date(),
+  locale = getLocale()
 ): readonly DateTimePickerPreset[] {
   return [
     {
-      label: "End of week",
+      label: messages.ui_end_of_week({}, { locale }),
       value: () => {
         const next = new Date(getNow());
         const daysUntilSunday = (7 - next.getDay()) % 7;
@@ -439,7 +470,7 @@ export function createDefaultExpiresPresets(
       },
     },
     {
-      label: "In 30 days",
+      label: messages.ui_in_30_days({}, { locale }),
       value: () => {
         const next = new Date(getNow());
         next.setDate(next.getDate() + 30);

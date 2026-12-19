@@ -1,5 +1,7 @@
 "use client";
 
+import { useLocale } from "@compozy/i18n/react";
+
 import { startOfDay } from "date-fns";
 import * as React from "react";
 
@@ -9,6 +11,7 @@ import {
   dateTimePickerSlotLabels,
   dateTimePickerSlots,
 } from "../../lib/date-time-picker";
+import { localeFormatter } from "../../lib/locale-formatter";
 import { cn } from "../../lib/utils";
 import { Button } from "../button";
 import { Calendar } from "../calendar";
@@ -48,13 +51,16 @@ export interface DateTimePickerProps {
   "data-testid"?: string;
 }
 
-const VALUE_FORMATTER = new Intl.DateTimeFormat(undefined, {
-  weekday: "short",
-  month: "short",
-  day: "numeric",
-  hour: "2-digit",
-  minute: "2-digit",
-});
+const valueFormatter = localeFormatter(
+  locale =>
+    new Intl.DateTimeFormat(locale, {
+      weekday: "short",
+      month: "short",
+      day: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+    })
+);
 
 /**
  * Date and time in one popover: optional presets, a month calendar, and a
@@ -72,7 +78,7 @@ export function DateTimePicker({
   clearLabel = "Clear date",
   timeLabel = "Time",
   presetsLabel = "Suggestions",
-  formatValue = date => VALUE_FORMATTER.format(date),
+  formatValue,
   id,
   disabled,
   className,
@@ -81,6 +87,7 @@ export function DateTimePicker({
   "aria-labelledby": ariaLabelledBy,
   "data-testid": testId,
 }: DateTimePickerProps) {
+  const locale = useLocale();
   const generatedId = React.useId();
   const triggerId = id ?? generatedId;
   const { open, month, setMonth, selectedSlotRef, openChange, pickDay, pickTime, pickPreset } =
@@ -88,14 +95,14 @@ export function DateTimePicker({
   const slots = value ? dateTimePickerSlots(value, minuteStep, value) : [];
   const formatters = React.useMemo(
     () => ({
-      time: new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" }),
-      zoned: new Intl.DateTimeFormat(undefined, {
+      time: new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit" }),
+      zoned: new Intl.DateTimeFormat(locale, {
         hour: "2-digit",
         minute: "2-digit",
         timeZoneName: "short",
       }),
     }),
-    []
+    [locale]
   );
   const slotLabels = dateTimePickerSlotLabels(slots, formatters);
 
@@ -124,7 +131,7 @@ export function DateTimePicker({
         >
           <CalendarClock aria-hidden="true" className="text-subtle" />
           <span className={cn("truncate", value ? "text-fg" : "text-subtle")}>
-            {value ? formatValue(value) : placeholder}
+            {value ? (formatValue?.(value) ?? valueFormatter(locale).format(value)) : placeholder}
           </span>
         </PopoverTrigger>
         <PopoverContent

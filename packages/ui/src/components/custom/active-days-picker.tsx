@@ -1,10 +1,12 @@
 "use client";
 
+import { useLocale } from "@compozy/i18n/react";
+
 import type * as React from "react";
 
 import {
-  DEFAULT_ACTIVE_DAYS_PRESETS,
-  WEEKDAY_ITEMS,
+  activeDaysPresets,
+  weekdayItems,
   formatActiveDaysSummary,
   sameWeekdays,
   type ActiveDaysPreset,
@@ -86,7 +88,7 @@ function ActiveDaysPresets({
             )}
             data-slot="active-days-preset"
             disabled={disabled}
-            key={preset.label}
+            key={preset.days.join("-")}
             onClick={() => onApplyPreset(preset.days)}
             size="xs"
             type="button"
@@ -113,13 +115,14 @@ function ActiveDaysGrid({
   disabled: boolean;
   onToggleDay: (day: Weekday) => void;
 }) {
+  const locale = useLocale();
   return (
     <div
       aria-label={groupLabel}
       className={cn("grid grid-cols-7", size === "sm" ? "gap-1" : "gap-1.5")}
       role="group"
     >
-      {WEEKDAY_ITEMS.map(day => {
+      {weekdayItems(locale).map(day => {
         const active = selectedSet.has(day.key);
         return (
           <button
@@ -158,10 +161,10 @@ export function ActiveDaysPicker({
   minSelected = 1,
   label,
   headerAccessory,
-  presets = DEFAULT_ACTIVE_DAYS_PRESETS,
+  presets: overridePresets,
   lastDayHint = DEFAULT_LAST_DAY_HINT,
   onLastDayBlocked,
-  formatSummary = formatActiveDaysSummary,
+  formatSummary,
   groupLabel = "Active weekdays",
   presetsLabel = "Day presets",
   size = "default",
@@ -170,6 +173,8 @@ export function ActiveDaysPicker({
   testId,
   "data-testid": dataTestId,
 }: ActiveDaysPickerProps) {
+  const locale = useLocale();
+  const presets = overridePresets ?? activeDaysPresets(locale);
   const { blocked, normalized, selectedSet, toggleDay, applyPreset } = useActiveDaysPicker({
     value,
     onChange,
@@ -178,7 +183,10 @@ export function ActiveDaysPicker({
     onLastDayBlocked,
   });
 
-  const summaryText = formatSummary ? formatSummary(normalized) : null;
+  const summaryText =
+    formatSummary === undefined
+      ? formatActiveDaysSummary(normalized, locale)
+      : (formatSummary?.(normalized) ?? null);
   const hasHeader = label !== undefined || headerAccessory !== undefined;
   const presetsElement = (
     <ActiveDaysPresets

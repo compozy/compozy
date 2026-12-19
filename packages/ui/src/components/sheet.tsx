@@ -1,5 +1,7 @@
 "use client";
 
+import * as messages from "@compozy/i18n/messages/ui";
+import { useLocale } from "@compozy/i18n/react";
 import { Dialog as SheetPrimitive } from "@base-ui/react/dialog";
 import { useMergedRefs } from "@base-ui/utils/useMergedRefs";
 import { AnimatePresence, m, useReducedMotionConfig, type Variants } from "motion/react";
@@ -140,6 +142,7 @@ function SheetContent({
   ref,
   ...props
 }: SheetContentProps) {
+  const locale = useLocale();
   const { actionsRef, open } = useSheetMotion();
   const reduced = useReducedMotionConfig();
   const popupRef = React.useRef<HTMLDivElement | null>(null);
@@ -193,7 +196,7 @@ function SheetContent({
                 }
               >
                 <XIcon />
-                <span className="sr-only">Close</span>
+                <span className="sr-only">{messages.ui_close({}, { locale })}</span>
               </SheetPrimitive.Close>
             ) : null}
           </SheetPrimitive.Popup>

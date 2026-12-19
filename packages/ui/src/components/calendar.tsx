@@ -1,5 +1,7 @@
 "use client";
 
+import { useLocale } from "@compozy/i18n/react";
+import { ptBR } from "react-day-picker/locale";
 import * as React from "react";
 import { DayPicker, getDefaultClassNames, type DayButton } from "react-day-picker";
 
@@ -24,6 +26,7 @@ function Calendar({
   components,
   ...props
 }: CalendarProps) {
+  const locale = useLocale();
   const defaultClassNames = getDefaultClassNames();
   const navButton = cn(
     buttonVariants({ variant: "quiet", size: "icon-sm" }),
@@ -32,6 +35,7 @@ function Calendar({
 
   return (
     <DayPicker
+      locale={locale === "pt-BR" ? ptBR : undefined}
       showOutsideDays={showOutsideDays}
       captionLayout={captionLayout}
       className={cn(
@@ -119,6 +123,7 @@ function CalendarDayButton({
   modifiers,
   ...props
 }: React.ComponentProps<typeof DayButton>) {
+  const locale = useLocale();
   const defaultClassNames = getDefaultClassNames();
   const ref = React.useRef<HTMLButtonElement>(null);
   React.useEffect(() => {
