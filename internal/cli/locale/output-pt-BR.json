@@ -2796,5 +2796,19 @@
     "database upgrade committed; %s failed at %s: %s": "Atualização do banco de dados concluída. A etapa %s falhou em %s: %s",
     "%s at %s (%s); your data is unchanged: %s": "%s em %s (%s). Seus dados permanecem intactos: %s",
     "local_database.database_upgrade_in_progress: try again when it finishes": "database_upgrade_in_progress: tente novamente quando a atualização terminar",
-    "local_database.database_upgrade_pending: restart the daemon to finish the upgrade": "database_upgrade_pending: reinicie o daemon para concluir a atualização"
+    "local_database.database_upgrade_pending: restart the daemon to finish the upgrade": "database_upgrade_pending: reinicie o daemon para concluir a atualização",
+    "cli: --value-stdin is required": "cli: informe --value-stdin",
+    "cli: secret value is required via --value-stdin": "cli: informe o valor do segredo por --value-stdin",
+    "cli: unset COMPOZY_VAULT_KEY before migrating; migration imports the existing vault.key": "cli: remova a variável COMPOZY_VAULT_KEY antes da migração. A migração importa o arquivo vault.key atual",
+    "cli: lock vault key migration": "cli: falha ao obter o bloqueio para migrar a chave do cofre",
+    "cli: vault migration lock unavailable": "cli: o bloqueio para migrar o cofre está indisponível",
+    "Vault Secrets": "Segredos do cofre",
+    "Namespace": "Espaço de nomes",
+    "Vault provider: %s\nVerified records: %s\nFile key retained: %s\n%s\n": "Provedor do cofre: %s\nRegistros verificados: %s\nChave em arquivo mantida: %s\n%s\n",
+    "The plaintext key copy remains in vault.key. Repeat with --remove-file-key to remove it.": "A cópia da chave em texto simples permanece em vault.key. Repita a operação com --remove-file-key para removê-la.",
+    "Provider migration committed, but closing the config directory failed.": "A migração do provedor foi concluída, mas houve uma falha ao fechar o diretório de configuração.",
+    "Migration committed, but could not unlock migration.": "A migração foi concluída, mas não foi possível liberar o bloqueio.",
+    "Migration committed, but could not close database.": "A migração foi concluída, mas não foi possível fechar o banco de dados.",
+    "cli: unlock migration": "cli: falha ao liberar o bloqueio da migração",
+    "cli: close database": "cli: falha ao fechar o banco de dados"
 }

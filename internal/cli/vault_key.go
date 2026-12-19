@@ -38,15 +38,7 @@ func newVaultKeyCommand(deps commandDeps) *cobra.Command {
 			}
 			return writeCommandOutput(cmd, outputBundle{
 				jsonValue: result,
-				human: func() (string, error) {
-					return fmt.Sprintf(
-						"Vault provider: %s\nVerified records: %d\nFile key retained: %t\n%s\n",
-						result.Provider,
-						result.VerifiedRecords,
-						result.FileKeyRetained,
-						strings.Join(result.Warnings, "\n"),
-					), nil
-				},
+				human:     result.human,
 			})
 		},
 	}
@@ -55,13 +47,27 @@ func newVaultKeyCommand(deps commandDeps) *cobra.Command {
 	return cmd
 }
 
+func (result vaultKeyMigrationResult) human() (string, error) {
+	warnings := make([]string, len(result.Warnings))
+	for i, warning := range result.Warnings {
+		warnings[i] = humanLabel(warning)
+	}
+	return fmt.Sprintf(
+		humanLabel("Vault provider: %s\nVerified records: %s\nFile key retained: %s\n%s\n"),
+		result.Provider,
+		OutputHuman.count(result.VerifiedRecords),
+		humanBool(result.FileKeyRetained),
+		strings.Join(warnings, "\n"),
+	), nil
+}
+
 func migrateVaultKey(
 	ctx context.Context,
 	deps commandDeps,
 	removeFile bool,
 ) (result vaultKeyMigrationResult, err error) {
 	if strings.TrimSpace(deps.getenv("COMPOZY_VAULT_KEY")) != "" {
-		return result, errors.New(
+		return result, cliErrorf(
 			"cli: unset COMPOZY_VAULT_KEY before migrating; migration imports the existing vault.key",
 		)
 	}
@@ -72,10 +78,10 @@ func migrateVaultKey(
 	lock := flock.New(filepath.Join(home.HomeDir, ".vault-key-migration.lock"), flock.SetPermissions(0o600))
 	locked, err := lock.TryLockContext(ctx, 10*time.Millisecond)
 	if err != nil {
-		return result, fmt.Errorf("cli: lock vault key migration: %w", err)
+		return result, wrapCLIError("cli: lock vault key migration", err)
 	}
 	if !locked {
-		return result, errors.New("cli: vault migration lock unavailable")
+		return result, cliErrorf("cli: vault migration lock unavailable")
 	}
 	defer func() { recordVaultMigrationCleanup(&result, &err, lock.Unlock(), "unlock migration") }()
 	db, err := openLocalVaultReader(ctx, home.DatabaseFile, "vault key migration")
@@ -147,5 +153,5 @@ func recordVaultMigrationCleanup(result *vaultKeyMigrationResult, primary *error
 		result.Warnings = append(result.Warnings, "Migration committed, but could not "+action+".")
 		return
 	}
-	*primary = errors.Join(*primary, fmt.Errorf("cli: %s: %w", action, cleanup))
+	*primary = errors.Join(*primary, wrapCLIError("cli: "+action, cleanup))
 }
