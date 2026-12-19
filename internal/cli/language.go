@@ -76,6 +76,13 @@ func (format OutputFormat) count(value int) string {
 	return strconv.Itoa(value)
 }
 
+func (format OutputFormat) number(value int64) string {
+	if format == OutputHuman {
+		return humanNumber(value)
+	}
+	return strconv.FormatInt(value, 10)
+}
+
 func promptYes(answer string) bool {
 	return answer == "y" || answer == yesFlagName || (usePortuguese() && (answer == "s" || answer == "sim"))
 }

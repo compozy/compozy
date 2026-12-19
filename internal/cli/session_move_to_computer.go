@@ -276,7 +276,7 @@ func readMoveConfirmation(input *bufio.Reader, canceled string) error {
 	if promptYes(strings.ToLower(strings.TrimSpace(answer))) {
 		return nil
 	}
-	return withCommandExitCode(3, errors.New(canceled))
+	return withCommandExitCode(3, &cliContextError{label: canceled})
 }
 
 func moveIgnoredSize(bytes int64) string {

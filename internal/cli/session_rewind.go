@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"errors"
 	"strconv"
 	"strings"
 
@@ -63,15 +62,15 @@ func (f *rewindFlags) validate(cmd *cobra.Command, deps commandDeps) error {
 	r.ExpectedRestorePlanDigest = strings.TrimSpace(r.ExpectedRestorePlanDigest)
 	switch {
 	case r.MessageID == "":
-		return errors.New("cli: --message-id is required")
+		return cliErrorf("cli: --message-id is required")
 	case f.epoch < 0 || f.generation < 0 || f.sequence < 0:
-		return errors.New("cli: rewind transcript fences cannot be negative")
+		return cliErrorf("cli: rewind transcript fences cannot be negative")
 	case f.filesLimit < 1 || f.filesLimit > 500:
-		return withCommandExitCode(65, errors.New("cli: --files-limit must be between 1 and 500"))
+		return withCommandExitCode(65, cliErrorf("cli: --files-limit must be between 1 and 500"))
 	case f.preview:
 		return nil
 	case f.filesCursor != "":
-		return withCommandExitCode(65, errors.New("cli: --files-cursor requires --preview"))
+		return withCommandExitCode(65, cliErrorf("cli: --files-cursor requires --preview"))
 	}
 	return f.requireConfirmation(cmd, deps)
 }
@@ -94,21 +93,21 @@ func (f *rewindFlags) requireConfirmation(cmd *cobra.Command, deps commandDeps) 
 		if needTurn {
 			return withCommandExitCode(
 				65,
-				errors.New(
+				cliErrorf(
 					"cli: run --preview and supply --expected-turn-id with --stop-if-running (rewind_expected_turn_required)",
 				),
 			)
 		}
 		return withCommandExitCode(
 			65,
-			errors.New(
+			cliErrorf(
 				"cli: run --preview first. Supply --expected-epoch, --expected-generation, "+
 					"--expected-max-sequence, --restore-plan-digest and a stable --idempotency-key",
 			),
 		)
 	}
 	if !f.confirm && count != 0 && count != 3 {
-		return errors.New("cli: set all transcript fence flags together or omit all three")
+		return cliErrorf("cli: set all transcript fence flags together or omit all three")
 	}
 	if r.IdempotencyKey == "" {
 		key, err := store.NewID("idem")
@@ -166,19 +165,19 @@ func sessionRewindBundle(record *SessionRewindRecord) outputBundle {
 	return outputBundle{
 		jsonValue: record,
 		human: func() (string, error) {
-			restored := strconv.Itoa(len(record.Rewind.RestoredFiles))
+			restored := OutputHuman.count(len(record.Rewind.RestoredFiles))
 			if record.Rewind.FilesRestored && record.Rewind.RestoredFiles == nil {
-				restored = "Yes (details unavailable)"
+				restored = humanLabel("Yes (details unavailable)")
 			}
 			return renderHumanSection("Session Rewind", []keyValue{
 				{Label: sessionSessionValue, Value: stringOrDash(record.Session.ID)},
 				{Label: authoredContextMessageValue, Value: stringOrDash(record.Rewind.TargetMessageID)},
-				{Label: "Archived events", Value: strconv.FormatInt(record.Rewind.ArchivedEvents, 10)},
-				{Label: "Discarded turns", Value: strconv.FormatInt(record.Rewind.DiscardedTurns, 10)},
-				{Label: "Discarded messages", Value: strconv.FormatInt(record.Rewind.DiscardedMessages, 10)},
-				{Label: "Stopped active turn", Value: strconv.FormatBool(record.Rewind.StoppedActiveTurn)},
+				{Label: "Archived events", Value: humanNumber(record.Rewind.ArchivedEvents)},
+				{Label: "Discarded turns", Value: humanNumber(record.Rewind.DiscardedTurns)},
+				{Label: "Discarded messages", Value: humanNumber(record.Rewind.DiscardedMessages)},
+				{Label: "Stopped active turn", Value: humanBool(record.Rewind.StoppedActiveTurn)},
 				{Label: "Restored files", Value: restored},
-				{Label: "Replayed", Value: strconv.FormatBool(record.Rewind.Replayed)},
+				{Label: "Replayed", Value: humanBool(record.Rewind.Replayed)},
 				{Label: "Draft", Value: stringOrDash(record.Rewind.DraftText)},
 			}), nil
 		},

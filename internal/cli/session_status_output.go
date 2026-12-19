@@ -24,13 +24,25 @@ func renderSessionExecutionError(err error) (string, bool) {
 	if !ok || api.Error() != err.Error() {
 		return "", false
 	}
-	switch api.payload.Code {
-	case "session_not_side", "session_side_family_changed":
-		if message, found := portugueseOutput()[api.payload.Error]; found {
-			return humanLabel(humanErrorPrefix) + message, true
+	code := api.payload.Code
+	switch code {
+	case "session_not_side", "session_side_family_changed", "checkpoint_cursor_stale", "session_archived",
+		"session_moved", "session_not_found", "invalid_cursor", "remote_scope_required":
+	default:
+		if !strings.HasPrefix(code, "rewind_") {
+			return "", false
 		}
 	}
-	return "", false
+	message, found := portugueseOutput()[api.payload.Error]
+	if !found {
+		return "", false
+	}
+	if code == "rewind_recovery_incomplete" || code == "rewind_plan_changed" {
+		message += checkpointRecoveryHint(
+			api.payload.Details["recovery_checkout_root"], api.payload.Details["recovery_token"], OutputHuman,
+		)
+	}
+	return humanLabel(humanErrorPrefix) + message, true
 }
 
 func sessionBundle(info *SessionRecord, now func() time.Time) outputBundle {

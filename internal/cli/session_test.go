@@ -259,6 +259,35 @@ func TestSessionGoalCommandForwardsTypedMutation(t *testing.T) {
 	})
 }
 
+func TestSessionRewindLanguage(t *testing.T) {
+	t.Run("Should translate rewind quantities but preserve draft text, cursors and retry flags", func(t *testing.T) {
+		preview := contract.SessionRewindPreviewResponse{
+			TargetMessageID: "msg-1", TargetPromptPreview: "running", DiscardedTurns: 1, DiscardedMessages: 1250,
+			TranscriptEpoch: 1234, Generation: 42, MaxSequence: 123456, FilesNextCursor: "pending",
+		}
+		bundle := rewindPreviewBundle(preview)
+		t.Setenv("COMPOZY_LANG", "")
+		before, err := bundle.toon()
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		text, err := bundle.human()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range []string{"running", "1 turno e 1.250 mensagens", "pending",
+			"--expected-epoch 1234 --expected-generation 42 --expected-max-sequence 123456"} {
+			if !strings.Contains(text, want) {
+				t.Fatalf("rewind output = %q, want %q", text, want)
+			}
+		}
+		if got, err := bundle.toon(); err != nil || got != before {
+			t.Fatalf("rewind TOON = %q, %v, want %q", got, err, before)
+		}
+	})
+}
+
 func TestSessionRewindForwardsTranscriptFences(t *testing.T) {
 	t.Parallel()
 
