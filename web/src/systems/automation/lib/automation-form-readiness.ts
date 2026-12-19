@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/automation";
 /**
  * Readiness of an editor draft (the sentence bar's Ready / Needs a fix and the
  * primary action) plus the Options fold summary. Pure: the form hook feeds the
@@ -27,7 +29,11 @@ function locationValid(draft: AutomationFormDraft): boolean {
   return draft.start === "webhook" || draft.scope === "global" || Boolean(draft.workspace_id);
 }
 
-function startValid(draft: AutomationFormDraft, ctx: AutomationFormReadinessContext): boolean {
+function startValid(
+  draft: AutomationFormDraft,
+  ctx: AutomationFormReadinessContext,
+  locale = getLocale()
+): boolean {
   if (draft.start === "schedule") {
     const keptPastAt =
       ctx.mode === "edit" &&
@@ -36,10 +42,15 @@ function startValid(draft: AutomationFormDraft, ctx: AutomationFormReadinessCont
       draft.schedule.time === ctx.savedAtTime;
     return (
       keptPastAt ||
-      scheduleReadout(draft.schedule, ctx.now, {
-        daysCleared: ctx.daysCleared,
-        timeZone: draft.schedule.timezone?.trim() || undefined,
-      }).valid
+      scheduleReadout(
+        draft.schedule,
+        ctx.now,
+        {
+          daysCleared: ctx.daysCleared,
+          timeZone: draft.schedule.timezone?.trim() || undefined,
+        },
+        locale
+      ).valid
     );
   }
   if (draft.start === "webhook") {
@@ -47,7 +58,7 @@ function startValid(draft: AutomationFormDraft, ctx: AutomationFormReadinessCont
     return ctx.mode === "create" ? hasIds && Boolean(draft.webhook_secret_value?.trim()) : hasIds;
   }
   const event = automationFormEvent(draft);
-  const selection = parseEventSelection(event);
+  const selection = parseEventSelection(event, locale);
   if (selection.catalogId === "" || event !== event.trim()) return false;
   if (selection.family === "hook") {
     return selection.hookName !== "" && selection.hookName === selection.hookName.trim();
@@ -121,41 +132,63 @@ function targetValid(draft: AutomationFormDraft, ctx: AutomationFormReadinessCon
 /** True when the draft can be saved as written. */
 export function automationFormReady(
   draft: AutomationFormDraft,
-  ctx: AutomationFormReadinessContext
+  ctx: AutomationFormReadinessContext,
+  locale = getLocale()
 ): boolean {
   const conditionsValid =
     draft.start === "schedule" || incompleteConditionRows(draft.conditions).size === 0;
   return (
     draft.name.trim() !== "" &&
     locationValid(draft) &&
-    startValid(draft, ctx) &&
+    startValid(draft, ctx, locale) &&
     conditionsValid &&
     targetValid(draft, ctx)
   );
 }
 
-const MISSED_RUNS_SUMMARY: Record<AutomationCatchUpPolicy, string> = {
-  skip_missed: "skip missed",
-  coalesce: "catch up once",
-  replay: "run every missed",
-  run_once_on_catchup: "run once, then continue",
-};
+const missedRunsSummaryForLocale = (
+  locale = getLocale()
+): Record<AutomationCatchUpPolicy, string> => ({
+  skip_missed: m.automation_skip_missed_2({}, { locale }),
+  coalesce: m.automation_catch_up_once_2({}, { locale }),
+  replay: m.automation_run_every_missed({}, { locale }),
+  run_once_on_catchup: m.automation_run_once_then_continue_2({}, { locale }),
+});
 
 /** Options fold summary: `No retries · up to 12/hour · skip missed · on`. */
-export function automationOptionsSummary(draft: AutomationFormDraft): string {
+export function automationOptionsSummary(draft: AutomationFormDraft, locale = getLocale()): string {
   const retry =
     draft.retry?.strategy !== "backoff"
-      ? "No retries"
-      : `Up to ${draft.retry.max_retries} ${draft.retry.max_retries === 1 ? "retry" : "retries"}`;
+      ? m.automation_no_retries({}, { locale })
+      : m.automation_up_to_max_retries_value(
+          {
+            max_retries: draft.retry.max_retries,
+            value:
+              draft.retry.max_retries === 1
+                ? m.automation_retry_2({}, { locale })
+                : m.automation_retries({}, { locale }),
+          },
+          { locale }
+        );
   const limit = draft.fire_limit ?? { max: 12, window: "1h" };
-  const parts = [retry, `up to ${limit.max}/${humanizeFireWindow(limit.window)}`];
+  const parts = [
+    retry,
+    m.automation_up_to_max_value(
+      { max: limit.max, value: humanizeFireWindow(limit.window, locale) },
+      { locale }
+    ),
+  ];
   if (draft.start === "schedule" && draft.schedule.mode !== "at") {
     const policy = draft.schedule.catch_up_policy;
     const loopDefault = automationFormDoes(draft) === "loop" && !policy;
     parts.push(
-      loopDefault ? "Loop default for missed" : MISSED_RUNS_SUMMARY[policy ?? "skip_missed"]
+      loopDefault
+        ? m.automation_loop_default_for_missed({}, { locale })
+        : missedRunsSummaryForLocale(locale)[policy ?? "skip_missed"]
     );
   }
-  parts.push((draft.enabled ?? true) ? "on" : "off");
+  parts.push(
+    (draft.enabled ?? true) ? m.automation_on_3({}, { locale }) : m.automation_off_2({}, { locale })
+  );
   return parts.join(" · ");
 }

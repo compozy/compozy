@@ -1,3 +1,6 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/automation";
+import { useLocale } from "@compozy/i18n/react";
 import { AlertCircle, Clock3, RefreshCcw } from "@compozy/ui/icons";
 import type { ComponentProps, ReactNode } from "react";
 
@@ -45,14 +48,16 @@ function SuggestionsShell({
   className?: string;
   count?: number;
 }) {
+  const locale = useLocale();
+
   return (
     <CatalogEmptyPanel
-      aria-label="Suggested automations"
+      aria-label={m.automation_suggested_automations({}, { locale })}
       className={className}
       count={count}
       data-testid="automation-suggestions-card"
-      label="Suggested automations"
-      note="Review each suggestion before creating it."
+      label={m.automation_suggested_automations({}, { locale })}
+      note={m.automation_review_each_suggestion_before_creating_it({}, { locale })}
     >
       {children}
     </CatalogEmptyPanel>
@@ -66,11 +71,13 @@ const SUGGESTION_SKELETON_IDS = ["suggestion-skeleton-1", "suggestion-skeleton-2
  * icon well, the title and description lines, and the two action buttons.
  */
 function AutomationSuggestionsLoading({ className }: { className?: string }) {
+  const locale = useLocale();
+
   return (
     <SuggestionsShell className={className}>
       <SkeletonRegion
         data-testid="automation-suggestions-loading"
-        label="Loading suggested automations"
+        label={m.automation_loading_suggested_automations({}, { locale })}
       >
         <ul>
           {SUGGESTION_SKELETON_IDS.map(id => (
@@ -114,6 +121,8 @@ function AutomationSuggestionsError({
   errorMessage: string;
   onRetry?: () => void;
 }) {
+  const locale = useLocale();
+
   return (
     <SuggestionsShell className={className}>
       <div
@@ -127,7 +136,7 @@ function AutomationSuggestionsError({
         </div>
         {onRetry ? (
           <Button onClick={onRetry} type="button" variant="neutral">
-            Retry
+            {m.automation_retry({}, { locale })}
           </Button>
         ) : null}
       </div>
@@ -154,18 +163,31 @@ function suggestionFacts(
   suggestion: AutomationSuggestion,
   schedule: string,
   target: ReturnType<typeof projectAutomationTarget>,
-  agentLabel: (name: string) => string
+  agentLabel: (name: string) => string,
+  locale = getLocale()
 ): string {
   const payload = suggestion.payload;
   const targetLabel =
     target.kind === "loop"
-      ? `loop ${target.loopName || "not selected"}`
-      : `agent ${target.agentName ? agentLabel(target.agentName) : "unassigned"}`;
+      ? m.automation_loop_value_3(
+          { value: target.loopName || m.automation_not_selected({}, { locale }) },
+          { locale }
+        )
+      : m.automation_agent_value(
+          {
+            value: target.agentName
+              ? agentLabel(target.agentName)
+              : m.automation_unassigned_agent({}, { locale }),
+          },
+          { locale }
+        );
   return [
     schedule,
     targetLabel,
-    describeFireLimit(payload.fire_limit),
-    payload.enabled ? "starts enabled" : "starts disabled",
+    describeFireLimit(payload.fire_limit, locale),
+    payload.enabled
+      ? m.automation_starts_enabled({}, { locale })
+      : m.automation_starts_disabled({}, { locale }),
   ].join(" · ");
 }
 
@@ -182,6 +204,8 @@ export function AutomationSuggestionsCard({
   suggestions,
   timeZone,
 }: AutomationSuggestionsCardProps) {
+  const locale = useLocale();
+
   if (isLoading && suggestions.length === 0) {
     return <AutomationSuggestionsLoading className={className} />;
   }
@@ -202,7 +226,7 @@ export function AutomationSuggestionsCard({
 
   return (
     <SuggestionsShell className={className} count={suggestions.length}>
-      <ul aria-label="Pending automation suggestions">
+      <ul aria-label={m.automation_pending_automation_suggestions({}, { locale })}>
         {suggestions.map(suggestion => (
           <AutomationSuggestionRow
             key={suggestion.id}
@@ -233,12 +257,14 @@ function AutomationSuggestionRow({
   pendingAction?: AutomationSuggestionPendingAction;
   actionError?: string;
 }) {
+  const locale = useLocale();
+
   const identityOf = useAgentIdentityResolverView({
     workspace: suggestion.workspace_id || null,
     profile: suggestion.payload.profile_name,
   });
   const payload = suggestion.payload;
-  const schedule = describeSchedule(payload.schedule, { timeZone });
+  const schedule = describeSchedule(payload.schedule, { timeZone }, locale);
   const target = projectAutomationTarget(payload);
 
   return (
@@ -254,7 +280,7 @@ function AutomationSuggestionRow({
             type="button"
             variant="neutral"
           >
-            Create automation
+            {m.automation_create_automation({}, { locale })}
           </AutomationSuggestionActionButton>
           <AutomationSuggestionActionButton
             disabled={Boolean(pendingAction)}
@@ -264,7 +290,7 @@ function AutomationSuggestionRow({
             type="button"
             variant="ghost"
           >
-            Dismiss
+            {m.automation_dismiss({}, { locale })}
           </AutomationSuggestionActionButton>
         </>
       }
@@ -275,7 +301,7 @@ function AutomationSuggestionRow({
             <p className="text-form-label leading-relaxed text-fg">{payload.prompt}</p>
           </div>
           <p className="font-mono text-mono-id text-subtle tabular-nums">
-            {suggestionFacts(suggestion, schedule, target, name => identityOf(name).label)}
+            {suggestionFacts(suggestion, schedule, target, name => identityOf(name).label, locale)}
           </p>
         </>
       }

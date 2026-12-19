@@ -1,3 +1,6 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/automation";
+import { useLocale } from "@compozy/i18n/react";
 import { Clock3, Radio, Webhook } from "@compozy/ui/icons";
 
 import type { AutomationFormDraft } from "../../../lib/automation-form-draft";
@@ -11,36 +14,44 @@ import { EventStart } from "./event-start";
 import { ScheduleStart } from "./schedule-start";
 import { WebhookStart } from "./webhook-start";
 
-const START_CHOICES: readonly AutomationChoice<AutomationStart>[] = [
+const startChoicesForLocale = (
+  locale = getLocale()
+): readonly AutomationChoice<AutomationStart>[] => [
   {
     value: "schedule",
     icon: Clock3,
-    title: "On a schedule",
-    description: "Every morning, every hour, or once at a set time.",
+    title: m.automation_on_a_schedule({}, { locale }),
+    description: m.automation_every_morning_every_hour_or_once_at_a({}, { locale }),
   },
   {
     value: "event",
     icon: Radio,
-    title: "When something happens",
-    description: "A session starts or stops, a hook finishes, an extension sends an event.",
+    title: m.automation_when_something_happens({}, { locale }),
+    description: m.automation_a_session_starts_or_stops_a_hook_finishes({}, { locale }),
   },
   {
     value: "webhook",
     icon: Webhook,
-    title: "When another app calls a link",
-    description: "GitHub, CI or any service sends a signed request.",
+    title: m.automation_when_another_app_calls_a_link({}, { locale }),
+    description: m.automation_github_ci_or_any_service_sends_a_signed({}, { locale }),
   },
 ];
 
 /** The chosen start's settings in a few words, shown on its card while editing. */
-function startSummary(draft: AutomationFormDraft, timeZone: string | undefined): string {
-  if (draft.start === "schedule") return describeSchedule(draft.schedule, { timeZone });
+function startSummary(
+  draft: AutomationFormDraft,
+  timeZone: string | undefined,
+  locale = getLocale()
+): string {
+  if (draft.start === "schedule") return describeSchedule(draft.schedule, { timeZone }, locale);
   if (draft.start === "webhook") {
     const slug = draft.endpoint_slug?.trim();
-    return slug ? `The ${slug} link` : "A link another app calls";
+    return slug
+      ? m.automation_the_slug_link({ slug }, { locale })
+      : m.automation_a_link_another_app_calls({}, { locale });
   }
-  const catalogId = parseEventSelection(draft.event).catalogId;
-  return EDITOR_EVENT_CARDS.find(card => card.id === catalogId)?.label ?? draft.event;
+  const catalogId = parseEventSelection(draft.event, locale).catalogId;
+  return EDITOR_EVENT_CARDS(locale).find(card => card.id === catalogId)?.label ?? draft.event;
 }
 
 interface StartsSectionProps {
@@ -51,13 +62,15 @@ interface StartsSectionProps {
 
 /** 02 Starts: three start cards decide the entity; the chosen one opens its settings. */
 export function StartsSection({ draft, form, mode }: StartsSectionProps) {
+  const locale = useLocale();
+
   const locked = mode === "edit";
-  const choices = START_CHOICES.map(choice =>
+  const choices = startChoicesForLocale(locale).map(choice =>
     !locked
       ? choice
       : choice.value === draft.start
-        ? { ...choice, description: startSummary(draft, form.effectiveTimeZone) }
-        : { ...choice, lockedReason: "Locked" }
+        ? { ...choice, description: startSummary(draft, form.effectiveTimeZone, locale) }
+        : { ...choice, lockedReason: m.automation_locked({}, { locale }) }
   );
 
   return (
@@ -65,15 +78,15 @@ export function StartsSection({ draft, form, mode }: StartsSectionProps) {
       data-testid="automation-form-starts"
       description={
         locked
-          ? "Can't change after creating. Make a new automation instead."
-          : "When should it run?"
+          ? m.automation_cant_change_after_creating_make_a_new_automation({}, { locale })
+          : m.automation_when_should_it_run({}, { locale })
       }
       number={2}
-      title="Starts"
+      title={m.automation_starts({}, { locale })}
     >
       <AutomationChoiceCards
         choices={choices}
-        label="When it starts"
+        label={m.automation_when_it_starts({}, { locale })}
         onChange={form.onStart}
         testIdPrefix="automation-start"
         value={draft.start}

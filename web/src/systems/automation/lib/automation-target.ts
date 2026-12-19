@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/automation";
 import { LOOP_TARGET_KIND, type AutomationLoopTarget } from "./automation-drafts";
 
 interface AutomationTargetSource {
@@ -55,7 +57,10 @@ export function formatAutomationInputValue(value: unknown): string {
 }
 
 /** Compact persisted-row summary that keeps typed static input values visible. */
-export function describeAutomationTarget(target: AutomationTargetProjection): string {
+export function describeAutomationTarget(
+  target: AutomationTargetProjection,
+  locale = getLocale()
+): string {
   if (target.kind === "agent") {
     return target.prompt;
   }
@@ -63,13 +68,22 @@ export function describeAutomationTarget(target: AutomationTargetProjection): st
   const inputs = Object.entries(target.inputs)
     .map(([key, value]) => `${key}: ${formatAutomationInputValue(value)}`)
     .join(" · ");
-  const loop = `Loop ${target.loopName || "not selected"}`;
+  const loop = m.automation_loop_value_2(
+    { value: target.loopName || m.automation_not_selected({}, { locale }) },
+    { locale }
+  );
   return inputs ? `${loop} · ${inputs}` : loop;
 }
 
 /** Short target identity for detail metadata. */
-export function automationTargetLabel(target: AutomationTargetProjection): string {
+export function automationTargetLabel(
+  target: AutomationTargetProjection,
+  locale = getLocale()
+): string {
   return target.kind === "loop"
-    ? `Loop: ${target.loopName || "not selected"}`
-    : `Agent: ${target.agentName}`;
+    ? m.automation_loop_value(
+        { value: target.loopName || m.automation_not_selected({}, { locale }) },
+        { locale }
+      )
+    : m.automation_agent_agentname({ agentName: target.agentName }, { locale });
 }

@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/automation";
+import { useLocale } from "@compozy/i18n/react";
 import { Clock, Text } from "@compozy/ui/icons";
 
 import { FieldDescription } from "@compozy/ui";
@@ -33,10 +35,12 @@ interface AutomationPreviewProps {
  * schedule or a sample event for events and links, then the exact request.
  */
 export function AutomationPreview({ draft, mode, now, sentence }: AutomationPreviewProps) {
+  const locale = useLocale();
+
   const request = projectAutomationFormRequest(draft, mode);
   return (
     <div className="flex flex-col gap-3" data-testid="automation-preview">
-      <PreviewCard icon={Text} label="Summary">
+      <PreviewCard icon={Text} label={m.automation_summary({}, { locale })}>
         <p className="text-small-body leading-relaxed text-muted-foreground">
           <AutomationSentenceText sentence={sentence} />
         </p>
@@ -55,11 +59,13 @@ const NEXT_RUNS_EMPTY_CLASS =
   "rounded-md border border-dashed border-line-soft bg-sunken px-3 py-2.5 text-form-hint leading-snug text-subtle";
 
 function SchedulePreview({ draft, now }: Pick<AutomationPreviewProps, "draft" | "now">) {
-  const { runs, emptyReason } = scheduleNextRuns(draft.schedule, now, NEXT_RUNS_SHOWN);
+  const locale = useLocale();
+
+  const { runs, emptyReason } = scheduleNextRuns(draft.schedule, now, NEXT_RUNS_SHOWN, locale);
   return (
     <PreviewCard
       icon={Clock}
-      label="Next runs"
+      label={m.automation_next_runs({}, { locale })}
       right={
         <span className="font-mono text-form-hint text-subtle">
           {draft.schedule.timezone?.trim() || "UTC"}
@@ -67,7 +73,9 @@ function SchedulePreview({ draft, now }: Pick<AutomationPreviewProps, "draft" | 
       }
     >
       {runs === null ? (
-        <div className={NEXT_RUNS_EMPTY_CLASS}>Choose Back to form to fix the schedule.</div>
+        <div className={NEXT_RUNS_EMPTY_CLASS}>
+          {m.automation_choose_back_to_form_to_fix_the_schedule({}, { locale })}
+        </div>
       ) : runs.length === 0 ? (
         <div className={NEXT_RUNS_EMPTY_CLASS}>{emptyReason}</div>
       ) : (
@@ -78,7 +86,9 @@ function SchedulePreview({ draft, now }: Pick<AutomationPreviewProps, "draft" | 
 }
 
 function EventPreview({ draft, mode }: Pick<AutomationPreviewProps, "draft" | "mode">) {
-  const preview = buildTriggerPreview(automationFormTriggerDraft(draft), { mode });
+  const locale = useLocale();
+
+  const preview = buildTriggerPreview(automationFormTriggerDraft(draft), { mode }, locale);
   const failing = preview.failingCondition;
   return (
     <>
@@ -89,7 +99,7 @@ function EventPreview({ draft, mode }: Pick<AutomationPreviewProps, "draft" | "m
       >
         {failing ? (
           <FieldDescription className="mt-2">
-            {conditionFieldName(failing.key)} must be{" "}
+            {conditionFieldName(failing.key, locale)} {m.automation_must_be({}, { locale })}{" "}
             <span className="font-mono text-fg">{failing.value}</span>.
           </FieldDescription>
         ) : null}

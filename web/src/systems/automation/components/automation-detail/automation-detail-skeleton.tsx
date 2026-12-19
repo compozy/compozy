@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/automation";
+import { useLocale } from "@compozy/i18n/react";
 import type { ComponentProps } from "react";
 import { Workflow } from "@compozy/ui/icons";
 
@@ -24,6 +26,8 @@ export function AutomationDetailSkeleton({
   className,
   ...props
 }: AutomationDetailSkeletonProps) {
+  const locale = useLocale();
+
   return (
     <section
       className={cn(PAGE_CONTENT_GUTTER, "flex min-h-0 flex-1 flex-col overflow-hidden", className)}
@@ -33,12 +37,15 @@ export function AutomationDetailSkeleton({
       {/* Same scroller and container query as the loaded page, so the columns don't jump. */}
       <SkeletonRegion
         className="@container min-h-0 flex-1 overflow-y-auto pt-5 pb-16"
-        label="Loading automation details"
+        label={m.automation_loading_automation_details({}, { locale })}
       >
         <AutomationDetailHeadSkeleton sentenceLines={kind === "job" ? 1 : 2} />
         <div className="grid items-start gap-8 @3xl:grid-cols-[minmax(0,1fr)_var(--width-detail-inspector-inline)]">
           <main className="flex min-w-0 flex-col gap-6">
-            <AutomationDetailSectionSkeleton icon={Workflow} label="How it works">
+            <AutomationDetailSectionSkeleton
+              icon={Workflow}
+              label={m.automation_how_it_works({}, { locale })}
+            >
               <AutomationRuleCardSkeleton kind={kind} />
             </AutomationDetailSectionSkeleton>
             <AutomationRunListSkeleton />

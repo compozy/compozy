@@ -1,3 +1,6 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/automation";
+import { useLocale } from "@compozy/i18n/react";
 import { X } from "@compozy/ui/icons";
 
 import { Button, FieldError, Input, NativeSelect, NativeSelectOption } from "@compozy/ui";
@@ -5,10 +8,10 @@ import { Button, FieldError, Input, NativeSelect, NativeSelectOption } from "@co
 import { conditionFieldLabel, conditionFieldName } from "../../../lib/automation-form-events";
 import type { ConditionProblem } from "../../../lib/automation-form-readiness";
 
-const PROBLEM_TEXT: Record<ConditionProblem, string> = {
-  empty: "Add a value or remove this condition.",
-  duplicate: "This field already has a condition. Remove one of them.",
-};
+const problemTextForLocale = (locale = getLocale()): Record<ConditionProblem, string> => ({
+  empty: m.automation_add_a_value_or_remove_this_condition({}, { locale }),
+  duplicate: m.automation_this_field_already_has_a_condition_remove_one({}, { locale }),
+});
 
 interface ConditionRowProps {
   index: number;
@@ -38,17 +41,19 @@ export function ConditionRow({
   onValueChange,
   onRemove,
 }: ConditionRowProps) {
+  const locale = useLocale();
+
   const errorId = `automation-condition-error-${index}`;
   const incomplete = problem !== undefined;
   const valueLabel = field.trim()
-    ? `Value for ${conditionFieldName(field.trim())}`
-    : "Condition value";
+    ? m.automation_value_for_value({ value: conditionFieldName(field.trim(), locale) }, { locale })
+    : m.automation_condition_value({}, { locale });
   return (
     <div className="@container/condition flex flex-col gap-1">
       <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 @max-sm/condition:[&>*:first-child]:col-span-full @sm/condition:grid-cols-[minmax(0,1.3fr)_auto_minmax(0,1fr)_auto]">
         {openPayload ? (
           <Input
-            aria-label="Condition field"
+            aria-label={m.automation_condition_field({}, { locale })}
             className={MONO}
             data-testid={`automation-condition-field-${index}`}
             list={datalistId}
@@ -58,7 +63,7 @@ export function ConditionRow({
           />
         ) : (
           <NativeSelect
-            aria-label="Condition field"
+            aria-label={m.automation_condition_field({}, { locale })}
             className="w-full"
             data-testid={`automation-condition-field-${index}`}
             onChange={event => onFieldChange(event.target.value)}
@@ -66,7 +71,7 @@ export function ConditionRow({
           >
             {fieldOptions.map(option => (
               <NativeSelectOption key={option} value={option}>
-                {conditionFieldLabel(option)}
+                {conditionFieldLabel(option, locale)}
               </NativeSelectOption>
             ))}
           </NativeSelect>
@@ -81,11 +86,11 @@ export function ConditionRow({
           className={MONO}
           data-testid={`automation-condition-value-${index}`}
           onChange={event => onValueChange(event.target.value)}
-          placeholder="value"
+          placeholder={m.automation_value({}, { locale })}
           value={value}
         />
         <Button
-          aria-label="Remove condition"
+          aria-label={m.automation_remove_condition({}, { locale })}
           data-testid={`automation-condition-remove-${index}`}
           onClick={onRemove}
           size="icon-sm"
@@ -95,7 +100,9 @@ export function ConditionRow({
           <X aria-hidden="true" />
         </Button>
       </div>
-      {problem ? <FieldError id={errorId}>{PROBLEM_TEXT[problem]}</FieldError> : null}
+      {problem ? (
+        <FieldError id={errorId}>{problemTextForLocale(locale)[problem]}</FieldError>
+      ) : null}
     </div>
   );
 }

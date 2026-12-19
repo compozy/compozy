@@ -1,3 +1,5 @@
+import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
+
 // Suite: Automation editor (S3)
 // Invariant: one dialog builds any automation; the draft, sentence bar, readiness and
 // displayed request agree, and edit mode locks what the daemon can't change.
@@ -851,4 +853,26 @@ describe("AutomationEditorDialog", () => {
       expect(screen.getByTestId("automation-always-on-scope")).toHaveValue("");
     });
   });
+});
+
+it("Should retain the edited name and schedule when the language changes", () => {
+  const previous = getLocalePreference();
+  try {
+    render(<EditorHarness draft={readyDraft()} />);
+    const input = screen.getByTestId("automation-name-input");
+    fireEvent.change(input, { target: { value: "my-name" } });
+    fireEvent.click(screen.getByRole("button", { name: "Weekdays 9am" }));
+    act(() => {
+      setLocalePreference("pt-BR");
+    });
+    expect(screen.getByRole("button", { name: "Dias úteis às 9h" })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    );
+    expect(screen.getByTestId("automation-name-input")).toHaveValue("my-name");
+  } finally {
+    act(() => {
+      setLocalePreference(previous);
+    });
+  }
 });

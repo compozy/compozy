@@ -1,3 +1,6 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/automation";
+import { useLocale } from "@compozy/i18n/react";
 import { Bot, Radar, Repeat2 } from "@compozy/ui/icons";
 
 import type { AutomationFormModel } from "../../../hooks/use-automation-form";
@@ -14,26 +17,29 @@ import { AlwaysOnTarget } from "./always-on-target";
 import type { AgentPayload } from "@/systems/agent";
 import { LoopTargetFields } from "@/systems/loops";
 
-const FROM_LOOP_PAGE = "Chosen from the Loop page";
+const fromLoopPageForLocale = (locale = getLocale()) =>
+  m.automation_chosen_from_the_loop_page({}, { locale });
 
-const DOES_CHOICES: readonly AutomationChoice<AutomationFormDoes>[] = [
+const doesChoicesForLocale = (
+  locale = getLocale()
+): readonly AutomationChoice<AutomationFormDoes>[] => [
   {
     value: "agent",
     icon: Bot,
-    title: "Ask an agent",
-    description: "Send a message to an agent in a new session.",
+    title: m.automation_ask_an_agent_2({}, { locale }),
+    description: m.automation_send_a_message_to_an_agent_in_a({}, { locale }),
   },
   {
     value: "always-on",
     icon: Radar,
-    title: "Tell an always-on agent",
-    description: "Runs a read-only check on the always-on agent and proposes what to do.",
+    title: m.automation_tell_an_always_on_agent_2({}, { locale }),
+    description: m.automation_runs_a_read_only_check_on_the_always({}, { locale }),
   },
   {
     value: "loop",
     icon: Repeat2,
-    title: "Start a Loop",
-    description: "Run one of your Loops with set inputs.",
+    title: m.automation_start_a_loop({}, { locale }),
+    description: m.automation_run_one_of_your_loops_with_set_inputs({}, { locale }),
   },
 ];
 
@@ -66,12 +72,19 @@ export function DoesSection({
   mode,
   number,
 }: DoesSectionProps) {
+  const locale = useLocale();
+
   const seededFromLoop = mode === "create" && lockedLoop !== undefined;
   const targetLocked = mode === "edit" || seededFromLoop;
-  const choices = DOES_CHOICES.map(choice => {
+  const choices = doesChoicesForLocale(locale).map(choice => {
     if (targetLocked) {
       if (choice.value !== form.does) {
-        return { ...choice, lockedReason: seededFromLoop ? FROM_LOOP_PAGE : "Locked" };
+        return {
+          ...choice,
+          lockedReason: seededFromLoop
+            ? fromLoopPageForLocale(locale)
+            : m.automation_locked({}, { locale }),
+        };
       }
       const name = fixedTargetName(draft, choice.value);
       return name
@@ -86,17 +99,17 @@ export function DoesSection({
       data-testid="automation-form-does"
       description={
         mode === "edit"
-          ? "The agent and the kind of target stay. The message can change."
+          ? m.automation_the_agent_and_the_kind_of_target_stay({}, { locale })
           : seededFromLoop
-            ? `${FROM_LOOP_PAGE}.`
-            : "What should happen?"
+            ? `${fromLoopPageForLocale(locale)}.`
+            : m.automation_what_should_happen({}, { locale })
       }
       number={number}
-      title="Does"
+      title={m.automation_does({}, { locale })}
     >
       <AutomationChoiceCards
         choices={choices}
-        label="What it does"
+        label={m.automation_what_it_does({}, { locale })}
         onChange={form.onDoes}
         testIdPrefix="automation-does"
         value={form.does}

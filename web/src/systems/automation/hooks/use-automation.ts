@@ -1,3 +1,6 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/automation";
+import { useLocale } from "@compozy/i18n/react";
 import { useInfiniteQuery, useQueries, useQuery } from "@tanstack/react-query";
 
 import {
@@ -47,7 +50,8 @@ interface RemoteAutomationPageResult {
 function projectMergedAutomationJobs(
   localJobs: AutomationJob[],
   remoteComputers: ComputerPayload[],
-  remoteQueries: RemoteAutomationPageResult[]
+  remoteQueries: RemoteAutomationPageResult[],
+  locale = getLocale()
 ): {
   jobs: AutomationJob[];
   computerByJobId: Map<string, AutomationJobComputerMeta>;
@@ -61,7 +65,11 @@ function projectMergedAutomationJobs(
   let remoteTotal = 0;
   const inputs: ComputerAutomationJobsInput<AutomationJob>[] = [
     {
-      computer: { id: "local", name: "This computer", status: "connected" },
+      computer: {
+        id: "local",
+        name: m.automation_this_computer({}, { locale }),
+        status: "connected",
+      },
       jobs: localJobs,
     },
   ];
@@ -97,6 +105,8 @@ export function useAutomationJobs(
   filters: AutomationJobStableFilter = {},
   options: QueryHookOptions = {}
 ) {
+  const locale = useLocale();
+
   const enabled = options.enabled ?? true;
   // Scope applied at the single list hook, so a switch moves every consumer.
   const { params } = useProfileReadScope();
@@ -117,7 +127,8 @@ export function useAutomationJobs(
   const { jobs, computerByJobId, remoteTotal } = projectMergedAutomationJobs(
     localJobs,
     remoteComputers,
-    remoteQueries
+    remoteQueries,
+    locale
   );
 
   return {

@@ -1,3 +1,6 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/automation";
+import { useLocale } from "@compozy/i18n/react";
 import {
   Alert,
   AlertDescription,
@@ -33,23 +36,26 @@ interface AlwaysOnTargetProps {
 type AlwaysOnTargetModel = ReturnType<typeof alwaysOnTargetModel>;
 
 function StatusNote({ status }: { status: AlwaysOnTargetStatus }) {
+  const locale = useLocale();
+
   switch (status.kind) {
     case "missing":
       return (
         <FieldError data-testid="automation-always-on-missing">
-          {status.agent} isn't running in {status.scope}. Start it there, or pick where it runs.
+          {status.agent} {m.automation_isnt_running_in({}, { locale })} {status.scope}
+          {m.automation_start_it_there_or_pick_where_it_runs({}, { locale })}
         </FieldError>
       );
     case "paused":
       return (
         <FieldDescription data-testid="automation-always-on-paused">
-          {status.label} is paused. Events wait for its next check after you resume it.
+          {status.label} {m.automation_is_paused_events_wait_for_its_next_check({}, { locale })}
         </FieldDescription>
       );
     case "no-checks":
       return (
         <FieldDescription data-testid="automation-always-on-no-checks">
-          {status.label} has heartbeat off, so no check will read these events.
+          {status.label} {m.automation_has_heartbeat_off_so_no_check_will_read({}, { locale })}
         </FieldDescription>
       );
     default:
@@ -57,9 +63,11 @@ function StatusNote({ status }: { status: AlwaysOnTargetStatus }) {
   }
 }
 
-function agentPlaceholderLabel(settled: boolean, count: number): string {
-  if (!settled) return "Loading agents…";
-  return count === 0 ? "No always-on agents yet" : "Choose an agent…";
+function agentPlaceholderLabel(settled: boolean, count: number, locale = getLocale()): string {
+  if (!settled) return m.automation_loading_agents({}, { locale });
+  return count === 0
+    ? m.automation_no_always_on_agents_yet({}, { locale })
+    : m.automation_choose_an_agent({}, { locale });
 }
 
 function AlwaysOnAgentSelectField({
@@ -75,10 +83,14 @@ function AlwaysOnAgentSelectField({
   locked: boolean;
   onAgentChange: (next: string) => void;
 }) {
+  const locale = useLocale();
+
   const showUnlistedAgent = Boolean(agent) && !agents.some(option => option.name === agent);
   return (
     <Field>
-      <FieldLabel htmlFor="automation-always-on-agent">Always-on agent</FieldLabel>
+      <FieldLabel htmlFor="automation-always-on-agent">
+        {m.automation_always_on_agent({}, { locale })}
+      </FieldLabel>
       <NativeSelect
         data-testid="automation-always-on-agent"
         disabled={locked || agents.length === 0}
@@ -87,7 +99,7 @@ function AlwaysOnAgentSelectField({
         value={agent}
       >
         <NativeSelectOption value="">
-          {agentPlaceholderLabel(settled, agents.length)}
+          {agentPlaceholderLabel(settled, agents.length, locale)}
         </NativeSelectOption>
         {agents.map(option => (
           <NativeSelectOption key={option.name} value={option.name}>
@@ -109,10 +121,14 @@ function AlwaysOnScopeSelectField({
   locked: boolean;
   onInstanceScope: (next: string) => void;
 }) {
+  const locale = useLocale();
+
   const missing = model.status.kind === "missing";
   return (
     <Field data-invalid={missing || undefined}>
-      <FieldLabel htmlFor="automation-always-on-scope">Where it runs</FieldLabel>
+      <FieldLabel htmlFor="automation-always-on-scope">
+        {m.automation_where_it_runs({}, { locale })}
+      </FieldLabel>
       <NativeSelect
         data-testid="automation-always-on-scope"
         disabled={locked || model.scopes.length === 0}
@@ -122,7 +138,7 @@ function AlwaysOnScopeSelectField({
       >
         {model.selectedScope === null ? (
           <NativeSelectOption disabled value="@none">
-            Choose where…
+            {m.automation_choose_where({}, { locale })}
           </NativeSelectOption>
         ) : null}
         {model.scopes.map(scope => (
@@ -147,22 +163,27 @@ export function AlwaysOnTarget({
   locked,
   form,
 }: AlwaysOnTargetProps) {
+  const locale = useLocale();
+
   const { instances, settled } = useAgentInstancesState();
   const { destination } = useProfileReadScope();
   const profile = form.profile || destination;
-  const model = alwaysOnTargetModel({
-    instances: instances.filter(instance => instance.profile_name === profile),
-    agent,
-    workspaceId,
-  });
+  const model = alwaysOnTargetModel(
+    {
+      instances: instances.filter(instance => instance.profile_name === profile),
+      agent,
+      workspaceId,
+    },
+    locale
+  );
   const isSchedule = draft.start === "schedule";
   return (
     <div className="flex flex-col gap-4" data-testid="automation-always-on-target">
       <Alert variant="info">
         <AlertDescription>
           {isSchedule
-            ? "Runs an isolated read-only check on this always-on agent and proposes actions or posts a briefing. Writes always stay gated for your review."
-            : "The agent reads the event at its next check and proposes what to do. It doesn't act on its own. For work that should run unattended, choose Ask an agent."}
+            ? m.automation_runs_an_isolated_read_only_check_on_this({}, { locale })
+            : m.automation_the_agent_reads_the_event_at_its_next({}, { locale })}
         </AlertDescription>
       </Alert>
       <div className="grid grid-cols-1 gap-3 @lg/automation:grid-cols-2">
@@ -183,7 +204,9 @@ export function AlwaysOnTarget({
       {isSchedule ? <AlwaysOnScheduleFields draft={draft} form={form} /> : null}
       <Field>
         <FieldLabel htmlFor="automation-always-on-prompt">
-          {isSchedule ? "What to look for (optional)" : "What to look for"}
+          {isSchedule
+            ? m.automation_what_to_look_for_optional({}, { locale })
+            : m.automation_what_to_look_for({}, { locale })}
         </FieldLabel>
         <Textarea
           className="min-h-20"
@@ -194,8 +217,8 @@ export function AlwaysOnTarget({
         />
         <FieldDescription>
           {isSchedule
-            ? "Optional focus instructions for this scheduled check."
-            : "The agent reads this with the event. The event itself is only data."}
+            ? m.automation_optional_focus_instructions_for_this_scheduled_check({}, { locale })
+            : m.automation_the_agent_reads_this_with_the_event_the({}, { locale })}
         </FieldDescription>
       </Field>
     </div>

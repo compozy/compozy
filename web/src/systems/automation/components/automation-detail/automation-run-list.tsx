@@ -1,3 +1,6 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/automation";
+import { useLocale } from "@compozy/i18n/react";
 import { useId, useState, type ComponentProps } from "react";
 import type { LucideIcon } from "@compozy/ui/icons";
 import {
@@ -65,6 +68,8 @@ interface RunDrawerActionsProps extends Omit<ComponentProps<"div">, "children"> 
  * recorded it) and, for a failure with no retries, the fix.
  */
 function RunDrawerActions({ view, onSetUpRetries, className, ...props }: RunDrawerActionsProps) {
+  const locale = useLocale();
+
   const retries = view.offerRetries && onSetUpRetries;
   if (!view.link && !retries) return null;
   return (
@@ -90,7 +95,7 @@ function RunDrawerActions({ view, onSetUpRetries, className, ...props }: RunDraw
           variant="neutral"
         >
           <RotateCcw />
-          Set up retries
+          {m.automation_set_up_retries({}, { locale })}
         </Button>
       ) : null}
     </div>
@@ -209,12 +214,16 @@ interface AutomationRunListProps {
 }
 
 /** The collapsed section's gist; nothing while the list is loading or failed. */
-function runListGist(settled: boolean, count: number): string | undefined {
+function runListGist(settled: boolean, count: number, locale = getLocale()): string | undefined {
   if (!settled) return undefined;
-  return count === 0 ? "no runs yet" : "last 10 recorded";
+  return count === 0
+    ? m.automation_no_runs_yet_2({}, { locale })
+    : m.automation_last_10_recorded({}, { locale });
 }
 
 function RunListEmpty({ nextRunAt }: { nextRunAt?: string }) {
+  const locale = useLocale();
+
   return (
     <Empty
       className="px-4 py-7"
@@ -222,31 +231,33 @@ function RunListEmpty({ nextRunAt }: { nextRunAt?: string }) {
       description={
         nextRunAt ? (
           <>
-            Next run <Time iso={nextRunAt} />
+            {m.automation_next_run_2({}, { locale })} <Time iso={nextRunAt} />
           </>
         ) : undefined
       }
       fill={false}
       icon={History}
-      title="No runs yet"
+      title={m.automation_no_runs_yet({}, { locale })}
     />
   );
 }
 
 function RunListError({ error, onRetry }: { error: Error; onRetry: () => void }) {
+  const locale = useLocale();
+
   return (
     <Empty
       action={
         <Button onClick={onRetry} size="sm" type="button" variant="neutral">
-          Try again
+          {m.automation_try_again({}, { locale })}
         </Button>
       }
       className="px-4 py-7"
       data-testid="automation-run-list-error"
-      description={error.message || "Failed to load automation runs."}
+      description={error.message || m.automation_failed_to_load_automation_runs({}, { locale })}
       fill={false}
       icon={AlertCircle}
-      title="Unable to load runs"
+      title={m.automation_unable_to_load_runs({}, { locale })}
     />
   );
 }
@@ -285,9 +296,14 @@ function RunListBody({
   onSetUpRetries,
   runProject,
 }: AutomationRunListProps) {
+  const locale = useLocale();
+
   if (isLoading) {
     return (
-      <SkeletonRegion data-testid="automation-run-list-loading" label="Loading runs">
+      <SkeletonRegion
+        data-testid="automation-run-list-loading"
+        label={m.automation_loading_runs({}, { locale })}
+      >
         <AutomationRunRowsSkeleton />
       </SkeletonRegion>
     );
@@ -297,7 +313,7 @@ function RunListBody({
   return (
     <RunListRows
       onSetUpRetries={onSetUpRetries}
-      views={runs.map(run => buildAutomationRunView(run, entity, runProject))}
+      views={runs.map(run => buildAutomationRunView(run, entity, runProject, locale))}
     />
   );
 }
@@ -308,14 +324,16 @@ function RunListBody({
  * every kind; the glyph carries the tone and the word stays quiet.
  */
 export function AutomationRunList(props: AutomationRunListProps) {
+  const locale = useLocale();
+
   const settled = !props.isLoading && !props.error;
   return (
     <AutomationDetailSection
       count={settled ? props.runs.length : undefined}
       data-testid="automation-run-list"
-      gist={runListGist(settled, props.runs.length)}
+      gist={runListGist(settled, props.runs.length, locale)}
       icon={History}
-      label="Runs"
+      label={m.automation_runs_2({}, { locale })}
     >
       <div className={PANEL_SHELL}>
         <RunListBody {...props} />
