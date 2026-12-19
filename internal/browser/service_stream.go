@@ -71,6 +71,8 @@ func (s *Stream) Close(ctx context.Context) error {
 	return errors.Join(err, s.setDisplay(ctx, displayRequest{}), s.tab.hub.BroadcastControl())
 }
 
+const inputMouse = "mouse"
+
 type streamInput struct {
 	displayRequest
 	WindowsKey int    `json:"windowsVirtualKeyCode"`
@@ -97,7 +99,7 @@ func (s *Stream) Handle(ctx context.Context, raw []byte) error {
 		return err
 	}
 	if kind == "display" {
-		if !msg.displayRequest.valid() {
+		if !msg.valid() {
 			return invalidAction()
 		}
 		if s.remote {
@@ -119,10 +121,26 @@ func (s *Stream) Handle(ctx context.Context, raw []byte) error {
 	if msg.Action == "" {
 		msg.Action = msg.Event
 	}
+	return s.handleInput(ctx, kind, msg)
+}
+
+func (msg streamInput) passiveInput(kind string) bool {
+	switch kind {
+	case inputWheel:
+		return true
+	case inputMouse:
+		return msg.Action != cdpMousePressed
+	case fieldKey:
+		return msg.Action == cdpKeyUp
+	default:
+		return false
+	}
+}
+
+func (s *Stream) handleInput(ctx context.Context, kind string, msg streamInput) error {
 	t := s.tab
 	before := t.control.Observe()
-	if before.Owner == Unclaimed && (kind == inputWheel || kind == "mouse" && msg.Action != "mousePressed" ||
-		kind == "key" && msg.Action == "keyUp") {
+	if before.Owner == Unclaimed && msg.passiveInput(kind) {
 		return nil
 	}
 	if kind == inputTakeControl && s.viewer.mode == AttachOperate {
@@ -135,13 +153,13 @@ func (s *Stream) Handle(ctx context.Context, raw []byte) error {
 			return err
 		}
 	}
-	err = s.viewer.Handle(ctx, kind, time.Now(), func(ctx context.Context, epoch uint64) error {
+	err := s.viewer.Handle(ctx, kind, time.Now(), func(ctx context.Context, epoch uint64) error {
 		return s.dispatch(ctx, epoch, kind, msg)
 	})
 	if err == nil && kind == inputFrameCap {
 		s.applyFrameCap(msg)
 	}
-	if err == nil && kind == "mouse" && msg.Action == "mouseMoved" {
+	if err == nil && kind == inputMouse && msg.Action == cdpMouseMoved {
 		s.sendCursor(ctx, msg)
 	}
 	if before.Owner == Unclaimed && kind != inputTakeControl && t.control.Observe().Owner == s.viewer.actor.OwnerKey() {
@@ -165,9 +183,9 @@ func (s *Stream) dispatch(ctx context.Context, epoch uint64, kind string, msg st
 	switch kind {
 	case inputSelectMenu:
 		return t.selectMenu(ctx, epoch, msg.menuSelection)
-	case "mouse", inputWheel:
+	case inputMouse, inputWheel:
 		return call(cdpDispatchMouseEvent, msg.mouseParams(kind))
-	case "key":
+	case fieldKey:
 		return call(
 			cdpDispatchKeyEvent,
 			map[string]any{

@@ -41,7 +41,10 @@ func (c MediaConfig) initialViewport(v Viewport) (Viewport, error) {
 	return normalizeViewport(v)
 }
 
-const systemColorScheme = "system"
+const (
+	fieldScale        = "scale"
+	systemColorScheme = "system"
+)
 
 func (t *liveTab) initializeDisplay(ctx context.Context, v Viewport, scheme string) error {
 	if err := t.resize(ctx, 1, v); err != nil {
@@ -162,7 +165,7 @@ func viewportEvent(v Viewport, revision uint64, scale float64) map[string]any {
 		fieldType:     fieldViewport,
 		fieldViewport: v,
 		"revision":    revision,
-		"scale":       scale,
+		fieldScale:    scale,
 		fieldWidth:    v.Width,
 		fieldHeight:   v.Height,
 	}
