@@ -250,7 +250,7 @@ export function isParkedRosterState(state: string): state is LoopParkedState {
 const loopParkReasonsForLocale = (locale = getLocale()): Record<LoopParkedState, string> => ({
   retrying: m.loops_waiting_to_retry({}, { locale }),
   waiting: m.loops_waiting_on_something({}, { locale }),
-  paused: "paused",
+  paused: m.loops_paused({}, { locale }),
   awaiting_child: m.loops_waiting_on_a_child_run({}, { locale }),
   control_pending: m.loops_waiting_for_your_decision({}, { locale }),
   awaiting_goal: m.loops_waiting_on_its_goal({}, { locale }),
@@ -260,7 +260,7 @@ export function loopParkReason(state: string, locale = getLocale()): string | nu
   return isParkedRosterState(state) ? loopParkReasonsForLocale(locale)[state] : null;
 }
 
-export { LOOP_ROSTER_STATE_LABELS, LOOP_ROSTER_STATE_TONES };
+export { LOOP_ROSTER_STATE_TONES };
 
 const loopRosterStateLabelsByLocale = new Map<
   string,
