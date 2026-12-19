@@ -14,6 +14,7 @@ import (
 	"github.com/compozy/compozy/internal/api/contract"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	compozydaemon "github.com/compozy/compozy/internal/daemon"
+	"github.com/compozy/compozy/internal/diagnosticcontract"
 	diagnosticspkg "github.com/compozy/compozy/internal/diagnostics"
 	"github.com/compozy/compozy/internal/procutil"
 	authproviders "github.com/compozy/compozy/internal/providers"
@@ -288,6 +289,7 @@ func renderHumanExecutionError(err error) (string, bool) {
 		renderUpdateExecutionError,
 		renderLocalDatabaseExecutionError,
 		renderExtensionInputExecutionError,
+		renderExtensionAPIExecutionError,
 		renderCLIContextError,
 	}
 	for _, render := range renderers {
@@ -307,6 +309,11 @@ func renderHumanDiagnosticError(err error) (string, bool) {
 		item.Title = humanLabel(item.Title)
 		item.Message = humanLabel(item.Message)
 		item.SuggestedCommand = humanLabel(item.SuggestedCommand)
+	}
+
+	if item.Category == diagnosticcontract.CategoryExtension {
+		item.Title = OutputHuman.extensionErrorText(item.Title)
+		item.Message = OutputHuman.extensionErrorText(item.Message)
 	}
 
 	title := strings.TrimSpace(item.Title)

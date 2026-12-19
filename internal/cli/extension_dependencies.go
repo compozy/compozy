@@ -225,84 +225,104 @@ func writeExtensionDependencyPreview(cmd *cobra.Command, dependencies []contract
 
 // extensionDependencyErrorMessage renders the experimental dependency refusals with the next step. enabling selects
 // the guidance of `extension enable`, which has no --with-dependencies flag.
-func extensionDependencyErrorMessage(payload contract.ExtensionOperationErrorPayload, enabling bool) (string, bool) {
+func (format OutputFormat) extensionDependencyErrorMessage(
+	payload contract.ExtensionOperationErrorPayload,
+	enabling bool,
+) (string, bool) {
 	switch {
 	case payload.Code == diagnosticcontract.CodeExtensionDependenciesRequired && payload.Dependency != "":
-		return apiErrorMessage(payload.Error, ""), true
+		return format.extensionErrorText(apiErrorMessage(payload.Error, "")), true
 	case payload.Code == diagnosticcontract.CodeExtensionDependenciesRequired:
 		items := make([]string, 0, len(payload.Dependencies))
 		for _, dependency := range payload.Dependencies {
-			items = append(items, dependency.Name+" ("+dependency.State+")")
+			items = append(items, dependency.Name+" ("+format.label(dependency.State)+")")
 		}
-		next := extensionDependencyNextStep(payload, enabling)
-		return fmt.Sprintf("extension dependencies unmet: %s. %s (%s)", strings.Join(items, ", "), next,
+		next := format.extensionDependencyNextStep(payload, enabling)
+		return fmt.Sprintf(format.label("extension dependencies unmet: %s. %s (%s)"), strings.Join(items, ", "), next,
 			payload.Code), true
 	case payload.Code == diagnosticcontract.CodeExtensionDependencyInUse:
 		items := make([]string, 0, len(payload.Dependents))
 		for _, dependent := range payload.Dependents {
-			items = append(items, fmt.Sprintf("%s (workspace %s, profile %s)", dependent.Name,
-				cmp.Or(dependent.WorkspaceID, "global"), cmp.Or(dependent.Profile, "all")))
+			items = append(items, fmt.Sprintf(format.label("%s (workspace %s, profile %s)"), dependent.Name,
+				cmp.Or(dependent.WorkspaceID, "global"), cmp.Or(dependent.Profile, format.label("all"))))
 		}
-		return fmt.Sprintf("extension is still required by: %s. Pass --force to proceed (experimental). (%s)",
-			strings.Join(items, ", "), payload.Code), true
+		return fmt.Sprintf(
+			format.label("extension is still required by: %s. Pass --force to proceed (experimental). (%s)"),
+			strings.Join(items, ", "),
+			payload.Code,
+		), true
 	case payload.Dependency != "":
-		return fmt.Sprintf("%s (dependency %s%s)", apiErrorMessage(payload.Error, ""), payload.Dependency,
-			extensionDependencyGateHint(payload)), true
+		return fmt.Sprintf(
+			format.label("%s (dependency %s%s)"),
+			format.extensionErrorText(apiErrorMessage(payload.Error, "")),
+			payload.Dependency,
+			format.extensionDependencyGateHint(payload),
+		), true
 	}
 	return "", false
 }
 
 // extensionDependencyNextStep names what unblocks an extension_dependencies_required refusal. Consent cannot
 // install a dependency whose source has no satisfying version or that would replace another cell's copy.
-func extensionDependencyNextStep(payload contract.ExtensionOperationErrorPayload, enabling bool) string {
+func (format OutputFormat) extensionDependencyNextStep(
+	payload contract.ExtensionOperationErrorPayload,
+	enabling bool,
+) string {
 	if payload.RetryCommand != "" {
-		return "Run first: " + payload.RetryCommand
+		return format.label("Run first: ") + payload.RetryCommand
 	}
 	for _, dependency := range payload.Dependencies {
-		if step := extensionDependencyBlockedStep(dependency); step != "" {
+		if step := format.extensionDependencyBlockedStep(dependency); step != "" {
 			return step
 		}
 	}
 	if enabling {
-		return extensionEnableDependencyNextStep(payload.Dependencies)
+		return format.extensionEnableDependencyNextStep(payload.Dependencies)
 	}
-	return "Pass --with-dependencies to install them first (experimental)."
+	return format.label("Pass --with-dependencies to install them first (experimental).")
 }
 
 // extensionDependencyBlockedStep guides a blocked dependency the daemon names no working command for: neither
 // `extension update` nor a reinstall from the dependency source reaches its min_version.
-func extensionDependencyBlockedStep(dependency contract.ExtensionDependencyPayload) string {
-	minVersion := cmp.Or(dependency.MinVersion, "the required version")
+func (format OutputFormat) extensionDependencyBlockedStep(dependency contract.ExtensionDependencyPayload) string {
+	minVersion := cmp.Or(dependency.MinVersion, format.label("the required version"))
 	switch {
 	case dependency.State == extensionDependencyStateInstalledElsewhere:
-		return fmt.Sprintf("Another scope or profile uses a different copy of %s %s; reinstall it there from a "+
-			"source that provides %s or later first.", dependency.Name, dependency.InstalledVersion, minVersion)
+		return fmt.Sprintf(
+			format.label("Another scope or profile uses a different copy of %s %s; reinstall it there from a "+
+				"source that provides %s or later first."),
+			dependency.Name,
+			dependency.InstalledVersion,
+			minVersion,
+		)
 	case dependency.State != extensionDependencyStateVersionUnmet:
 		return ""
 	case dependency.InstalledVersion == "":
-		return fmt.Sprintf("The source of %s provides %s; no version satisfies min_version %s.",
-			dependency.Name, cmp.Or(dependency.Version, "no release"), minVersion)
+		return fmt.Sprintf(format.label("The source of %s provides %s; no version satisfies min_version %s."),
+			dependency.Name, cmp.Or(dependency.Version, format.label("no release")), minVersion)
 	default:
-		return fmt.Sprintf("No update of %s %s reaches min_version %s; reinstall it from a source that "+
-			"provides it first.", dependency.Name, dependency.InstalledVersion, minVersion)
+		return fmt.Sprintf(format.label("No update of %s %s reaches min_version %s; reinstall it from a source that "+
+			"provides it first."), dependency.Name, dependency.InstalledVersion, minVersion)
 	}
 }
 
 // extensionEnableDependencyNextStep turns on disabled dependencies and installs missing ones; only install
 // accepts --with-dependencies.
-func extensionEnableDependencyNextStep(dependencies []contract.ExtensionDependencyPayload) string {
+func (format OutputFormat) extensionEnableDependencyNextStep(
+	dependencies []contract.ExtensionDependencyPayload,
+) string {
 	var steps, missing []string
 	for _, dependency := range dependencies {
 		switch dependency.State {
 		case extensionDependencyStateDisabled:
-			steps = append(steps, "Enable first: compozy extension enable "+dependency.Name+".")
+			steps = append(steps, format.label("Enable first: compozy extension enable ")+dependency.Name+".")
 		case extensionDependencyStateMissing:
 			missing = append(missing, dependency.Name)
 		}
 	}
 	if len(missing) > 0 {
-		steps = append(steps, fmt.Sprintf("Install %s first, or reinstall this extension with "+
-			"`compozy extension install <source> --with-dependencies` (experimental).", strings.Join(missing, ", ")))
+		steps = append(steps, fmt.Sprintf(format.label("Install %s first, or reinstall this extension with "+
+			"`compozy extension install <source> --with-dependencies` (experimental)."), strings.Join(missing, ", ")))
 	}
 	return strings.Join(steps, " ")
 }
@@ -313,9 +333,9 @@ func extensionDependencyBlocked(dependency contract.ExtensionDependencyPayload) 
 		dependency.State == extensionDependencyStateInstalledElsewhere
 }
 
-func extensionDependencyGateHint(payload contract.ExtensionOperationErrorPayload) string {
+func (format OutputFormat) extensionDependencyGateHint(payload contract.ExtensionOperationErrorPayload) string {
 	if payload.Code == diagnosticcontract.CodeExtensionChecksumUnverified {
-		return "; pass --" + extensionAllowUnverifiedDepFlagName + " " + payload.Dependency
+		return format.label("; pass --") + extensionAllowUnverifiedDepFlagName + " " + payload.Dependency
 	}
 	return ""
 }

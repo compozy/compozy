@@ -136,7 +136,7 @@ func (e *extensionOperationAPIError) Error() string {
 	if e == nil {
 		return nilToolErrorString
 	}
-	if message, ok := extensionDependencyErrorMessage(e.payload, e.enabling); ok {
+	if message, ok := OutputJSON.extensionDependencyErrorMessage(e.payload, e.enabling); ok {
 		return message
 	}
 	if e.payload.Code == diagnosticcontract.CodeExtensionInputsRequired {

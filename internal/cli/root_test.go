@@ -407,3 +407,40 @@ func TestRemovedGatewayCommands(t *testing.T) {
 		})
 	}
 }
+
+func TestExtensionOperationLanguage(t *testing.T) {
+	t.Run("Should keep dependency names, recovery flags and machine details", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		err := &extensionOperationAPIError{enabling: true, payload: contract.ExtensionOperationErrorPayload{
+			Code:  diagnosticcontract.CodeExtensionDependenciesRequired,
+			Error: "extension: dependencies required",
+			Dependencies: []contract.ExtensionDependencyPayload{
+				{Name: "active", State: "disabled"}, {Name: "waiting", State: "missing"},
+			},
+		}}
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "active (desativada), waiting (ausente)") ||
+			!strings.Contains(got, "Ative primeiro: compozy extension enable active.") ||
+			!strings.Contains(got, "Instale waiting primeiro") || !strings.Contains(got, "--with-dependencies") {
+			t.Fatalf("human refusal = %q", got)
+		}
+		if !strings.Contains(err.Error(), "active (disabled), waiting (missing)") || cliExitCodeForError(err) != 2 {
+			t.Fatalf("original refusal = %v", err)
+		}
+	})
+	t.Run("Should preserve input IDs and recovery syntax in a required input response", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		err := &extensionOperationAPIError{payload: contract.ExtensionOperationErrorPayload{
+			Code:   diagnosticcontract.CodeExtensionInputsRequired,
+			Inputs: []string{"active", "waiting"},
+		}}
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "Entradas obrigatórias da extensão: active, waiting") ||
+			!strings.Contains(got, "--input id=value") || !strings.Contains(got, "(extension_inputs_required)") {
+			t.Fatalf("human refusal = %q", got)
+		}
+		if !strings.HasPrefix(err.Error(), "extension inputs required: active, waiting.") {
+			t.Fatalf("original refusal = %v", err)
+		}
+	})
+}
