@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import { useExtensionInventory } from "@/systems/extensions";
 import { useMarketplaceCatalog } from "@/systems/marketplace";
 import { useVaultSecrets } from "@/systems/vault";
@@ -102,6 +103,7 @@ function useExtensionSection(
   context: OsPaletteDomainContext,
   catalogs: OsPaletteWorkspaceCatalogs
 ) {
+  const locale = useLocale();
   const enabled = paletteDomainEnabled(context, "Extensions");
   const all = context.scope.kind === "all";
   // Outside All projects the inventory follows the destination: a project's, or User's.
@@ -125,7 +127,7 @@ function useExtensionSection(
       rowSeed("Extensions", {
         key: `extension:${workspaceId ?? "published"}:${extension.name}`,
         label: extension.name,
-        detail: extensionRowDetail(extension),
+        detail: extensionRowDetail(extension, locale),
         workspaceLabel: workspaceLabel(context.scope, workspaceId, context.workspaceNames),
         app: "marketplace",
         route: marketplaceEntryRoute({

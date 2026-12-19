@@ -1,4 +1,5 @@
 import { getLocale } from "@compozy/i18n";
+import { paletteStatusLabel } from "./palette-status-label";
 import * as m from "@compozy/i18n/messages/shell_commands";
 import type { LucideIcon } from "@compozy/ui/icons";
 
@@ -161,9 +162,12 @@ export function vaultRoute(ref: string): OsWindowRoute {
  * ("disabled") rather than a health word nobody observed.
  */
 export function extensionRowDetail(
-  extension: Pick<ExtensionEntry, "enabled" | "health" | "state">
+  extension: Pick<ExtensionEntry, "enabled" | "health" | "state">,
+  locale = getLocale()
 ): string | undefined {
-  return extension.enabled ? extension.health : extension.state;
+  const detail = extension.enabled ? extension.health : extension.state;
+  if (!detail || locale === "en") return detail;
+  return paletteStatusLabel(detail, locale).toLocaleLowerCase(locale);
 }
 
 export function rowSeed(

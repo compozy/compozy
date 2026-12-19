@@ -7,6 +7,7 @@
 // Boundary OUT: predicate semantics (availability suite), hydration, dispatch.
 import { describe, expect, it } from "vitest";
 
+import { commandMatchesQuery } from "../cmd-palette-sections";
 import { buildPaletteRegistry, EMPTY_PALETTE_REGISTRY } from "../cmd-palette-registry";
 import type { CmdPaletteStructuralCatalog } from "../cmd-palette-types";
 
@@ -48,6 +49,35 @@ const context = {
 const base = { context, daemonReachable: true, stale: false, platform: "MacIntel" };
 
 describe("cmd-palette registry projection", () => {
+  it("Should localize core commands and preserve English search, aliases and extension metadata", () => {
+    const raw = catalog([
+      { alias: "my-close" },
+      { id: "ext.notes.close", source: "ext.notes", title: "Close window" },
+      { id: "window.tab.jump.4", title: "Go to tab 4" },
+      {
+        id: "profile.delete",
+        title: "Delete profile",
+        arguments: [{ name: "profile", type: "text", required: true, placeholder: "Profile name" }],
+        confirmation: { title: "Delete profile?", confirm: "Delete" },
+      },
+    ]);
+    const pt = buildPaletteRegistry({ ...base, catalog: raw, locale: "pt-BR" });
+    const close = pt.byId.get("window.close");
+    if (!close) throw new Error("The registry must include window.close.");
+    expect(close).toMatchObject({ title: "Fechar janela", alias: "my-close", section: "Window" });
+    expect(commandMatchesQuery(close, "Fechar janela")).toBe(true);
+    expect(commandMatchesQuery(close, "Close window")).toBe(true);
+    expect(pt.byId.get("ext.notes.close")?.title).toBe("Close window");
+    expect(pt.byId.get("window.tab.jump.4")?.title).toBe("Ir para a aba 4");
+    expect(pt.byId.get("profile.delete")).toMatchObject({
+      arguments: [{ name: "profile", placeholder: "Nome do perfil" }],
+      confirmation: { title: "Excluir perfil?", confirm: "Excluir" },
+    });
+    const en = buildPaletteRegistry({ ...base, catalog: raw, locale: "en" });
+    expect(en.byId.get("window.close")?.title).toBe("Close window");
+    expect(en.byId.get("profile.delete")?.arguments[0]?.placeholder).toBe("Profile name");
+  });
+
   it("Should format every chord from the daemon keymap", () => {
     const registry = buildPaletteRegistry({
       ...base,

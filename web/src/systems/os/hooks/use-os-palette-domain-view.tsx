@@ -45,7 +45,7 @@ export function useOsPaletteDomainView(
   });
   const section = sections.find(candidate => candidate.title === domainTitle);
   const sourceRows = section?.rows ?? [];
-  const chips = domainChips(domainTitle, sourceRows);
+  const chips = domainChips(domainTitle, sourceRows, locale);
   const visible =
     filter === "all" ? sourceRows : sourceRows.filter(row => domainFilter(row) === filter);
   const loading = signals.loading || section?.loading === true;

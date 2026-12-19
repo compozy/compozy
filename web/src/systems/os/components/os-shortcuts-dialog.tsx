@@ -21,7 +21,8 @@ import { usePaletteRegistry } from "../hooks/use-palette-registry";
 import { useDesktop } from "../hooks/use-desktop";
 import { useOsShell } from "../hooks/use-os-shell";
 import { registryShortcutActions } from "../lib/cmd-palette-shortcut-actions";
-import { groupShortcutRowsBySource } from "../lib/shortcut-source-groups";
+import { paletteSectionLabel } from "../lib/palette-section-label";
+import { CORE_SHORTCUT_SOURCE, groupShortcutRowsBySource } from "../lib/shortcut-source-groups";
 import { windowManagerCommandsAvailable } from "../lib/window-manager-command-availability";
 import {
   deriveShortcutCheatsheet,
@@ -122,7 +123,11 @@ export function OsShortcutsDialog({ open, onOpenChange }: OsShortcutsDialogProps
                 ) : null}
                 {sourceGroup.sections.map(group => (
                   <section className="min-w-0" key={group.title}>
-                    <Eyebrow className="mb-1.5 text-subtle">{group.title}</Eyebrow>
+                    <Eyebrow className="mb-1.5 text-subtle">
+                      {sourceGroup.source === CORE_SHORTCUT_SOURCE
+                        ? paletteSectionLabel(group.title, locale)
+                        : group.title}
+                    </Eyebrow>
                     <dl className="overflow-hidden rounded-lg bg-sunken">
                       {group.rows.map(row => (
                         <div

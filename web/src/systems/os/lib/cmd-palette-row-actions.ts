@@ -1,3 +1,4 @@
+import { paletteSectionLabel } from "./palette-section-label";
 import * as m from "@compozy/i18n/messages/shell_commands";
 import type { OsPaletteDomainRow } from "../hooks/use-os-palette-domain-search";
 import type {
@@ -157,14 +158,16 @@ function commandModel(
   // An unavailable command lists meta-actions and its reason only — nothing that
   // would fire against a target the runtime already refused (US-014.EC-2).
   if (command.available) {
+    const group = command.section.trim() || m.shell_commands_command();
+    const section = command.source === "core" ? paletteSectionLabel(group) : group;
     sections.push({
-      title: command.section.trim() || m.shell_commands_command(),
+      title: section,
       actions: [
         {
           id: "primary.run",
           title: command.title,
           icon: command.icon,
-          section: command.section.trim() || m.shell_commands_command(),
+          section,
           primary: true,
           destructive: command.destructive,
           chords: command.chords,
