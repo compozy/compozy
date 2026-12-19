@@ -144,6 +144,46 @@ func (c *cmdPaletteTestClient) ResolvePendingToolApproval(
 	return c.approvalStatus, nil
 }
 
+func TestPendingApprovalLanguage(t *testing.T) {
+	t.Run(
+		"Should keep decision identifiers in Portuguese validation and preserve the approval status JSON",
+		func(t *testing.T) {
+			t.Setenv("COMPOZY_LANG", cliPortuguese)
+			client := &cmdPaletteTestClient{DaemonClient: withWorkspaceResolution(&stubClient{})}
+			deps := newTestDeps(t, client)
+			for _, tc := range []struct {
+				args    []string
+				message string
+			}{
+				{[]string{"show", " "}, "informe o ID da aprovação"},
+				{[]string{"resolve", "approval-1", "--decision", "allow"}, "a decisão deve ser approved ou denied"},
+			} {
+				exit, _, stderr := executeRootCommandWithExit(t, deps, append([]string{"approvals"}, tc.args...)...)
+				if exit != 2 || !strings.Contains(stderr, tc.message) || client.resolvedID != "" {
+					t.Fatalf("approval %q: exit %d, stderr %q, resolved %q", tc.args, exit, stderr, client.resolvedID)
+				}
+			}
+			client.approvalStatus.ApprovalStatus = "approved"
+			stdout, _, err := executeRootCommand(
+				t,
+				deps,
+				"approvals",
+				"resolve",
+				"approval-1",
+				"--decision",
+				"approved",
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var status contract.ToolApprovalStatusResponse
+			if err := json.Unmarshal([]byte(stdout), &status); err != nil || status.ApprovalStatus != "approved" {
+				t.Fatalf("approval status = %q, error = %v", stdout, err)
+			}
+		},
+	)
+}
+
 func TestCmdPaletteCommands(t *testing.T) {
 	t.Parallel()
 

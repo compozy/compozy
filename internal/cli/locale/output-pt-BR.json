@@ -2431,5 +2431,11 @@
     "COMPOZY_AGENT does not match the daemon session agent": "COMPOZY_AGENT não corresponde ao agente da sessão no daemon",
     "clear stale CompozyOS identity environment variables and retry": "remova as variáveis de ambiente desatualizadas de identidade do CompozyOS e tente novamente",
     "agent session does not belong to the requested workspace": "a sessão do agente não pertence ao workspace solicitado",
-    "access could not be authorized for the caller workspace and profile; ask the operator to inspect the session identity and workspace access policy": "não foi possível autorizar o acesso do workspace e do perfil de origem. Peça ao operador que verifique a identidade da sessão e a política de acesso ao workspace"
+    "access could not be authorized for the caller workspace and profile; ask the operator to inspect the session identity and workspace access policy": "não foi possível autorizar o acesso do workspace e do perfil de origem. Peça ao operador que verifique a identidade da sessão e a política de acesso ao workspace",
+    "cli: decision must be approved or denied": "cli: a decisão deve ser approved ou denied",
+    "cli: command palette client is unavailable": "cli: o cliente da paleta de comandos está indisponível",
+    "cli: encode tool approval output": "cli: falha ao codificar a saída da aprovação da ferramenta",
+    "cli: approval ID is required": "cli: informe o ID da aprovação",
+    "cli: command ID is required": "cli: informe o ID do comando",
+    "cli: shortcut chord is required": "cli: informe a combinação de teclas do atalho"
 }

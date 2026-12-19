@@ -121,7 +121,7 @@ func resolveCmdPaletteWorkspaceID(
 func requiredCmdPaletteID(value string, noun string) (string, error) {
 	trimmed := strings.TrimSpace(value)
 	if trimmed == "" {
-		return "", withCommandExitCode(2, fmt.Errorf("cli: %s is required", noun))
+		return "", withCommandExitCode(2, &cliContextError{label: "cli: " + noun + " is required"})
 	}
 	return trimmed, nil
 }
