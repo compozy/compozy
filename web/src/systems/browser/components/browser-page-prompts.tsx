@@ -37,7 +37,14 @@ export function BrowserPagePrompts(props: PagePromptsProps) {
   const chooser = tab.pending_file_choosers?.[0];
   if (dialog || chooser) {
     const key = dialog
-      ? ["dialog", dialog.dialog_id, dialog.document_gen, dialog.message]
+      ? [
+          "dialog",
+          dialog.dialog_id,
+          dialog.document_gen,
+          dialog.type,
+          dialog.message,
+          dialog.default_prompt,
+        ]
       : ["chooser", chooser?.chooser_id, chooser?.document_gen];
     return <PendingPrompt key={JSON.stringify([tab.tab_id, tab.url, ...key])} {...props} />;
   }

@@ -50,7 +50,18 @@ func (m *Manager) SwitchRuntime(
 		return empty, err
 	}
 	op := &runtimeSwitch{manager: m, actor: a, profile: profile}
-	return tab.lease.SwitchRuntime(ctx, id, r, s.cookies, op)
+	result, err := tab.lease.SwitchRuntime(ctx, id, r, s.cookies, op)
+	if len(result.MigratedTabs) == 0 {
+		return result, err
+	}
+	// A popup worker can wait in Acquire. Join it after the lease unlocks.
+	// The replacements retain the lease, so stop only the old drivers.
+	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), runtimeSwitchCleanupTimeout)
+	defer cancel()
+	for _, old := range op.source {
+		err = errors.Join(err, old.stopDriver(cleanup))
+	}
+	return result, err
 }
 
 func (op *runtimeSwitch) reserve(ids []string) error {
@@ -216,8 +227,8 @@ func (op *runtimeSwitch) ImportCookies(ctx context.Context, cookies []Cookie) (C
 
 func (op *runtimeSwitch) Finish(ctx context.Context, commit bool) error {
 	m := op.manager
-	var err error
 	if !commit {
+		var err error
 		for _, t := range op.target {
 			err = errors.Join(err, t.stop(ctx))
 		}
@@ -248,6 +259,7 @@ func (op *runtimeSwitch) Finish(ctx context.Context, commit bool) error {
 		return err
 	}
 	m.mu.Lock()
+	defer m.mu.Unlock()
 	for i, t := range op.target {
 		old := op.source[i]
 		m.tickets.InvalidateTab(old.owner.ProfileID, old.owner.WorkspaceID, old.id)
@@ -259,10 +271,5 @@ func (op *runtimeSwitch) Finish(ctx context.Context, commit bool) error {
 		t.control.startIdle()
 		t.control.mu.Unlock()
 	}
-	m.mu.Unlock()
-	for _, old := range op.source {
-		// The lease remains with the replacement. The switch holds the lease lock.
-		err = errors.Join(err, old.stopDriver(ctx))
-	}
-	return err
+	return nil
 }

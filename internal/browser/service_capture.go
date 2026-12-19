@@ -1,11 +1,18 @@
 package browser
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"image"
+	"image/png"
 	"slices"
 	"strings"
+
+	"golang.org/x/image/draw"
 )
+
+const maxCapturePixels = 32 << 20
 
 func (t *liveTab) capture(ctx context.Context, targetScale float64) ([]byte, error) {
 	info := t.snapshot()
@@ -21,14 +28,44 @@ func (t *liveTab) capture(ctx context.Context, targetScale float64) ([]byte, err
 			fieldScale:  targetScale / info.Scale,
 		}
 	}
-	var image struct{ Data string }
-	if err := t.driver.Call(ctx, "", 0, "Page.captureScreenshot", params, &image); err != nil {
+	var shot struct{ Data string }
+	if err := t.driver.Call(ctx, "", 0, "Page.captureScreenshot", params, &shot); err != nil {
 		return nil, err
 	}
-	if image.Data == "" {
+	if shot.Data == "" {
 		return nil, errors.New("no image returned by Chromium")
 	}
-	return t.loginCapture(image.Data)
+	data, err := t.loginCapture(shot.Data)
+	if err != nil || targetScale != 1 || info.Runtime != RuntimeDesktop {
+		return data, err
+	}
+	return nativeSnapshot(data, info.pageViewport())
+}
+
+// The desktop guest uses the display's native density. Its PNG can be larger
+// than the CSS viewport even when the emulation scale is one.
+func nativeSnapshot(data []byte, page Viewport) ([]byte, error) {
+	cfg, err := png.DecodeConfig(bytes.NewReader(data))
+	if err != nil {
+		return nil, err
+	}
+	if page.Width <= 0 || page.Height <= 0 || cfg.Width <= page.Width || cfg.Height <= page.Height {
+		return data, nil
+	}
+	if int64(cfg.Width)*int64(cfg.Height) > maxCapturePixels {
+		return nil, tooLargeImage()
+	}
+	src, err := png.Decode(bytes.NewReader(data))
+	if err != nil {
+		return nil, err
+	}
+	dst := image.NewRGBA(image.Rect(0, 0, page.Width, page.Height))
+	draw.ApproxBiLinear.Scale(dst, dst.Bounds(), src, src.Bounds(), draw.Src, nil)
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, dst); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
 }
 
 func (m *Manager) Snapshot(ctx context.Context, a Actor, id string, r SnapshotRequest) (SnapshotResult, error) {
