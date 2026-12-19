@@ -1,0 +1,391 @@
+---
+title: Catálogo de modelos dos providers
+description: Conheça as fontes do catálogo do daemon, o ciclo de atualização, os endpoints HTTP/UDS, a projeção compatível com OpenAI e o contrato model.source das extensões.
+---
+
+O daemon gerencia o catálogo que orienta a escolha do modelo de um provider antes de um prompt vincular a sessão ao ACP. O diálogo de criação de sessões, a CLI, HTTP, UDS, a API do host, as configurações Web e a lista compatível com OpenAI consultam os mesmos registros consolidados. Criar uma sessão não inicia o ACP. O primeiro prompt inclui uma cópia aninhada de `runtime` e negocia o provider, o modelo, o esforço de raciocínio e a velocidade escolhidos.
+
+A atualização do catálogo nunca bloqueia a criação de sessões. Cada atualização tem um prazo explícito, independe da duração da requisição, recorre a registros antigos em caso de falha e informa a saúde das fontes em um status estruturado. Antes do primeiro prompt, o modelo ou o esforço de raciocínio solicitado ainda pode falhar se o adaptador ACP ativo não anunciar uma opção compatível.
+
+## Por que manter um catálogo separado
+
+O campo `models.availableModels` do ACP só fica visível após o vínculo do prompt ou a reprodução do histórico. Nesse momento, o diálogo de criação de sessões e os agentes que escolhem modelos por CLI, HTTP ou UDS já precisaram desses dados. O catálogo separa dois conceitos antes reunidos.
+
+- Catálogo anterior ao prompt — os modelos que o CompozyOS conhece antes de um prompt vincular a sessão.
+- Configuração do runtime vinculado — os controles disponíveis no processo ACP atual.
+
+O daemon mantém um catálogo persistente, atualizável e extensível que os agentes podem gerenciar. As opções `configOptions` da sessão ativa continuam controlando a sessão em execução. Os registros do catálogo nunca substituem essas opções.
+
+## Prioridade e combinação das fontes
+
+A chave de combinação é `(provider_id, model_id)`. O catálogo mantém os registros de cada fonte separados e os combina na leitura.
+
+| Tipo de fonte   | Prioridade       | Origem                                                                                                           |
+| --------------- | ---------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `config`        | 120              | Configuração `[providers.<id>.models]` do operador.                                                              |
+| `provider_live` | 110              | Fontes de descoberta em tempo real para a conta e o runtime do provider.                                         |
+| `extension`     | 100              | Fontes de modelos de extensões (capacidade `model.source`).                                                      |
+| `models_dev`    | 50               | Metadados adicionais de vários providers disponíveis em `models.dev`, com uso de dados antigos em caso de falha. |
+| `builtin`       | 10               | Padrões integrados ao daemon.                                                                                    |
+| `acp_session`   | Escopo da sessão | Dados observados durante uma sessão ACP. Nunca substituem a configuração global.                                 |
+
+Os campos preenchidos de maior prioridade prevalecem. Fontes de menor prioridade completam os campos ausentes. Em caso de empate, vale o `refreshed_at` mais recente e depois o `source_id` em ordem crescente. Os registros `models.dev` e `builtin` podem complementar metadados, mas nunca comprovam a disponibilidade para uma conta.
+
+Providers com um adaptador seguro de descoberta em tempo real registram fontes `provider_live:<id>`. Claude, Codex e Google Antigravity (`agy`) consultam uma sessão ACP temporária e preservam as opções exatas de modelo e configuração que ela anuncia. O Cursor executa `cursor-agent models`, agrupa os aliases de transporte em IDs lógicos de modelo e salva as combinações válidas de Reasoning, Fast e Thinking sem expor esses aliases. Se não houver um esforço padrão declarado e algum modo tiver um transporte sem esforço definido, o catálogo deixa a escolha para o provider. Se todos os transportes exigirem esforço, a descoberta prioriza o modo normal sem Thinking, seguido por Fast sem Thinking, Thinking normal e Fast com Thinking. No primeiro modo disponível, a descoberta publica o menor esforço aceito nesta ordem de prioridade — `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max` e `ultra`. Um padrão declarado sempre prevalece. O seletor e o runtime usam o mesmo padrão do catálogo. O sistema ainda rejeita um esforço ou uma combinação de esforço, Fast e Thinking explicitamente incompatível. A regra nunca ativa Fast ou Thinking automaticamente. Na primeira leitura sem status registrado, o catálogo inicializa essas fontes antes de responder. Leituras posteriores usam os registros persistidos e os atualizam em segundo plano. Uma tentativa malsucedida fica registrada no status da fonte e nunca substitui os últimos registros válidos por um catálogo vazio.
+
+O status de falha de uma fonte inclui `failure_reason`. O valor `auth_required` indica que é necessário entrar no provider, `timeout` indica que a descoberta excedeu o prazo e `refresh_failed` indica outra falha de descoberta. A saída estruturada da CLI, HTTP/UDS, as ferramentas nativas e as Configurações usam a mesma classificação. O campo `last_error` guarda detalhes do diagnóstico sem dados sensíveis. Uma falha do provider preserva os registros em cache e os da seleção manual. Os IDs da seleção integrada do Claude e todos os IDs do Cursor, inclusive os de configurações derivadas, exigem um vínculo de transporte recente obtido em tempo real. Registros sem confirmação indicam `available=false` e `availability_state=unknown` e ficam desativados no seletor da sessão. O timestamp do vínculo deve ser diferente de zero, ter menos de dez minutos e não estar no futuro. Aliases, padrões e IDs brutos do Claude fora da seleção integrada mantêm a seleção direta por ACP. O campo `last_error` informa `live catalog unavailable: <last refresh error>`. Uma atualização bem-sucedida torna os registros selecionáveis de novo e restaura o mapeamento existente entre IDs lógicos e transportes.
+
+A descoberta em tempo real tem prazo padrão de 60 segundos, independente do prazo HTTP de models.dev. Para instalações mais lentas, ajuste o prazo por provider.
+
+```toml
+[providers.claude.models.discovery]
+timeout = "90s"
+```
+
+O prazo total da atualização soma os prazos de descoberta selecionados, o tempo reservado para models.dev e o tempo de limpeza. Assim, cada consulta sequencial mantém o prazo integral. Alterar `model_catalog.sources.models_dev.timeout` afeta apenas o prazo da requisição HTTP para models.dev.
+
+## Configurações derivadas de providers
+
+Uma configuração derivada com `runtime_provider = "claude"` usa o adaptador de descoberta do Claude e mantém seu próprio ID de provider, comando de inicialização, políticas de ambiente e diretório base, vínculos de credenciais e escopo de catálogo por perfil e workspace. Criar ou excluir uma configuração derivada em Configurações atualiza o registro das fontes em tempo real sem reiniciar o daemon. A exclusão limpa o cache de descoberta dessa configuração em todos os perfis e workspaces. Ao recriá-la, é preciso concluir uma nova descoberta com sucesso. A saúde da fonte aparece como `provider_live:<overlay-id>`.
+
+Aliases que o Claude anuncia, como `haiku` e `sonnet`, só correspondem a IDs lógicos do catálogo quando a versão anunciada identifica um único candidato configurado ou integrado. IDs exatos do provider preservam a versão. Uma versão secundária nova nunca herda a identidade de uma anterior. O vínculo privado mantém o sufixo de transporte `[1m]` para o mesmo modelo. O valor `default` continua indicando o padrão do provider, sem inferir um modelo configurado. Ao criar a sessão, o sistema resolve o alias privado de transporte no catálogo em tempo real da configuração derivada. O catálogo de outra conta não comprova a disponibilidade para essa configuração. As indicações de identidade integradas não adicionam modelos que o provider não anunciou.
+
+Atualize e inspecione a configuração derivada antes de selecionar um modelo.
+
+```sh
+compozy provider models refresh claude-secondary
+compozy provider models list claude-secondary --all
+compozy provider models set claude-secondary <model-id-from-list>
+```
+
+Configurações derivadas baseadas em comandos, como as do Cursor e do OpenCode, precisam definir `models.discovery.command` para a própria conta. Comandos de outras contas não herdam o comando integrado de descoberta.
+
+Respostas vazias e falhas da descoberta em tempo real permanecem visíveis no status da fonte. Elas não habilitam a inicialização com IDs estáticos de modelo. As entradas explícitas de `models.curated` continuam controlando a visualização selecionada.
+
+## Atualizações automáticas de modelos
+
+Os catálogos em tempo real dos providers permanecem atuais por cinco minutos. O daemon os atualiza periodicamente e agenda uma atualização sem bloquear a leitura quando encontra dados desatualizados. Um novo modelo aparece sem mudanças no código do CompozyOS quando o provider o anuncia por ACP, `cursor-agent models`, uma fonte de descoberta configurada ou uma extensão `model.source`. O catálogo integrado serve de alternativa offline. Ele inclui o Claude Opus 5 para que o modelo fique visível antes da primeira atualização bem-sucedida.
+
+Uma fonte bloqueada por falta de credencial, configuração de descoberta, executável ou login obrigatório permanece em `failed` com o motivo e sem atualização agendada. Verificações em segundo plano consultam a configuração, as credenciais e os executáveis no PATH que a descoberta iniciaria, como as CLIs nativas `claude` ou `codex`. Elas não iniciam a descoberta nem gravam dados no catálogo. Se o resultado diferir do motivo armazenado, cada verificação tentará consultar a fonte novamente até uma atualização registrar outro status, mesmo após reiniciar o daemon. Quando o daemon confirma o login, ele repete as descobertas que falharam no perfil verificado. O login pela CLI solicita essa verificação quando o provider oferece suporte. Depois de entrar fora do CompozyOS, você também pode usar **Verificar login** em Configurações ou executar `compozy provider auth status <provider> --remote`. Para consultar diretamente uma fonte em pausa, execute `compozy provider models refresh <provider>`. Mudanças na configuração do provider também iniciam uma atualização. Os registros em cache e os diagnósticos de falha continuam disponíveis durante a pausa.
+
+O sistema repete automaticamente as consultas após falhas transitórias de rede, recusas de permissão como HTTP 403 ou arquivos sem acesso de leitura, erros HTTP 5xx, prazos excedidos e falhas de inicialização quando o executável ainda existe. O intervalo cresce exponencialmente de cinco minutos até duas horas por contexto de execução. Uma atualização bem-sucedida restaura o prazo normal de cinco minutos.
+
+Um conjunto explícito em `models.curated` ainda controla a seleção padrão. Um modelo recém-descoberto pode aparecer apenas em `view=all` até receber destaque ou entrar nesse conjunto.
+
+O catálogo combina os preços de entrada, saída, leitura de cache, gravação de cache e raciocínio separadamente e preserva a origem de cada campo vencedor. A estimativa de custo só fica disponível quando cada categoria com consumo diferente de zero tem uma tarifa própria, finita e não negativa. Todas as tarifas ativas precisam ter origens compatíveis. O catálogo nunca deduz a tarifa de uma categoria a partir de outra.
+
+## Disponibilidade consolidada
+
+A projeção consolidada expõe o campo `available`, que aceita valor nulo, e a string `availability_state`. Assim, é possível distinguir dados desatualizados da descoberta em tempo real.
+
+| `availability_state` | Significado                                                                                                | `available` na API | `stale` na API |
+| -------------------- | ---------------------------------------------------------------------------------------------------------- | ------------------ | -------------- |
+| `available_live`     | A descoberta em tempo real ou uma extensão confirmou a disponibilidade com dados recentes.                 | `true`             | `false`        |
+| `available_stale`    | A descoberta em tempo real ou uma extensão confirmou a disponibilidade, mas os dados estão desatualizados. | `true`             | `true`         |
+| `unavailable_live`   | A descoberta em tempo real ou uma extensão indicou indisponibilidade com dados recentes.                   | `false`            | `false`        |
+| `unavailable_stale`  | A descoberta em tempo real ou uma extensão indicou indisponibilidade, mas os dados estão desatualizados.   | `false`            | `true`         |
+| `unknown`            | Só há metadados do catálogo, dos padrões integrados ou da configuração.                                    | `null`             | Depende        |
+
+Você ainda pode inserir um modelo manualmente mesmo que nenhuma fonte o anuncie. O campo `models.curated` contém metadados e não restringe os modelos permitidos.
+
+## Visualizações da seleção e do catálogo completo
+
+As listas do catálogo usam `view=curated` por padrão. Quando um provider tem um conjunto explícito em `models.curated`, a projeção inclui as entradas explícitas visíveis e os modelos em destaque visíveis. A descoberta em tempo real atualiza a disponibilidade e os metadados sem incluir automaticamente todos os modelos do provider. Sem um conjunto explícito, o catálogo usa todos os registros atuais que não estejam ocultos nem obsoletos. Um conjunto explícito permanece válido mesmo que todas as entradas estejam ocultas ou obsoletas. Assim, o catálogo completo não reaparece por acidente. A ordenação prioriza, nesta sequência, os modelos selecionados, os que não estão obsoletos, os destaques, a data de lançamento conhecida mais recente e o ID canônico do modelo. Destaques excluídos da seleção ficam abaixo dos membros efetivos. A busca completa também reduz a prioridade dos modelos obsoletos.
+
+`view=all` retorna todos os registros atuais, inclusive os ocultos e obsoletos. Use essa opção para consultar ou desfazer a seleção. Na resposta, `curated` indica que o registro faz parte da seleção efetiva. A simples presença no array TOML não determina esse valor.
+
+No seletor de runtime, **Todos os modelos** mostra a seleção. Clique no nome de um provider para consultar o catálogo completo dele sem digitar uma busca, mesmo que os modelos selecionados estejam obsoletos. A busca também abrange o catálogo completo. Essas visualizações preservam a seleção e as exigências de autenticação e validação do modelo pelo runtime. O comportamento é o mesmo no OpenCode v1 e v2.
+
+## Endpoints nativos HTTP e UDS
+
+| Método | Caminho                                                     | Transportes | Descrição                                                                            |
+| ------ | ----------------------------------------------------------- | ----------- | ------------------------------------------------------------------------------------ |
+| GET    | `/api/model-catalog/models`                                 | HTTP, UDS   | Lista as entradas consolidadas do catálogo de modelos dos providers.                 |
+| GET    | `/api/model-catalog/providers/{provider_id}/models`         | HTTP, UDS   | Lista as entradas consolidadas do catálogo de um provider.                           |
+| POST   | `/api/model-catalog/providers/{provider_id}/models/curate`  | HTTP, UDS   | Aplica pelas configurações uma alteração global e serializada na seleção de modelos. |
+| POST   | `/api/model-catalog/models/refresh`                         | HTTP, UDS   | Atualiza fontes de vários providers e retorna o status das fontes.                   |
+| POST   | `/api/model-catalog/providers/{provider_id}/models/refresh` | HTTP, UDS   | Atualiza as fontes de um provider.                                                   |
+| GET    | `/api/model-catalog/sources/status`                         | HTTP, UDS   | Consulta o status das fontes de vários providers.                                    |
+| GET    | `/api/model-catalog/providers/{provider_id}/models/status`  | HTTP, UDS   | Consulta o status das fontes de um provider.                                         |
+
+Os endpoints de listagem aceitam os seguintes parâmetros de consulta.
+
+- `provider_id` filtra pelo ID do provider no CompozyOS, somente na lista que reúne vários providers.
+- `source_id` filtra pelo ID da fonte do catálogo (`config`, `models_dev`, `provider_live:<id>`, `extension:<slug>`).
+- `view` aceita `curated` (padrão) ou `all` nos endpoints de listagem.
+- `refresh=true` atualiza as fontes antes de listar.
+- `include_stale=true` inclui registros desatualizados na projeção consolidada.
+
+As requisições de atualização aceitam um corpo JSON opcional.
+
+```json
+{
+  "source_id": "provider_live:codex",
+  "force": true,
+  "request_id": "rfsh-2026-05-07-abc"
+}
+```
+
+O valor de `request_id` (ou um valor gerado pelo daemon) serve de chave de correlação `refresh_request_id` nos logs e nos eventos de status da fonte. O daemon controla a duração da atualização. Cancelar a requisição não cancela o trabalho. Ao encerrar, o daemon aguarda os processos de atualização pendentes.
+
+A resposta nativa de listagem tem o formato abaixo.
+
+```json
+{
+  "models": [
+    {
+      "provider_id": "codex",
+      "model_id": "gpt-5.6-sol",
+      "display_name": "GPT-5.6 Sol",
+      "sources": [
+        {
+          "source_id": "config",
+          "source_kind": "config",
+          "priority": 120,
+          "stale": false,
+          "refreshed_at": "2026-05-07T18:32:11Z"
+        },
+        {
+          "source_id": "models_dev",
+          "source_kind": "models_dev",
+          "priority": 50,
+          "stale": false,
+          "refreshed_at": "2026-05-07T03:00:00Z"
+        }
+      ],
+      "available": true,
+      "availability_state": "available_live",
+      "stale": false,
+      "refreshed_at": "2026-05-07T18:32:11Z",
+      "context_window": 1050000,
+      "max_output_tokens": 128000,
+      "supports_tools": true,
+      "supports_reasoning": true,
+      "reasoning_efforts": ["none", "low", "medium", "high", "xhigh", "max"],
+      "default_reasoning_effort": "medium",
+      "config_options": [
+        {
+          "id": "thinking",
+          "label": "Thinking",
+          "category": "thought_level",
+          "kind": "boolean",
+          "current_bool": false
+        }
+      ],
+      "configurations": [{ "reasoning_effort": "high", "fast": true, "thinking": false }],
+      "cost": { "input_per_million": 5, "output_per_million": 30 },
+      "curated": true,
+      "deprecated": false,
+      "hidden": false,
+      "featured": true,
+      "release_date": "2026-06-26",
+      "reasoning_source": "catalog"
+    }
+  ]
+}
+```
+
+Cada categoria de custo é independente. Um modelo com cinco tarifas explícitas retorna os cinco campos. Campos omitidos permanecem sem preço.
+
+```json
+{
+  "cost": {
+    "input_per_million": 1.1,
+    "output_per_million": 2.2,
+    "cache_read_per_million": 0.11,
+    "cache_write_per_million": 0.22,
+    "reasoning_per_million": 3.3
+  }
+}
+```
+
+Os modelos da seleção inicial integrada são metadados. Eles não garantem disponibilidade na conta. Na inicialização de uma sessão, prevalecem as opções anunciadas pelo ACP.
+
+| Provider | ID canônico do modelo       | Flags               | Contexto / saída    | Entrada / saída em US$ por milhão de tokens | Níveis de esforço iniciais                                           |
+| -------- | --------------------------- | ------------------- | ------------------- | ------------------------------------------- | -------------------------------------------------------------------- |
+| Codex    | `gpt-5.6-sol`               | Padrão, em destaque | 1,050,000 / 128,000 | 5 / 30                                      | `none, low, medium, high, xhigh, max`                                |
+| Codex    | `gpt-5.6-terra`             | —                   | 1,050,000 / 128,000 | 2.5 / 15                                    | `none, low, medium, high, xhigh, max`                                |
+| Codex    | `gpt-5.6-luna`              | —                   | 1,050,000 / 128,000 | 1 / 6                                       | `none, low, medium, high, xhigh, max`                                |
+| Claude   | `claude-fable-5`            | Em destaque         | 1,000,000 / 128,000 | 10 / 50                                     | `low, medium, high, xhigh, max`                                      |
+| Claude   | `claude-opus-5`             | Em destaque         | 1,000,000 / 128,000 | 5 / 25                                      | `low, medium, high, xhigh, max`                                      |
+| Claude   | `claude-opus-4-8`           | —                   | 1,000,000 / 128,000 | 5 / 25                                      | `low, medium, high, xhigh, max`                                      |
+| Claude   | `claude-sonnet-5`           | Padrão              | 1,000,000 / 128,000 | 3 / 15                                      | `low, medium, high, xhigh, max`                                      |
+| Claude   | `claude-haiku-4-5-20251001` | —                   | 200,000 / 64,000    | 1 / 5                                       | Nenhum nível inicial. O ACP pode anunciar um conjunto em tempo real. |
+
+Os registros iniciais do GPT-5.6 têm data de lançamento `2026-06-26`. O Claude Fable 5 tem data `2026-06-09`. Datas desconhecidas ficam em branco, sem estimativas. A tabela inicial lista apenas as tarifas de entrada e saída. Categorias ativas de leitura ou gravação de cache e raciocínio ficam sem preço até que outra fonte forneça uma tarifa explícita para a categoria.
+
+Os payloads de status da fonte incluem `source_id`, `provider_id`, `source_kind`, `refresh_state` (`idle | refreshing | succeeded | failed`), `last_refresh`, `next_refresh`, `last_success`, `row_count`, `stale` e `last_error` com dados sensíveis ocultos. O campo `last_error` nunca contém segredos brutos, linhas de comando, dados de OAuth nem corpos de respostas do provider.
+
+HTTP e UDS retornam JSON canônico idêntico byte a byte para a mesma projeção. Assim, testes de regressão entre transportes podem comparar diretamente a saída do daemon.
+
+## Ferramentas nativas
+
+Agentes gerenciados podem usar o conjunto de ferramentas `compozy__provider_models` sem chamar a CLI pelo shell. As ferramentas nativas usam o mesmo serviço do daemon e os mesmos payloads de resposta de HTTP, UDS e `compozy provider models`.
+
+| Ferramenta nativa                  | Finalidade                                                                                |
+| ---------------------------------- | ----------------------------------------------------------------------------------------- |
+| `compozy__provider_models_list`    | Lista as projeções de modelos `curated` (padrão) ou `all`.                                |
+| `compozy__provider_models_curate`  | Salva e aplica imediatamente as flags do modelo, o esforço padrão ou a velocidade padrão. |
+| `compozy__provider_models_refresh` | Atualiza as fontes do catálogo de modelos dos providers.                                  |
+| `compozy__provider_models_status`  | Consulta o status da fonte e o uso de dados desatualizados como alternativa.              |
+
+`compozy__provider_models_list` aceita `view=curated|all`. O parâmetro `provider_id` é opcional nas ferramentas de leitura e atualização. A ferramenta `compozy__provider_models_curate` altera dados e exige `providers.models.write`. Os parâmetros `provider_id` e `model_id` são obrigatórios. Os opcionais incluem `hidden`, `featured`, `deprecated` e `default_effort` ou `default_speed`. O esforço deve ser canônico e pertencer ao conjunto efetivamente aceito pelo modelo. A velocidade aceita `normal` ou `fast`. O sistema rejeita Fast quando o modelo anuncia explicitamente apenas configurações normais. Campos omitidos mantêm os valores da projeção. Mesmo sem campos opcionais, a chamada cria um registro explícito de seleção. Consulte o descritor atual antes da chamada.
+
+## Projeção compatível com OpenAI
+
+O endpoint compatível com OpenAI permite apenas listar modelos por HTTP. A rota não está disponível por UDS.
+
+```http
+GET /api/openai/v1/models
+GET /api/openai/v1/models?provider_id=codex
+```
+
+A autenticação usa o mesmo contrato de token bearer e middleware das demais rotas de `/api/*`. CORS e limites de requisições seguem os padrões HTTP. Os erros usam o envelope da OpenAI (`{"error": {...}}`) e preservam o significado dos códigos de status do CompozyOS. Este endpoint **não** oferece atualização. Para atualizar o catálogo, use os endpoints nativos, a CLI, a API do host ou a interface Web.
+
+```json
+{
+  "object": "list",
+  "data": [
+    {
+      "id": "gpt-5.6-sol",
+      "object": "model",
+      "created": 0,
+      "owned_by": "codex",
+      "compozy": {
+        "provider_id": "codex",
+        "model_id": "gpt-5.6-sol",
+        "display_name": "GPT-5.6 Sol",
+        "sources": ["config", "models_dev"],
+        "available": true,
+        "availability_state": "available_live",
+        "stale": false,
+        "supports_tools": true,
+        "supports_reasoning": true,
+        "reasoning_efforts": ["none", "low", "medium", "high", "xhigh", "max"],
+        "default_reasoning_effort": "medium",
+        "context_window": 1050000,
+        "max_output_tokens": 128000,
+        "cost": { "input_per_million": 5, "output_per_million": 30 }
+      }
+    }
+  ]
+}
+```
+
+A chave de extensão `compozy` contém metadados específicos do CompozyOS. Os contratos gerados de OpenAPI e dos SDKs definem um objeto tipado (`OpenAIModelCompozyPayload`) com estrutura própria. O endpoint usa a projeção selecionada. Para consultar registros ocultos ou obsoletos, use a lista nativa com `view=all`.
+
+## CLI de modelos dos providers
+
+Os comandos ficam no namespace singular `provider` porque o catálogo pertence ao escopo do provider e já fica junto de `compozy provider auth`. A versão inicial não inclui um alias de nível superior `compozy models …` para evitar dois contratos de comando antes de o primeiro se estabilizar.
+
+```bash
+compozy provider models list [provider] -o json
+compozy provider models list [provider] --all -o json
+compozy provider models list [provider] --source models_dev --refresh --include-stale
+compozy provider models set codex gpt-5.6-sol --featured=true
+compozy provider models set codex gpt-5.6-luna --hidden=true --default-effort=high
+compozy provider models set cursor grok-4.5 --default-effort=high --default-speed=fast
+compozy provider models refresh [provider] -o json
+compozy provider models refresh [provider] --source provider_live:codex --force --request-id rfsh-abc
+compozy provider models status [provider] -o json
+```
+
+`refresh` retorna os mesmos payloads de status das fontes que os endpoints nativos de atualização HTTP/UDS. Assim, scripts de CI e agentes podem reagir a falhas parciais sem interpretar stderr. A listagem usa a seleção por padrão. A opção `--all` mostra os registros ocultos e obsoletos para permitir a reversão. As opções `--hidden=false`, `--featured=false` e `--deprecated=false` desativam explicitamente as flags. O comando `set` faz uma alteração global serializada e retorna o resultado da aplicação da configuração. A saída JSON é canônica. Para a mesma projeção, `compozy provider models …` e a resposta HTTP do daemon retornam dados idênticos.
+
+## Códigos estáveis de erro na escolha e na seleção de modelos
+
+| Código                         | Significado                                                                                           |
+| ------------------------------ | ----------------------------------------------------------------------------------------------------- |
+| `model_not_found`              | O modelo que você tentou incluir na seleção não existe no catálogo atual.                             |
+| `model_unavailable`            | A opção de modelo do ACP ativo não anuncia o modelo solicitado.                                       |
+| `reasoning_option_missing`     | A solicitação especificou um esforço, mas o adaptador não anunciou uma opção de raciocínio aplicável. |
+| `reasoning_effort_unsupported` | Existe uma opção de raciocínio, mas ela não anuncia o nível solicitado.                               |
+| `speed_rejected`               | A velocidade solicitada é inválida ou o modelo exclui explicitamente o modo Fast.                     |
+
+O campo `runtime.effective` da sessão reflete a configuração mais recente confirmada pelo provider. Durante um turno, o provider pode revogar uma confirmação anterior de Fast se, por exemplo, a conta não tiver acesso a esse modo. Quando o provider informa que Fast está desativado, a velocidade efetiva é `normal`. O campo `speed_resolution` registra a solicitação `fast`, o status `rejected` e o motivo `provider_rejected`. Capacidades de velocidade ausentes ou ambíguas geram `unsupported` sem indicar que a velocidade solicitada entrou em vigor. A solicitação permanece disponível para o próximo prompt. Valores de raciocínio como `max` e `ultra` só seguem sem alteração quando o modelo ativo os anuncia. Esses dados confirmam a configuração do adaptador. Eles não revelam o agendamento interno nem o orçamento de raciocínio do serviço remoto.
+
+Falhas de negociação de sessão retornam HTTP/UDS 422 para o prompt que selecionou o runtime. Se o vínculo, a substituição ou a reversão falhar, o sistema não grava `user_message`. A sessão lógica continua disponível para outro prompt. Os erros da CLI e das ferramentas nativas mantêm o mesmo código de diagnóstico.
+
+Consulte [`compozy provider models`](/docs/cli/provider/models) para ver a documentação completa das flags e da saída, gerada a partir do código do Cobra.
+
+## Contrato model.source das extensões
+
+Extensões podem fornecer registros de modelos ao declarar a capacidade `model.source` no manifesto. O daemon valida os registros, salva os dados e aplica a política normal de combinação. A extensão contribui apenas com registros da própria fonte. O daemon mantém o controle do catálogo global.
+
+```toml
+[capabilities]
+provides = ["model.source"]
+
+[permissions]
+requires = ["models/list", "models/refresh", "models/status"]
+
+[subprocess]
+command = "node"
+args = ["dist/index.js"]
+```
+
+Em uma extensão de subprocesso, `compozy extension build` gera o manifesto a partir da declaração do SDK. Declare no código os recursos fornecidos e a lista de permissões. O CompozyOS deriva as áreas de consentimento `model:read` e `model:write` desses métodos. Consulte [Permissões de extensões](/docs/extensions/permissions).
+
+Extensões que fornecem `model.source` devem implementar o método de serviço `models/list` chamado pelo CompozyOS. O daemon faz a chamada com prazo limitado. A extensão retorna registros restritos aos IDs de provider que declarou.
+
+| Método           | Direção              | Finalidade                                                                        |
+| ---------------- | -------------------- | --------------------------------------------------------------------------------- |
+| `models/list`    | CompozyOS → extensão | A extensão retorna registros de modelos de providers. O daemon os valida e salva. |
+| `models/list`    | API do host          | A extensão lê a projeção consolidada do daemon.                                   |
+| `models/refresh` | API do host          | A extensão solicita ao daemon uma atualização das fontes.                         |
+| `models/status`  | API do host          | A extensão consulta o status das fontes no daemon.                                |
+
+As permissões de capacidades seguem o mesmo esquema por área dos demais métodos da API do host.
+
+| Método           | Área          | Observações                                                                      |
+| ---------------- | ------------- | -------------------------------------------------------------------------------- |
+| `models/list`    | `model.read`  | Retorna a projeção consolidada pelo daemon, sem os registros brutos.             |
+| `models/status`  | `model.read`  | Retorna o status das fontes mantido pelo daemon.                                 |
+| `models/refresh` | `model.write` | Inicia uma atualização serializada pelo daemon, sujeita a limites de frequência. |
+
+A política do Marketplace limita as extensões a permissões de leitura. Uma extensão do Marketplace pode declarar `model.read` e ler a projeção. Para iniciar uma atualização, ela precisa solicitar `model.write` explicitamente. A concessão continua sujeita à análise da política do Marketplace.
+
+Registros de fontes de extensões podem conter `deprecated`, `hidden`, `featured`, `release_date` com valor nulo permitido e tarifas independentes de entrada, saída, leitura de cache, gravação de cache e raciocínio. A validação sempre passa por `internal/modelcatalog`. Tarifas negativas ou não finitas, datas inválidas e outros erros de formato geram um registro no status da fonte com dados sensíveis ocultos e preservam a projeção.
+
+## Duração e serialização das atualizações
+
+- A primeira leitura do catálogo sem status correspondente inicializa a fonte dinâmica antes de responder.
+- Leituras posteriores retornam imediatamente os registros persistidos e agendam a atualização em segundo plano. O agendador ignora fontes cujo TTL de cinco minutos ainda não expirou.
+- A cada 30 segundos, uma verificação em segundo plano avalia as fontes em tempo real dos providers e das extensões. Assim, os registros vencidos são atualizados mesmo sem consultas periódicas de clientes.
+- Atualizações com falha registram diagnósticos e mantêm os últimos registros válidos como dados desatualizados. A próxima atualização em segundo plano, por leitura ou por solicitação explícita tenta consultar a fonte novamente.
+- A atualização usa `context.WithoutCancel(ctx)` para se desvincular do cancelamento da requisição e `context.WithDeadline` para definir um prazo explícito.
+- O daemon **serializa** as atualizações por `provider_id` antes de iniciar subprocessos ou acessar o diretório base do provider.
+- Solicitações simultâneas para o mesmo provider **compartilham** a atualização em andamento e recebem os mesmos status das fontes quando ela termina.
+- Atualizações de providers diferentes podem ocorrer em paralelo.
+- Ao encerrar, o daemon aguarda as atualizações pendentes.
+
+O Codex usa o endpoint `model/list` do servidor de app da CLI nativa instalada. Ele percorre todas as páginas para descobrir os níveis de raciocínio disponíveis, o padrão e a visibilidade de cada modelo. Isso inclui modelos novos sem precisar adicionar os nomes ao catálogo integrado. Comandos explícitos de descoberta mantêm o comportamento configurado. Claude, Hermes e Agy usam sessões ACP temporárias para que os valores do catálogo correspondam ao transporte do runtime.
+
+A descoberta por ACP seleciona cada modelo anunciado em uma sessão descartável e preserva as opções específicas que o modelo retorna, inclusive a categoria padrão `thought_level`. Ela nunca envia prompts nem reutiliza os níveis de esforço de um modelo em outro. Quando a descoberta confirma que o esforço não é ajustável, essa informação substitui os níveis estáticos antigos. O valor `default` do provider continua distinto de um esforço explícito. Se a seleção falhar, a descoberta falha e preserva a última versão válida do catálogo.
+
+No editor de mensagens da sessão, as opções em tempo real atualizam os controles de esforço que o catálogo habilitou para o modelo efetivo. A configuração pendente do runtime permanece separada das cópias de prompts na fila. Substituições na inicialização do Claude usam o vínculo de transporte validado e mantêm os IDs lógicos públicos dos modelos. O CompozyOS só considera a mudança aplicada quando o valor atual retornado pelo provider a confirma. Metadados complementares de suporte a raciocínio, por si só, não comprovam que o esforço é ajustável. O seletor mostra as opções como não confirmadas até receber metadados da fonte responsável.
+
+Seleções salvas e favoritos mantêm o provider e os IDs exatos dos modelos. Após uma atualização de versão, atualize a fonte em tempo real afetada para substituir os resultados antigos da descoberta. Uma versão que a conta não anuncia permanece indisponível para negociação. O CompozyOS nunca troca a versão silenciosamente. O seletor de runtime lista os IDs lógicos exatos que o Antigravity anuncia. A CLI 1.5.9 verificada anuncia sete, incluindo `gemini-4-argon` e `gemini-4-hydrogen`. A lista antiga `availableModels` também contém aliases de transporte com sufixos de esforço, que não geram linhas adicionais no seletor. A opção própria `thought_level` define o esforço, sem sufixos no ID. O Argon oferece `low`, `medium` e `high`. Selecionar o Hydrogen anuncia um quarto nível, `xhigh`. O sistema rejeita `max` por falta de suporte. A lista, os direitos de acesso e a disponibilidade dependem da conta, da versão da CLI e da identidade do cliente. Os sete modelos refletem essa observação específica e não compõem uma lista inicial integrada. A sessão resultante fica associada ao provider `agy` e ao modelo exato. O Cursor usa `cursor-agent models`. As variantes anunciadas de raciocínio, Thinking e Fast continuam disponíveis por seus vínculos exatos de inicialização. Suporte a raciocínio por si só não implica esforço ajustável. O provider define os IDs de esforço como strings. Valores conhecidos como `ultra` recebem rótulos legíveis. Novos valores anunciados passam pela descoberta, persistência e seleção sem exigir nova versão do CompozyOS. O provider ativo valida cada valor. Para o OpenCode, a descoberta consulta a versão principal instalada com `opencode --version`. Em seguida, lê `models --verbose` na v1 ou a operação `model.list` do workspace via `opencode api --standalone` na v2 para preservar as capacidades e variantes de esforço de cada modelo. Essa operação pertence à [API nativa do OpenCode](https://opencode.ai/v2/docs/api/), fora das rotas do CompozyOS. A descoberta configurada usa o comando ou endpoint declarado. Fontes de extensões chamam sua capacidade `models/list`. Em caso de falha, as fontes dinâmicas registram o status e bloqueiam a seleção sem confirmação. Um modelo explícito do Cursor só é aceito quando um registro recente do catálogo do Cursor anuncia sua identidade lógica. Registros antigos continuam visíveis como metadados de reserva, sem autorizar a seleção explícita.
+
+## Observabilidade
+
+As operações do catálogo emitem eventos estruturados com as seguintes chaves de correlação.
+
+- `refresh_request_id`
+- `provider_id`
+- `source_id`
+- `source_kind`
+- `model_id` para eventos de um registro específico
+- `extension_name` para fontes de extensões
+- `session_id` somente para observações de configuração de sessões ACP
+
+Os eventos incluem início, sucesso e falha de atualizações, mudanças na contagem de registros por fonte, uso de dados desatualizados e falha de todas as fontes. Também registram fontes de extensões recusadas ou indisponíveis e a captura ou atualização de opções de configuração ACP.
+
+## Páginas relacionadas
+
+- [Providers](/docs/agents/providers) descreve `[providers.<id>.models]` e o formato de `models.discovery` por provider.
+- [config.toml](/docs/configuration/config-toml#modelcatalogsourcesmodelsdev) documenta os padrões de `[model_catalog.sources.models_dev]`.
+- [`compozy provider models`](/docs/cli/provider/models) apresenta a referência da CLI gerada a partir do código do Cobra.
+- [Desenvolvimento de extensões](/docs/extensions/develop#model-source-extensions) descreve a capacidade `model.source` declarada no manifesto e os métodos de modelos da API do host.
+
+O payload público de modelos distingue os metadados confirmados de raciocínio (`reasoning_known`) da permissão para negociar opções de esforço em tempo real (`reasoning_apply` com valor `acp_option` ou `none`). Uma fonte de descoberta ou uma flag de suporte a raciocínio não basta para confirmar níveis ajustáveis. Quando a negociação está ativa, atualizações da sessão podem fornecer novos níveis anunciados. Elas não podem substituir uma estratégia explícita `none` nem a matriz de configurações válidas do modelo.

@@ -1,0 +1,332 @@
+---
+title: Uso dos provedores
+description: Consulte o consumo e a renovação dos limites de cada assinatura na barra superior, no app Uso, na CLI ou pelas ferramentas nativas.
+---
+
+**Uso dos provedores** mostra quanto você consumiu de cada assinatura e quando cada limite será redefinido, sem sair do CompozyOS. O Claude Code tem um limite de sessão de 5 horas e limites semanais. O Codex oferece janelas de sessão e semanais, além de créditos. Providers com chave de API têm saldos e limites de gastos. O daemon coleta esses dados para o perfil ativo e os atualiza em segundo plano. Eles ficam disponíveis na barra superior, no app **Uso**, na CLI e para os agentes por meio de ferramentas nativas.
+
+<OperatorNote>
+  O recurso de uso dos provedores é **experimental**. A saída da CLI, as rotas HTTP/UDS, as
+  ferramentas nativas e as chaves de `[provider_usage]` podem mudar em versões futuras sem o período
+  habitual de descontinuação. A CLI exibe `Experimental: provider usage output may change.` abaixo
+  de cada tabela.
+</OperatorNote>
+
+Neste guia, você vai consultar o uso na barra superior, abrir os detalhes e atualizar os dados. Também vai autorizar a leitura do login do Claude no macOS, consultar os mesmos dados pelo terminal e ajustar a coleta do CompozyOS.
+
+## Antes de começar
+
+- O CompozyOS está em execução (`compozy status`) e o app desktop ou a interface Web está aberto.
+- O perfil ativo tem pelo menos um provider compatível configurado e conectado, como Codex (`codex login`) ou Claude Code (`claude` e depois `/login`). Consulte a lista de [providers compatíveis](#supported-providers).
+- O recurso de uso dos provedores já vem ativado.
+
+O CompozyOS só lê o login que cada provider já mantém. Enquanto você consulta o uso, ele nunca inicia uma sessão de login, abre o navegador ou pede sua senha.
+
+## Etapa 1. Localize o indicador de uso na barra superior
+
+Olhe à direita da barra superior, entre **Todos os desktops** e o sino de notificações. O pequeno indicador **Uso dos provedores** mostra o limite com o maior percentual consumido entre todos os providers.
+
+Passe o cursor sobre o indicador. A dica identifica esse limite.
+
+```text
+Codex · Weekly 72% used · resets in 2d 4h
+```
+
+A cor do indicador varia conforme o consumo.
+
+| Indicador              | Significado                                                           |
+| ---------------------- | --------------------------------------------------------------------- |
+| Neutro                 | Consumo inferior a 80%.                                               |
+| Aviso                  | Consumo de 80% a 99%.                                                 |
+| Perigo                 | Consumo de 100% ou mais. A dica mostra `limite atingido`.             |
+| Ícone simples          | Nenhum provider informou um percentual até agora.                     |
+| Esmaecido, com um anel | Os dados estão desatualizados. A dica informa quando foram coletados. |
+
+O indicador aparece quando o perfil ativo tem pelo menos um provider para mostrar. Ele fica oculto quando você desativa o recurso.
+
+## Etapa 2. Abra o painel
+
+Clique no indicador ou coloque o foco nele e pressione Enter. O painel **Uso dos provedores** será aberto.
+
+```text
+Provider usage                         Updated 1 min ago   ⟳
+─────────────────────────────────────────────────────────────
+› Claude Code    Max 20x                          88% used
+› Codex          Pro                              72% used
+› Cursor Agent                                 • Signed out
+› 6 providers without usage data
+─────────────────────────────────────────────────────────────
+Open Usage                                           Settings
+```
+
+Cada linha começa recolhida e mostra o provider, o plano e o consumo do limite mais utilizado. Quando faltam dados, a linha resume o motivo em poucas palavras, como `Desconectado`. Providers que você ainda não configurou mostram `Desconectado`. A [etapa 7](#step-7-choose-what-compozyos-collects) explica como ocultar os que você não usa. O CompozyOS reúne os providers cujos dados de uso não consegue ler em um grupo recolhido no fim da lista, como `6 provedores sem dados de uso`. Expanda o grupo para ver cada nome e o motivo.
+
+Clique em uma linha para expandi-la. Primeiro aparecem a mensagem de status completa e o botão correspondente, quando disponível. Depois vêm os limites, cada um com sua barra e horário de redefinição, os saldos e os limites de gastos nas respectivas unidades (`120 créditos`, `US$ 12,40`), a conta, a origem dos dados (por exemplo, `Claude Code OAuth`) e o horário da medição.
+
+Observe estes detalhes do painel.
+
+- Ao abrir o painel, você solicita ao daemon a atualização das linhas com dados de mais de um minuto. As linhas mantêm os valores durante a atualização.
+- Quando o percentual de um limite é desconhecido, o painel mostra `Uso desconhecido`. Ele nunca exibe uma barra vazia ou `0%` nesse caso.
+- A contagem regressiva só aparece quando o provider informa o horário exato de redefinição.
+- Se as linhas não couberem no painel, role a lista. A barra de rolagem só aparece durante a rolagem ou quando o cursor está sobre a lista.
+- Pressione Esc para fechar o painel. O foco volta ao indicador.
+
+## Etapa 3. Atualize os dados
+
+Clique em **⟳** no cabeçalho do painel. O daemon consulta todos os providers novamente e preenche as linhas à medida que os resultados chegam. Por padrão, o daemon atualiza os dados em segundo plano a cada cinco minutos. Use o botão após alguma mudança, como entrar em um provider.
+
+O provider mantém os valores atuais se a medição ocorreu há menos de 30 segundos. Se a atualização falhar, expanda a linha para ver o motivo e, quando disponível, um botão para corrigir o problema. Consulte [Estados e ações](#statuses-and-what-to-do).
+
+## Etapa 4. Abra o app Uso
+
+Clique em **Abrir Uso** no rodapé do painel. A janela **Uso** mostra uma linha recolhida por provider, cada uma com seu próprio botão **⟳**. Expanda as linhas que deseja comparar. Providers sem dados de uso continuam no grupo recolhido no fim da lista. A janela usa os mesmos dados do painel e recebe atualizações em tempo real. Use-a para comparar os limites antes de iniciar uma tarefa longa, por exemplo.
+
+## Etapa 5. Autorize o acesso ao Claude no macOS
+
+No macOS, o Claude Code costuma guardar o login nas Chaves do sistema em vez de um arquivo. O CompozyOS só lê as Chaves com seu consentimento. O botão **Permitir** e a opção **Acesso às Chaves do Claude** só aparecem quando o daemon roda no macOS. Até você autorizar o acesso, a linha do Claude mostra `Requer acesso`. Expanda a linha para ver os detalhes.
+
+```text
+Claude Code                                    • Needs access
+  Needs Keychain access                               [Allow]
+```
+
+1. Clique em **Permitir**. O CompozyOS salva seu consentimento na opção **Acesso às Chaves do Claude** em Configurações. O daemon atualiza os dados do Claude uma vez.
+2. O macOS pode perguntar se `security` pode usar as informações confidenciais armazenadas no item `Claude Code-credentials` das Chaves. O CompozyOS usa a ferramenta `security` do macOS para ler o login.
+3. Clique em **Permitir** para aprovar apenas esta leitura ou em **Permitir Sempre** para dispensar confirmações nas próximas leituras. Com **Permitir Sempre**, qualquer programa no Mac que execute `security` poderá ler esse item sem pedir confirmação. Escolha **Permitir** para restringir o acesso a esta solicitação.
+4. A linha do Claude mostra os limites da sessão, os limites semanais gerais e por modelo e o uso extra, se o plano oferecer essa opção.
+
+Após a autorização, aplicam-se as regras abaixo.
+
+- O daemon mantém o login do Claude somente na memória e nunca o grava no disco.
+- Atualizações em segundo plano reutilizam o login em cache. Após a expiração, a troca de conta ou a reinicialização do daemon, elas podem recarregar o login por meio de `security`. Antes disso, verificam se o item desbloqueado das Chaves já confia na ferramenta, inclui a partição `apple-tool:` e dispensa confirmação. A renovação de tokens do Claude Code preserva esse acesso. Por isso, normalmente dispensa outra aprovação.
+- Se alguma verificação falhar, a linha mostra `Acesso às Chaves negado` e **Tentar de novo**. Clique nesse botão no Mac que executa o daemon para solicitar autorização. Nesse estado, as atualizações em segundo plano não tentam ler o segredo.
+- Se o item mudar entre a verificação e a leitura, o macOS poderá exibir brevemente um pedido de confirmação. O daemon interrompe a leitura em segundo plano após 1,5 segundo e informa que pode ter sido necessária uma autorização. Use **Atualizar** para resolver o problema localmente. Esse prazo limita a condição de corrida. O macOS não oferece uma flag que impeça qualquer pedido de confirmação nesse comando.
+- O botão **Atualizar** chama `security` diretamente e pode solicitar autorização. Se você clicar em **Negar**, a linha mostrará `Acesso às Chaves negado` com **Tentar de novo**.
+- Se o Claude Code não tiver um login nas Chaves nem um arquivo de credenciais válido, a linha mostrará `Desconectado · Entre no Claude para consultar o uso`. Execute `claude`, entre na conta e atualize.
+- Ao entrar no Claude Code com outra conta ou sair da conta, o CompozyOS descarta o login anterior e os dados de uso associados.
+- Para revogar o consentimento, desative **Acesso às Chaves do Claude** em Configurações → Uso dos provedores. O CompozyOS descarta o login imediatamente.
+
+Quando o Claude Code mantém um arquivo `.credentials.json` válido no diretório de configuração, o CompozyOS lê o arquivo sem acessar as Chaves. No macOS, um arquivo residual expirado ou ilegível não oculta o login das Chaves. Com **Acesso às Chaves do Claude** ativo, o CompozyOS faz a mesma leitura silenciosa que faria sem o arquivo. Com o acesso desativado, a linha pede autorização para acessar as Chaves em vez de solicitar um novo login. No Linux e no Windows, o CompozyOS lê apenas o arquivo. Ele nunca regrava os dados em nenhum dos dois locais.
+
+Se você acessar o CompozyOS de outro dispositivo pela [rota hospedada](/docs/computers/remote-host), a linha mostrará `Aprove no Mac anfitrião: abra o CompozyOS nele e atualize`. Somente alguém no Mac que executa o daemon pode aprovar a leitura das Chaves.
+
+## Etapa 6. Consulte o uso pelo terminal
+
+`compozy provider usage list` mostra os dados que o daemon já tem. Esse comando nunca consulta os providers.
+
+```bash
+$ compozy provider usage list
+PROVIDER      STATUS       TIGHTEST WINDOW  USED  RESETS IN  UPDATED
+Claude Code   ok           Weekly · Opus    88%   3d 2h      1m ago
+Codex         ok           Weekly           72%   2d 4h      1m ago
+Cursor Agent  signed_out   —                —     —          —
+Pi            unsupported  —                —     —          —
+
+Experimental: provider usage output may change.
+```
+
+`TIGHTEST WINDOW` identifica o limite com o maior percentual de uso. `UPDATED` indica quanto tempo passou desde a medição.
+
+`compozy provider usage refresh` consulta os providers novamente, aguarda até 15 segundos e mostra a mesma tabela. Informe um ID de provider para atualizar e exibir apenas esse provider. Se a linha do Claude ou do Antigravity precisar de autorização para acessar as Chaves, a tabela terminará com o comando que concede o acesso.
+
+```bash
+$ compozy provider usage refresh claude
+PROVIDER      STATUS         TIGHTEST WINDOW  USED  RESETS IN  UPDATED
+Claude Code   needs_consent  —                —     —          —
+
+Claude Code: Needs Keychain access. Allow it with: compozy config set provider_usage.providers.claude.keychain_access true
+Experimental: provider usage output may change.
+```
+
+Uma atualização pela CLI na máquina do daemon conta como solicitação direta sua. No macOS, ela pode ler o item do Claude nas Chaves após seu consentimento e o sistema pode pedir confirmação.
+
+Opções e comandos úteis
+
+| Comando                                       | O que faz                                                                                           |
+| --------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| `compozy provider usage list codex`           | Mostra um provider.                                                                                 |
+| `compozy provider usage list -o json`         | Exibe o envelope JSON completo com todas as janelas, saldos, limites de gastos, estados e erros.    |
+| `compozy provider usage refresh --wait 0s`    | Inicia a atualização e retorna imediatamente. As linhas ainda em coleta mostram `refreshing`.       |
+| `compozy provider usage refresh --max-age 2m` | Ignora providers com medições nos últimos dois minutos. O intervalo mínimo é sempre de 30 segundos. |
+| `compozy provider usage list --profile work`  | Consulta outro [perfil](/docs/profiles). Cada perfil tem logins e dados de uso próprios.            |
+
+`--wait` aceita valores de `0s` a `30s`. Os dois comandos retornam `0` mesmo quando alguns providers terminam em estado de erro. Uma requisição inválida retorna `1`.
+
+```bash
+$ compozy provider usage refresh --wait 90s
+error: --wait must be between 0s and 30s (invalid_request)
+$ compozy provider usage list nope
+error: provider "nope" not found (provider_not_found)
+```
+
+Consulte a referência completa das flags em [`compozy provider usage`](/docs/cli/provider/usage).
+
+## Etapa 7. Escolha o que o CompozyOS coleta
+
+Abra **Configurações → Uso dos provedores** ou clique em **Configurações** no rodapé do painel.
+
+- **Mostrar uso dos provedores** ativa ou desativa todo o recurso. Ao desativá-lo, você oculta o indicador da barra superior e interrompe todas as consultas de uso aos providers.
+- **Atualizar em segundo plano** define a frequência das consultas do daemon. Escolha 1, 2, 5 (padrão), 10, 15 ou 30 minutos ou uma hora. Abrir o painel ou clicar em **⟳** continua solicitando uma atualização imediata.
+- **Provedores** tem um controle por provider configurado cujos dados o CompozyOS consegue ler. Desativar um provider interrompe a coleta dele e o remove das visualizações de uso.
+- **Acesso às Chaves do Claude** (somente no macOS) corresponde ao consentimento da [etapa 5](#step-5-allow-claude-on-macos).
+- **Acesso às credenciais do Antigravity** corresponde à [autorização do Antigravity](#antigravity-credential-access).
+
+As mesmas opções estão disponíveis como chaves de `config.toml`. Use os comandos abaixo para desativar e reativar a coleta pelo terminal.
+
+```bash
+$ compozy config set provider_usage.enabled false
+$ compozy provider usage list
+Provider usage is turned off. Enable it with: compozy config set provider_usage.enabled true
+$ compozy config set provider_usage.enabled true
+```
+
+As mudanças têm efeito imediato. Não é necessário reiniciar o daemon.
+
+## Providers compatíveis
+
+O CompozyOS consulta os dados de uso dos providers abaixo. Os demais exibem `Uso indisponível para este provedor`.
+
+| ID do provider      | O que aparece                                                          | O que o CompozyOS consulta                                                                                                                                  |
+| ------------------- | ---------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `codex`             | Limites da sessão e da semana, créditos e plano                        | Login do Codex em `$CODEX_HOME` (`~/.codex`) via `codex app-server`. Somente credenciais em arquivo. Consulte [Codex](#codex-file-credential-store).        |
+| `claude`            | Limites da sessão, da semana e por modelo na semana, além do uso extra | Login do Claude Code no arquivo `.credentials.json` do diretório de configuração ou nas Chaves do macOS com [consentimento](#step-5-allow-claude-on-macos). |
+| `openrouter`        | Limite de gastos da chave e saldo da conta                             | Chave de API vinculada ao provider.                                                                                                                         |
+| `vercel-ai-gateway` | Saldo da equipe e gasto acumulado                                      | Chave de API vinculada ao provider.                                                                                                                         |
+| `zai`               | Limites do plano de programação                                        | Chave de API vinculada ao provider. Se a chave não tiver um plano de programação, a linha mostrará `Esta chave não tem um plano de programação`.            |
+| `moonshot`          | Limites de 5 horas, semanais e mensais do Kimi Coding                  | Chave de API do Kimi vinculada ao provider.                                                                                                                 |
+| `kimi-cli`          | Limites do Kimi Coding                                                 | Login da CLI do Kimi (`~/.kimi-code/credentials/kimi-code.json` ou no diretório `KIMI_CODE_HOME`).                                                          |
+| `cursor`            | Uso mensal incluído e uso extra                                        | Login de `cursor-agent` (`~/.config/cursor/auth.json` ou no diretório `XDG_CONFIG_HOME`).                                                                   |
+| `gemini`            | Cotas por modelo                                                       | Login da CLI do Gemini (`~/.gemini/oauth_creds.json`).                                                                                                      |
+| `opencode`          | Limites por janela móvel, semana e mês do OpenCode Go                  | Conta ativa do OpenCode Console por meio da CLI local do OpenCode 2.                                                                                        |
+| `agy`               | Limites da sessão e da semana por grupo de modelos e plano             | Login da CLI do Antigravity no macOS, Linux ou Windows, com [consentimento](#antigravity-credential-access).                                                |
+
+Um provider personalizado sem coletor próprio usa o coletor do seu `runtime_provider`. Por exemplo, você pode configurar uma segunda conta do Claude com `runtime_provider = "claude"` e um `CLAUDE_CONFIG_DIR` próprio no `command` de inicialização. Use `NAME=value` diretamente ou o prefixo `env`. Cada provider consulta apenas o login do próprio diretório de configuração ou sua chave vinculada. Cada conta aparece em uma linha separada. O sistema nunca combina contas. Um provider cujo ID já tem um coletor sempre mantém esse coletor.
+
+Providers com chave de API usam a chave já configurada. Consulte [Providers com chave de API e adaptador](/docs/agents/providers#configure-wrapped-api-key-providers). O CompozyOS usa apenas o login ou a chave que a rota do provider resolve para o perfil. Ele nunca usa o login de outro perfil, lê cookies do navegador ou grava nos arquivos de credenciais de outra ferramenta. Codex e OpenCode podem renovar os próprios logins ao responder a uma requisição.
+
+### Limites do OpenCode Go
+
+Instale o OpenCode 2.4.2 ou posterior no host do daemon. Use `opencode acp` como comando do provider. Entre em um workspace do Console que tenha OpenCode Go. Atualize a linha `opencode` para ver os três limites. Para usar um alias, defina `runtime_provider = "opencode"` e atribua um caminho absoluto a `XDG_DATA_HOME` no comando. Entre no OpenCode com esse mesmo diretório de dados. Cada alias precisa de um diretório próprio. Se o alias definir `OPENCODE_DB`, use um caminho absoluto para o banco de dados do OpenCode. O coletor ignora bancos com automações ativas ou prompts de automação pendentes.
+
+### Acesso às credenciais do Antigravity
+
+Instale a CLI do Antigravity (`agy`) no host do daemon e entre na conta. A linha mostra `Requer acesso` até você clicar em **Permitir** ou ativar **Acesso às credenciais do Antigravity** em Configurações → Uso dos provedores → Privacidade. Pelo terminal, use o comando abaixo.
+
+```bash
+compozy config set provider_usage.providers.agy.keychain_access true
+compozy provider usage refresh agy
+```
+
+Após sua autorização, o CompozyOS lê o login no armazenamento de credenciais do usuário que executa o daemon. A linha mostra o plano e as cotas de sessão (5 horas) e semanais de cada grupo de modelos informado pelo Google.
+
+- No macOS, a atualização em segundo plano aplica às Chaves as verificações da [etapa 5](#step-5-allow-claude-on-macos).
+- No Linux, o daemon precisa da sessão D-Bus do usuário e de um chaveiro desbloqueado do Secret Service. Se o chaveiro bloquear a leitura, desbloqueie-o e permita leituras no host do daemon. Depois, tente novamente. O WSL2 requer o mesmo serviço.
+- No Windows, o daemon precisa de acesso ao Gerenciador de Credenciais do usuário que entrou em `agy`.
+- Se o armazenamento de credenciais estiver indisponível, o resultado será `provider_unavailable`. Verifique o armazenamento no host do daemon.
+
+- O CompozyOS nunca renova o login do Antigravity. Se o token de acesso expirar com a CLI fechada, a linha mostrará `Desconectado · Execute agy para atualizar seu login`. Qualquer execução de `agy` renova o login.
+- Se não houver login, execute `compozy provider auth login agy`.
+- Se a CLI não estiver instalada, instale-a no host do daemon e atualize o uso.
+- Providers personalizados com `runtime_provider = "agy"` mostram `Uso indisponível`.
+- Para revogar o consentimento, desative **Acesso às credenciais do Antigravity**.
+
+### Armazenamento de credenciais do Codex em arquivo
+
+O Codex pode guardar o login em um arquivo (`~/.codex/auth.json`) ou no chaveiro do sistema. O CompozyOS lê o uso do Codex apenas pelo arquivo para evitar pedidos de confirmação do chaveiro. Quando `$CODEX_HOME/config.toml` define `cli_auth_credentials_store = "keyring"` ou `"auto"`, a linha do Codex mostra a mensagem abaixo.
+
+```text
+Codex keeps its login in the system keyring; usage needs cli_auth_credentials_store = "file"
+```
+
+Para corrigir, defina `cli_auth_credentials_store = "file"` em `~/.codex/config.toml` ou remova essa linha. Depois, entre novamente com `codex login` para que o Codex grave `auth.json`. O CompozyOS nunca muda essa opção por você. O executável `codex` precisa estar instalado. Se não conseguir iniciá-lo, o CompozyOS consulta os mesmos dados por HTTPS com o login de `auth.json`.
+
+## Estados e ações
+
+Cada linha de provider tem um estado. A CLI mostra o nome desse estado. A linha recolhida exibe uma indicação breve. Expanda-a para ver a mensagem completa e o botão correspondente.
+
+| Estado          | Linha recolhida                                      | Linha expandida                                                                                      | O que fazer                                                                                                       |
+| --------------- | ---------------------------------------------------- | ---------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `ok`            | `Uso: 72%`                                           | Dados de uso                                                                                         | Nenhuma ação.                                                                                                     |
+| `refreshing`    | `Carregando…`                                        | `Carregando…`                                                                                        | Aguarde. Esta é a primeira coleta após a inicialização do daemon.                                                 |
+| `stale`         | Percentual anterior com um anel                      | `Desatualizado · última atualização há 25 min` e valores anteriores preservados                      | Clique em **Tentar de novo** ou **Atualizar**. A última atualização falhou ou os dados estão desatualizados.      |
+| `signed_out`    | `Desconectado`                                       | `Desconectado · Entre no Claude para consultar o uso`                                                | Entre pela CLI do provider e atualize os dados.                                                                   |
+| `needs_consent` | `Requer acesso`, `Acesso negado` ou `Login expirado` | `Requer acesso às Chaves`, `Acesso às Chaves negado` ou `Atualize para recarregar o login do Claude` | Clique em **Permitir**, **Tentar de novo** ou **Atualizar**. Consulte a [etapa 5](#step-5-allow-claude-on-macos). |
+| `rate_limited`  | `Limite de solicitações atingido`                    | `Limite de solicitações atingido · tente de novo em 4 min`                                           | Aguarde ou clique uma vez em **Tentar de novo**.                                                                  |
+| `error`         | `Não foi possível carregar`                          | `Não foi possível carregar o uso`                                                                    | Clique em **Tentar de novo**. O campo JSON `error.message` informa a causa.                                       |
+| `unsupported`   | No grupo recolhido no fim da lista                   | `Uso indisponível para este provedor` ou o motivo                                                    | Nenhuma ação ou siga a orientação exibida, por exemplo, sobre o armazenamento de credenciais do Codex.            |
+| `disabled`      | No grupo recolhido no fim da lista                   | `Desativado nas configurações`                                                                       | Reative o provider em Configurações → Uso dos provedores.                                                         |
+
+Se uma atualização falhar com o mesmo login, o sistema preserva os dados, marca-os como desatualizados e mantém o horário da medição original. Quando o login muda, o sistema descarta os dados porque pertencem a outra conta.
+
+## Configuração
+
+A seção `[provider_usage]` fica no `config.toml` do usuário (`~/.compozy/config.toml`). Arquivos de configuração do workspace e do perfil não podem defini-la.
+
+```toml
+[provider_usage]
+enabled = true            # false removes the topbar meter and stops collection
+refresh_interval = "5m"   # background cadence, 1m to 1h
+
+[provider_usage.providers.cursor]
+enabled = false           # stop collecting one provider
+
+[provider_usage.providers.claude]
+keychain_access = false   # macOS only: allow reading Claude Code's Keychain login
+
+[provider_usage.providers.agy]
+keychain_access = false   # allow reading the Antigravity CLI login from the system credential store
+```
+
+| Chave                                             | Padrão  | Descrição                                                                                                         |
+| ------------------------------------------------- | ------- | ----------------------------------------------------------------------------------------------------------------- |
+| `provider_usage.enabled`                          | `true`  | Controle geral. O valor `false` oculta o indicador, interrompe a coleta e deixa vazias todas as consultas de uso. |
+| `provider_usage.refresh_interval`                 | `"5m"`  | Intervalo de atualização em segundo plano, de `1m` a `1h`.                                                        |
+| `provider_usage.providers.<id>.enabled`           | `true`  | Desativação por provider. Use o ID canônico do provider em `<id>`.                                                |
+| `provider_usage.providers.claude.keychain_access` | `false` | Consentimento para ler o login do Claude Code nas Chaves do macOS. Outros sistemas ignoram a opção.               |
+| `provider_usage.providers.agy.keychain_access`    | `false` | Consentimento para ler o login da CLI do Antigravity no macOS, Linux ou Windows.                                  |
+
+Consulte [`[provider_usage]`](/docs/configuration/config-toml#providerusage) para ver os detalhes da validação.
+
+## Para agentes e scripts
+
+Os agentes consultam os mesmos dados com duas ferramentas nativas do conjunto `compozy__provider_usage`.
+
+| Ferramenta                        | Entradas (todas opcionais)        | O que faz                                                                                              |
+| --------------------------------- | --------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `compozy__provider_usage_list`    | `provider_id`                     | Retorna o envelope em cache do perfil da sessão. Permite apenas leitura e nunca consulta os providers. |
+| `compozy__provider_usage_refresh` | `provider_ids`, `max_age_seconds` | Atualiza os dados, aguarda até 15 segundos e retorna o envelope.                                       |
+
+O agente sempre usa o perfil da própria sessão. Suas atualizações ocorrem em segundo plano, reutilizam o login em cache ou fazem as verificações autorizadas descritas acima e respeitam os limites de requisições dos providers. Um agente também não pode autorizar o acesso às Chaves. As ferramentas nativas de configuração recusam `provider_usage.providers.claude.keychain_access` e `provider_usage.providers.agy.keychain_access`. Apenas você pode ativá-las em Configurações ou com `compozy config set`.
+
+Scripts podem usar as mesmas rotas HTTP e UDS da CLI.
+
+| Rota                                         | Finalidade                                                                                                                                                                                                              |
+| -------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /api/provider-usage?profile=<name>`     | Retorna o envelope de um perfil com o indicador da barra superior em `tray`.                                                                                                                                            |
+| `GET /api/provider-usage/providers/{id}`     | Retorna a linha de um provider.                                                                                                                                                                                         |
+| `POST /api/provider-usage/refresh`           | Atualiza todos os providers ou um subconjunto, com `wait_ms` (0 a 30.000) e `max_age_seconds`.                                                                                                                          |
+| `GET /api/provider-usage/stream`             | Envia eventos por Server-Sent Events ou após um upgrade para WebSocket. Ambos enviam os mesmos frames, `ready` e `provider_usage_changed`, cada um com `revision` e `boot_id`. Leia o envelope novamente a cada evento. |
+| `GET` / `PATCH /api/settings/provider-usage` | Consulta ou altera as configurações de `[provider_usage]`.                                                                                                                                                              |
+
+O envelope e a resposta de configurações incluem a flag de leitura `keychain_supported`, cujo valor só é `true` quando o daemon roda no macOS. Clientes usam essa flag para decidir se exibem **Permitir**. Uma leitura filtrada por um único provider retorna `tray: null`.
+
+Apenas o app desktop e a CLI na máquina do daemon podem solicitar autorização interativa das Chaves. Agentes, dispositivos remotos pareados e tokens de app sempre atualizam os dados em segundo plano. Tokens de app de outra origem não podem solicitar atualizações. Nenhuma rota retorna credenciais. Consulte os esquemas de requisição e resposta em [API de providers](/docs/api/providers).
+
+## Solução de problemas
+
+| Sintoma                                                                   | Correção                                                                                                                                  |
+| ------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| O indicador não aparece na barra superior.                                | Confira `compozy config get provider_usage.enabled` e confirme se esse perfil tem um provider compatível configurado.                     |
+| A linha do Claude mostra `Desconectado` logo após clicar em **Permitir**. | O Claude Code não tem login nas Chaves. Execute `claude`, entre na conta e atualize.                                                      |
+| A linha do Claude mostra `Desconectado` no Linux ou Windows.              | Nesses sistemas, o Claude Code mantém o login em arquivo. Execute `claude`, entre na conta e atualize.                                    |
+| O macOS pede confirmação após cada renovação de token do Claude.          | Atualize uma vez no Mac que executa o daemon. O CompozyOS usa `security`, cujo acesso persiste após a regravação habitual do Claude Code. |
+| A linha do Codex informa que o login está no chaveiro do sistema.         | Configure o Codex para armazenar o login em arquivo. Consulte [Codex](#codex-file-credential-store).                                      |
+| Dois perfis mostram valores diferentes.                                   | Esse é o comportamento esperado. Cada perfil tem logins e chaves próprios.                                                                |
+| `error: provider usage is turned off (provider_usage_disabled)`           | Execute `compozy config set provider_usage.enabled true`.                                                                                 |
+
+## Páginas relacionadas
+
+- [Providers](/docs/agents/providers) lista IDs de providers, logins e chaves de API.
+- [Perfis](/docs/profiles) explica os logins separados por perfil do operador.
+- [`compozy provider usage`](/docs/cli/provider/usage) apresenta a referência da CLI.
+- [`[provider_usage]`](/docs/configuration/config-toml#providerusage) apresenta a referência de configuração.

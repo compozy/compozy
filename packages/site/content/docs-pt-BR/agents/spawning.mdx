@@ -1,0 +1,246 @@
+---
+title: Inicialização de agentes
+description: Veja como o CompozyOS inicia um subprocesso ACP a partir de uma definição de agente, negocia a sessão, configura o ambiente e encerra o processo.
+---
+
+A inicialização transforma uma definição de agente do CompozyOS em um subprocesso ACP em execução. Ela começa na criação ou retomada de uma sessão. Termina quando o subprocesso conclui a inicialização do ACP e a sessão do CompozyOS fica ativa.
+
+<Mermaid
+  chart={`sequenceDiagram
+participant Client as Cliente
+participant Daemon
+participant Workspace
+participant Config as Configuração
+participant ACP
+participant Agent as Agente
+
+Client->>Daemon: Criar ou retomar sessão
+Daemon->>Workspace: Obter a configuração atual do workspace
+Workspace-->>Daemon: Agentes, configuração, diretórios adicionais
+Daemon->>Config: Resolver AGENT.md e provider
+Config-->>Daemon: Comando, prompt, permissões, servidores MCP
+Daemon->>ACP: Iniciar subprocesso
+ACP->>Agent: initialize
+Agent-->>ACP: Capacidades
+ACP->>Agent: session/new ou session/load
+Agent-->>ACP: ID da sessão ACP, modos, modelos
+ACP->>Agent: session/set_mode quando disponível
+ACP-->>Daemon: Processo em execução
+Daemon-->>Client: Sessão ativa do CompozyOS`}
+caption="O CompozyOS resolve as configurações do workspace e do provider antes de iniciar um processo compatível com ACP via stdio."
+/>
+
+## Dados de inicialização
+
+O gerenciador de sessões monta `acp.StartOpts` com os dados efetivos do workspace e do agente.
+
+| Opção de inicialização | Origem                                                                                              |
+| ---------------------- | --------------------------------------------------------------------------------------------------- |
+| `AgentName`            | Nome resolvido em `AGENT.md`                                                                        |
+| `Command`              | `agent.command` ou `command` do provider                                                            |
+| `Cwd`                  | Raiz principal do workspace                                                                         |
+| `AdditionalDirs`       | Raízes adicionais registradas no workspace                                                          |
+| `Env`                  | Ambiente definido pela política do provider, variáveis de sessão do CompozyOS e segredos vinculados |
+| `MCPServers`           | Lista efetiva de servidores MCP da configuração, do provider, do agente e das skills                |
+| `Permissions`          | Modo de permissão efetivo do agente ou modo global                                                  |
+| `SystemPrompt`         | Prompt inicial montado com o envelope e o contexto do runtime do CompozyOS e o corpo de `AGENT.md`  |
+| `ResumeSessionID`      | ID da sessão ACP armazenado para a retomada                                                         |
+
+Antes de iniciar o processo, o driver ACP verifica os seguintes requisitos.
+
+- `AgentName`, `Command` e `Cwd` são obrigatórios.
+- `Cwd` deve apontar para um diretório existente.
+- Cada diretório adicional não vazio deve ter um caminho absoluto e apontar para um diretório existente.
+- Após resolver os links simbólicos, o driver remove os diretórios adicionais duplicados.
+- O driver ignora diretórios adicionais iguais à raiz principal do workspace.
+- O modo de permissão deve ser `deny-all`, `approve-reads` ou `approve-all`.
+
+## Comandos de provider em delegações
+
+Para sessões filhas com limites criadas por `compozy spawn` ou `compozy__session_spawn`, prevalece o comando explícito do agente da sessão filha. Ao selecionar outro provider no runtime, o sistema usa o comando desse provider e descarta o comando do provider original.
+
+Uma sessão filha sem comando próprio herda o comando efetivo da sessão que a criou quando ambas usam o mesmo provider de CLI nativa, a mesma política de diretório do operador, o mesmo workspace e o mesmo perfil. As políticas de runtime e ambiente também precisam ser compatíveis. Por exemplo, uma sessão mãe vinculada à conta B delega para B mesmo quando o comando global aponta para a conta A. Uma sessão filha vinculada explicitamente à conta C continua usando C. Providers com segredo vinculado ou diretório isolado mantêm os próprios limites de autenticação.
+
+O runtime em execução preserva uma cópia do comando resolvido. Após uma parada ou reinicialização do daemon, a retomada reavalia a linhagem de criação com a configuração atual do agente e do provider. Se a sessão criadora tiver sido excluída, a filha usa a própria configuração e registra `session.provider_route.creator_unavailable`. O sistema não persiste comandos brutos nem credenciais para preservar os dados da sessão excluída.
+
+O sucesso da inicialização confirma a criação da sessão e o início do ACP. A autenticação do provider ainda pode falhar em um prompt posterior. Consulte os eventos da sessão filha e os indicadores de falha do provider. Um erro de autenticação recuperável pode manter a sessão lógica ativa. Assim, ela pode receber outro prompt após a correção do login nativo.
+
+O log `session.provider_route.selected` registra `provider_command_fingerprint` junto aos IDs da sessão e do provider. Os indicadores de falha do provider incluem a mesma impressão digital. Compare as impressões digitais para distinguir as rotas sem expor comandos brutos nem diretórios de contas. Elas identificam a configuração do comando, sem identificar a conta autenticada ou o perfil.
+
+## Execução do comando
+
+O CompozyOS interpreta as aspas no comando do provider conforme as regras do shell.
+
+```text
+npx -y @agentclientprotocol/claude-agent-acp@latest
+```
+
+O CompozyOS inicia o executável diretamente com os argumentos identificados, sem usar um shell. O subprocesso usa a raiz do workspace como `cwd`. O CompozyOS conecta o JSON-RPC ao subprocesso por stdio.
+
+Em sistemas Unix, os subprocessos ACP gerenciados iniciam em grupos de processos próprios. Assim, a parada pode encerrar os processos intermediários e seus filhos. Isso é importante para comandos como `npx ...`, que iniciam um processo intermediário do Node antes do runtime ACP.
+
+## Ambiente
+
+A política `env_policy` do provider define o ambiente inicial do subprocesso.
+
+- `filtered` mantém o contexto comum do daemon e remove variáveis que parecem conter segredos antes da execução.
+- `isolated` começa com uma lista restrita de variáveis operacionais permitidas. Depois, adiciona apenas metadados do runtime do CompozyOS, variáveis do diretório base do provider e credenciais vinculadas explicitamente.
+
+Em seguida, o CompozyOS adiciona as variáveis abaixo.
+
+| Variável                           | Quando é definida                                                                   | Valor                                                             |
+| ---------------------------------- | ----------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| `COMPOZY_SESSION_ID`               | Toda sessão criada                                                                  | ID da sessão do CompozyOS                                         |
+| `COMPOZY_AGENT`                    | Toda sessão criada                                                                  | Nome efetivo do agente                                            |
+| `COMPOZY_AGENT_NAME`               | Toda sessão criada                                                                  | Nome efetivo do agente                                            |
+| `COMPOZY_PROVIDER`                 | Toda sessão criada                                                                  | ID efetivo do provider                                            |
+| `COMPOZY_PROVIDER_HARNESS`         | Toda sessão criada                                                                  | Adaptador efetivo do provider, como `acp` ou `pi_acp`             |
+| `COMPOZY_PROVIDER_AUTH_MODE`       | Toda sessão criada                                                                  | `native_cli`, `bound_secret` ou `none`                            |
+| `COMPOZY_PROVIDER_ENV_POLICY`      | Toda sessão criada                                                                  | `filtered` ou `isolated`                                          |
+| `COMPOZY_PROVIDER_HOME_POLICY`     | Toda sessão criada                                                                  | `operator` ou `isolated`                                          |
+| `COMPOZY_MODEL`                    | Toda sessão criada com modelo resolvido                                             | Identificador do modelo resolvido                                 |
+| `PROVIDER_HOME`                    | Quando `home_policy = "isolated"`                                                   | `$COMPOZY_HOME/providers/<provider>`                              |
+| `HOME` e diretórios base XDG       | Quando `home_policy = "isolated"`                                                   | Diretórios base, de configuração, de dados e de cache do provider |
+| Diretórios específicos do provider | Providers isolados conhecidos                                                       | `CLAUDE_CONFIG_DIR`, `CODEX_HOME` ou equivalente                  |
+| `PI_CODING_AGENT_DIR`              | Sessões nativas do Pi com diretório isolado ou sessões `bound_secret` que usam o Pi | Diretório de autenticação e configuração do Pi                    |
+| `COMPOZY_BIN`                      | Toda sessão criada quando o sistema localiza o executável do daemon                 | Caminho absoluto do binário do CompozyOS                          |
+
+O CompozyOS também coloca o diretório do próprio binário no início de `PATH` e remove a entrada duplicada, se houver.
+
+O CompozyOS só injeta chaves de API quando `auth_mode = "bound_secret"`, por meio de `credential_slots` do provider. Cada slot mapeia uma `secret_ref` para uma variável de ambiente de destino, como `OPENROUTER_API_KEY`. Referências `env:NAME` leem o ambiente do daemon na inicialização. Referências `vault:providers/<provider>/<slot>` leem as credenciais criptografadas do provider, gerenciadas pelo CompozyOS e gravadas pelas configurações. A ausência do segredo de um slot obrigatório impede a inicialização.
+
+Para providers `native_cli`, o CompozyOS dispensa variáveis de ambiente com chaves de API. O comando do provider usa o próprio armazenamento de login e sessão. O padrão `home_policy = "operator"` preserva os logins existentes da CLI. A opção `home_policy = "isolated"` cria um diretório privado do provider em `$COMPOZY_HOME` e inicia sem copiar credenciais.
+
+O comando e o adaptador efetivos do provider determinam a execução. Não há uma lista restrita ao Claude e ao Codex. Providers integrados como Gemini, OpenCode, Cursor, Copilot, Qwen Code e Kimi iniciam diretamente suas CLIs compatíveis com ACP. Os que usam uma API iniciam pelo adaptador Pi ACP compartilhado. O mesmo fluxo independente de provider controla a inicialização da sessão e a recuperação automática do runtime.
+
+Quando o comando efetivo usa uma ponte ACP conhecida que executa outra CLI instalada, o CompozyOS localiza o executável nativo no ambiente final após preparar a execução local. Daemons iniciados pelo app desktop carregam primeiro o `PATH` do shell de login do operador. O registro de pontes injeta o caminho absoluto esperado pelo adaptador. As pontes atuais do Claude e do Codex usam `CLAUDE_CODE_EXECUTABLE` e `CODEX_PATH`. A descoberta de modelos segue a mesma resolução. Uma substituição direta do comando permanece intacta.
+
+Para o provider nativo `pi`, o CompozyOS preserva o diretório de autenticação do operador no Pi. Com `home_policy = "isolated"`, o CompozyOS direciona o Pi para `$COMPOZY_HOME/providers/pi/.pi/agent`. Assim, `compozy provider auth login pi` e a inicialização de sessões usam o mesmo armazenamento isolado de autenticação. Providers com chave de API que usam `pi_acp` com `auth_mode = "bound_secret"` recebem arquivos `settings.json` e `models.json` locais da sessão. O CompozyOS aponta `PI_CODING_AGENT_DIR` para essa configuração de runtime da sessão e injeta ali a chave do provider.
+
+## Negociação ACP
+
+Após iniciar o processo, o CompozyOS envia `initialize`.
+
+O CompozyOS anuncia os seguintes recursos e dados do cliente.
+
+- Leitura de texto no sistema de arquivos
+- Gravação de texto no sistema de arquivos
+- Suporte a terminal
+- Nome do cliente `compozy`
+- Versão do cliente `dev`
+
+A resposta de inicialização informa ao CompozyOS se o agente aceita `session/load`.
+
+### Nova sessão
+
+Para uma nova sessão, o CompozyOS envia `session/new`.
+
+```json
+{
+  "cwd": "/workspace/root",
+  "mcpServers": [],
+  "additional_dirs": ["/workspace/other-root"]
+}
+```
+
+`additional_dirs` é um campo de extensão do CompozyOS. Ele usa snake_case no nível superior porque o SDK ACP original ainda não inclui esse campo.
+
+A resposta contém o `sessionId` do ACP, os modos e os modelos aceitos. O CompozyOS armazena o ID da sessão ACP separadamente do ID persistente da sessão do CompozyOS.
+
+### Retomada
+
+Para retomar uma sessão, o CompozyOS envia `session/load`.
+
+```json
+{
+  "cwd": "/workspace/root",
+  "mcpServers": [],
+  "additional_dirs": ["/workspace/other-root"],
+  "sessionId": "provider-session-id"
+}
+```
+
+A retomada exige que o agente anuncie `loadSession` na inicialização. Caso contrário, a inicialização falha com um erro de falta de suporte ao carregamento de sessões. Se o runtime remoto informar que a sessão armazenada deixou de existir, o CompozyOS pode reconhecer o erro ACP de recurso ausente e corrigir a retomada na camada de sessão.
+
+## Mapeamento dos modos de permissão
+
+O CompozyOS aplica seu modo de permissão estático aos modos de sessão ACP quando o provider informa um modo compatível. Quando o gateway de execução das ferramentas nativas do provider está ativo, o CompozyOS pode testar primeiro um modo ACP que exige aprovação, como `default` ou `ask`. Assim, as chamadas nativas passam pelo CompozyOS antes de produzir efeitos. Esses modos do gateway são independentes do mapeamento estático abaixo. A configuração `permissions.mode` continua determinando a permissão no momento da execução.
+
+Se o provider não anunciar um modo compatível com essa mediação, o CompozyOS usa o mapeamento estático abaixo.
+
+| Permissão do CompozyOS | Nomes dos modos ACP que o CompozyOS tenta usar                                                 |
+| ---------------------- | ---------------------------------------------------------------------------------------------- |
+| `approve-all`          | `full-access`, `full_access`, `bypassPermissions`, `bypass_permissions`, `auto`, `acceptEdits` |
+| `approve-reads`        | `read-only`, `read_only`, `readOnly`, `plan`, `ask`                                            |
+| `deny-all`             | `read-only`, `read_only`, `readOnly`, `plan`, `ask`                                            |
+
+Se nenhum modo informado corresponder, o CompozyOS ignora `session/set_mode` e mantém sua política de permissões para as requisições recebidas. As verificações de acesso ao sistema de arquivos usam a raiz principal do workspace como sandbox.
+
+## Comportamento do prompt na inicialização
+
+O corpo de `AGENT.md` define a função do agente no prompt inicial. O CompozyOS envolve esse conteúdo em um envelope de runtime do daemon. O envelope informa que a sessão está no CompozyOS, registra dados da sessão e do workspace e explica as responsabilidades do CompozyOS. Elas incluem o ciclo de vida da sessão, o contexto do runtime, o gateway de ferramentas nativas e o fluxo de eventos observáveis.
+
+O ACP genérico não oferece um campo de função de sistema em `session/new` ou `session/load`. Por isso, o CompozyOS envia o prompt inicial montado junto com o primeiro prompt do usuário e registra essa alternativa nos metadados do prompt. Nos turnos seguintes, envia apenas o texto do usuário e o contexto atual que os mecanismos de enriquecimento de prompts do CompozyOS adicionam. Quando o adaptador oferece suporte, os canais de prompt de sistema do provider podem receber diretamente as mesmas orientações iniciais.
+
+Distribua as instruções da seguinte forma.
+
+- Use o corpo do arquivo para instruções permanentes sobre a função e a operação. Não é preciso repetir que o processo está no CompozyOS.
+- O runtime adiciona a identidade do CompozyOS, os dados da sessão e as orientações do daemon sobre ferramentas.
+- Coloque os detalhes de cada turno no prompt do usuário ou no contexto de turno fornecido pelo daemon.
+- Alterações em `AGENT.md` afetam os novos processos. Processos em execução mantêm as instruções atuais.
+
+## Comportamento na parada
+
+O CompozyOS tenta primeiro uma parada cooperativa.
+
+1. Marca o processo com uma solicitação de parada.
+2. Envia `session/cancel` do ACP quando existe um ID de sessão ACP.
+3. Solicita o encerramento do subprocesso gerenciado.
+4. Aguarda a saída do processo.
+5. Se necessário, aciona o encerramento da árvore de processos.
+6. Fecha os terminais gerenciados e ignora os erros de espera previstos nas paradas solicitadas.
+
+Falhas de inicialização seguem o mesmo fluxo de limpeza. Se a inicialização do ACP, `session/new` ou `session/load` falhar após a criação do processo, o CompozyOS encerra o processo. Chamadas internas síncronas recebem o erro de inicialização. Uma sessão HTTP/UDS já aceita recebe o estado persistente `stopped` e um diagnóstico `startup_failure`.
+
+## Criação segura de sessões filhas por agentes
+
+Um agente ativo pode solicitar uma sessão filha por `compozy spawn`. Nessa modalidade, o CompozyOS valida a identidade de quem fez a chamada, exige TTL positivo e impede que a filha tenha a função de coordenador. As permissões da filha devem estar contidas nas da sessão mãe. A filha herda o workspace da mãe, a menos que `--workspace` indique outro com autorização da política de acesso a workspaces.
+
+A solicitação pode substituir o provider, o modelo, o esforço de raciocínio e a velocidade do runtime da sessão filha. Os campos omitidos seguem os padrões do agente indicado e do workspace.
+
+A mesma solicitação pode herdar as permissões concedidas à sessão mãe, vincular a filha ao próprio worktree e enviar o primeiro prompt com acompanhamento de resposta.
+
+O CompozyOS registra essas sessões como `spawned`, com a linhagem da sessão mãe e da raiz, profundidade, função, TTL e metadados de permissão. A profundidade máxima é `1` e o limite padrão por sessão mãe é de `5` filhas. Quando a sessão mãe para ou o TTL expira, a limpeza libera qualquer concessão ativa de execução de Loop antes de parar a filha.
+
+Consulte [Criação segura de sessões](/docs/sessions/safe-spawn) para ver as flags do comando, as restrições e os hooks de ciclo de vida.
+
+## Casos especiais
+
+| Caso                                                              | Comportamento                                                                                                |
+| ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| Não é possível interpretar o comando.                             | A inicialização falha antes de executar o comando.                                                           |
+| O executável não está em `PATH`.                                  | A inicialização falha ao iniciar o subprocesso.                                                              |
+| A raiz do workspace não existe.                                   | A inicialização falha durante a normalização de `Cwd`.                                                       |
+| Um diretório adicional tem caminho relativo.                      | A validação inicial falha.                                                                                   |
+| Um diretório adicional não existe.                                | A normalização inicial falha.                                                                                |
+| O provider omite os modos aceitos.                                | O CompozyOS ignora `session/set_mode`.                                                                       |
+| O provider omite o modelo padrão.                                 | O modelo resolvido pode ficar vazio.                                                                         |
+| O provider não aceita `session/load`.                             | A retomada falha.                                                                                            |
+| A sessão ACP armazenada não existe mais no provider.              | O CompozyOS limpa o ID ACP obsoleto e inicia uma nova sessão ACP para a mesma sessão do CompozyOS.           |
+| A sessão ACP armazenada pertence a outro backend.                 | O CompozyOS inicia uma nova sessão ACP para a mesma sessão do CompozyOS e reproduz a transcrição armazenada. |
+| O agente solicita uma ação no sistema de arquivos ou no terminal. | O CompozyOS avalia a política de permissões antes de atender à requisição.                                   |
+
+## Páginas relacionadas
+
+- [Definições de agentes](/docs/agents/definitions) mostra como declarar os dados de inicialização.
+- [Providers](/docs/agents/providers) lista os comandos dos providers integrados.
+- [Ciclo de vida da sessão](/docs/sessions/lifecycle) explica como uma sessão persistente do CompozyOS gerencia o processo criado.
+- [Criação segura de sessões](/docs/sessions/safe-spawn) descreve as sessões filhas iniciadas por agentes.
+
+### Primeira instalação de adaptadores pelo npm
+
+Para comandos de pacote com `npx`, o CompozyOS prepara o pacote antes de iniciar a negociação do Agent Client Protocol (ACP). A preparação tem um prazo próprio de cinco minutos, que inclui a espera por outra preparação. A inicialização do ACP mantém o prazo de 30 segundos. O sistema preserva o comando configurado, o seletor de versão do pacote, o diretório de trabalho e o ambiente. O seletor `@latest` continua acompanhando os lançamentos.
+
+Binários locais e comandos com `--no-install` mantêm a forma de busca do npm. A preparação usa as opções `--package` e `--call` do npm. O sistema aceita argumentos posicionais comuns, as opções `--package` e `-p` e a combinação de pacote com `--call`. Use `--option=value` para opções adicionais do npm. Opções desconhecidas com valor separado seguem sem preparação para preservar o comportamento dos comandos existentes.
+
+Uma instalação interrompida pode deixar um bloqueio do npm. Tente iniciar a sessão novamente. O npm pode recuperar o bloqueio abandonado dentro do prazo de preparação. Não exclua o cache do npm. Se a inicialização continuar excedendo o prazo, a falha da sessão e `compozy doctor` mostrarão instruções de recuperação. Execute o comando do adaptador configurado localmente para diagnosticar falhas no registro ou no sistema de arquivos. Depois, tente de novo. Não é preciso reiniciar o CompozyOS.
