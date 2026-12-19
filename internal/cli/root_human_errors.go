@@ -42,6 +42,7 @@ func renderHumanExecutionError(err error) (string, bool) {
 		renderCmdPaletteExecutionError,
 		renderUpdateExecutionError,
 		renderLocalDatabaseExecutionError,
+		renderWorktreeRemovalExecutionError,
 		renderExtensionInputExecutionError,
 		renderExtensionManifestExecutionError,
 		renderExtensionComponentExecutionError,
