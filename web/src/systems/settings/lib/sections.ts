@@ -1,3 +1,5 @@
+import { getLocale, type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/settings_nav";
 import {
   Activity,
   Bell,
@@ -37,192 +39,201 @@ import { DEFAULT_SETTINGS_SECTION_SLUG, retiredSettingsSectionReplacement } from
  * CompozyOS itself behaves".
  * Keywords feed the sidebar search.
  */
-export const SETTINGS_SECTIONS: readonly SettingsSectionDescriptor[] = [
+const sectionDefinitions = [
   {
     slug: "general",
-    label: "General",
+    label: m.settings_nav_general,
     icon: SlidersHorizontal,
     group: "workspace",
-    keywords:
-      "defaults session defaults new sessions profile agent provider model reasoning effort smooth streaming permissions session timeout update version runtime socket editor open vscode",
+    keywords: m.settings_nav_general_keywords,
   },
   {
     slug: "terminal",
-    label: "Terminal",
+    label: m.settings_nav_terminal,
     icon: Terminal,
     group: "workspace",
-    keywords:
-      "terminal shell scrollback recording retention detached ttl subscribers daemon workspace default_shell",
+    keywords: m.settings_nav_terminal_keywords,
   },
   {
     slug: "browser",
-    label: "Browser",
+    label: m.settings_nav_browser,
     icon: Globe,
     group: "workspace",
-    keywords: "engine chromium profiles cookies vault origins journal search remote",
+    keywords: m.settings_nav_browser_keywords,
   },
   {
     slug: "appearance",
-    label: "Appearance",
+    label: m.settings_nav_appearance,
     icon: Palette,
     group: "workspace",
-    keywords: "theme dark mode light mode wallpaper motion desktop",
+    keywords: m.settings_nav_appearance_keywords,
   },
   {
     slug: "layouts",
-    label: "Layouts",
+    label: m.settings_nav_layouts,
     icon: PanelTop,
     group: "workspace",
-    keywords: "window manager desktops tabs splits saved layouts gaps focus history",
+    keywords: m.settings_nav_layouts_keywords,
   },
   {
     slug: "profiles",
-    label: "Profiles",
+    label: m.settings_nav_profiles,
     icon: UsersRound,
     group: "workspace",
-    keywords: "profile context switch identity archive selection separation",
+    keywords: m.settings_nav_profiles_keywords,
   },
   {
     slug: "labels",
-    label: "Labels",
+    label: m.settings_nav_labels,
     icon: Tag,
     group: "workspace",
-    keywords: "labels session labels groups",
+    keywords: m.settings_nav_labels_keywords,
   },
   {
     slug: "providers",
-    label: "Providers",
+    label: m.settings_nav_providers,
     icon: Cpu,
     group: "workspace",
-    keywords: "models catalog auth claude codex cursor gemini sign-in",
+    keywords: m.settings_nav_providers_keywords,
   },
   {
     slug: "provider-usage",
-    label: "Provider usage",
+    label: m.settings_nav_provider_usage,
     icon: Gauge,
     group: "workspace",
-    keywords:
-      "usage limits quota subscription weekly session reset refresh interval keychain claude codex tray",
+    keywords: m.settings_nav_provider_usage_keywords,
   },
   {
     slug: "roles",
-    label: "Roles",
+    label: m.settings_nav_roles,
     icon: Route,
     group: "runtime",
-    keywords: "background agents auto-title routing model provider fallback",
+    keywords: m.settings_nav_roles_keywords,
   },
   {
     slug: "skills",
-    label: "Skills",
+    label: m.settings_nav_skills,
     icon: Wrench,
     group: "runtime",
-    keywords:
-      "registry marketplace policy disabled install sources folders agents claude custom directories origin expose",
+    keywords: m.settings_nav_skills_keywords,
   },
   {
     slug: "mcp",
-    label: "MCP servers",
+    label: m.settings_nav_mcp,
     icon: Cable,
     group: "runtime",
-    keywords:
-      "mcp servers tools transport stdio http oauth authorize extension override runtime name workspace",
+    keywords: m.settings_nav_mcp_keywords,
   },
   {
     slug: "automation",
-    label: "Automation",
+    label: m.settings_nav_automation,
     icon: Zap,
     group: "runtime",
-    keywords: "jobs triggers scheduler engine timezone cron",
+    keywords: m.settings_nav_automation_keywords,
   },
   {
     slug: "computers",
-    label: "Computers",
+    label: m.settings_nav_computers,
     icon: Laptop,
     group: "system",
-    keywords:
-      "computers remote access ssh hosted route devices run on agents link unlink approval gateway",
+    keywords: m.settings_nav_computers_keywords,
   },
   {
     slug: "account",
-    label: "Account",
+    label: m.settings_nav_account,
     icon: UserRound,
     group: "operator",
-    keywords: "account sign in profile plan pro free devices trusted admin approvals sign out",
+    keywords: m.settings_nav_account_keywords,
   },
   {
     slug: "shortcuts",
-    label: "Shortcuts",
+    label: m.settings_nav_shortcuts,
     icon: Keyboard,
     group: "operator",
-    keywords: "keyboard shortcuts keymap keybindings hotkeys global alias rebind chord cheatsheet",
+    keywords: m.settings_nav_shortcuts_keywords,
   },
   {
     slug: "palette",
-    label: "Palette",
+    label: m.settings_nav_palette,
     icon: Command,
     group: "operator",
-    keywords: "command palette personalization recents pinned ranking",
+    keywords: m.settings_nav_palette_keywords,
   },
   {
     slug: "attention",
-    label: "Notifications",
+    label: m.settings_nav_attention,
     icon: Bell,
     group: "operator",
-    keywords: "attention toasts sound system alerts mute workspace bell",
+    keywords: m.settings_nav_attention_keywords,
   },
   {
     slug: "observability",
-    label: "Diagnostics",
+    label: m.settings_nav_observability,
     icon: Activity,
     group: "operator",
-    keywords: "observability capture transcripts storage support bundle logs retention",
+    keywords: m.settings_nav_observability_keywords,
   },
   {
     slug: "hooks",
-    label: "Hooks",
+    label: m.settings_nav_hooks,
     icon: Webhook,
     group: "system",
-    keywords: "lifecycle events",
+    keywords: m.settings_nav_hooks_keywords,
   },
   {
     slug: "extensions",
-    label: "Extensions",
+    label: m.settings_nav_extensions,
     icon: Puzzle,
     group: "system",
-    keywords: "policy registry unverified trust",
+    keywords: m.settings_nav_extensions_keywords,
   },
   {
     slug: "marketplace",
-    label: "Marketplace",
+    label: m.settings_nav_marketplace,
     icon: Store,
     group: "system",
-    keywords:
-      "catalog feed plugin marketplaces sources presets custom refresh ttl timeout base_url experimental",
+    keywords: m.settings_nav_marketplace_keywords,
   },
 ] as const;
 
-export const SETTINGS_SECTION_GROUPS: ReadonlyArray<{
-  id: SettingsSectionGroup;
-  label: string;
-}> = [
-  { id: "workspace", label: "Basics" },
-  { id: "operator", label: "Personal" },
-  { id: "runtime", label: "Agents" },
-  { id: "system", label: "Advanced" },
-];
+const groupDefinitions = [
+  { id: "workspace", label: m.settings_nav_group_workspace },
+  { id: "operator", label: m.settings_nav_group_operator },
+  { id: "runtime", label: m.settings_nav_group_runtime },
+  { id: "system", label: m.settings_nav_group_system },
+] as const;
+
+export function getSettingsSectionGroups(
+  locale: Locale = getLocale()
+): ReadonlyArray<{ id: SettingsSectionGroup; label: string }> {
+  return groupDefinitions.map(({ id, label }) => ({ id, label: label({}, { locale }) }));
+}
+
+function getSettingsSections(locale: Locale): readonly SettingsSectionDescriptor[] {
+  return sectionDefinitions.map(({ label, keywords, ...section }) => ({
+    ...section,
+    label: label({}, { locale }),
+    keywords: keywords({}, { locale }),
+  }));
+}
+
+/** Fixed English metadata for prototypes. Live settings use the locale-aware accessors. */
+export const SETTINGS_SECTIONS = getSettingsSections("en");
+export const SETTINGS_SECTION_GROUPS = getSettingsSectionGroups("en");
 
 export const SETTINGS_SECTION_SLUGS: readonly SettingsSectionSlug[] = SETTINGS_SECTIONS.map(
   section => section.slug
 );
 
 export function findSettingsSection(
-  slug: string | undefined | null
+  slug: string | undefined | null,
+  locale: Locale = getLocale()
 ): SettingsSectionDescriptor | undefined {
   if (!slug) {
     return undefined;
   }
 
-  return SETTINGS_SECTIONS.find(section => section.slug === slug);
+  return getSettingsSections(locale).find(section => section.slug === slug);
 }
 
 /**
@@ -232,15 +243,33 @@ export function findSettingsSection(
 export function settingsSectionSlugFromPathname(pathname: string): SettingsSectionSlug {
   const raw = pathname.split("/")[2] ?? "";
   const segment = retiredSettingsSectionReplacement(raw) ?? raw;
-  return findSettingsSection(segment)?.slug ?? DEFAULT_SETTINGS_SECTION_SLUG;
+  return (
+    sectionDefinitions.find(section => section.slug === segment)?.slug ??
+    DEFAULT_SETTINGS_SECTION_SLUG
+  );
 }
 
 export { SETTINGS_ROOT_PATH, settingsSectionPath } from "./section-paths";
 
-export function filterSettingsSections(query: string): readonly SettingsSectionDescriptor[] {
-  const normalized = query.trim().toLowerCase();
-  if (!normalized) return SETTINGS_SECTIONS;
-  return SETTINGS_SECTIONS.filter(section =>
-    `${section.label} ${section.keywords}`.toLowerCase().includes(normalized)
+export function filterSettingsSections(
+  query: string,
+  locale: Locale = getLocale()
+): readonly SettingsSectionDescriptor[] {
+  const sections = getSettingsSections(locale);
+  const normalized = searchTerm(query.trim());
+  if (!normalized) return sections;
+  return sections.filter((section, index) =>
+    searchTerm(
+      [
+        section.label,
+        section.keywords,
+        SETTINGS_SECTIONS[index]?.label,
+        SETTINGS_SECTIONS[index]?.keywords,
+      ].join(" ")
+    ).includes(normalized)
   );
+}
+
+function searchTerm(text: string) {
+  return text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 }
