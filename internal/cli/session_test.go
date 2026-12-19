@@ -5917,6 +5917,26 @@ func TestWaitSessionCompaction(t *testing.T) {
 }
 
 // UT-046/UT-047: session subagent commands preserve documented output and errors.
+func TestSubagentLanguage(t *testing.T) {
+	t.Run("Should translate the child activity and preserve titles, branches and result text", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		row := subagentCLIRecord()
+		row.Title, row.Status, row.WorkState = "active", "completed", "result_available"
+		row.ChildSessionID, row.ChildActivity, row.Result = new("child-1"), "idle", new("running")
+		row.Worktree = &contract.SubagentWorktreePayload{Branch: "waiting", CommitsAhead: new(1)}
+		text := subagentDetails(row, fixedTestNow)
+		for _, want := range []string{"active", "concluído", "resultado disponível", "child-1 (ociosa)",
+			"waiting · 1 commit à frente", "running"} {
+			if !strings.Contains(text, want) {
+				t.Fatalf("subagent = %q, want %q", text, want)
+			}
+		}
+		if toon := subagentToon(row); !strings.Contains(toon, "completed") || !strings.Contains(toon, "running") {
+			t.Fatalf("subagent TOON = %q", toon)
+		}
+	})
+}
+
 func TestSubagentCommands(t *testing.T) {
 	t.Parallel()
 	t.Run("Should render isolated checkout facts and unknown pull request UT-036", func(t *testing.T) {
