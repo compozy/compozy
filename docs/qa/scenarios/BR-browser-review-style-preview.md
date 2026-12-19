@@ -7,11 +7,11 @@ journey: J-integrated-browser
 expected: The agent receives the intended marks and note while the page returns to its original styles.
 entry_points: Browser → Annotate
 qa_status: pass
-bug_ids: BUG-20261219-browser-preview-escape
+bug_ids: BUG-20261219-browser-preview-escape;BUG-20261219-browser-resize-annotation
 fix_status: fixed
 retest_status: pass
-fix_commits: 059d8cd6f
-evidence: evidence/2026-12-19-integrated-browser/preview-mark.png;evidence/2026-12-19-integrated-browser/preview-reset.png
+fix_commits: 059d8cd6f;77d563e7a
+evidence: evidence/2026-12-19-integrated-browser/preview-mark.png;evidence/2026-12-19-integrated-browser/preview-reset.png;evidence/2026-12-19-integrated-browser/race-after.txt
 last_report: reports/2026-12-19-integrated-browser.md
 overlaps:
 ---
@@ -23,5 +23,6 @@ Integrated Browser · S7 · US-013 · E2E-013
 3. Check that the page returns to its original styles. Repeat the preview and dictate a short note.
 4. Submit the annotation. Compare the remaining marks and text with the image and note in the target session.
 5. Repeat on a scaled stream and an Electron page. Check alignment and style rollback on both.
+6. Resize the window as Annotate opens. Check that the viewport updates after Escape without a conflict.
 
-2026-12-19 · Local scope. The live page restored the heading color after Enter and Escape. No live dictation or agent delivery.
+2026-12-19 · Local scope. Escape restored the heading color. Resize resumed after cancellation in both themes. No live dictation or agent delivery.
