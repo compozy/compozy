@@ -66,14 +66,14 @@ export interface StartProps {
 }
 export function BrowserStartPage(props: StartProps) {
   const [input, setInput] = useState(props.initialUrl ?? "");
-  const [expanded, setExpanded] = useState(false);
+
   const term = input.trim().toLowerCase();
   const matches = (item: StartTab | StartLink) =>
     [item.title, browserLocation(item.url).path, "session" in item ? item.session : ""].some(s =>
       s?.toLowerCase().includes(term)
     );
   const tabs = props.tabs.filter(matches);
-  const needs = props.tabs.filter(t => t.deadline);
+
   const first = !props.tabs.length && !props.loading && !props.listError;
   if (props.noProject)
     return (
@@ -99,69 +99,9 @@ export function BrowserStartPage(props: StartProps) {
             servers={props.servers.filter(matches)}
           />
         </div>
-        {needs.length > 0 && (
-          <ListGroup
-            label="Needs you"
-            count={needs.length}
-            actions={
-              needs.length > 3 && (
-                <Button size="sm" variant="ghost" onClick={() => setExpanded(!expanded)}>
-                  {expanded ? "Show less" : "Show all (" + needs.length + ")"}
-                </Button>
-              )
-            }
-          >
-            {needs.slice(0, expanded ? undefined : 3).map(tab => (
-              <ListingRow key={tab.id} interactive={false} className="bg-attn-tint">
-                <ListingRow.Icon>
-                  <KeyRound className="size-4 text-attn" />
-                </ListingRow.Icon>
-                <ListingRow.Main>
-                  <ListingRow.Title>An agent needs you to sign in</ListingRow.Title>
-                  <ListingRow.Description>
-                    {browserLocation(tab.url).host} · expires {formatRelativeTime(tab.deadline!)}
-                  </ListingRow.Description>
-                </ListingRow.Main>
-                <Button size="sm" onClick={() => props.onOpenTab(tab.id)}>
-                  {props.readOnly ? "View" : "Sign in"}
-                </Button>
-              </ListingRow>
-            ))}
-          </ListGroup>
-        )}
+        <PendingSignIns {...props} />
         <EngineNotice {...props} />
-        {props.listError && (
-          <Alert variant="destructive">
-            <AlertCircle />
-            <AlertTitle>Tabs could not load.</AlertTitle>
-            <Button
-              className="justify-self-start"
-              size="sm"
-              variant="secondary"
-              onClick={props.onReload}
-            >
-              Retry
-            </Button>
-          </Alert>
-        )}
-        {props.loading ? (
-          <ListGroup label="Open tabs">
-            <ListingRowSkeleton count={3} />
-          </ListGroup>
-        ) : tabs.length > 0 ? (
-          <BrowserStartTabs {...props} tabs={tabs} />
-        ) : props.tabs.length > 0 ? (
-          <p className="px-4 text-small-body text-muted-foreground">No matching tabs</p>
-        ) : (
-          first &&
-          !props.readOnly &&
-          !props.error &&
-          !props.installing && (
-            <p className="text-center text-small-body text-muted-foreground">
-              Open a page, or let an agent open one. Tabs stay here until you close them.
-            </p>
-          )
-        )}
+        <StartResults props={props} tabs={tabs} first={first} />
         {!props.readOnly && (
           <>
             <QuickLinks title="Dev servers" links={props.servers} onOpen={props.onOpen} />
@@ -178,6 +118,44 @@ export function BrowserStartPage(props: StartProps) {
   );
 }
 
+function PendingSignIns(props: StartProps) {
+  const [expanded, setExpanded] = useState(false);
+  const needs = props.tabs.filter(t => t.deadline);
+  return (
+    <>
+      {needs.length > 0 && (
+        <ListGroup
+          label="Needs you"
+          count={needs.length}
+          actions={
+            needs.length > 3 && (
+              <Button size="sm" variant="ghost" onClick={() => setExpanded(!expanded)}>
+                {expanded ? "Show less" : "Show all (" + needs.length + ")"}
+              </Button>
+            )
+          }
+        >
+          {needs.slice(0, expanded ? undefined : 3).map(tab => (
+            <ListingRow key={tab.id} interactive={false} className="bg-attn-tint">
+              <ListingRow.Icon>
+                <KeyRound className="size-4 text-attn" />
+              </ListingRow.Icon>
+              <ListingRow.Main>
+                <ListingRow.Title>An agent needs you to sign in</ListingRow.Title>
+                <ListingRow.Description>
+                  {browserLocation(tab.url).host} · expires {formatRelativeTime(tab.deadline!)}
+                </ListingRow.Description>
+              </ListingRow.Main>
+              <Button size="sm" onClick={() => props.onOpenTab(tab.id)}>
+                {props.readOnly ? "View" : "Sign in"}
+              </Button>
+            </ListingRow>
+          ))}
+        </ListGroup>
+      )}
+    </>
+  );
+}
 function AddressField(props: StartProps & { input: string; onInput: (value: string) => void }) {
   const { input, onInput, readOnly } = props;
   const [show, setShow] = useState(false);
@@ -427,5 +405,53 @@ function QuickLinks({
         </Button>
       )}
     </ListGroup>
+  );
+}
+
+function StartResults({
+  props,
+  tabs,
+  first,
+}: {
+  props: StartProps;
+  tabs: StartTab[];
+  first: boolean;
+}) {
+  return (
+    <>
+      {" "}
+      {props.listError && (
+        <Alert variant="destructive">
+          <AlertCircle />
+          <AlertTitle>Tabs could not load.</AlertTitle>
+          <Button
+            className="justify-self-start"
+            size="sm"
+            variant="secondary"
+            onClick={props.onReload}
+          >
+            Retry
+          </Button>
+        </Alert>
+      )}
+      {props.loading ? (
+        <ListGroup label="Open tabs">
+          <ListingRowSkeleton count={3} />
+        </ListGroup>
+      ) : tabs.length > 0 ? (
+        <BrowserStartTabs {...props} tabs={tabs} />
+      ) : props.tabs.length > 0 ? (
+        <p className="px-4 text-small-body text-muted-foreground">No matching tabs</p>
+      ) : (
+        first &&
+        !props.readOnly &&
+        !props.error &&
+        !props.installing && (
+          <p className="text-center text-small-body text-muted-foreground">
+            Open a page, or let an agent open one. Tabs stay here until you close them.
+          </p>
+        )
+      )}
+    </>
   );
 }

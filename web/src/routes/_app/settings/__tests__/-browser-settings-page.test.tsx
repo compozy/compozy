@@ -240,6 +240,20 @@ describe("BrowserSettingsPage", () => {
   it("Should save valid preferences against the loaded revision and keep unrelated settings", async () => {
     const { user, writes } = renderPage({ disabled: true });
     const search = await screen.findByRole("combobox", { name: "Search engine" });
+    const groups = [
+      "General",
+      "New tabs",
+      "Profiles and sign-ins",
+      "Site access",
+      "Journal",
+      "Remote computers",
+      "Engine",
+    ].map(name => screen.getAllByText(name)[0]!);
+    for (const [index, group] of groups.entries())
+      if (index > 0)
+        expect(
+          groups[index - 1]!.compareDocumentPosition(group) & Node.DOCUMENT_POSITION_FOLLOWING
+        ).toBeTruthy();
     const importCookies = screen.getByRole("button", { name: /Import cookies from/ });
     expect(screen.getByRole("group", { name: "Import cookies" })).toContainElement(importCookies);
     expect(importCookies).toBeDisabled();

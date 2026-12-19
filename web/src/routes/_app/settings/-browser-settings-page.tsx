@@ -124,7 +124,7 @@ function BrowserSettingsContent({
 }) {
   const api = browserSettingsApi(scope);
   const preferences = useBrowserPreferences(scope.computerId);
-  const profiles = useQuery(api.profiles);
+  const profiles = useSettingsProfiles(api);
   const policy = useQuery(api.policies);
   const denied = [profiles.error, policy.error, preferences.query.error].some(
     error => error instanceof BrowserSettingsError && error.status === 403
@@ -167,47 +167,14 @@ function BrowserSettingsContent({
             }
           />
         ))}
-      {profiles.isPending ? (
-        <ListingRowSkeleton count={3} />
-      ) : profiles.isError ? (
-        <SettingRow
-          label="Browser profiles"
-          error={profiles.error.message}
-          control={
-            <div>
-              <Button size="sm" onClick={() => void profiles.refetch()}>
-                Retry
-              </Button>
-            </div>
-          }
-        />
-      ) : (
-        <BrowserProfiles
-          api={api}
-          scope={scope}
-          workspaceName={workspaceName}
-          profiles={profiles.data.profiles}
-          viewer={denied}
-          importDisabled={preferences.cookieImportEnabled === false}
-          cookiePreference={
-            !denied &&
-            preferences.fields && (
-              <SettingRow
-                label="Enable cookie import"
-                control={
-                  <Switch
-                    disabled={preferences.fields.disabled}
-                    checked={preferences.fields.value.cookie_import_enabled}
-                    onCheckedChange={cookie_import_enabled =>
-                      preferences.fields?.update({ cookie_import_enabled })
-                    }
-                  />
-                }
-              />
-            )
-          }
-        />
-      )}
+      <ProfileSettings
+        api={api}
+        scope={scope}
+        workspaceName={workspaceName}
+        profiles={profiles}
+        preferences={preferences}
+        denied={denied}
+      />{" "}
       {!denied && (
         <BrowserOriginPolicies
           policies={policy}
@@ -355,4 +322,71 @@ function EngineSetup({ engine, error }: { engine: Engine | undefined; error: Err
       <code>{engine?.remediation_command || "compozy browser setup"}</code>.
     </p>
   );
+}
+
+function ProfileSettings({
+  api,
+  scope,
+  workspaceName,
+  profiles,
+  preferences,
+  denied,
+}: {
+  api: BrowserSettingsApi;
+  scope: BrowserScope;
+  workspaceName: string;
+  profiles: ReturnType<typeof useSettingsProfiles>;
+  preferences: ReturnType<typeof useBrowserPreferences>;
+  denied: boolean;
+}) {
+  return (
+    <>
+      {" "}
+      {profiles.isPending ? (
+        <ListingRowSkeleton count={3} />
+      ) : profiles.isError ? (
+        <SettingRow
+          label="Browser profiles"
+          error={profiles.error.message}
+          control={
+            <div>
+              <Button size="sm" onClick={() => void profiles.refetch()}>
+                Retry
+              </Button>
+            </div>
+          }
+        />
+      ) : (
+        <BrowserProfiles
+          api={api}
+          scope={scope}
+          workspaceName={workspaceName}
+          profiles={profiles.data.profiles}
+          viewer={denied}
+          importDisabled={preferences.cookieImportEnabled === false}
+          cookiePreference={
+            !denied &&
+            preferences.fields && (
+              <SettingRow
+                label="Enable cookie import"
+                control={
+                  <Switch
+                    disabled={preferences.fields.disabled}
+                    checked={preferences.fields.value.cookie_import_enabled}
+                    onCheckedChange={cookie_import_enabled =>
+                      preferences.fields?.update({ cookie_import_enabled })
+                    }
+                  />
+                }
+              />
+            )
+          }
+        />
+      )}
+    </>
+  );
+}
+
+function useSettingsProfiles(api: BrowserSettingsApi) {
+  return useQuery(api.profiles);
 }

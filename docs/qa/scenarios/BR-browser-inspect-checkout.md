@@ -25,5 +25,9 @@ Integrated Browser · S3 · US-007–US-010 · E2E-006
 5. Save a screenshot. Select **Open in Browser** on the transcript card and verify the receipt.
 6. Read logs with `--after-seq 0 --limit 1`. Pass `next_after_seq` unchanged to the next request.
 7. Compare both pages with the fixture events. Close the tab.
+8. Open Journal and select the receipt. Check the actor, session, result, duration, and full address.
+9. At display scales 2 and 3, inspect the 160-pixel preview. Check requests for widths 320 and 480.
+10. Open the entry. Verify that the full screenshot loads only in the drawer.
+11. Check both themes at the minimum and maximum window widths. Repeat for Browser and Settings.
 
 2026-12-19 · Local scope. CLI checkout returned receipt 817. The old reference returned 409. The PNG and log sequence matched. No live transcript card.

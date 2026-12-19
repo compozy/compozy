@@ -11,13 +11,15 @@ import {
   Pill,
   Progress,
   Spinner,
+  ResizableDrawer,
   cn,
   useTopbarSlot,
 } from "@compozy/ui";
 import { Globe, Lock, MousePointerClick, ShieldCheck, WifiOff } from "@compozy/ui/icons";
 import { useBrowserTab, type TabScene } from "./hooks/use-browser-tab";
 import { OsWindowSurface } from "@/systems/os/components/os-window-surface";
-import { TabDrawer } from "./journal";
+import { BrowserJournalPage } from "@/systems/browser/components/browser-journal-page";
+import { journalFixture } from "@/systems/browser/mocks/browser-journal";
 import { Desk } from "./desk";
 import { StorePage } from "./checkout";
 import { BrowserChromeRow, FindBar } from "./chrome";
@@ -77,6 +79,7 @@ function Cursor() {
 }
 
 function TabContent({ state, viewer, mode, children, initialAddress }: Props) {
+  const [drawerWidth, setDrawerWidth] = useState(420);
   const tab = useBrowserTab({ state, viewer, mode, initialAddress });
   const {
     url,
@@ -139,11 +142,18 @@ function TabContent({ state, viewer, mode, children, initialAddress }: Props) {
         />
       )}
       <ControlBanner tab={tab} viewer={viewer} />
-      <TabDrawer state={state} viewer={viewer} open={drawer} close={() => setDrawer(false)}>
+      <ResizableDrawer
+        title="Journal"
+        open={drawer}
+        onOpenChange={setDrawer}
+        width={drawerWidth}
+        onWidthChange={setDrawerWidth}
+        content={<BrowserJournalPage {...journalFixture(state, viewer)} />}
+      >
         <PageSurface tab={tab} viewer={viewer}>
           {children}
         </PageSurface>
-      </TabDrawer>
+      </ResizableDrawer>
       <RuntimeDialog tab={tab} />
     </>
   );

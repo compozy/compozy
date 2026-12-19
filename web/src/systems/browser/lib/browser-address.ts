@@ -1,3 +1,4 @@
+import { toast } from "@compozy/ui";
 export function browserAddress(input: string, searchUrl = "https://duckduckgo.com/?q=%s") {
   const value = input.trim();
   if (!value) return null;
@@ -31,4 +32,12 @@ export function browserLocation(address: string) {
 export function browserPageTitle(title: string | undefined, url: string) {
   const name = title?.trim();
   return name && !/^https?:\/\//i.test(name) ? name : browserLocation(url).host || "Untitled page";
+}
+export async function copyBrowserAddress(url: string) {
+  try {
+    await navigator.clipboard.writeText(url);
+    toast.success("Address copied");
+  } catch {
+    toast.error("Could not copy the address.");
+  }
 }

@@ -25,14 +25,40 @@ export function useBrowserTabs(scope: BrowserScope, enabled = true) {
       void refresh();
     },
   });
+  const closeKey = [...browserKeys.all(scope), "close"];
   const close = useMutation({
+    mutationKey: closeKey,
     mutationFn: (id: string) => browserApi.close(scope, id),
     onSuccess: result => {
       client.removeQueries({ queryKey: browserKeys.tab(scope, result.tab_id) });
-      void refresh();
+    },
+    onSettled: () => {
+      if (client.isMutating({ mutationKey: closeKey }) === 1) void refresh();
     },
   });
-  return { ...query, tabs: query.data?.pages.flatMap(page => page.tabs ?? []) ?? [], open, close };
+  async function closeBatch(ids: string[]) {
+    const pending = ids.values();
+    const failed: string[] = [];
+    async function next(): Promise<void> {
+      const { done, value } = pending.next();
+      if (done) return;
+      try {
+        await close.mutateAsync(value);
+      } catch {
+        failed.push(value);
+      }
+      return next();
+    }
+    await Promise.all(Array.from({ length: Math.min(ids.length, 4) }, next));
+    return failed;
+  }
+  return {
+    closeBatch,
+    ...query,
+    tabs: query.data?.pages.flatMap(page => page.tabs ?? []) ?? [],
+    open,
+    close,
+  };
 }
 
 export function useBrowserTab(scope: BrowserScope, tabId: string) {

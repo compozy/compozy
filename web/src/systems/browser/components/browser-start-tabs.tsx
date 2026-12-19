@@ -18,12 +18,11 @@ import {
   TooltipContent,
   VirtualList,
   useVirtualList,
-  toast,
   type MenuTreeNode,
   type StatusDotTone,
 } from "@compozy/ui";
 import { ChevronDown, ChevronRight, Ellipsis, X } from "@compozy/ui/icons";
-import { browserLocation } from "../lib/browser-address";
+import { copyBrowserAddress, browserLocation } from "../lib/browser-address";
 import { BrowserSiteIcon } from "./browser-site-icon";
 
 const groups = ["Needs you", "Agents driving", "Yours", "Idle"] as const;
@@ -171,15 +170,6 @@ function TabGroup({
         ))}
     </ListGroup>
   );
-}
-
-export async function copyBrowserAddress(url: string) {
-  try {
-    await navigator.clipboard.writeText(url);
-    toast.success("Address copied");
-  } catch {
-    toast.error("Could not copy the address.");
-  }
 }
 
 function TabRow({
