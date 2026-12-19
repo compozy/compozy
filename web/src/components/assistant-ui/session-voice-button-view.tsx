@@ -224,11 +224,17 @@ function FailedPill({
       </InputGroupButton>
       <TriangleAlert aria-hidden="true" className="size-3 shrink-0 text-warning" />
       <span
-        className="min-w-0 truncate text-small-body text-fg-2"
+        className="min-w-0 truncate text-small-body text-fg-2 @max-[320px]/composer:sr-only"
         data-testid="composer-voice-failed-parts"
-        title={`${parts} not transcribed`}
       >
         {parts} not transcribed
+      </span>
+      {/* A narrow composer shows a short label, so the warning never needs truncation. */}
+      <span
+        aria-hidden="true"
+        className="hidden min-w-0 truncate text-small-body text-fg-2 @max-[320px]/composer:inline"
+      >
+        {failedParts} failed
       </span>
       <InputGroupButton
         size="tool-icon"
