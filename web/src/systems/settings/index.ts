@@ -5,6 +5,7 @@ export * from "./mcp";
 // Section metadata
 export {
   findSettingsSection,
+  getSettingsSectionGroups,
   SETTINGS_ROOT_PATH,
   SETTINGS_SECTION_GROUPS,
   SETTINGS_SECTIONS,

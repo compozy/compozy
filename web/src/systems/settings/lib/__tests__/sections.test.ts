@@ -41,6 +41,15 @@ describe("settings sections metadata", () => {
     ]);
   });
 
+  it("Should find sections by localized labels, unaccented terms and English aliases", () => {
+    expect(filterSettingsSections("aparencia", "pt-BR").map(section => section.slug)).toEqual([
+      "appearance",
+    ]);
+    expect(filterSettingsSections("idioma", "pt-BR")[0]?.label).toBe("Aparência");
+    expect(filterSettingsSections("recording", "pt-BR")[0]?.slug).toBe("terminal");
+    expect(findSettingsSection("appearance", "en")?.label).toBe("Appearance");
+  });
+
   it("groups operator-facing sections together", () => {
     // Shortcuts, Palette, Attention and Observability are about how the operator
     // works, not how the workspace or the runtime is configured.
