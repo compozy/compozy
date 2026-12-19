@@ -12,6 +12,7 @@ export const BROWSER_WIRE = {
     "dialog",
     "file_chooser",
     "annotation_ended",
+    "navigation",
     "select_menu",
     "download",
     "clipboard",
