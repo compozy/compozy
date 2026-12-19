@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { TopbarSlotProvider, useTopbarSlotValue } from "@compozy/ui";
+import * as api from "@/lib/api-client";
 import { browserApi } from "../../adapters/browser-api";
 import { BrowserApiError } from "../../adapters/browser-http";
 import { browserKeys } from "../../lib/query-keys";
@@ -139,6 +140,34 @@ it("offers Browser when the saved window points to a closed tab with no cached a
   expect(onOpenStart).toHaveBeenCalledOnce();
 });
 
+it.each(["closed_by_page", "navigation_blocked"])(
+  "handles the popup close reason %s from the tab request",
+  async reason => {
+    const onClose = vi.fn();
+    const request = vi
+      .spyOn(api, "daemonFetch")
+      .mockResolvedValue(
+        Response.json(
+          { error: { code: "browser_tab_not_found", message: "Tab not found.", reason } },
+          { status: 404 }
+        )
+      );
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <BrowserWindowApp {...app} onClose={onClose} />
+      </QueryClientProvider>
+    );
+    if (reason === "closed_by_page") {
+      await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+      expect(screen.queryByText("This tab closed")).toBeNull();
+    } else {
+      await screen.findByText("The browser blocked this popup.");
+      expect(onClose).not.toHaveBeenCalled();
+    }
+    expect(request).toHaveBeenCalledOnce();
+  }
+);
+
 function WindowToolbar() {
   return useTopbarSlotValue()?.toolbar ?? null;
 }
@@ -236,15 +265,22 @@ it("follows new console messages beyond the first page and returns to the previo
   const user = userEvent.setup();
   vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(1024);
   vi.spyOn(browserApi, "journal").mockResolvedValue({ entries: [], next_cursor: "" });
-  const entries = Array.from({ length: 101 }, (_, i) => ({
+  const entries = Array.from({ length: 200 }, (_, i) => ({
     kind: "console",
     seq: i + 1,
     timestamp: "2026-12-19T12:00:00Z",
     text: "Event " + (i + 1),
   }));
   vi.spyOn(browserApi, "logs").mockImplementation(async (_scope, id, filters) => {
-    const page = entries.slice(0, Number(filters?.limit));
-    return { tab_id: id, entries: page, next_after_seq: page.length, dropped_before_seq: 0 };
+    const after = Number(filters?.after_seq || 0);
+    const next = Math.min(entries.length, after + Number(filters?.limit));
+    return {
+      tab_id: id,
+      entries: entries.slice(after, next),
+      next_after_seq: next,
+      has_more: next < entries.length,
+      dropped_before_seq: 0,
+    };
   });
   render(
     <QueryClientProvider client={new QueryClient()}>
@@ -262,6 +298,12 @@ it("follows new console messages beyond the first page and returns to the previo
   await user.click(follow);
   await screen.findByText("Event 100");
   expect(screen.queryByText("Event 101")).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Show newer" }));
+  await screen.findByText("Event 200");
+  expect(screen.queryByText("Event 100")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Show newer" })).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Show earliest" }));
+  await screen.findByText("Event 100");
 });
 
 function displayTab(current: BrowserTab) {
