@@ -44,6 +44,7 @@ func TestBrowserHandlers(t *testing.T) {
 		operations := []string{
 			"get", "control", "evaluate", "install", "vault-put", "login-resolve",
 			"profile-import", "runtime", "annotation-start", "relay-ticket",
+			"journal-facets", "recent-visits", "downloads", "download-dismiss",
 		}
 		for _, op := range operations {
 			router.POST("/workspaces/:workspace_id/browsers/:tab_id/"+op, h.BrowserOperation(op))

@@ -2,10 +2,34 @@
 
 package contracts
 
-import (
-	"encoding/json"
-	"time"
-)
+import "encoding/json"
+
+type PanelLoop struct {
+	ID      string   `json:"id"`
+	From    string   `json:"from"`
+	To      string   `json:"to"`
+	Count   int      `json:"count"`
+	Label   string   `json:"label,omitempty"`
+	Reasons []string `json:"reasons,omitempty"`
+	Failed  bool     `json:"failed,omitzero"`
+}
+
+type PanelMark struct {
+	Lane  string `json:"lane"`
+	At    int64  `json:"at"`
+	Ref   string `json:"ref"`
+	ID    string `json:"id,omitempty"`
+	Label string `json:"label,omitempty"`
+	Tone  string `json:"tone,omitempty"`
+}
+
+type PanelMedia struct {
+	Asset   string `json:"asset"`
+	Caption string `json:"caption,omitempty"`
+	Meta    string `json:"meta,omitempty"`
+	Ref     string `json:"ref,omitempty"`
+	Time    string `json:"time,omitempty"`
+}
 
 type PanelMediaSeries struct {
 	ID        string       `json:"id"`
@@ -177,34 +201,3 @@ type PatchOp struct {
 	Path  string          `json:"path"`
 	Value json.RawMessage `json:"value,omitempty"`
 }
-
-type PayloadBase struct {
-	Event     HookEvent `json:"event"`
-	Timestamp time.Time `json:"timestamp"`
-}
-
-type PendingInteractionPayload struct {
-	Mode               string        `json:"mode,omitempty"`
-	ChoicesOnly        bool          `json:"choices_only,omitempty"`
-	Description        string        `json:"description,omitempty"`
-	Recommended        *int          `json:"recommended,omitzero"`
-	ChoiceDescriptions []string      `json:"choice_descriptions,omitempty"`
-	Questions          []ClarifyItem `json:"questions,omitempty"`
-	ExpiresAt          *time.Time    `json:"expires_at,omitempty"`
-	SessionID          string        `json:"session_id"`
-	InteractionID      string        `json:"interaction_id"`
-	Kind               string        `json:"kind"`
-	ProviderRequestID  string        `json:"provider_request_id"`
-	TurnID             string        `json:"turn_id,omitempty"`
-	Title              string        `json:"title,omitempty"`
-	Choices            []string      `json:"choices,omitempty"`
-	Decisions          []string      `json:"decisions,omitempty"`
-	ToolID             string        `json:"tool_id,omitempty"`
-	Status             string        `json:"status"`
-	CreatedAt          time.Time     `json:"created_at"`
-	ResolvedAt         *time.Time    `json:"resolved_at,omitempty"`
-	Resolution         string        `json:"resolution,omitempty"`
-	ResolvedBy         string        `json:"resolved_by,omitempty"`
-}
-
-type PermissionDeniedPatch struct{}

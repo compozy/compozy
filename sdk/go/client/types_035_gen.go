@@ -7,6 +7,42 @@ import (
 	"time"
 )
 
+// ToolsErrorCode is a daemon API value.
+type ToolsErrorCode string
+
+// ToolsResponse is a daemon API value.
+type ToolsResponse struct {
+	Tools      []ToolPayload `json:"tools"`
+	Offset     int           `json:"offset,omitzero"`
+	Count      int           `json:"count"`
+	Total      int           `json:"total"`
+	NextOffset int           `json:"next_offset,omitzero"`
+	HasMore    bool          `json:"has_more"`
+}
+
+// ToolsetID is a daemon API value.
+type ToolsetID string
+
+// ToolsetPayload is a daemon API value.
+type ToolsetPayload struct {
+	ID            ToolsetID    `json:"id"`
+	Tools         []string     `json:"tools,omitempty"`
+	Toolsets      []ToolsetID  `json:"toolsets,omitempty"`
+	ExpandedTools []ToolID     `json:"expanded_tools,omitempty"`
+	Status        string       `json:"status"`
+	ReasonCodes   []ReasonCode `json:"reason_codes,omitempty"`
+}
+
+// ToolsetResponse is a daemon API value.
+type ToolsetResponse struct {
+	Toolset ToolsetPayload `json:"toolset"`
+}
+
+// ToolsetsResponse is a daemon API value.
+type ToolsetsResponse struct {
+	Toolsets []ToolsetPayload `json:"toolsets"`
+}
+
 // TranscriptDeltaPayload is a daemon API value.
 type TranscriptDeltaPayload struct {
 	SessionID     string  `json:"session_id"`
@@ -404,42 +440,3 @@ type ViewCollection struct {
 
 // ViewCollectionOp is a daemon API value.
 type ViewCollectionOp string
-
-// ViewFrame is a daemon API value.
-type ViewFrame struct {
-	ViewSession string          `json:"view_session"`
-	Revision    string          `json:"revision"`
-	InReplyTo   int64           `json:"in_reply_to,omitempty"`
-	Generation  uint64          `json:"generation"`
-	Payload     *ViewPayload    `json:"payload,omitempty"`
-	Patch       *ViewPatch      `json:"patch,omitempty"`
-	Collection  *ViewCollection `json:"collection,omitempty"`
-	Resync      bool            `json:"resync,omitempty"`
-	Effects     []Effect        `json:"effects,omitempty"`
-	Handlers    []string        `json:"handlers"`
-	Block       *Block          `json:"block,omitempty"`
-}
-
-// ViewKind is a daemon API value.
-type ViewKind string
-
-// ViewPatch is a daemon API value.
-type ViewPatch struct {
-	ViewID string    `json:"view_id"`
-	From   string    `json:"from"`
-	To     string    `json:"to"`
-	Ops    []PatchOp `json:"ops"`
-}
-
-// ViewPayload is a daemon API value.
-type ViewPayload struct {
-	Panel    *Panel      `json:"panel,omitempty"`
-	View     string      `json:"view"`
-	Chrome   *ViewChrome `json:"chrome,omitempty"`
-	Sections []Section   `json:"sections,omitempty"`
-	Chips    []Chip      `json:"chips,omitempty"`
-	Empty    *EmptyState `json:"empty,omitempty"`
-	Detail   *DetailBody `json:"detail,omitempty"`
-	Form     *FormBody   `json:"form,omitempty"`
-	Grid     *GridBody   `json:"grid,omitempty"`
-}

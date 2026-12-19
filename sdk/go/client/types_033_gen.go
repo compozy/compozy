@@ -136,6 +136,18 @@ type SwitchRuntimeRequest struct {
 // TabID is a daemon API value.
 type TabID string
 
+// TabLoadError is a daemon API value.
+type TabLoadError struct {
+	Code string `json:"code"`
+	URL  string `json:"url"`
+}
+
+// TabOrigin is a daemon API value.
+type TabOrigin struct {
+	CreatorKind ActorKind `json:"creator_kind"`
+	Background  bool      `json:"background"`
+}
+
 // TabPage is a daemon API value.
 type TabPage struct {
 	Tabs       []TabSnapshot `json:"tabs"`
@@ -144,6 +156,17 @@ type TabPage struct {
 
 // TabSnapshot is a daemon API value.
 type TabSnapshot struct {
+	State               TabState      `json:"state,omitempty"`
+	CanGoBack           bool          `json:"can_go_back,omitempty"`
+	CanGoForward        bool          `json:"can_go_forward,omitempty"`
+	Loading             bool          `json:"loading,omitempty"`
+	LoadError           *TabLoadError `json:"load_error,omitempty"`
+	FaviconURL          string        `json:"favicon_url,omitempty"`
+	Scale               float64       `json:"scale,omitempty"`
+	LastActivityAt      time.Time     `json:"last_activity_at,omitzero"`
+	Origin              *TabOrigin    `json:"origin,omitempty"`
+	RuntimeReason       string        `json:"runtime_reason,omitempty"`
+	Viewer              *TabViewer    `json:"viewer,omitempty"`
 	Zoom                float64       `json:"zoom,omitempty"`
 	ColorScheme         string        `json:"color_scheme,omitempty"`
 	TabID               string        `json:"tab_id"`
@@ -156,6 +179,16 @@ type TabSnapshot struct {
 	VaultTainted        bool          `json:"vault_tainted"`
 	PendingFileChoosers []FileChooser `json:"pending_file_choosers"`
 	PendingDialog       *Dialog       `json:"pending_dialog"`
+}
+
+// TabState is a daemon API value.
+type TabState string
+
+// TabViewer is a daemon API value.
+type TabViewer struct {
+	CanDrive bool `json:"can_drive"`
+	Driving  bool `json:"driving"`
+	CanClose bool `json:"can_close"`
 }
 
 // TargetKind is a daemon API value.
@@ -412,39 +445,4 @@ type TerminalRecordingPayload struct {
 // TerminalRecordingRequest is a daemon API value.
 type TerminalRecordingRequest struct {
 	Action TerminalRecordingAction `json:"action"`
-}
-
-// TerminalRecordingResponse is a daemon API value.
-type TerminalRecordingResponse struct {
-	Recording TerminalRecordingPayload `json:"recording"`
-}
-
-// TerminalRecordingState is a daemon API value.
-type TerminalRecordingState string
-
-// TerminalRejectInputRequest is a daemon API value.
-type TerminalRejectInputRequest struct {
-	Reason string `json:"reason"`
-}
-
-// TerminalResolvedInputRequest is a daemon API value.
-type TerminalResolvedInputRequest struct {
-	ID          string                         `json:"id"`
-	TerminalID  TerminalID                     `json:"terminal_id"`
-	WorkspaceID string                         `json:"workspace_id,omitempty"`
-	ProfileID   string                         `json:"profile_id"`
-	ProfileName string                         `json:"profile_name"`
-	Requester   TerminalInputActorPayload      `json:"requester"`
-	Outcome     TerminalInputResolutionOutcome `json:"outcome"`
-	ResolvedBy  TerminalInputActorPayload      `json:"resolved_by"`
-	Reason      string                         `json:"reason,omitempty"`
-	Redacted    bool                           `json:"redacted"`
-	Length      int                            `json:"length"`
-	RequestedAt time.Time                      `json:"requested_at"`
-	ResolvedAt  time.Time                      `json:"resolved_at"`
-}
-
-// TerminalResponse is a daemon API value.
-type TerminalResponse struct {
-	Terminal TerminalInfoPayload `json:"terminal"`
 }

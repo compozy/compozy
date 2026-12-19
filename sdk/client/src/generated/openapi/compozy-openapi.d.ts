@@ -6142,6 +6142,40 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/workspaces/{workspace_id}/browser-journal/facets": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List journal facets */
+    get: operations["browserJournalFacets"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/workspaces/{workspace_id}/browser-journal/recent-visits": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List recent visits */
+    get: operations["browserRecentVisits"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/workspaces/{workspace_id}/browser-profiles": {
     parameters: {
       query?: never;
@@ -6419,6 +6453,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/workspaces/{workspace_id}/browsers/{tab_id}/downloads": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List tab downloads */
+    get: operations["browserDownloads"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/workspaces/{workspace_id}/browsers/{tab_id}/downloads/{download_id}": {
     parameters: {
       query?: never;
@@ -6430,6 +6481,23 @@ export interface paths {
     get: operations["browserDownload"];
     put?: never;
     post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/workspaces/{workspace_id}/browsers/{tab_id}/downloads/{download_id}/dismiss": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Dismiss a download */
+    post: operations["browserDownloadDismiss"];
     delete?: never;
     options?: never;
     head?: never;
@@ -10220,7 +10288,11 @@ export interface components {
       dialog_pending?: boolean;
       /** Format: uint64 */
       epoch: number;
+      error_code?: string;
+      human_action_required?: boolean;
       ok: boolean;
+      /** @enum {string} */
+      outcome?: "ok" | "failed" | "interrupted" | "applied_unrecorded";
       tab_id: string;
       title: string;
       url: string;
@@ -11557,8 +11629,20 @@ export interface components {
     };
     BrowserError: {
       code: string;
+      effect_may_have_committed?: boolean | null;
       message: string;
+      phase?: string;
+      /** @enum {string} */
+      reason?:
+        | "closed_by_user"
+        | "closed_by_agent"
+        | "idle"
+        | "loop_cancelled"
+        | "profile_cleared"
+        | "runtime_switch"
+        | "crashed";
       remediation_command?: string;
+      retryable?: boolean | null;
     };
     BrowserImportResult: {
       /** Format: date-time */
@@ -13038,11 +13122,17 @@ export interface components {
     };
     Dialog: {
       default_prompt: string;
+      dialog_id?: string;
+      /** Format: uint64 */
+      document_gen?: number;
       message: string;
       type: string;
     };
     DialogResponse: {
       accept: boolean;
+      dialog_id?: string;
+      /** Format: uint64 */
+      document_gen?: number;
       prompt_text?: string;
     };
     DirectStatus: {
@@ -13086,6 +13176,16 @@ export interface components {
         [key: string]: number;
       };
       total: number;
+    };
+    DownloadInfo: {
+      download_id: string;
+      filename: string;
+      /** Format: int64 */
+      size: number;
+      state: string;
+    };
+    DownloadList: {
+      downloads: components["schemas"]["DownloadInfo"][];
     };
     DraftAgentInstructionsRequest: {
       goal: string;
@@ -13748,6 +13848,8 @@ export interface components {
     FileChooser: {
       accept: string[];
       chooser_id: string;
+      /** Format: uint64 */
+      document_gen?: number;
       multiple: boolean;
     };
     FileContentResponse: {
@@ -15269,15 +15371,41 @@ export interface components {
       facts: components["schemas"]["ComputerMoveStatusResponse"];
       row: components["schemas"]["SessionMove"];
     };
+    JournalDetail: {
+      action?: string;
+      target_name?: string;
+      target_role?: string;
+    };
     JournalEntry: {
+      actor_kind?: string;
+      actor_label?: string;
       artifact_id: string;
       /** Format: date-time */
       created_at: string;
+      detail?: components["schemas"]["JournalDetail"] | null;
+      /** Format: int64 */
+      duration_ms?: number;
+      error_code?: string;
       id: string;
       kind: string;
+      /** @enum {string} */
+      outcome?: "ok" | "failed" | "interrupted" | "applied_unrecorded";
+      session_id?: string;
       summary: string;
       tab_id: string;
+      tab_title?: string;
       url: string;
+    };
+    JournalFacet: {
+      count: number;
+      label: string;
+      value: string;
+    };
+    JournalFacets: {
+      actors: components["schemas"]["JournalFacet"][];
+      kinds: components["schemas"]["JournalFacet"][];
+      sessions: components["schemas"]["JournalFacet"][];
+      tabs: components["schemas"]["JournalFacet"][];
     };
     JournalPage: {
       entries: components["schemas"]["JournalEntry"][];
@@ -18710,6 +18838,15 @@ export interface components {
       queue_generation: number;
       /** Format: int64 */
       transcript_cursor: number;
+    };
+    RecentVisit: {
+      title: string;
+      url: string;
+      /** Format: date-time */
+      visited_at: string;
+    };
+    RecentVisits: {
+      visits: components["schemas"]["RecentVisit"][];
     };
     ReconfirmRequest: {
       confirmed_writers: string[];
@@ -23743,24 +23880,51 @@ export interface components {
       runtime: string;
       scope: string;
     };
+    TabLoadError: {
+      code: string;
+      url: string;
+    };
+    TabOrigin: {
+      background: boolean;
+      creator_kind: string;
+    };
     TabPage: {
       next_cursor: string;
       tabs: components["schemas"]["TabSnapshot"][];
     };
     TabSnapshot: {
       browser_profile: string;
+      can_go_back?: boolean;
+      can_go_forward?: boolean;
       color_scheme?: string;
       control: components["schemas"]["ControlState"];
+      favicon_url?: string;
+      /** Format: date-time */
+      last_activity_at?: string;
+      load_error?: components["schemas"]["TabLoadError"] | null;
+      loading?: boolean;
+      origin?: components["schemas"]["TabOrigin"] | null;
       pending_dialog: components["schemas"]["Dialog"] | null;
       pending_file_choosers: components["schemas"]["FileChooser"][];
       runtime: string;
+      runtime_reason?: string;
+      /** Format: double */
+      scale?: number;
+      /** @enum {string} */
+      state?: "ready" | "attaching" | "switching" | "closing";
       tab_id: string;
       title: string;
       url: string;
       vault_tainted: boolean;
+      viewer?: components["schemas"]["TabViewer"] | null;
       viewport: components["schemas"]["Viewport"];
       /** Format: double */
       zoom?: number;
+    };
+    TabViewer: {
+      can_close: boolean;
+      can_drive: boolean;
+      driving: boolean;
     };
     TerminalAnswerInputRequest: {
       input: string;
@@ -59635,6 +59799,8 @@ export interface operations {
   browserArtifact: {
     parameters: {
       query?: {
+        /** @description Thumbnail width in pixels */
+        w?: "320" | "480";
         /** @description Act as this profile by name */
         profile?: string;
       };
@@ -59749,10 +59915,14 @@ export interface operations {
         /** @description Journal filter */
         session_id?: string;
         /** @description Journal filter */
+        actor_kind?: string;
+        /** @description Journal filter */
+        q?: string;
+        /** @description Journal filter */
         since?: string;
         /** @description Journal filter */
         until?: string;
-        /** @description Journal filter */
+        /** @description Next page cursor */
         cursor?: string;
         /** @description Page size */
         limit?: number;
@@ -59870,10 +60040,14 @@ export interface operations {
         /** @description Journal filter */
         session_id?: string;
         /** @description Journal filter */
+        actor_kind?: string;
+        /** @description Journal filter */
+        q?: string;
+        /** @description Journal filter */
         since?: string;
         /** @description Journal filter */
         until?: string;
-        /** @description Journal filter */
+        /** @description Next page cursor */
         cursor?: string;
         /** @description Page size */
         limit?: number;
@@ -59954,6 +60128,252 @@ export interface operations {
       };
       /** @description Browser operation failed */
       500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+    };
+  };
+  browserJournalFacets: {
+    parameters: {
+      query?: {
+        /** @description Journal filter */
+        kind?: string;
+        /** @description Journal filter */
+        tab_id?: string;
+        /** @description Journal filter */
+        session_id?: string;
+        /** @description Journal filter */
+        actor_kind?: string;
+        /** @description Journal filter */
+        q?: string;
+        /** @description Journal filter */
+        since?: string;
+        /** @description Journal filter */
+        until?: string;
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Browser resource identifier */
+        workspace_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["JournalFacets"];
+        };
+      };
+      /** @description Browser operation failed */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description The browser operation is not available. */
+      501: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+    };
+  };
+  browserRecentVisits: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Browser resource identifier */
+        workspace_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RecentVisits"];
+        };
+      };
+      /** @description Browser operation failed */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description The browser operation is not available. */
+      501: {
         headers: {
           [name: string]: unknown;
         };
@@ -62325,6 +62745,124 @@ export interface operations {
       };
     };
   };
+  browserDownloads: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Browser resource identifier */
+        workspace_id: string;
+        /** @description Browser resource identifier */
+        tab_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DownloadList"];
+        };
+      };
+      /** @description Browser operation failed */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description The browser operation is not available. */
+      501: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+    };
+  };
   browserDownload: {
     parameters: {
       query?: {
@@ -62407,6 +62945,126 @@ export interface operations {
       };
       /** @description Browser operation failed */
       500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+    };
+  };
+  browserDownloadDismiss: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Browser resource identifier */
+        workspace_id: string;
+        /** @description Browser resource identifier */
+        tab_id: string;
+        /** @description Browser resource identifier */
+        download_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserOK"];
+        };
+      };
+      /** @description Browser operation failed */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description The browser operation is not available. */
+      501: {
         headers: {
           [name: string]: unknown;
         };
@@ -63905,6 +64563,8 @@ export interface operations {
   browserUploads: {
     parameters: {
       query?: {
+        /** @description Document generation for this file chooser */
+        document_gen?: string;
         /** @description Act as this profile by name */
         profile?: string;
       };

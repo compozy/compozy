@@ -242,13 +242,16 @@ type ActRequest = json.RawMessage
 
 // ActResult is a daemon API value.
 type ActResult struct {
-	TabID         string `json:"tab_id"`
-	Action        string `json:"action"`
-	URL           string `json:"url"`
-	Title         string `json:"title"`
-	OK            bool   `json:"ok"`
-	DialogPending bool   `json:"dialog_pending,omitempty"`
-	Epoch         uint64 `json:"epoch"`
+	Outcome             ActionOutcome `json:"outcome,omitempty"`
+	ErrorCode           ErrorCode     `json:"error_code,omitempty"`
+	HumanActionRequired bool          `json:"human_action_required,omitempty"`
+	TabID               string        `json:"tab_id"`
+	Action              string        `json:"action"`
+	URL                 string        `json:"url"`
+	Title               string        `json:"title"`
+	OK                  bool          `json:"ok"`
+	DialogPending       bool          `json:"dialog_pending,omitempty"`
+	Epoch               uint64        `json:"epoch"`
 }
 
 // Action is a daemon API value.
@@ -282,6 +285,9 @@ const (
 	ActionKindHandler       ActionKind = "handler"
 )
 
+// ActionOutcome is a daemon API value.
+type ActionOutcome string
+
 // ActivityCost is a daemon API value.
 type ActivityCost struct {
 	WorkspaceID string  `json:"workspace_id"`
@@ -307,6 +313,9 @@ type ActivityHour struct {
 
 // ActorKind is a daemon API value.
 type ActorKind string
+
+// ActorKind2 is a daemon API value.
+type ActorKind2 string
 
 // AddComputerRequest is a daemon API value.
 type AddComputerRequest struct {
@@ -436,15 +445,4 @@ type AgentContextPayload struct {
 	Limits                AgentLimitsPayload               `json:"limits"`
 	Provenance            AgentContextProvenancePayload    `json:"provenance"`
 	Clock                 *AgentClockPayload               `json:"clock,omitempty"`
-}
-
-// AgentContextProvenancePayload is a daemon API value.
-type AgentContextProvenancePayload struct {
-	GeneratedAt time.Time `json:"generated_at"`
-	Source      string    `json:"source"`
-}
-
-// AgentContextResponse is a daemon API value.
-type AgentContextResponse struct {
-	Context AgentContextPayload `json:"context"`
 }

@@ -4,6 +4,9 @@ package client
 
 import "time"
 
+// BoardColumn is a daemon API value.
+type BoardColumn string
+
 // Briefing is a daemon API value.
 type Briefing struct {
 	RunID     RunID         `json:"run_id"`

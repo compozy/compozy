@@ -7,6 +7,20 @@ import (
 	"time"
 )
 
+// LoopDiffValue is a daemon API value.
+type LoopDiffValue struct {
+	Inline json.RawMessage `json:"inline,omitempty"`
+	Size   int             `json:"size,omitzero"`
+	Hash   string          `json:"hash,omitempty"`
+}
+
+// LoopEffectSpec is a daemon API value.
+type LoopEffectSpec struct {
+	Emit *LoopEmitSpec  `json:"emit,omitzero"`
+	Tool string         `json:"tool,omitempty"`
+	With map[string]any `json:"with,omitempty"`
+}
+
 // LoopEffectiveConfig is a daemon API value.
 type LoopEffectiveConfig struct {
 	HumanGateEnabled   bool                  `json:"human_gate_enabled"`
@@ -432,12 +446,4 @@ type LoopPlanPayload struct {
 	Contract             LoopContract               `json:"contract"`
 	MaterializedContract LoopContract               `json:"materialized_contract"`
 	EffectiveConfig      LoopEffectiveConfig        `json:"effective_config"`
-}
-
-// LoopReattemptStrategy is a daemon API value.
-type LoopReattemptStrategy string
-
-// LoopRequestAggregates is a daemon API value.
-type LoopRequestAggregates struct {
-	Pending int `json:"pending"`
 }

@@ -98,10 +98,14 @@ func HTTPStatus(code ErrorCode) int {
 }
 
 type Error struct {
-	Code          ErrorCode `json:"code"`
-	Message       string    `json:"message"`
-	PendingStages []string  `json:"pending_stages,omitempty"`
-	Err           error     `json:"-"`
+	Reason                 CloseReason `json:"reason,omitempty"`
+	Retryable              *bool       `json:"retryable,omitempty"`
+	Phase                  string      `json:"phase,omitempty"`
+	EffectMayHaveCommitted *bool       `json:"effect_may_have_committed,omitempty"`
+	Code                   ErrorCode   `json:"code"`
+	Message                string      `json:"message"`
+	PendingStages          []string    `json:"pending_stages,omitempty"`
+	Err                    error       `json:"-"`
 }
 
 var _ error = (*Error)(nil)
