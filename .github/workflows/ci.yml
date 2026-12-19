@@ -249,6 +249,8 @@ jobs:
       CI_WEB_SHARD: ${{ matrix.shard }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: ${{ matrix.lane == 'lint' && 2 || 1 }}
 
       - name: Set up Go for scaffold tests
         if: matrix.lane == 'site-sdk'
@@ -279,11 +281,40 @@ jobs:
         with:
           team: ${{ vars.TURBO_TEAM }}
 
+      - name: Reject new hardcoded UI text
+        if: matrix.lane == 'lint'
+        run: node lint-plugins/localized-copy.mjs
+
+      - name: Upload the UI text inventory
+        if: always() && matrix.lane == 'lint'
+        uses: actions/upload-artifact@v7
+        with:
+          name: i18n-copy-inventory
+          path: .tmp/i18n-copy.json
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7
+
       - name: Run frontend verification
         env:
           COMPOZY_CODEGEN_CHECKED: "1"
           CI_WORKSPACES: ${{ needs.changes.outputs.workspaces }}
         run: python3 scripts/ci-frontend.py '${{ matrix.lane }}'
+
+      - name: Capture the localized production site
+        id: site-captures
+        if: matrix.lane == 'site-sdk' && (contains(fromJSON(needs.changes.outputs.workspaces), '@compozy/site') || contains(fromJSON(needs.changes.outputs.workspaces), '*'))
+        run: bun packages/site/scripts/capture-locales.ts
+
+      - name: Upload localized site screenshots
+        if: always() && (steps.site-captures.outcome == 'success' || steps.site-captures.outcome == 'failure')
+        uses: actions/upload-artifact@v7
+        with:
+          name: language-site-evidence
+          path: .tmp/site-screenshots/*.png
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7
 
       - name: Measure Paraglide generation and verify all rendered messages
         if: matrix.lane == 'web' && (contains(fromJSON(needs.changes.outputs.workspaces), 'compozy-web') || contains(fromJSON(needs.changes.outputs.workspaces), '*'))
