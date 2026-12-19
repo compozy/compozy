@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"errors"
 	"fmt"
 	"strings"
 
@@ -71,7 +70,7 @@ func newLayoutPreviewCommand(deps commandDeps) *cobra.Command {
 				return newWindowManagerCLIValidationError(
 					windowManagerCLIValidationUnsupported,
 					"command",
-					fmt.Errorf("cli: unsupported --command %q", commandID),
+					cliErrorf("cli: unsupported --command %q", commandID),
 				)
 			}
 			if windowManagerCommandRequiresClient(id) {
@@ -234,7 +233,7 @@ func runLayoutWatchCommand(
 		return err
 	}
 	if format != OutputHuman && format != OutputJSONL {
-		return errors.New("cli: layout watch supports human or jsonl output")
+		return cliErrorf("cli: layout watch supports human or jsonl output")
 	}
 	afterRevision, err := optionalWindowManagerRevision(cmd, "after-revision", after)
 	if err != nil {

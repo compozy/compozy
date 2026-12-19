@@ -1,8 +1,6 @@
 package cli
 
 import (
-	"errors"
-	"fmt"
 	"strings"
 
 	"github.com/compozy/compozy/internal/api/contract"
@@ -92,7 +90,7 @@ func windowMovePayload(
 	if tab != nil && target != nil {
 		return contract.WindowManagerMoveWindowPayload{}, newWindowManagerCLIValidationError(
 			windowManagerCLIValidationConflicting, "tab",
-			errors.New("cli: --tab and --target are mutually exclusive"),
+			cliErrorf("cli: --tab and --target are mutually exclusive"),
 		)
 	}
 	return contract.WindowManagerMoveWindowPayload{
@@ -112,7 +110,7 @@ func windowMovePlacement(
 ) (*windowmanager.WindowID, windowmanager.DropPlacement, *windowmanager.NormalizedRect, error) {
 	placement := windowmanager.DropPlacement(strings.TrimSpace(values.placement))
 	if !isWindowManagerDropPlacement(placement) {
-		return nil, "", nil, fmt.Errorf("cli: unsupported --placement %q", values.placement)
+		return nil, "", nil, cliErrorf("cli: unsupported --placement %q", values.placement)
 	}
 	target, err := optionalWindowManagerID[windowmanager.WindowID](cmd, automationTargetKey, values.targetID)
 	if err != nil {
@@ -121,7 +119,7 @@ func windowMovePlacement(
 	if placement != windowmanager.DropTab && placement != windowmanager.DropFloating && target == nil &&
 		strings.TrimSpace(values.targetTabID) == "" {
 		return nil, "", nil, newWindowManagerCLIValidationError(windowManagerCLIValidationRequired, automationTargetKey,
-			errors.New("cli: --target or --tab is required for structural placement"))
+			cliErrorf("cli: --target or --tab is required for structural placement"))
 	}
 	rect, err := optionalWindowManagerRect(cmd, values.rectRaw)
 	return target, placement, rect, err

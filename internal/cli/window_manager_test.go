@@ -2313,3 +2313,31 @@ func TestWindowManagerReportLanguage(t *testing.T) {
 		}
 	})
 }
+
+func TestWindowManagerInputLanguage(t *testing.T) {
+	t.Run("Should retain the validation kind and field when the flag guidance changes", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		deps := newTestDeps(t, newWindowManagerCommandStub())
+		_, _, err := executeRootCommand(t, deps, "desktop", "create", "--workspace", "w1")
+		validation, ok := errors.AsType[*windowManagerCLIValidationError](err)
+		if !ok || validation.Kind != windowManagerCLIValidationRequired || validation.Field != cliRevisionKey ||
+			!strings.Contains(err.Error(), "--revision is required") {
+			t.Fatalf("validation = %v", err)
+		}
+		message, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(message, "informe --revision") {
+			t.Fatalf("revision message = %q", message)
+		}
+	})
+	t.Run("Should preserve the coordinate and flag in translated rectangle errors", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		_, err := parseWindowManagerRectValue("rect", "0,active,1,1")
+		if err == nil || !strings.Contains(err.Error(), "coordinate") {
+			t.Fatalf("rectangle error = %v", err)
+		}
+		message, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(message, "coordenada de --rect") || !strings.Contains(message, "\"active\"") {
+			t.Fatalf("rectangle message = %q", message)
+		}
+	})
+}

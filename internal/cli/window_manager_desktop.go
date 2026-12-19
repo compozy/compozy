@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"errors"
 	"strings"
 
 	"github.com/compozy/compozy/internal/api/contract"
@@ -144,10 +143,10 @@ func newDesktopReorderCommand(deps commandDeps) *cobra.Command {
 				return err
 			}
 			if !cmd.Flags().Changed("order") {
-				return errors.New("cli: --order is required")
+				return cliErrorf("cli: --order is required")
 			}
 			if order < 0 {
-				return errors.New("cli: --order must be nonnegative")
+				return cliErrorf("cli: --order must be nonnegative")
 			}
 			request, err := flags.request(
 				cmd,

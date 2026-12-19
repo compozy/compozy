@@ -1,8 +1,6 @@
 package cli
 
 import (
-	"errors"
-
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/windowmanager"
 	"github.com/spf13/cobra"
@@ -28,7 +26,7 @@ func newWindowResizeCommand(deps commandDeps) *cobra.Command {
 				return err
 			}
 			if rect == nil {
-				return errors.New("cli: --rect is required")
+				return cliErrorf("cli: --rect is required")
 			}
 			request, err := flags.request(
 				cmd,

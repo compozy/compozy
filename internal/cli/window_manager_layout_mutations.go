@@ -1,8 +1,6 @@
 package cli
 
 import (
-	"errors"
-	"fmt"
 	"math"
 	"strings"
 
@@ -108,7 +106,7 @@ func resolveWindowManagerArrangePayload(
 				return nil, newWindowManagerCLIValidationError(
 					windowManagerCLIValidationConflicting,
 					windowManagerResourceFlag,
-					fmt.Errorf("cli: --resource cannot be combined with --%s", flagName),
+					cliErrorf("cli: --resource cannot be combined with --%s", flagName),
 				)
 			}
 		}
@@ -129,7 +127,7 @@ func resolveWindowManagerArrangePayload(
 	}
 	arrangementKind := windowmanager.Arrangement(arrangementValue)
 	if !isWindowManagerArrangement(arrangementKind) {
-		return nil, fmt.Errorf("cli: unsupported --arrangement %q", arrangement)
+		return nil, cliErrorf("cli: unsupported --arrangement %q", arrangement)
 	}
 	frame, err := optionalWindowManagerNormalizedRect(cmd, windowManagerFrameFlag, frameRaw)
 	if err != nil {
@@ -160,16 +158,16 @@ func newLayoutResizeCommand(deps commandDeps) *cobra.Command {
 				return err
 			}
 			if !cmd.Flags().Changed("boundary") {
-				return errors.New("cli: --boundary is required")
+				return cliErrorf("cli: --boundary is required")
 			}
 			if boundary < 0 {
-				return errors.New("cli: --boundary must be nonnegative")
+				return cliErrorf("cli: --boundary must be nonnegative")
 			}
 			if !cmd.Flags().Changed("delta") {
-				return errors.New("cli: --delta is required")
+				return cliErrorf("cli: --delta is required")
 			}
 			if math.IsNaN(delta) || math.IsInf(delta, 0) {
-				return errors.New("cli: --delta must be finite")
+				return cliErrorf("cli: --delta must be finite")
 			}
 			request, err := flags.request(
 				cmd,
@@ -245,7 +243,7 @@ func newLayoutFrameResizeCommand(deps commandDeps) *cobra.Command {
 
 func parseWindowManagerFrameEdits(values []string) ([]contract.WindowManagerGroupFrameEditPayload, error) {
 	if len(values) == 0 {
-		return nil, errors.New("cli: at least one --edit is required")
+		return nil, cliErrorf("cli: at least one --edit is required")
 	}
 	edits := make([]contract.WindowManagerGroupFrameEditPayload, 0, len(values))
 	seen := make(map[string]struct{}, len(values))
@@ -253,10 +251,10 @@ func parseWindowManagerFrameEdits(values []string) ([]contract.WindowManagerGrou
 		groupID, rectRaw, found := strings.Cut(value, "=")
 		groupID = strings.TrimSpace(groupID)
 		if !found || groupID == "" {
-			return nil, fmt.Errorf("cli: --edit %q must be <group-id>=<x>,<y>,<width>,<height>", value)
+			return nil, cliErrorf("cli: --edit %q must be <group-id>=<x>,<y>,<width>,<height>", value)
 		}
 		if _, duplicate := seen[groupID]; duplicate {
-			return nil, fmt.Errorf("cli: --edit contains duplicate group %q", groupID)
+			return nil, cliErrorf("cli: --edit contains duplicate group %q", groupID)
 		}
 		seen[groupID] = struct{}{}
 		rect, err := parseWindowManagerRectValue("edit", rectRaw)
@@ -281,7 +279,7 @@ func newLayoutBalanceCommand(deps commandDeps) *cobra.Command {
 			splitSet := strings.TrimSpace(splitID) != ""
 			tabSet := strings.TrimSpace(tabID) != ""
 			if (groupSet && (splitSet || tabSet)) || (splitSet == tabSet && !groupSet) {
-				return errors.New("cli: exactly one of --tab, --group, or --split is required")
+				return cliErrorf("cli: exactly one of --tab, --group, or --split is required")
 			}
 			var group *windowmanager.GroupID
 			if groupSet {

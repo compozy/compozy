@@ -1,8 +1,6 @@
 package cli
 
 import (
-	"errors"
-	"fmt"
 	"strings"
 
 	"github.com/compozy/compozy/internal/api/contract"
@@ -139,7 +137,7 @@ func validateWindowRestoreFlags(cmd *cobra.Command) error {
 		return newWindowManagerCLIValidationError(
 			windowManagerCLIValidationConflicting,
 			"restore",
-			errors.New("cli: --restore cannot be combined with new-window flags"),
+			cliErrorf("cli: --restore cannot be combined with new-window flags"),
 		)
 	}
 	return nil
@@ -157,21 +155,21 @@ func windowOpenEdge(cmd *cobra.Command, values windowOpenFlagValues) (windowmana
 		return "", newWindowManagerCLIValidationError(
 			windowManagerCLIValidationInvalidValue,
 			"edge",
-			fmt.Errorf("cli: --edge must be left, right, top or bottom, got %q", values.insertEdge),
+			cliErrorf("cli: --edge must be left, right, top or bottom, got %q", values.insertEdge),
 		)
 	}
 	if !values.insertTiled {
 		return "", newWindowManagerCLIValidationError(
 			windowManagerCLIValidationRequired,
 			"tiled",
-			errors.New("cli: --edge requires --tiled"),
+			cliErrorf("cli: --edge requires --tiled"),
 		)
 	}
 	if strings.TrimSpace(values.stackTarget) != "" {
 		return "", newWindowManagerCLIValidationError(
 			windowManagerCLIValidationConflicting,
 			"edge",
-			errors.New("cli: --edge cannot be combined with --stack-target"),
+			cliErrorf("cli: --edge cannot be combined with --stack-target"),
 		)
 	}
 	return edge, nil
@@ -290,7 +288,7 @@ func newWindowCloseCommand(deps commandDeps) *cobra.Command {
 				return newWindowManagerCLIValidationError(
 					windowManagerCLIValidationConflicting,
 					"scope",
-					errors.New("cli: --minimize cannot be combined with a non-tab --scope"),
+					cliErrorf("cli: --minimize cannot be combined with a non-tab --scope"),
 				)
 			}
 			request, err := flags.request(
@@ -336,7 +334,7 @@ func parseWindowManagerCloseScope(raw string) (windowmanager.CloseScope, error) 
 		return "", newWindowManagerCLIValidationError(
 			windowManagerCLIValidationInvalidValue,
 			"scope",
-			fmt.Errorf("cli: unsupported --scope %q", raw),
+			cliErrorf("cli: unsupported --scope %q", raw),
 		)
 	}
 }
@@ -358,7 +356,7 @@ func newWindowFocusCommand(deps commandDeps) *cobra.Command {
 				return newWindowManagerCLIValidationError(
 					windowManagerCLIValidationConflicting,
 					"focus_target",
-					errors.New("cli: exactly one of --id or --direction is required"),
+					cliErrorf("cli: exactly one of --id or --direction is required"),
 				)
 			}
 			var windowIDPtr *windowmanager.WindowID
@@ -367,7 +365,7 @@ func newWindowFocusCommand(deps commandDeps) *cobra.Command {
 			}
 			focusDirection := windowmanager.FocusDirection(strings.TrimSpace(direction))
 			if byDirection && !isWindowManagerFocusDirection(focusDirection) {
-				return fmt.Errorf("cli: unsupported --direction %q", direction)
+				return cliErrorf("cli: unsupported --direction %q", direction)
 			}
 			request, err := flags.request(
 				cmd,
