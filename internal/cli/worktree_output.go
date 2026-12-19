@@ -16,9 +16,9 @@ func worktreeRecordBundle(item WorktreeRecord) outputBundle {
 				{Label: automationNameValue, Value: stringOrDash(item.Name)},
 				{Label: worktreeBranchLabel, Value: stringOrDash(item.Branch)},
 				{Label: "Path", Value: stringOrDash(item.Path)},
-				{Label: authoredContextStateValue, Value: stringOrDash(item.State)},
-				{Label: cliOriginValue, Value: stringOrDash(item.Origin)},
-				{Label: "Agent Activity", Value: stringOrDash(item.AgentActivity)},
+				{Label: authoredContextStateValue, Value: stringOrDash(humanWorktreeState(item.State))},
+				{Label: cliOriginValue, Value: stringOrDash(humanState("worktree_origin.", item.Origin))},
+				{Label: "Agent Activity", Value: stringOrDash(humanLabel(item.AgentActivity))},
 			}), nil
 		},
 		toon: func() (string, error) {
@@ -41,6 +41,10 @@ func worktreeRecordBundle(item WorktreeRecord) outputBundle {
 	}
 }
 
+func humanWorktreeState(state string) string {
+	return humanState("worktree_state.", state)
+}
+
 func worktreeListBundle(items []WorktreeRecord) outputBundle {
 	if items == nil {
 		items = []WorktreeRecord{}
@@ -56,15 +60,22 @@ func worktreeListBundle(items []WorktreeRecord) outputBundle {
 			cliOriginKey, "dirty", "ahead", "behind", "agent_activity"},
 		func(item WorktreeRecord) []string {
 			return []string{
-				item.ID, item.ProfileName, item.Name, item.Branch, item.State, formatOptionalBool(item.Dirty),
-				formatOptionalInt(item.Ahead), formatOptionalInt(item.Behind), item.AgentActivity,
+				item.ID,
+				item.ProfileName,
+				item.Name,
+				item.Branch,
+				humanWorktreeState(item.State),
+				humanLabel(formatOptionalBool(item.Dirty)),
+				OutputHuman.optionalCount(item.Ahead),
+				OutputHuman.optionalCount(item.Behind),
+				humanLabel(item.AgentActivity),
 			}
 		},
 		func(item WorktreeRecord) []string {
 			return []string{
 				item.ID, item.ProfileName, item.Name, item.Branch, item.Path, item.State, item.Origin,
-				formatOptionalBool(item.Dirty), formatOptionalInt(item.Ahead),
-				formatOptionalInt(item.Behind), item.AgentActivity,
+				formatOptionalBool(item.Dirty), OutputToon.optionalCount(item.Ahead),
+				OutputToon.optionalCount(item.Behind), item.AgentActivity,
 			}
 		},
 	)
@@ -79,7 +90,7 @@ func worktreeInspectBundle(item WorktreeInspectRecord) outputBundle {
 				return table, err
 			}
 			failure, err := renderHumanSectionResult("Creation Failure", []keyValue{
-				{Label: "Phase", Value: stringOrDash(item.Worktree.PendingPhase)},
+				{Label: "Phase", Value: stringOrDash(humanState("worktree_phase.", item.Worktree.PendingPhase))},
 				{Label: "Cause", Value: item.Worktree.CreateError},
 			})
 			return table + "\n" + failure, err
@@ -97,9 +108,9 @@ func worktreeStatusBundle(item WorktreeStatusRecord) outputBundle {
 			return renderHumanSection("Worktree Status", []keyValue{
 				{Label: worktreeLabel, Value: stringOrDash(item.WorktreeID)},
 				{Label: "Branch", Value: stringOrDash(pointerStringValue(item.Status.Branch))},
-				{Label: "Dirty Files", Value: formatOptionalInt(item.Status.DirtyFiles)},
-				{Label: "Ahead", Value: formatOptionalInt(item.Status.Ahead)},
-				{Label: "Behind", Value: formatOptionalInt(item.Status.Behind)},
+				{Label: "Dirty Files", Value: OutputHuman.optionalCount(item.Status.DirtyFiles)},
+				{Label: "Ahead", Value: OutputHuman.optionalCount(item.Status.Ahead)},
+				{Label: "Behind", Value: OutputHuman.optionalCount(item.Status.Behind)},
 				{Label: "Read Error", Value: stringOrDash(item.Status.ReadError)},
 			}), nil
 		},
@@ -107,8 +118,8 @@ func worktreeStatusBundle(item WorktreeStatusRecord) outputBundle {
 			return renderToonObject("worktree_status",
 				[]string{worktreeIDKey, worktreeBranchKey, "dirty_files", "ahead", "behind", "read_error"},
 				[]string{item.WorktreeID, pointerStringValue(item.Status.Branch),
-					formatOptionalInt(item.Status.DirtyFiles), formatOptionalInt(item.Status.Ahead),
-					formatOptionalInt(item.Status.Behind), item.Status.ReadError},
+					OutputToon.optionalCount(item.Status.DirtyFiles), OutputToon.optionalCount(item.Status.Ahead),
+					OutputToon.optionalCount(item.Status.Behind), item.Status.ReadError},
 			), nil
 		},
 	}
@@ -164,11 +175,11 @@ func worktreeBranchOutcomeSummary(branch contract.WorktreeBranchOutcomePayload) 
 	return summary
 }
 
-func formatOptionalInt(value *int) string {
+func (format OutputFormat) optionalCount(value *int) string {
 	if value == nil {
 		return "-"
 	}
-	return strconv.Itoa(*value)
+	return format.count(*value)
 }
 
 func formatOptionalBool(value *bool) string {

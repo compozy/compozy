@@ -4281,5 +4281,17 @@
     "workspace_source.flag": "a flag --workspace",
     "workspace_source.env": "a variável COMPOZY_WORKSPACE",
     "workspace_source.session_identity": "a identidade da sessão",
-    "workspace_source.cwd": "o diretório atual"
+    "workspace_source.cwd": "o diretório atual",
+    "worktree_state.pending": "pendente",
+    "worktree_state.ready": "pronta",
+    "worktree_state.failed": "falhou",
+    "worktree_state.removing": "em remoção",
+    "worktree_state.missing": "ausente",
+    "worktree_state.removed": "removida",
+    "worktree_state.dismissed": "dispensada",
+    "worktree_origin.per_run": "por execução",
+    "worktree_origin.adopted": "adotada",
+    "worktree_phase.branch": "criação da branch",
+    "worktree_phase.copy": "cópia",
+    "worktree_phase.setup": "configuração"
 }

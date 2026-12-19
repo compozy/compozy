@@ -695,3 +695,46 @@ func TestWorktreeExitCommands(t *testing.T) {
 		}
 	})
 }
+
+func TestWorktreeInventoryLanguage(t *testing.T) {
+	t.Run("Should keep names and branches while translating state, activity and divergence", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		item := WorktreeRecord{ID: "wt-1", Name: "failed", Branch: "active", State: "ready", Origin: "per_run",
+			Dirty: new(true), Ahead: new(1234), AgentActivity: "idle",
+		}
+		list := worktreeListBundle([]WorktreeRecord{item})
+		got, err := list.human()
+		if err != nil || !strings.Contains(got, "pronta") || !strings.Contains(got, "1.234") ||
+			!strings.Contains(got, "ocioso") || !strings.Contains(got, "active") ||
+			!strings.Contains(got, "failed") || !strings.Contains(got, "sim") {
+			t.Fatalf("worktrees = %q, %v", got, err)
+		}
+		toon, err := list.toon()
+		if err != nil || !strings.Contains(toon, "ready,per_run,true,1234,-,idle") {
+			t.Fatalf("worktrees TOON = %q, %v", toon, err)
+		}
+		item.PendingPhase = "copy"
+		item.CreateError = "running"
+		inspect := worktreeInspectBundle(WorktreeInspectRecord{Worktree: item})
+		got, err = inspect.human()
+		if err != nil || !strings.Contains(got, "por execução") || !strings.Contains(got, "cópia") ||
+			!strings.Contains(got, "running") {
+			t.Fatalf("inspection = %q, %v", got, err)
+		}
+	})
+	t.Run("Should preserve unavailable counters and external Git diagnostics", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		status := worktreeStatusBundle(WorktreeStatusRecord{
+			WorktreeID: "wt-1", Status: contract.WorktreeStatusPayload{DirtyFiles: new(2345), ReadError: "active"},
+		})
+		got, err := status.human()
+		if err != nil || !strings.Contains(got, "2.345") || !strings.Contains(got, "active") ||
+			OutputHuman.optionalCount(nil) != "-" {
+			t.Fatalf("status = %q, %v", got, err)
+		}
+		toon, err := status.toon()
+		if err != nil || !strings.Contains(toon, "2345,-,-,active") {
+			t.Fatalf("status TOON = %q, %v", toon, err)
+		}
+	})
+}
