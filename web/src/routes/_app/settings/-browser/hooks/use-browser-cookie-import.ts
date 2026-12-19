@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient, type MutationStatus } from "@tanstack/react-query";
 import { isRemoteComputerId } from "@/lib/computer-scope";
 import {
   BrowserSettingsError,
@@ -80,14 +80,49 @@ function invalidHost(host: string) {
   );
 }
 
-export function useBrowserCookieImport({ api, profiles, scope, onClose }: ImportProps) {
-  const client = useQueryClient();
+function useCookieSources(api: BrowserSettingsApi, review: Selection | null) {
   const sources = useQuery(api.sources);
+  const choices = sourceOptions(sources.data?.sources ?? []);
+  return {
+    choices,
+    discovering: !review && sources.isFetching,
+    unavailable: !review && !choices.some(item => !item.disabled),
+    error: review ? null : sources.error,
+    failed: sources.isError,
+    refetch: sources.refetch,
+  };
+}
+
+function useCookieSelection(profiles: BrowserProfile[], choices: Choice[]) {
   const [sourceKey, setSourceKey] = useState("");
   const [targetId, setTargetId] = useState("default");
   const [filter, setFilter] = useState("");
-  const [review, setReview] = useState<Selection | null>(null);
-  const [expired, setExpired] = useState(false);
+  const source = choices.find(item => item.key === sourceKey && !item.disabled);
+  const target = profiles.find(item => item.id === targetId);
+  const host = filter.trim().toLowerCase();
+  const invalid = invalidHost(host);
+  function selection(): Selection | null {
+    if (!source || !target || invalid) return null;
+    return {
+      sourceName: source.name,
+      target,
+      expires: Date.now() + 60000,
+      request: {
+        source: source.source,
+        source_profile: source.profile,
+        ...(host ? { host_filter: host } : {}),
+      },
+    };
+  }
+  return {
+    fields: { choices, source, target, filter, setSourceKey, setTargetId, setFilter, invalid },
+    valid: !!source && !!target && !invalid,
+    selection,
+  };
+}
+
+function useCookieTransfer(api: BrowserSettingsApi) {
+  const client = useQueryClient();
   const active = useRef<AbortController | null>(null);
   useEffect(() => () => active.current?.abort(), []);
   const transfer = useMutation({
@@ -97,15 +132,24 @@ export function useBrowserCookieImport({ api, profiles, scope, onClose }: Import
     gcTime: 0,
     onSuccess: () => client.invalidateQueries({ queryKey: api.profiles.queryKey }),
   });
-  const choices = sourceOptions(sources.data?.sources ?? []);
-  const source = choices.find(item => item.key === sourceKey && !item.disabled);
-  const target = profiles.find(item => item.id === targetId);
-  const host = filter.trim().toLowerCase();
-  const invalid = invalidHost(host);
-  const remote = isRemoteComputerId(scope.computerId);
-  const computer = remote ? scope.computerId : "This computer";
-  const error = transfer.error ?? (!review ? sources.error : null);
-  const consent = transfer.isIdle ? review : null;
+  function start(selection: Selection) {
+    if (!transfer.isIdle || active.current) return;
+    const controller = new AbortController();
+    active.current = controller;
+    transfer.mutate(
+      { selection, signal: controller.signal },
+      {
+        onSettled: () => {
+          active.current = null;
+        },
+      }
+    );
+  }
+  return { transfer, start };
+}
+
+function useImportConsent(consent: Selection | null) {
+  const [expired, setExpired] = useState(false);
   useEffect(() => {
     if (!consent) return;
     const timer = window.setTimeout(
@@ -114,6 +158,40 @@ export function useBrowserCookieImport({ api, profiles, scope, onClose }: Import
     );
     return () => window.clearTimeout(timer);
   }, [consent]);
+  return { expired, setExpired };
+}
+
+function importActionLabel(
+  status: MutationStatus,
+  discovering: boolean,
+  retry: boolean,
+  review: Selection | null
+) {
+  if (status === "success") return "Done";
+  if (discovering) return "Discovering…";
+  if (status === "pending") return "Importing…";
+  if (retry) return "Try again";
+  return review ? "Allow and import" : "Review import";
+}
+
+function importFeedback(error: Error | null, expired: boolean, consent: Selection | null) {
+  if (error) return importError(error);
+  if (expired && consent) return "Consent expired. Review the selection again.";
+  return undefined;
+}
+
+export function useBrowserCookieImport({ api, profiles, scope, onClose }: ImportProps) {
+  const [review, setReview] = useState<Selection | null>(null);
+  const sources = useCookieSources(api, review);
+  const { fields, valid, selection } = useCookieSelection(profiles, sources.choices);
+  const { transfer, start } = useCookieTransfer(api);
+  const consent = transfer.isIdle ? review : null;
+  const { expired, setExpired } = useImportConsent(consent);
+  const error = transfer.error ?? sources.error;
+  const { discovering } = sources;
+  const busy = discovering || transfer.isPending;
+  const retry = !!error || expired || sources.unavailable;
+  const remote = isRemoteComputerId(scope.computerId);
   function back() {
     transfer.reset();
     setReview(null);
@@ -124,83 +202,38 @@ export function useBrowserCookieImport({ api, profiles, scope, onClose }: Import
       onClose();
       return;
     }
-    if (error || expired || (!review && !choices.some(item => !item.disabled))) {
+    if (retry) {
       back();
       void sources.refetch();
       return;
     }
     if (!review) {
-      if (!source || !target || invalid) return;
-      setReview({
-        sourceName: source.name,
-        target,
-        expires: Date.now() + 60000,
-        request: {
-          source: source.source,
-          source_profile: source.profile,
-          ...(host ? { host_filter: host } : {}),
-        },
-      });
+      setReview(selection());
       return;
     }
     if (Date.now() >= review.expires) {
       setExpired(true);
       return;
     }
-    if (!transfer.isIdle || active.current) return;
-    const controller = new AbortController();
-    active.current = controller;
-    transfer.mutate(
-      { selection: review, signal: controller.signal },
-      {
-        onSettled: () => {
-          active.current = null;
-        },
-      }
-    );
+    start(review);
   }
-  const discovering = !review && sources.isFetching;
-  const busy = discovering || transfer.isPending;
-  const retry = !!error || expired || (!review && !choices.some(item => !item.disabled));
-  const label = transfer.isSuccess
-    ? "Done"
-    : busy
-      ? discovering
-        ? "Discovering…"
-        : "Importing…"
-      : retry
-        ? "Try again"
-        : review
-          ? "Allow and import"
-          : "Review import";
   return {
-    choices,
-    source,
-    target,
-    filter,
-    setSourceKey,
-    setTargetId,
-    setFilter,
-    invalid,
+    ...fields,
     review,
     consent,
     expired,
     remote,
-    computer,
+    computer: remote ? scope.computerId : "This computer",
     busy,
     discovering,
     retry,
-    label,
+    label: importActionLabel(transfer.status, discovering, retry, review),
     back,
     advance,
     pending: transfer.isPending,
     result: transfer.data,
-    failed: sources.isError,
-    canSave: !busy && (retry || !!review || (!!source && !!target && !invalid)),
-    error: error
-      ? importError(error)
-      : expired && consent
-        ? "Consent expired. Review the selection again."
-        : undefined,
+    failed: sources.failed,
+    canSave: !busy && (retry || !!review || valid),
+    error: importFeedback(error, expired, consent),
   };
 }
