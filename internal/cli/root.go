@@ -260,13 +260,13 @@ func renderHumanExecutionError(err error) (string, bool) {
 	if removed, ok := errors.AsType[removedGatewayError](err); ok {
 		return removed.Error(), true
 	}
-	if failure, ok := errors.AsType[*daemonAPIError](err); ok {
-		switch failure.payload.Code {
-		case "sign_in_required":
-			return humanLabel(accountSignInHint), true
-		case "installation_linked_to_other_account", "logout_requires_unlink":
-			return failure.payload.Error, true
+	if usage, ok := errors.AsType[*cliUsageError](err); ok && usePortuguese() && usage.Error() == err.Error() {
+		if message, found := portugueseOutput()[usage.message]; found {
+			return humanLabel(humanErrorPrefix) + message, true
 		}
+	}
+	if rendered, ok := renderAccountExecutionError(err); ok {
+		return rendered, true
 	}
 	if rendered, ok := renderAppTokenExecutionError(err); ok {
 		return rendered, true

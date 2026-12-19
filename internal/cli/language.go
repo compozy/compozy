@@ -51,6 +51,22 @@ func humanLabel(source string) string {
 	return source
 }
 
+// Interactive commands can send progress and prompts to stderr in machine modes.
+func localizedCommand(cmd *cobra.Command) bool {
+	if !usePortuguese() {
+		return false
+	}
+	mode, err := resolveOutputFormat(cmd)
+	return err == nil && mode == OutputHuman
+}
+
+func commandLabel(cmd *cobra.Command, label string) string {
+	if localizedCommand(cmd) {
+		return humanLabel(label)
+	}
+	return label
+}
+
 func humanNumber(value int64) string {
 	if usePortuguese() {
 		return uilocale.Portuguese.Number(value)
