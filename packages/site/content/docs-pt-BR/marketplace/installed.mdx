@@ -1,0 +1,29 @@
+---
+title: "Instaladas"
+description: "Ative, atualize e remova extensões pelo inventário local completo."
+---
+
+Clique na contagem de instaladas no Marketplace para acessar `/marketplace/installed`. Essa lista única inclui extensões instaladas pelo catálogo, pelo GitHub e por pastas locais. Como ela lê o inventário local, a busca no catálogo, a paginação e as falhas de fontes não ocultam extensões instaladas.
+
+Cada linha mostra a descrição, o conteúdo e o estado atual. Instalações locais mantêm a descrição do manifesto mesmo sem uma entrada no catálogo. Os rótulos de workspace e perfil indicam a abrangência da instalação ou do servidor. Selecionar um perfil para visualização não restringe uma instalação compartilhada a ele. Use o controle para ativar ou desativar uma extensão ou abra o menu de ações de gerenciamento. Selecione a linha para examinar detalhes de execução, diagnósticos e procedência. Instalação, autorização e integridade do runtime são indicadores distintos.
+
+## Atualizar
+
+Quando há atualizações disponíveis, a linha de atualizações mostra o total. Atualizar tudo tenta atualizar as extensões elegíveis e informa cada resultado. A linha conta os destinos concluídos à medida que cada solicitação termina no respectivo escopo. As linhas atualizadas com sucesso piscam uma vez. Uma falha não desfaz a atualização de outra extensão. Examine a linha com falha e tente de novo após corrigir o erro. A extensão com falha mantém a versão instalada anterior.
+
+HTTP e UDS compartilham o endpoint estruturado de atualização em lote.
+
+```http
+POST /api/extensions/update
+Content-Type: application/json
+
+{"all":true}
+```
+
+Consulte o status e o erro de cada item. Uma resposta HTTP de sucesso pode incluir itens atualizados e itens com falha. Ela não comprova que todas as extensões foram atualizadas.
+
+## Remover
+
+Escolha Remover no menu da linha e confirme com o nome da extensão instalada. A remoção afeta essa instalação local, mesmo que exista uma entrada de nome semelhante no catálogo. Depois da remoção, a lista Instaladas e a marcação no catálogo são atualizadas. A entrada permanece disponível para instalação enquanto a fonte continuar a publicá-la.
+
+Para gerenciar extensões por script, use os comandos `compozy extension` existentes ou a [referência da API de extensões](/docs/api/extensions) gerada automaticamente. Use o `name` local retornado para ações de ciclo de vida. Reserve `entry_id` e `source_ref` para consultas ao catálogo.
