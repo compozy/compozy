@@ -952,3 +952,61 @@ func TestWorkspaceLayoutCommands(t *testing.T) {
 		}
 	})
 }
+
+func TestWorkspaceOutputLanguage(t *testing.T) {
+	t.Run(
+		"Should localize session, permission, skill and profile details without changing commands",
+		func(t *testing.T) {
+			t.Setenv("COMPOZY_LANG", cliPortuguese)
+			workspace := WorkspaceRecord{ID: "ws-1", Name: "active", CreatedAt: fixedTestNow, UpdatedAt: fixedTestNow}
+			detail := workspaceDetailBundle(WorkspaceDetailRecord{
+				Workspace: workspace,
+				Sessions:  []SessionRecord{{ID: "sess-1", State: "idle", UpdatedAt: fixedTestNow}},
+				Agents:    []AgentRecord{{Name: "running", Permissions: "approve-reads"}},
+				Skills:    []WorkspaceSkillRecord{{Name: "active", Source: "user", Dir: "/profile"}},
+				ProfileHints: []contract.WorkspaceProfileHintPayload{
+					{
+						Name: "active", Message: "This workspace declares content for profile \"active\".",
+						Action: "compozy profile create active",
+					},
+					{Name: "other", Message: "running"},
+				},
+			})
+			got, err := detail.human()
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, part := range []string{
+				"03/04/2026 12:00:00", "ociosa", "aprovar leituras", "usuário", "conteúdo para o perfil \"active\"",
+				"compozy profile create active", "running", "/profile",
+			} {
+				if !strings.Contains(got, part) {
+					t.Fatalf("missing %q in %q", part, got)
+				}
+			}
+			toon, err := detail.toon()
+			if err != nil || !strings.Contains(toon, formatTime(fixedTestNow)) ||
+				!strings.Contains(toon, "approve-reads") ||
+				!strings.Contains(toon, "This workspace declares content") {
+				t.Fatalf("workspace TOON = %q, %v", toon, err)
+			}
+		},
+	)
+	t.Run("Should distinguish the root marker from a folder with the same name", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		layout := workspaceLayoutBundle(contract.WorkspaceLayoutResponse{
+			Folders:    []contract.WorkspaceFolderPayload{{ID: "f1", Name: "(root)", Position: 1234}},
+			Placements: []contract.WorkspacePlacementPayload{{WorkspaceID: "active", FolderID: "f1", Position: 5678}},
+		})
+		got, err := layout.human()
+		if err != nil || !strings.Contains(got, "pasta") || !strings.Contains(got, "(raiz)") ||
+			strings.Count(got, "(root)") != 2 || !strings.Contains(got, "1.234") || !strings.Contains(got, "5.678") {
+			t.Fatalf("layout = %q, %v", got, err)
+		}
+		toon, err := layout.toon()
+		if err != nil || !strings.Contains(toon, "folder,f1,(root),(root),1234") ||
+			!strings.Contains(toon, "(root),5678") {
+			t.Fatalf("layout TOON = %q, %v", toon, err)
+		}
+	})
+}

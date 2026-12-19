@@ -4253,5 +4253,9 @@
     "Chromium requires missing shared libraries": "faltam bibliotecas compartilhadas necessárias para o Chromium",
     "Run Chromium as a nonroot user": "execute o Chromium com um usuário sem privilégios de root",
     "The host blocks Chromium user namespaces": "o host bloqueia os namespaces de usuário do Chromium",
-    "%s: %s. Run %s.": "%s: %s. Execute %s."
+    "%s: %s. Run %s.": "%s: %s. Execute %s.",
+    "cli: workspace layout client is unavailable": "cli: o cliente de layout do workspace está indisponível",
+    "This workspace declares content for profile %q.": "Este workspace declara conteúdo para o perfil %q.",
+    "folder": "pasta",
+    "(root)": "(raiz)"
 }
