@@ -18,6 +18,7 @@ type mediaPage struct {
 	servicePage
 	body          string
 	closedStreams int
+	resolved      chan string
 }
 
 func (p *mediaPage) Call(ctx context.Context, sid string, epoch uint64, method string, params, out any) error {
@@ -33,6 +34,11 @@ func (p *mediaPage) Call(ctx context.Context, sid string, epoch uint64, method s
 		)
 	case "IO.close":
 		p.closedStreams++
+	case "Fetch.fulfillRequest", "Fetch.failRequest":
+		if p.resolved != nil {
+			p.resolved <- method
+			return nil
+		}
 	}
 	return p.servicePage.Call(ctx, sid, epoch, method, params, out)
 }
@@ -84,10 +90,89 @@ func TestBrowserMediaEvents(t *testing.T) {
 			t.Fatalf("dialog release error = %v, drain epoch = %d", err, drained)
 		}
 	})
+	t.Run("Should continue attachment responses for all subresources", func(t *testing.T) {
+		t.Parallel()
+		for _, kind := range []string{"Image", "Media", "Stylesheet", "Font", "Script", "XHR", "Fetch", "Other", ""} {
+			page := new(servicePage)
+			tab := &liveTab{driver: page}
+			params := `{"requestId":"asset","resourceType":"` + kind + `","responseStatusCode":200,` +
+				`"responseHeaders":[{"name":"Content-Disposition","value":"attachment; filename=asset.avif"},` +
+				`{"name":"Content-Type","value":"application/octet-stream"}]}`
+			handled, err := tab.mediaResponse(t.Context(), CDPEvent{Params: json.RawMessage(params)})
+			requireOK(t, err)
+			if !handled || len(page.methods) != 1 || page.methods[0] != "Fetch.continueRequest" {
+				t.Fatalf("resource %q, handled = %t, calls = %v", kind, handled, page.methods)
+			}
+		}
+	})
+	t.Run("Should handle dialogs during a download and abort the stream once on close", func(t *testing.T) {
+		t.Parallel()
+		ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+		defer cancel()
+		life, stop := context.WithCancel(ctx)
+		defer stop()
+		reading := make(chan struct{})
+		var closed, failed, fulfilled int
+		page := mockPage{
+			PageDriver: new(servicePage),
+			call: func(ctx context.Context, _ string, _ uint64, method string, _, out any) error {
+				switch method {
+				case "Fetch.takeResponseBodyAsStream":
+					return json.Unmarshal([]byte(`{"stream":"slow"}`), out)
+				case "IO.read":
+					close(reading)
+					<-ctx.Done()
+					return ctx.Err()
+				case "IO.close":
+					closed++
+				case "Fetch.failRequest":
+					failed++
+				case "Fetch.fulfillRequest":
+					fulfilled++
+				}
+				return nil
+			},
+		}
+		tab := &liveTab{driver: page, control: NewSessionControl(page)}
+		tab.hub = NewStreamHub("p", "ws", "tab", NewAttachTickets(), tab.control)
+		tab.profile.Ephemeral = true
+		tab.media.life = life
+		tab.cancel = stop
+		requireOK(t, tab.handle(life, ServiceConfig{}, CDPEvent{Method: cdpFetchRequestPaused, Params: []byte(
+			`{"requestId":"file","resourceType":"Document","responseStatusCode":200,` +
+				`"responseHeaders":[{"name":"Content-Disposition","value":"attachment"}]}`,
+		)}))
+		select {
+		case <-reading:
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		}
+		requireOK(t, tab.handle(life, ServiceConfig{}, CDPEvent{
+			Method: "Page.javascriptDialogOpening", Params: []byte(`{"type":"alert","message":"Ready"}`),
+		}))
+		if tab.snapshot().PendingDialog == nil || ctx.Err() != nil {
+			t.Fatal("The download blocked the dialog.")
+		}
+		requireOK(t, tab.stopDriver(ctx))
+		if closed != 1 || failed != 1 || fulfilled != 0 || tab.media.download != nil {
+			t.Fatalf("closed = %d, failed = %d, fulfilled = %d", closed, failed, fulfilled)
+		}
+	})
 	t.Run("Should invalidate a verified PDF on navigation and revoke a private download on close", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
-		page := new(mediaPage)
+		page := &mediaPage{resolved: make(chan string, 2)}
+		waitForDownload := func() {
+			t.Helper()
+			select {
+			case method := <-page.resolved:
+				if method != "Fetch.fulfillRequest" {
+					t.Fatalf("response = %s", method)
+				}
+			case <-time.After(3 * time.Second):
+				t.Fatal("The browser did not resolve the download.")
+			}
+		}
 		m := NewService(
 			ServiceConfig{OpenPage: func(context.Context, headless.Profile) (PageDriver, error) { return page, nil }},
 		)
@@ -115,6 +200,7 @@ func TestBrowserMediaEvents(t *testing.T) {
 			`{"requestId":"pdf","resourceType":"Document","frameId":"main","responseStatusCode":200,"request":{"url":"https://example.com/receipt.pdf"},`+
 				`"responseHeaders":[{"name":"Content-Type","value":"application/pdf"}]}`,
 		)
+		waitForDownload()
 		window := wire.NewFrameWindow(nil)
 		requireOK(t, live.replayMedia(&Viewer{window: window}))
 		messages, err := window.Flush(time.Now())
@@ -141,9 +227,10 @@ func TestBrowserMediaEvents(t *testing.T) {
 		page.body = "private"
 		event(
 			"Fetch.requestPaused",
-			`{"requestId":"file","responseStatusCode":200,`+
+			`{"requestId":"file","resourceType":"Document","frameId":"child","responseStatusCode":200,`+
 				`"responseHeaders":[{"name":"Content-Disposition","value":"attachment; filename=note.txt"}]}`,
 		)
+		waitForDownload()
 		f, err := m.Download(ctx, a, tab.TabID, live.media.latest.DownloadID)
 		requireOK(t, err)
 		defer func() { requireOK(t, f.Body.Close()) }()

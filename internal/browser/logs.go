@@ -87,6 +87,13 @@ func (l *LogBuffers) Append(e LogEntry) error {
 	return nil
 }
 
+func consoleLevel(level string) string {
+	if level == "warn" {
+		return "warning"
+	}
+	return level
+}
+
 func (l *LogBuffers) Read(req LogsRequest) (LogsResult, error) {
 	if req.Kind != "" && req.Kind != logConsole && req.Kind != logNetwork && req.Kind != "all" || req.Limit < 0 ||
 		req.Limit > logCapacity {
@@ -110,14 +117,14 @@ func (l *LogBuffers) Read(req LogsRequest) (LogsResult, error) {
 	l.mu.Unlock()
 	slices.SortFunc(entries, func(a, b LogEntry) int { return cmp.Compare(a.Seq, b.Seq) })
 	for _, e := range entries {
-		if req.Level != "" && e.Level != req.Level || req.FailedOnly && !e.Failed {
+		if req.Level != "" && consoleLevel(e.Level) != consoleLevel(req.Level) || req.FailedOnly && !e.Failed {
 			continue
 		}
-		out.Entries = append(out.Entries, l.scrub(e))
 		if len(out.Entries) == req.Limit {
-			out.NextAfterSeq = e.Seq
+			out.NextAfterSeq = out.Entries[len(out.Entries)-1].Seq
 			return out, nil
 		}
+		out.Entries = append(out.Entries, l.scrub(e))
 	}
 	out.NextAfterSeq = max(high, req.AfterSeq)
 	return out, nil
