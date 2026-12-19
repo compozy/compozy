@@ -70,7 +70,7 @@ func writeRecoveredUpdate(cmd *cobra.Command, record updateRecord, recovered *co
 	if err != nil {
 		return writeUpdateFailure(cmd, record, err)
 	}
-	return writeCommandOutput(cmd, updateBundle(record))
+	return writeCommandOutput(cmd, updateBundle(record, nil))
 }
 
 func recoveredUpdateRecord(record updateRecord, operation *compozyupdate.Operation) (updateRecord, error) {
@@ -94,7 +94,7 @@ func recoveredUpdateRecord(record updateRecord, operation *compozyupdate.Operati
 			}
 			message := cmp.Or(strings.TrimSpace(operation.LastError), "Runtime update recovery failed.")
 			if !runtime.DaemonRestarted {
-				message += " Run `compozy daemon stop && compozy daemon start` to restart the installed runtime."
+				message += updateRestartHint
 			}
 			record = failedUpdateRecord(record, errors.New(message), compozyupdate.TargetRuntime)
 			outcomeErr = errors.New(message)

@@ -423,6 +423,60 @@ func TestUpdateCommandContract(t *testing.T) {
 	})
 }
 
+func TestUpdateReportLanguage(t *testing.T) {
+	t.Run("Should translate human update reports and retain versions and raw status values", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		record := updateRecord{
+			Status: compozyupdate.StatusAvailable,
+			Runtime: compozyupdate.RuntimeTrackState{
+				CurrentVersion: "0.9.0", LatestVersion: "0.9.1", InstallMethod: "direct-binary",
+				Message: "A newer CompozyOS release is available on the active channel.",
+			},
+			App: &compozyupdate.AppTrackState{CurrentVersion: "0.9.0", Running: true},
+		}
+		bundle := updateBundle(record, nil)
+		human, err := bundle.human()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range []string{
+			"disponível", "0.9.0 → 0.9.1 (binário avulso)", "0.9.0 (em execução)",
+			"Há uma nova versão do CompozyOS no canal ativo.",
+		} {
+			if !strings.Contains(human, want) {
+				t.Fatalf("missing %q in %q", want, human)
+			}
+		}
+		toon, err := bundle.toon()
+		if err != nil || !strings.Contains(toon, "available,0.9.0 → 0.9.1 (direct-binary),0.9.0 (running)") {
+			t.Fatalf("TOON = %q, error = %v", toon, err)
+		}
+		record.Runtime.Message = "waiting"
+		if got, err := updateBundle(record, nil).human(); err != nil || !strings.Contains(got, "waiting") {
+			t.Fatalf("external detail = %q, error = %v", got, err)
+		}
+	})
+	t.Run("Should preserve the operation ID and executor PID when cancellation is refused", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		op := compozyupdate.Operation{
+			ID:     "waiting",
+			Holder: &compozyupdate.Holder{PID: 4321, Surface: compozyupdate.ActorCLI},
+		}
+		result := updateCancelBundle(updateCancelRecord{
+			Status: compozyupdate.StatusBlocked, OperationID: op.ID, Holder: op.Holder,
+			Message: updateCancelDeclinedMessage(&op, true),
+		})
+		human, err := result.human()
+		if err != nil || !strings.Contains(human, "A operação waiting ainda está em execução (PID 4321 em cli)") {
+			t.Fatalf("cancel output = %q, error = %v", human, err)
+		}
+		toon, err := result.toon()
+		if err != nil || !strings.Contains(toon, "Operation waiting has a live executor (pid 4321 via cli)") {
+			t.Fatalf("TOON = %q, error = %v", toon, err)
+		}
+	})
+}
+
 // Invariant: terminal update records report the actual affected track and outcome.
 // Owning layer: CLI update projection.
 // Canonical suite: TestUpdateTerminalProjection.
