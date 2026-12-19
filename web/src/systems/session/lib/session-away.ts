@@ -187,8 +187,8 @@ function expiredLine({ tool, action, resource }: AgentInstanceReport) {
   const named = [tool && tool !== "provider" ? tool : "", action].filter(Boolean).join(" ");
   if (named && resource)
     return m.transcript_status_named_for_resource_wasnt_allowed({ named, resource });
-  if (named || resource)
-    return m.transcript_status_resource_wasnt_allowed({ resource: named || resource });
+  const target = named || resource;
+  if (target) return m.transcript_status_resource_wasnt_allowed({ resource: target });
   return m.transcript_status_it_wasnt_allowed();
 }
 

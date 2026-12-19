@@ -14,54 +14,42 @@ export type SessionCopyKind =
   | "Subagent title"
   | "IDs";
 
-const COPY_LABEL: Record<SessionCopyKind, () => string> = {
-  "Session ID": m.session_list_copy_id,
-  "Session IDs": m.session_list_copy_ids,
-  Title: m.session_list_copy_title,
-  Titles: m.session_list_copy_titles,
-  "Branch name": m.session_list_copy_branch,
-  "Branch names": m.session_list_copy_branch_names,
-  "Pull request link": m.session_list_copy_pull,
-  "Pull request links": m.session_list_copy_pulls,
-  "Subagent ID": m.session_list_copy_subagent,
-  "Subagent title": m.session_list_copy_subagent_title,
-  IDs: m.session_list_copy_short_ids,
-};
-
-const COPY_NOUN: Record<SessionCopyKind, string> = {
-  get "Session ID"() {
-    return m.session_list_session_id();
+const COPY_MESSAGES: Record<SessionCopyKind, { success: () => string; failure: () => string }> = {
+  "Session ID": {
+    success: m.session_list_session_id_copied,
+    failure: m.session_list_copy_session_id_failed,
   },
-  get "Session IDs"() {
-    return m.session_list_session_ids();
+  "Session IDs": {
+    success: m.session_list_session_ids_copied,
+    failure: m.session_list_copy_session_ids_failed,
   },
-  get Title() {
-    return m.session_list_title();
+  Title: { success: m.session_list_title_copied, failure: m.session_list_copy_title_failed },
+  Titles: { success: m.session_list_titles_copied, failure: m.session_list_copy_titles_failed },
+  "Branch name": {
+    success: m.session_list_branch_name_copied,
+    failure: m.session_list_copy_branch_name_failed,
   },
-  get Titles() {
-    return m.session_list_titles();
+  "Branch names": {
+    success: m.session_list_branch_names_copied,
+    failure: m.session_list_copy_branch_names_failed,
   },
-  get "Branch name"() {
-    return m.session_list_branch_name();
+  "Pull request link": {
+    success: m.session_list_pull_request_link_copied,
+    failure: m.session_list_copy_pull_request_link_failed,
   },
-  get "Branch names"() {
-    return m.session_list_branch_names();
+  "Pull request links": {
+    success: m.session_list_pull_request_links_copied,
+    failure: m.session_list_copy_pull_request_links_failed,
   },
-  get "Pull request link"() {
-    return m.session_list_pull_request_link();
+  "Subagent ID": {
+    success: m.session_list_subagent_id_copied,
+    failure: m.session_list_copy_subagent_id_failed,
   },
-  get "Pull request links"() {
-    return m.session_list_pull_request_links();
+  "Subagent title": {
+    success: m.session_list_subagent_title_copied,
+    failure: m.session_list_copy_subagent_title_failed,
   },
-  get "Subagent ID"() {
-    return m.session_list_subagent_id();
-  },
-  get "Subagent title"() {
-    return m.session_list_subagent_title();
-  },
-  get IDs() {
-    return m.session_list_ids();
-  },
+  IDs: { success: m.session_list_ids_copied, failure: m.session_list_copy_ids_failed },
 };
 
 /** Clipboard access itself can throw, and some hosts expose no clipboard. */
@@ -78,7 +66,7 @@ export async function tryCopySessionText(value: string): Promise<boolean> {
 
 /** Use the same clipboard and toast policy for session actions. */
 export async function copySessionText(value: string, kind: SessionCopyKind): Promise<void> {
-  if (await tryCopySessionText(value))
-    toast.success(m.session_list_kind_copied({ kind: COPY_LABEL[kind]() }));
-  else toast.error(m.session_list_couldnt_copy_the_value({ value: COPY_NOUN[kind] }));
+  const messages = COPY_MESSAGES[kind];
+  if (await tryCopySessionText(value)) toast.success(messages.success());
+  else toast.error(messages.failure());
 }

@@ -19,18 +19,6 @@ import { useSessionFileSearch } from "../../hooks/use-session-file-search";
 
 type ShortcutPanel = "tools" | "commands" | "mentions" | null;
 
-const PANEL_LABEL = {
-  get tools() {
-    return m.session_side_more_tools();
-  },
-  get commands() {
-    return m.session_side_slash_commands();
-  },
-  get mentions() {
-    return m.session_side_mention_file();
-  },
-} as const;
-
 function SideComposerCommandList({
   commands,
   onPick,
@@ -83,7 +71,7 @@ function MentionList({
   return (
     <>
       <Input
-        aria-label={PANEL_LABEL.mentions}
+        aria-label={m.session_side_mention_file({}, { locale })}
         autoFocus
         className="mb-1 h-button-sm"
         onChange={event => setQuery(event.target.value)}
@@ -124,6 +112,11 @@ export function SessionSideComposerShortcuts({
 }) {
   const locale = useLocale();
 
+  const panelLabels = {
+    tools: m.session_side_more_tools({}, { locale }),
+    commands: m.session_side_slash_commands({}, { locale }),
+    mentions: m.session_side_mention_file({}, { locale }),
+  };
   const [panel, setPanel] = useState<ShortcutPanel>(null);
   const anchor = useRef<HTMLDivElement>(null);
   const showTools = panel === "tools";
@@ -133,14 +126,14 @@ export function SessionSideComposerShortcuts({
   };
   const buttons = (["commands", "mentions"] as const).map(kind => (
     <InputGroupButton
-      aria-label={PANEL_LABEL[kind]}
+      aria-label={panelLabels[kind]}
       className={showTools ? "w-full justify-start" : undefined}
       data-testid={`side-composer-${kind}-button`}
       disabled={disabled}
       key={kind}
       onClick={() => setPanel(kind)}
       size={showTools ? "tool" : "tool-icon"}
-      title={PANEL_LABEL[kind]}
+      title={panelLabels[kind]}
       type="button"
     >
       {kind === "commands" ? (
@@ -148,7 +141,7 @@ export function SessionSideComposerShortcuts({
       ) : (
         <AtSign aria-hidden="true" className="size-4" />
       )}
-      {showTools ? PANEL_LABEL[kind] : null}
+      {showTools ? panelLabels[kind] : null}
     </InputGroupButton>
   ));
   return (
@@ -157,11 +150,11 @@ export function SessionSideComposerShortcuts({
         <PopoverTrigger
           render={
             <InputGroupButton
-              aria-label={PANEL_LABEL.tools}
+              aria-label={panelLabels.tools}
               className="data-[popup-open]:bg-selected @[540px]/composer:hidden"
               disabled={disabled}
               size="tool-icon"
-              title={PANEL_LABEL.tools}
+              title={panelLabels.tools}
               type="button"
             />
           }
@@ -175,7 +168,7 @@ export function SessionSideComposerShortcuts({
       <PopoverContent
         align="end"
         anchor={anchor}
-        aria-label={PANEL_LABEL[panel ?? m.session_side_tools({}, { locale })]}
+        aria-label={panelLabels[panel ?? "tools"]}
         className={cn(
           "max-h-(--available-height) gap-0.5 overflow-y-auto p-1.5",
           showTools ? "w-48" : "w-80"

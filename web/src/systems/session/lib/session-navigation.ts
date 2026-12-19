@@ -1,3 +1,4 @@
+import { transcript_status_extension } from "@compozy/i18n/messages/transcript_status";
 import * as m from "@compozy/i18n/messages/session_status";
 import { SESSION_TRANSCRIPT_SEARCH_MAX_BYTES } from "../adapters/session-navigation-api";
 import { findFoldedOccurrences } from "./session-find-text";
@@ -278,7 +279,7 @@ export function trailMessageSource(entry: SessionTranscriptOutlineEntry): string
     }
     case "extension":
       return m.session_status_automated_message_from_value({
-        value: extensionMessageSource(entry),
+        value: extensionMessageSource(entry) ?? transcript_status_extension(),
       });
     case "component": {
       const component = componentMessageOrigin(entry);

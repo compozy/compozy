@@ -11,7 +11,6 @@
     "session_side_mention_file": "Mencionar arquivo",
     "session_side_no_commands_here": "Nenhum comando aqui.",
     "session_side_search_files": "Buscar arquivos…",
-    "session_side_tools": "ferramentas",
     "session_side_confirm_new_subagents": "Início de {added} {subagents}. Confirme para excluir todos os {count}.",
     "session_side_delete": "Excluir “",
     "session_side_stops_now": "Para agora",

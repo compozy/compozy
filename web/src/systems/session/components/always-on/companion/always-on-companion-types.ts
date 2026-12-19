@@ -58,7 +58,7 @@ export interface CompanionBudgetSnapshot {
 
 export interface CompanionMcpServerView {
   name: string;
-  accessLabel: "Read & change" | "Read only";
+  canWrite: boolean;
 }
 
 export type CompanionReadPreviewState =
@@ -340,6 +340,6 @@ export function groupConnectedMcpServers(
     .sort(([left], [right]) => left.localeCompare(right))
     .map(([name, canWrite]) => ({
       name,
-      accessLabel: canWrite ? m.session_background_read_change() : m.session_background_read_only(),
+      canWrite,
     }));
 }

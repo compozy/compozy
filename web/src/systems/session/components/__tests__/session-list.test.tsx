@@ -3902,6 +3902,27 @@ describe("SessionList row copy actions", () => {
     await waitFor(() => expect(success).toHaveBeenLastCalledWith("Title copied"));
   });
 
+  it("Should confirm a Portuguese title copy without translating the session title", async () => {
+    const previous = getLocalePreference();
+    const user = userEvent.setup();
+    const writeText = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
+    const success = vi.spyOn(toast, "success");
+    try {
+      setLocalePreference("pt-BR");
+      renderList();
+      fireEvent.contextMenu(screen.getByTestId("session-sidebar-session-stopped"));
+      const menu = await screen.findByRole("menu");
+      await openSubmenu(user, within(menu).getByRole("menuitem", { name: "Copiar" }));
+      await chooseItem(user, await screen.findByRole("menuitem", { name: "Copiar título" }));
+      expect(writeText).toHaveBeenLastCalledWith("Stopped work");
+      await waitFor(() => expect(success).toHaveBeenLastCalledWith("Título copiado"));
+    } finally {
+      act(() => {
+        setLocalePreference(previous);
+      });
+    }
+  });
+
   it("Should copy the session's branch name from Copy ▸", async () => {
     const user = userEvent.setup();
     const writeText = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
