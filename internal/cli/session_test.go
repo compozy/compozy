@@ -387,6 +387,30 @@ func TestSessionRewindForwardsTranscriptFences(t *testing.T) {
 	})
 }
 
+func TestSessionSelectionLanguage(t *testing.T) {
+	t.Run("Should explain session selection errors and keep original flags and errors", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		deps := newWorkspaceTestDeps(t, &stubClient{})
+		for _, tc := range []struct {
+			args                []string
+			english, portuguese string
+		}{
+			{[]string{"new", "--lineage-kind", "recovery"}, "--lineage-kind requires --parent", "--lineage-kind exige --parent"},
+			{[]string{"resume", "--latest", "active"}, "--latest cannot be combined", "não combine --latest"},
+			{[]string{"runtime", "set", "active"}, "--provider is required", "informe --provider"},
+			{[]string{"approve", "active"}, "--request-id or --turn-id", "informe --request-id ou --turn-id"},
+		} {
+			_, _, err := executeRootCommand(t, deps, append([]string{"session"}, tc.args...)...)
+			if err == nil || !strings.Contains(err.Error(), tc.english) {
+				t.Fatalf("session %v error = %v", tc.args, err)
+			}
+			if text, ok := renderHumanExecutionError(err); !ok || !strings.Contains(text, tc.portuguese) {
+				t.Fatalf("session %v message = %q", tc.args, text)
+			}
+		}
+	})
+}
+
 func TestSessionRuntimeCommandsPersistSelection(t *testing.T) {
 	t.Parallel()
 

@@ -1900,5 +1900,18 @@
     "sent_back": "devolvido",
     "fixed": "corrigido",
     "handoff": "transferência",
-    "return": "retorno"
+    "return": "retorno",
+    "cli: --lineage-kind requires --parent": "cli: --lineage-kind exige --parent",
+    "cli: --provider is required": "cli: informe --provider",
+    "cli: --expected-revision must not be negative": "cli: --expected-revision não pode ser negativo",
+    "cli: --latest cannot be combined with a session id": "cli: não combine --latest com o ID de uma sessão",
+    "session_resume_ambiguous: pass a session id or --latest": "session_resume_ambiguous: informe o ID da sessão ou use --latest",
+    "cli: expected at most one session id": "cli: informe no máximo um ID de sessão",
+    "cli: session id is required": "cli: informe o ID da sessão",
+    "cli: --request-id or --turn-id is required": "cli: informe --request-id ou --turn-id",
+    "cli: --decision is required": "cli: informe --decision",
+    "cli: session worktree client is unavailable": "cli: o cliente de worktrees da sessão está indisponível",
+    "cli: worktree ref is required": "cli: informe a referência da worktree",
+    "session linked work client unavailable": "o cliente de trabalho vinculado à sessão está indisponível",
+    "branch is required": "informe a branch"
 }
