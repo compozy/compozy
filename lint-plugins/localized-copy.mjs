@@ -176,6 +176,7 @@ function previousSources(paths) {
 
 function report() {
   git(["rev-parse", "--verify", "HEAD^1"]);
+  const guard = "lint-plugins/localized-copy.mjs";
   const changed = new Set(
     git([
       "diff",
@@ -186,12 +187,13 @@ function report() {
       "HEAD^1",
       "HEAD",
       "--",
+      guard,
       ...scopes,
     ])
       .toString()
       .split("\0")
   );
-  const full = process.env.I18N_FULL_INVENTORY === "true";
+  const full = changed.has(guard) || process.env.I18N_FULL_INVENTORY === "true";
   const paths = full
     ? git(["ls-files", "-z", "--", ...scopes])
         .toString()

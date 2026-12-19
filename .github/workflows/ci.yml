@@ -284,7 +284,7 @@ jobs:
       - name: Reject new hardcoded UI text
         if: matrix.lane == 'lint'
         env:
-          I18N_FULL_INVENTORY: ${{ github.event_name != 'pull_request' || github.head_ref == 'feat/compozy-i18n' || contains(github.event.pull_request.labels.*.name, 'ci:full') }}
+          I18N_FULL_INVENTORY: ${{ github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'ci:full') }}
         run: node lint-plugins/localized-copy.mjs
 
       - name: Upload the UI text inventory

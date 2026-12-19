@@ -80,7 +80,7 @@ Use the CI results for the current head. Agents run no local checks.
 
 The lint lane compares changed source files with the first parent of the tested commit.
 It rejects new JSX text, accessible names, placeholders, notification text and static navigation labels.
-Routine PRs scan only changed sources. Full CI and main also record every existing candidate.
+Routine PRs scan only changed sources. Full CI, main and changes to the guard also record every existing candidate.
 For a required literal identifier, place `/* i18n-keep: reason */` immediately before the expression. State the contract that requires it.
 Never exempt translatable copy.
 
