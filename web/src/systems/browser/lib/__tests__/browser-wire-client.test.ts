@@ -54,7 +54,12 @@ function wakeSources() {
   };
 }
 async function connect(options: Partial<BrowserWireOptions> = {}) {
-  const callbacks = { onFrame: vi.fn(), onStatus: vi.fn(), onEvent: vi.fn() };
+  const callbacks = {
+    onFrame: vi.fn(),
+    onStatus: vi.fn(),
+    onEvent: vi.fn(),
+    onTabMissing: vi.fn(),
+  };
   client = new BrowserWireClient({
     scope: { workspaceId: "one", computerId: "remote" },
     tabId: "tab",
@@ -112,6 +117,22 @@ describe("BrowserWireClient", () => {
     expect(resumed?.messages).toEqual([cap, request]);
     client.setDisplay({ ...display, theme: "light" });
     expect(resumed?.messages.at(-2)).toEqual({ ...request, theme: "light" });
+  });
+  it("keeps the painted viewport interactive after a display error", async () => {
+    const { socket, onStatus, onEvent, onFrame } = await connect();
+    socket?.receive(new ArrayBuffer(8));
+    await vi.advanceTimersByTimeAsync(0);
+    const error = { type: "error", code: "browser_display_failed", message: "Display failed" };
+    socket?.receive(JSON.stringify(error));
+    expect(onEvent).toHaveBeenCalledWith(error);
+    expect(onStatus).toHaveBeenLastCalledWith("live");
+    const input = { type: "text" as const, text: "a" };
+    expect(client.send(input)).toBe(true);
+    socket?.receive(new ArrayBuffer(8));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(onFrame).toHaveBeenCalledTimes(2);
+    expect(socket?.messages).toEqual([{ type: "ack" }, input, { type: "ack" }]);
+    expect(browserApi.attachTicket).toHaveBeenCalledTimes(1);
   });
   it("rejects input until the current revision has finished painting", async () => {
     const gate = createDeferred<void>();
@@ -195,8 +216,8 @@ describe("BrowserWireClient", () => {
       { type: "frame_cap", max_fps: 0 },
     ]);
   });
-  it("renews the single-use ticket after disconnect and stops on gone", async () => {
-    const { socket, onStatus, onEvent } = await connect();
+  it.each([404, 410])("renews the ticket after disconnect and stops on HTTP %i", async status => {
+    const { socket, onStatus, onEvent, onTabMissing } = await connect();
     vi.mocked(browserApi.attachTicket).mockResolvedValue({ ...ticket, ticket: "twice" });
     socket?.close();
     await vi.advanceTimersByTimeAsync(399);
@@ -206,9 +227,14 @@ describe("BrowserWireClient", () => {
     expect(next?.url).toContain("ticket=twice");
     next?.receive(JSON.stringify({ type: "pointer", x: 8, y: 2 }));
     expect(onEvent).toHaveBeenCalledWith({ type: "pointer", x: 8, y: 2 });
-    next?.receive(JSON.stringify({ type: "gone", message: "Closed" }));
+    vi.mocked(browserApi.attachTicket).mockRejectedValueOnce(
+      new BrowserApiError("Closed", status, "browser_tab_not_found")
+    );
+    next?.close();
     await vi.advanceTimersByTimeAsync(16000);
-    expect(onStatus).toHaveBeenCalledWith("gone", "Closed");
+    expect(onStatus).toHaveBeenLastCalledWith("error", "Closed");
+    expect(onTabMissing).toHaveBeenCalledTimes(1);
+    expect(browserApi.attachTicket).toHaveBeenCalledTimes(3);
     expect(TestSocket.sockets).toHaveLength(2);
   });
   it("keeps the scheduled retry when the page becomes hidden", async () => {
@@ -254,9 +280,10 @@ describe("BrowserWireClient", () => {
     vi.mocked(browserApi.attachTicket).mockRejectedValue(
       new BrowserApiError("Denied", 403, "permission_denied")
     );
-    const { onStatus } = await connect();
+    const { onStatus, onTabMissing } = await connect();
     await vi.advanceTimersByTimeAsync(60000);
     expect(onStatus).toHaveBeenCalledWith("error", "Denied");
+    expect(onTabMissing).not.toHaveBeenCalled();
     expect(browserApi.attachTicket).toHaveBeenCalledTimes(1);
     expect(TestSocket.sockets).toHaveLength(0);
   });

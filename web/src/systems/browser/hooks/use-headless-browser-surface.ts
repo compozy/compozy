@@ -127,7 +127,6 @@ export function useHeadlessBrowserSurface({
       case "dialog":
       case "login_request":
       case "host_setup":
-      case "gone":
         refresh();
         break;
       case "select_menu":
@@ -148,6 +147,7 @@ export function useHeadlessBrowserSurface({
     tabId,
     readOnly,
     onEvent,
+    onTabMissing: refresh,
     display: display && { ...display, theme: resolvedTheme },
     paused,
     onFrame: async (jpeg, signal, next) => {

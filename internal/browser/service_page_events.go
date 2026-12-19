@@ -1,13 +1,8 @@
 package browser
 
 import (
-	"bytes"
 	"context"
-	"encoding/base64"
 	"encoding/json"
-	"image"
-	_ "image/gif" // Decode GIF favicons with image.Decode.
-	"image/png"
 	"io"
 	"log/slog"
 	"net"
@@ -16,8 +11,6 @@ import (
 	"net/url"
 	"strings"
 	"time"
-
-	"golang.org/x/image/draw"
 )
 
 const (
@@ -27,7 +20,6 @@ const (
 	contextDestroyed  = "Runtime.executionContextDestroyed"
 	contextsCleared   = "Runtime.executionContextsCleared"
 	pageBindingCalled = "Runtime.bindingCalled"
-	iconPrefix        = "data:image/png;base64,"
 )
 
 func (t *liveTab) installPageEvents(ctx context.Context) error {
@@ -108,6 +100,18 @@ func (t *liveTab) documentMessage(raw string) {
 	if view.VaultTainted || view.Control.LoginReqID != "" {
 		return
 	}
+	if !t.handlePageMessage(msg) || t.values.Scrub(raw) != raw {
+		return
+	}
+	data, err := json.Marshal(msg)
+	if err != nil {
+		return
+	}
+	t.sendPageGesture(view.Control.Owner, data)
+}
+
+// Handle icons locally. Only valid gestures can reach the operator.
+func (t *liveTab) handlePageMessage(msg pageMessage) bool {
 	switch msg.Type {
 	case "icon":
 		icon := safePageIcon(msg.Text)
@@ -115,56 +119,26 @@ func (t *liveTab) documentMessage(raw string) {
 		t.iconVersion++
 		t.info.FaviconURL = icon
 		t.mu.Unlock()
-		return
 	case "icon_url":
 		if len(msg.Text) <= 2048 && t.values.Scrub(msg.Text) == msg.Text {
 			t.queueIcon(msg.Text)
 		}
-		return
 	case "clipboard":
-		if msg.Text == "" || len(msg.Text) > 8192 {
-			return
-		}
+		return msg.Text != "" && len(msg.Text) <= 8192
 	case inputSelectMenu:
-		if len(msg.Options) == 0 || len(msg.Options) > 512 || msg.Selector == "" {
-			return
-		}
-	default:
-		return
+		return len(msg.Options) > 0 && len(msg.Options) <= 512 && msg.Selector != ""
 	}
-	if t.values.Scrub(raw) != raw {
-		return
-	}
-	data, err := json.Marshal(msg)
-	if err != nil {
-		return
-	}
+	return false
+}
+
+func (t *liveTab) sendPageGesture(owner string, data []byte) {
 	for _, v := range t.hub.Viewers() {
-		if v.mode == AttachOperate && v.actor.Kind == ActorHuman && v.actor.OwnerKey() == view.Control.Owner {
+		if v.mode == AttachOperate && v.actor.Kind == ActorHuman && v.actor.OwnerKey() == owner {
 			if err := v.Window().Control(data); err != nil {
 				slog.Debug("Cannot send the browser gesture.", fieldTabID, t.id)
 			}
 		}
 	}
-}
-
-func safePageIcon(value string) string {
-	encoded, ok := strings.CutPrefix(value, iconPrefix)
-	if !ok || len(encoded) > 16<<10 {
-		return ""
-	}
-	data, err := base64.StdEncoding.DecodeString(encoded)
-	if err != nil {
-		return ""
-	}
-	cfg, err := png.DecodeConfig(bytes.NewReader(data))
-	if err != nil || cfg.Width > 64 || cfg.Height > 64 {
-		return ""
-	}
-	if _, err := png.Decode(bytes.NewReader(data)); err != nil {
-		return ""
-	}
-	return iconPrefix + base64.StdEncoding.EncodeToString(data)
 }
 
 type iconRequest struct {
@@ -226,7 +200,7 @@ func (t *liveTab) fetchIcon(ctx context.Context, location string) string {
 	if !ok {
 		return ""
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, location, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, location, http.NoBody)
 	if err != nil {
 		return ""
 	}
@@ -278,24 +252,6 @@ func (g NavGuard) iconAddress(ctx context.Context, u *url.URL) (netip.AddrPort, 
 		}
 	}
 	return netip.AddrPort{}, false
-}
-
-func iconPNG(data []byte) string {
-	cfg, _, err := image.DecodeConfig(bytes.NewReader(data))
-	if err != nil || cfg.Width <= 0 || cfg.Height <= 0 || cfg.Width > 512 || cfg.Height > 512 {
-		return ""
-	}
-	src, _, err := image.Decode(bytes.NewReader(data))
-	if err != nil {
-		return ""
-	}
-	dst := image.NewRGBA(image.Rect(0, 0, 32, 32))
-	draw.ApproxBiLinear.Scale(dst, dst.Bounds(), src, src.Bounds(), draw.Src, nil)
-	var buf bytes.Buffer
-	if err := png.Encode(&buf, dst); err != nil {
-		return ""
-	}
-	return iconPrefix + base64.StdEncoding.EncodeToString(buf.Bytes())
 }
 
 // Chromium decodes same-origin and inline icons. The daemon checks other hosts.

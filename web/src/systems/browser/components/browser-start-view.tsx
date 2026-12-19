@@ -42,18 +42,23 @@ function startTab(
         : tab.state === "attaching"
           ? "Connecting"
           : undefined;
-  const idle = owner === "unclaimed" && !changing && !driving;
-  const login = Boolean(deadline || tab.control.login_req_id);
-  return {
+  const page = {
     id: tab.tab_id,
     url: tab.url,
     title: browserPageTitle(tab.title, tab.url),
-    session,
     icon: tab.favicon_url,
     profile,
-    deadline,
     private: tab.browser_profile === "incognito",
     canClose: !props.readOnly && !changing && (tab.viewer?.can_close ?? true),
+  };
+  if (tab.state === "dormant")
+    return { ...page, group: "Dormant", status: "Dormant", tone: "faint" };
+  const idle = owner === "unclaimed" && !changing && !driving;
+  const login = Boolean(deadline || tab.control.login_req_id);
+  return {
+    ...page,
+    session,
+    deadline,
     idle,
     group: login ? "Needs you" : agent ? "Agents driving" : driving ? "Yours" : "Idle",
     status:

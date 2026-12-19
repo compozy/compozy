@@ -212,6 +212,30 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 describe("Browser start controller", () => {
+  it("reopens a dormant tab by ID from its row and address suggestion", async () => {
+    const user = userEvent.setup();
+    const get = vi.spyOn(browserApi, "get").mockResolvedValue(tab);
+    const { props, open } = start("installed", [
+      {
+        ...tab,
+        state: "dormant",
+        runtime: "auto",
+        control: { ...tab.control, owner: "unclaimed" },
+        viewer: { can_close: true, can_drive: false, driving: false },
+      },
+    ]);
+    const button = await screen.findByRole("button", { name: "Storefront" });
+    expect(button).toHaveAccessibleDescription("Dormant");
+    await user.click(button);
+    expect(props.onOpenTab).toHaveBeenCalledExactlyOnceWith("existing");
+    await user.type(screen.getByRole("combobox", { name: "Address" }), "storefront");
+    expect(await screen.findByRole("option", { name: /Storefront.*Dormant/ })).toBeVisible();
+    await user.keyboard("{Enter}");
+    expect(props.onOpenTab).toHaveBeenCalledTimes(2);
+    expect(props.onOpenTab).toHaveBeenLastCalledWith("existing");
+    expect(open).not.toHaveBeenCalled();
+    expect(get).not.toHaveBeenCalled();
+  });
   it("keeps older tabs usable when recent visits are unavailable", async () => {
     const { props } = start(
       "installed",
