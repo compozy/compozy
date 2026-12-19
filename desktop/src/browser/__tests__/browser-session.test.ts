@@ -175,6 +175,31 @@ describe("Electron partition handlers", () => {
     expect(guestPolicy.popup).toHaveBeenCalledExactlyOnceWith(b);
   });
 
+  it("loads only bundled inspector resources for Electron tooling in the active partition", async () => {
+    const { guest, intercept, guestPolicy } = attachedSession();
+    const request = {
+      url: "devtools://devtools/bundled/devtools_app.html",
+      resourceType: "mainFrame",
+      webContentsId: 17,
+      webContents: { getType: () => "remote" as const, session: guest.session },
+    };
+    expect(await intercept(request)).toBe(false);
+    expect(await intercept({ ...request, url: "devtools://theme/colors.css?sets=ui" })).toBe(false);
+    expect(await intercept({ ...request, url: "devtools://theme/other.css" })).toBe(true);
+    expect(await intercept({ ...request, url: a })).toBe(true);
+    expect(await intercept({ ...request, url: "devtools://devtools/remote/inspector.js" })).toBe(
+      true
+    );
+    expect(await intercept({ ...request, webContentsId: guest.id })).toBe(true);
+    const other = { ...request.webContents, session: electronFixture().session };
+    expect(await intercept({ ...request, webContents: other })).toBe(true);
+    const page = { ...request.webContents, getType: () => "webview" as const };
+    expect(await intercept({ ...request, webContents: page })).toBe(true);
+    expect(guestPolicy.check).not.toHaveBeenCalled();
+    guest.close();
+    expect(await intercept(request)).toBe(true);
+  });
+
   it("cancels unowned requests, rejected checks and requests whose guest disappears", async () => {
     const { intercept, guest, guestPolicy } = attachedSession();
     const request = { url: a, resourceType: "mainFrame" };

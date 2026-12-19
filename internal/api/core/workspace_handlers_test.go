@@ -591,7 +591,7 @@ func TestWorkspaceUpdateSupportsAddDirsAndDefaultAgent(t *testing.T) {
 
 func TestUserWorkspaceReferenceGuard(t *testing.T) {
 	t.Parallel()
-	t.Run("Should admit User loops goals and terminals while rejecting worktrees", func(t *testing.T) {
+	t.Run("Should admit User workspace surfaces while rejecting worktrees", func(t *testing.T) {
 		t.Parallel()
 		fixture := newHandlerFixture(
 			t,
@@ -601,7 +601,11 @@ func TestUserWorkspaceReferenceGuard(t *testing.T) {
 		)
 		router := gin.New()
 		router.Use(fixture.Handlers.WorkspaceReferenceGuard)
-		for _, surface := range []string{"loops", "loop-runs", "loop-requests", "terminals", "goal", "session-order"} {
+		for _, surface := range []string{
+			"loops", "loop-runs", "loop-requests", "terminals", "goal", "session-order",
+			"browsers", "browser-profiles", "browser-vault-policies", "browser-artifacts",
+			"browser-journal", "browser-servers",
+		} {
 			path := "/workspaces/:workspace_id/" + surface
 			router.GET(path, func(c *gin.Context) { c.Status(http.StatusNoContent) })
 			for _, suffix := range []string{"", "?worktree=feature"} {
@@ -627,12 +631,14 @@ func TestUserWorkspaceReferenceGuard(t *testing.T) {
 		)
 		router := gin.New()
 		router.Use(fixture.Handlers.WorkspaceReferenceGuard)
-		for _, path := range []string{"/agents", "/agents/:name", "/agent-instances", "/tasks", "/automation/runs", "/observe/overview"} {
+		for _, path := range []string{"/agents", "/agents/:name", "/agent-instances", "/tasks", "/automation/runs", "/observe/overview",
+			"/browser/engine",
+		} {
 			router.GET(path, func(c *gin.Context) { c.Status(http.StatusNoContent) })
 		}
 		for _, target := range []string{
 			"/agents?workspace=@user", "/agents/coder?workspace=@user", "/agent-instances?workspace=@user", "/tasks?workspace=@user",
-			"/automation/runs?workspace_id=@user", "/observe/overview?workspace=@user",
+			"/automation/runs?workspace_id=@user", "/observe/overview?workspace=@user", "/browser/engine?workspace_id=@user",
 		} {
 			if resp := performRequest(t, router, http.MethodGet, target, nil); resp.Code != http.StatusNoContent {
 				t.Fatalf("%s = %d, want the User selector admitted", target, resp.Code)

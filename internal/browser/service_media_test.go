@@ -8,8 +8,10 @@ import (
 	"io"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/compozy/compozy/internal/browser/driver/headless"
+	"github.com/compozy/compozy/internal/browser/wire"
 )
 
 type mediaPage struct {
@@ -37,6 +39,51 @@ func (p *mediaPage) Call(ctx context.Context, sid string, epoch uint64, method s
 
 func TestBrowserMediaEvents(t *testing.T) {
 	t.Parallel()
+	t.Run("Should finish input after the dialog answer cancels its caller", func(t *testing.T) {
+		t.Parallel()
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		tab := &liveTab{control: NewSessionControl(fenceDriver{}), hub: &StreamHub{}}
+		tab.media.life = t.Context()
+		tab.info.PendingDialog = &Dialog{Type: "confirm"}
+		tab.deferDialogRelease("", 1, cdpDispatchKeyEvent, map[string]any{fieldType: cdpKeyDown, fieldKey: "Enter"})
+		var released bool
+		tab.driver = mockPage{call: func(work context.Context, _ string, epoch uint64, method string, _, _ any) error {
+			if method == "Page.handleJavaScriptDialog" {
+				_, err := tab.mediaEvent(work, CDPEvent{Method: "Page.javascriptDialogClosed", Params: []byte("{}")})
+				cancel()
+				return err
+			}
+			_, bounded := work.Deadline()
+			released = method == cdpDispatchKeyEvent && epoch == 1 && bounded
+			return work.Err()
+		}}
+		requireOK(t, tab.answerDialog(ctx, Actor{Kind: ActorHuman}, 1, DialogAnswer{Accept: true}))
+		if !released {
+			t.Fatal("The page did not receive the pending key release within a bounded cleanup.")
+		}
+	})
+	t.Run("Should drain held inputs after a failed dialog release", func(t *testing.T) {
+		t.Parallel()
+		var drained uint64
+		tab := &liveTab{control: NewSessionControl(fenceDriver{fence: func(ctx context.Context, epoch uint64) error {
+			drained = epoch
+			return ctx.Err()
+		}})}
+		tab.media.life = t.Context()
+		tab.driver = &servicePage{fail: cdpDispatchKeyEvent}
+		tab.info.PendingDialog = &Dialog{Type: "confirm"}
+		tab.deferDialogRelease("", 1, cdpDispatchKeyEvent, map[string]any{fieldType: cdpKeyDown, fieldKey: "Enter"})
+		if err := tab.answerDialog(
+			t.Context(),
+			Actor{Kind: ActorHuman},
+			1,
+			DialogAnswer{},
+		); err == nil ||
+			drained != 2 {
+			t.Fatalf("dialog release error = %v, drain epoch = %d", err, drained)
+		}
+	})
 	t.Run("Should invalidate a verified PDF on navigation and revoke a private download on close", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
@@ -57,10 +104,30 @@ func TestBrowserMediaEvents(t *testing.T) {
 		page.body = "%PDF-1.4"
 		event(
 			"Fetch.requestPaused",
-			`{"requestId":"pdf","resourceType":"Document","frameId":"main","responseStatusCode":200,`+
+			`{"requestId":"child","resourceType":"Document","frameId":"child","responseStatusCode":200,`+
 				`"responseHeaders":[{"name":"Content-Type","value":"application/pdf"}]}`,
 		)
-		id := live.media.pdf.id
+		if live.media.pdf.id != "" || page.closedStreams != 0 {
+			t.Fatal("A child frame supplied the main PDF.")
+		}
+		event(
+			"Fetch.requestPaused",
+			`{"requestId":"pdf","resourceType":"Document","frameId":"main","responseStatusCode":200,"request":{"url":"https://example.com/receipt.pdf"},`+
+				`"responseHeaders":[{"name":"Content-Type","value":"application/pdf"}]}`,
+		)
+		window := wire.NewFrameWindow(nil)
+		requireOK(t, live.replayMedia(&Viewer{window: window}))
+		messages, err := window.Flush(time.Now())
+		requireOK(t, err)
+		if len(messages) != 1 {
+			t.Fatalf("replayed notices = %d", len(messages))
+		}
+		var notice mediaNotice
+		requireOK(t, json.Unmarshal(messages[0].Data, &notice))
+		if notice.Name != "receipt.pdf" || notice.DocumentID != live.media.pdf.id {
+			t.Fatalf("replayed receipt = %+v", notice)
+		}
+		id := notice.DocumentID
 		doc, err := m.PDF(ctx, a, tab.TabID, id)
 		requireOK(t, err)
 		data, err := io.ReadAll(doc.Content)

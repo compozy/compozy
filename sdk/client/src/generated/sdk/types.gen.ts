@@ -208,10 +208,12 @@ export type ActRequest = {
   viewport?: Viewport | null;
   x?: number | null;
   y?: number | null;
+  zoom?: number | null;
 };
 
 export type ActResult = {
   action: string;
+  dialog_pending?: boolean;
   epoch: number;
   ok: boolean;
   tab_id: string;
@@ -13664,6 +13666,7 @@ export type TabPage = {
 
 export type TabSnapshot = {
   browser_profile: string;
+  color_scheme?: string;
   control: ControlState;
   pending_dialog: Dialog | null;
   pending_file_choosers: Array<FileChooser>;
@@ -13673,6 +13676,7 @@ export type TabSnapshot = {
   url: string;
   vault_tainted: boolean;
   viewport: Viewport;
+  zoom?: number;
 };
 
 export type TerminalAnswerInputRequest = {

@@ -49,7 +49,7 @@ func (browserMediaFixture) Download(context.Context, browser.Actor, string, stri
 
 func (browserMediaFixture) PDF(_ context.Context, _ browser.Actor, tab, id string) (browser.PDFDocument, error) {
 	var cache browser.PDFCache
-	token, err := cache.Store(tab, "application/pdf", true, strings.NewReader("%PDF-1.4"))
+	token, err := cache.Store(tab, "application/pdf", "receipt.pdf", true, strings.NewReader("%PDF-1.4"))
 	if err != nil {
 		return browser.PDFDocument{}, err
 	}

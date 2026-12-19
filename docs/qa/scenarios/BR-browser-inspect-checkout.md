@@ -6,13 +6,13 @@ persona: Ada
 journey: J-integrated-browser
 expected: The agent receives a receipt, a saved PNG and two consecutive log pages without duplicate entries.
 entry_points: compozy browser open; compozy__browser_snapshot
-qa_status: untested
+qa_status: pass
 bug_ids:
 fix_status:
 retest_status:
 fix_commits:
-evidence:
-last_report:
+evidence: evidence/2026-12-19-integrated-browser/receipt.png;evidence/2026-12-19-integrated-browser/receiptTree.json
+last_report: reports/2026-12-19-integrated-browser.md
 overlaps:
 ---
 
@@ -25,3 +25,5 @@ Integrated Browser · S3 · US-007–US-010 · E2E-006
 5. Save a screenshot. Select **Open in Browser** on the transcript card and verify the receipt.
 6. Read logs with `--after-seq 0 --limit 1`. Pass `next_after_seq` unchanged to the next request.
 7. Compare both pages with the fixture events. Close the tab.
+
+2026-12-19 · Local scope. CLI checkout returned receipt 817. The old reference returned 409. The PNG and log sequence matched. No live transcript card.

@@ -55,6 +55,8 @@ func (m *Manager) persist(ctx context.Context, t *liveTab, create bool) error {
 		LastURL:               info.URL,
 		Title:                 info.Title,
 		ViewportJSON:          string(raw),
+		Zoom:                  info.Zoom,
+		ColorScheme:           info.ColorScheme,
 	}
 	if create {
 		if t.owner.Kind == ActorAgent {
@@ -105,12 +107,16 @@ func (m *Manager) ReconcileWorkspace(
 	if err != nil || len(rows) == 0 {
 		return err
 	}
-	windows, err := windowIDs()
-	if err != nil {
-		return err
+	windows, readErr := windowIDs()
+	if readErr != nil && windows == nil {
+		return readErr
 	}
 	for _, r := range rows {
 		live := windows[r.ID]
+		// A partial layout can prove a window exists, but cannot prove it was closed.
+		if !live && readErr != nil {
+			continue
+		}
 		if live && r.Autonomous && r.OwnerLoopRunID != "" {
 			live, err = liveRun(r.OwnerLoopRunID)
 			if err != nil {
@@ -135,11 +141,14 @@ func (m *Manager) ReconcileWorkspace(
 			loopRunID: r.OwnerLoopRunID,
 			profile:   a.ProfileID,
 			workspace: a.WorkspaceID,
-			request:   OpenRequest{BrowserProfile: r.BrowserProfile, URL: r.LastURL, Viewport: v},
+			request: OpenRequest{
+				BrowserProfile: r.BrowserProfile, URL: r.LastURL, Viewport: v,
+				zoom: r.Zoom, colorScheme: r.ColorScheme,
+			},
 		}
 		m.mu.Unlock()
 	}
-	return nil
+	return readErr
 }
 
 // RestoreWorkspace opens requested windows through the same quota and guard checks as a new tab.
@@ -233,14 +242,27 @@ func (m *Manager) RestorableTabs(
 	if err != nil {
 		return nil, err
 	}
+	// A window can mount while its guest is attaching, before the first save.
+	// Read these IDs first so a concurrent commit cannot fall between both sets.
+	candidates := make(map[string]string)
+	m.mu.Lock()
+	for id, t := range m.tabs {
+		if t.same(a) && (t.attaching != nil || t.profile.Ephemeral && t.ready) {
+			candidates[id] = t.owner.LoopRunID
+		}
+	}
+	m.mu.Unlock()
 	rows, err := q.ListOpenBrowserTabs(ctx, a.ProfileID)
 	if err != nil {
 		return nil, err
 	}
-	ids := make(map[string]bool, len(rows))
 	for _, r := range rows {
-		if r.Autonomous && r.OwnerLoopRunID != "" {
-			live, err := liveRun(r.OwnerLoopRunID)
+		candidates[r.ID] = r.OwnerLoopRunID
+	}
+	ids := make(map[string]bool, len(candidates))
+	for id, runID := range candidates {
+		if runID != "" {
+			live, err := liveRun(runID)
 			if err != nil {
 				return nil, err
 			}
@@ -248,7 +270,7 @@ func (m *Manager) RestorableTabs(
 				continue
 			}
 		}
-		ids[r.ID] = true
+		ids[id] = true
 	}
 	return ids, nil
 }

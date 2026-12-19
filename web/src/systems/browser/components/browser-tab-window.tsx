@@ -9,7 +9,7 @@ import {
   toast,
   useTopbarSlot,
 } from "@compozy/ui";
-import { Globe, Lock, ShieldCheck } from "@compozy/ui/icons";
+import { Lock, ShieldCheck } from "@compozy/ui/icons";
 import { useBrowserWindow, type BrowserWindowState } from "../hooks/use-browser-window";
 import { useBrowserLoginRequests } from "../hooks/use-browser-login-requests";
 import type { BrowserTab, BrowserWindowAppProps } from "../types";
@@ -26,9 +26,7 @@ type ControlProps = WindowProps & { view: BrowserWindowState };
 export function BrowserTabWindow({ app, tab }: WindowProps) {
   const view = useBrowserWindow(app, tab);
   useTopbarSlot({
-    glyph: <Globe />,
-    crumb: tab.title || "Browser",
-    status: <BrowserTabStatus app={app} tab={tab} view={view} />,
+    tabLabel: tab.title || "Browser",
     toolbar: <BrowserChromeBar {...view.chrome} />,
   });
   return (
@@ -104,6 +102,7 @@ function BrowserTabContent({ app, tab, view }: ControlProps) {
             interactive={view.driving && !view.locked}
             agentName={view.agentName}
             onPopup={view.openPopup}
+            onReveal={app.onReveal}
             onDevTools={view.refresh}
             annotationSessionId={
               editor.tool === "select" ? editor.session?.annotation_session_id : undefined
@@ -184,6 +183,7 @@ function ControlBanner({ app, tab, view }: ControlProps) {
         <Pill.Dot />
         {controlLabel(tab, view)}
       </Pill>
+      <BrowserTabStatus app={app} tab={tab} view={view} />
       {!app.readOnly && (
         <div className="ml-auto flex items-center gap-2">
           {request?.status === "pending" && (

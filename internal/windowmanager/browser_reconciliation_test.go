@@ -26,7 +26,7 @@ func TestReconcileBrowserWindows(t *testing.T) {
 				Redo: []HistoryEntry{{Before: snapshotState(s), After: snapshotState(s)}},
 			}
 			before := encodeFixture(t, s)
-			none := func(id string) bool {
+			none := func(_ RouteIntent, id string) bool {
 				if id != "brw_dead" && id != "brw_ephemeral" && id != "brw_reaped" {
 					t.Errorf("unexpected tab lookup %q", id)
 				}
@@ -68,7 +68,7 @@ func TestReconcileBrowserWindows(t *testing.T) {
 			w.App, w.Route = BrowserAppID, testRoute(path)
 			s.Windows[id] = w
 		}
-		got, changed := ReconcileBrowserWindows(s, func(id string) bool {
+		got, changed := ReconcileBrowserWindows(s, func(_ RouteIntent, id string) bool {
 			if id != "brw_a12" {
 				t.Errorf("unexpected tab lookup %q", id)
 			}

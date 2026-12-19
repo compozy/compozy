@@ -8,16 +8,15 @@ import { useElementWidth } from "./hooks/use-element-width";
 import { usePdfDocument } from "./hooks/use-pdf-document";
 import { usePdfPage } from "./hooks/use-pdf-page";
 
-export interface FilePdfPreviewProps extends Omit<React.ComponentProps<"div">, "children"> {
-  /** Same-origin URL of the PDF bytes; requested with credentials. */
-  url: string;
-  /** Builds the pdf.js worker (`createPdfWorker` from `@compozy/ui/lib/pdf-worker`). */
-  workerFactory: () => Worker;
-  /** Accessible name of the document region, such as the file name. */
-  title: string;
-  /** Rendered when the document cannot be loaded or parsed. */
-  fallback?: React.ReactNode;
-}
+export type FilePdfPreviewProps = Omit<React.ComponentProps<"div">, "children"> &
+  ({ url: string; blob?: never } | { blob: Blob; url?: never }) & {
+    /** Builds the pdf.js worker (`createPdfWorker` from `@compozy/ui/lib/pdf-worker`). */
+    workerFactory: () => Worker;
+    /** Accessible name of the document region, such as the file name. */
+    title: string;
+    /** Rendered when the document cannot be loaded or parsed. */
+    fallback?: React.ReactNode;
+  };
 
 const PAGE_GAP = 16;
 const PAGE_PADDING = 24;
@@ -65,13 +64,14 @@ function PdfPage({
 /** A PDF rendered with pdf.js: every page stacked at the pane's width, drawn as it nears view. */
 function FilePdfPreview({
   url,
+  blob,
   workerFactory,
   title,
   fallback = null,
   className,
   ...props
 }: FilePdfPreviewProps) {
-  const load = usePdfDocument(url, workerFactory);
+  const load = usePdfDocument(blob ?? url, workerFactory);
   const [scrollRef, measured] = useElementWidth();
   const available = measured - PAGE_PADDING * 2;
   const width = Math.min(MAX_PAGE_WIDTH, Math.max(0, available));

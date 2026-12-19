@@ -159,6 +159,17 @@ export const Pdf: Story = {
   },
 };
 
+const receipt = new Blob([Uint8Array.from(atob(PDF_BASE64), char => char.charCodeAt(0))], {
+  type: "application/pdf",
+});
+
+export const PdfFromBlob: Story = {
+  ...Pdf,
+  render: () => (
+    <FilePdfPreview blob={receipt} workerFactory={createPdfWorker} title="receipt.pdf" />
+  ),
+};
+
 export const Audio: Story = {
   render: () => (
     <FileMediaPreview

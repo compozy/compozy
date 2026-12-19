@@ -89,6 +89,10 @@ const (
 	cdpEvaluate                    = "Runtime.evaluate"
 	cdpReleaseObject               = "Runtime.releaseObject"
 	cdpTargetDetachedFromTarget    = "Target.detachedFromTarget"
+	cdpKeyDown                     = "keyDown"
+	cdpMouseMoved                  = "mouseMoved"
+	cdpMouseReleased               = "mouseReleased"
+	cdpMousePressed                = "mousePressed"
 	cdpRawKeyDown                  = "rawKeyDown"
 	cdpKeyUp                       = "keyUp"
 )

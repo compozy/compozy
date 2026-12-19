@@ -1,5 +1,26 @@
 ## Integrated Browser (`integrated-browser`)
 
+- **Local QA on 2026-12-19.** A global desktop restores each local tab from its route workspace and the current profile.
+  Remote tabs and static routes require no local tab lookup. User settings retain the same operator permissions.
+  Browser snapshots expose `zoom` and `color_scheme`. The CLI, native tool, extension and SDK accept a zoom factor for `set_appearance`.
+  Persistent tabs use the existing workspace columns. New tabs use the current Browser defaults.
+  The web client reads the tab state. A confirmation dialog releases the input queue for the answer. The same control epoch completes the interrupted press.
+  An interrupted Browser action reports `ok: false` and the optional `dialog_pending: true` across the API, CLI, native tools and SDKs.
+  A failed project lookup leaves its global windows intact. A partial desktop read still restores known project windows and preserves unknown rows.
+  Both saved and attaching tabs require an active owner loop when they have a run ID.
+  A local operator can read the attaching desktop tab's dimensions. Commands still require a ready driver.
+  The window manager retains attaching tabs and live private tabs without adding private rows to storage.
+  Browser pages place Close after More and show full page titles in the tab tooltip.
+  The daemon identifies the main frame before navigation. Only a matching captured response can complete an aborted navigation.
+  A streamed tab uses the existing PDF endpoint and Files viewer. The viewer reads the authorized bytes directly. The tab discards them when the preview closes.
+  The annotation panel retains keyboard control after Enter applies a style preview. Pending annotations suspend automatic resizing.
+  Electron loads its bundled inspector in the active partition. Page requests still use the navigation guard.
+  The PDF notification activates its original window before the preview opens.
+  Browser hooks keep their event names and payload fields. The daemon supplies the timestamp and lets queued observations finish.
+  Headless popup requests use the navigation guard before transmission. A failed dialog release drains the affected control epoch.
+  Permissions, configuration, storage and official skill routing remain unchanged.
+  [Local QA report](../qa/reports/2026-12-19-integrated-browser.md).
+
 - **Compatibility and storage.** The public browser interfaces are additive under SD-013.
   Workspace migration `00006_schema.sql` adds browser profiles, tabs, artifacts, journal entries,
   recent URLs and login requests. Global migrations preserve existing monitors and prompt queues.

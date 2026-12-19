@@ -1,9 +1,11 @@
 package browser
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"errors"
+	"log/slog"
 	"strings"
 	"time"
 
@@ -99,6 +101,8 @@ func (m *Manager) open(
 			Runtime:             r.Runtime,
 			URL:                 r.URL,
 			Viewport:            r.Viewport,
+			Zoom:                r.zoom,
+			ColorScheme:         r.colorScheme,
 			PendingFileChoosers: []FileChooser{},
 		},
 	}
@@ -135,6 +139,7 @@ func (m *Manager) open(
 		return TabSnapshot{}, missingTab()
 	}
 	delete(m.dormant, id)
+	t.attaching = nil
 	t.ready = true
 	m.mu.Unlock()
 	return t.snapshot(), nil
@@ -157,6 +162,13 @@ func (m *Manager) prepareOpen(ctx context.Context, a Actor, r *OpenRequest) erro
 		return err
 	}
 	cfg := m.liveConfig()
+	if r.zoom == 0 {
+		r.zoom = cfg.DefaultZoom
+		if r.zoom == 0 {
+			r.zoom = 1
+		}
+	}
+	r.colorScheme = cmp.Or(r.colorScheme, cfg.DefaultAppearance, systemColorScheme)
 	if r.Runtime == "" {
 		r.Runtime = cfg.DefaultRuntime
 	}
@@ -187,7 +199,7 @@ func (m *Manager) startReservedTab(ctx context.Context, t *liveTab, r OpenReques
 	if err := t.start(ctx, m.cfg); err != nil {
 		return err
 	}
-	if err := t.resize(ctx, 1, r.Viewport); err != nil {
+	if err := t.initializeDisplay(ctx, r.Viewport, r.colorScheme); err != nil {
 		return err
 	}
 	if r.URL != blankURL {
@@ -196,4 +208,20 @@ func (m *Manager) startReservedTab(ctx context.Context, t *liveTab, r OpenReques
 		}
 	}
 	return nil
+}
+
+func (t *liveTab) startPopup(sid string) {
+	// Chromium can wait for the first paused request when a popup resumes.
+	// Keep the event loop free to check that request and reply to Fetch.
+	t.workers.Go(func() {
+		boot, cancel := context.WithTimeout(t.media.life, 32*time.Second)
+		defer cancel()
+		err := t.driver.Call(boot, sid, 0, "Runtime.runIfWaitingForDebugger", nil, nil)
+		if err == nil {
+			err = t.enablePage(boot, sid)
+		}
+		if err != nil && t.media.life.Err() == nil {
+			slog.WarnContext(boot, "Cannot initialize browser popup", fieldTabID, t.id, "error", err)
+		}
+	})
 }

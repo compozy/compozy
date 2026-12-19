@@ -20,6 +20,7 @@ import (
 	"github.com/compozy/compozy/internal/testutil"
 	"github.com/compozy/compozy/internal/windowmanager"
 	"github.com/compozy/compozy/internal/windowmanager/statekeys"
+	workspacepkg "github.com/compozy/compozy/internal/workspace"
 )
 
 func TestWindowManagerRepository(t *testing.T) {
@@ -370,6 +371,78 @@ func daemonTestTab(id windowmanager.WindowID) windowmanager.Tab {
 // Owning layer: daemon repository/clientstate SQLite; canonical suite: window_manager_repository_test.go.
 func TestWindowManagerRepositoryReconcile(t *testing.T) {
 	t.Parallel()
+	t.Run("Should restore global Browser windows only from their local workspace and profile", func(t *testing.T) {
+		t.Parallel()
+		f := newDaemonWindowManagerFixture(t)
+		ctx := t.Context()
+		s := daemonWindowManagerSnapshot(windowmanager.GlobalDesktopWorkspaceID, 1, "Primary")
+		project := windowmanager.WorkspaceID(f.workspace.ID)
+		bound := windowmanager.RouteSearch{"workspace": json.RawMessage(fmt.Sprintf("%q", project))}
+		user := windowmanager.RouteSearch{"workspace": json.RawMessage(`"@user"`)}
+		missing := windowmanager.RouteSearch{"workspace": json.RawMessage(`"ws_0123456789abcdef"`)}
+		remote := windowmanager.RouteSearch{
+			"workspace": bound["workspace"],
+			"computer":  json.RawMessage(`"remote"`),
+		}
+		for id, route := range map[windowmanager.WindowID]windowmanager.RouteIntent{
+			"home":    {Pathname: "/browser", Search: windowmanager.RouteSearch{}},
+			"journal": {Pathname: "/browser/journal", Search: bound},
+			"project": {Pathname: "/browser/brw_first", Search: bound},
+			"user":    {Pathname: "/browser/brw_second", Search: user},
+			"wrong":   {Pathname: "/browser/brw_second", Search: bound},
+			"remote":  {Pathname: "/browser/brw_remote", Search: remote},
+			"stale":   {Pathname: "/browser/brw_stale", Search: missing},
+			"unavailable": {Pathname: "/browser/brw_unavailable", Search: windowmanager.RouteSearch{
+				"workspace": json.RawMessage(`"ws_fedcba9876543210"`),
+			}},
+		} {
+			tab := daemonTestTab(id)
+			s.Desktops[0].Tabs = append(s.Desktops[0].Tabs, tab)
+			s.Windows[id] = windowmanager.Window{
+				ID: id, App: windowmanager.BrowserAppID, DesktopID: s.Desktops[0].ID, TabID: tab.ID, Route: route,
+			}
+		}
+		s.Desktops[0].ActiveTabID = s.Desktops[0].Tabs[0].ID
+		if err := f.repository.Commit(ctx, daemonWindowManagerCommit(s, 0)); err != nil {
+			t.Fatal(err)
+		}
+		reads := map[windowmanager.WorkspaceID]int{}
+		f.repository.browserTabs = func(_ context.Context, profile string, ws windowmanager.WorkspaceID) (map[string]bool, error) {
+			if profile != testWindowManagerProfileID {
+				t.Fatalf("unexpected profile %q", profile)
+			}
+			reads[ws]++
+			switch ws {
+			case "ws_0123456789abcdef":
+				return nil, workspacepkg.ErrWorkspaceNotFound
+			case project:
+				return map[string]bool{"brw_first": true}, nil
+			case windowmanager.UserDesktopWorkspaceID:
+				return map[string]bool{"brw_second": true}, nil
+			case "ws_fedcba9876543210":
+				return nil, errors.New("browser store unavailable")
+			default:
+				return nil, fmt.Errorf("unexpected browser database %q", ws)
+			}
+		}
+		got, err := f.repository.Load(ctx, s.WorkspaceID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, wrong := got.Windows["wrong"]; wrong || len(got.Windows) != 7 ||
+			reads[project] != 1 || reads[windowmanager.UserDesktopWorkspaceID] != 1 {
+			t.Fatalf("windows = %v, database reads = %v", got.Windows, reads)
+		}
+		if _, ok := got.Windows["unavailable"]; !ok {
+			t.Fatal("a failed Browser lookup removed the unavailable window")
+		}
+		windows := map[string]bool{}
+		collectBrowserWindows(got, project, windows)
+		if len(windows) != 1 || !windows["brw_first"] {
+			t.Fatalf("unexpected project tabs at boot: %v", windows)
+		}
+	})
+
 	t.Run("Should persist and log reconciliation once across repeated loads [IT-009]", func(t *testing.T) {
 		t.Parallel()
 		fixture := newDaemonWindowManagerFixture(t)

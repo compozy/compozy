@@ -23,10 +23,9 @@ function loadPdfLib(workerFactory: () => Worker): Promise<{ lib: PdfLib; worker:
   return libPromise;
 }
 
-/** Loads the PDF at `url` (with credentials) and the first page's aspect for placeholders. */
-export function usePdfDocument(url: string, workerFactory: () => Worker): PdfLoadState {
-  const [state, setState] = React.useState<{ url: string; load: PdfLoadState }>({
-    url,
+export function usePdfDocument(source: string | Blob, workerFactory: () => Worker): PdfLoadState {
+  const [state, setState] = React.useState<{ source: string | Blob; load: PdfLoadState }>({
+    source,
     load: { status: "loading" },
   });
   React.useEffect(() => {
@@ -36,7 +35,12 @@ export function usePdfDocument(url: string, workerFactory: () => Worker): PdfLoa
       .then(async ({ lib, worker }) => {
         if (cancelled) return;
         // Wasm decoders would need `wasm-unsafe-eval` under the daemon CSP; the JS paths suffice.
-        const task = lib.getDocument({ url, worker, withCredentials: true, useWasm: false });
+        const input =
+          typeof source === "string"
+            ? { url: source, withCredentials: true }
+            : { data: await source.arrayBuffer() };
+        if (cancelled) return;
+        const task = lib.getDocument({ ...input, worker, useWasm: false });
         destroy = () => void task.destroy();
         const pdf = await task.promise;
         if (cancelled) return;
@@ -44,18 +48,18 @@ export function usePdfDocument(url: string, workerFactory: () => Worker): PdfLoa
         const viewport = first.getViewport({ scale: 1 });
         if (!cancelled) {
           setState({
-            url,
+            source,
             load: { status: "ready", pdf, aspect: viewport.height / viewport.width },
           });
         }
       })
       .catch(() => {
-        if (!cancelled) setState({ url, load: { status: "error" } });
+        if (!cancelled) setState({ source, load: { status: "error" } });
       });
     return () => {
       cancelled = true;
       destroy?.();
     };
-  }, [url, workerFactory]);
-  return state.url === url ? state.load : { status: "loading" };
+  }, [source, workerFactory]);
+  return state.source === source ? state.load : { status: "loading" };
 }

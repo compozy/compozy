@@ -106,6 +106,16 @@ func TestBrowserPersistence(t *testing.T) {
 		) {
 			t.Fatalf("debug port file: %v", err)
 		}
+		zoom := 1.1
+		_, err = m.Act(ctx, a, first.TabID, ActRequest{Action: actionSetAppearance, ColorScheme: "dark"})
+		requireOK(t, err)
+		_, err = m.Act(ctx, a, first.TabID, ActRequest{Action: actionSetAppearance, Zoom: &zoom})
+		requireOK(t, err)
+		sibling, err := m.Get(ctx, a, second.TabID)
+		requireOK(t, err)
+		if sibling.Zoom != 1 || sibling.ColorScheme != "system" {
+			t.Fatalf("sibling inherited the first tab's display: %+v", sibling)
+		}
 		site.Close()
 		nav, err := m.Navigate(ctx, a, second.TabID, NavigateRequest{URL: site.URL})
 		requireOK(t, err)
@@ -114,6 +124,18 @@ func TestBrowserPersistence(t *testing.T) {
 		}
 		requireOK(t, m.closeMatching(ctx, func(*liveTab) bool { return true }, false))
 		requireOK(t, m.RestoreWorkspace(ctx, a, map[string]bool{first.TabID: true}, nil))
+		restored, err := m.Get(ctx, a, first.TabID)
+		requireOK(t, err)
+		if restored.Zoom != zoom || restored.ColorScheme != "dark" {
+			t.Fatalf("restored display = %+v", restored)
+		}
+		media, err := m.Evaluate(ctx, a, first.TabID, EvaluateRequest{
+			Expression: "matchMedia('(prefers-color-scheme: dark)').matches",
+		})
+		requireOK(t, err)
+		if string(media.Value) != "true" {
+			t.Fatalf("restored dark media query = %s", media.Value)
+		}
 		rows, err := db.ListOpenBrowserTabs(ctx, a.ProfileID)
 		requireOK(t, err)
 		if len(rows) != 1 || rows[0].ID != first.TabID || rows[0].OwnerSessionID != a.ID {
@@ -209,6 +231,50 @@ func TestBrowserMenuSelection(t *testing.T) {
 }
 
 func TestBrowserInteractions(t *testing.T) {
+	t.Run("Should guard a popup before its first request and keep the opener usable", func(t *testing.T) {
+		t.Parallel()
+		m, a, _ := chromiumService(t)
+		site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/denied" {
+				t.Error("The denied popup reached the server.")
+			}
+			if _, err := io.WriteString(
+				w,
+				`<title>Checkout</title><a target="_blank" href="/denied">Pay</a>`,
+			); err != nil {
+				t.Error(err)
+			}
+		}))
+		defer site.Close()
+		guarded := make(chan struct{}, 1)
+		m.cfg.PreNavigate = func(_ context.Context, req NavigationRequest, _ bool) error {
+			if req.URL == site.URL+"/denied" {
+				select {
+				case guarded <- struct{}{}:
+				default:
+					t.Error("The guard ran twice.")
+				}
+				return navigationBlocked()
+			}
+			return nil
+		}
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+		tab, err := m.Open(ctx, a, OpenRequest{URL: site.URL})
+		requireOK(t, err)
+		_, err = m.Act(ctx, a, tab.TabID, ActRequest{Action: "click", Selector: "a"})
+		requireOK(t, err)
+		select {
+		case <-guarded:
+		case <-ctx.Done():
+			t.Fatal("The popup did not reach the navigation guard.")
+		}
+		nav, err := m.Navigate(ctx, a, tab.TabID, NavigateRequest{URL: site.URL + "/next"})
+		requireOK(t, err)
+		if nav.URL != site.URL+"/next" || nav.LoadError != "" || len(guarded) != 0 {
+			t.Fatalf("opener navigation = %+v, extra guard calls = %d", nav, len(guarded))
+		}
+	})
 	t.Run(
 		"Should keep observations separate from persisted artifacts and mutations",
 		func(t *testing.T) { // IT-009, IT-010, IT-011

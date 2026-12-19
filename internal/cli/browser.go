@@ -260,7 +260,7 @@ var browserCommands = []browserCommandSpec{
 		http.MethodPost,
 		"/api/workspaces/:workspace_id/browsers/:tab_id/act",
 		"action ref selector x y text secret_ref paths chooser_id values source_ref target_ref key modifiers " +
-			"delta_x delta_y viewport color_scheme dialog timeout_ms",
+			"delta_x delta_y viewport color_scheme zoom dialog timeout_ms",
 	},
 	{
 		"wait",
@@ -369,7 +369,7 @@ func addBrowserFlags(cmd *cobra.Command, fields string) {
 		switch name {
 		case "limit", "max_bytes", "timeout_ms", "after_seq", "timeout_seconds":
 			cmd.Flags().Uint64(flag, 0, hint)
-		case "delta_x", "delta_y", "x", "y":
+		case "delta_x", "delta_y", "x", "y", "zoom":
 			cmd.Flags().Float64(flag, 0, hint)
 		case "confirm",
 			"ephemeral",

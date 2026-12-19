@@ -68,6 +68,7 @@ type liveTab struct {
 	blocked   uint64
 	status    int
 	ready     bool
+	attaching *TabSnapshot // Protected by Manager.mu. Only the local renderer can read this view.
 	activity  time.Time
 
 	loginEpoch uint64 // Protected by control.mu.
@@ -170,6 +171,18 @@ func (m *Manager) lookup(ctx context.Context, a Actor, id string) (*liveTab, err
 func (m *Manager) Get(ctx context.Context, a Actor, id string) (TabSnapshot, error) {
 	m.mu.Lock()
 	dormant, found := m.dormant[id]
+	if t := m.tabs[id]; t != nil && t.attaching != nil && !t.ready && t.same(a) &&
+		!m.closed && m.removing[a.WorkspaceID] == "" && a.Kind == ActorHuman && a.IsOperator {
+		view := *t.attaching
+		m.mu.Unlock()
+		if err := m.authorize(ctx, a); err != nil {
+			return TabSnapshot{}, err
+		}
+		if remote := m.cfg.Runtime.Remote; remote != nil && remote(ctx) {
+			return TabSnapshot{}, missingTab()
+		}
+		return view, nil
+	}
 	m.mu.Unlock()
 	if found && dormant.workspace == a.WorkspaceID && dormant.profile == a.ProfileID {
 		a.LoopRunID = dormant.loopRunID

@@ -1,8 +1,9 @@
 import { Button } from "@compozy/ui";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { createDeferred } from "@/test/event-recorder";
 import { browserApi } from "../../adapters/browser-api";
 import { useBrowserWindow } from "../../hooks/use-browser-window";
 import { browserMarks } from "../../lib/browser-annotations";
@@ -58,7 +59,7 @@ function Editor({ app, current }: { app: BrowserWindowAppProps; current: Browser
     </>
   );
 }
-async function panel(incognito = false, failSend = false) {
+function setup(failSend = false) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const onOpenSession = vi.fn();
   const onSendAnnotation = vi.fn().mockImplementation(async () => {
@@ -101,6 +102,10 @@ async function panel(incognito = false, failSend = false) {
   const cancel = vi.spyOn(browserApi, "cancelAnnotation").mockResolvedValue({ ok: true });
   const preview = vi.spyOn(browserApi, "previewStyle").mockResolvedValue({ ok: true });
   const commit = vi.spyOn(browserApi, "commitAnnotation").mockResolvedValue(annotation);
+  return { app, client, onOpenSession, onSendAnnotation, cancel, preview, commit };
+}
+async function panel(incognito = false, failSend = false) {
+  const { app, client, onOpenSession, onSendAnnotation, cancel, preview, commit } = setup(failSend);
   const { unmount } = render(
     <QueryClientProvider client={client}>
       <Editor app={app} current={incognito ? { ...tab, browser_profile: "incognito" } : tab} />
@@ -117,6 +122,34 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 describe("BrowserAnnotationPanel", () => {
+  it("finishes the current resize and locks the viewport before annotation starts", async () => {
+    const { app, client } = setup();
+    const resizing = createDeferred<Awaited<ReturnType<typeof browserApi.resize>>>();
+    vi.spyOn(browserApi, "resize").mockReturnValue(resizing.promise);
+    const { result } = renderHook(() => useBrowserWindow(app, tab), {
+      wrapper: ({ children }) => (
+        <QueryClientProvider client={client}>{children}</QueryClientProvider>
+      ),
+    });
+    act(() => result.current.resize.mutate(tab.viewport));
+    await waitFor(() => expect(browserApi.resize).toHaveBeenCalledOnce());
+    act(() => result.current.chrome.more("annotate"));
+    await waitFor(() => expect(result.current.editor.busy).toBe(true));
+    expect(result.current.locked).toBe(true);
+    expect(browserApi.startAnnotation).not.toHaveBeenCalled();
+    resizing.resolve({
+      tab_id: tab.tab_id,
+      action: "resize",
+      url: tab.url,
+      title: tab.title,
+      ok: true,
+      epoch: 1,
+    });
+    await waitFor(() => expect(result.current.editor.session?.annotation_session_id).toBe("edit"));
+    act(() => result.current.editor.cancel());
+    await waitFor(() => expect(result.current.locked).toBe(false));
+  });
+
   it("toggles only the addressed tab from the command palette and detaches on close", async () => {
     const { cancel, unmount } = await panel();
     const toggle = (tabId: string) =>
@@ -172,6 +205,18 @@ describe("BrowserAnnotationPanel", () => {
     unmount();
     expect(cancel).toHaveBeenCalledWith(expect.objectContaining(scope), "tab", "edit");
   });
+  it("cancels a style preview with Escape after Enter applies a field", async () => {
+    const { cancel } = await panel();
+    await userEvent.click(screen.getByRole("button", { name: "Live styles" }));
+    await userEvent.type(screen.getByLabelText("Text color"), "#ff3366{Enter}");
+    const reset = await screen.findByRole("button", { name: "Reset Text color" });
+    await waitFor(() => expect(reset).toBeEnabled());
+    expect(screen.getByRole("complementary", { name: "Annotation tools" })).toHaveFocus();
+    await userEvent.keyboard("{Escape}");
+    await screen.findByRole("button", { name: "Start" });
+    expect(cancel).toHaveBeenCalledExactlyOnceWith(expect.objectContaining(scope), "tab", "edit");
+  });
+
   it("requires explicit persistence confirmation for a private image", async () => {
     const { commit } = await panel(true);
     const attach = screen.getByRole("button", { name: "Attach to session" });

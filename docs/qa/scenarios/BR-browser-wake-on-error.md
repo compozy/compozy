@@ -6,13 +6,13 @@ persona: Ada
 journey: J-integrated-browser
 expected: One matching watch wakes its owner and the session can distinguish an unavailable tab from a page failure.
 entry_points: compozy__monitor_create; browser tab
-qa_status: untested
+qa_status: skipped
 bug_ids:
 fix_status:
 retest_status:
 fix_commits:
 evidence:
-last_report:
+last_report: reports/2026-12-19-integrated-browser.md
 overlaps:
 ---
 
@@ -25,3 +25,5 @@ Integrated Browser · S10 · US-016 · IT-016 · UT-035
 5. Close the tab. Verify `browser_closed` reaches the remaining watch.
 6. Repeat with `console_error`, `url_match` and `text_match`. Check each corresponding event.
 7. Restart the daemon with a watch pending. Confirm the resumed owner receives `browser_unavailable`.
+
+2026-12-19 · Local scope. TestBrowserMonitors ran. The fixture generated a console error. No managed session received a live wake.

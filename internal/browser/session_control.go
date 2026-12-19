@@ -197,6 +197,17 @@ func (c *SessionControl) Release(ctx context.Context, a Actor) error {
 	return c.transfer(ctx, Actor{})
 }
 
+// A failed release can leave input held in the driver. Drain only the
+// affected epoch. A later owner already fenced these inputs during takeover.
+func (c *SessionControl) drainInput(ctx context.Context, epoch uint64) error {
+	c.mu.Lock()
+	if c.state.Epoch != epoch || c.state.Draining {
+		c.mu.Unlock()
+		return nil
+	}
+	return c.transfer(ctx, Actor{})
+}
+
 // transfer consumes the lock. FenceTakeover owns transport cancellation,
 // held-input release and physical target invalidation on deadline or drop.
 func (c *SessionControl) transfer(ctx context.Context, to Actor) error {

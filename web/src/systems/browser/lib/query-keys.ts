@@ -5,6 +5,7 @@ const root = (scope: BrowserScope) =>
   computerQueryKey(scope.computerId, "browser", scope.workspaceId, scope.profile ?? "");
 export const browserKeys = {
   all: root,
+  pdf: (s: BrowserScope, tab: string, doc: string) => [...root(s), "pdf", tab, doc] as const,
   artifact: (s: BrowserScope, id: string) => [...root(s), "artifact", id] as const,
   engine: (s: BrowserScope) => [...root(s), "engine"] as const,
   tabs: (s: BrowserScope) => [...root(s), "tabs"] as const,

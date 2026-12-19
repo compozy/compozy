@@ -37,6 +37,15 @@ func (r *browserReleaseRecorder) SessionStopped(_ context.Context, id string) er
 
 func TestBrowserControlLifecycle(t *testing.T) {
 	t.Parallel()
+	t.Run("Should timestamp browser hooks and identify the owning session", func(t *testing.T) {
+		t.Parallel()
+		actor := browser.Actor{Kind: browser.ActorAgent, ID: "agent", ProfileID: "profile", WorkspaceID: "workspace"}
+		payload := browserPayload(browser.NavigationRequest{Actor: actor, TabID: "tab"}, false)
+		if payload.Timestamp.IsZero() || payload.SessionID != actor.ID || payload.ProfileID != actor.ProfileID ||
+			payload.WorkspaceID != actor.WorkspaceID || payload.TabID != "tab" {
+			t.Fatalf("browser hook payload = %+v", payload)
+		}
+	})
 	t.Run("Should forward the completed run identity and stopped session to browser control", func(t *testing.T) {
 		t.Parallel()
 		controls := &browserReleaseRecorder{}
@@ -86,6 +95,8 @@ func TestBrowserRuntimeStorage(t *testing.T) {
 		next.Browser.MaxTabsPerWorkspace = 3
 		next.Browser.DefaultRuntime = "headless"
 		next.Browser.DefaultViewport = "1280x800"
+		next.Browser.DefaultZoom = 1.25
+		next.Browser.DefaultAppearance = "dark"
 		next.Browser.IdleTabTimeout = time.Minute
 		next.Browser.IdleBrowserTimeout = 2 * time.Minute
 		next.Browser.JournalRetentionDays = 7
@@ -95,6 +106,7 @@ func TestBrowserRuntimeStorage(t *testing.T) {
 		}
 		cfg := settings.liveConfig()
 		if cfg.Disabled || cfg.DefaultRuntime != browser.RuntimeHeadless || cfg.DefaultViewport != "1280x800" ||
+			cfg.DefaultZoom != 1.25 || cfg.DefaultAppearance != "dark" ||
 			cfg.WorkspaceTabs != 3 || cfg.IdleTimeout != time.Minute {
 			t.Fatalf("live settings = %+v", cfg)
 		}

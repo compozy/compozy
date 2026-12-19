@@ -1921,6 +1921,81 @@ test("Terminal E2E-013: packaged shell preserves terminal input, accelerators, r
     .toBe("漢字\n");
 });
 
+test("a Browser page mounts its desktop guest and keeps the full title in the tab tooltip", async ({
+  launchDesktop,
+}) => {
+  const desktop = await launchDesktop();
+  const product = await desktop.product();
+  await completeOnboarding(product);
+  const workspace = await ensureProjectWorkspaceID(desktop, product);
+  const title =
+    "Orchard checkout for the Saturday delivery with a detailed receipt and order number 817";
+  const server = createServer((_request, response) => {
+    response.writeHead(200, { "Content-Type": "text/html" });
+    response.end(`<title>${title}</title><h1>Checkout</h1>`);
+  });
+  await new Promise<void>(resolveListen => server.listen(0, "127.0.0.1", resolveListen));
+  try {
+    const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/checkout`;
+    await desktop.cli(["app", "open", "/browser?workspace=" + workspace]);
+    const browser = appWindow(product, "browser");
+    const address = browser.getByRole("textbox", { name: "Address", exact: true });
+    await address.fill(url);
+    await address.press("Enter");
+
+    const tab = product.getByRole("tab", { name: title, exact: true });
+    await expect(tab).toHaveAttribute("aria-selected", "true");
+    await expect(browser.locator("webview")).toBeVisible();
+    await expect(browser.getByText("Desktop", { exact: true })).toBeVisible();
+    await expect(browser.getByRole("heading", { name: title })).toHaveCount(0);
+    const toolbar = browser.locator('[data-slot="os-window-toolbar"]');
+    const more = toolbar.getByRole("button", { name: "More", exact: true });
+    const close = toolbar.getByRole("button", { name: "Close window" });
+    await expect(more).toBeVisible();
+    await expect(close).toBeVisible();
+    // Constrain the toolbar to a narrow split without shrinking the native window.
+    await toolbar.evaluate(node => {
+      node.style.width = "566px";
+    });
+    // A trial click can scroll a clipped control into view. Measure first.
+    const bounds = await toolbar.boundingBox();
+    const moreBounds = await more.boundingBox();
+    const closeBounds = await close.boundingBox();
+    expect(moreBounds!.x).toBeGreaterThanOrEqual(bounds!.x);
+    expect(moreBounds!.x + moreBounds!.width).toBeLessThanOrEqual(closeBounds!.x);
+    expect(closeBounds!.x + closeBounds!.width).toBeLessThanOrEqual(bounds!.x + bounds!.width);
+    await more.click({ trial: true });
+    await close.click({ trial: true });
+    await toolbar.evaluate(node => {
+      node.style.removeProperty("width");
+    });
+    await tab.hover();
+    const tooltip = product
+      .locator('[data-slot="tooltip-content"]')
+      .getByText(title, { exact: true });
+    await expect(tooltip).toBeVisible();
+    expect(
+      await tooltip.evaluate(
+        el => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight
+      )
+    ).toBe(true);
+    await more.click();
+    await product.getByText("Open DevTools", { exact: true }).click();
+    const paused = browser.getByText("DevTools open · Automation paused", { exact: true });
+    await expect(paused).toBeVisible();
+    await product.bringToFront();
+    await more.click();
+    await product.getByText("Close DevTools", { exact: true }).click();
+    await expect(paused).toHaveCount(0);
+    await expect(browser.locator("webview")).toBeVisible();
+    await close.click();
+    await expect(tab).toHaveCount(0);
+  } finally {
+    server.closeAllConnections();
+    server.close();
+  }
+});
+
 test("E2E-034: packaged windows enforce security boundaries and intentional debugging", async ({
   launchDesktop,
 }) => {

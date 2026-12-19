@@ -11,6 +11,8 @@ import (
 
 // BrowserTab contains the fields needed to persist and restore a tab.
 type BrowserTab struct {
+	Zoom                                                   float64
+	ColorScheme                                            string
 	ID, ProfileID, BrowserProfile                          string
 	CreatorKind, CreatorID, OwnerSessionID, OwnerLoopRunID string
 	Autonomous, VaultTainted, Closed                       bool
@@ -33,11 +35,19 @@ func browserTab(row sqlcgen.BrowserTab) BrowserTab {
 		LastURL:               row.LastUrl,
 		Title:                 row.Title,
 		ViewportJSON:          row.ViewportJson,
+		Zoom:                  row.Zoom,
+		ColorScheme:           row.ColorScheme,
 	}
 }
 
 // SaveBrowserTab commits the tab and its recent URL together. Updates preserve the creator and Vault binding.
 func (d *DB) SaveBrowserTab(ctx context.Context, tab BrowserTab, create bool) error {
+	if tab.Zoom == 0 {
+		tab.Zoom = 1
+	}
+	if tab.ColorScheme == "" {
+		tab.ColorScheme = "system"
+	}
 	now := time.Now().UnixMilli()
 	return store.ExecuteWrite(ctx, d.db, func(ctx context.Context, tx *store.WriteTx) error {
 		q := sqlcgen.New(tx)
@@ -58,8 +68,8 @@ func (d *DB) SaveBrowserTab(ctx context.Context, tab BrowserTab, create bool) er
 				LastUrl:               tab.LastURL,
 				Title:                 tab.Title,
 				ViewportJson:          tab.ViewportJSON,
-				Zoom:                  1,
-				ColorScheme:           "system",
+				Zoom:                  tab.Zoom,
+				ColorScheme:           tab.ColorScheme,
 				CreatedAt:             now,
 				UpdatedAt:             now,
 			})
@@ -73,8 +83,8 @@ func (d *DB) SaveBrowserTab(ctx context.Context, tab BrowserTab, create bool) er
 				LastUrl:      tab.LastURL,
 				Title:        tab.Title,
 				ViewportJson: tab.ViewportJSON,
-				Zoom:         1,
-				ColorScheme:  "system",
+				Zoom:         tab.Zoom,
+				ColorScheme:  tab.ColorScheme,
 				UpdatedAt:    now,
 			})
 			if err != nil {

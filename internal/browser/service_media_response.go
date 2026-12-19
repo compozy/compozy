@@ -17,10 +17,14 @@ import (
 )
 
 type mediaResponse struct {
-	RequestID, FrameID, ResourceType, ResponseErrorReason string
-	Request                                               struct{ URL string }
-	ResponseStatusCode                                    int
-	ResponseHeaders                                       []struct{ Name, Value string }
+	NetworkID, RequestID, FrameID, ResourceType, ResponseErrorReason string
+	Request                                                          struct{ URL string }
+	ResponseStatusCode                                               int
+	ResponseHeaders                                                  []struct{ Name, Value string }
+}
+
+func (r mediaResponse) mainDocument(sessionID, frameID string) bool {
+	return sessionID == "" && r.ResourceType == resourceDocument && r.FrameID != "" && r.FrameID == frameID
 }
 
 func (t *liveTab) mediaResponse(ctx context.Context, e CDPEvent) (bool, error) {
@@ -33,7 +37,7 @@ func (t *liveTab) mediaResponse(ctx context.Context, e CDPEvent) (bool, error) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
-	pdf, attachment, name := t.mediaHeaders(ctx, e, r)
+	pdf, attachment, name := t.mediaHeaders(e, r)
 	if (!pdf && !attachment) || r.ResponseStatusCode < 200 || r.ResponseStatusCode >= 300 {
 		return true, t.driver.Call(
 			ctx,
@@ -68,18 +72,21 @@ func (t *liveTab) mediaResponse(ctx context.Context, e CDPEvent) (bool, error) {
 		)
 	}
 	// A 204 keeps the current document and prevents Chromium from writing a second copy.
+	t.mu.Lock()
 	if event.DownloadID != "" {
-		t.mu.Lock()
 		t.media.latest = event
-		t.mu.Unlock()
 	}
+	if r.mainDocument(e.SessionID, t.media.mainFrameID) {
+		t.media.capturedLoaderID = r.NetworkID
+	}
+	t.mu.Unlock()
 	t.broadcastMedia(event)
 	return true, t.driver.Call(
 		clean,
 		e.SessionID,
 		0,
 		"Fetch.fulfillRequest",
-		map[string]any{fieldRequestID: r.RequestID, "responseCode": 204},
+		map[string]any{fieldRequestID: r.RequestID, "responseCode": 204, "body": ""},
 		nil,
 	)
 }
@@ -125,7 +132,7 @@ func (t *liveTab) consumeResponse(
 	event = mediaNotice{Type: mediaDownload, Name: name}
 	switch {
 	case pdf:
-		event.DocumentID, err = t.media.pdf.Store(t.id, mimePDF, true, source)
+		event.DocumentID, err = t.media.pdf.Store(t.id, mimePDF, name, true, source)
 	case t.profile.Ephemeral:
 		buf := new(VolatileDownload)
 		if _, err = io.Copy(buf, source); err != nil {
@@ -256,9 +263,9 @@ func (t *liveTab) replayMedia(viewer *Viewer) error {
 	download := t.media.latest
 	t.mu.Unlock()
 	t.media.pdf.mu.Lock()
-	doc := t.media.pdf.id
+	doc, name := t.media.pdf.id, t.media.pdf.name
 	t.media.pdf.mu.Unlock()
-	for _, event := range []mediaNotice{download, {Type: mediaDownload, DocumentID: doc, Name: "document.pdf"}} {
+	for _, event := range []mediaNotice{download, {Type: mediaDownload, DocumentID: doc, Name: name}} {
 		if event.DownloadID == "" && event.DocumentID == "" {
 			continue
 		}
@@ -303,7 +310,7 @@ func parseMediaHeader(value string) (string, map[string]string) {
 	return kind, params
 }
 
-func (t *liveTab) mediaHeaders(ctx context.Context, e CDPEvent, r mediaResponse) (bool, bool, string) {
+func (t *liveTab) mediaHeaders(e CDPEvent, r mediaResponse) (bool, bool, string) {
 	headers := http.Header{}
 	for _, h := range r.ResponseHeaders {
 		headers.Add(h.Name, h.Value)
@@ -312,13 +319,11 @@ func (t *liveTab) mediaHeaders(ctx context.Context, e CDPEvent, r mediaResponse)
 	mediaType, _ := parseMediaHeader(headers.Get("Content-Type"))
 	attachment := disposition == "attachment" ||
 		mediaType == mimeOctetStream && r.ResourceType == resourceDocument
-	pdf := !attachment && mediaType == mimePDF && r.ResourceType == resourceDocument && e.SessionID == ""
+	pdf := !attachment && mediaType == mimePDF
 	if pdf {
-		var tree struct {
-			FrameTree struct{ Frame struct{ ID string } }
-		}
-		err := t.driver.Call(ctx, "", 0, cdpGetFrameTree, nil, &tree)
-		pdf = err == nil && tree.FrameTree.Frame.ID != "" && tree.FrameTree.Frame.ID == r.FrameID
+		t.mu.Lock()
+		pdf = r.mainDocument(e.SessionID, t.media.mainFrameID)
+		t.mu.Unlock()
 	}
 	return pdf, attachment, params["filename"]
 }

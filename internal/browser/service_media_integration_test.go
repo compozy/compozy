@@ -17,6 +17,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/compozy/compozy/internal/browser/wire"
 )
 
 type mediaPNGWriter struct {
@@ -31,6 +33,168 @@ func (w *mediaPNGWriter) StorePNG(_ context.Context, _, _, session, _ string, da
 }
 
 func TestBrowserMediaChromium(t *testing.T) {
+	t.Run("Should expose a PDF response and keep the tab ready for the next navigation", func(t *testing.T) {
+		t.Parallel()
+		m, a, _ := chromiumService(t)
+		ctx := t.Context()
+		const pdf = "%PDF-1.4\nReceipt 817\n%%EOF"
+		site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/no-content" {
+				w.WriteHeader(http.StatusNoContent)
+				return
+			}
+			if r.URL.Path == "/receipt.pdf" {
+				w.Header().Set("Content-Type", "application/pdf")
+				if _, err := io.WriteString(w, pdf); err != nil {
+					t.Errorf("write receipt: %v", err)
+				}
+				return
+			}
+			if _, err := fmt.Fprint(w, "<!doctype html><title>Checkout</title>"); err != nil {
+				t.Errorf("write checkout: %v", err)
+			}
+		}))
+		defer site.Close()
+		tab, err := m.Open(ctx, a, OpenRequest{URL: site.URL})
+		requireOK(t, err)
+		result, err := m.Navigate(ctx, a, tab.TabID, NavigateRequest{URL: site.URL + "/receipt.pdf", TimeoutMS: 3000})
+		requireOK(t, err)
+		if result.LoadError != "" {
+			t.Fatalf("PDF navigation failed: %s", result.LoadError)
+		}
+		live, err := m.lookup(ctx, a, tab.TabID)
+		requireOK(t, err)
+		live.media.pdf.mu.Lock()
+		id := live.media.pdf.id
+		live.media.pdf.mu.Unlock()
+		doc, err := m.PDF(ctx, a, tab.TabID, id)
+		requireOK(t, err)
+		data, err := io.ReadAll(doc.Content)
+		requireOK(t, err)
+		if string(data) != pdf {
+			t.Fatalf("unexpected PDF: %q", data)
+		}
+		unrelated, err := m.Navigate(ctx, a, tab.TabID, NavigateRequest{URL: site.URL + "/no-content", TimeoutMS: 3000})
+		requireOK(t, err)
+		if unrelated.LoadError == "" {
+			t.Fatal("The captured PDF hid an unrelated navigation abort.")
+		}
+		_, err = m.Navigate(ctx, a, tab.TabID, NavigateRequest{URL: site.URL + "/next", TimeoutMS: 3000})
+		requireOK(t, err)
+		_, err = m.PDF(ctx, a, tab.TabID, id)
+		requireCode(t, err, ErrorCodePermissionDenied)
+	})
+
+	t.Run("Should deliver distinct streamed releases in order after a dialog", func(t *testing.T) {
+		t.Parallel()
+		m, owner, _ := chromiumService(t)
+		ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
+		defer cancel()
+		tab, err := m.Open(ctx, owner, OpenRequest{URL: browserForm(t)})
+		requireOK(t, err)
+		human := Actor{Kind: ActorHuman, ID: "viewer", ProfileID: owner.ProfileID, WorkspaceID: owner.WorkspaceID}
+		binding := AttachBinding{human.ProfileID, human.WorkspaceID, tab.TabID, AttachOperate}
+		ticket, err := m.MintAttachTicket(ctx, human, binding)
+		requireOK(t, err)
+		stream, err := m.Attach(ctx, human, tab.TabID, ticket.Token, wire.NewFrameWindow(nil))
+		requireOK(t, err)
+		defer func() { requireOK(t, stream.Close(t.Context())) }()
+		requireOK(t, stream.Handle(ctx, []byte(`{"type":"take_control"}`)))
+		_, err = m.Evaluate(ctx, human, tab.TabID, EvaluateRequest{Expression: `(()=>{
+		  window.releases = [];
+		  document.addEventListener("keydown", e => {
+		    if (e.code === "Enter") window.answer = confirm("Submit?");
+		  });
+		  document.addEventListener("keyup", e => window.releases.push(e.code));
+		  document.addEventListener("mouseup", e => window.releases.push(e.button));
+		  return true;
+		})()`})
+		requireOK(t, err)
+		send := func(input string) {
+			t.Helper()
+			requireOK(t, stream.Handle(ctx, []byte(input)))
+		}
+		send(`{"type":"mouse","action":"mousePressed","x":1,"y":1,"button":"left","buttons":1}`)
+		send(`{"type":"key","action":"rawKeyDown","key":"Shift","code":"ShiftLeft"}`)
+		send(`{"type":"key","action":"rawKeyDown","key":"Enter","code":"Enter","modifiers":8}`)
+		current, err := m.Get(ctx, human, tab.TabID)
+		requireOK(t, err)
+		if current.PendingDialog == nil {
+			t.Fatal("Expected a pending confirmation from the key press.")
+		}
+		const enterUp = `{"type":"key","action":"keyUp","key":"Enter","code":"Enter","modifiers":8}`
+		send(enterUp)
+		send(`{"type":"mouse","action":"mouseReleased","x":1,"y":1,"button":"left"}`)
+		send(enterUp)
+		send(`{"type":"key","action":"keyUp","key":"Shift","code":"ShiftLeft"}`)
+		send(`{"type":"dialog","accept":true}`)
+		got, err := m.Evaluate(ctx, human, tab.TabID, EvaluateRequest{Expression: "[window.answer,window.releases]"})
+		requireOK(t, err)
+		if string(got.Value) != `[true,["Enter",0,"ShiftLeft"]]` {
+			t.Fatalf("answer and releases = %s", got.Value)
+		}
+	})
+
+	for _, tc := range []struct {
+		name, event, release string
+		input                ActRequest
+		accept               bool
+	}{
+		{"the first click of a double-click", "click", "mouseup", ActRequest{Action: "double_click", Selector: "button"}, true},
+		{"a click", "click", "mouseup", ActRequest{Action: "click", Selector: "button"}, true},
+		{"mouse down", "mousedown", "mouseup", ActRequest{Action: "click", Selector: "button"}, false},
+		{"key down", "keydown", "keyup", ActRequest{Action: "press", Selector: "button", Key: "Enter"}, true},
+	} {
+		t.Run(
+			"Should let the next action answer a confirmation from "+tc.name+" and release input once",
+			func(t *testing.T) {
+				t.Parallel()
+				m, a, _ := chromiumService(t)
+				ctx := t.Context()
+				site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+					fmt.Fprintf(w, `<!doctype html><button>Submit</button><script>
+					window.releases = 0;
+					document.addEventListener("%s", () => window.releases++);
+					document.addEventListener("%s", () => window.answer = confirm("Submit?"));
+				</script>`, tc.release, tc.event)
+				}))
+				defer site.Close()
+				tab, err := m.Open(ctx, a, OpenRequest{URL: site.URL})
+				requireOK(t, err)
+				result, err := m.Act(ctx, a, tab.TabID, tc.input)
+				requireOK(t, err)
+				if result.OK || !result.DialogPending {
+					t.Fatalf("interrupted input = %+v", result)
+				}
+				current, err := m.Get(ctx, a, tab.TabID)
+				requireOK(t, err)
+				if current.PendingDialog == nil || current.PendingDialog.Message != "Submit?" {
+					t.Fatalf("pending dialog = %+v", current.PendingDialog)
+				}
+				answer, err := m.Act(
+					ctx,
+					a,
+					tab.TabID,
+					ActRequest{Action: "dialog", Dialog: &DialogResponse{Accept: tc.accept}},
+				)
+				requireOK(t, err)
+				if !answer.OK || answer.DialogPending {
+					t.Fatalf("dialog response = %+v", answer)
+				}
+				got, err := m.Evaluate(
+					ctx,
+					a,
+					tab.TabID,
+					EvaluateRequest{Expression: "[window.answer, window.releases]"},
+				)
+				requireOK(t, err)
+				if want := fmt.Sprintf("[%t,1]", tc.accept); string(got.Value) != want {
+					t.Fatalf("answer and release count = %s, want %s", got.Value, want)
+				}
+			},
+		)
+	}
+
 	t.Run("Should bind picks and style rollback to the current page and persist one marked crop", func(t *testing.T) {
 		t.Parallel()
 		m, agent, db := chromiumService(t)

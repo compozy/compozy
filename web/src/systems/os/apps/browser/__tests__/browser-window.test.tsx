@@ -15,6 +15,7 @@ const harness = vi.hoisted(() => ({
   pathname: "/browser",
   open: vi.fn(),
   close: vi.fn(),
+  focus: vi.fn(),
   jump: vi.fn(),
   app: vi.fn<(props: BrowserWindowAppProps) => null>(() => null),
   tab: { data: undefined as { tab_id: string } | undefined, error: null as Error | null },
@@ -46,7 +47,9 @@ vi.mock("@/systems/profiles", async importOriginal => ({
   useProfileReadScope: () => ({ destination: "work", aggregate: false }),
 }));
 vi.mock("../../../hooks/use-os-shell", () => ({
-  useOsShell: () => ({ coordinator: { userOpen: harness.open, userClose: harness.close } }),
+  useOsShell: () => ({
+    coordinator: { userOpen: harness.open, userClose: harness.close, userFocus: harness.focus },
+  }),
 }));
 vi.mock("../../../hooks/use-attention-jump", () => ({ useAttentionJump: () => harness.jump }));
 vi.mock("../../../hooks/use-desktop", () => ({
@@ -124,6 +127,13 @@ describe("Browser window", () => {
       expect(unsubscribe).toHaveBeenCalledOnce();
     }
   );
+
+  it("Should reveal the original window for a PDF without opening a second tab", async () => {
+    const props = mount("/browser/brw_1");
+    await props.onReveal?.();
+    expect(harness.focus).toHaveBeenCalledExactlyOnceWith("browser");
+    expect(harness.open).not.toHaveBeenCalled();
+  });
 
   it("Should keep the workspace and computer on linked windows", () => {
     const props = mount("/browser");

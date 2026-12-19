@@ -363,7 +363,16 @@ func (s *Stream) Handle(ctx context.Context, raw []byte) error {
 		}
 	}
 	err = s.viewer.Handle(ctx, kind, time.Now(), func(ctx context.Context, epoch uint64) error {
-		call := func(method string, p any) error { return t.driver.Call(ctx, "", epoch, method, p, nil) }
+		call := func(method string, p map[string]any) error {
+			if t.pauseStreamInput(epoch, method, p) {
+				return nil
+			}
+			err := t.dispatchInput(ctx, "", epoch, method, p)
+			if errors.Is(err, errInputOpenedDialog) {
+				return nil
+			}
+			return err
+		}
 		switch kind {
 		case inputSelectMenu:
 			return t.selectMenu(ctx, epoch, msg.menuSelection)
@@ -381,7 +390,7 @@ func (s *Stream) Handle(ctx context.Context, raw []byte) error {
 				},
 			)
 		case "text":
-			return call(cdpInsertText, map[string]string{fieldText: msg.Text})
+			return call(cdpInsertText, map[string]any{fieldText: msg.Text})
 		case actionResize:
 			return t.resize(ctx, epoch, Viewport{Mode: viewportFreeform, Width: msg.Width, Height: msg.Height})
 		case opNavigate:

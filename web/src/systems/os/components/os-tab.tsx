@@ -405,7 +405,11 @@ export function OsTab({
         }
       />
       <TooltipContent side="bottom">
-        <OsTabTrail crumbs={plate.crumbs} title={plate.label} />
+        {plate.lead.app === "browser" ? (
+          <span className="min-w-0 wrap-anywhere whitespace-normal">{plate.label}</span>
+        ) : (
+          <OsTabTrail crumbs={plate.crumbs} title={plate.label} />
+        )}
       </TooltipContent>
     </Tooltip>
   );

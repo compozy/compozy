@@ -41,15 +41,19 @@ func (p *runtimeTestPage) ImportCookies(_ context.Context, c []Cookie) (CookieIm
 }
 
 type runtimeTestDesktop struct {
-	reject bool
-	pages  []*runtimeTestPage
-	relay  DesktopConnection
+	onAttach func(context.Context, DesktopTab)
+	reject   bool
+	pages    []*runtimeTestPage
+	relay    DesktopConnection
 }
 
 func (d *runtimeTestDesktop) Connected(_, client string) bool {
 	return client == "" || client == "desktop"
 }
-func (d *runtimeTestDesktop) Open(_ context.Context, _ DesktopTab) (PageDriver, error) {
+func (d *runtimeTestDesktop) Open(ctx context.Context, tab DesktopTab) (PageDriver, error) {
+	if d.onAttach != nil {
+		d.onAttach(ctx, tab)
+	}
 	p := &runtimeTestPage{reject: d.reject, runtime: RuntimeDesktop}
 	d.pages = append(d.pages, p)
 	return p, nil
@@ -104,6 +108,80 @@ func runtimeService(t *testing.T) (*Manager, Actor, *runtimeTestDesktop, *profil
 
 func TestServiceRuntime(t *testing.T) {
 	t.Parallel()
+	t.Run("Should let the local renderer mount a desktop guest before the driver accepts commands", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, a, desktop, _ := runtimeService(t)
+		attaches := 0
+		desktop.onAttach = func(ctx context.Context, tab DesktopTab) {
+			attaches++
+			preview, err := m.Get(ctx, a, tab.ID)
+			requireOK(t, err)
+			if preview.TabID != tab.ID || preview.Runtime != RuntimeDesktop || !preview.Control.Draining ||
+				preview.URL != blankURL || preview.Viewport.Width == 0 {
+				t.Fatalf("desktop attachment = %+v", preview)
+			}
+			ids, err := m.RestorableTabs(ctx, a, nil)
+			requireOK(t, err)
+			if !ids[tab.ID] {
+				t.Fatal("window reconciliation removed the attaching guest")
+			}
+			other := a
+			other.IsOperator = false
+			_, err = m.Get(ctx, other, tab.ID)
+			requireCode(t, err, ErrorCodeTabNotFound)
+			other = a
+			other.WorkspaceID = "another-workspace"
+			_, err = m.Get(ctx, other, tab.ID)
+			requireCode(t, err, ErrorCodeTabNotFound)
+			other = a
+			other.ProfileID = "beta"
+			_, err = m.Get(ctx, other, tab.ID)
+			requireCode(t, err, ErrorCodeTabNotFound)
+			ids, err = m.RestorableTabs(ctx, other, nil)
+			requireOK(t, err)
+			if ids[tab.ID] {
+				t.Fatal("the guest appeared in a different profile")
+			}
+			_, err = m.Act(ctx, a, tab.ID, ActRequest{Action: "click", Selector: "button"})
+			requireCode(t, err, ErrorCodeTabNotFound)
+		}
+		tab, err := m.Open(ctx, a, OpenRequest{Reveal: true, Runtime: RuntimeDesktop})
+		requireOK(t, err)
+		ready, err := m.Get(ctx, a, tab.TabID)
+		requireOK(t, err)
+		if attaches != 1 || ready.Control.Draining || ready.Runtime != RuntimeDesktop {
+			t.Fatalf("attachments = %d, ready = %+v", attaches, ready)
+		}
+	})
+	t.Run("Should keep an attaching guest only while its loop is active", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, operator, desktop, _ := runtimeService(t)
+		owner := operator
+		owner.Kind, owner.ID, owner.LoopRunID = ActorAgent, "agent", "loop"
+		owner.IsOperator = false
+		owner.RunID, owner.RunGeneration = "turn", 1
+		attached := false
+		desktop.onAttach = func(ctx context.Context, tab DesktopTab) {
+			attached = true
+			for _, live := range []bool{true, false} {
+				ids, err := m.RestorableTabs(ctx, operator, func(id string) (bool, error) {
+					return live && id == owner.LoopRunID, nil
+				})
+				requireOK(t, err)
+				if ids[tab.ID] != live {
+					t.Fatalf("guest retained = %t, loop active = %t", ids[tab.ID], live)
+				}
+			}
+		}
+		_, err := m.Open(ctx, owner, OpenRequest{Reveal: true, Runtime: RuntimeDesktop})
+		requireOK(t, err)
+		if !attached {
+			t.Fatal("The desktop guest never attached.")
+		}
+	})
+
 	t.Run("Should use live runtime defaults and limits without changing an open tab", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
@@ -314,7 +392,15 @@ func TestServiceRuntime(t *testing.T) {
 				_, err := m.CreateProfile(ctx, actor, CreateProfileRequest{ID: "qa", Name: "QA"})
 				requireOK(t, err)
 			}
+			requireOK(t, m.ClearProfile(ctx, a, "qa"))
+			first := purges.pending[0]
+			requireOK(t, m.ClearProfile(ctx, a, "qa"))
+			_, err := m.Open(ctx, a, OpenRequest{BrowserProfile: "qa", Runtime: RuntimeDesktop})
+			requireCode(t, err, ErrorCodeDesktopUnavailable)
 			requireOK(t, m.DeleteProfile(ctx, a, "qa"))
+			if len(purges.pending) != 1 || purges.pending[0] != first {
+				t.Fatal("Repeated cleanup replaced the unacknowledged desktop purge.")
+			}
 			list, err := m.ListProfiles(ctx, b)
 			requireOK(t, err)
 			if len(list) != 3 || len(purges.pending) != 1 || purges.pending[0].ProfileID != a.ProfileID {

@@ -74,11 +74,18 @@ const importSources: OperationResponse<"browserImportSources", 200> = {
   ],
 };
 
-function renderPage({ limit = false, deny = false, viewer = false, disabled = false } = {}) {
+function renderPage({
+  limit = false,
+  deny = false,
+  viewer = false,
+  disabled = false,
+  policyOutage = false,
+} = {}) {
   let profiles = [
     profile("default"),
     ...Array.from({ length: limit ? 24 : 1 }, (_, i) => profile("qa-" + i)),
   ];
+  let policyReads = 0;
   let policies: OperationResponse<"browserVaultPolicies", 200>["policies"] = [];
   let config = {
     ...settingsGeneralSectionFixture.config,
@@ -109,6 +116,8 @@ function renderPage({ limit = false, deny = false, viewer = false, disabled = fa
       } satisfies OperationResponse<"browserProfiles", 200>);
     }
     if (path === policiesPath) {
+      if (method === "GET" && ++policyReads === 1 && policyOutage)
+        return Response.json({ code: "unavailable" }, { status: 503 });
       if (viewer) return Response.json({ code: "remote_scope_denied" }, { status: 403 });
       if (method === "PUT") {
         const policy: OperationResponse<"browserVaultPut", 200> = {
@@ -154,7 +163,7 @@ function renderPage({ limit = false, deny = false, viewer = false, disabled = fa
       <RouterProvider router={router} />
     </UIProvider>
   );
-  return { writes, user: userEvent.setup() };
+  return { writes, user: userEvent.setup(), policyReads: () => policyReads };
 }
 
 describe("BrowserSettingsPage", () => {
@@ -252,6 +261,16 @@ describe("BrowserSettingsPage", () => {
         },
       })
     );
+  });
+
+  it("Should keep failed origin policies visible until the operator retries", async () => {
+    const { user, policyReads } = renderPage({ policyOutage: true });
+    const retry = await screen.findByRole("button", { name: "Retry" });
+    expect(policyReads()).toBe(1);
+    await user.click(retry);
+    await screen.findByRole("group", { name: "Chromium" });
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Retry" })).toBeNull());
+    expect(policyReads()).toBe(2);
   });
 
   it("Should hide operator actions from viewers", async () => {

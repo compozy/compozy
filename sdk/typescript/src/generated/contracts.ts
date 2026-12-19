@@ -1217,6 +1217,7 @@ export interface BrowserActParams {
   delta_x?: number;
   delta_y?: number;
   viewport?: Viewport;
+  zoom?: number;
   color_scheme?: string;
   dialog?: DialogResponse;
   timeout_ms?: number;
@@ -1228,6 +1229,7 @@ export interface BrowserActResult {
   url: string;
   title: string;
   ok: boolean;
+  dialog_pending?: boolean;
   epoch: number;
 }
 
@@ -1468,6 +1470,8 @@ export interface Dialog {
 }
 
 export interface BrowserTabSnapshot {
+  zoom?: number;
+  color_scheme?: string;
   tab_id: string;
   browser_profile: string;
   url: string;

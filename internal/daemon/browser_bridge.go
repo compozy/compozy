@@ -2,12 +2,14 @@ package daemon
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/compozy/compozy/internal/api/core"
@@ -16,6 +18,7 @@ import (
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/workspacedb"
 	"github.com/compozy/compozy/internal/windowmanager"
+	workspacepkg "github.com/compozy/compozy/internal/workspace"
 	"github.com/compozy/compozy/internal/workspaceaccess"
 )
 
@@ -113,6 +116,45 @@ func (d *Daemon) bootBrowser(ctx context.Context, s *bootState, cleanup *bootCle
 	return nil
 }
 
+// The global desktop owns the layout. Only a local route binding identifies its browser store.
+func browserWindowWorkspace(
+	desktop windowmanager.WorkspaceID,
+	route windowmanager.RouteIntent,
+) windowmanager.WorkspaceID {
+	var computer string
+	if raw, ok := route.Search["computer"]; ok {
+		if json.Unmarshal(raw, &computer) != nil || (computer != "" && computer != "local") {
+			return ""
+		}
+	}
+	if desktop != windowmanager.GlobalDesktopWorkspaceID {
+		return desktop
+	}
+	var ws string
+	if json.Unmarshal(route.Search["workspace"], &ws) != nil {
+		return ""
+	}
+	ws = strings.TrimSpace(ws)
+	if ws == workspaceaccess.UserSelector {
+		return windowmanager.UserDesktopWorkspaceID
+	}
+	if !workspacepkg.IsWorkspaceIdentifier(ws) {
+		return ""
+	}
+	return windowmanager.WorkspaceID(ws)
+}
+
+func collectBrowserWindows(snap windowmanager.Snapshot, desktop windowmanager.WorkspaceID, ids map[string]bool) {
+	for _, w := range snap.Windows {
+		if w.App != windowmanager.BrowserAppID || browserWindowWorkspace(snap.WorkspaceID, w.Route) != desktop {
+			continue
+		}
+		if id, ok := strings.CutPrefix(w.Route.Pathname, "/browser/"); ok && strings.HasPrefix(id, "brw_") {
+			ids[id] = true
+		}
+	}
+}
+
 // Reconcile only existing stores after profile recovery. Keep daemon startup independent of Chromium.
 func (d *Daemon) reconcileBrowserTabs(ctx context.Context, s *bootState) {
 	if s.browser == nil || s.profiles == nil || s.windowManagers == nil {
@@ -133,6 +175,13 @@ func (d *Daemon) reconcileBrowserTabs(ctx context.Context, s *bootState) {
 		ids = append(ids, ws.ID)
 	}
 	for _, p := range profiles {
+		global := sync.OnceValues(func() (windowmanager.Snapshot, error) {
+			wm, err := s.windowManagers.For(p.ID)
+			if err != nil {
+				return windowmanager.Snapshot{}, err
+			}
+			return wm.Snapshot(ctx, windowmanager.GlobalDesktopWorkspaceID)
+		})
 		for _, ws := range ids {
 			if ctx.Err() != nil {
 				return
@@ -165,12 +214,12 @@ func (d *Daemon) reconcileBrowserTabs(ctx context.Context, s *bootState) {
 					return nil, err
 				}
 				windows := map[string]bool{}
-				for _, w := range snap.Windows {
-					if id, ok := strings.CutPrefix(w.Route.Pathname, "/browser/"); ok && w.App == "browser" {
-						windows[id] = true
-					}
+				collectBrowserWindows(snap, desktop, windows)
+				all, err := global()
+				if err == nil {
+					collectBrowserWindows(all, desktop, windows)
 				}
-				return windows, nil
+				return windows, err
 			}, s.browserLoopRunLive(ctx, p.ID, ws))
 			if err != nil {
 				s.logger.WarnContext(ctx, "Cannot reconcile browser tabs", "workspace_id", ws, "error", err)

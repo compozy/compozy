@@ -5,12 +5,25 @@ import {
 } from "../hooks/use-headless-browser-surface";
 export type { BrowserSurfaceProps } from "../hooks/use-headless-browser-surface";
 import { AgentBrowserCursor } from "./agent-browser-cursor";
+import { BrowserPdfDialog } from "./browser-pdf-dialog";
 import { BrowserPagePrompts } from "./browser-page-prompts";
 
 export function HeadlessBrowserSurface(props: BrowserSurfaceProps) {
   const { scope, tab, agentName } = props;
-  const { stream, canvas, cursor, menu, setMenu, redacted, canInput, refresh, send, viewport } =
-    useHeadlessBrowserSurface(props);
+  const {
+    stream,
+    canvas,
+    cursor,
+    menu,
+    setMenu,
+    pdf,
+    closePdf,
+    redacted,
+    canInput,
+    refresh,
+    send,
+    viewport,
+  } = useHeadlessBrowserSurface(props);
   return (
     <div className="relative size-full overflow-hidden bg-canvas">
       {!redacted && (
@@ -25,6 +38,15 @@ export function HeadlessBrowserSurface(props: BrowserSurfaceProps) {
         <AgentBrowserCursor point={cursor} viewport={viewport} label={agentName} />
       )}
       <StreamStatus stream={stream} redacted={redacted} />
+      {pdf && !redacted && (
+        <BrowserPdfDialog
+          key={pdf.id}
+          scope={scope}
+          tabId={tab.tab_id}
+          document={pdf}
+          onClose={closePdf}
+        />
+      )}
       {canInput && (
         <BrowserPagePrompts
           scope={scope}

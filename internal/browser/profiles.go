@@ -185,6 +185,15 @@ func (m *ProfileManager) CreateProfile(
 }
 
 func (m *ProfileManager) OpenProfile(ctx context.Context, a Actor, r OpenRequest) (ProfileRecord, error) {
+	p, err := m.profileRecord(ctx, a, r)
+	if err != nil || p.BrowserProfile == profileIncognito {
+		return p, err
+	}
+	return p, m.CanAttach(ctx, p.Partition())
+}
+
+// A pending desktop purge blocks attachment, but the operator can still clear headless data.
+func (m *ProfileManager) profileRecord(ctx context.Context, a Actor, r OpenRequest) (ProfileRecord, error) {
 	if !validActor(a) || a.ProfileID == "" {
 		return ProfileRecord{}, denied()
 	}
@@ -205,7 +214,7 @@ func (m *ProfileManager) OpenProfile(ctx context.Context, a Actor, r OpenRequest
 	}
 	for _, p := range rows {
 		if p.BrowserProfile == id {
-			return p, m.CanAttach(ctx, p.Partition())
+			return p, nil
 		}
 	}
 	return ProfileRecord{}, failure(ErrorCodeInvalidRequest, "The browser profile does not exist.")
@@ -244,8 +253,14 @@ func (m *ProfileManager) clear(ctx context.Context, a Actor, id string, remove b
 		if p.BrowserProfile != id {
 			continue
 		}
-		if err := m.Purges.Enqueue(ctx, purgeRow(p)); err != nil {
+		pending, err := m.pendingPurge(ctx, p.Partition())
+		if err != nil {
 			return err
+		}
+		if !pending {
+			if err := m.Purges.Enqueue(ctx, purgeRow(p)); err != nil {
+				return err
+			}
 		}
 		return m.Profiles.ClearBrowserProfile(ctx, p, remove)
 	}
@@ -289,16 +304,24 @@ func (m *ProfileManager) RecoverPurges(ctx context.Context, exists func(context.
 	return result
 }
 func (m *ProfileManager) CanAttach(ctx context.Context, partition string) error {
+	pending, err := m.pendingPurge(ctx, partition)
+	if pending {
+		return failure(ErrorCodeDesktopUnavailable, "Wait for the desktop to clear this partition.")
+	}
+	return err
+}
+
+func (m *ProfileManager) pendingPurge(ctx context.Context, partition string) (bool, error) {
 	rows, err := m.Purges.Pending(ctx)
 	if err != nil {
-		return err
+		return false, err
 	}
 	for _, p := range rows {
 		if p.Partition == partition {
-			return failure(ErrorCodeDesktopUnavailable, "Wait for the desktop to clear this partition.")
+			return true, nil
 		}
 	}
-	return nil
+	return false, nil
 }
 func (m *ProfileManager) AcknowledgePurge(ctx context.Context, id string, ok bool) error {
 	if !ok {

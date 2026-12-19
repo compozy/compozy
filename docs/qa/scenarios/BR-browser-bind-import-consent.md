@@ -6,13 +6,13 @@ persona: Dora
 journey: J-integrated-browser
 expected: Import starts disabled. An enabled host needs an adapter before it can issue consent for one source and destination.
 entry_points: Settings → Browser → Import cookies
-qa_status: untested
-bug_ids:
-fix_status:
-retest_status:
-fix_commits:
-evidence:
-last_report:
+qa_status: pass
+bug_ids: BUG-20261219-browser-user-settings
+fix_status: fixed
+retest_status: pass
+fix_commits: d2261b1a0
+evidence: evidence/2026-12-19-integrated-browser/settings-user.txt;evidence/2026-12-19-integrated-browser/settings-lt.png
+last_report: reports/2026-12-19-integrated-browser.md
 overlaps:
 ---
 
@@ -27,3 +27,7 @@ Integrated Browser · S12 · US-023 · UT-049 · E2E-014
 7. Repeat after 60 seconds and after one use. Confirm both attempts require new consent.
 8. Check rejection of unlisted sources, incognito destinations and nonoperator callers.
 9. Compare the summary counts and test account state with the fixture. Record skipped adapter coverage separately.
+10. Select User in All projects. Open Settings > Browser and inspect engine, profiles and Vault policies.
+11. Simulate a policy response failure. Confirm the panel stops and waits for Retry.
+
+2026-12-19 · Local scope. User settings loaded once. The bundled host returned 403 while disabled and 503 without an adapter. The lab had no consent adapter.
