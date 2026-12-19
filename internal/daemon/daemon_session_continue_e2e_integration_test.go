@@ -719,16 +719,17 @@ func TestDaemonE2ESessionSide(t *testing.T) {
 func startSideDaemonHarness(t *testing.T) *e2etest.RuntimeHarness {
 	t.Helper()
 	fixture := mockFixturePath(t, "browser_side_chat_fixture.json")
-	// A provider override replaces the agent command. Keep discovery and dispatch on the same fixture.
+	// Only the Claude override negotiates effort. The native fork inherits the plain mock runtime.
+	const claudeFixture = "side-claude-agent"
 	driver := acpmock.RequireDriver(t)
 	diagnostics := filepath.Join(t.TempDir(), "side-native-agent.jsonl")
 	claude := acpmock.ProviderConfig(acpmock.BuildCommand(
-		driver, fixture, "side-native-agent", diagnostics, acpmock.ProviderClaude,
+		driver, fixture, claudeFixture, diagnostics, acpmock.ProviderClaude,
 	))
 	claude.Models.Discovery.Command = acpmock.BuildCommand(
 		driver,
 		fixture,
-		"side-native-agent",
+		claudeFixture,
 		"",
 		acpmock.ProviderClaude,
 	)

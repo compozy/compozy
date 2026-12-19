@@ -63,7 +63,7 @@ func TestExtractPromptTextPreservesAugmentedPromptDiagnostics(t *testing.T) {
 	})
 }
 
-func TestMockAgentInitializeAdvertisesFixtureLoadCapability(t *testing.T) {
+func TestMockAgentInitializeAdvertisesFixtureCapabilities(t *testing.T) {
 	t.Parallel()
 
 	loadUnsupported := false
@@ -75,6 +75,11 @@ func TestMockAgentInitializeAdvertisesFixtureLoadCapability(t *testing.T) {
 		{
 			name:    "Should preserve load support for existing fixtures",
 			fixture: acpmock.AgentFixture{Name: "default-load"},
+			want:    true,
+		},
+		{
+			name:    "Should advertise embedded resources when the fixture enables them",
+			fixture: acpmock.AgentFixture{Name: "with-files", EmbeddedContext: true},
 			want:    true,
 		},
 		{
@@ -98,6 +103,13 @@ func TestMockAgentInitializeAdvertisesFixtureLoadCapability(t *testing.T) {
 			}
 			if got := response.AgentCapabilities.LoadSession; got != tc.want {
 				t.Fatalf("Initialize().AgentCapabilities.LoadSession = %v, want %v", got, tc.want)
+			}
+			if got := response.AgentCapabilities.PromptCapabilities.EmbeddedContext; got != tc.fixture.EmbeddedContext {
+				t.Fatalf(
+					"Initialize().PromptCapabilities.EmbeddedContext = %v, want %v",
+					got,
+					tc.fixture.EmbeddedContext,
+				)
 			}
 		})
 	}

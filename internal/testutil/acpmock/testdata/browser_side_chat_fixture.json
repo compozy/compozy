@@ -5,6 +5,7 @@
             "name": "side-web-agent",
             "provider": "claude",
             "permissions": "approve-all",
+            "embedded_context": true,
             "prompt": "Answer main and side questions for side chat browser journeys.",
             "turns": [
                 {
@@ -99,9 +100,10 @@
             ]
         },
         {
-            "name": "side-native-agent",
+            "name": "side-claude-agent",
             "provider": "claude",
             "permissions": "approve-all",
+            "embedded_context": true,
             "config_options": [
                 {
                     "id": "mode",
@@ -123,6 +125,18 @@
                     "values": [{ "value": "high", "label": "High" }]
                 }
             ],
+            "turns": [
+                {
+                    "name": "quick-side",
+                    "match": { "user_text_contains": "quick side question" },
+                    "steps": [{ "kind": "assistant", "text": "side: quick answer" }]
+                }
+            ]
+        },
+        {
+            "name": "side-native-agent",
+            "provider": "claude",
+            "permissions": "approve-all",
             "prompt": "Answer main and side questions for side chat browser journeys.",
             "turns": [
                 {

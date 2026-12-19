@@ -34,6 +34,8 @@ type AgentFixture struct {
 	Tools           []string `json:"tools,omitempty"`
 	Prompt          string   `json:"prompt,omitempty"`
 	LoadSession     *bool    `json:"load_session,omitzero"`
+	// EmbeddedContext lets the client send files as resources separate from the prompt text.
+	EmbeddedContext bool `json:"embedded_context,omitzero"`
 	// ForkSession advertises the unstable ACP session/fork capability; the driver answers
 	// session/fork with a clone id after sending clone-id updates first (OpenCode shape).
 	ForkSession bool `json:"fork_session,omitzero"`
