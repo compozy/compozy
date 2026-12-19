@@ -1,7 +1,7 @@
 package cli
 
 import (
-	"errors"
+	"fmt"
 	"strings"
 
 	automationpkg "github.com/compozy/compozy/internal/automation"
@@ -116,10 +116,21 @@ func resolveSuggestionWorkspaceID(
 func parseAutomationSuggestionStatus(raw string) (automationpkg.SuggestionStatus, error) {
 	status := automationpkg.SuggestionStatus(strings.TrimSpace(raw))
 	if status == "" {
-		return "", errors.New("cli: automation suggestion status is required")
+		return "", cliErrorf("cli: automation suggestion status is required")
 	}
 	if err := status.Validate("status"); err != nil {
-		return "", err
+		return "", &cliContextError{cause: err, render: func(format OutputFormat) string {
+			if format != OutputHuman || !usePortuguese() {
+				return err.Error()
+			}
+			return fmt.Sprintf(
+				humanLabel("status must be one of %q, %q, or %q: %q"),
+				automationpkg.SuggestionStatusPending,
+				automationpkg.SuggestionStatusAccepted,
+				automationpkg.SuggestionStatusDismissed,
+				status,
+			)
+		}}
 	}
 	return status, nil
 }

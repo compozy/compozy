@@ -4602,5 +4602,13 @@
     "job:": "tarefa:",
     "trigger:": "gatilho:",
     "Unknown project": "Projeto desconhecido",
-    "run_reason.loop_concurrency_conflict": "conflito de execuções simultâneas do Loop"
+    "run_reason.loop_concurrency_conflict": "conflito de execuções simultâneas do Loop",
+    "cli: automation suggestion status is required": "cli: informe o status da sugestão de automação",
+    "automation.pending": "pendente",
+    "automation.accepted": "aceita",
+    "automation.dismissed": "dispensada",
+    "automation.catalog": "catálogo",
+    "automation.usage": "uso",
+    "automation.integration": "integração",
+    "status must be one of %q, %q, or %q: %q": "use %q, %q ou %q para o status. Valor recebido: %q"
 }

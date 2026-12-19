@@ -2095,3 +2095,40 @@ func TestAutomationRunLanguage(t *testing.T) {
 		}
 	})
 }
+
+func TestAutomationSuggestionLanguage(t *testing.T) {
+	t.Run("Should localize suggestion details and acceptance while preserving job names", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		suggestion := sampleAutomationSuggestionRecord()
+		suggestion.Payload.Name = "running"
+		got, err := automationSuggestionBundle(&suggestion).human()
+		if err != nil || !strings.Contains(got, "pendente") || !strings.Contains(got, "catálogo") ||
+			!strings.Contains(got, "a cada 30m") || !strings.Contains(got, "running") {
+			t.Fatalf("suggestion = %q, %v", got, err)
+		}
+		suggestion.Status = automationpkg.SuggestionStatusAccepted
+		bundle := automationSuggestionAcceptanceBundle(&AutomationSuggestionAcceptanceRecord{
+			Suggestion: suggestion, Job: suggestion.Payload,
+		})
+		got, err = bundle.human()
+		if err != nil || !strings.Contains(got, "sim") || !strings.Contains(got, "running") {
+			t.Fatalf("acceptance = %q, %v", got, err)
+		}
+		toon, err := bundle.toon()
+		if err != nil || !strings.Contains(toon, "accepted,job-1,running,true") {
+			t.Fatalf("acceptance TOON = %q, %v", toon, err)
+		}
+	})
+	t.Run("Should preserve valid status tokens and rejected input in translated guidance", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		_, err := parseAutomationSuggestionStatus("completed")
+		if err == nil || !strings.Contains(err.Error(), "status must be one of") {
+			t.Fatalf("status error = %v", err)
+		}
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "Valor recebido") || !strings.Contains(got, "completed") ||
+			!strings.Contains(got, "dismissed") {
+			t.Fatalf("status guidance = %q", got)
+		}
+	})
+}
