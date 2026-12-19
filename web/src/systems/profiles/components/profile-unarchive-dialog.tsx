@@ -24,10 +24,6 @@ export interface ProfileUnarchiveDialogProps {
   onDone: () => void;
 }
 
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : m.profiles_failed_to_update_this_automation();
-}
-
 function ReactivationList({
   automations,
   onSetEnabled,
@@ -38,7 +34,7 @@ function ReactivationList({
   const locale = useLocale();
   const [enabled, setEnabled] = useState<ReadonlySet<string>>(() => new Set());
   const [pending, setPending] = useState<ReadonlySet<string>>(() => new Set());
-  const [errors, setErrors] = useState<ReadonlyMap<string, string>>(() => new Map());
+  const [errors, setErrors] = useState<ReadonlyMap<string, string | null>>(() => new Map());
 
   const setAutomationEnabled = async (identity: string, next: boolean) => {
     setPending(current => new Set(current).add(identity));
@@ -56,7 +52,9 @@ function ReactivationList({
         return updated;
       });
     } catch (error) {
-      setErrors(current => new Map(current).set(identity, errorMessage(error)));
+      setErrors(current =>
+        new Map(current).set(identity, error instanceof Error ? error.message : null)
+      );
     } finally {
       setPending(current => {
         const updated = new Set(current);
@@ -75,7 +73,9 @@ function ReactivationList({
         const parsed = parseProfileAutomationIdentity(automation);
         const isEnabled = enabled.has(automation);
         const isPending = pending.has(automation);
-        const rowError = errors.get(automation);
+        const failure = errors.get(automation);
+        const rowError =
+          failure === null ? m.profiles_failed_to_update_this_automation({}, { locale }) : failure;
         const label = `${isEnabled ? m.profiles_pause({}, { locale }) : m.profiles_reactivate({}, { locale })} ${parsed.id}`;
         return (
           <div key={automation} className="border-t border-line-soft px-3 py-2 first:border-t-0">
@@ -83,7 +83,9 @@ function ReactivationList({
               <Clock aria-hidden="true" className="size-3.5 shrink-0 text-subtle" />
               <span className="min-w-0 grow basis-28 wrap-anywhere">{parsed.id}</span>
               <span className="shrink-0 font-mono text-eyebrow text-subtle">
-                {isEnabled ? "active" : "paused"}
+                {isEnabled
+                  ? m.profiles_automation_active({}, { locale })
+                  : m.profiles_automation_paused({}, { locale })}
               </span>
               <Switch
                 aria-label={label}

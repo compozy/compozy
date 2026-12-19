@@ -273,5 +273,8 @@
     "ui_controls_show_full_title": "Mostrar título completo",
     "ui_controls_full_title": "Título completo",
     "ui_controls_one_must_fix": "1 exige correção",
-    "ui_controls_must_fix_count": "{count} exigem correção"
+    "ui_controls_must_fix_count": "{count} exigem correção",
+    "ui_controls_confirmation_instruction": "Digite {value} para habilitar esta ação.",
+    "ui_controls_markdown_image": "imagem",
+    "ui_controls_markdown_image_fallback": "[imagem: {alt}]"
 }

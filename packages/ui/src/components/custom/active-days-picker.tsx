@@ -151,6 +151,38 @@ function ActiveDaysGrid({
   );
 }
 
+function ActiveDaysHeader({
+  label,
+  headerAccessory,
+  summaryText,
+  children,
+}: Pick<ActiveDaysPickerProps, "label" | "headerAccessory"> & {
+  summaryText: string | null;
+  children: React.ReactNode;
+}) {
+  if (label !== undefined || headerAccessory !== undefined) {
+    return (
+      <>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <FieldHeader>
+            {label !== undefined ? <FieldLabel>{label}</FieldLabel> : null}
+            {headerAccessory}
+          </FieldHeader>
+          <ActiveDaysSummary text={summaryText} />
+        </div>
+        {children}
+      </>
+    );
+  }
+  if (!children && !summaryText) return null;
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      {children ?? <span />}
+      <ActiveDaysSummary text={summaryText} />
+    </div>
+  );
+}
+
 /**
  * Tactile 7-day weekday selector (`Mon`–`Sun`) with optional 1-click presets,
  * plain-language summary, and a configurable `minSelected` guard.
@@ -194,40 +226,23 @@ export function ActiveDaysPicker({
     formatSummary === undefined
       ? formatActiveDaysSummary(normalized, locale)
       : (formatSummary?.(normalized) ?? null);
-  const hasHeader = label !== undefined || headerAccessory !== undefined;
-  const presetsElement = (
-    <ActiveDaysPresets
-      disabled={disabled}
-      normalized={normalized}
-      onApplyPreset={applyPreset}
-      presets={presets}
-      presetsLabel={presetsLabel}
-    />
-  );
-
   return (
     <div
       className={cn("flex flex-col gap-3", className)}
       data-slot="active-days-picker"
       data-testid={testId ?? dataTestId}
     >
-      {hasHeader ? (
-        <>
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <FieldHeader>
-              {label !== undefined ? <FieldLabel>{label}</FieldLabel> : null}
-              {headerAccessory}
-            </FieldHeader>
-            <ActiveDaysSummary text={summaryText} />
-          </div>
-          {presetsElement}
-        </>
-      ) : presets.length > 0 || summaryText ? (
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          {presets.length > 0 ? presetsElement : <span />}
-          <ActiveDaysSummary text={summaryText} />
-        </div>
-      ) : null}
+      <ActiveDaysHeader label={label} headerAccessory={headerAccessory} summaryText={summaryText}>
+        {presets.length > 0 ? (
+          <ActiveDaysPresets
+            disabled={disabled}
+            normalized={normalized}
+            onApplyPreset={applyPreset}
+            presets={presets}
+            presetsLabel={presetsLabel}
+          />
+        ) : null}
+      </ActiveDaysHeader>
 
       <ActiveDaysGrid
         disabled={disabled}
