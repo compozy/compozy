@@ -2272,3 +2272,44 @@ func TestWindowManagerTabCLICompatibility(t *testing.T) {
 		}
 	})
 }
+
+func TestWindowManagerReportLanguage(t *testing.T) {
+	t.Run("Should translate the layout heading without changing the document", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		document := windowManagerTestLayoutDocument()
+		document.Desktops[0].Name = "active"
+		got, err := windowManagerLayoutDocumentBundle(document).human()
+		if err != nil || !strings.HasPrefix(got, "Layout de janelas\n\n") {
+			t.Fatalf("document = %q, %v", got, err)
+		}
+		var decoded contract.WindowManagerLayoutDocument
+		if err := json.Unmarshal([]byte(strings.TrimPrefix(got, "Layout de janelas\n\n")), &decoded); err != nil ||
+			len(decoded.Desktops) == 0 || decoded.Desktops[0].Name != "active" {
+			t.Fatalf("layout = %+v, %v", decoded, err)
+		}
+	})
+	t.Run("Should translate window flags but preserve routes and machine timestamps", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		windows := windowManagerWindowListBundle(windowManagerTestSnapshot(7))
+		got, err := windows.human()
+		if err != nil || !strings.Contains(got, "sim") || !strings.Contains(got, "não") ||
+			!strings.Contains(got, "/settings") {
+			t.Fatalf("windows = %q, %v", got, err)
+		}
+		toon, err := windows.toon()
+		if err != nil || !strings.Contains(toon, "true,false,1,/settings") {
+			t.Fatalf("windows TOON = %q, %v", toon, err)
+		}
+		clients := windowManagerClientListBundle(
+			[]contract.WindowManagerClientView{windowManagerTestClientView("active")},
+		)
+		got, err = clients.human()
+		if err != nil || !strings.Contains(got, "active") || !strings.Contains(got, "22/07/2026 12:00:00 +00:00") {
+			t.Fatalf("clients = %q, %v", got, err)
+		}
+		toon, err = clients.toon()
+		if err != nil || !strings.Contains(toon, "2026-07-22T12:00:00Z") {
+			t.Fatalf("clients TOON = %q, %v", toon, err)
+		}
+	})
+}

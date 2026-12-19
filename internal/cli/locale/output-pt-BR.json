@@ -4396,5 +4396,16 @@
     "marketplace.never": "nunca atualizada",
     "marketplace.off": "desativada",
     "marketplace.degraded": "com falhas",
-    "marketplace.ok": "operacional"
+    "marketplace.ok": "operacional",
+    "cli: encode %s output": "cli: falha ao codificar a saída de %s",
+    "Window manager snapshot": "Snapshot do gerenciador de janelas",
+    "Window layout": "Layout de janelas",
+    "Layout migration": "Migração do layout",
+    "Window manager client": "Cliente do gerenciador de janelas",
+    "Saved layouts": "Layouts salvos",
+    "Saved layout": "Layout salvo",
+    "Saved layout deleted": "Layout salvo excluído",
+    "Window manager result": "Resultado do gerenciador de janelas",
+    "Window manager preview": "Prévia do gerenciador de janelas",
+    "Changed": "Alterado"
 }
