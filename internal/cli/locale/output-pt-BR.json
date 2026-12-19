@@ -2670,5 +2670,7 @@
     "model is required": "informe o modelo",
     "reused existing agent file": "arquivo do agente existente reutilizado",
     "created bootstrap agent file": "arquivo do agente inicial criado",
-    "Next: compozy account login": "Próximo passo: compozy account login"
+    "Next: compozy account login": "Próximo passo: compozy account login",
+    "cli: actor must use kind:id format": "cli: use o formato kind:id para o ator",
+    "cli: decode logs stream event": "cli: falha ao decodificar o evento do fluxo de logs"
 }
