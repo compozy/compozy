@@ -85,7 +85,7 @@ func TestBrowserMediaChromium(t *testing.T) {
 		requireCode(t, err, ErrorCodePermissionDenied)
 	})
 
-	t.Run("Should accept a streamed key release before the operator answers a dialog", func(t *testing.T) {
+	t.Run("Should deliver distinct streamed releases in order after a dialog", func(t *testing.T) {
 		t.Parallel()
 		m, owner, _ := chromiumService(t)
 		ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
@@ -101,24 +101,37 @@ func TestBrowserMediaChromium(t *testing.T) {
 		defer func() { requireOK(t, stream.Close(t.Context())) }()
 		requireOK(t, stream.Handle(ctx, []byte(`{"type":"take_control"}`)))
 		_, err = m.Evaluate(ctx, human, tab.TabID, EvaluateRequest{Expression: `(()=>{
-		  window.releases = 0;
-		  document.addEventListener("keydown", () => window.answer = confirm("Submit?"));
-		  document.addEventListener("keyup", () => window.releases++);
+		  window.releases = [];
+		  document.addEventListener("keydown", e => {
+		    if (e.code === "Enter") window.answer = confirm("Submit?");
+		  });
+		  document.addEventListener("keyup", e => window.releases.push(e.code));
+		  document.addEventListener("mouseup", e => window.releases.push(e.button));
 		  return true;
 		})()`})
 		requireOK(t, err)
-		requireOK(t, stream.Handle(ctx, []byte(`{"type":"key","action":"rawKeyDown","key":"Enter","code":"Enter"}`)))
+		send := func(input string) {
+			t.Helper()
+			requireOK(t, stream.Handle(ctx, []byte(input)))
+		}
+		send(`{"type":"mouse","action":"mousePressed","x":1,"y":1,"button":"left","buttons":1}`)
+		send(`{"type":"key","action":"rawKeyDown","key":"Shift","code":"ShiftLeft"}`)
+		send(`{"type":"key","action":"rawKeyDown","key":"Enter","code":"Enter","modifiers":8}`)
 		current, err := m.Get(ctx, human, tab.TabID)
 		requireOK(t, err)
 		if current.PendingDialog == nil {
 			t.Fatal("Expected a pending confirmation from the key press.")
 		}
-		requireOK(t, stream.Handle(ctx, []byte(`{"type":"key","action":"keyUp","key":"Enter","code":"Enter"}`)))
-		requireOK(t, stream.Handle(ctx, []byte(`{"type":"dialog","accept":true}`)))
+		const enterUp = `{"type":"key","action":"keyUp","key":"Enter","code":"Enter","modifiers":8}`
+		send(enterUp)
+		send(`{"type":"mouse","action":"mouseReleased","x":1,"y":1,"button":"left"}`)
+		send(enterUp)
+		send(`{"type":"key","action":"keyUp","key":"Shift","code":"ShiftLeft"}`)
+		send(`{"type":"dialog","accept":true}`)
 		got, err := m.Evaluate(ctx, human, tab.TabID, EvaluateRequest{Expression: "[window.answer,window.releases]"})
 		requireOK(t, err)
-		if string(got.Value) != "[true,1]" {
-			t.Fatalf("answer and release count = %s", got.Value)
+		if string(got.Value) != `[true,["Enter",0,"ShiftLeft"]]` {
+			t.Fatalf("answer and releases = %s", got.Value)
 		}
 	})
 
