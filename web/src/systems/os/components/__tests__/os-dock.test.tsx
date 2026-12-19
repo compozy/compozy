@@ -1015,9 +1015,29 @@ describe("OsDock", () => {
       const browser = screen.getByRole("button", {
         name: "Browser · 3 live tabs · Sign-in required",
       });
-      expect(browser).toHaveTextContent("3");
+      expect(browser).toHaveTextContent("1");
       fireEvent.click(browser);
       expect(dockShell.coordinator.userOpen).toHaveBeenCalledWith({ app: "browser" });
+    }
+  );
+
+  it.each(["split", "compact"] as const)(
+    "Should keep the live count off the %s badge",
+    presentation => {
+      setDockState({ ...desktopState(), presentation });
+      renderDock(
+        <DesktopDock
+          badges={{ browser: 3, browserLogins: 0 }}
+          onNewSession={vi.fn()}
+          onOpenSettings={vi.fn()}
+          contextMenusEnabled
+        />
+      );
+      expect(
+        screen
+          .getByRole("button", { name: "Browser · 3 live tabs" })
+          .querySelector('[data-slot="os-dock-badge"]')
+      ).toBeNull();
     }
   );
 

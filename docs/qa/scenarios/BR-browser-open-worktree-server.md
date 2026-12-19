@@ -24,5 +24,10 @@ Integrated Browser · S8 · US-004 · E2E-003
 4. Confirm `terminal_open` defaults to false. Enable it in the test workspace and start another integrated terminal.
 5. Run `"$BROWSER" http://localhost:5173` with the fixture port. Check which page opens.
 6. Restore the previous preference and stop both servers.
+7. Compare suggestions with the open tabs, dev servers, and recent visits in this project.
+8. Select a suggestion with the arrow keys and Enter. Verify that the address opens once.
+9. Select an open tab by title. Close it from the row. Check that Recent excludes open addresses.
+10. Change the search engine, runtime, viewport, and zoom in Settings. Verify each preference in a new tab.
+11. Restore the original settings.
 
 2026-12-19 · Local scope. The operator opened the loopback fixture. TestListWorkspaceDevServers ran. No paired worktree terminals or terminal opener.
