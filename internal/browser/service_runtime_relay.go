@@ -176,14 +176,27 @@ func (m *Manager) desktopDetached(ctx context.Context, t *liveTab) error {
 	if err := m.closeTab(ctx, t, false); err != nil {
 		return err
 	}
-	req := OpenRequest{BrowserProfile: info.BrowserProfile, URL: info.URL, Viewport: info.Viewport,
-		zoom: info.Zoom, colorScheme: info.ColorScheme, Runtime: RuntimeDesktop, Reveal: true, Ephemeral: t.profile.Ephemeral}
+	req := OpenRequest{
+		BrowserProfile: info.BrowserProfile,
+		URL:            info.URL,
+		Viewport:       info.Viewport,
+		zoom:           info.Zoom,
+		colorScheme:    info.ColorScheme,
+		Runtime:        RuntimeDesktop,
+		Reveal:         true,
+		Ephemeral:      t.profile.Ephemeral,
+	}
 	m.mu.Lock()
 	if m.closed || m.removing[t.owner.WorkspaceID] != "" || m.tabs[t.id] != nil {
 		m.mu.Unlock()
 		return nil
 	}
-	m.dormant[t.id] = dormantTab{loopRunID: t.owner.LoopRunID, profile: t.owner.ProfileID, workspace: t.owner.WorkspaceID, request: req}
+	m.dormant[t.id] = dormantTab{
+		loopRunID: t.owner.LoopRunID,
+		profile:   t.owner.ProfileID,
+		workspace: t.owner.WorkspaceID,
+		request:   req,
+	}
 	m.mu.Unlock()
 	if !m.desktopConnected(t.owner.ProfileID) {
 		return nil
@@ -231,7 +244,15 @@ func (t *liveTab) nativeViewerSize(ctx context.Context, width, height int) error
 		}
 		t.info.Viewport = v
 		t.mu.Unlock()
-		t.broadcastMedia(map[string]any{fieldType: fieldViewport, fieldViewport: v, "revision": rev, fieldWidth: v.Width, fieldHeight: v.Height})
+		t.broadcastMedia(
+			map[string]any{
+				fieldType:     fieldViewport,
+				fieldViewport: v,
+				"revision":    rev,
+				fieldWidth:    v.Width,
+				fieldHeight:   v.Height,
+			},
+		)
 		return nil
 	})
 	return err

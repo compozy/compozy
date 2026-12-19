@@ -6,10 +6,10 @@ persona: Bruno
 journey: J-integrated-browser
 expected: The same workspace page returns with its viewport, zoom and appearance while sibling tabs remain independent.
 entry_points: Browser dock item; session header
-qa_status: pass
+qa_status: pending
 bug_ids: BUG-20261219-browser-global-restart;BUG-20261219-browser-display
 fix_status: fixed
-retest_status: pass
+retest_status: pending
 fix_commits: d2261b1a0;328e9537e;07214a251;bd2e0e282;fe5e7edb4
 evidence: evidence/2026-12-19-integrated-browser/restored-dark.png;evidence/2026-12-19-integrated-browser/finalRestore.json;evidence/2026-12-19-integrated-browser/finalSibling.json;evidence/2026-12-19-integrated-browser/long-title.png;evidence/2026-12-19-integrated-browser/electron-browser.png;evidence/2026-12-19-integrated-browser/navigation-recovery.json;evidence/2026-12-19-integrated-browser/fixed-collision.png
 last_report: reports/2026-12-19-integrated-browser.md
@@ -30,5 +30,11 @@ Integrated Browser · S2 · US-001 · E2E-001
 10. Check that the address row follows the tab strip. Select Close window after More and verify the correct page closes.
 11. At 566 pixels, verify that More and Close fit inside the toolbar before any click or scroll.
 12. Click the center of More. The menu must open and the page must remain visible.
+13. In the desktop app, select Auto and open a visible page with a new browser profile.
+14. Enter unsaved text. Record the tab ID, runtime, scroll position and `performance.timeOrigin`.
+15. Switch tabs, move the pane into a split, and move it to another window.
+16. Confirm that the recorded values and unsaved text remain unchanged.
+17. Restart the desktop app. Confirm that the restored page uses the desktop runtime and the same browser profile.
+18. Repeat with a remote viewer. Confirm that the remote viewer cannot activate a desktop guest on its own.
 
 2026-12-19 · Local scope. All projects and project windows survived restart. The sibling retained its defaults. The same tab recovered after a connection refusal and a blocked scheme. No linked session split.

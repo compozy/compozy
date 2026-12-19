@@ -41,6 +41,7 @@ func (p *runtimeTestPage) ImportCookies(_ context.Context, c []Cookie) (CookieIm
 }
 
 type runtimeTestDesktop struct {
+	offline  bool
 	onAttach func(context.Context, DesktopTab)
 	reject   bool
 	pages    []*runtimeTestPage
@@ -48,7 +49,7 @@ type runtimeTestDesktop struct {
 }
 
 func (d *runtimeTestDesktop) Connected(_, client string) bool {
-	return client == "" || client == "desktop"
+	return !d.offline && (client == "" || client == "desktop")
 }
 func (d *runtimeTestDesktop) Open(ctx context.Context, tab DesktopTab) (PageDriver, error) {
 	if d.onAttach != nil {
@@ -361,32 +362,92 @@ func TestServiceRuntime(t *testing.T) {
 			t.Fatal("The runtime switch lost the dialog or started the new driver.")
 		}
 	})
-	t.Run("Should recover a failed desktop guest without replacing its sibling or changing runtime", func(t *testing.T) {
+	t.Run("Should preserve desktop intent and native size across relay loss", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, a, desktop, _ := runtimeService(t)
+		var binding DesktopTab
+		desktop.onAttach = func(_ context.Context, tab DesktopTab) { binding = tab }
+		initial, err := m.Open(ctx, a, OpenRequest{Reveal: true, Viewport: Viewport{Mode: viewportFill}})
+		requireOK(t, err)
+		requireOK(t, binding.ViewerSize(ctx, 944, 733))
+		snapshot, err := m.Get(ctx, a, initial.TabID)
+		requireOK(t, err)
+		if snapshot.Viewport != (Viewport{Mode: viewportFill, Width: 944, Height: 733}) {
+			t.Fatal("The guest layout size was lost.")
+		}
+		requireOK(t, binding.Notify(ctx, "human_input", false, 2, a.ID))
+		current, err := m.Get(ctx, a, initial.TabID)
+		requireOK(t, err)
+		if current.Control.Owner != a.OwnerKey() || binding.Writer() != ActorHuman {
+			t.Fatal("The desktop used the transport identity.")
+		}
+		desktop.offline = true
+		requireOK(t, binding.Notify(ctx, "disconnected", false, 0, a.ID))
+		if len(desktop.pages) != 1 || !desktop.pages[0].closed {
+			t.Fatal("The disconnected page was not retired.")
+		}
+		desktop.offline = false
+		m.restoreDesktop(ctx, a)
+		recovered, err := m.Get(ctx, a, initial.TabID)
+		requireOK(t, err)
+		if recovered.Runtime != RuntimeDesktop || len(desktop.pages) != 2 {
+			t.Fatal("The relay did not recover the desktop tab.")
+		}
+		requireOK(t, m.Close(ctx, a, initial.TabID))
+		requireOK(t, binding.Notify(ctx, "crashed", false, 0, a.ID))
+		m.restoreDesktop(ctx, a)
+		if len(desktop.pages) != 2 {
+			t.Fatal("A late crash reopened a closed tab.")
+		}
+	})
+	t.Run("Should choose the local desktop for a restored visible window without a transport ID", func(t *testing.T) {
 		t.Parallel()
 		m, a, _, _ := runtimeService(t)
 		ctx := t.Context()
-		first, err := m.Open(ctx, a, OpenRequest{Runtime: RuntimeDesktop})
+		initial, err := m.Open(ctx, a, OpenRequest{Reveal: true})
 		requireOK(t, err)
-		second, err := m.Open(ctx, a, OpenRequest{})
+		live, err := m.lookup(ctx, a, initial.TabID)
 		requireOK(t, err)
-		source, err := m.lookup(ctx, a, first.TabID)
+		requireOK(t, m.closeTab(ctx, live, false))
+		requireOK(t, m.ReconcileWorkspace(ctx, a, func() (map[string]bool, error) {
+			return map[string]bool{initial.TabID: true}, nil
+		}, nil))
+		view, err := m.Get(ctx, a, initial.TabID)
 		requireOK(t, err)
-		sibling, err := m.lookup(ctx, a, second.TabID)
-		requireOK(t, err)
-		requireOK(t, m.desktopDetached(ctx, source))
-		current, err := m.lookup(ctx, a, second.TabID)
-		requireOK(t, err)
-		if current != sibling {
-			t.Fatal("The sibling was replaced.")
-		}
-		for _, id := range []string{first.TabID, second.TabID} {
-			tab, err := m.lookup(ctx, a, id)
-			requireOK(t, err)
-			if tab.snapshot().Runtime != RuntimeDesktop || tab.lease != source.lease || tab == source {
-				t.Fatal("The profile lost its native binding.")
-			}
+		if view.Runtime != RuntimeDesktop {
+			t.Fatal("The visible window lost its desktop intent.")
 		}
 	})
+	t.Run(
+		"Should recover a failed desktop guest without replacing its sibling or changing runtime",
+		func(t *testing.T) {
+			t.Parallel()
+			m, a, _, _ := runtimeService(t)
+			ctx := t.Context()
+			first, err := m.Open(ctx, a, OpenRequest{Runtime: RuntimeDesktop})
+			requireOK(t, err)
+			second, err := m.Open(ctx, a, OpenRequest{})
+			requireOK(t, err)
+			source, err := m.lookup(ctx, a, first.TabID)
+			requireOK(t, err)
+			sibling, err := m.lookup(ctx, a, second.TabID)
+			requireOK(t, err)
+			requireOK(t, m.desktopDetached(ctx, source))
+			current, err := m.lookup(ctx, a, second.TabID)
+			requireOK(t, err)
+			if current != sibling {
+				t.Fatal("The sibling was replaced.")
+			}
+			for _, id := range []string{first.TabID, second.TabID} {
+				tab, err := m.lookup(ctx, a, id)
+				requireOK(t, err)
+				if tab.snapshot().Runtime != RuntimeDesktop || tab.lease != source.lease || tab == source {
+					t.Fatal("The profile lost its native binding.")
+				}
+			}
+		},
+	)
 	t.Run(
 		"Should scope profile deletion and stage workspace purges without dispatch before commit",
 		func(t *testing.T) {

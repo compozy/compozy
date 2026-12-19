@@ -64,19 +64,16 @@ it("releases held keys before fence acknowledgement and rejects stale commands",
 it("keeps a stalled guest and acknowledges only after the last command settles", async () => {
   vi.useFakeTimers();
   try {
-    let release: () => void = () => {};
+    const pending = Promise.withResolvers<void>();
     const { driver, contents, emit } = makeGuest(
-      () =>
-        new Promise<void>(resolve => {
-          release = resolve;
-        })
+      vi.fn().mockReturnValueOnce(pending.promise).mockResolvedValue({})
     );
     const call = driver.call(command);
     const drain = driver.drain(2);
     await vi.advanceTimersByTimeAsync(250);
     expect(contents.close).not.toHaveBeenCalled();
     expect(emit).not.toHaveBeenCalledWith("fence_drained", expect.anything());
-    release();
+    pending.resolve();
     await Promise.all([call, drain]);
     expect(emit).toHaveBeenCalledWith("fence_drained", { epoch: 2 });
   } finally {
@@ -97,9 +94,14 @@ it("pauses automation during DevTools and reattaches without a navigation", asyn
     error: "browser_devtools_open",
   });
   contents.debugger.isAttached.mockReturnValue(false);
+  const resumed = Promise.withResolvers<void>();
+  emit.mockImplementation((type, data) => {
+    if (type === "devtools" && !data.open) resumed.resolve();
+  });
   contents.emit("devtools-closed");
   expect(contents.debugger.attach).toHaveBeenCalledTimes(2);
-  await vi.waitFor(() => expect(emit).toHaveBeenLastCalledWith("devtools", { open: false }));
+  await resumed.promise;
+  expect(emit).toHaveBeenLastCalledWith("devtools", { open: false });
   expect(sendCommand.mock.calls.map(([method]) => method)).toEqual([
     "Page.enable",
     "Network.enable",

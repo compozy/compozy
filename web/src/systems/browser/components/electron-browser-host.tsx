@@ -27,7 +27,7 @@ function DesktopPage(props: ElectronBrowserHostProps & { bridge: BrowserDesktopB
   const { host, cursor, turn, failure, retry } = useDesktopPage(props);
   return (
     <div className="relative size-full overflow-hidden">
-      <div ref={host} className="size-full" inert={!interactive} />
+      <div ref={host} data-scroll-owner="" className="size-full" inert={!interactive} />
       {turn && cursor && (
         <AgentBrowserCursor point={cursor} viewport={tab.viewport} label={agentName} />
       )}

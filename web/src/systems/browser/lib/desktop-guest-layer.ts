@@ -1,3 +1,4 @@
+import { isRenderedElement, SCROLL_RESTORE_EVENT } from "@/lib/scroll-owner";
 import { subscribeToBrowser, type BrowserDesktopBridge } from "./browser-desktop";
 
 interface Slot {
@@ -17,6 +18,7 @@ class DesktopGuest {
   readonly #bridge: BrowserDesktopBridge;
   readonly #id: string;
   #attempt = 0;
+  #retryAt = 0;
   #ready = false;
   #fill: boolean | undefined;
   #failure = "";
@@ -34,11 +36,17 @@ class DesktopGuest {
     document.body.append(this.#stage);
     this.#subscriptions = [
       subscribeToBrowser(bridge, id, "release", () => this.dispose()),
-      subscribeToBrowser(bridge, id, "open_tab", () => this.attach()),
+      subscribeToBrowser(bridge, id, "open_tab", () => {
+        clearTimeout(this.#retry);
+        if (!Number.isFinite(this.#retryAt)) return;
+        const delay = this.#retryAt - Date.now();
+        if (delay > 0) this.#retry = setTimeout(() => this.attach(), delay);
+        else this.attach();
+      }),
       subscribeToBrowser(bridge, id, "crash", data => {
         clearTimeout(this.#retry);
         this.fail(data.exhausted ? "The tab stopped responding." : "Reconnecting…");
-        if (!data.exhausted) this.#retry = setTimeout(() => this.attach(), Number(data.delay));
+        this.#retryAt = data.exhausted ? Infinity : Date.now() + Number(data.delay);
       }),
     ];
   }
@@ -50,6 +58,7 @@ class DesktopGuest {
   }
 
   attach() {
+    this.#retryAt = 0;
     const attempt = ++this.#attempt;
     clearTimeout(this.#retry);
     this.#ready = false;
@@ -64,15 +73,11 @@ class DesktopGuest {
         guest.className = "flex size-full";
         guest.setAttribute("partition", partition);
         guest.setAttribute("src", src);
-        guest.addEventListener(
-          "dom-ready",
-          () => {
-            if (attempt !== this.#attempt) return;
-            this.#ready = true;
-            this.present();
-          },
-          { once: true }
-        );
+        guest.addEventListener("dom-ready", () => {
+          if (attempt !== this.#attempt) return;
+          this.#ready = true;
+          this.present();
+        });
         this.#stage.append(guest);
       })
       .catch(() => {
@@ -93,7 +98,7 @@ class DesktopGuest {
       .reverse()
       .find(
         ({ element }) =>
-          element.isConnected &&
+          isRenderedElement(element) &&
           element.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) &&
           element.clientWidth &&
           element.clientHeight
@@ -118,12 +123,36 @@ class DesktopGuest {
       });
     }
     const rect = el.getBoundingClientRect();
+    // Device previews scale their stage. Preserve the guest layout in CSS pixels.
+    const width = el.clientWidth;
+    const height = el.clientHeight;
+    const scaleX = rect.width / width;
+    const scaleY = rect.height / height;
+    let top = 0,
+      left = 0,
+      right = 0,
+      bottom = 0;
+    for (let node = el.parentElement; node; node = node.parentElement) {
+      const css = getComputedStyle(node);
+      if (css.overflowX === "visible" && css.overflowY === "visible") continue;
+      const clip = node.getBoundingClientRect();
+      top = Math.max(top, (clip.top - rect.top) / scaleY);
+      left = Math.max(left, (clip.left - rect.left) / scaleX);
+      right = Math.max(right, (rect.right - clip.right) / scaleX);
+      bottom = Math.max(bottom, (rect.bottom - clip.bottom) / scaleY);
+    }
     stage.inert = el.inert || !!el.closest("[inert]");
     Object.assign(stage.style, {
       left: rect.left + "px",
       top: rect.top + "px",
-      width: rect.width + "px",
-      height: rect.height + "px",
+      width: width + "px",
+      height: height + "px",
+      transformOrigin: "top left",
+      transform:
+        Math.abs(rect.width - width) < 1 && Math.abs(rect.height - height) < 1
+          ? "none"
+          : `scale(${scaleX}, ${scaleY})`,
+      clipPath: `inset(${top}px ${right}px ${bottom}px ${left}px)`,
       opacity: "1",
       pointerEvents: stage.inert ? "none" : "auto",
     });
@@ -153,10 +182,13 @@ class DesktopGuest {
   }
 
   lease(slot: Slot) {
+    const placed = () => this.observe();
+    slot.element.addEventListener(SCROLL_RESTORE_EVENT, placed);
     this.slots.add(slot);
     slot.failure(this.#failure);
     this.observe();
     return () => {
+      slot.element.removeEventListener(SCROLL_RESTORE_EVENT, placed);
       this.slots.delete(slot);
       this.observe();
     };

@@ -120,7 +120,10 @@ func TestRelay(t *testing.T) {
 		e.Type = "cdp_reply"
 		e.Result = json.RawMessage(`{"errorText":"net::ERR_FAILED","loaderId":"main"}`)
 		must(t, send(t, r, e))
-		if nav, ok := errors.AsType[*NavigationError](<-done); !ok || nav.LoaderID != "main" || nav.Code != "net::ERR_FAILED" {
+		if nav, ok := errors.AsType[*NavigationError](
+			<-done,
+		); !ok || nav.LoaderID != "main" ||
+			nav.Code != "net::ERR_FAILED" {
 			t.Fatal("navigation failure was discarded")
 		}
 	})

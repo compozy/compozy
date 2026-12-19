@@ -247,7 +247,6 @@ func (d *Driver) startFenceLocked(epoch uint64) {
 	d.abortLocked(lost(), true)
 	f := &drain{done: make(chan struct{})}
 	d.fence = f
-
 }
 
 func (d *Driver) handleLocked(e Envelope) error {
