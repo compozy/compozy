@@ -7333,7 +7333,8 @@ func TestSessionSideLanguage(t *testing.T) {
 		_, err := sideReplayAttachmentID(ctx, "file")
 		text, ok := renderHumanExecutionError(err)
 		if !ok || !errors.Is(err, context.Canceled) || !strings.Contains(text, "anexo da conversa paralela") ||
-			!strings.HasSuffix(text, context.Canceled.Error()) {
+			!strings.HasSuffix(text, ": operação cancelada") ||
+			err.Error() != "cli: replay side attachment: "+context.Canceled.Error() {
 			t.Fatalf("attachment error = %q, %v", text, err)
 		}
 	})
