@@ -17,6 +17,7 @@ export function acceptsDesktopInput(
 export interface BrowserDesktopBridge {
   authorize: (tab: string) => Promise<{ src: string; partition: string }>;
   setDisplay: (tab: string, fill: boolean, zoom: number) => Promise<void>;
+  showDownload: (id: string) => Promise<void>;
   toggleDevTools: (tab: string) => Promise<void>;
   pick: (tab: string, session: string | null) => Promise<void>;
   on: (
@@ -27,7 +28,7 @@ export interface BrowserDesktopBridge {
       | "popup"
       | "crash"
       | "shortcut"
-      | "download_cancelled"
+      | "download"
       | "turn"
       | "pointer"
       | "pick"

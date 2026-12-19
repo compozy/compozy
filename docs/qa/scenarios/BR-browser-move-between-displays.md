@@ -30,5 +30,8 @@ Use a computer with a 2× display and a 1× display. Use a different browser pro
 10. Suspend and resume the computer. Check the recorded values and unsaved text. Confirm that both pages accept input.
 11. Quit on the external display. Disconnect it. Restart the app and check the window size and position.
 12. Repeat with the external display left of the primary display. Check maximized and full-screen windows.
+13. On each display, select iPad Pro in the desktop device toolbar. Use a pane shorter than 1,366 CSS pixels.
+14. Check that the entire 1,024 × 1,366 page fits. Click each corner. Repeat with a large custom size.
+15. Return to Fill. Check the guest width, scroll position and unsaved text again.
 
 Record the display layout, scale factors, window bounds, guest measurements and a screen capture for each move.

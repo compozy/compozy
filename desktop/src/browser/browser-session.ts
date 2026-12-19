@@ -1,7 +1,7 @@
 import { randomUUID, X509Certificate } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import type { BrowserWindow, Session, WebContents } from "electron";
+import type { BrowserWindow, DownloadItem, Session, WebContents } from "electron";
 
 import { parseURL, type NavigationGuard, type NavigationPolicy } from "./navigation";
 
@@ -101,7 +101,7 @@ export interface GuestPolicy {
     policy: NavigationPolicy
   ) => Promise<boolean>;
   popup: (url: string) => void;
-  downloadBlocked: () => void;
+  download: (item: DownloadItem) => boolean;
   prompt: (message: string) => Promise<boolean>;
 }
 
@@ -115,11 +115,10 @@ export class BrowserSession {
   constructor(session: Session, grants: PartitionGrants) {
     this.#session = session;
     this.#grants = grants;
-    // The daemon owns downloads. Chromium must never open a second save dialog.
-    session.on("will-download", (event, _item, wc) => {
-      event.preventDefault();
+    session.on("will-download", (event, item, wc) => {
       const policy = wc && this.#guests.get(wc.id);
-      if (policy && !this.#purging && !policy.window.isDestroyed()) policy.downloadBlocked();
+      if (!policy || this.#purging || policy.window.isDestroyed() || !policy.download(item))
+        event.preventDefault();
     });
     session.setDevicePermissionHandler(() => false);
     session.setPermissionCheckHandler((wc, permission, origin, details) => {

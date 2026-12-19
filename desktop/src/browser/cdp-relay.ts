@@ -5,6 +5,7 @@ import { app, dialog, session, type BrowserWindow, type WebContents } from "elec
 import { BrowserSession, PartitionGrants, partitionHash } from "./browser-session";
 import { webviewCrashRecovery } from "./compositor-nudge";
 import { GuestDriver, type Command } from "./guest-driver";
+import { saveBrowserDownload } from "./native-download";
 import { NavigationGuard, type NavigationPolicy } from "./navigation";
 import { browserOpenRequest } from "./renderer-bridge";
 import type { AttachGrant } from "./webview-gate";
@@ -208,10 +209,7 @@ export class CdpRelay {
             reply.allow === true
           );
         },
-        downloadBlocked: () => {
-          if (!window.isDestroyed() && this.#product.mainFrame.origin === this.#origin)
-            this.#product.send("browser:download_cancelled", { tab_id });
-        },
+        download: item => saveBrowserDownload(item, this.#product, this.#origin, tab_id),
         popup: url => {
           if (!window.isDestroyed()) window.webContents.send("browser:popup", { tab_id, url });
         },

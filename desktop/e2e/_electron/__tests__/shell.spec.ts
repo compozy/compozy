@@ -1931,9 +1931,21 @@ for (const scale of [1, 2])
     const workspace = await ensureProjectWorkspaceID(desktop, product);
     const title =
       "Orchard checkout for the Saturday delivery with a detailed receipt and order number 817";
-    const server = createServer((_request, response) => {
+    let finishDownload: (() => void) | undefined;
+    const server = createServer((request, response) => {
+      if (request.url === "/receipt.csv") {
+        response.writeHead(200, {
+          "Content-Type": "text/csv",
+          "X-Content-Type-Options": "nosniff",
+          "Content-Disposition": 'attachment; filename="receipt.csv"',
+        });
+        response.write("item,quantity\n");
+        finishDownload = () => response.end("apple,1\n");
+        return;
+      }
       response.writeHead(200, { "Content-Type": "text/html" });
-      response.end(`<title>${title}</title><h1>Checkout</h1>`);
+      response.end(`<title>${title}</title><h1>Checkout</h1>
+        <a id="receipt" href="/receipt.csv" download>Receipt</a>`);
     });
     await new Promise<void>(resolveListen => server.listen(0, "127.0.0.1", resolveListen));
     try {
@@ -2017,6 +2029,55 @@ for (const scale of [1, 2])
         await expect(guest).toBeInViewport();
         expect((await metrics()).values.start).toEqual(initial.values.start);
       }
+
+      await browser.evaluate(node => {
+        node.style.maxHeight = "640px";
+      });
+      const deviceAction = toolbar.getByRole("button", { name: "Device toolbar", exact: true });
+      if (await deviceAction.isVisible()) {
+        await deviceAction.click();
+      } else {
+        await more.click();
+        await product.getByRole("menuitem", { name: "Device toolbar", exact: true }).click();
+      }
+      const device = browser.getByLabel("Device", { exact: true });
+      await device.selectOption("ipad-pro");
+      await expect
+        .poll(() => guest.evaluate(node => [node.clientWidth, node.clientHeight]))
+        .toEqual([1024, 1366]);
+      const preview = await guest.boundingBox();
+      expect(preview!.height).toBeLessThanOrEqual(640);
+      expect(preview!.width / preview!.height).toBeCloseTo(1024 / 1366, 2);
+      await expect(guest).toBeInViewport({ ratio: 0.99 });
+      await device.selectOption("fill");
+      await expect(device).toHaveValue("fill");
+      await browser.getByRole("button", { name: "Close device toolbar" }).click();
+      await browser.evaluate(node => {
+        node.style.removeProperty("max-height");
+      });
+      await expect.poll(async () => (await metrics()).values.width).toBe(initial.values.width);
+      expect((await metrics()).values.start).toEqual(initial.values.start);
+
+      const downloads = join(desktop.home, "Downloads");
+      await mkdir(downloads, { recursive: true });
+      await desktop.app.evaluate(({ app }, folder) => app.setPath("downloads", folder), downloads);
+      await writeFile(join(downloads, "receipt.csv"), "original");
+      await guest.evaluate(node =>
+        (node as Electron.WebviewTag).executeJavaScript(
+          "document.getElementById('receipt').click()",
+          true
+        )
+      );
+      await expect(product.getByText("Downloading receipt (1).csv", { exact: true })).toBeVisible();
+      finishDownload!();
+      await expect(
+        product.getByText("Saved receipt (1).csv to Downloads", { exact: true })
+      ).toBeVisible();
+      await expect(product.getByRole("button", { name: "Show in folder" })).toBeVisible();
+      expect(await readFile(join(downloads, "receipt.csv"), "utf8")).toBe("original");
+      expect(await readFile(join(downloads, "receipt (1).csv"), "utf8")).toBe(
+        "item,quantity\napple,1\n"
+      );
       await close.click();
       await expect(tab).toHaveCount(0);
       await expect(guest).toHaveCount(0);
