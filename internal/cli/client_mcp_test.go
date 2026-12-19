@@ -2,6 +2,7 @@ package cli
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -764,6 +765,53 @@ func TestMCPListLanguage(t *testing.T) {
 		if !strings.Contains(got, "Não foi possível ler /home/user: active: estrutura de configuração MCP inválida") ||
 			!strings.Contains(got, "Couldn't read /home/user: failed") {
 			t.Fatalf("read errors = %q", got)
+		}
+	})
+}
+
+func TestMCPImportLanguage(t *testing.T) {
+	t.Run("Should keep OAuth commands, source paths and unknown warnings literal", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		result := &contract.RuntimeMCPImportResponse{
+			MCPServer: contract.SettingsMCPServerItemPayload{
+				Name: "active", AuthStatus: &contract.SettingsMCPAuthStatusPayload{Status: "needs_login"},
+			},
+			Source:   runtimemcp.Server{SourceLabel: "/profile/user"},
+			Notes:    []string{"Claude Code still loads its own copy"},
+			Warnings: []string{"MCP server saved but consent status could not be loaded", "running"},
+		}
+		got := runtimeMCPImportOutput("claude", "workspace", result)
+		for _, want := range []string{
+			"active foi copiado de Claude Code (/profile/user) para o CompozyOS (Projeto).",
+			"compozy mcp auth login active", "Claude Code ainda carrega a própria cópia",
+			"Usar os servidores MCP de Claude Code", "estado do consentimento", "\nrunning\n",
+		} {
+			if !strings.Contains(got, want) {
+				t.Fatalf("copy = %q, want %q", got, want)
+			}
+		}
+	})
+	t.Run("Should localize name conflicts, preserve the exit code and unwrap the API error", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		client := &daemonClient{
+			target: LocalClientTarget("/tmp/compozy.sock"),
+			httpClient: &http.Client{Transport: roundTripperFunc(func(_ *http.Request) (*http.Response, error) {
+				const body = `{"code":"mcp_import_name_taken",` +
+					`"error":"A CompozyOS server named active already exists in Personal"}`
+				return newHTTPResponse(http.StatusConflict, body), nil
+			})},
+		}
+		_, err := client.ImportRuntimeMCPServer(t.Context(), "claude", "running", contract.RuntimeMCPImportRequest{
+			Scope: contract.SettingsScopeUser, Name: "active",
+		})
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "chamado active em Pessoal. Use --name") ||
+			!strings.Contains(got, "(mcp_import_name_taken)") || cliExitCodeForError(err) != 1 {
+			t.Fatalf("conflict = %q, machine = %v", got, err)
+		}
+		if api, found := errors.AsType[*daemonAPIError](err); !found ||
+			api.payload.Error != "A CompozyOS server named active already exists in Personal" {
+			t.Fatalf("API error = %v", err)
 		}
 	})
 }
