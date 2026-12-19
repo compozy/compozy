@@ -133,6 +133,34 @@ export function SignInVerificationCode({
 
 export type CloudLegalLinkKind = "terms" | "privacy" | "refunds";
 
+export function LegalInlineLink({
+  kind,
+  label,
+  onOpenLegalLink,
+}: {
+  kind: "terms" | "privacy";
+  label: string;
+  onOpenLegalLink?: (kind: CloudLegalLinkKind) => void;
+}) {
+  const href = kind === "terms" ? SIGN_IN_TERMS_URL : SIGN_IN_PRIVACY_URL;
+  return (
+    <a
+      className="text-fg-2 underline decoration-line-strong underline-offset-3 transition-colors hover:text-fg"
+      href={href}
+      onClick={event => {
+        if (onOpenLegalLink) {
+          event.preventDefault();
+          onOpenLegalLink(kind);
+        }
+      }}
+      rel="noreferrer"
+      target="_blank"
+    >
+      {label}
+    </a>
+  );
+}
+
 export interface CloudPageFooterProps {
   onOpenLegalLink?: (kind: CloudLegalLinkKind) => void;
   className?: string;

@@ -1,13 +1,12 @@
 import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/web_routes";
 import { useLocale } from "@compozy/i18n/react";
-import { useState, type ComponentProps } from "react";
+import { useState } from "react";
 import { WorkspaceManagement } from "@/systems/workspace";
 import { AGENT_PERMISSION_LEVELS } from "@/systems/agent";
 
 import { useSettingsGeneralPage } from "@/systems/settings/hooks/use-settings-general-page";
 import {
-  parsePositiveDurationMilliseconds,
   SettingActionRow,
   SettingRow,
   SettingValue,
@@ -27,8 +26,6 @@ import { DEFAULT_SESSION_BUSY_INPUT_MODE, type SessionBusyInputMode } from "@/sy
 import { ToolApprovalGrantsSection } from "@/systems/tool-approvals";
 import {
   Button,
-  NativeSelect,
-  NativeSelectOption,
   PillGroup,
   Sheet,
   SheetContent,
@@ -47,14 +44,16 @@ import {
 import { SessionDefaultsGroup } from "./-general-session-defaults";
 import { generalUpdateNeedsAttention } from "./-general-update-attention";
 import { GeneralUpdateSection } from "./-general-update-section";
+import { IdleReleaseSelect } from "./-idle-release-select";
 import { VoiceDictationSection } from "./-general-voice-section";
 
-const PERMISSION_OPTIONS = AGENT_PERMISSION_LEVELS.map(level => ({
-  value: level.value,
-  name: level.label,
-  description: level.description,
-  icon: level.icon,
-}));
+const permissionOptions = () =>
+  AGENT_PERMISSION_LEVELS.map(level => ({
+    value: level.value,
+    name: level.label,
+    description: level.description,
+    icon: level.icon,
+  }));
 
 /**
  * Follow-up behavior mirrors `session.busy_input.default_mode` — daemon-owned,
@@ -86,70 +85,9 @@ function followUpModeFromConfig(config: {
 /** `session.supervision.idle_release_after` default, shown when the daemon omits the value. */
 const DEFAULT_IDLE_RELEASE_AFTER = "30m";
 
-function parseDurationSeconds(raw: string): number {
-  return (parsePositiveDurationMilliseconds(raw.trim()) ?? 0) / 1000;
-}
-
 function formatDurationSeconds(seconds: number): string {
   if (!Number.isFinite(seconds) || seconds <= 0) return "0s";
   return `${Math.floor(seconds)}s`;
-}
-
-const IDLE_RELEASE_PRESETS: ReadonlyArray<{ seconds: number; label: string }> = [
-  {
-    seconds: 0,
-    get label() {
-      return m.web_routes_never();
-    },
-  },
-  {
-    seconds: 15 * 60,
-    get label() {
-      return m.web_routes_15_minutes();
-    },
-  },
-  {
-    seconds: 30 * 60,
-    get label() {
-      return m.web_routes_30_minutes();
-    },
-  },
-  {
-    seconds: 60 * 60,
-    get label() {
-      return m.web_routes_1_hour();
-    },
-  },
-  {
-    seconds: 4 * 60 * 60,
-    get label() {
-      return m.web_routes_4_hours();
-    },
-  },
-  {
-    seconds: 24 * 60 * 60,
-    get label() {
-      return m.web_routes_1_day();
-    },
-  },
-];
-
-const CUSTOM_DURATION = "custom";
-
-/** Duration in plain words for a value that matches no preset ("90 minutes"). */
-function describeSeconds(seconds: number, locale: Locale): string {
-  const [amount, unit]: [number, string] =
-    seconds % 3600 === 0
-      ? [seconds / 3600, "hour"]
-      : seconds % 60 === 0
-        ? [seconds / 60, "minute"]
-        : [seconds, "second"];
-  return new Intl.NumberFormat(locale, {
-    style: "unit",
-    unit,
-    unitDisplay: "long",
-    useGrouping: false,
-  }).format(amount);
 }
 
 type GeneralPageModel = ReturnType<typeof useSettingsGeneralPage>;
@@ -291,51 +229,6 @@ function GeneralAdvancedSection({
   );
 }
 
-/** Idle-agent release delay as presets; a value that matches none stays selectable as-is. */
-function IdleReleaseSelect({
-  disabled,
-  onChange,
-  value,
-  ...association
-}: Pick<
-  ComponentProps<typeof NativeSelect>,
-  "id" | "aria-labelledby" | "aria-describedby" | "aria-invalid"
-> & {
-  disabled: boolean;
-  onChange: (seconds: number) => void;
-  value: string;
-}) {
-  const locale = useLocale();
-
-  const seconds = parseDurationSeconds(value);
-  const preset = IDLE_RELEASE_PRESETS.find(option => option.seconds === seconds);
-  return (
-    <NativeSelect
-      {...association}
-      aria-label={m.web_routes_pause_idle_agents_after({}, { locale })}
-      data-testid="settings-page-general-idle-release-input"
-      disabled={disabled}
-      onChange={event => {
-        const next = event.target.value;
-        if (next !== CUSTOM_DURATION) onChange(Number(next));
-      }}
-      size="sm"
-      value={preset ? String(preset.seconds) : CUSTOM_DURATION}
-    >
-      {IDLE_RELEASE_PRESETS.map(option => (
-        <NativeSelectOption key={option.seconds} value={String(option.seconds)}>
-          {option.label}
-        </NativeSelectOption>
-      ))}
-      {preset ? null : (
-        <NativeSelectOption value={CUSTOM_DURATION}>
-          {describeSeconds(seconds, locale)}
-        </NativeSelectOption>
-      )}
-    </NativeSelect>
-  );
-}
-
 function GeneralApplyRecordsSheet({
   onOpenChange,
   open,
@@ -466,7 +359,7 @@ export function GeneralSettingsPage() {
               return { ...current, permissions: { mode } };
             })
           }
-          options={PERMISSION_OPTIONS}
+          options={permissionOptions()}
           value={draft.permissions.mode}
         />
       </SettingsGroup>

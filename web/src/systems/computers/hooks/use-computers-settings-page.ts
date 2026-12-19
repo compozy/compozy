@@ -22,12 +22,9 @@ import {
 import {
   addAccountComputer,
   ComputersApiError,
-  fetchComputerSetupStatus,
-  openComputersStream,
   patchComputer,
   removeComputer,
   removeComputerRoute,
-  startComputerUpdate,
 } from "../adapters/computers-api";
 import type { ComputerDetailsTabId } from "../components/computer-details-panel";
 import {
@@ -46,7 +43,7 @@ import type {
   LocalComputerFixture,
   RemoteScope,
 } from "../mocks/remote-computers-types";
-import type { ComputerSetupStatusPayload } from "../types";
+import { useComputerUpdate } from "./use-computer-update";
 import { useComputerProviders, type UseComputerProvidersOptions } from "./use-computer-providers";
 import { useComputerRename } from "./use-computer-rename";
 import { useComputers } from "./use-computers";
@@ -132,9 +129,7 @@ export function useComputersSettingsPage(options: UseComputerProvidersOptions = 
   const [removeTarget, setRemoveTarget] = useState<ComputerFixture | null>(null);
   const [uninstallWarning, setUninstallWarning] = useState<string | null>(null);
   const [addingAccountId, setAddingAccountId] = useState<string | null>(null);
-  const [updateSetupId, setUpdateSetupId] = useState<string | null>(null);
-  const [updateStatus, setUpdateStatus] = useState<ComputerSetupStatusPayload | null>(null);
-
+  const { handleStartUpdate, clearUpdate, updateStatus } = useComputerUpdate();
   const cloudUnreachable =
     isAccountCloudUnreachableError(accountQuery.error) ||
     isComputersCloudUnreachableError(computersQuery.error) ||
@@ -200,10 +195,9 @@ export function useComputersSettingsPage(options: UseComputerProvidersOptions = 
     (computer: ComputerFixture, tab: ComputerDetailsTabId = "status") => {
       setSelectedComputerId(computer.id);
       setDetailsTab(tab);
-      setUpdateSetupId(null);
-      setUpdateStatus(null);
+      clearUpdate();
     },
-    []
+    [clearUpdate]
   );
 
   const addComputer = useLiveAddComputer({
@@ -218,26 +212,6 @@ export function useComputersSettingsPage(options: UseComputerProvidersOptions = 
     },
     onPlanRequired: () => openUpgrade(),
   });
-
-  useEffect(() => {
-    if (!updateSetupId) return;
-    return openComputersStream({
-      onComputerSetup: change => {
-        if (change.setup_id !== updateSetupId) return;
-        setUpdateStatus(prev => ({
-          setup_id: updateSetupId,
-          computer_id: change.computer_id ?? prev?.computer_id ?? null,
-          state: change.state ?? prev?.state ?? "running",
-          step: change.step ?? prev?.step ?? "verify",
-          prompt: change.prompt ?? null,
-          error: change.error ?? null,
-        }));
-        if (change.state === "done") {
-          void queryClient.invalidateQueries({ queryKey: computerRegistryKeys.all });
-        }
-      },
-    });
-  }, [updateSetupId, queryClient]);
 
   const toggleEnabledMutation = useMutation({
     mutationFn: ({ id, enabled }: { id: string; enabled: boolean }) =>
@@ -351,32 +325,6 @@ export function useComputersSettingsPage(options: UseComputerProvidersOptions = 
     },
     [currentDeviceId, queryClient]
   );
-
-  const handleStartUpdate = useCallback(async (computer: ComputerFixture) => {
-    try {
-      const started = await startComputerUpdate(computer.id);
-      setUpdateSetupId(started.setup_id);
-      setUpdateStatus({
-        setup_id: started.setup_id,
-        computer_id: computer.id,
-        state: "running",
-        step: "verify",
-        prompt: null,
-        error: null,
-      });
-      const polled = await fetchComputerSetupStatus(started.setup_id).catch(() => null);
-      if (polled) setUpdateStatus(polled);
-    } catch (err) {
-      setUpdateStatus({
-        setup_id: "error",
-        computer_id: computer.id,
-        state: "failed",
-        step: "verify",
-        prompt: null,
-        error: { error: err instanceof Error ? err.message : m.computers_failed_to_start_update() },
-      });
-    }
-  }, []);
 
   const addDialogStateRef = useRef({
     open: addDialogOpen,
