@@ -256,7 +256,7 @@ func (f TextFormat) renderBlockLabels(block *extensionprotocol.PanelBlock, line 
 		var value string
 		if err := json.Unmarshal(metric.Value, &value); err != nil {
 			value = string(metric.Value)
-			if len(value) > 0 && (value[0] == '-' || value[0] >= '0' && value[0] <= '9') {
+			if value != "" && (value[0] == '-' || value[0] >= '0' && value[0] <= '9') {
 				value = f.number(value)
 			}
 		}

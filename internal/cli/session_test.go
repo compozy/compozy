@@ -3140,7 +3140,9 @@ func TestSessionPanelReadLanguage(t *testing.T) {
 			value := sessionpanel.PanelReadResponse{Text: wire, Tree: tree}
 			text := humanSessionPanelText(value)
 			for _, want := range []string{
-				"Failed\nactive · em execução", "Progresso: 12,5%", "running\npending · integrado",
+				"Failed\nactive · em execução",
+				"Progresso: 12,5%", //nolint:misspell // pt-BR catalog text
+				"running\npending · integrado",
 				"1 arquivo · 1.234 adições", "Session unavailable\nactive\nOpções: user, agent", "2 sessões estão indisponíveis.",
 			} {
 				if !strings.Contains(text, want) {
@@ -7053,10 +7055,8 @@ func TestSessionChangesLanguage(t *testing.T) {
 	t.Run("Should localize the summary and keep paths and patches intact", func(t *testing.T) {
 		t.Setenv("COMPOZY_LANG", cliPortuguese)
 		record := sessionChangesRecord{
-			SessionChangesResponse: contract.SessionChangesResponse{
-				Truncated: true, Totals: contract.ChangeTotalsPayload{Files: 1, Additions: 1234, Partial: true},
-				Files: []contract.FileChangePayload{{Path: "active", Status: "modified", Generated: true}},
-			},
+			Truncated: true, Totals: contract.ChangeTotalsPayload{Files: 1, Additions: 1234, Partial: true},
+			Files: []contract.FileChangePayload{{Path: "active", Status: "modified", Generated: true}},
 			Patches: []contract.ChangePatchPayload{
 				{Path: "active", Patch: "diff --git a/active b/active\n+running\n"},
 				{Path: "unknown"},

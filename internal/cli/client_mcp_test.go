@@ -481,7 +481,7 @@ func TestSessionMCPLanguage(t *testing.T) {
 	t.Run("Should localize MCP status and preserve external diagnostics and tool counts", func(t *testing.T) {
 		t.Setenv("COMPOZY_LANG", cliPortuguese)
 		bundle := sessionMCPBundle(contract.SessionMCPResponse{
-			SessionID: "sess-one", Runtime: "codex", MCPSummary: session.MCPSummary{Usable: 1},
+			SessionID: "sess-one", Runtime: "codex", Usable: 1,
 			CompozyServers: []session.MCPServerRow{
 				{Name: "running", State: "ready", CallableCount: 1},
 				{Name: "Docs", State: "needs_sign_in", Reason: "Sign in to Docs in CompozyOS"},
