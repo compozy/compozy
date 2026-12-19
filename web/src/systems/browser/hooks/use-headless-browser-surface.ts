@@ -46,6 +46,12 @@ export async function renderFrame(
   }
 }
 
+function acceptsStreamInput(tab: BrowserTab, interactive: boolean, readOnly: boolean) {
+  const { control, viewer } = tab;
+  if (readOnly || control.draining || control.annotating || control.devtools) return false;
+  return interactive || (control.owner === "unclaimed" && viewer?.can_drive !== false);
+}
+
 export function useHeadlessBrowserSurface({
   scope,
   tab,
@@ -78,6 +84,7 @@ export function useHeadlessBrowserSurface({
   const [menu, setMenu] = useState<Extract<BrowserWireEvent, { type: "select_menu" }>>();
   const refresh = () => void client.invalidateQueries({ queryKey });
   const redacted = tab.vault_tainted;
+  const paused = redacted || !visible || !intersecting;
   const { onPageEvent, pdf, closePdf } = useBrowserPageEvents({
     scope,
     tabId,
@@ -142,7 +149,7 @@ export function useHeadlessBrowserSurface({
     readOnly,
     onEvent,
     display: display && { ...display, theme: resolvedTheme },
-    paused: redacted || !visible || !intersecting,
+    paused,
     onFrame: async (jpeg, signal, next) => {
       const el = canvas.current;
       if (!el || redacted || signal.aborted) return;
@@ -157,14 +164,8 @@ export function useHeadlessBrowserSurface({
   const viewport = painted?.viewport ?? tab.viewport;
   const paintSignal = painted?.signal;
   const canInput =
-    (interactive || (tab.control.owner === "unclaimed" && tab.viewer?.can_drive !== false)) &&
-    visible &&
-    intersecting &&
-    !readOnly &&
-    !redacted &&
-    !tab.control.draining &&
-    !tab.control.annotating &&
-    !tab.control.devtools &&
+    !paused &&
+    acceptsStreamInput(tab, interactive, readOnly) &&
     stream.state === "live" &&
     !!paintSignal &&
     !paintSignal.aborted;
