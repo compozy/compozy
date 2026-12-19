@@ -30,13 +30,12 @@ export function SessionComposerToolbar({
           <div
             className={cn(
               "contents",
-              "[&_[data-slot=command-select-trigger]]:min-w-7 [&_[data-slot=command-select-trigger]]:max-w-[40cqw]",
+              "[&_[data-slot=command-select-trigger]]:min-w-7 [&_[data-slot=command-select-trigger]]:max-w-[45cqw]",
               "[&_button[data-variant=composer]]:min-w-7 [&_button[data-variant=composer]]:max-w-full",
               "@max-[320px]/composer:[&_button]:gap-1 @max-[320px]/composer:[&_button]:px-1.5",
               "@max-[320px]/composer:[&_[data-slot=intensity-meter]]:gap-px",
-              "@max-[260px]/composer:[&_[data-slot=command-select-trigger]>svg]:hidden",
-              "@max-[260px]/composer:[&_[data-slot=runtime-selector-chevron]]:hidden",
-              "@max-[220px]/composer:[&_[data-slot=intensity-meter]]:hidden"
+              // Below this width the pickers stack, so each one can use the full line.
+              "@max-[300px]/composer:[&_[data-slot=command-select-trigger]]:max-w-full"
             )}
           >
             {selectors}
