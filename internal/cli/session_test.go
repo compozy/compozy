@@ -5769,6 +5769,21 @@ func (c compactEventStreamClient) StreamSessionEvents(
 	return c.stream(ctx, id, query, lastID, handler)
 }
 
+func TestSessionCompactLanguage(t *testing.T) {
+	t.Run("Should distinguish the turn outcome from the compaction outcome", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		bundle := sessionCompactBundle(sessionCompactOutcome{Command: "compact", Outcome: "turn_failed"})
+		text, err := bundle.human()
+		if err != nil || text != "Falha no turno de compactação" {
+			t.Fatalf("compaction message = %q, %v", text, err)
+		}
+		toon, err := bundle.toon()
+		if err != nil || !strings.Contains(toon, "turn_failed") || !strings.Contains(toon, "compact") {
+			t.Fatalf("compaction TOON = %q, %v", toon, err)
+		}
+	})
+}
+
 // The CLI waits for its own turn's terminal event even after observing compaction completion.
 func TestWaitSessionCompaction(t *testing.T) {
 	t.Parallel()

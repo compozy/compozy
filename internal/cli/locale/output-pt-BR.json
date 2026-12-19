@@ -1523,5 +1523,16 @@
     "clarify": "pergunta",
     "orphaned": "órfã",
     "resolved": "resolvida",
-    "timed_out": "tempo esgotado"
+    "timed_out": "tempo esgotado",
+    "Compaction requested: /%s (prompt %s)\n": "Compactação solicitada: /%s (prompt %s)\n",
+    "cli: daemon client does not support session compaction": "cli: o cliente do daemon não oferece compactação de sessões",
+    "cli: compaction request did not return prompt_id": "cli: a solicitação de compactação não retornou prompt_id",
+    "cli: decode compaction turn event": "cli: falha ao decodificar o evento do turno de compactação",
+    "cli: decode compaction snapshot": "cli: falha ao decodificar o snapshot de compactação",
+    "cli: compaction event stream ended before the turn completed": "cli: o stream de eventos de compactação terminou antes do fim do turno",
+    "Compaction completed": "Compactação concluída",
+    "Compaction failed": "Falha na compactação",
+    "Compaction cancelled": "Compactação cancelada",
+    "Compaction turn_completed": "Turno de compactação concluído",
+    "Compaction turn_failed": "Falha no turno de compactação"
 }
