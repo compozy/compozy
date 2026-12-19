@@ -1,13 +1,18 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/extensions";
 /** Distribution source kinds the daemon records in provenance (`installed_from`). */
-const SOURCE_KIND_LABEL: Record<string, string> = {
-  git_url: "Git URL",
-  github: "GitHub release",
-  local_path: "Local path",
-  marketplace_registry: "Curated catalog",
-};
+const sourceKindLabelForLocale = (locale = getLocale()): Record<string, string> => ({
+  git_url: m.extensions_git_url({}, { locale }),
+  github: m.extensions_github_release({}, { locale }),
+  local_path: m.extensions_local_path({}, { locale }),
+  marketplace_registry: m.extensions_curated_catalog({}, { locale }),
+});
 
-export function extensionSourceKindLabel(installedFrom: string | null | undefined): string {
+export function extensionSourceKindLabel(
+  installedFrom: string | null | undefined,
+  locale = getLocale()
+): string {
   const kind = installedFrom?.trim() ?? "";
   if (kind === "") return "—";
-  return SOURCE_KIND_LABEL[kind.toLowerCase()] ?? kind;
+  return sourceKindLabelForLocale(locale)[kind.toLowerCase()] ?? kind;
 }

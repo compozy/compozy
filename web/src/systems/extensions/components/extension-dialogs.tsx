@@ -1,3 +1,6 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/extensions";
+import { useLocale } from "@compozy/i18n/react";
 import { BadgeCheck, PackageX } from "@compozy/ui/icons";
 import { useState, type ReactNode } from "react";
 
@@ -36,15 +39,19 @@ export function ExtensionProvenanceDialog({
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
+  const locale = useLocale();
+
   const query = useExtensionProvenance(extension?.name ?? "", open);
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-lg" unframed>
         <DialogHeader variant="ruled">
-          <Eyebrow>Provenance</Eyebrow>
-          <DialogTitle>Provenance · {extension?.name}</DialogTitle>
+          <Eyebrow>{m.extensions_provenance_2({}, { locale })}</Eyebrow>
+          <DialogTitle>
+            {m.extensions_provenance({}, { locale })} {extension?.name}
+          </DialogTitle>
           <DialogDescription>
-            Where this extension came from and how it was verified.
+            {m.extensions_where_this_extension_came_from_and_how_it({}, { locale })}
           </DialogDescription>
         </DialogHeader>
         <div className="px-5 py-4" data-testid="extension-provenance-content">
@@ -56,34 +63,39 @@ export function ExtensionProvenanceDialog({
             <ProvenanceFields provenance={query.data} />
           ) : (
             <p className="text-small-body text-muted-foreground">
-              No provenance data is available.
+              {m.extensions_no_provenance_data_is_available({}, { locale })}
             </p>
           )}
         </div>
         <DialogFooter variant="ruled">
-          <DialogClose render={<Button type="button" variant="ghost" />}>Done</DialogClose>
+          <DialogClose render={<Button type="button" variant="ghost" />}>
+            {m.extensions_done({}, { locale })}
+          </DialogClose>
         </DialogFooter>
       </DialogContent>
     </Dialog>
   );
 }
 
-const PROVENANCE_TERM = {
-  sourceKind: "Source kind",
-  source: "Source",
-  checksum: "Checksum",
-  archiveDigest: "Archive digest",
-  trust: "Integrity and trust",
-  registryTier: "Registry tier",
-  installedBy: "Installed by",
-} as const;
+const provenanceTermForLocale = (locale = getLocale()) =>
+  ({
+    sourceKind: m.extensions_source_kind({}, { locale }),
+    source: m.extensions_source({}, { locale }),
+    checksum: m.extensions_checksum({}, { locale }),
+    archiveDigest: m.extensions_archive_digest({}, { locale }),
+    trust: m.extensions_integrity_and_trust({}, { locale }),
+    registryTier: m.extensions_registry_tier({}, { locale }),
+    installedBy: m.extensions_installed_by({}, { locale }),
+  }) as const;
 
 /** The provenance list while it loads: the real terms and row rhythm over placeholder values. */
 function ProvenanceSkeleton() {
+  const locale = useLocale();
+
   return (
-    <SkeletonRegion label="Loading provenance">
+    <SkeletonRegion label={m.extensions_loading_provenance({}, { locale })}>
       <dl className="divide-y divide-line-soft">
-        {Object.values(PROVENANCE_TERM).map(term => (
+        {Object.values(provenanceTermForLocale(locale)).map(term => (
           <ProvenanceRow key={term} term={term}>
             <span className="text-small-body">
               <SkeletonText className="w-56" />
@@ -96,47 +108,49 @@ function ProvenanceSkeleton() {
 }
 
 function ProvenanceFields({ provenance }: { provenance: ExtensionProvenance }) {
+  const locale = useLocale();
+  const terms = provenanceTermForLocale(locale);
   return (
     <dl className="divide-y divide-line-soft" data-testid="extension-provenance-fields">
-      <ProvenanceRow term={PROVENANCE_TERM.sourceKind}>
+      <ProvenanceRow term={terms.sourceKind}>
         <span className="text-small-body text-fg" data-testid="extension-provenance-source-kind">
-          {extensionSourceKindLabel(provenance.installed_from)}
+          {extensionSourceKindLabel(provenance.installed_from, locale)}
         </span>
         <code className="break-all font-mono text-mono-id text-muted-foreground">
           {provenance.installed_from || "—"}
         </code>
       </ProvenanceRow>
-      <ProvenanceRow term={PROVENANCE_TERM.source}>
+      <ProvenanceRow term={terms.source}>
         <code className="break-all font-mono text-eyebrow text-fg">
           {provenance.source_url ?? provenance.slug ?? "—"}
         </code>
       </ProvenanceRow>
-      <ProvenanceRow term={PROVENANCE_TERM.checksum}>
+      <ProvenanceRow term={terms.checksum}>
         {provenance.checksum_sha256 ? (
           <MonoId value={provenance.checksum_sha256} />
         ) : (
           <code className="font-mono text-eyebrow text-fg">—</code>
         )}
       </ProvenanceRow>
-      <ProvenanceRow term={PROVENANCE_TERM.archiveDigest}>
+      <ProvenanceRow term={terms.archiveDigest}>
         {provenance.archive_digest_sha256 ? (
           <MonoId value={provenance.archive_digest_sha256} />
         ) : (
           <code className="font-mono text-eyebrow text-fg">—</code>
         )}
       </ProvenanceRow>
-      <ProvenanceRow term={PROVENANCE_TERM.trust}>
+      <ProvenanceRow term={terms.trust}>
         <ExtensionTrustBadges facts={extensionTrustFacts(provenance)} showRegistryTier={false} />
         {!provenance.digest_matched && !provenance.checksum_verified ? (
           <span className="text-eyebrow text-muted-foreground">
-            No integrity evidence was recorded.
+            {m.extensions_no_integrity_evidence_was_recorded({}, { locale })}
           </span>
         ) : null}
       </ProvenanceRow>
-      <ProvenanceRow term={PROVENANCE_TERM.registryTier}>
+      <ProvenanceRow term={terms.registryTier}>
         <code className="font-mono text-eyebrow text-fg">{provenance.registry_tier || "—"}</code>
       </ProvenanceRow>
-      <ProvenanceRow term={PROVENANCE_TERM.installedBy}>
+      <ProvenanceRow term={terms.installedBy}>
         <code className="font-mono text-eyebrow text-fg">{provenance.installed_by || "—"}</code>
       </ProvenanceRow>
     </dl>
@@ -154,19 +168,22 @@ function ProvenanceRow({ term, children }: { term: string; children: ReactNode }
 
 type RemovalChoice = "remove" | "permanent";
 
-const PERMANENT_REMOVAL_CONSEQUENCE = "The built-in will not return on restart or update.";
+const permanentRemovalConsequenceForLocale = (locale = getLocale()) =>
+  m.extensions_the_built_in_will_not_return_on_restart({}, { locale });
 
-const REMOVAL_CHOICE_OPTIONS: ReadonlyArray<RadioCardGroupOption<RemovalChoice>> = [
+const removalChoiceOptionsForLocale = (
+  locale = getLocale()
+): ReadonlyArray<RadioCardGroupOption<RemovalChoice>> => [
   {
     value: "remove",
-    title: "Remove",
-    description: "The built-in returns at the next restart.",
+    title: m.extensions_remove({}, { locale }),
+    description: m.extensions_the_built_in_returns_at_the_next_restart({}, { locale }),
     "data-testid": "remove-extension-choice-remove",
   },
   {
     value: "permanent",
-    title: "Remove permanently",
-    description: PERMANENT_REMOVAL_CONSEQUENCE,
+    title: m.extensions_remove_permanently({}, { locale }),
+    description: permanentRemovalConsequenceForLocale(locale),
     "data-testid": "remove-extension-choice-permanent",
   },
 ];
@@ -197,6 +214,8 @@ export function RemoveExtensionDialog({
   onRemoved?: () => void;
   canRemovePermanently?: boolean;
 }) {
+  const locale = useLocale();
+
   const remove = useRemoveExtension();
   const [removal, setRemoval] = useState<RemovalChoice>("remove");
   // A dev overlay is a workspace link over the published row: unlinking it never deletes the
@@ -204,7 +223,7 @@ export function RemoveExtensionDialog({
   const isDevOverlay = extension?.dev === true;
   const offersPermanent = canRemovePermanently && canRemoveBuiltinPermanently(extension);
   const permanent = offersPermanent && removal === "permanent";
-  const subject = extension?.name ?? "this extension";
+  const subject = extension?.name ?? m.extensions_this_extension({}, { locale });
   // The choice is per open: a reopened dialog starts from the non-permanent default.
   const closeDialog = (nextOpen: boolean) => {
     if (!nextOpen) setRemoval("remove");
@@ -215,27 +234,31 @@ export function RemoveExtensionDialog({
       body={
         offersPermanent ? (
           <RadioCardGroup
-            aria-label="Removal type"
+            aria-label={m.extensions_removal_type({}, { locale })}
             onValueChange={setRemoval}
-            options={REMOVAL_CHOICE_OPTIONS}
+            options={removalChoiceOptionsForLocale(locale)}
             value={removal}
           />
         ) : undefined
       }
-      cancelLabel="Cancel"
+      cancelLabel={m.extensions_cancel({}, { locale })}
       confirmButtonProps={
         !extension
           ? { disabled: true, "data-testid": "remove-extension-confirm" }
           : { "data-testid": "remove-extension-confirm" }
       }
       confirmLabel={
-        isDevOverlay ? "Unlink local copy" : permanent ? "Remove permanently" : "Remove extension"
+        isDevOverlay
+          ? m.extensions_unlink_local_copy({}, { locale })
+          : permanent
+            ? m.extensions_remove_permanently({}, { locale })
+            : m.extensions_remove_extension({}, { locale })
       }
       confirmTyping={extension?.name}
       description={
         isDevOverlay
-          ? `Unlinks the local development copy of ${subject} in this project. The published installation stays in place.`
-          : `Removes ${subject} and everything it added.`
+          ? m.extensions_unlinks_the_local_development_copy_of_subject_in({ subject }, { locale })
+          : m.extensions_removes_subject_and_everything_it_added({ subject }, { locale })
       }
       error={remove.error?.message}
       isPending={remove.isPending}
@@ -256,7 +279,7 @@ export function RemoveExtensionDialog({
       }}
       onOpenChange={closeDialog}
       open={open}
-      title={`${isDevOverlay ? "Unlink" : "Remove"} ${extension?.name ?? "extension"}`}
+      title={`${isDevOverlay ? m.extensions_unlink({}, { locale }) : m.extensions_remove({}, { locale })} ${extension?.name ?? m.extensions_extension({}, { locale })}`}
       tone="destructive"
       confirmIcon={PackageX}
       contentProps={{ "data-testid": "remove-extension-dialog" }}
@@ -271,22 +294,27 @@ function RemoveExtensionNote({
   extension: ExtensionEntry | null;
   isDevOverlay: boolean;
 }) {
+  const locale = useLocale();
+
   const permissions = extension?.permissions ?? [];
   return (
     <div className="space-y-1">
       {isDevOverlay ? (
-        <p>
-          This project goes back to the published extension. Your local files are left untouched.
-        </p>
+        <p>{m.extensions_this_project_goes_back_to_the_published_extension({}, { locale })}</p>
       ) : (
         <RemoveExtensionImpact extension={extension} />
       )}
-      <p>Permissions removed: {permissions.length ? permissions.join(", ") : "none"}.</p>
+      <p>
+        {m.extensions_permissions_removed({}, { locale })}{" "}
+        {permissions.length ? permissions.join(", ") : m.extensions_none({}, { locale })}.
+      </p>
     </div>
   );
 }
 
 function RemoveExtensionImpact({ extension }: { extension: ExtensionEntry | null }) {
+  const locale = useLocale();
+
   const capabilityCount = extension?.capabilities?.length ?? 0;
   const keepsProfiles =
     (extension?.declared_profiles?.length ?? 0) > 0 ||
@@ -294,10 +322,19 @@ function RemoveExtensionImpact({ extension }: { extension: ExtensionEntry | null
   return (
     <>
       <p>
-        This deletes the extension's files and removes the {capabilityCount}{" "}
-        {capabilityCount === 1 ? "capability" : "capabilities"} it provides.
+        {capabilityCount === 1
+          ? m.extensions_this_deletes_the_extensions_files_and_removes_the_2(
+              { value: capabilityCount.toLocaleString(locale) },
+              { locale }
+            )
+          : m.extensions_this_deletes_the_extensions_files_and_removes_the(
+              { value: capabilityCount.toLocaleString(locale) },
+              { locale }
+            )}
       </p>
-      {keepsProfiles ? <p>Declared profiles and their work stay.</p> : null}
+      {keepsProfiles ? (
+        <p>{m.extensions_declared_profiles_and_their_work_stay({}, { locale })}</p>
+      ) : null}
     </>
   );
 }
@@ -307,7 +344,12 @@ function RemoveExtensionImpact({ extension }: { extension: ExtensionEntry | null
  * the exact digest it returned, so the digest is shown rather than summarised.
  */
 export function VerifiedMark({ verified }: { verified: boolean }) {
+  const locale = useLocale();
+
   return verified ? (
-    <BadgeCheck aria-label="Checksum verified" className="size-3.5 text-success" />
+    <BadgeCheck
+      aria-label={m.extensions_checksum_verified({}, { locale })}
+      className="size-3.5 text-success"
+    />
   ) : null;
 }
