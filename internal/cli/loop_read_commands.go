@@ -4,9 +4,7 @@ import (
 	"cmp"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -85,90 +83,6 @@ func newLoopWhyCommand(deps commandDeps) *cobra.Command {
 	}
 	cmd.Flags().StringVar(&workspaceRef, loopWorkspaceKey, "", "Override workspace (ID, name, or path)")
 	return cmd
-}
-
-func loopWhyOutputBundle(response contract.LoopBriefingResponse) outputBundle {
-	return outputBundle{
-		jsonValue: response,
-		jsonl: func(cmd *cobra.Command) error {
-			return writeJSONLine(cmd, response)
-		},
-		human: func() (string, error) {
-			label := strings.ToUpper(strings.ReplaceAll(string(response.Status), "-", " "))
-			if response.Tone == looppkg.BriefingToneNeedsYou {
-				label = loopNeedsYouLabel
-			}
-			lines := loopWhyHeadline(response, label)
-			if response.Detail != "" {
-				lines = append(lines, response.Detail)
-			}
-			if len(response.Blockers) == 0 && !terminalLoopStatus(string(response.Status)) {
-				lines = append(lines, fmt.Sprintf(
-					"Nothing needs you. %d of %d steps done.",
-					response.Progress.StepsDone,
-					response.Progress.StepsTotal,
-				))
-			}
-			for _, blocker := range response.Blockers {
-				if blocker.Unblocker != "" {
-					lines = append(lines, "Unblock: "+blocker.Unblocker)
-				}
-			}
-			if !terminalLoopStatus(string(response.Status)) {
-				lines = append(lines, fmt.Sprintf(
-					"Watch: compozy loop events %s --follow",
-					response.RunID,
-				))
-			}
-			return strings.Join(lines, "\n"), nil
-		},
-		toon: func() (string, error) {
-			raw, err := json.Marshal(response)
-			if err != nil {
-				return "", fmt.Errorf("cli: encode briefing toon: %w", err)
-			}
-			return string(raw), nil
-		},
-	}
-}
-
-func loopWhyHeadline(response contract.LoopBriefingResponse, label string) []string {
-	if response.Outcome == nil {
-		return []string{fmt.Sprintf("%s · round %d — %s", label, response.Progress.Round, response.Headline)}
-	}
-	rounds := "rounds"
-	if response.Progress.Round == 1 {
-		rounds = loopRoundLabel
-	}
-	lines := []string{fmt.Sprintf(
-		"%s · finished %s after %d %s (%s)",
-		label,
-		response.Outcome.At.Local().Format("2006-01-02 15:04"),
-		response.Progress.Round,
-		rounds,
-		stringOrDash(response.Usage.Duration),
-	)}
-	lines = append(lines, fmt.Sprintf(
-		"Spent %s tokens · $%.2f · %.0f%% of budget",
-		formatLoopTokenCount(response.Usage.Tokens),
-		response.Usage.CostUSD,
-		response.Usage.BudgetUsedPct,
-	))
-	for _, artifact := range response.Artifacts {
-		produced := artifact.Name
-		if artifact.Output != "" {
-			produced += fmt.Sprintf(" (output %q)", artifact.Output)
-		}
-		lines = append(lines, "Produced: "+produced)
-	}
-	return lines
-}
-
-func formatLoopTokenCount(tokens int64) string {
-	if tokens < 1000 {
-		return strconv.FormatInt(tokens, 10)
-	}
-	return strconv.FormatInt(tokens/1000, 10) + "k"
 }
 
 func newLoopEventsCommand(deps commandDeps) *cobra.Command {

@@ -1465,3 +1465,40 @@ func TestLoopEventLanguage(t *testing.T) {
 		}
 	})
 }
+
+func TestLoopBriefingLanguage(t *testing.T) {
+	t.Run("Should keep unblock commands intact beside the progress details", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		const command = "compozy loop approve active --gate running"
+		response := looppkg.Briefing{
+			RunID: "active", Status: looppkg.StatusNeedsApproval, Tone: looppkg.BriefingToneNeedsYou,
+			Headline: "This run needs attention: approval.", Detail: "2 of 3 steps are complete in round 1.",
+			Progress: looppkg.StepProgress{Round: 1, StepsDone: 2, StepsTotal: 3},
+			Blockers: []looppkg.Blocker{{Kind: "approval", Unblocker: command}},
+		}
+		got, err := loopWhyOutputBundle(response).human()
+		if err != nil || !strings.Contains(got, "atenção: aprovação") || !strings.Contains(got, "2 de 3 na rodada 1") ||
+			!strings.Contains(got, command) || !strings.Contains(got, "compozy loop events active --follow") {
+			t.Fatalf("briefing = %q, %v", got, err)
+		}
+	})
+	t.Run("Should format totals while keeping the outcome message and artifact name literal", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		bundle := loopWhyOutputBundle(looppkg.Briefing{
+			Status: looppkg.StatusDone, Outcome: &looppkg.RunOutcome{At: fixedTestNow, Message: "running"},
+			Detail:    "running. 1 of 1 steps are complete in round 1.",
+			Progress:  looppkg.StepProgress{Round: 1, StepsDone: 1, StepsTotal: 1},
+			Usage:     looppkg.RunUsage{Tokens: 1234, CostUSD: 0.87, BudgetUsedPct: 38, Duration: "1s"},
+			Artifacts: []looppkg.RunArtifact{{Name: "active", Output: "failed"}},
+		})
+		got, err := bundle.human()
+		if err != nil || !strings.Contains(got, "1 rodada") || !strings.Contains(got, "1.234 tokens · US$ 0,87") ||
+			!strings.Contains(got, "active (saída \"failed\")") || !strings.Contains(got, "running. Etapas") {
+			t.Fatalf("finished briefing = %q, %v", got, err)
+		}
+		toon, err := bundle.toon()
+		if err != nil || !strings.Contains(toon, "running. 1 of 1 steps are complete in round 1.") {
+			t.Fatalf("briefing TOON = %q, %v", toon, err)
+		}
+	})
+}
