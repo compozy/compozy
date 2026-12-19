@@ -114,23 +114,23 @@ describe("public heading hierarchy", () => {
     expectSingleH1("The site hit a recoverable boundary.");
   });
 
-  it("keeps pricing and legal pages to one primary heading without skipped levels", () => {
+  it("keeps pricing and legal pages to one primary heading without skipped levels", async () => {
     render(<PricingPage />);
     expectSingleH1("Free on your computer. Pro across all of them.");
     expectNoSkippedHeadingLevels();
     cleanup();
 
-    render(<TermsPage />);
+    render(await TermsPage({ params: Promise.resolve({ locale: "en" }) }));
     expectSingleH1("Terms of Service");
     expectNoSkippedHeadingLevels();
     cleanup();
 
-    render(<PrivacyPage />);
+    render(await PrivacyPage({ params: Promise.resolve({ locale: "en" }) }));
     expectSingleH1("Privacy Policy");
     expectNoSkippedHeadingLevels();
     cleanup();
 
-    render(<RefundsPage />);
+    render(await RefundsPage({ params: Promise.resolve({ locale: "en" }) }));
     expectSingleH1("Refund Policy");
     expectNoSkippedHeadingLevels();
   });

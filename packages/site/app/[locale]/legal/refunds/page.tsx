@@ -1,17 +1,21 @@
 import type { Metadata } from "next";
 
-import { LEGAL_DOCUMENTS } from "@/components/legal/legal-content";
+import { legalDocuments } from "@/components/legal/legal-content";
 import { LegalPage } from "@/components/legal/legal-page";
 import { createPageMetadata } from "@/lib/site-config";
+import { siteLocale, type SitePageProps } from "@/lib/site-locale";
 
-const doc = LEGAL_DOCUMENTS.refunds;
+export async function generateMetadata({ params }: SitePageProps): Promise<Metadata> {
+  const locale = siteLocale((await params).locale);
+  const doc = legalDocuments(locale).refunds;
+  return createPageMetadata({
+    locale,
+    title: doc.title,
+    description: doc.summary,
+    path: doc.route,
+  });
+}
 
-export const metadata: Metadata = createPageMetadata({
-  title: doc.title,
-  description: doc.summary,
-  path: doc.route,
-});
-
-export default function RefundsPage() {
-  return <LegalPage docId="refunds" />;
+export default async function RefundsPage({ params }: SitePageProps) {
+  return <LegalPage docId="refunds" locale={siteLocale((await params).locale)} />;
 }

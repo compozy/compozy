@@ -1,15 +1,21 @@
 import type { Metadata } from "next";
 
-import { ABUSE_REPORT } from "@/components/legal/abuse-content";
+import { abuseReport } from "@/components/legal/abuse-content";
 import { LegalPage } from "@/components/legal/legal-page";
 import { createPageMetadata } from "@/lib/site-config";
+import { siteLocale, type SitePageProps } from "@/lib/site-locale";
 
-export const metadata: Metadata = createPageMetadata({
-  title: ABUSE_REPORT.title,
-  description: ABUSE_REPORT.summary,
-  path: ABUSE_REPORT.route,
-});
+export async function generateMetadata({ params }: SitePageProps): Promise<Metadata> {
+  const locale = siteLocale((await params).locale);
+  const doc = abuseReport(locale);
+  return createPageMetadata({
+    locale,
+    title: doc.title,
+    description: doc.summary,
+    path: doc.route,
+  });
+}
 
-export default function AbusePage() {
-  return <LegalPage docId="abuse" />;
+export default async function AbusePage({ params }: SitePageProps) {
+  return <LegalPage docId="abuse" locale={siteLocale((await params).locale)} />;
 }
