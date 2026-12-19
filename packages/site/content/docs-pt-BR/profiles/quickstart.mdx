@@ -30,7 +30,9 @@ Created profile marketing — now active.
 Criar um perfil o ativa no contexto da criação. Se você omitir `--color`, `--icon` ou `--emoji`, o daemon atribuirá os valores. Você pode alterá-los depois com `compozy profile update`. Escolha entre `--icon` e `--emoji`. Use apenas uma dessas opções.
 
 <OperatorNote>
-  Os nomes `default`, `all` e `global` são reservados. O nome de um perfil arquivado continua ocupado. Um nome rejeitado retorna `profile_name_reserved`, `profile_name_taken` ou `profile_name_invalid`. Cada erro indica a regra violada.
+  Os nomes `default`, `all` e `global` são reservados. O nome de um perfil arquivado continua
+  ocupado. Um nome rejeitado retorna `profile_name_reserved`, `profile_name_taken` ou
+  `profile_name_invalid`. Cada erro indica a regra violada.
 </OperatorNote>
 
 ## Etapa 2 — Confirme o perfil atual
@@ -243,11 +245,11 @@ Agora você tem dois contextos. O trabalho permanece onde foi criado. As listas 
 
 ## Se algo der errado
 
-| Sintoma | Primeira verificação | Onde consultar |
-| ---------------------------------------------------- | --------------------------------- | ------------------------------------------------------------------------ |
-| Um comando usou o perfil errado | `compozy profile current -o json` | [Selecione um perfil](/docs/profiles/selection) |
-| Uma lista ficou vazia quando você esperava resultados | `compozy profile current` | [Consultas por perfil e agregadas](/docs/profiles/reads) |
-| O sistema recusou a troca porque o perfil está arquivado | `compozy profile list` | [Ciclo de vida](/docs/profiles/lifecycle) |
-| Uma alteração de configuração ficou salva sem efeito | O campo `winning_layer` | [Precedência das camadas do perfil](/docs/configuration#profile-layer-precedence) |
-| Um comando falha com `profile_unavailable` | `compozy profile ops` | [Ciclo de vida](/docs/profiles/lifecycle) |
-| Qualquer outro código `profile_*` | O campo `action` do erro | [Erros de perfil](/docs/profiles/errors) |
+| Sintoma                                                  | Primeira verificação              | Onde consultar                                                                    |
+| -------------------------------------------------------- | --------------------------------- | --------------------------------------------------------------------------------- |
+| Um comando usou o perfil errado                          | `compozy profile current -o json` | [Selecione um perfil](/docs/profiles/selection)                                   |
+| Uma lista ficou vazia quando você esperava resultados    | `compozy profile current`         | [Consultas por perfil e agregadas](/docs/profiles/reads)                          |
+| O sistema recusou a troca porque o perfil está arquivado | `compozy profile list`            | [Ciclo de vida](/docs/profiles/lifecycle)                                         |
+| Uma alteração de configuração ficou salva sem efeito     | O campo `winning_layer`           | [Precedência das camadas do perfil](/docs/configuration#profile-layer-precedence) |
+| Um comando falha com `profile_unavailable`               | `compozy profile ops`             | [Ciclo de vida](/docs/profiles/lifecycle)                                         |
+| Qualquer outro código `profile_*`                        | O campo `action` do erro          | [Erros de perfil](/docs/profiles/errors)                                          |
