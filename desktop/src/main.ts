@@ -57,6 +57,7 @@ import { UpdateTransitionClient } from "./update/transition-client";
 import { BootWindow } from "./window/boot-window";
 import { ProductWindow } from "./window/product-window";
 import { operatorQuit, updateRestart } from "./window/unload-prompt";
+import { DesktopLocale } from "./window/desktop-locale";
 import { WindowTheme } from "./window/window-theme";
 import type { WindowPresentation } from "./window/window-presentation";
 import { applyDefaultDenyPermissions } from "./window/security";
@@ -185,7 +186,9 @@ async function start(): Promise<void> {
     nativeTheme,
     path: join(paths.home, "desktop-theme.json"),
   });
-  await windowTheme.load();
+  const menu = () => installApplicationMenu(() => product, commandLineTool?.install);
+  const locale = new DesktopLocale(join(paths.home, "desktop-locale.json"), menu);
+  await Promise.all([windowTheme.load(), locale.load(app.getPreferredSystemLanguages())]);
   const resources = resourcePaths();
   const shortcutRuntime = new ElectronGlobalShortcut(globalShortcut);
   const shortcutPolicy = new GlobalShortcutPolicy({
@@ -206,6 +209,7 @@ async function start(): Promise<void> {
   productBridge = new ProductBridgeController({
     ipcMain,
     shortcuts: shortcutPolicy,
+    locale,
     theme: windowTheme,
     directories: electronDirectoryDialog,
     files: createElectronFileOpener({
@@ -246,7 +250,7 @@ async function start(): Promise<void> {
     });
   }
   showBootWindow();
-  installApplicationMenu(() => product, commandLineTool?.install);
+  menu();
   await statePublisher.publish({ state: "resolving" });
 
   const controlHandler = createControlHandler(statePublisher, {

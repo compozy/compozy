@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/desktop_menu";
 import type { BrowserWindow, Dialog, MessageBoxSyncOptions } from "electron";
 
 const LEAVE = 0;
@@ -8,16 +9,18 @@ const STAY = 1;
  * cancels `beforeunload`, and Electron then closes or reloads nothing without a word (#1546).
  * Stay is the default and the cancel answer, so Escape or a dismissed sheet keeps the edits.
  */
-export const UNLOAD_PROMPT: MessageBoxSyncOptions = {
-  type: "warning",
-  title: "CompozyOS",
-  message: "Leave with unsaved changes?",
-  detail: "Your edits are not saved. They are lost if you leave.",
-  buttons: ["Leave", "Stay"],
-  defaultId: STAY,
-  cancelId: STAY,
-  noLink: true,
-};
+export function unloadPrompt(): MessageBoxSyncOptions {
+  return {
+    type: "warning",
+    title: "CompozyOS",
+    message: m.desktop_menu_leave_title(),
+    detail: m.desktop_menu_leave_body(),
+    buttons: [m.desktop_menu_leave(), m.desktop_menu_stay()],
+    defaultId: STAY,
+    cancelId: STAY,
+    noLink: true,
+  };
+}
 
 /**
  * Answers Electron's `will-prevent-unload`: the unload continues only when the operator picks
@@ -28,7 +31,7 @@ export function resolveBlockedUnload(
   event: { preventDefault(): void },
   ask: (options: MessageBoxSyncOptions) => number
 ): boolean {
-  if (ask(UNLOAD_PROMPT) !== LEAVE) return false;
+  if (ask(unloadPrompt()) !== LEAVE) return false;
   event.preventDefault();
   return true;
 }
@@ -74,8 +77,8 @@ export async function askUpdateUnload(window: BrowserWindow, dialog: Dialog): Pr
   const observer = Reflect.get(globalThis, "__compozyUnloadPromptObserver");
   const answer =
     process.env.COMPOZY_DESKTOP_E2E === "1" && typeof observer === "function"
-      ? await observer(UNLOAD_PROMPT)
-      : (await dialog.showMessageBox(window, UNLOAD_PROMPT)).response;
+      ? await observer(unloadPrompt())
+      : (await dialog.showMessageBox(window, unloadPrompt())).response;
   return answer === LEAVE;
 }
 

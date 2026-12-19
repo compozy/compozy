@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/desktop_menu";
 import { BrowserWindow, clipboard, dialog, Menu, screen } from "electron";
 
 import { productDeepLink, productNavigationURL, type DeepLinkQueue } from "../deep-links/deep-link";
@@ -34,8 +35,8 @@ async function showCrashLoopDialog(window: BrowserWindow): Promise<void> {
   await dialog.showMessageBox(window, {
     type: "error",
     title: "CompozyOS",
-    message: "CompozyOS keeps closing unexpectedly.",
-    detail: "Quit and reopen the app. Your sessions remain in the runtime.",
+    message: m.desktop_menu_crash(),
+    detail: m.desktop_menu_crash_detail(),
   });
 }
 
