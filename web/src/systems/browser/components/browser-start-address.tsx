@@ -22,21 +22,12 @@ import { BrowserSiteIcon } from "./browser-site-icon";
 import { browserAddress, browserLocation, directAddress } from "../lib/browser-address";
 import type { StartProps } from "./browser-start-page";
 
-export function AddressField(
-  props: StartProps & { input: string; onInput: (value: string) => void }
-) {
-  const { input, onInput, readOnly } = props;
-  const [show, setShow] = useState(false);
-  const [rejected, setRejected] = useState<string>();
-  const invalid = rejected === input || Boolean(props.openError);
+function useAddressFocus(active: boolean) {
   const field = useRef<HTMLInputElement>(null);
   const initialized = useRef(false);
-  const errorId = useId();
-  const text = input.trim();
-  const suggest = show && Boolean(text) && !readOnly;
   useEffect(() => {
     const node = field.current;
-    if (!node || node.disabled || props.focused === false) return;
+    if (!node || node.disabled || !active) return;
     if (!initialized.current) {
       node.focus();
       initialized.current = true;
@@ -55,7 +46,21 @@ export function AddressField(
     }
     window.addEventListener("keydown", focus);
     return () => window.removeEventListener("keydown", focus);
-  }, [readOnly, props.focused]);
+  }, [active]);
+  return field;
+}
+
+export function AddressField(
+  props: StartProps & { input: string; onInput: (value: string) => void }
+) {
+  const { input, onInput, readOnly } = props;
+  const [show, setShow] = useState(false);
+  const [rejected, setRejected] = useState<string>();
+  const invalid = rejected === input || Boolean(props.openError);
+  const field = useAddressFocus(!readOnly && props.focused !== false);
+  const errorId = useId();
+  const text = input.trim();
+  const suggest = show && Boolean(text) && !readOnly;
   function submit(value: string) {
     const url = browserAddress(value, props.searchUrl);
     setShow(false);

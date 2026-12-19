@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { browserQueries } from "../lib/query-options";
+import { browserFeatureUnavailable, browserQueries } from "../lib/query-options";
 import { useState } from "react";
 import { toast, useTopbarSlot } from "@compozy/ui";
 import { History } from "@compozy/ui/icons";
@@ -76,6 +76,8 @@ function JournalController(props: BrowserWorkspaceJournalProps) {
   const applied = { ...exportFilters, q: q ? query || undefined : undefined };
   const journal = useBrowserJournal(props, applied, true, exportFilters);
   const facets = useQuery(browserQueries.facets(props, applied));
+  const noFacets = browserFeatureUnavailable(facets.error);
+  const unsupported = browserFeatureUnavailable(journal.error);
   const catalog: (BrowserJournalFacets & { outcomes?: Choice[] }) | undefined = facets.data;
   const tabs = useBrowserTabs(props);
   const live = new Map(tabs.tabs.map(t => [t.tab_id, t]));
@@ -142,19 +144,21 @@ function JournalController(props: BrowserWorkspaceJournalProps) {
       outcomes={catalog?.outcomes}
       total={journal.hasNextPage && total && total > items.length ? total : undefined}
       loading={journal.isPending}
-      failed={journal.isError || facets.isError}
+      failed={journal.isError || (facets.isError && !noFacets)}
+      noFacets={noFacets}
+      unsupported={unsupported}
       fetching={journal.isFetching}
       more={journal.hasNextPage}
       onMore={() => void journal.fetchNextPage({ cancelRefetch: false })}
       onRetry={() => {
         if (journal.isError) void journal.refetch();
-        if (facets.isError) void facets.refetch();
+        if (facets.isError && !noFacets) void facets.refetch();
       }}
       onStart={props.onOpenStart}
       onOpenTab={props.onOpenTab}
       onOpenSession={props.onOpenSession}
       exporting={journal.exportJournal.isPending}
-      onExport={props.readOnly ? undefined : download}
+      onExport={props.readOnly || unsupported ? undefined : download}
       artifact={(id, full) =>
         full ? (
           <BrowserJournalArtifact scope={props} id={id} />

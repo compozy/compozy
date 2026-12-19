@@ -105,7 +105,7 @@ export function JournalEvent({
     <TimelineEvent
       icon={kind.icon}
       tone={kind.tone}
-      render={<div role="listitem" />}
+      render={<div />}
       variant="compact"
       aria-current={current || undefined}
       className="group/event h-full rounded-md hover:bg-surface-2 focus-within:bg-surface-2 aria-current:bg-selected"
