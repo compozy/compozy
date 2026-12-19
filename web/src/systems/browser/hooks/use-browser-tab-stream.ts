@@ -16,7 +16,7 @@ export function useBrowserTabStream({
   display,
   paused = false,
   enabled = true,
-}: Omit<BrowserWireOptions, "onStatus"> & {
+}: Omit<BrowserWireOptions, "onStatus" | "wake"> & {
   paused?: boolean;
   enabled?: boolean;
   display?: StreamDisplay;

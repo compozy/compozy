@@ -76,6 +76,10 @@ export interface BrowserWireOptions {
   scope: BrowserScope;
   tabId: string;
   readOnly: boolean;
+  wake?: {
+    events: EventTarget;
+    visibility: EventTarget & { readonly hidden: boolean };
+  };
   onFrame: (
     jpeg: ArrayBuffer,
     signal: AbortSignal,
@@ -232,13 +236,15 @@ export class BrowserWireClient {
       this.failures = 0;
       retry();
     };
+    const events = this.options.wake?.events ?? globalThis.window;
+    const visibility = this.options.wake?.visibility ?? globalThis.document;
     for (const name of ["focus", "online", "pageshow"]) {
-      window.addEventListener(name, resume, { signal: wake.signal });
+      events?.addEventListener(name, resume, { signal: wake.signal });
     }
-    document.addEventListener(
+    visibility?.addEventListener(
       "visibilitychange",
       () => {
-        if (!document.hidden) resume();
+        if (!visibility.hidden) resume();
       },
       { signal: wake.signal }
     );
