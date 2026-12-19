@@ -158,6 +158,7 @@ function JournalCatalogFilters(props: ToolbarProps) {
   const { filters: f, tabs, sessions, kinds, actors, onChange } = props;
   const update = (next: JournalFilters) => onChange({ ...f, ...next });
   const error = f.outcome === "failed";
+  const errors = props.outcomes?.find(o => o.value === "failed")?.count;
   const count = (kind: string) => actors.find(a => a.value === kind)?.count;
   return (
     <>
@@ -170,25 +171,26 @@ function JournalCatalogFilters(props: ToolbarProps) {
       />
       <PillGroup
         size="sm"
-        aria-label="Filter entries"
-        value={error ? "error" : (f.actor_kind ?? "all")}
+        aria-label="Filter by actor"
+        value={f.actor_kind ?? "all"}
         items={[
           { label: "All", value: "all" },
           { label: "Agents", value: "agent", badge: count("agent") },
           { label: "You", value: "human", badge: count("human") },
-          {
-            label: "Errors",
-            value: "error",
-            badge: props.outcomes?.find(o => o.value === "failed")?.count,
-          },
         ]}
         onChange={value =>
-          update({
-            actor_kind: value === "agent" || value === "human" ? value : undefined,
-            outcome: value === "error" ? "failed" : undefined,
-          })
+          update({ actor_kind: value === "agent" || value === "human" ? value : undefined })
         }
       />
+      <Button
+        variant="outline"
+        size="xs"
+        aria-pressed={error}
+        onClick={() => update({ outcome: error ? undefined : "failed" })}
+      >
+        Errors
+        {errors ? <span className="font-normal tabular-nums text-subtle">{errors}</span> : null}
+      </Button>
       <JournalFacet
         name="Tab"
         options={tabs}
