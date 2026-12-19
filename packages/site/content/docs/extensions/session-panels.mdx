@@ -180,6 +180,65 @@ extension.sessionPanel("activity", {
 TypeScript update handles expose `patch`, `append`, `prepend`, `replaceRange`, `collection`
 and `reset`. Await each call to observe acceptance or rejection by the host.
 
+## Localize a panel
+
+Read the language each time the host opens a view. Keep it with that view for later patches and resets.
+Different views can use different languages. The optional `locale:pt-BR` host capability selects
+Brazilian Portuguese. The SDK defaults to English when the capability is absent. A headless
+`PanelReadRequest` has no host language.
+
+Store flat JSON files in `messages/<domain>/<locale>.json` inside the extension. For a bundled extension,
+the full path is `extensions/<extension>/messages/<domain>/<locale>.json`. Use lowercase domain names
+and prefix each key with the domain and an underscore. Use the same keys and named inputs in each file.
+
+For example, put this message in `messages/activity/en.json`.
+
+```json
+{ "activity_session": "Activity for {name}" }
+```
+
+Put its translation in `messages/activity/pt-BR.json`.
+
+```json
+{ "activity_session": "Atividade de {name}" }
+```
+
+In Go, add `embed` to the imports in the activity example. Embed the files in the extension binary.
+Load them once and pass the locale explicitly.
+
+```go
+//go:embed messages/activity/*.json
+var files embed.FS
+
+var labels = panel.MustLoadMessages(files)
+
+func activityTitle(req sdk.PanelOpenRequest, name string) string {
+    return labels.Format(req.Locale(), "activity_session", map[string]any{"name": name})
+}
+```
+
+Use `labels.Text(req.Locale(), key)` for a label without inputs. For external files, use
+`panel.LoadMessages(files)` and handle the error. Use `panel.FormatCount` and `panel.FormatCost`
+for display values. Keep stored counts, amounts and currency codes unchanged.
+
+In TypeScript, bundle the JSON files with your extension. The React SDK also exports `panelLocale`.
+
+```ts
+import { panelLocale, type PanelOpenRequest } from "@compozy/extension-sdk";
+import en from "./messages/activity/en.json" with { type: "json" };
+import ptBR from "./messages/activity/pt-BR.json" with { type: "json" };
+
+const labels = { en, "pt-BR": ptBR };
+
+function activityTitle(request: PanelOpenRequest, name: string) {
+  const locale = panelLocale(request.host);
+  return labels[locale].activity_session.replaceAll("{name}", () => name);
+}
+```
+
+Translate only the labels you own. Keep session names, provider text, tool names, block IDs and action
+IDs unchanged. Include the locale in each cache key for a rendered tree.
+
 ## Block catalog
 
 | Block         | Use                                                                           |
