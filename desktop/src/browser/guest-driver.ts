@@ -42,6 +42,8 @@ export class GuestDriver {
   readonly #pending = new Set<Promise<unknown>>();
   readonly #keys = new Map<string, Record<string, unknown>>();
   readonly #buttons = new Map<string, Record<string, unknown>>();
+  #pageBinding: Record<string, unknown> | undefined;
+  #pageScript: Record<string, unknown> | undefined;
   readonly #documents = new Map<string, { loader: string; generation: number }>();
   #epoch = 1;
   #inputSeq = 0;
@@ -84,6 +86,7 @@ export class GuestDriver {
       if (guest.debugger.isAttached()) guest.debugger.detach();
     });
     guest.on("devtools-closed", () => {
+      if (!this.#inspecting) return;
       this.#inspecting = false;
       void this.#restoreDebugger(++this.#toolsRevision);
     });
@@ -124,16 +127,16 @@ export class GuestDriver {
     const debug = this.#guest.debugger;
     try {
       if (!debug.isAttached()) debug.attach("1.3");
-      for (const method of [
-        "Page.enable",
-        "Network.enable",
-        "Runtime.enable",
-        "Page.setInterceptFileChooserDialog",
-      ]) {
-        await debug.sendCommand(
-          method,
-          method === "Page.setInterceptFileChooserDialog" ? { enabled: true } : {}
-        );
+      for (const [method, params] of [
+        ["Page.enable", {}],
+        ["Network.enable", {}],
+        ["Runtime.enable", {}],
+        ["Runtime.addBinding", this.#pageBinding],
+        ["Page.addScriptToEvaluateOnNewDocument", this.#pageScript],
+        ["Page.setInterceptFileChooserDialog", { enabled: true }],
+      ] as const) {
+        if (!params) continue;
+        await debug.sendCommand(method, params);
         if (this.#closed || revision !== this.#toolsRevision) return;
       }
       const { frameTree } = await debug.sendCommand("Page.getFrameTree");
@@ -399,6 +402,19 @@ export class GuestDriver {
     const clearMetrics = !session && method === "Emulation.clearDeviceMetricsOverride";
     if (clearMetrics) this.#lastMetrics = undefined;
     const result: unknown = await debug.sendCommand(method, params, session);
+    // Replay only the daemon's isolated page observer after a debugger detach.
+    if (
+      !session &&
+      method === "Runtime.addBinding" &&
+      params?.executionContextName === "compozy.page"
+    )
+      this.#pageBinding = params;
+    if (
+      !session &&
+      method === "Page.addScriptToEvaluateOnNewDocument" &&
+      params?.worldName === "compozy.page"
+    )
+      this.#pageScript = params;
     if (clearMetrics) this.#reportSize();
     if (method === "Input.dispatchKeyEvent" && params) {
       const key = String(params.code ?? params.key);
