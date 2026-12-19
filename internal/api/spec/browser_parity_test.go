@@ -15,6 +15,20 @@ import (
 // UT-042 owns the exact browser surface matrix, including intentional exclusions.
 func TestCrossSurfaceParityAudit(t *testing.T) {
 	t.Parallel()
+	t.Run("Should accept a chooser cancellation without multipart file parts", func(t *testing.T) {
+		t.Parallel()
+		upload := sharedSpecDocument(t).Paths.Value(browserTabPath + "/uploads").Post
+		form := upload.RequestBody.Value.Content.Get(RequestUploadForm).Schema.Value
+		if err := form.VisitJSON(map[string]any{"chooser_id": "fc_test"}); err != nil {
+			t.Fatalf("The chooser rejected a cancellation: %v", err)
+		}
+		if err := form.VisitJSON(map[string]any{"chooser_id": "fc_test", "files": []any{}}); err != nil {
+			t.Fatalf("The chooser rejected an empty file list: %v", err)
+		}
+		if err := form.VisitJSON(map[string]any{}); err == nil {
+			t.Fatal("The chooser accepted a cancellation without a chooser ID.")
+		}
+	})
 	t.Run("Should use closed browser values across snapshots and journal filters", func(t *testing.T) {
 		t.Parallel()
 		doc := sharedSpecDocument(t)

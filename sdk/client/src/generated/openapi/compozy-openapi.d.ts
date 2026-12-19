@@ -64738,12 +64738,12 @@ export interface operations {
       };
       cookie?: never;
     };
-    /** @description Upload up to 20 files for the active file chooser */
+    /** @description Send chooser_id first. Upload up to 20 files or omit files to cancel and keep the current selection. */
     requestBody: {
       content: {
         "multipart/form-data": {
           chooser_id: string;
-          files: string[];
+          files?: string[];
         };
       };
     };
