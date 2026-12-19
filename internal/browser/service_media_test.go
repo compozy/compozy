@@ -75,8 +75,9 @@ func TestBrowserMediaEvents(t *testing.T) {
 		answer.DialogID = second.DialogID
 		answer.DocumentGen++
 		requireCode(t, tab.answerDialog(ctx, actor, 1, answer), ErrorCodeStaleRef)
-		if len(page.methods) != 1 || second.DialogID == first.DialogID || tab.info.PendingDialog != second {
-			t.Fatalf("pending = %+v, calls = %v", tab.info.PendingDialog, page.methods)
+		methods := page.recordedMethods()
+		if len(methods) != 1 || second.DialogID == first.DialogID || tab.info.PendingDialog != second {
+			t.Fatalf("pending = %+v, calls = %v", tab.info.PendingDialog, methods)
 		}
 	})
 	t.Run("Should follow the operator theme only with System appearance", func(t *testing.T) {
@@ -203,8 +204,9 @@ func TestBrowserMediaEvents(t *testing.T) {
 				`{"name":"Content-Type","value":"application/octet-stream"}]}`
 			handled, err := tab.mediaResponse(t.Context(), CDPEvent{Params: json.RawMessage(params)})
 			requireOK(t, err)
-			if !handled || len(page.methods) != 1 || page.methods[0] != "Fetch.continueRequest" {
-				t.Fatalf("resource %q, handled = %t, calls = %v", kind, handled, page.methods)
+			methods := page.recordedMethods()
+			if !handled || len(methods) != 1 || methods[0] != "Fetch.continueRequest" {
+				t.Fatalf("resource %q, handled = %t, calls = %v", kind, handled, methods)
 			}
 		}
 	})

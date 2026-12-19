@@ -386,7 +386,8 @@ func TestBrowserMediaChromium(t *testing.T) {
 		send(`{"type":"mouse","action":"mouseReleased","x":1,"y":1,"button":"left"}`)
 		send(enterUp)
 		send(`{"type":"key","action":"keyUp","key":"Shift","code":"ShiftLeft"}`)
-		send(`{"type":"dialog","accept":true}`)
+		send(fmt.Sprintf(`{"type":"dialog","dialog_id":%q,"document_gen":%d,"accept":true}`,
+			current.PendingDialog.DialogID, current.PendingDialog.DocumentGen))
 		got, err := m.Evaluate(ctx, human, tab.TabID, EvaluateRequest{Expression: "[window.answer,window.releases]"})
 		requireOK(t, err)
 		if string(got.Value) != `[true,["Enter",0,"ShiftLeft"]]` {

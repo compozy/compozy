@@ -39,7 +39,15 @@ export type BrowserWireInput =
   | { type: "text"; text: string }
   | { type: "resize"; width: number; height: number }
   | { type: "navigate"; url: string }
-  | { type: "dialog"; accept: boolean; prompt_text?: string; username?: string; password?: string }
+  | {
+      type: "dialog";
+      dialog_id: string;
+      document_gen: number;
+      accept: boolean;
+      prompt_text?: string;
+      username?: string;
+      password?: string;
+    }
   | ({ type: "select_menu"; selector?: string } & (
       | { index: number; value?: string }
       | { value: string; index?: number }
@@ -68,7 +76,7 @@ export type BrowserWireEvent =
       y?: number;
     }
   | { type: "download"; filename: string; download_id?: string; doc_id?: string }
-  | { type: "popup"; url: string }
+  | { type: "popup"; url: string; tab_id?: string; opener_tab_id?: string }
   | { type: "clipboard"; text: string }
   | { type: "login_request" | "host_setup" | "error"; message?: string; code?: string };
 
