@@ -65,6 +65,7 @@ For release/scenario labs, use `eng-qa-bootstrap` and the applicable `qa-report`
 
 ## Design, Copy, and Memory
 
+- Localize new and changed human-facing text in every configured locale in the same change. Follow [the catalog guide](packages/i18n/README.md). Include accessible names, errors, plurals, dates and numbers. Preserve user content, provider output, agent instructions and machine contracts. Exercise language changes in the owning suite. Review the CI evidence specified in `eng-delivery`.
 - **Compose `@compozy/ui` before writing a component.** The inventory is `packages/ui/src/index.ts` plus the `primitives.ts` and `exports/*.ts` files it re-exports. Decide in order: compose an existing primitive; a domain-prefixed variant only for behavior the primitive cannot express, since a prefixed or restyled copy is still a duplicate; a new generic primitive lands in `packages/ui` with story and test, migrating every callsite in the same change. `compozy-ui-reuse/no-shadow-ui-primitive` catches same-name shadows only. Rationale: L-031 in `docs/_memory/lessons/`.
 - `packages/ui/src/tokens.css` and generated `DESIGN.md` own visual values; regenerate tokens with `make codegen`, never edit generated regions. Runtime truth owns content and controls; named references own visual language.
 - Read `COPY.md` for product-facing text and `docs/_memory/glossary.md` for domain naming. Add supporting UI copy only when requested or needed to prevent error.
