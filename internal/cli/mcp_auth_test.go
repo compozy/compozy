@@ -1150,3 +1150,45 @@ func TestMCPApprovalLanguage(t *testing.T) {
 		}
 	})
 }
+
+func TestMCPAuthStatusLanguage(t *testing.T) {
+	t.Run("Should format scopes, expiration and refresh failures in both human views", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		status := mcpAuthStatus("active", "user", "", true, new(fixedTestNow))
+		status.Inherited = true
+		status.ExpiresAt = new(fixedTestNow)
+		status.Scopes = []string{"read", "active"}
+		status.Diagnostic = "the provider ended this sign-in (HTTP 400 invalid_grant); sign in again"
+		status.LastRefreshFailure = &contract.SettingsMCPAuthRefreshFailurePayload{
+			HTTPStatus: 400, OAuthError: "invalid_grant", GrantRejected: true, OccurredAt: fixedTestNow,
+		}
+		detail := mcpAuthStatusBundle(status)
+		for _, bundle := range []outputBundle{detail, mcpAuthStatusListBundle([]SettingsMCPAuthStatusRecord{status})} {
+			got, err := bundle.human()
+			if err != nil || !strings.Contains(got, "usuário (herdado)") || !strings.Contains(got, "autenticado") ||
+				!strings.Contains(got, "03/04/2026 12:00:00") ||
+				!strings.Contains(got, "o provider encerrou este login (HTTP 400 invalid_grant)") {
+				t.Fatalf("status = %q, %v", got, err)
+			}
+			toon, err := bundle.toon()
+			if err != nil || !strings.Contains(toon, "authenticated") || !strings.Contains(toon, status.Diagnostic) ||
+				!strings.Contains(toon, fixedTestNow.Format(time.RFC3339)) {
+				t.Fatalf("auth TOON = %q, %v", toon, err)
+			}
+		}
+		got, err := detail.human()
+		if err != nil || !strings.Contains(got, "read, active") ||
+			!strings.Contains(got, "HTTP 400 invalid_grant, login encerrado pelo provider em 03/04/2026") {
+			t.Fatalf("auth detail = %q, %v", got, err)
+		}
+	})
+	t.Run("Should preserve opaque diagnostics that match unrelated labels", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		status := mcpAuthStatus("fixture", "user", "", false, nil)
+		status.Diagnostic = "running"
+		got, err := mcpAuthStatusBundle(status).human()
+		if err != nil || !strings.Contains(got, "login necessário") || !strings.Contains(got, "running") {
+			t.Fatalf("auth detail = %q, %v", got, err)
+		}
+	})
+}

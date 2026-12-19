@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"fmt"
 	"strconv"
 	"strings"
 	"time"
@@ -47,10 +48,10 @@ func mcpAuthStatusListBundle(statuses []SettingsMCPAuthStatusRecord) outputBundl
 			return []string{
 				stringOrDash(item.ServerName),
 				stringOrDash(mcpAuthScopeLabel(item)),
-				stringOrDash(item.Status),
+				stringOrDash(humanState("mcp_auth.", item.Status)),
 				stringOrDash(item.ClientID),
-				stringOrDash(timePtrString(item.ExpiresAt)),
-				stringOrDash(item.Diagnostic),
+				stringOrDash(humanTimePtr(item.ExpiresAt)),
+				stringOrDash(mcpAuthDiagnostic(item.Diagnostic)),
 			}
 		},
 		func(item SettingsMCPAuthStatusRecord) []string {
@@ -76,22 +77,25 @@ func mcpAuthStatusRows(status SettingsMCPAuthStatusRecord) []keyValue {
 		{Label: "Server", Value: stringOrDash(status.ServerName)},
 		{Label: mcpScopeValue, Value: stringOrDash(mcpAuthScopeLabel(status))},
 		{Label: configWorkspaceValue, Value: stringOrDash(status.WorkspaceID)},
-		{Label: automationStatusValue, Value: stringOrDash(status.Status)},
+		{Label: automationStatusValue, Value: stringOrDash(humanState("mcp_auth.", status.Status))},
 		{Label: "Remote URL", Value: stringOrDash(status.RemoteURL)},
 		{Label: "Auth Type", Value: stringOrDash(status.AuthType)},
 		{Label: "Client ID", Value: stringOrDash(status.ClientID)},
 		{Label: "Scopes", Value: stringOrDash(strings.Join(status.Scopes, ", "))},
-		{Label: mcpAuthExpiresValue, Value: stringOrDash(timePtrString(status.ExpiresAt))},
-		{Label: "Token Present", Value: boolString(status.TokenPresent)},
-		{Label: "Refreshable", Value: boolString(status.Refreshable)},
-		{Label: "Inherited", Value: boolString(status.Inherited)},
-		{Label: "Diagnostic", Value: stringOrDash(status.Diagnostic)},
-		{Label: "Last Refresh Failure", Value: stringOrDash(mcpAuthRefreshFailureText(status.LastRefreshFailure))},
+		{Label: mcpAuthExpiresValue, Value: stringOrDash(humanTimePtr(status.ExpiresAt))},
+		{Label: "Token Present", Value: humanBool(status.TokenPresent)},
+		{Label: "Refreshable", Value: humanBool(status.Refreshable)},
+		{Label: "Inherited", Value: humanBool(status.Inherited)},
+		{Label: "Diagnostic", Value: stringOrDash(mcpAuthDiagnostic(status.Diagnostic))},
+		{
+			Label: "Last Refresh Failure",
+			Value: stringOrDash(OutputHuman.mcpAuthRefreshFailureText(status.LastRefreshFailure)),
+		},
 	}
 }
 
 // mcpAuthRefreshFailureText renders the redacted status and code of the latest failed renewal.
-func mcpAuthRefreshFailureText(failure *contract.SettingsMCPAuthRefreshFailurePayload) string {
+func (format OutputFormat) mcpAuthRefreshFailureText(failure *contract.SettingsMCPAuthRefreshFailurePayload) string {
 	if failure == nil {
 		return ""
 	}
@@ -100,16 +104,20 @@ func mcpAuthRefreshFailureText(failure *contract.SettingsMCPAuthRefreshFailurePa
 		text = "HTTP " + strconv.Itoa(failure.HTTPStatus) + " " + text
 	}
 	if failure.GrantRejected {
-		text += ", sign-in ended by the provider"
+		text += format.label(", sign-in ended by the provider")
 	}
-	return text + " at " + failure.OccurredAt.UTC().Format(time.RFC3339)
+	occurred := failure.OccurredAt.UTC()
+	if format == OutputHuman {
+		return fmt.Sprintf(humanLabel("%s at %s"), text, humanTimestamp(occurred))
+	}
+	return text + " at " + occurred.Format(time.RFC3339)
 }
 
 // mcpAuthScopeLabel marks records that belong to the broader scope declaring the server.
 func mcpAuthScopeLabel(status SettingsMCPAuthStatusRecord) string {
-	scope := strings.TrimSpace(status.Scope)
+	scope := mcpScopeLabel(strings.TrimSpace(status.Scope))
 	if status.Inherited && scope != "" {
-		return scope + " (inherited)"
+		return scope + humanLabel(" (inherited)")
 	}
 	return scope
 }
@@ -145,7 +153,7 @@ func mcpAuthStatusFields(status SettingsMCPAuthStatusRecord) ([]string, []string
 		boolString(status.Refreshable),
 		status.Diagnostic,
 		boolString(status.Inherited),
-		mcpAuthRefreshFailureText(status.LastRefreshFailure),
+		OutputToon.mcpAuthRefreshFailureText(status.LastRefreshFailure),
 	}
 	return fields, values
 }
@@ -159,4 +167,25 @@ func timePtrString(value *time.Time) string {
 
 func boolString(value bool) string {
 	return strconv.FormatBool(value)
+}
+
+func mcpAuthDiagnostic(message string) string {
+	if !usePortuguese() {
+		return message
+	}
+	if translated, ok := portugueseOutput()["mcp_diagnostic."+message]; ok {
+		return translated
+	}
+	for _, pattern := range []string{
+		"the provider ended this sign-in (%s); sign in again",
+		"renewal failed (%s); retrying",
+		"local logout completed; remote revocation failed: %s",
+	} {
+		before, after, _ := strings.Cut(pattern, "%s")
+		tail, ok := strings.CutPrefix(message, before)
+		if code, found := strings.CutSuffix(tail, after); ok && found {
+			return fmt.Sprintf(humanLabel(pattern), code)
+		}
+	}
+	return message
 }
