@@ -3690,5 +3690,12 @@
     "cli: cancel duplicate MCP authorization input handle": "cli: falha ao cancelar a operação na cópia do identificador da entrada de autorização MCP",
     "cli: close bridge writer MCP authorization input handle": "cli: falha ao fechar o canal de escrita da ponte de entrada da autorização MCP",
     "cli: copy bridge MCP authorization input handle": "cli: falha ao copiar os dados da ponte de entrada da autorização MCP",
-    "cli: close bridge MCP authorization input handle": "cli: falha ao fechar a ponte de entrada da autorização MCP"
+    "cli: close bridge MCP authorization input handle": "cli: falha ao fechar a ponte de entrada da autorização MCP",
+    "cli: unsupported MCP transport %q": "cli: o transporte MCP %q não é compatível",
+    "cli: --listen is only valid with --transport http": "cli: use --listen apenas com --transport http",
+    "cli: --listen is required with --transport http": "cli: --transport http exige --listen",
+    "cli: daemon is not running": "cli: o daemon não está em execução",
+    "cli: daemon client does not support MCP Host API relay": "cli: o cliente do daemon não permite encaminhar a Host API via MCP",
+    "cli: --token-env is required with --transport http": "cli: --transport http exige --token-env",
+    "cli: MCP bearer token environment variable %q is empty": "cli: a variável de ambiente %q do bearer token MCP está vazia"
 }
