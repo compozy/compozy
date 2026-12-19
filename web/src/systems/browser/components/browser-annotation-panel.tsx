@@ -89,7 +89,7 @@ export function BrowserAnnotationPanel({ editor }: PanelProps) {
             <Eyebrow>Browser annotation</Eyebrow>
             <Pill>
               {targets.length} {targets.length === 1 ? "element" : "elements"} · {marks.length}{" "}
-              marks
+              {marks.length === 1 ? "mark" : "marks"}
             </Pill>
           </div>
           {targets.map(({ element }) => (
@@ -151,7 +151,11 @@ export function BrowserAnnotationPanel({ editor }: PanelProps) {
             <AnnotationVoice editor={editor} voice={voice} />
           </div>
           {expanded && targets.length === 1 && (
-            <LiveStyles key={targets[0]?.element.target_id} editor={editor} />
+            <LiveStyles
+              key={targets[0]?.element.target_id}
+              editor={editor}
+              onApply={() => panel.current?.focus({ preventScroll: true })}
+            />
           )}
           {editor.incognito && (
             <label className="flex items-start gap-2 text-small-body">
@@ -185,7 +189,7 @@ export function BrowserAnnotationPanel({ editor }: PanelProps) {
   );
 }
 
-function LiveStyles({ editor }: PanelProps) {
+function LiveStyles({ editor, onApply }: PanelProps & { onApply: () => void }) {
   const element = editor.targets[0]?.element;
   if (!element) return null;
   const inherited = new Map(
@@ -210,7 +214,7 @@ function LiveStyles({ editor }: PanelProps) {
               defaultValue={previous}
               placeholder={inherited.get(property) || "Inherited"}
               onKeyDown={event => {
-                if (event.key === "Enter") event.currentTarget.blur();
+                if (event.key === "Enter" && !event.nativeEvent.isComposing) onApply();
               }}
               onBlur={event => {
                 const value = event.target.value.trim();

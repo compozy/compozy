@@ -172,6 +172,16 @@ describe("BrowserAnnotationPanel", () => {
     unmount();
     expect(cancel).toHaveBeenCalledWith(expect.objectContaining(scope), "tab", "edit");
   });
+  it("cancels a style preview with Escape after Enter applies a field", async () => {
+    const { cancel } = await panel();
+    await userEvent.click(screen.getByRole("button", { name: "Live styles" }));
+    await userEvent.type(screen.getByLabelText("Text color"), "#ff3366{Enter}");
+    await screen.findByRole("button", { name: "Reset Text color" });
+    await userEvent.keyboard("{Escape}");
+    await screen.findByRole("button", { name: "Start" });
+    expect(cancel).toHaveBeenCalledExactlyOnceWith(expect.objectContaining(scope), "tab", "edit");
+  });
+
   it("requires explicit persistence confirmation for a private image", async () => {
     const { commit } = await panel(true);
     const attach = screen.getByRole("button", { name: "Attach to session" });
