@@ -267,6 +267,16 @@ type NavigationAborted struct{ LoaderID string }
 
 func (*NavigationAborted) Error() string { return "Chromium canceled the navigation" }
 
+// NavigationError keeps the CDP failure separate from the message shown to the user.
+type NavigationError struct {
+	LoaderID string
+	Code     string
+}
+
+var _ error = (*NavigationError)(nil)
+
+func (*NavigationError) Error() string { return "could not navigate to the requested URL in Chromium" }
+
 func (d *Driver) Navigate(ctx context.Context, id string, epoch uint64, url string) error {
 	var nav struct {
 		LoaderID string `json:"loaderId"`
@@ -279,7 +289,7 @@ func (d *Driver) Navigate(ctx context.Context, id string, epoch uint64, url stri
 		return &NavigationAborted{LoaderID: nav.LoaderID}
 	}
 	if nav.Error != "" {
-		return errors.New("could not navigate to the requested URL in Chromium")
+		return &NavigationError{LoaderID: nav.LoaderID, Code: nav.Error}
 	}
 	probe, cancel := context.WithTimeout(ctx, time.Second)
 	defer cancel()
