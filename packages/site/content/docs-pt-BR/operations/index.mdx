@@ -1,0 +1,86 @@
+---
+title: "Operações"
+description: "Administre o daemon do CompozyOS no dia a dia. Supervisione processos, faça backups, inspecione o SQLite, resolva problemas e prepare o ambiente de produção."
+---
+
+Esta seção explica como manter o CompozyOS em operação. Ela cobre a supervisão do daemon, o estado dos bancos de dados, o diagnóstico de falhas e as verificações necessárias antes de operar em produção sem supervisão.
+
+Use esta seção após a primeira execução bem-sucedida. As páginas de introdução mostram como iniciar o daemon. As páginas de operações explicam como verificar seu funcionamento, localizar os dados, escolher o que incluir no backup e preparar o CompozyOS para execuções longas de agentes. Leia primeiro a página do daemon. Consulte as páginas de solução de problemas e preparação para produção durante incidentes e antes de lançar uma versão.
+
+<OperatorNote>
+  Para investigar qualquer problema operacional, comece por `compozy status`, `compozy doctor` e o
+  arquivo `$COMPOZY_HOME/logs/compozy.log`. Na maioria dos casos, essas três fontes bastam para
+  identificar a causa.
+</OperatorNote>
+
+O CompozyOS tem duas camadas de persistência, o catálogo global e os bancos de eventos de cada sessão. Por isso, a administração dos bancos de dados tem uma página própria. Se uma sessão parecer incorreta na interface ou na CLI, verifique primeiro o daemon. Depois, inspecione o banco correspondente e siga as regras de backup e recuperação desta seção.
+
+Consulte [Computadores](/docs/computers) para executar agentes e acessar o daemon em outro dispositivo.
+
+## Nesta seção
+
+<RouteList>
+  <RouteRow
+    href="/docs/operations/daemon"
+    label="Daemon"
+    title="Operações do daemon"
+    description="Saiba como iniciar, parar, reiniciar ou supervisionar o CompozyOS como um processo de longa duração."
+    meta="Processo"
+  />
+  <RouteRow
+    href="/docs/operations/desktop-app"
+    label="Desktop"
+    title="Operações do aplicativo para desktop"
+    description="Consulte os logs do aplicativo, diagnostique falhas de inicialização e recupere atualizações do aplicativo ou do runtime."
+    meta="Suporte"
+  />
+  <RouteRow
+    href="/docs/operations/desktop-release"
+    label="Lançamento"
+    title="Operações de lançamento para desktop"
+    description="Publique ou corrija os canais de atualização do desktop e consulte o histórico imutável de auditoria."
+    meta="Distribuição"
+  />
+  <RouteRow
+    href="/docs/operations/mcp-serve"
+    label="MCP"
+    title="Como disponibilizar o CompozyOS via MCP"
+    description="Conecte um cliente MCP confiável a um workspace via stdio ou HTTP local com autenticação."
+    meta="Integração"
+  />
+  <RouteRow
+    href="/docs/operations/database"
+    label="Banco de dados"
+    title="Operações de banco de dados"
+    description="Aprenda a fazer backup do SQLite, inspecionar sessões salvas e remover diretórios de sessões desativadas."
+    meta="Estado"
+  />
+  <RouteRow
+    href="/docs/operations/support-bundles"
+    label="Suporte"
+    title="Pacotes de suporte"
+    description="Crie um pacote de diagnóstico pelo daemon com dados sensíveis ocultos para os responsáveis pela manutenção ou pela triagem de incidentes."
+    meta="Artefato"
+  />
+  <RouteRow
+    href="/docs/operations/telemetry-export"
+    label="Telemetria"
+    title="Como exportar traces e métricas"
+    description="Envie traces e métricas do daemon a um coletor OpenTelemetry ou a um serviço de observabilidade hospedado."
+    meta="Observabilidade"
+  />
+  <RouteRow
+    href="/docs/operations/troubleshooting"
+    label="Diagnóstico"
+    title="Solução de problemas"
+    description="Consulte esta página se um comando de operação falhar ou se o daemon apresentar um comportamento inesperado."
+    meta="Recuperação"
+  />
+  <RouteRow
+    href="/docs/operations/production"
+    label="Lista de verificação"
+    title="Lista de verificação para produção"
+    description="Consulte esta página antes de executar o CompozyOS sem supervisão em um ambiente real."
+    meta="Preparação"
+  />
+</RouteList>

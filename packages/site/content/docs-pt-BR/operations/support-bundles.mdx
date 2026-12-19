@@ -1,0 +1,97 @@
+---
+title: "Pacotes de suporte"
+description: "Use o daemon para criar pacotes de suporte com dados sensíveis ocultos para responder a incidentes e auxiliar a triagem pela equipe de manutenção."
+---
+
+Os pacotes de suporte reúnem os dados do runtime necessários à manutenção. Eles excluem transcrições das sessões e credenciais em texto aberto. O daemon cria o pacote pela API de operações. A CLI e a interface web solicitam a criação, consultam o andamento e baixam o arquivo criado pelo daemon.
+
+Se o aplicativo para desktop falhar ao iniciar, use o arquivo de diagnóstico local separado.
+
+```bash
+compozy app diagnose --bundle --yes -o json
+```
+
+O comando funciona mesmo se o daemon estiver indisponível. Ele consulta o socket de controle do aplicativo ou o último relatório salvo do desktop. O pacote contém `manifest.json` com os dados sensíveis de `DiagnosticReport` ocultos. Também pode incluir trechos finais de `desktop.log` e `desktop-bootstrap.jsonl` da inicialização atual, com tamanho limitado e dados sensíveis ocultos. Ele sempre exclui `compozy.log`, logs brutos, bancos de dados, configurações, credenciais, sessões e transcrições. O comando não cria uma operação de pacote de suporte, não envia arquivos e não exclui dados. Use `compozy support bundle` apenas quando o daemon estiver ativo e você precisar de um diagnóstico mais amplo do runtime.
+
+## Como criar um pacote
+
+Use a CLI na máquina que contém o diretório de dados do CompozyOS.
+
+```bash
+compozy support bundle
+```
+
+No modo interativo, o comando pede consentimento. O pacote inclui metadados operacionais, configurações com dados sensíveis ocultos, um trecho final do log, resumos de eventos recentes, metadados dos provedores e caminhos do diretório de dados. Para automatizar a operação, use `--yes`.
+
+```bash
+compozy support bundle --yes
+compozy support bundle --yes --output /tmp/compozy-support-bundle.tar.gz
+compozy support bundle --yes --no-status
+```
+
+A saída estruturada exige autorização explícita para gravar.
+
+```bash
+compozy support bundle --yes --json
+```
+
+O daemon salva o arquivo em `$COMPOZY_HOME/support-bundles/`. Use `--output` para baixar o pacote concluído em um arquivo ou diretório específico.
+
+## API de operações
+
+O HTTP e o UDS oferecem o mesmo ciclo de vida das operações.
+
+| Método | Caminho                                        | Finalidade                                                  |
+| ------ | ---------------------------------------------- | ----------------------------------------------------------- |
+| `POST` | `/api/support/bundles`                         | Cria uma operação para o daemon gerar um pacote de suporte. |
+| `GET`  | `/api/support/bundles/{operation_id}`          | Consulta o status da operação e os metadados do manifesto.  |
+| `GET`  | `/api/support/bundles/{operation_id}/download` | Baixa o arquivo `.tar.gz` concluído.                        |
+
+O corpo da requisição de criação aceita `include_status`. O valor padrão é `true`. Defina `false` para excluir do pacote `status.json` e os registros de estado relacionados ao runtime.
+
+A resposta da operação inclui `operation_id`, `status`, `status_url`, `download_url` após a conclusão, `file_name`, `size_bytes`, registros de data e hora e o manifesto, quando disponível.
+
+## Conteúdo do pacote
+
+Todo pacote contém `manifest.json`. O manifesto registra a versão do esquema, a versão das regras de ocultação e os limites em bytes. Uma linha por artefato previsto indica a inclusão ou omissão, o número de bytes e eventuais cortes.
+
+| Artefato                    | Conteúdo                                                                                     |
+| --------------------------- | -------------------------------------------------------------------------------------------- |
+| `manifest.json`             | Metadados do pacote, limites, versão das regras de ocultação e registro dos artefatos.       |
+| `doctor.json`               | Diagnóstico atual do doctor.                                                                 |
+| `status.json`               | Estado do runtime, salvo se a solicitação pedir sua exclusão.                                |
+| `providers.json`            | Inventário e estado dos provedores.                                                          |
+| `config-apply-records.json` | Registros recentes de auditoria da aplicação de configurações.                               |
+| `event-summaries.json`      | Resumos de eventos globais recentes, com tamanho limitado e dados sensíveis ocultos.         |
+| `sessions.json`             | Metadados resumidos das sessões, sem transcrições.                                           |
+| `config-redacted.json`      | Configuração em vigor após a ocultação de dados sensíveis pelo diagnóstico.                  |
+| `logs-tail.txt`             | Trecho final recente de `compozy.log` com os dados sensíveis ocultos pelo diagnóstico.       |
+| `versions.json`             | Metadados da versão e do build do CompozyOS, do sistema operacional e da arquitetura.        |
+| `home-tree.json`            | Apenas metadados da árvore de diretórios do CompozyOS. O conteúdo dos arquivos fica de fora. |
+
+O contrato v1 exclui transcrições e bancos de eventos de cada sessão. Os pacotes de suporte servem para triagem operacional e não exportam o conteúdo dos prompts.
+
+## Limites e ocultação de dados sensíveis
+
+O daemon limita o pacote a 25 MiB antes da compactação. O limite é de 1 MiB para a maioria dos artefatos, 2 MiB para o trecho final do log e 5 MiB para resumos de eventos. Se a fonte exceder o limite, o CompozyOS inclui apenas parte do artefato e registra o corte em `manifest.json`.
+
+A camada de diagnóstico oculta dados sensíveis em todos os artefatos JSON. Os trechos finais dos logs passam por ocultação com tamanho limitado. A árvore de diretórios inclui apenas metadados dos caminhos. Cabe ao operador proteger a transmissão do arquivo após o download.
+
+## Retenção
+
+O daemon mantém as operações na memória durante a execução atual e as remove após o período de retenção dos pacotes de suporte. Os arquivos permanecem em `$COMPOZY_HOME/support-bundles/` até que o operador os remova.
+
+## Rotação de logs
+
+Os pacotes de suporte dependem do conteúdo recente de `compozy.log`. Por isso, o CompozyOS faz a rotação desse arquivo diretamente pelo bloco de configuração `[log]`.
+
+```toml
+[log]
+level = "info"
+max_size_mb = 10
+max_backups = 5
+max_age_days = 30
+compress_backups = false
+```
+
+Na versão v1, essas chaves são `restart-required`. Reinicie o daemon depois de alterar as configurações de rotação de logs.
