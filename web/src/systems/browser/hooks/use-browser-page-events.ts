@@ -109,6 +109,13 @@ function enqueueNotice(notices: PageNotice[], notice: PageNotice) {
   return [...rest, notice];
 }
 
+function noticeMatchesPage(notice: PageNotice, from: string, to: string) {
+  if (from === to) return true;
+  // A fragment change leaves the registered child open until the operator decides.
+  if (!from || !to || notice.kind !== "popup" || !notice.tabId) return false;
+  return from.split("#", 1)[0] === to.split("#", 1)[0];
+}
+
 function popupPrompt(url: string) {
   const { host } = browserLocation(url);
   return host
@@ -132,7 +139,10 @@ export function useBrowserPageInbox(
   const [copyFailed, setCopyFailed] = useState(false);
   const page = blocked ? "" : tab.url;
   if (inbox.page !== page) {
-    setInbox({ page, notices: [] });
+    setInbox({
+      page,
+      notices: inbox.notices.filter(item => noticeMatchesPage(item, inbox.page, page)),
+    });
     setCopyFailed(false);
   }
   function notify(notice: PageNotice) {
@@ -145,8 +155,8 @@ export function useBrowserPageInbox(
       });
     }
     setInbox(previous => {
-      if (previous.page !== page) return previous;
-      return { page, notices: enqueueNotice(previous.notices, notice) };
+      if (!noticeMatchesPage(notice, page, previous.page)) return previous;
+      return { ...previous, notices: enqueueNotice(previous.notices, notice) };
     });
   }
   const item = inbox.notices[0];
