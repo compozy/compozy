@@ -249,3 +249,27 @@ func parseAgentCreateScope(value string) (contract.AgentCreateScope, error) {
 		return "", cliErrorf("cli: invalid agent scope %q", value)
 	}
 }
+
+func humanAgentValidationError(err error) string {
+	if invalid, ok := errors.AsType[*compozyconfig.InvalidAgentNameError](err); ok && invalid.Error() == err.Error() {
+		if invalid.Name == "" {
+			return humanLabel(invalid.Error())
+		}
+		return fmt.Sprintf(
+			humanLabel("agent name %q must start with a lowercase letter, use only lowercase letters, numbers, "+
+				"hyphens, or underscores, and be at most %d characters"),
+			invalid.Name, compozyconfig.AgentNameMaxLength,
+		)
+	}
+	if errors.Is(err, compozyconfig.ErrAgentKindInvalid) || errors.Is(err, compozyconfig.ErrAgentKindImmutable) ||
+		errors.Is(err, session.ErrInvalidRuntimeOverride) {
+		return humanLabel(err.Error())
+	}
+	if errors.Is(err, compozyconfig.ErrCommandMissingExecutable) {
+		message := compozyconfig.ErrCommandMissingExecutable.Error()
+		if path, ok := strings.CutSuffix(err.Error(), ": "+message); ok {
+			return path + ": " + humanLabel(message)
+		}
+	}
+	return err.Error()
+}

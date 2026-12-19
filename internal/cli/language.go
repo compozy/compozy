@@ -147,7 +147,7 @@ func humanCLIErrorText(err error) string {
 		if speed, invalid := errors.AsType[*speedpkg.InvalidValueError](err); invalid && speed.Error() == err.Error() {
 			return fmt.Sprintf(humanLabel("speed %q is invalid; expected normal or fast"), speed.Value)
 		}
-		return err.Error()
+		return humanAgentValidationError(err)
 	}
 	if contextErr.Error() == err.Error() {
 		return contextErr.text(humanLabel(contextErr.label), humanCLIErrorText)

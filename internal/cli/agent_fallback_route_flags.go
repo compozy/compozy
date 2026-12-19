@@ -45,8 +45,7 @@ func applyAgentFallbackChainFlags(
 	clearChanged := cmd.Flags().Changed(agentClearFallbackChainFlag) && flags.clearFallbackChain
 	switch {
 	case routesChanged && clearChanged:
-		return fmt.Errorf(
-			"cli: use either --%s or --%s, not both",
+		return cliErrorf("cli: use either --%s or --%s, not both",
 			agentFallbackRouteFlag,
 			agentClearFallbackChainFlag,
 		)
@@ -87,13 +86,13 @@ func parseAgentFallbackRoute(routePath, value string) (contract.AgentFallbackRou
 	var route contract.AgentFallbackRoutePayload
 	rest := strings.TrimSpace(value)
 	if rest == "" {
-		return route, fmt.Errorf("%s: --%s value is required", routePath, agentFallbackRouteFlag)
+		return route, cliErrorf("%s: --%s value is required", routePath, agentFallbackRouteFlag)
 	}
 	seen := make(map[string]bool, 5)
 	for rest != "" {
 		if strings.HasPrefix(rest, fallbackRouteCommandPrefix) {
 			if seen[fallbackRouteCommandKey] {
-				return route, fmt.Errorf("%s: duplicate key %q", routePath, fallbackRouteCommandKey)
+				return route, cliErrorf("%s: duplicate key %q", routePath, fallbackRouteCommandKey)
 			}
 			route.Command = strings.TrimSpace(strings.TrimPrefix(rest, fallbackRouteCommandPrefix))
 			seen[fallbackRouteCommandKey] = true
@@ -105,10 +104,10 @@ func parseAgentFallbackRoute(routePath, value string) (contract.AgentFallbackRou
 		key = strings.TrimSpace(key)
 		fieldValue = strings.TrimSpace(fieldValue)
 		if !ok || key == "" {
-			return route, fmt.Errorf("%s: expected key=value, got %q", routePath, pair)
+			return route, cliErrorf("%s: expected key=value, got %q", routePath, pair)
 		}
 		if seen[key] {
-			return route, fmt.Errorf("%s: duplicate key %q", routePath, key)
+			return route, cliErrorf("%s: duplicate key %q", routePath, key)
 		}
 		seen[key] = true
 		if err := setAgentFallbackRouteField(&route, routePath, key, fieldValue); err != nil {
@@ -116,10 +115,10 @@ func parseAgentFallbackRoute(routePath, value string) (contract.AgentFallbackRou
 		}
 	}
 	if route.Provider == "" {
-		return route, fmt.Errorf("%s.provider is required", routePath)
+		return route, cliErrorf("%s.provider is required", routePath)
 	}
 	if route.Model == "" {
-		return route, fmt.Errorf("%s.model is required", routePath)
+		return route, cliErrorf("%s.model is required", routePath)
 	}
 	return route, nil
 }
@@ -137,18 +136,17 @@ func setAgentFallbackRouteField(
 		route.Model = value
 	case fallbackRouteReasoningEffortKey:
 		if err := validateAgentReasoningEffort(value); err != nil {
-			return fmt.Errorf("%s.reasoning_effort: %w", routePath, err)
+			return wrapCLIError("%s.reasoning_effort", err, routePath)
 		}
 		route.ReasoningEffort = contract.ReasoningEffort(value)
 	case agentSpeedField:
 		speed, err := parseAgentSpeedFlag(value)
 		if err != nil {
-			return fmt.Errorf("%s.speed: %w", routePath, err)
+			return wrapCLIError("%s.speed", err, routePath)
 		}
 		route.Speed = speed
 	default:
-		return fmt.Errorf(
-			"%s: unknown key %q (want provider, model, reasoning_effort, speed, command)",
+		return cliErrorf("%s: unknown key %q (want provider, model, reasoning_effort, speed, command)",
 			routePath,
 			key,
 		)

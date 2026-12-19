@@ -931,6 +931,32 @@ func TestAgentUpdateCommand(t *testing.T) {
 	})
 }
 
+func TestAgentDefinitionValidationLanguage(t *testing.T) {
+	t.Run("Should keep the original agent name and route keys in translated errors", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		_, badName := normalizePublicAgentName("  Code Review ")
+		_, badKey := parseAgentFallbackRoute("fallback_chain[0]", "provider=claude,waiting=value")
+		_, badCommand := parseAgentFallbackRoutes("coder", []string{"provider=claude,model=opus,command=REGION=us"})
+		for _, tc := range []struct {
+			err                 error
+			english, portuguese string
+		}{
+			{badName, "must start with a lowercase letter", "o nome \"Code Review\" deve começar com uma letra minúscula"},
+			{badKey, "unknown key", "fallback_chain[0]: chave desconhecida \"waiting\""},
+			{badCommand, "command is missing an executable", "fallback_chain[0].command: falta um executável no comando"},
+			{errAppearanceBackgroundNeedsSymbol, "applies to an icon", "Use também --appearance-icon ou --appearance-emoji"},
+		} {
+			if tc.err == nil || !strings.Contains(tc.err.Error(), tc.english) {
+				t.Fatalf("raw error = %v", tc.err)
+			}
+			got, ok := renderHumanExecutionError(tc.err)
+			if !ok || !strings.Contains(got, tc.portuguese) {
+				t.Fatalf("human error = %q, want %q", got, tc.portuguese)
+			}
+		}
+	})
+}
+
 func TestAgentMutationLanguage(t *testing.T) {
 	t.Run("Should accept a Portuguese confirmation only with a Portuguese deletion prompt", func(t *testing.T) {
 		for _, tc := range []struct {

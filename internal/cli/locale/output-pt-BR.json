@@ -2252,5 +2252,19 @@
     "cli: --prompt or --prompt-file is required": "cli: informe --prompt ou --prompt-file",
     "cli: --prompt-file cannot be empty": "cli: --prompt-file não pode ficar vazio",
     "cli: agent prompt cannot be empty": "cli: o prompt do agente não pode ficar vazio",
-    "cli: read prompt file %q": "cli: falha ao ler o arquivo de prompt %q"
+    "cli: read prompt file %q": "cli: falha ao ler o arquivo de prompt %q",
+    "agent name is required": "informe o nome do agente",
+    "agent name %q must start with a lowercase letter, use only lowercase letters, numbers, hyphens, or underscores, and be at most %d characters": "o nome %q deve começar com uma letra minúscula e ter até %d caracteres. Use apenas letras minúsculas, números, hífens ou sublinhados",
+    "agent_kind_invalid: agent kind must be on_demand or always_on (stays_on was renamed to always_on in v0.5.1)": "agent_kind_invalid: o tipo de agente deve ser on_demand ou always_on (stays_on passou a se chamar always_on na versão 0.5.1)",
+    "agent_kind_immutable: an agent's kind is fixed at creation; duplicate it to choose another kind": "agent_kind_immutable: o tipo do agente é definido na criação. Duplique o agente para escolher outro tipo",
+    "--appearance-background applies to an icon or emoji; pass --appearance-icon or --appearance-emoji with it": "--appearance-background se aplica a ícones ou emojis. Use também --appearance-icon ou --appearance-emoji",
+    "command is missing an executable": "falta um executável no comando",
+    "Reasoning effort is unsupported: session: invalid runtime override: reasoning_effort must be a non-empty identifier without whitespace or control characters": "nível de raciocínio sem suporte. Informe um identificador para reasoning_effort sem espaços nem caracteres de controle",
+    "cli: use either --%s or --%s, not both": "cli: use apenas uma das opções --%s ou --%s",
+    "%s: --%s value is required": "%s: informe um valor para --%s",
+    "%s: duplicate key %q": "%s: chave duplicada %q",
+    "%s: expected key=value, got %q": "%s: use o formato chave=valor. Valor recebido: %q",
+    "%s.provider is required": "informe %s.provider",
+    "%s.model is required": "informe %s.model",
+    "%s: unknown key %q (want provider, model, reasoning_effort, speed, command)": "%s: chave desconhecida %q (use provider, model, reasoning_effort, speed ou command)"
 }
