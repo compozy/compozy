@@ -1280,3 +1280,70 @@ func TestProviderCredentialSourceLabels(t *testing.T) {
 		}
 	})
 }
+
+func TestProviderAuthLanguage(t *testing.T) {
+	t.Run("Should format the verdict and keep credential names, source values and machine fields", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		record := providerAuthStatusRecord{
+			Provider: "active", State: "needs_login", AuthMode: "native_cli", Code: "needs_login",
+			DisplayName: "Presence", Message: "Sign in locally with compozy provider auth login active.",
+			Login: authproviders.ProviderLoginDescriptor{
+				Configured: true, Presence: authproviders.ProviderLoginPresencePresent,
+				RecommendedAction: authproviders.ProviderFailureActionLogin, Executable: "running",
+			},
+			Credentials: []providerCredentialStatusItem{{
+				Name: "missing", TargetEnv: "SECRET", Source: "profile active (override)", Required: true,
+			}},
+		}
+		bundle := providerAuthStatusBundle(record)
+		got, err := bundle.human()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range []string{
+			"login necessário", "needs_login", "CLI nativa",
+			"Faça login localmente com compozy provider auth login active.",
+			"fazer login", "running", "missing", "SECRET", "perfil active (substituição)", "sim", "não",
+		} {
+			if !strings.Contains(got, want) {
+				t.Fatalf("auth status = %q, want %q", got, want)
+			}
+		}
+		toon, err := bundle.toon()
+		if err != nil || !strings.Contains(toon, "needs_login") || !strings.Contains(toon, "native_cli") {
+			t.Fatalf("auth TOON = %q, %v", toon, err)
+		}
+		data, err := json.Marshal(bundle.jsonValue)
+		if err != nil || !strings.Contains(string(data), "profile active (override)") {
+			t.Fatalf("auth JSON = %s, %v", data, err)
+		}
+	})
+	t.Run("Should only translate the diagnostic prefix on remote probes", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		bundle := providerAuthProbeBundle(contract.ProviderAuthProbeResponse{
+			Provider: "active",
+			AuthStatus: contract.ProviderAuthStatusPayload{
+				State:   "unknown",
+				Message: "Provider ACP probe failed: active",
+			},
+			Probe: &contract.ProviderAuthProbeResult{Stderr: "No auth required."},
+		})
+		got, err := bundle.human()
+		if err != nil || !strings.Contains(got, "Falha na verificação ACP do provider: active") ||
+			!strings.Contains(got, "No auth required.") {
+			t.Fatalf("remote probe = %q, %v", got, err)
+		}
+	})
+	t.Run("Should keep provider display names apart from catalog values", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		bundle := providerListBundle(contract.ProviderListResponse{Providers: []contract.ProviderSummaryPayload{{
+			Name: "active", DisplayName: "authenticated", Enabled: true,
+			AuthStatus: contract.ProviderAuthStatusPayload{State: "authenticated", Mode: "bound_secret"},
+		}}})
+		got, err := bundle.human()
+		if err != nil || !strings.Contains(got, "authenticated") || !strings.Contains(got, "autenticado") ||
+			!strings.Contains(got, "segredo vinculado") || !strings.Contains(got, "sim") {
+			t.Fatalf("provider list = %q, %v", got, err)
+		}
+	})
+}

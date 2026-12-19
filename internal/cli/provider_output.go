@@ -2,8 +2,6 @@ package cli
 
 import (
 	"fmt"
-	"strconv"
-
 	"strings"
 
 	"github.com/compozy/compozy/internal/api/contract"
@@ -60,12 +58,12 @@ func providerAuthProbeBundle(record contract.ProviderAuthProbeResponse) outputBu
 		human: func() (string, error) {
 			rows := []keyValue{
 				{Label: providerProviderValue, Value: stringOrDash(record.Provider)},
-				{Label: providerAuthModeValue, Value: stringOrDash(record.AuthStatus.Mode)},
-				{Label: "Env Policy", Value: stringOrDash(record.AuthStatus.EnvPolicy)},
-				{Label: "Home Policy", Value: stringOrDash(record.AuthStatus.HomePolicy)},
-				{Label: providerStateValue, Value: stringOrDash(record.AuthStatus.State)},
+				{Label: providerAuthModeValue, Value: providerAuthValue(record.AuthStatus.Mode)},
+				{Label: "Env Policy", Value: providerAuthValue(record.AuthStatus.EnvPolicy)},
+				{Label: "Home Policy", Value: providerAuthValue(record.AuthStatus.HomePolicy)},
+				{Label: providerStateValue, Value: providerAuthValue(record.AuthStatus.State)},
 				{Label: cliCodeValue, Value: stringOrDash(record.AuthStatus.Code)},
-				{Label: providerMessageValue, Value: stringOrDash(record.AuthStatus.Message)},
+				{Label: providerMessageValue, Value: providerAuthMessage(record.Provider, record.AuthStatus.Message)},
 			}
 			if record.Probe != nil {
 				rows = append(rows,
@@ -95,9 +93,9 @@ func providerListBundle(record contract.ProviderListResponse) outputBundle {
 				rows = append(rows, []string{
 					stringOrDash(provider.Name),
 					stringOrDash(provider.DisplayName),
-					strconv.FormatBool(provider.Enabled),
-					stringOrDash(provider.AuthStatus.State),
-					stringOrDash(provider.AuthStatus.Mode),
+					humanBool(provider.Enabled),
+					providerAuthValue(provider.AuthStatus.State),
+					providerAuthValue(provider.AuthStatus.Mode),
 				})
 			}
 			return renderHumanTable(
@@ -120,18 +118,18 @@ func providerAuthStatusRows(record providerAuthStatusRecord) []keyValue {
 	rows := []keyValue{
 		{Label: providerProviderValue, Value: stringOrDash(record.Provider)},
 		{Label: "Display Name", Value: stringOrDash(record.DisplayName)},
-		{Label: providerAuthModeValue, Value: stringOrDash(record.AuthMode)},
-		{Label: "Env Policy", Value: stringOrDash(record.EnvPolicy)},
-		{Label: "Home Policy", Value: stringOrDash(record.HomePolicy)},
-		{Label: providerStateValue, Value: stringOrDash(record.State)},
+		{Label: providerAuthModeValue, Value: providerAuthValue(record.AuthMode)},
+		{Label: "Env Policy", Value: providerAuthValue(record.EnvPolicy)},
+		{Label: "Home Policy", Value: providerAuthValue(record.HomePolicy)},
+		{Label: providerStateValue, Value: providerAuthValue(record.State)},
 		{Label: cliCodeValue, Value: stringOrDash(record.Code)},
-		{Label: providerMessageValue, Value: stringOrDash(record.Message)},
+		{Label: providerMessageValue, Value: providerAuthMessage(record.Provider, record.Message)},
 		{Label: "Status Command", Value: stringOrDash(record.StatusCommand)},
-		{Label: "Login Configured", Value: boolString(record.Login.Configured)},
+		{Label: "Login Configured", Value: humanBool(record.Login.Configured)},
 		{Label: "Login Source", Value: stringOrDash(record.Login.Source)},
 		{Label: "Login Executable", Value: stringOrDash(record.Login.Executable)},
-		{Label: "Login Presence", Value: stringOrDash(string(record.Login.Presence))},
-		{Label: "Recommended Action", Value: stringOrDash(string(record.Login.RecommendedAction))},
+		{Label: "Login Presence", Value: providerAuthValue(string(record.Login.Presence))},
+		{Label: "Recommended Action", Value: providerAuthValue(string(record.Login.RecommendedAction))},
 	}
 	if record.Probe != nil {
 		rows = append(rows,
@@ -152,10 +150,84 @@ func providerCredentialStatusRows(statuses []providerCredentialStatusItem) [][]s
 		rows = append(rows, []string{
 			stringOrDash(status.Name),
 			stringOrDash(status.TargetEnv),
-			stringOrDash(status.Source),
-			boolString(status.Required),
-			boolString(status.Present),
+			providerCredentialSource(status.Source),
+			humanBool(status.Required),
+			humanBool(status.Present),
 		})
 	}
 	return rows
+}
+
+func providerAuthValue(value string) string {
+	if usePortuguese() {
+		if label, ok := portugueseOutput()["provider_auth."+value]; ok {
+			return label
+		}
+	}
+	return stringOrDash(value)
+}
+
+func providerCredentialSource(source string) string {
+	if usePortuguese() {
+		if tail, ok := strings.CutPrefix(source, "profile "); ok {
+			if name, found := strings.CutSuffix(tail, " (override)"); found {
+				return fmt.Sprintf(humanLabel("profile %s (override)"), name)
+			}
+		}
+	}
+	return providerAuthValue(source)
+}
+
+// The probe message may contain provider output. Translate only Compozy's own wording.
+func providerAuthMessage(provider, message string) string {
+	if !usePortuguese() {
+		return stringOrDash(message)
+	}
+	if translated, ok := portugueseOutput()["provider_message."+message]; ok {
+		return translated
+	}
+	for _, prefix := range []string{
+		"Provider ACP probe failed: ",
+		"Provider auth probe completed but Compozy could not classify the result. Output: ",
+	} {
+		if detail, ok := strings.CutPrefix(message, prefix); ok {
+			return humanLabel(prefix) + detail
+		}
+	}
+	const login = "Sign in locally with compozy provider auth login %s."
+	if message == fmt.Sprintf(login, provider) {
+		return fmt.Sprintf(humanLabel(login), provider)
+	}
+	for _, pattern := range []string{
+		"Required Compozy-managed provider credential %q is unresolved.",
+		"Provider ACP auth method %q is not available as an agent method; " +
+			"inspect the server version and method selection.",
+	} {
+		var value string
+		if _, err := fmt.Sscanf(message, pattern, &value); err == nil && fmt.Sprintf(pattern, value) == message {
+			return fmt.Sprintf(humanLabel(pattern), value)
+		}
+	}
+	return providerNativeCLIMessage(provider, message)
+}
+
+func providerNativeCLIMessage(provider, message string) string {
+	const missing = "Native CLI %q was not found on PATH; install it or update providers.%s.command."
+	if tail, ok := strings.CutPrefix(message, "Native CLI "); ok {
+		var command string
+		if _, err := fmt.Sscanf(tail, "%q", &command); err == nil &&
+			fmt.Sprintf(missing, command, provider) == message {
+			return fmt.Sprintf(humanLabel(missing), command, provider)
+		}
+	}
+	if provider == "agy" {
+		const override = "The standalone server in providers.agy.%s is missing. Remove that override to use agy acp. " +
+			"Then run compozy provider auth login agy."
+		for _, field := range []string{"command", "auth_login_command", "auth_status_command"} {
+			if message == fmt.Sprintf(override, field) {
+				return fmt.Sprintf(humanLabel(override), field)
+			}
+		}
+	}
+	return stringOrDash(message)
 }
