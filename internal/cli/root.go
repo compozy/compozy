@@ -291,9 +291,18 @@ func renderHumanExecutionError(err error) (string, bool) {
 			return rendered, true
 		}
 	}
+	return renderHumanDiagnosticError(err)
+}
+
+func renderHumanDiagnosticError(err error) (string, bool) {
 	item, ok := diagnosticspkg.ItemFromError(err)
 	if !ok {
 		return "", false
+	}
+	if item.ID == "agentidentity."+item.Code {
+		item.Title = humanLabel(item.Title)
+		item.Message = humanLabel(item.Message)
+		item.SuggestedCommand = humanLabel(item.SuggestedCommand)
 	}
 
 	title := strings.TrimSpace(item.Title)

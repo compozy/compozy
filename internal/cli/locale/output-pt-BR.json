@@ -2414,5 +2414,22 @@
     "source %q: invalid source id": "fonte %q: ID de fonte inválido",
     "source %q: set exactly one valid kind or script": "fonte %q: especifique apenas um valor válido para kind ou script",
     "source %q: with must be an object": "fonte %q: with deve ser um objeto",
-    "cli: instruction drafting unavailable": "cli: a geração de instruções está indisponível"
+    "cli: instruction drafting unavailable": "cli: a geração de instruções está indisponível",
+    "cli: render JSON preview": "cli: falha ao gerar a prévia em JSON",
+    "cli: lookup agent session %q": "cli: falha ao consultar a sessão %q do agente",
+    "Agent identity error": "Erro de identidade do agente",
+    "agent command failed": "o comando do agente falhou",
+    "agent identity cannot be validated": "não foi possível validar a identidade do agente",
+    "retry after the daemon is reachable": "tente novamente quando o daemon estiver disponível",
+    "COMPOZY_SESSION_ID is required for agent commands": "os comandos de agente exigem COMPOZY_SESSION_ID",
+    "COMPOZY_AGENT is required for agent commands": "os comandos de agente exigem COMPOZY_AGENT",
+    "run this command from a CompozyOS-managed agent session": "execute este comando em uma sessão de agente gerenciada pelo CompozyOS",
+    "agent session identity is not known to the daemon": "o daemon não reconhece a identidade da sessão do agente",
+    "agent session identity is not active": "a identidade da sessão do agente está inativa",
+    "start or resume the CompozyOS session, then retry": "inicie ou retome a sessão do CompozyOS e tente novamente",
+    "agent session lookup returned a different session": "a consulta da sessão do agente retornou outra sessão",
+    "COMPOZY_AGENT does not match the daemon session agent": "COMPOZY_AGENT não corresponde ao agente da sessão no daemon",
+    "clear stale CompozyOS identity environment variables and retry": "remova as variáveis de ambiente desatualizadas de identidade do CompozyOS e tente novamente",
+    "agent session does not belong to the requested workspace": "a sessão do agente não pertence ao workspace solicitado",
+    "access could not be authorized for the caller workspace and profile; ask the operator to inspect the session identity and workspace access policy": "não foi possível autorizar o acesso do workspace e do perfil de origem. Peça ao operador que verifique a identidade da sessão e a política de acesso ao workspace"
 }
