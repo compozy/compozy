@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/web_core";
+import { useLocale } from "@compozy/i18n/react";
 import { ChevronLeft, ChevronRight, LayoutGrid, Settings, Star } from "@compozy/ui/icons";
 import { useReducedMotionConfig } from "motion/react";
 import { type KeyboardEvent, type ReactNode } from "react";
@@ -153,6 +155,8 @@ export function ProviderChips({
   onRail,
   onOpenSettings,
 }: ProviderChipsProps) {
+  const locale = useLocale();
+
   const reducedMotion = useReducedMotionConfig() === true;
   const chipOrder = getChipOrder(providers);
   const { trackRef, overflow } = useRailOverflow(chipOrder.length);
@@ -198,7 +202,7 @@ export function ProviderChips({
         <div
           ref={trackRef}
           role="radiogroup"
-          aria-label="Filter models by provider"
+          aria-label={m.web_core_filter_models_by_provider({}, { locale })}
           aria-orientation="horizontal"
           aria-disabled={searching || undefined}
           onKeyDown={handleKeyDown}
@@ -206,7 +210,7 @@ export function ProviderChips({
         >
           {renderChipRadio({
             target: "all",
-            label: "All models",
+            label: m.web_core_all_models({}, { locale }),
             content: <LayoutGrid aria-hidden="true" className="size-3.5" />,
             active: railFilter === "all",
             searching,
@@ -214,7 +218,7 @@ export function ProviderChips({
           })}
           {renderChipRadio({
             target: "fav",
-            label: "Favorites",
+            label: m.web_core_favorites({}, { locale }),
             content: <Star aria-hidden="true" className="size-3.5" />,
             active: railFilter === "fav",
             searching,
@@ -223,9 +227,9 @@ export function ProviderChips({
           <span aria-hidden="true" className="mx-1 h-3.5 w-px shrink-0 bg-line" />
           {providers.map(provider => {
             const label = provider.disabled
-              ? `${provider.name} · disabled`
+              ? m.web_core_name_disabled({ name: provider.name }, { locale })
               : provider.needs_auth
-                ? `${provider.name} · needs sign in`
+                ? m.web_core_name_needs_sign_in({ name: provider.name }, { locale })
                 : provider.name;
             return renderChipRadio({
               target: provider.id,
@@ -261,8 +265,8 @@ export function ProviderChips({
       {onOpenSettings ? (
         <button
           type="button"
-          aria-label="Provider settings"
-          title="Provider settings"
+          aria-label={m.web_core_provider_settings({}, { locale })}
+          title={m.web_core_provider_settings({}, { locale })}
           data-testid="runtime-selector-settings"
           className={CHIP_CLASS}
           onClick={() => onOpenSettings()}

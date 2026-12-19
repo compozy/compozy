@@ -1,10 +1,13 @@
+import * as m from "@compozy/i18n/messages/web_core";
 import type { PillTone } from "@compozy/ui";
 
 const MODEL_AVAILABILITY_LABELS: Record<string, string> = {
   available_live: "live",
   available_stale: "stale",
   unavailable_live: "unavailable",
-  unavailable_stale: "stale · unavailable",
+  get unavailable_stale() {
+    return m.web_core_stale_unavailable();
+  },
   unknown: "unknown",
 };
 

@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/web_core";
 /**
  * Time formatters consumed by Tasks/Settings runtime surfaces.
  *
@@ -27,22 +28,28 @@ export function formatUptimeSeconds(seconds: number | null | undefined): string 
   }
 
   if (seconds < MINUTE) {
-    return `${Math.round(seconds)}s`;
+    return m.web_core_value_s({ value: String(Math.round(seconds)) });
   }
 
   if (seconds < HOUR) {
     const minutes = Math.floor(seconds / MINUTE);
     const remainder = Math.floor(seconds % MINUTE);
-    return remainder === 0 ? `${minutes}m` : `${minutes}m ${remainder}s`;
+    return remainder === 0
+      ? m.web_core_minutes_m({ minutes })
+      : m.web_core_minutes_m_remainder_s({ minutes, remainder });
   }
 
   if (seconds < DAY) {
     const hours = Math.floor(seconds / HOUR);
     const remainder = Math.floor((seconds % HOUR) / MINUTE);
-    return remainder === 0 ? `${hours}h` : `${hours}h ${remainder}m`;
+    return remainder === 0
+      ? m.web_core_hours_h({ hours })
+      : m.web_core_hours_h_remainder_m({ hours, remainder });
   }
 
   const days = Math.floor(seconds / DAY);
   const remainder = Math.floor((seconds % DAY) / HOUR);
-  return remainder === 0 ? `${days}d` : `${days}d ${remainder}h`;
+  return remainder === 0
+    ? m.web_core_days_d({ days })
+    : m.web_core_days_d_remainder_h({ days, remainder });
 }

@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/web_core";
 import type { ComputerId } from "@/lib/computer-scope";
 import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
@@ -41,7 +42,7 @@ export interface RuntimeModelCatalog {
 
 function describeCatalogError(error: unknown): string {
   if (error instanceof Error && error.message.trim().length > 0) return error.message;
-  return "Failed to load provider models.";
+  return m.web_core_failed_to_load_provider_models();
 }
 
 /**

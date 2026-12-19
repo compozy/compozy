@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/web_core";
 import type {
   ProviderUsageEnvelope,
   ProviderUsageSeverity,
@@ -96,16 +98,16 @@ export function partitionProviderUsageRows(rows: readonly ProviderUsageRowModel[
   return { measured, quiet };
 }
 
-export function quietGroupLabel(count: number): string {
-  return `${count} ${count === 1 ? "provider" : "providers"} without usage data`;
+export function quietGroupLabel(count: number, locale = getLocale()): string {
+  return count === 1
+    ? m.web_core_no_usage_one({}, { locale })
+    : m.web_core_no_usage_many({ count: count.toLocaleString(locale) }, { locale });
 }
 
 /** The tray control exists only while the feature is on and the profile has a target. */
 export function hasProviderUsageTargets(viewModel: ProviderUsageViewModel | null): boolean {
   return viewModel !== null && viewModel.enabled && viewModel.rows.length > 0;
 }
-
-export const PROVIDER_USAGE_TITLE = "Provider usage";
 
 /**
  * The tray's accessible name and tooltip: "Codex · Weekly 72% used · resets
@@ -117,15 +119,19 @@ export function formatTrayLabel(
   measuredAt: string | null,
   now: number
 ): string {
-  if (tray === null) return PROVIDER_USAGE_TITLE;
+  if (tray === null) return m.web_core_provider_usage();
   const usage =
-    tray.severity === "exhausted" ? "limit reached" : `${formatPercent(tray.used_percent)} used`;
+    tray.severity === "exhausted"
+      ? m.web_core_limit_reached_9()
+      : m.web_core_format_percent_used({
+          format_percent: String(formatPercent(tray.used_percent)),
+        });
   const parts = [`${tray.label} ${usage}`];
   const reset = formatResetsAt(tray.resets_at, now);
   if (reset) parts.push(reset);
   if (tray.stale) {
     const ago = formatAgo(measuredAt, now);
-    parts.push(ago ? `updated ${ago}` : "stale");
+    parts.push(ago ? m.web_core_updated_ago_9({ ago }) : m.web_core_stale_lower());
   }
   return parts.join(" · ");
 }

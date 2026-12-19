@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/web_core";
 import { apiClient } from "./api-client";
 
 class HostedStreamAuthError extends Error {
@@ -32,7 +33,7 @@ export async function acquireHostedStreamTicket(
 
   if (!response.ok || error !== undefined) {
     throw new HostedStreamAuthError(
-      `Failed to authorize the hosted live stream: ${response.status}`,
+      m.web_core_failed_to_authorize_the_hosted_live_stream_status({ status: response.status }),
       response.status
     );
   }
@@ -40,7 +41,7 @@ export async function acquireHostedStreamTicket(
   const rawTicket = data?.ticket;
   if (typeof rawTicket !== "string" || rawTicket.trim() === "") {
     throw new HostedStreamAuthError(
-      `Failed to authorize the hosted live stream: invalid ticket (${response.status})`,
+      m.web_core_failed_to_authorize_the_hosted_live_stream_invalid({ status: response.status }),
       response.status
     );
   }

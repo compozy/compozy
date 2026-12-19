@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/web_core";
 import { resetHostedBrowserCrypto } from "./hosted-browser-crypto";
 
 export {
@@ -109,7 +110,7 @@ export function resetHostedBrowserAuth(): void {
 /** Derives a human-readable fallback computer name from a hosted hostname. */
 export function hostedComputerNameFromHostname(hostname: string): string {
   const normalized = hostname.trim().toLowerCase();
-  if (!normalized) return "This computer";
+  if (!normalized) return m.web_core_this_computer();
   if (normalized.endsWith(HOSTED_DOMAIN_SUFFIX)) {
     const slug = normalized.slice(0, -HOSTED_DOMAIN_SUFFIX.length);
     if (slug) return slug;
@@ -119,9 +120,9 @@ export function hostedComputerNameFromHostname(hostname: string): string {
 
 /** Derives a friendly browser device label for the approval screen. */
 export function describeBrowserDevice(): string {
-  if (typeof navigator === "undefined") return "This browser";
+  if (typeof navigator === "undefined") return m.web_core_this_browser();
   const ua = navigator.userAgent ?? "";
-  let device = "This browser";
+  let device = m.web_core_this_browser();
   if (/iPhone/i.test(ua)) device = "iPhone";
   else if (/iPad/i.test(ua)) device = "iPad";
   else if (/Android/i.test(ua)) device = "Android";

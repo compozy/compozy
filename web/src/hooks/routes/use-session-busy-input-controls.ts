@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/web_core";
 import { useEffect } from "react";
 import { useSelector } from "@xstate/store-react";
 import { toast } from "@compozy/ui";
@@ -179,7 +180,7 @@ export function useSessionBusyInputControls({
   const handleRetryUnconfirmedSend = (id: string): Promise<SessionSendOutcome | void> => {
     const send: UnconfirmedSend | null = findUnconfirmedSend(unconfirmedSends, id);
     if (send === null) {
-      return Promise.reject(new Error("There is no unconfirmed send to retry."));
+      return Promise.reject(new Error(m.web_core_there_is_no_unconfirmed_send_to_retry()));
     }
     if (isBusyInputPending(store.getSnapshot().context)) {
       return Promise.reject(
@@ -207,14 +208,14 @@ export function useSessionBusyInputControls({
         onError: error => {
           const refusal = describeQueuedPromptRefusal(error, "remove");
           if (!refusal) console.error("Failed to remove a queued prompt");
-          toast.error(refusal ?? "Couldn't remove queued prompt.");
+          toast.error(refusal ?? m.web_core_couldnt_remove_queued_prompt());
         },
       });
     },
     handleReplaceQueuedPrompt: (prompt: QueuedPrompt, message: string) => {
       const text = message.trim();
       if (pending || text.length === 0 || !canEditQueuedPrompt(prompt)) {
-        return Promise.reject(new Error("Pending input replacement is not available."));
+        return Promise.reject(new Error(m.web_core_pending_input_replacement_is_not_available()));
       }
       return replaceInput.mutateAsync({
         queueEntryId: prompt.id,
@@ -241,7 +242,7 @@ export function useSessionBusyInputControls({
           onError: error => {
             const refusal = describeQueuedPromptRefusal(error, "steer");
             if (!refusal) console.error("Failed to steer a queued prompt", error);
-            toast.error(refusal ?? "Couldn't steer queued prompt.");
+            toast.error(refusal ?? m.web_core_couldnt_steer_queued_prompt());
           },
         }
       );
@@ -262,7 +263,7 @@ function requestBusyInput(
     SessionBusyInputSettlement,
     SessionSendOutcome | void
   >({
-    notAcceptedMessage: "Busy input request was not accepted",
+    notAcceptedMessage: m.web_core_busy_input_request_was_not_accepted(),
     request,
     resolveSettlement: settlement => {
       if (settlement.outcome === "failed") throw settlement.error;

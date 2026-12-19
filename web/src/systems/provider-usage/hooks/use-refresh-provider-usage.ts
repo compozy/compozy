@@ -1,4 +1,5 @@
 "use client";
+import * as m from "@compozy/i18n/messages/web_core";
 
 import { useEffect, useRef } from "react";
 import { hashKey, useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query";
@@ -45,11 +46,20 @@ function notifyRefreshOutcome(profile: string, envelope: ProviderUsageEnvelope) 
     const reason = target.error?.message.trim() || status?.text;
     return unresolved.length === 1 ? reason : `${target.provider_name}: ${reason}`;
   });
-  if (unresolved.length > 3) details.push(`${unresolved.length - 3} more. Open Usage for details.`);
+  if (unresolved.length > 3)
+    details.push(
+      m.web_core_value_more_open_usage_for_details({ value: String(unresolved.length - 3) })
+    );
   toast.warning(
     unresolved.length === 1
-      ? `${unresolved[0]?.provider_name} usage still needs attention (${profile})`
-      : `${unresolved.length} providers still need attention (${profile})`,
+      ? m.web_core_provider_name_usage_still_needs_attention_profile({
+          provider_name: String(unresolved[0]?.provider_name),
+          profile,
+        })
+      : m.web_core_length_providers_still_need_attention_profile({
+          length: unresolved.length,
+          profile,
+        }),
     { description: details.join(" · ") }
   );
 }
@@ -154,7 +164,9 @@ export function useRefreshProviderUsage(profile: string) {
     },
     onError: (error, { intent }) => {
       if (intent === "explicit") {
-        toast.error(`Couldn't refresh provider usage (${scoped})`, { description: error.message });
+        toast.error(m.web_core_couldnt_refresh_provider_usage_scoped({ scoped }), {
+          description: error.message,
+        });
       }
     },
     onSettled: () =>

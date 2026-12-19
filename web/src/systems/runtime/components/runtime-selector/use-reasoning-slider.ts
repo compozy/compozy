@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/web_core";
+import { useLocale } from "@compozy/i18n/react";
 import { useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 
 import { type ReasoningEffort } from "@/lib/api-contract";
@@ -62,6 +64,8 @@ export function useReasoningSlider({
   disabled = false,
   onSelect,
 }: UseReasoningSliderArgs): ReasoningSliderModel {
+  const locale = useLocale();
+
   const dragRef = useRef<{ startX: number; engaged: boolean } | null>(null);
   // Continuous 0..1 position while dragging; null when resting on a stop.
   const [dragP, setDragP] = useState<number | null>(null);
@@ -143,8 +147,8 @@ export function useReasoningSlider({
   const valueNow = markedIndex < 0 ? restingIndex : markedIndex;
   const valueText =
     markedIndex < 0
-      ? "Provider default"
-      : `${reasoningEffortLabel(stops[valueNow])}${value === "" ? " (model default)" : ""}`;
+      ? m.web_core_provider_default({}, { locale })
+      : `${reasoningEffortLabel(stops[valueNow])}${value === "" ? m.web_core_model_default({}, { locale }) : ""}`;
 
   return {
     stops,

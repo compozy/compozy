@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/web_core";
+import { useLocale } from "@compozy/i18n/react";
 import { type ReasoningEffort } from "@/lib/api-contract";
 import { cn } from "@compozy/ui";
 import { useRef } from "react";
@@ -46,11 +48,13 @@ export function ReasoningSlider({
   labelId,
   onSelect,
 }: ReasoningSliderProps) {
+  const locale = useLocale();
+
   const trackRef = useRef<HTMLDivElement>(null);
   const slider = useReasoningSlider({ levels, value, defaultEffort, disabled, onSelect });
   const tipLabel =
     slider.markedIndex < 0
-      ? "Provider default"
+      ? m.web_core_provider_default({}, { locale })
       : reasoningEffortLabel(slider.stops[slider.valueNow]);
   const thumbCenter = `calc(${slider.p} * (100% - ${REASONING_SLIDER_TRACK_PX}px) + ${REASONING_SLIDER_TRACK_PX / 2}px)`;
 
@@ -67,7 +71,11 @@ export function ReasoningSlider({
         role="slider"
         aria-orientation="horizontal"
         aria-labelledby={labelId}
-        aria-label={labelId ? undefined : `Reasoning effort for ${modelName}`}
+        aria-label={
+          labelId
+            ? undefined
+            : m.web_core_reasoning_effort_for_model_name({ model_name: modelName }, { locale })
+        }
         aria-valuemin={0}
         aria-valuemax={slider.last}
         aria-valuenow={slider.valueNow}

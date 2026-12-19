@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/web_core";
 import type { AutomationJob, AutomationTrigger } from "@/systems/automation";
 import { describeSchedule, formatRelativeTime, type SentenceContext } from "@/systems/automation";
 import type { LoopBindingKind, LoopBindingRow } from "@/systems/loops";
@@ -11,7 +12,12 @@ export interface LoopBindingIndexEntry {
 function scheduleMeta(job: AutomationJob, ctx: SentenceContext): string {
   const cadence = describeSchedule(job.schedule, ctx);
   const nextRun = job.next_run ?? job.scheduler?.next_run_at ?? null;
-  return nextRun ? `${cadence} · next ${formatRelativeTime(nextRun)}` : cadence;
+  return nextRun
+    ? m.web_core_cadence_next_format_relative_time({
+        cadence,
+        format_relative_time: String(formatRelativeTime(nextRun)),
+      })
+    : cadence;
 }
 
 /**
@@ -41,7 +47,9 @@ function triggerBindingKind(trigger: AutomationTrigger): LoopBindingKind {
 
 function triggerMeta(trigger: AutomationTrigger, kind: LoopBindingKind): string {
   if (kind === "webhook") {
-    return trigger.endpoint_slug ? `endpoint ${trigger.endpoint_slug}` : "webhook";
+    return trigger.endpoint_slug
+      ? m.web_core_endpoint_endpoint_slug({ endpoint_slug: trigger.endpoint_slug })
+      : "webhook";
   }
   return trigger.event || "event";
 }

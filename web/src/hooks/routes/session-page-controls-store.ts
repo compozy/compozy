@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/web_core";
 import { createStoreLogic } from "@xstate/store";
 
 import { notifyUser } from "@/lib/user-feedback";
@@ -263,7 +264,8 @@ export function createSessionPageControlsLogic() {
         enqueue.effect(() =>
           notifyUser({
             message:
-              event.failureMessage ?? describeActionError(event.error, "Failed to stop session."),
+              event.failureMessage ??
+              describeActionError(event.error, m.web_core_failed_to_stop_session()),
             tone: "error",
           })
         );

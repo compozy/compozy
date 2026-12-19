@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/web_core";
 import { isReasoningEffort } from "@/lib/api-contract";
 
 import type { ProviderModelPayload } from "../types";
@@ -206,11 +207,11 @@ export function toRuntimeModelOptions(
       release_date: model.release_date,
       disabled,
       disabled_reason: needsAuth
-        ? "Sign in"
+        ? m.web_core_sign_in()
         : disabled
           ? model.availability_state === "unknown"
-            ? "Unconfirmed"
-            : "Unavailable"
+            ? m.web_core_unconfirmed()
+            : m.web_core_unavailable()
           : undefined,
     });
   }

@@ -4,6 +4,7 @@
 // actions the host can honor, and the popover-open refresh set.
 // Boundary IN: pure lib (format, severity, status, view-model) fed `_dx.md`-shaped fixtures.
 // Boundary OUT: rendering (components suite) and request/stream wiring (hooks suite).
+import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -71,6 +72,22 @@ describe("severity", () => {
 });
 
 describe("format", () => {
+  it("Should isolate cached currency and unit formats by language", () => {
+    const previous = getLocalePreference();
+    try {
+      const amount = { value: "1234.50", unit: "USD" };
+      setLocalePreference("en");
+      expect(formatAmount(amount)).toBe("$1,234.50");
+      setLocalePreference("pt-BR");
+      expect(formatAmount(amount)).toMatch(/US\$\s1\.234,50/);
+      expect(formatAmount({ ...amount, unit: "tokens" })).toBe("1.234,5 tokens");
+      expect(formatAgo(iso(-HOUR), NOW)).toBe("há 1 hora");
+      setLocalePreference("en");
+      expect(formatAmount(amount)).toBe("$1,234.50");
+    } finally {
+      setLocalePreference(previous);
+    }
+  });
   it("Should never round a sub-100 percent up to an exhausted-looking value", () => {
     expect(formatPercent(72.4)).toBe("72%");
     expect(formatPercent(99.7)).toBe("99%");
