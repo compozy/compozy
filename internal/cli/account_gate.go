@@ -92,7 +92,7 @@ func handOffInstallToSignIn(cmd *cobra.Command, deps commandDeps) error {
 		return nil
 	}
 	if !deps.inputIsTerminal(cmd.InOrStdin()) {
-		_, err := fmt.Fprintln(cmd.ErrOrStderr(), "Next: compozy account login")
+		_, err := fmt.Fprintln(cmd.ErrOrStderr(), commandLabel(cmd, "Next: compozy account login"))
 		return err
 	}
 	client, err := accountClientFromDeps(deps)

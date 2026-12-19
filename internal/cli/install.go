@@ -3,7 +3,6 @@ package cli
 import (
 	"cmp"
 	"context"
-	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -29,7 +28,7 @@ const (
 	installManagedKey    = "managed"
 )
 
-var errInstallCanceled = errors.New("cli: install canceled")
+var errInstallCanceled = cliErrorf("cli: install canceled")
 
 type installWizardInput struct {
 	Providers        []string
@@ -147,10 +146,10 @@ func resolveInstallSelection(
 	runWizard installWizardRunner,
 ) (installWizardSelection, error) {
 	if cmd == nil {
-		return installWizardSelection{}, errors.New("cli: command is required")
+		return installWizardSelection{}, cliErrorf("cli: command is required")
 	}
 	if runWizard == nil {
-		return installWizardSelection{}, errors.New("cli: install wizard runner is required")
+		return installWizardSelection{}, cliErrorf("cli: install wizard runner is required")
 	}
 
 	input := buildInstallWizardInput(cfg)
@@ -176,13 +175,12 @@ func resolveNonInteractiveInstallSelection(
 		selectedProvider = compozyconfig.CanonicalProviderName(input.SelectedProvider)
 	}
 	if selectedProvider == "" {
-		return installWizardSelection{}, errors.New("cli: install provider is required")
+		return installWizardSelection{}, cliErrorf("cli: install provider is required")
 	}
 
 	selectedModel := cmp.Or(strings.TrimSpace(model), strings.TrimSpace(input.SuggestedModels[selectedProvider]))
 	if selectedModel == "" && input.ModelRequired[selectedProvider] {
-		return installWizardSelection{}, fmt.Errorf(
-			"cli: install model is required for provider %q",
+		return installWizardSelection{}, cliErrorf("cli: install model is required for provider %q",
 			selectedProvider,
 		)
 	}
@@ -265,11 +263,11 @@ func installBundle(record installRecord) outputBundle {
 				{Label: installAgentValue, Value: stringOrDash(record.AgentName)},
 				{Label: installProviderValue, Value: stringOrDash(record.Provider)},
 				{Label: installModelValue, Value: stringOrDash(record.Model)},
-				{Label: installPermissionsValue, Value: stringOrDash(record.Permissions)},
+				{Label: installPermissionsValue, Value: stringOrDash(humanLabel(record.Permissions))},
 				{Label: "Config File", Value: stringOrDash(record.ConfigFile)},
 				{Label: "Agent File", Value: stringOrDash(record.AgentFile)},
-				{Label: "Agent Status", Value: status},
-				{Label: installManagedValue, Value: fmt.Sprintf("%t", record.Managed)},
+				{Label: "Agent Status", Value: humanLabel(status)},
+				{Label: installManagedValue, Value: humanBool(record.Managed)},
 				{Label: installManagerValue, Value: stringOrDash(record.Manager)},
 			}), nil
 		},
@@ -303,18 +301,18 @@ func runInstallWizard(_ context.Context, input installWizardInput) (installWizar
 	program := tea.NewProgram(newInstallWizardModel(input))
 	finalModel, err := program.Run()
 	if err != nil {
-		return installWizardSelection{}, fmt.Errorf("cli: run install wizard: %w", err)
+		return installWizardSelection{}, wrapCLIError("cli: run install wizard", err)
 	}
 
 	model, ok := finalModel.(*installWizardModel)
 	if !ok {
-		return installWizardSelection{}, errors.New("cli: install wizard returned unexpected model")
+		return installWizardSelection{}, cliErrorf("cli: install wizard returned unexpected model")
 	}
 	if model.canceled {
 		return installWizardSelection{}, errInstallCanceled
 	}
 	if !model.done {
-		return installWizardSelection{}, errors.New("cli: install wizard did not complete")
+		return installWizardSelection{}, cliErrorf("cli: install wizard did not complete")
 	}
 
 	return installWizardSelection{
@@ -325,8 +323,8 @@ func runInstallWizard(_ context.Context, input installWizardInput) (installWizar
 
 func newInstallWizardModel(input installWizardInput) *installWizardModel {
 	modelInput := textinput.New()
-	modelInput.Prompt = "model> "
-	modelInput.Placeholder = "default model"
+	modelInput.Prompt = humanLabel("model> ")
+	modelInput.Placeholder = humanLabel("default model")
 	modelInput.Focus()
 
 	selected := 0
@@ -379,12 +377,12 @@ func (m *installWizardModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 func (m *installWizardModel) View() tea.View {
 	var builder strings.Builder
 
-	builder.WriteString("CompozyOS Install\n")
+	builder.WriteString(humanLabel("CompozyOS Install\n"))
 	builder.WriteString("===========\n\n")
 
 	switch m.step {
 	case installWizardStepProvider:
-		builder.WriteString("Select the default provider for the bootstrap `general` agent.\n\n")
+		builder.WriteString(humanLabel("Select the default provider for the bootstrap `general` agent.\n\n"))
 		for i, provider := range m.input.Providers {
 			cursor := "  "
 			if i == m.selected {
@@ -392,31 +390,36 @@ func (m *installWizardModel) View() tea.View {
 			}
 			builder.WriteString(cursor + provider + "\n")
 		}
-		builder.WriteString("\nUse up/down or j/k, press Enter to continue, Ctrl+C to cancel.\n")
+		builder.WriteString(humanLabel("\nUse up/down or j/k, press Enter to continue, Ctrl+C to cancel.\n"))
 	case installWizardStepModel:
-		builder.WriteString("Selected provider: " + m.provider + "\n")
+		builder.WriteString(humanLabel("Selected provider: ") + m.provider + "\n")
 		if m.modelRequired() {
-			builder.WriteString("Enter the default model for this provider.\n\n")
+			builder.WriteString(humanLabel("Enter the default model for this provider.\n\n"))
 		} else {
-			builder.WriteString("Enter a default model, or leave blank for the provider-managed default.\n\n")
+			builder.WriteString(
+				humanLabel("Enter a default model, or leave blank for the provider-managed default.\n\n"),
+			)
 		}
 		builder.WriteString(m.modelInput.View() + "\n")
-		builder.WriteString("\nPress Enter to continue, Esc to go back, Ctrl+C to cancel.\n")
+		builder.WriteString(humanLabel("\nPress Enter to continue, Esc to go back, Ctrl+C to cancel.\n"))
 	case installWizardStepConfirm:
-		builder.WriteString("Review the bootstrap configuration.\n\n")
-		builder.WriteString("Agent:       " + compozyconfig.DefaultAgentName + "\n")
+		builder.WriteString(humanLabel("Review the bootstrap configuration.\n\n"))
+		builder.WriteString(humanLabel("Agent:       ") + compozyconfig.DefaultAgentName + "\n")
 		builder.WriteString("Provider:    " + m.provider + "\n")
-		builder.WriteString("Model:       " + stringOrDash(strings.TrimSpace(m.modelInput.Value())) + "\n")
-		builder.WriteString("Permissions: " + string(compozyconfig.PermissionModeApproveAll) + "\n")
+		builder.WriteString(humanLabel("Model:       ") + stringOrDash(strings.TrimSpace(m.modelInput.Value())) + "\n")
 		builder.WriteString(
-			"\nPress Enter to write ~/.compozy/config.toml and ensure " +
-				"~/.compozy/agents/general/AGENT.md.\n",
+			humanLabel("Permissions: ") + humanLabel(string(compozyconfig.PermissionModeApproveAll)) + "\n",
 		)
-		builder.WriteString("Press Esc to edit the model, or Ctrl+C to cancel.\n")
+		builder.WriteString(
+			humanLabel(
+				"\nPress Enter to write ~/.compozy/config.toml and ensure ~/.compozy/agents/general/AGENT.md.\n",
+			),
+		)
+		builder.WriteString(humanLabel("Press Esc to edit the model, or Ctrl+C to cancel.\n"))
 	}
 
 	if strings.TrimSpace(m.errText) != "" {
-		builder.WriteString("\nError: " + m.errText + "\n")
+		builder.WriteString(humanLabel("\nError: ") + humanLabel(m.errText) + "\n")
 	}
 
 	return tea.NewView(builder.String())
