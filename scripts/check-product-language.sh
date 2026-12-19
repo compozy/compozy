@@ -129,6 +129,7 @@ rule_b_allowed() {
     sdk/client/* | sdk/go/client/* | openapi/compozy.json | internal/tools/builtin/testdata/native-tool-catalog.json) return 0 ;;
     docs/_memory/glossary.md | COPY.md | MIGRATION_GUIDE.md | packages/site/content/docs/migration/index.mdx) return 0 ;;
     skills/compozy/references/agent-definitions.md | packages/site/content/docs/agents/definitions.mdx) return 0 ;;
+    packages/site/content/docs-pt-BR/migration/index.mdx | packages/site/content/docs-pt-BR/agents/definitions.mdx) return 0 ;;
     internal/cli/*_test.go | extensions/*_test.go) return 0 ;;
     web/*/__tests__/* | web/*.test.*) return 0 ;;
     web/proto/review/*) return 0 ;;
