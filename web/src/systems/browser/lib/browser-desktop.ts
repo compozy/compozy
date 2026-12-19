@@ -11,6 +11,7 @@ export interface BrowserDesktopBridge {
       | "popup"
       | "crash"
       | "shortcut"
+      | "download_cancelled"
       | "turn"
       | "pointer"
       | "pick"

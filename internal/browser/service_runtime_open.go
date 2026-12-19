@@ -6,6 +6,17 @@ import (
 	"time"
 )
 
+const (
+	runtimeRequested    = "requested"
+	runtimeRemote       = "remote"
+	runtimeUnattended   = "unattended"
+	runtimeVisible      = "visible_desktop"
+	runtimeOffline      = "desktop_unavailable"
+	runtimeAttachFailed = "attach_failed"
+	runtimeLeased       = "profile_lease"
+	runtimeSwitched     = "runtime_switch"
+)
+
 func (m *Manager) openRuntime(ctx context.Context, t *liveTab, r OpenRequest) error {
 	cfg := m.cfg.Runtime
 	s := cfg.state
@@ -37,6 +48,9 @@ func (m *Manager) openRuntime(ctx context.Context, t *liveTab, r OpenRequest) er
 		if !unavailable || (!auto && kind != RuntimeHeadless) {
 			return err
 		}
+		if desktop && auto {
+			t.info.RuntimeReason = runtimeAttachFailed
+		}
 		desktop = false
 	}
 	return m.openProfilePage(ctx, t, p, kind, auto, desktop)
@@ -67,8 +81,12 @@ func (m *Manager) requestedRuntime(ctx context.Context, t *liveTab, r OpenReques
 		}
 		kind = RuntimeDesktop
 	}
-	visible := r.Reveal || restored && t.owner.Kind == ActorHuman && t.owner.IsOperator
-	return kind, cfg.canOpenDesktop(ctx, t.owner, visible), nil
+	desktop, reason := cfg.desktopChoice(ctx, t, r.Reveal, restored)
+	if kind != RuntimeAuto {
+		reason = runtimeRequested
+	}
+	t.info.RuntimeReason = reason
+	return kind, desktop, nil
 }
 
 func (cfg RuntimeConfig) openProfile(ctx context.Context, t *liveTab, r OpenRequest) (ProfileRecord, error) {
@@ -113,6 +131,9 @@ func (m *Manager) openProfilePage(
 		_, _, ids := l.State()
 		first = len(ids) == 1
 	}
+	if auto && !first {
+		t.info.RuntimeReason = runtimeLeased
+	}
 	if err := m.launchPage(ctx, t, p, kind); err != nil {
 		return err
 	}
@@ -151,11 +172,31 @@ func (m *Manager) restoreProfileCookies(ctx context.Context, t *liveTab, p Profi
 	return nil
 }
 
-func (cfg RuntimeConfig) canOpenDesktop(ctx context.Context, a Actor, reveal bool) bool {
-	local := cfg.Remote == nil || !cfg.Remote(ctx)
-	return local && cfg.Desktop != nil &&
-		(reveal && cfg.Desktop.Connected(a.ProfileID, "") ||
-			a.Kind == ActorHuman && cfg.Desktop.Connected(a.ProfileID, a.ID))
+func (cfg RuntimeConfig) desktopChoice(ctx context.Context, t *liveTab, reveal, restored bool) (bool, string) {
+	if cfg.Remote != nil && cfg.Remote(ctx) {
+		return false, runtimeRemote
+	}
+	a := t.owner
+	if restored && !reveal && t.info.Origin != nil && t.info.Origin.Background {
+		return false, runtimeUnattended
+	}
+	if !reveal && a.Kind != ActorHuman {
+		return false, runtimeUnattended
+	}
+	if cfg.Desktop == nil || !cfg.Desktop.Connected(a.ProfileID, "") {
+		return false, runtimeOffline
+	}
+	if !reveal && !(restored && a.IsOperator) && !cfg.desktopOperator(a) {
+		return false, runtimeUnattended
+	}
+	return true, runtimeVisible
+}
+
+// The relay authenticates the operator and keeps its transport ID separate.
+// Only local viewer requests can use this binding.
+func (cfg RuntimeConfig) desktopOperator(a Actor) bool {
+	return a.Kind == ActorHuman && a.IsOperator && a.ID != "" && cfg.Desktop != nil &&
+		cfg.Desktop.Connected(a.ProfileID, a.ID)
 }
 
 func (m *Manager) desktopRestoreIntent(t *liveTab) (bool, bool) {

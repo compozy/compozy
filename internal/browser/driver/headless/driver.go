@@ -29,6 +29,7 @@ type Driver struct {
 	subscribers             map[chan cdp.Event]struct{}
 	documents               map[string]document
 	closed                  bool
+	droppedTelemetry        uint64
 }
 
 type attachment struct {
@@ -203,6 +204,7 @@ func (d *Driver) route(e cdp.Event) bool {
 	}
 	for ch := range d.subscribers {
 		if driver.DiscardTelemetry(e.Method, len(ch), cap(ch)) {
+			d.droppedTelemetry++
 			continue
 		}
 		select {

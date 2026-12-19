@@ -52,7 +52,7 @@ export class GuestDriver {
   readonly #input: GuestInput;
   #toolsRevision = 0;
   #inspecting = false;
-  #navigating = "";
+  #navigating: string | undefined = "";
   #blockInput = false;
   #size = "";
   #reporting = false;
@@ -105,8 +105,16 @@ export class GuestDriver {
     guest.on("did-redirect-navigation", event => {
       if (event.isMainFrame) this.#navigating = event.url;
     });
+    guest.on("did-finish-load", () => {
+      this.#navigating = undefined;
+    });
     guest.on("did-fail-load", (_e, code, _text, url, main) => {
-      if (main && code !== -3 && !this.#closed && (!this.#navigating || url === this.#navigating))
+      if (
+        main &&
+        code !== -3 &&
+        !this.#closed &&
+        (this.#navigating === "" || url === this.#navigating)
+      )
         emit("load_failed", { url, code });
     });
   }

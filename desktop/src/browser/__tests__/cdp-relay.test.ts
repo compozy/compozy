@@ -68,6 +68,19 @@ it.each([
   await expect(f.authorize(overrides)).rejects.toThrow("Browser attach denied");
 });
 
+it("retires a restored guest even when authorization precedes open_tab", async () => {
+  const f = fixture();
+  const approved = await f.authorize();
+  expect(f.relay.attach(f.browserWindow, f.contents, approved)).toBe(true);
+  expect(await f.next()).toMatchObject({ type: "attached" });
+  f.receive({ ...identity, type: "release" });
+  expect(f.product.send).toHaveBeenCalledExactlyOnceWith("browser:release", {
+    tab_id: grant.tab_id,
+  });
+  expect(f.guest.close).toHaveBeenCalledOnce();
+  expect(await f.next()).toMatchObject({ type: "detached", reason: "closed" });
+});
+
 it("revokes an unconsumed grant only when the released generation matches", async () => {
   const f = fixture();
   f.receive(open);
