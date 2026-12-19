@@ -13,7 +13,7 @@ import type {
 import { browserAddress } from "../lib/browser-address";
 import { browserDesktopBridge } from "../lib/browser-desktop";
 import { browserKeys } from "../lib/query-keys";
-import { useBrowserTabs } from "./use-browser-tabs";
+import { useBrowserPageInbox } from "./use-browser-page-events";
 import { useBrowserProfiles } from "./use-browser-profiles";
 import { useBrowserAnnotations } from "./use-browser-annotations";
 
@@ -25,6 +25,7 @@ export type BrowserWindowOptions = BrowserWindowAppProps & {
   visible?: boolean;
   onClose?: () => void;
   stale?: boolean;
+  onCreateSession?: () => void;
 };
 export type BrowserWindowState = ReturnType<typeof useBrowserWindow>;
 export function useBrowserWindow(props: BrowserWindowOptions, tab: BrowserTab) {
@@ -44,15 +45,27 @@ export function useBrowserWindow(props: BrowserWindowOptions, tab: BrowserTab) {
   const refresh = () => void client.invalidateQueries({ queryKey: browserKeys.tab(scope, id) });
   const invalidateBrowser = () =>
     void client.invalidateQueries({ queryKey: browserKeys.all(scope) });
-  const { control, controlPending, driving, agentName, locked, pausedAgent } = useBrowserControl(
+  const {
+    control,
+    controlPending,
+    driving,
+    agentName,
+    locked,
+    pausedAgent,
+    interactive,
+    onFirstPress,
+  } = useBrowserControl(
     props,
     tab,
-    Boolean(editor.session) || editor.busy || Boolean(props.stale),
+    Boolean(editor.session) ||
+      editor.busy ||
+      Boolean(props.stale) ||
+      Boolean(tab.state && tab.state !== "ready"),
     refresh
   );
   const { nav, navigate, reload } = useBrowserNavigation(
     scope,
-    id,
+    tab,
     props.searchUrl,
     invalidateBrowser
   );
@@ -70,8 +83,10 @@ export function useBrowserWindow(props: BrowserWindowOptions, tab: BrowserTab) {
   });
   const profileAction = useMutation({
     mutationFn: async (action: "switch" | "clear") => {
-      if (action === "clear") await browserApi.clearProfile(scope, tab.browser_profile);
-      else {
+      if (action === "clear") {
+        const result = await browserApi.clearProfile(scope, tab.browser_profile);
+        if (!result.cleared) throw new Error("The browser did not clear all profile data.");
+      } else {
         const result = await browserApi.runtime(scope, id, {
           scope: "profile",
           runtime: desktop ? "headless" : "desktop",
@@ -81,9 +96,8 @@ export function useBrowserWindow(props: BrowserWindowOptions, tab: BrowserTab) {
     },
     onSuccess: () => {
       setConfirm(undefined);
-      invalidateBrowser();
     },
-    onError: showError,
+    onSettled: invalidateBrowser,
   });
   const screenshot = useMutation({
     mutationFn: () => browserApi.screenshot(scope, id),
@@ -103,7 +117,14 @@ export function useBrowserWindow(props: BrowserWindowOptions, tab: BrowserTab) {
       editor.cancel();
       return;
     }
-    if (action === "devtools" && bridge && desktop && !editor.session)
+    if (
+      action === "devtools" &&
+      bridge &&
+      desktop &&
+      !editor.session &&
+      !props.stale &&
+      (!locked || tab.control.devtools)
+    )
       void bridge.toggleDevTools(id).then(refresh).catch(showError);
     if (locked) return;
     if (action === "annotate") {
@@ -112,7 +133,10 @@ export function useBrowserWindow(props: BrowserWindowOptions, tab: BrowserTab) {
       editor.start();
     }
     if (action === "find" && !tab.vault_tainted) setFind(prev => !prev);
-    if (action === "switch" || action === "clear") setConfirm(action);
+    if (!incognito && (action === "switch" || action === "clear")) {
+      profileAction.reset();
+      setConfirm(action);
+    }
     if (action === "device") setDevice(prev => !prev);
     if (action === "screenshot" && !screenshot.isPending) screenshot.mutate();
   };
@@ -124,14 +148,22 @@ export function useBrowserWindow(props: BrowserWindowOptions, tab: BrowserTab) {
     window.addEventListener("compozy:browser-annotate", onAnnotate);
     return () => window.removeEventListener("compozy:browser-annotate", onAnnotate);
   }, [id]);
-  const notices = useBrowserPopup(props, tab);
+  const notices = useBrowserPageInbox(props, tab, !locked);
   return {
     navigationError:
-      nav.error?.name === "AbortError" ? undefined : nav.error?.message || nav.data?.load_error,
+      nav.isPending || tab.loading
+        ? undefined
+        : tab.load_error?.code ||
+          (nav.error?.name === "AbortError"
+            ? undefined
+            : nav.error?.message || (nav.data?.url === tab.url ? nav.data.load_error : undefined)),
     retryNavigation: () => {
-      if (nav.variables) nav.mutate(nav.variables);
+      if (tab.load_error?.url) navigate(tab.load_error.url);
+      else nav.mutate(nav.variables ?? { reload: true });
     },
     editor,
+    interactive,
+    onFirstPress,
     control,
     controlPending,
     agentName,
@@ -164,7 +196,7 @@ export function useBrowserWindow(props: BrowserWindowOptions, tab: BrowserTab) {
       protectedPage: tab.vault_tainted,
       viewer: readOnly,
       locked,
-      loading: nav.isPending,
+      loading: nav.isPending || Boolean(tab.loading),
       active: true,
       drawer,
       device,
@@ -174,8 +206,14 @@ export function useBrowserWindow(props: BrowserWindowOptions, tab: BrowserTab) {
       setZoom: (value: number) => display.mutate({ zoom: value / 100 }),
       appearance,
       setAppearance: (mode: string) => display.mutate({ color_scheme: mode.toLowerCase() }),
-      back: () => nav.mutate({ direction: "back" }),
-      forward: () => nav.mutate({ direction: "forward" }),
+      back:
+        tab.can_go_back === true || (!tab.state && tab.can_go_back === undefined)
+          ? () => nav.mutate({ direction: "back" })
+          : undefined,
+      forward:
+        tab.can_go_forward === true || (!tab.state && tab.can_go_forward === undefined)
+          ? () => nav.mutate({ direction: "forward" })
+          : undefined,
       reload,
       navigate,
       more,
@@ -196,25 +234,57 @@ function useBrowserControl(
   const [actor, setActor] = useState("");
   const [pausedAgent, setPausedAgent] = useState<string>();
   const owner = tab.control.owner;
-  const driving = !readOnly && (owner === "human:operator" || Boolean(actor && owner === actor));
+  const driving =
+    !readOnly &&
+    !owner.startsWith("agent:") &&
+    (tab.viewer?.driving ?? (owner === "human:operator" || Boolean(actor && owner === actor)));
+  const free = owner === "unclaimed";
+  const agent = owner.startsWith("agent:");
+  const takeover = useRef<Promise<boolean> | null>(null);
   const agentName = sessions?.find(s => "agent:" + s.id === owner)?.title || "Agent";
   const controlPending = tab.control.draining || annotating || tab.control.annotating;
-  const locked =
-    readOnly || controlPending || (!driving && owner !== "unclaimed") || tab.control.devtools;
+  const blocked =
+    readOnly || controlPending || tab.control.devtools || tab.viewer?.can_drive === false;
+  const locked = blocked || (!driving && !free);
   const control = useMutation({
     mutationFn: (action: "take" | "release") => browserApi.control(scope, id, { action }),
-    onSuccess: result => {
-      setPausedAgent(owner.startsWith("agent:") ? agentName : undefined);
+    onSuccess: (result, action) => {
+      setPausedAgent(agent && action === "take" ? agentName : undefined);
       setActor(result.control.owner.startsWith("human:") ? result.control.owner : "");
-      client.setQueryData<BrowserTab>(
-        browserKeys.tab(scope, id),
-        current => current && { ...current, control: result.control }
+      client.setQueryData<BrowserTab>(browserKeys.tab(scope, id), current =>
+        current && result.control.epoch >= current.control.epoch
+          ? {
+              ...current,
+              control: result.control,
+              viewer: current.viewer && {
+                ...current.viewer,
+                driving: action === "take" && result.control.owner.startsWith("human:"),
+              },
+            }
+          : current
       );
       refresh();
     },
     onError: showError,
   });
+  const interactive = !blocked && (driving || free || agent);
+  function onFirstPress() {
+    if (takeover.current) return takeover.current;
+    if (driving || !interactive || control.isPending) return Promise.resolve(driving);
+    takeover.current = control
+      .mutateAsync("take")
+      .then(
+        result => result.control.owner.startsWith("human:"),
+        () => false
+      )
+      .finally(() => {
+        takeover.current = null;
+      });
+    return takeover.current;
+  }
   return {
+    interactive,
+    onFirstPress,
     control,
     controlPending,
     driving,
@@ -226,10 +296,11 @@ function useBrowserControl(
 
 function useBrowserNavigation(
   scope: BrowserScope,
-  id: string,
+  tab: BrowserTab,
   searchUrl: string | undefined,
   invalidateBrowser: () => void
 ) {
+  const id = tab.tab_id;
   const abort = useRef<AbortController | null>(null);
   useEffect(() => () => abort.current?.abort(), []);
   const nav = useMutation({
@@ -245,6 +316,16 @@ function useBrowserNavigation(
     },
     onSettled: invalidateBrowser,
   });
+  const stop = useMutation({
+    mutationFn: () =>
+      browserApi.evaluate(scope, id, {
+        expression: `if (location.href === ${JSON.stringify(tab.url)} && document.readyState !== "complete") window.stop()`,
+        await_promise: false,
+        timeout_ms: 2500,
+      }),
+    onSettled: invalidateBrowser,
+    onError: showError,
+  });
   const navigate = (input: string) => {
     const url = browserAddress(input, searchUrl);
     if (!url) {
@@ -257,8 +338,10 @@ function useBrowserNavigation(
     nav,
     navigate,
     reload: () => {
-      if (nav.isPending) abort.current?.abort();
-      else nav.mutate({ reload: true });
+      if (nav.isPending || tab.loading) {
+        abort.current?.abort();
+        if (!stop.isPending && !tab.vault_tainted) stop.mutate();
+      } else nav.mutate({ reload: true });
     },
   };
 }
@@ -275,49 +358,6 @@ function useProfileLabel(scope: BrowserScope, tab: BrowserTab, readOnly: boolean
       ? undefined
       : profiles.profiles.find(item => item.id === tab.browser_profile)?.name;
   return { incognito, profileName };
-}
-function useBrowserPopup(props: BrowserWindowOptions, tab: BrowserTab) {
-  const { readOnly } = props;
-  const scope = props;
-  const incognito = tab.browser_profile === "incognito";
-  const [popup, setPopup] = useState<{ url: string; page: string }>();
-  const { open } = useBrowserTabs(scope, false);
-  const openPopup = (url: string) => {
-    if (readOnly || !/^https?:\/\//i.test(url) || !browserAddress(url) || tab.vault_tainted) return;
-    setPopup({ url, page: tab.url });
-  };
-  const allowPopup = () => {
-    if (!popup || popup.page !== tab.url || readOnly || open.isPending) return;
-    open.mutate(
-      {
-        url: popup.url,
-        browser_profile: tab.browser_profile,
-        ephemeral: incognito,
-        reuse_existing: false,
-        reveal: true,
-        runtime: tab.runtime,
-        viewport: tab.viewport,
-      },
-      {
-        onSuccess: result => {
-          setPopup(current => (current === popup ? undefined : current));
-          if ("tab_id" in result) props.onOpenTab(result.tab_id);
-          else props.onOpenStart?.();
-        },
-      }
-    );
-  };
-  return {
-    openPopup,
-    popup: popup?.page === tab.url && !tab.vault_tainted && !readOnly ? popup : undefined,
-    popupError: open.error?.message,
-    popupPending: open.isPending,
-    allowPopup,
-    blockPopup: () => {
-      setPopup(undefined);
-      open.reset();
-    },
-  };
 }
 const zoomSteps = [25, 33, 50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200, 250, 300, 400, 500];
 export function nextBrowserZoom(zoom: number, direction: number) {

@@ -1,6 +1,7 @@
 // The OS controller maps window routes to Browser modes and preserves the window's scope on actions.
+import { settingsKeys } from "@/systems/settings";
 import { toast } from "@compozy/ui";
-import { QueryClient } from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { OsWindow } from "../../../lib/os-types";
 import { browserCloseGuard } from "../browser-window-close";
 import { render, waitFor } from "@testing-library/react";
@@ -10,8 +11,7 @@ import {
   BrowserApiError,
   browserApi,
   type BrowserTab,
-  pendingBrowserAnnotationsStore,
-  type BrowserWindowAppProps,
+  type BrowserWindowOptions,
 } from "@/systems/browser";
 import { matchBrowserInstance } from "../../../lib/app-catalog";
 import { browserTabTarget, subscribeBrowserTabOpen } from "../../../lib/browser-open-target";
@@ -23,13 +23,14 @@ const harness = vi.hoisted(() => ({
   close: vi.fn(),
   focus: vi.fn(),
   jump: vi.fn(),
-  app: vi.fn<(props: BrowserWindowAppProps) => null>(() => null),
+  create: vi.fn(),
+  app: vi.fn<(props: BrowserWindowOptions) => null>(() => null),
   tab: { data: undefined as { tab_id: string } | undefined, error: null as Error | null },
 }));
 
 vi.mock("@/systems/browser", async importOriginal => ({
   ...(await importOriginal<typeof import("@/systems/browser")>()),
-  BrowserWindowApp: (props: BrowserWindowAppProps) => harness.app(props),
+  BrowserWindowApp: (props: BrowserWindowOptions) => harness.app(props),
   useBrowserTab: () => harness.tab,
 }));
 vi.mock("@/systems/workspace", async importOriginal => ({
@@ -40,6 +41,7 @@ vi.mock("@/systems/workspace", async importOriginal => ({
 }));
 vi.mock("@/systems/session", async importOriginal => ({
   ...(await importOriginal<typeof import("@/systems/session")>()),
+  useSessionCreateActions: () => ({ openForAgent: harness.create }),
   useSessionCatalog: () => ({
     sessions: [
       { id: "s1", state: "active", name: "Build", agent_name: "builder" },
@@ -81,12 +83,27 @@ const scope = { profile: "work", workspaceId: "ws_a", computerId: "remote-a" };
 
 function mount(pathname: string) {
   harness.pathname = pathname;
-  render(<BrowserWindow windowId="browser" />);
+  const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
+  client.setQueryData(settingsKeys.forComputer(scope.computerId).section("general"), {
+    config: {
+      browser: {
+        default_runtime: "desktop",
+        default_zoom: 1.25,
+        default_appearance: "dark",
+        default_viewport: "900x600",
+        search_engine: "brave",
+      },
+    },
+  });
+  render(
+    <QueryClientProvider client={client}>
+      <BrowserWindow windowId="browser" />
+    </QueryClientProvider>
+  );
   return harness.app.mock.calls.at(-1)![0];
 }
 
 afterEach(() => {
-  pendingBrowserAnnotationsStore.clear("s2", scope);
   harness.tab = { data: undefined, error: null };
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
@@ -175,37 +192,29 @@ describe("Browser window", () => {
     ]);
   });
 
-  it("Should queue the annotation for the most recent matching session before activation", async () => {
+  it("offers scoped session creation and keeps attachment separate from sending", () => {
     const props = mount("/browser/brw_1");
-    expect(props.sessions).toEqual([
-      { id: "s1", title: "Build" },
-      { id: "s2", title: "Review" },
-    ]);
     expect(props.targetSessionId).toBe("s2");
-    const item = {
-      ...scope,
-      targetSessionId: "s2",
-      annotation: {
-        id: "a1",
-        tab_id: "brw_1",
-        kind: "region",
-        comment: "Check this",
-        target_summary: "Title",
-        page_title: "Home",
-        page_url: "https://example.org",
-      },
-    };
-    harness.jump.mockImplementationOnce(() => {
-      expect(pendingBrowserAnnotationsStore.get("s2", scope)).toEqual([item]);
-    });
-    await props.onSendAnnotation?.(item);
+    expect(props.onSendAnnotation).toBeUndefined();
+    props.onCreateSession?.();
+    expect(harness.create).toHaveBeenCalledExactlyOnceWith("", { ...scope, fixedComputer: true });
+    props.onOpenSession("s2");
     expect(harness.jump).toHaveBeenCalledExactlyOnceWith({
-      workspaceId: "ws_a",
-      computerId: "remote-a",
-      agentName: "reviewer",
+      workspaceId: scope.workspaceId,
+      computerId: scope.computerId,
       sessionId: "s2",
+      agentName: "reviewer",
     });
-    expect(pendingBrowserAnnotationsStore.get("s2", { ...scope, profile: "other" })).toEqual([]);
+  });
+
+  it("applies the selected computer's Browser settings to its window", () => {
+    expect(mount("/browser")).toMatchObject({
+      defaultRuntime: "desktop",
+      defaultZoom: 125,
+      defaultAppearance: "Dark",
+      defaultViewport: { mode: "freeform", width: 900, height: 600 },
+      searchUrl: "https://search.brave.com/search?q=%s",
+    });
   });
 
   it("Should keep the window available for recovery after a missing-tab response", () => {

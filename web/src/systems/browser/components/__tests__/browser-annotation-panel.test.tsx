@@ -83,7 +83,7 @@ function setup(failSend = false) {
   vi.spyOn(browserApi, "startAnnotation").mockResolvedValue({
     annotation_session_id: "edit",
     document_seq: 42,
-    expires_at: "2026-12-19T00:00:00Z",
+    expires_at: new Date(Date.now() + 60000).toISOString(),
     tab_id: "tab",
   });
   vi.spyOn(browserApi, "pick").mockResolvedValue({
@@ -253,4 +253,37 @@ describe("BrowserAnnotationPanel", () => {
     expect(marks.Strokes.map(s => s.Segments.length)).toEqual([100, 100, 6]);
     expect(marks.Strokes[1]?.Start).toEqual(marks.Strokes[0]?.Segments.at(-1)?.End);
   });
+});
+
+it("clears expired selection state and preserves the comment for the next annotation", async () => {
+  const { app, client } = setup();
+  const { result, rerender } = renderHook((current: BrowserTab) => useBrowserWindow(app, current), {
+    initialProps: tab,
+    wrapper: ({ children }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    ),
+  });
+  act(() => result.current.editor.start());
+  await waitFor(() => expect(result.current.editor.session).toBeDefined());
+  act(() => result.current.editor.setComment("Review the total"));
+  rerender({ ...tab, control: { ...tab.control, annotating: true } });
+  rerender({ ...tab, control: { ...tab.control, annotating: false } });
+  await waitFor(() => expect(result.current.editor.session).toBeUndefined());
+  expect(result.current.editor.comment).toBe("Review the total");
+  expect(result.current.editor.targets).toEqual([]);
+  expect(result.current.locked).toBe(false);
+});
+it("offers session creation without presenting an unsent attachment as Send", async () => {
+  const { app, client } = setup();
+  const create = vi.fn();
+  const empty = { ...app, sessions: [], onSendAnnotation: undefined, onCreateSession: create };
+  render(
+    <QueryClientProvider client={client}>
+      <Editor app={empty} current={tab} />
+    </QueryClientProvider>
+  );
+  await userEvent.click(screen.getByRole("button", { name: "Start" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Start session" }));
+  expect(create).toHaveBeenCalledOnce();
+  expect(screen.queryByRole("button", { name: "Send" })).toBeNull();
 });

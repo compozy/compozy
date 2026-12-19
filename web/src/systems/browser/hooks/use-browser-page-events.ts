@@ -1,9 +1,14 @@
-import { useState, type RefObject } from "react";
+import { createContext, useContext, useEffect, useRef, useState, type RefObject } from "react";
 import { toast } from "@compozy/ui";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { browserApi } from "../adapters/browser-api";
+import { browserAddress } from "../lib/browser-address";
 import { saveBrowserFile } from "../lib/browser-download";
+import { browserQueries } from "../lib/query-options";
+import { browserKeys } from "../lib/query-keys";
 import type { BrowserWireEvent } from "../lib/browser-wire-client";
-import type { BrowserScope } from "../types";
+import type { BrowserScope, BrowserTab, BrowserWindowAppProps } from "../types";
+import { useBrowserTabs } from "./use-browser-tabs";
 
 interface BrowserPageEventsProps {
   scope: BrowserScope;
@@ -15,69 +20,232 @@ interface BrowserPageEventsProps {
   onPopup: (url: string) => void;
   onReveal?: () => Promise<void>;
 }
+type PageNotice =
+  | { kind: "popup"; url: string }
+  | { kind: "clipboard"; text: string }
+  | { kind: "pdf"; name: string; open: () => void };
+interface DownloadRow {
+  id: string;
+  name: string;
+  size?: number;
+}
+interface PageEvents {
+  notify: (notice: PageNotice) => void;
+  download: (file: DownloadRow) => void;
+}
+export const BrowserPageContext = createContext<PageEvents | null>(null);
 
 export function useBrowserPageEvents({
-  scope,
-  tabId,
   canvas,
   readOnly,
   interactive,
   redacted,
   onPopup,
-  onReveal,
 }: BrowserPageEventsProps) {
+  const inbox = useContext(BrowserPageContext);
   const [pdf, setPdf] = useState<{ id: string; name: string }>();
   function onPageEvent(event: BrowserWireEvent) {
-    switch (event.type) {
-      case "popup":
-        if (!readOnly) onPopup(event.url);
-        break;
-      case "download": {
-        const { download_id, doc_id, filename } = event;
-        if (redacted) break;
-        if (download_id) {
-          toast.info(filename || "Download available", {
-            id: tabId + "-" + download_id,
-            action: {
-              label: "Save",
-              onClick: () => {
-                void browserApi
-                  .download(scope, tabId, download_id)
-                  .then(blob => saveBrowserFile(blob, filename || "download"))
-                  .catch(() => toast.error("Download failed."));
-              },
-            },
-          });
-        } else if (doc_id) {
-          const name = filename || "document.pdf";
-          toast.info(name, {
-            id: tabId + "-pdf",
-            action: {
-              label: "Open",
-              onClick: async () => {
-                // The toast is global, but the dialog belongs to this window.
-                if (!canvas.current) return;
-                await onReveal?.();
-                if (canvas.current) setPdf({ id: doc_id, name });
-              },
-            },
-          });
-        }
-        break;
-      }
-      case "clipboard":
-        if (interactive && event.text && !redacted)
-          toast.info("Page text available", {
-            action: {
-              label: "Copy",
-              onClick: () =>
-                void navigator.clipboard
-                  .writeText(event.text)
-                  .catch(() => toast.error("Clipboard unavailable.")),
-            },
-          });
-        break;
+    if (redacted || readOnly) return;
+    if (event.type === "popup") onPopup(event.url);
+    if (event.type === "clipboard" && interactive && event.text)
+      inbox?.notify({ kind: "clipboard", text: event.text });
+    if (event.type !== "download") return;
+    const { download_id, doc_id, filename } = event;
+    if (download_id) {
+      inbox?.download({ id: download_id, name: filename || "download" });
+    } else if (doc_id) {
+      const name = filename || "document.pdf";
+      inbox?.notify({
+        kind: "pdf",
+        name,
+        open: () => {
+          if (canvas.current) setPdf({ id: doc_id, name });
+        },
+      });
     }
   }
   return { onPageEvent, pdf, closePdf: () => setPdf(undefined) };
+}
+
+export function useBrowserPageInbox(
+  app: BrowserWindowAppProps & { visible?: boolean },
+  tab: BrowserTab,
+  interactive: boolean
+) {
+  const { open } = useBrowserTabs(app, false);
+  const blocked = Boolean(app.readOnly || tab.vault_tainted);
+  const downloads = useDownloads(app, tab, blocked);
+  const [inbox, setInbox] = useState<{ page: string; notices: PageNotice[] }>({
+    page: tab.url,
+    notices: [],
+  });
+  const [copyFailed, setCopyFailed] = useState(false);
+  const page = blocked ? "" : tab.url;
+  if (inbox.page !== page) {
+    setInbox({ page, notices: [] });
+    setCopyFailed(false);
+  }
+  function notify(notice: PageNotice) {
+    if (blocked) return;
+    if (app.visible === false && notice.kind !== "clipboard" && app.onReveal) {
+      const reveal = app.onReveal;
+      toast.info(tab.title || "Browser", {
+        description: notice.kind === "popup" ? "This page wants to open a tab." : "PDF ready",
+        action: { label: "Show tab", onClick: () => void reveal() },
+      });
+    }
+    setInbox(previous => {
+      if (previous.page !== page) return previous;
+      const rest = previous.notices.filter(item => item.kind !== notice.kind);
+      return { page, notices: [...rest, notice] };
+    });
+  }
+  const item = inbox.notices[0];
+  function dismiss() {
+    setInbox(previous => ({
+      ...previous,
+      notices: previous.notices.filter(entry => entry !== item),
+    }));
+    setCopyFailed(false);
+    open.reset();
+  }
+  function openPopup(value: string) {
+    const url = /^https?:\/\//i.test(value) && browserAddress(value);
+    if (url) notify({ kind: "popup", url });
+  }
+  function allowPopup(url: string) {
+    if (blocked || !interactive || open.isPending) return;
+    open.mutate(
+      {
+        url,
+        browser_profile: tab.browser_profile,
+        ephemeral: tab.browser_profile === "incognito",
+        reuse_existing: false,
+        reveal: true,
+        runtime: tab.runtime,
+        viewport: tab.viewport,
+      },
+      {
+        onSuccess: result => {
+          dismiss();
+          if ("tab_id" in result) app.onOpenTab(result.tab_id);
+          else app.onOpenStart?.();
+        },
+      }
+    );
+  }
+  function currentNotice() {
+    if (!item || blocked || inbox.page !== page) return;
+    switch (item.kind) {
+      case "popup":
+        return {
+          text:
+            open.error?.message ?? "This page wants to open a new tab at " + new URL(item.url).host,
+          label: "Allow",
+          pending: open.isPending || !interactive,
+          action: () => allowPopup(item.url),
+          dismissLabel: "Block",
+          dismiss,
+        };
+      case "pdf":
+        return {
+          text: "PDF ready · " + item.name,
+          label: "Open",
+          action: () => {
+            item.open();
+            dismiss();
+          },
+          dismiss,
+        };
+      case "clipboard":
+        return {
+          text: copyFailed ? "Could not copy the page text." : "Page text available",
+          label: copyFailed ? "Retry" : "Copy",
+          pending: !interactive,
+          action: async () => {
+            try {
+              await navigator.clipboard.writeText(item.text);
+              dismiss();
+            } catch {
+              setCopyFailed(true);
+            }
+          },
+          dismiss,
+        };
+    }
+  }
+  return {
+    openPopup,
+    notice: currentNotice(),
+    pageEvents: { notify, download: downloads.receive },
+    downloads: downloads.view,
+  };
+}
+
+function useDownloads(scope: BrowserScope, tab: BrowserTab, blocked: boolean) {
+  const id = tab.tab_id;
+  const client = useQueryClient();
+  const options = browserQueries.downloads(scope, id);
+  const supported = Boolean(tab.viewer);
+  const list = useQuery({
+    ...options,
+    enabled: !blocked && supported && Boolean(scope.workspaceId),
+    retry: false,
+  });
+  const [legacy, setLegacy] = useState<DownloadRow[]>([]);
+  const operation = useRef<AbortController | null>(null);
+  useEffect(() => () => operation.current?.abort(), [id, blocked]);
+  const items = blocked
+    ? []
+    : supported
+      ? (list.data?.downloads ?? [])
+          .filter(file => file.state !== "expired" && file.state !== "dismissed")
+          .map(file => ({ id: file.download_id, name: file.filename, size: file.size }))
+          .reverse()
+      : legacy;
+  const refresh = () =>
+    void client.invalidateQueries({ queryKey: browserKeys.downloads(scope, id) });
+  function receive(row: DownloadRow) {
+    if (blocked) return;
+    if (supported) refresh();
+    else setLegacy(prev => [row, ...prev.filter(file => file.id !== row.id)].slice(0, 100));
+  }
+  const mutation = useMutation({
+    mutationFn: async (file: DownloadRow | null) => {
+      if (blocked || operation.current) return;
+      const controller = new AbortController();
+      operation.current = controller;
+      try {
+        if (file) {
+          const blob = await browserApi.download(scope, id, file.id, controller.signal);
+          if (controller.signal.aborted) return;
+          saveBrowserFile(blob, file.name);
+          if (supported) {
+            const result = await browserApi.dismissDownload(scope, id, file.id, controller.signal);
+            if (!result.ok) throw new Error("The file was saved. Clear the list to dismiss it.");
+          } else setLegacy(previous => previous.filter(row => row.id !== file.id));
+        } else if (supported) {
+          for (const item of items) {
+            const result = await browserApi.dismissDownload(scope, id, item.id, controller.signal);
+            if (!result.ok) throw new Error("Could not clear all downloads. Try again.");
+          }
+        } else setLegacy([]);
+      } finally {
+        operation.current = null;
+      }
+    },
+    onSettled: () => {
+      if (supported) refresh();
+    },
+  });
+  return {
+    receive,
+    view: {
+      items,
+      onSave: (item: DownloadRow) => mutation.mutate(item),
+      onClear: () => mutation.mutate(null),
+      busy: mutation.isPending,
+      error: mutation.error?.message ?? list.error?.message,
+    },
+  };
 }

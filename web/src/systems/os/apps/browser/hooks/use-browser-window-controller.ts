@@ -1,10 +1,15 @@
+import { useBrowserWindowPreferences } from "./use-browser-window-preferences";
 import { shallowEqual } from "@xstate/store";
 import { useEffect } from "react";
 
 import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
-import { pendingBrowserAnnotationsStore, type BrowserWindowAppProps } from "@/systems/browser";
+import type { BrowserWindowAppProps, BrowserWindowOptions } from "@/systems/browser";
 import { useProfileReadScope } from "@/systems/profiles";
-import { getSessionDisplayTitle, useSessionCatalog } from "@/systems/session";
+import {
+  getSessionDisplayTitle,
+  useSessionCatalog,
+  useSessionCreateActions,
+} from "@/systems/session";
 import {
   focusedWorkspaceSelector,
   type DataScope,
@@ -42,6 +47,8 @@ export function useBrowserWindowController(windowId: string) {
   };
   const { destination: profile, aggregate } = useProfileReadScope();
   const scope = { workspaceId, computerId, profile };
+  const { openForAgent } = useSessionCreateActions();
+  const preferences = useBrowserWindowPreferences(computerId, Boolean(workspaceId) && !aggregate);
   const view = browserWindowMode(route?.pathname ?? "/browser");
   const focused = useDesktop(state => state.focusedId === windowId);
   const visible = useDesktop(state => state.windows[windowId]?.shown ?? false);
@@ -78,6 +85,7 @@ export function useBrowserWindowController(windowId: string) {
   return {
     ...scope,
     ...view,
+    ...preferences,
     focused,
     visible,
     onClose: () => void coordinator.userClose(windowId),
@@ -106,11 +114,8 @@ export function useBrowserWindowController(windowId: string) {
         route: { pathname: "/vault", search: { ...search, namespace: "browser" } },
       });
     },
-    onSendAnnotation: ({ annotation, targetSessionId }) => {
-      pendingBrowserAnnotationsStore.add({ ...scope, annotation, targetSessionId });
-      onOpenSession(targetSessionId);
-    },
-  } satisfies BrowserWindowAppProps & { focused: boolean; visible: boolean; onClose: () => void };
+    onCreateSession: () => openForAgent("", { ...scope, fixedComputer: true }),
+  } satisfies BrowserWindowOptions;
 }
 
 function useBrowserSessions(

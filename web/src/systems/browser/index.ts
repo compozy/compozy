@@ -84,3 +84,4 @@ export {
   BrowserWorkspaceJournal,
   type BrowserWorkspaceJournalProps,
 } from "./components/browser-workspace-journal";
+export type { BrowserWindowOptions } from "./hooks/use-browser-window";
