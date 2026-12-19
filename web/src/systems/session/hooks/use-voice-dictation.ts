@@ -3,8 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 
 import {
   addChunk,
-  isQuiet,
-  isSound,
+  samplePartLevel,
   LEVEL_SAMPLE_MS,
   newPart,
   type LevelProbe,
@@ -284,13 +283,7 @@ export function useVoiceDictation({
     }
     const now = performance.now();
     const level = probeRef.current?.read();
-    if (level !== undefined) {
-      if (level > 0) part.heard = true;
-      // A hidden tab samples too rarely to call a part silent, so its parts are always sent.
-      if (isSound(level) || document.hidden) part.voiced = true;
-      if (!isQuiet(level)) quietSinceRef.current = null;
-      else quietSinceRef.current ??= now;
-    }
+    quietSinceRef.current = samplePartLevel(part, level, quietSinceRef.current, now);
     const quietMs = quietSinceRef.current === null ? 0 : now - quietSinceRef.current;
     const atMax = elapsedNow() >= MAX_RECORDING_MS;
     if (!atMax && !part.cutNow && !shouldCutPart(elapsedNow() - part.cutTriedAtMs, quietMs)) return;

@@ -86,6 +86,19 @@ export function isSound(level: number): boolean {
   return level >= SOUND_LEVEL;
 }
 
+/** A hidden tab samples too rarely to classify a part as silent. */
+export function samplePartLevel(
+  part: Part,
+  level: number | undefined,
+  quietSince: number | null,
+  now: number
+): number | null {
+  if (level === undefined) return quietSince;
+  if (level > 0) part.heard = true;
+  if (isSound(level) || document.hidden) part.voiced = true;
+  return isQuiet(level) ? (quietSince ?? now) : null;
+}
+
 /** Whether a part recorded for `partMs` should be cut now. */
 export function shouldCutPart(partMs: number, quietMs: number): boolean {
   if (partMs >= PART_MAX_MS) return true;
