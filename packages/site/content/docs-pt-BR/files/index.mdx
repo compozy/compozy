@@ -1,0 +1,48 @@
+---
+title: "Arquivos e alterações"
+description: "Navegue pelos arquivos de um projeto, leia-os no app, faça buscas e revise as alterações de uma sessão."
+---
+
+O agente trabalha nos arquivos do projeto. Você pode acompanhar o trabalho sem sair do CompozyOS. Navegue pela árvore do projeto, leia qualquer arquivo com destaque de sintaxe, busque por nome ou conteúdo e compare as alterações da sessão com a branch base. Essas visualizações são somente para leitura. O CompozyOS nunca grava no projeto por meio delas.
+
+Você encontra essas visualizações em dois lugares.
+
+- O **app Arquivos** no dock abre os arquivos do projeto em uma janela própria com a árvore, um visualizador de arquivos e a busca. Um seletor permite escolher o projeto e a raiz, que pode ser a pasta do projeto ou uma de suas worktrees.
+- O **painel de revisão** na janela da sessão mostra as **Alterações** da sessão. A raiz do diff é a worktree vinculada à sessão ou, na ausência dela, a pasta do projeto.
+
+Um caminho de arquivo em uma mensagem do assistente funciona como link. Com um clique simples, você abre o arquivo no app Arquivos do projeto, em uma aba ao lado da sessão. O app usa a raiz da sessão e a linha indicada no caminho, tanto no navegador quanto no app desktop. No desktop, **Abrir em** envia o arquivo a um editor instalado ou o mostra no Finder.
+
+## Escolha por onde começar
+
+| Objetivo | Comece aqui |
+| ----------------------------------------------------------- | ------------------------------------------ |
+| Revisar o trabalho de uma sessão, da conversa ao diff | [Tutorial](/docs/files/tutorial) |
+| Comparar uma branch com a base ou examinar alterações sem commit | [Painel de revisão](/docs/files/review-panel) |
+| Entender o que o visualizador mostra para cada tipo de arquivo | [Visualizador de arquivos](/docs/files/file-viewer) |
+| Abrir um arquivo pelo nome ou buscar texto em todo o projeto | [Buscar arquivos](/docs/files/search) |
+| Navegar por um projeto ou worktree sem abrir uma sessão | [App Arquivos](/docs/files/files-app) |
+| Enviar um arquivo ao Cursor, VS Code, Zed ou outro app desktop | [Abrir em outro app](/docs/files/open-in) |
+
+## O que permanece privado
+
+Essas visualizações só leem arquivos dentro de um projeto registrado ou de uma de suas worktrees. As respostas usam caminhos relativos a essa raiz, nunca caminhos absolutos do host. O sistema nunca disponibiliza a pasta `.git`.
+
+- **Arquivos confidenciais**, como `.env`, `.env.*`, chaves privadas e outros arquivos de credenciais, mostram um aviso **Arquivo confidencial** no lugar do conteúdo. **Mostrar conteúdo** revela um arquivo apenas nessa visualização. Os arquivos `.env.example`, `.env.sample` e `.env.template` são comuns. Um link simbólico para um arquivo confidencial recebe a mesma proteção que o arquivo.
+- A **busca** nunca retorna ocorrências em arquivos confidenciais. Ela informa quantos arquivos ignorou.
+- **Sessões no escopo do usuário** não têm projeto nem painel de revisão. Os caminhos nas mensagens aparecem como texto simples.
+- Os **perfis** só têm acesso aos próprios projetos, worktrees e sessões.
+
+<OperatorNote label="Apps externos não podem revelar conteúdo confidencial">
+  Solicitações de um [app externo](/docs/apps) com token de app não podem revelar conteúdo confidencial. Elas falham com `403 reveal_forbidden`. Só você pode escolher **Mostrar conteúdo** pelo app, pela CLI ou por um cliente local.
+</OperatorNote>
+
+## Para agentes e scripts
+
+As visualizações consultam as mesmas rotas do daemon disponíveis para scripts. Doze operações `GET` em `/api/workspaces/{workspace_id}` cobrem a árvore, o conteúdo de arquivos, a ação Ir para arquivo, a busca por conteúdo e as alterações da sessão. Cada operação tem uma versão de projeto, com `worktree_id` opcional, e uma versão de sessão. Consulte os parâmetros e formatos de resposta na [referência da API de workspaces](/docs/api/workspaces) gerada automaticamente. HTTP e UDS expõem os mesmos handlers. Os clientes TypeScript e Go também os incluem.
+
+O terminal e os agentes também têm acesso às alterações da sessão.
+
+- Na CLI, [`compozy session changes`](/docs/cli/session/changes) imprime o resumo e `--patch` acrescenta patches dos arquivos escolhidos.
+- Para agentes, a ferramenta nativa `compozy__session_changes` retorna o mesmo resumo e patches com tamanho limitado.
+
+Não há ferramentas nativas para listar, ler ou buscar arquivos. O agente já lê arquivos com as ferramentas do provedor.
