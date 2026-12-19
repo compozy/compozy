@@ -395,8 +395,11 @@ export class GuestDriver {
     if (!method) throw new Error("Missing browser command.");
     if (!session && method === "Emulation.setDeviceMetricsOverride" && params)
       return this.#metrics(params);
+    // The renderer can switch to Fill before the main frame acknowledges the clear.
+    const clearMetrics = !session && method === "Emulation.clearDeviceMetricsOverride";
+    if (clearMetrics) this.#lastMetrics = undefined;
     const result: unknown = await debug.sendCommand(method, params, session);
-    if (method === "Emulation.clearDeviceMetricsOverride") this.#reportSize();
+    if (clearMetrics) this.#reportSize();
     if (method === "Input.dispatchKeyEvent" && params) {
       const key = String(params.code ?? params.key);
       if (params.type === "keyUp") this.#keys.delete(key);
