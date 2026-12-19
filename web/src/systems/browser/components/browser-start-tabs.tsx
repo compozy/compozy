@@ -1,0 +1,306 @@
+import { useState } from "react";
+import {
+  Alert,
+  AlertTitle,
+  Button,
+  ConfirmDialog,
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuTrigger,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuTrigger,
+  ListGroup,
+  ListingRow,
+  MenuTreeItems,
+  Pill,
+  StatusDot,
+  Tooltip,
+  TooltipTrigger,
+  TooltipContent,
+  VirtualList,
+  useVirtualList,
+  type MenuTreeNode,
+  type StatusDotTone,
+} from "@compozy/ui";
+import { ChevronDown, ChevronRight, Ellipsis, X } from "@compozy/ui/icons";
+import { copyBrowserAddress, browserLocation } from "../lib/browser-address";
+import { BrowserSiteIcon } from "./browser-site-icon";
+
+const groups = ["Needs you", "Agents driving", "Yours", "Idle"] as const;
+export interface StartTab {
+  id: string;
+  title: string;
+  url: string;
+  icon?: string;
+  group: (typeof groups)[number];
+  status: string;
+  tone: StatusDotTone;
+  profile?: string;
+  canClose: boolean;
+  idle?: boolean;
+  private?: boolean;
+  session?: string;
+  deadline?: string;
+}
+interface Actions {
+  onOpenTab: (id: string) => void;
+  onJournal: (tabId?: string, kind?: string) => void;
+  onClose: (ids: string[]) => Promise<void>;
+  closing?: boolean;
+}
+
+export function BrowserStartTabs({
+  tabs,
+  limit,
+  ...actions
+}: Actions & { tabs: StartTab[]; limit?: boolean }) {
+  const [selection, setSelection] = useState<StartTab[]>([]);
+  const closable = tabs.filter(t => t.canClose);
+  const idle = closable.filter(t => t.group === "Idle" && t.idle !== false);
+  const confirm = (items: StartTab[]) => {
+    if (items.length === 1 && !["Agents driving", "Needs you"].includes(items[0]!.group))
+      void actions.onClose(items.map(t => t.id));
+    else setSelection(items);
+  };
+  const picked = closable.filter(item => selection.some(t => t.id === item.id));
+  const closeIdle = idle.length > 0 && (
+    <Button variant="ghost" size="sm" disabled={actions.closing} onClick={() => confirm(idle)}>
+      Close idle tabs
+    </Button>
+  );
+  const render = (tab: StartTab) => (
+    <TabRow key={tab.id} {...actions} tab={tab} close={() => confirm([tab])} />
+  );
+  return (
+    <>
+      {limit && (
+        <Alert variant="warning">
+          <AlertTitle>Tab limit reached. Close a tab to open another.</AlertTitle>
+          {closeIdle}
+        </Alert>
+      )}
+      <ListGroup
+        label="Open tabs"
+        count={tabs.length}
+        actions={
+          <>
+            {closable.length > 1 && (
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => confirm(closable)}
+                disabled={actions.closing}
+              >
+                {closable.length === tabs.length ? "Close all…" : "Close available tabs…"}
+              </Button>
+            )}
+          </>
+        }
+      >
+        {tabs.length > 10 ? (
+          <TabGroups tabs={tabs} render={render} idleAction={!limit && closeIdle} />
+        ) : (
+          tabs.map(render)
+        )}
+      </ListGroup>
+      <ConfirmDialog
+        tone="destructive"
+        open={picked.length > 0}
+        onOpenChange={open => {
+          if (!open) setSelection([]);
+        }}
+        title={picked.length === 1 ? "Close this tab?" : "Close " + picked.length + " tabs?"}
+        description={
+          picked.some(t => t.group === "Agents driving" || t.group === "Needs you")
+            ? "This can interrupt an agent or a pending sign-in."
+            : "You will lose unsaved changes in these tabs."
+        }
+        confirmLabel={picked.length === 1 ? "Close tab" : "Close tabs"}
+        cancelLabel="Cancel"
+        isPending={actions.closing}
+        onConfirm={async () => {
+          await actions.onClose(picked.map(t => t.id));
+          setSelection([]);
+        }}
+      />
+    </>
+  );
+}
+
+type GroupHeading = { group: StartTab["group"]; count: number };
+type GroupRow = StartTab | GroupHeading;
+function rowKey(row: GroupRow) {
+  return "id" in row ? row.id : "group:" + row.group;
+}
+
+function TabGroups({
+  tabs,
+  render,
+  idleAction,
+}: {
+  tabs: StartTab[];
+  render: (tab: StartTab) => React.ReactNode;
+  idleAction: React.ReactNode;
+}) {
+  const [collapsed, setCollapsed] = useState<ReadonlySet<StartTab["group"]>>(
+    () => new Set(["Idle"])
+  );
+  const entries: GroupRow[] = [];
+  for (const group of groups) {
+    const members = tabs.filter(item => item.group === group);
+    if (!members.length) continue;
+    entries.push({ group, count: members.length });
+    if (!collapsed.has(group)) entries.push(...members);
+  }
+  const list = useVirtualList<GroupRow>({ items: entries, getKey: rowKey, estimateSize: () => 52 });
+  function row(entry: GroupRow) {
+    if ("id" in entry) return render(entry);
+    const { group, count } = entry;
+    const folded = collapsed.has(group);
+    return (
+      <ListGroup.Header
+        key={rowKey(entry)}
+        className="h-[52px] flex-nowrap py-1"
+        label={
+          <Button
+            variant="ghost"
+            size="sm"
+            aria-expanded={!folded}
+            onClick={() => {
+              const next = new Set(collapsed);
+              if (!next.delete(group)) next.add(group);
+              setCollapsed(next);
+            }}
+          >
+            {folded ? <ChevronRight /> : <ChevronDown />}
+            {group}
+          </Button>
+        }
+        count={count}
+        actions={group === "Idle" && idleAction}
+      />
+    );
+  }
+  return tabs.length > 30 ? (
+    <VirtualList list={list} className="max-h-96" renderItem={row} />
+  ) : (
+    <>{entries.map(row)}</>
+  );
+}
+
+function TabRow({
+  tab,
+  close,
+  onOpenTab,
+  onJournal,
+  closing,
+}: Actions & { tab: StartTab; close: () => void }) {
+  const open = () => onOpenTab(tab.id);
+  const nodes: MenuTreeNode[] = [
+    { kind: "item", id: "open", label: "Open", onSelect: open },
+    {
+      kind: "item",
+      id: "copy",
+      label: "Copy address",
+      disabled: !tab.url,
+      onSelect: () => void copyBrowserAddress(tab.url),
+    },
+    {
+      kind: "item",
+      id: "external",
+      label: "Open in system browser",
+      disabled: !browserLocation(tab.url).host,
+      onSelect: () => window.open(tab.url, "_blank", "noopener,noreferrer"),
+    },
+  ];
+  if (!tab.private)
+    nodes.push({
+      kind: "item",
+      id: "journal",
+      label: "Show in Journal",
+      onSelect: () => onJournal(tab.id),
+    });
+  if (tab.canClose)
+    nodes.push(
+      { kind: "separator", id: "divider" },
+      {
+        kind: "item",
+        id: "close",
+        label: "Close tab",
+        destructive: true,
+        disabled: closing,
+        onSelect: close,
+      }
+    );
+  return (
+    <ContextMenu>
+      <ContextMenuTrigger
+        role="group"
+        aria-label={tab.title}
+        render={<ListingRow className="group/tab relative h-[52px] py-1" />}
+      >
+        <ListingRow.Icon>
+          <BrowserSiteIcon src={tab.icon} />
+        </ListingRow.Icon>
+        <ListingRow.Main>
+          <ListingRow.Name className="@max-md/listing-row:flex-nowrap">
+            <ListingRow.Title>
+              <Button
+                size="sm"
+                variant="ghost"
+                className="h-auto max-w-full truncate p-0 after:absolute after:inset-0 hover:bg-transparent"
+                onClick={open}
+              >
+                <span className="truncate">{tab.title}</span>
+              </Button>
+            </ListingRow.Title>
+            {tab.profile && <Pill size="xs">{tab.profile}</Pill>}
+          </ListingRow.Name>
+          <ListingRow.Description className="flex items-center gap-2 text-meta">
+            <span className="truncate">{browserLocation(tab.url).path}</span>
+            <StatusDot tone={tab.tone} size="sm" />
+            <span className="truncate">{tab.status}</span>
+          </ListingRow.Description>
+        </ListingRow.Main>
+        <ListingRow.Trail className="relative flex gap-1 opacity-0 group-focus-within/tab:opacity-100 group-hover/tab:opacity-100 has-data-popup-open:opacity-100 [@media(hover:none)]:opacity-100">
+          <span className="flex items-center gap-1">
+            {tab.canClose && (
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <Button
+                      size="icon-sm"
+                      variant="ghost"
+                      aria-label="Close tab"
+                      disabled={closing}
+                      onClick={close}
+                    >
+                      <X />
+                    </Button>
+                  }
+                />
+                <TooltipContent>Close tab</TooltipContent>
+              </Tooltip>
+            )}
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                render={
+                  <Button size="icon-sm" variant="ghost" aria-label="Tab actions">
+                    <Ellipsis />
+                  </Button>
+                }
+              />
+              <DropdownMenuContent>
+                <MenuTreeItems host="dropdown" nodes={nodes} />
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </span>
+        </ListingRow.Trail>
+      </ContextMenuTrigger>
+      <ContextMenuContent>
+        <MenuTreeItems host="context" nodes={nodes} />
+      </ContextMenuContent>
+    </ContextMenu>
+  );
+}

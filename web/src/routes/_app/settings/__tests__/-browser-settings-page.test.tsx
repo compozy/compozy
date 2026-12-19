@@ -169,7 +169,7 @@ function renderPage({
 describe("BrowserSettingsPage", () => {
   it("Should re-verify Chromium and limit the workspace to 24 named profiles", async () => {
     const { user, writes } = renderPage({ limit: true });
-    const verify = await screen.findByRole("button", { name: "Re-verify" });
+    const verify = await screen.findByRole("button", { name: "Verify installation" });
     expect(screen.getByRole("group", { name: "Chromium" })).toContainElement(verify);
     await user.click(verify);
     await waitFor(() => expect(writes[0]?.path).toBe("/api/browser/engine/install"));
@@ -237,13 +237,33 @@ describe("BrowserSettingsPage", () => {
     expect(writes[1].method).toBe("DELETE");
   });
 
+  it("Should group Browser settings by task with the engine last", async () => {
+    renderPage({ disabled: true });
+    await screen.findByRole("combobox", { name: "Search engine" });
+    const groups = [
+      "General",
+      "New tabs",
+      "Profiles and sign-ins",
+      "Site access",
+      "Journal",
+      "Remote computers",
+      "Engine",
+    ].map(name => screen.getAllByText(name)[0]!);
+    for (const [index, group] of groups.entries())
+      if (index > 0)
+        expect(
+          groups[index - 1]!.compareDocumentPosition(group) & Node.DOCUMENT_POSITION_FOLLOWING
+        ).toBeTruthy();
+  });
+
   it("Should save valid preferences against the loaded revision and keep unrelated settings", async () => {
     const { user, writes } = renderPage({ disabled: true });
     const search = await screen.findByRole("combobox", { name: "Search engine" });
     const importCookies = screen.getByRole("button", { name: /Import cookies from/ });
     expect(screen.getByRole("group", { name: "Import cookies" })).toContainElement(importCookies);
     expect(importCookies).toBeDisabled();
-    await user.selectOptions(search, "custom");
+    await user.click(search);
+    await user.click(await screen.findByRole("option", { name: "Custom" }));
     expect(screen.getByTestId("settings-page-browser-save")).toBeDisabled();
     fireEvent.change(screen.getByPlaceholderText("https://search.example/?q=%s"), {
       target: { value: "https://example.com/?q=%s" },
@@ -285,11 +305,16 @@ describe("BrowserSettingsPage", () => {
     const { user, writes } = renderPage({ deny });
     await user.click(await screen.findByRole("button", { name: /Import cookies from/ }));
     const source = await screen.findByRole("combobox", { name: "Browser and profile" });
-    expect(screen.getByRole("option", { name: /Edge/ })).toBeDisabled();
-    await user.selectOptions(source, screen.getByRole("option", { name: "Chrome · Fixture" }));
+    await user.click(source);
+    expect(await screen.findByRole("option", { name: /Edge/ })).toHaveAttribute(
+      "aria-disabled",
+      "true"
+    );
+    await user.click(screen.getByRole("option", { name: "Chrome · Fixture" }));
     const destination = screen.getByRole("combobox", { name: "Browser profile" });
     expect(within(destination).queryByRole("option", { name: "Incognito" })).toBeNull();
-    await user.selectOptions(destination, "qa-0");
+    await user.click(destination);
+    await user.click(await screen.findByRole("option", { name: "qa-0" }));
     const host = screen.getByPlaceholderText("example.com");
     fireEvent.change(host, { target: { value: "https://example.com" } });
     expect(screen.getByRole("button", { name: "Review import" })).toBeDisabled();

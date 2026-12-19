@@ -6,7 +6,11 @@ import {
   FormSection,
   Input,
   MetadataList,
-  NativeSelect,
+  Select,
+  SelectTrigger,
+  SelectValue,
+  SelectContent,
+  SelectItem,
   Spinner,
 } from "@compozy/ui";
 import {
@@ -98,20 +102,26 @@ function ImportFields({
           <ModalSettingsFieldRow
             label="Browser and profile"
             control={
-              <NativeSelect
-                className="w-full min-w-0"
+              <Select
                 value={source?.key ?? ""}
-                onChange={event => setSourceKey(event.target.value)}
+                onValueChange={next => next !== null && setSourceKey(next)}
               >
-                <option value="" disabled>
-                  {retry ? "No available profiles" : "Select a profile"}
-                </option>
-                {choices.map(item => (
-                  <option key={item.key} value={item.key} disabled={item.disabled}>
-                    {item.name}
-                  </option>
-                ))}
-              </NativeSelect>
+                <SelectTrigger aria-label="Browser and profile">
+                  <SelectValue>
+                    {source?.name ?? (retry ? "No available profiles" : "Select a profile")}
+                  </SelectValue>
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="" disabled>
+                    {retry ? "No available profiles" : "Select a profile"}
+                  </SelectItem>
+                  {choices.map(item => (
+                    <SelectItem key={item.key} value={item.key} disabled={item.disabled}>
+                      {item.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             }
           />
           <ModalSettingsFieldRow
@@ -136,47 +146,39 @@ function ImportFields({
         <div className="grid grid-cols-1 gap-4.5 @lg/import:grid-cols-2">
           <ModalSettingsFieldRow
             label="Computer"
-            control={
-              <NativeSelect className="w-full min-w-0" value={computer} disabled>
-                <option>{computer}</option>
-              </NativeSelect>
-            }
+            control={<span className="truncate text-small-body">{computer}</span>}
           />
           <ModalSettingsFieldRow
             label="Profile"
-            control={
-              <NativeSelect className="w-full min-w-0" value={scope.profile} disabled>
-                <option>{scope.profile}</option>
-              </NativeSelect>
-            }
+            control={<span className="truncate text-small-body">{scope.profile}</span>}
           />
           <ModalSettingsFieldRow
             label="Workspace"
-            control={
-              <NativeSelect className="w-full min-w-0" value={workspaceName} disabled>
-                <option>{workspaceName}</option>
-              </NativeSelect>
-            }
+            control={<span className="truncate text-small-body">{workspaceName}</span>}
           />
           <ModalSettingsFieldRow
             label="Browser profile"
             control={
-              <NativeSelect
-                className="w-full min-w-0"
+              <Select
                 value={target?.id ?? ""}
-                onChange={event => setTargetId(event.target.value)}
+                onValueChange={next => next !== null && setTargetId(next)}
               >
-                {!target && (
-                  <option value="" disabled>
-                    Choose a destination
-                  </option>
-                )}
-                {profiles.map(item => (
-                  <option key={item.id} value={item.id}>
-                    {item.name}
-                  </option>
-                ))}
-              </NativeSelect>
+                <SelectTrigger aria-label="Browser profile">
+                  <SelectValue>{target?.name ?? "Choose a destination"}</SelectValue>
+                </SelectTrigger>
+                <SelectContent>
+                  {!target && (
+                    <SelectItem value="" disabled>
+                      Choose a destination
+                    </SelectItem>
+                  )}
+                  {profiles.map(item => (
+                    <SelectItem key={item.id} value={item.id}>
+                      {item.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             }
           />
         </div>
