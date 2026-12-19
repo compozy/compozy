@@ -49,6 +49,7 @@ import { useSessionDeleteSubagents } from "./use-session-delete-subagents";
 import type { SubagentSelectionEntry } from "../lib/subagent-selection";
 import type {
   SessionBatchExtras,
+  SessionLifecycleOptions,
   SessionLifecycleAction,
   UseSessionLifecycleActionsResult,
 } from "./session-lifecycle-types";
@@ -68,18 +69,7 @@ import { useSessionTitleOf } from "./use-session-display-title";
  * Lists stay presentational and their host keeps one shared delete confirmation.
  */
 export function useSessionLifecycleActions(
-  options: Parameters<typeof useDeleteSession>[0] & {
-    /** The host whose lifetime owns archive requests, independent of their targets. */
-    archiveRequestOwnerId?: string;
-    /** Each session this host archived, single or batched, once the daemon confirmed it. */
-    onArchiveSuccess?: (session: SessionPayload) => void | Promise<void>;
-    /** Each session this host moved to Later, single or batched, once the daemon confirmed it. */
-    onLaterSuccess?: (session: SessionPayload) => void;
-    /** Resolves which computer owns a session row; defaults to row provenance or local. */
-    computerOf?: (session: SessionPayload) => ComputerId | undefined;
-    /** Display name for a remote computer id when reporting multi-computer batch failures. */
-    computerNameOf?: (computerId: ComputerId) => string | undefined;
-  } = {}
+  options: SessionLifecycleOptions = {}
 ): UseSessionLifecycleActionsResult {
   const locale = useLocale();
 

@@ -1,3 +1,4 @@
+import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/panels";
 import { useSelector } from "@xstate/store-react";
 import { useEffect, useEffectEvent, useId, useRef, useState, type RefObject } from "react";
@@ -191,7 +192,11 @@ export function usePanelConnection(input: UsePanelConnectionInput): UsePanelConn
           attachment_token: attachmentToken,
           host_id: hostId,
           protocol_version: PANEL_PROTOCOL_VERSION,
-          capabilities: [...PANEL_HOST_CAPABILITIES],
+          // Sample once per connection. Changing the host language must not close a live view.
+          capabilities: [
+            ...PANEL_HOST_CAPABILITIES,
+            ...(getLocale() === "pt-BR" ? ["locale:pt-BR"] : []),
+          ],
           blocks: blockList === "" ? [] : blockList.split(","),
         },
         attachmentWorkspace,
