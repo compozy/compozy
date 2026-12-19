@@ -14,18 +14,18 @@ import { AgentOnDemandCard, AgentAlwaysOnCard, type AgentTeamActions } from "./a
 import { AgentTeamRow } from "./agent-team-row";
 
 const GROUP = {
-  "Always-on": { icon: InfinityIcon, testId: "agents-section-always-on" },
-  "On-demand": { icon: MessageSquare, testId: "agents-section-on-demand" },
+  always_on: { label: m.agent_always_on, icon: InfinityIcon, testId: "agents-section-always-on" },
+  on_demand: { label: m.agent_on_demand, icon: MessageSquare, testId: "agents-section-on-demand" },
 } as const;
 
 export function AgentTeamSection({
-  label,
+  kind,
   members,
   view,
   actions,
   pageSize,
 }: {
-  label: keyof typeof GROUP;
+  kind: AgentTeamMember["kind"];
   members: readonly AgentTeamMember[];
   view: ListingViewMode;
   actions: AgentTeamActions;
@@ -37,9 +37,10 @@ export function AgentTeamSection({
   const [limit, setLimit] = useState(pageSize ?? members.length);
   const visible = members.slice(0, pageSize ? limit : members.length);
   const pulses = useAgentPulses(visible);
+  const group = GROUP[kind];
   return (
-    <div data-testid={GROUP[label].testId}>
-      <Section count={members.length} icon={GROUP[label].icon} label={label}>
+    <div data-testid={group.testId}>
+      <Section count={members.length} icon={group.icon} label={group.label({}, { locale })}>
         {view === "cards" ? (
           <div className={FLEET_CARDS_CLASS}>
             {visible.map(member =>

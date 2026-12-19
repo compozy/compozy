@@ -151,8 +151,8 @@ describe("Paired daily budget helpers", () => {
   it("uses local separators and keeps the same USD and token limits when the language changes", () => {
     const previous = getLocalePreference();
     const daily_budget = { usd: 5, tokens: 100000 };
-    const instance = {
-      state: "active" as const,
+    const instance: Parameters<typeof formatDailyBudgetMeter>[0] = {
+      state: "active",
       pause_reason: "",
       daily_budget,
       daily_budget_usage: {
