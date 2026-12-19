@@ -22,6 +22,7 @@ type runtimeTestPage struct {
 	servicePage
 	cookies   []Cookie
 	exportErr error
+	onExport  func(context.Context)
 	events    chan CDPEvent
 	stopped   <-chan struct{}
 	reject    bool
@@ -29,7 +30,10 @@ type runtimeTestPage struct {
 }
 
 func (p *runtimeTestPage) Runtime() RuntimeKind { return p.runtime }
-func (p *runtimeTestPage) ExportCookies(context.Context) ([]Cookie, error) {
+func (p *runtimeTestPage) ExportCookies(ctx context.Context) ([]Cookie, error) {
+	if p.onExport != nil {
+		p.onExport(ctx)
+	}
 	return p.cookies, p.exportErr
 }
 func (p *runtimeTestPage) SubscribeEvents(ctx context.Context) (<-chan CDPEvent, error) {
@@ -417,6 +421,47 @@ func TestServiceRuntime(t *testing.T) {
 			t.Fatal("The restore reversed a logout.")
 		}
 	})
+	t.Run(
+		"Should reject a native press during a close checkpoint and accept a retry after rollback",
+		func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			m, a, desktop, _ := runtimeService(t)
+			var binding DesktopTab
+			desktop.onAttach = func(_ context.Context, tab DesktopTab) { binding = tab }
+			tab, err := m.Open(ctx, a, OpenRequest{Runtime: RuntimeDesktop, Reveal: true})
+			requireOK(t, err)
+			page := desktop.pages[0]
+			closeWithPress := func(epoch uint64) error {
+				t.Helper()
+				var pressErr error
+				page.onExport = func(ctx context.Context) {
+					pressErr = binding.Notify(ctx, "human_input", false, epoch+1, a.ID)
+				}
+				closeErr := m.Close(ctx, a, tab.TabID)
+				page.onExport = nil
+				requireCode(t, pressErr, ErrorCodeProfileRuntimeConflict)
+				return closeErr
+			}
+			page.exportErr = errors.New("cookie export failed")
+			if err := closeWithPress(tab.Control.Epoch); !errors.Is(err, page.exportErr) {
+				t.Fatalf("Close with a failed checkpoint = %v", err)
+			}
+			page.exportErr = nil
+			resumed, err := m.Get(ctx, a, tab.TabID)
+			requireOK(t, err)
+			if resumed.State != "ready" || resumed.Control.Owner != Unclaimed ||
+				resumed.Control.Draining || resumed.Control.Epoch != tab.Control.Epoch {
+				t.Fatalf("Control after rollback = %+v", resumed.Control)
+			}
+			requireOK(t, binding.Notify(ctx, "human_input", false, tab.Control.Epoch+1, a.ID))
+			control, err := m.SetControl(ctx, a, tab.TabID, ControlRelease)
+			requireOK(t, err)
+			requireOK(t, closeWithPress(control.Epoch))
+			_, err = m.Get(ctx, a, tab.TabID)
+			requireCloseReason(t, err, CloseByUser)
+		},
+	)
 	t.Run("Should close a crashed last tab and keep its last committed checkpoint", func(t *testing.T) {
 		t.Parallel()
 		m, a, _, _ := runtimeService(t)

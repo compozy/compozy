@@ -18,6 +18,7 @@ interface Envelope extends Command, NavigationPolicy {
   allow?: boolean;
   active?: boolean;
   human?: boolean;
+  desktop_input_seq?: number;
   purges?: { purge_id: string; partition: string }[];
 }
 
@@ -303,6 +304,9 @@ export class CdpRelay {
         break;
       case "fence_drain":
         void guest.driver.drain(frame.epoch ?? 0);
+        break;
+      case "human_input_rejected":
+        guest.driver.rejectInput(frame.desktop_input_seq);
         break;
       case "release":
         guest.driver.close();

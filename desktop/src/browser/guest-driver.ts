@@ -249,6 +249,14 @@ export class GuestDriver {
     return this.#blockInput;
   }
 
+  rejectInput(sequence: number | undefined): void {
+    if (this.#closed || !this.#awaitingFence || sequence !== this.#inputSeq) return;
+    this.#input.discard();
+    this.#humanActive = false;
+    this.#awaitingFence = false;
+    this.#draining = false;
+  }
+
   setAgentActive(active: boolean, human = false): void {
     this.#agentActive = active;
     this.#humanActive = human;
@@ -341,7 +349,9 @@ export class GuestDriver {
         this.#pending.delete(pending);
       }
     } catch {
-      if (!this.#closed && (!this.#draining || !command.expected_epoch))
+      // The relay cancels commands only after it accepts the fence. A rejected
+      // press must not leave a command waiting for a reply.
+      if (!this.#closed && (!this.#draining || this.#awaitingFence || !command.expected_epoch))
         this.#emit("cdp_reply", {
           request_id,
           error: this.#devTools ? "browser_devtools_open" : "Browser command failed.",

@@ -284,14 +284,20 @@ func (s *browserRelaySession) applyNotice(ctx context.Context, b *browserRelayBi
 		e.Type = e.Reason
 	}
 	err := b.tab.Notify(ctx, e.Type, e.Open != nil && *e.Open, e.Epoch, s.cfg.OperatorID)
-	if e.Type != "human_input" || !errors.Is(err, &browser.Error{Code: browser.ErrorCodeControlLost}) {
+	if e.Type != "human_input" || err == nil {
 		return err
 	}
-	// A claim can precede the first command. Tell the guest to discard its
-	// provisional press even when the agent has no command to send.
 	d, lookupErr := s.relay.Driver(b.tab.ID)
 	if lookupErr != nil || d.DriverGeneration() != b.generation {
 		return errors.Join(err, lookupErr)
 	}
-	return errors.Join(err, b.syncWriter(ctx, d))
+	if errors.Is(err, &browser.Error{Code: browser.ErrorCodeProfileRuntimeConflict}) {
+		return d.RejectInput(ctx, e.DesktopInputSeq)
+	}
+	// An agent claim can precede its first command. Synchronize the writer
+	// even when the agent has no command to send.
+	if errors.Is(err, &browser.Error{Code: browser.ErrorCodeControlLost}) {
+		return errors.Join(err, b.syncWriter(ctx, d))
+	}
+	return err
 }

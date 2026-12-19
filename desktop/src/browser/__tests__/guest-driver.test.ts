@@ -451,6 +451,7 @@ it("blocks text insertion when a human takes control during focus verification",
   expect(send).toHaveBeenLastCalledWith("Runtime.releaseObject", { objectId: "active" }, "sub");
   expect(emit.mock.calls).toEqual([
     ["human_input", { epoch: 2, desktop_input_seq: 1 }],
+    ["cdp_reply", { request_id: fill.request_id, error: "Browser command failed." }],
     ["fence_drained", { epoch: 2 }],
   ]);
 });
