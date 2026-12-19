@@ -912,11 +912,13 @@ it("binds a native file selection to its document and chooser", async () => {
 function PopupInbox({
   children,
   onOpenTab,
+  opener,
 }: {
   children: ReactNode;
   onOpenTab: BrowserWindowAppProps["onOpenTab"];
+  opener: BrowserTab;
 }) {
-  const { pageEvents, notice } = useBrowserPageInbox({ ...app, onOpenTab }, tab, true);
+  const { pageEvents, notice } = useBrowserPageInbox({ ...app, onOpenTab }, opener, true);
   return (
     <BrowserPageContext value={pageEvents}>
       {children}
@@ -929,7 +931,8 @@ function renderPopupStream() {
   const client = new QueryClient();
   const onOpenTab = vi.fn();
   const onPopup = vi.fn();
-  const { result } = renderHook(
+  let opener = tab;
+  const { result, rerender } = renderHook(
     () =>
       useBrowserPageEvents({
         scope: app,
@@ -943,7 +946,9 @@ function renderPopupStream() {
     {
       wrapper: ({ children }) => (
         <QueryClientProvider client={client}>
-          <PopupInbox onOpenTab={onOpenTab}>{children}</PopupInbox>
+          <PopupInbox opener={opener} onOpenTab={onOpenTab}>
+            {children}
+          </PopupInbox>
         </QueryClientProvider>
       ),
     }
@@ -952,7 +957,11 @@ function renderPopupStream() {
     const event = { type: "popup", tab_id, opener_tab_id, url } as const;
     act(() => result.current.onPageEvent(event));
   }
-  return { popup, onOpenTab, onPopup };
+  function navigate(url: string) {
+    opener = { ...tab, url };
+    rerender();
+  }
+  return { popup, navigate, onOpenTab, onPopup };
 }
 
 it("reveals the registered blank popup and blocks only the next child", async () => {
@@ -976,6 +985,20 @@ it("reveals the registered blank popup and blocks only the next child", async ()
   );
   expect(open).not.toHaveBeenCalled();
   expect(onPopup).not.toHaveBeenCalled();
+});
+
+it("keeps Block bound to the registered child when the opener changes its fragment", async () => {
+  const close = vi.spyOn(browserApi, "close").mockResolvedValue({ tab_id: "brw_2", closed: true });
+  const { popup, navigate, onOpenTab } = renderPopupStream();
+  popup("brw_2", "about:blank");
+  navigate(tab.url + "#checkout");
+  await userEvent.click(screen.getByRole("button", { name: "Block" }));
+  await waitFor(() => expect(screen.queryByRole("button", { name: "Block" })).toBeNull());
+  expect(close).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ workspaceId: app.workspaceId }),
+    "brw_2"
+  );
+  expect(onOpenTab).not.toHaveBeenCalled();
 });
 
 it("keeps a failed popup close available for retry and waits for the child to close", async () => {
