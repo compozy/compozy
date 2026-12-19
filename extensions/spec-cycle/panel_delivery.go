@@ -35,10 +35,10 @@ type deliveryView struct {
 	checks, bots []contracts.PanelItem
 }
 
-func assessDelivery(s *snapshot, landed, total int) deliveryView {
+func (locale panelLanguage) assessDelivery(s *snapshot, landed, total int) deliveryView {
 	result := deliveryView{
 		state: deliveryNotStarted,
-		story: "Delivery starts after the parts are combined and reviewed.",
+		story: locale.text("Delivery starts after the parts are combined and reviewed."),
 	}
 	if s.Run.Plan == planProposed || (s.Run.PR < 1 && s.Run.Delivery == "" && len(s.Run.Journeys) == 0) {
 		return result
@@ -47,17 +47,21 @@ func assessDelivery(s *snapshot, landed, total int) deliveryView {
 		s.Git.Available && s.Git.Head != "" && s.Run.DeliveryHead == s.Git.Head &&
 		len(s.Git.Conflicts) == 0 && !openCheckpointOverlap(&s.Run) && !hasOutstandingWork(&s.Run)
 	if s.PR.State == "" {
-		result.state, result.story = deliveryNoForge, "Pull request status is unavailable."
+		result.state, result.story = deliveryNoForge, locale.text("Pull request status is unavailable.")
 		if headReady && s.Run.Delivery == localDeliveryReady && s.Run.PR == 0 {
 			result.ready, result.progress = true, 0.85
-			result.story = "Local checks and product journeys passed. Ready for you to merge the local branch."
+			result.story = locale.text(
+				"Local checks and product journeys passed. Ready for you to merge the local branch.",
+			)
 		}
 		if len(s.Run.Journeys) > 0 && s.Run.PR == 0 && !result.ready {
-			result.state, result.story = deliveryQAInProgress, "The conductor is verifying the product journeys."
+			result.state, result.story = deliveryQAInProgress, locale.text(
+				"The conductor is verifying the product journeys.",
+			)
 		}
 		return result
 	}
-	return assessForgeDelivery(s, result, headReady)
+	return locale.assessForgeDelivery(s, result, headReady)
 }
 
 func hasOutstandingWork(run *checkpoint) bool {
@@ -69,15 +73,15 @@ func hasOutstandingWork(run *checkpoint) bool {
 	return false
 }
 
-func assessForgeDelivery(s *snapshot, result deliveryView, headReady bool) deliveryView {
-	result.link = httpsLink(fmt.Sprintf("Open #%d", s.Run.PR), s.PR.URL)
+func (locale panelLanguage) assessForgeDelivery(s *snapshot, result deliveryView, headReady bool) deliveryView {
+	result.link = httpsLink(fmt.Sprintf(locale.text("Open #%d"), s.Run.PR), s.PR.URL)
 	result.progress = 0.5
 	if s.PR.State == "MERGED" {
 		result.state, result.progress = deliveryMerged, 1
-		result.story = fmt.Sprintf("Pull request #%d was merged. No further action is needed.", s.Run.PR)
+		result.story = fmt.Sprintf(locale.text("Pull request #%d was merged. No further action is needed."), s.Run.PR)
 	}
 	if s.PR.State == "CLOSED" {
-		result.state, result.story = deliveryClosed, "The pull request is closed."
+		result.state, result.story = deliveryClosed, locale.text("The pull request is closed.")
 	}
 	result.readForge(s.PR)
 	if result.state != deliveryNotStarted {
@@ -100,22 +104,26 @@ func assessForgeDelivery(s *snapshot, result deliveryView, headReady bool) deliv
 	switch {
 	case s.Git.Head != "" && s.PR.HeadRefOid != s.Git.Head:
 		result.state = deliveryAwaitingPush
-		result.story = "The latest combined changes have not reached the pull request."
+		result.story = locale.text("The latest combined changes have not reached the pull request.")
 	case checkFailed:
-		result.state, result.story = deliveryCIRed, "A check failed. The conductor is handling it."
+		result.state, result.story = deliveryCIRed, locale.text("A check failed. The conductor is handling it.")
 	case checksPending:
-		result.state, result.story = deliveryChecksRunning, "Checks are running on the pull request."
+		result.state, result.story = deliveryChecksRunning, locale.text("Checks are running on the pull request.")
 	case botsPending || s.PR.ReviewDecision == "CHANGES_REQUESTED":
-		result.state, result.story = deliveryReviewBotsPending, "The pull request is waiting for review."
+		result.state, result.story = deliveryReviewBotsPending, locale.text("The pull request is waiting for review.")
 	case qaPending:
-		result.state, result.story = deliveryQAInProgress, "The conductor is verifying the product journeys."
+		result.state, result.story = deliveryQAInProgress, locale.text(
+			"The conductor is verifying the product journeys.",
+		)
 	case headReady && s.PR.State == forgeOpen && s.Run.Delivery == forgeDeliveryReady && !s.PR.IsDraft:
-		result.state, result.story = "ready-to-merge", "The pull request is ready for you to merge."
+		result.state, result.story = "ready-to-merge", locale.text("The pull request is ready for you to merge.")
 		result.progress, result.ready = 0.9, true
 	case s.PR.ReviewDecision == "REVIEW_REQUIRED":
-		result.state, result.story = deliveryReviewBotsPending, "The pull request is waiting for review."
+		result.state, result.story = deliveryReviewBotsPending, locale.text("The pull request is waiting for review.")
 	default:
-		result.state, result.story = deliveryVerifying, "The conductor is verifying the work before handoff."
+		result.state, result.story = deliveryVerifying, locale.text(
+			"The conductor is verifying the work before handoff.",
+		)
 	}
 	return result
 }
@@ -195,35 +203,46 @@ func checkStatus(check forgeCheck) string {
 
 func (m *panelModel) deliveryBlocks() (string, []contracts.PanelBlock) {
 	d := m.delivery
-	to := contracts.PanelStop{Code: "Main branch", Label: "Local merge"}
-	badge, status := "Waiting", waiting
+	to := contracts.PanelStop{Code: m.locale.text("Main branch"), Label: m.locale.text("Local merge")}
+	badge, status := m.locale.text("Waiting"), waiting
 	if m.source.Run.PR > 0 {
-		to = contracts.PanelStop{Code: fmt.Sprintf("Pull request #%d", m.source.Run.PR), Label: "Waiting for merge"}
+		to = contracts.PanelStop{
+			Code:  fmt.Sprintf("Pull request #%d", m.source.Run.PR),
+			Label: m.locale.text("Waiting for merge"),
+		}
 	}
 	switch d.state {
 	case deliveryMerged:
-		badge, status = "Merged", done
-		to = contracts.PanelStop{Code: "Main", Label: "Merged"}
+		badge, status = m.locale.text("Merged"), done
+		to = contracts.PanelStop{Code: m.locale.text("Main"), Label: m.locale.text("Merged")}
 	case deliveryCIRed, deliveryClosed:
-		badge, status = "Check failed", failed
+		badge, status = m.locale.text("Check failed"), failed
 		if d.state == deliveryClosed {
-			badge = "Closed"
+			badge = m.locale.text("Closed")
 		}
 	case deliveryChecksRunning, deliveryReviewBotsPending, deliveryQAInProgress,
 		deliveryVerifying, deliveryAwaitingPush:
-		badge, status = "In progress", running
+		badge, status = m.locale.text("In progress"), running
 	case deliveryNoForge:
-		badge = "Forge unavailable"
+		badge = m.locale.text("Forge unavailable")
 	}
 	if d.ready {
-		badge, status = "Ready to merge", waiting
+		badge, status = m.locale.text("Ready to merge"), waiting
 	}
 	transit := panel.RunTransit(contracts.PanelBlock{
-		Title: "Merge readiness", Subtitle: mergeHelp, To: &to,
-		From:     &contracts.PanelStop{Code: "Combined work", Label: fmt.Sprintf("%d parts landed", m.landed)},
-		Progress: &d.progress, Status: status, Badge: badge, Link: d.link,
+		Title:    m.locale.text("Merge readiness"),
+		Subtitle: m.locale.text(mergeHelp),
+		To:       &to,
+		From: &contracts.PanelStop{
+			Code:  m.locale.text("Combined work"),
+			Label: fmt.Sprintf(m.locale.countText("%d parts landed", m.landed, "%d parte integrada"), m.landed),
+		},
+		Progress: &d.progress,
+		Status:   status,
+		Badge:    badge,
+		Link:     d.link,
 	}, panel.Progress(contracts.PanelBlock{
-		Title: deliveryLabel, Label: badge, Total: 1,
+		Title: m.locale.text(deliveryLabel), Label: badge, Total: 1,
 		Segments: []contracts.PanelSegment{{Value: d.progress, Label: badge, Tone: neutralTone}},
 	}))
 	blocks := []contracts.PanelBlock{transit}
@@ -235,12 +254,16 @@ func (m *panelModel) deliveryBlocks() (string, []contracts.PanelBlock) {
 		blocks = append(
 			blocks,
 			panel.Checks(contracts.PanelBlock{
-				Title: "Automated checks", Subtitle: checksHelp, Summary: checkSummary(d.checks, "passed"),
-				Items: d.checks,
-			}, checkList("Automated checks", d.checks)),
+				Title: m.locale.text(
+					"Automated checks",
+				),
+				Subtitle: m.locale.text(checksHelp),
+				Summary:  m.locale.checkSummary(d.checks, "passed"),
+				Items:    d.checks,
+			}, m.locale.checkList(m.locale.text("Automated checks"), d.checks)),
 		)
 	} else if m.source.Run.PR > 0 || m.source.Run.Delivery != localDeliveryReady {
-		blocks = append(blocks, panel.Empty(contracts.PanelBlock{Title: "No checks yet"}))
+		blocks = append(blocks, panel.Empty(contracts.PanelBlock{Title: m.locale.text("No checks yet")}))
 	}
 	var journeys []contracts.PanelItem
 	for i, journey := range m.source.Run.Journeys {
@@ -254,16 +277,18 @@ func (m *panelModel) deliveryBlocks() (string, []contracts.PanelBlock) {
 	for _, group := range []struct {
 		title, help, word string
 		items             []contracts.PanelItem
-	}{{"Product journeys", journeysHelp, "verified", journeys}, {"Automated reviews", botsHelp, "approved", d.bots}} {
+	}{{m.locale.text("Product journeys"), m.locale.text(journeysHelp), "verified", journeys}, {m.locale.text("Automated reviews"), m.locale.text(botsHelp), "approved", d.bots}} {
 		if len(group.items) > 0 {
 			blocks = append(
 				blocks,
 				panel.Checks(
 					contracts.PanelBlock{
-						Title: group.title, Subtitle: group.help, Summary: checkSummary(group.items, group.word),
-						Items: group.items,
+						Title:    group.title,
+						Subtitle: group.help,
+						Summary:  m.locale.checkSummary(group.items, group.word),
+						Items:    group.items,
 					},
-					checkList(group.title, group.items),
+					m.locale.checkList(group.title, group.items),
 				),
 			)
 		}
@@ -272,7 +297,7 @@ func (m *panelModel) deliveryBlocks() (string, []contracts.PanelBlock) {
 }
 
 // checkSummary counts the passed items, and the failed ones when any failed.
-func checkSummary(items []contracts.PanelItem, word string) string {
+func (locale panelLanguage) checkSummary(items []contracts.PanelItem, word string) string {
 	var passed, failures int
 	for _, item := range items {
 		switch item.Status {
@@ -282,17 +307,24 @@ func checkSummary(items []contracts.PanelItem, word string) string {
 			failures++
 		}
 	}
-	summary := fmt.Sprintf("%d of %d %s", passed, len(items), word)
+	result := locale.text(word)
+	if locale == "pt-BR" && len(items) == 1 {
+		result = strings.TrimSuffix(result, "s")
+	}
+	summary := fmt.Sprintf(locale.text("%d of %d %s"), passed, len(items), result)
 	if failures > 0 {
-		summary += fmt.Sprintf(" · %d failed", failures)
+		summary += fmt.Sprintf(locale.text(" · %d failed"), failures)
 	}
 	return summary
 }
 
-func checkList(title string, items []contracts.PanelItem) contracts.PanelBlock {
+func (locale panelLanguage) checkList(title string, items []contracts.PanelItem) contracts.PanelBlock {
 	rows := make([]contracts.PanelRow, 0, len(items))
 	for _, item := range items {
-		rows = append(rows, contracts.PanelRow{ID: item.ID, Title: item.Label, Subtitle: statusLabel(item.Status)})
+		rows = append(
+			rows,
+			contracts.PanelRow{ID: item.ID, Title: item.Label, Subtitle: locale.statusLabel(item.Status)},
+		)
 	}
 	return listBlock(title, rows)
 }
@@ -311,13 +343,13 @@ func (m *panelModel) mergedCard() contracts.PanelBlock {
 	if m.delivery.state != deliveryMerged {
 		return contracts.PanelBlock{}
 	}
-	body := "Every part landed and the pull request is on the main branch."
+	body := m.locale.text("Every part landed and the pull request is on the main branch.")
 	if len(m.delivery.checks) > 0 {
-		body = "Automated checks: " + checkSummary(m.delivery.checks, "passed") + "."
+		body = m.locale.text("Automated checks: ") + m.locale.checkSummary(m.delivery.checks, "passed") + "."
 	}
 	return panel.Section(contracts.PanelBlock{
-		Tone: successTone, Status: done, Label: "Shipped",
-		Subtitle: fmt.Sprintf("Merged pull request #%d", m.source.Run.PR),
-		Blocks:   []contracts.PanelBlock{textBlock(body), tabLink(deliveryTab, "View delivery")},
+		Tone: successTone, Status: done, Label: m.locale.text("Shipped"),
+		Subtitle: fmt.Sprintf(m.locale.text("Merged pull request #%d"), m.source.Run.PR),
+		Blocks:   []contracts.PanelBlock{textBlock(body), tabLink(deliveryTab, m.locale.text("View delivery"))},
 	})
 }

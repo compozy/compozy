@@ -21,8 +21,10 @@ const (
 func (m *panelModel) integration() (string, []contracts.PanelBlock) {
 	source := m.source
 	if source.Run.Branch == "" {
-		return "The integration branch will appear when the conductor starts combining parts.",
-			[]contracts.PanelBlock{panel.Empty(contracts.PanelBlock{Title: "Integration hasn’t started"})}
+		return m.locale.text("The integration branch will appear when the conductor starts combining parts."),
+			[]contracts.PanelBlock{
+				panel.Empty(contracts.PanelBlock{Title: m.locale.text("Integration hasn’t started")}),
+			}
 	}
 	var commits []contracts.PanelCommit
 	var rows []contracts.PanelRow
@@ -35,9 +37,13 @@ func (m *panelModel) integration() (string, []contracts.PanelBlock) {
 			status = "conflict"
 		}
 		commits = append(commits, contracts.PanelCommit{
-			ID: part.ID, Title: part.Title, Author: conductorLabel, Status: status, SourceSHA: part.run.Source,
+			ID:        part.ID,
+			Title:     part.Title,
+			Author:    m.locale.text(conductorLabel),
+			Status:    status,
+			SourceSHA: part.run.Source,
 		})
-		rows = append(rows, contracts.PanelRow{ID: part.ID, Title: part.Title, Subtitle: "Combining"})
+		rows = append(rows, contracts.PanelRow{ID: part.ID, Title: part.Title, Subtitle: m.locale.text("Combining")})
 	}
 	for _, commit := range slices.Backward(source.Git.Landed) {
 		if len(commits) == 200 {
@@ -61,24 +67,24 @@ func (m *panelModel) integration() (string, []contracts.PanelBlock) {
 			At:        new(commit.At.UnixMilli()),
 			Trailer:   specSliceTrailer + filepath.Base(source.Attachment.SpecDir) + "/" + commit.ID,
 		})
-		rows = append(rows, contracts.PanelRow{ID: commit.SHA, Title: title, Subtitle: "Landed"})
+		rows = append(rows, contracts.PanelRow{ID: commit.SHA, Title: title, Subtitle: m.locale.text("Landed")})
 	}
-	story := "See which parts landed on the integration branch and in what order."
+	story := m.locale.text("See which parts landed on the integration branch and in what order.")
 	var blocks []contracts.PanelBlock
 	if m.hasOpenOverlap() {
-		story = "The conductor is combining changes that touch the same files."
+		story = m.locale.text("The conductor is combining changes that touch the same files.")
 		blocks = append(blocks, m.noticeFor(integrationTab)...)
 	}
 	if matrix, ok := m.conflictMatrix(); ok {
 		blocks = append(blocks, matrix)
 	}
 	blocks = append(blocks, panel.BranchGraph(contracts.PanelBlock{
-		Title:    "Landed changes",
-		Subtitle: landedHelp,
+		Title:    m.locale.text("Landed changes"),
+		Subtitle: m.locale.text(landedHelp),
 		Branch:   source.Run.Branch,
 		Head:     source.Git.Head,
 		Commits:  commits,
-	}, listBlock(integrationHistoryLabel, rows)))
+	}, listBlock(m.locale.text(integrationHistoryLabel), rows)))
 	return story, blocks
 }
 
@@ -95,7 +101,7 @@ func (m *panelModel) conflictMatrix() (contracts.PanelBlock, bool) {
 	var files []contracts.PanelFileEdits
 	for _, row := range m.source.Run.Overlaps {
 		if !columnIDs[row.Part] {
-			columns = append(columns, contracts.PanelNode{ID: row.Part, Title: "Part " + row.Part})
+			columns = append(columns, contracts.PanelNode{ID: row.Part, Title: m.locale.text("Part ") + row.Part})
 			columnIDs[row.Part] = true
 		}
 		i := slices.IndexFunc(files, func(file contracts.PanelFileEdits) bool { return file.Path == row.Path })
@@ -122,22 +128,27 @@ func (m *panelModel) conflictMatrix() (contracts.PanelBlock, bool) {
 	for _, file := range files {
 		row := contracts.PanelRow{
 			ID: file.Path, Title: filepath.Base(file.Path),
-			Detail: []contracts.PanelBlock{details(textBlock(file.Path))},
+			Detail: []contracts.PanelBlock{m.locale.details(textBlock(file.Path))},
 		}
 		if file.Recorded {
-			row.Subtitle = "Open overlap"
+			row.Subtitle = m.locale.text("Open overlap")
 		}
 		rows = append(rows, row)
 	}
-	matrix := contracts.PanelBlock{Title: "Overlapping files", Subtitle: overlapHelp, Columns: columns, Files: files}
+	matrix := contracts.PanelBlock{
+		Title:    m.locale.text("Overlapping files"),
+		Subtitle: m.locale.text(overlapHelp),
+		Columns:  columns,
+		Files:    files,
+	}
 	return panel.ConflictMatrix(matrix,
-		listBlock("Overlapping changes", rows)), true
+		listBlock(m.locale.text("Overlapping changes"), rows)), true
 }
 
 func (m *panelModel) review() (string, []contracts.PanelBlock) {
 	if len(m.source.Run.Reviewers) == 0 {
-		return "Review starts after the parts are combined.",
-			[]contracts.PanelBlock{panel.Empty(contracts.PanelBlock{Title: "Review hasn’t started"})}
+		return m.locale.text("Review starts after the parts are combined."),
+			[]contracts.PanelBlock{panel.Empty(contracts.PanelBlock{Title: m.locale.text("Review hasn’t started")})}
 	}
 	var actors []contracts.PanelActor
 	var findings []contracts.PanelFinding
@@ -146,7 +157,11 @@ func (m *panelModel) review() (string, []contracts.PanelBlock) {
 	openBlockers := false
 	for i, reviewer := range m.source.Run.Reviewers {
 		session := m.source.Sessions[reviewer.Session]
-		actor := contracts.PanelActor{ID: reviewer.Session, Name: fmt.Sprintf("Reviewer %d", i+1), Status: running}
+		actor := contracts.PanelActor{
+			ID:     reviewer.Session,
+			Name:   fmt.Sprintf(m.locale.text("Reviewer %d"), i+1),
+			Status: running,
+		}
 		switch reviewer.State {
 		case failed:
 			actor.Status = failed
@@ -175,29 +190,29 @@ func (m *panelModel) review() (string, []contracts.PanelBlock) {
 		actors = append(actors, actor)
 	}
 	blocks := []contracts.PanelBlock{m.reviewTrack(actors, activeRepair, openBlockers || m.source.FindingsIncomplete)}
-	story := "Reviewers are checking the combined work for issues."
+	story := m.locale.text("Reviewers are checking the combined work for issues.")
 	if m.source.FindingsIncomplete {
-		story = "The findings shown are incomplete."
+		story = m.locale.text("The findings shown are incomplete.")
 	} else if !slices.ContainsFunc(actors, func(a contracts.PanelActor) bool { return a.Status != done }) {
-		story = "Reviewers finished checking the combined work. No must-fix issue is open."
+		story = m.locale.text("Reviewers finished checking the combined work. No must-fix issue is open.")
 	}
 	if openBlockers {
-		story = "The conductor is handling the findings that need a fix."
+		story = m.locale.text("The conductor is handling the findings that need a fix.")
 		blocks = append(blocks, m.noticeFor(reviewTab)...)
 	}
 	rich := panel.Findings(
 		contracts.PanelBlock{
-			Title:    "Reviewers and findings",
-			Subtitle: findingsHelp,
+			Title:    m.locale.text("Reviewers and findings"),
+			Subtitle: m.locale.text(findingsHelp),
 			Actors:   actors,
 			Findings: findings,
 		},
-		listBlock("Findings", rows),
+		listBlock(m.locale.text("Findings"), rows),
 	)
 	if len(findings) == 0 && !slices.ContainsFunc(m.source.Run.Reviewers, func(r reviewerRun) bool {
 		return m.source.ReviewerHasFile[r.Session]
 	}) {
-		rich.Summary = "Findings will appear when the reviewers record them."
+		rich.Summary = m.locale.text("Findings will appear when the reviewers record them.")
 	}
 	return story, append(blocks, rich)
 }
@@ -220,7 +235,7 @@ func (m *panelModel) reviewTrack(actors []contracts.PanelActor, activeRepair, op
 	case len(reasons) > 0 && !openBlockers:
 		repairStatus = done
 	case reviewStatus == done && !openBlockers:
-		repairMeta = statusLabel(checkSkipped)
+		repairMeta = m.locale.statusLabel(checkSkipped)
 	}
 	var loops []contracts.PanelLoop
 	if len(reasons) > 0 {
@@ -230,18 +245,27 @@ func (m *panelModel) reviewTrack(actors []contracts.PanelActor, activeRepair, op
 				From:    reviewTab,
 				To:      repairStage,
 				Count:   len(reasons),
-				Label:   "Fixes",
+				Label:   m.locale.text("Fixes"),
 				Reasons: reasons,
 			},
 		}
 	}
-	progress := contracts.PanelBlock{Title: "Review cycle", Subtitle: reviewCycleHelp, Stages: []contracts.PanelStage{
-		{ID: reviewTab, Label: reviewLabel, Status: reviewStatus},
-		{ID: repairStage, Label: repairLabel, Status: repairStatus, Meta: repairMeta},
-	}, Loops: loops}
-	return panel.StageTrack(progress, listBlock("Review and repair", []contracts.PanelRow{
-		{ID: reviewTab, Title: reviewLabel, Subtitle: statusLabel(reviewStatus)},
-		{ID: repairStage, Title: repairLabel, Subtitle: cmp.Or(repairMeta, statusLabel(repairStatus))},
+	progress := contracts.PanelBlock{
+		Title:    m.locale.text("Review cycle"),
+		Subtitle: m.locale.text(reviewCycleHelp),
+		Stages: []contracts.PanelStage{
+			{ID: reviewTab, Label: m.locale.text(reviewLabel), Status: reviewStatus},
+			{ID: repairStage, Label: m.locale.text(repairLabel), Status: repairStatus, Meta: repairMeta},
+		},
+		Loops: loops,
+	}
+	return panel.StageTrack(progress, listBlock(m.locale.text("Review and repair"), []contracts.PanelRow{
+		{ID: reviewTab, Title: m.locale.text(reviewLabel), Subtitle: m.locale.statusLabel(reviewStatus)},
+		{
+			ID:       repairStage,
+			Title:    m.locale.text(repairLabel),
+			Subtitle: cmp.Or(repairMeta, m.locale.statusLabel(repairStatus)),
+		},
 	}))
 }
 

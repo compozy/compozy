@@ -2,7 +2,6 @@ package speccycle
 
 import (
 	"cmp"
-	"fmt"
 	"math"
 	"slices"
 	"strconv"
@@ -11,6 +10,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/compozy/compozy/internal/uilocale"
 	"github.com/compozy/compozy/sdk/go/contracts"
 	"github.com/compozy/compozy/sdk/go/panel"
 )
@@ -26,9 +26,12 @@ func (m *panelModel) stageTrack() contracts.PanelBlock {
 		case i == m.phase && m.state != waiting:
 			status = m.state
 		}
-		stage := contracts.PanelStage{ID: strings.ToLower(label), Label: label, Status: status}
+		stage := contracts.PanelStage{ID: strings.ToLower(label), Label: m.locale.text(label), Status: status}
 		if status == done {
-			segments = append(segments, contracts.PanelSegment{Label: label, Value: 1, Tone: successTone})
+			segments = append(
+				segments,
+				contracts.PanelSegment{Label: m.locale.text(label), Value: 1, Tone: successTone},
+			)
 		}
 		if i == m.phase && len(m.parts) > 0 && (i == 2 || i == 3) {
 			stage.Progress = new(float64(m.landed) / float64(len(m.parts)))
@@ -46,19 +49,28 @@ func (m *panelModel) stageTrack() contracts.PanelBlock {
 		if len(reasons) > 0 {
 			loops = append(loops, contracts.PanelLoop{
 				ID: from + "-fixes", From: from, To: "build",
-				Count: len(reasons), Label: "Fixes", Reasons: reasons,
+				Count: len(reasons), Label: m.locale.text("Fixes"), Reasons: reasons,
 			})
 		}
 	}
 	return panel.StageTrack(
-		contracts.PanelBlock{Title: "Progress", Subtitle: progressHelp, Stages: stages, Loops: loops},
-		panel.Progress(contracts.PanelBlock{Title: "Progress", Total: float64(len(phases)), Segments: segments}),
+		contracts.PanelBlock{
+			Title:    m.locale.text("Progress"),
+			Subtitle: m.locale.text(progressHelp),
+			Stages:   stages,
+			Loops:    loops,
+		},
+		panel.Progress(
+			contracts.PanelBlock{Title: m.locale.text("Progress"), Total: float64(len(phases)), Segments: segments},
+		),
 	)
 }
 
 func (m *panelModel) criticalPath() contracts.PanelBlock {
 	if len(m.parts) == 0 {
-		return panel.Empty(contracts.PanelBlock{Title: "The path to finish appears when the build plan is available."})
+		return panel.Empty(
+			contracts.PanelBlock{Title: m.locale.text("The path to finish appears when the build plan is available.")},
+		)
 	}
 	layers := make(map[string]string)
 	var lanes []contracts.PanelNode
@@ -80,11 +92,19 @@ func (m *panelModel) criticalPath() contracts.PanelBlock {
 			span.Rounds = new(part.repairs)
 		}
 		spans = append(spans, span)
-		rows = append(rows, contracts.PanelRow{ID: part.ID, Title: part.Title, Subtitle: statusLabel(part.status)})
+		rows = append(
+			rows,
+			contracts.PanelRow{ID: part.ID, Title: part.Title, Subtitle: m.locale.statusLabel(part.status)},
+		)
 	}
-	path := contracts.PanelBlock{Title: "Path to finish", Subtitle: pathHelp, Lanes: lanes, Spans: spans}
+	path := contracts.PanelBlock{
+		Title:    m.locale.text("Path to finish"),
+		Subtitle: m.locale.text(pathHelp),
+		Lanes:    lanes,
+		Spans:    spans,
+	}
 	return panel.CriticalPath(path,
-		listBlock("Path to finish", rows))
+		listBlock(m.locale.text("Path to finish"), rows))
 }
 
 func (part partView) elapsed() *int64 {
@@ -109,9 +129,9 @@ func (part partView) elapsed() *int64 {
 }
 
 func (m *panelModel) dag() contracts.PanelBlock {
-	const partsGraphLabel = "Parts and dependencies"
+	partsGraphLabel := m.locale.text("Parts and dependencies")
 	if len(m.parts) == 0 {
-		return panel.Empty(contracts.PanelBlock{Title: "The build plan has no parts to show yet."})
+		return panel.Empty(contracts.PanelBlock{Title: m.locale.text("The build plan has no parts to show yet.")})
 	}
 	critical := criticalChain(m.source.Plan)
 	var nodes []contracts.PanelNode
@@ -146,16 +166,16 @@ func (m *panelModel) dag() contracts.PanelBlock {
 			rows = append(rows, contracts.PanelRow{
 				ID:       part.ID,
 				Title:    part.Title,
-				Subtitle: statusLabel(part.status),
+				Subtitle: m.locale.statusLabel(part.status),
 				Detail: []contracts.PanelBlock{
-					details(textBlock(partDetail(part)), textBlock(strings.Join(part.Dependencies, ", "))),
+					m.locale.details(textBlock(partDetail(part)), textBlock(strings.Join(part.Dependencies, ", "))),
 				},
 			})
 		}
 		return listBlock(partsGraphLabel, rows)
 	}
 	graph := contracts.PanelBlock{
-		Title: partsGraphLabel, Subtitle: partsHelp, Nodes: nodes, Edges: edges, TableFallback: true,
+		Title: partsGraphLabel, Subtitle: m.locale.text(partsHelp), Nodes: nodes, Edges: edges, TableFallback: true,
 	}
 	return panel.DAG(graph,
 		panel.Graph(contracts.PanelBlock{Title: partsGraphLabel, Nodes: nodes, Edges: edges}))
@@ -231,9 +251,9 @@ func (m *panelModel) budget() contracts.PanelBlock {
 		known             int
 	}
 	roles := []roleUsage{
-		{role: builderRole, label: buildingLabel, tone: neutralTone},
-		{role: reviewerRole, label: "Reviewing", tone: "info"},
-		{role: conductorRole, label: "Coordinating", tone: "muted"},
+		{role: builderRole, label: m.locale.text(buildingLabel), tone: neutralTone},
+		{role: reviewerRole, label: m.locale.text("Reviewing"), tone: "info"},
+		{role: conductorRole, label: m.locale.text("Coordinating"), tone: "muted"},
 	}
 	var segments []contracts.PanelSegment
 	var missing []string
@@ -259,30 +279,41 @@ func (m *panelModel) budget() contracts.PanelBlock {
 			total += float64(role.tokens)
 			segments = append(segments, contracts.PanelSegment{
 				ID: role.role, Label: role.label, Value: float64(role.tokens), Tone: role.tone,
-				Formatted: compactCount(float64(role.tokens)),
+				Formatted: m.locale.compactCount(float64(role.tokens)),
 			})
 			metrics = append(metrics, metric(role.label, int(role.tokens)))
 		}
 	}
 	complete := len(missing) == 0 && len(m.source.Sessions) > 0
-	label := compactCount(total)
+	label := m.locale.compactCount(total)
 	if cost := m.usageCost(); cost != "" {
 		label += " · " + cost
 	}
 	if !complete {
-		label += " · Partial"
+		label += m.locale.text(" · Partial")
 	}
 	meter := contracts.PanelBlock{
-		Title: "Usage", Subtitle: usageHelp, Unit: "tokens", Total: total, Complete: &complete, MissingSources: missing,
-		Segments: segments, FormattedTotal: label,
+		Title: m.locale.text(
+			"Usage",
+		),
+		Subtitle:       m.locale.text(usageHelp),
+		Unit:           "tokens",
+		Total:          total,
+		Complete:       &complete,
+		MissingSources: missing,
+		Segments:       segments,
+		FormattedTotal: label,
 	}
 	children := []contracts.PanelBlock{panel.MetricGrid(contracts.PanelBlock{Title: label, Metrics: metrics})}
 	if limit := m.source.Run.Budget; limit > 0 {
 		meter.Limit = new(limit)
-		meter.FormattedLimit = compactCount(limit)
+		meter.FormattedLimit = m.locale.compactCount(limit)
 		children = append(children, panel.Progress(contracts.PanelBlock{Total: limit, Segments: segments}))
 	}
-	return panel.BudgetMeter(meter, panel.Section(contracts.PanelBlock{Title: "Usage", Blocks: children}))
+	return panel.BudgetMeter(
+		meter,
+		panel.Section(contracts.PanelBlock{Title: m.locale.text("Usage"), Blocks: children}),
+	)
 }
 
 // Only combine prices when every session reports a price in the same currency.
@@ -300,9 +331,9 @@ func (m *panelModel) usageCost() string {
 		return ""
 	}
 	if currency == "USD" {
-		return fmt.Sprintf("$%.2f", total)
+		return uilocale.Locale(m.locale).Sprintf("$%.2f", total)
 	}
-	return fmt.Sprintf("%s %.2f", currency, total)
+	return uilocale.Locale(m.locale).Sprintf("%s %.2f", currency, total)
 }
 
 // layerLabel shows a plan layer as a label: `backend` reads as Backend.
@@ -315,9 +346,15 @@ func layerLabel(layer string) string {
 }
 
 // compactCount reads a token count the way the meter shows it: 935k, 1.23M, 2M.
-func compactCount(value float64) string {
+func (locale panelLanguage) compactCount(value float64) string {
 	trim := func(number float64, unit string) string {
 		text := strings.TrimRight(strings.TrimRight(strconv.FormatFloat(number, 'f', 2, 64), "0"), ".")
+		if locale == "pt-BR" {
+			text = strings.Replace(text, ".", ",", 1)
+			if unit == "k" {
+				unit = " mil"
+			}
+		}
 		return text + unit
 	}
 	switch {
@@ -329,9 +366,9 @@ func compactCount(value float64) string {
 	return strconv.FormatFloat(value, 'f', 0, 64)
 }
 
-func statusLabel(status string) string {
+func (locale panelLanguage) statusLabel(status string) string {
 	return map[string]string{
-		queued: "Queued", waiting: "Waiting", running: "Working", attention: "Needs you",
-		done: "Done", failed: "Failed", checkPending: "Pending", checkPassed: "Passed", checkSkipped: "Skipped",
+		queued: locale.text("Queued"), waiting: locale.text("Waiting"), running: locale.text("Working"), attention: locale.text("Needs you"),
+		done: locale.text("Done"), failed: locale.text("Failed"), checkPending: locale.text("Pending"), checkPassed: locale.text("Passed"), checkSkipped: locale.text("Skipped"),
 	}[status]
 }

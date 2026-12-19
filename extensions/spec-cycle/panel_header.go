@@ -15,14 +15,14 @@ func (m *panelModel) header() contracts.PanelBlock {
 	word, tone := m.headerState()
 	fact := m.progressFact()
 	if count := len(m.needs); count > 0 {
-		needs := "1 needs you"
+		needs := m.locale.text("1 needs you")
 		if count > 1 {
-			needs = fmt.Sprintf("%d need you", count)
+			needs = fmt.Sprintf(m.locale.text("%d need you"), count)
 		}
 		fact = joinFacts(fact, needs)
 	}
 	return contracts.PanelBlock{
-		Title:    cmp.Or(m.source.Title, panelTitle),
+		Title:    cmp.Or(m.source.Title, m.locale.text(panelTitle)),
 		Subtitle: fact,
 		State:    &contracts.PanelState{Word: word, Tone: tone},
 	}
@@ -38,29 +38,29 @@ func joinFacts(first, second string) string {
 func (m *panelModel) headerState() (string, string) {
 	switch {
 	case !m.source.Attached:
-		return "Starting", neutralTone
+		return m.locale.text("Starting"), neutralTone
 	case m.state == failed:
-		return "Stopped", "destructive"
+		return m.locale.text("Stopped"), "destructive"
 	case m.delivery.state == deliveryMerged:
-		return "Shipped", successTone
+		return m.locale.text("Shipped"), successTone
 	case m.delivery.state == deliveryCIRed:
-		return "A check failed", "idle"
+		return m.locale.text("A check failed"), "idle"
 	case m.delivery.ready:
-		return "Ready to merge", attention
+		return m.locale.text("Ready to merge"), attention
 	case len(m.needs) > 0:
-		return "Waiting on you", attention
+		return m.locale.text("Waiting on you"), attention
 	}
 	switch m.phase {
 	case 0, 1:
-		return "Planning", neutralTone
+		return m.locale.text("Planning"), neutralTone
 	case 3:
-		return "Combining", neutralTone
+		return m.locale.text("Combining"), neutralTone
 	case 4:
-		return "Reviewing", neutralTone
+		return m.locale.text("Reviewing"), neutralTone
 	case 5:
-		return "Shipping", neutralTone
+		return m.locale.text("Shipping"), neutralTone
 	}
-	return buildingLabel, neutralTone
+	return m.locale.text(buildingLabel), neutralTone
 }
 
 func (m *panelModel) progressFact() string {
@@ -69,11 +69,11 @@ func (m *panelModel) progressFact() string {
 	case !m.source.Attached:
 		return ""
 	case total == 0:
-		return "Drafting the plan"
+		return m.locale.text("Drafting the plan")
 	case m.source.Run.Plan == planProposed:
-		return fmt.Sprintf("%d parts ready to review", total)
+		return fmt.Sprintf(m.locale.countText("%d parts ready to review", total, "%d parte pronta para revisão"), total)
 	case m.delivery.state == deliveryMerged:
-		return fmt.Sprintf("All %d parts shipped", total)
+		return fmt.Sprintf(m.locale.countText("All %d parts shipped", total, "%d parte entregue"), total)
 	case m.phase == 5 && len(m.delivery.checks) > 0:
 		passed := 0
 		for _, check := range m.delivery.checks {
@@ -81,17 +81,17 @@ func (m *panelModel) progressFact() string {
 				passed++
 			}
 		}
-		return fmt.Sprintf("%d of %d checks passing", passed, len(m.delivery.checks))
+		return fmt.Sprintf(m.locale.text("%d of %d checks passing"), passed, len(m.delivery.checks))
 	case m.phase == 4 && len(m.openBlockers()) > 0:
 		count := len(m.openBlockers())
 		if count == 1 {
-			return "1 issue to fix"
+			return m.locale.text("1 issue to fix")
 		}
-		return fmt.Sprintf("%d issues to fix", count)
+		return fmt.Sprintf(m.locale.text("%d issues to fix"), count)
 	case m.phase >= 4 && m.landed == total:
-		return fmt.Sprintf("All %d parts combined", total)
+		return fmt.Sprintf(m.locale.countText("All %d parts combined", total, "%d parte combinada"), total)
 	}
-	return fmt.Sprintf("%d of %d parts done", m.landed, total)
+	return fmt.Sprintf(m.locale.countText("%d of %d parts done", total, "%d de %d parte concluída"), m.landed, total)
 }
 
 // planNeeds asks the operator to accept the proposed build plan and previews its parts.
@@ -100,30 +100,40 @@ func (m *panelModel) planNeeds() contracts.PanelBlock {
 	for _, part := range m.parts {
 		rows = append(rows, contracts.PanelRow{ID: part.ID, Title: part.Title, Subtitle: layerLabel(part.Layer)})
 	}
-	reason := fmt.Sprintf("The conductor split the spec into %d parts. Accept the plan or ask for changes.",
-		len(m.parts))
-	return needsInput("Build plan", "Review the build plan", reason,
-		panel.List(contracts.PanelBlock{Title: "Proposed parts", Groups: []contracts.PanelRowGroup{
+	reason := fmt.Sprintf(
+		m.locale.countText(
+			"The conductor split the spec into %d parts. Accept the plan or ask for changes.",
+			len(m.parts),
+			"O coordenador propôs %d parte para a especificação. Aceite o plano ou peça alterações.",
+		),
+		len(m.parts),
+	)
+	return m.locale.needsInput(m.locale.text("Build plan"), m.locale.text("Review the build plan"), reason,
+		panel.List(contracts.PanelBlock{Title: m.locale.text("Proposed parts"), Groups: []contracts.PanelRowGroup{
 			{Count: len(rows), Rows: rows},
 		}}))
 }
 
 // mergeNeeds asks the operator to merge verified work. The conductor never merges on its own.
 func (m *panelModel) mergeNeeds(extras ...contracts.PanelBlock) contracts.PanelBlock {
-	title := "Local branch is ready for you to merge"
-	reason := "No remote repository is configured here. Merge the branch locally when ready, " +
-		"or ask for changes in the chat."
+	title := m.locale.text("Local branch is ready for you to merge")
+	reason := m.locale.text("No remote repository is configured here. Merge the branch locally when ready, ") +
+		m.locale.text("or ask for changes in the chat.")
 	if m.source.Run.PR > 0 {
-		title = fmt.Sprintf("Pull request #%d is ready for you to merge", m.source.Run.PR)
-		reason = "The conductor never merges on its own. Review the pull request and merge when ready, " +
-			"or ask for changes in the chat."
+		title = fmt.Sprintf(m.locale.text("Pull request #%d is ready for you to merge"), m.source.Run.PR)
+		reason = m.locale.text(
+			"The conductor never merges on its own. Review the pull request and merge when ready, ",
+		) +
+			m.locale.text(
+				"or ask for changes in the chat.",
+			)
 	}
-	return needsInput("Merge authorization", title, reason, extras...)
+	return m.locale.needsInput(m.locale.text("Merge authorization"), title, reason, extras...)
 }
 
 // blockerFacts lists the blocked part and the parts that wait on it.
-func blockerFacts(id string, plan []partPlan) []contracts.PanelBlock {
-	blocks := []contracts.PanelBlock{fact("Part", id)}
+func (locale panelLanguage) blockerFacts(id string, plan []partPlan) []contracts.PanelBlock {
+	blocks := []contracts.PanelBlock{fact(locale.text("Part"), id)}
 	var waiting []string
 	for _, other := range plan {
 		if slices.Contains(other.Dependencies, id) {
@@ -131,7 +141,7 @@ func blockerFacts(id string, plan []partPlan) []contracts.PanelBlock {
 		}
 	}
 	if len(waiting) > 0 {
-		blocks = append(blocks, fact("Waiting parts", strings.Join(waiting, ", ")))
+		blocks = append(blocks, fact(locale.text("Waiting parts"), strings.Join(waiting, ", ")))
 	}
 	return blocks
 }

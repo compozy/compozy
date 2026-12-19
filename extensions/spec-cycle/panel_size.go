@@ -17,14 +17,14 @@ const (
 	activityBlockType = "activity_log"
 )
 
-func fitPanel(tree contracts.Panel, more, paged bool) (contracts.Panel, bool) {
+func (locale panelLanguage) fitPanel(tree contracts.Panel, more, paged bool) (contracts.Panel, bool) {
 	if panelFits(&tree, more) {
 		return tree, more
 	}
 	blocks := tabBlocks(&tree)
-	compactFallbacks(blocks)
+	locale.compactFallbacks(blocks)
 	for !panelFits(&tree, more) {
-		windowed, activityTrimmed := windowPanelBlocks(blocks)
+		windowed, activityTrimmed := locale.windowPanelBlocks(blocks)
 		more = more || paged && activityTrimmed
 		if !windowed {
 			break
@@ -37,18 +37,18 @@ func fitPanel(tree contracts.Panel, more, paged bool) (contracts.Panel, bool) {
 	for _, block := range blocks {
 		if block.Fallback != nil && block.Type != activityBlockType {
 			*block = panel.Empty(
-				contracts.PanelBlock{Title: block.Title, Text: "This section exceeds the panel limit."},
+				contracts.PanelBlock{Title: block.Title, Text: locale.text("This section exceeds the panel limit.")},
 			)
 			if panelFits(&tree, more) {
 				return tree, more
 			}
 		}
 	}
-	summarizeOversizePanel(&tree)
+	locale.summarizeOversizePanel(&tree)
 	return tree, more
 }
 
-func compactFallbacks(blocks []*contracts.PanelBlock) {
+func (locale panelLanguage) compactFallbacks(blocks []*contracts.PanelBlock) {
 	for _, block := range blocks {
 		if block.Fallback == nil {
 			continue
@@ -56,13 +56,13 @@ func compactFallbacks(blocks []*contracts.PanelBlock) {
 		switch block.Fallback.Type {
 		case "list", "timeline", "graph":
 			block.Fallback = new(panel.Empty(contracts.PanelBlock{
-				Title: block.Title, Text: "Open this panel in a host that supports this visualization.",
+				Title: block.Title, Text: locale.text("Open this panel in a host that supports this visualization."),
 			}))
 		}
 	}
 }
 
-func summarizeOversizePanel(tree *contracts.Panel) {
+func (locale panelLanguage) summarizeOversizePanel(tree *contracts.Panel) {
 	for i := range tree.Tabs {
 		var content []contracts.PanelBlock
 		for j := range tree.Tabs[i].Blocks {
@@ -72,7 +72,7 @@ func summarizeOversizePanel(tree *contracts.Panel) {
 			}
 		}
 		content = append(content,
-			panel.Empty(contracts.PanelBlock{Title: "Some details exceed the panel limit."}))
+			panel.Empty(contracts.PanelBlock{Title: locale.text("Some details exceed the panel limit.")}))
 		tree.Tabs[i].Blocks = content
 	}
 }
@@ -87,19 +87,19 @@ func tabBlocks(tree *contracts.Panel) []*contracts.PanelBlock {
 	return blocks
 }
 
-func windowPanelBlocks(blocks []*contracts.PanelBlock) (windowed, activityTrimmed bool) {
+func (locale panelLanguage) windowPanelBlocks(blocks []*contracts.PanelBlock) (windowed, activityTrimmed bool) {
 	for _, block := range blocks {
 		switch block.Type {
 		case findingsBlockType:
 			if size := len(block.Findings); size > 1 {
 				block.Findings = block.Findings[:size/2]
-				block.Summary = "Showing part of the findings."
+				block.Summary = locale.text("Showing part of the findings.")
 				windowed = true
 			}
 		case activityBlockType:
 			if size := len(block.Entries); size > 1 {
 				block.Entries = block.Entries[size-size/2:]
-				block.Summary = "Showing part of the activity."
+				block.Summary = locale.text("Showing part of the activity.")
 				windowed, activityTrimmed = true, true
 			}
 		}

@@ -41,7 +41,7 @@ func (p *provider) readActivityPage(
 		if !session.Available {
 			continue
 		}
-		entries, err := readSessionActivity(ctx, host, binding.Workspace, &session)
+		entries, err := model.locale.readSessionActivity(ctx, host, binding.Workspace, &session)
 		if err != nil {
 			return nil, err
 		}
@@ -51,7 +51,7 @@ func (p *provider) readActivityPage(
 	return pageActivity(data.entries, scope, limit, after)
 }
 
-func readSessionActivity(
+func (locale panelLanguage) readSessionActivity(
 	ctx context.Context, host hostAPI, workspace string, facts *sessionFacts,
 ) ([]contracts.PanelLogEntry, error) {
 	const batch = 200
@@ -66,7 +66,7 @@ func readSessionActivity(
 			return nil, fmt.Errorf("read activity for %s: %w", facts.ID, err)
 		}
 		for i := range events {
-			if entry, ok := activityEntry(facts, &events[i]); ok {
+			if entry, ok := locale.activityEntry(facts, &events[i]); ok {
 				entries = append(entries, entry)
 			}
 		}
