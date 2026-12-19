@@ -4902,5 +4902,16 @@
     "loop_input.invalid kind payload": "dados inválidos para esse tipo",
     "loop_input.unknown reference": "referência desconhecida",
     "loop_input.invalid runtime": "runtime inválido",
-    "loop_input.invalid value": "valor inválido"
+    "loop_input.invalid value": "valor inválido",
+    "cli: invalid --runtime %q: %s; see MIGRATION_GUIDE.md#per-task-runtime-selection": "cli: valor inválido para --runtime %q: %s. Consulte MIGRATION_GUIDE.md#per-task-runtime-selection",
+    "loop_runtime.expected selector=runtime": "use selector=runtime",
+    "loop_runtime.rule requires match:runtime": "a regra exige match:runtime",
+    "loop_runtime.rule match must contain one selector value without ':'": "o critério da regra deve conter um único valor de seletor sem ':'",
+    "loop_runtime.rule match contains duplicate selectors": "o critério da regra contém seletores repetidos",
+    "loop_runtime.unknown selector": "seletor desconhecido",
+    "loop_runtime.runtime expression is empty": "a expressão de runtime está vazia",
+    "loop_runtime.invalid speed suffix": "sufixo de velocidade inválido",
+    "loop_runtime.invalid reasoning suffix": "sufixo de raciocínio inválido",
+    "loop_runtime.empty provider/model segments must use '-' to skip a field": "use '-' para omitir um campo em provider/model",
+    "loop_runtime.runtime expression selects no fields": "a expressão de runtime não seleciona nenhum campo"
 }
