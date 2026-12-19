@@ -64,7 +64,18 @@ A site can request permission to copy text, read the clipboard, enter full scree
 It can also request your location or access to your camera and microphone.
 Check the site and the action. Select **Allow** or **Deny**.
 
+## Answer a page prompt
+
+If an agent controls a tab, Browser takes control for you before it sends your response.
+For HTTP authentication, check the host in the sign-in title. It can differ from the site in the address field.
+On **This computer**, select **Open streamed** to open the requested address in a new streamed Incognito tab.
+This tab does not share cookies with the original tab. Select **Cancel** to dismiss the request instead.
+
 ## Save or dismiss a download
+
+On **This computer**, Browser saves files to your Downloads folder. A notification shows the progress of each download.
+If a name already exists, Browser adds a suffix, such as `receipt (1).pdf`. The existing file stays unchanged.
+When the download finishes, select **Show in folder** in the notification to locate the file.
 
 In a streamed tab, open **Downloads**. Select **Save** beside a file to save a copy and dismiss its entry.
 Select **Clear** to dismiss all remaining entries without saving the files. This leaves copies you already saved on your computer.
@@ -85,7 +96,8 @@ Agents use the persistent `default` browser profile unless they request another 
 - Use `--ephemeral` for an isolated incognito tab. Leave the browser profile unspecified.
 - To change the browser profile, open a new tab. **Clear cookies and cache** removes data for the selected browser profile.
 
-Incognito tabs keep no browser history, Journal entries or saved screenshots. Downloads expire when you close the tab.
+Incognito tabs keep no browser history, Journal entries or saved screenshots.
+Unsaved downloads from a streamed tab expire when you close it. Files in your Downloads folder remain on your computer.
 If you confirm an annotation transfer, the target session keeps the attachment.
 
 ## Share control with an agent
@@ -112,7 +124,7 @@ CompozyOS reverses live style previews when you commit or cancel. Press Escape t
 
 Select **Journal** in the Browser start view. To see one tab's activity, select **Tab actions → Show in Journal** on its row.
 
-1. Select **You** for your actions or **Agents** for agent activity. Select **Errors** for failed operations from any source.
+1. Select **All**, **You** or **Agents**. Select **Errors** to show only failures for that selection.
 2. Enter search text to match an event summary, address, tab title or actor name.
 3. Narrow the results by **Tab**, **Session** or **Event**.
 4. Under **Time**, select a preset. For a custom range, set **From** and **To**, then select **Apply range**.
