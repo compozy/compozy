@@ -3,7 +3,6 @@ package cli
 import (
 	"fmt"
 	"strconv"
-
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -31,26 +30,8 @@ func toolListBundle(response ToolsResponseRecord) outputBundle {
 			"callable",
 			toolOperatorReasonsKey,
 		},
-		func(item ToolRecord) []string {
-			return []string{
-				item.Descriptor.ToolID.String(),
-				string(item.Descriptor.Backend.Kind),
-				toolSourceSummary(item.Descriptor.Source),
-				toolAvailabilitySummary(item.Availability),
-				formatBool(item.Decision.Callable),
-				joinReasons(item.Availability.ReasonCodes, item.Decision.ReasonCodes),
-			}
-		},
-		func(item ToolRecord) []string {
-			return []string{
-				item.Descriptor.ToolID.String(),
-				string(item.Descriptor.Backend.Kind),
-				toolSourceSummary(item.Descriptor.Source),
-				toolAvailabilitySummary(item.Availability),
-				formatBool(item.Decision.Callable),
-				joinReasons(item.Availability.ReasonCodes, item.Decision.ReasonCodes),
-			}
-		},
+		func(item ToolRecord) []string { return OutputHuman.toolListValues(&item) },
+		func(item ToolRecord) []string { return OutputToon.toolListValues(&item) },
 	)
 	page := struct {
 		Offset     int  `json:"offset"`
@@ -63,11 +44,11 @@ func toolListBundle(response ToolsResponseRecord) outputBundle {
 		bundle,
 		page,
 		[]keyValue{
-			{Label: "Offset", Value: strconv.Itoa(page.Offset)},
-			{Label: listReturnedLabel, Value: strconv.Itoa(page.Count)},
-			{Label: listTotalLabel, Value: strconv.Itoa(page.Total)},
-			{Label: listHasMoreLabel, Value: strconv.FormatBool(page.HasMore)},
-			{Label: "Next Offset", Value: strconv.Itoa(page.NextOffset)},
+			{Label: "Offset", Value: OutputHuman.count(page.Offset)},
+			{Label: listReturnedLabel, Value: OutputHuman.count(page.Count)},
+			{Label: listTotalLabel, Value: OutputHuman.count(page.Total)},
+			{Label: listHasMoreLabel, Value: humanBool(page.HasMore)},
+			{Label: "Next Offset", Value: OutputHuman.count(page.NextOffset)},
 		},
 		[]string{listOffsetField, listReturnedField, listTotalField, listHasMoreField, listNextOffsetField},
 		[]string{
@@ -80,8 +61,27 @@ func toolListBundle(response ToolsResponseRecord) outputBundle {
 	)
 }
 
+func (format OutputFormat) toolListValues(item *ToolRecord) []string {
+	return []string{
+		item.Descriptor.ToolID.String(),
+		string(item.Descriptor.Backend.Kind),
+		toolSourceSummary(item.Descriptor.Source),
+		format.toolAvailability(item),
+		format.label(formatBool(item.Decision.Callable)),
+		joinReasons(item.Availability.ReasonCodes, item.Decision.ReasonCodes),
+	}
+}
+
+func (format OutputFormat) toolAvailability(tool *ToolRecord) string {
+	status := toolAvailabilitySummary(tool.Availability)
+	if format == OutputHuman {
+		return humanState("tool_availability.", status)
+	}
+	return status
+}
+
 func toolInfoBundle(response *ToolResponseRecord) outputBundle {
-	tool := response.Tool
+	tool := &response.Tool
 	return outputBundle{
 		jsonValue: response,
 		human: func() (string, error) {
@@ -90,11 +90,11 @@ func toolInfoBundle(response *ToolResponseRecord) outputBundle {
 				{Label: toolOperatorTitleValue, Value: stringOrDash(tool.Descriptor.DisplayTitle)},
 				{Label: toolOperatorBackendValue, Value: string(tool.Descriptor.Backend.Kind)},
 				{Label: toolOperatorSourceValue, Value: toolSourceSummary(tool.Descriptor.Source)},
-				{Label: "Risk", Value: string(tool.Descriptor.Risk)},
-				{Label: "Visibility", Value: string(tool.Descriptor.Visibility)},
-				{Label: toolOperatorStatusValue, Value: toolAvailabilitySummary(tool.Availability)},
-				{Label: "Callable", Value: formatBool(tool.Decision.Callable)},
-				{Label: "Approval Required", Value: formatBool(tool.Decision.ApprovalRequired)},
+				{Label: "Risk", Value: humanState("tool_risk.", string(tool.Descriptor.Risk))},
+				{Label: "Visibility", Value: humanState("tool_visibility.", string(tool.Descriptor.Visibility))},
+				{Label: toolOperatorStatusValue, Value: OutputHuman.toolAvailability(tool)},
+				{Label: "Callable", Value: humanBool(tool.Decision.Callable)},
+				{Label: "Approval Required", Value: humanBool(tool.Decision.ApprovalRequired)},
 				{
 					Label: "Reasons",
 					Value: stringOrDash(joinReasons(tool.Availability.ReasonCodes, tool.Decision.ReasonCodes)),
@@ -117,14 +117,7 @@ func toolInfoBundle(response *ToolResponseRecord) outputBundle {
 					"callable",
 					toolOperatorReasonsKey,
 				},
-				[]string{
-					tool.Descriptor.ToolID.String(),
-					string(tool.Descriptor.Backend.Kind),
-					toolSourceSummary(tool.Descriptor.Source),
-					toolAvailabilitySummary(tool.Availability),
-					formatBool(tool.Decision.Callable),
-					joinReasons(tool.Availability.ReasonCodes, tool.Decision.ReasonCodes),
-				},
+				OutputToon.toolListValues(tool),
 			), nil
 		},
 	}
@@ -210,7 +203,7 @@ func toolsetListBundle(response ToolsetsResponseRecord) outputBundle {
 		func(item ToolsetRecord) []string {
 			return []string{
 				item.ID.String(),
-				stringOrDash(item.Status),
+				stringOrDash(humanState("toolset.", item.Status)),
 				strings.Join(toolIDsToStrings(item.ExpandedTools), ","),
 				joinReasons(item.ReasonCodes),
 			}
@@ -233,7 +226,7 @@ func toolsetInfoBundle(response ToolsetResponseRecord) outputBundle {
 		human: func() (string, error) {
 			rows := []keyValue{
 				{Label: "Toolset ID", Value: toolset.ID.String()},
-				{Label: toolOperatorStatusValue, Value: stringOrDash(toolset.Status)},
+				{Label: toolOperatorStatusValue, Value: stringOrDash(humanState("toolset.", toolset.Status))},
 				{Label: toolOperatorToolsValue, Value: stringOrDash(strings.Join(toolset.Tools, ","))},
 				{
 					Label: "Nested Toolsets",

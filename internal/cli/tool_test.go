@@ -1531,3 +1531,49 @@ func toolErrorResponse(
 		},
 	}
 }
+
+func TestToolInventoryLanguage(t *testing.T) {
+	t.Run("Should keep tool IDs and reason codes while localizing page counts and availability", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		response := sampleToolsResponse()
+		response.Total = 1234
+		response.HasMore = true
+		bundle := toolListBundle(response)
+		got, err := bundle.human()
+		if err != nil || !strings.Contains(got, "1.234") || !strings.Contains(got, "indisponível") ||
+			!strings.Contains(
+				got,
+				"mcp__github__create_issue",
+			) || !strings.Contains(got, string(toolspkg.ReasonMCPAuthRequired)) {
+			t.Fatalf("tools = %q, %v", got, err)
+		}
+		toon, err := bundle.toon()
+		if err != nil || !strings.Contains(toon, "unavailable,false") || !strings.Contains(toon, "1234,true") {
+			t.Fatalf("tools TOON = %q, %v", toon, err)
+		}
+	})
+	t.Run("Should localize policy and expansion labels without editing schemas or toolset IDs", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		info := toolInfoBundle(&ToolResponseRecord{Tool: sampleToolsResponse().Tools[0]})
+		got, err := info.human()
+		if err != nil || !strings.Contains(got, "leitura") || !strings.Contains(got, "modelo") ||
+			!strings.Contains(got, "{\"type\":\"object\"}") || !strings.Contains(got, "sim") {
+			t.Fatalf("tool info = %q, %v", got, err)
+		}
+		sets := sampleToolsetsResponse()
+		for _, bundle := range []outputBundle{
+			toolsetListBundle(sets),
+			toolsetInfoBundle(ToolsetResponseRecord{Toolset: sets.Toolsets[0]}),
+		} {
+			human, err := bundle.human()
+			if err != nil || !strings.Contains(human, "expandido") ||
+				!strings.Contains(human, sets.Toolsets[0].ID.String()) {
+				t.Fatalf("toolsets = %q, %v", human, err)
+			}
+			toon, err := bundle.toon()
+			if err != nil || !strings.Contains(toon, "expanded") {
+				t.Fatalf("toolsets TOON = %q, %v", toon, err)
+			}
+		}
+	})
+}

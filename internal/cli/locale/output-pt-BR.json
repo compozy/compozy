@@ -3856,5 +3856,15 @@
     "skill directory is required": "informe o diretório da skill",
     "skill file path must stay within the skill directory": "o caminho do arquivo deve ficar dentro do diretório da skill",
     "skill file path is required": "informe o caminho do arquivo da skill",
-    "skill file path must be relative": "o caminho do arquivo da skill deve ser relativo"
+    "skill file path must be relative": "o caminho do arquivo da skill deve ser relativo",
+    "tool_availability.conflicted": "em conflito",
+    "tool_availability.unregistered": "não registrada",
+    "tool_availability.auth-required": "exige autenticação",
+    "tool_availability.not-executable": "não executável",
+    "tool_visibility.internal": "interna",
+    "tool_visibility.operator": "operador",
+    "tool_visibility.model": "modelo",
+    "tool_visibility.session": "sessão",
+    "toolset.expanded": "expandido",
+    "toolset.degraded": "com falhas"
 }
