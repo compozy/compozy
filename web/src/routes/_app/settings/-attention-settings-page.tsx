@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/web_routes";
+import { useLocale } from "@compozy/i18n/react";
 import {
   Alert,
   AlertDescription,
@@ -26,24 +28,28 @@ function MutedWorkspaces({
   page: ReturnType<typeof useSettingsAttentionPage>;
   workspaces: ReadonlyArray<{ id: string; name: string }>;
 }) {
+  const locale = useLocale();
+
   const muted = page.config?.muted_workspaces ?? [];
   const mutedIds = new Set(muted);
   const available = workspaces.filter(workspace => !mutedIds.has(workspace.id));
   return (
-    <SettingsGroup title="Muted projects">
+    <SettingsGroup title={m.web_routes_muted_projects({}, { locale })}>
       <SettingRow
-        label="Mute a project"
-        description="You won't be alerted; they still appear in the bell."
+        label={m.web_routes_mute_a_project({}, { locale })}
+        description={m.web_routes_you_wont_be_alerted_they_still_appear_in({}, { locale })}
         control={
           <NativeSelect
-            aria-label="Mute a project"
+            aria-label={m.web_routes_mute_a_project({}, { locale })}
             data-testid="settings-attention-mute-picker"
             size="sm"
             value=""
             disabled={page.isSaving || available.length === 0}
             onChange={event => page.muteWorkspace(event.target.value)}
           >
-            <NativeSelectOption value="">Choose a project…</NativeSelectOption>
+            <NativeSelectOption value="">
+              {m.web_routes_choose_a_project({}, { locale })}
+            </NativeSelectOption>
             {available.map(workspace => (
               <NativeSelectOption key={workspace.id} value={workspace.id}>
                 {workspace.name}
@@ -53,7 +59,9 @@ function MutedWorkspaces({
         }
       />
       {muted.length === 0 ? (
-        <p className="px-4 py-3 text-form-label text-subtle">No muted projects.</p>
+        <p className="px-4 py-3 text-form-label text-subtle">
+          {m.web_routes_no_muted_projects({}, { locale })}
+        </p>
       ) : (
         muted.map(workspaceId => (
           <SettingRow
@@ -67,7 +75,7 @@ function MutedWorkspaces({
                 data-testid={`settings-attention-unmute-${workspaceId}`}
                 onClick={() => page.unmuteWorkspace(workspaceId)}
               >
-                Unmute
+                {m.web_routes_unmute({}, { locale })}
               </Button>
             }
           />
@@ -78,6 +86,8 @@ function MutedWorkspaces({
 }
 
 export function AttentionSettingsPage() {
+  const locale = useLocale();
+
   const page = useSettingsAttentionPage();
   useSettingsTopbar();
   const { workspaces } = useActiveWorkspace();
@@ -99,7 +109,7 @@ export function AttentionSettingsPage() {
 
   return (
     <SettingsPageFrame
-      description="Changes apply immediately."
+      description={m.web_routes_changes_apply_immediately({}, { locale })}
       restart={page.restart}
       slug="attention"
     >
@@ -108,33 +118,33 @@ export function AttentionSettingsPage() {
           <AlertDescription>{page.saveError}</AlertDescription>
         </Alert>
       ) : null}
-      <SettingsGroup title="Delivery">
+      <SettingsGroup title={m.web_routes_delivery({}, { locale })}>
         <SettingRow
-          label="Pop-up alerts"
+          label={m.web_routes_pop_up_alerts({}, { locale })}
           control={
             <Switch
               checked={page.config.toasts}
               disabled={page.isSaving}
-              aria-label="Pop-up alerts"
+              aria-label={m.web_routes_pop_up_alerts({}, { locale })}
               data-testid="settings-attention-toasts"
               onCheckedChange={page.setToasts}
             />
           }
         />
         <SettingRow
-          label="Sound"
+          label={m.web_routes_sound({}, { locale })}
           control={
             <Switch
               checked={page.config.sound}
               disabled={page.isSaving}
-              aria-label="Sound"
+              aria-label={m.web_routes_sound({}, { locale })}
               data-testid="settings-attention-sound"
               onCheckedChange={page.setSound}
             />
           }
         />
         <SettingRow
-          label="System notifications"
+          label={m.web_routes_system_notifications({}, { locale })}
           description={attentionSystemStateNote(page.systemState)}
           control={
             <span className="flex items-center gap-2">
@@ -142,7 +152,7 @@ export function AttentionSettingsPage() {
               <Switch
                 checked={page.config.system && page.systemState === "granted"}
                 disabled={page.isSaving || page.systemState === "unsupported"}
-                aria-label="System notifications"
+                aria-label={m.web_routes_system_notifications({}, { locale })}
                 data-testid="settings-attention-system"
                 onCheckedChange={page.setSystem}
               />

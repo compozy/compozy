@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/web_routes";
+import { useLocale } from "@compozy/i18n/react";
 import { TriangleAlert } from "@compozy/ui/icons";
 
 import { ShortcutBindingKeys } from "@/systems/os";
@@ -20,6 +22,8 @@ function contributionReason(extension: SettingsHooksExtensionsInstalled): string
 }
 
 export function ExtensionPalettePanel({ extension }: ExtensionPalettePanelProps) {
+  const locale = useLocale();
+
   const palette = extension.palette;
   if (!palette || (palette.commands.length === 0 && palette.views.length === 0)) return null;
 
@@ -27,7 +31,7 @@ export function ExtensionPalettePanel({ extension }: ExtensionPalettePanelProps)
   const unavailable = reason !== null;
   return (
     <section
-      aria-label={`${extension.name} palette contributions`}
+      aria-label={m.web_routes_name_palette_contributions({ name: extension.name }, { locale })}
       className={cn(
         "overflow-hidden rounded-lg bg-card wrap-anywhere shadow-card",
         unavailable && "text-muted-foreground"
@@ -67,16 +71,19 @@ export function ExtensionPalettePanel({ extension }: ExtensionPalettePanelProps)
               <div className="ms-auto flex min-w-0 flex-col items-end gap-0.5 text-end">
                 <span className="inline-flex items-center gap-1 font-mono text-badge text-warning">
                   <TriangleAlert aria-hidden="true" className="size-3" />
-                  dormant
+                  {m.web_routes_dormant({}, { locale })}
                 </span>
                 <span className="text-form-hint text-muted-foreground">
-                  default unavailable — conflicts with {command.conflict_with}
+                  {m.web_routes_default_unavailable_conflicts_with({}, { locale })}
+                  {command.conflict_with}
                 </span>
               </div>
             ) : command.bindings.length > 0 ? (
               <ShortcutBindingKeys bindings={command.bindings} compact />
             ) : (
-              <span className="font-mono text-mono-id text-subtle">unbound</span>
+              <span className="font-mono text-mono-id text-subtle">
+                {m.web_routes_unbound({}, { locale })}
+              </span>
             )}
           </div>
         ))}
@@ -85,7 +92,7 @@ export function ExtensionPalettePanel({ extension }: ExtensionPalettePanelProps)
       {palette.views.length > 0 ? (
         <>
           <div className="eyebrow border-y border-line-soft bg-sunken px-4 py-2 text-muted-foreground">
-            Views
+            {m.web_routes_views({}, { locale })}
           </div>
           <div className={cn(unavailable && "opacity-55")}>
             {palette.views.map(view => (
@@ -95,7 +102,7 @@ export function ExtensionPalettePanel({ extension }: ExtensionPalettePanelProps)
                 key={view.id}
               >
                 <span className="min-w-0 grow basis-40 text-small-body text-fg">{view.title}</span>
-                <Pill size="xs">view</Pill>
+                <Pill size="xs">{m.web_routes_view({}, { locale })}</Pill>
               </div>
             ))}
           </div>
@@ -110,6 +117,8 @@ export function ExtensionPalettePanels({
 }: {
   extensions: readonly SettingsHooksExtensionsInstalled[];
 }) {
+  const locale = useLocale();
+
   const contributors = extensions.filter(
     ({ palette }) =>
       palette !== null &&
@@ -118,7 +127,11 @@ export function ExtensionPalettePanels({
   );
   if (contributors.length === 0) return null;
   return (
-    <SettingsGroup bare data-testid="settings-page-extensions-palette-section" title="Palette">
+    <SettingsGroup
+      bare
+      data-testid="settings-page-extensions-palette-section"
+      title={m.web_routes_palette({}, { locale })}
+    >
       <div className="flex flex-col gap-3">
         {contributors.map(extension => (
           <ExtensionPalettePanel extension={extension} key={extension.name} />

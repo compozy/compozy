@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/web_routes";
+import { useLocale } from "@compozy/i18n/react";
 import { useState, type SetStateAction } from "react";
 
 import { useSettingsGeneralPage } from "@/systems/settings/hooks/use-settings-general-page";
@@ -94,11 +96,13 @@ function TerminalSettingsLoaded({
   onReapply: () => void;
   onSave: () => void;
 }) {
+  const locale = useLocale();
+
   const mergedErrors = mergeTerminalSettingsErrors(validationErrors, projection.invalidKeys);
 
   return (
     <SettingsPageFrame
-      description="Changes apply to the next open or attach."
+      description={m.web_routes_changes_apply_to_the_next_open_or_attach({}, { locale })}
       restart={restart}
       saveBar={
         <SettingsSaveBar

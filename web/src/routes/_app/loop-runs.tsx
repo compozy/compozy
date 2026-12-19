@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/web_routes";
 import { createFileRoute } from "@tanstack/react-router";
 
 import { validateLoopRunsSearch } from "@/systems/loops";
@@ -7,7 +8,14 @@ import { createOsRouteSync } from "@/systems/os";
 
 export const Route = createFileRoute("/_app/loop-runs")({
   beforeLoad: (): { topbar: TopbarRouteContext } => ({
-    topbar: { crumb: { label: "Runs", to: "/loop-runs" } },
+    topbar: {
+      crumb: {
+        get label() {
+          return m.web_routes_runs();
+        },
+        to: "/loop-runs",
+      },
+    },
   }),
   loaderDeps: ({ search }) => ({
     origin: search.origin,

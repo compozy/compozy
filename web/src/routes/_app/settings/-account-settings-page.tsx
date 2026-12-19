@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/web_routes";
+import { useLocale } from "@compozy/i18n/react";
 import {
   AccountBanners,
   AccountCreateTokenDialog,
@@ -38,6 +40,8 @@ import {
  * - Delete account (with Pro cancellation & 14-day refund block)
  */
 export function AccountSettingsPage() {
+  const locale = useLocale();
+
   const view = useAccountSettingsPage();
   useSettingsTopbar();
 
@@ -59,7 +63,10 @@ export function AccountSettingsPage() {
   if (view.isGraceMode) {
     return (
       <SettingsPageFrame
-        description="Manage your CompozyOS account, plan usage, pending approvals, and trusted devices."
+        description={m.web_routes_manage_your_compozyos_account_plan_usage_pending_approvals(
+          {},
+          { locale }
+        )}
         slug="account"
         width="form"
       >
@@ -74,7 +81,10 @@ export function AccountSettingsPage() {
   return (
     <>
       <SettingsPageFrame
-        description="Manage your CompozyOS account, plan usage, pending approvals, and trusted devices."
+        description={m.web_routes_manage_your_compozyos_account_plan_usage_pending_approvals(
+          {},
+          { locale }
+        )}
         slug="account"
         width="form"
       >
@@ -168,10 +178,10 @@ export function AccountSettingsPage() {
       />
 
       <SettingsRenameDialog
-        description="Change the name shown for this device across your account."
-        eyebrow="Devices"
+        description={m.web_routes_change_the_name_shown_for_this_device_across({}, { locale })}
+        eyebrow={m.web_routes_devices({}, { locale })}
         initialName={view.renameTarget?.name ?? ""}
-        label="Device name"
+        label={m.web_routes_device_name({}, { locale })}
         onNameChange={view.clearRenameError}
         onOpenChange={open => {
           if (!open) view.setRenameTarget(null);
@@ -183,7 +193,12 @@ export function AccountSettingsPage() {
         pending={view.isRenaming}
         requestError={view.renameError}
         testId="rename-device"
-        title={`Rename ${view.renameTarget?.name ?? "device"}`}
+        title={m.web_routes_rename_value(
+          {
+            value: String(view.renameTarget?.name ?? m.web_routes_device_fallback({}, { locale })),
+          },
+          { locale }
+        )}
       />
 
       <AccountCreateTokenDialog

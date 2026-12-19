@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/web_routes";
 import { createFileRoute, redirect } from "@tanstack/react-router";
 
 import {
@@ -17,7 +18,16 @@ export const Route = createFileRoute("/_app/automations")({
       const canonical = canonicalAutomationsSearch(location.search as Record<string, unknown>);
       if (canonical) throw redirect({ to: "/automations", search: canonical, replace: true });
     }
-    return { topbar: { crumb: { label: "Automations", to: "/automations" } } };
+    return {
+      topbar: {
+        crumb: {
+          get label() {
+            return m.web_routes_automations();
+          },
+          to: "/automations",
+        },
+      },
+    };
   },
   loaderDeps: ({ search }) => ({
     enabled: search.enabled,

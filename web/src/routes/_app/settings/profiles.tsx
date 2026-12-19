@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/web_routes";
 import { createFileRoute } from "@tanstack/react-router";
 
 import type { TopbarRouteContext } from "@/types/topbar";
@@ -6,7 +7,13 @@ import { validateProfilesSettingsSearch } from "@/systems/profiles";
 
 export const Route = createFileRoute("/_app/settings/profiles")({
   beforeLoad: (): { topbar: TopbarRouteContext } => ({
-    topbar: { crumb: { label: "Profiles" } },
+    topbar: {
+      crumb: {
+        get label() {
+          return m.web_routes_profiles();
+        },
+      },
+    },
   }),
   validateSearch: validateProfilesSettingsSearch,
   component: createOsRouteSync("settings"),

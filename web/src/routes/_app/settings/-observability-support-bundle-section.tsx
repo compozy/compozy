@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/web_routes";
+import { useLocale } from "@compozy/i18n/react";
 import { Download, ExternalLink } from "@compozy/ui/icons";
 import { useState } from "react";
 
@@ -20,8 +22,10 @@ function safeLogTailURL(value: string | undefined): string | null {
 
 /** Diagnostics: two-step support-bundle consent + the live log stream row. */
 export function ObservabilityDiagnosticsSection({ logTail }: { logTail: LogTailMeta }) {
+  const locale = useLocale();
+
   return (
-    <SettingsGroup title="Diagnostics">
+    <SettingsGroup title={m.web_routes_diagnostics({}, { locale })}>
       <SupportBundleRow />
       <LogTailRow logTail={logTail} />
     </SettingsGroup>
@@ -29,11 +33,17 @@ export function ObservabilityDiagnosticsSection({ logTail }: { logTail: LogTailM
 }
 
 const BUNDLE_STATUS_LABEL: Record<string, string> = {
-  completed: "Last bundle ready",
-  failed: "Last bundle failed",
+  get completed() {
+    return m.web_routes_last_bundle_ready();
+  },
+  get failed() {
+    return m.web_routes_last_bundle_failed();
+  },
 };
 
 function SupportBundleRow() {
+  const locale = useLocale();
+
   const supportBundle = useSupportBundleDownload();
   const [consentOpen, setConsentOpen] = useState(false);
   const [approved, setApproved] = useState(false);
@@ -51,7 +61,9 @@ function SupportBundleRow() {
 
   const handleCreate = async () => {
     if (!approved) {
-      setConsentError("Approval is required before creating a support bundle.");
+      setConsentError(
+        m.web_routes_approval_is_required_before_creating_a_support_bundle({}, { locale })
+      );
       return;
     }
     setConsentError(null);
@@ -61,7 +73,9 @@ function SupportBundleRow() {
       setApproved(false);
     } catch (error) {
       setConsentError(
-        error instanceof Error ? error.message : "Support bundle creation failed. Try again."
+        error instanceof Error
+          ? error.message
+          : m.web_routes_support_bundle_creation_failed_try_again({}, { locale })
       );
     }
   };
@@ -69,8 +83,8 @@ function SupportBundleRow() {
   return (
     <div className="flex flex-col" data-testid="settings-page-observability-support-bundle">
       <SettingsFieldRow
-        label="Support bundle"
-        help="A privacy-safe bundle to share with support"
+        label={m.web_routes_support_bundle({}, { locale })}
+        help={m.web_routes_a_privacy_safe_bundle_to_share_with_support({}, { locale })}
         description={
           operation ? (
             <span
@@ -78,7 +92,8 @@ function SupportBundleRow() {
               data-testid="settings-page-observability-support-bundle-status"
               title={operation.status}
             >
-              {BUNDLE_STATUS_LABEL[operation.status] ?? "Preparing bundle…"}
+              {BUNDLE_STATUS_LABEL[operation.status] ??
+                m.web_routes_preparing_bundle({}, { locale })}
             </span>
           ) : undefined
         }
@@ -92,7 +107,7 @@ function SupportBundleRow() {
               type="button"
               variant="neutral"
             >
-              Create bundle
+              {m.web_routes_create_bundle({}, { locale })}
             </Button>
           )
         }
@@ -112,7 +127,9 @@ function SupportBundleRow() {
                 if (checked) setConsentError(null);
               }}
             />
-            <span>I approve creating a privacy-safe support bundle.</span>
+            <span>
+              {m.web_routes_i_approve_creating_a_privacy_safe_support_bundle({}, { locale })}
+            </span>
           </label>
           <div className="flex flex-wrap items-center gap-2">
             <Button
@@ -127,7 +144,9 @@ function SupportBundleRow() {
               ) : (
                 <Download className="size-3.5" />
               )}
-              {supportBundle.isPending ? "Preparing" : "Create & download"}
+              {supportBundle.isPending
+                ? m.web_routes_preparing({}, { locale })
+                : m.web_routes_create_download({}, { locale })}
             </Button>
             <Button
               data-testid="settings-page-observability-support-bundle-cancel"
@@ -137,7 +156,7 @@ function SupportBundleRow() {
               type="button"
               variant="ghost"
             >
-              Cancel
+              {m.web_routes_cancel({}, { locale })}
             </Button>
           </div>
           {operation?.size_bytes ? (
@@ -145,7 +164,8 @@ function SupportBundleRow() {
               className="text-form-hint text-muted-foreground"
               data-testid="settings-page-observability-support-size"
             >
-              Size {formatBytes(operation.size_bytes)}
+              {m.web_routes_size({}, { locale })}
+              {formatBytes(operation.size_bytes)}
             </span>
           ) : null}
           {errorMessage ? (
@@ -164,20 +184,28 @@ function SupportBundleRow() {
 }
 
 function LogTailRow({ logTail }: { logTail: LogTailMeta }) {
+  const locale = useLocale();
+
   const streamURL = safeLogTailURL(logTail.stream_url);
   return (
     <SettingsFieldRow
       data-testid="settings-page-observability-log-tail"
-      label="Live logs"
+      label={m.web_routes_live_logs({}, { locale })}
       description={
         <Pill
           data-testid="settings-page-observability-log-tail-transport"
           form="plain"
-          title={logTail.transport ? `Transport: ${logTail.transport}` : undefined}
+          title={
+            logTail.transport
+              ? m.web_routes_transport_transport({ transport: logTail.transport }, { locale })
+              : undefined
+          }
           tone={logTail.available ? "success" : "neutral"}
         >
           <Pill.Dot />
-          {logTail.available ? "Available" : "Unavailable"}
+          {logTail.available
+            ? m.web_routes_available({}, { locale })
+            : m.web_routes_unavailable({}, { locale })}
         </Pill>
       }
       control={
@@ -190,7 +218,7 @@ function LogTailRow({ logTail }: { logTail: LogTailMeta }) {
             target="_blank"
           >
             <ExternalLink className="size-3.5" />
-            Open stream
+            {m.web_routes_open_stream({}, { locale })}
           </a>
         ) : null
       }

@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/web_routes";
 import { createFileRoute } from "@tanstack/react-router";
 
 import { createOsRouteSync, validateMarketplaceDetailSearch } from "@/systems/os";
@@ -9,7 +10,13 @@ export const Route = createFileRoute("/_app/marketplace/$entryId")({
     topbar: {
       parentCrumb:
         search.from === "installed"
-          ? { label: "Installed", search: { q: search.q }, to: "/marketplace/installed" }
+          ? {
+              get label() {
+                return m.web_routes_installed();
+              },
+              search: { q: search.q },
+              to: "/marketplace/installed",
+            }
           : { label: "Marketplace", search: { q: search.q }, to: "/marketplace" },
       // The real name arrives through the page's topbar slot; until then show a readable slug.
       crumb: { label: (search.installed_name ?? params.entryId).replaceAll("-", " ") },

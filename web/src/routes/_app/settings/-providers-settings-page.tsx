@@ -1,3 +1,6 @@
+import type { Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/web_routes";
+import { useLocale } from "@compozy/i18n/react";
 import { Check, Database, Plus, SearchX, Trash2, X } from "@compozy/ui/icons";
 
 import { Alert, AlertAction, AlertDescription, Button, ConfirmDialog, Empty } from "@compozy/ui";
@@ -20,6 +23,8 @@ import {
 } from "@/systems/settings";
 
 export function ProvidersSettingsPage() {
+  const locale = useLocale();
+
   const page = useSettingsProvidersPage();
   const createProviderButtonRef = useCreateProviderFocusRestore(page.inspector.mode);
   // The action holds its place in the head while the list loads, so it does not pop in.
@@ -35,7 +40,7 @@ export function ProvidersSettingsPage() {
         variant="secondary"
       >
         <Plus aria-hidden="true" />
-        New provider
+        {m.web_routes_new_provider({}, { locale })}
       </Button>
     ),
   });
@@ -52,7 +57,7 @@ export function ProvidersSettingsPage() {
 
   return (
     <SettingsPageFrame
-      meta={providerCountMeta(page.counts)}
+      meta={providerCountMeta(page.counts, locale)}
       restart={page.restart}
       slug="providers"
       width="wide"
@@ -78,14 +83,17 @@ export function ProvidersSettingsPage() {
 
 type ProvidersPage = ReturnType<typeof useSettingsProvidersPage>;
 
-function providerCountMeta(counts: ProvidersPage["counts"]) {
+function providerCountMeta(counts: ProvidersPage["counts"], locale: Locale) {
   const disabled =
     counts.disabled > 0
       ? [
           {
             key: "disabled",
             content: (
-              <span data-testid="settings-page-providers-disabled">{counts.disabled} disabled</span>
+              <span data-testid="settings-page-providers-disabled">
+                {counts.disabled.toLocaleString(locale)}
+                {m.web_routes_disabled()}
+              </span>
             ),
           },
         ]
@@ -93,13 +101,19 @@ function providerCountMeta(counts: ProvidersPage["counts"]) {
   return [
     {
       key: "ready",
-      content: <span data-testid="settings-page-providers-ready">{counts.installed} ready</span>,
+      content: (
+        <span data-testid="settings-page-providers-ready">
+          {counts.installed.toLocaleString(locale)}
+          {m.web_routes_ready()}
+        </span>
+      ),
     },
     {
       key: "setup",
       content: (
         <span data-testid="settings-page-providers-needs-setup">
-          {counts.needsSetup} needs setup
+          {counts.needsSetup.toLocaleString(locale)}
+          {m.web_routes_needs_setup()}
         </span>
       ),
     },
@@ -107,7 +121,8 @@ function providerCountMeta(counts: ProvidersPage["counts"]) {
       key: "missing",
       content: (
         <span data-testid="settings-page-providers-missing">
-          {counts.binaryMissing} not installed
+          {counts.binaryMissing.toLocaleString(locale)}
+          {m.web_routes_not_installed_9()}
         </span>
       ),
     },
@@ -116,13 +131,15 @@ function providerCountMeta(counts: ProvidersPage["counts"]) {
 }
 
 function ProvidersCatalog({ page }: { page: ProvidersPage }) {
+  const locale = useLocale();
+
   if (page.providers.length === 0) {
     return (
       <Empty
         data-testid="settings-page-providers-empty"
-        description="Add one to start sessions."
+        description={m.web_routes_add_one_to_start_sessions({}, { locale })}
         icon={Database}
-        title="No providers yet"
+        title={m.web_routes_no_providers_yet({}, { locale })}
       />
     );
   }
@@ -146,14 +163,14 @@ function ProvidersCatalog({ page }: { page: ProvidersPage }) {
               type="button"
               variant="secondary"
             >
-              Clear filters
+              {m.web_routes_clear_filters({}, { locale })}
             </Button>
           }
           data-testid="settings-page-providers-empty-filtered"
-          description="Try a different search or status."
+          description={m.web_routes_try_a_different_search_or_status({}, { locale })}
           framed
           icon={SearchX}
-          title="No providers match"
+          title={m.web_routes_no_providers_match({}, { locale })}
         />
       ) : (
         <>
@@ -218,6 +235,8 @@ function ProviderDeleteDialog({
   onClose: () => void;
   onConfirm: () => void;
 }) {
+  const locale = useLocale();
+
   const open = Boolean(target);
   const fallback = target?.fallback ?? null;
   const name = target ? providerDisplayName(target) : "";
@@ -226,27 +245,37 @@ function ProviderDeleteDialog({
     <ConfirmDialog
       open={open}
       title={
-        !target ? "Delete provider" : fallback ? `Reset "${name}"?` : `Delete provider "${name}"?`
+        !target
+          ? m.web_routes_delete_provider({}, { locale })
+          : fallback
+            ? m.web_routes_reset_name({ name }, { locale })
+            : m.web_routes_delete_provider_name({ name }, { locale })
       }
       description={
         target
           ? fallback
-            ? "Your changes to this provider are removed."
-            : "This removes the provider from your settings."
+            ? m.web_routes_your_changes_to_this_provider_are_removed({}, { locale })
+            : m.web_routes_this_removes_the_provider_from_your_settings({}, { locale })
           : null
       }
       note={
         fallback ? (
           <div className="flex flex-col gap-1" data-testid="settings-providers-delete-builtin">
-            <span className="font-medium">It stays available</span>
-            <span>The provider goes back to the setup CompozyOS ships with.</span>
+            <span className="font-medium">{m.web_routes_it_stays_available({}, { locale })}</span>
+            <span>
+              {m.web_routes_the_provider_goes_back_to_the_setup_compozyos({}, { locale })}
+            </span>
           </div>
         ) : null
       }
       error={error}
       isPending={isDeleting}
-      cancelLabel="Cancel"
-      confirmLabel={fallback ? "Reset to default" : "Delete provider"}
+      cancelLabel={m.web_routes_cancel({}, { locale })}
+      confirmLabel={
+        fallback
+          ? m.web_routes_reset_to_default({}, { locale })
+          : m.web_routes_delete_provider({}, { locale })
+      }
       confirmIcon={Trash2}
       contentProps={{ "data-testid": "settings-providers-delete" }}
       titleProps={{ "data-testid": "settings-providers-delete-title" }}
@@ -274,16 +303,27 @@ function LastActionAlert({
   action: ProviderLastAction;
   onDismiss: () => void;
 }) {
+  const locale = useLocale();
+
   const isSaved = action.kind === "saved";
   const restartBadge = action.result.restart_required
-    ? "restart required to apply"
-    : "applied immediately";
+    ? m.web_routes_restart_required_to_apply({}, { locale })
+    : m.web_routes_applied_immediately({}, { locale });
 
   const message = isSaved
-    ? `Saved provider "${action.name}" · ${restartBadge}.`
+    ? m.web_routes_saved_provider_name_restart_badge(
+        { name: action.name, restart_badge: restartBadge },
+        { locale }
+      )
     : action.hadFallback
-      ? `Reset "${action.name}" to its default setup · ${restartBadge}.`
-      : `Deleted provider "${action.name}" · ${restartBadge}.`;
+      ? m.web_routes_reset_name_to_its_default_setup_restart_badge(
+          { name: action.name, restart_badge: restartBadge },
+          { locale }
+        )
+      : m.web_routes_deleted_provider_name_restart_badge(
+          { name: action.name, restart_badge: restartBadge },
+          { locale }
+        );
 
   return (
     <Alert
@@ -296,7 +336,7 @@ function LastActionAlert({
       <AlertDescription className="text-form-hint">{message}</AlertDescription>
       <AlertAction>
         <Button
-          aria-label="Dismiss"
+          aria-label={m.web_routes_dismiss({}, { locale })}
           type="button"
           variant="quiet"
           size="icon-sm"

@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/web_routes";
 import { createFileRoute } from "@tanstack/react-router";
 
 import { validateLoopRunDiffSearch } from "@/systems/loops";
@@ -7,7 +8,13 @@ import { createOsRouteSync } from "@/systems/os";
 
 export const Route = createFileRoute("/_app/loop-runs/$runId/diff")({
   beforeLoad: (): { topbar: TopbarRouteContext } => ({
-    topbar: { crumb: { label: "Compare" } },
+    topbar: {
+      crumb: {
+        get label() {
+          return m.web_routes_compare();
+        },
+      },
+    },
   }),
 
   loaderDeps: ({ search }) => ({

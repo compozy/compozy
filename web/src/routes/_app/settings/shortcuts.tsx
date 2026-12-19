@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/web_routes";
 import { createFileRoute } from "@tanstack/react-router";
 
 import type { TopbarRouteContext } from "@/types/topbar";
@@ -10,7 +11,13 @@ export interface ShortcutsSettingsSearch {
 
 export const Route = createFileRoute("/_app/settings/shortcuts")({
   beforeLoad: (): { topbar: TopbarRouteContext } => ({
-    topbar: { crumb: { label: "Shortcuts" } },
+    topbar: {
+      crumb: {
+        get label() {
+          return m.web_routes_shortcuts();
+        },
+      },
+    },
   }),
   validateSearch: (search: Record<string, unknown>): ShortcutsSettingsSearch => ({
     command:
