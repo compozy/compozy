@@ -1,3 +1,5 @@
+import type { Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/account";
 import type {
   SignInNoticeFixture,
   SignInReauthReason,
@@ -31,11 +33,21 @@ export interface ResolvedSignInView {
 }
 
 const REAUTH_REASON_MESSAGES: Record<SignInReauthReason, string> = {
-  device_revoked: "This computer was removed from your account. Sign in again.",
-  account_deleted: "Your account was deleted.",
-  session_invalid: "Your session ended. Sign in again.",
-  computer_unlinked: "This computer was unlinked from your account. Sign in to keep using it.",
-  token_revoked: "This account token was revoked.",
+  get device_revoked() {
+    return m.account_this_computer_was_removed_from_your_account_sign();
+  },
+  get account_deleted() {
+    return m.account_your_account_was_deleted();
+  },
+  get session_invalid() {
+    return m.account_your_session_ended_sign_in_again();
+  },
+  get computer_unlinked() {
+    return m.account_this_computer_was_unlinked_from_your_account_sign();
+  },
+  get token_revoked() {
+    return m.account_this_account_token_was_revoked();
+  },
 };
 
 /** True when the installation sign-in gate blocks normal app routes and requires U0. */
@@ -63,8 +75,8 @@ export function sanitizeSignInRedirect(raw: unknown): string | undefined {
 export function formatRateLimitedMessage(remainingSeconds: number): string {
   const minutes = Math.max(1, Math.ceil(remainingSeconds / 60));
   return minutes === 1
-    ? "Too many sign-in attempts. Try again in 1 minute."
-    : `Too many sign-in attempts. Try again in ${minutes} minutes.`;
+    ? m.account_too_many_sign_in_attempts_try_again_in()
+    : m.account_too_many_sign_in_attempts_try_again_in_minutes({ minutes });
 }
 
 /** Maps a sign-in API error or SSE failure code into a U0 notice. */
@@ -78,15 +90,15 @@ export function noticeFromSignInError(input: {
     case "access_denied":
     case "cancelled":
     case "canceled":
-      return { kind: "cancelled", message: "Sign-in was cancelled." };
+      return { kind: "cancelled", message: m.account_sign_in_was_cancelled() };
     case "account_login_expired":
     case "expired_token":
-      return { kind: "timed_out", message: "Sign-in timed out. Try again." };
+      return { kind: "timed_out", message: m.account_sign_in_timed_out_try_again() };
     case "account_cloud_unreachable":
     case "cloud_unavailable":
       return {
         kind: "cloud_unreachable",
-        message: "Can't reach CompozyOS. Check your connection.",
+        message: m.account_cant_reach_compozyos_check_your_connection(),
         retryable: true,
       };
     case "rate_limited":
@@ -97,33 +109,31 @@ export function noticeFromSignInError(input: {
     case "account_suspended":
       return {
         kind: "suspended",
-        message: "This account is suspended.",
+        message: m.account_this_account_is_suspended_9(),
         showSupportLink: true,
       };
     case "account_deleting":
       return {
         kind: "account_deleting",
-        message: "Your account is being deleted. Try again in a few minutes.",
+        message: m.account_your_account_is_being_deleted_try_again_in(),
       };
     case "dpop_invalid":
       return {
         kind: "cancelled",
-        message:
-          "Couldn't verify this computer. Set its date and time automatically, then try signing in again.",
+        message: m.account_couldnt_verify_this_computer_set_its_date_and(),
       };
     case "installation_linked_to_other_account":
     case "link_account_mismatch":
       return {
         kind: "linked_other_account",
         message:
-          input.message?.trim() ||
-          "This computer is linked to another account for remote access. Unlink it before signing in with another account.",
+          input.message?.trim() || m.account_this_computer_is_linked_to_another_account_for(),
         showUnlinkAction: true,
       };
     default:
       return {
         kind: "cancelled",
-        message: input.message?.trim() || "Sign-in did not complete. Try again.",
+        message: input.message?.trim() || m.account_sign_in_did_not_complete_try_again(),
       };
   }
 }
@@ -135,10 +145,12 @@ export function noticeFromSignInError(input: {
 export function resolveSignInView(
   status: AccountStatusPayload | undefined,
   options: {
+    locale?: Locale;
     notice?: ResolvedSignInNotice | null;
     rateLimitRemainingSeconds?: number;
   } = {}
 ): ResolvedSignInView {
+  const { locale } = options;
   const reason = status?.signed_out_reason ?? null;
   const isReauth = status?.state === "reauth_required";
   const isSuspended = reason === "account_suspended" || options.notice?.kind === "suspended";
@@ -147,36 +159,36 @@ export function resolveSignInView(
   const isRateLimited = rateLimitRemaining > 0;
 
   let title = status?.pre_account_install
-    ? "Sign in to keep using CompozyOS"
-    : "Sign in to CompozyOS";
+    ? m.account_sign_in_to_keep_using_compozyos({}, { locale })
+    : m.account_sign_in_to_compozyos({}, { locale });
   let subtitle: string | undefined = status?.pre_account_install
-    ? "Your sessions, projects and settings are still here."
-    : "Run coding agents on all your computers.";
+    ? m.account_your_sessions_projects_and_settings_are_still_here({}, { locale })
+    : m.account_run_coding_agents_on_all_your_computers({}, { locale });
 
   let notice: ResolvedSignInNotice | undefined = options.notice ?? undefined;
 
   if (isSuspended) {
-    title = "This account is suspended";
+    title = m.account_this_account_is_suspended({}, { locale });
     subtitle = undefined;
     notice = notice
       ? { ...notice, showSupportLink: true }
       : noticeFromSignInError({ code: "account_suspended" });
   } else if (isTokenRevoked) {
-    title = "Sign in again";
+    title = m.account_sign_in_again({}, { locale });
     subtitle = undefined;
     notice = {
       kind: "token_revoked",
       message: REAUTH_REASON_MESSAGES.token_revoked,
     };
   } else if (isReauth && reason && reason in REAUTH_REASON_MESSAGES) {
-    title = "Sign in again";
+    title = m.account_sign_in_again({}, { locale });
     subtitle = undefined;
     notice = notice ?? {
       kind: "reauth",
       message: REAUTH_REASON_MESSAGES[reason as SignInReauthReason],
     };
   } else if (isReauth) {
-    title = "Sign in again";
+    title = m.account_sign_in_again({}, { locale });
     subtitle = undefined;
     notice = notice ?? {
       kind: "reauth",

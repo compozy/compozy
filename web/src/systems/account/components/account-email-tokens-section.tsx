@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/account";
+import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
 import { Check, Copy, KeyRound, Plus } from "@compozy/ui/icons";
 
@@ -44,20 +46,22 @@ export function AccountEmailSection({
   disabled = false,
   onToggleMarketingOptIn,
 }: AccountEmailSectionProps) {
+  const locale = useLocale();
+
   return (
-    <SettingsGroup data-testid="account-email" title="Email">
+    <SettingsGroup data-testid="account-email" title={m.account_email({}, { locale })}>
       <SettingRow
         control={
           <Switch
-            aria-label="Product news and offers"
+            aria-label={m.account_product_news_and_offers({}, { locale })}
             checked={marketingOptIn}
             disabled={disabled}
             onCheckedChange={onToggleMarketingOptIn}
             size="sm"
           />
         }
-        description="What's new in CompozyOS, tips and occasional offers."
-        label="Product news and offers"
+        description={m.account_whats_new_in_compozyos_tips_and_occasional_offers({}, { locale })}
+        label={m.account_product_news_and_offers({}, { locale })}
       />
     </SettingsGroup>
   );
@@ -80,40 +84,46 @@ export function AccountTokensSection({
   onCreateToken,
   onRevokeToken,
 }: AccountTokensSectionProps) {
+  const locale = useLocale();
+
   return (
     <SettingsGroup
       action={
         <Button onClick={onCreateToken} size="sm" type="button" variant="secondary">
           <Plus aria-hidden="true" />
-          Create token
+          {m.account_create_token({}, { locale })}
         </Button>
       }
       data-testid="account-tokens"
       description={
         <>
-          Sign in CI and throwaway environments with{" "}
+          {m.account_sign_in_ci_and_throwaway_environments_with({}, { locale })}{" "}
           <code dir="ltr" className="font-mono text-form-hint text-fg">
             COMPOZY_ACCOUNT_TOKEN
           </code>
-          . Unlocks local use only.
+          {m.account_unlocks_local_use_only({}, { locale })}
         </>
       }
-      title={tokens.length > 0 ? `Account tokens (${tokens.length})` : "Account tokens"}
+      title={
+        tokens.length > 0
+          ? m.account_account_tokens_length({ length: tokens.length }, { locale })
+          : m.account_account_tokens({}, { locale })
+      }
     >
       {tokens.length === 0 ? (
         <Empty
           action={
             <Button onClick={onCreateToken} size="sm" type="button" variant="secondary">
               <Plus aria-hidden="true" />
-              Create token
+              {m.account_create_token({}, { locale })}
             </Button>
           }
           className="px-6 py-8"
-          description="Create a token for CI jobs or containers without a browser."
+          description={m.account_create_a_token_for_ci_jobs_or_containers({}, { locale })}
           fill={false}
           icon={KeyRound}
           size="compact"
-          title="No account tokens"
+          title={m.account_no_account_tokens({}, { locale })}
         />
       ) : (
         tokens.map(token => (
@@ -136,12 +146,20 @@ export function AccountTokensSection({
               <ListingRow.Meta className="mt-1">
                 {token.createdLabel ? (
                   <>
-                    <span>Created {token.createdLabel}</span>
+                    <span>
+                      {m.account_created({}, { locale })}
+                      {token.createdLabel}
+                    </span>
                     <ListingRow.MetaDot />
                   </>
                 ) : null}
                 <span>
-                  {token.lastUsedLabel ? `Last used ${token.lastUsedLabel}` : "Never used"}
+                  {token.lastUsedLabel
+                    ? m.account_last_used_last_used_label(
+                        { last_used_label: token.lastUsedLabel },
+                        { locale }
+                      )
+                    : m.account_never_used({}, { locale })}
                 </span>
                 <ListingRow.MetaDot />
                 <MonoId value={token.id} />
@@ -156,7 +174,7 @@ export function AccountTokensSection({
                 type="button"
                 variant="outline"
               >
-                Revoke
+                {m.account_revoke({}, { locale })}
               </Button>
             </ListingRow.Trail>
           </ListingRow>
@@ -182,6 +200,8 @@ export function AccountCreateTokenDialog({
   onClose,
   onCreate,
 }: AccountCreateTokenDialogProps) {
+  const locale = useLocale();
+
   const [name, setName] = useState("");
 
   if (!open) return null;
@@ -209,15 +229,17 @@ export function AccountCreateTokenDialog({
         unframed
       >
         <EntityDialogHeader
-          description="Use account tokens in CI or ephemeral environments without a browser."
+          description={m.account_use_account_tokens_in_ci_or_ephemeral_environments({}, { locale })}
           icon={KeyRound}
           onClose={onClose}
-          title="Create account token"
+          title={m.account_create_account_token({}, { locale })}
         />
         <form onSubmit={handleSubmit}>
           <EntityDialogBody>
             <Field>
-              <FieldLabel htmlFor="account-token-name">Token name</FieldLabel>
+              <FieldLabel htmlFor="account-token-name">
+                {m.account_token_name({}, { locale })}
+              </FieldLabel>
               <Input
                 autoComplete="off"
                 id="account-token-name"
@@ -226,7 +248,7 @@ export function AccountCreateTokenDialog({
                 value={name}
               />
               <FieldDescription>
-                Helps you identify which environment uses this token if you need to revoke it later.
+                {m.account_helps_you_identify_which_environment_uses_this_token({}, { locale })}
               </FieldDescription>
             </Field>
             {error ? (
@@ -236,8 +258,8 @@ export function AccountCreateTokenDialog({
             ) : null}
           </EntityDialogBody>
           <EntityDialogFooter
-            cancelLabel="Cancel"
-            hint="Unlocks local use only."
+            cancelLabel={m.account_cancel({}, { locale })}
+            hint={m.account_unlocks_local_use_only_9({}, { locale })}
             onCancel={onClose}
             onPrimary={() => {
               if (!trimmed || isPending) return;
@@ -245,7 +267,7 @@ export function AccountCreateTokenDialog({
               setName("");
             }}
             primaryDisabled={!trimmed || isPending}
-            primaryLabel="Create token"
+            primaryLabel={m.account_create_token({}, { locale })}
           />
         </form>
       </DialogContent>
@@ -266,6 +288,8 @@ export function AccountTokenCreatedDialog({
   createdToken,
   onClose,
 }: AccountTokenCreatedDialogProps) {
+  const locale = useLocale();
+
   const [copied, setCopied] = useState(false);
 
   if (!createdToken) return null;
@@ -273,7 +297,7 @@ export function AccountTokenCreatedDialog({
   const handleCopy = () => {
     void navigator.clipboard?.writeText(createdToken.token).catch(() => undefined);
     setCopied(true);
-    toast.success("Account token copied.");
+    toast.success(m.account_account_token_copied());
   };
 
   return (
@@ -290,10 +314,13 @@ export function AccountTokenCreatedDialog({
         unframed
       >
         <EntityDialogHeader
-          description={`Token "${createdToken.name}" is ready. Copy it now; it won't be shown again.`}
+          description={m.account_token_name_is_ready_copy_it_now_it(
+            { name: createdToken.name },
+            { locale }
+          )}
           icon={KeyRound}
           onClose={onClose}
-          title="Account token created"
+          title={m.account_account_token_created({}, { locale })}
         />
 
         <EntityDialogBody className="flex flex-col gap-4">
@@ -309,21 +336,22 @@ export function AccountTokenCreatedDialog({
               variant="secondary"
             >
               {copied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
-              {copied ? "Copied" : "Copy"}
+              {copied ? m.account_copied({}, { locale }) : m.account_copy({}, { locale })}
             </Button>
           </div>
 
           <Alert variant="info">
             <AlertDescription>
-              Use it with <code className="font-mono text-fg">COMPOZY_ACCOUNT_TOKEN</code>. It
-              unlocks local use only.
+              {m.account_use_it_with({}, { locale })}
+              <code className="font-mono text-fg">COMPOZY_ACCOUNT_TOKEN</code>
+              {m.account_it_unlocks_local_use_only({}, { locale })}
             </AlertDescription>
           </Alert>
         </EntityDialogBody>
 
         <DialogFooter className="min-h-editor-footer items-center" variant="ruled">
           <Button onClick={onClose} type="button">
-            Done
+            {m.account_done({}, { locale })}
           </Button>
         </DialogFooter>
       </DialogContent>

@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/account";
+import { useLocale } from "@compozy/i18n/react";
 import {
   ArrowLeft,
   CheckCircle2,
@@ -18,7 +20,8 @@ import type {
   ComputerIconKind,
   ComputerPlatform,
 } from "@/systems/computers/mocks/remote-computers-fixtures";
-import { ACCOUNT_PRO_PLAN_OPTIONS } from "@/systems/computers/mocks/remote-computers-fixtures-lane-a";
+import type { Locale } from "@compozy/i18n";
+import { accountPlanOptions } from "../lib/plan-options";
 import {
   CLOUD_DOWNLOAD_URL,
   CLOUD_OPEN_APP_URL,
@@ -27,11 +30,9 @@ import {
 
 import { providerDisplayName } from "../lib/provider-display-name";
 
-function findPlanOption(interval: UpgradeInterval) {
-  return (
-    ACCOUNT_PRO_PLAN_OPTIONS.find(option => option.interval === interval) ??
-    ACCOUNT_PRO_PLAN_OPTIONS[0]!
-  );
+function findPlanOption(interval: UpgradeInterval, locale: Locale) {
+  const plans = accountPlanOptions(locale);
+  return plans.find(option => option.interval === interval) ?? plans[0]!;
 }
 
 export interface CloudUpgradeAccountStripProps {
@@ -81,6 +82,8 @@ export function CloudUpgradeAccountStrip({
   switchLabel,
   onSignOut,
 }: CloudUpgradeAccountStripProps) {
+  const locale = useLocale();
+
   return (
     <div
       className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 rounded-md bg-sunken px-3.5 py-2.5"
@@ -91,8 +94,9 @@ export function CloudUpgradeAccountStrip({
         <div className="min-w-0">
           <p className="wrap-anywhere text-small-body font-medium text-fg">{email}</p>
           <p className="text-eyebrow text-muted-foreground">
-            Signed in with {providerDisplayName(provider)}
-            {ownerVerified ? " · Owner verified" : ""}
+            {m.account_signed_in_with({}, { locale })}
+            {providerDisplayName(provider)}
+            {ownerVerified ? m.account_owner_verified({}, { locale }) : ""}
           </p>
         </div>
       </div>
@@ -120,7 +124,9 @@ export function CloudUpgradeRedirectingView({
   onOpenStripe,
   onBack,
 }: CloudUpgradeRedirectingViewProps) {
-  const plan = findPlanOption(interval);
+  const locale = useLocale();
+
+  const plan = findPlanOption(interval, locale);
 
   return (
     <div className="flex flex-col gap-5">
@@ -133,38 +139,44 @@ export function CloudUpgradeRedirectingView({
         </span>
         <div className="flex flex-col gap-1">
           <h1 className="text-detail-h1 font-medium tracking-detail-h1 text-fg-strong text-balance">
-            Opening Stripe Checkout
+            {m.account_opening_stripe_checkout({}, { locale })}
           </h1>
           <p className="text-small-body leading-relaxed text-muted-foreground text-pretty">
             {hostname
-              ? `Preparing checkout for ${email}. After payment, you'll return to ${hostname}.`
-              : `Preparing checkout for ${email}. You'll be redirected in a moment.`}
+              ? m.account_preparing_checkout_for_email_after_payment_youll_return(
+                  { email, hostname },
+                  { locale }
+                )
+              : m.account_preparing_checkout_for_email_youll_be_redirected_in(
+                  { email },
+                  { locale }
+                )}
           </p>
         </div>
       </div>
 
       <div className="flex flex-col gap-2 rounded-md bg-sunken px-3.5 py-3 text-small-body">
         <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
-          <span className="text-muted-foreground">Plan</span>
+          <span className="text-muted-foreground">{m.account_plan({}, { locale })}</span>
           <span className="font-medium text-fg tabular-nums">
             {plan.title} · {plan.price}
           </span>
         </div>
         <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
-          <span className="text-muted-foreground">Account</span>
+          <span className="text-muted-foreground">{m.account_account({}, { locale })}</span>
           <span className="min-w-0 font-medium wrap-anywhere text-fg">{email}</span>
         </div>
       </div>
 
       <div className="flex flex-col gap-2 border-t border-line-soft pt-4">
         <Button className="w-full" onClick={onOpenStripe} size="cta-lg" type="button">
-          <span>Open Stripe Checkout</span>
+          <span>{m.account_open_stripe_checkout({}, { locale })}</span>
           <ExternalLink aria-hidden="true" className="size-3.5" />
         </Button>
         {onBack ? (
           <Button className="w-full" onClick={onBack} size="default" type="button" variant="ghost">
             <ArrowLeft aria-hidden="true" className="size-3.5" />
-            <span>Back to plans</span>
+            <span>{m.account_back_to_plans({}, { locale })}</span>
           </Button>
         ) : null}
       </div>
@@ -185,7 +197,9 @@ export function CloudUpgradeSuccessView({
   onOpenApp,
   onDownload,
 }: CloudUpgradeSuccessViewProps) {
-  const plan = findPlanOption(interval);
+  const locale = useLocale();
+
+  const plan = findPlanOption(interval, locale);
 
   return (
     <div className="flex flex-col gap-5">
@@ -197,17 +211,17 @@ export function CloudUpgradeSuccessView({
           <CheckCircle2 className="size-5" />
         </span>
         <h1 className="text-detail-h1 font-medium tracking-detail-h1 text-fg-strong text-balance">
-          You&apos;re on Pro. Open CompozyOS to use your computers.
+          {m.account_youre_on_pro_open_compozyos_to_use_your({}, { locale })}
         </h1>
       </div>
 
       <div className="flex flex-col divide-y divide-line-soft border-t border-line-soft">
         <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 py-2.5 text-small-body">
-          <span className="text-muted-foreground">Account</span>
+          <span className="text-muted-foreground">{m.account_account({}, { locale })}</span>
           <span className="min-w-0 font-medium wrap-anywhere text-fg">{email}</span>
         </div>
         <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 py-2.5 text-small-body">
-          <span className="text-muted-foreground">Plan</span>
+          <span className="text-muted-foreground">{m.account_plan({}, { locale })}</span>
           <span className="font-medium text-fg tabular-nums">
             {plan.title} · {plan.price}
           </span>
@@ -216,7 +230,7 @@ export function CloudUpgradeSuccessView({
           <span className="text-muted-foreground">Status</span>
           <Pill form="plain" tone="success">
             <Pill.Dot />
-            Active
+            {m.account_active({}, { locale })}
           </Pill>
         </div>
       </div>
@@ -227,7 +241,7 @@ export function CloudUpgradeSuccessView({
           nativeButton={false}
           render={
             <a
-              aria-label="Open CompozyOS"
+              aria-label={m.account_open_compozyos({}, { locale })}
               href={CLOUD_OPEN_APP_URL}
               onClick={event => {
                 if (onOpenApp) {
@@ -239,14 +253,14 @@ export function CloudUpgradeSuccessView({
           }
           size="cta-lg"
         >
-          Open CompozyOS
+          {m.account_open_compozyos({}, { locale })}
         </Button>
         <Button
           className="w-full"
           nativeButton={false}
           render={
             <a
-              aria-label="Download CompozyOS"
+              aria-label={m.account_download_compozyos({}, { locale })}
               href={CLOUD_DOWNLOAD_URL}
               onClick={event => {
                 if (onDownload) {
@@ -262,12 +276,14 @@ export function CloudUpgradeSuccessView({
           variant="secondary"
         >
           <Download aria-hidden="true" className="size-4" />
-          <span>Download CompozyOS</span>
+          <span>{m.account_download_compozyos({}, { locale })}</span>
         </Button>
       </div>
 
       <p className="text-center text-meta text-muted-foreground">
-        Sign in with <span className="font-medium text-fg">{email}</span> in the app.
+        {m.account_sign_in_with({}, { locale })}
+        <span className="font-medium text-fg">{email}</span>
+        {m.account_in_the_app({}, { locale })}
       </p>
     </div>
   );
@@ -288,13 +304,15 @@ export function CloudUpgradeAlreadyProView({
   email,
   provider,
   interval,
-  renewsLabel = "Dec 22, 2026",
-  hostedRoutesSummary = "3 of 10 used",
+  renewsLabel = m.account_dec_22_2026(),
+  hostedRoutesSummary = m.account_3_of_10_used(),
   onManageBilling,
   onOpenApp,
   onSignOut,
 }: CloudUpgradeAlreadyProViewProps) {
-  const plan = findPlanOption(interval);
+  const locale = useLocale();
+
+  const plan = findPlanOption(interval, locale);
 
   return (
     <div className="flex flex-col gap-5">
@@ -307,10 +325,10 @@ export function CloudUpgradeAlreadyProView({
         </span>
         <div className="flex flex-col gap-1">
           <h1 className="text-detail-h1 font-medium tracking-detail-h1 text-fg-strong text-balance">
-            You&apos;re already on Pro.
+            {m.account_youre_already_on_pro({}, { locale })}
           </h1>
           <p className="text-small-body text-muted-foreground">
-            Switch billing interval, update your payment method or view invoices in billing.
+            {m.account_switch_billing_interval_update_your_payment_method_or({}, { locale })}
           </p>
         </div>
       </div>
@@ -319,33 +337,35 @@ export function CloudUpgradeAlreadyProView({
         email={email}
         onSignOut={onSignOut}
         provider={provider}
-        switchLabel="Not you?"
+        switchLabel={m.account_not_you({}, { locale })}
       />
 
       <div className="flex flex-col divide-y divide-line-soft border-t border-line-soft">
         <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 py-2.5 text-small-body">
-          <span className="text-muted-foreground">Current plan</span>
+          <span className="text-muted-foreground">{m.account_current_plan({}, { locale })}</span>
           <span className="font-medium text-fg tabular-nums">
             {plan.title} · {plan.price}
           </span>
         </div>
         <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 py-2.5 text-small-body">
-          <span className="text-muted-foreground">Renews</span>
+          <span className="text-muted-foreground">{m.account_renews({}, { locale })}</span>
           <span className="font-medium text-fg">{renewsLabel}</span>
         </div>
         <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 py-2.5 text-small-body">
-          <span className="text-muted-foreground">Remote computers</span>
-          <span className="font-medium text-fg">Unlimited</span>
+          <span className="text-muted-foreground">
+            {m.account_remote_computers({}, { locale })}
+          </span>
+          <span className="font-medium text-fg">{m.account_unlimited({}, { locale })}</span>
         </div>
         <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 py-2.5 text-small-body">
-          <span className="text-muted-foreground">Hosted routes</span>
+          <span className="text-muted-foreground">{m.account_hosted_routes({}, { locale })}</span>
           <span className="font-medium text-fg tabular-nums">{hostedRoutesSummary}</span>
         </div>
       </div>
 
       <div className="flex flex-col gap-2">
         <Button className="w-full" onClick={onManageBilling} size="cta-lg" type="button">
-          <span>Manage billing</span>
+          <span>{m.account_manage_billing({}, { locale })}</span>
           <ExternalLink aria-hidden="true" className="size-3.5" />
         </Button>
         {onOpenApp ? (
@@ -354,7 +374,7 @@ export function CloudUpgradeAlreadyProView({
             nativeButton={false}
             render={
               <a
-                aria-label="Open CompozyOS"
+                aria-label={m.account_open_compozyos({}, { locale })}
                 href={CLOUD_OPEN_APP_URL}
                 onClick={event => {
                   event.preventDefault();
@@ -365,7 +385,7 @@ export function CloudUpgradeAlreadyProView({
             size="default"
             variant="ghost"
           >
-            Open CompozyOS
+            {m.account_open_compozyos({}, { locale })}
           </Button>
         ) : null}
       </div>
@@ -378,6 +398,8 @@ export interface CloudUpgradeUnavailableViewProps {
 }
 
 export function CloudUpgradeUnavailableView({ onTryAgain }: CloudUpgradeUnavailableViewProps) {
+  const locale = useLocale();
+
   return (
     <div className="flex flex-col gap-5">
       <div className="flex flex-col items-center gap-3 pt-1 text-center">
@@ -389,10 +411,10 @@ export function CloudUpgradeUnavailableView({ onTryAgain }: CloudUpgradeUnavaila
         </span>
         <div className="flex flex-col gap-1.5">
           <h1 className="text-detail-h1 font-medium tracking-detail-h1 text-fg-strong text-balance">
-            Can&apos;t reach Compozy Cloud
+            {m.account_cant_reach_compozy_cloud_9({}, { locale })}
           </h1>
           <p className="text-small-body leading-relaxed text-muted-foreground text-pretty">
-            Local work is unaffected. Try again in a moment.
+            {m.account_local_work_is_unaffected_try_again_in_a({}, { locale })}
           </p>
         </div>
       </div>
@@ -400,7 +422,7 @@ export function CloudUpgradeUnavailableView({ onTryAgain }: CloudUpgradeUnavaila
       <div className="flex flex-col gap-2">
         <Button className="w-full" onClick={onTryAgain} size="cta-lg" type="button">
           <RefreshCw aria-hidden="true" className="size-3.5" />
-          <span>Try again</span>
+          <span>{m.account_try_again({}, { locale })}</span>
         </Button>
       </div>
     </div>
@@ -420,6 +442,8 @@ export function CloudUpgradeBlockedAccountView({
   provider,
   onSignOut,
 }: CloudUpgradeBlockedAccountViewProps) {
+  const locale = useLocale();
+
   const isSuspended = kind === "suspended";
 
   return (
@@ -437,12 +461,14 @@ export function CloudUpgradeBlockedAccountView({
         </span>
         <div className="flex flex-col gap-1.5">
           <h1 className="text-detail-h1 font-medium tracking-detail-h1 text-fg-strong text-balance">
-            {isSuspended ? "This account is suspended" : "Your account is being deleted"}
+            {isSuspended
+              ? m.account_this_account_is_suspended({}, { locale })
+              : m.account_your_account_is_being_deleted({}, { locale })}
           </h1>
           <p className="text-small-body leading-relaxed text-muted-foreground text-pretty">
             {isSuspended ? (
               <>
-                Contact{" "}
+                {m.account_contact({}, { locale })}{" "}
                 <a
                   className="font-medium text-fg underline decoration-line-strong underline-offset-3 transition-colors hover:text-fg-strong"
                   href={`mailto:${CLOUD_SUPPORT_EMAIL}`}
@@ -452,7 +478,7 @@ export function CloudUpgradeBlockedAccountView({
                 .
               </>
             ) : (
-              "Try again in a few minutes."
+              m.account_try_again_in_a_few_minutes({}, { locale })
             )}
           </p>
         </div>
@@ -463,7 +489,7 @@ export function CloudUpgradeBlockedAccountView({
           email={email}
           onSignOut={onSignOut}
           provider={provider}
-          switchLabel="Not you?"
+          switchLabel={m.account_not_you({}, { locale })}
         />
       ) : null}
     </div>

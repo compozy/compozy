@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/account";
+import { useLocale } from "@compozy/i18n/react";
 import { AlertTriangle, CheckCircle2, CircleAlert, MailIcon } from "@compozy/ui/icons";
 
 import { Button } from "@compozy/ui";
@@ -49,6 +51,8 @@ export function SignInCloudPage({
   onOpenLegalLink,
   className,
 }: SignInCloudPageProps) {
+  const locale = useLocale();
+
   const providerLabel = providerDisplayName(provider);
 
   return (
@@ -63,17 +67,18 @@ export function SignInCloudPage({
         <>
           <div className="flex flex-col items-center gap-1.5 text-center">
             <h1 className="text-detail-h1 font-medium tracking-detail-h1 text-fg-strong text-balance">
-              Sign in to CompozyOS
+              {m.account_sign_in_to_compozyos({}, { locale })}
             </h1>
             <p className="text-small-body text-muted-foreground">
-              Signing in on <span className="font-medium text-fg">{installationName}</span>
+              {m.account_signing_in_on({}, { locale })}
+              <span className="font-medium text-fg">{installationName}</span>
             </p>
           </div>
 
           <SignInVerificationCode code={userCode} />
 
           <p className="text-center text-meta text-muted-foreground">
-            Confirm this code matches what CompozyOS shows on your computer.
+            {m.account_confirm_this_code_matches_what_compozyos_shows_on({}, { locale })}
           </p>
 
           <SignInProviderButton
@@ -93,11 +98,13 @@ export function SignInCloudPage({
             <CheckCircle2 className="size-5" />
           </span>
           <h1 className="text-detail-h1 font-medium tracking-detail-h1 text-fg-strong text-balance">
-            You&apos;re signed in. Return to CompozyOS.
+            {m.account_youre_signed_in_return_to_compozyos({}, { locale })}
           </h1>
           <p className="text-small-body leading-relaxed text-muted-foreground text-pretty">
-            <span className="font-medium text-fg">{installationName}</span> is ready for{" "}
-            <span className="font-medium text-fg">{accountEmail}</span>. You can close this tab.
+            <span className="font-medium text-fg">{installationName}</span>
+            {m.account_is_ready_for({}, { locale })}{" "}
+            <span className="font-medium text-fg">{accountEmail}</span>
+            {m.account_you_can_close_this_tab({}, { locale })}
           </p>
         </div>
       ) : null}
@@ -112,10 +119,12 @@ export function SignInCloudPage({
               <AlertTriangle className="size-5" />
             </span>
             <h1 className="text-detail-h1 font-medium tracking-detail-h1 text-fg-strong text-balance">
-              Email verification required
+              {m.account_email_verification_required({}, { locale })}
             </h1>
             <p className="text-small-body leading-relaxed text-muted-foreground text-pretty">
-              Your {providerLabel} account has no verified email. Verify one and try again.
+              {m.account_your({}, { locale })}
+              {providerLabel}
+              {m.account_account_has_no_verified_email_verify_one_and({}, { locale })}
             </p>
           </div>
 
@@ -125,7 +134,8 @@ export function SignInCloudPage({
           />
 
           <p className="text-center text-meta text-subtle">
-            CompozyOS is still waiting on {installationName}.
+            {m.account_compozyos_is_still_waiting_on({}, { locale })}
+            {installationName}.
           </p>
         </>
       ) : null}
@@ -140,11 +150,12 @@ export function SignInCloudPage({
               <CircleAlert className="size-5" />
             </span>
             <h1 className="text-detail-h1 font-medium tracking-detail-h1 text-fg-strong text-balance">
-              This code was already used.
+              {m.account_this_code_was_already_used({}, { locale })}
             </h1>
             <p className="text-small-body leading-relaxed text-muted-foreground text-pretty">
-              Start a new sign-in from CompozyOS on{" "}
-              <span className="font-medium text-fg">{installationName}</span> to get a fresh code.
+              {m.account_start_a_new_sign_in_from_compozyos_on({}, { locale })}{" "}
+              <span className="font-medium text-fg">{installationName}</span>
+              {m.account_to_get_a_fresh_code({}, { locale })}
             </p>
           </div>
 
@@ -162,12 +173,12 @@ export function SignInCloudPage({
               <MailIcon className="size-5" />
             </span>
             <h1 className="text-detail-h1 font-medium tracking-detail-h1 text-fg-strong text-balance">
-              Unsubscribe from news and offers?
+              {m.account_unsubscribe_from_news_and_offers({}, { locale })}
             </h1>
             <p className="text-small-body leading-relaxed text-muted-foreground text-pretty">
-              You will stop receiving product news, tips and occasional offers at{" "}
-              <span className="font-medium text-fg">{accountEmail}</span>. Account and security
-              emails are unaffected.
+              {m.account_you_will_stop_receiving_product_news_tips_and({}, { locale })}{" "}
+              <span className="font-medium text-fg">{accountEmail}</span>
+              {m.account_account_and_security_emails_are_unaffected({}, { locale })}
             </p>
           </div>
 
@@ -178,7 +189,7 @@ export function SignInCloudPage({
             type="button"
             variant="default"
           >
-            Unsubscribe
+            {m.account_unsubscribe({}, { locale })}
           </Button>
         </>
       ) : null}
@@ -192,12 +203,12 @@ export function SignInCloudPage({
             <CheckCircle2 className="size-5" />
           </span>
           <h1 className="text-detail-h1 font-medium tracking-detail-h1 text-fg-strong text-balance">
-            You&apos;re unsubscribed
+            {m.account_youre_unsubscribed({}, { locale })}
           </h1>
           <p className="text-small-body leading-relaxed text-muted-foreground text-pretty">
-            You won&apos;t get product news and offers anymore at{" "}
-            <span className="font-medium text-fg">{accountEmail}</span>. You can turn this back on
-            anytime in Settings → Account.
+            {m.account_you_wont_get_product_news_and_offers_anymore({}, { locale })}{" "}
+            <span className="font-medium text-fg">{accountEmail}</span>
+            {m.account_you_can_turn_this_back_on_anytime_in({}, { locale })}
           </p>
         </div>
       ) : null}
