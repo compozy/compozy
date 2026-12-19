@@ -102,7 +102,7 @@ export default async function BlogPostPage({ params }: PageProps) {
       <PostArticle
         entry={blogEntry(post)}
         author={postAuthor(post)}
-        sections={railSections(post.toc)}
+        sections={railSections(post.toc, postBySlug(post.slug)?.toc)}
         related={relatedPosts(post).map(blogEntry)}
       >
         <MdxContent code={post.body} />

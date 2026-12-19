@@ -16,6 +16,9 @@ export function headingSlug(heading: string): string {
  * The post's numbered sections: its second-level headings, as the rail lists them. Each anchor is
  * the heading's own id, derived from the same text.
  */
-export function railSections(toc: ReadonlyArray<{ title: string }>) {
-  return toc.map(item => ({ id: headingSlug(item.title), text: item.title }));
+export function railSections(toc: ReadonlyArray<{ title: string }>, english = toc) {
+  return toc.map((item, i) => ({
+    id: headingSlug(english[i]?.title ?? item.title),
+    text: item.title,
+  }));
 }

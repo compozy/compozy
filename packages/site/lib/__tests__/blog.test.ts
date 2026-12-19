@@ -2,12 +2,40 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
-import { allPosts, blogEntries, blogPostCover, postNumber, readingMinutes } from "../blog";
+import {
+  authorByHandle,
+  allPosts,
+  blogEntries,
+  blogPostCover,
+  postNumber,
+  readingMinutes,
+} from "../blog";
 import { filterEntries, formatPostDate, groupByMonth, monthOf, topTopics } from "../blog-index";
 
 const PUBLIC_DIR = join(__dirname, "..", "..", "public");
 
 describe("blog loader", () => {
+  it("publishes matching archives, authors, dates, tags and covers with translated prose", () => {
+    const en = allPosts();
+    const translated = allPosts("pt-BR");
+    expect(translated.map(post => post.slug)).toEqual(en.map(post => post.slug));
+    for (const [index, post] of translated.entries()) {
+      const original = en[index];
+      expect(post.title, post.slug).not.toBe(original?.title);
+      expect(post.description, post.slug).not.toBe(original?.description);
+      expect(post.excerpt, post.slug).not.toBe(original?.excerpt);
+      expect(post.permalink).toBe(original?.permalink);
+      expect(post.toc.map(entry => entry.url)).toEqual(original?.toc.map(entry => entry.url));
+      expect(post.cover.src).toBe(original?.cover.src);
+      expect(post.date).toBe(original?.date);
+      expect(post.category).toBe(original?.category);
+      expect(post.tags).toEqual(original?.tags);
+      expect(post.author).toBe(original?.author);
+      const author = authorByHandle(post.author, "pt-BR");
+      expect(author?.name).toBe(authorByHandle(post.author)?.name);
+      expect(author?.bio).not.toBe(authorByHandle(post.author)?.bio);
+    }
+  });
   it("resolves a published cover for every post", () => {
     for (const post of allPosts()) {
       const cover = blogPostCover(post);

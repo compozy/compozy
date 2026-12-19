@@ -16,9 +16,27 @@ const sortedPostsCache = posts.toSorted(
     a.slug.localeCompare(b.slug)
 );
 
+const englishToc = new Map(
+  sortedPostsCache.filter(post => post.locale === "en").map(post => [post.slug, post.toc])
+);
+
+function preservePostLinks(items: Post["toc"], base: Post["toc"]): Post["toc"] {
+  return items.map((item, index) => {
+    const original = base[index];
+    if (!original) return item;
+    return {
+      ...item,
+      url: original.url,
+      items: preservePostLinks(item.items ?? [], original.items ?? []),
+    };
+  });
+}
+
 const localizedPosts = {
   en: sortedPostsCache.filter(post => post.locale === "en"),
-  "pt-BR": sortedPostsCache.filter(post => post.locale === "pt-BR"),
+  "pt-BR": sortedPostsCache
+    .filter(post => post.locale === "pt-BR")
+    .map(post => ({ ...post, toc: preservePostLinks(post.toc, englishToc.get(post.slug) ?? []) })),
 };
 
 export function allPosts(locale: Locale = "en"): Post[] {

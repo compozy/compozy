@@ -1,4 +1,5 @@
 import { COMPOZY_CODE_THEMES } from "@compozy/ui/lib/code-theme";
+import { remarkTranslatedHeadings } from "./lib/translated-headings";
 import { defineConfig, s } from "velite";
 import rehypePrettyCode, { type Options as RehypePrettyCodeOptions } from "rehype-pretty-code";
 
@@ -67,6 +68,7 @@ export default defineConfig({
     },
   },
   mdx: {
+    remarkPlugins: [remarkTranslatedHeadings],
     rehypePlugins: [[rehypePrettyCode, prettyCodeOptions]],
   },
 });
