@@ -338,6 +338,9 @@ func TestBrowserService(t *testing.T) {
 			current.LoadError.RetryURL != "https://site.test/active?order=45&token=[redacted]#details" {
 			t.Fatalf("Local retry = %+v", current.LoadError)
 		}
+		if current.URL != view.URL || tab.snapshotForRestore().URL != view.URL {
+			t.Fatal("A failed link replaced the current page address.")
+		}
 		if load.RetryURL != "" {
 			t.Fatal("The local retry address reached a shared snapshot.")
 		}
@@ -381,15 +384,16 @@ func TestBrowserService(t *testing.T) {
 			return &servicePage{fail: "Page.navigate"}, nil
 		}
 		const url = "http://127.0.0.1:8080/unreachable"
-		const destination = url + "?order=42#details"
-		view, err := m.Open(ctx, a, OpenRequest{URL: destination})
+		const destination = url + "?order=42&token=[redacted]#details"
+		view, err := m.Open(ctx, a, OpenRequest{URL: url + "?order=42&token=secret#details"})
 		requireOK(t, err)
 		got, err := m.Get(ctx, a, view.TabID)
 		requireOK(t, err)
 		if got.LoadError == nil || got.LoadError.URL != url || got.LoadError.Code != "load_failed" || got.Loading {
 			t.Fatalf("Failed navigation = %+v", got)
 		}
-		if got.LoadError.RetryURL != destination || view.LoadError == nil || view.LoadError.RetryURL != destination {
+		if got.URL != destination || view.URL != destination || got.LoadError.RetryURL != destination ||
+			view.LoadError == nil || view.LoadError.RetryURL != destination {
 			t.Fatal("The local operator lost the failed URL parameters.")
 		}
 		for _, viewer := range []struct {
@@ -405,6 +409,71 @@ func TestBrowserService(t *testing.T) {
 				other.LoadError.RetryURL != "" {
 				t.Fatalf("The viewer received an unsafe failure = %+v", other.LoadError)
 			}
+		}
+		requireOK(t, m.closeMatching(ctx, func(*liveTab) bool { return true }, false))
+		db, _, err := m.storage(ctx, a)
+		requireOK(t, err)
+		row, err := db.GetBrowserTab(ctx, a.ProfileID, view.TabID)
+		requireOK(t, err)
+		if row.LastURL != destination {
+			t.Fatal("The saved address lost a parameter or retained a secret.")
+		}
+		requireOK(t, m.RestoreWorkspace(ctx, a, map[string]bool{view.TabID: true}, nil))
+		restored, err := m.Get(ctx, a, view.TabID)
+		requireOK(t, err)
+		if restored.URL != destination || restored.LoadError == nil || restored.LoadError.RetryURL != destination {
+			t.Fatal("The restored page lost the query or fragment of its initial address.")
+		}
+	})
+	t.Run("Should preserve the failed desktop address when switching runtimes", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, a, desktop, _ := runtimeService(t)
+		var binding DesktopTab
+		desktop.onAttach = func(_ context.Context, tab DesktopTab) { binding = tab }
+		var navigated string
+		m.cfg.OpenPage = func(context.Context, headless.Profile) (PageDriver, error) {
+			return mockPage{
+				PageDriver: &runtimeTestPage{runtime: RuntimeHeadless},
+				call: func(_ context.Context, _ string, _ uint64, method string, input, out any) error {
+					switch method {
+					case "Page.navigate":
+						params, ok := input.(map[string]string)
+						if !ok {
+							return invalidAction()
+						}
+						navigated = params[fieldURL]
+					case cdpEvaluate:
+						// The error page cannot supply the address for the new runtime.
+						return json.Unmarshal(
+							[]byte(`{"result":{"value":{"url":"chrome-error://chromewebdata/"}}}`),
+							out,
+						)
+					}
+					return nil
+				},
+			}, nil
+		}
+		view, err := m.Open(ctx, a, OpenRequest{Runtime: RuntimeDesktop, Reveal: true})
+		requireOK(t, err)
+		tab, err := m.lookup(ctx, a, view.TabID)
+		requireOK(t, err)
+		const address = "https://example.test/report"
+		const destination = address + "?id=42#details"
+		event := pageEvent{}
+		event.Frame.ID, event.Frame.URL = "root", destination
+		requireOK(t, tab.updatePageEvent(CDPEvent{Method: cdpPageFrameNavigated}, event))
+		binding.LoadFailed(destination, -105)
+		if shared := tab.snapshot(); shared.LoadError == nil || shared.URL != address ||
+			shared.LoadError.RetryURL != "" {
+			t.Fatal("The shared snapshot exposed the failed address.")
+		}
+		_, err = m.SwitchRuntime(ctx, a, view.TabID, SwitchRuntimeRequest{Runtime: RuntimeHeadless})
+		requireOK(t, err)
+		switched, err := m.Get(ctx, a, view.TabID)
+		requireOK(t, err)
+		if navigated != destination || switched.URL != destination {
+			t.Fatalf("The new runtime opened %q and displayed %q.", navigated, switched.URL)
 		}
 	})
 	t.Run("Should retire an event worker after an invalid page event", func(t *testing.T) {
