@@ -1,0 +1,5 @@
+{
+    "title": "Ferramentas",
+    "icon": "Plug",
+    "pages": ["index", "toolsets", "policy-and-invocation", "result-artifacts", "result-views"]
+}
