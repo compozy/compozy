@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/desktop_menu";
 import type { ContextMenuParams, MenuItemConstructorOptions, WebContents } from "electron";
 
 export interface SpellcheckSettings {
@@ -44,10 +45,10 @@ export function productContextMenu(
       items.push({ label: suggestion, click: () => contents.replaceMisspelling(suggestion) });
     }
     if (params.dictionarySuggestions.length === 0) {
-      items.push({ label: "No spelling suggestions", enabled: false });
+      items.push({ label: m.desktop_menu_no_suggestions(), enabled: false });
     }
     items.push({
-      label: "Add to dictionary",
+      label: m.desktop_menu_add_word(),
       click: () => {
         session.addWordToSpellCheckerDictionary(params.misspelledWord);
       },
@@ -56,20 +57,24 @@ export function productContextMenu(
   }
   if (params.isEditable) {
     items.push(
-      { role: "undo", enabled: params.editFlags.canUndo },
-      { role: "redo", enabled: params.editFlags.canRedo },
+      { role: "undo", label: m.desktop_menu_undo(), enabled: params.editFlags.canUndo },
+      { role: "redo", label: m.desktop_menu_redo(), enabled: params.editFlags.canRedo },
       { type: "separator" },
-      { role: "cut", enabled: params.editFlags.canCut },
-      { role: "copy", enabled: params.editFlags.canCopy },
-      { role: "paste", enabled: params.editFlags.canPaste },
-      { role: "selectAll", enabled: params.editFlags.canSelectAll }
+      { role: "cut", label: m.desktop_menu_cut(), enabled: params.editFlags.canCut },
+      { role: "copy", label: m.desktop_menu_copy(), enabled: params.editFlags.canCopy },
+      { role: "paste", label: m.desktop_menu_paste(), enabled: params.editFlags.canPaste },
+      {
+        role: "selectAll",
+        label: m.desktop_menu_select_all(),
+        enabled: params.editFlags.canSelectAll,
+      }
     );
   } else if (params.selectionText) {
-    items.push({ role: "copy", enabled: params.editFlags.canCopy });
+    items.push({ role: "copy", label: m.desktop_menu_copy(), enabled: params.editFlags.canCopy });
   }
   if (params.linkURL) {
     if (items.length) items.push({ type: "separator" });
-    items.push({ label: "Copy link", click: () => copyLink(params.linkURL) });
+    items.push({ label: m.desktop_menu_copy_link(), click: () => copyLink(params.linkURL) });
   }
   if (params.isEditable) {
     items.push({ type: "separator" });
@@ -78,7 +83,7 @@ export function productContextMenu(
     const selected = languages.length ? languages : ["en-US"];
     const spelling: MenuItemConstructorOptions[] = [
       {
-        label: "Check spelling",
+        label: m.desktop_menu_check_spelling(),
         type: "checkbox",
         checked: enabled,
         click: item => {
@@ -88,10 +93,10 @@ export function productContextMenu(
       },
     ];
     if (platform === "darwin") {
-      spelling.push({ label: "Languages are managed by macOS", enabled: false });
+      spelling.push({ label: m.desktop_menu_mac_languages(), enabled: false });
     } else {
       spelling.push({
-        label: "Languages",
+        label: m.desktop_menu_languages(),
         submenu: session.availableSpellCheckerLanguages.map(language => ({
           label: language,
           type: "checkbox",
@@ -110,7 +115,7 @@ export function productContextMenu(
         })),
       });
     }
-    items.push({ label: "Spelling", submenu: spelling });
+    items.push({ label: m.desktop_menu_spelling(), submenu: spelling });
   }
   return items;
 }

@@ -1,3 +1,4 @@
+import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -5,6 +6,7 @@ import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import type { MenuItem, MenuItemConstructorOptions } from "electron";
 
+import { DesktopLocale } from "../desktop-locale";
 import { productContextMenu } from "../context-menu";
 import { readWindowState, writeWindowState } from "../window-state-store";
 
@@ -63,6 +65,57 @@ function click(item: MenuItemConstructorOptions | undefined, checked = false): v
 
 // Invariant: native text actions follow Electron's edit capabilities and spellchecker state.
 describe("product context menu", () => {
+  it("Should restore the last preference across renderer origins and resolve system again at launch", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "desktop-language-"));
+    const saved = getLocalePreference();
+    const refresh = vi.fn();
+    const open = () => new DesktopLocale(join(dir, "preference.json"), refresh);
+    try {
+      const first = open();
+      await first.load(["pt-BR"]);
+      expect(first.preference).toBeNull();
+      await Promise.all([
+        first.set({ preference: "en", locale: "en" }),
+        first.set({ preference: "pt-BR", locale: "pt-BR" }),
+      ]);
+      const second = open();
+      await second.load(["en-US"]);
+      expect(second.preference).toBe("pt-BR");
+      expect(
+        harness()
+          .menu()
+          .some(item => item.label === "Ortografia")
+      ).toBe(true);
+      await second.set({ preference: "system", locale: "pt-BR" });
+      expect(refresh).toHaveBeenCalledTimes(2);
+      const third = open();
+      await third.load(["en-US"]);
+      expect(third.preference).toBe("system");
+      expect(
+        harness()
+          .menu()
+          .some(item => item.label === "Spelling")
+      ).toBe(true);
+    } finally {
+      setLocalePreference(saved);
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("Should localize actions when reopened without translating the selected URL", () => {
+    const linkURL = "https://compozy.com/docs/";
+    const run = harness({ ...editable, linkURL });
+    const saved = getLocalePreference();
+    try {
+      setLocalePreference("pt-BR");
+      click(run.menu().find(item => item.label === "Copiar link"));
+      expect(run.copy).toHaveBeenCalledWith(linkURL);
+      setLocalePreference("en");
+      expect(run.menu().some(item => item.label === "Copy link")).toBe(true);
+    } finally {
+      setLocalePreference(saved);
+    }
+  });
   it("Should expose edit roles with their native capability flags", () => {
     const menu = harness().menu();
     expect(menu.filter(item => item.role).map(item => [item.role, item.enabled])).toEqual([

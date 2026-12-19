@@ -32,6 +32,7 @@ function harness(platform: NodeJS.Platform = "darwin") {
   const openWith = vi.fn(async () => ({ status: "opened" as const }));
   const setBadgeCount = vi.fn((_count?: number) => true);
   const badge = new AttentionBadge({ setBadgeCount }, platform);
+  const locale = { preference: "system" as const, set: vi.fn() };
   const controller = new ProductBridgeController({
     ipcMain: {
       handle: (channel: string, listener: Handler) => {
@@ -41,6 +42,7 @@ function harness(platform: NodeJS.Platform = "darwin") {
       removeHandler: vi.fn(),
     } as never,
     shortcuts: { unregisterAll: vi.fn() } as unknown as GlobalShortcutPolicy,
+    locale,
     theme: { set: vi.fn() },
     directories: { pick: vi.fn() },
     files: {
@@ -59,6 +61,7 @@ function harness(platform: NodeJS.Platform = "darwin") {
   ) => await handler!(event as IpcMainInvokeEvent, method, params);
   return {
     invoke,
+    locale,
     controller,
     badge,
     setBadgeCount,
@@ -76,6 +79,20 @@ function harness(platform: NodeJS.Platform = "darwin") {
 }
 
 describe("product bridge controller", () => {
+  it("Should accept a resolved system language only from the product main frame", async () => {
+    const run = harness();
+    const report = { preference: "system", locale: "pt-BR" };
+    expect(await run.invoke(run.productEvent, {}, "locale.get")).toBe("system");
+    expect(await run.invoke(run.productEvent, report, "locale.set")).toBe("system");
+    expect(run.locale.set).toHaveBeenCalledWith(report);
+    await expect(
+      run.invoke(run.productEvent, { ...report, preference: "en" }, "locale.set")
+    ).rejects.toThrow("invalid");
+    run.detach();
+    await expect(run.invoke(run.productEvent, {}, "locale.get")).rejects.toThrow("not allowed");
+    await expect(run.invoke(run.productEvent, report, "locale.set")).rejects.toThrow("not allowed");
+    expect(run.locale.set).toHaveBeenCalledTimes(1);
+  });
   it("Should open a file only for the product window main frame on the loopback origin", async () => {
     const run = harness();
     expect(await run.invoke(run.productEvent)).toEqual({ status: "opened" });
