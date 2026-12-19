@@ -25,6 +25,7 @@ Its earlier Journal entries remain available.
 
 If you have more than ten tabs, Browser groups them by status. Expand a group to find a tab.
 Select **Close idle tabs** to close unused tabs or **Close all…** to close the entire list.
+**Close idle tabs** skips background and monitored tabs. Browser asks for confirmation when you close one of these tabs directly.
 If you can close only some tabs, Browser shows **Close available tabs…** instead of **Close all…**.
 Review the confirmation before you close multiple tabs.
 
@@ -96,6 +97,9 @@ Agents use the persistent `default` browser profile unless they request another 
 - Use `--browser-profile` to select that account. The global `--profile` flag selects the CompozyOS profile.
 - Use `--ephemeral` for an isolated incognito tab. Leave the browser profile unspecified.
 - To change the browser profile, open a new tab. **Clear cookies and cache** removes data for the selected browser profile.
+
+Review the tab count before you select **Clear data**. The count includes dormant tabs.
+If Browser cannot verify the count, update CompozyOS on the computer that runs the browser.
 
 Incognito tabs keep no browser history, Journal entries or saved screenshots.
 Unsaved downloads from a streamed tab expire when you close it. Files in your Downloads folder remain on your computer.

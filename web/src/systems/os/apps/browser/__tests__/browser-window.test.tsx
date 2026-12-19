@@ -1,5 +1,6 @@
 // The OS controller maps window routes to Browser modes and preserves the window's scope on actions.
 import { settingsKeys } from "@/systems/settings";
+import { sessionScopedDetailOptions } from "@/systems/session";
 import { themePreferenceStore } from "@/systems/theme";
 import { toast } from "@compozy/ui";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -139,6 +140,43 @@ afterEach(() => {
 });
 
 describe("Browser window", () => {
+  it("uses the producing session from the same computer, profile and workspace on Start", async () => {
+    const client = new QueryClient();
+    const list = vi.spyOn(browserApi, "servers");
+    for (const [id, workspace_id] of [
+      ["dev", scope.workspaceId],
+      ["outside", "ws_b"],
+    ] as const) {
+      const detail = sessionScopedDetailOptions(
+        id,
+        { profile: scope.profile },
+        { computerId: scope.computerId }
+      );
+      client.setQueryData([...detail.queryKey], {
+        id,
+        workspace_id,
+        name: "Build " + id,
+        profile_name: scope.profile,
+      });
+    }
+    expect(mount("/browser", client).sessions).toEqual([]);
+    act(() => {
+      client.setQueryData(browserKeys.servers(scope), {
+        servers: [
+          { session_id: "dev", url: "http://localhost:5173", label: "Vite" },
+          { session_id: "dev", url: "http://localhost:5174", label: "Preview" },
+          { session_id: "outside", url: "http://localhost:5175", label: "Other" },
+        ],
+      });
+    });
+    await waitFor(() =>
+      expect(harness.app.mock.calls.at(-1)?.[0].sessions).toEqual([
+        { id: "dev", title: "Build dev" },
+      ])
+    );
+    expect(list).not.toHaveBeenCalled();
+  });
+
   it.each([
     ["/browser", "start", undefined],
     ["/browser/journal", "journal", undefined],

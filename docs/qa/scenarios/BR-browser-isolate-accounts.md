@@ -31,5 +31,7 @@ Integrated Browser · S5 · US-005 · E2E-004
 11. Confirm a new headless tab shows Guest. Check that the desktop partition remains unavailable until acknowledgment.
 
 12. Force a desktop purge failure. Verify the partial result and the number of closed tabs.
+13. Restore a profile with a hidden dormant tab. Verify that the clear preview counts that tab. Cancel the operation.
+14. Connect to a computer without preview support. Verify the update message, disabled **Clear data** button and unchanged cookies.
 
 2026-12-19 · Local scope. A workspace, an OS profile and an incognito tab each retained isolation. Repeated clearing removed the account without a desktop.

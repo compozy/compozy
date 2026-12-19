@@ -23,6 +23,7 @@ export const browserKeys = {
   tabs: (s: BrowserScope) => [...root(s), "tabs"] as const,
   tab: (s: BrowserScope, id: string) => [...root(s), "tab", id] as const,
   profiles: (s: BrowserScope) => [...root(s), "profiles"] as const,
+  clearPreview: (s: BrowserScope, id: string) => [...root(s), "clear-preview", id] as const,
   importSources: (s: BrowserScope) => [...root(s), "import-sources"] as const,
   policies: (s: BrowserScope) => [...root(s), "policies"] as const,
   servers: (s: BrowserScope) => [...root(s), "servers"] as const,

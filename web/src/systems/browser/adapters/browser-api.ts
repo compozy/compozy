@@ -163,6 +163,11 @@ export const browserApi = {
       signal,
     });
   },
+  previewProfileClear(scope: BrowserScope, id: string, signal?: AbortSignal) {
+    return json<Result<"browserProfileClearPreview", 200>>(scope, profile(id) + "/clear-preview", {
+      signal,
+    });
+  },
   clearProfile(scope: BrowserScope, id: string, signal?: AbortSignal) {
     return json<Result<"browserProfileClear", 200>>(scope, profile(id) + "/clear", {
       method: "POST",
