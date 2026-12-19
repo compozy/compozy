@@ -5148,6 +5148,31 @@ func repairingSourceReads(t *testing.T, client *stubClient) *stubClient {
 	return client
 }
 
+func TestSessionDeriveLanguage(t *testing.T) {
+	t.Run("Should localize replay counts and preserve source metadata and TOON", func(t *testing.T) {
+		record := continuedRecord(true)
+		record.Derived.OriginAgentName = "deleted"
+		record.Derived.ReplayMessageCount = new(1)
+		record.Derived.ReplayBytes = new(1536)
+		record.Derived.OmittedCount = 1234
+		bundle := sessionDeriveBundle(&record)
+		t.Setenv("COMPOZY_LANG", "")
+		before, err := bundle.toon()
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		text, err := bundle.human()
+		if err != nil || !strings.Contains(text, "sess-src (deleted)") ||
+			!strings.Contains(text, "1 mensagem · 1,5 KiB · 1.234 mensagens anteriores omitidas") {
+			t.Fatalf("human continuation = %q, %v", text, err)
+		}
+		if got, err := bundle.toon(); err != nil || got != before {
+			t.Fatalf("TOON continuation = %q, %v, want %q", got, err, before)
+		}
+	})
+}
+
 func TestSessionContinueCommand(t *testing.T) {
 	t.Parallel()
 

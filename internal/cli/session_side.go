@@ -69,7 +69,7 @@ func newSessionSideOpenCommand(deps commandDeps) *cobra.Command {
 				if !cmd.Flags().Changed(flag) {
 					continue
 				}
-				runtime, err := sessionContinueRuntime(&flags)
+				runtime, err := sessionContinueRuntime(cmd, &flags)
 				if err != nil {
 					return err
 				}
@@ -91,7 +91,7 @@ func newSessionSideOpenCommand(deps commandDeps) *cobra.Command {
 			}
 			response, err := sideClient.OpenSessionSide(cmd.Context(), target, request)
 			if err != nil {
-				return sessionSideFailure(err, identity, strings.TrimSpace(key) == "")
+				return sessionSideFailure(cmd, err, identity, strings.TrimSpace(key) == "")
 			}
 			bundle := sessionDeriveBundle(&response)
 			bundle.human = func() (string, error) {
@@ -221,7 +221,7 @@ func newSessionSideListCommand(deps commandDeps) *cobra.Command {
 			}
 			response, err := sideClient.ListSessionSides(cmd.Context(), args[0], archived)
 			if err != nil {
-				return sessionSideFailure(err, "", false)
+				return sessionSideFailure(cmd, err, "", false)
 			}
 			return writeCommandOutput(cmd, sessionSidesBundle(args[0], response, deps.now))
 		},
@@ -281,12 +281,12 @@ func sessionSidesBundle(source string, response contract.SessionSidesResponse, n
 	}
 }
 
-func sessionSideFailure(err error, key string, generated bool) error {
+func sessionSideFailure(cmd *cobra.Command, err error, key string, generated bool) error {
 	failure := err
 	childID := ""
 	if derived, ok := errors.AsType[*sessionDeriveAPIError](err); ok {
 		childID = derived.payload.ChildSessionID
-		failure = sessionDeriveCommandFailure(err, key)
+		failure = sessionDeriveCommandFailure(cmd, err, key)
 	} else if api, ok := errors.AsType[*daemonAPIError](err); ok && api.payload.Code != "" {
 		failure = &sessionDeriveCommandError{message: api.payload.Error + " (" + api.payload.Code + ")", err: err}
 	}

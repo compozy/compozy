@@ -46,7 +46,7 @@ func newSessionForkCommand(deps commandDeps) *cobra.Command {
 			}
 			record, err := client.ForkSession(cmd.Context(), target, request)
 			if err != nil {
-				return sessionDeriveCommandFailure(err, request.IdempotencyKey)
+				return sessionDeriveCommandFailure(cmd, err, request.IdempotencyKey)
 			}
 			return writeCommandOutput(cmd, sessionDeriveBundle(&record))
 		},
