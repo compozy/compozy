@@ -1953,6 +1953,18 @@ test("a Browser page mounts its desktop guest and keeps the full title in the ta
     const close = toolbar.getByRole("button", { name: "Close window" });
     await expect(more).toBeVisible();
     await expect(close).toBeVisible();
+    // Constrain the toolbar to a narrow split without shrinking the native window.
+    await toolbar.evaluate(node => {
+      node.style.width = "566px";
+    });
+    await more.click({ trial: true });
+    await close.click({ trial: true });
+    const moreBounds = await more.boundingBox();
+    const closeBounds = await close.boundingBox();
+    expect(moreBounds!.x + moreBounds!.width).toBeLessThanOrEqual(closeBounds!.x);
+    await toolbar.evaluate(node => {
+      node.style.removeProperty("width");
+    });
     await tab.hover();
     const tooltip = product
       .locator('[data-slot="tooltip-content"]')

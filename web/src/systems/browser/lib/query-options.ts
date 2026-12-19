@@ -5,6 +5,15 @@ import { browserKeys as keys } from "./query-keys";
 
 const active = (scope: BrowserScope) => Boolean(scope.workspaceId.trim());
 export const browserQueries = {
+  pdf: (scope: BrowserScope, tab: string, doc: string) =>
+    queryOptions({
+      queryKey: keys.pdf(scope, tab, doc),
+      queryFn: ({ signal }) => api.pdf(scope, tab, doc, signal),
+      enabled: active(scope) && Boolean(tab && doc),
+      gcTime: 0,
+      staleTime: Infinity,
+      retry: false,
+    }),
   artifact: (scope: BrowserScope, id: string) =>
     queryOptions({
       queryKey: keys.artifact(scope, id),

@@ -42,6 +42,7 @@ export function useHeadlessBrowserSurface({
   const tabId = tab.tab_id;
   const queryKey = browserKeys.tab(scope, tabId);
   const [cursor, setCursor] = useState<BrowserPoint>();
+  const [pdf, setPdf] = useState<{ id: string; name: string }>();
   const [menu, setMenu] = useState<Extract<BrowserWireEvent, { type: "select_menu" }>>();
   const refresh = () => void client.invalidateQueries({ queryKey });
   const redacted = tab.vault_tainted;
@@ -85,21 +86,27 @@ export function useHeadlessBrowserSurface({
         break;
       case "download": {
         const { download_id, doc_id, filename } = event;
-        if (redacted || (!download_id && !doc_id)) break;
-        toast.info(filename || "Download available", {
-          id: tabId + "-" + (download_id ?? doc_id),
-          action: {
-            label: "Save",
-            onClick: () => {
-              const file = download_id
-                ? browserApi.download(scope, tabId, download_id)
-                : browserApi.pdf(scope, tabId, doc_id ?? "");
-              void file
-                .then(blob => saveBrowserFile(blob, filename || "download"))
-                .catch(() => toast.error("Download failed."));
+        if (redacted) break;
+        if (download_id) {
+          toast.info(filename || "Download available", {
+            id: tabId + "-" + download_id,
+            action: {
+              label: "Save",
+              onClick: () => {
+                void browserApi
+                  .download(scope, tabId, download_id)
+                  .then(blob => saveBrowserFile(blob, filename || "download"))
+                  .catch(() => toast.error("Download failed."));
+              },
             },
-          },
-        });
+          });
+        } else if (doc_id) {
+          const name = filename || "document.pdf";
+          toast.info(name, {
+            id: tabId + "-pdf",
+            action: { label: "Open", onClick: () => setPdf({ id: doc_id, name }) },
+          });
+        }
         break;
       }
       case "clipboard":
@@ -140,5 +147,18 @@ export function useHeadlessBrowserSurface({
     const el = canvas.current;
     if (el && canInput) return installBrowserInput(el, viewport, send);
   }, [canInput, viewport, send]);
-  return { stream, canvas, cursor, menu, setMenu, redacted, canInput, refresh, send, viewport };
+  return {
+    stream,
+    canvas,
+    cursor,
+    menu,
+    setMenu,
+    pdf,
+    closePdf: () => setPdf(undefined),
+    redacted,
+    canInput,
+    refresh,
+    send,
+    viewport,
+  };
 }

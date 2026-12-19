@@ -148,10 +148,7 @@ export function OsWindowSurface({
   const controls =
     onClose || onUnsplit ? (
       <span
-        className={cn(
-          "flex items-center gap-0.5",
-          controlsInToolbar && "sticky right-0 ml-auto shrink-0 bg-canvas"
-        )}
+        className={cn("flex items-center gap-0.5", controlsInToolbar && "shrink-0")}
         data-slot="os-window-controls"
       >
         {onUnsplit ? (

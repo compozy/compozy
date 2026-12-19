@@ -58,55 +58,57 @@ export function BrowserChromeBar(props: BrowserChromeBarProps) {
   const { profile, locked, active, more } = props;
   const devices = props.device;
   return (
-    <div className="flex w-full min-w-fit items-center gap-1">
-      <BrowserHistoryButtons {...props} />
-      {profile && (
-        <Pill form="hollow" title="Browser profile">
-          {profile}
-        </Pill>
-      )}
-      <AddressBar key={props.url} {...props} />
-      <Button
-        size="sm"
-        variant="ghost"
-        aria-pressed={props.annotating}
-        disabled={(!props.annotating && locked) || !active}
-        onClick={() => more("annotate")}
-      >
-        <MousePointerClick />
-        Annotate
-      </Button>
-      <Button
-        variant="quiet"
-        size="icon"
-        aria-label="Screenshot"
-        title="Screenshot"
-        disabled={!active || locked || props.protectedPage || profile === "Incognito"}
-        onClick={() => more("screenshot")}
-      >
-        <ImageIcon />
-      </Button>
-      <Button
-        variant="quiet"
-        size="icon"
-        aria-label="Device toolbar"
-        title="Device toolbar"
-        aria-pressed={devices}
-        disabled={!active || locked}
-        onClick={() => more("device")}
-      >
-        <Smartphone />
-      </Button>
-      <Button
-        variant="quiet"
-        size="icon"
-        aria-label="Journal and logs"
-        title="Journal and logs"
-        aria-pressed={props.drawer}
-        onClick={() => more("journal")}
-      >
-        <History />
-      </Button>
+    <div className="flex min-w-0 flex-1 items-center gap-1">
+      <div className="no-scrollbar flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
+        <BrowserHistoryButtons {...props} />
+        {profile && (
+          <Pill form="hollow" title="Browser profile">
+            {profile}
+          </Pill>
+        )}
+        <AddressBar key={props.url} {...props} />
+        <Button
+          size="sm"
+          variant="ghost"
+          aria-pressed={props.annotating}
+          disabled={(!props.annotating && locked) || !active}
+          onClick={() => more("annotate")}
+        >
+          <MousePointerClick />
+          Annotate
+        </Button>
+        <Button
+          variant="quiet"
+          size="icon"
+          aria-label="Screenshot"
+          title="Screenshot"
+          disabled={!active || locked || props.protectedPage || profile === "Incognito"}
+          onClick={() => more("screenshot")}
+        >
+          <ImageIcon />
+        </Button>
+        <Button
+          variant="quiet"
+          size="icon"
+          aria-label="Device toolbar"
+          title="Device toolbar"
+          aria-pressed={devices}
+          disabled={!active || locked}
+          onClick={() => more("device")}
+        >
+          <Smartphone />
+        </Button>
+        <Button
+          variant="quiet"
+          size="icon"
+          aria-label="Journal and logs"
+          title="Journal and logs"
+          aria-pressed={props.drawer}
+          onClick={() => more("journal")}
+        >
+          <History />
+        </Button>
+      </div>
       <BrowserMenu {...props} />
     </div>
   );
