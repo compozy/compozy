@@ -178,13 +178,21 @@ function isDaemonMessage(key: string): key is keyof typeof daemon {
   return Object.hasOwn(daemon, key);
 }
 
-function localizedDaemonMessage(payload: object, code: string | undefined) {
+function localizedDaemonMessage(
+  payload: object,
+  code: string | undefined,
+  detail: string | undefined
+) {
   const locale = getLocale();
   if (!code || locale === "en") return undefined;
   const providerError = Reflect.get(payload, "provider_error");
   if (providerError != null && providerError !== "") return undefined;
   const key = "daemon_errors_" + code;
-  return isDaemonMessage(key) ? daemon[key]({}, { locale }) : undefined;
+  if (!isDaemonMessage(key)) return undefined;
+  const summary = daemon[key]({}, { locale });
+  // The daemon detail is English, but it often tells the user what to fix, so keep it after the summary.
+  if (!detail || detail === daemon[key]({}, { locale: "en" })) return summary;
+  return `${summary} ${detail}`;
 }
 
 export function apiErrorMessage(error: unknown): string | undefined {
@@ -197,15 +205,8 @@ export function apiErrorMessage(error: unknown): string | undefined {
     return undefined;
   }
 
-  const localized = localizedDaemonMessage(error, apiErrorCode(error));
-  if (localized) return localized;
-  const candidate = Reflect.get(error, "error");
-  if (typeof candidate !== "string") {
-    return undefined;
-  }
-
-  const normalized = candidate.trim();
-  return normalized === "" ? undefined : normalized;
+  const detail = apiErrorStringField(error, "error");
+  return localizedDaemonMessage(error, apiErrorCode(error), detail) ?? detail;
 }
 
 export function defaultApiErrorMessage(
@@ -284,12 +285,10 @@ export function apiErrorDiagnosticMessage(error: unknown): string | undefined {
     return undefined;
   }
   const diagnostic = Reflect.get(error, "diagnostic");
-  const localized = localizedDaemonMessage(error, apiErrorCode(diagnostic) ?? apiErrorCode(error));
-  if (localized) return localized;
   const title = apiErrorStringField(diagnostic, "title");
   const message = apiErrorStringField(diagnostic, "message");
-  if (title && message && message !== title) {
-    return `${title}: ${message}`;
-  }
-  return title ?? message;
+  const detail =
+    title && message && message !== title ? `${title}: ${message}` : (title ?? message);
+  const code = apiErrorCode(diagnostic) ?? apiErrorCode(error);
+  return localizedDaemonMessage(error, code, detail) ?? detail;
 }

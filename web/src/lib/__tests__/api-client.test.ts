@@ -173,7 +173,7 @@ describe("api client trace propagation", () => {
 });
 
 describe("api client helpers", () => {
-  it("localizes known daemon codes and preserves provider and unknown errors", () => {
+  it("localizes known daemon codes, keeps their detail, and preserves provider and unknown errors", () => {
     const previous = getLocalePreference();
     const payload = {
       code: "session_not_found",
@@ -182,8 +182,14 @@ describe("api client helpers", () => {
     };
     try {
       setLocalePreference("pt-BR");
-      expect(apiErrorMessage(payload)).toBe("Sessão não encontrada.");
-      expect(apiErrorDiagnosticMessage(payload)).toBe("A configuração é inválida.");
+      expect(apiErrorMessage(payload)).toBe("Sessão não encontrada. Unknown session 27");
+      expect(apiErrorDiagnosticMessage(payload)).toBe(
+        "A configuração é inválida. Configuration: Wrong key"
+      );
+      expect(
+        apiErrorMessage({ code: "config_invalid", error: "The configuration is invalid." })
+      ).toBe("A configuração é inválida.");
+      expect(apiErrorMessage({ code: "config_invalid" })).toBe("A configuração é inválida.");
       expect(apiErrorMessage({ ...payload, code: "new_error" })).toBe("Unknown session 27");
       expect(apiErrorMessage({ ...payload, provider_error: "upstream" })).toBe(
         "Unknown session 27"
