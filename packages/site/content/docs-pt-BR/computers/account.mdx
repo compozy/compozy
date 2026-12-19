@@ -1,0 +1,67 @@
+---
+title: Entre no CompozyOS
+description: Entre pela CLI, confira a conta da instalação e gerencie os dispositivos confiáveis.
+---
+
+## Entre pela CLI
+
+As versões oficiais do CompozyOS exigem uma conta. Execute `compozy account login` no computador em que deseja entrar. Use `--provider google` ou `--provider github` para escolher um provedor. Em um computador sem interface gráfica, use `--no-browser` e abra a URL exibida em outro dispositivo. Antes de continuar, compare o código e os dados do computador na página com os da sua tentativa de login.
+
+O primeiro login exige conexão com a internet. Se a rede usar um proxy, defina `HTTPS_PROXY`, `HTTP_PROXY` e `NO_PROXY` no processo que inicia o daemon. O cliente da nuvem, o WebSocket dele e o conector hospedado usam essas configurações.
+
+O código de login expira em 15 minutos. Pressione Ctrl-C para cancelar a tentativa. Se você perder o último dispositivo administrador confiável, escolha **Recuperar acesso de administrador** na página de ativação do Google e autentique-se novamente.
+
+Execute `compozy account status` para consultar o plano, o uso de computadores remotos e o dispositivo deste computador. Para scripts, use `compozy account status --json`. O chaveiro do sistema guarda a chave do dispositivo e a credencial de renovação separadamente por conta e diretório de dados do CompozyOS. No Linux, se o chaveiro do ambiente gráfico estiver indisponível, a instalação usa armazenamento criptografado nesse diretório.
+
+## Gerencie a conta
+
+- `compozy account logout` revoga esta sessão. Use `compozy account logout --unlink` em uma instalação vinculada para acesso remoto. Os turnos e as concessões de tarefas em andamento podem terminar.
+- `compozy account email --news on|off` atualiza o consentimento para receber novidades por e-mail. Você também pode usar `--news` ou `--no-news` com `account login`.
+- `compozy account delete` mostra o impacto na conta, nos computadores e na cobrança. Depois, solicita o e-mail da conta. Sem um terminal, use `--confirm-email <email>`. A exclusão preserva os dados nos seus computadores.
+- `compozy account upgrade` abre o pagamento mensal do Pro. Use `compozy account upgrade --annual` para cobrança anual. Você também pode [assinar o Pro pelo navegador](/docs/account/billing) antes de instalar o CompozyOS.
+- Uma falha temporária na nuvem preserva o login atual. As sessões locais permanecem disponíveis e as operações da conta são retomadas quando a nuvem volta a responder.
+
+## Entre em um ambiente de CI
+
+Em um dispositivo conectado à conta, execute `compozy account token create --name ci`. Guarde o valor exibido uma única vez no cofre de segredos do CI. Informe-o ao processo que inicia o daemon em `COMPOZY_ACCOUNT_TOKEN`. O token libera o trabalho local. Para computadores remotos, aprovações e cobrança, entre com o Google ou o GitHub. Liste os tokens com `compozy account token list` e revogue um com `compozy account token revoke <id>`.
+
+## Atualize uma instalação existente
+
+Após atualizar para a versão 0.8.0, entre antes de iniciar novos trabalhos. Enquanto a conta estiver desconectada, os jobs recorrentes pulam as ocorrências agendadas. Os jobs de execução única aguardam e são executados uma vez quando o trabalho pode continuar. Os remetentes de webhooks recebem o código 503 e podem tentar novamente.
+
+Durante um incidente de login, o Compozy Cloud pode conceder acesso local temporário. Uma instalação 0.7.x existente que não alcançar o Compozy Cloud no primeiro contato também pode funcionar por sete dias a partir dessa tentativa. A CLI mostra o horário de término em stderr. Nesse período, recursos da conta como Computadores e cobrança continuam exigindo login.
+
+Consulte [Segurança e privacidade da conta](/docs/account/security) para saber mais sobre avisos de login, novidades do produto e exclusão.
+
+## Use a API local
+
+As mesmas rotas da conta estão disponíveis pelo HTTP local e pelo socket Unix do daemon.
+
+| Rota                                                              | Finalidade                                                                                            |
+| ----------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `GET /api/account`                                                | Consultar o status da conta e do dispositivo desta instalação.                                        |
+| `PATCH /api/account`                                              | Definir `marketing_opt_in` e ler a conta atualizada.                                                  |
+| `DELETE /api/account`                                             | Confirmar com `confirm_email`, iniciar a exclusão e sair da conta nesta instalação.                   |
+| `POST /api/account/sign-in-notices/dismiss`                       | Dispensar os avisos nesta instalação.                                                                 |
+| `POST /api/account/login`                                         | Iniciar o login pelo navegador e receber o ID da tentativa, a URL de ativação, o código e a validade. |
+| `DELETE /api/account/login`                                       | Cancelar uma tentativa de login. Informe o `attempt_id` para cancelar uma tentativa específica.       |
+| `GET /api/account/sign-in/events`                                 | Ler `sign_in.progress` e `account.state` sem uma sessão da conta.                                     |
+| `POST /api/account/logout`                                        | Sair da conta nesta instalação.                                                                       |
+| `GET /api/account/devices`                                        | Listar os dispositivos da conta e identificar este computador.                                        |
+| `PATCH /api/account/devices/{id}`                                 | Alterar o nome, a confiança administrativa ou as permissões de um dispositivo nos computadores.       |
+| `DELETE /api/account/devices/{id}`                                | Revogar um dispositivo.                                                                               |
+| `GET /api/account/approvals` e `GET /api/account/approvals/{id}`  | Consultar aprovações de dispositivos e resultados recentes.                                           |
+| `POST /api/account/approvals/{id}/decision`                       | Enviar uma decisão de aprovação a partir de um dispositivo administrador confiável.                   |
+| `GET /api/account/stream`                                         | Acompanhar alterações na conta, inclusive resultados de aprovações.                                   |
+| `GET /api/account/tokens`                                         | Listar tokens da conta para uso local e a última utilização de cada um.                               |
+| `POST /api/account/tokens`                                        | Criar um token com nome e retornar o valor uma única vez.                                             |
+| `DELETE /api/account/tokens/{id}`                                 | Revogar um token.                                                                                     |
+| `POST /api/account/checkout` e `POST /api/account/billing-portal` | Abrir a página de pagamento hospedada ou o portal de cobrança.                                        |
+
+`POST /api/account/login` aceita `marketing_opt_in: true` para ativar o envio de novidades após o registro. `GET /api/account` inclui `recent_sign_ins` dos últimos sete dias. Use `GET /api/account?refresh=true` para consultar os dados atuais de cobrança antes de confirmar a exclusão. A exclusão exige um dispositivo administrador e retorna `202` com `state`, `subscription_cancelled` e `refund`.
+
+Assine os eventos de login antes de iniciar o acesso para receber o progresso associado ao ID da tentativa. Inicie um novo fluxo da conta após entrar. O fluxo autenticado aceita `Last-Event-ID` ou `after_sequence` do mesmo login. Ao receber `stream_reset`, consulte novamente a conta atual e as aprovações. Uma resposta `202` a uma decisão de aprovação confirma que a entrega foi aceita. Aguarde o resultado aplicado ou consulte a aprovação para confirmar o desfecho.
+
+Envie `{"interval":"year"}` ou `{"interval":"month"}` para a página de pagamento. Abra a `url` recebida no navegador do operador. A conclusão do pagamento e as mudanças de renovação emitem `account.changed` com `plan` e `payment_issue`. O controlador pode acompanhar esse fluxo com o acesso remoto desativado.
+
+As versões de desenvolvimento podem usar `COMPOZY_CLOUD_URL` para selecionar a origem da nuvem. As versões que exigem login usam `https://cloud.compozy.com`.
