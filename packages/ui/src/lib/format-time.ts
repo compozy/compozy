@@ -16,17 +16,14 @@ const RELATIVE_THRESHOLDS = [
   { limit: 604_800_000, divisor: 86_400_000, unit: "d" }, // < 1 week → days
 ] as const;
 
-const absoluteFormatter = localeFormatter(
-  locale =>
-    new Intl.DateTimeFormat(locale, {
-      year: "numeric",
-      month: "short",
-      day: "numeric",
-      hour: "2-digit",
-      minute: "2-digit",
-      hour12: false,
-    })
-);
+const absoluteFormatter = localeFormatter(Intl.DateTimeFormat, {
+  year: "numeric",
+  month: "short",
+  day: "numeric",
+  hour: "2-digit",
+  minute: "2-digit",
+  hour12: false,
+});
 
 const FALLBACK = "—";
 

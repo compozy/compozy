@@ -1,4 +1,5 @@
 "use client";
+import { localizedLabel } from "../../lib/localized-label";
 
 import * as m from "@compozy/i18n/messages/ui_controls";
 import { useLocale } from "@compozy/i18n/react";
@@ -84,18 +85,9 @@ function RestartBanner({
   ...props
 }: RestartBannerProps) {
   const locale = useLocale();
-  const actionLabel =
-    providedActionLabel === undefined
-      ? m.ui_controls_restart_now({}, { locale })
-      : providedActionLabel;
-  const pendingLabel =
-    providedPendingLabel === undefined
-      ? m.ui_controls_starting({}, { locale })
-      : providedPendingLabel;
-  const dismissLabel =
-    providedDismissLabel === undefined
-      ? m.ui_controls_dismiss({}, { locale })
-      : providedDismissLabel;
+  const actionLabel = localizedLabel(providedActionLabel, m.ui_controls_restart_now, locale);
+  const pendingLabel = localizedLabel(providedPendingLabel, m.ui_controls_starting, locale);
+  const dismissLabel = localizedLabel(providedDismissLabel, m.ui_controls_dismiss, locale);
   const hasDescription = description !== undefined && description !== null;
   return (
     <Alert

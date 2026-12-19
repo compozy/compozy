@@ -1,4 +1,5 @@
 "use client";
+import { localizedLabel } from "../../lib/localized-label";
 
 import * as m from "@compozy/i18n/messages/ui_controls";
 import { useLocale } from "@compozy/i18n/react";
@@ -52,16 +53,19 @@ export interface DateTimePickerProps {
   "data-testid"?: string;
 }
 
-const valueFormatter = localeFormatter(
-  locale =>
-    new Intl.DateTimeFormat(locale, {
-      weekday: "short",
-      month: "short",
-      day: "numeric",
-      hour: "2-digit",
-      minute: "2-digit",
-    })
-);
+const timeFormatter = localeFormatter(Intl.DateTimeFormat, { hour: "2-digit", minute: "2-digit" });
+const zonedFormatter = localeFormatter(Intl.DateTimeFormat, {
+  hour: "2-digit",
+  minute: "2-digit",
+  timeZoneName: "short",
+});
+const valueFormatter = localeFormatter(Intl.DateTimeFormat, {
+  weekday: "short",
+  month: "short",
+  day: "numeric",
+  hour: "2-digit",
+  minute: "2-digit",
+});
 
 /**
  * Date and time in one popover: optional presets, a month calendar, and a
@@ -89,37 +93,19 @@ export function DateTimePicker({
   "data-testid": testId,
 }: DateTimePickerProps) {
   const locale = useLocale();
-  const placeholder =
-    providedPlaceholder === undefined
-      ? m.ui_controls_pick_a_date({}, { locale })
-      : providedPlaceholder;
-  const clearLabel =
-    providedClearLabel === undefined
-      ? m.ui_controls_clear_date({}, { locale })
-      : providedClearLabel;
-  const timeLabel =
-    providedTimeLabel === undefined ? m.ui_controls_time({}, { locale }) : providedTimeLabel;
-  const presetsLabel =
-    providedPresetsLabel === undefined
-      ? m.ui_controls_suggestions({}, { locale })
-      : providedPresetsLabel;
+  const placeholder = localizedLabel(providedPlaceholder, m.ui_controls_pick_a_date, locale);
+  const clearLabel = localizedLabel(providedClearLabel, m.ui_controls_clear_date, locale);
+  const timeLabel = localizedLabel(providedTimeLabel, m.ui_controls_time, locale);
+  const presetsLabel = localizedLabel(providedPresetsLabel, m.ui_controls_suggestions, locale);
   const generatedId = React.useId();
   const triggerId = id ?? generatedId;
   const { open, month, setMonth, selectedSlotRef, openChange, pickDay, pickTime, pickPreset } =
     useDateTimePicker({ value, onValueChange, min, minuteStep, defaultTime, disabled });
   const slots = value ? dateTimePickerSlots(value, minuteStep, value) : [];
-  const formatters = React.useMemo(
-    () => ({
-      time: new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit" }),
-      zoned: new Intl.DateTimeFormat(locale, {
-        hour: "2-digit",
-        minute: "2-digit",
-        timeZoneName: "short",
-      }),
-    }),
-    [locale]
-  );
-  const slotLabels = dateTimePickerSlotLabels(slots, formatters);
+  const slotLabels = dateTimePickerSlotLabels(slots, {
+    time: timeFormatter(locale),
+    zoned: zonedFormatter(locale),
+  });
 
   return (
     <div

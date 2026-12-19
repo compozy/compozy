@@ -1,4 +1,5 @@
 "use client";
+import { localizedLabel } from "../../lib/localized-label";
 
 import * as m from "@compozy/i18n/messages/ui_controls";
 import { useLocale } from "@compozy/i18n/react";
@@ -188,16 +189,13 @@ function CodeBlock({
   ...props
 }: CodeBlockProps) {
   const locale = useLocale();
-  const copyLabel =
-    providedCopyLabel === undefined
-      ? m.ui_controls_copy_to_clipboard({}, { locale })
-      : providedCopyLabel;
-  const copiedLabel =
-    providedCopiedLabel === undefined ? m.ui_controls_copied({}, { locale }) : providedCopiedLabel;
-  const copyFailedLabel =
-    providedCopyFailedLabel === undefined
-      ? m.ui_controls_copy_failed({}, { locale })
-      : providedCopyFailedLabel;
+  const copyLabel = localizedLabel(providedCopyLabel, m.ui_controls_copy_to_clipboard, locale);
+  const copiedLabel = localizedLabel(providedCopiedLabel, m.ui_controls_copied, locale);
+  const copyFailedLabel = localizedLabel(
+    providedCopyFailedLabel,
+    m.ui_controls_copy_failed,
+    locale
+  );
   const {
     clampedLines,
     displayLines,
@@ -308,24 +306,23 @@ function CopyIconButton({
   ...props
 }: CopyIconButtonProps) {
   const locale = useLocale();
-  const copiedLabel =
-    providedCopiedLabel === undefined ? m.ui_controls_copied({}, { locale }) : providedCopiedLabel;
-  const copiedToastLabel =
-    providedCopiedToastLabel === undefined
-      ? m.ui_controls_copied_to_clipboard({}, { locale })
-      : providedCopiedToastLabel;
-  const copyFailedLabel =
-    providedCopyFailedLabel === undefined
-      ? m.ui_controls_copy_failed({}, { locale })
-      : providedCopyFailedLabel;
-  const copyFailedToastLabel =
-    providedCopyFailedToastLabel === undefined
-      ? m.ui_controls_couldnt_copy_to_clipboard({}, { locale })
-      : providedCopyFailedToastLabel;
-  const copyLabel =
-    providedCopyLabel === undefined
-      ? m.ui_controls_copy_to_clipboard({}, { locale })
-      : providedCopyLabel;
+  const copiedLabel = localizedLabel(providedCopiedLabel, m.ui_controls_copied, locale);
+  const copiedToastLabel = localizedLabel(
+    providedCopiedToastLabel,
+    m.ui_controls_copied_to_clipboard,
+    locale
+  );
+  const copyFailedLabel = localizedLabel(
+    providedCopyFailedLabel,
+    m.ui_controls_copy_failed,
+    locale
+  );
+  const copyFailedToastLabel = localizedLabel(
+    providedCopyFailedToastLabel,
+    m.ui_controls_couldnt_copy_to_clipboard,
+    locale
+  );
+  const copyLabel = localizedLabel(providedCopyLabel, m.ui_controls_copy_to_clipboard, locale);
   const [copyState, setCopyState] = React.useState<CopyState>("idle");
   const copyFeedbackTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   const copyRequestRef = React.useRef(0);

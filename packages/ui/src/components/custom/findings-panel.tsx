@@ -1,4 +1,5 @@
 "use client";
+import { localizedLabel } from "../../lib/localized-label";
 import type { Locale } from "@compozy/i18n";
 
 import * as m from "@compozy/i18n/messages/ui_controls";
@@ -80,12 +81,12 @@ export function FindingsPanel({
   className,
 }: FindingsPanelProps) {
   const locale = useLocale();
-  const title =
-    providedTitle === undefined ? m.ui_controls_reviewers_findings({}, { locale }) : providedTitle;
-  const emptyMessage =
-    providedEmptyMessage === undefined
-      ? m.ui_controls_no_review_findings_logged_yet({}, { locale })
-      : providedEmptyMessage;
+  const title = localizedLabel(providedTitle, m.ui_controls_reviewers_findings, locale);
+  const emptyMessage = localizedLabel(
+    providedEmptyMessage,
+    m.ui_controls_no_review_findings_logged_yet,
+    locale
+  );
   const filter = useFindingsFilter({ findings, defaultActorId, defaultAgreedOnly });
   const [expandedId, setExpandedId] = useState<string | null>(defaultExpandedId);
   const visible = filter.visible;

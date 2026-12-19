@@ -23,14 +23,11 @@ export function formatMediaDimensions(width?: number, height?: number): string |
   return `${width} × ${height}`;
 }
 
-const MEDIA_CLOCK_FORMATTER = localeFormatter(
-  locale =>
-    new Intl.DateTimeFormat(locale, {
-      hour: "2-digit",
-      minute: "2-digit",
-      hour12: false,
-    })
-);
+const MEDIA_CLOCK_FORMATTER = localeFormatter(Intl.DateTimeFormat, {
+  hour: "2-digit",
+  minute: "2-digit",
+  hour12: false,
+});
 
 /** An ISO timestamp as a compact 24-hour clock (`12:44`) for dense strips and headers. */
 export function formatMediaClockTime(iso: string, locale = getLocale()): string {

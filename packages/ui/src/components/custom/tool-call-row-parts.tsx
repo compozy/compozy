@@ -8,7 +8,8 @@ import * as React from "react";
 import { ChevronRight, WrenchIcon } from "../../icons";
 import { cn } from "../../lib/utils";
 import type { ToolCallIconComponent, ToolCallRowProps, ToolCallStatus } from "./tool-call-row";
-import { TOOL_CALL_LABEL, ToolCallStatusIcon } from "./tool-call-status-icon";
+import { TOOL_CALL_LABEL } from "./tool-call-label";
+import { ToolCallStatusIcon } from "./tool-call-status-icon";
 
 function isIconComponent(value: unknown): value is ToolCallIconComponent {
   if (typeof value === "function") return true;
