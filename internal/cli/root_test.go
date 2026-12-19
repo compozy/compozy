@@ -444,3 +444,15 @@ func TestExtensionOperationLanguage(t *testing.T) {
 		}
 	})
 }
+
+func TestRemovedGatewayLanguage(t *testing.T) {
+	t.Run("Should keep the replacement, URL and exit code", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		code, out, message := executeRootCommandWithExit(t, newTestDeps(t, &stubClient{}), "gateway", "status")
+		if code != 2 || out != "" || !strings.Contains(message, "A versão 0.8.0 removeu compozy gateway") ||
+			!strings.Contains(message, "Use compozy computer") ||
+			!strings.Contains(message, "https://compozy.com/docs/computers") {
+			t.Fatalf("gateway = %d, stdout = %q, stderr = %q", code, out, message)
+		}
+	})
+}

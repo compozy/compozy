@@ -10,7 +10,7 @@ import (
 
 func renderHumanExecutionError(err error) (string, bool) {
 	if removed, ok := errors.AsType[removedGatewayError](err); ok {
-		return removed.Error(), true
+		return removed.message(OutputHuman), true
 	}
 	if usage, ok := errors.AsType[*cliUsageError](err); ok && usePortuguese() && usage.Error() == err.Error() {
 		if message, found := portugueseOutput()[usage.message]; found {
@@ -25,6 +25,7 @@ func renderHumanExecutionError(err error) (string, bool) {
 		}
 	}
 	renderers := []func(error) (string, bool){
+		renderRetiredTaskExecutionError,
 		renderComputerExecutionError,
 		renderBrowserSetupExecutionError,
 		renderAccountExecutionError,

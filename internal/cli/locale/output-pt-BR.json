@@ -5025,5 +5025,8 @@
     "cli: parse --timeout": "cli: falha ao interpretar --timeout",
     "cli: --timeout must be non-negative: %s": "cli: --timeout não pode ser negativo: %s",
     "cli: --timeout must use whole seconds: %s": "cli: use segundos inteiros em --timeout: %s",
-    "cli: --timeout exceeds the supported maximum of %s seconds: %s": "cli: --timeout excede o limite de %s segundos: %s"
+    "cli: --timeout exceeds the supported maximum of %s seconds: %s": "cli: --timeout excede o limite de %s segundos: %s",
+    "%s was removed in 0.8.0; use compozy computer — see https://compozy.com/docs/computers": "A versão 0.8.0 removeu %s. Use compozy computer. Consulte https://compozy.com/docs/computers",
+    "compozy scheduler backlog was removed in %s. Use \"compozy loop executions --status queued\" instead.": "A versão %s removeu compozy scheduler backlog. Use \"compozy loop executions --status queued\".",
+    "Tasks were removed in %s. Use \"compozy loop executions\" for Loop work or \"compozy session\" for agent work. Old data: \"compozy tasks-archive export\".": "A versão %s removeu as Tarefas. Use \"compozy loop executions\" para Loops ou \"compozy session\" para agentes. Para exportar dados antigos, use \"compozy tasks-archive export\"."
 }
