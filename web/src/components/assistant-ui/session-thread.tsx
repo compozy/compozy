@@ -1,11 +1,9 @@
-import { useSessionRuntimeRenderContext } from "@/systems/session/hooks/use-session-runtime-render-context";
 import { ThreadPrimitive, useAuiState } from "@assistant-ui/react";
 import { useStore } from "@xstate/store-react";
 import type { ReactNode } from "react";
 
-import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
+import { useSessionBrowserComposer } from "@/systems/session/hooks/use-session-browser-composer";
 import { SessionBrowserAnnotationRail } from "@/systems/session/components/session-browser-annotation-chip";
-import { sessionBrowserAnnotations } from "@/systems/session/lib/session-browser-annotations";
 import { SessionGoalHeaderContainer } from "@/systems/session/components/goal/session-goal-header-container";
 import { SessionGoalCommandErrorNotice } from "@/systems/session/components/goal/session-goal-command-error-notice";
 
@@ -209,18 +207,7 @@ export function SessionThread({
     sessionState,
   });
   const messageEdit = useSessionMessageEdit(thread.composer);
-  const browserScope = {
-    profile: useSessionRuntimeRenderContext()?.sessionProfileName,
-    workspaceId: workspaceId ?? "",
-    computerId: useCurrentComputerId(),
-  };
-  function withAnnotations(send?: SessionBusyInputHandler): SessionBusyInputHandler | undefined {
-    if (!send || !workspaceId) return send;
-    return draft => {
-      const browserAnnotations = sessionBrowserAnnotations(sessionId, browserScope);
-      return send(browserAnnotations.length ? { ...draft, browserAnnotations } : draft);
-    };
-  }
+  const { browserScope, withAnnotations } = useSessionBrowserComposer(sessionId, workspaceId);
   // One scroll owner for the viewport and the rows that change height (ADR-007).
   const scrollStore = useStore(threadScrollLogic);
   // Steering an already-streaming turn snaps the viewport to the end instead

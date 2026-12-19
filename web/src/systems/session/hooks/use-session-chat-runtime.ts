@@ -1,6 +1,6 @@
 import { createSessionBrowserDrafts } from "../lib/session-browser-annotations";
 import { sessionRowKeyFor } from "../lib/session-row-ref";
-import { startTransition, useState } from "react";
+import { startTransition, useMemo, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useChatRuntime } from "@assistant-ui/react-ai-sdk";
 import type { UIMessage } from "ai";
@@ -359,8 +359,9 @@ export function useSessionChatRuntime({
   const queryClient = useQueryClient();
   const promptRuntime = useOptionalSessionPromptRuntimeContext();
   const [idempotencyKeys] = useState(() => new Map<string, string>());
-  const [annotations] = useState(() =>
-    createSessionBrowserDrafts(sessionId, { workspaceId, computerId, profile })
+  const annotations = useMemo(
+    () => createSessionBrowserDrafts(sessionId, { workspaceId, computerId, profile }),
+    [sessionId, workspaceId, computerId, profile]
   );
   const [preparedUserMessages] = useState(() => new Map<string, UIMessage>());
   const attachmentAdapter = useSessionAttachmentAdapter(workspaceId, sessionId, computerId);
