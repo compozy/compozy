@@ -14,6 +14,7 @@ import (
 
 	"github.com/compozy/compozy/internal/browser/driver/headless"
 	"github.com/compozy/compozy/internal/browser/importer"
+	"github.com/compozy/compozy/internal/browser/wire"
 	"github.com/compozy/compozy/internal/store/workspacedb"
 )
 
@@ -561,6 +562,9 @@ func TestServiceRuntime(t *testing.T) {
 		requireOK(t, err)
 		source, err := m.lookup(ctx, a, tab.TabID)
 		requireOK(t, err)
+		binding := AttachBinding{a.ProfileID, a.WorkspaceID, tab.TabID, AttachRead}
+		var ticket AttachTicket
+		var ticketErr error
 		registered := make(chan error, 1)
 		desktop.onAttach = func(context.Context, DesktopTab) {
 			source.workers.Go(func() {
@@ -571,6 +575,8 @@ func TestServiceRuntime(t *testing.T) {
 					return
 				}
 				source.lease.mu.Unlock()
+				// The replacement is live while the old hub waits for this worker.
+				ticket, ticketErr = m.MintAttachTicket(ctx, a, binding)
 				registered <- source.registerPopup(ctx, &popupPage{opener: source, PageDriver: source.driver})
 			})
 		}
@@ -582,6 +588,10 @@ func TestServiceRuntime(t *testing.T) {
 		default:
 			t.Fatal("The switch returned before the popup worker stopped.")
 		}
+		requireOK(t, ticketErr)
+		stream, err := m.Attach(ctx, a, tab.TabID, ticket.Token, wire.NewFrameWindow(nil))
+		requireOK(t, err)
+		requireOK(t, stream.Close(ctx))
 		runtime, _, ids := source.lease.State()
 		if runtime != RuntimeDesktop || !slices.Equal(ids, []string{tab.TabID}) {
 			t.Fatalf("Lease after the switch = %s, tabs = %v", runtime, ids)
