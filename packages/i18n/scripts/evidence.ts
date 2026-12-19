@@ -52,8 +52,8 @@ async function measure(temp: string) {
   const out = join(temp, "generated");
   cpSync(source, messages, { recursive: true });
   const cold = await generate(messages, out);
-  const warm = await generate(messages, out);
   assert.equal(cold.compiled.length, cold.domains);
+  const warm = await generate(messages, cold.out);
   assert.deepEqual(warm.compiled, []);
   assert.equal(readdirSync(out).filter(file => file.endsWith(".js")).length, cold.domains);
 
@@ -63,7 +63,7 @@ async function measure(temp: string) {
   const values: Record<string, string> = JSON.parse(read(path));
   for (const key of Object.keys(values)) values[key] = pseudo(values[key]!);
   writeFileSync(path, JSON.stringify(values));
-  const edit = await generate(messages, out);
+  const edit = await generate(messages, warm.out);
   assert.deepEqual(edit.compiled, [target]);
 
   let rendered = 0;

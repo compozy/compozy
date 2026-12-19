@@ -93,6 +93,7 @@ export async function generate(messages = join(root, "messages"), out = join(roo
     if (/\.(?:js|d\.ts|digest)$/.test(file) && !outputs.has(file)) unlinkSync(join(out, file));
   }
   return {
+    out,
     domains: domains.length,
     messages: owners.size,
     compiled: pending.map(item => item.domain),
