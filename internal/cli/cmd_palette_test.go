@@ -184,6 +184,53 @@ func TestPendingApprovalLanguage(t *testing.T) {
 	)
 }
 
+func TestCmdPaletteLanguage(t *testing.T) {
+	t.Run("Should translate only core titles and availability in human output", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		commands := []contract.CmdPaletteCommand{
+			{ID: "session.new", Title: "New session", Source: "core", Available: true},
+			{ID: "ext.demo.new", Title: "New session", Source: "ext.demo"},
+			{ID: "window.tab.jump.3", Title: "Go to tab 3", Source: "core", Reason: "requires an attached shell"},
+		}
+		list := cmdPaletteListOutput("pending", commands)
+		human, err := list.human()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range []string{"COMANDOS (workspace: pending)", "Nova sessão", "New session", "Ir para a aba 3", "não", "sim"} {
+			if !strings.Contains(human, want) {
+				t.Fatalf("missing %q in %q", want, human)
+			}
+		}
+		toon, err := list.toon()
+		if err != nil || !strings.Contains(toon, "session.new,New session,core,true") ||
+			!strings.Contains(toon, "window.tab.jump.3,Go to tab 3,core,false") {
+			t.Fatalf("TOON = %q, error = %v", toon, err)
+		}
+		detail, err := cmdPaletteInspectOutput(commands[2]).human()
+		if err != nil || !strings.Contains(detail, "requer um shell conectado") {
+			t.Fatalf("detail = %q, error = %v", detail, err)
+		}
+	})
+	t.Run("Should format attachment dates and personalization counts only in human output", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		clients := cmdPaletteClientsOutput([]contract.CmdPaletteClient{{ClientID: "pending", AttachedAt: fixedTestNow}})
+		human, err := clients.human()
+		if err != nil || !strings.Contains(human, "03/04/2026 12:00:00 +00:00") {
+			t.Fatalf("clients = %q, error = %v", human, err)
+		}
+		prefs := cmdPalettePersonalizationOutput(contract.CmdPalettePersonalizationResponse{Recents: 1234})
+		summary, err := prefs.human()
+		if err != nil || !strings.Contains(summary, "1.234") {
+			t.Fatalf("personalization = %q, error = %v", summary, err)
+		}
+		toon, err := prefs.toon()
+		if err != nil || !strings.Contains(toon, "1234") {
+			t.Fatalf("TOON = %q, error = %v", toon, err)
+		}
+	})
+}
+
 func TestCmdPaletteCommands(t *testing.T) {
 	t.Parallel()
 

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/api/contract"
+	"github.com/compozy/compozy/internal/cmdpalette"
 	"github.com/spf13/cobra"
 )
 
@@ -139,12 +140,12 @@ func cmdPaletteListOutput(workspace string, commands []contract.CmdPaletteComman
 	return listBundle(
 		commands,
 		commands,
-		"COMMANDS (workspace: "+workspace+")",
+		humanLabel("COMMANDS (workspace: ")+workspace+")",
 		[]string{"ID", cliTitleHeader, cliSourceHeader, "AVAILABLE", "BINDINGS"},
 		"commands",
 		[]string{"id", cliOutputTitleKey, automationSourceKey, cmdPaletteAvailableFlag, cliBindingsKey},
-		cmdPaletteCommandRow,
-		cmdPaletteCommandRow,
+		OutputHuman.cmdPaletteCommandRow,
+		OutputToon.cmdPaletteCommandRow,
 	)
 }
 
@@ -155,10 +156,10 @@ func cmdPaletteInspectOutput(command contract.CmdPaletteCommand) outputBundle {
 		human: func() (string, error) {
 			return renderHumanSectionResult("Command", []keyValue{
 				{Label: "ID", Value: string(command.ID)},
-				{Label: "Title", Value: command.Title},
+				{Label: "Title", Value: humanPaletteTitle(&command)},
 				{Label: authoredContextSourceValue, Value: command.Source},
-				{Label: "Available", Value: strconv.FormatBool(command.Available)},
-				{Label: "Reason", Value: command.Reason},
+				{Label: "Available", Value: humanBool(command.Available)},
+				{Label: "Reason", Value: humanPaletteReason(&command)},
 			})
 		},
 		toon: func() (string, error) {
@@ -185,23 +186,48 @@ func cmdPaletteClientsOutput(clients []contract.CmdPaletteClient) outputBundle {
 		[]string{"CLIENT", cliKindHeader, "WORKSPACE", "ATTACHED"},
 		"clients",
 		[]string{"client_id", cliKindKey, cmdPaletteWorkspaceFlag, "attached_at"},
-		cmdPaletteClientRow,
-		cmdPaletteClientRow,
+		OutputHuman.cmdPaletteClientRow,
+		OutputToon.cmdPaletteClientRow,
 	)
 }
 
-func cmdPaletteCommandRow(command contract.CmdPaletteCommand) []string {
+func (format OutputFormat) cmdPaletteCommandRow(command contract.CmdPaletteCommand) []string {
+	title, available := command.Title, strconv.FormatBool(command.Available)
+	if format == OutputHuman {
+		title = humanPaletteTitle(&command)
+		available = humanBool(command.Available)
+	}
 	return []string{
-		string(command.ID), command.Title, command.Source,
-		strconv.FormatBool(command.Available), strings.Join(command.Bindings, ","),
+		string(command.ID), title, command.Source, available, strings.Join(command.Bindings, ","),
 	}
 }
 
-func cmdPaletteClientRow(client contract.CmdPaletteClient) []string {
-	return []string{
-		string(client.ClientID),
-		client.Kind,
-		string(client.Workspace),
-		client.AttachedAt.Format(time.RFC3339),
+func (format OutputFormat) cmdPaletteClientRow(client contract.CmdPaletteClient) []string {
+	attached := client.AttachedAt.Format(time.RFC3339)
+	if format == OutputHuman {
+		attached = humanTimestamp(client.AttachedAt)
 	}
+	return []string{string(client.ClientID), client.Kind, string(client.Workspace), attached}
+}
+
+func humanPaletteTitle(command *contract.CmdPaletteCommand) string {
+	if command.Source != string(cmdpalette.SourceKindCore) || !usePortuguese() {
+		return command.Title
+	}
+	if title, ok := portugueseOutput()["palette_title."+command.Title]; ok {
+		return title
+	}
+	for _, prefix := range []string{"Go to tab ", "Switch to desktop ", "Move window to desktop "} {
+		if slot, ok := strings.CutPrefix(command.Title, prefix); ok {
+			return humanLabel(prefix) + slot
+		}
+	}
+	return command.Title
+}
+
+func humanPaletteReason(command *contract.CmdPaletteCommand) string {
+	if command.Source == string(cmdpalette.SourceKindCore) {
+		return humanLabel(command.Reason)
+	}
+	return command.Reason
 }
