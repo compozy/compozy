@@ -1385,3 +1385,46 @@ func findSkillListItemByName(items []skillListItem, name string) *skillListItem 
 	}
 	return nil
 }
+
+func TestSkillSourcesLanguage(t *testing.T) {
+	t.Run("Should format human totals and preserve configuration keys and TOON notes", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		bundle := skillSourcesBundle(skillSourcesRecord{
+			Scope: string(contract.SettingsScopeWorkspace), workspace: "active",
+			Inherits: &contract.SettingsSkillSourceInheritancePayload{Sources: true},
+			Sources: []contract.SettingsSkillSourcePayload{{
+				Slug: "user", AlwaysOn: true, WorkspacePath: ".agents/skills", GlobalPath: "~/skills",
+				Roots: []contract.SettingsSkillSourceRootPayload{{
+					Exists: true, Readable: true, SkillCount: new(1234), Truncated: true,
+				}},
+			}},
+		})
+		got, err := bundle.human()
+		if err != nil || !strings.Contains(got, "sempre ativa") || !strings.Contains(got, "1.234") ||
+			!strings.Contains(got, "resultado parcial") || !strings.Contains(got, "workspace (active)") ||
+			!strings.Contains(got, "ajustes locais: custom_sources · herda: sources") {
+			t.Fatalf("sources = %q, %v", got, err)
+		}
+		toon, err := bundle.toon()
+		if err != nil || !strings.Contains(toon, "user,always on,.agents/skills,~/skills,1234,truncated") {
+			t.Fatalf("sources TOON = %q, %v", toon, err)
+		}
+	})
+	t.Run("Should keep source suggestions and quoted paths unchanged", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		err := compozyconfig.ValidateSkillSources([]string{"agentz"})
+		if err == nil {
+			t.Fatal("expected an unknown skill source")
+		}
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "desconhecida: \"agentz\"") ||
+			!strings.Contains(got, "opções válidas: ") || !strings.Contains(got, "agents") {
+			t.Fatalf("source error = %q", got)
+		}
+		msg := "invalid skill source path \"active/%s\": workspace-relative paths require workspace scope"
+		if got := skillSourceErrorDetail(msg); got != "caminho de origem de skills inválido \"active/%s\": "+
+			"caminhos relativos ao workspace exigem o escopo do workspace" {
+			t.Fatalf("path error = %q", got)
+		}
+	})
+}

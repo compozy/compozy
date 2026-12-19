@@ -2,6 +2,8 @@ package cli
 
 import (
 	"errors"
+	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/compozy/compozy/internal/api/contract"
@@ -21,12 +23,29 @@ func renderSkillSourceExecutionError(err error) (string, bool) {
 		return "", false
 	}
 	message := strings.TrimSpace(payload.Error.Message)
+	valid := ""
 	if payload.Error.Code == skillSourceUnknownCode && len(payload.Error.Valid) > 0 {
 		message = strings.TrimSuffix(message, "; valid: "+strings.Join(payload.Error.Valid, ", "))
 		message = strings.TrimSuffix(message, " · valid: "+strings.Join(payload.Error.Valid, ", "))
-		message += " · valid: " + strings.Join(payload.Error.Valid, ", ")
+		valid = humanLabel(" · valid: ") + strings.Join(payload.Error.Valid, ", ")
 	}
-	return "Error: " + message, true
+	return humanLabel("Error: ") + skillSourceErrorDetail(message) + valid, true
+}
+
+func skillSourceErrorDetail(message string) string {
+	rest, ok := strings.CutPrefix(message, "invalid skill source path ")
+	if !ok || !usePortuguese() {
+		return humanSkillDiagnostic(message)
+	}
+	path, err := strconv.QuotedPrefix(rest)
+	if err != nil {
+		return message
+	}
+	reason, ok := strings.CutPrefix(rest[len(path):], ": ")
+	if !ok {
+		return message
+	}
+	return fmt.Sprintf(humanLabel("invalid skill source path %s: %s"), path, humanSkillDiagnostic(reason))
 }
 
 func marshalSkillSourceExecutionError(args []string, err error) ([]byte, bool) {
