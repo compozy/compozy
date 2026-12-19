@@ -46,6 +46,18 @@ Set `TAB_ID` from the list before running commands on an existing page.
 | Release control                            | `compozy browser control release "$TAB_ID"`                                                  |
 | Inspect errors                             | `compozy browser journal list --tab "$TAB_ID" --kind error`                                  |
 
+Use `set_appearance` to change the zoom factor, the color scheme, or both for one tab.
+A zoom factor of `1.25` scales the viewport to 125%. The permitted range is 0.25 to 5.
+The color scheme can be `light`, `dark` or `system`. Omitted settings keep their current values.
+
+```bash
+compozy browser act "$TAB_ID" --action set_appearance --zoom 1.25 --color-scheme dark
+compozy browser get "$TAB_ID" -o json
+```
+
+If a click opens a confirmation dialog, inspect `pending_dialog` before you accept or cancel it.
+The page waits for your answer.
+
 CLI calls with `COMPOZY_SESSION_ID` retain the agent's identity. Operator-only commands return `browser_operator_only` for these calls.
 
 ## Native tools

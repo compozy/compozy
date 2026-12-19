@@ -1,6 +1,7 @@
 package browser
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"errors"
@@ -99,6 +100,8 @@ func (m *Manager) open(
 			Runtime:             r.Runtime,
 			URL:                 r.URL,
 			Viewport:            r.Viewport,
+			Zoom:                r.zoom,
+			ColorScheme:         r.colorScheme,
 			PendingFileChoosers: []FileChooser{},
 		},
 	}
@@ -157,6 +160,13 @@ func (m *Manager) prepareOpen(ctx context.Context, a Actor, r *OpenRequest) erro
 		return err
 	}
 	cfg := m.liveConfig()
+	if r.zoom == 0 {
+		r.zoom = cfg.DefaultZoom
+		if r.zoom == 0 {
+			r.zoom = 1
+		}
+	}
+	r.colorScheme = cmp.Or(r.colorScheme, cfg.DefaultAppearance, systemColorScheme)
 	if r.Runtime == "" {
 		r.Runtime = cfg.DefaultRuntime
 	}
@@ -187,7 +197,7 @@ func (m *Manager) startReservedTab(ctx context.Context, t *liveTab, r OpenReques
 	if err := t.start(ctx, m.cfg); err != nil {
 		return err
 	}
-	if err := t.resize(ctx, 1, r.Viewport); err != nil {
+	if err := t.initializeDisplay(ctx, r.Viewport, r.colorScheme); err != nil {
 		return err
 	}
 	if r.URL != blankURL {

@@ -86,6 +86,8 @@ func TestBrowserRuntimeStorage(t *testing.T) {
 		next.Browser.MaxTabsPerWorkspace = 3
 		next.Browser.DefaultRuntime = "headless"
 		next.Browser.DefaultViewport = "1280x800"
+		next.Browser.DefaultZoom = 1.25
+		next.Browser.DefaultAppearance = "dark"
 		next.Browser.IdleTabTimeout = time.Minute
 		next.Browser.IdleBrowserTimeout = 2 * time.Minute
 		next.Browser.JournalRetentionDays = 7
@@ -95,6 +97,7 @@ func TestBrowserRuntimeStorage(t *testing.T) {
 		}
 		cfg := settings.liveConfig()
 		if cfg.Disabled || cfg.DefaultRuntime != browser.RuntimeHeadless || cfg.DefaultViewport != "1280x800" ||
+			cfg.DefaultZoom != 1.25 || cfg.DefaultAppearance != "dark" ||
 			cfg.WorkspaceTabs != 3 || cfg.IdleTimeout != time.Minute {
 			t.Fatalf("live settings = %+v", cfg)
 		}

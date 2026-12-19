@@ -193,6 +193,7 @@ type BrowserActParams struct {
 	DeltaX      *float64        `json:"delta_x,omitempty"`
 	DeltaY      *float64        `json:"delta_y,omitempty"`
 	Viewport    *Viewport       `json:"viewport,omitempty"`
+	Zoom        *float64        `json:"zoom,omitempty"`
 	ColorScheme string          `json:"color_scheme,omitempty"`
 	Dialog      *DialogResponse `json:"dialog,omitempty"`
 	TimeoutMS   int             `json:"timeout_ms,omitempty"`

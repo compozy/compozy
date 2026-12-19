@@ -314,7 +314,15 @@ func TestServiceRuntime(t *testing.T) {
 				_, err := m.CreateProfile(ctx, actor, CreateProfileRequest{ID: "qa", Name: "QA"})
 				requireOK(t, err)
 			}
+			requireOK(t, m.ClearProfile(ctx, a, "qa"))
+			first := purges.pending[0]
+			requireOK(t, m.ClearProfile(ctx, a, "qa"))
+			_, err := m.Open(ctx, a, OpenRequest{BrowserProfile: "qa", Runtime: RuntimeDesktop})
+			requireCode(t, err, ErrorCodeDesktopUnavailable)
 			requireOK(t, m.DeleteProfile(ctx, a, "qa"))
+			if len(purges.pending) != 1 || purges.pending[0] != first {
+				t.Fatal("Repeated cleanup replaced the unacknowledged desktop purge.")
+			}
 			list, err := m.ListProfiles(ctx, b)
 			requireOK(t, err)
 			if len(list) != 3 || len(purges.pending) != 1 || purges.pending[0].ProfileID != a.ProfileID {

@@ -798,6 +798,11 @@
             "format": "double",
             "nullable": true,
             "type": "number"
+          },
+          "zoom": {
+            "format": "double",
+            "nullable": true,
+            "type": "number"
           }
         },
         "required": [
@@ -49656,6 +49661,9 @@
           "browser_profile": {
             "type": "string"
           },
+          "color_scheme": {
+            "type": "string"
+          },
           "control": {
             "$ref": "#/components/schemas/ControlState"
           },
@@ -49695,6 +49703,10 @@
           },
           "viewport": {
             "$ref": "#/components/schemas/Viewport"
+          },
+          "zoom": {
+            "format": "double",
+            "type": "number"
           }
         },
         "required": [

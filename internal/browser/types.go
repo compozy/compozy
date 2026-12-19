@@ -95,6 +95,9 @@ type Viewport struct {
 	Height   int    `json:"height"`
 }
 type OpenRequest struct {
+	// Only restoration supplies previous display settings.
+	zoom           float64
+	colorScheme    string
 	URL            string      `json:"url"`
 	BrowserProfile string      `json:"browser_profile"`
 	Ephemeral      bool        `json:"ephemeral"`
@@ -118,6 +121,8 @@ type Dialog struct {
 	DefaultPrompt string `json:"default_prompt"`
 }
 type TabSnapshot struct {
+	Zoom                float64       `json:"zoom,omitempty"`
+	ColorScheme         string        `json:"color_scheme,omitempty"`
 	TabID               string        `json:"tab_id"`
 	BrowserProfile      string        `json:"browser_profile"`
 	URL                 string        `json:"url"`
@@ -190,6 +195,7 @@ type ActRequest struct {
 	DeltaX      *float64        `json:"delta_x,omitempty"`
 	DeltaY      *float64        `json:"delta_y,omitempty"`
 	Viewport    *Viewport       `json:"viewport,omitempty"`
+	Zoom        *float64        `json:"zoom,omitempty"`
 	ColorScheme string          `json:"color_scheme,omitempty"`
 	Dialog      *DialogResponse `json:"dialog,omitempty"`
 	TimeoutMS   int             `json:"timeout_ms,omitempty"`

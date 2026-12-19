@@ -363,7 +363,13 @@ func (s *Stream) Handle(ctx context.Context, raw []byte) error {
 		}
 	}
 	err = s.viewer.Handle(ctx, kind, time.Now(), func(ctx context.Context, epoch uint64) error {
-		call := func(method string, p any) error { return t.driver.Call(ctx, "", epoch, method, p, nil) }
+		call := func(method string, p any) error {
+			err := t.dispatchInput(ctx, "", epoch, method, p)
+			if errors.Is(err, errInputOpenedDialog) {
+				return nil
+			}
+			return err
+		}
 		switch kind {
 		case inputSelectMenu:
 			return t.selectMenu(ctx, epoch, msg.menuSelection)

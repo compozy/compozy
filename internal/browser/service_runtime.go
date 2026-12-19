@@ -182,7 +182,7 @@ func (m *Manager) clearRuntimeProfile(ctx context.Context, a Actor, id string, r
 	if s.profiles.Purges == nil {
 		return denied()
 	}
-	p, err := s.profiles.OpenProfile(ctx, a, OpenRequest{BrowserProfile: id})
+	p, err := s.profiles.profileRecord(ctx, a, OpenRequest{BrowserProfile: id})
 	if err != nil {
 		return err
 	}

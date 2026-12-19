@@ -146,7 +146,14 @@ function BrowserSettingsContent({
           importDisabled={preferences.cookieImportEnabled === false}
         />
       )}
-      {!denied && <BrowserOriginPolicies api={api} scope={scope} workspaceName={workspaceName} />}
+      {!denied && (
+        <BrowserOriginPolicies
+          policies={policy}
+          api={api}
+          scope={scope}
+          workspaceName={workspaceName}
+        />
+      )}
       {!denied &&
         (preferences.fields ? (
           <BrowserPreferences {...preferences.fields} />

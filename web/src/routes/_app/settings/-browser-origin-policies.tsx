@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import {
   Alert,
@@ -11,6 +11,7 @@ import {
   Spinner,
 } from "@compozy/ui";
 import { AlertTriangle, Globe, KeyRound, Link2, ShieldCheck, X } from "@compozy/ui/icons";
+import type { OperationResponse } from "@/lib/api-contract";
 import { SettingRow, SettingsGroup } from "@/systems/settings";
 import { BrowserSettingLabel } from "./-browser-setting-label";
 import type { BrowserScope, BrowserSettingsApi } from "./-browser-settings-api";
@@ -28,10 +29,10 @@ interface Props {
   scope: BrowserScope;
   workspaceName: string;
   api: BrowserSettingsApi;
+  policies: UseQueryResult<OperationResponse<"browserVaultPolicies", 200>>;
 }
 
-export function BrowserOriginPolicies({ scope, workspaceName, api }: Props) {
-  const policies = useQuery({ ...api.policies, refetchOnMount: false });
+export function BrowserOriginPolicies({ scope, workspaceName, api, policies }: Props) {
   const secrets = useQuery({
     ...api.secrets,
     enabled: policies.isSuccess,

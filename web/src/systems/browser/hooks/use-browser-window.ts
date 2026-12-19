@@ -28,8 +28,11 @@ export function useBrowserWindow(props: BrowserWindowAppProps, tab: BrowserTab) 
   const [drawer, setDrawer] = useState(false);
   const [find, setFind] = useState(false);
   const [confirm, setConfirm] = useState<"switch" | "clear">();
-  const [zoom, setZoom] = useState(props.defaultZoom ?? 100);
-  const [appearance, setAppearance] = useState(props.defaultAppearance ?? "System");
+  const zoom = tab.zoom == null ? (props.defaultZoom ?? 100) : Math.round(tab.zoom * 100);
+  const scheme = tab.color_scheme;
+  const appearance = scheme
+    ? scheme.charAt(0).toUpperCase() + scheme.slice(1)
+    : (props.defaultAppearance ?? "System");
   const remote = isRemoteComputerId(computerId);
   const desktop = tab.runtime === "desktop";
   const bridge = !remote && !readOnly ? browserDesktopBridge() : undefined;
@@ -55,12 +58,9 @@ export function useBrowserWindow(props: BrowserWindowAppProps, tab: BrowserTab) 
     onError: showError,
   });
   const display = useMutation({
-    mutationFn: (mode: string) =>
-      browserApi.act(scope, id, { action: "set_appearance", color_scheme: mode.toLowerCase() }),
-    onSuccess: (_, mode) => setAppearance(mode),
-    onSettled: () => {
-      void client.invalidateQueries({ queryKey: browserKeys.journal(scope, {}) });
-    },
+    mutationFn: (change: { zoom: number } | { color_scheme: string }) =>
+      browserApi.act(scope, id, { action: "set_appearance", ...change }),
+    onSettled: invalidateBrowser,
     onError: showError,
   });
   const profileAction = useMutation({
@@ -189,9 +189,9 @@ export function useBrowserWindow(props: BrowserWindowAppProps, tab: BrowserTab) 
       annotating: Boolean(editor.session),
       devtools: tab.control.devtools,
       zoom,
-      setZoom,
+      setZoom: (value: number) => display.mutate({ zoom: value / 100 }),
       appearance,
-      setAppearance: display.mutate,
+      setAppearance: (mode: string) => display.mutate({ color_scheme: mode.toLowerCase() }),
       back: () => nav.mutate({ direction: "back" }),
       forward: () => nav.mutate({ direction: "forward" }),
       reload,

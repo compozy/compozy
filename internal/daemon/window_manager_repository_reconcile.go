@@ -11,6 +11,7 @@ import (
 	"github.com/compozy/compozy/internal/cmdpalette/corecmds"
 	"github.com/compozy/compozy/internal/windowmanager"
 	"github.com/compozy/compozy/internal/windowmanager/statekeys"
+	workspacepkg "github.com/compozy/compozy/internal/workspace"
 )
 
 func (r *windowManagerRepository) reconcileLoadedSnapshot(
@@ -22,26 +23,11 @@ func (r *windowManagerRepository) reconcileLoadedSnapshot(
 	// Decoding already applied any snapshot-version migration, so reconciliation
 	// sees retired app ids only after they were rewritten to their replacements.
 	reconciled, changed := windowmanager.ReconcileRegisteredApps(snapshot, corecmds.RegisteredApp)
-	if r.browserTabs != nil {
-		for _, window := range reconciled.Windows {
-			if window.App != windowmanager.BrowserAppID {
-				continue
-			}
-			ids, err := r.browserTabs(ctx, r.profileID, workspaceID)
-			if err != nil {
-				return windowmanager.Snapshot{}, err
-			}
-			if ids != nil {
-				var repaired bool
-				reconciled, repaired = windowmanager.ReconcileBrowserWindows(
-					reconciled,
-					func(id string) bool { return ids[id] },
-				)
-				changed = changed || repaired
-			}
-			break
-		}
+	reconciled, repaired, err := r.reconcileBrowserWindows(ctx, workspaceID, reconciled)
+	if err != nil {
+		return windowmanager.Snapshot{}, err
 	}
+	changed = changed || repaired
 	pending, err := r.emptyDesktopsPending(ctx, workspaceID)
 	if err != nil {
 		return windowmanager.Snapshot{}, err
@@ -160,4 +146,43 @@ func windowManagerReconciliationAudit(snapshot windowmanager.Snapshot) ([]string
 	}
 	slices.Sort(apps)
 	return apps, rewritten
+}
+
+func hasBrowserWindow(snapshot windowmanager.Snapshot) bool {
+	for _, w := range snapshot.Windows {
+		if w.App == windowmanager.BrowserAppID {
+			return true
+		}
+	}
+	return false
+}
+
+func (r *windowManagerRepository) reconcileBrowserWindows(
+	ctx context.Context, workspaceID windowmanager.WorkspaceID, snapshot windowmanager.Snapshot,
+) (windowmanager.Snapshot, bool, error) {
+	if r.browserTabs == nil || !hasBrowserWindow(snapshot) {
+		return snapshot, false, nil
+	}
+	var readErr error
+	byWorkspace := make(map[windowmanager.WorkspaceID]map[string]bool)
+	keep := func(route windowmanager.RouteIntent, id string) bool {
+		ws := browserWindowWorkspace(workspaceID, route)
+		if ws == "" || readErr != nil {
+			return true
+		}
+		ids, ok := byWorkspace[ws]
+		if !ok {
+			ids, readErr = r.browserTabs(ctx, r.profileID, ws)
+			// ReconcileStaleBindings owns removed projects. A missing root must not
+			// block the entire desktop or discard a temporarily unavailable tab.
+			if workspaceID == windowmanager.GlobalDesktopWorkspaceID &&
+				(errors.Is(readErr, workspacepkg.ErrWorkspaceNotFound) || workspacepkg.IsRootUnavailable(readErr)) {
+				ids, readErr = nil, nil
+			}
+			byWorkspace[ws] = ids
+		}
+		return ids == nil || ids[id]
+	}
+	out, changed := windowmanager.ReconcileBrowserWindows(snapshot, keep)
+	return out, changed, readErr
 }

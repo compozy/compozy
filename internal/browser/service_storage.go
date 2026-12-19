@@ -55,6 +55,8 @@ func (m *Manager) persist(ctx context.Context, t *liveTab, create bool) error {
 		LastURL:               info.URL,
 		Title:                 info.Title,
 		ViewportJSON:          string(raw),
+		Zoom:                  info.Zoom,
+		ColorScheme:           info.ColorScheme,
 	}
 	if create {
 		if t.owner.Kind == ActorAgent {
@@ -135,7 +137,10 @@ func (m *Manager) ReconcileWorkspace(
 			loopRunID: r.OwnerLoopRunID,
 			profile:   a.ProfileID,
 			workspace: a.WorkspaceID,
-			request:   OpenRequest{BrowserProfile: r.BrowserProfile, URL: r.LastURL, Viewport: v},
+			request: OpenRequest{
+				BrowserProfile: r.BrowserProfile, URL: r.LastURL, Viewport: v,
+				zoom: r.Zoom, colorScheme: r.ColorScheme,
+			},
 		}
 		m.mu.Unlock()
 	}

@@ -175,6 +175,8 @@ func (m *Manager) desktopDetached(ctx context.Context, t *liveTab, disconnected 
 			BrowserProfile: info.BrowserProfile,
 			URL:            info.URL,
 			Viewport:       info.Viewport,
+			zoom:           info.Zoom,
+			colorScheme:    info.ColorScheme,
 			Runtime:        RuntimeHeadless,
 		}
 		m.mu.Lock()

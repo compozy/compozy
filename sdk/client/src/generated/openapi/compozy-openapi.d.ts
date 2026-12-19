@@ -10212,6 +10212,8 @@ export interface components {
       x?: number | null;
       /** Format: double */
       y?: number | null;
+      /** Format: double */
+      zoom?: number | null;
     };
     ActResult: {
       action: string;
@@ -23746,6 +23748,7 @@ export interface components {
     };
     TabSnapshot: {
       browser_profile: string;
+      color_scheme?: string;
       control: components["schemas"]["ControlState"];
       pending_dialog: components["schemas"]["Dialog"] | null;
       pending_file_choosers: components["schemas"]["FileChooser"][];
@@ -23755,6 +23758,8 @@ export interface components {
       url: string;
       vault_tainted: boolean;
       viewport: components["schemas"]["Viewport"];
+      /** Format: double */
+      zoom?: number;
     };
     TerminalAnswerInputRequest: {
       input: string;

@@ -25,7 +25,7 @@ var actionFields = map[string]string{
 	actionPress:         "ref selector key modifiers",
 	actionScroll:        targetFields + " delta_x delta_y",
 	actionResize:        fieldViewport,
-	actionSetAppearance: "color_scheme",
+	actionSetAppearance: "color_scheme zoom",
 	actionUpload:        "ref selector paths chooser_id",
 	actionDialog:        actionDialog,
 }
@@ -118,13 +118,23 @@ func validActionArgs(r ActRequest, targets int) bool {
 	case actionResize:
 		return validResize(r)
 	case actionSetAppearance:
-		return slices.Contains([]string{"dark", "light", "system"}, r.ColorScheme)
+		return validAppearance(r)
 	case actionUpload:
 		return targets == 1 && validUploadPaths(r.Paths)
 	case actionDialog:
 		return r.Dialog != nil
 	}
 	return false
+}
+
+func validAppearance(r ActRequest) bool {
+	if r.Zoom != nil && (*r.Zoom < 0.25 || *r.Zoom > 5) {
+		return false
+	}
+	if r.ColorScheme == "" {
+		return r.Zoom != nil
+	}
+	return slices.Contains([]string{"dark", "light", systemColorScheme}, r.ColorScheme)
 }
 
 func actionTargets(req ActRequest) (int, error) {

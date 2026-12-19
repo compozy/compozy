@@ -256,12 +256,12 @@ func (m *Manager) Act(ctx context.Context, a Actor, id string, r ActRequest) (ou
 	ctx, stop := context.WithTimeout(ctx, time.Duration(min(r.TimeoutMS, 120000))*time.Millisecond)
 	defer stop()
 	err = t.control.Mutate(ctx, a, func(ctx context.Context, epoch uint64) error {
-		if err := t.act(ctx, a, epoch, r); err != nil {
+		if err := t.act(ctx, a, epoch, r); err != nil && !errors.Is(err, errInputOpenedDialog) {
 			return driverError(err)
 		}
 		info := t.snapshot()
 		out = ActResult{TabID: id, Action: r.Action, URL: info.URL, Title: info.Title, Epoch: epoch, OK: true}
-		if r.Action == actionResize {
+		if r.Action == actionResize || r.Action == actionSetAppearance {
 			return m.persist(ctx, t, false)
 		}
 		return nil
@@ -279,6 +279,9 @@ func (t *liveTab) act(ctx context.Context, a Actor, epoch uint64, r ActRequest) 
 	if r.Action == actionResize {
 		return t.resize(ctx, epoch, *r.Viewport)
 	}
+	if r.Action == actionSetAppearance {
+		return t.setAppearance(ctx, epoch, r.ColorScheme, r.Zoom)
+	}
 	if r.Action == actionDrag {
 		r.Ref = r.SourceRef
 	}
@@ -287,7 +290,7 @@ func (t *liveTab) act(ctx context.Context, a Actor, epoch uint64, r ActRequest) 
 		return err
 	}
 	target := actionTarget{node: n, call: func(method string, p any) error {
-		return t.driver.Call(ctx, n.CDPSessionID, epoch, method, p, nil)
+		return t.dispatchInput(ctx, n.CDPSessionID, epoch, method, p)
 	}}
 	for _, mod := range r.Modifiers {
 		target.modifiers |= map[string]int{"Alt": 1, "Control": 2, "Meta": 4, "Shift": 8}[mod]
@@ -337,12 +340,6 @@ func (t *liveTab) actOnTarget(ctx context.Context, a Actor, epoch uint64, r ActR
 		return call("DOM.focus", map[string]int64{fieldBackendNodeID: n.BackendNodeID})
 	}
 	switch r.Action {
-	case actionSetAppearance:
-		features := []map[string]string{}
-		if r.ColorScheme != "system" {
-			features = append(features, map[string]string{fieldName: "prefers-color-scheme", fieldValue: r.ColorScheme})
-		}
-		return call("Emulation.setEmulatedMedia", map[string]any{"features": features})
 	case actionPress:
 		if err := focus(); err != nil {
 			return err

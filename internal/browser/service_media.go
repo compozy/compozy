@@ -27,6 +27,8 @@ type tabMedia struct {
 	// t.mu protects pending input and volatile download state.
 	chooser                    *mediaChooser
 	dialogSession, authRequest string
+	inputSession               string
+	inputCancel                context.CancelCauseFunc
 	download                   *VolatileDownload
 	downloadID, downloadName   string
 	latest                     mediaNotice
@@ -91,6 +93,41 @@ func (c MediaConfig) initialViewport(v Viewport) (Viewport, error) {
 		}
 	}
 	return normalizeViewport(v)
+}
+
+const systemColorScheme = "system"
+
+func (t *liveTab) initializeDisplay(ctx context.Context, v Viewport, scheme string) error {
+	if err := t.resize(ctx, 1, v); err != nil {
+		return err
+	}
+	if scheme == systemColorScheme {
+		return nil
+	}
+	return t.setAppearance(ctx, 1, scheme, nil)
+}
+
+// The renderer scales the viewport. Only color emulation changes the page.
+func (t *liveTab) setAppearance(ctx context.Context, epoch uint64, scheme string, zoom *float64) error {
+	if scheme != "" {
+		features := []map[string]string{}
+		if scheme != systemColorScheme {
+			features = append(features, map[string]string{fieldName: "prefers-color-scheme", fieldValue: scheme})
+		}
+		args := map[string]any{"features": features}
+		if err := t.driver.Call(ctx, "", epoch, "Emulation.setEmulatedMedia", args, nil); err != nil {
+			return err
+		}
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if scheme != "" {
+		t.info.ColorScheme = scheme
+	}
+	if zoom != nil {
+		t.info.Zoom = *zoom
+	}
+	return nil
 }
 
 func (t *liveTab) resizeMedia(ctx context.Context, epoch uint64, v Viewport) error {
@@ -184,6 +221,30 @@ func (t *liveTab) openChooser(ctx context.Context, sid string, p pageEvent) {
 	}{"file_chooser", info})
 }
 
+var errInputOpenedDialog = errors.New("browser input opened a dialog")
+
+// Chromium can defer an Input reply until the page dialog closes. Release the
+// session's mutation queue so the next operation can answer that dialog.
+// The driver retains the original command in its epoch fence until its reply.
+func (t *liveTab) dispatchInput(ctx context.Context, session string, epoch uint64, method string, params any) error {
+	if method != cdpDispatchMouseEvent && method != cdpDispatchKeyEvent && method != cdpInsertText {
+		return t.driver.Call(ctx, session, epoch, method, params, nil)
+	}
+	input, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	t.mu.Lock()
+	t.media.inputSession, t.media.inputCancel = session, cancel
+	t.mu.Unlock()
+	err := t.driver.Call(input, session, epoch, method, params, nil)
+	t.mu.Lock()
+	t.media.inputCancel = nil
+	t.mu.Unlock()
+	if errors.Is(err, context.Canceled) && errors.Is(context.Cause(input), errInputOpenedDialog) {
+		return errInputOpenedDialog
+	}
+	return err
+}
+
 func (t *liveTab) mediaEvent(ctx context.Context, e CDPEvent) (bool, error) {
 	switch e.Method {
 	case cdpFetchRequestPaused:
@@ -239,6 +300,9 @@ func (t *liveTab) mediaEvent(ctx context.Context, e CDPEvent) (bool, error) {
 	t.info.PendingDialog = dialog
 	t.media.dialogSession = e.SessionID
 	t.media.authRequest = auth
+	if dialog != nil && auth == "" && t.media.inputCancel != nil && e.SessionID == t.media.inputSession {
+		t.media.inputCancel(errInputOpenedDialog)
+	}
 	t.mu.Unlock()
 	t.broadcastMedia(map[string]any{fieldType: actionDialog, actionDialog: dialog})
 	return true, nil

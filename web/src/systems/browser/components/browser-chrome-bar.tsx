@@ -243,18 +243,19 @@ function RuntimeMenuItems(props: BrowserChromeBarProps) {
 
 function PageDisplayItems(props: BrowserChromeBarProps) {
   const { zoom, locked } = props;
-  const index = zoomSteps.indexOf(zoom);
+  const larger = zoomSteps.find(step => step > zoom);
+  const smaller = zoomSteps.filter(step => step < zoom).at(-1);
   return (
     <>
       <DropdownMenuItem
-        disabled={index === zoomSteps.length - 1 || locked}
-        onClick={() => props.setZoom(zoomSteps[index + 1] ?? zoom)}
+        disabled={larger === undefined || locked}
+        onClick={() => props.setZoom(larger ?? zoom)}
       >
         Zoom in · {zoom}%
       </DropdownMenuItem>
       <DropdownMenuItem
-        disabled={index === 0 || locked}
-        onClick={() => props.setZoom(zoomSteps[index - 1] ?? zoom)}
+        disabled={smaller === undefined || locked}
+        onClick={() => props.setZoom(smaller ?? zoom)}
       >
         Zoom out
       </DropdownMenuItem>

@@ -11,7 +11,7 @@ func TestValidateActRequest(t *testing.T) {
 	t.Parallel()
 	t.Run("Should accept only the fields for the selected action", func(t *testing.T) {
 		t.Parallel()
-		zero, one := 0.0, 1.0
+		zero, one, minZoom, maxZoom, over := 0.0, 1.0, 0.25, 5.0, 5.01
 		empty := ""
 		cases := []ActRequest{
 			{
@@ -40,6 +40,8 @@ func TestValidateActRequest(t *testing.T) {
 				Action:      "set_appearance",
 				ColorScheme: "dark",
 			},
+			{Action: "set_appearance", Zoom: &minZoom},
+			{Action: "set_appearance", ColorScheme: "system", Zoom: &maxZoom},
 			{Action: "upload", ChooserID: "fc", Paths: []string{"file"}},
 			{Action: "dialog", Dialog: &DialogResponse{}},
 		}
@@ -57,6 +59,10 @@ func TestValidateActRequest(t *testing.T) {
 		for _, req := range []ActRequest{
 			{Action: "scroll", DeltaY: &one, Modifiers: []string{}},
 			{Action: "click", X: &zero},
+			{Action: "set_appearance"},
+			{Action: "set_appearance", Zoom: &zero},
+			{Action: "set_appearance", Zoom: &over},
+			{Action: "set_appearance", Zoom: &one, ColorScheme: "invalid"},
 			{Action: "click", Selector: "a", Ref: "1:2"},
 			{Action: "fill", Text: &empty, Ref: "1:1", SecretRef: "vault:browser/a"}, {Action: "unknown"},
 		} {

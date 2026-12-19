@@ -1,5 +1,13 @@
 ## Integrated Browser (`integrated-browser`)
 
+- **Local QA on 2026-12-19.** A global desktop restores each local tab from its route workspace and the current profile.
+  Remote tabs and static routes require no local tab lookup. User settings retain the same operator permissions.
+  Browser snapshots expose `zoom` and `color_scheme`. The CLI, native tool, extension and SDK accept a zoom factor for `set_appearance`.
+  Persistent tabs use the existing workspace columns. New tabs use the current Browser defaults.
+  The web client reads the tab state. A confirmation dialog releases the input queue for the answer.
+  No hook, permission, migration or skill routing change is required.
+  [Local QA report](../qa/reports/2026-12-19-integrated-browser.md).
+
 - **Compatibility and storage.** The public browser interfaces are additive under SD-013.
   Workspace migration `00006_schema.sql` adds browser profiles, tabs, artifacts, journal entries,
   recent URLs and login requests. Global migrations preserve existing monitors and prompt queues.

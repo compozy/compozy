@@ -106,6 +106,16 @@ func TestBrowserPersistence(t *testing.T) {
 		) {
 			t.Fatalf("debug port file: %v", err)
 		}
+		zoom := 1.1
+		_, err = m.Act(ctx, a, first.TabID, ActRequest{Action: actionSetAppearance, ColorScheme: "dark"})
+		requireOK(t, err)
+		_, err = m.Act(ctx, a, first.TabID, ActRequest{Action: actionSetAppearance, Zoom: &zoom})
+		requireOK(t, err)
+		sibling, err := m.Get(ctx, a, second.TabID)
+		requireOK(t, err)
+		if sibling.Zoom != 1 || sibling.ColorScheme != "system" {
+			t.Fatalf("sibling inherited the first tab's display: %+v", sibling)
+		}
 		site.Close()
 		nav, err := m.Navigate(ctx, a, second.TabID, NavigateRequest{URL: site.URL})
 		requireOK(t, err)
@@ -114,6 +124,18 @@ func TestBrowserPersistence(t *testing.T) {
 		}
 		requireOK(t, m.closeMatching(ctx, func(*liveTab) bool { return true }, false))
 		requireOK(t, m.RestoreWorkspace(ctx, a, map[string]bool{first.TabID: true}, nil))
+		restored, err := m.Get(ctx, a, first.TabID)
+		requireOK(t, err)
+		if restored.Zoom != zoom || restored.ColorScheme != "dark" {
+			t.Fatalf("restored display = %+v", restored)
+		}
+		media, err := m.Evaluate(ctx, a, first.TabID, EvaluateRequest{
+			Expression: "matchMedia('(prefers-color-scheme: dark)').matches",
+		})
+		requireOK(t, err)
+		if string(media.Value) != "true" {
+			t.Fatalf("restored dark media query = %s", media.Value)
+		}
 		rows, err := db.ListOpenBrowserTabs(ctx, a.ProfileID)
 		requireOK(t, err)
 		if len(rows) != 1 || rows[0].ID != first.TabID || rows[0].OwnerSessionID != a.ID {

@@ -31,6 +31,32 @@ func (w *mediaPNGWriter) StorePNG(_ context.Context, _, _, session, _ string, da
 }
 
 func TestBrowserMediaChromium(t *testing.T) {
+	t.Run("Should let the next action answer a confirmation from a click", func(t *testing.T) {
+		t.Parallel()
+		m, a, _ := chromiumService(t)
+		ctx := t.Context()
+		site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			fmt.Fprint(w, `<!doctype html><button onclick="window.answer=confirm('Submit?')">Submit</button>`)
+		}))
+		defer site.Close()
+		tab, err := m.Open(ctx, a, OpenRequest{URL: site.URL})
+		requireOK(t, err)
+		_, err = m.Act(ctx, a, tab.TabID, ActRequest{Action: "click", Selector: "button"})
+		requireOK(t, err)
+		current, err := m.Get(ctx, a, tab.TabID)
+		requireOK(t, err)
+		if current.PendingDialog == nil || current.PendingDialog.Message != "Submit?" {
+			t.Fatalf("pending dialog = %+v", current.PendingDialog)
+		}
+		_, err = m.Act(ctx, a, tab.TabID, ActRequest{Action: "dialog", Dialog: &DialogResponse{Accept: true}})
+		requireOK(t, err)
+		got, err := m.Evaluate(ctx, a, tab.TabID, EvaluateRequest{Expression: "window.answer"})
+		requireOK(t, err)
+		if string(got.Value) != "true" {
+			t.Fatalf("confirmation result = %s", got.Value)
+		}
+	})
+
 	t.Run("Should bind picks and style rollback to the current page and persist one marked crop", func(t *testing.T) {
 		t.Parallel()
 		m, agent, db := chromiumService(t)

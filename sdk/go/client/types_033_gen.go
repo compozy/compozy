@@ -144,6 +144,8 @@ type TabPage struct {
 
 // TabSnapshot is a daemon API value.
 type TabSnapshot struct {
+	Zoom                float64       `json:"zoom,omitempty"`
+	ColorScheme         string        `json:"color_scheme,omitempty"`
 	TabID               string        `json:"tab_id"`
 	BrowserProfile      string        `json:"browser_profile"`
 	URL                 string        `json:"url"`

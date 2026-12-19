@@ -171,7 +171,7 @@ func (op *runtimeSwitch) Launch(ctx context.Context, target RuntimeKind, _ []str
 		if err := t.start(ctx, m.cfg); err != nil {
 			return err
 		}
-		if err := t.resize(ctx, 1, info.Viewport); err != nil {
+		if err := t.initializeDisplay(ctx, info.Viewport, info.ColorScheme); err != nil {
 			return err
 		}
 	}

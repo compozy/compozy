@@ -15,11 +15,15 @@ func (h *BaseHandlers) RequireProjectReference(c *gin.Context, raw string) bool 
 	}
 	path := c.FullPath()
 	if !strings.Contains(path, "/worktrees") && c.Query("worktree") == "" && c.Query("worktree_id") == "" {
+		if strings.HasSuffix(path, "/browser/engine") {
+			return true
+		}
 		for segment := range strings.SplitSeq(path, "/") {
 			switch segment {
 			case "tool-approval-grants",
 				"tool-artifacts",
-				"browsers", "browser-artifacts",
+				"browsers", "browser-artifacts", "browser-profiles", "browser-vault-policies",
+				"browser-journal", "browser-servers",
 				"sessions",
 				"session-folders",
 				"session-order",
