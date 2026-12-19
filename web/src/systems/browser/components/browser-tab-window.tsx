@@ -62,7 +62,9 @@ export function BrowserTabWindow({ app, tab }: WindowProps) {
         readOnly={app.readOnly}
         open={view.drawer}
         onClose={() => view.setDrawer(false)}
-        onOpenJournal={app.onOpenJournal}
+        onOpenJournal={() =>
+          app.onOpenJournal(tab.browser_profile === "incognito" ? undefined : tab.tab_id)
+        }
       >
         <BrowserPageContext value={view.pageEvents}>
           <BrowserTabContent app={app} tab={tab} view={view} />

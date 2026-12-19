@@ -3,7 +3,7 @@ import { shallowEqual } from "@xstate/store";
 import { useEffect } from "react";
 
 import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
-import type { BrowserWindowAppProps, BrowserWindowOptions } from "@/systems/browser";
+import type { BrowserWindowOptions } from "@/systems/browser";
 import { useProfileReadScope } from "@/systems/profiles";
 import {
   getSessionDisplayTitle,
@@ -26,14 +26,22 @@ import { matchBrowserInstance, matchSessionInstance } from "../../../lib/app-cat
 import { browserTabTarget } from "../../../lib/browser-open-target";
 import { sessionWindowRouteComputer } from "../../../lib/session-window-identity";
 
-function browserWindowMode(pathname: string): Pick<BrowserWindowAppProps, "mode" | "tabId"> {
+function browserWindowMode(
+  pathname: string,
+  search?: Record<string, unknown>
+): Pick<BrowserWindowOptions, "mode" | "tabId" | "journalKind"> {
   const tabId = matchBrowserInstance(pathname);
   if (tabId) return { mode: "tab", tabId };
-  return { mode: pathname === "/browser/journal" ? "journal" : "start" };
+  if (pathname !== "/browser/journal") return { mode: "start" };
+  return {
+    mode: "journal",
+    tabId: typeof search?.tabId === "string" ? search.tabId : undefined,
+    journalKind: typeof search?.journalKind === "string" ? search.journalKind : undefined,
+  };
 }
 
 export function useBrowserWindowController(windowId: string) {
-  const { coordinator } = useOsShell();
+  const { coordinator, manager } = useOsShell();
   const route = useDesktop(state => state.windows[windowId]?.route);
   const computerId = sessionWindowRouteComputer(route);
   const windowScope = useWindowDataWorkspace();
@@ -49,7 +57,7 @@ export function useBrowserWindowController(windowId: string) {
   const scope = { workspaceId, computerId, profile };
   const { openForAgent } = useSessionCreateActions();
   const preferences = useBrowserWindowPreferences(computerId, Boolean(workspaceId) && !aggregate);
-  const view = browserWindowMode(route?.pathname ?? "/browser");
+  const view = browserWindowMode(route?.pathname ?? "/browser", route?.search);
   const focused = useDesktop(state => state.focusedId === windowId);
   const visible = useDesktop(state => state.windows[windowId]?.shown ?? false);
   const { sessions, targetSessionId, onOpenSession } = useBrowserSessions(
@@ -68,15 +76,20 @@ export function useBrowserWindowController(windowId: string) {
     }
     return ids;
   }, shallowEqual);
-  function openStatic(pathname: string) {
+  function openStatic(pathname: string, tabId?: string, journalKind?: string) {
     const existing = staticWindows[pathname];
+    const target = {
+      pathname,
+      search: { ...search, ...(tabId && { tabId }), ...(journalKind && { journalKind }) },
+    };
     if (existing) {
+      if (pathname === "/browser/journal") manager.navigateWindow(existing, target, "replace");
       void coordinator.userFocus(existing);
       return;
     }
     void coordinator.userOpen({
       app: "browser",
-      route: { pathname, search },
+      route: target,
       instanceKey: [computerId, workspaceId, pathname === "/browser" ? "start" : "journal"].join(
         ":"
       ),
@@ -94,7 +107,7 @@ export function useBrowserWindowController(windowId: string) {
     targetSessionId,
     onOpenSession,
     onOpenStart: () => openStatic("/browser"),
-    onOpenJournal: () => openStatic("/browser/journal"),
+    onOpenJournal: (tabId, kind) => openStatic("/browser/journal", tabId, kind),
     onReveal: async () => {
       await coordinator.userFocus(windowId);
     },

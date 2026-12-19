@@ -22,6 +22,7 @@ export const windowChrome: BrowserChromeBarProps = {
   forward: noop,
   navigate: noop,
   reload: noop,
+  stop: noop,
   more: noop,
   setZoom: noop,
   setAppearance: noop,

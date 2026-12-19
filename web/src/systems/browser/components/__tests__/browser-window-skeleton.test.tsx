@@ -327,6 +327,25 @@ it("uses the snapshot for history and renders navigation failures inside the vie
   expect(screen.getByRole("button", { name: "Forward" })).toBeDisabled();
   expect(screen.getByRole("button", { name: "Retry" })).toBeEnabled();
 });
+it("stops only the navigation that the loading snapshot identifies", async () => {
+  const navigate = vi.spyOn(browserApi, "navigate").mockResolvedValue({
+    tab_id: tab.tab_id,
+    title: tab.title,
+    url: tab.url,
+    http_status: 0,
+    load_error: "",
+  });
+  const loading = { ...tab, navigation_id: 42, loading: true };
+  displayTab(loading);
+  await userEvent.click(await screen.findByRole("button", { name: "Stop" }));
+  expect(navigate).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ workspaceId: app.workspaceId }),
+    tab.tab_id,
+    expect.objectContaining({ direction: "stop", navigation_id: 42, url: "", reload: false }),
+    expect.any(AbortSignal)
+  );
+});
+
 it("answers a native prompt once and recovers from a document conflict", async () => {
   vi.stubGlobal("compozyShell", { browser: { on: () => () => {} } });
   const pending = createDeferred<Awaited<ReturnType<typeof browserApi.answerDialog>>>();

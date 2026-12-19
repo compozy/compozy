@@ -115,7 +115,7 @@ test.describe("Browser tab window", () => {
     expect(closes).toBe(1);
     await appPage.goto(runtime.url("/browser"), { waitUntil: "domcontentloaded" });
     const start = appWindow(appPage, "browser");
-    await expect(start.getByRole("textbox", { name: "Address" })).toBeVisible();
+    await expect(start.getByRole("combobox", { name: "Address" })).toBeVisible();
     await expect(start.getByText("Checkout", { exact: true })).toHaveCount(0);
   });
 });

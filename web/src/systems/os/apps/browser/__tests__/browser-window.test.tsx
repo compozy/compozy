@@ -4,7 +4,8 @@ import { toast } from "@compozy/ui";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { OsWindow } from "../../../lib/os-types";
 import { browserCloseGuard } from "../browser-window-close";
-import { render, waitFor } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -22,6 +23,10 @@ const harness = vi.hoisted(() => ({
   open: vi.fn(),
   close: vi.fn(),
   focus: vi.fn(),
+  navigate: vi.fn(),
+  filters: {} as Record<string, string>,
+  hasProject: true,
+  choose: vi.fn(),
   jump: vi.fn(),
   create: vi.fn(),
   app: vi.fn<(props: BrowserWindowOptions) => null>(() => null),
@@ -35,9 +40,15 @@ vi.mock("@/systems/browser", async importOriginal => ({
 }));
 vi.mock("@/systems/workspace", async importOriginal => ({
   ...(await importOriginal<typeof import("@/systems/workspace")>()),
-  useWindowDataWorkspace: () => ({ kind: "project", workspaceId: "ws_a" }),
+  useWindowDataWorkspace: () =>
+    harness.hasProject ? { kind: "project", workspaceId: "ws_a" } : null,
   useWindowBindingSearch: () => ({ workspace: "ws_a" }),
-  useActiveWorkspace: () => ({ focus: { kind: "user" }, pending: false }),
+  useActiveWorkspace: () => ({
+    focus: { kind: "user" },
+    pending: false,
+    workspaces: [{ id: "ws_a", name: "Checkout" }],
+    setActiveWorkspaceId: harness.choose,
+  }),
 }));
 vi.mock("@/systems/session", async importOriginal => ({
   ...(await importOriginal<typeof import("@/systems/session")>()),
@@ -56,6 +67,7 @@ vi.mock("@/systems/profiles", async importOriginal => ({
 }));
 vi.mock("../../../hooks/use-os-shell", () => ({
   useOsShell: () => ({
+    manager: { navigateWindow: harness.navigate },
     coordinator: { userOpen: harness.open, userClose: harness.close, userFocus: harness.focus },
   }),
 }));
@@ -67,7 +79,10 @@ vi.mock("../../../hooks/use-desktop", () => ({
         browser: {
           id: "browser",
           app: "browser",
-          route: { pathname: harness.pathname, search: { computer: "remote-a" } },
+          route: {
+            pathname: harness.pathname,
+            search: { computer: "remote-a", ...harness.filters },
+          },
         },
         local: { app: "session", route: { pathname: "/agents/builder/sessions/s1", search: {} } },
         review: {
@@ -104,6 +119,8 @@ function mount(pathname: string) {
 }
 
 afterEach(() => {
+  harness.hasProject = true;
+  harness.filters = {};
   harness.tab = { data: undefined, error: null };
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
@@ -160,9 +177,47 @@ describe("Browser window", () => {
     expect(harness.open).not.toHaveBeenCalled();
   });
 
+  it("offers the project picker before starting a browser without a workspace", async () => {
+    const user = userEvent.setup();
+    harness.hasProject = false;
+    harness.pathname = "/browser";
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <BrowserWindow windowId="browser" />
+      </QueryClientProvider>
+    );
+    expect(harness.app).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Project: No project" }));
+    await user.click(await screen.findByText("Checkout"));
+    expect(harness.choose).toHaveBeenCalledExactlyOnceWith("ws_a");
+  });
+
   it("focuses the existing Journal in the same workspace and computer", () => {
     const props = mount("/browser/journal");
     props.onOpenJournal();
+    expect(harness.focus).toHaveBeenCalledExactlyOnceWith("browser");
+    expect(harness.open).not.toHaveBeenCalled();
+  });
+
+  it("applies a new tab and kind to the existing scoped Journal", () => {
+    harness.filters = { tabId: "brw_1", journalKind: "navigate" };
+    const props = mount("/browser/journal");
+    expect(props.tabId).toBe("brw_1");
+    expect(props.journalKind).toBe("navigate");
+    props.onOpenJournal("brw_2", "save_screenshot");
+    expect(harness.navigate).toHaveBeenCalledExactlyOnceWith(
+      "browser",
+      {
+        pathname: "/browser/journal",
+        search: {
+          computer: "remote-a",
+          workspace: "ws_a",
+          tabId: "brw_2",
+          journalKind: "save_screenshot",
+        },
+      },
+      "replace"
+    );
     expect(harness.focus).toHaveBeenCalledExactlyOnceWith("browser");
     expect(harness.open).not.toHaveBeenCalled();
   });

@@ -20,7 +20,9 @@ import { useBrowserAnnotations } from "./use-browser-annotations";
 const showError = (error: Error) => {
   if (error.name !== "AbortError") toast.error(error.message);
 };
-export type BrowserWindowOptions = BrowserWindowAppProps & {
+export type BrowserWindowOptions = Omit<BrowserWindowAppProps, "onOpenJournal"> & {
+  journalKind?: string;
+  onOpenJournal: (tabId?: string, kind?: string) => void;
   focused?: boolean;
   visible?: boolean;
   onClose?: () => void;
@@ -63,7 +65,7 @@ export function useBrowserWindow(props: BrowserWindowOptions, tab: BrowserTab) {
       Boolean(tab.state && tab.state !== "ready"),
     refresh
   );
-  const { nav, navigate, reload } = useBrowserNavigation(
+  const { nav, navigate, reload, stop } = useBrowserNavigation(
     scope,
     tab,
     props.searchUrl,
@@ -104,7 +106,7 @@ export function useBrowserWindow(props: BrowserWindowOptions, tab: BrowserTab) {
     onSuccess: result => {
       toast.success("Screenshot saved", {
         description: result.screenshot_path,
-        action: { label: "Journal", onClick: props.onOpenJournal },
+        action: { label: "Journal", onClick: () => props.onOpenJournal(id, "save_screenshot") },
       });
       invalidateBrowser();
     },
@@ -187,6 +189,7 @@ export function useBrowserWindow(props: BrowserWindowOptions, tab: BrowserTab) {
     resize,
     chrome: {
       url: tab.url,
+      favicon: tab.favicon_url,
       desktop,
       canUseDesktop: Boolean(bridge),
       remote,
@@ -215,6 +218,7 @@ export function useBrowserWindow(props: BrowserWindowOptions, tab: BrowserTab) {
           ? () => nav.mutate({ direction: "forward" })
           : undefined,
       reload,
+      stop,
       navigate,
       more,
     },
@@ -317,12 +321,29 @@ function useBrowserNavigation(
     onSettled: invalidateBrowser,
   });
   const stop = useMutation({
-    mutationFn: () =>
-      browserApi.evaluate(scope, id, {
-        expression: `if (location.href === ${JSON.stringify(tab.url)} && document.readyState !== "complete") window.stop()`,
-        await_promise: false,
-        timeout_ms: 2500,
-      }),
+    mutationFn: async (request: AbortController | null) => {
+      // A pending navigation can start before the first loading snapshot arrives.
+      const current = tab.loading
+        ? tab
+        : await browserApi.get(scope, id, AbortSignal.timeout(3000));
+      if (request !== abort.current || request?.signal.aborted || !current.loading) return;
+      const generation = navigationId(current);
+      if (!generation) throw new Error("This browser cannot stop the current navigation.");
+      const command = {
+        direction: "stop",
+        navigation_id: generation,
+        url: "",
+        readiness: "",
+        timeout_ms: 3000,
+        reload: false,
+      };
+      await browserApi.navigate(scope, id, command, AbortSignal.timeout(5000));
+      if (request === abort.current) {
+        request?.abort();
+        abort.current = null;
+        nav.reset();
+      }
+    },
     onSettled: invalidateBrowser,
     onError: showError,
   });
@@ -337,13 +358,18 @@ function useBrowserNavigation(
   return {
     nav,
     navigate,
-    reload: () => {
-      if (nav.isPending || tab.loading) {
-        abort.current?.abort();
-        if (!stop.isPending && !tab.vault_tainted) stop.mutate();
-      } else nav.mutate({ reload: true });
-    },
+    reload: () => nav.mutate({ reload: true }),
+    stop:
+      !stop.isPending && (navigationId(tab) || nav.isPending)
+        ? () => stop.mutate(abort.current)
+        : undefined,
   };
+}
+
+function navigationId(tab: BrowserTab) {
+  return "navigation_id" in tab && typeof tab.navigation_id === "number"
+    ? tab.navigation_id
+    : undefined;
 }
 
 function useProfileLabel(scope: BrowserScope, tab: BrowserTab, readOnly: boolean) {
