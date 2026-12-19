@@ -3507,6 +3507,39 @@ func TestSessionStatusReturnsHealthStatus(t *testing.T) {
 	}
 }
 
+func TestSessionUsageLanguage(t *testing.T) {
+	t.Run("Should preserve cost precision and currency while localizing token counts", func(t *testing.T) {
+		record := SessionUsageRecord{
+			TotalCost: new(0.000123), CostCurrency: "USD", CostStatus: "estimated", TotalTokens: new(int64(12345)),
+			Context: contract.SessionContextPayload{
+				State: contract.SessionContextStateReported, Used: new(int64(1250)), Size: new(int64(5000)),
+				Injected: &contract.SessionContextInjectedPayload{Rows: []contract.SessionContextRowPayload{{
+					Key: "attachment", Name: "active", Kind: "binary", Bytes: 1234, DeliveredTurnID: "turn-x",
+				}}},
+			},
+		}
+		t.Setenv("COMPOZY_LANG", "")
+		bundle := sessionUsageBundle(record)
+		before, err := bundle.toon()
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		text, err := bundle.human()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range []string{"USD 0,000123 (estimativa)", "12.345", "1.250 / 5.000", "1.234 B", "active"} {
+			if !strings.Contains(text, want) {
+				t.Fatalf("session usage = %q, want %q", text, want)
+			}
+		}
+		if got, err := bundle.toon(); err != nil || got != before {
+			t.Fatalf("TOON usage = %q, %v, want %q", got, err, before)
+		}
+	})
+}
+
 func TestSessionUsageCommandPreservesCostProvenance(t *testing.T) {
 	t.Parallel()
 	t.Run("Should render reported context cache totals and byte-only attribution", func(t *testing.T) {
