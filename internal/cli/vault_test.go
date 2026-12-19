@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -308,6 +309,47 @@ func TestVaultLanguage(t *testing.T) {
 		}
 		if len(result.Warnings) != 1 || result.Warnings[0] != "Migration committed, but could not close database." {
 			t.Fatalf("machine warnings = %q", result.Warnings)
+		}
+	})
+}
+
+func TestProfileSecretLanguage(t *testing.T) {
+	t.Run("Should accept Portuguese confirmation and retain profile and provider names", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		deps := newTestDeps(t, &stubClient{})
+		deps.inputIsTerminal = func(io.Reader) bool { return true }
+		cmd := newRootCommand(deps)
+		var prompt strings.Builder
+		cmd.SetErr(&prompt)
+		cmd.SetIn(strings.NewReader("sim\n"))
+		profile := contract.Profile{Name: "default", WorkItems: 1}
+		parsed := parsedSecretPath{owner: "active"}
+		if err := confirmProfileSecretRemoval(cmd, deps, profile, parsed, false); err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(prompt.String(), "default tem 1 item de trabalho que pode usar active") ||
+			!strings.Contains(prompt.String(), "não terão uma credencial salva. Remover? [s/N]") {
+			t.Fatalf("prompt = %q", prompt.String())
+		}
+	})
+	t.Run("Should keep removal warnings in English for scripts", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		profile := contract.Profile{Name: "active", WorkItems: 1234}
+		parsed := parsedSecretPath{owner: "queued"}
+		bundle := secretMutationBundle(
+			profile,
+			parsed,
+			"vault:profiles/active/providers/queued/key",
+			lifecycleRemovedKey,
+		)
+		human, err := bundle.human()
+		if err != nil || !strings.Contains(human, "active tem 1.234 itens de trabalho que usam queued") ||
+			!strings.Contains(human, "usarão a chave do usuário") {
+			t.Fatalf("human warning = %q, %v", human, err)
+		}
+		toon, err := bundle.toon()
+		if err != nil || !strings.Contains(toon, "active has 1234 work items using queued") {
+			t.Fatalf("TOON warning = %q, %v", toon, err)
 		}
 	})
 }
