@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/skill";
 import type { StatusDotTone } from "@compozy/ui";
 
 import type {
@@ -31,12 +33,12 @@ export interface SkillExposureView {
   stale: boolean;
 }
 
-const STATUS_SENTENCE: Record<SkillExposureStatus, string> = {
-  healthy: "active",
-  missing: "the link was deleted",
-  broken: "the skill's folder moved",
-  foreign_conflict: "another app's file is there",
-};
+const statusSentenceForLocale = (locale = getLocale()): Record<SkillExposureStatus, string> => ({
+  healthy: m.skill_active({}, { locale }),
+  missing: m.skill_the_link_was_deleted({}, { locale }),
+  broken: m.skill_the_skills_folder_moved({}, { locale }),
+  foreign_conflict: m.skill_another_apps_file_is_there({}, { locale }),
+});
 
 const STATUS_TONE: Record<SkillExposureStatus, StatusDotTone> = {
   healthy: "success",
@@ -45,6 +47,9 @@ const STATUS_TONE: Record<SkillExposureStatus, StatusDotTone> = {
   foreign_conflict: "faint",
 };
 
+export function exposureSentence(status: SkillExposureStatus, locale = getLocale()) {
+  return statusSentenceForLocale(locale)[status];
+}
 export function toSkillExposureView(exposure: SkillExposurePayload): SkillExposureView {
   const ours = exposure.status !== "foreign_conflict";
   const stale = exposure.status === "missing" || exposure.status === "broken";
@@ -52,7 +57,7 @@ export function toSkillExposureView(exposure: SkillExposurePayload): SkillExposu
     target: exposure.target,
     path: exposure.path,
     status: exposure.status,
-    sentence: STATUS_SENTENCE[exposure.status],
+    sentence: exposureSentence(exposure.status),
     tone: STATUS_TONE[exposure.status],
     repairable: exposure.status === "missing" || exposure.status === "broken",
     removable: ours,
@@ -77,18 +82,18 @@ export function isSkillExposable(skill: SkillPayload): boolean {
   return typeof skill.dir === "string" && skill.dir.trim() !== "";
 }
 
-const RESULT_SENTENCE: Record<string, string> = {
-  rolled_back: "completed, then undone",
-  expose_not_applied: "not applied because another target failed preflight",
-  expose_name_conflict: "a file with this name is already there",
-  expose_target_disabled: "that source is turned off",
-  expose_target_invalid: "custom folders can't receive links",
-  expose_link_unsupported: "this filesystem can't create the link",
-  expose_foreign_link: "that link isn't ours to remove",
-  skill_not_exposable: "this skill has no folder of its own to link",
-  profile_skill_not_exposable: "profile skills can't be exposed yet",
-  unsafe_skill_name: "this skill's name can't be used as a folder name",
-};
+const resultSentenceForLocale = (locale = getLocale()): Record<string, string> => ({
+  rolled_back: m.skill_completed_then_undone({}, { locale }),
+  expose_not_applied: m.skill_not_applied_because_another_target_failed_preflight({}, { locale }),
+  expose_name_conflict: m.skill_a_file_with_this_name_is_already_there({}, { locale }),
+  expose_target_disabled: m.skill_that_source_is_turned_off({}, { locale }),
+  expose_target_invalid: m.skill_custom_folders_cant_receive_links({}, { locale }),
+  expose_link_unsupported: m.skill_this_filesystem_cant_create_the_link({}, { locale }),
+  expose_foreign_link: m.skill_that_link_isnt_ours_to_remove({}, { locale }),
+  skill_not_exposable: m.skill_this_skill_has_no_folder_of_its_own({}, { locale }),
+  profile_skill_not_exposable: m.skill_profile_skills_cant_be_exposed_yet({}, { locale }),
+  unsafe_skill_name: m.skill_this_skills_name_cant_be_used_as_a({}, { locale }),
+});
 
 export interface SkillExposeResultView {
   target: string;
@@ -105,7 +110,8 @@ export interface SkillExposeResultView {
  * and was then compensated is reported as undone rather than quietly dropped.
  */
 export function skillExposeResultViews(
-  results: readonly SkillExposeResult[]
+  results: readonly SkillExposeResult[],
+  locale = getLocale()
 ): SkillExposeResultView[] {
   return results.map(result => {
     const failure = result.error ?? result.cleanup_error ?? null;
@@ -113,8 +119,10 @@ export function skillExposeResultViews(
     const rolledBack = code === "rolled_back";
     const sentence =
       code === null
-        ? "done"
-        : (RESULT_SENTENCE[code] ?? failure?.message?.trim() ?? "CompozyOS couldn't apply this");
+        ? m.skill_done({}, { locale })
+        : (resultSentenceForLocale(locale)[code] ??
+          failure?.message?.trim() ??
+          m.skill_compozyos_couldnt_apply_this({}, { locale }));
     return { target: result.target, ok: result.ok, sentence, code, rolledBack };
   });
 }

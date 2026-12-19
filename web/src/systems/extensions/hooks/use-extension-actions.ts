@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/extensions";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "@compozy/ui";
 
@@ -95,7 +96,11 @@ export function useToggleExtension({ reportErrors = true }: ToggleExtensionOptio
           workspaceId: selectedWorkspace ?? null,
         });
       }
-      toast.success(`${name} ${enabled ? "enabled" : "disabled"} in ${selectedProfile}`);
+      toast.success(
+        enabled
+          ? m.extensions_name_enabled_in_selectedprofile({ name, selectedProfile })
+          : m.extensions_name_disabled_in_selectedprofile({ name, selectedProfile })
+      );
     },
     onError: (error, _variables, context) => {
       if (context?.previous) queryClient.setQueryData(context.listKey, context.previous);
@@ -131,7 +136,11 @@ export function useUpdateExtension() {
         ...(version ? { version } : {}),
       }),
     onSuccess: (_data, { name, version }) =>
-      toast.success(version ? `${name} updated to v${version}` : `${name} updated`),
+      toast.success(
+        version
+          ? m.extensions_name_updated_to_v_version({ name, version })
+          : m.extensions_name_updated({ name })
+      ),
     onError: error => toast.error(error.message),
     onSettled: () => reconcileInstalledExtensionCaches(queryClient),
   });
@@ -144,9 +153,9 @@ export function useRemoveExtension() {
     mutationFn: ({ name, workspaceId, profileName, permanent }: RemoveExtensionVariables) =>
       removeExtension(name, permanent ? { permanent: true } : { workspaceId, profileName }),
     onSuccess: (_data, { dev, name, permanent }) => {
-      if (dev) toast.success(`${name} local copy unlinked`);
-      else if (permanent) toast.success(`${name} removed permanently`);
-      else toast.success(`${name} removed`);
+      if (dev) toast.success(m.extensions_name_local_copy_unlinked({ name }));
+      else if (permanent) toast.success(m.extensions_name_removed_permanently({ name }));
+      else toast.success(m.extensions_name_removed({ name }));
     },
     onError: (error: Error) => toast.error(error.message),
     onSettled: () => reconcileInstalledExtensionCaches(queryClient),
@@ -164,7 +173,7 @@ export function useRestoreBuiltinExtension() {
     mutationFn: name => restoreBuiltinExtension(name),
     onSuccess: async result => {
       await reconcileInstalledExtensionCaches(queryClient);
-      toast.success(`${result.name} restored`);
+      toast.success(m.extensions_name_restored({ name: result.name }));
     },
   });
 }

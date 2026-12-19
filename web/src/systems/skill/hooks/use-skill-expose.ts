@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
 import { sessionKeys } from "@/systems/session";
@@ -38,6 +39,8 @@ export function useSkillExpose(
   workspaceId: string,
   profile?: string
 ): SkillExposeModel {
+  const locale = useLocale();
+
   const queryClient = useQueryClient();
 
   const invalidate = () =>
@@ -76,7 +79,7 @@ export function useSkillExpose(
         ? "unexpose"
         : null,
     isPending,
-    results: skillExposeResultViews(failure?.results ?? last.data?.results ?? []),
+    results: skillExposeResultViews(failure?.results ?? last.data?.results ?? [], locale),
     failure: failure?.message ?? null,
     rolledBack: failure?.rolledBack ?? false,
     expose: targets => exposeMutation.mutate({ targets, workspaceId }),
