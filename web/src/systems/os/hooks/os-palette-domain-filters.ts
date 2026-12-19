@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/shell_commands";
 import type { PaletteDomainChip } from "../components/os-palette-domain-chips";
 import type { OsPaletteDomainRow } from "./use-os-palette-domain-search";
 
@@ -25,7 +26,9 @@ export function domainChips(
     if (id !== "all") counts.set(id, (counts.get(id) ?? 0) + 1);
   }
   const ordered = [...counts.keys()].sort();
-  const chips: PaletteDomainChip[] = [{ id: "all", label: "All", count: rows.length }];
+  const chips: PaletteDomainChip[] = [
+    { id: "all", label: m.shell_commands_all(), count: rows.length },
+  ];
   for (const id of ordered) {
     chips.push({ id, label: filterLabel(id), count: counts.get(id) ?? 0 });
   }
@@ -39,10 +42,14 @@ export function domainEmptyMessage(
   loading: boolean,
   error: string | null
 ): string {
-  if (loading) return `Loading ${title.toLocaleLowerCase()}…`;
+  if (loading) return m.shell_commands_loading({ title: title.toLocaleLowerCase() });
   if (error) return error;
-  if (query.trim() !== "") return `No ${title.toLocaleLowerCase()} match “${query.trim()}”.`;
+  if (query.trim() !== "")
+    return m.shell_commands_no_match({ title: title.toLocaleLowerCase(), query: query.trim() });
   if (filter !== "all")
-    return `No ${title.toLocaleLowerCase()} are ${filterLabel(filter).toLocaleLowerCase()}.`;
-  return `No ${title.toLocaleLowerCase()} yet.`;
+    return m.shell_commands_no_are({
+      title: title.toLocaleLowerCase(),
+      filterLabel: filterLabel(filter).toLocaleLowerCase(),
+    });
+  return m.shell_commands_no_yet({ title: title.toLocaleLowerCase() });
 }

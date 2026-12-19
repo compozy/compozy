@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/shell_commands";
 import type { WindowManagerClientCommandReply } from "./window-manager-client-command-frames";
 
 /** One client operation resolved through the command-palette dispatch seam. */
@@ -24,7 +25,7 @@ export class ClientCommandChannel {
 
   execute(op: string, payload: unknown, reply: WindowManagerClientCommandReply): Promise<unknown> {
     if (this.runner === null) {
-      return Promise.reject(new Error(`Unsupported client operation: ${op}`));
+      return Promise.reject(new Error(m.shell_commands_unsupported_client_operation({ op })));
     }
     return this.runner(op, payload, reply);
   }

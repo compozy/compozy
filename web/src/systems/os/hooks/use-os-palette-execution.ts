@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/shell_commands";
 import { useSelector } from "@xstate/store-react";
 import { useEffect, useEffectEvent, useState, type RefObject } from "react";
 
@@ -31,7 +32,6 @@ import {
 
 /** The chord that opens the palette is the chord that toggles the panel (`_uiux.md` a11y notes). */
 const PANEL_TOGGLE_COMMAND_ID = "palette.open";
-const VANISHED_TARGET_REASON = "target changed — this command is no longer available";
 
 export type OsPaletteMode = "search" | "args" | "confirm";
 
@@ -158,10 +158,11 @@ export function useOsPaletteExecution({
           destructive: entry.destructive,
           invalidatedReason:
             liveCommand === null
-              ? VANISHED_TARGET_REASON
+              ? m.shell_commands_target_changed_this_command_is_no_longer_available()
               : liveCommand.available
                 ? ""
-                : liveCommand.reason.trim() || VANISHED_TARGET_REASON,
+                : liveCommand.reason.trim() ||
+                  m.shell_commands_target_changed_this_command_is_no_longer_available(),
         }
       : null;
 

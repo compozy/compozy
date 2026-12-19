@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell_commands";
+import { useLocale } from "@compozy/i18n/react";
 import { useAgents } from "@/systems/agent";
 import {
   useAutomationJobs,
@@ -194,6 +196,7 @@ function useAutomationSection(context: OsPaletteDomainContext) {
 }
 
 function useBrowserSection(context: OsPaletteDomainContext) {
+  const locale = useLocale();
   const workspaceId = context.scopedWorkspace ?? "";
   const enabled = Boolean(workspaceId) && paletteDomainEnabled(context, "Browser");
   const catalog = useBrowserTabs({ workspaceId, profile: context.profile }, enabled);
@@ -204,7 +207,7 @@ function useBrowserSection(context: OsPaletteDomainContext) {
       "Browser",
       {
         key: "browser:" + tab.tab_id,
-        label: tab.title || "Browser tab",
+        label: tab.title || m.shell_commands_browser_tab({}, { locale }),
         detail: tab.runtime,
         app: "browser",
         route: { pathname: "/browser/" + tab.tab_id, search: {} },

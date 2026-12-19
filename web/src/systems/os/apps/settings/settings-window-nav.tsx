@@ -18,7 +18,7 @@ import {
 // hooks, and this nav renders in prototypes from fixtures.
 import {
   filterSettingsSections,
-  SETTINGS_SECTION_GROUPS,
+  getSettingsSectionGroups,
   settingsSectionPath,
 } from "@/systems/settings/lib/sections";
 import type { SettingsSectionDescriptor, SettingsSectionSlug } from "@/systems/settings/types";
@@ -53,7 +53,7 @@ export function SettingsWindowNav({
 }: SettingsWindowNavProps) {
   const locale = useLocale();
   const [query, setQuery] = useState("");
-  const visible = filterSettingsSections(query);
+  const visible = filterSettingsSections(query, locale);
 
   return (
     <SettingsNavFrame
@@ -79,7 +79,7 @@ export function SettingsWindowNav({
       }
       {...navProps}
     >
-      {SETTINGS_SECTION_GROUPS.map(group => {
+      {getSettingsSectionGroups(locale).map(group => {
         const sections = visible.filter(section => section.group === group.id);
         if (sections.length === 0) return null;
         return (

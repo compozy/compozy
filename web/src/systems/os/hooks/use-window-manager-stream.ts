@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/shell_commands";
 import { useEffect, useEffectEvent, useRef } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useSelector, useStore } from "@xstate/store-react";
@@ -100,7 +101,7 @@ export function useWindowManagerStream({
   const executeClientCommand = useEffectEvent(
     onClientCommand ??
       (command => {
-        throw new Error(`Unsupported client operation: ${command.op}`);
+        throw new Error(m.shell_commands_unsupported_client_operation({ op: command.op }));
       })
   );
   const publishClientInvalidated = useEffectEvent(onClientInvalidated);
@@ -148,7 +149,9 @@ export function useWindowManagerStream({
         bound.socket.send(clientContextFrame);
       } catch (cause) {
         bound.recover(
-          cause instanceof Error ? cause : new Error("Unable to refresh the client context.")
+          cause instanceof Error
+            ? cause
+            : new Error(m.shell_commands_unable_to_refresh_the_client_context())
         );
       }
     }, 75);
@@ -291,7 +294,9 @@ export function useWindowManagerStream({
         .catch(cause => {
           if (request.controller.signal.aborted) return;
           recoverStream(
-            cause instanceof Error ? cause : new Error("Unable to re-read the window layout.")
+            cause instanceof Error
+              ? cause
+              : new Error(m.shell_commands_unable_to_re_read_the_window_layout())
           );
         })
         .finally(() => {
@@ -393,7 +398,7 @@ export function useWindowManagerStream({
               recoverStream(
                 sendCause instanceof Error
                   ? sendCause
-                  : new Error("Unable to return the client operation result.")
+                  : new Error(m.shell_commands_unable_to_return_the_client_operation_result())
               );
             }
           };
@@ -444,7 +449,9 @@ export function useWindowManagerStream({
         } else eventRefresh.receive(frame.event);
       } catch (cause) {
         recoverStream(
-          cause instanceof Error ? cause : new Error("The window-manager stream was invalid.")
+          cause instanceof Error
+            ? cause
+            : new Error(m.shell_commands_the_window_manager_stream_was_invalid())
         );
       }
     };

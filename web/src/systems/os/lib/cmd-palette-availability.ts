@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/shell_commands";
 import {
   CMD_PALETTE_STRUCTURAL_CONTEXT_KEYS,
   type CmdPaletteContextKey,
@@ -13,9 +14,15 @@ import type {
  * Reasons the palette is allowed to author. Everything else is verbatim from the
  * runtime (BR-8) — the UI never invents a specific it cannot prove.
  */
-export const ATTACHED_SHELL_REASON = "requires an attached shell";
-export const RUNTIME_UNAVAILABLE_REASON = "CompozyOS isn't reachable right now";
-export const GENERIC_UNAVAILABLE_REASON = "unavailable right now";
+export function attachedShellReason() {
+  return m.shell_commands_requires_an_attached_shell();
+}
+export function runtimeUnavailableReason() {
+  return m.shell_commands_compozy_os_isnt_reachable_right_now();
+}
+export function genericUnavailableReason() {
+  return m.shell_commands_unavailable_right_now();
+}
 
 const AVAILABLE: CmdPaletteAvailability = { visible: true, available: true, reason: "" };
 
@@ -24,7 +31,7 @@ function disabled(reason: string): CmdPaletteAvailability {
   return {
     visible: true,
     available: false,
-    reason: verbatim === "" ? GENERIC_UNAVAILABLE_REASON : verbatim,
+    reason: verbatim === "" ? genericUnavailableReason() : verbatim,
   };
 }
 
@@ -87,16 +94,16 @@ export function resolvePaletteAvailability(
   { daemonReachable }: AvailabilityInput
 ): CmdPaletteAvailability {
   if (command.availability_exempt) return AVAILABLE;
-  if (!daemonReachable) return disabled(RUNTIME_UNAVAILABLE_REASON);
+  if (!daemonReachable) return disabled(runtimeUnavailableReason());
   const isClientExecuted = command.action.kind !== "tool";
-  if (snapshot === null && isClientExecuted) return disabled(ATTACHED_SHELL_REASON);
+  if (snapshot === null && isClientExecuted) return disabled(attachedShellReason());
   for (const predicate of command.when ?? []) {
     if (predicateMatches(predicate, snapshot)) continue;
     if (CMD_PALETTE_STRUCTURAL_CONTEXT_KEYS.has(predicate.key as CmdPaletteContextKey)) {
       return HIDDEN;
     }
     if (snapshot === null && CLIENT_CONTEXT_KEYS.has(predicate.key)) {
-      return disabled(ATTACHED_SHELL_REASON);
+      return disabled(attachedShellReason());
     }
     return disabled(predicate.reason ?? "");
   }

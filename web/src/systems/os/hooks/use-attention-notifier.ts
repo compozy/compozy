@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell_commands";
+import { useLocale } from "@compozy/i18n/react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 
@@ -124,7 +126,10 @@ function activate(
     return;
   }
   if (delivery.kind === "needs-you" && !isNeedsYouBadge(resolve(delivery.target.id)?.badge)) {
-    notifyUser({ message: "This session no longer needs attention.", tone: "info" });
+    notifyUser({
+      message: m.shell_commands_this_session_no_longer_needs_attention(),
+      tone: "info",
+    });
   }
   jump(target);
 }
@@ -159,6 +164,7 @@ export function useAttentionNotifier({
   bellOpen,
   presentToast,
 }: UseAttentionNotifierOptions): void {
+  const locale = useLocale();
   const policy = useAttentionPolicy();
   const queryClient = useQueryClient();
   const appActive = useDocumentActive();
@@ -169,7 +175,10 @@ export function useAttentionNotifier({
     void coordinator
       .userOpen({ app: "settings", route: mcpAuthNoticeLocation(target, noticeId) })
       .catch(() =>
-        notifyUser({ message: "Couldn't open this notification. Try again.", tone: "error" })
+        notifyUser({
+          message: m.shell_commands_couldnt_open_this_notification_try_again({}, { locale }),
+          tone: "error",
+        })
       );
   };
   // Occurrences this client already told, across stream reconnects.

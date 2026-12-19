@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/shell_commands";
 import { createStoreLogic } from "@xstate/store";
 
 import {
@@ -342,7 +343,7 @@ function acceptFrame(
       return {
         ...state,
         phase: "unavailable",
-        error: "The view sent a stale patch.",
+        error: m.shell_commands_the_view_sent_a_stale_patch(),
       };
     }
   }
@@ -353,7 +354,8 @@ function acceptFrame(
     return {
       ...state,
       phase: "unavailable",
-      error: error instanceof Error ? error.message : "The view sent an invalid frame.",
+      error:
+        error instanceof Error ? error.message : m.shell_commands_the_view_sent_an_invalid_frame(),
     };
   }
   const quarantine = advanceHandlerQuarantine(

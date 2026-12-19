@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/shell_commands";
 import {
   Bot,
   FolderTree,
@@ -86,14 +87,18 @@ export function filesAppRoute(
 export const OS_APP_DESCRIPTORS: Record<OsAppId, OsAppDescriptor> = {
   dashboard: {
     id: "dashboard",
-    title: "Dashboard",
+    get title() {
+      return m.shell_commands_dashboard();
+    },
     icon: LayoutDashboard,
     paths: ["/", "/activity"],
     dock: { group: 1 },
   },
   session: {
     id: "session",
-    title: "Session",
+    get title() {
+      return m.shell_commands_session();
+    },
     icon: MessagesSquare,
     paths: [SESSION_EMPTY_PATH],
     dock: "sessions-launcher",
@@ -102,7 +107,9 @@ export const OS_APP_DESCRIPTORS: Record<OsAppId, OsAppDescriptor> = {
   },
   terminal: {
     id: "terminal",
-    title: "Terminal",
+    get title() {
+      return m.shell_commands_terminal();
+    },
     icon: SquareTerminal,
     paths: ["/terminal"],
     minimumSize: { width: OS_WINDOW_MIN_WIDTH, height: OS_WINDOW_MIN_HEIGHT },
@@ -112,7 +119,9 @@ export const OS_APP_DESCRIPTORS: Record<OsAppId, OsAppDescriptor> = {
   },
   browser: {
     id: "browser",
-    title: "Browser",
+    get title() {
+      return m.shell_commands_browser();
+    },
     icon: Globe,
     paths: ["/browser"],
     dock: { group: 1 },
@@ -121,21 +130,27 @@ export const OS_APP_DESCRIPTORS: Record<OsAppId, OsAppDescriptor> = {
   },
   "new-tab": {
     id: "new-tab",
-    title: "New tab",
+    get title() {
+      return m.shell_commands_new_tab();
+    },
     icon: Plus,
     paths: ["/new-tab"],
     dock: null,
   },
   agents: {
     id: "agents",
-    title: "Agents",
+    get title() {
+      return m.shell_commands_agents();
+    },
     icon: Bot,
     paths: ["/agents"],
     dock: { group: 2 },
   },
   files: {
     id: "files",
-    title: "Files",
+    get title() {
+      return m.shell_commands_files();
+    },
     icon: FolderTree,
     paths: [FILES_APP_PATH],
     dock: { group: 2 },
@@ -144,7 +159,9 @@ export const OS_APP_DESCRIPTORS: Record<OsAppId, OsAppDescriptor> = {
   },
   loops: {
     id: "loops",
-    title: "Loops",
+    get title() {
+      return m.shell_commands_loops();
+    },
     icon: Repeat2,
     paths: ["/loops", "/loop-runs"],
     dock: { group: 2 },
@@ -152,35 +169,45 @@ export const OS_APP_DESCRIPTORS: Record<OsAppId, OsAppDescriptor> = {
   },
   automations: {
     id: "automations",
-    title: "Automations",
+    get title() {
+      return m.shell_commands_automations();
+    },
     icon: Zap,
     paths: ["/automations"],
     dock: { group: 2 },
   },
   marketplace: {
     id: "marketplace",
-    title: "Marketplace",
+    get title() {
+      return m.shell_commands_marketplace();
+    },
     icon: Store,
     paths: ["/marketplace"],
     dock: { group: 3 },
   },
   vault: {
     id: "vault",
-    title: "Vault",
+    get title() {
+      return m.shell_commands_vault();
+    },
     icon: KeyRound,
     paths: ["/vault"],
     dock: { group: 4 },
   },
   usage: {
     id: "usage",
-    title: "Usage",
+    get title() {
+      return m.shell_commands_usage();
+    },
     icon: Gauge,
     paths: ["/usage"],
     dock: null,
   },
   settings: {
     id: "settings",
-    title: "Settings",
+    get title() {
+      return m.shell_commands_settings();
+    },
     icon: Settings,
     paths: ["/settings"],
     dock: null,

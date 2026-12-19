@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell_commands";
+import { useLocale } from "@compozy/i18n/react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useRef } from "react";
 
@@ -39,8 +41,6 @@ export interface AttentionJumpTarget {
 
 export type AttentionJump = (target: AttentionJumpTarget) => void;
 
-const OPEN_FAILURE = "Couldn't open this session. Try again.";
-
 function sessionRoute(agentName: string, sessionId: string, computerId: ComputerId) {
   return {
     pathname: `/agents/${encodeURIComponent(agentName)}/sessions/${encodeURIComponent(sessionId)}`,
@@ -57,6 +57,7 @@ function sessionRoute(agentName: string, sessionId: string, computerId: Computer
  * detail supplies the missing agent route.
  */
 export function useAttentionJump(): AttentionJump {
+  const locale = useLocale();
   const queryClient = useQueryClient();
   const open = useOpenTarget();
   const activationRef = useRef(0);
@@ -67,7 +68,10 @@ export function useAttentionJump(): AttentionJump {
     const binding = ownerDataScope(target.workspaceId);
     const activation = ++activationRef.current;
     if (sessionId === "") {
-      notifyUser({ message: OPEN_FAILURE, tone: "error" });
+      notifyUser({
+        message: m.shell_commands_couldnt_open_this_session_try_again(),
+        tone: "error",
+      });
       return;
     }
     const land = (agentName: string) =>
@@ -89,7 +93,7 @@ export function useAttentionJump(): AttentionJump {
             : {}),
           ...(target.reuseSessionWindow ? { reuseSessionWindow: true } : {}),
         },
-        OPEN_FAILURE
+        m.shell_commands_couldnt_open_this_session_try_again()
       );
     const agentName = target.agentName?.trim();
     if (agentName) {
@@ -105,7 +109,10 @@ export function useAttentionJump(): AttentionJump {
         if (activation !== activationRef.current) return;
         const resolvedAgentName = session.agent_name.trim();
         if (resolvedAgentName === "") {
-          notifyUser({ message: OPEN_FAILURE, tone: "error" });
+          notifyUser({
+            message: m.shell_commands_couldnt_open_this_session_try_again(),
+            tone: "error",
+          });
           return;
         }
         land(resolvedAgentName);
@@ -113,7 +120,10 @@ export function useAttentionJump(): AttentionJump {
       .catch(error => {
         if (activation !== activationRef.current) return;
         notifyUser({
-          message: error instanceof SessionNotFoundError ? "Session not found" : OPEN_FAILURE,
+          message:
+            error instanceof SessionNotFoundError
+              ? m.shell_commands_session_not_found({}, { locale })
+              : m.shell_commands_couldnt_open_this_session_try_again(),
           tone: "error",
         });
       });

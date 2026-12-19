@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/shell_commands";
 import { apiBaseUrl, daemonFetch } from "@/lib/api-client";
 import { z } from "zod";
 
@@ -42,7 +43,7 @@ const profileErrorSchema = z.object({
 function managerPath(workspaceId: string): string {
   const normalized = workspaceId.trim();
   if (normalized === "") {
-    throw new WindowManagerApiError("Workspace ID is required.", 400, null);
+    throw new WindowManagerApiError(m.shell_commands_workspace_id_is_required(), 400, null);
   }
   return `/api/workspaces/${encodeURIComponent(normalized)}/window-manager`;
 }
@@ -60,7 +61,7 @@ function managerUrl(
 ): string {
   const normalizedProfile = profile.trim();
   if (normalizedProfile === "") {
-    throw new WindowManagerApiError("Profile is required.", 400, null);
+    throw new WindowManagerApiError(m.shell_commands_profile_is_required(), 400, null);
   }
   const query = new URLSearchParams({ ...params, profile: normalizedProfile });
   return `${managerPath(workspaceId)}${suffix}?${query.toString()}`;
@@ -71,7 +72,7 @@ async function responseJson(response: Response): Promise<unknown> {
     return await response.json();
   } catch (error) {
     throw new WindowManagerApiError(
-      error instanceof Error ? error.message : "CompozyOS returned invalid JSON.",
+      error instanceof Error ? error.message : m.shell_commands_compozy_os_returned_invalid_json(),
       response.status,
       null
     );

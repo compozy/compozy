@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/shell_commands";
 import type { PaletteClientOpHandler } from "./cmd-palette-client-op-context";
 import { paletteNavigationTarget } from "./cmd-palette-navigation";
 
@@ -24,7 +25,7 @@ function requiredString(value: unknown): string | null {
 }
 
 function refuse(op: string): never {
-  throw new Error(`malformed ${op} payload`);
+  throw new Error(m.shell_commands_malformed_payload({ op }));
 }
 
 /**

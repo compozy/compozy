@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/shell_commands";
 import type { UserFeedbackTone } from "@/lib/user-feedback";
 
 import type { CmdPaletteInvokeResult, ResolvedPaletteCommand } from "./cmd-palette-types";
@@ -43,12 +44,16 @@ export function invokeCompletedFeedback(
 ): PaletteFeedback {
   if (result.status === APPROVAL_PENDING_STATUS) {
     return {
-      message: `${command.title} needs approval before it runs`,
+      message: m.shell_commands_needs_approval_before_it_runs({ title: command.title }),
       tone: "info",
       retryable: false,
     };
   }
-  return { message: `${command.title} finished`, tone: "success", retryable: false };
+  return {
+    message: m.shell_commands_finished({ title: command.title }),
+    tone: "success",
+    retryable: false,
+  };
 }
 
 /** The failure report: the command by name, then the runtime's reason verbatim. */
@@ -70,7 +75,7 @@ export function invokeFailedFeedback(
  */
 export function workspaceSwitchFeedback(workspaceName: string, target: string): PaletteFeedback {
   return {
-    message: `Switched to ${workspaceName} to open ${target}`,
+    message: m.shell_commands_switched_to_to_open({ workspaceName, target }),
     tone: "info",
     retryable: false,
   };

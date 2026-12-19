@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/shell_commands";
 /**
  * Shortcut IDs the window manager retired with tabs and splits. A stored
  * binding to one still loads and does nothing (US-018.EC-1); the daemon skips
@@ -6,15 +7,33 @@
  * and mark them. Remove in v0.8.0, together with the daemon's acceptance of these IDs.
  */
 const RETIRED_SHORTCUT_TITLES: Readonly<Record<string, string>> = {
-  "window.minimize": "Minimize window",
-  "window.zoom": "Zoom window",
-  "window.toggle_floating": "Float window",
-  "window.tile.top-left": "Tile to top left",
-  "window.tile.top-right": "Tile to top right",
-  "window.tile.bottom-left": "Tile to bottom left",
-  "window.tile.bottom-right": "Tile to bottom right",
-  "window.merge_all": "Merge all windows",
-  "window.tab.detach": "Detach tab",
+  get "window.minimize"() {
+    return m.shell_commands_minimize_window();
+  },
+  get "window.zoom"() {
+    return m.shell_commands_zoom_window();
+  },
+  get "window.toggle_floating"() {
+    return m.shell_commands_float_window();
+  },
+  get "window.tile.top-left"() {
+    return m.shell_commands_tile_to_top_left();
+  },
+  get "window.tile.top-right"() {
+    return m.shell_commands_tile_to_top_right();
+  },
+  get "window.tile.bottom-left"() {
+    return m.shell_commands_tile_to_bottom_left();
+  },
+  get "window.tile.bottom-right"() {
+    return m.shell_commands_tile_to_bottom_right();
+  },
+  get "window.merge_all"() {
+    return m.shell_commands_merge_all_windows();
+  },
+  get "window.tab.detach"() {
+    return m.shell_commands_detach_tab();
+  },
 };
 
 export function isRetiredShortcutId(commandId: string): boolean {

@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/shell_commands";
 import { apiClient, apiErrorMessage, apiRequestFailed } from "@/lib/api-client";
 
 import type {
@@ -25,7 +26,7 @@ export async function getPendingToolApproval(
     params: { path: { id: approvalId }, query: { profile } },
     signal,
   });
-  const fallback = "Failed to load approval";
+  const fallback = m.shell_commands_failed_to_load_approval();
   if (apiRequestFailed(response, error)) throw responseError(fallback, response, error);
   return responseData(data, response, fallback);
 }
@@ -39,7 +40,7 @@ export async function resolvePendingToolApproval(
     params: { path: { id: approvalId }, query: { profile } },
     body: { decision },
   });
-  const fallback = "Failed to record approval decision";
+  const fallback = m.shell_commands_failed_to_record_approval_decision();
   if (apiRequestFailed(response, error)) throw responseError(fallback, response, error);
   return responseData(data, response, fallback);
 }
@@ -133,7 +134,7 @@ function responseError(fallback: string, response: Response, error: unknown): Cm
 function responseData<T>(data: T | undefined, response: Response, fallback: string): T {
   if (data === undefined) {
     throw new CmdPaletteApiError(
-      `${fallback}: empty response (${response.status})`,
+      m.shell_commands_empty_response({ fallback, status: response.status }),
       response.status,
       "malformed_response"
     );
@@ -149,7 +150,7 @@ function requireArray<T>(
 ): T[] {
   if (!Array.isArray(value)) {
     throw new CmdPaletteApiError(
-      `${fallback}: missing ${field} (${response.status})`,
+      m.shell_commands_missing({ fallback, field, status: response.status }),
       response.status,
       "malformed_response"
     );
@@ -193,7 +194,7 @@ export async function listCmdPaletteCommands(
     },
     signal,
   });
-  const fallback = "Failed to load the command catalog";
+  const fallback = m.shell_commands_failed_to_load_the_command_catalog();
   if (apiRequestFailed(response, error)) throw responseError(fallback, response, error);
   const envelope = responseData(data, response, fallback);
   requireArray(envelope.commands, response, fallback, "commands");
@@ -216,7 +217,7 @@ export async function listCmdPaletteClients(
     params: { query: { workspace: workspaceId } },
     signal,
   });
-  const fallback = "Failed to list attached clients";
+  const fallback = m.shell_commands_failed_to_list_attached_clients();
   if (apiRequestFailed(response, error)) throw responseError(fallback, response, error);
   const envelope = responseData(data, response, fallback);
   return requireArray(envelope, response, fallback, "clients");
@@ -235,7 +236,7 @@ export async function getCmdPaletteView(
     },
     signal,
   });
-  const fallback = `Failed to load ${viewId}`;
+  const fallback = m.shell_commands_failed_to_load({ viewId });
   if (apiRequestFailed(response, error)) throw responseError(fallback, response, error);
   const envelope = responseData(data, response, fallback);
   if (
@@ -245,7 +246,7 @@ export async function getCmdPaletteView(
     envelope.stream_epoch.trim() === ""
   ) {
     throw new CmdPaletteApiError(
-      `${fallback}: missing revision fence (${response.status})`,
+      m.shell_commands_missing_revision_fence({ fallback, status: response.status }),
       response.status,
       "malformed_response"
     );
@@ -274,7 +275,7 @@ export async function openCmdPaletteViewSession(
     body: { workspace: workspaceId, args: { ...args } },
     signal,
   });
-  const fallback = `Failed to open ${viewId}`;
+  const fallback = m.shell_commands_failed_to_open({ viewId });
   if (apiRequestFailed(response, error)) throw responseError(fallback, response, error);
   return requireViewSessionOpen(data, response, fallback);
 }
@@ -298,7 +299,7 @@ function requireViewSessionOpen(
     frame.view_session.trim() === ""
   ) {
     throw new CmdPaletteApiError(
-      `${fallback}: missing session envelope (${response.status})`,
+      m.shell_commands_missing_session_envelope({ fallback, status: response.status }),
       response.status,
       "malformed_response"
     );
@@ -324,7 +325,7 @@ export async function admitCmdPaletteViewSessionEvent(
     }
   );
   if (apiRequestFailed(response, error)) {
-    throw responseError("Failed to send a view event", response, error);
+    throw responseError(m.shell_commands_failed_to_send_a_view_event(), response, error);
   }
 }
 
@@ -341,7 +342,7 @@ export async function closeCmdPaletteViewSession(
     signal,
   });
   if (apiRequestFailed(response, error)) {
-    throw responseError("Failed to close the view session", response, error);
+    throw responseError(m.shell_commands_failed_to_close_the_view_session(), response, error);
   }
 }
 
@@ -388,7 +389,7 @@ export async function invokeCmdPaletteCommand(
     },
     signal,
   });
-  const fallback = `Failed to run ${input.commandId}`;
+  const fallback = m.shell_commands_failed_to_run({ commandId: input.commandId });
   if (apiRequestFailed(response, error)) throw responseError(fallback, response, error);
   return responseData(data, response, fallback);
 }
@@ -402,7 +403,7 @@ export async function getCmdPaletteRankSignals(
     params: { query: { workspace: workspaceId, ...profileScopeQuery(profileKey) } },
     signal,
   });
-  const fallback = "Failed to load command palette rank signals";
+  const fallback = m.shell_commands_failed_to_load_command_palette_rank_signals();
   if (apiRequestFailed(response, error)) throw responseError(fallback, response, error);
   return responseData(data, response, fallback);
 }
@@ -420,7 +421,7 @@ export async function recordCmdPaletteUsage(
     signal,
   });
   if (apiRequestFailed(response, error)) {
-    throw responseError("Failed to record command palette usage", response, error);
+    throw responseError(m.shell_commands_failed_to_record_command_palette_usage(), response, error);
   }
 }
 
@@ -438,7 +439,9 @@ export async function setCmdPalettePin(
     params: { path: { id: commandId }, query: { workspace: workspaceId, profile } },
     signal,
   });
-  const fallback = pinned ? "Failed to pin command" : "Failed to unpin command";
+  const fallback = pinned
+    ? m.shell_commands_failed_to_pin_command()
+    : m.shell_commands_failed_to_unpin_command();
   if (apiRequestFailed(response, error)) throw responseError(fallback, response, error);
   return responseData(data, response, fallback).pinned;
 }
@@ -452,7 +455,7 @@ export async function getCmdPalettePersonalization(
     params: { query: { workspace: workspaceId, ...profileScopeQuery(profileKey) } },
     signal,
   });
-  const fallback = "Failed to load command palette personalization";
+  const fallback = m.shell_commands_failed_to_load_command_palette_personalization();
   if (apiRequestFailed(response, error)) throw responseError(fallback, response, error);
   return responseData(data, response, fallback);
 }
@@ -467,6 +470,10 @@ export async function resetCmdPalettePersonalization(
     signal,
   });
   if (apiRequestFailed(response, error)) {
-    throw responseError("Failed to reset command palette personalization", response, error);
+    throw responseError(
+      m.shell_commands_failed_to_reset_command_palette_personalization(),
+      response,
+      error
+    );
   }
 }

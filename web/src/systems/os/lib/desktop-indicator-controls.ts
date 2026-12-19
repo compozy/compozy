@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/shell_commands";
 export interface DesktopIndicatorItem {
   id: string;
   name: string;
@@ -110,7 +111,14 @@ export function desktopOverflowRequest(
 
 export function desktopOverflowLabel(control: DesktopOverflowControl): string {
   const count = control.hiddenDesktopIds.length;
-  return `Show ${count} ${control.direction} desktop${count === 1 ? "" : "s"}`;
+  if (control.direction === "earlier") {
+    return count === 1
+      ? m.shell_commands_show_1_earlier_desktop()
+      : m.shell_commands_show_earlier_desktops({ count });
+  }
+  return count === 1
+    ? m.shell_commands_show_1_later_desktop()
+    : m.shell_commands_show_later_desktops({ count });
 }
 
 export function desktopIndicatorLabel(
@@ -118,6 +126,10 @@ export function desktopIndicatorLabel(
   total: number,
   active: boolean
 ): string {
-  const base = `Desktop ${control.position + 1} of ${total}: ${control.desktop.name}`;
-  return control.desktop.needsYou && !active ? `${base} — needs you` : base;
+  const base = m.shell_commands_desktop_of({
+    value: control.position + 1,
+    total,
+    name: control.desktop.name,
+  });
+  return control.desktop.needsYou && !active ? m.shell_commands_needs_you_2({ base }) : base;
 }

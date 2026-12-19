@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/shell_commands";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { resolvePendingToolApproval } from "../adapters/cmd-palette-api";
@@ -13,23 +14,23 @@ function approvalMessage(status: CmdPaletteApprovalStatus | undefined): string |
   if (!status) return null;
   switch (status.approval_status) {
     case "denied":
-      return "Command denied. The command did not run.";
+      return m.shell_commands_command_denied_the_command_did_not_run();
     case "timeout":
-      return "Approval expired. The command did not run.";
+      return m.shell_commands_approval_expired_the_command_did_not_run();
     case "canceled":
-      return "Approval canceled. The command did not run.";
+      return m.shell_commands_approval_canceled_the_command_did_not_run();
     case "pending":
-      return "This command needs your approval.";
+      return m.shell_commands_this_command_needs_your_approval();
   }
   switch (status.execution_status) {
     case "completed":
-      return "Command finished.";
+      return m.shell_commands_command_finished();
     case "failed":
-      return "Command failed.";
+      return m.shell_commands_command_failed();
     case "uncertain":
-      return "The command's result could not be confirmed.";
+      return m.shell_commands_the_commands_result_could_not_be_confirmed();
     default:
-      return "Approved. Waiting for the command to finish.";
+      return m.shell_commands_approved_waiting_for_the_command_to_finish();
   }
 }
 

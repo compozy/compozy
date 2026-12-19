@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell_commands";
+import { paletteSectionLabel } from "./palette-section-label";
 /**
  * The command palette's built-in view renderers (ADR-003).
  *
@@ -43,11 +45,19 @@ export interface PaletteViewDefinition {
 export const PALETTE_VIEWS: Readonly<Record<string, PaletteViewDefinition>> = {
   sessions: {
     id: "sessions",
-    title: "Sessions",
+    get title() {
+      return m.shell_commands_sessions();
+    },
     icon: OS_APP_DESCRIPTORS.session.icon,
-    placeholder: "Search sessions…",
-    enterHint: "open session",
-    description: "Filter sessions by state and open one",
+    get placeholder() {
+      return m.shell_commands_search_sessions();
+    },
+    get enterHint() {
+      return m.shell_commands_open_session();
+    },
+    get description() {
+      return m.shell_commands_filter_sessions_by_state_and_open_one();
+    },
   },
   worktrees: domainView("worktrees", "Worktrees", GitBranch),
   loops: domainView("loops", "Loops", OS_APP_DESCRIPTORS.loops.icon),
@@ -60,11 +70,19 @@ export const PALETTE_VIEWS: Readonly<Record<string, PaletteViewDefinition>> = {
   // its rows are identities with switch semantics, not catalog entries to open.
   profiles: {
     id: "profiles",
-    title: "Profiles",
+    get title() {
+      return m.shell_commands_profiles();
+    },
     icon: UsersRound,
-    placeholder: "Switch profile…",
-    enterHint: "switch",
-    description: "Switch, create, and manage profiles",
+    get placeholder() {
+      return m.shell_commands_switch_profile();
+    },
+    get enterHint() {
+      return m.shell_commands_switch();
+    },
+    get description() {
+      return m.shell_commands_switch_create_and_manage_profiles();
+    },
   },
 };
 
@@ -73,14 +91,23 @@ function domainView(
   title: string,
   icon: OsAppDescriptor["icon"]
 ): PaletteViewDefinition {
-  const lowerTitle = title.toLocaleLowerCase();
   return {
     id,
-    title,
+    get title() {
+      return paletteSectionLabel(title);
+    },
     icon,
-    placeholder: `Search ${lowerTitle}…`,
-    enterHint: "open",
-    description: `Search and open ${lowerTitle}`,
+    get placeholder() {
+      const lowerTitle = this.title.toLocaleLowerCase();
+      return m.shell_commands_search({ lowerTitle });
+    },
+    get enterHint() {
+      return m.shell_commands_open_3();
+    },
+    get description() {
+      const lowerTitle = this.title.toLocaleLowerCase();
+      return m.shell_commands_search_and_open({ lowerTitle });
+    },
     domainTitle: title,
   };
 }

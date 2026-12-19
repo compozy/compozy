@@ -1,3 +1,6 @@
+import * as m from "@compozy/i18n/messages/shell_commands";
+import { useLocale } from "@compozy/i18n/react";
+import { getLocale } from "@compozy/i18n";
 import { useState } from "react";
 
 import { useDebouncedValue } from "@/hooks/use-debounced-input";
@@ -32,6 +35,7 @@ export function useOsPaletteSessionsView({
   query,
   onDismiss,
 }: PaletteViewControllerInput): PaletteViewContent {
+  const locale = useLocale();
   const remoteQuery = useDebouncedValue(query.trim());
   const searchPending = remoteQuery !== query.trim();
   const [filterId, setFilterId] = useState<PaletteSessionFilterId>("all");
@@ -87,7 +91,7 @@ export function useOsPaletteSessionsView({
     ),
     // Nothing to show yet and the read is out: the rows' own shape, never a sentence about them.
     empty: loading ? (
-      <OsPaletteSessionRowsSkeleton label="Loading sessions" />
+      <OsPaletteSessionRowsSkeleton label={m.shell_commands_loading_sessions({}, { locale })} />
     ) : (
       <OsPaletteViewNote placement="empty">
         {emptySessionsMessage({ query, filterId, allWorkspaces, archived })}
@@ -99,7 +103,10 @@ export function useOsPaletteSessionsView({
       { ...catalog, paging: loading && visible.length > 0 },
       visible.length
     ),
-    backHint: filterId === "all" ? "back" : "clear filter",
+    backHint:
+      filterId === "all"
+        ? m.shell_commands_back({}, { locale })
+        : m.shell_commands_clear_filter({}, { locale }),
     resetKey: `${filterId}:${allWorkspaces ? "all-workspaces" : "workspace"}:${archived}`,
     onEmptyQueryBackspace: () => {
       if (filterId === "all") return false;
@@ -115,9 +122,12 @@ function emptySessionsMessage(input: {
   allWorkspaces: boolean;
   archived: boolean;
 }): string {
-  if (input.query.trim() !== "") return `No sessions match “${input.query.trim()}”.`;
-  if (input.filterId === "all" && input.archived) return "No archived sessions yet.";
-  if (input.filterId === "all" && input.allWorkspaces) return "No sessions across projects yet.";
+  if (input.query.trim() !== "")
+    return m.shell_commands_no_sessions_match({ query: input.query.trim() });
+  if (input.filterId === "all" && input.archived)
+    return m.shell_commands_no_archived_sessions_yet();
+  if (input.filterId === "all" && input.allWorkspaces)
+    return m.shell_commands_no_sessions_across_projects_yet();
   return paletteSessionFilter(input.filterId).emptyMessage;
 }
 
@@ -198,7 +208,9 @@ function paletteSessionPageRows(catalog: PaletteSessionCatalog): PaletteViewRow[
     rows.push({
       value: "sessions:load-more",
       testId: "os-palette-sessions-load-more",
-      node: catalog.paging ? "Loading sessions…" : "Load more sessions",
+      node: catalog.paging
+        ? m.shell_commands_loading_sessions_2()
+        : m.shell_commands_load_more_sessions(),
       disabled: catalog.paging,
       onSelect: catalog.loadMore,
     });
@@ -206,7 +218,7 @@ function paletteSessionPageRows(catalog: PaletteSessionCatalog): PaletteViewRow[
     rows.push({
       value: "sessions:retry",
       testId: "os-palette-sessions-retry",
-      node: "Retry loading sessions",
+      node: m.shell_commands_retry_loading_sessions(),
       onSelect: catalog.retry,
     });
   return rows;
@@ -216,9 +228,15 @@ function paletteSessionsNote(catalog: PaletteSessionCatalog, visibleCount: numbe
   if (!catalog.paging && !catalog.failed && !catalog.hasMore) return null;
   return (
     <OsPaletteViewNote>
-      {catalog.paging ? "Loading sessions… " : ""}
-      {catalog.failed ? "Couldn’t load sessions. " : ""}
-      {visibleCount > 0 ? `${visibleCount} sessions loaded.` : null}
+      {catalog.paging ? m.shell_commands_loading_sessions_3() : ""}
+      {catalog.failed ? m.shell_commands_couldnt_load_sessions() : ""}
+      {visibleCount === 1
+        ? m.shell_commands_1_session_loaded()
+        : visibleCount > 0
+          ? m.shell_commands_sessions_loaded({
+              visibleCount: visibleCount.toLocaleString(getLocale()),
+            })
+          : null}
     </OsPaletteViewNote>
   );
 }

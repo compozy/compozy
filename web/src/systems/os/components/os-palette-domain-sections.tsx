@@ -1,3 +1,5 @@
+import { paletteSectionLabel } from "../lib/palette-section-label";
+import { useLocale } from "@compozy/i18n/react";
 import { AlertCircle } from "@compozy/ui/icons";
 
 import { CommandGroup, CommandItem } from "@compozy/ui";
@@ -24,13 +26,14 @@ export interface OsPaletteDomainSectionsProps {
 }
 
 export function OsPaletteDomainSections({ sections, onOpen }: OsPaletteDomainSectionsProps) {
+  const locale = useLocale();
   return sections.map(section => {
     if (!section.loading && section.error === null && section.rows.length === 0) return null;
     return (
       <CommandGroup
         className={GROUP_CLASS}
         data-testid={`os-palette-domain-${section.title.toLowerCase().replaceAll(" ", "-")}`}
-        heading={section.title}
+        heading={paletteSectionLabel(section.title, locale)}
         key={section.title}
       >
         {section.error === null ? null : (
@@ -75,7 +78,7 @@ export function OsPaletteDomainSections({ sections, onOpen }: OsPaletteDomainSec
           // Rows already in place stay put: a read still out for the rest trails them as one row.
           <OsPaletteRowsSkeleton
             count={section.rows.length === 0 ? 3 : 1}
-            label={`Loading ${section.title.toLowerCase()}`}
+            label={`Loading ${paletteSectionLabel(section.title, locale).toLowerCase()}`}
           />
         ) : null}
         {section.total > section.rows.length ? (

@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/shell_commands";
 import type {
   MCPAuthGrantRejectedEventPayload,
   OperatorNotificationEventPayload,
@@ -42,8 +43,8 @@ export type AttentionDeliveryTarget = Pick<
  */
 export function finishedDeliveryBody(target: AttentionDeliveryTarget): string {
   return target.openPullRequestNumber === undefined
-    ? "Finished while you were away"
-    : `#${target.openPullRequestNumber} ready for review`;
+    ? m.shell_commands_finished_while_you_were_away()
+    : m.shell_commands_ready_for_review({ openPullRequestNumber: target.openPullRequestNumber });
 }
 
 export interface NeedsYouDelivery {

@@ -17,8 +17,8 @@ import { describe, expect, it, vi } from "vitest";
 import { notifyUser } from "@/lib/user-feedback";
 
 import { paletteCommand, shellFixture } from "../../lib/__tests__/cmd-palette-dispatch-fixtures";
-import { CLIPBOARD_UNAVAILABLE_REASON } from "../../lib/cmd-palette-copy";
-import { STALE_TARGET_REASON } from "../../lib/cmd-palette-dispatch";
+import { clipboardUnavailableReason } from "../../lib/cmd-palette-copy";
+import { staleTargetReason } from "../../lib/cmd-palette-dispatch";
 import type { CmdPaletteApprovalStatus, PaletteRegistry } from "../../lib/cmd-palette-types";
 import {
   getPendingToolApproval,
@@ -370,10 +370,10 @@ describe("command palette dispatch targeting", () => {
 
     await expect(result.current.runById("gone.command")).resolves.toEqual({
       status: "refused",
-      reason: STALE_TARGET_REASON,
+      reason: staleTargetReason(),
     });
     expect(notifyUser).toHaveBeenCalledWith({
-      message: STALE_TARGET_REASON,
+      message: staleTargetReason(),
       tone: "error",
     });
   });
@@ -435,7 +435,7 @@ describe("command palette dispatch targeting", () => {
     try {
       await expect(result.current.run(command)).resolves.toEqual({
         status: "refused",
-        reason: CLIPBOARD_UNAVAILABLE_REASON,
+        reason: clipboardUnavailableReason(),
       });
     } finally {
       if (clipboardDescriptor) {

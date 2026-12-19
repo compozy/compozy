@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/shell_commands";
 import {
   allProjectsTooltipOn,
   DESTINATION_COPY,
@@ -57,7 +58,9 @@ export function desktopMenubarScopeModel({
   const projectFocused = !allProjectsOn && focus.kind === "project";
   const fallback = projectFocused ? (worktreeSelection?.fallback ?? null) : null;
   const fallbackNotice = fallback
-    ? `${fallback.name ?? "The selected worktree"} isn't available, so new sessions start in the main project folder.`
+    ? m.shell_commands_isnt_available_so_new_sessions_start_in_the({
+        value: fallback.name ?? m.shell_commands_the_selected_worktree(),
+      })
     : null;
 
   return {

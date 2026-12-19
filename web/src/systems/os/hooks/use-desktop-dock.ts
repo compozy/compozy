@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/shell_commands";
+import { useLocale } from "@compozy/i18n/react";
 import { shallowEqual } from "@xstate/store";
 import { useCallback } from "react";
 
@@ -61,6 +63,7 @@ export function useDesktopDock(
   badges: OsAttentionBadges,
   { onNewSession, onPreload, terminalLive, onOpenTerminalLauncher }: UseDesktopDockOptions
 ): DesktopDockModel {
+  const locale = useLocale();
   const { manager, coordinator } = useOsShell();
   const hosted = useHostedBrowserContext();
   const launchCatalog = useSessionLaunchCatalog();
@@ -108,7 +111,7 @@ export function useDesktopDock(
     const state = windowStates[app.id];
     entries.push({
       id: app.id,
-      name: app.id === sessionApp.id ? "Sessions" : app.title,
+      name: app.id === sessionApp.id ? m.shell_commands_sessions({}, { locale }) : app.title,
       icon: dockIconForApp(app),
       running:
         app.id === "terminal" ? terminalLive === true : state === "open" || state === "focused",
@@ -153,7 +156,12 @@ export function useDesktopDock(
             workspaceId: latest.workspace_id?.trim() ?? "",
           });
         })
-        .catch(() => notifyUser({ message: "Couldn't load sessions. Try again.", tone: "error" }));
+        .catch(() =>
+          notifyUser({
+            message: m.shell_commands_couldnt_load_sessions_try_again({}, { locale }),
+            tone: "error",
+          })
+        );
       return;
     }
     // Files opens or focuses the active project's window, never another project's (US-002.AC-2).
