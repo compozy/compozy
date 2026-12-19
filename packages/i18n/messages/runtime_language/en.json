@@ -1,4 +1,5 @@
 {
     "runtime_language_system": "System",
-    "runtime_language_selected": "Language: {language}"
+    "runtime_language_selected": "Language: {language}",
+    "runtime_language_description": "One complete environment to create, automate, and supervise agent work."
 }

@@ -6,6 +6,7 @@ import {
   readdirSync,
   renameSync,
   unlinkSync,
+  watch,
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
@@ -44,7 +45,14 @@ export async function generate(messages = join(root, "messages"), out = join(roo
   if (!domains.length) throw new Error("Supply at least one message domain.");
   mkdirSync(out, { recursive: true });
   const outputs = new Set<string>();
-  const compiled: string[] = [];
+  const pending: {
+    domain: string;
+    entries: ReturnType<typeof readDomain>;
+    input: string;
+    js: string;
+    types: string;
+    stamp: string;
+  }[] = [];
   const owners = new Map<string, string>();
   for (const domain of domains) {
     const en = read(join(messages, domain, "en.json"));
@@ -67,11 +75,18 @@ export async function generate(messages = join(root, "messages"), out = join(roo
       read(stamp) === digest(input, read(js), read(types))
     )
       continue;
-    const result = await compileDomain(entries);
-    publish(js, result.js);
-    publish(types, result.types);
-    publish(stamp, digest(input, result.js, result.types));
-    compiled.push(domain);
+    pending.push({ domain, entries, input, js, types, stamp });
+  }
+
+  // Validate the complete input before publishing. Compile one domain at a time to bound memory.
+  if (pending.length) {
+    const { compilePattern } = await import("@inlang/paraglide-js");
+    for (const { entries, js, types, stamp, input } of pending) {
+      const result = compileDomain(entries, compilePattern);
+      publish(js, result.js);
+      publish(types, result.types);
+      publish(stamp, digest(input, result.js, result.types));
+    }
   }
   for (const file of readdirSync(out)) {
     if (/\.(?:js|d\.ts|digest)$/.test(file) && !outputs.has(file)) unlinkSync(join(out, file));
@@ -79,14 +94,33 @@ export async function generate(messages = join(root, "messages"), out = join(roo
   return {
     domains: domains.length,
     messages: owners.size,
-    compiled,
+    compiled: pending.map(item => item.domain),
     milliseconds: Math.round(performance.now() - started),
   };
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1]!).href) {
+  const prepared =
+    process.env.TURBO_HASH && existsSync(join(root, "generated", "runtime_language.js"));
+  if (process.argv.includes("--ensure") && prepared) process.exit(0);
   const result = await generate();
   console.log(
     `Paraglide compiled ${result.compiled.length}/${result.domains} domains (${result.messages} messages) in ${result.milliseconds} ms.`
   );
+  if (process.argv.includes("--watch")) {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let queue = Promise.resolve();
+    watch(join(root, "messages"), { recursive: true }, () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        queue = queue.then(async () => {
+          try {
+            await generate();
+          } catch (error) {
+            console.error(error);
+          }
+        });
+      }, 80);
+    });
+  }
 }

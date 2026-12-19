@@ -6,7 +6,12 @@ const placeholder = /\{([a-zA-Z_][a-zA-Z0-9_]*)\}/g;
 
 function parseCatalog(domain: string, locale: string, source: string): Record<string, string> {
   const path = `messages/${domain}/${locale}.json`;
-  const values = JSON.parse(source);
+  let values;
+  try {
+    values = JSON.parse(source);
+  } catch (cause) {
+    throw new Error(`Invalid JSON in ${path}.`, { cause });
+  }
   if (
     !values ||
     typeof values !== "object" ||
@@ -71,14 +76,16 @@ function patternFor(text: string): Pattern {
 }
 
 // Compile both languages offline. The flat catalog needs no project database or plugin loader.
-export async function compileDomain(messages: ReturnType<typeof readDomain>) {
-  const { compilePattern } = await import("@inlang/paraglide-js");
+export function compileDomain(
+  messages: ReturnType<typeof readDomain>,
+  compile: typeof compilePattern
+) {
   const js = ['import { getLocale } from "@compozy/i18n";'];
   const types = ['import type { Locale } from "@compozy/i18n";'];
   for (const { key, names, en, pt } of messages) {
     const declarations = names.map(name => ({ type: "input-variable" as const, name }));
-    const english = compilePattern({ declarations, locale: "en", pattern: patternFor(en) });
-    const portuguese = compilePattern({ declarations, locale: "pt-BR", pattern: patternFor(pt) });
+    const english = compile({ declarations, locale: "en", pattern: patternFor(en) });
+    const portuguese = compile({ declarations, locale: "pt-BR", pattern: patternFor(pt) });
     js.push(
       `export const ${key} = (i, options) => (options?.locale ?? getLocale()) === "pt-BR" ? ${portuguese.code} : ${english.code};`
     );

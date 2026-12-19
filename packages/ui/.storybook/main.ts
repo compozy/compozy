@@ -1,3 +1,4 @@
+import { messageCatalogs } from "../../i18n/scripts/vite";
 import tailwindcss from "@tailwindcss/vite";
 import type { StorybookConfig } from "@storybook/react-vite";
 import { mergeConfig } from "vite";
@@ -13,7 +14,7 @@ const config: StorybookConfig = {
   },
   viteFinal: async config =>
     mergeConfig(config, {
-      plugins: [tailwindcss()],
+      plugins: [messageCatalogs(), tailwindcss()],
     }),
 };
 

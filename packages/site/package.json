@@ -9,15 +9,17 @@
         "generate:install": "bun run scripts/generate-install-template.ts",
         "generate:marketplace-plugins": "bun run scripts/generate-marketplace-plugins.ts",
         "generate:content": "bun --bun velite build",
-        "generate": "bun run generate:openapi && bun run generate:sdk && bun run generate:install && bun run generate:content",
+        "generate": "bun ../i18n/scripts/generate.ts --ensure && bun run generate:openapi && bun run generate:sdk && bun run generate:install && bun run generate:content",
         "predev": "bun run generate",
         "prebuild": "bun run generate",
-        "dev": "next dev",
+        "dev": "bun run --parallel dev:messages dev:next",
+        "dev:messages": "bun ../i18n/scripts/generate.ts --watch",
+        "dev:next": "next dev",
         "build": "next build",
         "start": "next start",
         "lint": "bunx oxfmt --check && bunx oxlint --deny-warnings",
         "test": "vitest run",
-        "typecheck": "tsrs --noEmit"
+        "typecheck": "bun ../i18n/scripts/generate.ts --ensure && tsrs --noEmit"
     },
     "dependencies": {
         "@compozy/i18n": "workspace:*",

@@ -30,7 +30,7 @@
         "format": "bunx oxfmt",
         "format:check": "bunx oxfmt --check",
         "typecheck": "bun run typecheck:raw",
-        "typecheck:raw": "tsrs --noEmit"
+        "typecheck:raw": "bun ../packages/i18n/scripts/generate.ts --ensure && tsrs --noEmit"
     },
     "dependencies": {
         "@assistant-ui/react": "0.15.38",

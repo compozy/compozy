@@ -39,7 +39,7 @@ classify() {
       echo "desktop"
       return
       ;;
-    packages/ui/src/tokens.css | packages/ui/src/tokens-light.css | packages/ui/src/lib/agent-avatar-tones.ts | packages/brand/public/brand/*)
+    packages/i18n/* | packages/ui/src/tokens.css | packages/ui/src/tokens-light.css | packages/ui/src/lib/agent-avatar-tones.ts | packages/brand/public/brand/*)
       # Shared UI tokens, avatar tones, and brand boot assets read by desktop/scripts and window-theme tests.
       echo "web desktop"
       return
@@ -169,6 +169,7 @@ Makefile|backend desktop
 desktop/src/main.ts|desktop
 web/src/app.tsx|web
 packages/site/app/page.tsx|web
+packages/i18n/messages/runtime_language/en.json|web desktop
 packages/ui/src/index.ts|web
 packages/ui/src/tokens.css|web desktop
 packages/ui/src/tokens-light.css|web desktop
@@ -266,6 +267,8 @@ spec = importlib.util.spec_from_file_location("ci_workspaces", "scripts/ci-works
 module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
 assert "compozy-web" in module.select(["packages/ui/src/index.ts"])
+assert {"compozy-web", "@compozy/ui", "@compozy/site", "@compozy/desktop", "@compozy/i18n"}.issubset(
+    module.select(["packages/i18n/messages/runtime_language/en.json"]))
 assert "@compozy/site" in module.select(["internal/config/config.go"])
 assert "@compozy/lint-plugins" in module.select(["packages/ui/src/primitives.ts"])
 assert module.select(["unknown/input"]) == module.select(["package.json"])
