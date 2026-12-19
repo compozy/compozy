@@ -101,14 +101,12 @@ func generalSettingsFromPayload(
 	if err != nil {
 		return settingspkg.GeneralSettings{}, err
 	}
-
 	if terminalProvided {
 		value.Terminal, err = terminalSettingsFromPayload(payload.Terminal)
 		if err != nil {
 			return settingspkg.GeneralSettings{}, err
 		}
 	}
-
 	if err := value.Limits.Validate(); err != nil {
 		return settingspkg.GeneralSettings{}, NewSettingsValidationError(err)
 	}
@@ -133,6 +131,10 @@ func generalSettingsFromPayload(
 	if err != nil {
 		return settingspkg.GeneralSettings{}, err
 	}
+	value.Browser, err = browserSettingsFromPayload(payload.Browser)
+	if err != nil {
+		return settingspkg.GeneralSettings{}, err
+	}
 	value.Voice, err = voiceSettingsFromPayload(payload.Voice)
 	if err != nil {
 		return settingspkg.GeneralSettings{}, err
@@ -144,7 +146,6 @@ func generalSettingsFromPayload(
 		}
 		value.Timezone = &timezone
 	}
-
 	return value, nil
 }
 
@@ -217,4 +218,26 @@ func idleReleaseAfterFromPayload(raw string) (*time.Duration, error) {
 		)
 	}
 	return &after, nil
+}
+
+func browserSettingsFromPayload(p *contract.SettingsBrowserPayload) (*compozyconfig.BrowserConfig, error) {
+	if p == nil {
+		return nil, nil
+	}
+	b := compozyconfig.DefaultBrowserConfig()
+	b.DefaultRuntime = p.DefaultRuntime
+	b.LinkTarget = p.LinkTarget
+	b.TerminalOpen = p.TerminalOpen
+	b.SearchEngine = p.SearchEngine
+	b.CustomSearchURL = p.CustomSearchURL
+	b.DefaultViewport = p.DefaultViewport
+	b.DefaultZoom = p.DefaultZoom
+	b.DefaultAppearance = p.DefaultAppearance
+	b.JournalRetentionDays = p.JournalRetentionDays
+	b.CookieImportEnabled = p.CookieImportEnabled
+	b.Remote = compozyconfig.BrowserRemoteConfig(p.Remote)
+	if err := b.Validate(); err != nil {
+		return nil, NewSettingsValidationError(err)
+	}
+	return &b, nil
 }

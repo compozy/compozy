@@ -18,6 +18,7 @@ type GeneralSettings struct {
 	Daemon           compozyconfig.DaemonConfig
 	Redact           compozyconfig.RedactConfig
 	Terminal         compozyconfig.TerminalConfig
+	Browser          *compozyconfig.BrowserConfig
 	// Desktop is nil when an update leaves the current [desktop] values unchanged.
 	Desktop *compozyconfig.DesktopConfig
 	// Timezone is defaults.timezone; nil leaves it unchanged and "" removes it.
@@ -37,6 +38,7 @@ func generalSettingsFromConfig(cfg *compozyconfig.Config) GeneralSettings {
 		Daemon:           cfg.Daemon,
 		Redact:           cfg.Redact,
 		Terminal:         cfg.Terminal,
+		Browser:          new(cfg.Browser),
 		Desktop:          new(cfg.Desktop),
 		Timezone:         new(cfg.Defaults.Timezone),
 		Voice:            new(cfg.Session.Voice),

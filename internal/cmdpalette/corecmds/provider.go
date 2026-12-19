@@ -17,14 +17,10 @@ type Provider struct {
 
 // New builds the workspace-independent core command catalog.
 func New() (*Provider, error) {
-	commands := make([]cmdpalette.Descriptor, 0, 128)
-	commands = append(commands, shellCommands()...)
-	commands = append(commands, windowManagerCommands()...)
-	commands = append(commands, appCommands()...)
-	commands = append(commands, automationCommands()...)
-	commands = append(commands, settingsCommands()...)
-	commands = append(commands, viewCommands()...)
-	commands = append(commands, profileCommands()...)
+	commands := slices.Concat(
+		shellCommands(), windowManagerCommands(), appCommands(), browserCommands(),
+		automationCommands(), settingsCommands(), viewCommands(), profileCommands(),
+	)
 	slices.SortFunc(commands, func(a, b cmdpalette.Descriptor) int {
 		return cmp.Compare(a.ID, b.ID)
 	})

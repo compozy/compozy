@@ -436,3 +436,29 @@ func TestGeneralSettingsPayloadRoundTripPreservesRedactionGate(t *testing.T) {
 		})
 	}
 }
+
+func TestBrowserSettingsPayload(t *testing.T) {
+	t.Parallel()
+	t.Run("Should map the editable browser fields and reject invalid limits", func(t *testing.T) {
+		t.Parallel()
+		b := compozyconfig.DefaultBrowserConfig()
+		b.TerminalOpen = true
+		b.CookieImportEnabled = false
+		b.DefaultZoom = 1.25
+		b.Remote.Enabled = false
+		b.ExecutablePath = "/private/browser"
+		payload := settingsGeneralConfigPayload(settingspkg.GeneralSettings{Browser: &b})
+		got, err := browserSettingsFromPayload(payload.Browser)
+		if err != nil || got == nil || got.DefaultZoom != b.DefaultZoom || got.Remote != b.Remote ||
+			!got.TerminalOpen || got.CookieImportEnabled || got.ExecutablePath != "" {
+			t.Fatalf("browser payload = %+v, error = %v", got, err)
+		}
+		payload.Browser.Remote.MaxQuality = 100
+		if _, err := browserSettingsFromPayload(payload.Browser); err == nil {
+			t.Fatal("The update accepted an invalid remote quality.")
+		}
+		if omitted, err := browserSettingsFromPayload(nil); err != nil || omitted != nil {
+			t.Fatalf("omitted settings = %+v, error = %v", omitted, err)
+		}
+	})
+}

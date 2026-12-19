@@ -164,21 +164,33 @@ func TestBrowserService(t *testing.T) {
 	})
 	t.Run("Should run navigation hooks only after the URL guard accepts the request", func(t *testing.T) {
 		t.Parallel()
-		calls := 0
+		var calls []NavigationRequest
 		cfg := ServiceConfig{
-			PreNavigate: func(context.Context, NavigationRequest, bool) error { calls++; return navigationBlocked() },
+			PreNavigate: func(_ context.Context, req NavigationRequest, _ bool) error {
+				calls = append(calls, req)
+				return navigationBlocked()
+			},
 		}
 		page := &servicePage{}
 		tab := &liveTab{owner: actor, id: "brw_test", driver: page, control: NewSessionControl(page)}
+		tab.info.URL = "https://source.example/path"
+		controller := actor
+		controller.ID = "other"
+		requireOK(t, tab.control.Take(t.Context(), controller))
 		for _, raw := range []string{
 			`{"requestId":"1","resourceType":"Document","request":{"url":"file:///etc/hosts"}}`,
-			`{"requestId":"2","resourceType":"Document","request":{"url":"https://example.org/"}}`,
+			`{"requestId":"2","resourceType":"Document","redirectedRequestId":"1",` +
+				`"request":{"url":"https://example.org/"}}`,
 		} {
 			requireOK(t, tab.handle(t.Context(), cfg, CDPEvent{Method: "Fetch.requestPaused", Params: []byte(raw)}))
 		}
-		if calls != 1 || len(page.methods) != 2 || page.methods[0] != "Fetch.failRequest" ||
+		if len(calls) != 1 || len(page.methods) != 2 || page.methods[0] != "Fetch.failRequest" ||
 			page.methods[1] != "Fetch.failRequest" {
-			t.Fatalf("Hooks = %d, calls = %v", calls, page.methods)
+			t.Fatalf("Hooks = %v, calls = %v", calls, page.methods)
+		}
+		if got := calls[0]; !got.IsRedirect || got.FromURL != tab.info.URL || got.Actor != controller ||
+			got.URL != "https://example.org/" || !got.TopLevel {
+			t.Fatalf("Navigation = %+v", got)
 		}
 	})
 }

@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/browser/driver/headless"
+	"github.com/compozy/compozy/internal/browser/wire"
 	"github.com/compozy/compozy/internal/store/workspacedb"
 )
 
@@ -168,6 +169,43 @@ func formRef(t *testing.T, snap SnapshotResult, label string) string {
 		t.Fatalf("missing %s in %s", label, snap.Tree)
 	}
 	return match[1]
+}
+
+func TestBrowserMenuSelection(t *testing.T) {
+	t.Parallel()
+	t.Run("Should apply menu input only to the focused select and dispatch both DOM events", func(t *testing.T) {
+		t.Parallel()
+		m, owner, _ := chromiumService(t)
+		ctx := t.Context()
+		tab, err := m.Open(ctx, owner, OpenRequest{URL: browserForm(t)})
+		requireOK(t, err)
+		human := Actor{Kind: ActorHuman, ID: "viewer", ProfileID: owner.ProfileID, WorkspaceID: owner.WorkspaceID}
+		binding := AttachBinding{human.ProfileID, human.WorkspaceID, tab.TabID, AttachOperate}
+		ticket, err := m.MintAttachTicket(ctx, human, binding)
+		requireOK(t, err)
+		stream, err := m.Attach(ctx, human, tab.TabID, ticket.Token, wire.NewFrameWindow(nil))
+		requireOK(t, err)
+		defer func() { requireOK(t, stream.Close(ctx)) }()
+		requireOK(t, stream.Handle(ctx, []byte(`{"type":"take_control"}`)))
+		const setup = `(()=>{
+ const el=document.querySelector('#choice');
+ el.focus();
+ window.events=[];
+ for(const name of ['input','change'])document.addEventListener(name,e=>window.events.push(name+e.target.value));
+ return true;
+})()`
+		_, err = m.Evaluate(ctx, human, tab.TabID, EvaluateRequest{Expression: setup})
+		requireOK(t, err)
+		bad := []byte(`{"type":"select_menu","index":1,"selector":"#field"}`)
+		requireCode(t, stream.Handle(ctx, bad), ErrorCodeInvalidRequest)
+		requireOK(t, stream.Handle(ctx, []byte(`{"type":"select_menu","selector":"#choice","value":"B"}`)))
+		requireOK(t, stream.Handle(ctx, []byte(`{"type":"select_menu","index":0}`)))
+		got, err := m.Evaluate(ctx, human, tab.TabID, EvaluateRequest{Expression: "window.events"})
+		requireOK(t, err)
+		if string(got.Value) != `["inputB","changeB","inputA","changeA"]` {
+			t.Fatalf("menu events = %s", got.Value)
+		}
+	})
 }
 
 func TestBrowserInteractions(t *testing.T) {

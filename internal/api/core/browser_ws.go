@@ -53,7 +53,11 @@ func (h *BaseHandlers) StreamBrowser(c *gin.Context) {
 	limits, err := remotehost.BindBrowserViewer(
 		ctx,
 		stream.Mode(),
-		config.BrowserRemoteConfig{Enabled: true, MaxFPS: 12, MaxQuality: 80},
+		config.BrowserRemoteConfig{
+			Enabled:    true,
+			MaxFPS:     browser.DefaultStreamFPS,
+			MaxQuality: browser.DefaultStreamQuality,
+		},
 		h.Config.Browser.Remote,
 		func(int, string) { cancel() },
 	)
@@ -61,7 +65,7 @@ func (h *BaseHandlers) StreamBrowser(c *gin.Context) {
 		browserError(c, browserDenied(browser.ErrorCodeRemoteScopeDenied))
 		return
 	}
-	stream.SetCaptureLimits(limits.MaxWidth, limits.MaxQuality)
+	stream.SetCaptureLimits(limits.MaxWidth, limits.MaxQuality, limits.MaxFPS)
 	up := websocket.Upgrader{HandshakeTimeout: 10 * time.Second, CheckOrigin: h.browserOriginAllowed}
 	conn, err := up.Upgrade(c.Writer, c.Request, nil)
 	if err != nil {
@@ -79,7 +83,7 @@ func (h *BaseHandlers) StreamBrowser(c *gin.Context) {
 		recordBrowserCloseError(c, conn.Close())
 		<-done
 	}()
-	writeBrowserFrames(ctx, conn, stream, limits.MaxFPS)
+	writeBrowserFrames(ctx, conn, stream, window)
 }
 
 func readBrowserInput(ctx context.Context, conn *websocket.Conn, stream *browser.Stream) {
@@ -96,32 +100,41 @@ func readBrowserInput(ctx context.Context, conn *websocket.Conn, stream *browser
 	}
 }
 
-func writeBrowserFrames(ctx context.Context, conn *websocket.Conn, stream *browser.Stream, maxFPS int) {
-	ticker := time.NewTicker(time.Second / time.Duration(maxFPS))
-	defer ticker.Stop()
+func writeBrowserFrames(ctx context.Context, conn *websocket.Conn, stream *browser.Stream, window *wire.FrameWindow) {
+	timer := time.NewTimer(stream.CaptureDelay())
+	defer timer.Stop()
 	for {
+		var messages []wire.Message
+		var err error
 		select {
 		case <-ctx.Done():
 			return
-		case now := <-ticker.C:
+		case <-window.ProbeReady():
+			messages, err = window.Flush(time.Now())
+		case <-timer.C:
 			frameCtx, stop := context.WithTimeout(ctx, 5*time.Second)
-			messages, err := stream.Next(frameCtx, now)
+			messages, err = stream.Next(frameCtx, time.Now())
 			stop()
-			if err != nil {
-				return
-			}
-			for _, msg := range messages {
-				kind := websocket.TextMessage
-				if msg.Binary {
-					kind = websocket.BinaryMessage
-				}
-				if err := conn.SetWriteDeadline(time.Now().Add(5 * time.Second)); err != nil {
-					return
-				}
-				if err := conn.WriteMessage(kind, msg.Data); err != nil {
-					return
-				}
-			}
+			timer.Reset(stream.CaptureDelay())
+		}
+		if err != nil || writeBrowserMessages(conn, messages) != nil {
+			return
 		}
 	}
+}
+
+func writeBrowserMessages(conn *websocket.Conn, messages []wire.Message) error {
+	for _, msg := range messages {
+		kind := websocket.TextMessage
+		if msg.Binary {
+			kind = websocket.BinaryMessage
+		}
+		if err := conn.SetWriteDeadline(time.Now().Add(5 * time.Second)); err != nil {
+			return err
+		}
+		if err := conn.WriteMessage(kind, msg.Data); err != nil {
+			return err
+		}
+	}
+	return nil
 }

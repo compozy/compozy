@@ -104,17 +104,8 @@ func (m *Manager) desktopTab(t *liveTab, p ProfileRecord) DesktopTab {
 			if err := m.runtimeAccess(ctx, t.owner); err != nil {
 				return err
 			}
-			req := NavigationRequest{Actor: t.owner, TabID: t.id, URL: url, ResourceType: resource, TopLevel: top}
-			if err := m.cfg.Guard.Check(ctx, req, m.cfg.Hooks); err != nil {
-				return err
-			}
-			if m.cfg.PreNavigate != nil {
-				t.mu.Lock()
-				tainted := t.info.VaultTainted
-				t.mu.Unlock()
-				return m.cfg.PreNavigate(ctx, req, tainted)
-			}
-			return nil
+			req := NavigationRequest{URL: url, ResourceType: resource, TopLevel: top}
+			return t.checkNavigation(ctx, m.cfg, req)
 		},
 		Notify: func(ctx context.Context, kind string, open bool, epoch uint64, client string) error {
 			m.mu.Lock()

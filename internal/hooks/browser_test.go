@@ -16,6 +16,10 @@ func TestBrowserHooks(t *testing.T) {
 		ProfileID:   "profile",
 		TabID:       "brw_1",
 		URL:         "https://user:pass@example.org/path?token=secret#fragment",
+		Actor:       "human",
+		FromURL:     "https://user:pass@source.example/a%2Fb?token=secret#fragment",
+		ToURL:       "https://user:pass@target.example:8443/next?token=secret#fragment",
+		IsRedirect:  true,
 	}
 	decl := HookDecl{
 		Name:         "guard",
@@ -101,6 +105,28 @@ func TestBrowserHooks(t *testing.T) {
 				t.Fatalf("navigation = %+v, calls = %d, error = %v", got, calls, err)
 			}
 		})
+	})
+	t.Run("Should remove navigation secrets and hide paths on Vault-tainted tabs", func(t *testing.T) {
+		t.Parallel()
+		h := newTestHooks(t)
+		for _, tainted := range []bool{false, true} {
+			request := payload
+			request.VaultTainted = tainted
+			got, err := h.DispatchBrowserPreNavigate(t.Context(), request)
+			if err != nil {
+				t.Fatal(err)
+			}
+			legacy, from, to := "https://example.org", "https://source.example", "https://target.example:8443"
+			if !tainted {
+				legacy += "/path"
+				from += "/a%2Fb"
+				to += "/next"
+			}
+			if got.URL != legacy || got.FromURL != from || got.ToURL != to ||
+				got.Actor != request.Actor || !got.IsRedirect {
+				t.Fatalf("navigation (tainted = %t) = %+v", tainted, got)
+			}
+		}
 	})
 	t.Run("Should stop a denied request before the network boundary", func(t *testing.T) {
 		t.Parallel()

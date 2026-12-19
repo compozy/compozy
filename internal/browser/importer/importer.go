@@ -231,9 +231,9 @@ func sourceError(err error) error {
 }
 
 // Consent records the exact selection after the operator confirms it.
-func (c *CookieImporter) Consent(ctx context.Context, a Authority, s Selection) (string, error) {
+func (c *CookieImporter) Consent(ctx context.Context, a Authority, s Selection) (string, time.Time, error) {
 	if err := c.validate(ctx, a, s); err != nil {
-		return "", err
+		return "", time.Time{}, err
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -244,11 +244,12 @@ func (c *CookieImporter) Consent(ctx context.Context, a Authority, s Selection) 
 		}
 	}
 	if len(c.pending) >= 256 {
-		return "", ErrUnavailable
+		return "", time.Time{}, ErrUnavailable
 	}
 	id := rand.Text()
-	c.pending[id] = consent{operator: a.OperatorID, selection: s, expires: now.Add(ConsentTTL)}
-	return id, nil
+	expires := now.Add(ConsentTTL)
+	c.pending[id] = consent{operator: a.OperatorID, selection: s, expires: expires}
+	return id, expires, nil
 }
 
 func (c *CookieImporter) consume(id string, a Authority, s Selection) bool {

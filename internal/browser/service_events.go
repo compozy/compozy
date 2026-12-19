@@ -10,7 +10,7 @@ import (
 
 type pageEvent struct {
 	SessionID, RequestID, FrameID, Type, Message, DefaultPrompt, ErrorText, URL string
-	Mode                                                                        string
+	Mode, ResourceType, RedirectedRequestID                                     string
 	BackendNodeID                                                               int64
 	TargetInfo                                                                  struct{ Type, TargetID string }
 	Frame                                                                       struct{ ID, URL, ParentID string }
@@ -119,6 +119,36 @@ func (t *liveTab) handle(ctx context.Context, cfg ServiceConfig, e CDPEvent) err
 	return t.handlePageEvent(ctx, cfg, e, p)
 }
 
+func (t *liveTab) checkNavigation(ctx context.Context, cfg ServiceConfig, req NavigationRequest) error {
+	req.TabID = t.id
+	req.Actor = t.owner
+	// The desktop relay can request a guard before the tab has a controller.
+	ready := true
+	if m := t.manager; m != nil {
+		m.mu.Lock()
+		ready = t.ready
+		m.mu.Unlock()
+	}
+	if ready {
+		t.mu.Lock()
+		req.FromURL = t.info.URL
+		t.mu.Unlock()
+		c := t.control
+		c.mu.Lock()
+		if c.state.Owner != Unclaimed {
+			req.Actor = c.owner
+		}
+		c.mu.Unlock()
+	}
+	if err := cfg.Guard.Check(ctx, req, cfg.Hooks); err != nil || cfg.PreNavigate == nil {
+		return err
+	}
+	t.mu.Lock()
+	tainted := t.info.VaultTainted
+	t.mu.Unlock()
+	return cfg.PreNavigate(ctx, req, tainted)
+}
+
 func (t *liveTab) handlePageEvent(ctx context.Context, cfg ServiceConfig, e CDPEvent, p pageEvent) error {
 	sid := e.SessionID
 	ctx, stop := context.WithTimeout(ctx, 32*time.Second)
@@ -126,26 +156,14 @@ func (t *liveTab) handlePageEvent(ctx context.Context, cfg ServiceConfig, e CDPE
 	switch e.Method {
 	case cdpFetchRequestPaused:
 		req := NavigationRequest{
-			Actor:        t.owner,
-			TabID:        t.id,
 			URL:          p.Request.URL,
-			ResourceType: p.Type,
-			TopLevel:     p.Type == resourceDocument,
+			ResourceType: p.ResourceType,
+			TopLevel:     p.ResourceType == resourceDocument,
+			IsRedirect:   p.RedirectedRequestID != "",
 		}
-		// Fetch calls the field resourceType, unlike Network events.
-		var fetch struct{ ResourceType string }
-		if err := json.Unmarshal(e.Params, &fetch); err != nil {
-			return err
-		}
-		req.ResourceType = fetch.ResourceType
-		req.TopLevel = req.ResourceType == resourceDocument
 		method := "Fetch.continueRequest"
 		args := map[string]string{fieldRequestID: p.RequestID}
-		err := cfg.Guard.Check(ctx, req, cfg.Hooks)
-		if err == nil && cfg.PreNavigate != nil {
-			err = cfg.PreNavigate(ctx, req, t.snapshot().VaultTainted)
-		}
-		if err != nil {
+		if err := t.checkNavigation(ctx, cfg, req); err != nil {
 			t.mu.Lock()
 			t.blocked++
 			t.mu.Unlock()

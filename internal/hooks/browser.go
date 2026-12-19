@@ -51,6 +51,10 @@ type BrowserPayload struct {
 	TabID        string `json:"tab_id"`
 	SessionID    string `json:"session_id,omitempty"`
 	URL          string `json:"url,omitempty"`
+	Actor        string `json:"actor,omitempty"`
+	FromURL      string `json:"from_url,omitempty"`
+	ToURL        string `json:"to_url,omitempty"`
+	IsRedirect   bool   `json:"is_redirect,omitempty"`
 	TopLevel     bool   `json:"top_level,omitempty"`
 	VaultTainted bool   `json:"vault_tainted,omitempty"`
 }
@@ -65,15 +69,23 @@ func matchBrowser(m HookMatcher, p BrowserPayload) bool {
 
 func (p BrowserPayload) scrub(event HookEvent) BrowserPayload {
 	p.Event = event
-	u, err := url.Parse(p.URL)
-	p.URL = ""
-	if err == nil && u.Hostname() != "" && (u.Scheme == "http" || u.Scheme == "https") {
-		p.URL = u.Scheme + "://" + u.Host
-		if event == HookBrowserPreNavigate && !p.VaultTainted {
-			p.URL += u.EscapedPath()
-		}
-	}
+	keepPath := event == HookBrowserPreNavigate && !p.VaultTainted
+	p.URL = scrubURL(p.URL, keepPath)
+	p.FromURL = scrubURL(p.FromURL, keepPath)
+	p.ToURL = scrubURL(p.ToURL, keepPath)
 	return p
+}
+
+func scrubURL(raw string, keepPath bool) string {
+	u, err := url.Parse(raw)
+	if err != nil || u.Hostname() == "" || (u.Scheme != "http" && u.Scheme != "https") {
+		return ""
+	}
+	result := u.Scheme + "://" + u.Host
+	if keepPath {
+		result += u.EscapedPath()
+	}
+	return result
 }
 
 type BrowserNavigationPolicy struct {
