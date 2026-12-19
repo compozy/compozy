@@ -1,7 +1,6 @@
 package swarm
 
 import (
-	"fmt"
 	"slices"
 	"strings"
 
@@ -17,7 +16,7 @@ func panelOverview(r statusResult, attention swarmAttention) []contracts.PanelBl
 	case attention.count > 0:
 		blocks = append(blocks, panel.Attention(contracts.PanelBlock{
 			ID:       "operator-attention",
-			Title:    r.locale.Text("Needs you", "Requer sua atenção"),
+			Title:    r.locale.text("swarm_needs_you"),
 			Sessions: attention.sessions,
 			Items:    attention.items,
 		}))
@@ -26,7 +25,7 @@ func panelOverview(r statusResult, attention swarmAttention) []contracts.PanelBl
 			blocks,
 			panel.Text(
 				contracts.PanelBlock{
-					Text: r.locale.Text("Nothing needs your input right now.", "Nada requer sua atenção no momento."),
+					Text: r.locale.text("swarm_no_attention"),
 				},
 			),
 		)
@@ -35,10 +34,7 @@ func panelOverview(r statusResult, attention swarmAttention) []contracts.PanelBl
 		blocks = append(blocks, panel.List(contracts.PanelBlock{
 			ID: waitingChainID, Groups: []contracts.PanelRowGroup{
 				{
-					Title: r.locale.Text(
-						"Waiting on another member",
-						"Aguardando outro membro",
-					),
+					Title: r.locale.text("swarm_waiting_member"),
 					Count: len(waiting),
 					Rows:  waiting,
 				},
@@ -59,9 +55,12 @@ func waitingChain(r statusResult) []contracts.PanelRow {
 			continue
 		}
 		rows = append(rows, contracts.PanelRow{
-			ID:        "waiting-" + member.Name,
-			Title:     member.Name,
-			Subtitle:  r.locale.Text("waits on ", "aguarda ") + strings.Join(member.BlockedOn, ", "),
+			ID:    "waiting-" + member.Name,
+			Title: member.Name,
+			Subtitle: r.locale.format(
+				"swarm_waits_on",
+				map[string]any{"members": strings.Join(member.BlockedOn, ", ")},
+			),
 			SessionID: member.SessionID,
 			Detail:    waitEvidence(member, cycles[member.Name], r.locale),
 		})
@@ -70,14 +69,11 @@ func waitingChain(r statusResult) []contracts.PanelRow {
 }
 
 func assignmentGroups(r statusResult) contracts.PanelBlock {
-	block := contracts.PanelBlock{ID: "assignments", Title: r.locale.Text("Assignments", "Atribuições")}
+	block := contracts.PanelBlock{ID: "assignments", Title: r.locale.text("swarm_assignments")}
 	if r.Assignments.Total == 0 {
-		message := r.locale.Text(
-			"Lead is splitting the objective into groups and adding members.",
-			"O líder está dividindo o objetivo em grupos e adicionando membros.",
-		)
+		message := r.locale.text("swarm_preparing_assignments")
 		if r.State == stateFinished {
-			message = r.locale.Text("No assignments.", "Nenhuma atribuição.")
+			message = r.locale.text("swarm_no_assignments")
 		}
 		block.Blocks = []contracts.PanelBlock{panel.Text(contracts.PanelBlock{Text: message})}
 		return panel.Section(block)
@@ -103,7 +99,7 @@ func assignmentGroups(r statusResult) contracts.PanelBlock {
 	if len(ungrouped) > 0 {
 		block.Blocks = append(
 			block.Blocks,
-			assignmentGroup(group{Title: r.locale.Text("Ungrouped", "Sem grupo")}, ungrouped, fold, r.locale),
+			assignmentGroup(group{Title: r.locale.text("swarm_ungrouped")}, ungrouped, fold, r.locale),
 		)
 	}
 	return panel.Section(block)
@@ -117,7 +113,7 @@ func assignmentGroup(g group, members []memberSummary, fold bool, locale panelLa
 			ID: member.Name, Title: member.Name, Subtitle: member.Assignment.Title, SessionID: member.SessionID,
 		}
 		if member.Assignment.State == stateFinished {
-			row.SecondaryState = locale.Text(panelLabelFinished, "Concluído")
+			row.SecondaryState = locale.text("swarm_finished")
 			finished = append(finished, row)
 			continue
 		}
@@ -126,7 +122,7 @@ func assignmentGroup(g group, members []memberSummary, fold bool, locale panelLa
 		}
 		active = append(active, row)
 	}
-	label := fmt.Sprintf(locale.Text("%d of %d finished", "%d de %d concluídas"), len(finished), len(members))
+	label := locale.format("swarm_finished_count", map[string]any{"finished": len(finished), "total": len(members)})
 	block := contracts.PanelBlock{
 		ID: "group-" + g.Name, Title: g.Title, Collapsed: fold, Subtitle: label,
 	}
@@ -137,15 +133,15 @@ func assignmentGroup(g group, members []memberSummary, fold bool, locale panelLa
 				{
 					Value: float64(len(finished)),
 					Tone:  panelToneNeutral,
-					Label: locale.Text(panelLabelFinished, "Concluído"),
+					Label: locale.text("swarm_finished"),
 				},
-				{Value: float64(failed), Tone: panelToneDestructive, Label: locale.Text("Failed", "Falha")},
+				{Value: float64(failed), Tone: panelToneDestructive, Label: locale.text("swarm_failed")},
 			},
 		})}
 	}
 	if fold {
-		block.Blocks = appendAssignmentRows(block.Blocks, locale.Text("In progress", "Em andamento"), active, false)
-		block.Blocks = appendAssignmentRows(block.Blocks, locale.Text(panelLabelFinished, "Concluído"), finished, true)
+		block.Blocks = appendAssignmentRows(block.Blocks, locale.text("swarm_in_progress"), active, false)
+		block.Blocks = appendAssignmentRows(block.Blocks, locale.text("swarm_finished"), finished, true)
 	} else {
 		block.Blocks = appendAssignmentRows(block.Blocks, "", append(active, finished...), false)
 	}

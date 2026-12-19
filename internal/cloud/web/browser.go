@@ -19,14 +19,14 @@ func (p signInPages) browserAuthorize(w http.ResponseWriter, r *http.Request) {
 	browser := readCookie(r, activationCookie)
 	if r.Method == http.MethodPost {
 		if browser == "" || !parseForm(w, r) {
-			p.render(w, signInPage{}, auth.ErrInvalidRequest)
+			p.render(w, r, signInPage{}, auth.ErrInvalidRequest)
 			return
 		}
 		form = r.PostForm
 	}
 	request, err := p.service.ParseBrowserRequest(form)
 	if err != nil {
-		p.render(w, signInPage{}, err)
+		p.render(w, r, signInPage{}, err)
 		return
 	}
 	result, err := p.service.ReuseBrowserSession(
@@ -42,7 +42,7 @@ func (p signInPages) browserAuthorize(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !errors.Is(err, auth.ErrWebSession) {
-		p.render(w, signInPage{}, err)
+		p.render(w, r, signInPage{}, err)
 		return
 	}
 	browser = activationBrowser(w, r)
@@ -57,7 +57,7 @@ func (p signInPages) browserAuthorize(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	p.render(w, signInPage{
+	p.render(w, r, signInPage{
 		Title: signInTitle, Action: authorizePath, Browser: request, Providers: providerButtons(request.Provider),
 		SiteKey: p.service.TurnstileSiteKey(), TurnstileAction: auth.BrowserAction,
 	}, err)
@@ -76,7 +76,7 @@ func (p signInPages) rejectBrowserAuthorize(w http.ResponseWriter, r *http.Reque
 		}
 		page.RetryURL = authorizePath + "?" + retry.Encode()
 	}
-	p.render(w, page, err)
+	p.render(w, r, page, err)
 }
 
 func redirectBrowser(w http.ResponseWriter, r *http.Request, result auth.BrowserResult) {

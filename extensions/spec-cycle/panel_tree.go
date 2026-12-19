@@ -1,7 +1,6 @@
 package speccycle
 
 import (
-	"fmt"
 	"maps"
 	"slices"
 	"strconv"
@@ -20,15 +19,19 @@ const (
 )
 
 const (
-	integrationLabel = "Integration"
-	reviewLabel      = "Review"
-	deliveryLabel    = "Delivery"
-	neutralTone      = "neutral"
-	shipStage        = "ship"
+	neutralTone = "neutral"
+	shipStage   = "ship"
 )
 
 var tabs = []string{overviewTab, partsTab, activityTab, integrationTab, reviewTab, deliveryTab}
-var phases = []string{"Spec", "Plan", "Build", "Combine", reviewLabel, "Ship"}
+var phases = []struct{ id, label string }{
+	{"spec", "spec_cycle_stage_spec"},
+	{"plan", "spec_cycle_stage_plan"},
+	{"build", "spec_cycle_stage_build"},
+	{"combine", "spec_cycle_stage_combine"},
+	{reviewTab, "spec_cycle_review_label"},
+	{shipStage, "spec_cycle_stage_ship"},
+}
 
 type partView struct {
 	partPlan
@@ -68,7 +71,10 @@ func (m *panelModel) tree(tab string, limit int, page *activityPage) (contracts.
 		if tab != "" && tab != id {
 			continue
 		}
-		label := []string{"Overview", "Parts", "Activity", integrationLabel, reviewLabel, deliveryLabel}[i]
+		label := []string{
+			"spec_cycle_overview", "spec_cycle_parts", "spec_cycle_activity",
+			"spec_cycle_integration_label", "spec_cycle_review_label", "spec_cycle_delivery_label",
+		}[i]
 		blocks, hasMore := m.tab(id, limit, page)
 		more = more || hasMore
 		item := panel.Tab(id, m.locale.text(label), blocks...)
@@ -103,7 +109,7 @@ func derivePanel(source *snapshot) panelModel {
 }
 
 func (locale panelLanguage) derive(source *snapshot) panelModel {
-	model := panelModel{locale: locale, source: source, story: locale.text("The conductor is writing the spec.")}
+	model := panelModel{locale: locale, source: source, story: locale.text("spec_cycle_writing_spec")}
 	landed := make(map[string]*landedPart)
 	for i := range source.Git.Landed {
 		part := &source.Git.Landed[i]
@@ -158,7 +164,7 @@ func (locale panelLanguage) blockedPartStops(source *snapshot) []contracts.Panel
 		stops = append(
 			stops,
 			locale.needsInput(
-				locale.text("Part blocked"),
+				locale.text("spec_cycle_part_blocked"),
 				title,
 				part.Reason,
 				locale.sessionLink(source.Sessions[part.Session]),
@@ -183,35 +189,35 @@ func (m *panelModel) deriveState() {
 	m.state = running
 	switch {
 	case !s.Attached:
-		m.state, m.story = waiting, m.locale.text("Waiting for the conductor to attach the spec.")
+		m.state, m.story = waiting, m.locale.text("spec_cycle_waiting_spec")
 	case s.Run.Plan == planProposed:
-		m.phase, m.state, m.story = 1, attention, m.locale.text("The build plan is ready for your review.")
+		m.phase, m.state, m.story = 1, attention, m.locale.text("spec_cycle_plan_ready")
 		m.needs = append(m.needs, m.planNeeds())
 	case m.delivery.state == deliveryMerged:
 		m.phase, m.state, m.story = 5, done, m.delivery.story
 	case m.delivery.ready:
-		m.phase, m.state, m.story = 5, attention, m.locale.text("The work is ready for you to merge.")
+		m.phase, m.state, m.story = 5, attention, m.locale.text("spec_cycle_work_ready")
 		m.needs = append(
 			m.needs,
-			m.mergeNeeds(tabLink(deliveryTab, m.locale.text("View delivery"))),
+			m.mergeNeeds(tabLink(deliveryTab, m.locale.text("spec_cycle_view_delivery"))),
 		)
 	case len(m.needs) > 0:
-		m.phase, m.state, m.story = 2, attention, m.locale.text("A part needs your input before work can continue.")
+		m.phase, m.state, m.story = 2, attention, m.locale.text("spec_cycle_part_needs_input")
 	case slices.ContainsFunc(m.parts, func(part partView) bool { return part.status == failed }):
-		m.phase, m.state, m.story = 2, failed, m.locale.text("Work stopped after a part failed.")
+		m.phase, m.state, m.story = 2, failed, m.locale.text("spec_cycle_part_failed")
 	case m.delivery.state != deliveryNotStarted:
 		m.phase, m.story = 5, m.delivery.story
 	case len(s.Run.Reviewers) > 0:
-		m.phase, m.story = 4, m.locale.text("Reviewers are checking how the parts work together.")
+		m.phase, m.story = 4, m.locale.text("spec_cycle_reviewers_checking")
 	case m.hasOpenOverlap():
-		m.phase, m.story = 3, m.locale.text("The conductor is combining changes that touch the same files.")
+		m.phase, m.story = 3, m.locale.text("spec_cycle_combining_files")
 	case len(m.parts) > 0 && m.landed == len(m.parts) || slices.ContainsFunc(m.parts, func(part partView) bool {
 		return part.run.State == integrating
 	}):
-		m.phase, m.story = 3, m.locale.text("The conductor is combining the finished parts.")
+		m.phase, m.story = 3, m.locale.text("spec_cycle_combining_parts")
 	case len(m.parts) == 0:
 		if s.Run.Plan == planAccepted {
-			m.phase, m.story = 1, m.locale.text("Some build plan details are unavailable.")
+			m.phase, m.story = 1, m.locale.text("spec_cycle_plan_unavailable")
 		}
 	default:
 		m.phase, m.story = 2, m.buildStory()
@@ -228,13 +234,16 @@ func (m *panelModel) buildStory() string {
 		}
 	}
 	if active == 0 {
-		return m.locale.text("The parts are being built and checked.")
+		return m.locale.text("spec_cycle_building_parts")
 	}
-	building := m.locale.text("1 is being built right now.")
+	building := m.locale.text("spec_cycle_building_now_one")
 	if active > 1 {
-		building = fmt.Sprintf(m.locale.text("%d are being built right now."), active)
+		building = m.locale.format("spec_cycle_building_now_many", map[string]any{"count": active})
 	}
-	return fmt.Sprintf(m.locale.text("%d of %d parts are done and %s"), m.landed, len(m.parts), building)
+	return m.locale.format(
+		"spec_cycle_build_summary",
+		map[string]any{"finished": m.landed, "total": len(m.parts), "building": building},
+	)
 }
 
 func (m *panelModel) hasOpenOverlap() bool {
@@ -264,9 +273,7 @@ func (m *panelModel) tab(id string, limit int, page *activityPage) ([]contracts.
 		}
 		blocks = append(blocks, m.criticalPath(), m.budget())
 	case partsTab:
-		story, blocks = m.locale.text(
-			"See which parts are ready and which depend on earlier work.",
-		), []contracts.PanelBlock{
+		story, blocks = m.locale.text("spec_cycle_dependencies"), []contracts.PanelBlock{
 			m.dag(),
 		}
 		if m.state == attention && m.phase == 2 {
@@ -306,7 +313,9 @@ func listBlock(title string, rows []contracts.PanelRow) contracts.PanelBlock {
 }
 
 func (locale panelLanguage) details(blocks ...contracts.PanelBlock) contracts.PanelBlock {
-	return panel.Section(contracts.PanelBlock{Title: locale.text("Technical details"), Collapsed: true, Blocks: blocks})
+	return panel.Section(
+		contracts.PanelBlock{Title: locale.text("spec_cycle_details"), Collapsed: true, Blocks: blocks},
+	)
 }
 
 func (locale panelLanguage) sessionLink(session sessionFacts) contracts.PanelBlock {
@@ -314,7 +323,7 @@ func (locale panelLanguage) sessionLink(session sessionFacts) contracts.PanelBlo
 		return contracts.PanelBlock{}
 	}
 	return panel.Text(contracts.PanelBlock{
-		Spans: []contracts.PanelSpan{{Type: "session", ID: session.ID, Text: locale.text("Open session")}},
+		Spans: []contracts.PanelSpan{{Type: "session", ID: session.ID, Text: locale.text("spec_cycle_open_session")}},
 	})
 }
 

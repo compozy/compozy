@@ -33,13 +33,10 @@ func panelProgressTab(
 		ID:     progressCaptures,
 		Window: window,
 		Series: series,
-		Title:  locale.Text("No captures yet.", "Nenhuma captura ainda."),
-		Text: locale.Text(
-			"Members add captures when they change something you can see.",
-			"Os membros adicionam capturas quando fazem alterações visíveis.",
-		),
+		Title:  locale.text("swarm_captures_empty"),
+		Text:   locale.text("swarm_captures_hint"),
 	})
-	return panel.Tab(progressTab, locale.Text("Progress", "Progresso"), block), nil
+	return panel.Tab(progressTab, locale.text("swarm_progress"), block), nil
 }
 
 func panelCaptureSeries(

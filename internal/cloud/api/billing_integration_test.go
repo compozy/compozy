@@ -346,6 +346,17 @@ func TestCloudSubscriptionRefresh(t *testing.T) {
 func TestCloudBillingCheckout(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should localize the plan prices without changing payment intervals", func(t *testing.T) {
+		t.Parallel()
+		f, _ := newBillingFixture(t, nil)
+		headers := map[string]string{"Accept-Language": "pt-BR"}
+		page := callAuth(t, f.replica, http.MethodGet, "/billing/upgrade?interval=month", nil, nil, headers)
+		page.expect(t, http.StatusOK, "US$ 9,99/mês")
+		page.expect(t, http.StatusOK, `value="month"`)
+		page.expect(t, http.StatusOK, `value="year"`)
+		f.request(t, http.MethodGet, "/billing/upgrade?interval=month", nil).expect(t, http.StatusOK, "USD 9.99/month")
+	})
+
 	t.Run("Should serve the purchase and success artwork in both viewport sizes", func(t *testing.T) {
 		t.Parallel()
 		f, _ := newBillingFixture(t, nil)

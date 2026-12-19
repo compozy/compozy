@@ -14,7 +14,7 @@ func waitEvidence(m memberSummary, cycle []string, locale panelLanguage) []contr
 		return nil
 	}
 	details := []contracts.PanelBlock{
-		waitMentions("wait-targets-"+m.Name, locale.Text("Waiting on ", "Aguardando "), m.BlockedOn),
+		waitMentions("wait-targets-"+m.Name, locale.text("swarm_waiting_on"), m.BlockedOn),
 		panel.Text(contracts.PanelBlock{
 			ID: "wait-report-" + m.Name,
 			Spans: []contracts.PanelSpan{
@@ -29,7 +29,7 @@ func waitEvidence(m memberSummary, cycle []string, locale panelLanguage) []contr
 			details,
 			waitMentions(
 				"wait-cycle-"+m.Name,
-				locale.Text("Circular reports involving ", "Dependência circular entre "),
+				locale.text("swarm_circular_reports"),
 				cycle,
 			),
 		)

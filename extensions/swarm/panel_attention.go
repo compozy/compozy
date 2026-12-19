@@ -1,7 +1,6 @@
 package swarm
 
 import (
-	"fmt"
 	"slices"
 	"time"
 
@@ -28,13 +27,10 @@ func operatorAttention(r statusResult) swarmAttention {
 		stop := stopPanelAction(r)
 		stop.ID += "-stall"
 		a.add(contracts.PanelItem{
-			ID:    "stall",
-			Kind:  "stall",
-			Since: r.stalledSince,
-			Text: r.locale.Text(
-				stallNotice,
-				"O swarm está em espera. Revise o feed e decida se quer continuar ou concluir.",
-			),
+			ID:      "stall",
+			Kind:    "stall",
+			Since:   r.stalledSince,
+			Text:    r.locale.text("swarm_stall_notice"),
 			Actions: []contracts.PanelAction{stop},
 		})
 	}
@@ -43,10 +39,7 @@ func operatorAttention(r statusResult) swarmAttention {
 			ID:    "spend-limit",
 			Kind:  attentionKindSpendLimit,
 			Since: r.spendSince,
-			Text: r.locale.Text(
-				"Spend limit reached. Raise or remove the limit to resume.",
-				"Limite de gastos atingido. Aumente ou remova o limite para continuar.",
-			),
+			Text:  r.locale.text("swarm_spend_limit_reached"),
 		})
 	}
 	slices.SortStableFunc(a.items, func(x, y contracts.PanelItem) int {
@@ -67,16 +60,15 @@ func (a *swarmAttention) member(m memberSummary, leadSession string, locale pane
 			Author: m.Name,
 			Kind:   "failed_add",
 			Since:  since,
-			Text: fmt.Sprintf(
-				locale.Text("Could not add %s. %s", "Não foi possível adicionar %s. %s"),
-				m.Name,
-				addFailure(m.providerError).Error(),
+			Text: locale.format(
+				"swarm_add_failed",
+				map[string]any{"member": m.Name, "reason": addFailure(m.providerError).Error()},
 			),
 			Spans: []contracts.PanelSpan{
 				{
 					Type: panelSpanSession,
 					ID:   leadSession,
-					Text: locale.Text("Open lead session", "Abrir sessão do líder"),
+					Text: locale.text("swarm_open_lead"),
 				},
 			},
 		})
@@ -91,15 +83,13 @@ func (a *swarmAttention) member(m memberSummary, leadSession string, locale pane
 				Author: m.Name,
 				Kind:   "failed",
 				Since:  m.lastTurnAt,
-				Text: fmt.Sprintf(
-					locale.Text(
-						"%s failed. Review the session before restarting the turn.",
-						"Falha em %s. Revise a sessão antes de reiniciar o turno.",
-					),
-					m.Name,
-				),
+				Text:   locale.format("swarm_session_failed", map[string]any{"member": m.Name}),
 				Spans: []contracts.PanelSpan{
-					{Type: panelSpanSession, ID: m.SessionID, Text: locale.Text("Open ", "Abrir ") + m.Name},
+					{
+						Type: panelSpanSession,
+						ID:   m.SessionID,
+						Text: locale.format("swarm_open_member", map[string]any{"member": m.Name}),
+					},
 				},
 			})
 		}

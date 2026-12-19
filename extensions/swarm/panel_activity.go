@@ -47,8 +47,8 @@ func panelActivityTab(
 	timeline := panel.Timeline(contracts.PanelBlock{ID: activityLanes, Replay: true})
 	graph := panel.Graph(contracts.PanelBlock{
 		ID:         activityGraph,
-		TableLabel: r.locale.Text("Who mentioned whom", "Quem mencionou quem"),
-		Text:       r.locale.Text("Nobody has mentioned anyone yet.", "Ainda não há menções."),
+		TableLabel: r.locale.text("swarm_mention_table"),
+		Text:       r.locale.text("swarm_no_mentions"),
 	})
 	if err := populateActivityTimeline(ctx, db, r, &timeline, selection); err != nil {
 		return contracts.PanelTab{}, err
@@ -74,11 +74,11 @@ func panelActivityTab(
 	if err := attachActivityMessages(ctx, db, r.SwarmID, &graph, selection, r.locale); err != nil {
 		return contracts.PanelTab{}, err
 	}
-	lanesTab := panel.Tab("lanes", r.locale.Text("Lanes", "Raias"), activityLaneBlocks(&timeline, nodes, r.locale)...)
-	tabs := panel.Tabs(lanesTab, panel.Tab("graph", r.locale.Text("Graph", "Grafo"), graph))
+	lanesTab := panel.Tab("lanes", r.locale.text("swarm_lanes"), activityLaneBlocks(&timeline, nodes, r.locale)...)
+	tabs := panel.Tabs(lanesTab, panel.Tab("graph", r.locale.text("swarm_graph"), graph))
 	tabs.ID = "activity-views-" + r.SwarmID
-	tabs.Label = r.locale.Text("Activity view", "Visualização da atividade")
-	return panel.Tab(activityTab, r.locale.Text("Activity", "Atividade"), tabs), nil
+	tabs.Label = r.locale.text("swarm_activity_view")
+	return panel.Tab(activityTab, r.locale.text("swarm_activity"), tabs), nil
 }
 
 func activityLaneBlocks(
@@ -114,10 +114,7 @@ func activityLaneBlocks(
 		}
 	}
 	return []contracts.PanelBlock{*timeline, panel.Section(contracts.PanelBlock{
-		Title: fmt.Sprintf(
-			locale.Text("Previous members (%d)", "Membros anteriores (%d)"),
-			len(retired.Lanes),
-		),
+		Title:     locale.format("swarm_previous_members_count", map[string]any{"count": len(retired.Lanes)}),
 		Collapsed: true,
 		Blocks:    []contracts.PanelBlock{retired},
 	})}

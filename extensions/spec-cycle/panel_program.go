@@ -32,7 +32,7 @@ func (p *provider) openPanel(ctx context.Context, req sdk.PanelOpenRequest) (con
 		return contracts.Panel{}, sdk.NewInvalidParamsError("A spec conductor session is required", nil)
 	}
 	locale := panelLanguage(req.Locale())
-	tree := panel.New(panel.Empty(contracts.PanelBlock{Title: locale.text("Loading spec cycle")}))
+	tree := panel.New(panel.Empty(contracts.PanelBlock{Title: locale.text("spec_cycle_loading")}))
 	key := runKey{session.Workspace, session.ID}
 
 	p.mu.Lock()

@@ -2,9 +2,7 @@ package swarm
 
 import (
 	"encoding/json"
-	"fmt"
 	"log/slog"
-	"strconv"
 	"time"
 
 	"github.com/compozy/compozy/sdk/go/contracts"
@@ -17,17 +15,12 @@ const (
 	panelSpanSession       = "session"
 	panelToneNeutral       = "neutral"
 	panelToneDestructive   = "destructive"
-	panelLabelFinished     = "Finished"
 	panelCollectionPrepend = "prepend"
 	panelText              = "text"
 )
 
 func readOnlyPanelText(locale panelLanguage) string {
-	return locale.Text(
-		readOnlySwarmNotice,
-		"Os dados do Swarm estão em modo somente leitura após uma falha de integridade. "+
-			"Interrompa os membros ativos e siga as instruções de recuperação do banco de dados do Swarm.",
-	)
+	return locale.text("swarm_read_only_notice")
 }
 
 func panelHeader(r statusResult, count int, history []contracts.PanelFilter) contracts.PanelBlock {
@@ -36,15 +29,15 @@ func panelHeader(r statusResult, count int, history []contracts.PanelFilter) con
 		State: panelSwarmState(r),
 		Metrics: []contracts.PanelMetric{
 			panelMetric(
-				r.locale.Text("Needs you", "Requer sua atenção"),
+				r.locale.text("swarm_needs_you"),
 				count,
 			),
-			panelMetric(r.locale.Text("Working", "Em atividade"), r.Counts.Working),
+			panelMetric(r.locale.text("swarm_working"), r.Counts.Working),
 			panelMetric(
-				r.locale.Text("Standing by", "Em espera"),
+				r.locale.text("swarm_standing_by"),
 				r.Counts.StandingBy,
 			),
-			panelMetric(r.locale.Text(panelLabelFinished, "Concluído"), r.Assignments.Finished),
+			panelMetric(r.locale.text("swarm_finished"), r.Assignments.Finished),
 		},
 	}
 	activity := r.lastMessageAt
@@ -55,7 +48,7 @@ func panelHeader(r statusResult, count int, history []contracts.PanelFilter) con
 	}
 	header.Blocks = []contracts.PanelBlock{panelUsage(r), panel.Text(contracts.PanelBlock{
 		Spans: []contracts.PanelSpan{
-			{Type: panelText, Text: r.locale.Text("Last activity ", "Última atividade ")},
+			{Type: panelText, Text: r.locale.text("swarm_last_activity")},
 			{Type: "time", Text: firstNonempty(activity, r.createdAt)},
 		},
 	})}
@@ -65,20 +58,16 @@ func panelHeader(r statusResult, count int, history []contracts.PanelFilter) con
 			Spans: []contracts.PanelSpan{
 				{Type: panelSpanTab, ID: "messages", Text: wakeDeliveryLabel(issues, r.locale)},
 			},
-			Hint: fmt.Sprintf(
-				r.locale.Text(
-					"%d unconfirmed · %d refused. Messages remain in the feed.",
-					"%d sem confirmação · %d recusadas. As mensagens continuam no feed.",
-				),
-				r.Wakes.Lost,
-				r.Wakes.Refused,
+			Hint: r.locale.format(
+				"swarm_delivery_issues",
+				map[string]any{"lost": r.Wakes.Lost, "refused": r.Wakes.Refused},
 			),
 		}))
 	}
 	if r.State == stateFinished {
 		header.Metrics = append(
 			header.Metrics,
-			panelMetric(r.locale.Text("Assignments", "Atribuições"), r.Assignments.Total),
+			panelMetric(r.locale.text("swarm_assignments"), r.Assignments.Total),
 		)
 		header.Subtitle = firstNonempty(r.finalSummary, header.Subtitle)
 		return panel.Header(header)
@@ -90,49 +79,47 @@ func panelHeader(r statusResult, count int, history []contracts.PanelFilter) con
 func panelSwarmState(r statusResult) *contracts.PanelState {
 	switch {
 	case r.ReadOnly:
-		return &contracts.PanelState{Word: r.locale.Text("Read-only", "Somente leitura"), Tone: panelToneAttention}
+		return &contracts.PanelState{Word: r.locale.text("swarm_read_only"), Tone: panelToneAttention}
 	case r.State == stateFinished:
-		return &contracts.PanelState{Word: r.locale.Text(panelLabelFinished, "Concluído"), Tone: "success"}
+		return &contracts.PanelState{Word: r.locale.text("swarm_finished"), Tone: "success"}
 	case r.State == statePaused:
-		word := r.locale.Text("Paused", "Pausado")
+		word := r.locale.text("swarm_paused")
 		switch r.PauseCause {
 		case spendLimitCause:
-			word = r.locale.Text("Paused · Spend limit reached", "Pausado · Limite de gastos atingido")
+			word = r.locale.text("swarm_paused_spend")
 		case pauseOperatorStopped:
-			word = r.locale.Text("Paused · Lead stopped", "Pausado · Líder interrompido")
+			word = r.locale.text("swarm_paused_stopped")
 		case leadArchivedCause:
-			word = r.locale.Text("Paused · Lead archived", "Pausado · Líder arquivado")
+			word = r.locale.text("swarm_paused_archived")
 		case leadUnavailableCause:
-			word = r.locale.Text("Paused · Lead unavailable", "Pausado · Líder indisponível")
+			word = r.locale.text("swarm_paused_unavailable")
 		case "finish":
-			word = r.locale.Text("Finishing", "Concluindo")
+			word = r.locale.text("swarm_finishing")
 		}
 		return &contracts.PanelState{Word: word, Tone: "idle"}
 	case r.Stalled:
-		return &contracts.PanelState{Word: r.locale.Text("Stalled", "Sem progresso"), Tone: panelToneAttention}
+		return &contracts.PanelState{Word: r.locale.text("swarm_stalled"), Tone: panelToneAttention}
 	default:
-		return &contracts.PanelState{Word: r.locale.Text("Working", "Em atividade"), Tone: panelToneNeutral}
+		return &contracts.PanelState{Word: r.locale.text("swarm_working"), Tone: panelToneNeutral}
 	}
 }
 
 func panelUsage(r statusResult) contracts.PanelBlock {
-	tokens := panel.FormatCount(string(r.locale), r.Usage.TotalTokens)
-	label := tokens + " tokens"
+	label := r.locale.tokens(r.Usage.TotalTokens)
 	if r.Limits.SpendTokens != nil {
-		label = fmt.Sprintf(
-			r.locale.Text("%s of %s tokens", "%s de %s tokens"),
-			tokens,
-			panel.FormatCount(string(r.locale), *r.Limits.SpendTokens),
+		label = r.locale.format(
+			"swarm_limited_tokens",
+			map[string]any{"used": r.Usage.TotalTokens, "limit": *r.Limits.SpendTokens},
 		)
 	}
 	if r.Usage.costCurrency != "" {
 		label += " · " + r.Usage.costCurrency + " " + panel.FormatCost(string(r.locale), r.Usage.cost)
 		if r.Usage.costEstimate {
-			label += r.locale.Text(" estimated", " (estimativa)")
+			label += r.locale.text("swarm_estimated")
 		}
 	}
 	if !r.Usage.Complete {
-		label += r.locale.Text(" · Partial", " · Parcial")
+		label += r.locale.text("swarm_partial")
 	}
 	if r.Limits.SpendTokens == nil {
 		return panel.Text(contracts.PanelBlock{Text: label})
@@ -142,7 +129,7 @@ func panelUsage(r statusResult) contracts.PanelBlock {
 		Label: label,
 		Total: float64(*r.Limits.SpendTokens),
 		Segments: []contracts.PanelSegment{
-			{Value: float64(used), Tone: panelToneNeutral, Label: r.locale.Text("Used", "Usado")},
+			{Value: float64(used), Tone: panelToneNeutral, Label: r.locale.text("swarm_used")},
 		},
 	})
 }
@@ -170,9 +157,9 @@ func panelTime(value string) time.Time {
 
 func wakeDeliveryLabel(count int, locale panelLanguage) string {
 	if count == 1 {
-		return locale.Text("1 wake issue", "1 falha de ativação")
+		return locale.text("swarm_wake_issue")
 	}
-	return strconv.Itoa(count) + locale.Text(" wake issues", " falhas de ativação")
+	return locale.format("swarm_wake_issues", map[string]any{"count": count})
 }
 
 func withPanelControls(header *contracts.PanelBlock, r statusResult) {
@@ -185,14 +172,14 @@ func withPanelControls(header *contracts.PanelBlock, r statusResult) {
 	}
 	if r.finalSummary != "" {
 		stop := stopPanelAction(r)
-		stop.Label = r.locale.Text("Stop sessions", "Interromper sessões")
+		stop.Label = r.locale.text("swarm_stop_sessions")
 		header.Menu = []contracts.PanelAction{stop}
 		return
 	}
 	toggle := "pause"
-	label := r.locale.Text("Pause swarm", "Pausar swarm")
+	label := r.locale.text("swarm_pause")
 	if r.State == statePaused {
-		toggle, label = "resume", r.locale.Text("Resume swarm", "Retomar swarm")
+		toggle, label = "resume", r.locale.text("swarm_resume")
 	}
 	if r.PauseCause != spendLimitCause || r.Limits.SpendTokens == nil ||
 		r.Usage.TotalTokens < *r.Limits.SpendTokens {
@@ -210,35 +197,22 @@ func swarmAction(r statusResult, tool, label string) contracts.PanelAction {
 }
 
 func stopPanelAction(r statusResult) contracts.PanelAction {
-	action := swarmAction(r, "stop", r.locale.Text("Stop swarm", "Interromper swarm"))
+	action := swarmAction(r, "stop", r.locale.text("swarm_stop"))
 	action.Confirm = &contracts.PanelConfirmation{
-		Title: r.locale.Text(
-			"Stop the swarm?",
-			"Interromper o swarm?",
-		),
-		Body: r.locale.Text(
-			"Every member stops now. The swarm pauses. You can resume it.",
-			"Todos os membros param agora. O swarm fica pausado. Você pode retomá-lo.",
-		),
+		Title:       r.locale.text("swarm_stop_title"),
+		Body:        r.locale.text("swarm_stop_body"),
 		ActionLabel: action.Label,
 	}
 	return action
 }
 
 func finishPanelForm(r statusResult) contracts.PanelBlock {
-	action := swarmAction(r, "finish", r.locale.Text("Finish swarm", "Concluir swarm"))
+	action := swarmAction(r, "finish", r.locale.text("swarm_finish"))
 	action.Tone = panelToneDestructive
 	action.Fields = []string{fieldSummary}
 	action.Confirm = &contracts.PanelConfirmation{
-		Title: r.locale.Text("Finish the swarm?", "Concluir o swarm?"),
-		Body: r.locale.Text(
-			"Every member is retired. Messages and captures stay readable. ",
-			"Todos os membros saem. As mensagens e capturas continuam disponíveis. ",
-		) +
-			r.locale.Text(
-				"Work that is not landed stays in its working copy.",
-				"O trabalho ainda não integrado permanece na cópia de trabalho.",
-			),
+		Title:       r.locale.text("swarm_finish_title"),
+		Body:        r.locale.text("swarm_finish_body"),
 		ActionLabel: action.Label,
 	}
 	return panel.Form(contracts.PanelBlock{
@@ -247,42 +221,42 @@ func finishPanelForm(r statusResult) contracts.PanelBlock {
 		Tone:   action.Tone,
 		Submit: &contracts.PanelSubmit{Action: action},
 		Fields: []contracts.PanelField{
-			{ID: fieldSummary, Label: r.locale.Text("Final summary", "Resumo final"), Type: panelText, Required: true},
+			{ID: fieldSummary, Label: r.locale.text("swarm_summary"), Type: panelText, Required: true},
 		},
 	})
 }
 
 func limitsPanelForm(r statusResult) contracts.PanelBlock {
-	action := swarmAction(r, "limits", r.locale.Text("Save limits", "Salvar limites"))
+	action := swarmAction(r, "limits", r.locale.text("swarm_save_limits"))
 	action.Fields = []string{"live_members", fieldSpendTokens, "helpers"}
 	fields := []contracts.PanelField{
 		{
 			ID:      "live_members",
-			Label:   r.locale.Text("Live members (1–64)", "Membros ativos (1–64)"),
+			Label:   r.locale.text("swarm_live_members"),
 			Type:    "number",
 			Default: panelJSON(r.Limits.LiveMembers),
 		},
 		{
 			ID:    fieldSpendTokens,
-			Label: r.locale.Text("Spend limit (tokens)", "Limite de gastos (tokens)"),
+			Label: r.locale.text("swarm_spend_limit"),
 			Type:  "number",
 		},
 		{
 			ID:      "helpers",
-			Label:   r.locale.Text("Allow members to add helpers", "Permitir que membros adicionem ajudantes"),
+			Label:   r.locale.text("swarm_allow_helpers"),
 			Type:    "toggle",
 			Default: panelJSON(r.Limits.Helpers),
 		},
 	}
 	block := contracts.PanelBlock{
 		ID:     action.ID,
-		Title:  r.locale.Text("Limits", "Limites"),
+		Title:  r.locale.text("swarm_limits"),
 		Submit: &contracts.PanelSubmit{Action: action},
 		Fields: fields,
 	}
 	if r.Limits.SpendTokens != nil {
 		block.Fields[1].Default = panelJSON(*r.Limits.SpendTokens)
-		removeLimit := swarmAction(r, "limits", r.locale.Text("Remove spend limit", "Remover limite de gastos"))
+		removeLimit := swarmAction(r, "limits", r.locale.text("swarm_remove_spend"))
 		removeLimit.ID += "-remove-spend"
 		removeLimit.Input[fieldSpendTokens] = panelJSON(nil)
 		block.Blocks = []contracts.PanelBlock{panel.Action(contracts.PanelBlock{Action: &removeLimit})}

@@ -1,20 +1,24 @@
 <!-- SPDX-License-Identifier: FSL-1.1-MIT -->
 <!doctype html>
-<html lang="en">
+<html lang="{{ .Locale.Tag }}">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>{{ .Title }} · Compozy Cloud admin</title>
+    <title>{{ .Title }} {{ $.Locale.Text "native_admin_title_suffix" }}</title>
     <link rel="stylesheet" href="/auth-assets/sign-in.css" />
     <link rel="stylesheet" href="/admin/console.css" />
     <script defer src="/admin/console.js"></script>
   </head>
   <body>
-    <main class="console">
-      <nav aria-label="Cloud admin">
-        <a href="/admin">Compozy Cloud admin</a>
+    <main
+      class="console"
+      data-receipt="{{ $.Locale.Text `native_admin_security_event` }}"
+      data-failed="{{ $.Locale.Text `native_admin_download_failed` }}"
+    >
+      <nav aria-label="{{ $.Locale.Text `native_admin_navigation` }}">
+        <a href="/admin">{{ $.Locale.Text "native_admin_title" }}</a>
         <form action="/admin/search" method="get" role="search">
-          <label for="account-search">Email, account ID, Stripe customer or hostname</label>
+          <label for="account-search">{{ $.Locale.Text "native_admin_search_hint" }}</label>
           <div class="search-controls">
             <input
               type="text"
@@ -24,7 +28,7 @@
               value="{{ .Query }}"
               required
             />
-            <button type="submit">Search</button>
+            <button type="submit">{{ $.Locale.Text "native_admin_search" }}</button>
           </div>
         </form>
       </nav>
@@ -34,7 +38,7 @@
       <p role="alert">{{ .Error }}</p>
       {{ end }} {{ with .Overview }}
       <section aria-labelledby="totals">
-        <h2 id="totals">Account activity</h2>
+        <h2 id="totals">{{ $.Locale.Text "native_admin_activity" }}</h2>
         <dl class="stats">
           {{ range .Totals }}
           <div>
@@ -45,7 +49,7 @@
         </dl>
       </section>
       <section aria-labelledby="conversion">
-        <h2 id="conversion">Conversion counters on this replica</h2>
+        <h2 id="conversion">{{ $.Locale.Text "native_admin_conversions" }}</h2>
         {{ if .Conversions }}
         <dl class="stats">
           {{ range .Conversions }}
@@ -56,7 +60,7 @@
           {{ end }}
         </dl>
         {{ else }}
-        <p>No conversion events since this replica started.</p>
+        <p>{{ $.Locale.Text "native_admin_no_conversions" }}</p>
         {{ end }} {{ if .Activation }}
         <dl class="stats">
           {{ range .Activation }}
@@ -69,42 +73,45 @@
         {{ end }}
       </section>
       <section aria-labelledby="gate">
-        <h2 id="gate">Gate policy</h2>
+        <h2 id="gate">{{ $.Locale.Text "native_admin_gate" }}</h2>
         <p>
-          <strong>{{ .Gate.Mode }}</strong>{{ with .Gate.Until }} · {{ optionalTime . }}{{ end }}
+          <strong>{{ $.Value (printf "%s" .Gate.Mode) }}</strong>{{ with .Gate.Until }} · {{
+          optionalTime $.Locale . }}{{ end }}
         </p>
         {{ with .Gate.Message }}
         <p>{{ . }}</p>
         {{ end }}
-        <a href="/admin/confirm/gate-policy">Change gate policy</a>
+        <a href="/admin/confirm/gate-policy">{{ $.Locale.Text "native_admin_gate_action" }}</a>
       </section>
       <section aria-labelledby="contacts">
-        <h2 id="contacts">Contacts</h2>
+        <h2 id="contacts">{{ $.Locale.Text "native_admin_contacts" }}</h2>
         <form method="post" action="/admin/contacts.csv" data-download="compozy-contacts.csv">
-          <button type="submit">Export opted-in contacts CSV</button>
+          <button type="submit">{{ $.Locale.Text "native_admin_export_contacts" }}</button>
           <p role="status"></p>
         </form>
       </section>
       {{ end }} {{ if .Query }} {{ with .Tunnel }}
       <section aria-labelledby="matched-tunnel">
-        <h2 id="matched-tunnel">Hosted route</h2>
+        <h2 id="matched-tunnel">{{ $.Locale.Text "native_admin_hosted_route" }}</h2>
         <p>
-          <strong>{{ .Hostname }}</strong> · {{ .State }} ·
+          <strong>{{ .Hostname }}</strong> · {{ $.Value .State }} ·
           <a href="/admin/accounts/{{ .AccountID }}">{{ .Email }}</a>
         </p>
-        <a href="/admin/confirm/delete-tunnel?target={{ .Hostname }}">Delete tunnel</a>
+        <a href="/admin/confirm/delete-tunnel?target={{ .Hostname }}"
+          >{{ $.Locale.Text "native_admin_delete_tunnel" }}</a
+        >
       </section>
       {{ end }} {{ if .Lookup }}
       <section aria-labelledby="matched-accounts">
-        <h2 id="matched-accounts">Accounts</h2>
+        <h2 id="matched-accounts">{{ $.Locale.Text "native_admin_accounts" }}</h2>
         <div class="scroll">
           <table>
             <thead>
               <tr>
-                <th scope="col">Email</th>
-                <th scope="col">Name</th>
-                <th scope="col">ID</th>
-                <th scope="col">State</th>
+                <th scope="col">{{ $.Locale.Text "native_admin_email" }}</th>
+                <th scope="col">{{ $.Locale.Text "native_admin_name" }}</th>
+                <th scope="col">{{ $.Locale.Text "native_admin_id" }}</th>
+                <th scope="col">{{ $.Locale.Text "native_admin_state" }}</th>
               </tr>
             </thead>
             <tbody>
@@ -113,7 +120,7 @@
                 <td><a href="/admin/accounts/{{ .ID }}">{{ .Email }}</a></td>
                 <td>{{ .Name }}</td>
                 <td><code>{{ .ID }}</code></td>
-                <td>{{ .State }}</td>
+                <td>{{ $.Value .State }}</td>
               </tr>
               {{ end }}
             </tbody>
@@ -121,17 +128,17 @@
         </div>
       </section>
       {{ else if not .Tunnel }}
-      <p>No results.</p>
-      {{ end }} {{ end }} {{ with .Account }}{{ template "account" . }}{{ end }} {{ with .Confirm
-      }}{{ template "confirm" . }}{{ end }} {{ with .Event }}{{ template "event" . }}{{ end }} {{
+      <p>{{ $.Locale.Text "native_admin_no_results" }}</p>
+      {{ end }} {{ end }} {{ with .Account }}{{ template "account" $ }}{{ end }} {{ with .Confirm
+      }}{{ template "confirm" $ }}{{ end }} {{ with .Event }}{{ template "event" $ }}{{ end }} {{
       with .Back }}
-      <p><a href="{{ . }}">Back</a></p>
+      <p><a href="{{ . }}">{{ $.Locale.Text "native_admin_back" }}</a></p>
       {{ end }}
     </main>
   </body>
 </html>
 
-{{ define "confirm" }}
+{{ define "confirm" }}{{ with .Confirm }}
 <p>{{ .Consequence }}</p>
 <form class="confirm" method="post" action="/admin/actions/{{ .Kind }}">
   <input type="hidden" name="account_id" value="{{ .AccountID }}" />
@@ -141,7 +148,7 @@
   <input type="hidden" name="hostname" value="{{ .Hostname }}" />
   <input type="hidden" name="generation" value="{{ .Generation }}" />
   {{ end }} {{ if eq .Kind "hosted-route-cap" }}
-  <label for="cap">Maximum hosted routes</label>
+  <label for="cap">{{ $.Locale.Text "native_admin_routes_max" }}</label>
   <input
     id="cap"
     name="cap"
@@ -152,10 +159,10 @@
     required
   />
   {{ else if eq .Kind "complimentary-pro" }}
-  <label for="ends-at">Ends at (UTC)</label>
+  <label for="ends-at">{{ $.Locale.Text "native_admin_end_time" }}</label>
   <input id="ends-at" name="ends_at" type="datetime-local" required />
   {{ else if eq .Kind "detach-identity" }}
-  <label for="written-request">Person’s written request</label>
+  <label for="written-request">{{ $.Locale.Text "native_admin_written_request" }}</label>
   <textarea
     id="written-request"
     name="written_request"
@@ -164,42 +171,44 @@
     required
   ></textarea>
   {{ else if eq .Kind "gate-policy" }}
-  <label for="mode">Mode</label>
+  <label for="mode">{{ $.Locale.Text "native_admin_mode" }}</label>
   <select id="mode" name="mode">
     {{ if eq .Policy.Mode "grace" }}
-    <option value="enforce">Enforce</option>
-    <option value="grace" selected>Grace</option>
+    <option value="enforce">{{ $.Locale.Text "native_admin_enforce" }}</option>
+    <option value="grace" selected>{{ $.Locale.Text "native_admin_grace" }}</option>
     {{ else }}
-    <option value="enforce" selected>Enforce</option>
-    <option value="grace">Grace</option>
+    <option value="enforce" selected>{{ $.Locale.Text "native_admin_enforce" }}</option>
+    <option value="grace">{{ $.Locale.Text "native_admin_grace" }}</option>
     {{ end }}
   </select>
-  <label for="until">Grace ends at (UTC)</label>
+  <label for="until">{{ $.Locale.Text "native_admin_grace_end" }}</label>
   <input id="until" name="until" type="datetime-local" value="{{ .GraceUntil }}" />
-  <label for="message">Banner message</label>
+  <label for="message">{{ $.Locale.Text "native_admin_banner" }}</label>
   <textarea id="message" name="message" rows="3" maxlength="2048">{{ .Policy.Message }}</textarea>
   {{ end }}
-  <button class="primary" type="submit" name="confirm" value="yes">Confirm {{ .Label }}</button>
+  <button class="primary" type="submit" name="confirm" value="yes">
+    {{ $.Locale.Text "native_admin_confirm" }} {{ $.Locale.Text .Label }}
+  </button>
 </form>
-{{ end }} {{ define "event" }}
+{{ end }}{{ end }} {{ define "event" }}{{ with .Event }}
 <dl class="stats">
   <div>
-    <dt>ID</dt>
+    <dt>{{ $.Locale.Text "native_admin_id" }}</dt>
     <dd>{{ .ID }}</dd>
   </div>
   <div>
-    <dt>Event</dt>
+    <dt>{{ $.Locale.Text "native_admin_event" }}</dt>
     <dd><code>{{ .Type }}</code></dd>
   </div>
   <div>
-    <dt>Actor</dt>
+    <dt>{{ $.Locale.Text "native_admin_actor" }}</dt>
     <dd>{{ .Actor }}</dd>
   </div>
   <div>
-    <dt>Time</dt>
-    <dd>{{ timestamp .At }}</dd>
+    <dt>{{ $.Locale.Text "native_admin_time" }}</dt>
+    <dd>{{ timestamp $.Locale .At }}</dd>
   </div>
 </dl>
 {{ if .Details }}
 <pre>{{ printf "%s" .Details }}</pre>
-{{ end }} {{ end }}
+{{ end }} {{ end }}{{ end }}

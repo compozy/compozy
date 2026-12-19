@@ -19,6 +19,7 @@ import (
 	"github.com/compozy/compozy/internal/cloud/billing"
 	"github.com/compozy/compozy/internal/cloud/control"
 	"github.com/compozy/compozy/internal/cloud/email"
+	"github.com/compozy/compozy/internal/uilocale"
 	"github.com/compozy/compozy/packages/brand"
 )
 
@@ -74,8 +75,8 @@ func Register(
 	return nil
 }
 
-func (p signInPages) rejectActivation(w http.ResponseWriter, _ *http.Request, err error) {
-	p.render(w, signInPage{Title: signInTitle, EnterCode: true}, err)
+func (p signInPages) rejectActivation(w http.ResponseWriter, r *http.Request, err error) {
+	p.render(w, r, signInPage{Title: signInTitle, EnterCode: true}, err)
 }
 
 func assetFiles(source fs.FS, path string) fs.FS {
@@ -87,6 +88,8 @@ func assetFiles(source fs.FS, path string) fs.FS {
 }
 
 type signInPage struct {
+	Locale                                         uilocale.Locale
+	UnverifiedProvider                             string
 	Title, Description, Status, ErrorCode          string
 	Code, Installation, Platform, Location         string
 	AccountEmail, SiteKey, Action, TurnstileAction string
@@ -125,7 +128,17 @@ func setPageHeaders(w http.ResponseWriter, formOrigins ...string) {
 		"style-src 'self'; img-src 'self'; form-action "+formAction)
 }
 
-func (p signInPages) render(w http.ResponseWriter, page signInPage, err error) {
+func (p signInPages) render(w http.ResponseWriter, r *http.Request, page signInPage, err error) {
+	page.Locale = pageLocale(w, r)
+	if page.Title != "" {
+		page.Title = page.Locale.Text(page.Title)
+	}
+	if page.UnverifiedProvider != "" {
+		page.Description = page.Locale.Format(
+			"native_cloud_verify_email",
+			map[string]string{"provider": page.UnverifiedProvider},
+		)
+	}
 	formOrigins := p.service.OAuthFormOrigins()
 	if page.Browser.Hostname != "" {
 		formOrigins = append(formOrigins, "https://"+page.Browser.Hostname)
@@ -136,23 +149,23 @@ func (p signInPages) render(w http.ResponseWriter, page signInPage, err error) {
 	case ok:
 		status, page.ErrorCode = f.Status, f.Code
 		if page.Title == "" {
-			page.Title = f.Message
+			page.Title = signInFailure(page.Locale, f)
 		} else {
-			page.Status = f.Message
+			page.Status = signInFailure(page.Locale, f)
 		}
 		if f.RetryAfter > 0 {
 			w.Header().Set("Retry-After", strconv.Itoa(f.RetryAfter))
 			minutes := (f.RetryAfter + 59) / 60
-			page.Status = "Too many attempts. Try again in " + strconv.Itoa(minutes) + " minutes."
+			page.Status = retryMessage(page.Locale, "native_cloud_retry_minute", minutes)
 		}
 	case err != nil:
 		status, page.ErrorCode = http.StatusServiceUnavailable, api.CodeUnavailable
-		page.Title = "Compozy Cloud is temporarily unavailable."
+		page.Title = page.Locale.Text("native_cloud_unavailable")
 		w.Header().Set("Retry-After", "1")
 	}
 	var body bytes.Buffer
 	if err := p.template.Execute(&body, page); err != nil {
-		http.Error(w, "Compozy Cloud is temporarily unavailable.", http.StatusServiceUnavailable)
+		http.Error(w, page.Locale.Text("native_cloud_unavailable"), http.StatusServiceUnavailable)
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")

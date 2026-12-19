@@ -23,6 +23,22 @@ const pollPath = deviceFlowPath + "/token"
 func TestCloudDeviceGrant(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should localize cloud pages per request and keep the form and error codes stable", func(t *testing.T) {
+		t.Parallel()
+		f := newAuthFixture(t)
+		headers := map[string]string{"Accept-Language": "pt-BR", "Accept": "text/html"}
+		activation := callAuth(t, f.replica, http.MethodGet, activatePath, nil, nil, headers)
+		activation.expect(t, http.StatusOK, "Entrar no CompozyOS")
+		activation.expect(t, http.StatusOK, `name="user_code"`)
+		if got := activation.Header.Get("Content-Language"); got != "pt-BR" {
+			t.Fatalf("Content-Language = %q", got)
+		}
+		notice := callAuth(t, f.replica, http.MethodGet, "/account/sign-ins/0", nil, nil, headers)
+		notice.expect(t, http.StatusNotFound, "Este aviso de login não está disponível.")
+		notice.expect(t, http.StatusNotFound, `data-error-code="sign_in_notice_not_found"`)
+		f.request(t, http.MethodGet, activatePath, nil).expect(t, http.StatusOK, "Sign in to CompozyOS")
+	})
+
 	t.Run("Should enforce the device-flow quota across replicas and clear expired windows", func(t *testing.T) {
 		t.Parallel()
 		f := newAuthFixture(t)

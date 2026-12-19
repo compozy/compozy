@@ -18,13 +18,13 @@ const (
 
 func kindFilters(locale panelLanguage) []contracts.PanelFilter {
 	return []contracts.PanelFilter{
-		{ID: "kind:brief", Label: locale.Text("Briefs", "Instruções")},
-		{ID: "kind:note", Label: locale.Text("Notes", "Notas")},
-		{ID: "kind:blocked", Label: locale.Text("Blocked", "Bloqueios")},
-		{ID: "kind:done", Label: locale.Text("Done", "Conclusões")},
-		{ID: "kind:error", Label: locale.Text("Errors", "Erros")},
-		{ID: "kind:system", Label: locale.Text("System", "Sistema")},
-		{ID: mentionsOperator, Label: locale.Text("Mentions me", "Menções a mim")},
+		{ID: "kind:brief", Label: locale.text("swarm_briefs")},
+		{ID: "kind:note", Label: locale.text("swarm_notes")},
+		{ID: "kind:blocked", Label: locale.text("swarm_blocked")},
+		{ID: "kind:done", Label: locale.text("swarm_done")},
+		{ID: "kind:error", Label: locale.text("swarm_errors")},
+		{ID: "kind:system", Label: locale.text("swarm_system")},
+		{ID: mentionsOperator, Label: locale.text("swarm_mentions_me")},
 	}
 }
 
@@ -32,14 +32,14 @@ func panelMessages(r statusResult, page panelMessagePage) contracts.PanelTab {
 	feed := panel.Feed(messagesFeed, page.window, page.items...)
 	feed.Search = true
 	feed.Rail = true
-	feed.Text = r.locale.Text("No messages yet", "Nenhuma mensagem ainda")
-	feed.Hint = r.locale.Text("Members post here once they start.", "Os membros publicarão aqui quando começarem.")
+	feed.Text = r.locale.text("swarm_messages_empty")
+	feed.Hint = r.locale.text("swarm_messages_hint")
 	if page.more {
-		feed.Label = r.locale.Text("Go to newest", "Ir para as mais recentes")
+		feed.Label = r.locale.text("swarm_newest")
 	}
 	feed.Filters = messageFilters(r)
 	feed.UnreadFrom = page.unreadFrom
-	tab := panel.Tab(messagesTab, r.locale.Text("Messages", "Mensagens"), feed)
+	tab := panel.Tab(messagesTab, r.locale.text("swarm_messages"), feed)
 	if page.unread > 0 {
 		tab.Badge = new(page.unread)
 	}
@@ -71,23 +71,20 @@ func messageFilters(r statusResult) []contracts.PanelFilter {
 }
 
 func messageComposer(r statusResult, target string, mentions []string) contracts.PanelBlock {
-	action := swarmAction(r, "post", r.locale.Text("Send", "Enviar"))
+	action := swarmAction(r, "post", r.locale.text("swarm_send"))
 	action.Fields = []string{fieldText}
 	block := contracts.PanelBlock{
-		ID: action.ID, Placeholder: r.locale.Text("Write a message", "Escreva uma mensagem"), Mentions: mentions,
+		ID: action.ID, Placeholder: r.locale.text("swarm_composer"), Mentions: mentions,
 		Submit: &contracts.PanelSubmit{Action: action, Field: fieldText},
 	}
 	if target != "" {
 		block.ID += "-" + target
 		block.Submit.Action.ID = block.ID
 		block.Text = "@" + target + " "
-		block.Title = r.locale.Text("Message ", "Enviar mensagem para ") + target
+		block.Title = r.locale.format("swarm_message_target", map[string]any{"member": target})
 	}
 	if r.State == statePaused {
-		block.Hint = r.locale.Text(
-			"The swarm is paused. Wakes are held until you resume.",
-			"O swarm está pausado. As ativações ficam suspensas até você retomar.",
-		)
+		block.Hint = r.locale.text("swarm_paused_wakes")
 	}
 	return panel.Composer(block)
 }

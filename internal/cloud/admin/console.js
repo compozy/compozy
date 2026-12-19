@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: FSL-1.1-MIT
 
+const labels = document.querySelector(".console").dataset;
+
 for (const form of document.querySelectorAll("form[data-download]")) {
   form.addEventListener("submit", async event => {
     event.preventDefault();
@@ -9,7 +11,7 @@ for (const form of document.querySelectorAll("form[data-download]")) {
     status.textContent = "";
     try {
       const response = await fetch(form.action, { method: "POST" });
-      if (!response.ok) throw new Error("Download failed");
+      if (!response.ok) throw new Error(labels.failed);
 
       const data = URL.createObjectURL(await response.blob());
       const download = document.createElement("a");
@@ -24,11 +26,11 @@ for (const form of document.querySelectorAll("form[data-download]")) {
       if (id && /^\d+$/.test(id)) {
         const receipt = document.createElement("a");
         receipt.href = "/admin/events/" + id;
-        receipt.textContent = "Security event " + id;
+        receipt.textContent = labels.receipt + " " + id;
         status.append(receipt);
       }
     } catch {
-      status.textContent = "Download failed. Try again.";
+      status.textContent = labels.failed;
     } finally {
       button.disabled = false;
     }
