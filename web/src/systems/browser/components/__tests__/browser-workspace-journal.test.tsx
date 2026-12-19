@@ -182,7 +182,7 @@ describe("BrowserWorkspaceJournal", () => {
     await userEvent.click(screen.getByRole("button", { name: "Clear filters" }));
     expect(await screen.findByText("Checkout opened")).toBeVisible();
   });
-  it("exports the selected closed tab and session with the selected format", async () => {
+  it("keeps the actor and error filters independent for the list, counts and export", async () => {
     const { list, facets, download, archive } = journal();
     await screen.findByText("Checkout opened");
     await userEvent.click(screen.getByLabelText("Tab"));
@@ -200,9 +200,18 @@ describe("BrowserWorkspaceJournal", () => {
     );
     const errors = await screen.findByRole("button", { name: /^Errors\s*2$/ });
     await userEvent.click(errors);
+    await waitFor(() =>
+      expect(list).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ actor_kind: "human", outcome: "failed" }),
+        expect.any(AbortSignal)
+      )
+    );
+    await userEvent.click(screen.getByRole("button", { name: /^Agents/ }));
+    expect(errors).toHaveAttribute("aria-pressed", "true");
     const selected = expect.objectContaining({
       tab_id: "closed",
-      actor_kind: undefined,
+      actor_kind: "agent",
       outcome: "failed",
       session_id: "session",
     });
@@ -220,12 +229,21 @@ describe("BrowserWorkspaceJournal", () => {
       )
     );
     expect(saveBrowserFile).toHaveBeenCalledWith(archive, "browser-journal.zip");
+    await userEvent.click(errors);
+    await waitFor(() =>
+      expect(list).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ actor_kind: "agent", outcome: undefined }),
+        expect.any(AbortSignal)
+      )
+    );
   });
   it("loads by cursor, searches the server and exports the search", async () => {
     const { list, download, facets } = journal();
     await screen.findByText("Checkout opened");
     expect(screen.queryByRole("button", { name: "Clear filters" })).toBeNull();
-    fireEvent.scroll(document.querySelector('[data-slot="virtual-list"]')!, {
+    const timeline = document.querySelector('[data-slot="virtual-list"]')!;
+    fireEvent.scroll(timeline, {
       target: { scrollTop: 200 },
     });
     await screen.findByText("Previous page");
@@ -235,7 +253,10 @@ describe("BrowserWorkspaceJournal", () => {
       expect.any(AbortSignal)
     );
     const search = screen.getByLabelText("Search the journal");
-    await userEvent.type(search, "invoice");
+    fireEvent.change(search, { target: { value: "inv" } });
+    expect(timeline).toBeInTheDocument();
+    expect(timeline.scrollTop).toBe(200);
+    await userEvent.type(search, "oice");
     await screen.findByText("Saved invoice");
     expect(facets).toHaveBeenCalledWith(
       expect.anything(),

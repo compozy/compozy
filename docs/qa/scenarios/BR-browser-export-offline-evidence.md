@@ -27,8 +27,10 @@ Integrated Browser · S11 · US-018 · E2E-010
 7. Restart the test daemon. Search the Journal for an entry outside the first 100 results.
 8. Select the closed tab and its session. Set an invalid time range. Verify that the results remain visible.
 9. Select Yesterday. Compare the results with the local calendar day. Clear filters and verify that search clears.
-10. Select Errors. Export both formats from the menu. Compare the filenames and filtered records.
+10. Select **Agents** and **Errors**. Export both formats. Verify that both archives contain only failed agent operations.
 11. Scroll through 1,000 entries. Check day headings and the new entries button while an agent acts.
 12. Expand a group of actions. Verify that arrow keys change the drawer details.
+13. Select **You**. Verify that **Errors** stays active. Clear **Errors** and verify that **You** stays active.
+14. Scroll down and type in the search field. Verify that the list keeps its position until the results change.
 
 2026-12-19 · Local scope. Both archives opened offline with relative image links. The receipt matched. Session and time filters had no live session fixture.

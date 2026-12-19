@@ -1,0 +1,161 @@
+import { useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { browserApi } from "../adapters/browser-api";
+import { BrowserApiError } from "../adapters/browser-http";
+import { browserLocation } from "../lib/browser-address";
+import type { BrowserWireInput } from "../lib/browser-wire-client";
+import { browserKeys } from "../lib/query-keys";
+import type { BrowserScope, BrowserTab } from "../types";
+import { useBrowserTabs } from "./use-browser-tabs";
+
+export interface BrowserPagePromptOptions {
+  tab: BrowserTab;
+  scope: BrowserScope;
+  send?: (input: BrowserWireInput) => boolean;
+  onFirstPress?: () => Promise<boolean>;
+  onOpenTab?: (tabId: string) => void;
+  onRefresh: () => void;
+}
+
+type PromptFailure = { message: string; stale?: boolean };
+const refused = { message: "The page did not accept the answer. Try again." };
+const pageChanged = {
+  message: "The page changed. Refresh to see its current request.",
+  stale: true,
+};
+const staleCodes = new Set([
+  "browser_stale_prompt",
+  "browser_stale_ref",
+  "browser_no_file_chooser",
+]);
+
+export function useBrowserPagePrompt({
+  scope,
+  tab,
+  send,
+  onFirstPress,
+  onOpenTab,
+  onRefresh,
+}: BrowserPagePromptOptions) {
+  const client = useQueryClient();
+  const { open } = useBrowserTabs(scope, false);
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState<PromptFailure>();
+  const submitted = useRef(false);
+  const dialog = tab.pending_dialog;
+  const chooser = tab.pending_file_choosers?.[0];
+  const auth = Boolean(dialog && ["basic", "digest", "http_auth"].includes(dialog.type));
+  const challenge = auth && dialog ? browserLocation(dialog.message).href : "";
+  const queryKey = browserKeys.tab(scope, tab.tab_id);
+
+  async function submit(work: () => Promise<PromptFailure | undefined>) {
+    if (submitted.current) return;
+    submitted.current = true;
+    setBusy(true);
+    setFailure(undefined);
+    try {
+      if (!tab.control.owner.startsWith("human:") && !(await onFirstPress?.())) {
+        setFailure({ message: "Could not take control of this tab. Try again." });
+        onRefresh();
+        return;
+      }
+      const problem = await work();
+      if (problem) {
+        setFailure(problem);
+        return;
+      }
+      // A socket write only queues an answer. The tab snapshot confirms acceptance.
+      await client.invalidateQueries({ queryKey, exact: true }, { throwOnError: true });
+      const next = client.getQueryData<BrowserTab>(queryKey)?.pending_dialog;
+      if (dialog && next && next.dialog_id === dialog.dialog_id) setFailure(refused);
+    } catch (cause) {
+      if (cause instanceof BrowserApiError && cause.status === 409) {
+        onRefresh();
+        setFailure(staleCodes.has(cause.code) ? pageChanged : { message: "Control changed." });
+      } else {
+        setFailure(dialog ? refused : { message: "The page did not accept the files. Try again." });
+      }
+    } finally {
+      submitted.current = false;
+      setBusy(false);
+    }
+  }
+
+  async function respond(form?: FormData) {
+    if (!dialog) return pageChanged;
+    const value = (name: string) => String(form?.get(name) ?? "");
+    const fields = { accept: Boolean(form), prompt_text: value("prompt") };
+    if (send && (auth || !dialog.dialog_id)) {
+      // The socket has no dialog ID field. Do not send credentials to a replacement challenge.
+      const current = client.getQueryData<BrowserTab>(queryKey);
+      const pending = current?.pending_dialog;
+      if (
+        current &&
+        (!pending ||
+          pending.dialog_id !== dialog.dialog_id ||
+          pending.document_gen !== dialog.document_gen ||
+          pending.message !== dialog.message ||
+          pending.type !== dialog.type)
+      )
+        return pageChanged;
+      const sent = send({
+        type: "dialog",
+        ...fields,
+        username: value("username"),
+        password: value("password"),
+      });
+      return sent ? undefined : { message: "The page disconnected. Try again." };
+    }
+    if (!dialog.dialog_id) return { message: "Reload this page to answer the request." };
+    const result = await browserApi.answerDialog(scope, tab.tab_id, {
+      ...fields,
+      dialog_id: dialog.dialog_id,
+      document_gen: dialog.document_gen,
+    });
+    return result.ok ? undefined : refused;
+  }
+
+  async function openStreamed() {
+    if (!onOpenTab || !challenge) return pageChanged;
+    // The current profile holds a desktop lease. Leave its tabs and storage in place.
+    const result = await open
+      .mutateAsync({
+        url: challenge,
+        browser_profile: "incognito",
+        ephemeral: true,
+        reuse_existing: false,
+        reveal: true,
+        runtime: "headless",
+        viewport: tab.viewport,
+      })
+      .catch(() => undefined);
+    if (!result) return { message: "Could not open a streamed tab. Try again." };
+    if (!("tab_id" in result))
+      return { message: "The streamed browser is installing. Try again when it finishes." };
+    onOpenTab(result.tab_id);
+    return respond();
+  }
+
+  async function upload(files: File[]) {
+    if (!chooser) return pageChanged;
+    if (files.length > 1 && !chooser.multiple) return { message: "Choose one file." };
+    const result = await browserApi.uploads(
+      scope,
+      tab.tab_id,
+      chooser.chooser_id,
+      files,
+      undefined,
+      chooser.document_gen
+    );
+    return result.ok ? undefined : { message: "The page did not accept the files." };
+  }
+
+  return {
+    auth,
+    busy: busy || Boolean(failure?.stale),
+    error: failure?.message,
+    answer: (form?: FormData) => void submit(() => respond(form)),
+    onOpenStreamed: onOpenTab && challenge && !send ? () => void submit(openStreamed) : undefined,
+    upload: (files: File[]) => void submit(() => upload(files)),
+  };
+}

@@ -43,5 +43,12 @@ Integrated Browser · S8 · US-006 · E2E-005 · UT-045
 22. Request a popup. Block it, then allow a second request. Check for exactly one new tab.
 23. Transfer control during a prompt. Regain control and retry the same prompt. Verify that only one answer reaches the page.
 24. Replace the document before you answer a second prompt. Verify that the old answer cannot reach the new page.
+25. Open the file chooser on **This computer**. Verify one dialog and one file input.
+26. Let an agent drive the tab. Trigger a page prompt. Select **OK**. Verify that control transfers before the answer.
+27. Repeat with **Cancel** and Escape on both runtimes. Verify one response per prompt and no visible session ID.
+28. Trigger an alert. Check for **OK** only. Trigger a navigation warning. Test **Stay** and **Leave** separately.
+29. Request HTTP authentication from another host. Check that the sign-in title names the host that requested credentials.
+30. On **This computer**, select **Open streamed**. Verify a new Incognito tab at the challenge URL with separate cookies.
+31. Refuse a streamed answer and keep the same dialog ID. Verify the error, then retry without reloading the page.
 
 2026-12-19 · Local scope. Both dialog answers worked. A 5 MiB upload succeeded. Stale and oversized uploads failed. The PDF preview and both downloads matched. No remote upload.

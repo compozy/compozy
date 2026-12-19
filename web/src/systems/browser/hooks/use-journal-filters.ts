@@ -51,6 +51,7 @@ export function useJournalFilters(
     catalog: facets.data,
     controls: {
       filters,
+      resultsKey: JSON.stringify(applied),
       onChange: setFilters,
       loading: journal.isPending,
       failed: journal.isError || (facets.isError && !noFacets),

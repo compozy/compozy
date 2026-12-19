@@ -20,6 +20,7 @@ import type { JournalItem, JournalRow } from "./browser-journal-rows";
 
 export interface JournalProps extends ToolbarProps, JournalActions {
   items: JournalItem[];
+  resultsKey?: string;
   total?: number;
   loading?: boolean;
   failed?: boolean;
@@ -62,7 +63,7 @@ export function BrowserJournalPage(props: JournalProps) {
           </li>
         </Timeline>
       ) : props.items.length ? (
-        <JournalContent key={JSON.stringify(props.filters)} {...props} />
+        <JournalContent key={props.resultsKey} {...props} />
       ) : (
         !props.failed && <JournalEmpty {...props} />
       )}
