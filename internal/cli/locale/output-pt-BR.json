@@ -3200,5 +3200,15 @@
     "extension_error.extension: archive digest mismatch": "extension: o hash do arquivo não confere",
     "extension_error.extension: extension is not a built-in extension": "extension: a extensão não é integrada",
     "extension_error.extension bundle validation failed": "falha ao validar o pacote da extensão",
-    "extension_error.extension already installed": "a extensão já está instalada"
+    "extension_error.extension already installed": "a extensão já está instalada",
+    "cli: reload requires a name and optional directory": "cli: informe o nome da extensão em reload. O diretório é opcional",
+    "cli: --stream-epoch is required with --after": "cli: informe --stream-epoch ao usar --after",
+    "cli: --global and --workspace are mutually exclusive": "cli: não combine --global com --workspace",
+    "cli: resolve extension source": "cli: falha ao localizar o código-fonte da extensão",
+    "cli: daemon client does not support extension development": "cli: o cliente do daemon não oferece suporte ao desenvolvimento de extensões",
+    "cli: extensions.dev.watch_interval must be positive": "cli: extensions.dev.watch_interval deve ser positivo",
+    "cli: decode extension log reset event": "cli: falha ao decodificar o evento de reinício do fluxo de logs da extensão",
+    "cli: decode extension log event": "cli: falha ao decodificar o evento de log da extensão",
+    "Extension log stream reset · ": "Fluxo de logs da extensão reiniciado · ",
+    "cli: snapshot extension source %q": "cli: falha ao criar um snapshot do código-fonte da extensão em %q"
 }

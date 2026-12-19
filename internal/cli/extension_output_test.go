@@ -965,3 +965,37 @@ func TestExtensionInstallEnableFailureOutput(t *testing.T) {
 		}
 	})
 }
+
+func TestExtensionDevLanguage(t *testing.T) {
+	t.Run("Should preserve log messages, cursor and event names across a reset", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		snapshot := ExtensionLogsRecord{
+			StreamEpoch: "active",
+			Logs: []ExtensionLogRecord{
+				{StreamEpoch: "active", Sequence: 7, Timestamp: fixedTestNow, Message: "deleted"},
+			},
+		}
+		bundle := extensionLogResetBundle(snapshot)
+		got, err := bundle.human()
+		if err != nil || !strings.Contains(got, "Fluxo de logs da extensão reiniciado · active") ||
+			!strings.Contains(got, "12:00:00 #7") || !strings.Contains(got, "deleted") {
+			t.Fatalf("human log reset = %q, %v", got, err)
+		}
+		raw, err := json.Marshal(bundle.jsonValue)
+		if err != nil || !strings.Contains(string(raw), "extension_log_reset") ||
+			!strings.Contains(string(raw), "active") {
+			t.Fatalf("machine log reset = %s, %v", raw, err)
+		}
+	})
+	t.Run("Should name both cursor flags before opening a log stream", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		_, _, err := executeRootCommand(t, newTestDeps(t, &stubClient{}), "extension", "logs", "active", "--after", "1")
+		assertErrorContains(t, err, "--stream-epoch is required with --after")
+		if got, ok := renderHumanExecutionError(
+			err,
+		); !ok ||
+			!strings.Contains(got, "informe --stream-epoch ao usar --after") {
+			t.Fatalf("cursor refusal = %q", got)
+		}
+	})
+}
