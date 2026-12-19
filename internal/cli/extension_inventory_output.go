@@ -18,9 +18,13 @@ func extensionInventoryBundle(payload ExtensionInventoryRecord) outputBundle {
 				renderHumanSection("Extension inventory", []keyValue{
 					{Label: "Extension", Value: payload.Extension},
 					{Label: cliFormatValue, Value: extensionFormatLabel(payload.Format)},
-					{Label: automationEnabledValue, Value: fmt.Sprintf("%t", payload.Enabled)},
+					{Label: automationEnabledValue, Value: humanBool(payload.Enabled)},
 				}),
-				extensionKitResourceHumanTable("Resources", cliLiveValue, extensionKitItemRows(payload.Items)),
+				extensionKitResourceHumanTable(
+					"Resources",
+					cliLiveValue,
+					extensionKitItemRows(payload.Items, OutputHuman),
+				),
 			}
 			if skipped := extensionSkippedDiagnosticsHuman(payload.Diagnostics); skipped != "" {
 				blocks = append(blocks, skipped)
@@ -43,7 +47,7 @@ func extensionInventoryBundle(payload ExtensionInventoryRecord) outputBundle {
 						payload.Extension, payload.Format, fmt.Sprintf("%t", payload.Enabled), string(diagnosticsJSON),
 					},
 				),
-				extensionKitResourceToonArray(cliItemsKey, cliLiveKey, extensionKitItemRows(payload.Items)),
+				extensionKitResourceToonArray(cliItemsKey, cliLiveKey, extensionKitItemRows(payload.Items, OutputToon)),
 			), nil
 		},
 	}
@@ -57,12 +61,14 @@ func extensionKitResourceToonArray(name string, stateKey string, rows [][]string
 	return renderToonArray(name, []string{cliKindKey, automationNameKey, "id", stateKey}, rows)
 }
 
-func extensionKitItemRows(items []ExtensionKitItemRecord) [][]string {
+func extensionKitItemRows(items []ExtensionKitItemRecord, format OutputFormat) [][]string {
 	rows := make([][]string, 0, len(items))
 	for _, item := range items {
-		rows = append(rows, []string{
-			string(item.Kind), item.Name, item.ID, fmt.Sprintf("%t", item.Live),
-		})
+		live := formatBool(item.Live)
+		if format == OutputHuman {
+			live = humanBool(item.Live)
+		}
+		rows = append(rows, []string{string(item.Kind), item.Name, item.ID, live})
 	}
 	return rows
 }

@@ -15,7 +15,7 @@ const extensionAgentPluginDiagnosticPrefix = "extension_agent_plugin_"
 
 func extensionFormatLabel(format string) string {
 	if strings.TrimSpace(format) == string(extensionpkg.FormatAgentPlugin) {
-		return extensionAgentPluginValue
+		return humanLabel(extensionAgentPluginValue)
 	}
 	return string(extensionpkg.FormatCompozy)
 }
@@ -35,7 +35,7 @@ func extensionDiagnosticsHuman(title string, items []contract.DiagnosticItem) st
 	for _, item := range items {
 		scope := extensionDiagnosticScope(item)
 		rows = append(rows, keyValue{
-			Label: strings.ToUpper(strings.TrimSpace(item.Severity)) + " " + scope,
+			Label: humanLabel(strings.ToUpper(strings.TrimSpace(item.Severity))) + " " + scope,
 			Value: extensionDiagnosticReason(item, scope),
 		})
 	}
@@ -111,28 +111,32 @@ func extensionInstallSuccessBundle(item *ExtensionRecord, report *extensionpkg.V
 	}
 	bundle.human = func() (string, error) {
 		portable := strings.TrimSpace(item.Format) == string(extensionpkg.FormatAgentPlugin)
-		blocks := []string{fmt.Sprintf("✓ install %s", strings.TrimSpace(item.Name))}
+		blocks := []string{fmt.Sprintf(humanLabel("✓ install %s"), strings.TrimSpace(item.Name))}
 		if item.InstallEnableError != nil {
 			blocks = append(
 				blocks,
-				"Couldn't turn on: "+item.InstallEnableError.Code+": "+item.InstallEnableError.Error,
-				"Retry: compozy extension enable "+item.Name,
+				humanLabel("Couldn't turn on: ")+item.InstallEnableError.Code+": "+item.InstallEnableError.Error,
+				humanLabel("Retry: compozy extension enable ")+item.Name,
 			)
 		}
 		if portable {
 			if report == nil {
-				blocks = append(blocks, "warning: validation report is unavailable for "+item.Name)
+				blocks = append(blocks, humanLabel("warning: validation report is unavailable for ")+item.Name)
 			} else {
 				blocks = append(blocks, extensionPortableInstallReportHuman(report))
 			}
 		} else if report != nil && report.DualManifest {
-			blocks = append(blocks,
-				"note: directory carries both extension.toml and plugin.json; installed as a CompozyOS extension "+
-					"(native manifest wins)")
+			blocks = append(
+				blocks,
+				humanLabel(
+					"note: directory carries both extension.toml and plugin.json; installed as a CompozyOS extension "+
+						"(native manifest wins)",
+				),
+			)
 		}
-		next := "next: compozy extension status " + strings.TrimSpace(item.Name)
+		next := humanLabel(extensionNextLabel) + extensionStatusCommandPrefix + strings.TrimSpace(item.Name)
 		if portable && !item.Enabled {
-			next = "next: compozy extension enable " + strings.TrimSpace(item.Name)
+			next = humanLabel(extensionNextLabel) + "compozy extension enable " + strings.TrimSpace(item.Name)
 		}
 		blocks = append(blocks, next, extensionHumanDetail(item, portable))
 		return renderHumanBlocks(blocks...), nil
@@ -154,13 +158,16 @@ func extensionUpdatesSuccessBundle(
 		blocks := []string{table}
 		for _, output := range portable {
 			if output.Report == nil {
-				return "", fmt.Errorf("cli: portable update report is unavailable for %q", output.Update.Name)
+				return "", fmt.Errorf(
+					humanLabel("cli: portable update report is unavailable for %q"),
+					output.Update.Name,
+				)
 			}
 			blocks = append(blocks,
-				fmt.Sprintf("✓ update %s", strings.TrimSpace(output.Update.Name)),
+				fmt.Sprintf(humanLabel("✓ update %s"), strings.TrimSpace(output.Update.Name)),
 				extensionPortableInstallReportHuman(output.Report),
-				"note: data directory preserved ("+strings.TrimSpace(output.DataPath)+")",
-				"next: compozy extension status "+strings.TrimSpace(output.Update.Name),
+				humanLabel("note: data directory preserved (")+strings.TrimSpace(output.DataPath)+")",
+				humanLabel(extensionNextLabel)+extensionStatusCommandPrefix+strings.TrimSpace(output.Update.Name),
 			)
 		}
 		return renderHumanBlocks(blocks...), nil
@@ -185,7 +192,7 @@ func extensionPortableInstallReportHuman(report *extensionpkg.ValidationReport) 
 		})
 	}
 	blocks := []string{
-		cliFormatValue + ": " + extensionAgentPluginValue,
+		humanLabel(cliFormatValue) + ": " + humanLabel(extensionAgentPluginValue),
 		renderHumanTable("Ingested", []string{cliKindValue, cliNameValue, cliDetailValue}, ingested),
 	}
 	if len(skipped) > 0 {

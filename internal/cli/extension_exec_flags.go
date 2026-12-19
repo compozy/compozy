@@ -147,27 +147,27 @@ func parseCommandBoolean(value string) (bool, error) {
 }
 
 func commandFlagHelp(flag toolspkg.CommandFlag) string {
-	parts := []string{string(flag.Type), "field=" + flag.Field}
+	parts := []string{humanLabel(string(flag.Type)), humanLabel("field=") + flag.Field}
 	if flag.Repeatable {
-		parts = append(parts, "repeatable")
+		parts = append(parts, humanLabel("repeatable"))
 	}
 	if flag.Required {
-		parts = append(parts, "required")
+		parts = append(parts, humanLabel("required"))
 	}
 	if flag.Nullable {
-		parts = append(parts, "nullable")
+		parts = append(parts, humanLabel("nullable"))
 	}
 	if len(flag.Enum) > 0 {
-		parts = append(parts, "choices="+strings.Join(flag.Enum, "|"))
+		parts = append(parts, humanLabel("choices=")+strings.Join(flag.Enum, "|"))
 	}
 	if len(flag.Default) > 0 {
-		parts = append(parts, "default="+string(flag.Default))
+		parts = append(parts, humanLabel("default=")+string(flag.Default))
 	}
 	if flag.Minimum != nil {
-		parts = append(parts, "minimum="+strconv.FormatFloat(*flag.Minimum, 'g', -1, 64))
+		parts = append(parts, humanLabel("minimum=")+strconv.FormatFloat(*flag.Minimum, 'g', -1, 64))
 	}
 	if flag.Maximum != nil {
-		parts = append(parts, "maximum="+strconv.FormatFloat(*flag.Maximum, 'g', -1, 64))
+		parts = append(parts, humanLabel("maximum=")+strconv.FormatFloat(*flag.Maximum, 'g', -1, 64))
 	}
 	return strings.Join(parts, ", ")
 }

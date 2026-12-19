@@ -23,6 +23,41 @@ import (
 	"github.com/spf13/cobra"
 )
 
+func TestExtensionOutputLanguage(t *testing.T) {
+	t.Run("Should localize runtime status only for humans and preserve provider messages", func(t *testing.T) {
+		item := ExtensionRecord{
+			Name: "disabled", State: "running", Health: "healthy", HealthMessage: "running and healthy",
+			Enabled: true, DaemonRunning: true, ConsecutiveFailures: 1234, RestartBackoffMS: 3000,
+		}
+		output := func(format OutputFormat) string {
+			t.Helper()
+			rendered, err := renderExtensionOutput(t, extensionBundle(&item), format)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return rendered
+		}
+		t.Setenv("COMPOZY_LANG", "")
+		formats := []OutputFormat{OutputJSON, OutputJSONL, OutputToon}
+		original := make(map[OutputFormat]string, len(formats))
+		for _, format := range formats {
+			original[format] = output(format)
+		}
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		human := output(OutputHuman)
+		for _, want := range []string{"1.234 falhas", "nova tentativa em 3s", "disabled", "normal (running and healthy)"} {
+			if !strings.Contains(human, want) {
+				t.Fatalf("human output = %q, want %q", human, want)
+			}
+		}
+		for _, format := range formats {
+			if output(format) != original[format] {
+				t.Fatalf("language changed %s output", format)
+			}
+		}
+	})
+}
+
 func TestExtensionDurationFormatting(t *testing.T) {
 	t.Parallel()
 
@@ -608,7 +643,7 @@ func TestExtensionAgentPluginOutputContract(t *testing.T) {
 		degraded.Enabled = true
 		degraded.DaemonRunning = true
 		degraded.Health = "healthy"
-		if got, want := extensionRuntimeSummary(&degraded), "running (1 component skipped)"; got != want {
+		if got, want := extensionRuntimeSummary(&degraded, OutputHuman), "running (1 component skipped)"; got != want {
 			t.Fatalf("extensionRuntimeSummary() = %q, want %q", got, want)
 		}
 	})

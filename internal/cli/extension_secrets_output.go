@@ -76,7 +76,7 @@ func extensionSecretUnsetBundle(item extensionSecretUnsetRecord) outputBundle {
 		jsonValue: item,
 		jsonl:     func(cmd *cobra.Command) error { return writeJSONLine(cmd, item) },
 		human: func() (string, error) {
-			return fmt.Sprintf("✓ unbound %s", item.EnvName), nil
+			return fmt.Sprintf(humanLabel("✓ unbound %s"), item.EnvName), nil
 		},
 		toon: func() (string, error) {
 			return renderToonObject("extension_secret", []string{"env_name", automationStatusKey}, []string{

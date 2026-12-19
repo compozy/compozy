@@ -180,7 +180,7 @@ func extensionScaffoldBundle(result *extensionpkg.ScaffoldResult) outputBundle {
 			{Label: automationNameValue, Value: result.Name},
 			{Label: "Template", Value: string(result.Template)},
 			{Label: cliDirectoryValue, Value: result.Directory},
-			{Label: "Files", Value: strconv.Itoa(len(result.Files))},
+			{Label: "Files", Value: humanNumber(int64(len(result.Files)))},
 		},
 		"extension_init",
 		[]string{automationNameKey, "template", "directory", cliFilesKey},
@@ -238,8 +238,8 @@ func extensionValidationBundle(report *extensionpkg.ValidationReport) outputBund
 		consent = append(consent, area.Area+":"+area.Access)
 	}
 	rows := []keyValue{
-		{Label: automationStatusValue, Value: status},
-		{Label: cliIssuesValue, Value: strconv.Itoa(len(report.Issues))},
+		{Label: automationStatusValue, Value: humanLabel(status)},
+		{Label: cliIssuesValue, Value: humanNumber(int64(len(report.Issues)))},
 		{Label: "Consent", Value: strings.Join(consent, ", ")},
 	}
 	for _, issue := range report.Issues {
@@ -251,7 +251,7 @@ func extensionValidationBundle(report *extensionpkg.ValidationReport) outputBund
 			}
 		}
 		rows = append(rows, keyValue{
-			Label: strings.ToUpper(string(issue.Severity)) + " " + location,
+			Label: humanLabel(strings.ToUpper(string(issue.Severity))) + " " + location,
 			Value: issue.Message,
 		})
 	}
@@ -276,13 +276,13 @@ func extensionValidationBundle(report *extensionpkg.ValidationReport) outputBund
 func extensionPortableValidationHuman(report *extensionpkg.ValidationReport) string {
 	packageName := strings.TrimSpace(report.Name + " " + report.Version)
 	rows := []keyValue{
-		{Label: automationStatusValue, Value: stringOrDash(report.Status)},
+		{Label: automationStatusValue, Value: stringOrDash(humanLabel(report.Status))},
 		{Label: cliFormatValue, Value: extensionFormatLabel(report.Format)},
 	}
 	if packageName != "" {
 		rows = append(rows, keyValue{Label: "Package", Value: packageName})
 	}
-	rows = append(rows, keyValue{Label: cliIssuesValue, Value: strconv.Itoa(len(report.Issues))})
+	rows = append(rows, keyValue{Label: cliIssuesValue, Value: humanNumber(int64(len(report.Issues)))})
 	blocks := []string{renderHumanSection("Extension bundle validation", rows)}
 	if len(report.WouldIngest) > 0 {
 		rows := make([][]string, 0, len(report.WouldIngest))
@@ -297,7 +297,7 @@ func extensionPortableValidationHuman(report *extensionpkg.ValidationReport) str
 	if len(report.Inputs) > 0 {
 		rows := make([][]string, 0, len(report.Inputs))
 		for _, input := range report.Inputs {
-			rows = append(rows, []string{input.ID, input.Type, strconv.FormatBool(input.Required)})
+			rows = append(rows, []string{input.ID, humanLabel(input.Type), humanBool(input.Required)})
 		}
 		blocks = append(blocks, renderHumanTable("Inputs", []string{"Name", "Type", "Required"}, rows))
 	}
@@ -308,7 +308,7 @@ func extensionPortableValidationHuman(report *extensionpkg.ValidationReport) str
 		}
 		blocks = append(blocks, fmt.Sprintf(
 			"%s %s:  %s",
-			strings.ToUpper(string(issue.Severity)),
+			humanLabel(strings.ToUpper(string(issue.Severity))),
 			scope,
 			strings.TrimSpace(issue.Message),
 		))

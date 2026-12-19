@@ -203,7 +203,7 @@ func appendTranscriptComponentSummary(body string, components []contract.Extensi
 	}
 	var summary strings.Builder
 	summary.WriteString(strings.TrimRight(body, "\n"))
-	summary.WriteString("\n  transcript components:")
+	summary.WriteString(humanLabel("\n  transcript components:"))
 	for _, component := range components {
 		fmt.Fprintf(&summary, "\n    %s (%s)", component.ID, component.OpenUIName)
 		if len(component.Tools) > 0 {

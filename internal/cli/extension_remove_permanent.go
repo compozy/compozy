@@ -39,7 +39,8 @@ func removeExtensionPermanently(
 func extensionPermanentRemoveHuman(item extensionRemoveItem) string {
 	name := strings.TrimSpace(item.Name)
 	return fmt.Sprintf(
-		"Removed %s permanently. It will not return on restart or update.\nRestore it with: compozy extension restore %s",
+		humanLabel("Removed %s permanently. It will not return on restart or update.\n"+
+			"Restore it with: compozy extension restore %s"),
 		name,
 		name,
 	)

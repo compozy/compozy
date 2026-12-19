@@ -89,6 +89,15 @@ func humanTimestamp(value time.Time) string {
 	return value.Format(time.RFC3339)
 }
 
+func humanRFC3339(value string) string {
+	if usePortuguese() {
+		if timestamp, err := time.Parse(time.RFC3339Nano, value); err == nil {
+			return humanTimestamp(timestamp)
+		}
+	}
+	return value
+}
+
 func humanBool(value bool) string {
 	return humanLabel(strconv.FormatBool(value))
 }

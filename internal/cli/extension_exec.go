@@ -284,13 +284,13 @@ func writeExtensionExecHelp(cmd *cobra.Command, descriptor contract.ExtensionCom
 	var help strings.Builder
 	fmt.Fprintf(
 		&help,
-		"Usage: compozy extension exec %s --cmd %s [flags]\n\n%s\n",
+		humanLabel("Usage: compozy extension exec %s --cmd %s [flags]\n\n%s\n"),
 		descriptor.Extension,
 		descriptor.Verb,
 		descriptor.Summary,
 	)
 	if len(descriptor.Flags) > 0 {
-		help.WriteString("\nProjected flags:\n")
+		help.WriteString(humanLabel("\nProjected flags:\n"))
 		for _, flag := range descriptor.Flags {
 			fmt.Fprintf(&help, "  --%s  %s\n", flag.Name, commandFlagHelp(flag))
 		}
