@@ -19,8 +19,9 @@ overlaps:
 Integrated Browser · S3 · US-011 · E2E-007
 
 1. Watch an agent move the cursor and start a drag on the fixture.
-2. Click inside the tab during the drag. Check the driver banner and the agent's `browser_control_lost` result.
-3. Confirm the old drag stops. Read the page from a second session and verify it cannot send input.
+2. Move the pointer, click and type during the drag. Verify the agent retains control and the page receives no operator input.
+3. Select **Take control**. Verify the drag stops and the agent receives `browser_control_lost`.
+   Verify a second session can read the page but cannot send input.
 4. Select **Hand back**. Confirm the owner becomes unclaimed.
 5. Have the agent obtain fresh references and perform one new action. Verify only that action reaches the page.
 6. Open a free page. Move the pointer, then press once. Only the press can take control.

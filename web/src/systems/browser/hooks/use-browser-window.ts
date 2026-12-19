@@ -55,6 +55,7 @@ export function useBrowserWindow(props: BrowserWindowOptions, tab: BrowserTab) {
     pausedAgent,
     interactive,
     onFirstPress,
+    takeControl,
   } = useBrowserControl(
     props,
     tab,
@@ -94,6 +95,7 @@ export function useBrowserWindow(props: BrowserWindowOptions, tab: BrowserTab) {
     editor,
     interactive,
     onFirstPress,
+    takeControl,
     control,
     controlPending,
     staleViewer,
@@ -220,10 +222,10 @@ function useBrowserControl(
         toast.error("Could not change control of this tab. Try again.");
     },
   });
-  const interactive = !blocked && (driving || free || agent);
-  function onFirstPress() {
+  function takeControl() {
+    if (blocked || (!free && !agent)) return Promise.resolve(driving);
     if (takeover.current) return takeover.current;
-    if (driving || !interactive || control.isPending) return Promise.resolve(driving);
+    if (control.isPending) return Promise.resolve(false);
     takeover.current = control
       .mutateAsync("take")
       .then(
@@ -236,8 +238,9 @@ function useBrowserControl(
     return takeover.current;
   }
   return {
-    interactive,
-    onFirstPress,
+    interactive: !locked,
+    onFirstPress: () => (free ? takeControl() : Promise.resolve(driving)),
+    takeControl,
     control,
     controlPending,
     staleViewer,
