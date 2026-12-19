@@ -28,7 +28,7 @@ func sessionPromptCommandBundle(record SessionPromptRecord, target func() (strin
 	computer, selected := target()
 	if selected && computer != localComputer {
 		bundle.human = func() (string, error) {
-			return fmt.Sprintf("%s  %s  active\n", prompt.TargetSessionID, computer), nil
+			return fmt.Sprintf("%s  %s  %s\n", prompt.TargetSessionID, computer, humanSessionState("active")), nil
 		}
 	}
 	return bundle
@@ -148,13 +148,13 @@ func goalCommandValues(prompt SessionPromptResultRecord, result contract.GoalCom
 
 func sessionPromptRows(result SessionPromptResultRecord) []keyValue {
 	rows := []keyValue{
-		{Label: sessionStatusValue, Value: stringOrDash(result.Status)},
+		{Label: sessionStatusValue, Value: stringOrDash(humanLabel(result.Status))},
 	}
 	if result.Disposition != "" {
-		rows = append(rows, keyValue{Label: "Disposition", Value: string(result.Disposition)})
+		rows = append(rows, keyValue{Label: "Disposition", Value: humanLabel(string(result.Disposition))})
 	}
 	if result.SteerDelivery != "" {
-		rows = append(rows, keyValue{Label: "Steer Delivery", Value: string(result.SteerDelivery)})
+		rows = append(rows, keyValue{Label: "Steer Delivery", Value: humanLabel(string(result.SteerDelivery))})
 	}
 	if result.MessageID != "" {
 		rows = append(rows, keyValue{Label: cliMessageIDValue, Value: result.MessageID})
@@ -164,16 +164,16 @@ func sessionPromptRows(result SessionPromptResultRecord) []keyValue {
 	}
 
 	if result.Mode != "" {
-		rows = append(rows, keyValue{Label: cliOutputModeValue, Value: string(result.Mode)})
+		rows = append(rows, keyValue{Label: cliOutputModeValue, Value: humanLabel(string(result.Mode))})
 	}
 	if result.Delivery != "" {
-		rows = append(rows, keyValue{Label: cliDeliveryValue, Value: string(result.Delivery)})
+		rows = append(rows, keyValue{Label: cliDeliveryValue, Value: humanLabel(string(result.Delivery))})
 	}
 	if result.QueueEntryID != "" {
 		rows = append(rows, keyValue{Label: "Queue Entry", Value: result.QueueEntryID})
 	}
 	if result.QueuePosition > 0 {
-		rows = append(rows, keyValue{Label: "Queue Position", Value: strconv.Itoa(result.QueuePosition)})
+		rows = append(rows, keyValue{Label: "Queue Position", Value: OutputHuman.count(result.QueuePosition)})
 	}
 	if result.QueueGeneration > 0 {
 		rows = append(rows, keyValue{Label: "Queue Generation", Value: strconv.FormatInt(result.QueueGeneration, 10)})
@@ -185,7 +185,7 @@ func sessionPromptRows(result SessionPromptResultRecord) []keyValue {
 		rows = append(rows, keyValue{Label: "New Turn", Value: result.NewTurnID})
 	}
 	if result.CanceledQueuedEntries > 0 {
-		rows = append(rows, keyValue{Label: "Canceled Queued", Value: strconv.Itoa(result.CanceledQueuedEntries)})
+		rows = append(rows, keyValue{Label: "Canceled Queued", Value: OutputHuman.count(result.CanceledQueuedEntries)})
 	}
 	return rows
 }

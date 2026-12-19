@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"fmt"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -107,7 +106,7 @@ func newSessionInputSteerCommand(deps commandDeps) *cobra.Command {
 			expectedTurnID := strings.TrimSpace(flags.expectedTurnID)
 			if (cmd.Flags().Changed("expected-turn") || cmd.Flags().Changed("expected-turn-id")) &&
 				expectedTurnID == "" {
-				return fmt.Errorf("cli: --expected-turn cannot be empty")
+				return cliErrorf("cli: --expected-turn cannot be empty")
 			}
 			record, err := client.PromoteSessionInput(cmd.Context(), args[0], args[1], PromoteSessionInputRequest{
 				Text: args[2], MessageID: messageID, IdempotencyKey: idempotencyKey, ExpectedTurnID: expectedTurnID,
@@ -172,7 +171,7 @@ func exactSessionInputMutationArgs() cobra.PositionalArgs {
 		}
 		for index, arg := range args {
 			if strings.TrimSpace(arg) == "" {
-				return fmt.Errorf("cli: argument %d for %q cannot be blank", index+1, cmd.CommandPath())
+				return cliErrorf("cli: argument %d for %q cannot be blank", index+1, cmd.CommandPath())
 			}
 		}
 		return nil

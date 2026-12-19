@@ -4333,6 +4333,42 @@ func TestSessionPromptBusyInputActions(t *testing.T) {
 	}
 }
 
+func TestSessionInputLanguage(t *testing.T) {
+	t.Run("Should translate queue status without changing user text or the sender title", func(t *testing.T) {
+		bundle := sessionInputListBundle(SessionInputListRecord{Inputs: []SessionInputRecord{
+			{ID: "input-1", Status: "queued", Text: "running", EnqueuedAt: fixedTestNow},
+			{ID: "input-2", Origin: &contract.PromptOriginMeta{SessionID: "sess-1", TitleAtSend: "you"}},
+		}})
+		t.Setenv("COMPOZY_LANG", "")
+		before, err := bundle.toon()
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		text, err := bundle.human()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range []string{"você", "you (sess-1)", "running", "na fila", fixedTestNow.UTC().Format("02/01/2006")} {
+			if !strings.Contains(text, want) {
+				t.Fatalf("queue output = %q, want %q", text, want)
+			}
+		}
+		if got, err := bundle.toon(); err != nil || got != before {
+			t.Fatalf("TOON queue = %q, %v, want %q", got, err, before)
+		}
+	})
+	t.Run("Should keep the original argument in a localized cursor error", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		err := validateSessionEventCursorFlags(0, -3)
+		text, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(text, "Valor recebido: -3") ||
+			err.Error() != "cli: --after must be zero or positive: -3" {
+			t.Fatalf("cursor error = %q, %v", text, err)
+		}
+	})
+}
+
 func TestSessionInputCommands(t *testing.T) {
 	t.Parallel()
 	t.Run("Should show operator and session authors in the input list", func(t *testing.T) {

@@ -28,13 +28,13 @@ func sessionInputListBundle(response SessionInputListRecord) outputBundle {
 		func(input SessionInputRecord) []string {
 			return []string{
 				stringOrDash(input.ID),
-				stringOrDash(string(input.Mode)),
-				stringOrDash(string(input.Status)),
-				sessionInputFrom(input),
-				stringOrDash(string(input.Delivery)),
+				stringOrDash(humanLabel(string(input.Mode))),
+				stringOrDash(humanLabel(string(input.Status))),
+				sessionInputFrom(input, OutputHuman),
+				stringOrDash(humanLabel(string(input.Delivery))),
 				stringOrDash(input.TargetTurnID),
 				stringOrDash(input.Text),
-				formatTime(input.EnqueuedAt),
+				humanTime(input.EnqueuedAt),
 			}
 		},
 		func(input SessionInputRecord) []string {
@@ -42,7 +42,7 @@ func sessionInputListBundle(response SessionInputListRecord) outputBundle {
 				input.ID,
 				string(input.Mode),
 				string(input.Status),
-				sessionInputFrom(input),
+				sessionInputFrom(input, OutputToon),
 				string(input.Delivery),
 				input.TargetTurnID,
 				input.Text,
@@ -52,9 +52,9 @@ func sessionInputListBundle(response SessionInputListRecord) outputBundle {
 	)
 }
 
-func sessionInputFrom(input SessionInputRecord) string {
+func sessionInputFrom(input SessionInputRecord, format OutputFormat) string {
 	if input.Origin == nil {
-		return "you"
+		return format.label("you")
 	}
 	return stringOrDash(input.Origin.TitleAtSend) + " (" + input.Origin.SessionID + ")"
 }
@@ -82,14 +82,14 @@ func sessionInputRows(input SessionInputRecord) []keyValue {
 		{Label: cliMessageIDValue, Value: stringOrDash(input.MessageID)},
 		{Label: idempotencyKeyLabel, Value: stringOrDash(input.IdempotencyKey)},
 		{Label: "Target Turn", Value: stringOrDash(input.TargetTurnID)},
-		{Label: automationStatusValue, Value: stringOrDash(string(input.Status))},
-		{Label: "Mode", Value: stringOrDash(string(input.Mode))},
-		{Label: cliDeliveryValue, Value: stringOrDash(string(input.Delivery))},
+		{Label: automationStatusValue, Value: stringOrDash(humanLabel(string(input.Status)))},
+		{Label: "Mode", Value: stringOrDash(humanLabel(string(input.Mode)))},
+		{Label: cliDeliveryValue, Value: stringOrDash(humanLabel(string(input.Delivery)))},
 		{Label: "Text", Value: stringOrDash(input.Text)},
 		{Label: "Queue Generation", Value: strconv.FormatInt(input.QueueGeneration, 10)},
-		{Label: "Enqueued At", Value: formatTime(input.EnqueuedAt)},
+		{Label: "Enqueued At", Value: humanTime(input.EnqueuedAt)},
 	}
-	if runtime := sessionInputRuntime(input.Runtime); runtime != "" {
+	if runtime := sessionInputRuntime(input.Runtime, OutputHuman); runtime != "" {
 		rows = append(rows, keyValue{Label: cliRuntimeValue, Value: runtime})
 	}
 	return rows
@@ -108,20 +108,20 @@ func sessionInputValues(input SessionInputRecord) []string {
 	return []string{
 		input.ID, input.SessionID, input.MessageID, input.IdempotencyKey, input.TargetTurnID, string(input.Status),
 		string(input.Mode), string(input.Delivery), input.Text, strconv.FormatInt(input.QueueGeneration, 10),
-		formatTime(input.EnqueuedAt), sessionInputRuntime(input.Runtime),
+		formatTime(input.EnqueuedAt), sessionInputRuntime(input.Runtime, OutputToon),
 	}
 }
 
-func sessionInputRuntime(runtime *contract.PromptRuntimeSelectionPayload) string {
+func sessionInputRuntime(runtime *contract.PromptRuntimeSelectionPayload, format OutputFormat) string {
 	if runtime == nil {
 		return ""
 	}
 	parts := []string{strings.TrimSpace(runtime.Provider), strings.TrimSpace(runtime.Model)}
 	if effort := strings.TrimSpace(string(runtime.ReasoningEffort)); effort != "" {
-		parts = append(parts, effort)
+		parts = append(parts, format.label(effort))
 	}
 	if speed := strings.TrimSpace(string(runtime.Speed)); speed != "" {
-		parts = append(parts, speed)
+		parts = append(parts, format.label(speed))
 	}
 	return strings.TrimSpace(strings.Join(parts, " / "))
 }

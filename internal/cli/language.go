@@ -93,15 +93,30 @@ func commandLabel(cmd *cobra.Command, label string) string {
 
 // Keep the original cause and English text for structured error handlers.
 type cliContextError struct {
-	label string
-	cause error
+	label  string
+	values []any
+	cause  error
+}
+
+func cliErrorf(label string, values ...any) error {
+	return &cliContextError{label: label, values: values}
 }
 
 func wrapCLIError(label string, cause error) error {
 	return &cliContextError{label: label, cause: cause}
 }
 
-func (e *cliContextError) Error() string { return e.label + ": " + e.cause.Error() }
+func (e *cliContextError) Error() string { return e.text(e.label) }
+
+func (e *cliContextError) text(label string) string {
+	if e.cause != nil {
+		return label + ": " + e.cause.Error()
+	}
+	if len(e.values) > 0 {
+		return fmt.Sprintf(label, e.values...)
+	}
+	return label
+}
 
 func (e *cliContextError) Unwrap() error { return e.cause }
 
@@ -113,7 +128,7 @@ func renderCLIContextError(err error) (string, bool) {
 	if !ok || contextErr.Error() != err.Error() {
 		return "", false
 	}
-	return humanLabel(humanErrorPrefix) + humanLabel(contextErr.label) + ": " + contextErr.cause.Error(), true
+	return humanLabel(humanErrorPrefix) + contextErr.text(humanLabel(contextErr.label)), true
 }
 
 func humanNumber(value int64) string {
