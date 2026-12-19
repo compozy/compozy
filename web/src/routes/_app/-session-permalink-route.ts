@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/web_routes";
 import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
 import type { QueryClient } from "@tanstack/react-query";
 import { redirect } from "@tanstack/react-router";
@@ -47,7 +48,13 @@ export async function redirectSessionPermalinkRoute({
   params: { id: string };
   search: SessionDeepLinkSearch;
 }): Promise<SessionPermalinkRouteContext> {
-  const topbar = { crumb: { label: "Session" } };
+  const topbar = {
+    crumb: {
+      get label() {
+        return m.web_routes_session();
+      },
+    },
+  };
   let resolution: SessionPermalinkResolution;
   try {
     resolution = await resolveSessionPermalink({
@@ -60,17 +67,17 @@ export async function redirectSessionPermalinkRoute({
       topbar,
       permalinkError:
         error instanceof SessionNotFoundError
-          ? "Session not found"
+          ? m.web_routes_session_not_found()
           : error instanceof Error
             ? error.message
-            : "Session not found",
+            : m.web_routes_session_not_found(),
     };
   }
 
   if (resolution.status === "foreign") {
     // Declining leaves today's not-found rendering in place; the URL keeps that decision replayable.
     if (search.workspaceSwitch === "declined") {
-      return { topbar, permalinkError: "Session not found" };
+      return { topbar, permalinkError: m.web_routes_session_not_found() };
     }
     if (search.workspaceSwitch !== "confirm") {
       throw redirect({

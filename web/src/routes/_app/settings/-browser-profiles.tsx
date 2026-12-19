@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/web_routes";
+import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Button, ConfirmDialog, Input, Pill, toast } from "@compozy/ui";
@@ -35,6 +37,8 @@ export function BrowserProfiles({
   viewer,
   importDisabled,
 }: Props) {
+  const locale = useLocale();
+
   const client = useQueryClient();
   const [draft, setDraft] = useState<string | null>(null);
   const [selected, setSelected] = useState<Action | null>(null);
@@ -50,16 +54,20 @@ export function BrowserProfiles({
       await refresh();
       setSelected(null);
       if (action.kind === "clear")
-        toast.success("Cleared cookies and cache for " + action.profile.name);
+        toast.success(m.web_routes_cleared_cookies_and_cache_for() + action.profile.name);
     },
   });
   return (
     <SettingsGroup
-      title={<BrowserSettingLabel icon={Users}>Browser profiles</BrowserSettingLabel>}
+      title={
+        <BrowserSettingLabel icon={Users}>
+          {m.web_routes_browser_profiles({}, { locale })}
+        </BrowserSettingLabel>
+      }
       description={
         limit
-          ? "This workspace has 24 named profiles. Delete one to create another."
-          : "Each persistent profile keeps its own cookies and site data."
+          ? m.web_routes_this_workspace_has_24_named_profiles_delete_one({}, { locale })
+          : m.web_routes_each_persistent_profile_keeps_its_own_cookies_and({}, { locale })
       }
       action={
         <div className="flex items-center gap-2">
@@ -72,7 +80,7 @@ export function BrowserProfiles({
               onClick={() => setDraft("")}
             >
               <Plus />
-              Create profile
+              {m.web_routes_create_profile({}, { locale })}
             </Button>
           )}
         </div>
@@ -103,9 +111,13 @@ export function BrowserProfiles({
         />
       ))}
       <SettingRow
-        label={<BrowserSettingLabel icon={Lock}>Incognito</BrowserSettingLabel>}
-        description="Browser discards site data when the last tab closes."
-        control={<Pill size="xs">Temporary</Pill>}
+        label={
+          <BrowserSettingLabel icon={Lock}>
+            {m.web_routes_incognito({}, { locale })}
+          </BrowserSettingLabel>
+        }
+        description={m.web_routes_browser_discards_site_data_when_the_last_tab({}, { locale })}
+        control={<Pill size="xs">{m.web_routes_temporary({}, { locale })}</Pill>}
       />
       {!viewer && selected && (
         <ProfileConfirmation
@@ -141,13 +153,19 @@ function CookieImportRow({
   hasProfiles: boolean;
   onImport: () => void;
 }) {
+  const locale = useLocale();
+
   return (
     <SettingRow
-      label={<BrowserSettingLabel icon={Globe}>Import cookies</BrowserSettingLabel>}
+      label={
+        <BrowserSettingLabel icon={Globe}>
+          {m.web_routes_import_cookies({}, { locale })}
+        </BrowserSettingLabel>
+      }
       description={
         importDisabled
-          ? "Cookie import is disabled on this computer."
-          : "Use a browser profile on this computer."
+          ? m.web_routes_cookie_import_is_disabled_on_this_computer({}, { locale })
+          : m.web_routes_use_a_browser_profile_on_this_computer({}, { locale })
       }
       control={
         <div>
@@ -158,7 +176,7 @@ function CookieImportRow({
             onClick={onImport}
           >
             <Download />
-            Import cookies from another browser…
+            {m.web_routes_import_cookies_from_another_browser({}, { locale })}
           </Button>
         </div>
       }
@@ -175,27 +193,33 @@ function PersistentProfileRow({
   viewer: boolean;
   onAction: (action: Action) => void;
 }) {
+  const locale = useLocale();
+
   return (
     <SettingRow
       label={
         <span className="flex items-center gap-2">
           <BrowserSettingLabel icon={UserRound}>{profile.name}</BrowserSettingLabel>
-          {profile.id === "default" && <Pill size="xs">Default</Pill>}
+          {profile.id === "default" && (
+            <Pill size="xs">{m.web_routes_default({}, { locale })}</Pill>
+          )}
         </span>
       }
-      description={profile.id === "default" ? "Default for new tabs" : profile.id}
+      description={
+        profile.id === "default" ? m.web_routes_default_for_new_tabs({}, { locale }) : profile.id
+      }
       control={
         !viewer && (
           <div className="flex items-center gap-1">
             <Button size="sm" variant="ghost" onClick={() => onAction({ kind: "clear", profile })}>
               <Eraser />
-              Clear cookies and cache
+              {m.web_routes_clear_cookies_and_cache({}, { locale })}
             </Button>
             {profile.id !== "default" && (
               <Button
                 size="icon-sm"
                 variant="ghost"
-                aria-label={"Delete " + profile.name}
+                aria-label={m.web_routes_delete({}, { locale }) + profile.name}
                 onClick={() => onAction({ kind: "delete", profile })}
               >
                 <Trash2 />
@@ -221,24 +245,30 @@ function ProfileConfirmation({
   onCancel: () => void;
   onConfirm: () => void;
 }) {
+  const locale = useLocale();
+
   const remove = selected.kind === "delete";
   return (
     <ConfirmDialog
       open
       title={
         remove
-          ? "Delete " + selected.profile.name + "?"
-          : "Clear cookies and cache for " + selected.profile.name + "?"
+          ? m.web_routes_delete({}, { locale }) + selected.profile.name + "?"
+          : m.web_routes_clear_cookies_and_cache_for({}, { locale }) + selected.profile.name + "?"
       }
       description={
         remove
-          ? "Browser deletes this profile and all of its site data. You cannot undo this action."
-          : "You must sign in to sites again in this profile. Other profiles keep their data."
+          ? m.web_routes_browser_deletes_this_profile_and_all_of_its({}, { locale })
+          : m.web_routes_you_must_sign_in_to_sites_again_in({}, { locale })
       }
       tone="destructive"
       confirmIcon={remove ? Trash2 : Eraser}
-      confirmLabel={remove ? "Delete profile" : "Clear cookies and cache"}
-      cancelLabel="Cancel"
+      confirmLabel={
+        remove
+          ? m.web_routes_delete_profile({}, { locale })
+          : m.web_routes_clear_cookies_and_cache({}, { locale })
+      }
+      cancelLabel={m.web_routes_cancel({}, { locale })}
       isPending={pending}
       error={error}
       onOpenChange={open => {
@@ -260,6 +290,8 @@ function ProfileName({
   setDraft: (value: string | null) => void;
   limit: boolean;
 }) {
+  const locale = useLocale();
+
   const client = useQueryClient();
   const create = useMutation({
     mutationFn: (name: string) => api.createProfile(name),
@@ -276,13 +308,21 @@ function ProfileName({
     !profiles.some(p => p.id === draft);
   return (
     <SettingRow
-      label={<BrowserSettingLabel icon={UserRound}>Profile name</BrowserSettingLabel>}
-      description="Use up to 48 lowercase letters, numbers and hyphens."
-      error={draft && !valid ? "Choose a unique name in this format." : create.error?.message}
+      label={
+        <BrowserSettingLabel icon={UserRound}>
+          {m.web_routes_profile_name({}, { locale })}
+        </BrowserSettingLabel>
+      }
+      description={m.web_routes_use_up_to_48_lowercase_letters_numbers_and({}, { locale })}
+      error={
+        draft && !valid
+          ? m.web_routes_choose_a_unique_name_in_this_format({}, { locale })
+          : create.error?.message
+      }
       control={
         <div className="flex min-w-0 gap-1">
           <Input
-            aria-label="Profile name"
+            aria-label={m.web_routes_profile_name({}, { locale })}
             value={draft}
             maxLength={48}
             disabled={create.isPending}
@@ -297,12 +337,12 @@ function ProfileName({
             disabled={!valid || limit || create.isPending}
             onClick={() => create.mutate(draft)}
           >
-            Create
+            {m.web_routes_create({}, { locale })}
           </Button>
           <Button
             size="icon-sm"
             variant="ghost"
-            aria-label="Cancel creation"
+            aria-label={m.web_routes_cancel_creation({}, { locale })}
             disabled={create.isPending}
             onClick={() => {
               create.reset();

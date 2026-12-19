@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/web_routes";
 import { createFileRoute } from "@tanstack/react-router";
 
 import type { TopbarRouteContext } from "@/types/topbar";
@@ -21,7 +22,13 @@ function validateLabelsSettingsSearch(search: Record<string, unknown>): LabelsSe
 
 export const Route = createFileRoute("/_app/settings/labels")({
   beforeLoad: (): { topbar: TopbarRouteContext } => ({
-    topbar: { crumb: { label: "Labels" } },
+    topbar: {
+      crumb: {
+        get label() {
+          return m.web_routes_labels();
+        },
+      },
+    },
   }),
   validateSearch: validateLabelsSettingsSearch,
   component: createOsRouteSync("settings"),

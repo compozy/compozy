@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/web_routes";
+import { useLocale } from "@compozy/i18n/react";
 import { Webhook } from "@compozy/ui/icons";
 import { useState } from "react";
 
@@ -53,6 +55,8 @@ export function HooksSection({
   canMutate,
   onToggle,
 }: HooksSectionProps) {
+  const locale = useLocale();
+
   const [query, setQuery] = useState("");
   const [stateFilter, setStateFilter] = useState<HookStateFilter>("all");
   const rows = buildHooksDisplayRows(hooks, catalogHooks);
@@ -63,8 +67,11 @@ export function HooksSection({
     <SettingsGroup
       bare
       data-testid="settings-page-hooks-section"
-      title="Lifecycle hooks"
-      description="Restart CompozyOS to re-read hook declarations. Enablement changes persist immediately."
+      title={m.web_routes_lifecycle_hooks({}, { locale })}
+      description={m.web_routes_restart_compozyos_to_re_read_hook_declarations_enablement(
+        {},
+        { locale }
+      )}
     >
       {hookError ? (
         <span
@@ -77,8 +84,8 @@ export function HooksSection({
       {rows.length === 0 ? (
         <Empty
           icon={Webhook}
-          title="No hooks yet"
-          description="Hooks are added in your settings file."
+          title={m.web_routes_no_hooks_yet({}, { locale })}
+          description={m.web_routes_hooks_are_added_in_your_settings_file({}, { locale })}
           framed
           action={
             <a
@@ -87,7 +94,7 @@ export function HooksSection({
               rel="noreferrer"
               target="_blank"
             >
-              Read the docs
+              {m.web_routes_read_the_docs({}, { locale })}
             </a>
           }
           data-testid="settings-page-hooks-empty"
@@ -99,23 +106,36 @@ export function HooksSection({
             data-testid="settings-page-hooks-listbar"
           >
             <bdi className="text-small-body text-subtle">
-              Registered <span className="font-medium text-muted-foreground">{rows.length}</span>
+              {m.web_routes_registered({}, { locale })}
+              <span className="font-medium text-muted-foreground">{rows.length}</span>
             </bdi>
             <SearchInput
-              aria-label="Search hooks & events"
+              aria-label={m.web_routes_search_hooks_events({}, { locale })}
               containerClassName="w-56"
               data-testid="settings-page-hooks-search"
               onChange={setQuery}
-              placeholder="Search hooks & events"
+              placeholder={m.web_routes_search_hooks_events({}, { locale })}
               value={query}
             />
             <span className="ms-auto">
               <PillGroup<HookStateFilter>
-                aria-label="Filter hooks by state"
+                aria-label={m.web_routes_filter_hooks_by_state({}, { locale })}
                 items={[
-                  { value: "all", label: "All", testId: "settings-page-hooks-filter-all" },
-                  { value: "on", label: "On", testId: "settings-page-hooks-filter-on" },
-                  { value: "off", label: "Off", testId: "settings-page-hooks-filter-off" },
+                  {
+                    value: "all",
+                    label: m.web_routes_all({}, { locale }),
+                    testId: "settings-page-hooks-filter-all",
+                  },
+                  {
+                    value: "on",
+                    label: m.web_routes_on({}, { locale }),
+                    testId: "settings-page-hooks-filter-on",
+                  },
+                  {
+                    value: "off",
+                    label: m.web_routes_off({}, { locale }),
+                    testId: "settings-page-hooks-filter-off",
+                  },
                 ]}
                 onChange={setStateFilter}
                 size="sm"
@@ -142,7 +162,9 @@ export function HooksSection({
                 className="px-4 py-3 text-form-label text-subtle"
                 data-testid="settings-page-hooks-filter-empty"
               >
-                {isFiltered ? "No hooks match the current filter." : "No hooks yet."}
+                {isFiltered
+                  ? m.web_routes_no_hooks_match_the_current_filter({}, { locale })
+                  : m.web_routes_no_hooks_yet_9({}, { locale })}
               </li>
             ) : null}
           </ul>
@@ -204,6 +226,8 @@ function HookRowTrail({
   canMutate: boolean;
   onToggle: (entry: SettingsHookEntry, nextEnabled: boolean) => void;
 }) {
+  const locale = useLocale();
+
   const { retirement, settingsEntry } = row;
   if (retirement) {
     return (
@@ -213,7 +237,9 @@ function HookRowTrail({
         size="xs"
         tone={retirement.isSafetyHook ? "attn" : "neutral"}
       >
-        {retirement.isSafetyHook ? "Safety hook retired" : "Retired"}
+        {retirement.isSafetyHook
+          ? m.web_routes_safety_hook_retired({}, { locale })
+          : m.web_routes_retired({}, { locale })}
       </Pill>
     );
   }
@@ -222,7 +248,7 @@ function HookRowTrail({
     <>
       {pending ? <Spinner className="size-3 text-subtle" /> : null}
       <Switch
-        aria-label={`Toggle hook ${row.name}`}
+        aria-label={m.web_routes_toggle_hook_name({ name: row.name }, { locale })}
         checked={row.enabled}
         data-testid={`settings-page-hooks-row-${row.name}-toggle`}
         disabled={pending || !canMutate}

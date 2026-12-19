@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/web_routes";
+import { useLocale } from "@compozy/i18n/react";
 import { Input, NativeSelect, Switch } from "@compozy/ui";
 import { Monitor, SlidersHorizontal } from "@compozy/ui/icons";
 import { SettingRow, SettingsGroup } from "@/systems/settings";
@@ -39,42 +41,48 @@ interface PreferenceProps {
 }
 
 export function BrowserPreferences({ value, update, disabled }: PreferenceProps) {
+  const locale = useLocale();
+
   const remote = value.remote;
   return (
     <>
       <SettingsGroup
-        title={<BrowserSettingLabel icon={SlidersHorizontal}>Defaults</BrowserSettingLabel>}
+        title={
+          <BrowserSettingLabel icon={SlidersHorizontal}>
+            {m.web_routes_defaults({}, { locale })}
+          </BrowserSettingLabel>
+        }
       >
         <SettingRow
-          label="Runtime"
-          description="Auto uses the desktop browser when available."
+          label={m.web_routes_runtime({}, { locale })}
+          description={m.web_routes_auto_uses_the_desktop_browser_when_available({}, { locale })}
           control={
             <NativeSelect
               disabled={disabled}
               value={value.default_runtime}
               onChange={event => update({ default_runtime: event.target.value })}
             >
-              <option value="auto">Auto</option>
-              <option value="headless">Headless</option>
+              <option value="auto">{m.web_routes_auto({}, { locale })}</option>
+              <option value="headless">{m.web_routes_headless({}, { locale })}</option>
             </NativeSelect>
           }
         />
         <SettingRow
-          label="Open links in"
+          label={m.web_routes_open_links_in({}, { locale })}
           control={
             <NativeSelect
               disabled={disabled}
               value={value.link_target}
               onChange={event => update({ link_target: event.target.value })}
             >
-              <option value="app">Browser app</option>
-              <option value="system">System browser</option>
+              <option value="app">{m.web_routes_browser_app({}, { locale })}</option>
+              <option value="system">{m.web_routes_system_browser({}, { locale })}</option>
             </NativeSelect>
           }
         />
         <SettingRow
-          label="Open terminal links in Browser"
-          description="Set $BROWSER in new terminal sessions."
+          label={m.web_routes_open_terminal_links_in_browser({}, { locale })}
+          description={m.web_routes_set_browser_in_new_terminal_sessions({}, { locale })}
           control={
             <Switch
               disabled={disabled}
@@ -84,7 +92,7 @@ export function BrowserPreferences({ value, update, disabled }: PreferenceProps)
           }
         />
         <SettingRow
-          label="Enable cookie import"
+          label={m.web_routes_enable_cookie_import({}, { locale })}
           control={
             <Switch
               disabled={disabled}
@@ -94,7 +102,7 @@ export function BrowserPreferences({ value, update, disabled }: PreferenceProps)
           }
         />
         <SettingRow
-          label="Search engine"
+          label={m.web_routes_search_engine({}, { locale })}
           control={
             <NativeSelect
               disabled={disabled}
@@ -103,7 +111,7 @@ export function BrowserPreferences({ value, update, disabled }: PreferenceProps)
             >
               {searchEngines.map(item => (
                 <option key={item} value={item.toLowerCase()}>
-                  {item}
+                  {item === "Custom" ? m.web_routes_custom({}, { locale }) : item}
                 </option>
               ))}
             </NativeSelect>
@@ -111,10 +119,10 @@ export function BrowserPreferences({ value, update, disabled }: PreferenceProps)
         />
         {value.search_engine === "custom" && (
           <SettingRow
-            label="Search URL"
+            label={m.web_routes_search_url({}, { locale })}
             error={
               !validSearch(value.custom_search_url ?? "")
-                ? "Enter an HTTP or HTTPS URL with %s for the query."
+                ? m.web_routes_enter_an_http_or_https_url_with_s({}, { locale })
                 : undefined
             }
             control={
@@ -129,11 +137,11 @@ export function BrowserPreferences({ value, update, disabled }: PreferenceProps)
         )}
         <DisplayPreferences value={value} update={update} disabled={disabled} />
         <SettingRow
-          label="Keep journal entries"
-          description="Days before Browser deletes old entries."
+          label={m.web_routes_keep_journal_entries({}, { locale })}
+          description={m.web_routes_days_before_browser_deletes_old_entries({}, { locale })}
           error={
             !inRange(value.journal_retention_days, 1)
-              ? "Enter a positive number of days."
+              ? m.web_routes_enter_a_positive_number_of_days({}, { locale })
               : undefined
           }
           control={
@@ -149,11 +157,15 @@ export function BrowserPreferences({ value, update, disabled }: PreferenceProps)
         />
       </SettingsGroup>
       <SettingsGroup
-        title={<BrowserSettingLabel icon={Monitor}>Remote Computers</BrowserSettingLabel>}
-        description="These limits apply to all workspaces on this computer."
+        title={
+          <BrowserSettingLabel icon={Monitor}>
+            {m.web_routes_remote_computers({}, { locale })}
+          </BrowserSettingLabel>
+        }
+        description={m.web_routes_these_limits_apply_to_all_workspaces_on_this({}, { locale })}
       >
         <SettingRow
-          label="Stream remote tabs"
+          label={m.web_routes_stream_remote_tabs({}, { locale })}
           control={
             <Switch
               disabled={disabled}
@@ -168,7 +180,9 @@ export function BrowserPreferences({ value, update, disabled }: PreferenceProps)
             label={name}
             description={min + "–" + max + " " + unit}
             error={
-              !inRange(remote[key], min, max) ? "Enter a whole number in this range." : undefined
+              !inRange(remote[key], min, max)
+                ? m.web_routes_enter_a_whole_number_in_this_range({}, { locale })
+                : undefined
             }
             control={
               <Input
@@ -191,13 +205,15 @@ export function BrowserPreferences({ value, update, disabled }: PreferenceProps)
 }
 
 function DisplayPreferences({ value, update, disabled }: PreferenceProps) {
+  const locale = useLocale();
+
   const viewport = value.default_viewport;
   const custom = viewport !== "fill" && !viewport.startsWith("preset:");
   const zoom = value.default_zoom;
   return (
     <>
       <SettingRow
-        label="Viewport"
+        label={m.web_routes_viewport({}, { locale })}
         control={
           <NativeSelect
             disabled={disabled}
@@ -208,7 +224,7 @@ function DisplayPreferences({ value, update, disabled }: PreferenceProps) {
               })
             }
           >
-            <option value="fill">Fill</option>
+            <option value="fill">{m.web_routes_fill({}, { locale })}</option>
             {Object.entries(presets).map(([id, label]) => (
               <option key={id} value={"preset:" + id}>
                 {label}
@@ -217,17 +233,17 @@ function DisplayPreferences({ value, update, disabled }: PreferenceProps) {
             {viewport.startsWith("preset:") && !Object.hasOwn(presets, viewport.slice(7)) && (
               <option value={viewport}>{viewport}</option>
             )}
-            <option value="custom">Custom</option>
+            <option value="custom">{m.web_routes_custom({}, { locale })}</option>
           </NativeSelect>
         }
       />
       {custom && (
         <SettingRow
-          label="Width × height"
+          label={m.web_routes_width_height({}, { locale })}
           error={
             validViewport(viewport)
               ? undefined
-              : "Use 100 to 4096 pixels per dimension, for example 1280x720."
+              : m.web_routes_use_100_to_4096_pixels_per_dimension_for({}, { locale })
           }
           control={
             <Input
@@ -239,7 +255,7 @@ function DisplayPreferences({ value, update, disabled }: PreferenceProps) {
         />
       )}
       <SettingRow
-        label="Page zoom"
+        label={m.web_routes_page_zoom({}, { locale })}
         control={
           <NativeSelect
             disabled={disabled}

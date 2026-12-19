@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/web_routes";
+import { useLocale } from "@compozy/i18n/react";
 import type { ReactNode } from "react";
 import {
   Link,
@@ -45,6 +47,8 @@ const remoteHTTPAPIBlockedMessage =
   "remote HTTP API access is disabled unless the daemon is bound to a loopback host";
 
 export function RootRouteErrorBoundary({ error }: ErrorComponentProps) {
+  const locale = useLocale();
+
   const router = useRouter();
   const handleRetry = () => {
     void router.invalidate();
@@ -58,21 +62,21 @@ export function RootRouteErrorBoundary({ error }: ErrorComponentProps) {
           cause={routeErrorCause(error)}
           description={
             error instanceof Error && error.message === remoteHTTPAPIBlockedMessage
-              ? remoteHTTPAPIBlockedMessage
-              : "This screen didn't load. Reload to try again."
+              ? m.web_routes_blocked_remote_http({}, { locale })
+              : m.web_routes_this_screen_didnt_load_reload_to_try_again({}, { locale })
           }
           icon={AlertTriangle}
-          title="Something went wrong"
+          title={m.web_routes_something_went_wrong({}, { locale })}
           titleAs="h1"
           action={
             <>
               <Button onClick={handleRetry} size="sm" type="button" variant="secondary">
                 <RefreshCw className="size-3" />
-                Retry
+                {m.web_routes_retry({}, { locale })}
               </Button>
               <Link className={buttonVariants({ variant: "secondary", size: "sm" })} to="/">
                 <Compass className="size-3" />
-                Go home
+                {m.web_routes_go_home({}, { locale })}
               </Link>
             </>
           }
@@ -83,19 +87,21 @@ export function RootRouteErrorBoundary({ error }: ErrorComponentProps) {
 }
 
 export function RootRouteNotFoundBoundary({ routeId }: NotFoundRouteProps) {
+  const locale = useLocale();
+
   return (
     <RootAccessBoundary>
       <RootBoundaryFrame routeId={routeId} testId="root-route-not-found">
         <Empty
           className="max-w-xl"
-          description="This page doesn't exist."
+          description={m.web_routes_this_page_doesnt_exist({}, { locale })}
           icon={Compass}
-          title="Page not found"
+          title={m.web_routes_page_not_found({}, { locale })}
           titleAs="h1"
           action={
             <Link className={buttonVariants({ variant: "secondary", size: "sm" })} to="/">
               <Compass className="size-3" />
-              Go home
+              {m.web_routes_go_home({}, { locale })}
             </Link>
           }
         />
@@ -129,5 +135,5 @@ function RootBoundaryFrame({
 /** Safe detail for the collapsed disclosure; runtime messages may contain secrets. */
 function routeErrorCause(error: unknown): string | undefined {
   if (!(error instanceof Error)) return undefined;
-  return "The route stopped before CompozyOS could render this screen.";
+  return m.web_routes_the_route_stopped_before_compozyos_could_render_this();
 }

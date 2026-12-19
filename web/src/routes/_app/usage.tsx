@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/web_routes";
 import { createFileRoute } from "@tanstack/react-router";
 
 import type { TopbarRouteContext } from "@/types/topbar";
@@ -5,7 +6,14 @@ import { createOsRouteSync } from "@/systems/os";
 
 export const Route = createFileRoute("/_app/usage")({
   beforeLoad: (): { topbar: TopbarRouteContext } => ({
-    topbar: { crumb: { label: "Usage", to: "/usage" } },
+    topbar: {
+      crumb: {
+        get label() {
+          return m.web_routes_usage();
+        },
+        to: "/usage",
+      },
+    },
   }),
   component: createOsRouteSync("usage"),
 });

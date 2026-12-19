@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/web_routes";
+import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { z } from "zod";
@@ -31,9 +33,33 @@ const browserBlock = z.object({
 export type Preferences = z.infer<typeof browserBlock>;
 
 export const limits = [
-  { key: "max_fps", name: "Frame rate", unit: "fps", min: 1, max: 30 },
-  { key: "max_quality", name: "JPEG quality", unit: "%", min: 10, max: 90 },
-  { key: "max_width", name: "Maximum width", unit: "px", min: 320, max: 2560 },
+  {
+    key: "max_fps",
+    get name() {
+      return m.web_routes_frame_rate();
+    },
+    unit: "fps",
+    min: 1,
+    max: 30,
+  },
+  {
+    key: "max_quality",
+    get name() {
+      return m.web_routes_jpeg_quality();
+    },
+    unit: "%",
+    min: 10,
+    max: 90,
+  },
+  {
+    key: "max_width",
+    get name() {
+      return m.web_routes_maximum_width();
+    },
+    unit: "px",
+    min: 320,
+    max: 2560,
+  },
 ] as const;
 
 export function validSearch(template: string) {
@@ -74,6 +100,8 @@ interface Draft {
 }
 
 export function useBrowserPreferences(computerId: string) {
+  const locale = useLocale();
+
   const client = useQueryClient();
   const options = browserConfigOptions(computerId);
   const query = useQuery(options);
@@ -94,7 +122,7 @@ export function useBrowserPreferences(computerId: string) {
           ? existing.browser
           : {};
       if (!browserBlock.safeParse(previous).success)
-        throw new Error("Reload the current browser preferences.");
+        throw new Error(m.web_routes_reload_the_current_browser_preferences());
       const browser = { ...previous, ...input.value };
       const config = {
         ...existing,
@@ -119,7 +147,9 @@ export function useBrowserPreferences(computerId: string) {
     isConflict: save.error instanceof BrowserSettingsError && save.error.status === 409,
     error: save.error?.message,
     warnings: save.data?.warnings,
-    lastAppliedLabel: save.data?.restart_required ? "Saved · restart required" : undefined,
+    lastAppliedLabel: save.data?.restart_required
+      ? m.web_routes_saved_restart_required({}, { locale })
+      : undefined,
   });
   const update = (patch: Partial<Preferences>) => {
     if (!value || !base || save.isPending) return;

@@ -1,4 +1,5 @@
-import { cleanup, fireEvent, screen, within } from "@testing-library/react";
+import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
+import { act, cleanup, fireEvent, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { renderWithTopbar } from "@/test/render-with-topbar";
@@ -808,6 +809,26 @@ describe("GeneralSettingsPage", () => {
     expect(screen.getByTestId("settings-page-general-session-defaults-scope")).toHaveTextContent(
       "New sessions in the work profile start with these."
     );
+  });
+
+  it("Should translate the automatic runtime option without changing the agent", () => {
+    const previous = getLocalePreference();
+    try {
+      render(<GeneralSettingsPage />);
+      const agent = screen.getByTestId("settings-page-general-default-agent");
+      act(() => {
+        setLocalePreference("pt-BR");
+      });
+      expect(screen.getByTestId("settings-page-general-default-runtime-select")).toHaveTextContent(
+        "Automático (recomendado)"
+      );
+      expect(agent).toHaveValue("general");
+      expect(personaState.setDraft).not.toHaveBeenCalled();
+    } finally {
+      act(() => {
+        setLocalePreference(previous);
+      });
+    }
   });
 
   it("Should edit the default agent and offer Automatic only once a provider is chosen", () => {

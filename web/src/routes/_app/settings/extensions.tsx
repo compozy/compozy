@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/web_routes";
 import { createFileRoute } from "@tanstack/react-router";
 
 import type { TopbarRouteContext } from "@/types/topbar";
@@ -5,7 +6,13 @@ import { createOsRouteSync } from "@/systems/os";
 
 export const Route = createFileRoute("/_app/settings/extensions")({
   beforeLoad: (): { topbar: TopbarRouteContext } => ({
-    topbar: { crumb: { label: "Extensions" } },
+    topbar: {
+      crumb: {
+        get label() {
+          return m.web_routes_extensions();
+        },
+      },
+    },
   }),
   loader: async ({ context }) =>
     (await import("../-settings-preload")).preloadSettingsExtensionsRoute(context.queryClient),

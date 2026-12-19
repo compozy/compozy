@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/web_routes";
+import { useLocale } from "@compozy/i18n/react";
 import { useSettingsSkillsPage } from "@/systems/settings/hooks/use-settings-skills-page";
 import {
   SettingsAdvancedFold,
@@ -66,6 +68,8 @@ function SkillsSettingsContent({
   draft,
   policySaveState,
 }: LoadedSkillsProps & { policySaveState: ReturnType<typeof useSettingsSaveBarState> }) {
+  const locale = useLocale();
+
   const { setDraft, restart } = page;
   const isPersonalPolicyScope = page.selection.scope === "user";
   const scopeLabel = skillsScopeLabel(page);
@@ -82,7 +86,7 @@ function SkillsSettingsContent({
                     <span className="font-medium text-muted-foreground">
                       {envelope.discovered_count}
                     </span>{" "}
-                    discovered
+                    {m.web_routes_discovered({}, { locale })}
                   </span>
                 ),
               },
@@ -93,15 +97,25 @@ function SkillsSettingsContent({
                     <span className="font-medium text-muted-foreground">
                       {envelope.disabled_count}
                     </span>{" "}
-                    disabled
+                    {m.web_routes_disabled_9({}, { locale })}
                   </span>
                 ),
               },
             ]
-          : [{ key: "runtime", content: <span>CompozyOS isn&apos;t reachable</span> }]),
+          : [
+              {
+                key: "runtime",
+                content: <span>{m.web_routes_compozyos_isnt_reachable({}, { locale })}</span>,
+              },
+            ]),
         {
           key: "scope",
-          content: <span data-testid="settings-page-skills-scope-label">showing {scopeLabel}</span>,
+          content: (
+            <span data-testid="settings-page-skills-scope-label">
+              {m.web_routes_showing({}, { locale })}
+              {scopeLabel}
+            </span>
+          ),
         },
       ]}
       restart={restart}
@@ -122,7 +136,10 @@ function SkillsSettingsContent({
       {!envelope.runtime_available ? (
         <SettingsRuntimeUnavailable
           slug="skills"
-          description="CompozyOS isn't reachable right now. Skill counts are hidden until it's back. You can still change these settings."
+          description={m.web_routes_compozyos_isnt_reachable_right_now_skill_counts_are(
+            {},
+            { locale }
+          )}
         />
       ) : null}
       <SettingsSkillsScopeSelector
@@ -148,7 +165,7 @@ function SkillsSettingsContent({
       {isPersonalPolicyScope ? (
         <SettingsAdvancedFold
           data-testid="settings-page-skills-advanced"
-          label="Advanced — install policy"
+          label={m.web_routes_advanced_install_policy({}, { locale })}
           padded
         >
           <SettingsSkillsInstallPolicySection draft={draft} onChange={setDraft} />
@@ -163,26 +180,41 @@ function SkillsSettingsContent({
 }
 
 function SkillsDisabledPolicy({ page, envelope, draft }: LoadedSkillsProps) {
+  const locale = useLocale();
+
   return (
     <SettingsDisabledSkillsSection
       baselineDisabled={envelope.config.disabled_skills ?? []}
       disabled={draft.disabled_skills ?? []}
       note={
         page.isRepositoryProfile
-          ? "Read-only — set by the active profile"
+          ? m.web_routes_read_only_set_by_the_active_profile({}, { locale })
           : page.selection.scope === "agent"
-            ? `applies immediately · scoped to ${page.selectedAgent?.name ?? page.selection.agentName}${page.selectedWorkspace ? ` via ${page.selectedWorkspace.name}` : ""}`
-            : "applies right away · no restart needed"
+            ? m.web_routes_applies_immediately_scoped_to_value_value_1(
+                {
+                  value: String(page.selectedAgent?.name ?? page.selection.agentName),
+                  value_1: String(
+                    page.selectedWorkspace
+                      ? m.web_routes_via_workspace(
+                          { name: page.selectedWorkspace.name },
+                          { locale }
+                        )
+                      : ""
+                  ),
+                },
+                { locale }
+              )
+            : m.web_routes_applies_right_away_no_restart_needed({}, { locale })
       }
       emptyTitle={
         page.selection.scope === "agent"
-          ? "No skills turned off for this agent"
-          : "No skills turned off"
+          ? m.web_routes_no_skills_turned_off_for_this_agent({}, { locale })
+          : m.web_routes_no_skills_turned_off({}, { locale })
       }
       emptyDescription={
         page.selection.scope === "agent"
-          ? "This agent uses the same skills as everywhere else."
-          : "Every skill here is turned on."
+          ? m.web_routes_this_agent_uses_the_same_skills_as_everywhere({}, { locale })
+          : m.web_routes_every_skill_here_is_turned_on({}, { locale })
       }
       onToggle={page.toggleDisabled}
       readOnly={page.isRepositoryProfile}
@@ -191,7 +223,7 @@ function SkillsDisabledPolicy({ page, envelope, draft }: LoadedSkillsProps) {
           <SettingsInlineSaveControls
             controlTestIdPrefix="settings-page-skills-disabled"
             testId="settings-page-skills-disabled-controls"
-            saveLabel="Apply now"
+            saveLabel={m.web_routes_apply_now({}, { locale })}
             isConflict={page.isDisabledConflict}
             isDirty={page.isDisabledDirty}
             isSaving={page.isSavingDisabled}
@@ -213,6 +245,10 @@ function skillsScopeLabel(page: SkillsPageModel): string {
   return page.selection.scope === "user"
     ? page.personalLabel.toLowerCase()
     : page.selection.scope === "workspace"
-      ? `project ${page.selectedWorkspace?.name ?? page.selection.workspaceId}`
-      : `agent ${page.selectedAgent?.name ?? page.selection.agentName}`;
+      ? m.web_routes_project_value({
+          value: String(page.selectedWorkspace?.name ?? page.selection.workspaceId),
+        })
+      : m.web_routes_agent_value({
+          value: String(page.selectedAgent?.name ?? page.selection.agentName),
+        });
 }

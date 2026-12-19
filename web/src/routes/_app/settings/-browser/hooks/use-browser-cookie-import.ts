@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/web_routes";
+import { useLocale } from "@compozy/i18n/react";
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient, type MutationStatus } from "@tanstack/react-query";
 import { isRemoteComputerId } from "@/lib/computer-scope";
@@ -11,28 +13,43 @@ import {
 } from "../../-browser-settings-api";
 
 const availability: Record<string, string> = {
-  browser_running: "Close the browser first",
-  needs_full_disk_access: "Full Disk Access required",
-  unsupported_platform: "Unavailable on this system",
-  not_installed: "Not installed",
+  get browser_running() {
+    return m.web_routes_close_the_browser_first();
+  },
+  get needs_full_disk_access() {
+    return m.web_routes_full_disk_access_required();
+  },
+  get unsupported_platform() {
+    return m.web_routes_unavailable_on_this_system();
+  },
+  get not_installed() {
+    return m.web_routes_not_installed();
+  },
 };
 
 const failures: Record<string, string> = {
-  browser_import_keychain_denied:
-    "Keychain denied access. Unlock your login keychain and allow access when macOS asks.",
-  browser_import_source_running: "Close the source browser and try again.",
-  browser_import_needs_full_disk_access: "Allow Full Disk Access for Safari and try again.",
-  remote_scope_denied: "Only an administrator can import cookies on this computer.",
+  get browser_import_keychain_denied() {
+    return m.web_routes_keychain_denied_access_unlock_your_login_keychain_and();
+  },
+  get browser_import_source_running() {
+    return m.web_routes_close_the_source_browser_and_try_again();
+  },
+  get browser_import_needs_full_disk_access() {
+    return m.web_routes_allow_full_disk_access_for_safari_and_try();
+  },
+  get remote_scope_denied() {
+    return m.web_routes_only_an_administrator_can_import_cookies_on_this();
+  },
 };
 
 function importBlockReason(error: Error | null) {
   if (!(error instanceof BrowserSettingsError)) return undefined;
   switch (error.code) {
     case "browser_cookie_import_disabled":
-      return "Cookie import is disabled on this computer.";
+      return m.web_routes_cookie_import_is_disabled_on_this_computer();
     case "browser_import_unavailable":
     case "browser_host_setup_required":
-      return "Cookie import is unavailable on this computer.";
+      return m.web_routes_cookie_import_is_unavailable_on_this_computer();
     default:
       return undefined;
   }
@@ -57,7 +74,7 @@ function sourceOptions(sources: BrowserSource[]): Choice[] {
     const profiles = source.profiles?.length ? source.profiles : [{ id: "", name: "" }];
     return profiles.map(profile => {
       const disabled = source.status !== "ready" || !profile.id;
-      const status = disabled ? (availability[source.status] ?? "Unavailable") : "";
+      const status = disabled ? (availability[source.status] ?? m.web_routes_unavailable()) : "";
       return {
         key: JSON.stringify([source.id, profile.id]),
         name: [source.name, profile.name, status].filter(Boolean).join(" · "),
@@ -188,23 +205,25 @@ function importAction({
   review: Selection | null;
   valid: boolean;
 }) {
-  if (blocked) return { label: "Import unavailable", retry: false, canSave: false };
+  if (blocked) return { label: m.web_routes_import_unavailable(), retry: false, canSave: false };
   const retry = status === "error" || !!sources.error || expired || sources.noProfiles;
-  if (sources.discovering) return { label: "Discovering…", retry, canSave: false };
-  if (status === "pending") return { label: "Importing…", retry, canSave: false };
-  if (status === "success") return { label: "Done", retry: false, canSave: true };
-  if (retry) return { label: "Try again", retry, canSave: true };
-  if (review) return { label: "Allow and import", retry, canSave: true };
-  return { label: "Review import", retry, canSave: valid };
+  if (sources.discovering) return { label: m.web_routes_discovering(), retry, canSave: false };
+  if (status === "pending") return { label: m.web_routes_importing(), retry, canSave: false };
+  if (status === "success") return { label: m.web_routes_done(), retry: false, canSave: true };
+  if (retry) return { label: m.web_routes_try_again(), retry, canSave: true };
+  if (review) return { label: m.web_routes_allow_and_import(), retry, canSave: true };
+  return { label: m.web_routes_review_import(), retry, canSave: valid };
 }
 
 function importFeedback(error: Error | null, expired: boolean, consent: Selection | null) {
   if (error) return importError(error);
-  if (expired && consent) return "Consent expired. Review the selection again.";
+  if (expired && consent) return m.web_routes_consent_expired_review_the_selection_again();
   return undefined;
 }
 
 export function useBrowserCookieImport({ api, profiles, scope, onClose }: ImportProps) {
+  const locale = useLocale();
+
   const [review, setReview] = useState<Selection | null>(null);
   const sources = useCookieSources(api, review);
   const { fields, valid, selection } = useCookieSelection(profiles, sources.choices);
@@ -256,7 +275,7 @@ export function useBrowserCookieImport({ api, profiles, scope, onClose }: Import
     consent,
     expired,
     remote,
-    computer: remote ? scope.computerId : "This computer",
+    computer: remote ? scope.computerId : m.web_routes_this_computer({}, { locale }),
     busy,
     discovering,
     ...action,

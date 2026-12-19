@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/web_routes";
+import { useLocale } from "@compozy/i18n/react";
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect } from "react";
 import { toast } from "@compozy/ui";
@@ -22,12 +24,16 @@ export const Route = createFileRoute("/_app/session/$id")({
 });
 
 function SessionPermalinkFallback() {
+  const locale = useLocale();
+
   const routeContext = Route.useRouteContext() as SessionPermalinkRouteContext;
   const { workspaceSwitch } = Route.useSearch();
   const params = Route.useParams();
   const navigate = Route.useNavigate();
   const owner = routeContext.sessionOwner;
-  const message = owner ? null : (routeContext.permalinkError ?? "Session not found");
+  const message = owner
+    ? null
+    : (routeContext.permalinkError ?? m.web_routes_session_not_found({}, { locale }));
   useEffect(() => {
     if (message) toast.error(message);
   }, [message]);

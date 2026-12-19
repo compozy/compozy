@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/web_routes";
+import { useLocale } from "@compozy/i18n/react";
 import { ExternalLink, RefreshCw } from "@compozy/ui/icons";
 import type { ReactNode } from "react";
 
@@ -43,6 +45,8 @@ interface GeneralUpdateSectionProps {
 }
 
 function RetryButton({ isFetching, onRetry }: { isFetching: boolean; onRetry: () => void }) {
+  const locale = useLocale();
+
   return (
     <Button
       data-testid="settings-page-general-update-retry"
@@ -57,16 +61,25 @@ function RetryButton({ isFetching, onRetry }: { isFetching: boolean; onRetry: ()
       ) : (
         <RefreshCw aria-hidden="true" />
       )}
-      Retry
+      {m.web_routes_retry({}, { locale })}
     </Button>
   );
 }
 
 /** Who holds the update channel, in plain words; the process id stays in the tooltip. */
 function UpdateHolderValue({ holder }: { holder: SettingsUpdateHolder }) {
+  const locale = useLocale();
+
   return (
-    <span title={`${holder.surface} · PID ${holder.pid}`}>
-      <SettingValue>{`In use by ${settingsUpdateHolderLabel(holder)}`}</SettingValue>
+    <span
+      title={m.web_routes_surface_pid_pid({ surface: holder.surface, pid: holder.pid }, { locale })}
+    >
+      <SettingValue>
+        {m.web_routes_in_use_by_settings_update_holder_label(
+          { settings_update_holder_label: String(settingsUpdateHolderLabel(holder)) },
+          { locale }
+        )}
+      </SettingValue>
     </span>
   );
 }
@@ -80,13 +93,15 @@ function UpdatesGroup({
   action?: ReactNode;
   children: ReactNode;
 }) {
+  const locale = useLocale();
+
   return (
     <SettingsGroup
       className="@container/updates"
       action={action}
       data-testid="settings-page-general-updates"
       description={description}
-      title="Updates"
+      title={m.web_routes_updates({}, { locale })}
     >
       {children}
     </SettingsGroup>
@@ -95,10 +110,12 @@ function UpdatesGroup({
 
 /** The first read of the update status: the group's own title and row label, a placeholder for the verdict. */
 function UpdateCheckingGroup() {
+  const locale = useLocale();
+
   return (
     <SkeletonRegion
       data-testid="settings-page-general-update-checking"
-      label="Checking for a new version"
+      label={m.web_routes_checking_for_a_new_version({}, { locale })}
     >
       <UpdatesGroup>
         <SettingRow
@@ -122,6 +139,8 @@ function UpdateFailureGroup({
   isFetching: boolean;
   onRetry: () => void;
 }) {
+  const locale = useLocale();
+
   return (
     <UpdatesGroup>
       <SettingRow
@@ -132,7 +151,9 @@ function UpdateFailureGroup({
           <>
             <Pill form="plain" tone={failed ? "destructive" : "warning"}>
               <Pill.Dot />
-              {failed ? "Check failed" : "Unavailable"}
+              {failed
+                ? m.web_routes_check_failed({}, { locale })
+                : m.web_routes_unavailable({}, { locale })}
             </Pill>
             <RetryButton isFetching={isFetching} onRetry={onRetry} />
           </>
@@ -144,6 +165,8 @@ function UpdateFailureGroup({
 
 /** `current → latest` while a newer build is pending, else the bare version. */
 function ProductVersion({ product }: { product: SettingsProductUpdateView }) {
+  const locale = useLocale();
+
   return (
     <SettingValue mono>
       {product.currentVersion}
@@ -152,7 +175,7 @@ function ProductVersion({ product }: { product: SettingsProductUpdateView }) {
           <span aria-hidden="true" className="text-faint">
             {" → "}
           </span>
-          <span className="sr-only"> to </span>
+          <span className="sr-only">{m.web_routes_to({}, { locale })}</span>
           <span className="text-fg">{product.latestVersion}</span>
         </>
       ) : null}
@@ -162,6 +185,8 @@ function ProductVersion({ product }: { product: SettingsProductUpdateView }) {
 
 /** Live work reads as one word; percent qualifies it only when something measures it. */
 function ProductProgress({ product }: { product: SettingsProductUpdateView }) {
+  const locale = useLocale();
+
   return (
     <span
       aria-atomic="true"
@@ -173,7 +198,7 @@ function ProductProgress({ product }: { product: SettingsProductUpdateView }) {
     >
       <Spinner aria-hidden="true" className="size-3.5 text-info" role="presentation" />
       <SettingValue>
-        <span className="text-fg">Updating</span>
+        <span className="text-fg">{m.web_routes_updating({}, { locale })}</span>
         {product.percent === null ? null : (
           <>
             <span aria-hidden="true" className="text-faint">
@@ -213,6 +238,8 @@ function ProductUpdateRow({
   actions: GeneralUpdateActions;
   canApply: boolean;
 }) {
+  const locale = useLocale();
+
   const updating = product.updating || actions.isApplying;
   return (
     <SettingRow
@@ -239,7 +266,9 @@ function ProductUpdateRow({
               type="button"
               variant="primary"
             >
-              {product.status === "failed" ? "Retry update" : "Update"}
+              {product.status === "failed"
+                ? m.web_routes_retry_update({}, { locale })
+                : m.web_routes_update({}, { locale })}
             </Button>
           ) : null}
           {product.canCancel ? (
@@ -252,7 +281,7 @@ function ProductUpdateRow({
               variant="ghost"
             >
               {actions.isCanceling ? <Spinner className="size-3.5" /> : null}
-              Cancel update
+              {m.web_routes_cancel_update({}, { locale })}
             </Button>
           ) : null}
           {product.releaseUrl && product.latestVersion ? (
@@ -260,7 +289,7 @@ function ProductUpdateRow({
               nativeButton={false}
               render={
                 <a
-                  aria-label="Open release notes"
+                  aria-label={m.web_routes_open_release_notes({}, { locale })}
                   data-testid="settings-page-general-update-release"
                   href={product.releaseUrl}
                   rel="noreferrer"
@@ -280,33 +309,43 @@ function ProductUpdateRow({
 }
 
 function UpdateBlockedRow({ result }: { result: SettingsUpdateApplyResult | null }) {
+  const locale = useLocale();
+
   // A blocked apply is a 200 whose body refuses; it never reads as success.
   if (result?.status !== "blocked") return null;
   return (
     <SettingRow
       data-testid="settings-page-general-update-blocked"
       description={result.message}
-      label="Update channel busy"
+      label={m.web_routes_update_channel_busy({}, { locale })}
       control={result.holder ? <UpdateHolderValue holder={result.holder} /> : undefined}
     />
   );
 }
 
 function UpdateCancelResultRow({ result }: { result: SettingsUpdateCancelResult | null }) {
+  const locale = useLocale();
+
   if (!result) return null;
   const canceled = result.status === "canceled";
   return (
     <SettingRow
       data-testid="settings-page-general-update-cancel-result"
       description={result.message}
-      label={canceled ? "Update canceled" : "Cancel declined"}
+      label={
+        canceled
+          ? m.web_routes_update_canceled({}, { locale })
+          : m.web_routes_cancel_declined({}, { locale })
+      }
       control={
         result.holder ? (
           <UpdateHolderValue holder={result.holder} />
         ) : (
           <Pill form="plain" tone={canceled ? "neutral" : "warning"}>
             <Pill.Dot />
-            {canceled ? "Canceled" : "Declined"}
+            {canceled
+              ? m.web_routes_canceled({}, { locale })
+              : m.web_routes_declined({}, { locale })}
           </Pill>
         )
       }
@@ -322,6 +361,8 @@ function UpdateCancelResultRow({ result }: { result: SettingsUpdateCancelResult 
  * identically in the desktop app and in a plain browser.
  */
 export function GeneralUpdateSection(props: GeneralUpdateSectionProps) {
+  const locale = useLocale();
+
   const { actions } = props;
   const view = settingsUpdateView(props);
   if (view.kind === "checking") return <UpdateCheckingGroup />;
@@ -348,13 +389,17 @@ export function GeneralUpdateSection(props: GeneralUpdateSectionProps) {
         <>
           {checkedAt ? (
             <span>
-              Last checked <time dateTime={checkedAt}>{new Date(checkedAt).toLocaleString()}</time>.
+              {m.web_routes_last_checked({}, { locale })}
+              <time dateTime={checkedAt}>{new Date(checkedAt).toLocaleString(locale)}</time>.
             </span>
           ) : (
-            <span>No successful update check yet.</span>
+            <span>{m.web_routes_no_successful_update_check_yet({}, { locale })}</span>
           )}
           {refreshError ? (
-            <span> Showing the last known status. Check failed: {refreshError}</span>
+            <span>
+              {m.web_routes_showing_the_last_known_status_check_failed({}, { locale })}
+              {refreshError}
+            </span>
           ) : null}
         </>
       }
@@ -363,7 +408,7 @@ export function GeneralUpdateSection(props: GeneralUpdateSectionProps) {
           {refreshError ? (
             <Pill form="plain" tone="destructive">
               <Pill.Dot />
-              Refresh failed
+              {m.web_routes_refresh_failed({}, { locale })}
             </Pill>
           ) : null}
           <Button
@@ -378,7 +423,9 @@ export function GeneralUpdateSection(props: GeneralUpdateSectionProps) {
             ) : (
               <RefreshCw aria-hidden="true" />
             )}
-            {actions.isChecking ? "Checking…" : "Check for updates"}
+            {actions.isChecking
+              ? m.web_routes_checking_9({}, { locale })
+              : m.web_routes_check_for_updates({}, { locale })}
           </Button>
         </>
       }
@@ -388,7 +435,7 @@ export function GeneralUpdateSection(props: GeneralUpdateSectionProps) {
         canApply={!refreshError && product.targets !== null}
         product={
           !checkedAt && product.status === "up-to-date"
-            ? { ...product, statusLabel: "Not checked", tone: "neutral" }
+            ? { ...product, statusLabel: m.web_routes_not_checked({}, { locale }), tone: "neutral" }
             : product
         }
       />
@@ -398,14 +445,14 @@ export function GeneralUpdateSection(props: GeneralUpdateSectionProps) {
         <SettingRow
           data-testid="settings-page-general-update-action-error"
           description={<span className="text-destructive">{actions.error}</span>}
-          label="The update couldn't start"
+          label={m.web_routes_the_update_couldnt_start({}, { locale })}
         />
       ) : null}
       {product.lastError ? (
         <SettingRow
           data-testid="settings-page-general-update-last-error"
           description={<span className="text-destructive">{product.lastError}</span>}
-          label="What went wrong"
+          label={m.web_routes_what_went_wrong({}, { locale })}
         />
       ) : null}
     </UpdatesGroup>

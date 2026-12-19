@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/web_routes";
 import { queryOptions } from "@tanstack/react-query";
 import { computerApiPath, daemonFetch, defaultApiErrorMessage } from "@/lib/api-client";
 import type { OperationRequestBody, OperationResponse } from "@/lib/api-contract";
@@ -50,7 +51,11 @@ async function request<T>(computer: string, path: string, init: RequestInit): Pr
     throw new BrowserSettingsError(
       error && typeof error === "object" && "message" in error && typeof error.message === "string"
         ? error.message
-        : defaultApiErrorMessage("Could not complete the browser operation", response, error),
+        : defaultApiErrorMessage(
+            m.web_routes_could_not_complete_the_browser_operation(),
+            response,
+            error
+          ),
       response.status,
       code
     );
@@ -177,7 +182,7 @@ export function browserSettingsApi(scope: BrowserScope) {
         signal,
       });
       if (!grant.import_consent_id)
-        throw new Error("Review the selection and allow cookie access again.");
+        throw new Error(m.web_routes_review_the_selection_and_allow_cookie_access_again());
       const body: OperationRequestBody<"browserCookieBatch"> = {
         ...selection,
         import_consent_id: grant.import_consent_id,

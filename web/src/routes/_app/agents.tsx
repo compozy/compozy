@@ -1,10 +1,18 @@
+import * as m from "@compozy/i18n/messages/web_routes";
 import { Outlet, createFileRoute } from "@tanstack/react-router";
 
 import type { TopbarRouteContext } from "@/types/topbar";
 
 export const Route = createFileRoute("/_app/agents")({
   beforeLoad: (): { topbar: TopbarRouteContext } => ({
-    topbar: { crumb: { label: "Agents", to: "/agents" } },
+    topbar: {
+      crumb: {
+        get label() {
+          return m.web_routes_agents();
+        },
+        to: "/agents",
+      },
+    },
   }),
   component: AgentsRouteLayout,
 });
