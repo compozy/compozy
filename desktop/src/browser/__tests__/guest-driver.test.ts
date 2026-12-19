@@ -107,6 +107,16 @@ it("pauses automation during DevTools and reattaches without a navigation", asyn
     error: "browser_devtools_open",
   });
   contents.debugger.isAttached.mockReturnValue(false);
+  const frame = { id: "main", loaderId: "document" };
+  const context = { id: 42, name: script.worldName, auxData: { frameId: frame.id } };
+  sendCommand.mockImplementation(async name => {
+    if (name === "Page.getFrameTree") return { frameTree: { frame } };
+    if (name === "Runtime.enable") {
+      contents.debugger.emit("message", {}, "Runtime.executionContextCreated", { context });
+    }
+    return {};
+  });
+  emit.mockClear();
   const resumed = Promise.withResolvers<void>();
   emit.mockImplementation((type, data) => {
     if (type === "devtools" && !data.open) resumed.resolve();
@@ -114,15 +124,22 @@ it("pauses automation during DevTools and reattaches without a navigation", asyn
   contents.emit("devtools-closed");
   expect(contents.debugger.attach).toHaveBeenCalledTimes(2);
   await resumed.promise;
-  expect(emit).toHaveBeenLastCalledWith("devtools", { open: false });
+  expect(emit.mock.calls).toEqual([
+    ["cdp_event", { method: "Page.frameNavigated", params: { frame } }],
+    [
+      "cdp_event",
+      { method: "Runtime.executionContextCreated", params: { context }, cdp_session_id: undefined },
+    ],
+    ["devtools", { open: false }],
+  ]);
   expect(sendCommand.mock.calls).toEqual([
     ["Page.enable", {}],
+    ["Page.getFrameTree"],
     ["Network.enable", {}],
     ["Runtime.enable", {}],
     ["Runtime.addBinding", binding],
     [method, script],
     ["Page.setInterceptFileChooserDialog", { enabled: true }],
-    ["Page.getFrameTree"],
     ["Page.getLayoutMetrics"],
   ]);
   sendCommand.mockClear();

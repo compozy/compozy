@@ -129,8 +129,20 @@ export class GuestDriver {
     const debug = this.#guest.debugger;
     try {
       if (!debug.isAttached()) debug.attach("1.3");
+      await debug.sendCommand("Page.enable", {});
+      if (this.#closed || revision !== this.#toolsRevision) return;
+      // The daemon resets the page context on navigation. Runtime.enable then
+      // reports the isolated worlds that already exist in the current document.
+      const { frameTree } = await debug.sendCommand("Page.getFrameTree");
+      if (this.#closed || revision !== this.#toolsRevision) return;
+      if (frameTree?.frame) {
+        this.#record(frameTree.frame);
+        this.#emit("cdp_event", {
+          method: "Page.frameNavigated",
+          params: { frame: frameTree.frame },
+        });
+      }
       for (const [method, params] of [
-        ["Page.enable", {}],
         ["Network.enable", {}],
         ["Runtime.enable", {}],
         ["Runtime.addBinding", this.#pageBinding],
@@ -140,15 +152,6 @@ export class GuestDriver {
         if (!params) continue;
         await debug.sendCommand(method, params);
         if (this.#closed || revision !== this.#toolsRevision) return;
-      }
-      const { frameTree } = await debug.sendCommand("Page.getFrameTree");
-      if (this.#closed || revision !== this.#toolsRevision) return;
-      if (frameTree?.frame) {
-        this.#record(frameTree.frame);
-        this.#emit("cdp_event", {
-          method: "Page.frameNavigated",
-          params: { frame: frameTree.frame },
-        });
       }
       this.#devTools = false;
       this.#emit("devtools", { open: false });
