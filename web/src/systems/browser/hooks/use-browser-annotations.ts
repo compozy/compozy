@@ -42,10 +42,7 @@ export function useBrowserAnnotations(props: BrowserWindowAppProps, tab: Browser
   const [marks, setMarks] = useState<BrowserMark[]>([]);
   const [tool, setTool] = useState<BrowserAnnotationTool>("select");
   const [comment, setComment] = useState("");
-  const [selectedSession, setTarget] = useState<string>();
-  const target =
-    selectedSession ??
-    (props.targetSessionId || props.sessions?.[0]?.id || (onStartSession ? "__new__" : ""));
+  const { target, setTarget, sessions } = useAnnotationDestination(props);
   const [confirmed, setConfirmed] = useState(false);
   const [styles, setStyles] = useState<Record<string, string>>({});
   const incognito = tab.browser_profile === "incognito";
@@ -100,6 +97,7 @@ export function useBrowserAnnotations(props: BrowserWindowAppProps, tab: Browser
     onSuccess: reset,
     onError,
   });
+  // react-doctor-disable-next-line react-doctor/query-mutation-missing-invalidation -- A pick belongs to the active annotation session. No query caches its targets.
   const select = useMutation({
     mutationFn: async ({
       point,
@@ -184,10 +182,6 @@ export function useBrowserAnnotations(props: BrowserWindowAppProps, tab: Browser
     submit.isPending ||
     select.isPending ||
     preview.isPending;
-  const sessions = [...(props.sessions ?? [])];
-  if (props.targetSessionId && !sessions.some(s => s.id === props.targetSessionId))
-    sessions.unshift({ id: props.targetSessionId, title: "Current session" });
-  if (onStartSession) sessions.push({ id: "__new__", title: "New session" });
   return {
     scope,
     session,
@@ -224,4 +218,17 @@ export function useBrowserAnnotations(props: BrowserWindowAppProps, tab: Browser
     preview: preview.mutate,
     submit: submit.mutate,
   };
+}
+
+function useAnnotationDestination(props: BrowserWindowAppProps) {
+  const { targetSessionId, onStartSession } = props;
+  const [selectedSession, setTarget] = useState<string>();
+  const target =
+    selectedSession ??
+    (targetSessionId || props.sessions?.[0]?.id || (onStartSession ? "__new__" : ""));
+  const sessions = [...(props.sessions ?? [])];
+  if (targetSessionId && !sessions.some(s => s.id === targetSessionId))
+    sessions.unshift({ id: targetSessionId, title: "Current session" });
+  if (onStartSession) sessions.push({ id: "__new__", title: "New session" });
+  return { target, setTarget, sessions };
 }

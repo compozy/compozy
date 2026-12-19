@@ -1,8 +1,9 @@
 import { useState } from "react";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Button, SearchInput } from "@compozy/ui";
 import { ChevronDown, ChevronUp, X } from "@compozy/ui/icons";
 import { browserApi } from "../adapters/browser-api";
+import { browserKeys } from "../lib/query-keys";
 import type { BrowserScope } from "../types";
 
 export function BrowserFindBar({
@@ -15,6 +16,7 @@ export function BrowserFindBar({
   onClose: () => void;
 }) {
   const [text, setText] = useState("");
+  const client = useQueryClient();
   const find = useMutation({
     mutationFn: (backwards: boolean) =>
       browserApi.evaluate(scope, tabId, {
@@ -27,6 +29,10 @@ export function BrowserFindBar({
           String(backwards) +
           ",true,false,true,false)",
       }),
+    // The browser records both successful and failed evaluations in the journal.
+    onSettled: () => {
+      void client.invalidateQueries({ queryKey: browserKeys.journal(scope, {}) });
+    },
   });
   const disabled = !text || find.isPending;
   return (
