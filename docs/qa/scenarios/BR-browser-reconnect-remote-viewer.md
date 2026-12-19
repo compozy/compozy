@@ -23,7 +23,11 @@ Integrated Browser · S11 · US-020 · E2E-011 · IT-021
 3. With `browsers:operate`, open an interactive stream and type into a test field.
 4. Reduce the remote stream limits. Check that the local viewer retains its quality.
 5. Interrupt the connection while holding a modifier. Reconnect with fresh tickets and verify normal typing.
-6. Revoke the remote session. Confirm immediate disconnection and no further input.
-7. Repeat with an older host or restricted device. Verify missing scope returns `remote_scope_denied`.
+6. Disconnect the network. Restore it during retry. Confirm that the viewer requests one new ticket immediately.
+7. Repeat after sleep and after a focus change. Check that the last image stays visible during reconnection.
+8. Check that the first frame is sharp. Scroll, stop and confirm one sharp frame within 200 ms with available credit.
+9. Delay the acknowledgment past 200 ms. Confirm that the viewer receives the sharp frame when credit returns.
+10. Revoke the remote session. Confirm immediate disconnection and no further input.
+11. Repeat with an older host or restricted device. Verify missing scope returns `remote_scope_denied`.
 
 2026-12-19 · Local scope. Local stream and reconnect tests ran. No paired Remote Computer was available for device revocation or bandwidth comparison.

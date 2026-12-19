@@ -128,6 +128,32 @@ describe("BrowserWireClient", () => {
     expect(onStatus).toHaveBeenCalledWith("gone", "Closed");
     expect(TestSocket.sockets).toHaveLength(2);
   });
+  it.each(["online", "focus", "pageshow", "visibilitychange"])(
+    "retries once on %s and resets the backoff after a wake",
+    async name => {
+      const { socket } = await connect();
+      client.setFrameCap(15);
+      socket?.close();
+      await vi.advanceTimersByTimeAsync(400);
+      TestSocket.sockets[1]?.close();
+      const target = name === "visibilitychange" ? document : window;
+      target.dispatchEvent(new Event(name));
+      window.dispatchEvent(new Event("focus"));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(TestSocket.sockets).toHaveLength(3);
+      const resumed = TestSocket.sockets[2];
+      resumed?.onopen?.();
+      expect(resumed?.messages).toEqual([{ type: "frame_cap", max_fps: 15 }]);
+      resumed?.close();
+      await vi.advanceTimersByTimeAsync(400);
+      expect(TestSocket.sockets).toHaveLength(4);
+      TestSocket.sockets[3]?.close();
+      client.close();
+      window.dispatchEvent(new Event("online"));
+      await vi.advanceTimersByTimeAsync(16000);
+      expect(TestSocket.sockets).toHaveLength(4);
+    }
+  );
   it("never retries a denied ticket", async () => {
     vi.mocked(browserApi.attachTicket).mockRejectedValue(
       new BrowserApiError("Denied", 403, "permission_denied")

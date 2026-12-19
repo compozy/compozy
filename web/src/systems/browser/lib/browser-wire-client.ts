@@ -128,7 +128,30 @@ export class BrowserWireClient {
     this.close();
     const delay = Math.min(15000, 400 * 2 ** this.failures++);
     this.options.onStatus("reconnecting");
-    this.retry = setTimeout(() => void this.connect(), delay);
+    // Only listen while a retry is pending. A burst of wake events spends one ticket.
+    this.controller = new AbortController();
+    const wake = this.controller;
+    const retry = () => {
+      if (wake.signal.aborted) return;
+      wake.abort();
+      clearTimeout(this.retry);
+      void this.connect();
+    };
+    const resume = () => {
+      this.failures = 0;
+      retry();
+    };
+    for (const name of ["focus", "online", "pageshow"]) {
+      window.addEventListener(name, resume, { signal: wake.signal });
+    }
+    document.addEventListener(
+      "visibilitychange",
+      () => {
+        if (!document.hidden) resume();
+      },
+      { signal: wake.signal }
+    );
+    this.retry = setTimeout(retry, delay);
   }
   private async connect() {
     const { scope, tabId, readOnly, onStatus } = this.options;
@@ -163,7 +186,7 @@ export class BrowserWireClient {
       if (signal.aborted) return;
       onStatus("live");
       if (this.paused) this.send({ type: "pause" });
-      if (this.fps) this.send({ type: "frame_cap", max_fps: this.fps });
+      if (this.fps !== undefined) this.send({ type: "frame_cap", max_fps: this.fps });
     };
     socket.onclose = () => this.reconnect(signal);
     socket.onerror = () => {
