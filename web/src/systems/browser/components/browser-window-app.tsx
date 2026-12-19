@@ -99,19 +99,9 @@ function LiveTab({ app, id, resuming }: TabProps & { resuming: boolean }) {
   const tab = useLiveTab(app, id, resuming);
   if (tab.isPending) return <BrowserWindowSkeleton page />;
   const error = tab.error;
+  if (error instanceof BrowserApiError && error.code === "browser_tab_not_found")
+    return <MissingTab app={app} tab={tab.data} error={error} />;
   const denied = error instanceof BrowserApiError && (error.status === 401 || error.status === 403);
-  if (error instanceof BrowserApiError && error.code === "browser_tab_not_found") {
-    const reason = error.reason ? closeReasons[error.reason] : error.message;
-    if (reason === null && app.onClose) return <ClosedPopup onClose={app.onClose} />;
-    if (tab.data && reason) return <ClosedTab app={app} tab={tab.data} reason={reason} />;
-    return (
-      <BrowserViewportState
-        state="closed"
-        description={reason ?? undefined}
-        onBrowser={app.onOpenStart}
-      />
-    );
-  }
   if (!tab.data || tab.data.state === "dormant" || denied)
     return (
       <BrowserViewportState
@@ -143,6 +133,27 @@ function isViewOnly(app: BrowserWindowOptions, tab: BrowserTab) {
   if (tab.state === "attaching" || tab.state === "switching") return false;
   // DevTools temporarily suspends input even if nobody has claimed the native tab.
   return !(tab.runtime === "desktop" && tab.control.devtools && tab.control.owner === "unclaimed");
+}
+
+function MissingTab({
+  app,
+  tab,
+  error,
+}: {
+  app: BrowserWindowOptions;
+  tab: BrowserTab | undefined;
+  error: BrowserApiError;
+}) {
+  const reason = error.reason ? closeReasons[error.reason] : error.message;
+  if (reason === null && app.onClose) return <ClosedPopup onClose={app.onClose} />;
+  if (tab && reason) return <ClosedTab app={app} tab={tab} reason={reason} />;
+  return (
+    <BrowserViewportState
+      state="closed"
+      description={reason ?? undefined}
+      onBrowser={app.onOpenStart}
+    />
+  );
 }
 
 function ClosedPopup({ onClose }: { onClose: () => void }) {

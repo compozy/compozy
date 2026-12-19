@@ -376,16 +376,7 @@ function BrowserRuntimeItems(p: BrowserChromeBarProps) {
           Release control
         </DropdownMenuItem>
       )}
-      {!p.viewer && p.active && p.canUseDesktop && p.desktop && (
-        <DropdownMenuItem disabled={p.annotating} onClick={() => more("devtools")}>
-          {p.devtools ? "Close DevTools" : "Open DevTools"}
-        </DropdownMenuItem>
-      )}
-      {!p.viewer && !p.incognito && !p.remote && (p.desktop || p.canUseDesktop) && (
-        <DropdownMenuItem disabled={locked} onClick={() => more("switch")}>
-          {p.desktop ? "Switch to Streamed" : "Use this computer"}
-        </DropdownMenuItem>
-      )}
+      <BrowserDesktopItems {...p} />
       <DropdownMenuItem onClick={() => more("settings")}>Browser settings</DropdownMenuItem>
       <DropdownMenuSeparator />
       {!p.viewer && !p.incognito && (
@@ -396,6 +387,24 @@ function BrowserRuntimeItems(p: BrowserChromeBarProps) {
       {p.onClose && (
         <DropdownMenuItem onClick={p.onClose}>
           Close tab<DropdownMenuShortcut>⌘W</DropdownMenuShortcut>
+        </DropdownMenuItem>
+      )}
+    </>
+  );
+}
+
+function BrowserDesktopItems(p: BrowserChromeBarProps) {
+  if (p.viewer) return null;
+  return (
+    <>
+      {p.active && p.canUseDesktop && p.desktop && (
+        <DropdownMenuItem disabled={p.annotating} onClick={() => p.more("devtools")}>
+          {p.devtools ? "Close DevTools" : "Open DevTools"}
+        </DropdownMenuItem>
+      )}
+      {!p.incognito && !p.remote && (p.desktop || p.canUseDesktop) && (
+        <DropdownMenuItem disabled={p.locked} onClick={() => p.more("switch")}>
+          {p.desktop ? "Switch to Streamed" : "Use this computer"}
         </DropdownMenuItem>
       )}
     </>
