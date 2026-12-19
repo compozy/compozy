@@ -220,6 +220,9 @@ jobs:
         with:
           install-playwright: "false"
 
+      - name: Verify bundled extension languages
+        run: bun packages/i18n/scripts/extension-catalogs.ts
+
       - name: Verify cloud source SPDX headers
         run: bash .github/scripts/cloud-license.sh
 
