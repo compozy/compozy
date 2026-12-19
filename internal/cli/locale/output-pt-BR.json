@@ -2293,5 +2293,17 @@
     "Binary file %s (%s) %s\n": "Arquivo binário %s (%s) %s\n",
     "File %s %s\n": "Arquivo %s %s\n",
     "skill_problem.skill_review_invalid": "não foi possível validar a proposta (skill_review_invalid)",
-    "skill_problem.skill_review_snapshot_invalid": "não foi possível validar a versão de base (skill_review_snapshot_invalid)"
+    "skill_problem.skill_review_snapshot_invalid": "não foi possível validar a versão de base (skill_review_snapshot_invalid)",
+    "--keep must be current or previous": "use current ou previous em --keep",
+    "cli: skill install conflicts unavailable": "cli: os conflitos de instalação de skills estão indisponíveis",
+    "another edited copy found during the conflict is kept in %s/.": "outra cópia editada encontrada durante o conflito foi preservada em %s/.",
+    "%s was already resolved with --keep %s.\n": "O conflito %s já foi resolvido com --keep %s.\n",
+    "Kept the current %s and discarded the previous copy.\n": "A versão atual de %s foi mantida e a cópia anterior foi descartada.\n",
+    "Restored the previous %s. The edited copy is in %s/.\n": "A versão anterior de %s foi restaurada. A cópia editada está em %s/.\n",
+    "Also, ": "Além disso, ",
+    "OP": "OPERAÇÃO",
+    "skill_conflict.install": "instalação",
+    "skill_conflict.revert": "reversão",
+    "skill_conflict.resolve": "resolução",
+    "resolving": "em resolução"
 }
