@@ -130,6 +130,10 @@ const finishUploadFile = `function(name,type){
 const commitUpload = `function(){
  const input=this.input;
  if (!input.isConnected || input.type !== "file" || (!input.multiple && this.transfer.files.length>1)) throw Error();
+ if (!this.transfer.files.length) {
+   input.dispatchEvent(new Event("cancel",{bubbles:true}));
+   return;
+ }
  input.files=this.transfer.files;
  for (const type of ["input","change"]) input.dispatchEvent(new Event(type,{bubbles:true}));
 }`
@@ -216,9 +220,7 @@ func streamUploadFiles(
 		}
 		file, err := next()
 		if err == io.EOF {
-			if count == 0 {
-				return invalidAction()
-			}
+			// The chooser sends no files on Cancel. Commit it under the same control fence.
 			return nil
 		}
 		if err != nil {

@@ -162,7 +162,7 @@ func TestBrowserMediaChromium(t *testing.T) {
 		t.Parallel()
 		m, a, _ := chromiumService(t)
 		ctx := t.Context()
-		j := &serviceJournal{observed: make(chan JournalEntry, 4)}
+		j := &serviceJournal{observed: make(chan observedJournalEntry, 4)}
 		m.cfg.Journal = j
 		view, err := m.Open(ctx, a, OpenRequest{URL: browserForm(t)})
 		requireOK(t, err)
@@ -561,7 +561,7 @@ func TestBrowserMediaChromium(t *testing.T) {
 			t.Fatalf("artifacts = %+v", rows)
 		}
 	})
-	t.Run("Should send workspace bytes to a live chooser without a viewer and refuse replay", func(t *testing.T) {
+	t.Run("Should upload without a viewer, preserve the file on cancel and refuse replay", func(t *testing.T) {
 		t.Parallel()
 		m, a, _ := chromiumService(t)
 		ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
@@ -570,24 +570,33 @@ func TestBrowserMediaChromium(t *testing.T) {
 		requireOK(t, os.WriteFile(filepath.Join(root, "report.txt"), []byte("contents"), 0600))
 		m.cfg.Media.UploadRoots = func(context.Context, Actor) ([]string, error) { return []string{root}, nil }
 		site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-			fmt.Fprint(w, `<!doctype html><input id="upload" type="file" accept=".txt">`)
+			fmt.Fprint(w, `<!doctype html><input id="upload" type="file" accept=".txt">
+				<script>
+				window.uploadEvents = [];
+				for (const type of ["input", "change", "cancel"]) {
+					document.addEventListener(type, event => window.uploadEvents.push(event.type));
+				}
+				</script>`)
 		}))
 		defer site.Close()
 		tab, err := m.Open(ctx, a, OpenRequest{URL: site.URL, Ephemeral: true})
 		requireOK(t, err)
-		_, err = m.Act(ctx, a, tab.TabID, ActRequest{Action: "click", Selector: "#upload"})
-		requireOK(t, err)
 		live, err := m.lookup(ctx, a, tab.TabID)
 		requireOK(t, err)
-		requireOK(
-			t,
-			live.until(ctx, func() (bool, error) { return len(live.snapshot().PendingFileChoosers) == 1, nil }),
-		)
-		current, err := m.Get(ctx, a, tab.TabID)
-		requireOK(t, err)
+		openChooser := func() FileChooser {
+			t.Helper()
+			_, err := m.Act(ctx, a, tab.TabID, ActRequest{Action: "click", Selector: "#upload"})
+			requireOK(t, err)
+			requireOK(t, live.until(ctx, func() (bool, error) {
+				return len(live.snapshot().PendingFileChoosers) == 1, nil
+			}))
+			current, err := m.Get(ctx, a, tab.TabID)
+			requireOK(t, err)
+			return current.PendingFileChoosers[0]
+		}
 		req := ActRequest{
 			Action:    "upload",
-			ChooserID: current.PendingFileChoosers[0].ChooserID,
+			ChooserID: openChooser().ChooserID,
 			Paths:     []string{"report.txt"},
 		}
 		_, err = m.Act(ctx, a, tab.TabID, req)
@@ -604,6 +613,26 @@ func TestBrowserMediaChromium(t *testing.T) {
 		}
 		_, err = m.Act(ctx, a, tab.TabID, req)
 		requireCode(t, err, ErrorCodeNoFileChooser)
+
+		chooser := openChooser()
+		empty := func() (UploadFile, error) { return UploadFile{}, io.EOF }
+		_, err = m.UploadForDocument(ctx, a, tab.TabID, chooser.ChooserID, chooser.DocumentGen+1, empty)
+		requireCode(t, err, ErrorCodeStaleRef)
+		reply, err := m.UploadForDocument(ctx, a, tab.TabID, chooser.ChooserID, chooser.DocumentGen, empty)
+		requireOK(t, err)
+		if !reply.OK || len(live.snapshot().PendingFileChoosers) != 0 {
+			t.Fatal("Cancel did not close the chooser.")
+		}
+		_, err = m.UploadForDocument(ctx, a, tab.TabID, chooser.ChooserID, chooser.DocumentGen, empty)
+		requireCode(t, err, ErrorCodeStaleRef)
+		result, err = m.Evaluate(ctx, a, tab.TabID, EvaluateRequest{
+			Expression:   `document.querySelector('#upload').files[0].text().then(text => [text, ...window.uploadEvents])`,
+			AwaitPromise: true,
+		})
+		requireOK(t, err)
+		if string(result.Value) != `["contents","input","change","cancel"]` {
+			t.Fatalf("File and events after cancel = %s", result.Value)
+		}
 	})
 	t.Run("Should retain twenty downloads per tab without exposing another tab's bytes", func(t *testing.T) {
 		t.Parallel()
