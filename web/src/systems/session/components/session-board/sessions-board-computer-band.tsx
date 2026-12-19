@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_board";
+import { useLocale } from "@compozy/i18n/react";
 import { ChevronRight } from "@compozy/ui/icons";
 
 import { Icon, StatusDot, cn } from "@compozy/ui";
@@ -34,6 +36,7 @@ function FoldedBoardBandCounts({
   needsYou: number;
   testIdPrefix: string;
 }) {
+  const locale = useLocale();
   if (!boardCounts) return null;
   return (
     <div
@@ -42,7 +45,11 @@ function FoldedBoardBandCounts({
     >
       {needsYou > 0 ? (
         <StatusDot
-          label={`${needsYou} need${needsYou === 1 ? "s" : ""} you`}
+          label={
+            needsYou === 1
+              ? m.session_board_attention_one({ count: needsYou }, { locale })
+              : m.session_board_attention_many({ count: needsYou }, { locale })
+          }
           size="sm"
           tone="attn"
         />
@@ -147,6 +154,8 @@ function BandBody({
   row: SessionsBoardRow;
   rank: number;
 }) {
+  const locale = useLocale();
+
   const upgradeSheet = useOptionalUpgradeSheetActions();
   const { source } = band;
   const testIdPrefix = `sessions-board-band-${source.key}`;
@@ -194,7 +203,8 @@ function BandBody({
     return (
       <div className="min-w-0 ps-3 @xs/band:ps-6">
         <p className="m-0 text-small-body wrap-anywhere text-muted-foreground rtl:text-right rtl:[unicode-bidi:plaintext]">
-          No sessions on {source.name} yet.
+          {m.session_board_no_sessions_on({}, { locale })} {source.name}{" "}
+          {m.session_board_yet({}, { locale })}
         </p>
       </div>
     );

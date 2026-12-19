@@ -33,7 +33,7 @@ import { useSelector } from "@xstate/store-react";
 import {
   isSubagentSelectionKey,
   subagentTarget,
-  SUBAGENT_PARENT_ARCHIVED_SKIP,
+  getSubagentParentArchivedSkip,
   withSubagentOrder,
   type SubagentSelectionEntry,
 } from "../lib/subagent-selection";
@@ -127,7 +127,7 @@ function bindUnarchive(
 ) {
   if (!handler) return undefined;
   if (waiting.size === 0) return () => handler(selected);
-  const skipped = new Map([[SUBAGENT_PARENT_ARCHIVED_SKIP, waiting.size]]);
+  const skipped = new Map([[getSubagentParentArchivedSkip(), waiting.size]]);
   return () =>
     handler(
       selected.filter(session => !waiting.has(session)),

@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_dialogs";
+import { useLocale } from "@compozy/i18n/react";
 import { PlusIcon } from "@compozy/ui/icons";
 
 import { Button, CommandItem, Field, FieldDescription, FieldError, FieldLabel } from "@compozy/ui";
@@ -9,8 +11,8 @@ import type { WorktreePayload } from "@/systems/workspace/types";
 
 import {
   isEnvironmentTargetMissing,
-  NEW_WORKTREE_LABEL,
-  WORKSPACE_ROOT_LABEL,
+  getNewWorktreeLabel,
+  getWorkspaceRootLabel,
   type SessionEnvironmentTarget,
 } from "../lib/session-environment-target";
 
@@ -39,6 +41,8 @@ export function SessionEnvironmentField({
   materialization,
   disabled = false,
 }: SessionEnvironmentFieldProps) {
+  const locale = useLocale();
+
   const missing = isEnvironmentTargetMissing(value, worktrees);
   const missingName =
     value.kind === "worktree"
@@ -53,15 +57,17 @@ export function SessionEnvironmentField({
       data-slot="session-environment-field"
       data-state={state}
     >
-      <FieldLabel htmlFor="session-environment">Environment</FieldLabel>
+      <FieldLabel htmlFor="session-environment">
+        {m.session_dialogs_environment({}, { locale })}
+      </FieldLabel>
       <WorktreeRefSelect
-        ariaLabel="Environment"
+        ariaLabel={m.session_dialogs_environment({}, { locale })}
         describedBy={
           missing || materialization?.status === "failed" ? "session-environment-error" : undefined
         }
         disabled={disabled || pending}
-        displayValue={value.kind === "new" ? NEW_WORKTREE_LABEL : undefined}
-        emptyOption={{ value: ROOT_VALUE, label: WORKSPACE_ROOT_LABEL }}
+        displayValue={value.kind === "new" ? getNewWorktreeLabel({}, { locale }) : undefined}
+        emptyOption={{ value: ROOT_VALUE, label: getWorkspaceRootLabel({}, { locale }) }}
         footer={
           <CommandItem
             onSelect={() =>
@@ -74,10 +80,10 @@ export function SessionEnvironmentField({
                     : { kind: "root" },
               })
             }
-            value="new worktree"
+            value={m.session_dialogs_new_worktree({}, { locale })}
           >
             <PlusIcon aria-hidden="true" className="size-3" />
-            {NEW_WORKTREE_LABEL}
+            {getNewWorktreeLabel({}, { locale })}
           </CommandItem>
         }
         invalid={missing || materialization?.status === "failed"}
@@ -106,14 +112,17 @@ export function SessionEnvironmentField({
               type="button"
               variant="ghost"
             >
-              Cancel
+              {m.session_dialogs_cancel({}, { locale })}
             </Button>
           ) : null}
         </FieldDescription>
       ) : null}
       {missing ? (
         <FieldError id="session-environment-error">
-          {`Worktree ${missingName} is no longer available. Choose another environment.`}
+          {m.session_dialogs_worktree_missing_name_is_no_longer_available_choose(
+            { missing_name: missingName },
+            { locale }
+          )}
         </FieldError>
       ) : null}
       {materialization?.status === "failed" && materialization.error ? (
@@ -126,7 +135,7 @@ export function SessionEnvironmentField({
             type="button"
             variant="ghost"
           >
-            Retry
+            {m.session_dialogs_retry({}, { locale })}
           </Button>
           <Button
             data-testid="session-environment-root"
@@ -138,7 +147,7 @@ export function SessionEnvironmentField({
             type="button"
             variant="ghost"
           >
-            Use workspace root
+            {m.session_dialogs_use_workspace_root({}, { locale })}
           </Button>
         </FieldError>
       ) : null}

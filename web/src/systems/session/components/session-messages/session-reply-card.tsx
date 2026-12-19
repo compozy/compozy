@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/transcript_messages";
+import { useLocale } from "@compozy/i18n/react";
 import { Scissors } from "@compozy/ui/icons";
 
 import type { SessionReplyOutcome } from "@/systems/session/lib/session-message-payload";
@@ -31,12 +33,18 @@ const OUTCOME_DOT: Record<SessionReplyOutcome, SubagentStatus> = {
 };
 
 const FIXED_BODY: Partial<Record<SessionReplyOutcome, string>> = {
-  dropped: "The message was removed from the queue before it ran.",
-  expired: "No reply arrived in time. The message may still be pending; check the target session.",
-  unknown: "The message may not have been delivered; check the target session.",
+  get dropped() {
+    return m.transcript_messages_the_message_was_removed_from_the_queue_before();
+  },
+  get expired() {
+    return m.transcript_messages_no_reply_arrived_in_time_the_message_may();
+  },
+  get unknown() {
+    return m.transcript_messages_the_message_may_not_have_been_delivered_check();
+  },
 };
 
-const NO_REPLY_TEXT = "No reply text.";
+const getNoReplyText = m.transcript_messages_no_reply_text;
 
 export interface SessionReplyCardProps {
   target: SessionMessageParty;
@@ -54,7 +62,7 @@ type ReplyBody = { kind: "fixed"; text: string } | { kind: "answer"; text: strin
 function replyBody(outcome: SessionReplyOutcome, text: string): ReplyBody {
   const fixed = FIXED_BODY[outcome];
   if (fixed) return { kind: "fixed", text: outcome === "unknown" ? text.trim() || fixed : fixed };
-  if (text.trim() === "") return { kind: "fixed", text: NO_REPLY_TEXT };
+  if (text.trim() === "") return { kind: "fixed", text: getNoReplyText() };
   return { kind: "answer", text };
 }
 
@@ -76,12 +84,14 @@ export function SessionReplyCard({
   timestampMs,
   onOpenTarget,
 }: SessionReplyCardProps) {
+  const locale = useLocale();
+
   const word = SESSION_REPLY_OUTCOME_WORD[outcome];
   const body = replyBody(outcome, text);
   const name = `${sessionPartyPhrase("Reply from", target)}, ${word.toLowerCase()}`;
   return (
     <SessionMessageFrame
-      aria-label={truncated ? `${name}, truncated` : name}
+      aria-label={truncated ? m.transcript_messages_name_truncated({ name }, { locale }) : name}
       aria-busy={target.pending || undefined}
       data-testid="session-reply-card"
       data-outcome={outcome}
@@ -95,7 +105,11 @@ export function SessionReplyCard({
       }
       header={
         <>
-          <SessionMessagePartyLabel verb="Reply from" party={target} onOpen={onOpenTarget} />
+          <SessionMessagePartyLabel
+            verb={m.transcript_messages_reply_from({}, { locale })}
+            party={target}
+            onOpen={onOpenTarget}
+          />
           <span
             className={cn(
               "shrink-0 text-transcript-caption whitespace-nowrap",
@@ -116,7 +130,7 @@ export function SessionReplyCard({
             data-testid="session-reply-truncated"
           >
             <Scissors aria-hidden="true" className="size-3 text-faint" />
-            Reply truncated
+            {m.transcript_messages_reply_truncated({}, { locale })}
             {canOpenSessionParty(target) && onOpenTarget ? (
               <>
                 <span aria-hidden="true">·</span>
@@ -130,7 +144,7 @@ export function SessionReplyCard({
                   className="h-auto px-0 text-transcript-caption text-fg-2"
                   data-testid="session-reply-read-full"
                 >
-                  Read the full turn
+                  {m.transcript_messages_read_the_full_turn({}, { locale })}
                 </Button>
               </>
             ) : null}

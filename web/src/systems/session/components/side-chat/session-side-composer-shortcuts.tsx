@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_side";
+import { useLocale } from "@compozy/i18n/react";
 import {
   Button,
   cn,
@@ -18,9 +20,15 @@ import { useSessionFileSearch } from "../../hooks/use-session-file-search";
 type ShortcutPanel = "tools" | "commands" | "mentions" | null;
 
 const PANEL_LABEL = {
-  tools: "More tools",
-  commands: "Slash commands",
-  mentions: "Mention file",
+  get tools() {
+    return m.session_side_more_tools();
+  },
+  get commands() {
+    return m.session_side_slash_commands();
+  },
+  get mentions() {
+    return m.session_side_mention_file();
+  },
 } as const;
 
 function SideComposerCommandList({
@@ -30,8 +38,14 @@ function SideComposerCommandList({
   commands: readonly SessionComposerCommand[];
   onPick: (token: string) => void;
 }) {
+  const locale = useLocale();
+
   if (commands.length === 0) {
-    return <p className="px-2 py-3 text-small-body text-muted-foreground">No commands here.</p>;
+    return (
+      <p className="px-2 py-3 text-small-body text-muted-foreground">
+        {m.session_side_no_commands_here({}, { locale })}
+      </p>
+    );
   }
   return (
     <>
@@ -62,6 +76,8 @@ function MentionList({
   sessionId: string;
   onPick: (path: string) => void;
 }) {
+  const locale = useLocale();
+
   const [query, setQuery] = useState("");
   const search = useSessionFileSearch({ workspaceId, sessionId, query, enabled: true });
   return (
@@ -71,7 +87,7 @@ function MentionList({
         autoFocus
         className="mb-1 h-button-sm"
         onChange={event => setQuery(event.target.value)}
-        placeholder="Search files…"
+        placeholder={m.session_side_search_files({}, { locale })}
         value={query}
       />
       {search.entries.slice(0, 12).map(entry => (
@@ -106,6 +122,8 @@ export function SessionSideComposerShortcuts({
   disabled: boolean;
   onInsert: (token: string) => void;
 }) {
+  const locale = useLocale();
+
   const [panel, setPanel] = useState<ShortcutPanel>(null);
   const anchor = useRef<HTMLDivElement>(null);
   const showTools = panel === "tools";
@@ -157,7 +175,7 @@ export function SessionSideComposerShortcuts({
       <PopoverContent
         align="end"
         anchor={anchor}
-        aria-label={PANEL_LABEL[panel ?? "tools"]}
+        aria-label={PANEL_LABEL[panel ?? m.session_side_tools({}, { locale })]}
         className={cn(
           "max-h-(--available-height) gap-0.5 overflow-y-auto p-1.5",
           showTools ? "w-48" : "w-80"

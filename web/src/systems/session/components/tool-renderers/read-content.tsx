@@ -1,7 +1,11 @@
+import * as m from "@compozy/i18n/messages/transcript_cards";
+import { useLocale } from "@compozy/i18n/react";
 import type { UIMessage } from "../../types";
 import { GenericContent } from "./generic-content";
 
 export function ReadContent({ message }: { message: UIMessage }) {
+  const locale = useLocale();
+
   const result = message.toolResult;
   const filePath = String(message.toolInput?.file_path ?? message.toolInput?.filePath ?? "");
 
@@ -16,7 +20,7 @@ export function ReadContent({ message }: { message: UIMessage }) {
       <span className="min-w-0 wrap-anywhere">{filePath}</span>
       {typeof text === "string" ? (
         <span className="shrink-0 text-muted-foreground tabular-nums">
-          {text.split("\n").length} lines
+          {text.split("\n").length} {m.transcript_cards_lines({}, { locale })}
         </span>
       ) : null}
     </div>

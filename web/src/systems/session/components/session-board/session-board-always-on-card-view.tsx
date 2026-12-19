@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_board";
+import { useLocale } from "@compozy/i18n/react";
 import type { ReactNode } from "react";
 import { Eye } from "@compozy/ui/icons";
 
@@ -56,7 +58,9 @@ function buildAlwaysOnCardAriaLabel({
     status.label,
     summaryView.line2Text,
     watchText,
-    summaryView.attentionCount > 0 ? `${summaryView.attentionCount} need you` : null,
+    summaryView.attentionCount > 0
+      ? m.session_board_attention_count_need_you({ attention_count: summaryView.attentionCount })
+      : null,
     formatRelativeTime(updatedAt),
   ]
     .filter(Boolean)
@@ -126,6 +130,8 @@ function AlwaysOnCardFooterRow({
   rollup: ReturnType<typeof sessionBoardCardRollup>;
   attentionCount: number;
 }) {
+  const locale = useLocale();
+
   const watchIcon = <Eye aria-hidden="true" className="size-3 shrink-0 text-subtle" />;
   return (
     <span className={cn(SESSION_BOARD_CARD_FOOTER_ROW, "pointer-events-none relative z-10")}>
@@ -153,7 +159,7 @@ function AlwaysOnCardFooterRow({
       {rollup ? <SessionBoardCardRollupMark rollup={rollup} sessionId={sessionId} /> : null}
       {attentionCount > 0 ? (
         <Pill data-testid={`session-board-card-attention-${sessionId}`} size="xs" tone="attn">
-          {attentionCount} need you
+          {attentionCount} {m.session_board_need_you({}, { locale })}
         </Pill>
       ) : null}
       <Time
@@ -193,13 +199,15 @@ export function SessionBoardAlwaysOnCardView({
   labelsSlot,
   ...intentHandlers
 }: SessionBoardAlwaysOnCardViewProps) {
+  const locale = useLocale();
+
   const selected = selection?.selected === true;
   const offline = computer?.offline === true;
   const title = getSessionDisplayTitle(session, () => (agent.known ? agent.label : null));
   const summaryView = alwaysOnRowSummary(session, summary);
   const status = alwaysOnBoardStatusPill(session, summary);
   const watchCount = summary.active_schedules_count;
-  const watchText = `${watchCount} ${watchCount === 1 ? "watch" : "watches"}`;
+  const watchText = `${watchCount} ${watchCount === 1 ? m.session_board_watch({}, { locale }) : m.session_board_watches({}, { locale })}`;
   const rollup = hideRollup ? null : sessionBoardCardRollup(session);
   const ariaLabel = buildAlwaysOnCardAriaLabel({
     title,

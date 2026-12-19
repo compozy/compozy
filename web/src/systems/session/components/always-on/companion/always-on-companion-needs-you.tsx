@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_background";
+import { useLocale } from "@compozy/i18n/react";
 /**
  * Needs-you section of the Always-On Companion Panel (S3):
  * - Separated Action Proposals (Pick, Snooze, Dismiss, Unsnooze; legacy untracked preserved)
@@ -42,6 +44,8 @@ function CompactProposalRow({
   readOnly: boolean;
   now?: Date;
 }) {
+  const locale = useLocale();
+
   const [expanded, setExpanded] = useState(false);
   const busy = handlers.busyProposalId === item.id;
 
@@ -56,12 +60,14 @@ function CompactProposalRow({
           <Clock3 aria-hidden="true" className="size-3.5 shrink-0 text-subtle" />
           <span className="min-w-0 truncate">
             <span className="font-medium text-fg">{item.title}</span>
-            {untilLabel ? ` · until ${untilLabel}` : ""}
+            {untilLabel
+              ? m.session_background_until_until_label({ until_label: untilLabel }, { locale })
+              : ""}
           </span>
         </div>
         {!readOnly ? (
           <Button
-            aria-label={`Unsnooze ${item.title}`}
+            aria-label={m.session_background_unsnooze_title({ title: item.title }, { locale })}
             disabled={busy}
             onClick={() => handlers.onUnsnooze(item)}
             size="xs"
@@ -69,7 +75,7 @@ function CompactProposalRow({
             variant="secondary"
           >
             <RotateCcw aria-hidden="true" className="size-3" />
-            Unsnooze
+            {m.session_background_unsnooze({}, { locale })}
           </Button>
         ) : null}
       </div>
@@ -83,7 +89,9 @@ function CompactProposalRow({
     >
       <div className="flex min-w-0 flex-col gap-1">
         <div className="flex items-center gap-1.5 text-eyebrow text-subtle">
-          <span className="tabular-nums">{formatRelativeClock(item.createdAt) || "Recent"}</span>
+          <span className="tabular-nums">
+            {formatRelativeClock(item.createdAt) || m.session_background_recent({}, { locale })}
+          </span>
           {item.body ? (
             <button
               aria-expanded={expanded}
@@ -91,7 +99,9 @@ function CompactProposalRow({
               onClick={() => setExpanded(!expanded)}
               type="button"
             >
-              {expanded ? "Hide" : "Details"}
+              {expanded
+                ? m.session_background_hide({}, { locale })
+                : m.session_background_details({}, { locale })}
             </button>
           ) : null}
         </div>
@@ -108,14 +118,14 @@ function CompactProposalRow({
         !readOnly ? (
           <div className="flex flex-wrap items-center gap-1.5">
             <Button
-              aria-label={`Pick ${item.title}`}
+              aria-label={m.session_background_pick_title({ title: item.title }, { locale })}
               disabled={busy}
               onClick={() => handlers.onPick(item)}
               size="xs"
               type="button"
             >
               <Play aria-hidden="true" className="size-3" />
-              Pick
+              {m.session_background_pick({}, { locale })}
             </Button>
             <ProposalSnoozeMenu
               disabled={busy}
@@ -125,22 +135,24 @@ function CompactProposalRow({
               size="xs"
             />
             <Button
-              aria-label={`Dismiss ${item.title}`}
+              aria-label={m.session_background_dismiss_title({ title: item.title }, { locale })}
               disabled={busy}
               onClick={() => handlers.onDismiss(item)}
               size="xs"
               type="button"
               variant="ghost"
             >
-              Dismiss
+              {m.session_background_dismiss({}, { locale })}
             </Button>
           </div>
         ) : null
       ) : (
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line-soft pt-2 text-eyebrow text-subtle">
-          <span>Older format · reply in conversation to run.</span>
+          <span>
+            {m.session_background_older_format_reply_in_conversation_to_run({}, { locale })}
+          </span>
           <Pill size="xs" tone="neutral">
-            Untracked
+            {m.session_background_untracked({}, { locale })}
           </Pill>
         </div>
       )}
@@ -157,6 +169,8 @@ function CompanionSkillReviewsBlock({
   skillReviewSlots?: ReactNode;
   hasPendingProposals: boolean;
 }) {
+  const locale = useLocale();
+
   if (skillReviews.length === 0 && !skillReviewSlots) return null;
   return (
     <div
@@ -164,10 +178,11 @@ function CompanionSkillReviewsBlock({
       data-testid="companion-skill-reviews"
     >
       <FieldHeader>
-        <Eyebrow className="text-subtle">Pending skill reviews</Eyebrow>
-        <HelpTip label="About pending skill reviews">
-          Skills wait for your review before the agent can use them. They never run as action
-          proposals.
+        <Eyebrow className="text-subtle">
+          {m.session_background_pending_skill_reviews({}, { locale })}
+        </Eyebrow>
+        <HelpTip label={m.session_background_about_pending_skill_reviews({}, { locale })}>
+          {m.session_background_skills_wait_for_your_review_before_the_agent({}, { locale })}
         </HelpTip>
       </FieldHeader>
       {skillReviewSlots ??
@@ -179,7 +194,7 @@ function CompanionSkillReviewsBlock({
           >
             <div className="flex items-center gap-1.5 text-eyebrow text-subtle">
               <Sparkles aria-hidden="true" className="size-3 text-attn" />
-              <span>Skill review</span>
+              <span>{m.session_background_skill_review({}, { locale })}</span>
               {review.when ? (
                 <>
                   <span aria-hidden="true">·</span>
@@ -190,7 +205,9 @@ function CompanionSkillReviewsBlock({
             <h4 className="truncate text-small-body font-medium text-fg-strong">{review.name}</h4>
             <div>
               <Button onClick={review.onReview} size="xs" type="button" variant="secondary">
-                {review.stale ? "Review the latest" : "Review skill"}
+                {review.stale
+                  ? m.session_background_review_the_latest({}, { locale })
+                  : m.session_background_review_skill({}, { locale })}
               </Button>
             </div>
           </div>
@@ -208,6 +225,8 @@ function CompanionIncompleteReadBlock({
   readOnly: boolean;
   onPreviewRead?: () => void;
 }) {
+  const locale = useLocale();
+
   if (unsatisfiedReads.length === 0) return null;
   return (
     <div className="flex flex-col gap-2">
@@ -216,7 +235,7 @@ function CompanionIncompleteReadBlock({
         <div className="flex justify-end">
           <Button onClick={onPreviewRead} size="xs" type="button" variant="secondary">
             <Eye aria-hidden="true" className="size-3" />
-            Preview read
+            {m.session_background_preview_read({}, { locale })}
           </Button>
         </div>
       ) : null}
@@ -244,6 +263,8 @@ export function CompanionNeedsYouSection({
   handlers: CompanionProposalHandlers;
   onPreviewRead?: () => void;
 }) {
+  const locale = useLocale();
+
   const pendingProposals = proposals.filter(item => item.state === "pending");
   const snoozedProposals = proposals.filter(item => item.picksTracked && item.state === "snoozed");
   const hasSkillBlock = skillReviews.length > 0 || Boolean(skillReviewSlots);
@@ -254,9 +275,12 @@ export function CompanionNeedsYouSection({
   const allClear = pendingProposals.length === 0 && !hasSkillBlock && unsatisfiedReads.length === 0;
 
   return (
-    <section aria-label="Needs you" className="flex flex-col gap-3 p-4">
+    <section
+      aria-label={m.session_background_needs_you({}, { locale })}
+      className="flex flex-col gap-3 p-4"
+    >
       <div className="flex items-center justify-between gap-2">
-        <Eyebrow className="text-fg">Needs you</Eyebrow>
+        <Eyebrow className="text-fg">{m.session_background_needs_you({}, { locale })}</Eyebrow>
         <Pill size="xs" tone={needsYouCount > 0 ? "attn" : "neutral"}>
           {needsYouCount}
         </Pill>
@@ -277,10 +301,14 @@ export function CompanionNeedsYouSection({
       {pendingProposals.length > 0 ? (
         <div className="flex flex-col gap-2" data-testid="companion-action-proposals">
           <FieldHeader>
-            <Eyebrow className="text-subtle">Action proposals</Eyebrow>
-            <HelpTip label="About action proposals">
-              Action proposals queue work into this conversation only when you pick them. Skill
-              reviews stay separate below.
+            <Eyebrow className="text-subtle">
+              {m.session_background_action_proposals({}, { locale })}
+            </Eyebrow>
+            <HelpTip label={m.session_background_about_action_proposals({}, { locale })}>
+              {m.session_background_action_proposals_queue_work_into_this_conversation_only(
+                {},
+                { locale }
+              )}
             </HelpTip>
           </FieldHeader>
           {pendingProposals.map(item => (
@@ -303,12 +331,18 @@ export function CompanionNeedsYouSection({
 
       {allClear ? (
         <p className="text-small-body text-muted-foreground">
-          All clear. Nothing waiting for your decision.
+          {m.session_background_all_clear_nothing_waiting_for_your_decision({}, { locale })}
         </p>
       ) : null}
 
       {snoozedProposals.length > 0 ? (
-        <Disclosure defaultOpen label={`Snoozed (${snoozedProposals.length})`}>
+        <Disclosure
+          defaultOpen
+          label={m.session_background_snoozed_length(
+            { length: snoozedProposals.length },
+            { locale }
+          )}
+        >
           <div className="flex flex-col gap-2 pt-2">
             {snoozedProposals.map(item => (
               <CompactProposalRow

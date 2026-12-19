@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/composer";
+import { useLocale } from "@compozy/i18n/react";
 import {
   ArrowRight,
   ChevronLeft,
@@ -16,6 +18,8 @@ interface ModelProps {
 
 /** Whether the agent waits for these answers or keeps working meanwhile. */
 export function QuestionnaireRequestStatus({ model }: ModelProps) {
+  const locale = useLocale();
+
   const waiting = model.mode === "blocking";
   const Icon = waiting ? PauseCircle : MessageCircleQuestion;
   return (
@@ -28,20 +32,22 @@ export function QuestionnaireRequestStatus({ model }: ModelProps) {
       data-testid="clarification-dock-mode"
     >
       <Icon aria-hidden="true" className="size-4" />
-      {waiting ? "Waiting for you" : "Optional"}
+      {waiting ? m.composer_waiting_for_you({}, { locale }) : m.composer_optional({}, { locale })}
     </span>
   );
 }
 
 /** One segment per question: answered, unanswered or current. A segment opens its question. */
 export function QuestionnaireSteps({ model }: ModelProps) {
+  const locale = useLocale();
+
   if (model.total === 1) return null;
   return (
-    <nav aria-label="Questions" className="flex min-w-0 flex-1 gap-1">
+    <nav aria-label={m.composer_questions({}, { locale })} className="flex min-w-0 flex-1 gap-1">
       {model.questionnaire.questions.map((question, i) => {
         const active = i === model.index && (model.view !== "panel" || model.expanded);
         const filled = Boolean(model.values[i]);
-        const label = `${i + 1}. ${question.title} · ${filled ? "Answered" : "Unanswered"}`;
+        const label = `${i + 1}. ${question.title} · ${filled ? m.composer_answered_2({}, { locale }) : m.composer_unanswered({}, { locale })}`;
         return (
           <Button
             key={question.key}
@@ -70,6 +76,8 @@ export function QuestionnaireSteps({ model }: ModelProps) {
 
 /** Cancel, Back and the primary action: Next, Next unanswered or the explicit send. */
 export function QuestionnaireActions({ model }: ModelProps) {
+  const locale = useLocale();
+
   const { action, advance, canAdvance, showSend, goTo, index, total, view } = model;
   return (
     <Dock.Actions className="shrink-0 flex-wrap gap-1.5">
@@ -80,18 +88,18 @@ export function QuestionnaireActions({ model }: ModelProps) {
         onClick={model.requestCancel}
         variant="quiet"
       >
-        Cancel
+        {m.composer_cancel({}, { locale })}
       </Button>
       {view === "card" && total > 1 && index > 0 ? (
         <Button
-          aria-label="Back"
+          aria-label={m.composer_back({}, { locale })}
           className="px-1 @xs:px-3"
           data-testid="clarification-dock-back"
           onClick={() => goTo(index - 1)}
           variant="ghost"
         >
           <ChevronLeft aria-hidden="true" className="size-3.5" />{" "}
-          <span className="hidden @xs:inline">Back</span>
+          <span className="hidden @xs:inline">{m.composer_back({}, { locale })}</span>
         </Button>
       ) : null}
       <Button
@@ -114,15 +122,17 @@ export function QuestionnaireActions({ model }: ModelProps) {
 
 /** Sending, canceling and a retryable failure, as quiet status lines. */
 export function QuestionnaireStatus({ model }: ModelProps) {
+  const locale = useLocale();
+
   return (
     <>
       {model.submittingKind ? (
         <Dock.Status data-testid="clarification-dock-status" role="status">
           {model.submittingKind === "cancel"
-            ? "Canceling…"
+            ? m.composer_canceling({}, { locale })
             : model.total === 1
-              ? "Sending your answer…"
-              : "Sending your answers…"}
+              ? m.composer_sending_your_answer({}, { locale })
+              : m.composer_sending_your_answers({}, { locale })}
         </Dock.Status>
       ) : null}
       {model.errorMessage ? (
@@ -136,21 +146,34 @@ export function QuestionnaireStatus({ model }: ModelProps) {
 
 /** Confirms discarding draft answers. Nothing is sent; the agent learns only that you canceled. */
 export function QuestionnaireCancelDialog({ model }: ModelProps) {
+  const locale = useLocale();
+
   const single = model.total === 1;
-  const drafts = model.count === 1 ? "draft answer" : `${model.count} draft answers`;
+  const drafts =
+    model.count === 1
+      ? m.composer_draft_answer({}, { locale })
+      : m.composer_count_draft_answers({ count: model.count }, { locale });
   const effect =
     model.mode === "blocking"
-      ? " The agent continues without your answers."
-      : " The agent keeps working.";
+      ? m.composer_the_agent_continues_without_your_answers({}, { locale })
+      : m.composer_the_agent_keeps_working({}, { locale });
   return (
     <ConfirmDialog
-      cancelLabel="Keep answering"
-      confirmLabel={single ? "Cancel question" : "Cancel questions"}
-      description={`Your ${drafts} will be discarded.${effect}`}
+      cancelLabel={m.composer_keep_answering({}, { locale })}
+      confirmLabel={
+        single
+          ? m.composer_cancel_question({}, { locale })
+          : m.composer_cancel_questions({}, { locale })
+      }
+      description={m.composer_your_drafts_will_be_discarded_effect({ drafts, effect }, { locale })}
       onConfirm={model.cancel}
       onOpenChange={model.setConfirming}
       open={model.confirming}
-      title={single ? "Cancel this question?" : "Cancel all questions?"}
+      title={
+        single
+          ? m.composer_cancel_this_question({}, { locale })
+          : m.composer_cancel_all_questions({}, { locale })
+      }
       tone="destructive"
     />
   );

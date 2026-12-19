@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_inspector";
+import { useLocale } from "@compozy/i18n/react";
 import { AlertCircle, Ban, CircleDashed, FoldVertical } from "@compozy/ui/icons";
 import type { ReactNode } from "react";
 
@@ -34,28 +36,28 @@ function compactionView(status: string): CompactionView {
             className="size-3 text-subtle"
           />
         ),
-        label: "Compacting context…",
+        label: m.session_inspector_compacting_context(),
         emphasized: true,
       };
     case "completed":
       return {
         tone: "neutral",
         icon: <FoldVertical />,
-        label: "Context compacted",
+        label: m.session_inspector_context_compacted(),
         emphasized: true,
       };
     case "failed":
       return {
         tone: "destructive",
         icon: <AlertCircle />,
-        label: "Context compaction failed",
+        label: m.session_inspector_context_compaction_failed(),
         emphasized: true,
       };
     case "cancelled":
       return {
         tone: "neutral",
         icon: <Ban />,
-        label: "Context compaction cancelled",
+        label: m.session_inspector_context_compaction_cancelled(),
         emphasized: false,
       };
     default:
@@ -70,6 +72,8 @@ function compactionView(status: string): CompactionView {
  * row follows the item from "Compacting context…" to its terminal state.
  */
 export function SessionCompactionItem({ item }: SessionCompactionItemProps) {
+  const locale = useLocale();
+
   const view = compactionView(item.status);
   const failed = item.status === "failed";
   const summary = item.summary?.trim() ? item.summary : null;
@@ -95,14 +99,14 @@ export function SessionCompactionItem({ item }: SessionCompactionItemProps) {
       </Marker>
       {summary ? (
         <Disclosure
-          label="Summary"
+          label={m.session_inspector_summary({}, { locale })}
           size="md"
           className="ml-1"
           contentProps={{ className: "pt-0.5" }}
           data-testid="session-compaction-summary"
         >
           <div
-            aria-label="Compaction summary"
+            aria-label={m.session_inspector_compaction_summary({}, { locale })}
             data-testid="session-compaction-summary-content"
             role="region"
             tabIndex={0}

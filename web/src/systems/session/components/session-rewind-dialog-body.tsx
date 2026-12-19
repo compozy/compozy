@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_dialogs";
+import { useLocale } from "@compozy/i18n/react";
 /**
  * Ready-state body and sub-sections for `SessionRewindDialogView` (`_uiux.md` S2).
  */
@@ -29,12 +31,18 @@ import { RewindErrorAlert, RewindRecoveryPanel } from "./session-rewind-dialog-a
 import { RewindFilesSection } from "./session-rewind-dialog-parts";
 
 function RewindTurnStatusBanner({ preview }: { preview: SessionRewindPreview }) {
+  const locale = useLocale();
+
   if (preview.pendingInputs > 0) {
     return (
       <Alert data-testid="rewind-queued-blocker" variant="warning">
         <TriangleAlert aria-hidden="true" />
-        <AlertTitle>Queued messages are waiting to send</AlertTitle>
-        <AlertDescription>Clear queued messages before rewinding this session.</AlertDescription>
+        <AlertTitle>
+          {m.session_dialogs_queued_messages_are_waiting_to_send({}, { locale })}
+        </AlertTitle>
+        <AlertDescription>
+          {m.session_dialogs_clear_queued_messages_before_rewinding_this_session({}, { locale })}
+        </AlertDescription>
       </Alert>
     );
   }
@@ -47,10 +55,12 @@ function RewindTurnStatusBanner({ preview }: { preview: SessionRewindPreview }) 
     >
       <Clock aria-hidden="true" className="mt-0.5 size-3.5 shrink-0 text-info" />
       <div className="min-w-0 flex-1">
-        <p className="font-medium text-fg">The current turn will stop before rewinding.</p>
+        <p className="font-medium text-fg">
+          {m.session_dialogs_the_current_turn_will_stop_before_rewinding({}, { locale })}
+        </p>
         {preview.hasOpenDecision ? (
           <p className="mt-0.5 text-form-hint text-muted-foreground">
-            The open approval prompt for this turn will also be canceled.
+            {m.session_dialogs_the_open_approval_prompt_for_this_turn_will({}, { locale })}
           </p>
         ) : null}
       </div>
@@ -69,11 +79,13 @@ function RewindScopeToggle({
   controlsDisabled: boolean;
   onModeChange: (mode: RewindMode) => void;
 }) {
+  const locale = useLocale();
+
   return (
     <section className="flex flex-col gap-2">
-      <Eyebrow className="text-subtle">What to rewind</Eyebrow>
+      <Eyebrow className="text-subtle">{m.session_dialogs_what_to_rewind({}, { locale })}</Eyebrow>
       <ToggleGroup
-        aria-label="Rewind scope"
+        aria-label={m.session_dialogs_rewind_scope({}, { locale })}
         className="grid w-full grid-cols-1 rounded-lg bg-sunken p-1 sm:grid-cols-2"
         data-testid="rewind-mode-toggle"
         onValueChange={next => {
@@ -93,7 +105,7 @@ function RewindScopeToggle({
           value="files"
         >
           <FilesIcon aria-hidden="true" className="size-3.5 shrink-0" />
-          Conversation and files
+          {m.session_dialogs_conversation_and_files({}, { locale })}
         </ToggleGroupItem>
         <ToggleGroupItem
           className="h-auto min-h-9 w-full justify-center gap-2 rounded-md border border-transparent py-1.5 text-center text-small-body whitespace-normal aria-pressed:border-line aria-pressed:bg-surface-2 aria-pressed:text-fg"
@@ -102,7 +114,7 @@ function RewindScopeToggle({
           value="conversation"
         >
           <MessageSquare aria-hidden="true" className="size-3.5 shrink-0" />
-          Conversation only
+          {m.session_dialogs_conversation_only({}, { locale })}
         </ToggleGroupItem>
       </ToggleGroup>
     </section>
@@ -116,14 +128,15 @@ function RewindHeadMovedAlert({
   checkpointHeadSha?: string;
   currentHeadSha?: string;
 }) {
+  const locale = useLocale();
+
   const fromSha = shortCommitSha(checkpointHeadSha);
   const toSha = shortCommitSha(currentHeadSha);
   return (
     <Alert data-testid="rewind-head-moved-alert" role="status" variant="warning">
       <GitCommitHorizontalIcon aria-hidden="true" />
       <AlertDescription>
-        Commits were made since this checkpoint. Restoring files updates your working tree without
-        resetting Git history.
+        {m.session_dialogs_commits_were_made_since_this_checkpoint_restoring_files({}, { locale })}
       </AlertDescription>
       {fromSha && toSha ? (
         <AlertMeta className="font-mono text-mono-id tabular-nums">
@@ -213,8 +226,11 @@ function deriveReadyBodyState(props: RewindReadyBodyProps) {
   const { preview, error, submitting, recoveringCheckout } = props;
   return {
     filesEligible: preview.fileRestoreEligible && preview.totalFilesToRestore > 0,
-    turnLabel: preview.discardedTurns === 1 ? "turn" : "turns",
-    messageLabel: preview.discardedMessages === 1 ? "message" : "messages",
+    turnLabel: preview.discardedTurns === 1 ? m.session_dialogs_turn() : m.session_dialogs_turns(),
+    messageLabel:
+      preview.discardedMessages === 1
+        ? m.session_dialogs_message_2()
+        : m.session_dialogs_messages(),
     resolvedRecoveryRoot: preview.recoveryCheckoutRoot ?? props.recoveryCheckoutRoot,
     resolvedRecoveryToken: preview.recoveryToken ?? props.recoveryToken,
     controlsDisabled:
@@ -227,17 +243,20 @@ function deriveReadyBodyState(props: RewindReadyBodyProps) {
 }
 
 export function RewindReadyBody(props: RewindReadyBodyProps) {
+  const locale = useLocale();
+
   const { preview, mode, error, attemptLocked, submitting, recoveringCheckout } = props;
   const state = deriveReadyBodyState(props);
 
   return (
     <div className="flex flex-col gap-4">
       <p className="text-small-body text-fg-2 tabular-nums" data-testid="rewind-impact-summary">
-        Discard{" "}
+        {m.session_dialogs_discard({}, { locale })}{" "}
         <span className="font-medium text-fg">
           {preview.discardedTurns} {state.turnLabel}
         </span>{" "}
-        ({preview.discardedMessages} {state.messageLabel}) from here onward.
+        ({preview.discardedMessages} {state.messageLabel}
+        {m.session_dialogs_from_here_onward({}, { locale })}
       </p>
 
       <RewindTurnStatusBanner preview={preview} />

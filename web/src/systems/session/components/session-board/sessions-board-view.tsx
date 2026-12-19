@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_board";
+import { useLocale } from "@compozy/i18n/react";
 import { TriangleAlert } from "@compozy/ui/icons";
 import type { ReactNode } from "react";
 
@@ -117,14 +119,16 @@ export function SessionsBoardView({
 
 /** The saved project order failed to load: the retry shows in every state of the lanes. */
 function SessionsBoardLayoutWarning({ error }: { error: SessionsBoardModel["layoutError"] }) {
+  const locale = useLocale();
+
   if (!error) return null;
   return (
     <Alert className="mb-2 w-auto px-2.5 py-2" role="status" variant="warning">
       <TriangleAlert aria-hidden="true" />
-      <AlertDescription>Couldn&rsquo;t load folders.</AlertDescription>
+      <AlertDescription>{m.session_board_couldnt_load_folders({}, { locale })}</AlertDescription>
       <AlertActions>
         <Button onClick={error.retry} size="xs" type="button" variant="secondary">
-          Retry
+          {m.session_board_retry({}, { locale })}
         </Button>
       </AlertActions>
     </Alert>
@@ -140,6 +144,8 @@ function SessionsBoardLanes({
   row: SessionsBoardRow;
   renderLane: SessionsBoardViewProps["renderLane"];
 }) {
+  const locale = useLocale();
+
   if (board.lanesError) return <SessionsBoardLanesFailure onRetry={board.lanesError.retry} />;
   if (board.lanesLoading) return <SessionsBoardLanesSkeleton />;
   if (board.lanesDenied) {
@@ -150,7 +156,8 @@ function SessionsBoardLanes({
         data-testid="sessions-board-lanes-denied"
         role="status"
       >
-        Access to sessions on {board.lanesDenied.computerName} was denied.
+        {m.session_board_access_to_sessions_on({}, { locale })} {board.lanesDenied.computerName}{" "}
+        {m.session_board_was_denied({}, { locale })}
       </p>
     );
   }
@@ -160,7 +167,7 @@ function SessionsBoardLanes({
         className="px-3 py-8 text-center text-small-body text-muted-foreground"
         data-testid="sessions-board-lanes-empty"
       >
-        No sessions yet.
+        {m.session_board_no_sessions_yet({}, { locale })}
       </p>
     );
   }

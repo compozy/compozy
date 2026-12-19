@@ -1,8 +1,10 @@
+import * as sideMessages from "@compozy/i18n/messages/composer_states";
+import { useLocale } from "@compozy/i18n/react";
 import { Button, Tooltip, TooltipContent, TooltipTrigger } from "@compozy/ui";
 import { Minus, Plus, X } from "@compozy/ui/icons";
 import type { ReactNode } from "react";
 
-import { SIDE_CHAT_COPY, sideChatTitle } from "../../lib/session-side";
+import { sideChatTitle } from "../../lib/session-side";
 import { SessionSideActionsMenu } from "./session-side-actions-menu";
 import { SessionSideClosedPopover } from "./session-side-closed-popover";
 import type { SessionSideHeaderModel } from "./session-side-header-model";
@@ -67,6 +69,8 @@ export function SessionSideHeaderRow({
   onHide: () => void;
   testId?: string;
 }) {
+  const locale = useLocale();
+
   return (
     <header
       className="flex min-h-11 shrink-0 items-center gap-0.5 border-b border-line-soft bg-canvas px-3 py-2"
@@ -74,10 +78,10 @@ export function SessionSideHeaderRow({
     >
       {children}
       <SessionSideHeaderButton
-        label={SIDE_CHAT_COPY.hide}
+        label={sideMessages.composer_states_side_hide({}, { locale })}
         onClick={onHide}
         testId="side-chat-hide"
-        tooltip={`${SIDE_CHAT_COPY.hide} · ⌘⌥S`}
+        tooltip={`${sideMessages.composer_states_side_hide({}, { locale })} · ⌘⌥S`}
       >
         <Minus aria-hidden="true" className="size-4" />
       </SessionSideHeaderButton>
@@ -86,12 +90,14 @@ export function SessionSideHeaderRow({
 }
 
 function DraftActions({ model }: { model: SessionSideHeaderModel }) {
+  const locale = useLocale();
+
   const { current, onDiscardDraft } = model;
   return (
     <>
       {current?.kind === "draft" && onDiscardDraft ? (
         <SessionSideHeaderButton
-          label={SIDE_CHAT_COPY.discardDraft}
+          label={sideMessages.composer_states_side_discard_draft({}, { locale })}
           onClick={() => onDiscardDraft(current.draft.id)}
           testId="side-chat-discard-draft"
         >
@@ -99,7 +105,7 @@ function DraftActions({ model }: { model: SessionSideHeaderModel }) {
         </SessionSideHeaderButton>
       ) : null}
       <SessionSideHeaderButton
-        label={SIDE_CHAT_COPY.newSideChat}
+        label={sideMessages.composer_states_new_side_chat({}, { locale })}
         onClick={model.onNew}
         testId="side-chat-new"
       >

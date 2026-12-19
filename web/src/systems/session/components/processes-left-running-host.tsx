@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/transcript";
+import { useLocale } from "@compozy/i18n/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "@compozy/ui";
 
@@ -19,6 +21,8 @@ export interface ProcessesLeftRunningHostProps {
  * identity-checked operator route, which also reaches deleted sessions.
  */
 export function ProcessesLeftRunningHost({ open, onOpenChange }: ProcessesLeftRunningHostProps) {
+  const locale = useLocale();
+
   const queryClient = useQueryClient();
   const query = useQuery({ ...processesLeftRunningOptions(), enabled: open });
   const mutation = useMutation({
@@ -32,7 +36,7 @@ export function ProcessesLeftRunningHost({ open, onOpenChange }: ProcessesLeftRu
         processes.map(process => {
           const profile = profiles.get(processIdentity(process));
           if (!profile)
-            throw new Error("Process ownership changed. Refresh the list and try again.");
+            throw new Error(m.transcript_process_ownership_changed_refresh_the_list_and_try());
           return { ...process, profile };
         })
       );
@@ -71,7 +75,9 @@ export function ProcessesLeftRunningHost({ open, onOpenChange }: ProcessesLeftRu
           .catch(error => {
             console.error("Could not stop processes left running.", error);
             toast.error(
-              error instanceof Error && error.message ? error.message : "Couldn't stop processes."
+              error instanceof Error && error.message
+                ? error.message
+                : m.transcript_couldnt_stop_processes({}, { locale })
             );
           });
       }}

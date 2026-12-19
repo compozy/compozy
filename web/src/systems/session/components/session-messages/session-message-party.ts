@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/transcript_messages";
 import type { ReportAgent } from "../../lib/session-report-identity";
 
 // The other session a session-message surface names (S1–S4), and the copy
@@ -45,7 +46,7 @@ export type SessionMessageOpen = (
   options: SessionMessageOpenOptions
 ) => void;
 
-export const DELETED_SESSION_LABEL = "a deleted session";
+export const getDeletedSessionLabel = m.transcript_messages_a_deleted_session;
 
 /** Static parties can supply a workspace directly. User navigation requires a resolved owner. */
 export function canOpenSessionParty(party: SessionMessageParty): boolean {
@@ -67,14 +68,36 @@ export type SessionPartyVerb =
   | "Sent to"
   | "Could not send to";
 
+const PARTY_VERB: Record<SessionPartyVerb, () => string> = {
+  "Message from": m.transcript_messages_message_from,
+  "Reply from": m.transcript_messages_reply_from,
+  "Sending to": m.transcript_messages_sending_to,
+  "Sent to": m.transcript_messages_sent_to,
+  "Could not send to": m.transcript_messages_could_not_send_to,
+};
+
+export function sessionPartyVerb(verb: SessionPartyVerb): string {
+  return PARTY_VERB[verb]();
+}
+
 // While the label read is pending nothing is named, so each verb phrase
 // stands alone as a noun phrase instead of dangling ("Reply from, …").
 const PENDING_PHRASE: Record<SessionPartyVerb, string> = {
-  "Message from": "Message",
-  "Reply from": "Reply",
-  "Sending to": "Sending message",
-  "Sent to": "Sent message",
-  "Could not send to": "Message not sent",
+  get "Message from"() {
+    return m.transcript_messages_message();
+  },
+  get "Reply from"() {
+    return m.transcript_messages_reply();
+  },
+  get "Sending to"() {
+    return m.transcript_messages_sending_message();
+  },
+  get "Sent to"() {
+    return m.transcript_messages_sent_message();
+  },
+  get "Could not send to"() {
+    return m.transcript_messages_message_not_sent();
+  },
 };
 
 /**
@@ -83,7 +106,7 @@ const PENDING_PHRASE: Record<SessionPartyVerb, string> = {
  */
 export function sessionPartyPhrase(verb: SessionPartyVerb, party: SessionMessageParty): string {
   if (party.pending) return PENDING_PHRASE[verb];
-  return `${verb} ${party.title ?? DELETED_SESSION_LABEL}`;
+  return `${sessionPartyVerb(verb)} ${party.title ?? getDeletedSessionLabel()}`;
 }
 
 /** The left-aligned card frame of agent-authored turns: the subagent card's grammar. */

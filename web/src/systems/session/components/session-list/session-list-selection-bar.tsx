@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_sidebar";
+import { useLocale } from "@compozy/i18n/react";
 import { Tag, Trash2, X } from "@compozy/ui/icons";
 
 import {
@@ -43,13 +45,20 @@ export function SessionListSelectionBar({
   testIdPrefix,
   className,
 }: SessionListSelectionBarProps) {
+  const locale = useLocale();
+
   const { count, disabled, onDelete } = verbs;
-  const allLabel = allSelected ? "Clear selection" : "Select all";
-  const deleteLabel = `Delete ${selectionMembersLabel(count, verbs.subagents?.count)}`;
+  const allLabel = allSelected
+    ? m.session_sidebar_clear_selection({}, { locale })
+    : m.session_sidebar_select_all({}, { locale });
+  const deleteLabel = m.session_sidebar_delete_value(
+    { value: selectionMembersLabel(count, verbs.subagents?.count) },
+    { locale }
+  );
   return (
     <div
       role="toolbar"
-      aria-label="Selected sessions"
+      aria-label={m.session_sidebar_selected_sessions({}, { locale })}
       className={cn(SESSION_LIST_BAR_CLASS, className)}
       data-testid={`${testIdPrefix}-selection-bar`}
     >
@@ -72,10 +81,10 @@ export function SessionListSelectionBar({
         className="ml-1.5 min-w-0 text-small-body font-medium text-fg tabular-nums"
         data-testid={`${testIdPrefix}-selection-count`}
       >
-        {count} selected
+        {count} {m.session_sidebar_selected({}, { locale })}
         {hiddenByFilter > 0 ? (
           <span className="ml-1 inline-block whitespace-nowrap text-micro font-normal text-subtle">
-            · {hiddenByFilter} hidden
+            · {hiddenByFilter} {m.session_sidebar_hidden({}, { locale })}
           </span>
         ) : null}
       </span>
@@ -87,7 +96,10 @@ export function SessionListSelectionBar({
               <Button
                 variant="ghost"
                 size="icon-sm"
-                aria-label={`Edit labels for ${selectionMembersLabel(verbs.labelable ?? 0)}`}
+                aria-label={m.session_sidebar_edit_labels_for_value(
+                  { value: selectionMembersLabel(verbs.labelable ?? 0) },
+                  { locale }
+                )}
                 disabled={disabled}
                 onClick={verbs.onLabels}
                 className="shrink-0"
@@ -97,7 +109,7 @@ export function SessionListSelectionBar({
               </Button>
             }
           />
-          <TooltipContent>Labels…</TooltipContent>
+          <TooltipContent>{m.session_sidebar_labels_2({}, { locale })}</TooltipContent>
         </Tooltip>
       ) : null}
       <Tooltip>
@@ -123,7 +135,7 @@ export function SessionListSelectionBar({
           <TooltipTrigger
             render={
               <DropdownMenuTrigger
-                aria-label="More actions"
+                aria-label={m.session_sidebar_more_actions({}, { locale })}
                 aria-haspopup="menu"
                 data-testid={`${testIdPrefix}-selection-more`}
                 render={
@@ -134,7 +146,7 @@ export function SessionListSelectionBar({
               </DropdownMenuTrigger>
             }
           />
-          <TooltipContent>More actions</TooltipContent>
+          <TooltipContent>{m.session_sidebar_more_actions({}, { locale })}</TooltipContent>
         </Tooltip>
         <DropdownMenuContent align="end" className="w-auto min-w-56">
           <SessionSelectionMenuItems
@@ -150,7 +162,7 @@ export function SessionListSelectionBar({
             <Button
               variant="ghost"
               size="icon-sm"
-              aria-label="Done"
+              aria-label={m.session_sidebar_done({}, { locale })}
               className="shrink-0"
               onClick={onClear}
               data-testid={`${testIdPrefix}-selection-done`}
@@ -160,7 +172,7 @@ export function SessionListSelectionBar({
           }
         />
         <TooltipContent>
-          Done <Kbd>esc</Kbd>
+          {m.session_sidebar_done({}, { locale })} <Kbd>esc</Kbd>
         </TooltipContent>
       </Tooltip>
     </div>

@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/session_sidebar";
 /**
  * The session list's Filter facets: one per question a person asks of a long list. Facets AND
  * together; values inside a facet OR. Automation runs is a toggle facet. Model uses the runtime
@@ -31,15 +32,49 @@ import {
 } from "./session-list-filter-values";
 
 const OPERATORS = [
-  { value: SESSION_LIST_FILTER_OPERATORS.is, label: "is" },
-  { value: SESSION_LIST_FILTER_OPERATORS.is_not, label: "is not" },
+  {
+    value: SESSION_LIST_FILTER_OPERATORS.is,
+    get label() {
+      return m.session_sidebar_is();
+    },
+  },
+  {
+    value: SESSION_LIST_FILTER_OPERATORS.is_not,
+    get label() {
+      return m.session_sidebar_is_not();
+    },
+  },
 ];
 
 const TYPE_OPTIONS: readonly { value: SessionListKind; label: string; icon: typeof Bot }[] = [
-  { value: "root", label: "Started by you", icon: MessageSquare },
-  { value: "child", label: "Child session", icon: ListTree },
-  { value: "subagent", label: "Subagent", icon: Bot },
-  { value: "always_on", label: "Always-on", icon: Repeat2 },
+  {
+    value: "root",
+    get label() {
+      return m.session_sidebar_started_by_you();
+    },
+    icon: MessageSquare,
+  },
+  {
+    value: "child",
+    get label() {
+      return m.session_sidebar_child_session_2();
+    },
+    icon: ListTree,
+  },
+  {
+    value: "subagent",
+    get label() {
+      return m.session_sidebar_subagent();
+    },
+    icon: Bot,
+  },
+  {
+    value: "always_on",
+    get label() {
+      return m.session_sidebar_always_on();
+    },
+    icon: Repeat2,
+  },
 ];
 
 const chipValues: FilterFieldConfig<string>["customValueRenderer"] = (values, options) => (
@@ -74,7 +109,7 @@ export function sessionListFilterFields({
       ? [
           {
             key: "labels",
-            label: "Labels",
+            label: m.session_sidebar_labels(),
             icon: <Icon as={Tag} size="sm" />,
             type: "multiselect" as const,
             operators: OPERATORS,
@@ -94,7 +129,7 @@ export function sessionListFilterFields({
       : []),
     {
       key: "type",
-      label: "Type",
+      label: m.session_sidebar_type(),
       icon: <Icon as={Blocks} size="sm" />,
       type: "multiselect",
       operators: OPERATORS,
@@ -108,7 +143,7 @@ export function sessionListFilterFields({
     },
     {
       key: "agent",
-      label: "Agent",
+      label: m.session_sidebar_agent(),
       icon: <Icon as={UserRound} size="sm" />,
       type: "multiselect",
       searchable: true,
@@ -123,7 +158,7 @@ export function sessionListFilterFields({
     },
     {
       key: "model",
-      label: "Model",
+      label: m.session_sidebar_model(),
       icon: <Icon as={Sparkles} size="sm" />,
       type: "multiselect",
       operators: OPERATORS,
@@ -139,7 +174,7 @@ export function sessionListFilterFields({
       ? [
           {
             key: "project",
-            label: "Project",
+            label: m.session_sidebar_project(),
             icon: <Icon as={FolderGit2} size="sm" />,
             type: "multiselect" as const,
             searchable: true,
@@ -152,7 +187,7 @@ export function sessionListFilterFields({
       : []),
     {
       key: "automation",
-      label: "Automation runs",
+      label: m.session_sidebar_automation_runs(),
       icon: <Icon as={Zap} size="sm" />,
       type: "toggle",
     },

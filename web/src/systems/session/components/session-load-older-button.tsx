@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/transcript";
+import { useLocale } from "@compozy/i18n/react";
 import { Button, Spinner } from "@compozy/ui";
 
 export function SessionLoadOlderButton({
@@ -7,6 +9,8 @@ export function SessionLoadOlderButton({
   isLoading: boolean;
   onClick: () => void;
 }) {
+  const locale = useLocale();
+
   return (
     <div className="flex justify-center py-2">
       <Button
@@ -19,7 +23,9 @@ export function SessionLoadOlderButton({
         data-testid="load-older-session-messages"
       >
         {isLoading ? <Spinner aria-hidden="true" /> : null}
-        {isLoading ? "Loading older messages" : "Load older messages"}
+        {isLoading
+          ? m.transcript_loading_older_messages({}, { locale })
+          : m.transcript_load_older_messages({}, { locale })}
       </Button>
     </div>
   );

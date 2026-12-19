@@ -8,7 +8,7 @@ import {
   type SessionBatchResult,
 } from "./session-batch";
 import { BATCH_CHILD_SKIP, BATCH_SUBAGENT_SKIP, type BatchVerb } from "./session-batch-eligibility";
-import { SUBAGENT_PARENT_ARCHIVED_SKIP } from "./subagent-selection";
+import { getSubagentParentArchivedSkip } from "./subagent-selection";
 import { getSessionDisplayTitle } from "./session-display-title";
 import { parseSessionRowKey, sessionComputerOf, sessionRowKeyFor } from "./session-row-ref";
 
@@ -53,7 +53,7 @@ export function batchSkipNote(skipped: ReadonlyMap<string, number>): string | un
   const total = [...skipped.values()].reduce((sum, count) => sum + count, 0);
   if (total === 0) return undefined;
   const reasons = [...skipped].map(([reason, count]) => skipReasonText(reason, count)).join(", ");
-  const next = skipped.has(SUBAGENT_PARENT_ARCHIVED_SKIP)
+  const next = skipped.has(getSubagentParentArchivedSkip())
     ? m.session_list_unarchive_the_parent_session_first()
     : "";
   return m.session_list_total_skipped_reasons_next({ total, reasons, next });

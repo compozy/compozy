@@ -6,7 +6,7 @@ import { toast } from "@compozy/ui";
 import { normalizeComputerId } from "@/lib/computer-scope";
 
 import {
-  SESSION_BULK_MOVE_DIFFERENT_COMPUTERS,
+  getSessionBulkMoveDifferentComputers,
   sessionBulkMove,
   sessionBulkMoveBlockedReason,
   sessionBulkMoveIds,
@@ -181,7 +181,7 @@ function bulkFolderSelection({
   );
   const pairBlockedReason =
     distinctComputers.size > 1
-      ? SESSION_BULK_MOVE_DIFFERENT_COMPUTERS
+      ? getSessionBulkMoveDifferentComputers()
       : pairs.length > 1
         ? m.session_actions_select_sessions_from_one_project_and_profile_to()
         : null;

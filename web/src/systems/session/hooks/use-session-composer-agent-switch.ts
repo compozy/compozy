@@ -13,12 +13,12 @@ import {
 } from "../adapters/session-derive-api";
 import { sessionDetailOptions } from "../lib/query-options";
 import {
-  SESSION_COMPOSER_SWITCH_ATTACHMENTS_REFUSED,
-  SESSION_COMPOSER_SWITCH_COMMITTED,
-  SESSION_COMPOSER_SWITCH_FAILED,
-  SESSION_COMPOSER_SWITCH_OPEN_CHILD,
-  SESSION_COMPOSER_SWITCH_OPEN_CHILD_FAILED,
-  SESSION_COMPOSER_SWITCH_UNAVAILABLE,
+  getSessionComposerSwitchAttachmentsRefused,
+  getSessionComposerSwitchCommitted,
+  getSessionComposerSwitchFailed,
+  getSessionComposerSwitchOpenChild,
+  getSessionComposerSwitchOpenChildFailed,
+  getSessionComposerSwitchUnavailable,
   sessionComposerSwitchAgents,
   sessionComposerSwitchTarget,
 } from "../lib/session-composer-agent-switch";
@@ -116,7 +116,7 @@ export function useSessionComposerAgentSwitch({
       toast.error(
         error instanceof Error && error.message
           ? error.message
-          : SESSION_COMPOSER_SWITCH_OPEN_CHILD_FAILED
+          : getSessionComposerSwitchOpenChildFailed()
       );
     }
   };
@@ -137,9 +137,9 @@ export function useSessionComposerAgentSwitch({
     }
     const { childSessionId, quote } = created;
     toast.error(message, {
-      description: SESSION_COMPOSER_SWITCH_COMMITTED,
+      description: getSessionComposerSwitchCommitted(),
       action: {
-        label: SESSION_COMPOSER_SWITCH_OPEN_CHILD,
+        label: getSessionComposerSwitchOpenChild(),
         onClick: () => void openCommittedChild(childSessionId, quote),
       },
     });
@@ -157,7 +157,7 @@ export function useSessionComposerAgentSwitch({
     }
     const failure = error instanceof Error ? sessionDeriveFailureText(error) : "";
     if (failure === null) return;
-    report(failure || SESSION_COMPOSER_SWITCH_FAILED, created);
+    report(failure || getSessionComposerSwitchFailed(), created);
   };
 
   const submit = async ({
@@ -169,11 +169,11 @@ export function useSessionComposerAgentSwitch({
   }): Promise<boolean> => {
     if (!chosenTarget || !armed) return false;
     if (!target) {
-      report(SESSION_COMPOSER_SWITCH_UNAVAILABLE, committed);
+      report(getSessionComposerSwitchUnavailable(), committed);
       return false;
     }
     if (attachmentCount > 0) {
-      report(SESSION_COMPOSER_SWITCH_ATTACHMENTS_REFUSED, committed);
+      report(getSessionComposerSwitchAttachmentsRefused(), committed);
       return false;
     }
     const sentQuote = peekSessionTerminalQuote(sessionKey);
@@ -196,7 +196,7 @@ export function useSessionComposerAgentSwitch({
       });
       const child = result.session;
       if (result.derived.child_deleted || !child) {
-        toast.error(SESSION_COMPOSER_SWITCH_FAILED);
+        toast.error(getSessionComposerSwitchFailed());
         return false;
       }
       // A retry that replays the created session lands with the quote that request carried.

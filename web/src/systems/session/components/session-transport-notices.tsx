@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/transcript";
+import { useLocale } from "@compozy/i18n/react";
 import { History, WifiOff } from "@compozy/ui/icons";
 
 import { Button, Marker } from "@compozy/ui";
@@ -13,6 +15,8 @@ import { describeSessionHistoryReset } from "../lib/session-transport";
  * is the same recovery the sync-failed pane offers.
  */
 export function SessionTransportFailureNotice() {
+  const locale = useLocale();
+
   const transport = useSessionTransportState();
   if (transport.phase !== "failed" || transport.failure === null) return null;
   const lostAt = transport.lastLiveAt === null ? "" : formatMessageTimestamp(transport.lastLiveAt);
@@ -23,8 +27,13 @@ export function SessionTransportFailureNotice() {
       tone="destructive"
       icon={<WifiOff />}
     >
-      <b>{lostAt ? `Live updates stopped at ${lostAt}` : "Live updates stopped"}</b> — couldn&apos;t
-      reconnect after {transport.failure.attempts} tries. What you see is saved up to then.{" "}
+      <b>
+        {lostAt
+          ? m.transcript_live_updates_stopped_at_lost_at({ lost_at: lostAt }, { locale })
+          : m.transcript_live_updates_stopped({}, { locale })}
+      </b>{" "}
+      {m.transcript_couldnt_reconnect_after({}, { locale })} {transport.failure.attempts}{" "}
+      {m.transcript_tries_what_you_see_is_saved_up_to({}, { locale })}{" "}
       <Button
         type="button"
         variant="link"
@@ -35,7 +44,7 @@ export function SessionTransportFailureNotice() {
         onClick={transport.retry}
         data-testid="session-transport-failure-retry"
       >
-        Try again
+        {m.transcript_try_again({}, { locale })}
       </Button>
     </Marker>
   );

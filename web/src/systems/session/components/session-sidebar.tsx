@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_sidebar";
+import { useLocale } from "@compozy/i18n/react";
 import { use } from "react";
 
 import { useWorktreeScopeId } from "@/hooks/use-window-scope";
@@ -53,11 +55,13 @@ export function SessionSidebar({
   onNewSession,
   sessionActions,
 }: SessionSidebarProps) {
+  const locale = useLocale();
+
   const phone = use(SessionWindowPhoneContext);
   const { setOpen } = useSessionSidebarState();
   return (
     <aside
-      aria-label="Sessions"
+      aria-label={m.session_sidebar_sessions({}, { locale })}
       data-session-rail
       data-state={open ? "open" : "closed"}
       data-testid="session-sidebar"

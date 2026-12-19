@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_moves";
+import { useLocale } from "@compozy/i18n/react";
 import { ChevronRight } from "@compozy/ui/icons";
 import { useState } from "react";
 
@@ -68,6 +70,8 @@ function EligibleRow({
   selected: boolean;
   disabled: boolean;
 }) {
+  const locale = useLocale();
+
   const id = `session-move-target-radio-${target.computerId}`;
   return (
     <label
@@ -97,10 +101,12 @@ function EligibleRow({
           {target.name}
         </span>
         {target.isThisComputer ? (
-          <span className="shrink-0 text-micro text-subtle">This computer</span>
+          <span className="shrink-0 text-micro text-subtle">
+            {m.session_moves_this_computer({}, { locale })}
+          </span>
         ) : null}
         <span className="min-w-0 flex-[1_1_9rem] wrap-anywhere font-mono text-mono-id text-subtle">
-          {target.projectPath ?? "No project yet"}
+          {target.projectPath ?? m.session_moves_no_project_yet({}, { locale })}
         </span>
       </span>
       <StatusDot className="shrink-0" size="sm" tone="success" />
@@ -120,9 +126,11 @@ export function SessionMoveTargetList({
   onSelect,
   disabled = false,
   defaultUnavailableOpen = false,
-  "aria-label": ariaLabel = "Computer",
+  "aria-label": ariaLabel = m.session_moves_computer(),
   className,
 }: SessionMoveTargetListProps) {
+  const locale = useLocale();
+
   const [query, setQuery] = useState("");
   const [unavailableOpen, setUnavailableOpen] = useState(defaultUnavailableOpen);
 
@@ -154,11 +162,14 @@ export function SessionMoveTargetList({
       {showSearch ? (
         <div className="border-b border-line-soft px-2 py-1.5">
           <SearchInput
-            aria-label="Filter computers"
+            aria-label={m.session_moves_filter_computers({}, { locale })}
             containerClassName="w-full"
             disabled={disabled}
             onChange={setQuery}
-            placeholder={`Filter ${targets.length} computers…`}
+            placeholder={m.session_moves_filter_length_computers(
+              { length: targets.length },
+              { locale }
+            )}
             value={query}
           />
         </div>
@@ -180,7 +191,9 @@ export function SessionMoveTargetList({
           />
         ))}
         {filteredEligible.length === 0 ? (
-          <p className="px-3 py-2.5 text-small-body text-muted-foreground">No matching computer.</p>
+          <p className="px-3 py-2.5 text-small-body text-muted-foreground">
+            {m.session_moves_no_matching_computer({}, { locale })}
+          </p>
         ) : null}
       </RadioGroup>
 
@@ -204,7 +217,9 @@ export function SessionMoveTargetList({
             />
             <span>
               {filteredUnavailable.length}{" "}
-              {filteredUnavailable.length === 1 ? "computer unavailable" : "computers unavailable"}
+              {filteredUnavailable.length === 1
+                ? m.session_moves_computer_unavailable({}, { locale })
+                : m.session_moves_computers_unavailable({}, { locale })}
             </span>
           </CollapsibleTrigger>
           <CollapsibleContent className="divide-y divide-line-soft border-t border-line-soft">

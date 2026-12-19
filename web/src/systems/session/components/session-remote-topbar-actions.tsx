@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/transcript";
+import { useLocale } from "@compozy/i18n/react";
 import {
   DropdownMenuGroup,
   DropdownMenuItem,
@@ -28,6 +30,8 @@ export function SessionRemoteTopbarActions({
   remote: RemoteSessionHeaderControls | null;
   hasFileRoot: boolean;
 }) {
+  const locale = useLocale();
+
   if (!remote) return null;
   const hasTerminalScope = remote.computer.scopes.includes("terminal:operate");
   const showRemoteFiles = remote.computer.scopes.includes("files:read") && hasFileRoot;
@@ -45,7 +49,7 @@ export function SessionRemoteTopbarActions({
             disabled={remote.disabled}
             onClick={remote.onOpenTerminal}
           >
-            <SquareTerminal aria-hidden /> Terminal
+            <SquareTerminal aria-hidden /> {m.transcript_terminal({}, { locale })}
           </DropdownMenuItem>
         )}
         {showRemoteFiles && (
@@ -54,7 +58,7 @@ export function SessionRemoteTopbarActions({
             disabled={remote.disabled}
             onClick={remote.onOpenFiles}
           >
-            <FolderOpen aria-hidden /> Files
+            <FolderOpen aria-hidden /> {m.transcript_files({}, { locale })}
           </DropdownMenuItem>
         )}
       </DropdownMenuGroup>

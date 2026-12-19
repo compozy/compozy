@@ -1,3 +1,5 @@
+import * as sideMessages from "@compozy/i18n/messages/composer_states";
+import { useLocale } from "@compozy/i18n/react";
 import type { ReactNode } from "react";
 
 import { Button, HelpTip, Spinner } from "@compozy/ui";
@@ -5,8 +7,6 @@ import { RotateCcw } from "@compozy/ui/icons";
 
 import { AgentMark, agentIdentityOf, humanizeAgentSlug, type AgentPayload } from "@/systems/agent";
 import { ProviderLogo } from "@/systems/settings";
-
-import { SIDE_CHAT_COPY } from "../../lib/session-side";
 
 /** What the draft hero names: the agent the draft opens with and the runtime it will run on. */
 export interface SessionSideDraftHero {
@@ -39,6 +39,8 @@ export type SessionSidePanelBodyState =
 
 /** The side chat panel's body. Pure: the drawer host decides the state and binds the thread. */
 export function SessionSidePanelBody({ state }: { state: SessionSidePanelBodyState }) {
+  const locale = useLocale();
+
   switch (state.kind) {
     case "draft":
       return (
@@ -53,10 +55,12 @@ export function SessionSidePanelBody({ state }: { state: SessionSidePanelBodySta
           className="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center"
           data-testid="side-chat-empty"
         >
-          <p className="text-body font-medium text-fg-strong">{SIDE_CHAT_COPY.noOpenSideChats}</p>
+          <p className="text-body font-medium text-fg-strong">
+            {sideMessages.composer_states_side_no_open_side_chats({}, { locale })}
+          </p>
           {state.readOnly ? null : (
             <Button onClick={state.onNew} size="sm" type="button" variant="secondary">
-              {SIDE_CHAT_COPY.newSideChat}
+              {sideMessages.composer_states_new_side_chat({}, { locale })}
             </Button>
           )}
         </div>
@@ -64,9 +68,11 @@ export function SessionSidePanelBody({ state }: { state: SessionSidePanelBodySta
     case "unavailable":
       return (
         <div className="flex flex-col items-start gap-2 p-4" role="alert">
-          <p className="text-small-body text-muted-foreground">{SIDE_CHAT_COPY.listFailed}</p>
+          <p className="text-small-body text-muted-foreground">
+            {sideMessages.composer_states_side_list_failed({}, { locale })}
+          </p>
           <Button onClick={state.onRetry} size="sm" type="button" variant="ghost">
-            {SIDE_CHAT_COPY.retry}
+            {sideMessages.composer_states_side_retry({}, { locale })}
           </Button>
         </div>
       );
@@ -75,7 +81,7 @@ export function SessionSidePanelBody({ state }: { state: SessionSidePanelBodySta
         <div className="flex min-h-0 flex-1 flex-col" data-testid="side-chat-thread">
           {state.stopped ? (
             <p className="px-4 pt-3 text-small-body text-muted-foreground" role="status">
-              {SIDE_CHAT_COPY.stoppedNote}
+              {sideMessages.composer_states_side_stopped_note({}, { locale })}
             </p>
           ) : null}
           {state.thread}
@@ -87,6 +93,8 @@ export function SessionSidePanelBody({ state }: { state: SessionSidePanelBodySta
 type DraftBodyState = Extract<SessionSidePanelBodyState, { kind: "draft" }>;
 
 function SessionSideDraftBody({ state }: { state: DraftBodyState }) {
+  const locale = useLocale();
+
   const { opening } = state;
   if (!opening) return <SessionSideDraftHeroView hero={state.hero} />;
   if (opening.error === null) {
@@ -98,7 +106,7 @@ function SessionSideDraftBody({ state }: { state: DraftBodyState }) {
         <SessionSideQuestion message={opening.message} />
         <p className="flex items-center gap-2 text-small-body text-muted-foreground" role="status">
           <Spinner aria-hidden="true" className="size-3.5" />
-          {SIDE_CHAT_COPY.opening}
+          {sideMessages.composer_states_side_opening({}, { locale })}
         </p>
       </div>
     );
@@ -113,7 +121,9 @@ function SessionSideDraftBody({ state }: { state: DraftBodyState }) {
         <p className="min-w-0 flex-1 text-small-body text-pretty text-destructive">
           {opening.error}
         </p>
-        <HelpTip label={SIDE_CHAT_COPY.draftKeptHint}>{SIDE_CHAT_COPY.draftKeptHint}</HelpTip>
+        <HelpTip label={sideMessages.composer_states_side_draft_kept_hint({}, { locale })}>
+          {sideMessages.composer_states_side_draft_kept_hint({}, { locale })}
+        </HelpTip>
         {state.readOnly ? null : (
           <Button
             data-testid="side-chat-retry"
@@ -124,7 +134,7 @@ function SessionSideDraftBody({ state }: { state: DraftBodyState }) {
             variant="outline"
           >
             <RotateCcw aria-hidden="true" data-icon="inline-start" />
-            {SIDE_CHAT_COPY.retry}
+            {sideMessages.composer_states_side_retry({}, { locale })}
           </Button>
         )}
       </div>
@@ -134,6 +144,8 @@ function SessionSideDraftBody({ state }: { state: DraftBodyState }) {
 
 /** The empty draft: who will answer and on what, above the composer (approved proto). */
 function SessionSideDraftHeroView({ hero }: { hero: SessionSideDraftHero }) {
+  const locale = useLocale();
+
   const identity = hero.agent ? agentIdentityOf(hero.agent) : null;
   const label = identity?.label ?? humanizeAgentSlug(hero.agentName);
   return (
@@ -154,9 +166,13 @@ function SessionSideDraftHeroView({ hero }: { hero: SessionSideDraftHero }) {
       <div className="flex max-w-full flex-col items-center gap-1.5">
         <div className="flex items-center gap-1">
           <p className="text-heading font-medium text-fg-strong">
-            {hero.quoted ? SIDE_CHAT_COPY.askAboutSelection : SIDE_CHAT_COPY.newSideChat}
+            {hero.quoted
+              ? sideMessages.composer_states_side_ask_about_selection({}, { locale })
+              : sideMessages.composer_states_new_side_chat({}, { locale })}
           </p>
-          <HelpTip label={SIDE_CHAT_COPY.draftHint}>{SIDE_CHAT_COPY.draftHint}</HelpTip>
+          <HelpTip label={sideMessages.composer_states_side_draft_hint({}, { locale })}>
+            {sideMessages.composer_states_side_draft_hint({}, { locale })}
+          </HelpTip>
         </div>
         <p className="flex max-w-full items-center gap-2 text-small-body text-muted-foreground">
           <span className="truncate">{label}</span>

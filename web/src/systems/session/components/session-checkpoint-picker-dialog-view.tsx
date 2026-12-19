@@ -1,13 +1,8 @@
-/**
- * Pure presentation view for `SessionCheckpointPickerDialog` (`_uiux.md` S3).
- * Promoted from the approved prototype using `@compozy/ui` `CommandDialog`
- * grammar with server-side search (`shouldFilter={false}`) and incremental
- * pagination for 100+ turn sessions.
- */
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/session_dialogs";
+import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
-
 import { ChevronDown, Paperclip, RefreshCw, RotateCcw, TriangleAlert } from "@compozy/ui/icons";
-
 import {
   Button,
   Command,
@@ -18,13 +13,12 @@ import {
   CommandItem,
   CommandList,
   Kbd,
-  Pill,
   SkeletonRegion,
   SkeletonRows,
   Spinner,
 } from "@compozy/ui";
-
 import type { SessionCheckpointItem } from "../lib/session-rewind-types";
+import { CheckpointRowFileStats } from "./session-checkpoint-file-stats";
 
 const PICKER_INPUT_RAIL_CLASS = "[&_[data-slot=command-input-group]]:px-3";
 const PICKER_HEAD_CLASS = "border-b border-line pb-2";
@@ -55,35 +49,10 @@ export interface SessionCheckpointPickerDialogViewProps {
 }
 
 function formatAttachmentLabel(attachmentCount: number): string {
-  if (attachmentCount === 1) return "[1 attachment]";
-  if (attachmentCount > 1) return `[${attachmentCount} attachments]`;
-  return "[Attachment]";
-}
-
-function CheckpointRowFileStats({ checkpoint }: { checkpoint: SessionCheckpointItem }) {
-  if (checkpoint.fileState !== "ready") {
-    return <span className="text-eyebrow text-subtle">Conversation only</span>;
-  }
-  if (checkpoint.filesChanged <= 0) {
-    return <span className="text-eyebrow text-faint tabular-nums">0 files</span>;
-  }
-  const fileCountLabel =
-    checkpoint.filesChanged === 1 ? "1 file" : `${checkpoint.filesChanged} files`;
-  return (
-    <>
-      <Pill className="tabular-nums" size="xs" tone="neutral">
-        {fileCountLabel}
-      </Pill>
-      <span className="hidden items-center gap-1 font-mono text-transcript-caption tabular-nums sm:inline-flex">
-        {checkpoint.insertions > 0 ? (
-          <span className="font-medium text-success">+{checkpoint.insertions}</span>
-        ) : null}
-        {checkpoint.deletions > 0 ? (
-          <span className="font-medium text-destructive">−{checkpoint.deletions}</span>
-        ) : null}
-      </span>
-    </>
-  );
+  if (attachmentCount === 1) return m.session_dialogs_1_attachment();
+  if (attachmentCount > 1)
+    return m.session_dialogs_attachment_count_attachments({ attachment_count: attachmentCount });
+  return m.session_dialogs_attachment_placeholder();
 }
 
 function CheckpointRow({
@@ -140,14 +109,18 @@ function CheckpointPickerHeaderCount({
   filteredCount: number;
   totalCount: number;
 }) {
+  const locale = useLocale();
+
   if (!visible || totalCount <= 0) return null;
   const label = isFiltered
-    ? `${filteredCount} ${filteredCount === 1 ? "match" : "matches"}`
-    : `${totalCount.toLocaleString("en-US")} ${totalCount === 1 ? "checkpoint" : "checkpoints"}`;
+    ? `${filteredCount} ${filteredCount === 1 ? m.session_dialogs_match({}, { locale }) : m.session_dialogs_matches({}, { locale })}`
+    : `${totalCount.toLocaleString(getLocale())} ${totalCount === 1 ? m.session_dialogs_checkpoint({}, { locale }) : m.session_dialogs_checkpoints({}, { locale })}`;
   return <span className="shrink-0 pe-3 text-eyebrow text-subtle tabular-nums">{label}</span>;
 }
 
 function CheckpointPickerStaleBanner({ visible }: { visible: boolean }) {
+  const locale = useLocale();
+
   if (!visible) return null;
   return (
     <div
@@ -156,7 +129,9 @@ function CheckpointPickerStaleBanner({ visible }: { visible: boolean }) {
       role="status"
     >
       <RefreshCw aria-hidden="true" className="size-3 animate-spin text-subtle" />
-      <span>Checkpoints updated. Reloading from the first page…</span>
+      <span>
+        {m.session_dialogs_checkpoints_updated_reloading_from_the_first_page({}, { locale })}
+      </span>
     </div>
   );
 }
@@ -170,6 +145,8 @@ function CheckpointPickerLoadMore({
   remainingCount?: number;
   onLoadMore: () => void;
 }) {
+  const locale = useLocale();
+
   const showRemaining = !loadingMore && remainingCount !== undefined && remainingCount > 0;
   return (
     <CommandItem
@@ -185,10 +162,14 @@ function CheckpointPickerLoadMore({
       ) : (
         <ChevronDown aria-hidden="true" className="size-3.5 text-subtle" />
       )}
-      <span>{loadingMore ? "Loading older checkpoints…" : "Load older checkpoints"}</span>
+      <span>
+        {loadingMore
+          ? m.session_dialogs_loading_older_checkpoints({}, { locale })
+          : m.session_dialogs_load_older_checkpoints({}, { locale })}
+      </span>
       {showRemaining ? (
         <span className="text-eyebrow text-subtle tabular-nums">
-          ({remainingCount.toLocaleString("en-US")} more)
+          ({remainingCount.toLocaleString(getLocale())} {m.session_dialogs_more({}, { locale })}
         </span>
       ) : null}
     </CommandItem>
@@ -196,9 +177,17 @@ function CheckpointPickerLoadMore({
 }
 
 function CheckpointPickerLoadingState({ isSearchingOnly }: { isSearchingOnly: boolean }) {
+  const locale = useLocale();
+
   return (
     <div className="p-3" data-testid={isSearchingOnly ? "checkpoint-picker-searching" : undefined}>
-      <SkeletonRegion label={isSearchingOnly ? "Searching checkpoints" : "Loading checkpoints"}>
+      <SkeletonRegion
+        label={
+          isSearchingOnly
+            ? m.session_dialogs_searching_checkpoints({}, { locale })
+            : m.session_dialogs_loading_checkpoints({}, { locale })
+        }
+      >
         <SkeletonRows
           className="gap-2"
           count={4}
@@ -216,6 +205,8 @@ function CheckpointPickerErrorState({
   errorMessage: string;
   onRetry?: () => void;
 }) {
+  const locale = useLocale();
+
   return (
     <div
       className="flex flex-col items-center gap-2.5 px-4 py-10 text-center"
@@ -227,7 +218,7 @@ function CheckpointPickerErrorState({
       {onRetry ? (
         <Button onClick={onRetry} size="xs" type="button" variant="outline">
           <RefreshCw aria-hidden="true" />
-          Try again
+          {m.session_dialogs_try_again({}, { locale })}
         </Button>
       ) : null}
     </div>
@@ -235,15 +226,19 @@ function CheckpointPickerErrorState({
 }
 
 function CheckpointPickerEmptyState({ isFiltered }: { isFiltered: boolean }) {
+  const locale = useLocale();
+
   return (
     <CommandEmpty className="flex flex-col items-center gap-2 py-10">
       <RotateCcw aria-hidden="true" className="size-4 text-subtle" />
       <p className="text-small-body font-medium text-fg">
-        {isFiltered ? "No matching checkpoints." : "Nothing to rewind to yet."}
+        {isFiltered
+          ? m.session_dialogs_no_matching_checkpoints({}, { locale })
+          : m.session_dialogs_nothing_to_rewind_to_yet({}, { locale })}
       </p>
       {!isFiltered ? (
         <p className="text-form-hint text-muted-foreground">
-          Send a message to create your first checkpoint.
+          {m.session_dialogs_send_a_message_to_create_your_first_checkpoint({}, { locale })}
         </p>
       ) : null}
     </CommandEmpty>
@@ -275,6 +270,8 @@ function CheckpointPickerBody({
   onLoadMore?: () => void;
   onSelect: (checkpoint: SessionCheckpointItem) => void;
 }) {
+  const locale = useLocale();
+
   if (loading || searching) {
     return <CheckpointPickerLoadingState isSearchingOnly={searching && (isFiltered || !loading)} />;
   }
@@ -288,7 +285,11 @@ function CheckpointPickerBody({
     <CommandGroup
       className={PICKER_GROUP_CLASS}
       data-testid="checkpoint-picker-group"
-      heading={isFiltered ? "Matching checkpoints" : "Checkpoints · newest first"}
+      heading={
+        isFiltered
+          ? m.session_dialogs_matching_checkpoints({}, { locale })
+          : m.session_dialogs_checkpoints_newest_first({}, { locale })
+      }
     >
       {checkpoints.map(checkpoint => (
         <CheckpointRow
@@ -309,6 +310,8 @@ function CheckpointPickerBody({
 }
 
 function CheckpointPickerFooter({ showNavigation }: { showNavigation: boolean }) {
+  const locale = useLocale();
+
   if (!showNavigation) {
     return (
       <div
@@ -317,7 +320,7 @@ function CheckpointPickerFooter({ showNavigation }: { showNavigation: boolean })
       >
         <span className="flex items-center gap-1.5">
           <Kbd>esc</Kbd>
-          close
+          {m.session_dialogs_close_2({}, { locale })}
         </span>
       </div>
     );
@@ -329,15 +332,15 @@ function CheckpointPickerFooter({ showNavigation }: { showNavigation: boolean })
     >
       <span className="flex min-w-0 items-center gap-1.5">
         <Kbd>↑↓</Kbd>
-        move
+        {m.session_dialogs_move({}, { locale })}
       </span>
       <span className="flex min-w-0 items-center gap-1.5">
         <Kbd>⏎</Kbd>
-        review
+        {m.session_dialogs_review({}, { locale })}
       </span>
       <span className="ms-auto flex min-w-0 items-center gap-1.5">
         <Kbd>esc</Kbd>
-        close
+        {m.session_dialogs_close_2({}, { locale })}
       </span>
     </div>
   );
@@ -381,6 +384,8 @@ export function SessionCheckpointPickerDialogView({
   onLoadMore,
   onSelect,
 }: SessionCheckpointPickerDialogViewProps) {
+  const locale = useLocale();
+
   const isFiltered = query.trim().length > 0;
   const resolvedTotal = totalCount ?? checkpoints.length;
   const showResults = !loading && !searching;
@@ -395,10 +400,10 @@ export function SessionCheckpointPickerDialogView({
   return (
     <CommandDialog
       className="sm:max-w-160"
-      description="Pick an earlier user turn to preview and rewind this session."
+      description={m.session_dialogs_pick_an_earlier_user_turn_to_preview_and({}, { locale })}
       onOpenChange={onOpenChange}
       open={open}
-      title="Rewind to checkpoint"
+      title={m.session_dialogs_rewind_to_checkpoint({}, { locale })}
     >
       <Command
         className={PICKER_INPUT_RAIL_CLASS}
@@ -410,10 +415,10 @@ export function SessionCheckpointPickerDialogView({
         <div className={`${PICKER_HEAD_CLASS} flex items-center gap-2`}>
           <div className="min-w-0 flex-1">
             <CommandInput
-              aria-label="Search checkpoints"
+              aria-label={m.session_dialogs_search_checkpoints({}, { locale })}
               data-testid="checkpoint-picker-search"
               onValueChange={onQueryChange}
-              placeholder="Search checkpoints by prompt…"
+              placeholder={m.session_dialogs_search_checkpoints_by_prompt({}, { locale })}
               value={query}
               variant="quiet"
             />

@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/session_subagents";
 // Facts a roster row shows beyond its status: who runs it and what it is doing now.
 
 import {
@@ -44,17 +46,26 @@ export function subagentRuntimeWords(
   return { modelLabel, kind, label: [provider, modelLabel, kind].filter(Boolean).join(" · ") };
 }
 
-const TOKEN_FORMAT = new Intl.NumberFormat("en", {
-  notation: "compact",
-  maximumFractionDigits: 1,
-});
+const TOKEN_FORMAT = {
+  en: new Intl.NumberFormat("en", {
+    notation: "compact",
+    maximumFractionDigits: 1,
+  }),
+  "pt-BR": new Intl.NumberFormat("pt-BR", {
+    notation: "compact",
+    maximumFractionDigits: 1,
+  }),
+};
 
 export function subagentTokenLabel(tokens: number): string {
-  return TOKEN_FORMAT.format(tokens).toLowerCase();
+  return TOKEN_FORMAT[getLocale()].format(tokens).toLowerCase();
 }
 
 export function subagentFinishedLabel(counts: SubagentCounts): string {
-  return `${counts.total - counts.live} of ${counts.total} finished`;
+  return m.session_subagents_live_of_total_finished({
+    live: counts.total - counts.live,
+    total: counts.total,
+  });
 }
 
 export interface SubagentLiveLine {

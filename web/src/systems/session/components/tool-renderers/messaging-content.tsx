@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/transcript_cards";
+import { useLocale } from "@compozy/i18n/react";
 import { Disclosure } from "@compozy/ui";
 
 import type { MessagingToolSummary } from "../../lib/messaging-tool";
@@ -11,6 +13,8 @@ export function MessagingContent({
   summary: MessagingToolSummary;
   payload: string;
 }) {
+  const locale = useLocale();
+
   return (
     <div className="flex min-h-0 min-w-0 flex-col gap-1 overflow-y-auto text-transcript-meta">
       {summary.subject ? (
@@ -23,8 +27,12 @@ export function MessagingContent({
           {summary.detail}
         </div>
       ) : null}
-      <Disclosure label="Tool details" className="shrink-0">
-        <DetailPayload aria-label="Tool details" downloadName="tool-details.json" text={payload} />
+      <Disclosure label={m.transcript_cards_tool_details({}, { locale })} className="shrink-0">
+        <DetailPayload
+          aria-label={m.transcript_cards_tool_details({}, { locale })}
+          downloadName="tool-details.json"
+          text={payload}
+        />
       </Disclosure>
     </div>
   );

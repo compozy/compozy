@@ -23,8 +23,8 @@ export type SessionEnvironmentTarget =
 export const ROOT_ENVIRONMENT_TARGET: SessionEnvironmentTarget = { kind: "root" };
 
 /** Locked mode vocabulary. Never "None", "Unset", "Root", or "Inherit workspace". */
-export const WORKSPACE_ROOT_LABEL = m.session_status_workspace_root();
-export const NEW_WORKTREE_LABEL = m.session_status_new_worktree();
+export const getWorkspaceRootLabel = m.session_status_workspace_root;
+export const getNewWorktreeLabel = m.session_status_new_worktree;
 
 /** Only a ready worktree can host a session; pending and missing rows are not offers. */
 export function selectableWorktrees(
@@ -49,8 +49,8 @@ export function environmentTargetLabel(
   target: SessionEnvironmentTarget,
   worktrees: readonly WorktreePayload[] | undefined
 ): string | undefined {
-  if (target.kind === "root") return WORKSPACE_ROOT_LABEL;
-  if (target.kind === "new") return target.name.trim() === "" ? NEW_WORKTREE_LABEL : target.name;
+  if (target.kind === "root") return getWorkspaceRootLabel();
+  if (target.kind === "new") return target.name.trim() === "" ? getNewWorktreeLabel() : target.name;
   return findWorktree(worktrees, target.worktreeId)?.name;
 }
 

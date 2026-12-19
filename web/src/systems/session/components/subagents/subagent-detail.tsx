@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_subagents";
+import { useLocale } from "@compozy/i18n/react";
 import type { ReactNode } from "react";
 import { ArrowUpRight, ChevronLeft, Square } from "@compozy/ui/icons";
 
@@ -28,10 +30,12 @@ function DetailFact({ label, children }: { label: string; children: ReactNode })
 
 /** Only what was reported: a delegated row has no usage, and absent is never zero. */
 function DetailFacts({ subagent, stale }: { subagent: SubagentView; stale: boolean }) {
+  const locale = useLocale();
+
   const display = subagentDisplay(subagent, { stale });
   const clock = subagentElapsedClock(subagent, { stale });
   const facts = [
-    <DetailFact key="status" label="Status">
+    <DetailFact key="status" label={m.session_subagents_status({}, { locale })}>
       <span className="inline-flex items-center gap-1.5">
         <StateGlyph size="sm" state={display.glyph} still={stale} />
         {display.word}
@@ -40,17 +44,17 @@ function DetailFacts({ subagent, stale }: { subagent: SubagentView; stale: boole
   ];
   if (clock.kind !== "none") {
     facts.push(
-      <DetailFact key="time" label="Time">
+      <DetailFact key="time" label={m.session_subagents_time({}, { locale })}>
         <SubagentElapsed className="font-sans text-small-body text-fg" clock={clock} />
       </DetailFact>
     );
   }
   if (subagent.usage) {
     facts.push(
-      <DetailFact key="tools" label="Tools">
+      <DetailFact key="tools" label={m.session_subagents_tools({}, { locale })}>
         {subagent.usage.tool_uses}
       </DetailFact>,
-      <DetailFact key="tokens" label="Tokens">
+      <DetailFact key="tokens" label={m.session_subagents_tokens({}, { locale })}>
         {subagentTokenLabel(subagent.usage.total_tokens)}
       </DetailFact>
     );
@@ -97,6 +101,8 @@ export function SubagentDetail({
   children,
   stale = false,
 }: SubagentDetailProps) {
+  const locale = useLocale();
+
   const stoppable = isSubagentStoppable(subagent) && onStop !== undefined;
   const { pending, stop } = useSubagentStop(
     stoppable ? () => onStop(subagent) : undefined,
@@ -111,7 +117,7 @@ export function SubagentDetail({
     >
       <div className="flex flex-wrap items-center gap-1 px-2 pt-2 pb-1">
         <Button
-          aria-label="Back to subagents"
+          aria-label={m.session_subagents_back_to_subagents({}, { locale })}
           data-subagent-back
           onClick={onBack}
           size="xs"
@@ -119,13 +125,15 @@ export function SubagentDetail({
           variant="ghost"
         >
           <ChevronLeft aria-hidden="true" />
-          Subagents
+          {m.session_subagents_subagents({}, { locale })}
         </Button>
         <span className="flex-1" />
         {stoppable ? (
           <Button disabled={pending} onClick={stop} size="xs" type="button" variant="ghost">
             {pending ? <StateGlyph size="sm" state="running" /> : <Square aria-hidden="true" />}
-            {pending ? "Stopping…" : "Stop"}
+            {pending
+              ? m.session_subagents_stopping({}, { locale })
+              : m.session_subagents_stop({}, { locale })}
           </Button>
         ) : null}
         {onOpen ? (
@@ -135,7 +143,7 @@ export function SubagentDetail({
             type="button"
             variant="ghost"
           >
-            Open
+            {m.session_subagents_open({}, { locale })}
             <ArrowUpRight aria-hidden="true" />
           </Button>
         ) : null}

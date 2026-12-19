@@ -11,8 +11,8 @@ import type { SessionPayload } from "../types";
 import type { SessionListLayout } from "./use-session-folders";
 
 /** Refusal reason shown when a dragged session hovers another computer (Q10). */
-export const SESSION_DROP_CROSS_COMPUTER_REASON =
-  m.session_actions_sessions_stay_on_the_computer_that_runs_them();
+export const getSessionDropCrossComputerReason =
+  m.session_actions_sessions_stay_on_the_computer_that_runs_them;
 
 export type SessionDropPosition = "before" | "after";
 

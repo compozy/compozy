@@ -1,3 +1,4 @@
+import { getLocale, type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_status";
 interface SessionDisplayIdentity {
   id: string;
@@ -12,7 +13,7 @@ interface SessionDisplayIdentity {
 /** The agent's display label (`display_name`, else the humanized slug) for a catalog-known name. */
 export type SessionAgentLabelOf = (agentName: string) => string | null | undefined;
 
-export const UNTITLED_SESSION_TITLE = m.session_status_new_session();
+export const getUntitledSessionTitle = m.session_status_new_session;
 
 /**
  * An operator's untitled session reads as "New session" until it earns a title. A session an
@@ -22,16 +23,17 @@ export const UNTITLED_SESSION_TITLE = m.session_status_new_session();
  */
 export function getSessionDisplayTitle(
   session: SessionDisplayIdentity,
-  agentLabelOf?: SessionAgentLabelOf
+  agentLabelOf?: SessionAgentLabelOf,
+  locale: Locale = getLocale()
 ): string {
   const persistedName = session.name?.trim();
   const agentName = session.agent_name?.trim();
   const named = persistedName && persistedName !== session.id ? persistedName : "";
   if (!hasNonOperatorOrigin(session)) {
-    return named && named !== agentName ? named : UNTITLED_SESSION_TITLE;
+    return named && named !== agentName ? named : getUntitledSessionTitle({}, { locale });
   }
   if (named) return named;
-  if (!agentName) return UNTITLED_SESSION_TITLE;
+  if (!agentName) return getUntitledSessionTitle({}, { locale });
   return agentLabelOf?.(agentName)?.trim() || agentName;
 }
 

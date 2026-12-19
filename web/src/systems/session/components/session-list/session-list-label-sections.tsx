@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_sidebar";
+import { useLocale } from "@compozy/i18n/react";
 import { isMultipleLabelGrouping } from "../../lib/session-labels-model";
 import { QueryClientContext, useQuery } from "@tanstack/react-query";
 import { Ban } from "@compozy/ui/icons";
@@ -132,6 +134,8 @@ interface SingleProfileOnlineResultProps {
 }
 
 function SingleProfileLabelSectionsOnlineResult(input: SingleProfileOnlineResultProps) {
+  const locale = useLocale();
+
   const {
     headState,
     sourceCatalog,
@@ -166,7 +170,8 @@ function SingleProfileLabelSectionsOnlineResult(input: SingleProfileOnlineResult
           testId={`${testIdPrefix}-label-groups-denied`}
           tone="warning"
         >
-          Access to sessions in {sourceCatalog.profileName} was denied.
+          {m.session_sidebar_access_to_sessions_in({}, { locale })} {sourceCatalog.profileName}{" "}
+          {m.session_sidebar_was_denied({}, { locale })}
         </SessionListComputerNote>
       </div>
     );
@@ -196,13 +201,16 @@ function SingleProfileLabelSectionsOnlineResult(input: SingleProfileOnlineResult
       className={containerClass}
       data-session-list-scroll={embedded ? undefined : true}
       data-group-by={`label:${facet?.group?.name_key ?? groupRef.fallbackGroupNameKey ?? "missing"}`}
-      aria-label={`Sessions grouped by ${groupTitle}`}
+      aria-label={m.session_sidebar_sessions_grouped_by_group_title(
+        { group_title: groupTitle },
+        { locale }
+      )}
     >
       {pinnedSection}
       {buckets.length === 0 ? (
         sessionListHasPriorityRows(view) ? null : (
           <p className="px-3 py-8 text-center text-small-body text-muted-foreground">
-            No matching sessions in {groupTitle}.
+            {m.session_sidebar_no_matching_sessions_in({}, { locale })} {groupTitle}.
           </p>
         )
       ) : (
@@ -355,6 +363,8 @@ function InvalidLabelGroupNotice({
   reason?: string;
   onRestore: () => void;
 }) {
+  const locale = useLocale();
+
   return (
     <div
       className={
@@ -369,9 +379,11 @@ function InvalidLabelGroupNotice({
         data-testid={`${testIdPrefix}-label-group-invalid`}
         className="flex items-center justify-between gap-2 rounded-md border border-line bg-surface-2 px-3 py-2 text-eyebrow text-fg-2"
       >
-        <span>{reason ?? "This label group is no longer available for grouping."}</span>
+        <span>
+          {reason ?? m.session_sidebar_this_label_group_is_no_longer_available_for({}, { locale })}
+        </span>
         <Button size="xs" variant="outline" onClick={onRestore}>
-          Restore grouping
+          {m.session_sidebar_restore_grouping({}, { locale })}
         </Button>
       </div>
     </div>

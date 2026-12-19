@@ -76,10 +76,10 @@ export function isSubagentArchived(subagent: SubagentView): boolean {
 export type SubagentVerb = "stop" | "archive" | "unarchive" | "mark-seen" | "delete";
 
 /** The receipt reason when a provider-native row reaches a verb. */
-export const SUBAGENT_NATIVE_SKIP = m.session_list_follow_their_parent_turn();
+export const getSubagentNativeSkip = m.session_list_follow_their_parent_turn;
 
 /** The receipt reason when an archived subagent's parent is archived too. */
-export const SUBAGENT_PARENT_ARCHIVED_SKIP = m.session_list_under_an_archived_parent();
+export const getSubagentParentArchivedSkip = m.session_list_under_an_archived_parent;
 
 /** Why a selected subagent sits a verb out; `null` when the verb applies to it. */
 export function subagentSkipReason(
@@ -87,7 +87,7 @@ export function subagentSkipReason(
   subagent: SubagentView,
   parentArchived = false
 ): string | null {
-  if (!isSubagentSelectable(subagent)) return SUBAGENT_NATIVE_SKIP;
+  if (!isSubagentSelectable(subagent)) return getSubagentNativeSkip();
   const archived = isSubagentArchived(subagent);
   const live = isSubagentLive(subagent.status);
   switch (verb) {
@@ -101,7 +101,7 @@ export function subagentSkipReason(
     case "unarchive":
       // The daemon refuses it while the parent stays archived.
       if (!archived) return m.session_list_not_archived();
-      return parentArchived ? SUBAGENT_PARENT_ARCHIVED_SKIP : null;
+      return parentArchived ? getSubagentParentArchivedSkip() : null;
     case "mark-seen":
       return subagent.attention_dismissible === true
         ? null

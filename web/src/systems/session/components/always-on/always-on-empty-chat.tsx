@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_background";
+import { useLocale } from "@compozy/i18n/react";
 /**
  * S7 Always-on Empty-Chat Kickoff inside an always-on main session with zero messages:
  * 1. AgentMark avatar, display name, scope pill, and 1-sentence purpose
@@ -51,21 +53,33 @@ const READ_PREVIEW_PROMPT =
 const CONNECTED_STARTERS: readonly AlwaysOnEmptyChatStarter[] = [
   {
     id: "read-preview",
-    title: "Run a read preview",
-    subtitle: "Verify what this agent reads before scheduling a watch.",
+    get title() {
+      return m.session_background_run_a_read_preview();
+    },
+    get subtitle() {
+      return m.session_background_verify_what_this_agent_reads_before_scheduling_a();
+    },
     prompt: READ_PREVIEW_PROMPT,
   },
   {
     id: "watch-reply",
-    title: "Watch for a reply",
-    subtitle: "Preview a thread first, then alert if unanswered.",
+    get title() {
+      return m.session_background_watch_for_a_reply();
+    },
+    get subtitle() {
+      return m.session_background_preview_a_thread_first_then_alert_if_unanswered();
+    },
     prompt:
       "Preview reading my latest open thread first, then watch for a reply and propose a follow-up if it goes quiet.",
   },
   {
     id: "recurring-brief",
-    title: "Schedule a recurring brief",
-    subtitle: "Preview your morning summary before turning on daily checks.",
+    get title() {
+      return m.session_background_schedule_a_recurring_brief();
+    },
+    get subtitle() {
+      return m.session_background_preview_your_morning_summary_before_turning_on_daily();
+    },
     prompt: "Preview today's schedule first, then set up a weekday morning briefing at 08:00.",
   },
 ];
@@ -73,20 +87,32 @@ const CONNECTED_STARTERS: readonly AlwaysOnEmptyChatStarter[] = [
 const NO_TOOLS_STARTERS: readonly AlwaysOnEmptyChatStarter[] = [
   {
     id: "personal-reminder",
-    title: "Set a personal reminder",
-    subtitle: "Runs on your schedule with no apps needed.",
+    get title() {
+      return m.session_background_set_a_personal_reminder();
+    },
+    get subtitle() {
+      return m.session_background_runs_on_your_schedule_with_no_apps_needed();
+    },
     prompt: "Remind me Friday at 10:00 to review my open follow-ups.",
   },
   {
     id: "weekly-wrapup",
-    title: "Weekly Friday wrap-up",
-    subtitle: "Collect open loose ends every Friday at 16:30.",
+    get title() {
+      return m.session_background_weekly_friday_wrap_up();
+    },
+    get subtitle() {
+      return m.session_background_collect_open_loose_ends_every_friday_at_16();
+    },
     prompt: "Every Friday at 16:30, send me a short wrap-up of unresolved items we discussed.",
   },
   {
     id: "connect-app-watch",
-    title: "Watch a connected app",
-    subtitle: "Connect an app to verify updates read-only.",
+    get title() {
+      return m.session_background_watch_a_connected_app();
+    },
+    get subtitle() {
+      return m.session_background_connect_an_app_to_verify_updates_read_only();
+    },
     requiresApp: true,
     prompt: "Preview reading my connected app before turning on a watch.",
   },
@@ -124,13 +150,16 @@ export function AlwaysOnEmptyChat({
   onRunReadPreview,
   onConnectApp,
 }: AlwaysOnEmptyChatProps) {
+  const locale = useLocale();
+
   const hasConnectedTools = connectedTools.length > 0;
   const starters = hasConnectedTools ? CONNECTED_STARTERS : NO_TOOLS_STARTERS;
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [showConnectPrompt, setShowConnectPrompt] = useState(false);
 
   const purpose =
-    description?.trim() || "Watches your work quietly and speaks up when something needs you.";
+    description?.trim() ||
+    m.session_background_watches_your_work_quietly_and_speaks_up_when({}, { locale });
 
   const handleStarterClick = (card: AlwaysOnEmptyChatStarter) => {
     if (!hasConnectedTools && card.requiresApp) {
@@ -188,14 +217,16 @@ export function AlwaysOnEmptyChat({
               {connectedTools.map(tool => (
                 <Pill className="gap-1.5" key={tool.id} size="sm" tone="neutral">
                   <Plug aria-hidden="true" className="size-3 text-muted-foreground" />
-                  <span>{tool.name} ready</span>
+                  <span>
+                    {tool.name} {m.session_background_ready({}, { locale })}
+                  </span>
                   <CheckCircle2 aria-hidden="true" className="size-3 text-success" />
                 </Pill>
               ))}
               {!readOnly ? (
                 <Button onClick={handlePreviewClick} size="xs" type="button" variant="secondary">
                   <Eye aria-hidden="true" className="size-3" />
-                  Preview read
+                  {m.session_background_preview_read({}, { locale })}
                 </Button>
               ) : null}
             </>
@@ -203,12 +234,12 @@ export function AlwaysOnEmptyChat({
             <div className="flex flex-wrap items-center justify-center gap-2 rounded-lg bg-sunken px-4 py-2.5">
               <Plug aria-hidden="true" className="size-3.5 text-subtle" />
               <span className="text-small-body text-muted-foreground">
-                No external apps connected yet
+                {m.session_background_no_external_apps_connected_yet({}, { locale })}
               </span>
               {!readOnly && onConnectApp ? (
                 <Button onClick={onConnectApp} size="xs" type="button" variant="secondary">
                   <Plus aria-hidden="true" className="size-3" />
-                  Connect an app
+                  {m.session_background_connect_an_app({}, { locale })}
                 </Button>
               ) : null}
             </div>
@@ -223,13 +254,13 @@ export function AlwaysOnEmptyChat({
           >
             <Plug aria-hidden="true" className="size-4" />
             <AlertDescription>
-              Connect an app to run verified read-only watches before scheduling.
+              {m.session_background_connect_an_app_to_run_verified_read_only({}, { locale })}
             </AlertDescription>
             {!readOnly && onConnectApp ? (
               <AlertActions>
                 <Button onClick={onConnectApp} size="xs" type="button">
                   <Plus aria-hidden="true" className="size-3" />
-                  Connect an app
+                  {m.session_background_connect_an_app({}, { locale })}
                 </Button>
               </AlertActions>
             ) : null}
@@ -287,7 +318,7 @@ function resolveScopeLabel(
   workspaceId: string
 ): string {
   if (instance?.scope) return agentScopeLabel(instance.scope);
-  if (session.scope === "global" || !workspaceId) return "User";
+  if (session.scope === "global" || !workspaceId) return m.session_background_user();
   const folder = session.workspace_path?.split("/").filter(Boolean).pop();
   return folder || workspaceId;
 }

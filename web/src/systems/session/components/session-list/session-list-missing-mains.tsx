@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_sidebar";
+import { useLocale } from "@compozy/i18n/react";
 import { Play } from "@compozy/ui/icons";
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
@@ -48,6 +50,8 @@ export function SessionListMissingMains({
   enabled?: boolean;
   onSelectSession: (session: SessionListTarget) => void;
 }) {
+  const locale = useLocale();
+
   const remote = isRemoteComputerId(computerId);
   const instances = useAgentInstances(remote ? computerId : undefined, enabled);
   const actions = useAgentInstanceActions(remote ? computerId : undefined);
@@ -86,7 +90,8 @@ export function SessionListMissingMains({
             <div className="flex min-w-0 flex-1 flex-col">
               <span className="truncate text-small-body font-medium text-fg">{instance.label}</span>
               <span className="truncate text-eyebrow text-subtle">
-                {agentScopeLabel(instance.scope)} · No main session
+                {agentScopeLabel(instance.scope)}{" "}
+                {m.session_sidebar_no_main_session({}, { locale })}
               </span>
             </div>
             <Button
@@ -121,7 +126,7 @@ export function SessionListMissingMains({
               variant="secondary"
             >
               <Play aria-hidden="true" className="size-3" />
-              Start main session
+              {m.session_sidebar_start_main_session({}, { locale })}
             </Button>
           </div>
         );

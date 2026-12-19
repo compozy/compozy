@@ -1,7 +1,9 @@
+import * as sideMessages from "@compozy/i18n/messages/composer_states";
+import { useLocale } from "@compozy/i18n/react";
 import { Input, Tooltip, TooltipContent } from "@compozy/ui";
 import { useRef, useState } from "react";
 
-import { SIDE_CHAT_COPY, SIDE_CHAT_TITLE_MAX } from "../../lib/session-side";
+import { SIDE_CHAT_TITLE_MAX } from "../../lib/session-side";
 
 /**
  * Inline rename on the header row (`F2`, double-click, or Rename): Enter or blur commits,
@@ -16,6 +18,8 @@ export function SessionSideRenameInput({
   onCommit: (title: string) => string | null;
   onCancel: () => void;
 }) {
+  const locale = useLocale();
+
   const [value, setValue] = useState(initialValue);
   const [error, setError] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -31,7 +35,7 @@ export function SessionSideRenameInput({
     <div className="flex min-w-0 flex-1 items-center" data-testid="side-chat-inline-rename">
       <Input
         aria-invalid={error ? true : undefined}
-        aria-label={SIDE_CHAT_COPY.renameLabel}
+        aria-label={sideMessages.composer_states_side_rename_label({}, { locale })}
         autoFocus
         className="h-button-sm w-full px-2 text-small-body"
         maxLength={SIDE_CHAT_TITLE_MAX}

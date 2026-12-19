@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_background";
+import { useLocale } from "@compozy/i18n/react";
 /**
  * Snooze action menu shared by in-chat `ShoulderTap` proposals and the Always-On Companion Panel.
  * Offers quick presets (`In 1 hour`, `Later today` hidden at/after 17:00 local, `Tomorrow 9:00`)
@@ -40,6 +42,8 @@ export function ProposalSnoozeMenu({
   size = "xs",
   proposalTitle,
 }: ProposalSnoozeMenuProps) {
+  const locale = useLocale();
+
   const [customOpen, setCustomOpen] = useState(false);
   const [customValue, setCustomValue] = useState<Date | null>(null);
   const [customError, setCustomError] = useState<string | null>(null);
@@ -82,7 +86,14 @@ export function ProposalSnoozeMenu({
           disabled={disabled}
           render={
             <Button
-              aria-label={proposalTitle ? `Snooze ${proposalTitle}` : "Snooze"}
+              aria-label={
+                proposalTitle
+                  ? m.session_background_snooze_proposal_title(
+                      { proposal_title: proposalTitle },
+                      { locale }
+                    )
+                  : m.session_background_snooze({}, { locale })
+              }
               disabled={disabled}
               size={size}
               type="button"
@@ -91,7 +102,7 @@ export function ProposalSnoozeMenu({
           }
         >
           <Clock3 aria-hidden="true" className="size-3.5" />
-          Snooze
+          {m.session_background_snooze({}, { locale })}
           <ChevronDown aria-hidden="true" className="size-3" />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
@@ -103,7 +114,7 @@ export function ProposalSnoozeMenu({
           <DropdownMenuSeparator />
           <DropdownMenuItem onClick={handleOpenCustom}>
             <CalendarClock aria-hidden="true" className="size-3.5" />
-            Custom time…
+            {m.session_background_custom_time({}, { locale })}
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
@@ -115,10 +126,13 @@ export function ProposalSnoozeMenu({
           unframed
         >
           <EntityDialogHeader
-            description="Hide this proposal from Needs you until the time you pick (up to 90 days ahead)."
+            description={m.session_background_hide_this_proposal_from_needs_you_until_the(
+              {},
+              { locale }
+            )}
             icon={CalendarClock}
             onClose={() => setCustomOpen(false)}
-            title="Snooze proposal"
+            title={m.session_background_snooze_proposal({}, { locale })}
           />
           <div className="flex flex-col gap-2 px-5 py-4">
             <DateTimePicker
@@ -129,7 +143,7 @@ export function ProposalSnoozeMenu({
                 setCustomValue(next);
                 if (customError) setCustomError(null);
               }}
-              placeholder="Pick a date and time"
+              placeholder={m.session_background_pick_a_date_and_time({}, { locale })}
               presets={presets.map(preset => ({ label: preset.label, value: preset.until }))}
               value={customValue}
             />
@@ -140,11 +154,11 @@ export function ProposalSnoozeMenu({
             ) : null}
           </div>
           <EntityDialogFooter
-            cancelLabel="Cancel"
+            cancelLabel={m.session_background_cancel({}, { locale })}
             onCancel={() => setCustomOpen(false)}
             onPrimary={handleConfirmCustom}
             primaryDisabled={disabled || !customValue}
-            primaryLabel="Snooze"
+            primaryLabel={m.session_background_snooze({}, { locale })}
           />
         </DialogContent>
       </Dialog>

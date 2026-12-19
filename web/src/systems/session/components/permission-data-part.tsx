@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/transcript_cards";
+import { useLocale } from "@compozy/i18n/react";
 import { Check, RotateCcw, X } from "@compozy/ui/icons";
 
 import { Receipt, Time } from "@compozy/ui";
@@ -88,6 +90,8 @@ export function PermissionExpiredReceipt({
   interaction,
   askedAt,
 }: PermissionExpiredReceiptProps) {
+  const locale = useLocale();
+
   const cause = interactionExpiredByRestart(interaction)
     ? "restart"
     : interaction.status === "timed_out"
@@ -109,7 +113,7 @@ export function PermissionExpiredReceipt({
       {askedAt ? (
         <>
           {" "}
-          · asked <Time iso={askedAt} />
+          {m.transcript_cards_asked({}, { locale })} <Time iso={askedAt} />
         </>
       ) : null}
     </Receipt>

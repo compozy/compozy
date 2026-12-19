@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_board";
+import { useLocale } from "@compozy/i18n/react";
 import { Archive } from "@compozy/ui/icons";
 
 import { Skeleton, SkeletonRegion, SkeletonText, cn } from "@compozy/ui";
@@ -127,11 +129,13 @@ function ColumnCardsSkeleton({ id, count }: { id: SessionBoardColumnId; count?: 
  * so only the cards are placeholders, under the one status region of this column.
  */
 export function SessionsBoardColumnCardsSkeleton({ id }: { id: SessionBoardColumnId }) {
+  const locale = useLocale();
+
   return (
     <SkeletonRegion
       className="flex flex-col gap-2"
       data-testid={`sessions-board-column-skeleton-${id}`}
-      label="Loading sessions"
+      label={m.session_board_loading_sessions({}, { locale })}
     >
       <ColumnCardsSkeleton id={id} />
     </SkeletonRegion>
@@ -236,11 +240,13 @@ function LanesSkeleton() {
  * so a load that settles at once never flashes empty panels.
  */
 export function SessionsBoardLanesSkeleton() {
+  const locale = useLocale();
+
   return (
     <SkeletonRegion
       className={cn(SESSIONS_BOARD_LANES, "animate-skeleton-reveal")}
       data-testid="sessions-board-lanes-skeleton"
-      label="Loading sessions"
+      label={m.session_board_loading_sessions({}, { locale })}
     >
       <LanesSkeleton />
     </SkeletonRegion>
@@ -259,11 +265,13 @@ export interface SessionsBoardSkeletonProps {
  * swap moves nothing. One status region for the whole board, and no queries.
  */
 export function SessionsBoardSkeleton({ layout = "columns" }: SessionsBoardSkeletonProps) {
+  const locale = useLocale();
+
   return (
     <SkeletonRegion
       className={SESSIONS_BOARD_FRAME}
       data-testid="sessions-board-skeleton"
-      label="Loading sessions"
+      label={m.session_board_loading_sessions({}, { locale })}
     >
       <div className={SESSIONS_BOARD_SCROLLER}>
         {layout === "lanes" ? (
@@ -278,7 +286,7 @@ export function SessionsBoardSkeleton({ layout = "columns" }: SessionsBoardSkele
         <div className={SESSIONS_BOARD_SHELF_BAR}>
           <span className="size-3.5 shrink-0" />
           <Archive aria-hidden="true" className="size-3.5 text-subtle" />
-          <span>Archive</span>
+          <span>{m.session_board_archive({}, { locale })}</span>
           <SkeletonText className="w-4" />
         </div>
       </div>

@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_labels";
+import { useLocale } from "@compozy/i18n/react";
 import { Button, Empty, cn } from "@compozy/ui";
 import { Archive, Tag } from "@compozy/ui/icons";
 
@@ -10,6 +12,8 @@ import { SessionLabelSettingsSection } from "./session-label-settings-sections";
 type SessionLabelSettingsVm = ReturnType<typeof useSessionLabelSettings>;
 
 function SettingsListAreaEmptyStates({ vm }: { vm: SessionLabelSettingsVm }) {
+  const locale = useLocale();
+
   if (vm.isArchivedLoading) {
     return (
       <div aria-busy="true" className="grid gap-4">
@@ -28,11 +32,11 @@ function SettingsListAreaEmptyStates({ vm }: { vm: SessionLabelSettingsVm }) {
       <Empty
         fill={false}
         icon={Archive}
-        title="Couldn’t load archived labels"
+        title={m.session_labels_couldnt_load_archived_labels({}, { locale })}
         description={vm.archivedError instanceof Error ? vm.archivedError.message : undefined}
         action={
           <Button variant="outline" onClick={() => void vm.handleRetryArchived()}>
-            Retry
+            {m.session_labels_retry({}, { locale })}
           </Button>
         }
       />
@@ -48,8 +52,8 @@ function SettingsListAreaEmptyStates({ vm }: { vm: SessionLabelSettingsVm }) {
       <Empty
         fill={false}
         icon={Archive}
-        title="No matches in loaded archived labels"
-        description="Load more archived labels to keep searching."
+        title={m.session_labels_no_matches_in_loaded_archived_labels({}, { locale })}
+        description={m.session_labels_load_more_archived_labels_to_keep_searching({}, { locale })}
         action={
           <div className="flex flex-wrap items-center justify-center gap-2">
             <Button
@@ -58,10 +62,12 @@ function SettingsListAreaEmptyStates({ vm }: { vm: SessionLabelSettingsVm }) {
               disabled={vm.catalog.isFetchingMoreArchived}
               onClick={() => void vm.catalog.fetchMoreArchived()}
             >
-              {vm.catalog.isFetchingMoreArchived ? "Loading…" : "Load more archived labels"}
+              {vm.catalog.isFetchingMoreArchived
+                ? m.session_labels_loading({}, { locale })
+                : m.session_labels_load_more_archived_labels({}, { locale })}
             </Button>
             <Button size="sm" variant="ghost" onClick={() => vm.setQuery("")}>
-              Clear search
+              {m.session_labels_clear_search({}, { locale })}
             </Button>
           </div>
         }
@@ -74,15 +80,15 @@ function SettingsListAreaEmptyStates({ vm }: { vm: SessionLabelSettingsVm }) {
       icon={vm.archivedView ? Archive : Tag}
       title={
         vm.normalizedQuery
-          ? "No matching labels"
+          ? m.session_labels_no_matching_labels({}, { locale })
           : vm.archivedView
-            ? "No archived labels"
-            : "No labels yet"
+            ? m.session_labels_no_archived_labels({}, { locale })
+            : m.session_labels_no_labels_yet_2({}, { locale })
       }
       action={
         vm.normalizedQuery ? (
           <Button size="sm" variant="outline" onClick={() => vm.setQuery("")}>
-            Clear search
+            {m.session_labels_clear_search({}, { locale })}
           </Button>
         ) : undefined
       }
@@ -111,6 +117,8 @@ export function SessionLabelSettingsListArea({
   sections: readonly (SessionLabelGroupPayload | null)[];
   effectiveReadonly: boolean;
 }) {
+  const locale = useLocale();
+
   if (hasSettingsListEmptyState(vm)) {
     return <SettingsListAreaEmptyStates vm={vm} />;
   }
@@ -186,7 +194,9 @@ export function SessionLabelSettingsListArea({
           disabled={vm.catalog.isFetchingMoreArchived}
           onClick={() => void vm.catalog.fetchMoreArchived()}
         >
-          {vm.catalog.isFetchingMoreArchived ? "Loading…" : "Load more archived labels"}
+          {vm.catalog.isFetchingMoreArchived
+            ? m.session_labels_loading({}, { locale })
+            : m.session_labels_load_more_archived_labels({}, { locale })}
         </Button>
       ) : null}
     </div>

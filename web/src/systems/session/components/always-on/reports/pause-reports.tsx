@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_background";
+import { useLocale } from "@compozy/i18n/react";
 /**
  * S2 and the context and wake reports: why it stopped, what's waiting, and the one way forward.
  * Pure views; `unattended-pause-report.tsx` owns the resume they offer.
@@ -16,7 +18,7 @@ import { Notice } from "./report-entry";
 
 /** The Resume control as it looks pending and failed; the caller owns the mutation. */
 export function ResumeButton({
-  label = "Resume",
+  label = m.session_background_resume(),
   pending = false,
   failed = false,
   reason,
@@ -31,15 +33,22 @@ export function ResumeButton({
   disabled?: boolean;
   onResume?: () => void;
 }) {
+  const locale = useLocale();
+
   return (
     <span className="flex flex-wrap items-center gap-2">
       <Button disabled={pending || disabled} onClick={onResume} size="sm" type="button">
         <Play aria-hidden="true" />
-        {pending ? "Resuming…" : label}
+        {pending ? m.session_background_resuming({}, { locale }) : label}
       </Button>
       {failed ? (
         <span className="text-small-body text-destructive" role="alert">
-          Couldn't resume. {reason ? <InlineCodeText text={reason} /> : "Try again."}
+          {m.session_background_couldnt_resume({}, { locale })}{" "}
+          {reason ? (
+            <InlineCodeText text={reason} />
+          ) : (
+            m.session_background_try_again({}, { locale })
+          )}
         </span>
       ) : null}
     </span>
@@ -71,15 +80,26 @@ export function PauseNotice({
   when: string;
   action?: ReactNode;
 }) {
+  const locale = useLocale();
+
   const waiting = heldPhrase(held);
   return (
     <Notice
       actions={action}
       agent={agent}
-      body={`I took ${steps || "many"} steps without hearing from you, so I stopped here. You can still message me; I'll answer and stay paused.`}
-      detail={waiting ? <p className="text-body text-fg">{waiting} for you to resume.</p> : null}
+      body={m.session_background_paused_after_steps(
+        { steps: steps || m.session_background_many({}, { locale }) },
+        { locale }
+      )}
+      detail={
+        waiting ? (
+          <p className="text-body text-fg">
+            {waiting} {m.session_background_for_you_to_resume_2({}, { locale })}
+          </p>
+        ) : null
+      }
       state="paused"
-      title="Paused until you're back"
+      title={m.session_background_paused_until_youre_back({}, { locale })}
       when={when}
     />
   );
@@ -87,9 +107,11 @@ export function PauseNotice({
 
 /** What the report settles into once it runs again. */
 export function ResumedReceipt({ agent }: { agent: ReportAgent }) {
+  const locale = useLocale();
+
   return (
     <Receipt icon={<Play aria-hidden="true" />}>
-      You resumed <b>{agent.label}</b>.
+      {m.session_background_you_resumed({}, { locale })} <b>{agent.label}</b>.
     </Receipt>
   );
 }
@@ -104,9 +126,14 @@ export function PauseRecord({
   steps: number;
   when: string;
 }) {
+  const locale = useLocale();
+
   return (
     <Receipt icon={<Pause aria-hidden="true" />}>
-      <b>{agent.label}</b> paused at {when} after {steps || "many"} steps without you.
+      <b>{agent.label}</b> {m.session_background_paused_at({}, { locale })} {when}{" "}
+      {m.session_background_after({}, { locale })}{" "}
+      {steps || m.session_background_many({}, { locale })}{" "}
+      {m.session_background_steps_without_you({}, { locale })}
     </Receipt>
   );
 }
@@ -121,18 +148,25 @@ export function WakeLostReport({
   detail: string | undefined;
   when: string;
 }) {
-  const waitingFor = detail ? `I was waiting for ${detail.replace(/\.$/, "")}` : "I was waiting";
+  const locale = useLocale();
+
+  const waitingFor = detail
+    ? m.session_background_i_was_waiting_for_value({ value: detail.replace(/\.$/, "") }, { locale })
+    : m.session_background_i_was_waiting({}, { locale });
   return (
     <Notice
       actions={
         <AskAction prompt="Check whether what you were waiting for happened, and tell me what you find.">
-          Check it now
+          {m.session_background_check_it_now({}, { locale })}
         </AskAction>
       }
       agent={agent}
-      body={`${waitingFor}, but that update never reached me. I may have missed the result.`}
+      body={m.session_background_waiting_for_but_that_update_never_reached_me(
+        { waiting_for: waitingFor },
+        { locale }
+      )}
       state="failed"
-      title="A wake-up didn't arrive"
+      title={m.session_background_a_wake_up_didnt_arrive({}, { locale })}
       when={when}
     />
   );
@@ -140,12 +174,14 @@ export function WakeLostReport({
 
 /** The provider refused the prompt: the conversation is full, and moves on once nothing's in the way. */
 export function ContextFullReport({ agent, when }: { agent: ReportAgent; when: string }) {
+  const locale = useLocale();
+
   return (
     <Notice
       agent={agent}
-      body="This conversation is full. I'll continue in a new one as soon as nothing is in the way. Until then, I can't take on anything else."
+      body={m.session_background_this_conversation_is_full_ill_continue_in_a({}, { locale })}
       state="failed"
-      title="I'm out of room in this conversation"
+      title={m.session_background_im_out_of_room_in_this_conversation({}, { locale })}
       when={when}
     />
   );
@@ -161,6 +197,8 @@ export function ContextBlockedReport({
   blockers: readonly string[];
   when: string;
 }) {
+  const locale = useLocale();
+
   const [open, setOpen] = useState(false);
   const phrases = blockerPhrases(blockers);
   const lead = phrases[0];
@@ -176,19 +214,22 @@ export function ContextBlockedReport({
             variant="secondary"
           >
             <Bell aria-hidden="true" />
-            See what's in the way
+            {m.session_background_see_whats_in_the_way({}, { locale })}
           </Button>
         ) : null
       }
       agent={agent}
       body={
         lead
-          ? `This conversation is full, and ${lead}. I'll start a new one as soon as that's done. Until then, I can't take on anything else.`
-          : "This conversation is full. I'll start a new one as soon as other work finishes. Until then, I can't take on anything else."
+          ? m.session_background_this_conversation_is_full_and_lead_ill_start({ lead }, { locale })
+          : m.session_background_this_conversation_is_full_ill_start_a_new({}, { locale })
       }
       detail={
         open ? (
-          <ul aria-label="What's in the way" className="list-disc pl-5 text-body text-fg">
+          <ul
+            aria-label={m.session_background_whats_in_the_way({}, { locale })}
+            className="list-disc pl-5 text-body text-fg"
+          >
             {phrases.map(phrase => (
               <li key={phrase}>{phrase[0]?.toUpperCase() + phrase.slice(1)}</li>
             ))}
@@ -196,7 +237,7 @@ export function ContextBlockedReport({
         ) : null
       }
       state="failed"
-      title="I'm out of room in this conversation"
+      title={m.session_background_im_out_of_room_in_this_conversation({}, { locale })}
       when={when}
     />
   );
@@ -204,11 +245,13 @@ export function ContextBlockedReport({
 
 /** The first thing in the new conversation: why it started, before the link back. */
 export function ContextRotatedNotice({ agent, when }: { agent: ReportAgent; when: string }) {
+  const locale = useLocale();
+
   return (
     <Notice
       agent={agent}
-      body="This conversation filled up, so I'm continuing in a new one with a summary of the work so far."
-      title="I started a new conversation"
+      body={m.session_background_this_conversation_filled_up_so_im_continuing_in({}, { locale })}
+      title={m.session_background_i_started_a_new_conversation({}, { locale })}
       when={when}
     />
   );

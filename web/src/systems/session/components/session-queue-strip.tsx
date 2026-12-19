@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/composer";
+import { useLocale } from "@compozy/i18n/react";
 import { Trash2 } from "@compozy/ui/icons";
 import { AnimatePresence, m, useReducedMotionConfig } from "motion/react";
 import { useState, type KeyboardEvent, type ReactNode } from "react";
@@ -78,8 +80,8 @@ function interruptedEdit(
   const row = prompts.find(prompt => prompt.id === edit.id);
   const message =
     row?.status === "dispatching"
-      ? "This message is already sending."
-      : "This message is no longer in the queue.";
+      ? m.composer_this_message_is_already_sending()
+      : m.composer_this_message_is_no_longer_in_the_queue();
   return { kind: "idle", notice: { message, annotation: edit.text } };
 }
 
@@ -96,6 +98,8 @@ function SessionQueueHeader({
   unconfirmed: number;
   onClearRequested: (() => void) | null;
 }) {
+  const locale = useLocale();
+
   return (
     <div
       data-testid="composer-queue-header"
@@ -111,18 +115,25 @@ function SessionQueueHeader({
             >
               {count}
             </span>{" "}
-            queued
+            {m.composer_queued({}, { locale })}
           </>
         ) : null}
-        {sending > 0 ? `${count ? " · " : ""}${sending} sending` : null}
-        {unconfirmed > 0 ? `${count || sending ? " · " : ""}${unconfirmed} unconfirmed` : null}
+        {sending > 0
+          ? m.composer_value_sending_sending({ value: count ? " · " : "", sending }, { locale })
+          : null}
+        {unconfirmed > 0
+          ? m.composer_value_unconfirmed_unconfirmed(
+              { value: count || sending ? " · " : "", unconfirmed },
+              { locale }
+            )
+          : null}
       </span>
       {full ? (
         <>
           <span aria-hidden="true" className="text-faint">
             ·
           </span>
-          <span data-testid="composer-queue-full">full</span>
+          <span data-testid="composer-queue-full">{m.composer_full({}, { locale })}</span>
         </>
       ) : null}
       <span className="flex-1" />
@@ -135,7 +146,7 @@ function SessionQueueHeader({
           data-testid="composer-queue-clear"
           className="text-muted-foreground hover:text-fg"
         >
-          Clear all
+          {m.composer_clear_all({}, { locale })}
         </Button>
       ) : null}
     </div>
@@ -161,6 +172,8 @@ function SessionQueueClearConfirm({
   onConfirm: () => void;
   onKeep: () => void;
 }) {
+  const locale = useLocale();
+
   const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key === "Escape" && !clearing) {
       event.preventDefault();
@@ -171,7 +184,7 @@ function SessionQueueClearConfirm({
   return (
     <div
       role="group"
-      aria-label="Clear the queue"
+      aria-label={m.composer_clear_the_queue({}, { locale })}
       data-testid="composer-queue-clear-confirm"
       onKeyDown={handleKeyDown}
       className="flex min-h-8 flex-wrap items-center gap-x-2 gap-y-1 py-1 pr-1.5 pl-3.5 text-eyebrow text-fg"
@@ -179,8 +192,24 @@ function SessionQueueClearConfirm({
       <Trash2 aria-hidden="true" className="size-3 shrink-0 text-subtle" />
       <span className="min-w-0 flex-1 wrap-anywhere">
         {includesOtherSources
-          ? `Remove all ${count} queued ${count === 1 ? "item" : "items"} from every source?`
-          : `Remove all ${count} queued ${count === 1 ? "follow-up" : "follow-ups"}?`}
+          ? m.composer_remove_all_count_queued_noun_from_every_source(
+              {
+                count,
+                noun:
+                  count === 1 ? m.composer_item({}, { locale }) : m.composer_items({}, { locale }),
+              },
+              { locale }
+            )
+          : m.composer_remove_all_count_queued_noun(
+              {
+                count,
+                noun:
+                  count === 1
+                    ? m.composer_follow_up({}, { locale })
+                    : m.composer_follow_ups({}, { locale }),
+              },
+              { locale }
+            )}
       </span>
       <Button
         type="button"
@@ -192,7 +221,7 @@ function SessionQueueClearConfirm({
         data-testid="composer-queue-clear-confirm-button"
       >
         {clearing ? <Spinner className="size-3" /> : null}
-        Clear all
+        {m.composer_clear_all({}, { locale })}
       </Button>
       <Button
         type="button"
@@ -203,7 +232,7 @@ function SessionQueueClearConfirm({
         autoFocus
         data-testid="composer-queue-clear-keep"
       >
-        Keep
+        {m.composer_keep({}, { locale })}
       </Button>
     </div>
   );
@@ -292,6 +321,8 @@ export function SessionQueueStrip({
   disabled = false,
   className,
 }: SessionQueueStripProps) {
+  const locale = useLocale();
+
   const [mode, setMode] = useState<StripMode>(IDLE);
   const reducedMotion = useReducedMotionConfig() === true;
   const { editing, clearPhase, idle, clearable, queuedIds, queuedCount, full, rowsSuspended } =
@@ -354,10 +385,12 @@ export function SessionQueueStrip({
       () => setMode(IDLE),
       error => {
         if (error instanceof SessionApiError && error.code === "queue_changed") {
-          toast.warning("The queue changed. Review it before clearing again.");
+          toast.warning(
+            m.composer_the_queue_changed_review_it_before_clearing_again({}, { locale })
+          );
         } else {
           console.error("Failed to clear the queue", error);
-          toast.error("Couldn't clear the queue.");
+          toast.error(m.composer_couldnt_clear_the_queue({}, { locale }));
         }
         setMode(IDLE);
       }

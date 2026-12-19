@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_dialogs";
+import { useLocale } from "@compozy/i18n/react";
 import type { KeyboardEvent } from "react";
 import { CornerDownRight, CornerLeftUp } from "@compozy/ui/icons";
 import {
@@ -48,6 +50,8 @@ export interface SessionParentPickerProps {
  * the session can go back to the top level.
  */
 export function SessionParentPicker(props: SessionParentPickerProps) {
+  const locale = useLocale();
+
   const { open, onOpenChange, source } = props;
   const titleOf = useSessionTitleOf(ownerScope(source));
   const title = source ? titleOf(source) : "";
@@ -56,11 +60,13 @@ export function SessionParentPicker(props: SessionParentPickerProps) {
     <CommandDialog
       className="sm:max-w-lg"
       description={
-        title ? `Choose the session “${title}” moves under.` : "Choose a parent session."
+        title
+          ? m.session_dialogs_choose_parent_for_session({ title }, { locale })
+          : m.session_dialogs_choose_a_parent_session({}, { locale })
       }
       onOpenChange={onOpenChange}
       open={open}
-      title="Move under another session"
+      title={m.session_dialogs_move_under_another_session({}, { locale })}
     >
       {choosing ? (
         <SessionParentSearch {...props} title={title} />
@@ -77,13 +83,17 @@ function SessionParentUnavailable({
   pending,
   onMakeTopLevel,
 }: SessionParentPickerProps) {
+  const locale = useLocale();
+
   const refusal = source ? sessionMoveUnderRefusal(source) : null;
   const canMakeTopLevel = source !== null && sessionCanMakeTopLevel(source);
   return (
     <div className="flex flex-col items-start gap-3 p-3" data-testid="session-parent-picker">
       {source === null ? (
         <p className="text-small-body text-muted-foreground" role="status">
-          {sourceFailed ? "Couldn't load this session." : "Loading session…"}
+          {sourceFailed
+            ? m.session_dialogs_couldnt_load_this_session({}, { locale })
+            : m.session_dialogs_loading_session({}, { locale })}
         </p>
       ) : (
         <p
@@ -105,7 +115,7 @@ function SessionParentUnavailable({
           variant="outline"
         >
           <CornerLeftUp aria-hidden="true" />
-          Make top-level
+          {m.session_dialogs_make_top_level({}, { locale })}
         </Button>
       ) : null}
     </div>
@@ -142,39 +152,41 @@ function SessionParentSearch({
   pending,
   onChoose,
 }: SessionParentPickerProps & { title: string }) {
+  const locale = useLocale();
+
   const titleOf = useSessionTitleOf(ownerScope(source));
   const locked = pending || stale;
   return (
     <Command
       className="h-auto"
       data-testid="session-parent-picker"
-      label="Search sessions"
+      label={m.session_dialogs_search_sessions({}, { locale })}
       shouldFilter={false}
     >
       <CommandInput
         autoFocus
         onValueChange={onSearchChange}
-        placeholder={`Move “${title}” under…`}
+        placeholder={m.session_dialogs_move_title_under({ title }, { locale })}
         value={search}
         variant="quiet"
       />
       <CommandList className="max-h-[min(24rem,50vh)]" aria-busy={stale || undefined}>
         {failed ? (
           <div className="flex items-center gap-2 px-3 py-2 text-small-body" role="alert">
-            Couldn't load sessions.
+            {m.session_dialogs_couldnt_load_sessions({}, { locale })}
             <Button type="button" size="sm" variant="ghost" onClick={onRetry}>
-              Try again
+              {m.session_dialogs_try_again({}, { locale })}
             </Button>
           </div>
         ) : loading ? (
           <p className="px-3 py-2 text-small-body text-muted-foreground" role="status">
-            Loading sessions…
+            {m.session_dialogs_loading_sessions({}, { locale })}
           </p>
         ) : (
           <>
-            <CommandEmpty>No sessions match.</CommandEmpty>
+            <CommandEmpty>{m.session_dialogs_no_sessions_match({}, { locale })}</CommandEmpty>
             {candidates.length > 0 ? (
-              <CommandGroup heading="Sessions">
+              <CommandGroup heading={m.session_dialogs_sessions_2({}, { locale })}>
                 {candidates.map(parent => (
                   <CommandItem
                     data-testid={`session-parent-picker-${parent.id}`}
@@ -200,7 +212,7 @@ function SessionParentSearch({
       {hasMore ? (
         <div className="flex justify-end border-t border-line p-2">
           <span className="sr-only" role="status">
-            {loadingMore ? "Loading more sessions…" : ""}
+            {loadingMore ? m.session_dialogs_loading_more_sessions({}, { locale }) : ""}
           </span>
           <Button
             type="button"
@@ -214,7 +226,9 @@ function SessionParentSearch({
             }}
             onKeyDown={stopCommandEnter}
           >
-            {stale || loadingMore ? "Loading…" : "Load more"}
+            {stale || loadingMore
+              ? m.session_dialogs_loading({}, { locale })
+              : m.session_dialogs_load_more({}, { locale })}
           </Button>
         </div>
       ) : null}

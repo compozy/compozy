@@ -11,7 +11,7 @@ const COMPACTION_REFUSAL_CODES: ReadonlySet<string> = new Set([
   "compaction_unsupported",
 ]);
 
-export const COMPACTION_FAILURE_MESSAGE = m.session_status_couldnt_request_compaction_try_again();
+export const getCompactionFailureMessage = m.session_status_couldnt_request_compaction_try_again;
 
 /**
  * Selects the agent's compaction command the way the daemon does
@@ -66,5 +66,5 @@ export function describeCompactionFailure(error: unknown): string {
   ) {
     return error.message;
   }
-  return COMPACTION_FAILURE_MESSAGE;
+  return getCompactionFailureMessage();
 }

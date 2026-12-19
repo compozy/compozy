@@ -1,3 +1,6 @@
+import * as sideMessages from "@compozy/i18n/messages/composer_states";
+import * as m from "@compozy/i18n/messages/session_dialogs";
+import { useLocale } from "@compozy/i18n/react";
 import {
   Dialog,
   DialogContent,
@@ -14,7 +17,6 @@ import type { SessionBatchResult } from "../lib/session-batch";
 
 import type { SessionProcessPolicy } from "../adapters/session-processes-api";
 import { sessionProcessChoiceCopy } from "../lib/session-process-choice";
-import { SIDE_CHAT_COPY } from "../lib/session-side";
 import { sessionRunningProcesses } from "../lib/session-processes";
 import { sessionRowKeyFor } from "../lib/session-row-ref";
 import type { SessionChildrenChoice } from "../lib/session-tree";
@@ -106,6 +108,8 @@ function SingleSessionDeleteDialog({
   sideChats = false,
   onConfirm,
 }: SingleSessionDeleteDialogProps) {
+  const locale = useLocale();
+
   const childrenPending = childSessions?.pending === true;
   const rowKey = sessionRowKeyFor(session);
   const failure = results?.find(result => result.id === rowKey && result.status === "failed");
@@ -134,7 +138,7 @@ function SingleSessionDeleteDialog({
         data-testid="delete-dialog"
       >
         <DialogHeader>
-          <DialogTitle>Delete session</DialogTitle>
+          <DialogTitle>{m.session_dialogs_delete_session({}, { locale })}</DialogTitle>
           <DialogDescription>
             <SessionDeleteDescription
               session={session}
@@ -168,12 +172,15 @@ function SessionDeleteDescription({
   processDescription?: string;
   sideChats: boolean;
 }) {
+  const locale = useLocale();
+
   return (
     <>
-      This permanently removes <strong>{session.name?.trim() || session.id}</strong>, including its
-      transcript and history, and removes it from the session list.
+      {m.session_dialogs_this_permanently_removes({}, { locale })}{" "}
+      <strong>{session.name?.trim() || session.id}</strong>
+      {m.session_dialogs_including_its_transcript_and_history_and_removes_it({}, { locale })}
       {processDescription ? ` ${processDescription}` : null}
-      {sideChats ? ` ${SIDE_CHAT_COPY.deleteLine}` : null}
+      {sideChats ? ` ${sideMessages.composer_states_side_delete_line({}, { locale })}` : null}
     </>
   );
 }
@@ -199,6 +206,8 @@ function SessionDeleteDetails({
   onConfirm: (processes?: SessionProcessPolicy) => void;
   onRetry?: () => void;
 }) {
+  const locale = useLocale();
+
   return (
     <>
       {childSessions ? (
@@ -211,7 +220,7 @@ function SessionDeleteDetails({
       ) : null}
       {retrying ? (
         <p role="alert" className="text-small-body wrap-anywhere text-destructive">
-          Couldn't delete: {failureError}
+          {m.session_dialogs_couldnt_delete_2({}, { locale })} {failureError}
         </p>
       ) : null}
       <DialogFooter className="flex-wrap gap-2">
@@ -221,9 +230,9 @@ function SessionDeleteDetails({
           isDeleting={isDeleting}
           retrying={retrying}
           processChoice={processChoice}
-          deleteLabel="Delete session"
-          deletingLabel="Deleting"
-          retryLabel="Retry 1"
+          deleteLabel={m.session_dialogs_delete_session({}, { locale })}
+          deletingLabel={m.session_dialogs_deleting({}, { locale })}
+          retryLabel={m.session_dialogs_retry_1({}, { locale })}
           onClose={() => onOpenChange(false)}
           onConfirm={onConfirm}
           onRetry={onRetry}

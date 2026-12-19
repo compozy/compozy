@@ -25,9 +25,9 @@ export { forkSessionToWorktree } from "./adapters/session-worktree-api";
 export {
   environmentTargetLabel,
   isEnvironmentTargetMissing,
-  NEW_WORKTREE_LABEL,
+  getNewWorktreeLabel,
   ROOT_ENVIRONMENT_TARGET,
   selectableWorktrees,
-  WORKSPACE_ROOT_LABEL,
+  getWorkspaceRootLabel,
 } from "./lib/session-environment-target";
 export type { SessionEnvironmentTarget } from "./lib/session-environment-target";

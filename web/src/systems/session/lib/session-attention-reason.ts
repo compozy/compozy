@@ -14,7 +14,7 @@ type AttentionSource = Pick<SessionPayload, "attention" | "state" | "supervision
   Partial<Pick<SessionPayload, "returned_from_later_at">>;
 
 /** A session the daemon brought back from Later on its return date (issue #1076). */
-export const BACK_FROM_LATER_REASON = m.session_status_back_from_later();
+export const getBackFromLaterReason = m.session_status_back_from_later;
 
 export interface SessionAttentionReason {
   /** One short phrase for the row's secondary line. */
@@ -56,13 +56,13 @@ const SIGNAL_NOUN: Record<SessionWorkSignalKind, string> = {
   },
 };
 
-const STOP_REASON = m.session_status_stop_not_confirmed();
+const getStopReason = m.session_status_stop_not_confirmed;
 
 /** The daemon's attention code for a child turn that ended without delivering. */
 export const ENDED_EARLY_ATTENTION = "ended_early";
 
-const ENDED_EARLY_REASON = m.session_status_stopped_before_delivering();
-const ENDED_EARLY_DETAIL = m.session_status_stopped_before_delivering_no_pull_request_and_nothing();
+const getEndedEarlyReason = m.session_status_stopped_before_delivering;
+const getEndedEarlyDetail = m.session_status_stopped_before_delivering_no_pull_request_and_nothing;
 
 function capitalize(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
@@ -103,21 +103,21 @@ export function sessionAttentionReason(
   if (session.returned_from_later_at) {
     if (badge === "needs-attention" && session.attention === ENDED_EARLY_ATTENTION) {
       return {
-        summary: `${BACK_FROM_LATER_REASON} (+1)`,
-        detail: `${BACK_FROM_LATER_REASON}\n${ENDED_EARLY_DETAIL}`,
+        summary: `${getBackFromLaterReason()} (+1)`,
+        detail: `${getBackFromLaterReason()}\n${getEndedEarlyDetail()}`,
       };
     }
-    return { summary: BACK_FROM_LATER_REASON, detail: BACK_FROM_LATER_REASON };
+    return { summary: getBackFromLaterReason(), detail: getBackFromLaterReason() };
   }
   if (badge !== "needs-attention") return null;
   const lines: string[] = [];
   const summaries: string[] = [];
   if (sessionStopAttention(session)) {
-    lines.push(STOP_REASON);
-    summaries.push(STOP_REASON);
+    lines.push(getStopReason());
+    summaries.push(getStopReason());
   } else if (session.attention === ENDED_EARLY_ATTENTION) {
-    lines.push(ENDED_EARLY_DETAIL);
-    summaries.push(ENDED_EARLY_REASON);
+    lines.push(getEndedEarlyDetail());
+    summaries.push(getEndedEarlyReason());
   }
   const sources = (session.supervision?.sources ?? [])
     .filter(source => source.state in SOURCE_RANK)

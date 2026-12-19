@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_sidebar";
+import { useLocale } from "@compozy/i18n/react";
 import { FolderPlus, MessageSquarePlus, Plus, UserPlus } from "@compozy/ui/icons";
 import type { ReactNode } from "react";
 
@@ -32,7 +34,14 @@ export interface SessionListCreateMenuProps {
   testId: string;
 }
 
-const DEFAULT_LABEL = { session: "New session", menu: "New session or folder" };
+const DEFAULT_LABEL = {
+  get session() {
+    return m.session_sidebar_new_session();
+  },
+  get menu() {
+    return m.session_sidebar_new_session_or_folder();
+  },
+};
 
 /**
  * A session list's create control. Secondary, not the inverted primary: the
@@ -46,13 +55,15 @@ export function SessionListCreateMenu({
   newFolderUnavailable,
   onAddAlwaysOn,
   overlay,
-  folderLabel = "New folder",
+  folderLabel = m.session_sidebar_new_folder(),
   label = DEFAULT_LABEL,
   variant = "secondary",
   size = "icon-sm",
   className,
   testId,
 }: SessionListCreateMenuProps) {
+  const locale = useLocale();
+
   if (!onNewFolder && !newFolderUnavailable && !onAddAlwaysOn) {
     return (
       <Button
@@ -88,7 +99,7 @@ export function SessionListCreateMenu({
         <DropdownMenuContent align="end" className="min-w-52">
           <DropdownMenuItem data-testid={`${testId}-new-session`} onClick={() => onNewSession()}>
             <Icon as={MessageSquarePlus} size="sm" />
-            New session
+            {m.session_sidebar_new_session({}, { locale })}
           </DropdownMenuItem>
           {onNewFolder || newFolderUnavailable ? (
             <DropdownMenuItem
@@ -116,9 +127,9 @@ export function SessionListCreateMenu({
             <DropdownMenuItem data-testid={`${testId}-add-always-on`} onClick={onAddAlwaysOn}>
               <Icon as={UserPlus} size="sm" />
               <span className="flex flex-col">
-                Add always-on agent
+                {m.session_sidebar_add_always_on_agent({}, { locale })}
                 <span className="text-eyebrow text-subtle">
-                  Stays here and checks in on its own
+                  {m.session_sidebar_stays_here_and_checks_in_on_its_own({}, { locale })}
                 </span>
               </span>
             </DropdownMenuItem>

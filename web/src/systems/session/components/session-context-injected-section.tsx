@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_inspector";
+import { useLocale } from "@compozy/i18n/react";
 import { Collapsible, CollapsibleContent, StatusBreakdown, cn } from "@compozy/ui";
 import type { SessionContextPayload } from "../types";
 import { formatContextBytes, formatContextTokens, formatContextTurn } from "../lib/context-format";
@@ -15,16 +17,21 @@ const INDENT = "pl-4.75";
 function rowSuffix(row: InjectedRow): string {
   const parts: string[] = [];
   if (row.owner_kind === "startup_opaque") {
-    parts.push("included in the startup prompt");
+    parts.push(m.session_inspector_included_in_the_startup_prompt());
   } else if (row.unchanged && row.last_seen_turn_id) {
     parts.push(
-      `unchanged since turn ${formatContextTurn(row.delivered_turn_id)} · last seen turn ${formatContextTurn(row.last_seen_turn_id)}`
+      m.session_inspector_unchanged_since_turn_value_last_seen_turn_detail1({
+        value: formatContextTurn(row.delivered_turn_id),
+        detail1: formatContextTurn(row.last_seen_turn_id),
+      })
     );
   } else {
-    parts.push(`sent on turn ${formatContextTurn(row.delivered_turn_id)}`);
+    parts.push(
+      m.session_inspector_sent_on_turn_value({ value: formatContextTurn(row.delivered_turn_id) })
+    );
   }
-  if (row.stale) parts.push("may have been summarized");
-  if (row.hook_modified) parts.push("modified by a hook");
+  if (row.stale) parts.push(m.session_inspector_may_have_been_summarized());
+  if (row.hook_modified) parts.push(m.session_inspector_modified_by_a_hook());
   return parts.join(" · ");
 }
 
@@ -88,6 +95,8 @@ export function SessionContextInjectedSection({
   defaultOpen?: boolean;
   showBars?: boolean;
 }) {
+  const locale = useLocale();
+
   const rows = injected?.rows ?? [];
   const total = injected && rows.some(row => row.tokens != null) ? injected.tokens : undefined;
   // Absent means absent: the section keeps its slot in the rail but draws nothing until a delivery lands.
@@ -99,11 +108,11 @@ export function SessionContextInjectedSection({
             total != null ? (
               <>≈ {formatContextTokens(total)}</>
             ) : (
-              `${rows.length} ${rows.length === 1 ? "row" : "rows"}`
+              `${rows.length} ${rows.length === 1 ? m.session_inspector_row({}, { locale }) : m.session_inspector_rows({}, { locale })}`
             )
           }
         >
-          CompozyOS context
+          {m.session_inspector_compozy_os_context({}, { locale })}
         </SessionInspectorDisclosureHead>
         <CollapsibleContent>
           <ul className={cn("flex flex-col gap-1.75 pt-1.5", INDENT)}>
@@ -118,8 +127,8 @@ export function SessionContextInjectedSection({
           </ul>
           <p className={cn("pt-1.75 text-micro leading-4 text-faint", INDENT)}>
             {showBars
-              ? "Estimated from the text CompozyOS added. The agent's own instructions and tools aren't counted here."
-              : "The agent hasn't said how much it can hold, so there is nothing to compare these against."}
+              ? m.session_inspector_estimated_from_the_text_compozy_os_added_the({}, { locale })
+              : m.session_inspector_the_agent_hasnt_said_how_much_it_can({}, { locale })}
           </p>
         </CollapsibleContent>
       </Collapsible>

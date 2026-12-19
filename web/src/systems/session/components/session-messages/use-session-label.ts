@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/transcript_messages";
 import type { ComputerId } from "@/lib/computer-scope";
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import { useQuery } from "@tanstack/react-query";
@@ -157,5 +158,5 @@ function sessionLabelWorkspaceName(
   name: string | undefined
 ): string | null {
   if (!crossWorkspace) return null;
-  return user ? "User" : (name ?? null);
+  return user ? m.transcript_messages_user() : (name ?? null);
 }

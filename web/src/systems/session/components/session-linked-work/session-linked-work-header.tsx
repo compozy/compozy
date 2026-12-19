@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_work";
+import { useLocale } from "@compozy/i18n/react";
 /**
  * The header keeps today's chip for a single item; past one, a single `8 linked PRs` chip opens the
  * list, so no one item is promoted over the rest. Nothing new at rest, nothing stays open.
@@ -213,6 +215,8 @@ export function SessionLinkedWorkStatus(props: SessionLinkedWorkStatusProps) {
 
 /** Shown once the head has clipped the status zone: the list stays reachable from the actions. */
 export function SessionLinkedWorkNarrowEntry(list: SessionLinkedWorkListProps) {
+  const locale = useLocale();
+
   const { length } = list.items;
   if (length === 0) return null;
   return (
@@ -221,7 +225,7 @@ export function SessionLinkedWorkNarrowEntry(list: SessionLinkedWorkListProps) {
       testId="session-links-narrow"
       trigger={
         <Button
-          aria-label={`${length} linked to this session`}
+          aria-label={m.session_work_length_linked_to_this_session({ length }, { locale })}
           size="sm"
           type="button"
           variant="quiet"

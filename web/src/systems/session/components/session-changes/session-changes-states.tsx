@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_work";
+import { useLocale } from "@compozy/i18n/react";
 import type { ReactNode } from "react";
 
 import {
@@ -114,12 +116,14 @@ export function ChangesErrorState({
   onPickBase: () => void;
   onRetry: () => void;
 }) {
+  const locale = useLocale();
+
   if (code === "not_a_git_repository") {
     return (
       <ChangesMessageState
         icon={FolderX}
-        title="This folder isn't a git repository"
-        description="Changes need git. Files still works."
+        title={m.session_work_this_folder_isnt_a_git_repository({}, { locale })}
+        description={m.session_work_changes_need_git_files_still_works({}, { locale })}
         testId="changes-not-a-repo"
       />
     );
@@ -128,11 +132,15 @@ export function ChangesErrorState({
     return (
       <ChangesMessageState
         icon={GitBranch}
-        title={base ? `Base ${base} not found` : "Base not found"}
-        description="Pick another base to compare against."
+        title={
+          base
+            ? m.session_work_base_base_not_found({ base }, { locale })
+            : m.session_work_base_not_found({}, { locale })
+        }
+        description={m.session_work_pick_another_base_to_compare_against({}, { locale })}
         action={
           <Button type="button" variant="outline" size="sm" onClick={onPickBase}>
-            Choose base
+            {m.session_work_choose_base({}, { locale })}
           </Button>
         }
         testId="changes-base-not-found"
@@ -142,11 +150,11 @@ export function ChangesErrorState({
   return (
     <ChangesMessageState
       icon={AlertCircle}
-      title="Couldn't read changes"
+      title={m.session_work_couldnt_read_changes({}, { locale })}
       description={message ?? undefined}
       action={
         <Button type="button" variant="outline" size="sm" onClick={onRetry}>
-          Retry
+          {m.session_work_retry({}, { locale })}
         </Button>
       }
       testId="changes-error"
@@ -156,6 +164,8 @@ export function ChangesErrorState({
 
 /** A refresh failed: the last good summary stays below (US-010.EC-2). */
 export function ChangesRefreshFailed({ onRetry }: { onRetry: () => void }) {
+  const locale = useLocale();
+
   return (
     <Alert variant="warning" className="rounded-none border-x-0 border-t-0 py-1.5" role="status">
       <AlertCircle aria-hidden />
@@ -163,12 +173,12 @@ export function ChangesRefreshFailed({ onRetry }: { onRetry: () => void }) {
         className="flex flex-wrap items-center gap-x-2 gap-y-1"
         data-testid="changes-refresh-failed"
       >
-        Couldn't refresh
+        {m.session_work_couldnt_refresh({}, { locale })}
         <span aria-hidden className="text-faint">
           ·
         </span>
         <Button type="button" variant="link" size="xs" className="h-auto px-0" onClick={onRetry}>
-          Retry
+          {m.session_work_retry({}, { locale })}
         </Button>
       </AlertDescription>
     </Alert>
@@ -177,11 +187,14 @@ export function ChangesRefreshFailed({ onRetry }: { onRetry: () => void }) {
 
 /** The chosen base is gone; Changes compares against the default base (US-008.EC-1). */
 export function ChangesBaseFallbackNote({ base }: { base: string }) {
+  const locale = useLocale();
+
   return (
     <Alert variant="warning" className="rounded-none border-x-0 border-t-0 py-1.5" role="status">
       <GitBranch aria-hidden />
       <AlertDescription data-testid="changes-base-fallback">
-        Base {base} no longer exists. Showing changes against the default base.
+        {m.session_work_base({}, { locale })} {base}{" "}
+        {m.session_work_no_longer_exists_showing_changes_against_the_default({}, { locale })}
       </AlertDescription>
     </Alert>
   );
@@ -197,18 +210,21 @@ export function ChangesLargeBanner({
   count: number;
   onStep: (delta: -1 | 1) => void;
 }) {
+  const locale = useLocale();
+
   return (
     <Alert variant="info" className="rounded-none border-x-0 border-t-0 py-1.5" role="status">
       <Layers aria-hidden />
       <AlertDescription className="flex items-center gap-2" data-testid="changes-large-banner">
         <span className="min-w-0 flex-1 truncate text-fg">
-          This diff is large, showing one file at a time
+          {m.session_work_this_diff_is_large_showing_one_file_at({}, { locale })}
         </span>
         <span className="shrink-0 tabular-nums" data-testid="changes-large-position">
-          {formatChangeCount(index + 1)} of {formatChangeCount(count)}
+          {formatChangeCount(index + 1)} {m.session_work_of({}, { locale })}{" "}
+          {formatChangeCount(count)}
         </span>
         <ChangesIconAction
-          label="Previous file"
+          label={m.session_work_previous_file({}, { locale })}
           testId="changes-previous-file"
           disabled={index <= 0}
           onClick={() => onStep(-1)}
@@ -216,7 +232,7 @@ export function ChangesLargeBanner({
           <ChevronLeft aria-hidden className="size-3.5" />
         </ChangesIconAction>
         <ChangesIconAction
-          label="Next file"
+          label={m.session_work_next_file({}, { locale })}
           testId="changes-next-file"
           disabled={index >= count - 1}
           onClick={() => onStep(1)}
@@ -230,12 +246,16 @@ export function ChangesLargeBanner({
 
 /** More than 3,000 changed files: the list stops, the totals don't (US-009.EC-1). */
 export function ChangesTruncatedNote({ shown, total }: { shown: number; total: number }) {
+  const locale = useLocale();
+
   return (
     <p
       className="shrink-0 border-b border-line-soft px-3 py-1.5 text-xs text-muted-foreground"
       data-testid="changes-truncated"
     >
-      Showing {formatChangeCount(shown)} of {formatChangeCount(total)} files
+      {m.session_work_showing({}, { locale })} {formatChangeCount(shown)}{" "}
+      {m.session_work_of({}, { locale })} {formatChangeCount(total)}{" "}
+      {m.session_work_files({}, { locale })}
     </p>
   );
 }

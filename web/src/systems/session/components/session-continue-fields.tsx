@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_dialogs";
+import { useLocale } from "@compozy/i18n/react";
 import {
   Field,
   FieldDescription,
@@ -19,7 +21,7 @@ import {
 } from "../hooks/use-session-continue-dialog";
 import type { SessionContinueRuntimeOptions } from "../hooks/use-session-continue-runtime-options";
 
-const DEFAULT_ROUTE_LABEL = "Default";
+const getDefaultRouteLabel = m.session_dialogs_default;
 
 export interface SessionContinueFieldsProps {
   model: SessionContinueDialogModel;
@@ -28,15 +30,20 @@ export interface SessionContinueFieldsProps {
 
 /** Agent · Runtime XOR Route · First message — the Continue dialog's choices. */
 export function SessionContinueFields({ model, runtimeOptions }: SessionContinueFieldsProps) {
+  const locale = useLocale();
+
   const disabled = model.isSubmitting;
   const routeSelected = model.route !== SESSION_CONTINUE_DEFAULT_ROUTE;
   const routeLabel =
-    model.routes.find(option => option.route === model.route)?.label ?? DEFAULT_ROUTE_LABEL;
+    model.routes.find(option => option.route === model.route)?.label ??
+    getDefaultRouteLabel({}, { locale });
 
   return (
     <>
       <Field>
-        <FieldLabel htmlFor="session-continue-agent">Agent</FieldLabel>
+        <FieldLabel htmlFor="session-continue-agent">
+          {m.session_dialogs_agent({}, { locale })}
+        </FieldLabel>
         <AgentCommandSelect
           agents={model.agents}
           disabled={disabled}
@@ -56,7 +63,9 @@ export function SessionContinueFields({ model, runtimeOptions }: SessionContinue
 
       {routeSelected ? null : (
         <Field>
-          <FieldLabel id="session-continue-runtime-label">Runtime</FieldLabel>
+          <FieldLabel id="session-continue-runtime-label">
+            {m.session_dialogs_runtime({}, { locale })}
+          </FieldLabel>
           <RuntimeSelector
             ariaLabelledby="session-continue-runtime-label"
             disabled={disabled || runtimeOptions.providers.length === 0}
@@ -81,7 +90,9 @@ export function SessionContinueFields({ model, runtimeOptions }: SessionContinue
 
       {model.routes.length > 0 ? (
         <Field>
-          <FieldLabel htmlFor="session-continue-route">Route</FieldLabel>
+          <FieldLabel htmlFor="session-continue-route">
+            {m.session_dialogs_route({}, { locale })}
+          </FieldLabel>
           <Select
             disabled={disabled}
             onValueChange={next => {
@@ -98,7 +109,7 @@ export function SessionContinueFields({ model, runtimeOptions }: SessionContinue
             </SelectTrigger>
             <SelectContent>
               <SelectItem value={String(SESSION_CONTINUE_DEFAULT_ROUTE)}>
-                {DEFAULT_ROUTE_LABEL}
+                {getDefaultRouteLabel({}, { locale })}
               </SelectItem>
               {model.routes.map(option => (
                 <SelectItem key={option.route} value={String(option.route)}>
@@ -108,20 +119,21 @@ export function SessionContinueFields({ model, runtimeOptions }: SessionContinue
             </SelectContent>
           </Select>
           <FieldDescription>
-            Default uses the agent's own provider, model and account. A route is one of the agent's
-            declared fallback routes.
+            {m.session_dialogs_default_uses_the_agents_own_provider_model_and({}, { locale })}
           </FieldDescription>
         </Field>
       ) : null}
 
       <Field>
-        <FieldLabel htmlFor="session-continue-message">First message</FieldLabel>
+        <FieldLabel htmlFor="session-continue-message">
+          {m.session_dialogs_first_message({}, { locale })}
+        </FieldLabel>
         <Textarea
           data-testid="session-continue-message"
           disabled={disabled}
           id="session-continue-message"
           onChange={event => model.onMessageChange(event.target.value)}
-          placeholder="Optional. Sent after the carried context."
+          placeholder={m.session_dialogs_optional_sent_after_the_carried_context({}, { locale })}
           rows={3}
           value={model.message}
         />

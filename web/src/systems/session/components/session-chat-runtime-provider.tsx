@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/composer";
 import { sessionStore } from "../stores/session-store";
 import { AgentIdentityScopeContext } from "@/systems/agent";
 import type { UIMessage } from "ai";
@@ -113,7 +114,7 @@ function SessionPromptRecoveryBridge({
           restored = result;
         })
         .catch(() => {
-          toast.error("Couldn't restore the rejected attachment.");
+          toast.error(m.composer_couldnt_restore_the_rejected_attachment());
         })
         .finally(() => {
           // A composer torn down mid-restore leaves the draft with recovery for the next one.

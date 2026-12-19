@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_dialogs";
+import { useLocale } from "@compozy/i18n/react";
 import { ConfirmDialog, Dock, Eyebrow, Spinner } from "@compozy/ui";
 
 export interface SendToSessionDialogProps {
@@ -16,25 +18,29 @@ export interface SendToSessionDialogProps {
 }
 
 function SendLabel({ isPending }: { isPending: boolean }) {
+  const locale = useLocale();
+
   return (
     <span className="relative inline-flex items-center justify-center">
-      <span className={isPending ? "invisible" : undefined}>Send</span>
+      <span className={isPending ? "invisible" : undefined}>
+        {m.session_dialogs_send({}, { locale })}
+      </span>
       {isPending ? (
         <span className="absolute inset-0 flex items-center justify-center">
-          <Spinner aria-label="Sending…" className="size-3.5" />
+          <Spinner aria-label={m.session_dialogs_sending({}, { locale })} className="size-3.5" />
         </span>
       ) : null}
     </span>
   );
 }
 
-const CHANGED_NOTE = "The card changed. Check the message and send it again.";
-const BUSY_NOTE = "The agent is still working on this turn. This message will queue and send next.";
+const getChangedNote = m.session_dialogs_the_card_changed_check_the_message_and_send;
+const getBusyNote = m.session_dialogs_the_agent_is_still_working_on_this_turn;
 
 function dialogNote(changed: boolean, busy: boolean): string | undefined {
-  if (changed && busy) return `${CHANGED_NOTE} ${BUSY_NOTE}`;
-  if (changed) return CHANGED_NOTE;
-  return busy ? BUSY_NOTE : undefined;
+  if (changed && busy) return `${getChangedNote()} ${getBusyNote()}`;
+  if (changed) return getChangedNote();
+  return busy ? getBusyNote() : undefined;
 }
 
 /**
@@ -53,13 +59,15 @@ export function SendToSessionDialog({
   onConfirm,
   onCancel,
 }: SendToSessionDialogProps) {
+  const locale = useLocale();
+
   return (
     <ConfirmDialog
       body={
         <div className="flex min-w-0 flex-col gap-1.5">
-          <Eyebrow>Message</Eyebrow>
+          <Eyebrow>{m.session_dialogs_message({}, { locale })}</Eyebrow>
           <Dock.Pre
-            aria-label="Message"
+            aria-label={m.session_dialogs_message({}, { locale })}
             className="max-h-60"
             data-testid="send-to-session-message"
             tabIndex={0}
@@ -69,7 +77,7 @@ export function SendToSessionDialog({
         </div>
       }
       cancelButtonProps={isPending ? { disabled: true } : undefined}
-      cancelLabel="Cancel"
+      cancelLabel={m.session_dialogs_cancel({}, { locale })}
       className="sm:max-w-[500px]"
       confirmButtonProps={{
         "aria-busy": isPending || undefined,
@@ -79,8 +87,11 @@ export function SendToSessionDialog({
       confirmLabel={<SendLabel isPending={isPending} />}
       description={
         sourceLabel
-          ? `From the ${sourceLabel} card. CompozyOS sends it as you.`
-          : "From this card. CompozyOS sends it as you."
+          ? m.session_dialogs_from_the_source_label_card_compozy_os_sends(
+              { source_label: sourceLabel },
+              { locale }
+            )
+          : m.session_dialogs_from_this_card_compozy_os_sends_it_as({}, { locale })
       }
       isPending={isPending}
       note={dialogNote(changed, busy)}
@@ -90,7 +101,7 @@ export function SendToSessionDialog({
         if (!nextOpen && !isPending) onCancel();
       }}
       open={open}
-      title="Send this message?"
+      title={m.session_dialogs_send_this_message({}, { locale })}
       tone="neutral"
     />
   );

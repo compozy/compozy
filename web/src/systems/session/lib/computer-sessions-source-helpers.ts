@@ -85,26 +85,18 @@ export function resolveProfilesDiscovery(input: {
   if (!includeProfiles) {
     return { profiles: [], status: undefined, error: undefined, retry: undefined };
   }
-  if (denied) {
+  if (denied || (query?.isError && isProfilesDeniedError(query.error))) {
     return {
       profiles: [],
       status: "forbidden",
-      error: m.session_status_access_to_profiles_is_denied(),
+      error:
+        !denied && query?.error instanceof Error
+          ? query.error.message
+          : m.session_status_access_to_profiles_is_denied(),
       retry: undefined,
     };
   }
   if (offline) {
-    if (query?.isError && isProfilesDeniedError(query.error)) {
-      return {
-        profiles: [],
-        status: "forbidden",
-        error:
-          query.error instanceof Error
-            ? query.error.message
-            : m.session_status_access_to_profiles_is_denied(),
-        retry: undefined,
-      };
-    }
     const cached = toProfileOwners(query?.data);
     return {
       profiles: cached,
@@ -115,17 +107,6 @@ export function resolveProfilesDiscovery(input: {
   }
   // Check error BEFORE cached data so failed/denied background refreshes never expose stale profiles.
   if (query?.isError) {
-    if (isProfilesDeniedError(query.error)) {
-      return {
-        profiles: [],
-        status: "forbidden",
-        error:
-          query.error instanceof Error
-            ? query.error.message
-            : m.session_status_access_to_profiles_is_denied(),
-        retry: undefined,
-      };
-    }
     return {
       profiles: [],
       status: "error",

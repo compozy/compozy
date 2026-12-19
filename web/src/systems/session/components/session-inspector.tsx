@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_inspector";
+import { useLocale } from "@compozy/i18n/react";
 import { DetailInspector, cn } from "@compozy/ui";
 import { deriveSessionContext, type SessionContextView } from "../lib/session-context";
 import { sessionSubagentCounts } from "../lib/session-subagent-summary";
@@ -58,9 +60,11 @@ export function SessionInspector({
   onDrawerOpenChange,
   className,
 }: SessionInspectorProps) {
+  const locale = useLocale();
+
   return (
     <DetailInspector
-      title="Context"
+      title={m.session_inspector_context({}, { locale })}
       className={cn("min-w-0", className)}
       drawerClassName="rounded-none border-l border-line-strong"
       onOpenChange={onDrawerOpenChange}

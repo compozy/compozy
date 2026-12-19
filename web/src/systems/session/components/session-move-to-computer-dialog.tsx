@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_moves";
+import { useLocale } from "@compozy/i18n/react";
 import type { ComputerId } from "@/lib/computer-scope";
 
 import {
@@ -64,11 +66,14 @@ export function SessionMoveToComputerDialog({
 function moveDialogSubmit(dialog: SessionMoveDialogState) {
   switch (dialog.phase) {
     case "writers-changed":
-      return { label: "Stop and move", submit: dialog.confirmWriters };
+      return { label: m.session_moves_stop_and_move(), submit: dialog.confirmWriters };
     case "failed":
-      return { label: "Try again", submit: dialog.retry };
+      return { label: m.session_moves_try_again(), submit: dialog.retry };
     case "progress":
-      return { label: `Move to ${dialog.targetName}`, submit: dialog.submit };
+      return {
+        label: m.session_moves_move_to_name({ name: dialog.targetName }),
+        submit: dialog.submit,
+      };
     default:
       return { label: dialog.model.primaryLabel, submit: dialog.submit };
   }
@@ -87,6 +92,8 @@ function MoveDialogContent({
 > & {
   dialog: SessionMoveDialogState;
 }) {
+  const locale = useLocale();
+
   const { model, phase, progress } = dialog;
   const hold = model.releaseHold;
   const { label, submit } = moveDialogSubmit(dialog);
@@ -142,7 +149,12 @@ function MoveDialogContent({
       steps={progress?.steps}
       stepsNote={
         progress?.note ??
-        (progress?.committed ? `Waiting for ${dialog.targetName} to start the session.` : null)
+        (progress?.committed
+          ? m.session_moves_waiting_for_target_name_to_start_the_session(
+              { target_name: dialog.targetName },
+              { locale }
+            )
+          : null)
       }
       targetLoading={dialog.targetLoading}
       targets={dialog.targets}

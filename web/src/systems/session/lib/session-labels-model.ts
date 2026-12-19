@@ -1,12 +1,8 @@
 import * as m from "@compozy/i18n/messages/session_list";
 import { normalizeComputerId, type ComputerId } from "@/lib/computer-scope";
-
 import type { SessionPayload } from "../types";
 import { sessionListParentId } from "./session-hierarchy";
 import {
-  SESSION_LABEL_MAX_ACTIVE,
-  SESSION_LABEL_MAX_GROUPS,
-  SESSION_LABEL_MAX_NAME_LENGTH,
   type SessionLabelGroupMode,
   type SessionLabelGroupPayload,
   type SessionLabelPayload,
@@ -14,84 +10,17 @@ import {
   type SessionLabelSourceCatalog,
 } from "./session-labels-types";
 import { sameSessionLabelRef } from "./session-labels-view-state";
+export {
+  normalizeLabelDraftKey,
+  unicodeCodePointCount,
+  hasControlCharacters,
+  validateLabelName,
+  validateLabelColor,
+  validateLabelDraft,
+  validateGroupDraft,
+} from "./session-label-validation";
 
 export const UNGROUPED_LABEL_GROUP_ID = "";
-
-/** Client-side draft comparison key (trim + NFC + lowercase). Cross-computer matching uses server `name_key`. */
-export function normalizeLabelDraftKey(name: string): string {
-  return name.trim().normalize("NFC").toLowerCase();
-}
-
-export function unicodeCodePointCount(value: string): number {
-  return [...value.trim().normalize("NFC")].length;
-}
-
-export function hasControlCharacters(value: string): boolean {
-  for (let index = 0; index < value.length; index++) {
-    const code = value.charCodeAt(index);
-    if (code < 0x20 || code === 0x7f) return true;
-  }
-  return false;
-}
-
-export function validateLabelName(
-  name: string,
-  peers: readonly { id: string; name: string; name_key?: string }[],
-  editingId?: string
-): string {
-  const trimmed = name.trim();
-  if (!trimmed) return m.session_list_enter_a_name();
-  if (hasControlCharacters(trimmed))
-    return m.session_list_remove_control_characters_from_the_name();
-  if (unicodeCodePointCount(trimmed) > SESSION_LABEL_MAX_NAME_LENGTH) {
-    return m.session_list_use_value_characters_or_fewer({ value: SESSION_LABEL_MAX_NAME_LENGTH });
-  }
-  const key = normalizeLabelDraftKey(trimmed);
-  if (
-    peers.some(peer => {
-      if (peer.id === editingId) return false;
-      const peerKey = peer.name_key ?? normalizeLabelDraftKey(peer.name);
-      return peerKey === key;
-    })
-  ) {
-    return m.session_list_that_name_is_already_in_use();
-  }
-  return "";
-}
-
-export function validateLabelColor(color: string): string {
-  return /^#[0-9a-fA-F]{6}$/.test(color.trim()) ? "" : m.session_list_enter_a_six_digit_hex_color();
-}
-
-export function validateLabelDraft(
-  draft: { id?: string; name: string; color: string },
-  activeLabels: readonly SessionLabelPayload[]
-): string {
-  const nameError = validateLabelName(draft.name, activeLabels, draft.id);
-  if (nameError) return nameError;
-  const colorError = validateLabelColor(draft.color);
-  if (colorError) return colorError;
-  if (!draft.id && activeLabels.length >= SESSION_LABEL_MAX_ACTIVE) {
-    return m.session_list_archive_a_label_before_adding_another_this_profile({
-      session_label_max_active: SESSION_LABEL_MAX_ACTIVE,
-    });
-  }
-  return "";
-}
-
-export function validateGroupDraft(
-  draft: { id?: string; name: string },
-  groups: readonly SessionLabelGroupPayload[]
-): string {
-  const nameError = validateLabelName(draft.name, groups, draft.id);
-  if (nameError) return nameError;
-  if (!draft.id && groups.length >= SESSION_LABEL_MAX_GROUPS) {
-    return m.session_list_this_profile_already_has_session_label_max_groups({
-      session_label_max_groups: SESSION_LABEL_MAX_GROUPS,
-    });
-  }
-  return "";
-}
 
 export function sourceCatalogKey(computerId: ComputerId, profileId: string): string {
   return `${normalizeComputerId(computerId)}\u0000${profileId.trim()}`;

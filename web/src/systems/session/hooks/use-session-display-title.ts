@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
 import { use } from "react";
 
@@ -48,6 +49,7 @@ function agentLabelLookup(agents: readonly AgentIdentitySource[] | undefined): S
  * `my_orchestrator` (#2066).
  */
 export function useSessionDisplayTitle(session: TitledSession): string {
+  const locale = useLocale();
   const agentName = session.agent_name?.trim() ?? "";
   const identity = useAgentIdentityView(agentName, {
     enabled: sessionTitleNamesAgent(session),
@@ -57,7 +59,7 @@ export function useSessionDisplayTitle(session: TitledSession): string {
       : session.workspace_id,
     profile: session.profile_name,
   });
-  return getSessionDisplayTitle(session, () => knownLabel(identity));
+  return getSessionDisplayTitle(session, () => knownLabel(identity), locale);
 }
 
 /**
@@ -73,6 +75,7 @@ export function useSessionAgentLabelOf(scope: AgentIdentityScope = {}): SessionA
 export function useSessionTitleOf(
   scope: AgentIdentityScope = {}
 ): (session: Parameters<typeof getSessionDisplayTitle>[0]) => string {
+  const locale = useLocale();
   const agentLabelOf = useSessionAgentLabelOf(scope);
-  return session => getSessionDisplayTitle(session, agentLabelOf);
+  return session => getSessionDisplayTitle(session, agentLabelOf, locale);
 }

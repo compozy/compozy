@@ -12,7 +12,7 @@ import type { SessionBoardColumnId, SessionBoardPayload } from "./session-board-
 import { ENDED_EARLY_ATTENTION } from "./session-attention-reason";
 import { sessionBadgeSignal } from "./session-badge";
 import { type SessionOriginKind, sessionOriginView } from "./session-origin";
-import { BACK_FROM_LATER_REASON } from "./session-attention-reason";
+import { getBackFromLaterReason } from "./session-attention-reason";
 import { pendingPermissionCount } from "./session-pending-interactions";
 
 export interface SessionBoardCardStatus {
@@ -68,7 +68,7 @@ function needsYouReason(session: SessionBoardPayload): SessionBoardCardStatus | 
         ? { label: m.session_list_approval(), tone: "attn" }
         : { label: m.session_list_input(), tone: "attn" };
     case "needs-attention":
-      if (session.returned_from_later_at) return { label: BACK_FROM_LATER_REASON, tone: "attn" };
+      if (session.returned_from_later_at) return { label: getBackFromLaterReason(), tone: "attn" };
       if (session.attention === ENDED_EARLY_ATTENTION)
         return { label: m.session_list_stopped_early(), tone: "attn" };
       return { label: sessionBadgeSignal(session.badge).displayLabel, tone: "attn" };

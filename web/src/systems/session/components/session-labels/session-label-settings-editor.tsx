@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_labels";
+import { useLocale } from "@compozy/i18n/react";
 import {
   Button,
   ConfirmDialog,
@@ -66,13 +68,25 @@ function SessionLabelSettingsDeleteDialog({
   onClose: () => void;
   onConfirm: () => void;
 }) {
+  const locale = useLocale();
+
   const members = labels.filter(label => label.group_id === group.id);
   return (
     <ConfirmDialog
       open
       icon={Trash2}
-      title={`Delete ${group.name}?`}
-      description={`${members.length} ${members.length === 1 ? "label moves" : "labels move"} to Ungrouped on ${computerName}. Existing sessions keep their labels.`}
+      title={m.session_labels_delete_name({ name: group.name }, { locale })}
+      description={m.session_labels_move_to_ungrouped(
+        {
+          count: members.length,
+          action:
+            members.length === 1
+              ? m.session_labels_label_moves({}, { locale })
+              : m.session_labels_labels_move({}, { locale }),
+          computer: computerName,
+        },
+        { locale }
+      )}
       body={
         members.length > 0 ? (
           <div className="flex max-h-32 flex-wrap gap-1 overflow-auto">
@@ -90,8 +104,8 @@ function SessionLabelSettingsDeleteDialog({
       }}
       onConfirm={onConfirm}
       isPending={saving}
-      confirmLabel="Delete group"
-      cancelLabel="Cancel"
+      confirmLabel={m.session_labels_delete_group({}, { locale })}
+      cancelLabel={m.session_labels_cancel({}, { locale })}
     />
   );
 }
@@ -105,29 +119,30 @@ function SessionLabelGroupFields({
   saving: boolean;
   onChange: (next: { id?: string; name: string; mode: SessionLabelGroupMode }) => void;
 }) {
+  const locale = useLocale();
+
   return (
     <>
       <label className="grid gap-1.5 text-small-body">
-        Name
+        {m.session_labels_name({}, { locale })}
         <Input
           autoFocus
           disabled={saving}
-          placeholder="Group name"
+          placeholder={m.session_labels_group_name({}, { locale })}
           value={value.name}
           onChange={event => onChange({ ...value, name: event.target.value })}
         />
       </label>
       <div className="grid gap-1.5">
         <div className="flex items-center gap-1 text-small-body">
-          Selection
-          <HelpTip label="About group selection">
-            Single allows one label per session and can define Kanban columns. Multiple lets you
-            choose several labels.
+          {m.session_labels_selection({}, { locale })}
+          <HelpTip label={m.session_labels_about_group_selection({}, { locale })}>
+            {m.session_labels_single_allows_one_label_per_session_and_can({}, { locale })}
           </HelpTip>
         </div>
         <RadioGroup
           className="flex gap-2"
-          aria-label="Selection"
+          aria-label={m.session_labels_selection({}, { locale })}
           value={value.mode}
           onValueChange={nextMode =>
             onChange({
@@ -138,8 +153,8 @@ function SessionLabelGroupFields({
         >
           {(
             [
-              ["single", "Single"],
-              ["multiple", "Multiple"],
+              ["single", m.session_labels_single({}, { locale })],
+              ["multiple", m.session_labels_multiple({}, { locale })],
             ] as const
           ).map(([mode, label]) => (
             <label
@@ -163,6 +178,8 @@ function SessionLabelConflictAlert({
   conflict: SessionLabelConflictInfo;
   onOpenConflictSession?: (sessionId: string) => void;
 }) {
+  const locale = useLocale();
+
   return (
     <div
       role="alert"
@@ -170,11 +187,14 @@ function SessionLabelConflictAlert({
       className="rounded-md bg-surface-2 p-3 text-small-body"
     >
       <p className="font-medium">
-        {conflict.count} {conflict.count === 1 ? "session has" : "sessions have"} more than one
-        label in this group.
+        {conflict.count}{" "}
+        {conflict.count === 1
+          ? m.session_labels_session_has({}, { locale })
+          : m.session_labels_sessions_have({}, { locale })}{" "}
+        {m.session_labels_more_than_one_label_in_this_group({}, { locale })}
       </p>
       <p className="mt-1 mb-2 text-muted-foreground">
-        Keep one value on each session, then try again.
+        {m.session_labels_keep_one_value_on_each_session_then_try({}, { locale })}
       </p>
       {conflict.sessionIds.slice(0, 5).map(sessionId => (
         <Button
@@ -213,6 +233,8 @@ export function SessionLabelSettingsEditor({
   onSubmit,
   onOpenConflictSession,
 }: SessionLabelSettingsEditorProps) {
+  const locale = useLocale();
+
   if (!draft || readonly) return null;
 
   const close = () => {
@@ -233,7 +255,17 @@ export function SessionLabelSettingsEditor({
   }
 
   const editing = Boolean(draft.value.id);
-  const title = `${editing ? "Edit" : "New"} ${draft.kind}`;
+  const noun =
+    draft.kind === "group"
+      ? m.session_labels_group_noun({}, { locale })
+      : m.session_labels_label_noun({}, { locale });
+  const title = editing
+    ? draft.kind === "group"
+      ? m.session_labels_edit_group_title({}, { locale })
+      : m.session_labels_edit_label_title({}, { locale })
+    : draft.kind === "group"
+      ? m.session_labels_new_group({}, { locale })
+      : m.session_labels_new_label({}, { locale });
   const hasConflict = Boolean(conflict && conflict.count > 0);
 
   return (
@@ -287,10 +319,14 @@ export function SessionLabelSettingsEditor({
 
           <DialogFooter>
             <Button type="button" variant="quiet" disabled={saving} onClick={close}>
-              Cancel
+              {m.session_labels_cancel({}, { locale })}
             </Button>
             <Button type="submit" disabled={saving || stale}>
-              {saving ? "Saving…" : editing ? "Save changes" : `Create ${draft.kind}`}
+              {saving
+                ? m.session_labels_saving({}, { locale })
+                : editing
+                  ? m.session_labels_save_changes({}, { locale })
+                  : m.session_labels_create_named_kind({ kind: noun }, { locale })}
             </Button>
           </DialogFooter>
         </form>

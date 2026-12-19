@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_board";
+import { useLocale } from "@compozy/i18n/react";
 import { Alert, AlertDescription, Button, Spinner, cn } from "@compozy/ui";
 import { LOCAL_COMPUTER_ID, type ComputerId } from "@/lib/computer-scope";
 import type { ProfileScopeParams } from "@/systems/profiles";
@@ -103,22 +105,27 @@ function BoardLabelColumnsMissingFacet({
   isLoading: boolean;
   onRetry: () => void;
 }) {
+  const locale = useLocale();
+
   if ((failedNames.length > 0 || deniedNames.length > 0) && !isLoading) {
     return (
       <div className="flex flex-col gap-2 p-4">
         {failedNames.length > 0 ? (
           <Alert role="alert" variant="destructive" data-testid="board-label-source-error">
             <AlertDescription>
-              Couldn’t load session labels from {failedNames.join(", ")}.
+              {m.session_board_couldnt_load_session_labels_from({}, { locale })}{" "}
+              {failedNames.join(", ")}.
             </AlertDescription>
             <Button size="xs" variant="secondary" onClick={onRetry}>
-              Retry
+              {m.session_board_retry({}, { locale })}
             </Button>
           </Alert>
         ) : null}
         {deniedNames.length > 0 ? (
           <Alert role="status" data-testid="board-label-source-denied">
-            <AlertDescription>Access denied for {deniedNames.join(", ")}.</AlertDescription>
+            <AlertDescription>
+              {m.session_board_access_denied_for({}, { locale })} {deniedNames.join(", ")}.
+            </AlertDescription>
           </Alert>
         ) : null}
       </div>
@@ -127,7 +134,7 @@ function BoardLabelColumnsMissingFacet({
   return (
     <div className="flex items-center gap-2 p-6 text-small-body text-subtle" role="status">
       <Spinner className="size-4" />
-      Loading label columns…
+      {m.session_board_loading_label_columns({}, { locale })}
     </div>
   );
 }
@@ -149,6 +156,8 @@ function BoardLabelColumnsNoticeBanners({
   onRetryFailedSources: () => void;
   onDismissBoardNotice: () => void;
 }) {
+  const locale = useLocale();
+
   return (
     <>
       {failedNames.length > 0 ? (
@@ -157,9 +166,12 @@ function BoardLabelColumnsNoticeBanners({
           data-testid="board-label-source-error"
           className="mx-4 flex items-center justify-between gap-2 rounded-md border border-destructive/40 bg-destructive-tint px-3 py-1.5 text-eyebrow text-destructive"
         >
-          <span>Not counted — couldn’t load labels from {failedNames.join(", ")}.</span>
+          <span>
+            {m.session_board_not_counted_couldnt_load_labels_from({}, { locale })}{" "}
+            {failedNames.join(", ")}.
+          </span>
           <Button size="xs" variant="secondary" onClick={onRetryFailedSources}>
-            Retry
+            {m.session_board_retry({}, { locale })}
           </Button>
         </div>
       ) : null}
@@ -170,7 +182,7 @@ function BoardLabelColumnsNoticeBanners({
           data-testid="board-label-source-denied"
           className="mx-4 rounded-md border border-line bg-surface-2 px-3 py-1.5 text-eyebrow text-fg-2"
         >
-          Access denied — not counted: {deniedNames.join(", ")}.
+          {m.session_board_access_denied_not_counted({}, { locale })} {deniedNames.join(", ")}.
         </div>
       ) : null}
 
@@ -180,7 +192,8 @@ function BoardLabelColumnsNoticeBanners({
           data-testid="board-label-source-unsupported"
           className="mx-4 rounded-md border border-line bg-surface-2 px-3 py-1.5 text-eyebrow text-fg-2"
         >
-          Not counted — {unsupportedNames.join(", ")} doesn’t support session labels yet.
+          {m.session_board_not_counted({}, { locale })} {unsupportedNames.join(", ")}{" "}
+          {m.session_board_doesnt_support_session_labels_yet({}, { locale })}
         </div>
       ) : null}
 
@@ -190,7 +203,8 @@ function BoardLabelColumnsNoticeBanners({
           data-testid="board-label-source-offline"
           className="mx-4 rounded-md border border-line bg-surface-2 px-3 py-1.5 text-eyebrow text-subtle"
         >
-          Offline cached view — not counted: {offlineNames.join(", ")}.
+          {m.session_board_offline_cached_view_not_counted({}, { locale })}{" "}
+          {offlineNames.join(", ")}.
         </div>
       ) : null}
       {boardNotice ? (
@@ -206,7 +220,7 @@ function BoardLabelColumnsNoticeBanners({
         >
           <span>{boardNotice.text}</span>
           <Button size="xs" variant="quiet" onClick={onDismissBoardNotice}>
-            Dismiss
+            {m.session_board_dismiss({}, { locale })}
           </Button>
         </div>
       ) : null}
@@ -242,6 +256,8 @@ export function SessionsBoardLabelColumns({
   offline = false,
   canOperate = true,
 }: SessionsBoardLabelColumnsProps) {
+  const locale = useLocale();
+
   const model = useSessionsBoardLabelColumns({
     scope,
     lens,
@@ -264,14 +280,15 @@ export function SessionsBoardLabelColumns({
       <div className="p-4">
         <Alert role="status" variant="warning" data-testid="board-label-columns-invalid">
           <AlertDescription>
-            {invalidation.reason ?? "This label group is no longer available for Kanban columns."}
+            {invalidation.reason ??
+              m.session_board_this_label_group_is_no_longer_available_for({}, { locale })}
           </AlertDescription>
           <Button
             size="xs"
             variant="secondary"
             onClick={() => onLabelViewChange({ ...labelView, columnGroup: null })}
           >
-            Return to Status
+            {m.session_board_return_to_status({}, { locale })}
           </Button>
         </Alert>
       </div>
@@ -300,7 +317,7 @@ export function SessionsBoardLabelColumns({
     <div
       className="flex min-h-0 flex-1 flex-col gap-2"
       data-testid={`sessions-board-label-columns-${model.facet.group.name_key}`}
-      aria-label={`Sessions by ${groupTitle}`}
+      aria-label={m.session_board_sessions_by_group_title({ group_title: groupTitle }, { locale })}
     >
       <BoardLabelColumnsNoticeBanners
         boardNotice={model.boardNotice}
@@ -391,7 +408,11 @@ export function SessionsBoardLabelColumns({
         request={buildRemoteCreateDialogRequest(remoteCreate)}
         isPending={remoteCreate ? model.pendingCardId === remoteCreate.card.id : false}
         error={remoteCreate?.error}
-        confirmLabel={remoteCreate?.createdLabelId ? "Retry assignment" : "Create and move"}
+        confirmLabel={
+          remoteCreate?.createdLabelId
+            ? m.session_board_retry_assignment({}, { locale })
+            : m.session_board_create_and_move({}, { locale })
+        }
         onConfirm={() => void model.handleConfirmRemoteCreate()}
         onCancel={() => model.setRemoteCreate(null)}
       />

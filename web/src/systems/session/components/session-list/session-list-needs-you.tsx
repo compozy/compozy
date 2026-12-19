@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_sidebar";
+import { useLocale } from "@compozy/i18n/react";
 import { ChevronRight, Pin } from "@compozy/ui/icons";
 
 import { Icon, StateGlyph, cn } from "@compozy/ui";
@@ -79,6 +81,8 @@ function PriorityTabsBar({
   onSelectTab: (tab: SessionListTopTab) => void;
   onToggleCollapse: () => void;
 }) {
+  const locale = useLocale();
+
   const selectTab = (tab: SessionListTopTab) => {
     onSelectTab(tab);
     if (collapsed) onToggleCollapse();
@@ -86,7 +90,7 @@ function PriorityTabsBar({
   return (
     <div className="sticky top-0 z-10 flex min-w-0 items-center gap-1 bg-sunken py-1">
       <div
-        aria-label="Priority views"
+        aria-label={m.session_sidebar_priority_views({}, { locale })}
         className="flex min-w-0 flex-1 items-center gap-0.5 rounded-md bg-surface-1/60 p-0.5"
         role="tablist"
       >
@@ -104,7 +108,7 @@ function PriorityTabsBar({
           type="button"
         >
           <StateGlyph size="sm" state="attention" still />
-          <span className="truncate">Needs you</span>
+          <span className="truncate">{m.session_sidebar_needs_you({}, { locale })}</span>
           {needsYouCount !== null ? (
             <span className="shrink-0 text-micro text-subtle tabular-nums">{needsYouCount}</span>
           ) : null}
@@ -125,7 +129,7 @@ function PriorityTabsBar({
             type="button"
           >
             <Icon aria-hidden="true" as={Pin} className="shrink-0 text-subtle" size="sm" />
-            <span className="truncate">Pinned</span>
+            <span className="truncate">{m.session_sidebar_pinned_2({}, { locale })}</span>
             {pinnedCount !== null ? (
               <span className="shrink-0 text-micro text-subtle tabular-nums">{pinnedCount}</span>
             ) : null}
@@ -135,7 +139,11 @@ function PriorityTabsBar({
 
       <button
         aria-expanded={!collapsed}
-        aria-label={collapsed ? "Expand priority section" : "Collapse priority section"}
+        aria-label={
+          collapsed
+            ? m.session_sidebar_expand_priority_section({}, { locale })
+            : m.session_sidebar_collapse_priority_section({}, { locale })
+        }
         className="grid size-6 shrink-0 cursor-pointer place-items-center rounded-sm text-subtle transition-colors hover:bg-surface-2 hover:text-fg focus-visible:shadow-focus-ring focus-visible:outline-none"
         data-testid={`${testIdPrefix}-priority-collapse`}
         onClick={onToggleCollapse}
@@ -218,6 +226,8 @@ export function SessionListPriorityTabs(props: SessionListPriorityTabsProps) {
  *   `Pinned`) with tabular counts and a trailing collapse chevron, fitting cleanly at `240px`.
  */
 function SessionListPriorityTabsContent(props: SessionListPriorityTabsProps) {
+  const locale = useLocale();
+
   const {
     view,
     pinnedOverride,
@@ -246,7 +256,11 @@ function SessionListPriorityTabsContent(props: SessionListPriorityTabsProps) {
 
   return (
     <section
-      aria-label={effectiveTab === "needs_you" ? "Needs you" : "Pinned"}
+      aria-label={
+        effectiveTab === "needs_you"
+          ? m.session_sidebar_needs_you({}, { locale })
+          : m.session_sidebar_pinned_2({}, { locale })
+      }
       className={cn(
         "flex shrink-0 flex-col gap-0.5",
         collapsed ? "pb-1" : "mb-1 border-b border-line pb-2"

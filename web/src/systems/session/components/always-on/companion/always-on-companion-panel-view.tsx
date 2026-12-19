@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_background";
+import { useLocale } from "@compozy/i18n/react";
 /**
  * Pure presentational view for the Always-On Companion Panel (S3).
  * Receives pre-shaped view models and handlers — zero TanStack Query or API calls.
@@ -92,21 +94,39 @@ function TriageRemediationAlert({
   canOpenSettings: boolean;
   onOpenSettings?: () => void;
 }) {
+  const locale = useLocale();
+
   const suggested = remediation.suggested_providers.join(", ");
   return (
     <Alert data-testid="companion-triage-remediation-alert" variant="warning">
       <ShieldAlert aria-hidden="true" className="size-4" />
-      <AlertTitle>Choose a check-in model</AlertTitle>
+      <AlertTitle>{m.session_background_choose_a_check_in_model({}, { locale })}</AlertTitle>
       <AlertDescription>
         {remediation.code === "triage_config_unavailable"
-          ? `The configured check-in model for ${remediation.current_provider || "this provider"} was rejected.`
-          : `${remediation.current_provider || "This provider"} does not support safe read-only background check-ins.`}
-        {suggested ? ` Suggested providers: ${suggested}.` : ""}
+          ? m.session_background_the_configured_check_in_model_for_value_was(
+              {
+                value:
+                  remediation.current_provider ||
+                  m.session_background_this_provider({}, { locale }),
+              },
+              { locale }
+            )
+          : m.session_background_value_does_not_support_safe_read_only_background(
+              {
+                value:
+                  remediation.current_provider ||
+                  m.session_background_this_provider_2({}, { locale }),
+              },
+              { locale }
+            )}
+        {suggested
+          ? m.session_background_suggested_providers_suggested({ suggested }, { locale })
+          : ""}
       </AlertDescription>
       {canOpenSettings && onOpenSettings ? (
         <AlertActions>
           <Button onClick={onOpenSettings} size="xs" type="button" variant="secondary">
-            Choose check-in model
+            {m.session_background_choose_check_in_model({}, { locale })}
           </Button>
         </AlertActions>
       ) : null}
@@ -137,6 +157,8 @@ function CompanionPanelHeader({
   onPreviewRead: () => void;
   onOpenSettings?: () => void;
 }) {
+  const locale = useLocale();
+
   const paused = instance.state === "paused";
   const resumeBlocked = agentInstanceResumeBlocked(instance);
   const appearance = agentAvatarAppearance(instance.resolved_appearance, instance.agent_name);
@@ -168,7 +190,7 @@ function CompanionPanelHeader({
           {badge.label}
         </Pill>
         <Button
-          aria-label="Close companion panel"
+          aria-label={m.session_background_close_companion_panel({}, { locale })}
           onClick={onClose}
           size="icon-xs"
           type="button"
@@ -193,7 +215,9 @@ function CompanionPanelHeader({
               ) : (
                 <Pause aria-hidden="true" className="size-3" />
               )}
-              {paused ? "Resume" : "Pause"}
+              {paused
+                ? m.session_background_resume({}, { locale })
+                : m.session_background_pause({}, { locale })}
             </Button>
             <Button
               disabled={paused}
@@ -203,7 +227,7 @@ function CompanionPanelHeader({
               variant="secondary"
             >
               <RefreshCw aria-hidden="true" className="size-3" />
-              Check now
+              {m.session_background_check_now({}, { locale })}
             </Button>
             <Button
               disabled={previewRunning}
@@ -213,7 +237,7 @@ function CompanionPanelHeader({
               variant="secondary"
             >
               <Eye aria-hidden="true" className="size-3" />
-              Preview read
+              {m.session_background_preview_read({}, { locale })}
             </Button>
           </>
         ) : null}
@@ -226,7 +250,7 @@ function CompanionPanelHeader({
             variant="quiet"
           >
             <Settings aria-hidden="true" className="size-3" />
-            Open settings
+            {m.session_background_open_settings({}, { locale })}
           </Button>
         ) : null}
       </div>
@@ -249,11 +273,15 @@ function CompanionPauseAlert({
   onOpenSettings?: () => void;
   onTogglePause: () => void;
 }) {
+  const locale = useLocale();
+
   const resumeBlocked = agentInstanceResumeBlocked(instance);
-  const title = budget.pausedForBudget ? "Paused on daily budget" : "Agent paused";
+  const title = budget.pausedForBudget
+    ? m.session_background_paused_on_daily_budget({}, { locale })
+    : m.session_background_agent_paused({}, { locale });
   const description =
     budget.pausedForBudget && budget.hasUnpricedUsage
-      ? "Daily cap latched because today includes unpriced model usage. Raise the cap or wait until midnight UTC."
+      ? m.session_background_daily_cap_latched_because_today_includes_unpriced_model({}, { locale })
       : agentPauseCopy(instance);
   const showAdjustBudget = Boolean(budget.pausedForBudget && canOpenSettings && onOpenSettings);
   const showResume = !readOnly && !resumeBlocked;
@@ -266,12 +294,12 @@ function CompanionPauseAlert({
       <AlertActions>
         {showAdjustBudget ? (
           <Button onClick={onOpenSettings} size="xs" type="button" variant="secondary">
-            Adjust budget
+            {m.session_background_adjust_budget({}, { locale })}
           </Button>
         ) : null}
         {showResume ? (
           <Button onClick={onTogglePause} size="xs" type="button" variant="quiet">
-            Resume
+            {m.session_background_resume({}, { locale })}
           </Button>
         ) : null}
       </AlertActions>
@@ -296,14 +324,18 @@ function CompanionStatusAlerts({
   onOpenSettings?: () => void;
   onTogglePause: () => void;
 }) {
+  const locale = useLocale();
+
   if (archived) {
     return (
       <section className="p-4">
         <Alert data-testid="companion-archived-alert" variant="neutral">
           <Archive aria-hidden="true" className="size-4" />
-          <AlertTitle>This always-on agent is archived</AlertTitle>
+          <AlertTitle>
+            {m.session_background_this_always_on_agent_is_archived({}, { locale })}
+          </AlertTitle>
           <AlertDescription>
-            Companion controls are read-only while the agent is archived.
+            {m.session_background_companion_controls_are_read_only_while_the_agent({}, { locale })}
           </AlertDescription>
         </Alert>
       </section>
@@ -369,6 +401,8 @@ export function AlwaysOnCompanionPanelView({
   onOpenSettings,
   proposalHandlers,
 }: AlwaysOnCompanionPanelViewProps) {
+  const locale = useLocale();
+
   const effectiveReadOnly = readOnly || archived;
   const budget = extractCompanionBudget(instance);
   const pendingCount =
@@ -382,7 +416,7 @@ export function AlwaysOnCompanionPanelView({
 
   return (
     <aside
-      aria-label={`${instance.label} companion`}
+      aria-label={m.session_background_label_companion({ label: instance.label }, { locale })}
       className="flex h-full min-h-0 flex-col bg-canvas text-fg"
       data-testid="always-on-companion-panel"
     >
@@ -440,7 +474,7 @@ export function AlwaysOnCompanionPanelView({
         <CompanionActivitySection checkIns={checkIns} />
 
         <section
-          aria-label="Budget, memory, and connected tools"
+          aria-label={m.session_background_budget_memory_and_connected_tools({}, { locale })}
           className="flex flex-col gap-4 p-4"
         >
           <CompanionBudgetSection

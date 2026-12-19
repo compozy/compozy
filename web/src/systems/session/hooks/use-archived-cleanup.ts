@@ -66,7 +66,7 @@ export interface ArchivedCleanupModel {
   stop: () => void;
 }
 
-export const ALL_PROJECTS = m.session_actions_all_projects();
+export const getAllProjects = m.session_actions_all_projects;
 
 function errorText(error: unknown, fallback: string): string {
   return error instanceof Error && error.message ? error.message : fallback;
@@ -250,6 +250,8 @@ function useRunEndAnnouncement(
   projectName: (workspaceId: string) => string,
   onSettled: (runId: string) => void
 ) {
+  const locale = useLocale();
+
   const queryClient = useQueryClient();
   const watched = useRef<string | null>(null);
   const announce = useEffectEvent((ended: SessionHistoryCleanupRun) => {
@@ -263,7 +265,9 @@ function useRunEndAnnouncement(
       toast.success(
         deletedSentence(
           ended.deleted,
-          ended.all_workspaces ? ALL_PROJECTS : projectName(ended.workspace_id ?? "")
+          ended.all_workspaces
+            ? getAllProjects({}, { locale })
+            : projectName(ended.workspace_id ?? "")
         ),
         { id }
       );

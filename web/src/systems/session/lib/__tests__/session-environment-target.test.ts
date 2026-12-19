@@ -5,7 +5,7 @@ import {
   environmentTargetLabel,
   isEnvironmentTargetMissing,
   selectableWorktrees,
-  WORKSPACE_ROOT_LABEL,
+  getWorkspaceRootLabel,
 } from "../session-environment-target";
 import type { WorktreePayload } from "@/systems/workspace";
 
@@ -52,7 +52,7 @@ describe("selectableWorktrees", () => {
 
 describe("environmentTargetLabel", () => {
   it("Should name the workspace root with the locked vocabulary", () => {
-    expect(environmentTargetLabel({ kind: "root" }, [])).toBe(WORKSPACE_ROOT_LABEL);
+    expect(environmentTargetLabel({ kind: "root" }, [])).toBe(getWorkspaceRootLabel());
   });
 
   it("Should use the worktree's record label, never its branch", () => {

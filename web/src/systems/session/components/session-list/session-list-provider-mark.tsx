@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_sidebar";
+import { useLocale } from "@compozy/i18n/react";
 import type * as React from "react";
 import { useState } from "react";
 
@@ -40,6 +42,8 @@ export function SessionListProviderMark({
   onClick,
   delay,
 }: SessionListProviderMarkProps) {
+  const locale = useLocale();
+
   const { hoverAnchor, openHover, closeHover } = useDelayedHoverAnchor(delay);
   const [focusAnchor, setFocusAnchor] = useState<HTMLSpanElement | null>(null);
   const [dismissedFocus, setDismissedFocus] = useState<number | null>(null);
@@ -76,7 +80,9 @@ export function SessionListProviderMark({
           <TooltipContent anchor={tooltipAnchor}>
             {runtime.label}
             {runtime.next ? (
-              <span className="block">Next message: {runtime.next.label}</span>
+              <span className="block">
+                {m.session_sidebar_next_message({}, { locale })} {runtime.next.label}
+              </span>
             ) : null}
           </TooltipContent>
         </Tooltip>

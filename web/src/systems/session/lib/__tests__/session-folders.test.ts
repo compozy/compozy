@@ -33,7 +33,7 @@ import {
   pinnedReorderBatches,
   placeId,
   sectionsVisibleOrder,
-  SESSION_BULK_MOVE_DIFFERENT_COMPUTERS,
+  getSessionBulkMoveDifferentComputers,
   sessionBulkMove,
   sessionBulkMoveBlockedReason,
   sessionBulkMoveIds,
@@ -1005,7 +1005,7 @@ describe("cross-computer folder move and drag refusal (T-F2)", () => {
       remoteKey,
     ]);
     expect(move.computerIds).toEqual(["local", "cmp_devbox"]);
-    expect(sessionBulkMoveBlockedReason(move)).toBe(SESSION_BULK_MOVE_DIFFERENT_COMPUTERS);
+    expect(sessionBulkMoveBlockedReason(move)).toBe(getSessionBulkMoveDifferentComputers());
   });
 
   it("Should flag another computer as refused while dragging across computers", () => {

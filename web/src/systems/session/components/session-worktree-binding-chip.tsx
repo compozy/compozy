@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_work";
+import { useLocale } from "@compozy/i18n/react";
 import { FolderGit2Icon, FolderXIcon, Hourglass } from "@compozy/ui/icons";
 
 import { Button, cn } from "@compozy/ui";
@@ -51,6 +53,8 @@ function CompactSessionWorktreeBindingChip({
   onOpenContext,
   onResolve,
 }: CompactBindingChipProps) {
+  const locale = useLocale();
+
   const signal = COMPACT_SIGNAL[state];
   const missing = state === "missing";
   const Icon = signal.icon;
@@ -58,8 +62,8 @@ function CompactSessionWorktreeBindingChip({
     <Button
       aria-label={
         missing
-          ? `Worktree ${name} is missing — resolve`
-          : `Worktree ${name} is ${state} — open its context`
+          ? m.session_work_worktree_name_is_missing_resolve({ name }, { locale })
+          : m.session_work_worktree_name_is_state_open_its_context({ name, state }, { locale })
       }
       className={cn("h-6.5 shrink-0 gap-1.5 rounded-md px-2 text-eyebrow", signal.tone)}
       data-compact="true"
@@ -72,7 +76,7 @@ function CompactSessionWorktreeBindingChip({
       variant="quiet"
     >
       <Icon aria-hidden="true" className="size-3.5" />
-      Worktree {state}
+      {m.session_work_worktree({}, { locale })} {state}
     </Button>
   );
 }
@@ -118,6 +122,8 @@ function BindingDetails({
   onResolve,
   onOpenContext,
 }: Omit<CompactBindingChipProps, "state"> & { state: WorktreeChipState | "ready" }) {
+  const locale = useLocale();
+
   const missing = state === "missing";
   return (
     <span
@@ -127,7 +133,9 @@ function BindingDetails({
     >
       <Button
         aria-label={
-          missing ? `Worktree ${name} is missing — resolve` : `Worktree ${name} — open its context`
+          missing
+            ? m.session_work_worktree_name_is_missing_resolve({ name }, { locale })
+            : m.session_work_worktree_name_open_its_context({ name }, { locale })
         }
         className={cn(
           CHIP_CLASS,
@@ -142,14 +150,14 @@ function BindingDetails({
         {name}
         {missing ? (
           <span className="text-subtle" data-slot="binding-missing-suffix">
-            {" · missing"}
+            {m.session_work_missing({}, { locale })}
           </span>
         ) : null}
       </Button>
       {!missing && state !== "ready" ? <WorktreeStateChip state={state} /> : null}
       {missing && onResolve ? (
         <Button onClick={onResolve} size="sm" type="button" variant="secondary">
-          Resolve…
+          {m.session_work_resolve({}, { locale })}
         </Button>
       ) : null}
     </span>

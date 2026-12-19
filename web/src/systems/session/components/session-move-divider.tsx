@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/session_moves";
 import { ArrowRight, ArrowRightLeft } from "@compozy/ui/icons";
 import type { ReactNode } from "react";
 
@@ -26,16 +27,22 @@ export interface SessionMoveDividerProps {
 }
 
 const LEAD: Record<SessionMoveDividerState, string> = {
-  moved: "Session moved",
-  waiting: "Moving",
-  failed: "Move failed",
+  get moved() {
+    return m.session_moves_session_moved();
+  },
+  get waiting() {
+    return m.session_moves_moving();
+  },
+  get failed() {
+    return m.session_moves_move_failed();
+  },
 };
 
 /** The divider reads as one sentence to assistive tech (UT-063); the arrow is visual only. */
 const ACCESSIBLE_NAME: Record<SessionMoveDividerState, (from: string, to: string) => string> = {
-  moved: (from, to) => `Session moved from ${from} to ${to}`,
-  waiting: (from, to) => `Session moving from ${from} to ${to}`,
-  failed: (from, to) => `Move from ${from} to ${to} failed`,
+  moved: (from, to) => m.session_moves_session_moved_from_from_to_to({ from, to }),
+  waiting: (from, to) => m.session_moves_session_moving_from_from_to_to({ from, to }),
+  failed: (from, to) => m.session_moves_move_from_from_to_to_failed({ from, to }),
 };
 
 function Side({

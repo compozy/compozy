@@ -55,8 +55,8 @@ export function captureEndedNotice(microphoneLost: boolean, part: Part): string 
   return null;
 }
 
-export const FALLBACK_MICROPHONE_NOTICE =
-  m.composer_states_the_chosen_microphone_is_not_available_recording_from();
+export const getFallbackMicrophoneNotice =
+  m.composer_states_the_chosen_microphone_is_not_available_recording_from;
 
 export function microphoneErrorMessage(error: unknown): string {
   const name = error instanceof DOMException ? error.name : "";

@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/composer";
+import { useLocale } from "@compozy/i18n/react";
 import { Button } from "@compozy/ui";
 import { useId } from "react";
 
@@ -17,6 +19,8 @@ export interface SessionPromptRuntimeSelectorProps {
  * side chat composers can share a window, so its ids are per instance.
  */
 export function SessionPromptRuntimeSelector({ canPrompt }: SessionPromptRuntimeSelectorProps) {
+  const locale = useLocale();
+
   const triggerId = useId();
   const labelId = `${triggerId}-label`;
   const runtimeStore = useSessionPromptRuntimeContext();
@@ -26,13 +30,13 @@ export function SessionPromptRuntimeSelector({ canPrompt }: SessionPromptRuntime
     runtime.catalog.refreshError ||
     runtime.catalog.error ||
     (runtime.catalog.stale && Object.keys(runtime.catalog.providerIssues).length === 0
-      ? "Model catalog may be out of date."
+      ? m.composer_model_catalog_may_be_out_of_date({}, { locale })
       : null);
 
   return (
     <div className="flex min-w-0 max-w-full flex-wrap items-center gap-1">
       <span id={labelId} className="sr-only">
-        Agent and model for this session
+        {m.composer_agent_and_model_for_this_session({}, { locale })}
       </span>
       <RuntimeSelector
         ariaLabelledby={labelId}
@@ -68,7 +72,7 @@ export function SessionPromptRuntimeSelector({ canPrompt }: SessionPromptRuntime
         <div className="flex min-w-0 max-w-full items-center gap-1.5">
           <div
             role="region"
-            aria-label="Runtime availability error"
+            aria-label={m.composer_runtime_availability_error({}, { locale })}
             tabIndex={0}
             className="max-h-[4lh] min-w-0 overflow-y-auto overscroll-contain rounded-xs px-1 text-form-hint leading-snug whitespace-pre-wrap wrap-anywhere text-destructive select-text focus-visible:shadow-focus-ring focus-visible:outline-none"
           >
@@ -81,7 +85,7 @@ export function SessionPromptRuntimeSelector({ canPrompt }: SessionPromptRuntime
             className="shrink-0 pointer-coarse:min-h-11"
             onClick={runtime.onRetryProviders}
           >
-            Retry
+            {m.composer_retry({}, { locale })}
           </Button>
         </div>
       ) : null}

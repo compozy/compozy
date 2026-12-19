@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_board";
+import { useLocale } from "@compozy/i18n/react";
 import { Archive, ChevronRight, CircleSlash, Bookmark, type LucideIcon } from "@compozy/ui/icons";
 import { use, useId, type ReactNode } from "react";
 
@@ -27,15 +29,27 @@ interface ShelfCopy {
 const SHELF_COPY: Record<SessionsBoardShelfId, ShelfCopy> = {
   archive: {
     icon: Archive,
-    label: "Archive",
-    loading: "Loading archived sessions",
-    failed: "Couldn't load archived sessions.",
+    get label() {
+      return m.session_board_archive();
+    },
+    get loading() {
+      return m.session_board_loading_archived_sessions();
+    },
+    get failed() {
+      return m.session_board_couldnt_load_archived_sessions();
+    },
   },
   later: {
     icon: Bookmark,
-    label: "Later",
-    loading: "Loading sessions in Later",
-    failed: "Couldn't load sessions in Later.",
+    get label() {
+      return m.session_board_later();
+    },
+    get loading() {
+      return m.session_board_loading_sessions_in_later();
+    },
+    get failed() {
+      return m.session_board_couldnt_load_sessions_in_later();
+    },
   },
 };
 
@@ -62,6 +76,8 @@ export function SessionsBoardShelfBar({
   onOpen,
   actions,
 }: SessionsBoardShelfBarProps) {
+  const locale = useLocale();
+
   const BoardCard = slottedCard(use(SessionBoardCardSlot));
   const bodyId = useId();
   const copy = SHELF_COPY[shelf];
@@ -95,7 +111,7 @@ export function SessionsBoardShelfBar({
             type="button"
             variant="quiet"
           >
-            Retry
+            {m.session_board_retry({}, { locale })}
           </Button>
         ) : null}
       </SessionsBoardShelfStatus>

@@ -1,3 +1,6 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/session_inspector";
+import { useLocale } from "@compozy/i18n/react";
 import { describeCost } from "@/lib/cost-provenance";
 import { Fragment, useState } from "react";
 import { Button, Collapsible, CollapsibleContent } from "@compozy/ui";
@@ -23,19 +26,34 @@ type Turn = SessionUsageTurnsResponse["turns"][number];
 function turnDetails(turn: Turn): string[] {
   const usage = turn.usage;
   const parts: string[] = [];
-  if (usage?.input_tokens != null) parts.push(`in ${formatContextTokens(usage.input_tokens)}`);
-  if (usage?.output_tokens != null) parts.push(`out ${formatContextTokens(usage.output_tokens)}`);
+  if (usage?.input_tokens != null)
+    parts.push(m.session_inspector_in_value({ value: formatContextTokens(usage.input_tokens) }));
+  if (usage?.output_tokens != null)
+    parts.push(m.session_inspector_out_value({ value: formatContextTokens(usage.output_tokens) }));
   if (usage?.cache_read_tokens != null)
-    parts.push(`cache ${formatContextTokens(usage.cache_read_tokens)}`);
+    parts.push(
+      m.session_inspector_cache_value({ value: formatContextTokens(usage.cache_read_tokens) })
+    );
   if (usage?.cache_write_tokens != null)
-    parts.push(`cache write ${formatContextTokens(usage.cache_write_tokens)}`);
+    parts.push(
+      m.session_inspector_cache_write_value({
+        value: formatContextTokens(usage.cache_write_tokens),
+      })
+    );
   if (usage?.total_tokens != null && usage.input_tokens == null && usage.output_tokens == null)
-    parts.push(`${formatContextTokens(usage.total_tokens)} tokens`);
-  if (turn.injected) parts.push(`≈ ${formatContextTokens(turn.injected.tokens)} injected`);
+    parts.push(
+      m.session_inspector_value_tokens({ value: formatContextTokens(usage.total_tokens) })
+    );
+  if (turn.injected)
+    parts.push(
+      m.session_inspector_value_injected({ value: formatContextTokens(turn.injected.tokens) })
+    );
   return parts;
 }
 
 function SessionContextTurnRow({ turn }: { turn: Turn }) {
+  const locale = useLocale();
+
   const usage = turn.usage;
   const context = usage?.context_used;
   // Per-turn ACP cost is an agent report, not a catalog estimate.
@@ -52,7 +70,7 @@ function SessionContextTurnRow({ turn }: { turn: Turn }) {
       data-testid="session-context-turn-row"
     >
       <span className="truncate font-mono text-mono-id text-subtle" title={turn.turn_id}>
-        Turn {formatContextTurn(turn.turn_id)}
+        {m.session_inspector_turn({}, { locale })} {formatContextTurn(turn.turn_id)}
       </span>
       <span className="flex min-w-0 flex-col gap-0.5 wrap-anywhere">
         {context != null ? (
@@ -61,7 +79,7 @@ function SessionContextTurnRow({ turn }: { turn: Turn }) {
             <small className="text-faint">
               {usage?.context_size != null
                 ? ` / ${formatContextTokens(usage.context_size)}`
-                : " used"}
+                : m.session_inspector_used({}, { locale })}
             </small>
           </span>
         ) : null}
@@ -70,7 +88,7 @@ function SessionContextTurnRow({ turn }: { turn: Turn }) {
         ) : null}
       </span>
       <dl className="text-right font-mono text-mono-id tabular-nums">
-        <dt className="sr-only">Turn cost</dt>
+        <dt className="sr-only">{m.session_inspector_turn_cost({}, { locale })}</dt>
         <dd className={cost.hasCost ? "text-muted-foreground" : "text-faint"}>{cost.value}</dd>
       </dl>
     </li>
@@ -114,7 +132,8 @@ function SessionContextCompactionMarker({ marker }: { marker: SessionCompactionM
 }
 
 function turnsMeta(count: number, unavailable: boolean): string | undefined {
-  if (count > 0) return `${count.toLocaleString()} ${count === 1 ? "turn" : "turns"}`;
+  if (count > 0)
+    return `${count.toLocaleString(getLocale())} ${count === 1 ? m.session_inspector_turn_2() : m.session_inspector_turns_2()}`;
   return unavailable ? "unavailable" : undefined;
 }
 
@@ -131,6 +150,8 @@ export function SessionContextTurnsSection({
   loading?: boolean;
   defaultOpen?: boolean;
 }) {
+  const locale = useLocale();
+
   const [showAll, setShowAll] = useState(false);
   const turns = [...(data?.turns ?? [])].sort((a, b) => b.sequence - a.sequence);
   const capped = !showAll && turns.length > VISIBLE_TURNS;
@@ -157,11 +178,13 @@ export function SessionContextTurnsSection({
     <SessionInspectorSection data-testid="session-context-turns">
       <Collapsible defaultOpen={defaultOpen}>
         <SessionInspectorDisclosureHead meta={turnsMeta(turns.length, unavailable)}>
-          Turns
+          {m.session_inspector_turns({}, { locale })}
         </SessionInspectorDisclosureHead>
         <CollapsibleContent className="flex flex-col gap-2.25 pt-2.25">
           {unavailable ? (
-            <p className="text-micro leading-4 text-subtle">Turn usage unavailable</p>
+            <p className="text-micro leading-4 text-subtle">
+              {m.session_inspector_turn_usage_unavailable({}, { locale })}
+            </p>
           ) : null}
           {loading && rows.length === 0 ? (
             <SessionContextTurnsSkeleton />
@@ -175,16 +198,19 @@ export function SessionContextTurnsSection({
               {capped ? (
                 <div className="flex justify-center p-1.5">
                   <Button variant="ghost" size="xs" onClick={() => setShowAll(true)}>
-                    Show earlier turns
+                    {m.session_inspector_show_earlier_turns({}, { locale })}
                     <span className="font-mono text-mono-id tabular-nums text-faint">
-                      {(turns.length - VISIBLE_TURNS).toLocaleString()}
+                      {(turns.length - VISIBLE_TURNS).toLocaleString(getLocale())}
                     </span>
                   </Button>
                 </div>
               ) : null}
             </div>
           ) : !unavailable ? (
-            <SessionInspectorEmpty icon={History} title="No turns yet" />
+            <SessionInspectorEmpty
+              icon={History}
+              title={m.session_inspector_no_turns_yet({}, { locale })}
+            />
           ) : null}
         </CollapsibleContent>
       </Collapsible>

@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/transcript";
+import { useLocale } from "@compozy/i18n/react";
 import type * as React from "react";
 
 import { StateGlyph, type StateGlyphState } from "@compozy/ui";
@@ -58,13 +60,13 @@ function descendantOverlay(
 ): DescendantOverlay {
   const own = ESCALATION_STATES.has(ownState);
   if (descendantsEscalation === "attention" && ownState !== "attention") {
-    return { glyph: "attention", below: ", needs you below", descendants: "attention" };
+    return { glyph: "attention", below: m.transcript_needs_you_below(), descendants: "attention" };
   }
   if (descendantsEscalation === "failed" && !own) {
-    return { glyph: "failed", below: ", failed below", descendants: "failed" };
+    return { glyph: "failed", below: m.transcript_failed_below(), descendants: "failed" };
   }
   if (descendantsRunning && ownState !== "running" && !own) {
-    return { glyph: "running", below: ", working below", descendants: "running" };
+    return { glyph: "running", below: m.transcript_working_below(), descendants: "running" };
   }
   return { glyph: ownState, below: "", descendants: undefined };
 }
@@ -82,12 +84,17 @@ export function SessionBadgeMark({
   className,
   ...props
 }: SessionBadgeMarkProps) {
+  const locale = useLocale();
+
   const signal = sessionBadgeSignal(badge, waitingOn);
   const overlay = descendantOverlay(signal.state, descendantsRunning, descendantsEscalation);
   return (
     <span
       role="img"
-      aria-label={`Session badge: ${signal.label}${overlay.below}`}
+      aria-label={m.transcript_session_badge_with_overlay(
+        { label: signal.label, below: overlay.below },
+        { locale }
+      )}
       data-badge={signal.label}
       data-waiting-on={signal.label === "waiting" ? (waitingOn ?? "sessions") : undefined}
       data-descendants={overlay.descendants}
@@ -111,11 +118,13 @@ export function SessionBadgeGlyph({
   className,
   ...props
 }: SessionBadgeGlyphProps) {
+  const locale = useLocale();
+
   const signal = sessionBadgeSignal(badge, waitingOn);
   return (
     <span
       role="img"
-      aria-label={`Session badge: ${signal.label}`}
+      aria-label={m.transcript_session_badge_label({ label: signal.label }, { locale })}
       data-badge={signal.label}
       className={cn("grid size-4.5 shrink-0 place-items-center", className)}
       {...props}

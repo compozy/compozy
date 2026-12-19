@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_subagents";
+import { useLocale } from "@compozy/i18n/react";
 import { useState, type ReactNode } from "react";
 import { AnimatePresence, m, useReducedMotionConfig } from "motion/react";
 
@@ -54,12 +56,14 @@ function SubagentListPane({
   view: SubagentRosterView;
   onViewChange: (view: SubagentRosterView) => void;
 }) {
+  const locale = useLocale();
+
   return (
     <>
       <header className="flex flex-col gap-2.5 px-4 pt-3.5 pb-1">
         <div className="flex items-baseline gap-2">
           <PopoverTitle className="text-card-title font-semibold text-fg-strong">
-            Subagents
+            {m.session_subagents_subagents({}, { locale })}
           </PopoverTitle>
           {counts.total > 0 ? (
             <span className="ml-auto text-transcript-meta text-muted-foreground tabular-nums">

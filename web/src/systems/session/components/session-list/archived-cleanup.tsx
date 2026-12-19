@@ -1,13 +1,15 @@
+import { useLocale } from "@compozy/i18n/react";
+import * as m from "@compozy/i18n/messages/session_sidebar";
 import { isRemoteComputerId } from "@/lib/computer-scope";
 import { USER_SCOPE_SELECTOR, useActiveWorkspace } from "@/systems/workspace";
 
-import { ALL_PROJECTS, useArchivedCleanup } from "../../hooks/use-archived-cleanup";
+import { getAllProjects, useArchivedCleanup } from "../../hooks/use-archived-cleanup";
 import type { SessionListViewModel } from "../../hooks/use-session-list-view";
 import type { CleanupScope } from "../../lib/archived-cleanup-model";
 import { ArchivedCleanupDialog } from "./archived-cleanup-dialog";
 import { ArchivedCleanupFooter } from "./archived-cleanup-footer";
 
-const USER_SCOPE_NAME = "User";
+const getUserScopeName = m.session_sidebar_user;
 
 /**
  * The Archived list's "Clean up history" (#1717): the footer verb and its dialog, bound to the
@@ -31,6 +33,8 @@ export function ArchivedCleanup({
   >;
   testIdPrefix: string;
 }) {
+  const locale = useLocale();
+
   if (isRemoteComputerId(view.computerId)) return null;
   const profile = view.scopeLabel;
   const scope: CleanupScope | null = view.allProjects
@@ -44,7 +48,7 @@ export function ArchivedCleanup({
       archivedCount={view.archivedCount}
       profile={profile}
       scope={scope}
-      scopeName={view.allProjects ? ALL_PROJECTS : view.focusedScopeName}
+      scopeName={view.allProjects ? getAllProjects({}, { locale }) : view.focusedScopeName}
       testIdPrefix={testIdPrefix}
       visible={view.shelf === "archive"}
     />
@@ -67,13 +71,17 @@ function ConnectedArchivedCleanup({
   /** The archive shelf is showing; elsewhere only the run's end is announced. */
   visible: boolean;
 }) {
+  const locale = useLocale();
+
   const { registeredWorkspaces } = useActiveWorkspace();
   const names = new Map(registeredWorkspaces.map(workspace => [workspace.id, workspace.name]));
   const cleanup = useArchivedCleanup({
     profile,
     scope,
     projectName: id =>
-      id === "" || id === USER_SCOPE_SELECTOR ? USER_SCOPE_NAME : (names.get(id) ?? id),
+      id === "" || id === USER_SCOPE_SELECTOR
+        ? getUserScopeName({}, { locale })
+        : (names.get(id) ?? id),
   });
   if (!visible) return null;
   return (

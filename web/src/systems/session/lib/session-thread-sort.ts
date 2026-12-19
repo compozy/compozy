@@ -2,7 +2,7 @@ import { normalizeComputerId } from "@/lib/computer-scope";
 
 import type { SessionPayload } from "../types";
 import { sessionBadgeSignal } from "./session-badge";
-import { UNTITLED_SESSION_TITLE } from "./session-display-title";
+import { getUntitledSessionTitle } from "./session-display-title";
 import { parseTimestampNanos } from "./session-labels-query-model";
 import type { SessionListSort } from "./session-list-preferences";
 
@@ -79,7 +79,10 @@ export function sessionCatalogSortTitle(
 ): string {
   const name = session.name?.trim() ?? "";
   const agentName = session.agent_name?.trim() ?? "";
-  const title = name && name !== session.id && name !== agentName ? name : UNTITLED_SESSION_TITLE;
+  const title =
+    name && name !== session.id && name !== agentName
+      ? name
+      : getUntitledSessionTitle({}, { locale: "en" });
   return title.toLowerCase();
 }
 

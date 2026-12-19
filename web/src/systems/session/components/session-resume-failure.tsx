@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/transcript";
+import { useLocale } from "@compozy/i18n/react";
 import { RefreshCw, TriangleAlert, X } from "@compozy/ui/icons";
 import { useEffect, useEffectEvent } from "react";
 
@@ -30,10 +32,12 @@ export function SessionResumeFailure({
   isRetrying,
   onRetry,
   onDismiss,
-  title = "Couldn't reconnect to this session",
-  retryLabel = "Try again",
+  title = m.transcript_couldnt_reconnect_to_this_session(),
+  retryLabel = m.transcript_try_again(),
   showDismiss = true,
 }: SessionResumeFailureProps) {
+  const locale = useLocale();
+
   const normalizedMissingProvider = missingProvider?.trim() ?? "";
   const normalizedAgentName = agentName?.trim() ?? "";
   const hasProviderDetail = normalizedMissingProvider.length > 0;
@@ -62,7 +66,10 @@ export function SessionResumeFailure({
       <AlertTitle data-testid="session-resume-failure-title">{title}</AlertTitle>
       <AlertDescription data-testid="session-resume-failure-message">
         {hasProviderDetail
-          ? `This session used ${normalizedMissingProvider}, which isn't set up in this project anymore. Add it back in Settings → Providers, then try again.`
+          ? m.transcript_this_session_used_normalized_missing_provider_which_isnt(
+              { normalized_missing_provider: normalizedMissingProvider },
+              { locale }
+            )
           : message}
       </AlertDescription>
       <AlertActions>
@@ -90,7 +97,7 @@ export function SessionResumeFailure({
             variant="ghost"
           >
             <X aria-hidden="true" className="size-3" />
-            Dismiss
+            {m.transcript_dismiss({}, { locale })}
           </Button>
         ) : null}
       </AlertActions>

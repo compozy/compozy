@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/transcript";
+import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
 import { Check, ChevronDown, ChevronUp, Clock, RotateCcw, X } from "@compozy/ui/icons";
 
@@ -20,6 +22,8 @@ function questionCount(view: ClarifyEventView): number {
 
 /** The sent answers behind a View toggle: each question with the answer it got. */
 function AnsweredReceipt({ view }: { view: ClarifyEventView }) {
+  const locale = useLocale();
+
   const [expanded, setExpanded] = useState(false);
   const total = questionCount(view);
   const items = clarifyAnsweredItems(view);
@@ -33,7 +37,11 @@ function AnsweredReceipt({ view }: { view: ClarifyEventView }) {
           icon={<Check />}
           tone="allowed"
         >
-          <b>{total === 1 ? "Answer sent" : `${total} answers sent`}</b>
+          <b>
+            {total === 1
+              ? m.transcript_answer_sent({}, { locale })
+              : m.transcript_total_answers_sent({ total }, { locale })}
+          </b>
         </Receipt>
         <Button
           aria-expanded={expanded}
@@ -42,7 +50,8 @@ function AnsweredReceipt({ view }: { view: ClarifyEventView }) {
           size="xs"
           variant="quiet"
         >
-          {expanded ? "Hide" : "View"} <ToggleIcon aria-hidden="true" />
+          {expanded ? m.transcript_hide({}, { locale }) : m.transcript_view({}, { locale })}{" "}
+          <ToggleIcon aria-hidden="true" />
         </Button>
       </div>
       {/* Hidden, not unmounted: the answers stay part of the durable record in the DOM. */}
@@ -60,7 +69,7 @@ function AnsweredReceipt({ view }: { view: ClarifyEventView }) {
               className="mt-0.5 wrap-anywhere whitespace-pre-wrap text-fg"
               data-testid="clarification-receipt-answer"
             >
-              {item.answer ?? "No answer"}
+              {item.answer ?? m.transcript_no_answer({}, { locale })}
             </dd>
           </div>
         ))}
@@ -77,6 +86,8 @@ function AnsweredReceipt({ view }: { view: ClarifyEventView }) {
  * announcements.
  */
 export function ClarificationReceipt({ view, cause }: ClarificationReceiptProps) {
+  const locale = useLocale();
+
   if (view.status === "pending") {
     return null;
   }
@@ -93,8 +104,12 @@ export function ClarificationReceipt({ view, cause }: ClarificationReceiptProps)
         data-cause={cause}
         data-testid="clarification-receipt"
       >
-        <b>{single ? "Question not answered" : "Questions not answered"}</b> — CompozyOS restarted
-        before you answered · {question}
+        <b>
+          {single
+            ? m.transcript_question_not_answered({}, { locale })
+            : m.transcript_questions_not_answered({}, { locale })}
+        </b>{" "}
+        {m.transcript_compozy_os_restarted_before_you_answered({}, { locale })} {question}
       </Receipt>
     );
   }
@@ -112,8 +127,12 @@ export function ClarificationReceipt({ view, cause }: ClarificationReceiptProps)
         data-status={view.status}
         data-testid="clarification-receipt"
       >
-        <b>{single ? "Question timed out" : "Questions timed out"}</b> — no answer before the
-        deadline · {question}
+        <b>
+          {single
+            ? m.transcript_question_timed_out({}, { locale })
+            : m.transcript_questions_timed_out({}, { locale })}
+        </b>{" "}
+        {m.transcript_no_answer_before_the_deadline({}, { locale })} {question}
       </Receipt>
     );
   }
@@ -126,7 +145,12 @@ export function ClarificationReceipt({ view, cause }: ClarificationReceiptProps)
       data-status={view.status}
       data-testid="clarification-receipt"
     >
-      <b>{single ? "Question canceled" : "Questions canceled"}</b> · Nothing sent · {question}
+      <b>
+        {single
+          ? m.transcript_question_canceled({}, { locale })
+          : m.transcript_questions_canceled({}, { locale })}
+      </b>{" "}
+      {m.transcript_nothing_sent({}, { locale })} {question}
     </Receipt>
   );
 }

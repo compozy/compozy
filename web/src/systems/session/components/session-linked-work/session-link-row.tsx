@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/session_work";
+import { useLocale } from "@compozy/i18n/react";
 /**
  * One linked item in two lines: what it is, then how it's doing. Everything else waits on hover:
  * the tooltip carries the chip's detail, and the number gives way to the row's menu.
@@ -71,12 +73,16 @@ function Fact({ children, truncate = false }: { children: ReactNode; truncate?: 
 
 /** The worktree only when it adds something: the row's title already names a bare one. */
 function WorktreeFact({ item }: { item: SessionLinkedWorkItem }) {
+  const locale = useLocale();
+
   const { worktree_name: name, worktree_removed: removed } = item;
   if (!removed && (!name || linkTitle(item) === name)) return null;
   return (
     <Fact truncate>
       <Icon as={removed ? FolderX : FolderGit2} className="size-3 shrink-0" />
-      <span className="truncate">{removed ? "Worktree removed" : name}</span>
+      <span className="truncate">
+        {removed ? m.session_work_worktree_removed({}, { locale }) : name}
+      </span>
     </Fact>
   );
 }
@@ -89,6 +95,8 @@ function SessionLinkFacts({
   item: SessionLinkedWorkItem;
   agentLabel: string;
 }) {
+  const locale = useLocale();
+
   const status = linkStatus(item);
   const caution = linkCaution(item);
   const source = linkSourceLabel(item, agentLabel);
@@ -110,7 +118,7 @@ function SessionLinkFacts({
       ) : null}
       {item.runs_here ? (
         <Pill className="shrink-0" size="sm">
-          Runs here
+          {m.session_work_runs_here({}, { locale })}
         </Pill>
       ) : null}
       {source ? <Fact>{source}</Fact> : null}
@@ -127,6 +135,8 @@ function SessionLinkRowMenu({
   defaultOpen: boolean;
   actions: SessionLinkActions;
 }) {
+  const locale = useLocale();
+
   const own = actions.isOwn(item);
   const { onPrompt } = actions;
   const openWorktree = actions.worktreeAction?.(item);
@@ -134,7 +144,7 @@ function SessionLinkRowMenu({
   return (
     <DropdownMenu defaultOpen={defaultOpen}>
       <DropdownMenuTrigger
-        aria-label={`Actions for ${linkTitle(item)}`}
+        aria-label={m.session_work_actions_for_name({ name: linkTitle(item) }, { locale })}
         render={
           <Button
             className="opacity-0 pointer-coarse:opacity-100 transition-opacity duration-fast motion-reduce:transition-none group-focus-within/item:opacity-100 group-hover/item:opacity-100 data-popup-open:opacity-100"
@@ -188,7 +198,7 @@ function rowTarget(item: SessionLinkedWorkItem, actions: SessionLinkActions) {
   if (child) {
     return (
       <button
-        aria-label={`Open ${title} in its session`}
+        aria-label={m.session_work_open_title_in_its_session({ title })}
         className={ROW_TARGET}
         onClick={() => actions.onOpenSession(child)}
         type="button"

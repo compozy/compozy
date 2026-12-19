@@ -1,10 +1,12 @@
+import * as m from "@compozy/i18n/messages/composer";
+import { useLocale } from "@compozy/i18n/react";
 import { Button, Spinner } from "@compozy/ui";
 import { useId } from "react";
 
 import { AgentCommandSelect } from "@/systems/agent";
 
 import type { SessionComposerAgentSwitch } from "../hooks/use-session-composer-agent-switch";
-import { SESSION_COMPOSER_SWITCH_HELD } from "../lib/session-composer-agent-switch";
+import { getSessionComposerSwitchHeld } from "../lib/session-composer-agent-switch";
 import { SessionPromptRuntimeSelector } from "./session-prompt-runtime-selector";
 
 export interface SessionComposerAgentControlProps {
@@ -14,9 +16,11 @@ export interface SessionComposerAgentControlProps {
 
 /** What the next send does once another agent is chosen; the model picker belongs to this session. */
 function SwitchNote({ switching, held = false }: { switching: boolean; held?: boolean }) {
-  let note = "Send to switch agents";
-  if (switching) note = "Switching agents…";
-  else if (held) note = SESSION_COMPOSER_SWITCH_HELD;
+  const locale = useLocale();
+
+  let note = m.composer_send_to_switch_agents({}, { locale });
+  if (switching) note = m.composer_switching_agents({}, { locale });
+  else if (held) note = getSessionComposerSwitchHeld({}, { locale });
   return (
     <p
       role="status"
@@ -32,6 +36,8 @@ function SwitchNote({ switching, held = false }: { switching: boolean; held?: bo
 
 /** Sends go to this session again; it needs no catalog, so it works when the picker can't. */
 function CancelSwitch({ onCancel }: { onCancel: () => void }) {
+  const locale = useLocale();
+
   return (
     <Button
       data-testid="session-composer-agent-switch-cancel"
@@ -40,7 +46,7 @@ function CancelSwitch({ onCancel }: { onCancel: () => void }) {
       type="button"
       variant="ghost"
     >
-      Cancel
+      {m.composer_cancel({}, { locale })}
     </Button>
   );
 }

@@ -214,7 +214,9 @@ export const SIDE_CHAT_COPY = {
 /** The head toggle of the side chats panel, as `SessionPanelToggle` props. */
 export const SIDE_CHAT_PANEL_TOGGLE = {
   icon: "messages-square",
-  name: SIDE_CHAT_COPY.toggle,
+  get name() {
+    return SIDE_CHAT_COPY.toggle;
+  },
   testId: "session-side-toggle",
 } as const;
 
