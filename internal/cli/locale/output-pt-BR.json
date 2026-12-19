@@ -5045,5 +5045,8 @@
     "flag needs an argument: ": "a flag exige um argumento: ",
     "unknown shorthand flag: ": "flag abreviada desconhecida: ",
     "invalid argument %q for %q flag: ": "valor %q inválido para a flag %q: ",
-    "unknown shorthand flag: %s in -%s": "flag abreviada desconhecida: %s em -%s"
+    "unknown shorthand flag: %s in -%s": "flag abreviada desconhecida: %s em -%s",
+    "cli: stop daemon for uninstall": "cli: falha ao parar o daemon para a desinstalação",
+    "cli: purge CompozyOS home %q": "cli: falha ao excluir os dados da pasta inicial do CompozyOS %q",
+    "cli: remove runtime artifact %q": "cli: falha ao remover o arquivo de runtime %q"
 }

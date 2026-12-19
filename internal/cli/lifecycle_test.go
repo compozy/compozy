@@ -391,3 +391,33 @@ func TestUninstallIgnoresReusedPIDFromDaemonInfo(t *testing.T) {
 		},
 	)
 }
+
+func TestUninstallLanguage(t *testing.T) {
+	t.Run("Should preserve both confirmation flags and the original refusal", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		deps := newWorkspaceTestDeps(t, &stubClient{})
+		deps.getenv = func(string) string { return "" }
+		_, _, err := executeRootCommand(t, deps, "uninstall", "--purge")
+		assertErrorContains(t, err, "--purge requires --force")
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "--purge exige --force") {
+			t.Fatalf("human refusal = %q", got)
+		}
+	})
+
+	t.Run("Should preserve the path and the file system error on failed removal", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		path := t.TempDir()
+		writeFile(t, filepath.Join(path, "active"), "running")
+		removed, err := removeFileIfExists(path)
+		cause, ok := errors.AsType[*os.PathError](err)
+		if removed || !ok || cause.Path != path || !strings.Contains(err.Error(), "remove runtime artifact") {
+			t.Fatalf("removed = %t, err = %v", removed, err)
+		}
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "falha ao remover o arquivo de runtime") ||
+			!strings.Contains(got, path) || !strings.Contains(got, cause.Error()) {
+			t.Fatalf("human removal error = %q", got)
+		}
+	})
+}

@@ -152,7 +152,7 @@ func newUninstallCommand(deps commandDeps) *cobra.Command {
 			}
 
 			if purge && !force {
-				return errors.New(commandLabel(cmd, "cli: --purge requires --force to remove CompozyOS home data"))
+				return cliErrorf("cli: --purge requires --force to remove CompozyOS home data")
 			}
 
 			runtime, err := loadRuntimeContext(deps)
@@ -181,7 +181,7 @@ func newUninstallCommand(deps commandDeps) *cobra.Command {
 
 			if purge {
 				if err := os.RemoveAll(runtime.HomePaths.HomeDir); err != nil {
-					return fmt.Errorf("cli: purge CompozyOS home %q: %w", runtime.HomePaths.HomeDir, err)
+					return wrapCLIError("cli: purge CompozyOS home %q", err, runtime.HomePaths.HomeDir)
 				}
 				record.Purged = true
 			}
@@ -211,7 +211,7 @@ func stopDaemonForUninstall(ctx context.Context, deps commandDeps, runtime *runt
 		if errors.Is(err, os.ErrProcessDone) || errors.Is(err, syscall.ESRCH) {
 			return true, nil
 		}
-		return false, fmt.Errorf("cli: stop daemon for uninstall: %w", err)
+		return false, wrapCLIError("cli: stop daemon for uninstall", err)
 	}
 	if _, err := waitForDaemonStop(ctx, deps, runtime, info); err != nil {
 		return false, err
@@ -250,7 +250,7 @@ func removeFileIfExists(path string) (bool, error) {
 	case errors.Is(err, os.ErrNotExist):
 		return false, nil
 	default:
-		return false, fmt.Errorf("cli: remove runtime artifact %q: %w", trimmed, err)
+		return false, wrapCLIError("cli: remove runtime artifact %q", err, trimmed)
 	}
 }
 
