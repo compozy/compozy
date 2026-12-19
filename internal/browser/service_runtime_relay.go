@@ -192,6 +192,9 @@ func (m *Manager) desktopDetached(ctx context.Context, t *liveTab) error {
 		Reveal:         true,
 		Ephemeral:      t.profile.Ephemeral,
 	}
+	if info.Origin != nil {
+		req.origin = *info.Origin
+	}
 	m.mu.Lock()
 	if m.closed || m.removing[t.owner.WorkspaceID] != "" || m.tabs[t.id] != t || !t.ready {
 		m.mu.Unlock()
