@@ -10,7 +10,7 @@ export interface Command {
   params?: Record<string, unknown>;
   expected_epoch?: number;
   cdp_session_id?: string;
-  binding?: { FrameID: string; Origin: string; DocumentGen: number; BackendNodeID: number };
+  binding?: { frame_id: string; origin: string; document_gen: number; backend_node_id: number };
 }
 
 type Emit = (type: string, data?: Record<string, unknown>) => void;
@@ -201,9 +201,9 @@ export class GuestDriver {
     if (binding) {
       if (
         method !== "Input.insertText" ||
-        !binding.FrameID ||
-        !binding.Origin ||
-        binding.BackendNodeID <= 0
+        !binding.frame_id ||
+        !binding.origin ||
+        binding.backend_node_id <= 0
       ) {
         throw new Error("Invalid receiver.");
       }
@@ -212,11 +212,11 @@ export class GuestDriver {
         {},
         session
       );
-      const frame = findFrame(result.frameTree, binding.FrameID);
+      const frame = findFrame(result.frameTree, binding.frame_id);
       if (
         !frame ||
-        frame.securityOrigin !== binding.Origin ||
-        this.#record(frame) !== binding.DocumentGen
+        frame.securityOrigin !== binding.origin ||
+        this.#record(frame) !== binding.document_gen
       ) {
         throw new Error("Document changed.");
       }
@@ -241,8 +241,8 @@ export class GuestDriver {
         const { node } = await debug.sendCommand("DOM.describeNode", { objectId }, session);
         this.#guard(command);
         if (
-          node.backendNodeId !== binding.BackendNodeID ||
-          this.#documents.get(frame.id)?.generation !== binding.DocumentGen
+          node.backendNodeId !== binding.backend_node_id ||
+          this.#documents.get(frame.id)?.generation !== binding.document_gen
         ) {
           throw new Error("Receiver changed.");
         }

@@ -18,9 +18,10 @@ export function validBrowserID(value: unknown): value is string {
 
 export function browserOpenRequest(data: unknown) {
   if (!data || typeof data !== "object") return null;
-  const { tab_id, product_wc_id, driver_gen } = data as Record<string, unknown>;
+  const { tab_id, product_wc_id, driver_gen, workspace_id } = data as Record<string, unknown>;
   if (
     !validBrowserID(tab_id) ||
+    (workspace_id !== undefined && workspace_id !== "@user" && !validBrowserID(workspace_id)) ||
     typeof product_wc_id !== "number" ||
     !Number.isSafeInteger(product_wc_id) ||
     product_wc_id <= 0 ||
@@ -29,7 +30,8 @@ export function browserOpenRequest(data: unknown) {
     driver_gen <= 0
   )
     return null;
-  return { tab_id, product_wc_id, driver_gen };
+  const request = { tab_id, product_wc_id, driver_gen };
+  return workspace_id === undefined ? request : { ...request, workspace_id };
 }
 
 function validAttachReply(data: unknown, tab: string): data is { src: string; partition: string } {

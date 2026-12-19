@@ -81,11 +81,18 @@ it("routes open_tab to the bound product and uses the latest migration generatio
   });
   const relay = new CdpRelay(socket as unknown as Duplex, product as unknown as WebContents, []);
   const send = (frame: object) => socket.emit("data", JSON.stringify(frame) + "\n");
-  const open = { type: "open_tab", tab_id: "tab_1", product_wc_id: 123, driver_gen: 1 };
+  const open = {
+    type: "open_tab",
+    tab_id: "tab_1",
+    workspace_id: "ws_1",
+    product_wc_id: 123,
+    driver_gen: 1,
+  };
   try {
     send({ ...open, product_wc_id: 124 });
     send({ ...open, driver_gen: -1 });
     send({ ...open, tab_id: "../tab" });
+    send({ ...open, workspace_id: "../workspace" });
     expect(product.send).not.toHaveBeenCalled();
     send({ ...open, attach_nonce: "must stay private" });
     send({ ...open, driver_gen: 2 });
@@ -94,6 +101,7 @@ it("routes open_tab to the bound product and uses the latest migration generatio
     const unsubscribe = bridge.on("open_tab", mounted);
     expect(mounted).toHaveBeenCalledExactlyOnceWith({
       tab_id: "tab_1",
+      workspace_id: "ws_1",
       product_wc_id: 123,
       driver_gen: 2,
     });
