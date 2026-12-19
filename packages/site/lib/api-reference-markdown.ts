@@ -3,6 +3,9 @@
  * operations to `<OpenAPIPage>`, so the Markdown lists them from `lib/api-reference-data.json`
  * (written by `scripts/generate-openapi.ts`, `bun run generate:openapi`).
  */
+import type { Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/docs_reference";
+import pt from "@/lib/api-reference-data.pt-BR.json";
 import data from "@/lib/api-reference-data.json";
 import {
   apiOperationKey,
@@ -11,24 +14,44 @@ import {
 } from "@/lib/api-reference-build";
 import { apiOperations } from "@/lib/api-reference";
 
-const OPERATIONS = data as Record<string, ApiOperationFacts>;
+const OPERATIONS: Record<Locale, Record<string, ApiOperationFacts>> = {
+  en: data as Record<string, ApiOperationFacts>,
+  "pt-BR": pt as Record<string, ApiOperationFacts>,
+};
 
-function fieldLine(field: ApiFieldFacts): string {
-  const facts = [field.in, `\`${field.type}\``, field.required ? "required" : ""].filter(Boolean);
+function fieldLine(field: ApiFieldFacts, locale: Locale): string {
+  const facts = [
+    field.in,
+    `\`${field.type}\``,
+    field.required ? m.docs_reference_required({}, { locale }) : "",
+  ].filter(Boolean);
   const description = field.description ? `: ${field.description}` : "";
   return `- \`${field.name}\` (${facts.join(", ")})${description}`;
 }
 
-export function apiOperationMarkdown(operation: ApiOperationFacts): string {
+export function apiOperationMarkdown(operation: ApiOperationFacts, locale: Locale = "en"): string {
   const lines = [`## ${operation.summary}`, "", `\`${operation.method} ${operation.path}\``];
   if (operation.parameters.length > 0) {
-    lines.push("", "Parameters:", "", ...operation.parameters.map(fieldLine));
+    lines.push(
+      "",
+      m.docs_reference_parameters({}, { locale }) + ":",
+      "",
+      ...operation.parameters.map(field => fieldLine(field, locale))
+    );
   }
   const { body } = operation;
   if (body) {
-    const facts = [body.contentType, `\`${body.type}\``, body.required ? "required" : ""];
-    lines.push("", `Request body (${facts.filter(Boolean).join(", ")}):`);
-    if (body.fields.length > 0) lines.push("", ...body.fields.map(fieldLine));
+    const facts = [
+      body.contentType,
+      `\`${body.type}\``,
+      body.required ? m.docs_reference_required({}, { locale }) : "",
+    ];
+    lines.push(
+      "",
+      `${m.docs_reference_body({}, { locale })} (${facts.filter(Boolean).join(", ")}):`
+    );
+    if (body.fields.length > 0)
+      lines.push("", ...body.fields.map(field => fieldLine(field, locale)));
   }
   return lines.join("\n");
 }
@@ -40,13 +63,17 @@ const GENERATED_COMMENT = /\{\/\*[\s\S]*?\*\/\}\n*/g;
  * The Markdown of a generated API page: its processed text without the generated-file comment,
  * then one section per operation its `<OpenAPIPage>` renders. Any other page is returned as is.
  */
-export function expandApiOperations(processed: string, rawSource: string): string {
+export function expandApiOperations(
+  processed: string,
+  rawSource: string,
+  locale: Locale = "en"
+): string {
   const operations = apiOperations(rawSource);
   if (operations.length === 0) return processed;
   const sections = operations.map(({ method, path }) => {
-    const operation = OPERATIONS[apiOperationKey(method, path)];
+    const operation = OPERATIONS[locale][apiOperationKey(method, path)];
     if (!operation) throw new Error(`${method} ${path} is missing from api-reference-data.json`);
-    return apiOperationMarkdown(operation);
+    return apiOperationMarkdown(operation, locale);
   });
   return [processed.replace(GENERATED_COMMENT, "").trim(), ...sections]
     .filter(Boolean)

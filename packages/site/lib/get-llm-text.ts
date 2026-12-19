@@ -53,7 +53,9 @@ export async function getLLMText(page: DocsPage, locale: Locale = "en"): Promise
   const description = page.data.description ?? "";
   // A generated API page keeps its operations in the export the processed text drops.
   const value =
-    page.slugs[0] === "api" ? expandApiOperations(processed, getDocsPageSource(page)) : processed;
+    page.slugs[0] === "api"
+      ? expandApiOperations(processed, getDocsPageSource(page), locale)
+      : processed;
 
   return [
     `# ${page.data.title}`,
@@ -62,6 +64,9 @@ export async function getLLMText(page: DocsPage, locale: Locale = "en"): Promise
     description,
     "",
     // SDK pages hold components; their Markdown lists what they render.
-    expandSdkLanguages(expandSdkOverview(expandSdkResources(value), () => sdkGuides(locale))),
+    expandSdkLanguages(
+      expandSdkOverview(expandSdkResources(value, locale), () => sdkGuides(locale), locale),
+      locale
+    ),
   ].join("\n");
 }

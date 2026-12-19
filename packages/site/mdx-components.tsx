@@ -1,3 +1,5 @@
+import type { Locale } from "@compozy/i18n";
+import type { ComponentProps } from "react";
 import defaultMdxComponents from "fumadocs-ui/mdx";
 import samples from "../../openapi/sdk-samples.json";
 import { withSDKCodeSamples, type SDKSampleManifest } from "@/lib/sdk-samples";
@@ -54,7 +56,7 @@ function createPreloadedOpenAPIPage(openapiPreload: OpenAPIPagePreload | undefin
   return OpenAPIPage;
 }
 
-export function getMDXComponents(openapiPreload?: OpenAPIPagePreload) {
+export function getMDXComponents(openapiPreload?: OpenAPIPagePreload, locale: Locale = "en") {
   const OpenAPIPage = createPreloadedOpenAPIPage(openapiPreload);
   return {
     ...defaultMdxComponents,
@@ -71,7 +73,7 @@ export function getMDXComponents(openapiPreload?: OpenAPIPagePreload) {
     InstallCommand,
     Mermaid,
     GroupIndex,
-    GroupRow,
+    GroupRow: (props: ComponentProps<typeof GroupRow>) => <GroupRow {...props} locale={locale} />,
     GuideCard,
     GuideGrid,
     OperatorNote,
@@ -82,11 +84,13 @@ export function getMDXComponents(openapiPreload?: OpenAPIPagePreload) {
     RouteRow,
     SdkField: SdkFieldRow,
     SdkFields,
-    SdkGuideLinks,
+    SdkGuideLinks: () => <SdkGuideLinks locale={locale} />,
     SdkLang,
     SdkLangBar,
-    SdkResource,
-    SdkResourceGrid,
+    SdkResource: (props: ComponentProps<typeof SdkResource>) => (
+      <SdkResource {...props} locale={locale} />
+    ),
+    SdkResourceGrid: () => <SdkResourceGrid locale={locale} />,
     SdkSymbol,
     Workflow,
     WorkflowStep,

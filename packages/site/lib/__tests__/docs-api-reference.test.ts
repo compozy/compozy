@@ -8,6 +8,7 @@ import type { OperationObject } from "fumadocs-openapi";
 import type { OpenAPIPageProps_Preloaded } from "fumadocs-openapi/ui";
 import { AppAllowedOperations } from "@/components/docs/app-allowed-operations";
 import { generateSDKCodeSamples, withSDKCodeSamples, type SDKSampleManifest } from "../sdk-samples";
+import { portugueseDocument, referenceLabel } from "../reference-locales";
 import { applyApiTagSplits } from "../api-tag-splits";
 import { API_TAG_ICONS, DOCS_ICONS } from "../docs-icons";
 import { API_SECTIONS } from "../docs-navigation";
@@ -48,6 +49,24 @@ function collectUsedTags(doc: OpenAPIDocument): string[] {
 }
 
 describe("api reference", () => {
+  it("translates all public operation summaries and keeps examples and endpoint anchors stable", () => {
+    const source = loadOpenAPI();
+    const translated = portugueseDocument(source);
+    const en = buildApiOperationFacts(source);
+    const pt = buildApiOperationFacts(translated);
+    expect(Object.keys(pt)).toEqual(Object.keys(en));
+    for (const [key, operation] of Object.entries(en)) {
+      if (operation.summary) expect(pt[key]?.summary).not.toEqual(operation.summary);
+    }
+    for (const tag of collectUsedTags(translated)) expect(referenceLabel(tag)).toBeTruthy();
+    const example = { summary: "List sessions", description: "Session id" };
+    expect(portugueseDocument({ example, ...example })).toEqual({
+      example,
+      summary: "Listar sessões",
+      description: "ID da sessão",
+    });
+    expect(() => portugueseDocument({ summary: "Untranslated new operation" })).toThrow("pt-BR");
+  });
   it("Should partition every used tag into exactly one navigation section", () => {
     const usedTags = collectUsedTags(loadOpenAPI()).map(tagSlug);
     const sectionByTag = new Map<string, string[]>();

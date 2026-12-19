@@ -7,11 +7,12 @@ import { FOCUS, LINE } from "@/components/docs/docs-classes";
 import { SdkLangText } from "@/components/sdk/sdk-lang";
 import { SDK_GUIDE_PAGES } from "@/lib/sdk-reference-build";
 import { sdkReference } from "@/lib/sdk-reference";
-import { docsSource } from "@/lib/source";
+import type { Locale } from "@compozy/i18n";
+import { docsFor } from "@/lib/localized-source";
 
-export function SdkGuideLinks() {
+export function SdkGuideLinks({ locale = "en" }: { locale?: Locale } = {}) {
   const guides = SDK_GUIDE_PAGES.flatMap(slug => {
-    const page = docsSource.getPage(["sdk", slug]);
+    const page = docsFor(locale).getPage(["sdk", slug]);
     return page ? [page] : [];
   });
   return (
@@ -40,8 +41,8 @@ export function SdkGuideLinks() {
   );
 }
 
-export function SdkResourceGrid() {
-  const { resources } = sdkReference();
+export function SdkResourceGrid({ locale = "en" }: { locale?: Locale } = {}) {
+  const { resources } = sdkReference(locale);
   return (
     <ul className="not-prose m-0 grid list-none gap-3 p-0 sm:grid-cols-2 lg:grid-cols-3">
       {resources.map(resource => (

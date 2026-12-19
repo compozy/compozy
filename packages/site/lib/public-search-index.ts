@@ -122,7 +122,7 @@ function buildDocIndexes(pages: SearchPage[], locale: Locale): AdvancedIndex[] {
     return {
       title: page.data.title,
       description: page.data.description,
-      structuredData: sdkSearchData(page.url, page.data.structuredData),
+      structuredData: sdkSearchData(page.url, page.data.structuredData, locale),
       id: page.url,
       url: page.url,
       breadcrumbs: shell

@@ -17,7 +17,7 @@ import { cliToc, readCliDoc, type CliDoc } from "@/lib/cli-doc";
 import { getDocsPageSource } from "@/lib/get-llm-text";
 import { getDocsShell, neighboursOf } from "@/lib/docs-shell";
 import { normalizeDocsUrl } from "@/lib/docs-navigation";
-import { openapi } from "@/lib/openapi";
+import { openapi, portugueseOpenapi } from "@/lib/openapi";
 import { countOf, isSdkUrl, sdkFacts, sdkResourceForUrl } from "@/lib/sdk-reference";
 import { SDK_PROSE } from "@/components/sdk/sdk-classes";
 import {
@@ -127,8 +127,8 @@ function templateOf(
 type PageToc = { depth: number; url: string; title: ReactNode }[];
 
 /** API and SDK resource pages have no rail: their endpoint index plays that part, as in the draft. */
-function tocOf(template: DocTemplate, pageToc: PageToc): DocsTocItem[] {
-  if (template.kind === "cli") return cliToc(template.cli);
+function tocOf(template: DocTemplate, pageToc: PageToc, locale: Locale): DocsTocItem[] {
+  if (template.kind === "cli") return cliToc(template.cli, locale);
   if (template.kind === "api" || template.kind === "sdk") return [];
   return pageToc.flatMap(item =>
     item.depth === 2 || item.depth === 3
@@ -146,7 +146,7 @@ function factsOf(
 ): string | undefined {
   if (template.kind === "cli") return undefined;
   if (template.kind === "api") return countOf(template.endpoints, "endpoint");
-  return sdkFacts(url) ?? m.site_meta_read({ count: readingMinutes(content) }, { locale });
+  return sdkFacts(url, locale) ?? m.site_meta_read({ count: readingMinutes(content) }, { locale });
 }
 
 /** Layout per template: reference pages run full width and keep their chrome at reading width. */
@@ -185,7 +185,10 @@ export default async function Page(props: PageProps) {
   const resolvedSlug = resolvedDocSlug(page.url);
   const breadcrumbs = buildBreadcrumbs(resolvedSlug, page.data.title, locale);
   const ogImagePath = `/og/docs/${resolvedSlug.length ? `${resolvedSlug.join("/")}/` : ""}image.png`;
-  const openapiPreload = slug[0] === "api" ? await openapi.preloadOpenAPIPage(page) : undefined;
+  const openapiPreload =
+    slug[0] === "api"
+      ? await (locale === "pt-BR" ? portugueseOpenapi : openapi).preloadOpenAPIPage(page)
+      : undefined;
   const seo = (
     <>
       <TechArticleJsonLd
@@ -203,7 +206,7 @@ export default async function Page(props: PageProps) {
       <>
         {seo}
         <DocsHome shell={shell}>
-          <MDX components={getMDXComponents(openapiPreload)} />
+          <MDX components={getMDXComponents(openapiPreload, locale)} />
         </DocsHome>
       </>
     );
@@ -211,7 +214,7 @@ export default async function Page(props: PageProps) {
 
   const content = getDocsPageSource(page);
   const template = templateOf(slug, url, content, page.data.description ?? "");
-  const toc = tocOf(template, page.data.toc);
+  const toc = tocOf(template, page.data.toc, locale);
   const layout = layoutOf(template, url);
   const { previous, next } = neighboursOf(shell, url);
 
@@ -236,11 +239,11 @@ export default async function Page(props: PageProps) {
         </div>
         {template.kind === "cli" ? (
           <div className="pt-9">
-            <CliBody cli={template.cli} />
+            <CliBody cli={template.cli} locale={locale} />
           </div>
         ) : (
           <div className={layout.bodyClass}>
-            <MDX components={getMDXComponents(openapiPreload)} />
+            <MDX components={getMDXComponents(openapiPreload, locale)} />
           </div>
         )}
         <div className={layout.chromeClass}>
