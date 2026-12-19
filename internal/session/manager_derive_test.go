@@ -5125,6 +5125,7 @@ func TestSideDerivation(t *testing.T) {
 			Provider:        meta.Provider,
 			Model:           meta.Model,
 			ReasoningEffort: meta.ReasoningEffort,
+			Prompt:          "You are coder.",
 		}
 		for _, tc := range []struct{ model, effort string }{
 			{meta.Model, "high"}, {"claude-haiku-4-5", ""},
