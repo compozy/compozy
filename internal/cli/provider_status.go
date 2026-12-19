@@ -2,8 +2,6 @@ package cli
 
 import (
 	"context"
-	"errors"
-	"fmt"
 	"log/slog"
 	"os"
 	"os/exec"
@@ -39,7 +37,7 @@ func buildProviderAuthStatus(
 	options providerAuthStatusOptions,
 ) (providerAuthStatusRecord, error) {
 	if runtime == nil {
-		return providerAuthStatusRecord{}, errors.New("cli: provider auth runtime is required")
+		return providerAuthStatusRecord{}, cliErrorf("cli: provider auth runtime is required")
 	}
 	providerName, provider, err := resolveProviderAuthTarget(&runtime.Config, options.providerRef)
 	if err != nil {
@@ -124,7 +122,7 @@ func probeProviderAuthStatus(
 	}
 	commandSpec, err := authproviders.PrepareAuthStatusCommand(ctx, provider, probeEnv)
 	if err != nil {
-		return providerAuthStatusRecord{}, fmt.Errorf("cli: resolve provider auth status command: %w", err)
+		return providerAuthStatusRecord{}, wrapCLIError("cli: resolve provider auth status command", err)
 	}
 	if err := populateProviderAuthProbe(ctx, &record, provider, probeEnv, commandSpec); err != nil {
 		return providerAuthStatusRecord{}, err
@@ -257,7 +255,7 @@ func populateProviderAuthProbe(
 	commandSpec providerAuthCommandSpec,
 ) error {
 	if commandSpec.Executable == "" {
-		return errors.New("cli: provider auth status command is not pinned")
+		return cliErrorf("cli: provider auth status command is not pinned")
 	}
 	runner := probeEnv.Normalize().RunCommand
 	result, err := runner(ctx, commandSpec)
@@ -294,7 +292,7 @@ func populateACPProviderAuthProbe(
 	record providerAuthStatusRecord,
 ) (providerAuthStatusRecord, error) {
 	if probeEnv == nil {
-		return providerAuthStatusRecord{}, errors.New("cli: provider auth probe env is required")
+		return providerAuthStatusRecord{}, cliErrorf("cli: provider auth probe env is required")
 	}
 	normalized := probeEnv.Normalize()
 	probe := deps.runACPProbe
@@ -324,7 +322,7 @@ func resolveProviderAuthTarget(
 ) (string, compozyconfig.ProviderConfig, error) {
 	providerName := compozyconfig.CanonicalProviderName(providerRef)
 	if providerName == "" {
-		return "", compozyconfig.ProviderConfig{}, errors.New("cli: provider is required")
+		return "", compozyconfig.ProviderConfig{}, cliErrorf("cli: provider is required")
 	}
 	var effective compozyconfig.Config
 	if cfg != nil {
@@ -332,7 +330,7 @@ func resolveProviderAuthTarget(
 	}
 	provider, err := effective.ResolveProvider(providerName)
 	if err != nil {
-		return "", compozyconfig.ProviderConfig{}, fmt.Errorf("cli: resolve provider %q: %w", providerName, err)
+		return "", compozyconfig.ProviderConfig{}, wrapCLIError("cli: resolve provider %q", err, providerName)
 	}
 	return providerName, provider, nil
 }
@@ -347,9 +345,9 @@ func providerNativeCLIStatusForCommand(
 
 func providerMissingAuthLoginCommandError(providerName string, provider compozyconfig.ProviderConfig) error {
 	if provider.EffectiveAuthMode() != compozyconfig.ProviderAuthModeNativeCLI {
-		return fmt.Errorf("cli: provider %q does not define auth_login_command", providerName)
+		return cliErrorf("cli: provider %q does not define auth_login_command", providerName)
 	}
-	return fmt.Errorf(
+	return cliErrorf(
 		"cli: provider %q does not define auth_login_command; "+
 			"run the provider's own login command outside CompozyOS or set providers.%s.auth_login_command",
 		providerName,
@@ -387,7 +385,7 @@ func localDaemonProviderAuthProbe(
 			return contract.ProviderAuthProbeResponse{}, err
 		}
 		if client == nil {
-			return contract.ProviderAuthProbeResponse{}, errors.New("cli: daemon client unavailable")
+			return contract.ProviderAuthProbeResponse{}, cliErrorf("cli: daemon client unavailable")
 		}
 		return client.ProbeProviderAuth(ctx, providerName)
 	}
@@ -421,7 +419,7 @@ func newProviderAuthStatusCommand(deps commandDeps) *cobra.Command {
 		Args: exactOneNonBlankArg(),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if local && remote {
-				return errors.New("cli: --local and --remote cannot be used together")
+				return cliErrorf("cli: --local and --remote cannot be used together")
 			}
 			if remote {
 				client, err := clientFromDeps(deps)

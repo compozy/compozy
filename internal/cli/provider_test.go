@@ -1347,3 +1347,43 @@ func TestProviderAuthLanguage(t *testing.T) {
 		}
 	})
 }
+
+func TestProviderLoginLanguage(t *testing.T) {
+	t.Run("Should keep the command and config path for a provider without native login", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		err := providerMissingAuthLoginCommandError("active", compozyconfig.ProviderConfig{
+			AuthMode: compozyconfig.ProviderAuthModeNativeCLI,
+		})
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, `o provider "active" não define auth_login_command`) ||
+			!strings.Contains(got, "configure providers.active.auth_login_command") ||
+			!strings.Contains(err.Error(), "set providers.active.auth_login_command") {
+			t.Fatalf("human login failure = %q, machine = %v", got, err)
+		}
+	})
+	t.Run("Should preserve agy command overrides and login instructions", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		err := providerMissingNativeCLIError("agy", compozyconfig.ProviderConfig{}, &providerNativeCLIStatusRecord{
+			Command: "agy_acp_server", Source: "auth_login_command",
+		})
+		got, ok := renderHumanExecutionError(err)
+		const hint = "O servidor independente" //nolint:misspell // pt-BR catalog text
+		if !ok || !strings.Contains(got, hint) || !strings.Contains(got, "providers.agy.auth_login_command") ||
+			!strings.Contains(got, "compozy provider auth login agy") ||
+			!strings.Contains(err.Error(), "The standalone server in providers.agy.auth_login_command") {
+			t.Fatalf("human agy hint = %q, machine = %v", got, err)
+		}
+	})
+	t.Run("Should keep ACP method IDs and pass through unrelated failures", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		err := mapACPLoginError("running", false, &acp.AuthMethodUnavailableError{MethodID: "running"})
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, `método ACP "running"`) || !strings.Contains(err.Error(), "not advertised") {
+			t.Fatalf("human method = %q, machine = %v", got, err)
+		}
+		other := errors.New("active")
+		if !errors.Is(mapACPLoginError("running", false, other), other) {
+			t.Fatal("unexpected replacement of provider failure")
+		}
+	})
+}

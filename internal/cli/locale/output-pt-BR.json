@@ -3344,5 +3344,22 @@
     "Required Compozy-managed provider credential %q is unresolved.": "O Compozy não conseguiu obter a credencial obrigatória %q do provider.",
     "Provider ACP auth method %q is not available as an agent method; inspect the server version and method selection.": "O método de autenticação ACP %q do provider não está disponível para o agente. Verifique a versão do servidor e o método selecionado.",
     "Native CLI %q was not found on PATH; install it or update providers.%s.command.": "A CLI nativa %q não foi encontrada no PATH. Instale a CLI ou atualize providers.%s.command.",
-    "The standalone server in providers.agy.%s is missing. Remove that override to use agy acp. Then run compozy provider auth login agy.": "O servidor independente em providers.agy.%s não foi encontrado. Remova essa configuração para usar agy acp. Depois execute compozy provider auth login agy."
+    "The standalone server in providers.agy.%s is missing. Remove that override to use agy acp. Then run compozy provider auth login agy.": "O servidor independente em providers.agy.%s não foi encontrado. Remova essa configuração para usar agy acp. Depois execute compozy provider auth login agy.",
+    "provider auth: ACP method %q is not advertised as an agent method": "autenticação do provider: o servidor não anuncia o método ACP %q como método de agente",
+    "provider auth: ACP login timed out": "autenticação do provider: o tempo de espera para o login via ACP expirou",
+    "cli: provider %q uses auth_mode %q; provider auth login only exposes native_cli login commands": "cli: o provider %q usa auth_mode %q. O comando provider auth login só aceita comandos de login de native_cli",
+    "cli: provider %q native CLI %q was not found on PATH; install it before retrying login": "cli: a CLI nativa do provider %q, %q, não foi encontrada no PATH. Instale a CLI antes de tentar o login novamente",
+    "cli: provider auth runtime is required": "cli: a autenticação do provider requer um runtime",
+    "cli: resolve provider auth status command": "cli: falha ao determinar o comando de status da autenticação do provider",
+    "cli: provider auth status command is not pinned": "cli: o comando de status da autenticação do provider não tem um executável fixo",
+    "cli: provider auth probe env is required": "cli: a verificação de autenticação do provider requer um ambiente",
+    "cli: provider is required": "cli: informe o provider",
+    "cli: provider %q does not define auth_login_command": "cli: o provider %q não define auth_login_command",
+    "cli: daemon client unavailable": "cli: o cliente do daemon não está disponível",
+    "cli: --local and --remote cannot be used together": "cli: não use --local e --remote ao mesmo tempo",
+    "provider auth provider_id is required": "a autenticação do provider requer provider_id",
+    "cli: provider %q command is not runnable": "cli: não é possível executar o comando do provider %q",
+    "cli: resolve provider %q executable": "cli: falha ao localizar o executável do provider %q",
+    "cli: resolve provider %q": "cli: falha ao identificar o provider %q",
+    "cli: provider %q does not define auth_login_command; run the provider's own login command outside CompozyOS or set providers.%s.auth_login_command": "cli: o provider %q não define auth_login_command. Execute o comando de login do provider fora do CompozyOS ou configure providers.%s.auth_login_command"
 }
