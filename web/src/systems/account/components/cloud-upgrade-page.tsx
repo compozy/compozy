@@ -21,10 +21,6 @@ import type {
 } from "@/systems/computers/mocks/remote-computers-fixtures";
 import type { Locale } from "@compozy/i18n";
 import { accountPlanOptions } from "../lib/plan-options";
-import {
-  SIGN_IN_PRIVACY_URL,
-  SIGN_IN_TERMS_URL,
-} from "@/systems/computers/mocks/remote-computers-fixtures-sign-in";
 
 import {
   CloudUpgradeAccountStrip,
@@ -37,6 +33,7 @@ import {
 } from "./cloud-upgrade-states";
 import {
   CloudPageChrome,
+  LegalInlineLink,
   SignInProviderButton,
   type CloudLegalLinkKind,
 } from "./sign-in-provider-buttons";
@@ -87,34 +84,6 @@ function buildPlanOptions(locale: Locale): RadioCardGroupOption<UpgradeInterval>
       className: "p-3",
     };
   });
-}
-
-function LegalInlineLink({
-  kind,
-  label,
-  onOpenLegalLink,
-}: {
-  kind: "terms" | "privacy";
-  label: string;
-  onOpenLegalLink?: (kind: CloudLegalLinkKind) => void;
-}) {
-  const href = kind === "terms" ? SIGN_IN_TERMS_URL : SIGN_IN_PRIVACY_URL;
-  return (
-    <a
-      className="text-fg-2 underline decoration-line-strong underline-offset-3 transition-colors hover:text-fg"
-      href={href}
-      onClick={event => {
-        if (onOpenLegalLink) {
-          event.preventDefault();
-          onOpenLegalLink(kind);
-        }
-      }}
-      rel="noreferrer"
-      target="_blank"
-    >
-      {label}
-    </a>
-  );
 }
 
 interface CloudUpgradeReadyViewProps {
