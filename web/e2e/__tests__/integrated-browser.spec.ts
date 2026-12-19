@@ -74,7 +74,7 @@ test.describe("Browser tab window", () => {
       return route.fulfill({
         json: {
           viewer: { can_drive: true, driving: true, can_close: true },
-          origin: { creator_kind: "operator", background: false },
+          origin: { creator_kind: "human", background: false },
           state: "ready",
           tab_id: "brw_window",
           title: "Checkout",

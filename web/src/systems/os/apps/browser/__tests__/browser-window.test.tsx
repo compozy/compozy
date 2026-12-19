@@ -1,10 +1,11 @@
 // The OS controller maps window routes to Browser modes and preserves the window's scope on actions.
 import { settingsKeys } from "@/systems/settings";
+import { themePreferenceStore } from "@/systems/theme";
 import { toast } from "@compozy/ui";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { OsWindow } from "../../../lib/os-types";
 import { browserCloseGuard } from "../browser-window-close";
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -272,6 +273,29 @@ describe("Browser window", () => {
     });
   });
 
+  it("updates the active tab when the system theme changes without changing its Browser default", () => {
+    const { preference, systemPrefersDark } = themePreferenceStore.getSnapshot().context;
+    const { preferenceSynced, systemSchemeChanged } = themePreferenceStore.trigger;
+    try {
+      preferenceSynced({ preference: "system" });
+      systemSchemeChanged({ prefersDark: false });
+      expect(mount("/browser/brw_123abc")).toMatchObject({
+        resolvedTheme: "light",
+        defaultAppearance: "Dark",
+      });
+      act(() => systemSchemeChanged({ prefersDark: true }));
+      expect(harness.app.mock.calls.at(-1)?.[0]).toMatchObject({
+        resolvedTheme: "dark",
+        defaultAppearance: "Dark",
+      });
+    } finally {
+      act(() => {
+        preferenceSynced({ preference });
+        systemSchemeChanged({ prefersDark: systemPrefersDark });
+      });
+    }
+  });
+
   it("Should keep the window available for recovery after a missing-tab response", () => {
     harness.tab.error = new BrowserApiError("Tab unavailable", 404, "browser_tab_not_found");
     mount("/browser/brw_1");
@@ -350,7 +374,7 @@ describe("Browser window close guard", () => {
       const { page, get, close, guard } = closeSetup(windows);
       get.mockResolvedValue({
         ...page,
-        origin: { creator_kind: "operator", background: kind === "background" },
+        origin: { creator_kind: "human", background: kind === "background" },
         control: {
           ...page.control,
           owner: kind === "agent" ? "agent:s1" : "unclaimed",

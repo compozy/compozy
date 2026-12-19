@@ -76,9 +76,15 @@ function PendingPrompt({ scope, tab, onRefresh, send }: PagePromptsProps) {
       onRefresh();
     } catch (cause) {
       if (cause instanceof BrowserApiError && cause.status === 409) {
-        setError("The page changed. Refresh to see its current request.");
         onRefresh();
-        return;
+        if (
+          ["browser_stale_prompt", "browser_stale_ref", "browser_no_file_chooser"].includes(
+            cause.code
+          )
+        ) {
+          setError("The page changed. Refresh to see its current request.");
+          return;
+        }
       }
       submitted.current = false;
       setBusy(false);

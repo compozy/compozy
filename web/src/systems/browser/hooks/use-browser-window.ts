@@ -25,6 +25,7 @@ export type BrowserWindowOptions = Omit<BrowserWindowAppProps, "onOpenJournal"> 
   onOpenJournal: (tabId?: string, kind?: string) => void;
   focused?: boolean;
   visible?: boolean;
+  resolvedTheme?: "light" | "dark";
   onClose?: () => void;
   stale?: boolean;
   onCreateSession?: () => void;

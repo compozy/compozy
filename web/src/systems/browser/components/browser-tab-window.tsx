@@ -101,6 +101,7 @@ function BrowserTabContent({
       app.visible !== false &&
       !view.navigationError,
     visible: app.visible !== false,
+    resolvedTheme: app.resolvedTheme,
     onFirstPress: view.onFirstPress,
   };
   return (

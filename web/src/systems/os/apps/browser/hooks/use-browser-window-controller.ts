@@ -10,6 +10,7 @@ import {
   useSessionCatalog,
   useSessionCreateActions,
 } from "@/systems/session";
+import { useThemePreference } from "@/systems/theme";
 import {
   focusedWorkspaceSelector,
   type DataScope,
@@ -56,6 +57,7 @@ export function useBrowserWindowController(windowId: string) {
   const { destination: profile, aggregate } = useProfileReadScope();
   const scope = { workspaceId, computerId, profile };
   const { openForAgent } = useSessionCreateActions();
+  const { resolvedTheme } = useThemePreference();
   const preferences = useBrowserWindowPreferences(computerId, Boolean(workspaceId) && !aggregate);
   const view = browserWindowMode(route?.pathname ?? "/browser", route?.search);
   const focused = useDesktop(state => state.focusedId === windowId);
@@ -99,6 +101,7 @@ export function useBrowserWindowController(windowId: string) {
     ...scope,
     ...view,
     ...preferences,
+    resolvedTheme,
     focused,
     visible,
     onClose: () => void coordinator.userClose(windowId),

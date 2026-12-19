@@ -435,9 +435,23 @@ it("answers a native prompt once and recovers from a document conflict", async (
     accept: true,
   });
   expect(confirm).toBeDisabled();
-  pending.reject(new BrowserApiError("Old page", 409, "browser_stale_ref"));
+  pending.reject(new BrowserApiError("Old page", 409, "browser_stale_prompt"));
   await screen.findByRole("button", { name: "Refresh" });
   expect(confirm).toBeDisabled();
+});
+it("lets the operator retry the same prompt after a temporary control conflict", async () => {
+  vi.stubGlobal("compozyShell", { browser: { on: () => () => {} } });
+  const answer = vi
+    .spyOn(browserApi, "answerDialog")
+    .mockRejectedValue(new BrowserApiError("Control changed.", 409, "browser_control_lost"));
+  displayTab({ ...tab, runtime: "desktop", pending_dialog: promptFixtures.dialog });
+  const confirm = await screen.findByRole("button", { name: "OK" });
+  await userEvent.click(confirm);
+  await screen.findByText("Control changed.");
+  expect(confirm).toBeEnabled();
+  expect(answer).toHaveBeenCalledOnce();
+  await userEvent.click(confirm);
+  expect(answer).toHaveBeenCalledTimes(2);
 });
 it("binds a native file selection to its document and chooser", async () => {
   vi.stubGlobal("compozyShell", { browser: { on: () => () => {} } });

@@ -41,5 +41,7 @@ Integrated Browser · S8 · US-006 · E2E-005 · UT-045
 20. Widen the window around a fixed viewport. Open the fixture selector. Verify that the list stays beside the field.
 21. Check the current and disabled options. Select another option in one click. Verify one change on the page.
 22. Request a popup. Block it, then allow a second request. Check for exactly one new tab.
+23. Transfer control during a prompt. Regain control and retry the same prompt. Verify that only one answer reaches the page.
+24. Replace the document before you answer a second prompt. Verify that the old answer cannot reach the new page.
 
 2026-12-19 · Local scope. Both dialog answers worked. A 5 MiB upload succeeded. Stale and oversized uploads failed. The PDF preview and both downloads matched. No remote upload.
