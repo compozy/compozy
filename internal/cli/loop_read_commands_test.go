@@ -1429,3 +1429,39 @@ func TestLoopExecutionLanguage(t *testing.T) {
 		}
 	})
 }
+
+func TestLoopEventLanguage(t *testing.T) {
+	t.Run("Should preserve IDs, sequence numbers and TOON titles", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		entries := []looppkg.TimelineEntry{
+			{Kind: looppkg.RunEventNodeFailed, Seq: 1234, NodeID: "running", Title: "Step running failed"},
+			{Kind: looppkg.RunEventNeedsApproval, Seq: 1235, Title: "Approval \"test: gate\" is waiting"},
+		}
+		bundle := loopEventsOutputBundle(contract.LoopTimelineResponse{}, entries)
+		got, err := bundle.human()
+		if err != nil || !strings.Contains(got, "1234") || !strings.Contains(got, "Falha na etapa running") ||
+			!strings.Contains(got, "Aprovação \"test: gate\" pendente") {
+			t.Fatalf("events = %q, %v", got, err)
+		}
+		toon, err := bundle.toon()
+		if err != nil || !strings.Contains(toon, "Step running failed") {
+			t.Fatalf("events TOON = %q, %v", toon, err)
+		}
+	})
+	t.Run("Should localize repeated heartbeats only in human follow mode", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		entry := looppkg.TimelineEntry{Kind: looppkg.RunEventTokenTick, Title: "Token usage increased ×1234"}
+		cmd, output := newOutputTestCommand(t, OutputHuman)
+		if err := writeFollowTimelineEntry(
+			cmd,
+			entry,
+		); err != nil ||
+			!strings.Contains(output.String(), "aumentou ×1.234") {
+			t.Fatalf("human follow = %q, %v", output, err)
+		}
+		cmd, output = newOutputTestCommand(t, OutputJSONL)
+		if err := writeFollowTimelineEntry(cmd, entry); err != nil || !strings.Contains(output.String(), entry.Title) {
+			t.Fatalf("JSONL follow = %q, %v", output, err)
+		}
+	})
+}
