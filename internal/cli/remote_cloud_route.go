@@ -45,13 +45,13 @@ func changeHostedRoute(enabled bool) func(*cobra.Command, remoteCommandClient, [
 		return writeCommandOutput(cmd, outputBundle{jsonValue: status, human: func() (string, error) {
 			switch {
 			case !status.CloudRoute.Enabled:
-				return "Hosted route is off.", nil
+				return humanLabel("Hosted route is off."), nil
 			case status.CloudRoute.State == remoteproto.HostedRouteReady && status.CloudRoute.Hostname != nil:
-				return fmt.Sprintf("Hosted route ready: %s", *status.CloudRoute.Hostname), nil
+				return fmt.Sprintf(humanLabel("Hosted route ready: %s"), *status.CloudRoute.Hostname), nil
 			case status.CloudRoute.Diagnosis != "":
 				return status.CloudRoute.Diagnosis, nil
 			default:
-				return "Hosted route is starting.", nil
+				return humanLabel("Hosted route is starting."), nil
 			}
 		}})
 	}

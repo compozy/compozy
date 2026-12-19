@@ -5,7 +5,33 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+
+	"github.com/compozy/compozy/internal/api/contract"
 )
+
+func TestComputerOutputLanguage(t *testing.T) {
+	t.Run(
+		"Should keep names, setup identifiers and TOON values when the connection state changes language",
+		func(t *testing.T) {
+			item := contract.Computer{Name: "connected", ID: "cmp_one", Status: "connected", PlanState: "limited"}
+			setup := contract.ComputerSetupStatus{SetupID: "running", Step: "verify", State: "needs_input"}
+			t.Setenv("COMPOZY_LANG", "")
+			if got := computerSetupStatusLine(setup); got != "running  verify  needs_input" {
+				t.Fatalf("English setup status = %q", got)
+			}
+			t.Setenv("COMPOZY_LANG", cliPortuguese)
+			if got := computerSetupStatusLine(setup); got != "running  Verificando a versão  aguardando resposta" {
+				t.Fatalf("Portuguese setup status = %q", got)
+			}
+			if got := computerHumanRow(item); got[0] != item.Name || got[2] != "conectado" || got[4] != "limitado" {
+				t.Fatalf("human computer row = %q", got)
+			}
+			if got := computerRow(item); got[2] != item.Status || got[4] != item.PlanState {
+				t.Fatalf("TOON computer row = %q", got)
+			}
+		},
+	)
+}
 
 func TestComputerStatusShowsSessionMoveCapability(t *testing.T) {
 	t.Parallel()

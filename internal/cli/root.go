@@ -272,6 +272,9 @@ func renderHumanExecutionError(err error) (string, bool) {
 			}
 		}
 	}
+	if rendered, ok := renderComputerExecutionError(err); ok {
+		return rendered, true
+	}
 	if rendered, ok := renderAccountExecutionError(err); ok {
 		return rendered, true
 	}
