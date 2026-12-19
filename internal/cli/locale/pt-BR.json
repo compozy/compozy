@@ -1836,5 +1836,10 @@
     "Usage window in days: 7, 30, or 90 (default 30)": "Período de uso em dias: 7, 30 ou 90 (padrão 30)",
     "Maximum Loops to return (default 50, max 200)": "Máximo de Loops a retornar (padrão 50, máximo de 200)",
     "Page size in bytes (default 32768, maximum 65536)": "Tamanho da página em bytes (padrão 32768, máximo de 65536)",
-    "to enable it.  You can execute the following once:": "ative o recurso. Execute o comando abaixo uma vez:"
+    "to enable it.  You can execute the following once:": "ative o recurso. Execute o comando abaixo uma vez:",
+    "x": "Coordenada X",
+    "y": "Coordenada Y",
+    "zoom": "Nível de zoom",
+    "cursor": "Cursor de paginação",
+    "runtime": "Runtime do navegador"
 }

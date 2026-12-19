@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/compozy/compozy/internal/cli/docpost"
+	"github.com/spf13/cobra"
 )
 
 func TestLocalizedCommandHelp(t *testing.T) {
@@ -453,4 +454,85 @@ func sortedKeys(m map[string]bool) []string {
 		keys = append(keys, k)
 	}
 	return keys
+}
+
+func TestLocalizedDocDestination(t *testing.T) {
+	// The default paths are relative to the caller's working directory.
+	t.Chdir(t.TempDir())
+	generate := func(args ...string) {
+		t.Helper()
+		root := &cobra.Command{Use: "compozy", Short: "Create a new session"}
+		root.CompletionOptions.DisableDefaultCmd = true
+		root.AddCommand(newDocCommand())
+		root.SetArgs(append([]string{"doc"}, args...))
+		if err := root.ExecuteContext(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	description := func(dir, want string) {
+		t.Helper()
+		data, err := os.ReadFile(filepath.Join(dir, "compozy.mdx"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(data), want) {
+			t.Fatalf("generated page in %s lacks %q", dir, want)
+		}
+	}
+
+	generate()
+	generate("--language", cliPortuguese)
+	description(defaultCLIDocsDir, "Create a new session")
+	description(portugueseCLIDocsDir, "Criar uma nova sessão")
+	explicit := t.TempDir()
+	generate("--language", cliPortuguese, "--output-dir", explicit)
+	description(explicit, "Criar uma nova sessão")
+	description(defaultCLIDocsDir, "Create a new session")
+}
+
+func TestCommandTranslations(t *testing.T) {
+	t.Parallel()
+	t.Run("Should reject untranslated descriptions and flags before changing the tree", func(t *testing.T) {
+		t.Parallel()
+		root := &cobra.Command{Use: "compozy", Short: "Create a new session"}
+		root.PersistentFlags().Bool("shared", false, "New inherited flag")
+		child := &cobra.Command{
+			Use: "example", Short: "New command", Long: "New synopsis",
+			Example: "# New example\ncompozy example", Run: func(*cobra.Command, []string) {},
+		}
+		child.Flags().String("detail", "", "New local flag")
+		root.AddCommand(child)
+		err := translateCommandTree(root)
+		for _, want := range []string{"New command", "New synopsis", "New example", "--shared", "--detail"} {
+			if err == nil || !strings.Contains(err.Error(), want) {
+				t.Fatalf("translation error = %v, want %q", err, want)
+			}
+		}
+		if root.Short != "Create a new session" {
+			t.Fatal("rejected tree was partially translated")
+		}
+	})
+
+	t.Run("Should translate inherited flags and keep shell examples and hidden inputs intact", func(t *testing.T) {
+		t.Parallel()
+		root := &cobra.Command{Use: "compozy", Short: "Create a new session"}
+		root.PersistentFlags().Bool("json", false, "Emit JSON output")
+		child := &cobra.Command{
+			Use: "example", Example: "compozy example --json", Run: func(*cobra.Command, []string) {},
+		}
+		child.Flags().String("private", "", "Hidden input")
+		if err := child.Flags().MarkHidden("private"); err != nil {
+			t.Fatal(err)
+		}
+		root.AddCommand(child)
+		if err := translateCommandTree(root); err != nil {
+			t.Fatal(err)
+		}
+		if got := child.InheritedFlags().Lookup("json"); got == nil || got.Usage != "Gerar saída JSON" {
+			t.Fatalf("inherited flag = %v", got)
+		}
+		if child.Example != "compozy example --json" || child.Flags().Lookup("private").Usage != "Hidden input" {
+			t.Fatal("executable example or hidden input changed")
+		}
+	})
 }
