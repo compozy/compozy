@@ -674,5 +674,6 @@
     "computers_ssh_asked": "{host} solicitou uma senha ou um código de uso único.",
     "computers_ssh_restart": "Reiniciando o serviço em {computer}",
     "computers_ssh_route_connected": "Conectado {route}",
-    "computers_ssh_granted": "Login com {count} permissões concedidas"
+    "computers_ssh_granted": "Login com {count} permissões concedidas",
+    "computers_compozy_cloud": "Compozy Cloud"
 }
