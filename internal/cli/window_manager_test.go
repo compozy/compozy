@@ -2380,3 +2380,28 @@ func TestWindowManagerStreamLanguage(t *testing.T) {
 		}
 	})
 }
+
+func TestLayoutDiagnosticLanguage(t *testing.T) {
+	t.Run("Should preserve paths, codes and unknown diagnostics", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		details := []windowmanager.Diagnostic{
+			{Code: "topology.split_size", Path: "desktops[0]", Message: "split requires at least two children"},
+			{Code: "future", Path: "windows", Message: "active"},
+		}
+		bundle := windowManagerValidationBundle(contract.WindowManagerLayoutValidationResponse{Diagnostics: details})
+		got, err := bundle.human()
+		if err != nil || !strings.Contains(got, "pelo menos dois nós filhos") || !strings.Contains(got, "active") ||
+			!strings.Contains(got, "topology.split_size") || !strings.Contains(got, "desktops[0]") ||
+			details[0].Message != "split requires at least two children" {
+			t.Fatalf("validation = %q, %v", got, err)
+		}
+	})
+	t.Run("Should keep quoted shortcut IDs and keys even when they include delimiters", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		const detail = "shortcut \"tab: next\": chord repeats modifier \"alt\": window manager invalid command"
+		got := humanLayoutDiagnostic(detail)
+		if !strings.Contains(got, "atalho \"tab: next\"") || !strings.Contains(got, "tecla modificadora \"alt\"") {
+			t.Fatalf("shortcut diagnostic = %q", got)
+		}
+	})
+}

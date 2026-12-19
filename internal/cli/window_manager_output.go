@@ -262,7 +262,7 @@ func windowManagerLayoutDiagnosticsTable(diagnostics []windowmanager.Diagnostic)
 		rows = append(rows, []string{
 			stringOrDash(diagnostic.Code),
 			stringOrDash(diagnostic.Path),
-			stringOrDash(diagnostic.Message),
+			stringOrDash(humanLayoutDiagnostic(diagnostic.Message)),
 		})
 	}
 	return renderHumanTable(

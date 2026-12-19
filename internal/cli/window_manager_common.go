@@ -91,7 +91,7 @@ func requiredWindowManagerRoute(
 		return windowmanager.RouteIntent{}, newWindowManagerCLIValidationError(
 			windowManagerCLIValidationInvalidValue,
 			windowManagerPathnameFlag,
-			wrapCLIError("cli: invalid window route", err),
+			windowManagerRouteError(err),
 		)
 	}
 	return route, nil
