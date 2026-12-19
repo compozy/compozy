@@ -66,6 +66,7 @@ func (b browserMonitorSource) SubscribeBrowser(
 
 func browserPayload(r browser.NavigationRequest, tainted bool) hooks.BrowserPayload {
 	p := hooks.BrowserPayload{
+		Timestamp:    time.Now().UTC(),
 		ProfileID:    r.Actor.ProfileID,
 		WorkspaceID:  r.Actor.WorkspaceID,
 		TabID:        r.TabID,

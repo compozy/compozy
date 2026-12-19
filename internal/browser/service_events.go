@@ -62,7 +62,8 @@ func (t *liveTab) start(ctx context.Context, cfg ServiceConfig) error {
 
 func (t *liveTab) guard(ctx context.Context, sid, kind string) error {
 	call := func(method string, params any) error { return t.driver.Call(ctx, sid, 0, method, params, nil) }
-	if t.snapshot().Runtime != RuntimeDesktop {
+	runtime := t.snapshot().Runtime
+	if runtime != RuntimeDesktop {
 		patterns := []map[string]string{{"urlPattern": "*", "requestStage": "Request"}}
 		if kind == targetPage || kind == targetIFrame {
 			patterns = append(patterns, map[string]string{"urlPattern": "*", "requestStage": "Response"})
@@ -91,13 +92,12 @@ func (t *liveTab) guard(ctx context.Context, sid, kind string) error {
 			return err
 		}
 	}
+	if sid != "" && kind == targetPage && runtime == RuntimeHeadless {
+		t.startPopup(sid)
+		return nil
+	}
 	if kind == targetPage || kind == targetIFrame {
-		for _, method := range []string{"Page.enable", "Network.enable", "Runtime.enable"} {
-			if err := call(method, nil); err != nil {
-				return err
-			}
-		}
-		if err := call("Page.setInterceptFileChooserDialog", map[string]bool{"enabled": true}); err != nil {
+		if err := t.enablePage(ctx, sid); err != nil {
 			return err
 		}
 	}
@@ -105,6 +105,15 @@ func (t *liveTab) guard(ctx context.Context, sid, kind string) error {
 		return call("Runtime.runIfWaitingForDebugger", nil)
 	}
 	return nil
+}
+
+func (t *liveTab) enablePage(ctx context.Context, sid string) error {
+	for _, method := range []string{"Page.enable", "Network.enable", "Runtime.enable"} {
+		if err := t.driver.Call(ctx, sid, 0, method, nil, nil); err != nil {
+			return err
+		}
+	}
+	return t.driver.Call(ctx, sid, 0, "Page.setInterceptFileChooserDialog", map[string]bool{"enabled": true}, nil)
 }
 
 func (t *liveTab) handle(ctx context.Context, cfg ServiceConfig, e CDPEvent) error {

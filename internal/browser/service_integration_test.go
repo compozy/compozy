@@ -231,6 +231,50 @@ func TestBrowserMenuSelection(t *testing.T) {
 }
 
 func TestBrowserInteractions(t *testing.T) {
+	t.Run("Should guard a popup before its first request and keep the opener usable", func(t *testing.T) {
+		t.Parallel()
+		m, a, _ := chromiumService(t)
+		site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/denied" {
+				t.Error("The denied popup reached the server.")
+			}
+			if _, err := io.WriteString(
+				w,
+				`<title>Checkout</title><a target="_blank" href="/denied">Pay</a>`,
+			); err != nil {
+				t.Error(err)
+			}
+		}))
+		defer site.Close()
+		guarded := make(chan struct{}, 1)
+		m.cfg.PreNavigate = func(_ context.Context, req NavigationRequest, _ bool) error {
+			if req.URL == site.URL+"/denied" {
+				select {
+				case guarded <- struct{}{}:
+				default:
+					t.Error("The guard ran twice.")
+				}
+				return navigationBlocked()
+			}
+			return nil
+		}
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+		tab, err := m.Open(ctx, a, OpenRequest{URL: site.URL})
+		requireOK(t, err)
+		_, err = m.Act(ctx, a, tab.TabID, ActRequest{Action: "click", Selector: "a"})
+		requireOK(t, err)
+		select {
+		case <-guarded:
+		case <-ctx.Done():
+			t.Fatal("The popup did not reach the navigation guard.")
+		}
+		nav, err := m.Navigate(ctx, a, tab.TabID, NavigateRequest{URL: site.URL + "/next"})
+		requireOK(t, err)
+		if nav.URL != site.URL+"/next" || nav.LoadError != "" || len(guarded) != 0 {
+			t.Fatalf("opener navigation = %+v, extra guard calls = %d", nav, len(guarded))
+		}
+	})
 	t.Run(
 		"Should keep observations separate from persisted artifacts and mutations",
 		func(t *testing.T) { // IT-009, IT-010, IT-011

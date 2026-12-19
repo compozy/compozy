@@ -142,8 +142,9 @@ func (t *liveTab) observe(kind, value string, status int) {
 	if value == "" {
 		value = info.URL
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
+	// Observations only enqueue work. The hook worker owns its timeout and
+	// shutdown cancellation after dispatch returns.
+	ctx := context.Background()
 	req := NavigationRequest{Actor: t.owner, TabID: t.id, URL: value, TopLevel: true}
 	if err := t.manager.cfg.Observe(ctx, req, info.VaultTainted, kind); err != nil {
 		slog.WarnContext(ctx, "Browser observation failed", "event", kind, fieldTabID, t.id)

@@ -37,6 +37,15 @@ func (r *browserReleaseRecorder) SessionStopped(_ context.Context, id string) er
 
 func TestBrowserControlLifecycle(t *testing.T) {
 	t.Parallel()
+	t.Run("Should timestamp browser hooks and identify the owning session", func(t *testing.T) {
+		t.Parallel()
+		actor := browser.Actor{Kind: browser.ActorAgent, ID: "agent", ProfileID: "profile", WorkspaceID: "workspace"}
+		payload := browserPayload(browser.NavigationRequest{Actor: actor, TabID: "tab"}, false)
+		if payload.Timestamp.IsZero() || payload.SessionID != actor.ID || payload.ProfileID != actor.ProfileID ||
+			payload.WorkspaceID != actor.WorkspaceID || payload.TabID != "tab" {
+			t.Fatalf("browser hook payload = %+v", payload)
+		}
+	})
 	t.Run("Should forward the completed run identity and stopped session to browser control", func(t *testing.T) {
 		t.Parallel()
 		controls := &browserReleaseRecorder{}
