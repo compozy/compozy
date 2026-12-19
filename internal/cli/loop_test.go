@@ -18,6 +18,7 @@ import (
 
 	"github.com/compozy/compozy/internal/agentidentity"
 	"github.com/compozy/compozy/internal/api/contract"
+	"github.com/compozy/compozy/internal/loop"
 	"github.com/compozy/compozy/internal/loop/dsl"
 
 	"github.com/compozy/compozy/internal/session"
@@ -2392,6 +2393,52 @@ func TestLoopNodeLanguage(t *testing.T) {
 		if err != nil || !strings.Contains(got, "ignorado") || !strings.Contains(got, "already_terminal") ||
 			!strings.Contains(got, "running") || !strings.Contains(got, "Ignorados: 1") {
 			t.Fatalf("bulk output = %q, %v", got, err)
+		}
+	})
+}
+
+func TestLoopInputLanguage(t *testing.T) {
+	t.Run("Should translate the prompt and keep the field and selected value", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		var output bytes.Buffer
+		answer, err := promptLoopInputValue(
+			&output, bufio.NewReader(strings.NewReader("1\n")), "active",
+			dsl.Input{Type: dsl.InputTypeString}, []string{"running"},
+		)
+		if err != nil || answer != "running" || output.String() != "active (texto)\n  1) running\nValor: " {
+			t.Fatalf("prompt = %q, answer = %q, err = %v", output.String(), answer, err)
+		}
+	})
+
+	t.Run("Should keep the original prompt validation error and identify the Loop", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		cause := &loop.InputValidationError{
+			Loop: "running", Field: "active", Kind: "number",
+			Origin: loop.InputOriginRun, Reason: loop.InputValidationReasonTypeMismatch, Value: "paused",
+		}
+		err := loopPromptValidationError(cause)
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !errors.Is(err, cause) || err.Error() != cause.Error() ||
+			!strings.Contains(got, `Loop running: entrada "active" (número) em execução`) ||
+			!strings.Contains(got, `tipo incompatível para o valor "paused"`) {
+			t.Fatalf("human error = %q, cause = %v", got, err)
+		}
+	})
+
+	t.Run("Should keep the daemon error and the shell example in a localized diagnosis", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		body := []byte(`{"valid":false,"input_validation":{"loop":"deliver-phases",` +
+			`"field":"gate_command","kind":"string","origin":"run","reason":"type_mismatch"}}`)
+		err := readAPIErrorBody(http.StatusUnprocessableEntity, "422 Unprocessable Entity", body)
+		apiErr, ok := errors.AsType[*daemonAPIError](err)
+		if !ok || apiErr.statusCode != http.StatusUnprocessableEntity ||
+			!strings.Contains(err.Error(), "type mismatch") {
+			t.Fatalf("daemon error = %v", err)
+		}
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, `entrada "gate_command" (texto) em execução: tipo incompatível`) ||
+			!strings.Contains(got, `--input 'gate_command="false"'`) {
+			t.Fatalf("human error = %q", got)
 		}
 	})
 }
