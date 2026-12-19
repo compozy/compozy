@@ -272,26 +272,19 @@ func renderHumanExecutionError(err error) (string, bool) {
 			}
 		}
 	}
-	if rendered, ok := renderComputerExecutionError(err); ok {
-		return rendered, true
+	renderers := []func(error) (string, bool){
+		renderComputerExecutionError,
+		renderAccountExecutionError,
+		renderAppTokenExecutionError,
+		renderSkillExposureExecutionError,
+		renderSkillSourceExecutionError,
+		renderProfileExecutionError,
+		renderTerminalExecutionError,
 	}
-	if rendered, ok := renderAccountExecutionError(err); ok {
-		return rendered, true
-	}
-	if rendered, ok := renderAppTokenExecutionError(err); ok {
-		return rendered, true
-	}
-	if rendered, ok := renderSkillExposureExecutionError(err); ok {
-		return rendered, true
-	}
-	if rendered, ok := renderSkillSourceExecutionError(err); ok {
-		return rendered, true
-	}
-	if rendered, ok := renderProfileExecutionError(err); ok {
-		return rendered, true
-	}
-	if rendered, ok := renderTerminalExecutionError(err); ok {
-		return rendered, true
+	for _, render := range renderers {
+		if rendered, ok := render(err); ok {
+			return rendered, true
+		}
 	}
 	item, ok := diagnosticspkg.ItemFromError(err)
 	if !ok {
