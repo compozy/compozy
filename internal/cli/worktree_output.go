@@ -166,15 +166,6 @@ func worktreeMutationBundle(
 	}
 }
 
-func (format OutputFormat) worktreeText(domain, text string) string {
-	if format == OutputHuman && usePortuguese() {
-		if label, ok := portugueseOutput()[domain+text]; ok {
-			return label
-		}
-	}
-	return text
-}
-
 func renderWorktreeRemovalExecutionError(err error) (string, bool) {
 	if !usePortuguese() {
 		return "", false
@@ -184,7 +175,7 @@ func renderWorktreeRemovalExecutionError(err error) (string, bool) {
 		return "", false
 	}
 	message := strings.TrimSpace(refusal.payload.Error)
-	translated := OutputHuman.worktreeText("worktree_refusal.", message)
+	translated := OutputHuman.domainLabel("worktree_refusal.", message)
 	if translated == message {
 		return "", false
 	}
@@ -196,10 +187,10 @@ func (format OutputFormat) worktreeBranchOutcomeSummary(branch contract.Worktree
 	if branch.Deleted {
 		return name + format.label(" deleted")
 	}
-	reason := format.worktreeText("worktree_branch.", branch.Reason)
+	reason := format.domainLabel("worktree_branch.", branch.Reason)
 	summary := fmt.Sprintf(format.label("%s kept (%s)"), name, reason)
 	if branch.Detail != "" {
-		summary += ": " + format.worktreeText("worktree_detail.", branch.Detail)
+		summary += ": " + format.domainLabel("worktree_detail.", branch.Detail)
 	}
 	return summary
 }
@@ -240,8 +231,8 @@ func (format OutputFormat) worktreeRemovalRow(item contract.WorktreeRemovalResul
 	if item.Branch != nil {
 		branch = format.worktreeBranchOutcomeSummary(*item.Branch)
 	}
-	state := format.worktreeText("worktree_state.", item.State)
-	message := format.worktreeText("worktree_refusal.", item.Error)
+	state := format.domainLabel("worktree_state.", item.State)
+	message := format.domainLabel("worktree_refusal.", item.Error)
 	return []string{target, state, changed, unpushed, leftover, item.Code, message, branch}
 }
 

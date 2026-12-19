@@ -13,12 +13,12 @@ func worktreeExitPlanBundle(plan WorktreeExitPlanRecord) outputBundle {
 				{Label: worktreeLabel, Value: stringOrDash(plan.WorktreeID)},
 				{
 					Label: "Primary",
-					Value: stringOrDash(OutputHuman.worktreeText("worktree_exit.", string(plan.Primary))),
+					Value: stringOrDash(OutputHuman.domainLabel("worktree_exit.", string(plan.Primary))),
 				},
 				{Label: "Base", Value: stringOrDash(plan.Base)},
 				{
 					Label: "Pause",
-					Value: stringOrDash(OutputHuman.worktreeText("worktree_pause.", plan.GlobalPauseCause)),
+					Value: stringOrDash(OutputHuman.domainLabel("worktree_pause.", plan.GlobalPauseCause)),
 				},
 			}), nil
 		},

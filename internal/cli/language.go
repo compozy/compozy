@@ -71,6 +71,15 @@ func (format OutputFormat) label(text string) string {
 	return text
 }
 
+func (format OutputFormat) domainLabel(domain, text string) string {
+	if format == OutputHuman && usePortuguese() {
+		if label, ok := portugueseOutput()[domain+text]; ok {
+			return label
+		}
+	}
+	return text
+}
+
 func (format OutputFormat) count(value int) string {
 	if format == OutputHuman {
 		return humanNumber(int64(value))

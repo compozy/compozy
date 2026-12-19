@@ -538,3 +538,54 @@ func TestHooksListRetiredWindowEvents(t *testing.T) {
 		}
 	})
 }
+
+func TestHookLanguage(t *testing.T) {
+	t.Run("Should localize the catalog but keep hook names and replacements literal", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		hooks := []HookCatalogRecord{{
+			Name: "running", Event: "tool.pre_call", Source: "config", Mode: "sync", Priority: 1200,
+			Retired: true, RetirementReplacement: "active", Required: true, TimeoutMS: 2300,
+			Matcher: hookspkg.HookMatcher{ToolReadOnly: new(false)},
+		}}
+		list := hookListBundle(hooks)
+		got, err := list.human()
+		if err != nil || !strings.Contains(got, "running") || !strings.Contains(got, "síncrono") ||
+			!strings.Contains(got, "1.200") || !strings.Contains(got, "descontinuado (use active)") {
+			t.Fatalf("hook list = %q, %v", got, err)
+		}
+		toon, err := list.toon()
+		if err != nil || !strings.Contains(toon, "1200,retired (use active)") {
+			t.Fatalf("hook list TOON = %q, %v", toon, err)
+		}
+		info := hookInfoBundle(hooks)
+		got, err = info.human()
+		if err != nil || !strings.Contains(got, "2.300") || !strings.Contains(got, "não") {
+			t.Fatalf("hook info = %q, %v", got, err)
+		}
+		toon, err = info.toon()
+		if err != nil || !strings.Contains(toon, "tool_read_only,false") {
+			t.Fatalf("hook info TOON = %q, %v", toon, err)
+		}
+	})
+	t.Run("Should keep event IDs, schemas and executor messages unchanged", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		events := hookEventsBundle([]HookEventRecord{{
+			Event: "session.start", Family: "session", SyncEligible: true, PayloadSchema: "active",
+		}})
+		got, err := events.human()
+		if err != nil || !strings.Contains(got, "session.start") || !strings.Contains(got, "sessão") ||
+			!strings.Contains(got, "sim") || !strings.Contains(got, "active") {
+			t.Fatalf("hook events = %q, %v", got, err)
+		}
+		runs := hookRunsBundle([]HookRunRecord{{Outcome: "denied", DurationMS: 1250, Error: "failed"}})
+		got, err = runs.human()
+		if err != nil || !strings.Contains(got, "negado") || !strings.Contains(got, "1.250ms") ||
+			!strings.Contains(got, "failed") {
+			t.Fatalf("hook runs = %q, %v", got, err)
+		}
+		toon, err := runs.toon()
+		if err != nil || !strings.Contains(toon, "denied,1250,failed") {
+			t.Fatalf("hook runs TOON = %q, %v", toon, err)
+		}
+	})
+}
