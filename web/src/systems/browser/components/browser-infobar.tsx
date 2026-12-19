@@ -83,7 +83,7 @@ export function BrowserInfobar({
       )}
       {dismiss &&
         (dismissLabel ? (
-          <Button variant="ghost" size="sm" onClick={dismiss}>
+          <Button variant="ghost" size="sm" disabled={pending} onClick={dismiss}>
             {dismissLabel}
           </Button>
         ) : (
