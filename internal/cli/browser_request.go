@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -24,7 +23,7 @@ type browserTransport interface {
 
 func browserClientForOperation(deps commandDeps, op string) (browserTransport, error) {
 	if (browser.OperatorOperation(op) || op == browserLoginResolveOp) && agentIdentityEnvironmentPresent(deps) {
-		return nil, errors.New("browser_operator_only")
+		return nil, cliErrorf("browser_operator_only")
 	}
 	base, err := clientFromDeps(deps)
 	if err != nil {
@@ -32,7 +31,7 @@ func browserClientForOperation(deps commandDeps, op string) (browserTransport, e
 	}
 	client, ok := base.(browserTransport)
 	if !ok {
-		return nil, errors.New("the browser client is unavailable")
+		return nil, cliErrorf("the browser client is unavailable")
 	}
 	return client, nil
 }
@@ -128,7 +127,7 @@ func bindBrowserCaller(cmd *cobra.Command, deps commandDeps, client browserTrans
 	}
 	sessionClient, ok := client.(agentSessionClient)
 	if !ok {
-		return errors.New("the client cannot verify the agent identity")
+		return cliErrorf("the client cannot verify the agent identity")
 	}
 	caller, err := resolveAgentCallerFromEnvForWorkspace(
 		cmd.Context(),
@@ -160,7 +159,7 @@ func browserRequestPath(cmd *cobra.Command, op, path string, args []string) (str
 			slug = "default"
 		}
 		if slug == "" || slug == "." || slug == ".." || strings.Contains(slug, "/") {
-			return "", errors.New("specify a browser profile with --browser-profile")
+			return "", cliErrorf("specify a browser profile with --browser-profile")
 		}
 		path = strings.Replace(path, ":id", url.PathEscape(slug), 1)
 	}
@@ -199,7 +198,7 @@ func browserArguments(cmd *cobra.Command, spec browserCommandSpec, args []string
 			fields[name] = s
 		default:
 			if !json.Valid([]byte(s)) {
-				return nil, nil, fmt.Errorf("invalid JSON for --%s", flag)
+				return nil, nil, cliErrorf("invalid JSON for --%s", flag)
 			}
 			fields[name] = json.RawMessage(s)
 		}
@@ -255,7 +254,7 @@ func browserOutput(cmd *cobra.Command, raw json.RawMessage) error {
 
 func browserDownload(cmd *cobra.Command, client browserTransport, path, out string) (err error) {
 	if out == "" {
-		return errors.New("specify a destination with --out")
+		return cliErrorf("specify a destination with --out")
 	}
 	resp, err := client.doRequest(cmd.Context(), http.MethodGet, path, nil)
 	if err != nil {

@@ -20,11 +20,11 @@ func browserJournalDownload(
 	query url.Values,
 ) (err error) {
 	if out == "" {
-		return errors.New("specify a destination with --out")
+		return cliErrorf("specify a destination with --out")
 	}
 	c, ok := transport.(*daemonClient)
 	if !ok {
-		return errors.New("this client cannot download a browser journal")
+		return cliErrorf("this client cannot download a browser journal")
 	}
 	resp, err := c.doRequestWithCredentials(
 		cmd.Context(),
@@ -45,10 +45,10 @@ func browserJournalDownload(
 func browserUpload(cmd *cobra.Command, transport browserTransport, path, chooser string, files []string) (err error) {
 	c, ok := transport.(*daemonClient)
 	if !ok {
-		return errors.New("this client cannot upload browser files")
+		return cliErrorf("this client cannot upload browser files")
 	}
 	if chooser == "" {
-		return errors.New("specify the active file chooser with --chooser-id")
+		return cliErrorf("specify the active file chooser with --chooser-id")
 	}
 	reader, writer := io.Pipe()
 	form := multipart.NewWriter(writer)
@@ -103,7 +103,7 @@ func writeBrowserForm(form *multipart.Writer, chooser string, files []string) er
 		}
 		total += info.Size()
 		if !info.Mode().IsRegular() || info.Size() > 50<<20 || total > 256<<20 {
-			return errors.New("select regular files within the browser upload limits")
+			return cliErrorf("select regular files within the browser upload limits")
 		}
 		part, err := form.CreateFormFile("files", filepath.Base(path))
 		if err != nil {

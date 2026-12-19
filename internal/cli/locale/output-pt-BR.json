@@ -4236,5 +4236,22 @@
     "id contains an empty segment": "o ID contém um segmento vazio",
     "segment uses reserved underscore boundary": "o segmento começa ou termina com um sublinhado reservado",
     "segment must start with a lowercase letter": "o segmento deve começar com uma letra minúscula",
-    "segment contains an unsupported character": "o segmento contém um caractere incompatível"
+    "segment contains an unsupported character": "o segmento contém um caractere incompatível",
+    "the browser client is unavailable": "o cliente do navegador está indisponível",
+    "the client cannot verify the agent identity": "o cliente não consegue verificar a identidade do agente",
+    "specify a browser profile with --browser-profile": "informe o perfil do navegador com --browser-profile",
+    "invalid JSON for --%s": "JSON inválido para --%s",
+    "specify a destination with --out": "informe o destino com --out",
+    "browser_operator_only": "browser_operator_only: somente o operador pode executar esta ação no navegador",
+    "this client cannot download a browser journal": "este cliente não pode baixar o histórico de ações do navegador",
+    "this client cannot upload browser files": "este cliente não pode enviar arquivos para o navegador",
+    "specify the active file chooser with --chooser-id": "informe o seletor de arquivos ativo com --chooser-id",
+    "select regular files within the browser upload limits": "selecione arquivos comuns dentro dos limites de envio do navegador",
+    "run compozy browser engine install before the Linux dependency check": "execute compozy browser engine install antes de verificar as dependências do Linux",
+    "ask the host administrator to permit user namespaces for Chromium in its AppArmor profile": "peça ao administrador do host que permita namespaces de usuário no perfil do Chromium no AppArmor",
+    "browser_unsupported_platform": "browser_unsupported_platform: o navegador não é compatível com esta plataforma",
+    "Chromium requires missing shared libraries": "faltam bibliotecas compartilhadas necessárias para o Chromium",
+    "Run Chromium as a nonroot user": "execute o Chromium com um usuário sem privilégios de root",
+    "The host blocks Chromium user namespaces": "o host bloqueia os namespaces de usuário do Chromium",
+    "%s: %s. Run %s.": "%s: %s. Execute %s."
 }

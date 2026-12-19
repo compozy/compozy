@@ -26,6 +26,7 @@ func renderHumanExecutionError(err error) (string, bool) {
 	}
 	renderers := []func(error) (string, bool){
 		renderComputerExecutionError,
+		renderBrowserSetupExecutionError,
 		renderAccountExecutionError,
 		renderAppTokenExecutionError,
 		renderSkillExposureExecutionError,
