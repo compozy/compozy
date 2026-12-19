@@ -36,12 +36,12 @@ import {
 import { MarketplaceActionDialogs } from "./marketplace-action-dialogs";
 import {
   catalogInstallRequest,
-  useMarketplaceCatalogRequests,
   installRequestScope,
   reportFailure,
   updatedToast,
 } from "./marketplace-action-requests";
 import { marketplaceErrorMessage, marketplaceErrorCode } from "./marketplace-ui";
+import { useMarketplaceCatalogRequests } from "./use-marketplace-catalog-requests";
 import { useMarketplaceUpdateRecovery } from "./use-marketplace-update-recovery";
 import {
   createExtensionInputDraft,
