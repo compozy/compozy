@@ -280,20 +280,30 @@ func (d *Driver) Navigate(ctx context.Context, id string, epoch uint64, url stri
 func (d *Driver) dispose(ctx context.Context) error {
 	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
 	defer cancel()
+	var result error
+	for _, target := range d.sessions {
+		if target != "" && target != d.target {
+			result = errors.Join(result, d.closeTarget(cleanup, target))
+		}
+	}
 	if d.contextID != "" {
-		return d.proc.client.Call(
+		return errors.Join(result, d.proc.client.Call(
 			cleanup,
 			"",
 			0,
 			"Target.disposeBrowserContext",
 			map[string]string{"browserContextId": d.contextID},
 			nil,
-		)
+		))
 	}
 	if d.target != "" {
-		return d.proc.client.Call(cleanup, "", 0, "Target.closeTarget", map[string]string{"targetId": d.target}, nil)
+		result = errors.Join(result, d.closeTarget(cleanup, d.target))
 	}
-	return nil
+	return result
+}
+
+func (d *Driver) closeTarget(ctx context.Context, target string) error {
+	return d.proc.client.Call(ctx, "", 0, "Target.closeTarget", map[string]string{"targetId": target}, nil)
 }
 
 func (d *Driver) Close(ctx context.Context) error {

@@ -16,8 +16,9 @@ type pageEvent struct {
 	Frame                                                                       struct{ ID, URL, ParentID string }
 	Request                                                                     struct{ URL, Method string }
 	Response                                                                    struct {
-		URL    string
-		Status int
+		URL             string
+		RemoteIPAddress string
+		Status          int
 	}
 	Args []struct {
 		Value       json.RawMessage
@@ -171,6 +172,14 @@ func (t *liveTab) handlePageEvent(ctx context.Context, cfg ServiceConfig, e CDPE
 			args["errorReason"] = "BlockedByClient"
 		}
 		return t.driver.Call(ctx, sid, 0, method, args, nil)
+	case cdpNetworkResponseReceived:
+		if err := cfg.Guard.checkResponse(ctx, p.Response.URL, p.Response.RemoteIPAddress); err != nil {
+			t.mu.Lock()
+			t.blocked++
+			delete(t.requests, sid+"/"+p.RequestID)
+			t.mu.Unlock()
+			return t.driver.Call(ctx, sid, 0, "Page.stopLoading", nil, nil)
+		}
 	case "Target.attachedToTarget":
 		if p.TargetInfo.Type == targetIFrame {
 			t.mu.Lock()

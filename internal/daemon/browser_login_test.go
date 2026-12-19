@@ -40,6 +40,15 @@ func (s *loginTestSessions) EnqueueSyntheticWake(
 
 func TestBrowserLoginBridge(t *testing.T) {
 	t.Parallel()
+	t.Run("Should identify a stopped session as a terminal login destination", func(t *testing.T) {
+		t.Parallel()
+		sessions := &loginTestSessions{wake: monitorWakeManagerStub{status: &session.Info{State: session.StateStopped}}}
+		bridge := browserLoginBridge{state: &bootState{sessions: sessions}}
+		err := bridge.WakeSession(t.Context(), "stopped", "wake", "Login completed.")
+		if !errors.Is(err, browser.ErrLoginSessionEnded) || !errors.Is(err, session.ErrSessionNotActive) {
+			t.Fatalf("wake error = %v", err)
+		}
+	})
 	t.Run("Should publish and clear one browser interaction and deduplicate its wake", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()

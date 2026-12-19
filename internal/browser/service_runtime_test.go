@@ -96,6 +96,45 @@ func runtimeService(t *testing.T) (*Manager, Actor, *runtimeTestDesktop, *profil
 
 func TestServiceRuntime(t *testing.T) {
 	t.Parallel()
+	t.Run("Should checkpoint the last tab and preserve a newer persistent jar", func(t *testing.T) {
+		t.Parallel()
+		m, a, _, _ := runtimeService(t)
+		ctx := t.Context()
+		var page *runtimeTestPage
+		var initial []Cookie
+		m.cfg.OpenPage = func(context.Context, headless.Profile) (PageDriver, error) {
+			page = &runtimeTestPage{runtime: RuntimeHeadless, cookies: initial}
+			return page, nil
+		}
+		open := func() string {
+			t.Helper()
+			tab, err := m.Open(ctx, a, OpenRequest{Runtime: RuntimeHeadless})
+			requireOK(t, err)
+			return tab.TabID
+		}
+		id := open()
+		page.cookies = []Cookie{{Name: "old", Session: true}}
+		requireOK(t, m.CheckpointTab(ctx, a, id))
+		page.cookies = []Cookie{{Name: "login", Session: true}}
+		requireOK(t, m.Close(ctx, a, id))
+		id = open()
+		if len(page.cookies) != 1 || page.cookies[0].Name != "login" {
+			t.Fatal("The close lost the recent login.")
+		}
+		requireOK(t, m.Close(ctx, a, id))
+		initial = []Cookie{{Name: "newer", Session: true}}
+		id = open()
+		if len(page.cookies) != 1 || page.cookies[0].Name != "newer" {
+			t.Fatal("A checkpoint replaced the newer cookie jar.")
+		}
+		page.cookies = nil
+		requireOK(t, m.Close(ctx, a, id))
+		initial = nil
+		open()
+		if len(page.cookies) != 0 {
+			t.Fatal("The restore reversed a logout.")
+		}
+	})
 	t.Run("Should retain both source tabs on a failed import and switch them together on retry", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()

@@ -40,3 +40,7 @@ SELECT EXISTS (
 UPDATE pending_desktop_partition_purges
 SET status = 'acknowledged', acknowledged_at = sqlc.arg(acknowledged_at)
 WHERE purge_id = sqlc.arg(purge_id) AND status = 'pending';
+
+-- name: PruneAcknowledgedDesktopPartitionPurges :execrows
+DELETE FROM pending_desktop_partition_purges
+WHERE status = 'acknowledged' AND acknowledged_at < CAST(sqlc.arg(cutoff) AS INTEGER);

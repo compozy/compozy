@@ -7,8 +7,10 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -33,6 +35,8 @@ type Pool struct {
 	cfg           Config
 	mu            sync.Mutex
 	processes     map[Profile]*process
+	starting      map[Profile]chan struct{}
+	launch        func(context.Context, string, string, bool) (*process, error)
 	closed        bool
 	ownsInstaller bool
 }
@@ -50,7 +54,13 @@ func NewPool(cfg Config) *Pool {
 	if cfg.IdleBrowserTimeout <= 0 {
 		cfg.IdleBrowserTimeout = 5 * time.Minute
 	}
-	return &Pool{cfg: cfg, ownsInstaller: own, processes: make(map[Profile]*process)}
+	return &Pool{
+		cfg:           cfg,
+		ownsInstaller: own,
+		processes:     make(map[Profile]*process),
+		starting:      make(map[Profile]chan struct{}),
+		launch:        launch,
+	}
 }
 
 func (p Profile) key() Profile {
@@ -136,26 +146,72 @@ func (p *Pool) Open(ctx context.Context, profile Profile) (*Driver, error) {
 }
 
 func (p *Pool) acquire(ctx context.Context, key Profile, path string) (*process, error) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	if p.closed {
-		return nil, os.ErrClosed
-	}
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	if proc := p.processes[key]; proc != nil {
-		select {
-		case <-proc.client.Done():
-			delete(p.processes, key)
-			if err := proc.stop(); err != nil {
-				return nil, err
-			}
-		default:
-			proc.refs++
-			return proc, nil
+	for {
+		p.mu.Lock()
+		if p.closed {
+			p.mu.Unlock()
+			return nil, os.ErrClosed
 		}
+		if err := ctx.Err(); err != nil {
+			p.mu.Unlock()
+			return nil, err
+		}
+		if done := p.starting[key]; done != nil {
+			p.mu.Unlock()
+			select {
+			case <-done:
+				continue
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+		}
+		if proc := p.processes[key]; proc != nil {
+			select {
+			case <-proc.client.Done():
+				delete(p.processes, key)
+				if err := proc.stop(); err != nil {
+					p.mu.Unlock()
+					return nil, err
+				}
+			default:
+				proc.refs++
+				p.mu.Unlock()
+				return proc, nil
+			}
+		}
+		count := len(p.processes) + len(p.starting)
+		private := Profile{Ephemeral: true}
+		if p.processes[private] != nil || p.starting[private] != nil {
+			count--
+		}
+		if !key.Ephemeral && count >= p.cfg.MaxBrowserProcesses {
+			p.mu.Unlock()
+			return nil, ErrProcessLimitReached
+		}
+		done := make(chan struct{})
+		p.starting[key] = done
+		p.mu.Unlock()
+
+		proc, err := p.start(ctx, key, path)
+		p.mu.Lock()
+		delete(p.starting, key)
+		if err == nil && !p.closed {
+			p.processes[key] = proc
+			proc.refs = 1
+		} else if err == nil {
+			err = os.ErrClosed
+		}
+		p.mu.Unlock()
+		if err != nil && proc != nil {
+			err = errors.Join(err, proc.stop())
+			proc = nil
+		}
+		close(done)
+		return proc, err
 	}
+}
+
+func (p *Pool) start(ctx context.Context, key Profile, path string) (*process, error) {
 	dir := p.ProfileDir(key)
 	if key.Ephemeral {
 		temp, err := os.MkdirTemp("", "compozy-chromium-")
@@ -163,16 +219,8 @@ func (p *Pool) acquire(ctx context.Context, key Profile, path string) (*process,
 			return nil, err
 		}
 		dir = temp
-	} else {
-		count := len(p.processes)
-		if p.processes[Profile{Ephemeral: true}] != nil {
-			count--
-		}
-		if count >= p.cfg.MaxBrowserProcesses {
-			return nil, ErrProcessLimitReached
-		}
 	}
-	proc, err := launch(ctx, path, dir, p.cfg.DisableSandbox)
+	proc, err := p.launch(ctx, path, dir, p.cfg.DisableSandbox)
 	if err != nil {
 		if key.Ephemeral {
 			err = errors.Join(err, os.RemoveAll(dir))
@@ -182,8 +230,6 @@ func (p *Pool) acquire(ctx context.Context, key Profile, path string) (*process,
 	if key.Ephemeral {
 		proc.temp = dir
 	}
-	p.processes[key] = proc
-	proc.refs = 1
 	return proc, nil
 }
 
@@ -231,8 +277,14 @@ func (p *Pool) ReapIdle(now time.Time) error {
 
 func (p *Pool) Close() error {
 	p.mu.Lock()
-	defer p.mu.Unlock()
 	p.closed = true
+	starting := slices.Collect(maps.Values(p.starting))
+	p.mu.Unlock()
+	for _, done := range starting {
+		<-done
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
 	var err error
 	if p.ownsInstaller {
 		err = p.cfg.Installer.Close()
