@@ -49,6 +49,7 @@ export function BrowserFindBar({
 }) {
   const [text, setText] = useState("");
   const client = useQueryClient();
+  const debounce = useRef<number | undefined>(undefined);
   const request = useRef<AbortController | null>(null);
   const { mutate, reset, data, isPending, error } = useMutation({
     mutationFn: async ({ term, index }: { term: string; index: number }) => {
@@ -68,14 +69,15 @@ export function BrowserFindBar({
   });
   useEffect(() => {
     if (!text) return;
-    const timer = window.setTimeout(() => mutate({ term: text, index: 0 }), 250);
+    debounce.current = window.setTimeout(() => mutate({ term: text, index: 0 }), 250);
     return () => {
-      window.clearTimeout(timer);
+      window.clearTimeout(debounce.current);
       request.current?.abort();
     };
   }, [text, mutate]);
   const move = (delta: number) => {
     if (!text || isPending) return;
+    window.clearTimeout(debounce.current);
     mutate({ term: text, index: data ? parseInt(data, 10) - 1 + delta : 0 });
   };
   return (

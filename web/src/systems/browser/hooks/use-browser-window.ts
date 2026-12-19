@@ -37,14 +37,7 @@ export function useBrowserWindow(props: BrowserWindowOptions, tab: BrowserTab) {
   const [drawer, setDrawer] = useState(false);
   const [find, setFind] = useState(false);
   const [confirm, setConfirm] = useState<"switch" | "clear">();
-  const zoom = tab.zoom == null ? (props.defaultZoom ?? 100) : Math.round(tab.zoom * 100);
-  const scheme = tab.color_scheme;
-  const appearance = scheme
-    ? scheme.charAt(0).toUpperCase() + scheme.slice(1)
-    : (props.defaultAppearance ?? "System");
-  const remote = isRemoteComputerId(computerId);
-  const desktop = tab.runtime === "desktop";
-  const bridge = !remote && !readOnly ? browserDesktopBridge() : undefined;
+  const { zoom, appearance, remote, desktop, bridge } = browserDisplay(props, tab);
   // Finish a pending resize before the daemon freezes the viewport for annotation.
   const viewportScope = { id: hashKey(browserKeys.tab(scope, id)) };
   const editor = useBrowserAnnotations(props, tab, viewportScope, desktop ? bridge : undefined);
@@ -350,16 +343,19 @@ export function useBrowserShortcuts(
           ? "journal"
           : undefined;
   useEffect(() => {
-    if (!panel) return;
+    if (!panel || app.focused === false) return;
     const pane = addressRef.current?.closest("[data-window-id]");
     const opener =
       pane?.querySelector<HTMLElement>('[data-browser-action="' + panel + '"]') ??
       pane?.querySelector<HTMLElement>('[data-browser-action="more"]');
     return () => {
-      if (opener?.isConnected && pane?.contains(document.activeElement))
+      if (
+        opener?.isConnected &&
+        (document.activeElement === document.body || pane?.contains(document.activeElement))
+      )
         opener.focus({ preventScroll: true });
     };
-  }, [panel]);
+  }, [panel, app.focused]);
   const shortcut = useEffectEvent((event: KeyboardEvent) => {
     if (
       event.defaultPrevented ||
@@ -411,4 +407,17 @@ export function useBrowserShortcuts(
     return () => window.removeEventListener("keydown", listener, true);
   }, []);
   return addressRef;
+}
+
+function browserDisplay(props: BrowserWindowOptions, tab: BrowserTab) {
+  const { computerId, readOnly } = props;
+  const zoom = tab.zoom == null ? (props.defaultZoom ?? 100) : Math.round(tab.zoom * 100);
+  const scheme = tab.color_scheme;
+  const appearance = scheme
+    ? scheme.charAt(0).toUpperCase() + scheme.slice(1)
+    : (props.defaultAppearance ?? "System");
+  const remote = isRemoteComputerId(computerId);
+  const desktop = tab.runtime === "desktop";
+  const bridge = !remote && !readOnly ? browserDesktopBridge() : undefined;
+  return { zoom, appearance, remote, desktop, bridge };
 }

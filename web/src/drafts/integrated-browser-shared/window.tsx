@@ -1,3 +1,10 @@
+import { BrowserDownloads } from "@/systems/browser/components/browser-downloads";
+import {
+  downloadFixtures,
+  fixtureAction,
+  noticeFixtures,
+  viewportFixtures,
+} from "@/systems/browser/mocks/browser-window-fixtures";
 import { BrowserControlStrip } from "@/systems/browser/components/browser-control-strip";
 import { BrowserViewportState } from "@/systems/browser/components/browser-viewport-state";
 import { BrowserInfobar } from "@/systems/browser/components/browser-infobar";
@@ -103,6 +110,16 @@ function TabContent({ state, viewer, mode, children, initialAddress }: Props) {
   useTopbarSlot({
     toolbar: (
       <BrowserChromeBar
+        onClose={() => visit("desk")}
+        downloads={
+          state === "downloads" ? (
+            <BrowserDownloads
+              items={downloadFixtures}
+              onClear={() => visit("tab", "ready")}
+              onSave={fixtureAction}
+            />
+          ) : undefined
+        }
         protectedPage={tab.tainted}
         incognito={profile === "Incognito"}
         canUseDesktop={!remote}
@@ -111,7 +128,7 @@ function TabContent({ state, viewer, mode, children, initialAddress }: Props) {
         locked={locked}
         active={active}
         viewer={viewer}
-        loading={loading}
+        loading={loading || state === "loading"}
         desktop={desktop && !remote}
         remote={remote}
         devtools={devtools}
@@ -133,17 +150,26 @@ function TabContent({ state, viewer, mode, children, initialAddress }: Props) {
 
   return (
     <>
-      {loading && (
+      {(loading || state === "loading") && (
         <Progress
           aria-label="Loading page"
           value={null}
           className="[&_[data-slot=progress-track]]:h-0.5"
         />
       )}
-      <ControlBanner tab={tab} viewer={viewer} />
+      {state === "transfer" ? (
+        <BrowserControlStrip state="transfer" agent="Atlas" />
+      ) : (
+        <ControlBanner tab={tab} viewer={viewer || state === "viewer"} />
+      )}
+      <PageNotice state={state} />
       <TabDrawer state={state} viewer={viewer} open={drawer} close={() => setDrawer(false)}>
         <PageSurface tab={tab} viewer={viewer}>
-          {children}
+          {state === "closed" || state === "failed" ? (
+            <BrowserViewportState {...viewportFixtures[state]} />
+          ) : (
+            children
+          )}
         </PageSurface>
       </TabDrawer>
       <RuntimeDialog tab={tab} />
@@ -154,6 +180,12 @@ function TabContent({ state, viewer, mode, children, initialAddress }: Props) {
 type Tab = ReturnType<typeof useBrowserTab>;
 type TabView = { tab: Tab; viewer: boolean };
 
+function PageNotice({ state }: { state: string }) {
+  if (state !== "popup" && state !== "pdf" && state !== "clipboard" && state !== "reconnecting")
+    return null;
+  const dismiss = () => visit("tab", "ready");
+  return <BrowserInfobar {...noticeFixtures[state]} action={dismiss} dismiss={dismiss} />;
+}
 function ControlBanner({ tab, viewer }: TabView) {
   const state = viewer
     ? "viewer"
@@ -181,13 +213,9 @@ function ControlBanner({ tab, viewer }: TabView) {
   );
 }
 function PageSurface({ tab, viewer, children }: TabView & { children: ReactNode }) {
-  const { stage, reconnect, tainted, find, query, setQuery, setFind } = tab;
+  const { stage, tainted, find, query, setQuery, setFind } = tab;
   if (stage) return <BrowserStart state={stage} viewer={viewer} />;
-  if (reconnect)
-    return (
-      <BrowserInfobar text="Reconnecting…" label="Retry" action={() => visit("tab", "remote")} />
-    );
-  if (viewer && tainted) return <BrowserViewportState state="protected" />;
+  if (tainted) return <BrowserViewportState state="protected" />;
   return (
     <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
       {children ?? <TabPreview tab={tab} />}

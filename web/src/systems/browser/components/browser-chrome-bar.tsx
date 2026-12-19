@@ -314,7 +314,7 @@ function AddressBar(props: BrowserChromeBarProps) {
 }
 
 function BrowserMenuItems(p: BrowserChromeBarProps) {
-  const { more, locked, zoom } = p;
+  const { more, locked } = p;
   const safe = /^https?:\/\//i.test(p.url) ? browserAddress(p.url) : null;
   return (
     <>
@@ -343,38 +343,7 @@ function BrowserMenuItems(p: BrowserChromeBarProps) {
         Open in system browser
       </DropdownMenuItem>
       <DropdownMenuSeparator />
-      <div className="flex items-center gap-1 px-2 py-1 text-small-body">
-        <span className="mr-auto">Zoom</span>
-        {[
-          { delta: -1, label: "Zoom out", key: "⌘−" },
-          { delta: 0, label: "Reset zoom", key: "⌘0" },
-          { delta: 1, label: "Zoom in", key: "⌘+" },
-        ].map(({ delta, label, key }) => {
-          const value = nextBrowserZoom(zoom, delta);
-          return (
-            <Tooltip key={label}>
-              <TooltipTrigger
-                render={
-                  <Button
-                    size={delta ? "icon-sm" : "sm"}
-                    variant="ghost"
-                    aria-label={label}
-                    disabled={locked || value === undefined || value === zoom}
-                    onClick={() => {
-                      if (value !== undefined) p.setZoom(value);
-                    }}
-                  />
-                }
-              >
-                {delta === 0 ? zoom + "%" : delta > 0 ? <Plus /> : <Minus />}
-              </TooltipTrigger>
-              <TooltipContent>
-                {label} <Kbd>{key}</Kbd>
-              </TooltipContent>
-            </Tooltip>
-          );
-        })}
-      </div>
+      <BrowserZoomMenu {...p} />
       <DropdownMenuGroup>
         <DropdownMenuLabel>Appearance</DropdownMenuLabel>
         <DropdownMenuRadioGroup
@@ -420,5 +389,43 @@ function BrowserRuntimeItems(p: BrowserChromeBarProps) {
         </DropdownMenuItem>
       )}
     </>
+  );
+}
+
+function BrowserZoomMenu(p: BrowserChromeBarProps) {
+  const { zoom, locked } = p;
+  return (
+    <div className="flex items-center gap-1 px-2 py-1 text-small-body">
+      <span className="mr-auto">Zoom</span>
+      {[
+        { delta: -1, label: "Zoom out", key: "⌘−" },
+        { delta: 0, label: "Reset zoom", key: "⌘0" },
+        { delta: 1, label: "Zoom in", key: "⌘+" },
+      ].map(({ delta, label, key }) => {
+        const value = nextBrowserZoom(zoom, delta);
+        return (
+          <Tooltip key={label}>
+            <TooltipTrigger
+              render={
+                <Button
+                  size={delta ? "icon-sm" : "sm"}
+                  variant="ghost"
+                  aria-label={label}
+                  disabled={locked || value === undefined || value === zoom}
+                  onClick={() => {
+                    if (value !== undefined) p.setZoom(value);
+                  }}
+                />
+              }
+            >
+              {delta === 0 ? zoom + "%" : delta > 0 ? <Plus /> : <Minus />}
+            </TooltipTrigger>
+            <TooltipContent>
+              {label} <Kbd>{key}</Kbd>
+            </TooltipContent>
+          </Tooltip>
+        );
+      })}
+    </div>
   );
 }

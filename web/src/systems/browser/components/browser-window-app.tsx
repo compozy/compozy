@@ -20,7 +20,7 @@ export function BrowserWindowApp(props: BrowserWindowOptions) {
 
 function TabBody({ app, id }: { app: BrowserWindowOptions; id: string }) {
   const tab = useBrowserTab(app, id);
-  if (tab.isPending) return <BrowserWindowSkeleton />;
+  if (tab.isPending) return <BrowserWindowSkeleton page />;
   const error = tab.error;
   const denied = error instanceof BrowserApiError && (error.status === 401 || error.status === 403);
   if (error instanceof BrowserApiError && error.code === "browser_tab_not_found" && tab.data)

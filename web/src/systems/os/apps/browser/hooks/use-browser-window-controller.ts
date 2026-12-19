@@ -51,11 +51,28 @@ export function useBrowserWindowController(windowId: string) {
     computerId,
     view.mode === "tab"
   );
+  const staticWindows = useDesktop(state => {
+    const ids: Record<string, string> = {};
+    for (const win of Object.values(state.windows)) {
+      if (win.app !== "browser" || sessionWindowRouteComputer(win.route) !== computerId) continue;
+      if ((win.route.search.workspace ?? workspaceId) !== workspaceId) continue;
+      if (win.route.pathname === "/browser" || win.route.pathname === "/browser/journal")
+        ids[win.route.pathname] = win.id;
+    }
+    return ids;
+  }, shallowEqual);
   function openStatic(pathname: string) {
+    const existing = staticWindows[pathname];
+    if (existing) {
+      void coordinator.userFocus(existing);
+      return;
+    }
     void coordinator.userOpen({
       app: "browser",
       route: { pathname, search },
-      instanceKey: pathname === "/browser" ? "start" : "journal",
+      instanceKey: [computerId, workspaceId, pathname === "/browser" ? "start" : "journal"].join(
+        ":"
+      ),
     });
   }
   return {

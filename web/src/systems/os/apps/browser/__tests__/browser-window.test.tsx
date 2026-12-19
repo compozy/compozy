@@ -57,6 +57,7 @@ vi.mock("../../../hooks/use-desktop", () => ({
     select({
       windows: {
         browser: {
+          id: "browser",
           app: "browser",
           route: { pathname: harness.pathname, search: { computer: "remote-a" } },
         },
@@ -135,8 +136,15 @@ describe("Browser window", () => {
     expect(harness.open).not.toHaveBeenCalled();
   });
 
+  it("focuses the existing Journal in the same workspace and computer", () => {
+    const props = mount("/browser/journal");
+    props.onOpenJournal();
+    expect(harness.focus).toHaveBeenCalledExactlyOnceWith("browser");
+    expect(harness.open).not.toHaveBeenCalled();
+  });
+
   it("Should keep the workspace and computer on linked windows", () => {
-    const props = mount("/browser");
+    const props = mount("/browser/brw_1");
     const search = { workspace: "ws_a", computer: "remote-a" };
     props.onOpenTab("brw_2");
     props.onOpenJournal();
@@ -145,8 +153,16 @@ describe("Browser window", () => {
     props.onOpenVault();
     expect(harness.open.mock.calls.map(([target]) => target)).toEqual([
       { app: "browser", instanceKey: "brw_2", route: { pathname: "/browser/brw_2", search } },
-      { app: "browser", instanceKey: "journal", route: { pathname: "/browser/journal", search } },
-      { app: "browser", instanceKey: "start", route: { pathname: "/browser", search } },
+      {
+        app: "browser",
+        instanceKey: "remote-a:ws_a:journal",
+        route: { pathname: "/browser/journal", search },
+      },
+      {
+        app: "browser",
+        instanceKey: "remote-a:ws_a:start",
+        route: { pathname: "/browser", search },
+      },
       { app: "settings", route: { pathname: "/settings/browser", search } },
       { app: "vault", route: { pathname: "/vault", search: { ...search, namespace: "browser" } } },
     ]);

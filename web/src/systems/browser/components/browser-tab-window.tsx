@@ -171,7 +171,7 @@ function ControlBanner({ app, tab, view }: ControlProps) {
     tab.control.login_req_id && !app.readOnly ? [tab] : []
   );
   const request = login.requests[0];
-  const pending = view.controlPending || view.control.isPending;
+
   if (app.readOnly) return <BrowserControlStrip state="viewer" agent={view.agentName} />;
   if (request?.status === "pending") {
     const resolve = (outcome: "completed" | "canceled") =>
@@ -191,6 +191,10 @@ function ControlBanner({ app, tab, view }: ControlProps) {
       />
     );
   }
+  return <DriverBanner view={view} tab={tab} />;
+}
+function DriverBanner({ tab, view }: Pick<ControlProps, "tab" | "view">) {
+  const pending = view.controlPending || view.control.isPending;
   if (tab.control.draining || view.profileAction.isPending)
     return <BrowserControlStrip state="transfer" agent={view.agentName} />;
   if (tab.control.devtools)

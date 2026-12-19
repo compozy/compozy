@@ -58,3 +58,18 @@ it("offers a single list of downloads and saves the selected file", async () => 
   await userEvent.click(await screen.findByRole("button", { name: "Save Items.csv" }));
   expect(save).toHaveBeenCalledExactlyOnceWith(downloadFixtures[1]);
 });
+it("keeps private profile actions out of the menu while preserving narrow toolbar actions", async () => {
+  const user = userEvent.setup();
+  const more = vi.fn();
+  render(<BrowserChromeBar {...windowChrome} incognito profile="Incognito" more={more} />);
+  await user.click(screen.getByRole("button", { name: "More" }));
+  const menu = await screen.findByRole("menu");
+  expect(menu).not.toHaveTextContent("Clear cookies and cache");
+  expect(menu).not.toHaveTextContent("Use this computer");
+  expect(screen.getByRole("menuitem", { name: "Screenshot" })).toHaveAttribute(
+    "aria-disabled",
+    "true"
+  );
+  await user.click(screen.getByRole("menuitem", { name: "Device toolbar" }));
+  expect(more).toHaveBeenCalledExactlyOnceWith("device");
+});

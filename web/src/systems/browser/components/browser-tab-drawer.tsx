@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useState, useRef, useEffect, type ReactNode } from "react";
 import {
   Button,
   Empty,
@@ -148,6 +148,8 @@ function BrowserLogs({
   const [level, setLevel] = useState("");
   const [failed, setFailed] = useState(false);
   const [after, setAfter] = useState("");
+  const [follow, setFollow] = useState(false);
+  const tail = useRef<HTMLDivElement>(null);
   const logs = useBrowserLogs(scope, tabId, {
     kind,
     level,
@@ -156,40 +158,50 @@ function BrowserLogs({
     limit: 100,
   });
   const entries = logs.data?.entries ?? [];
+  const last = entries.at(-1)?.seq;
+  useEffect(() => {
+    if (follow) tail.current?.scrollIntoView({ block: "nearest" });
+  }, [follow, last]);
   return (
     <div className="space-y-3">
-      {kind === "console" ? (
-        <Select
-          items={levels}
-          value={level}
-          onValueChange={value => {
-            setLevel(value ?? "");
-            setAfter("");
-          }}
-        >
-          <SelectTrigger size="sm" aria-label="Level">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {levels.map(item => (
-              <SelectItem value={item.value} key={item.value}>
-                {item.label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      ) : (
-        <label className="flex items-center gap-2 text-meta">
-          <Switch
-            checked={failed}
-            onCheckedChange={next => {
-              setFailed(next);
+      <div className="sticky top-0 z-10 flex items-center justify-between gap-2 bg-canvas py-1">
+        {kind === "console" ? (
+          <Select
+            items={levels}
+            value={level}
+            onValueChange={value => {
+              setLevel(value ?? "");
               setAfter("");
             }}
-          />
-          Failed only
+          >
+            <SelectTrigger size="sm" aria-label="Level">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {levels.map(item => (
+                <SelectItem value={item.value} key={item.value}>
+                  {item.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        ) : (
+          <label className="flex items-center gap-2 text-meta">
+            <Switch
+              checked={failed}
+              onCheckedChange={next => {
+                setFailed(next);
+                setAfter("");
+              }}
+            />
+            Failed only
+          </label>
+        )}
+        <label className="flex items-center gap-2 text-meta">
+          <Switch checked={follow} onCheckedChange={setFollow} />
+          Follow
         </label>
-      )}
+      </div>
       {Boolean(logs.data?.dropped_before_seq) && (
         <p className="text-meta text-muted-foreground">Earlier entries have expired.</p>
       )}
@@ -225,6 +237,7 @@ function BrowserLogs({
           />
         ))}
       </Timeline>
+      <div ref={tail} />
       {after && (
         <Button size="sm" variant="ghost" onClick={() => setAfter("")}>
           Show earliest

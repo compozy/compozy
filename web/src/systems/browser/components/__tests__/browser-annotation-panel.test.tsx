@@ -168,7 +168,8 @@ describe("BrowserAnnotationPanel", () => {
   });
   it("commits the daemon target and queues one chip only for the selected session", async () => {
     const { commit, onOpenSession, onSendAnnotation } = await panel();
-    await userEvent.selectOptions(screen.getByLabelText("Target session"), "second");
+    await userEvent.click(screen.getByLabelText("Target session"));
+    await userEvent.click(await screen.findByRole("option", { name: "Second" }));
     await userEvent.type(screen.getByLabelText("Comment"), "Check contrast");
     await userEvent.click(screen.getByRole("button", { name: "Attach to session" }));
     await waitFor(() => expect(onOpenSession).toHaveBeenCalledWith("second"));
