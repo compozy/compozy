@@ -2063,3 +2063,35 @@ func TestAutomationScheduleLanguage(t *testing.T) {
 		}
 	})
 }
+
+func TestAutomationRunLanguage(t *testing.T) {
+	t.Run("Should preserve job IDs and upstream errors while localizing status and attempts", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		run := sampleAutomationRunRecord()
+		run.JobID, run.Attempt, run.Error = "failed", 1234, "running"
+		run.Metadata = map[string]any{"reason": "loop_concurrency_conflict"}
+		bundle := automationRunBundle(run)
+		got, err := bundle.human()
+		if err != nil || !strings.Contains(got, "tarefa:failed") || !strings.Contains(got, "1.234") ||
+			!strings.Contains(got, "running") || !strings.Contains(got, "concluída") ||
+			!strings.Contains(got, "conflito de execuções") {
+			t.Fatalf("run = %q, %v", got, err)
+		}
+		toon, err := bundle.toon()
+		if err != nil || !strings.Contains(toon, "job:failed") || !strings.Contains(toon, "completed,1234") ||
+			!strings.Contains(toon, "loop_concurrency_conflict") {
+			t.Fatalf("run TOON = %q, %v", toon, err)
+		}
+	})
+	t.Run("Should show the same localized time in history and across projects", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		runs := []RunRecord{sampleAutomationRunRecord()}
+		list := automationRunListBundle(AutomationRunListRecord{Runs: runs})
+		for _, render := range []func() (string, error){list.human, automationRunAggregateTable(runs, nil)} {
+			got, err := render()
+			if err != nil || !strings.Contains(got, "03/04/2026 12:00:00") || !strings.Contains(got, "concluída") {
+				t.Fatalf("history = %q, %v", got, err)
+			}
+		}
+	})
+}

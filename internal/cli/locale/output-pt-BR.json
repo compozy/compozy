@@ -4598,5 +4598,9 @@
     "automation.failed": "falhou",
     "automation.canceled": "cancelada",
     "automation.skipped": "ignorada",
-    "automation.missed": "perdida"
+    "automation.missed": "perdida",
+    "job:": "tarefa:",
+    "trigger:": "gatilho:",
+    "Unknown project": "Projeto desconhecido",
+    "run_reason.loop_concurrency_conflict": "conflito de execuções simultâneas do Loop"
 }

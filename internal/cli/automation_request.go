@@ -210,11 +210,15 @@ func displayTriggerEndpoint(item TriggerRecord) string {
 }
 
 func displayRunTarget(item RunRecord) string {
+	return OutputToon.automationRunTarget(item)
+}
+
+func (format OutputFormat) automationRunTarget(item RunRecord) string {
 	switch {
 	case strings.TrimSpace(item.JobID) != "":
-		return "job:" + strings.TrimSpace(item.JobID)
+		return format.label("job:") + strings.TrimSpace(item.JobID)
 	case strings.TrimSpace(item.TriggerID) != "":
-		return "trigger:" + strings.TrimSpace(item.TriggerID)
+		return format.label("trigger:") + strings.TrimSpace(item.TriggerID)
 	default:
 		return ""
 	}
