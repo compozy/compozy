@@ -49,6 +49,10 @@ A storage failure keeps the selection in memory.
 Use `setLocalePreference` to change the device preference.
 Use `subscribeLocale` outside React when a view must respond to preference or system changes.
 Use `getLocale()` in device event handlers. Pass an explicit locale for server requests, site routes and native menus.
+For a site route, wrap shared controls in `<LocaleProvider locale={locale}>` from `@compozy/i18n/react`.
+Inside that tree, `useLocale()` follows the route during server rendering, hydration and navigation.
+Pass the route locale explicitly to messages and formatters outside React. `getLocale()` reads the device preference.
+
 Never change global state for a server request. The interface language does not control agent responses.
 
 Preserve the React tree, active sessions, focus and drafts during a switch.
