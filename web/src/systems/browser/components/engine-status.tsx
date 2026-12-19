@@ -28,7 +28,7 @@ export function EngineProgress() {
 }
 
 export function HostSetup({
-  cause = m.browser_apparmor_blocks_user_namespaces(),
+  cause,
   command = "compozy browser setup",
 }: { cause?: string; command?: string } = {}) {
   const locale = useLocale();
@@ -38,7 +38,8 @@ export function HostSetup({
       <AlertTriangle />
       <AlertTitle>{m.browser_chromium_needs_linux_setup({}, { locale })}</AlertTitle>
       <AlertDescription>
-        {cause} {m.browser_run_this_command_on_the_host_computer({}, { locale })}
+        {cause ?? m.browser_apparmor_blocks_user_namespaces({}, { locale })}{" "}
+        {m.browser_run_this_command_on_the_host_computer({}, { locale })}
         <div className="mt-3 flex items-center gap-2 rounded-md bg-sunken p-2">
           <code className="min-w-0 flex-1 break-words text-fg">{command}</code>
           <Button

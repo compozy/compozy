@@ -39,14 +39,13 @@ export interface TerminalWindowSkeletonProps {
  * the live window fills, with a few mono lines as blocks where the prompt and output go. One busy
  * status for the whole body.
  */
-export function TerminalWindowSkeleton({
-  label = m.terminal_loading_terminal(),
-}: TerminalWindowSkeletonProps) {
+export function TerminalWindowSkeleton({ label }: TerminalWindowSkeletonProps) {
+  const locale = useLocale();
   return (
     <SkeletonRegion
       className="flex min-h-0 min-w-0 flex-1 flex-col bg-terminal-bg"
       data-testid="terminal-window-loading"
-      label={label}
+      label={label ?? m.terminal_loading_terminal({}, { locale })}
     >
       <TerminalLinesSkeleton />
     </SkeletonRegion>
