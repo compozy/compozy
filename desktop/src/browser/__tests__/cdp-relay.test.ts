@@ -146,8 +146,10 @@ it("resumes commands and accepts another press when a close checkpoint rejects i
   press();
   expect(await f.next()).toEqual({ ...claim, desktop_input_seq: 2 });
   f.receive(rejection);
-  f.receive({ ...identity, type: "fence_drain", epoch: 2 });
+  expect(f.guest.sendInputEvent).not.toHaveBeenCalled();
+  f.receive({ ...identity, type: "fence_drain", epoch: 2, active: false, human: true });
   expect(await f.next()).toEqual({ ...identity, type: "fence_drained", epoch: 2 });
+  expect(f.guest.sendInputEvent).toHaveBeenCalledExactlyOnceWith({ type: "mouseDown" });
   press();
   expect(f.frames).toHaveLength(0);
 });
@@ -172,8 +174,12 @@ it("routes only current-generation commands and closes the previous guest on mig
     undefined,
     "frame"
   );
-  f.receive({ ...identity, type: "fence_drain", epoch: 5 });
+  f.receive({ ...identity, type: "fence_drain", epoch: 5, active: true });
   expect(await f.next()).toEqual({ ...identity, type: "fence_drained", epoch: 5 });
+  const event = { preventDefault: vi.fn() };
+  f.guest.emit("before-mouse-event", event, { type: "mouseDown" });
+  expect(event.preventDefault).toHaveBeenCalledOnce();
+  expect(f.frames).toHaveLength(0);
   f.receive({ ...identity, type: "reload_tainted_guest" });
   expect(f.guest.reloadIgnoringCache).toHaveBeenCalledOnce();
   for (const type of ["pointer", "turn"]) {

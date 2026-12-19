@@ -171,21 +171,35 @@ func (p *browserDesktopPage) Close(ctx context.Context) error {
 }
 
 func (p *browserDesktopPage) FenceTakeover(ctx context.Context, epoch uint64) error {
-	if err := p.Driver.FenceTakeover(ctx, epoch); err != nil {
+	// A turn from an earlier command must not overtake the drain.
+	b := p.binding
+	b.writerMu.Lock()
+	defer b.writerMu.Unlock()
+	writer := b.currentWriter()
+	if err := p.Driver.FenceWriter(ctx, epoch, writer); err != nil {
 		return err
 	}
 	p.epoch.Store(epoch)
-	return p.binding.syncWriter(ctx, p.Driver)
+	// The renderer still receives turn updates after the guest releases held input.
+	return b.publishWriter(ctx, p.Driver, writer)
 }
 
-func (b *browserRelayBinding) syncWriter(ctx context.Context, d *desktoprelay.Driver) error {
+func (b *browserRelayBinding) currentWriter() browser.ActorKind {
 	if b.tab.Writer == nil {
-		return nil
+		return ""
 	}
+	return b.tab.Writer()
+}
+
+func (b *browserRelayBinding) syncWriter(ctx context.Context, d *desktoprelay.Driver) (browser.ActorKind, error) {
 	// Serialize the owner read and the turn message across commands and input notices.
 	b.writerMu.Lock()
 	defer b.writerMu.Unlock()
-	kind := b.tab.Writer()
+	kind := b.currentWriter()
+	return kind, b.publishWriter(ctx, d, kind)
+}
+
+func (b *browserRelayBinding) publishWriter(ctx context.Context, d *desktoprelay.Driver, kind browser.ActorKind) error {
 	if b.writer == kind {
 		return nil
 	}
@@ -204,7 +218,7 @@ func (p *browserDesktopPage) Call(
 	params, result any,
 ) error {
 	if epoch > 0 {
-		if err := p.binding.syncWriter(ctx, p.Driver); err != nil {
+		if _, err := p.binding.syncWriter(ctx, p.Driver); err != nil {
 			return err
 		}
 	}
@@ -297,7 +311,13 @@ func (s *browserRelaySession) applyNotice(ctx context.Context, b *browserRelayBi
 	// An agent claim can precede its first command. Synchronize the writer
 	// even when the agent has no command to send.
 	if errors.Is(err, &browser.Error{Code: browser.ErrorCodeControlLost}) {
-		return errors.Join(err, b.syncWriter(ctx, d))
+		writer, syncErr := b.syncWriter(ctx, d)
+		if syncErr != nil || writer == browser.ActorAgent {
+			return errors.Join(err, syncErr)
+		}
+		// A press can follow the guest acknowledgement before control finishes
+		// the release. No agent turn will cancel that pending press.
+		return d.RejectInput(ctx, e.DesktopInputSeq)
 	}
 	return err
 }

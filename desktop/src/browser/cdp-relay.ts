@@ -303,7 +303,7 @@ export class CdpRelay {
         void guest.driver.call(frame);
         break;
       case "fence_drain":
-        void guest.driver.drain(frame.epoch ?? 0);
+        void guest.driver.drain(frame.epoch ?? 0, frame);
         break;
       case "human_input_rejected":
         guest.driver.rejectInput(frame.desktop_input_seq);
