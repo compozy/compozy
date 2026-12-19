@@ -69,7 +69,7 @@ func (f *extensionDependencyFlags) confirmUnverified(cmd *cobra.Command, yes boo
 		return nil
 	}
 	return promptExtensionUnverifiedConsent(cmd, "--"+extensionAllowUnverifiedDepFlagName, fmt.Sprintf(
-		"Dependency checksums of %s are unverified. Continue with allow_unverified for them? [y/N] ",
+		humanLabel("Dependency checksums of %s are unverified. Continue with allow_unverified for them? [y/N] "),
 		strings.Join(f.allowUnverified, ", ")))
 }
 
@@ -133,7 +133,7 @@ func promptExtensionInstallDependencies(
 	if err := writeExtensionDependencyPreview(cmd, dependencies); err != nil {
 		return plan, false, err
 	}
-	if err := prompter.confirm(cmd.Context(), "Install these dependencies first"); err != nil {
+	if err := prompter.confirm(cmd.Context(), humanLabel("Install these dependencies first")); err != nil {
 		return plan, false, err
 	}
 	retry := extensionInstallPlan{Attempts: slices.Clone(plan.Attempts)}
@@ -168,7 +168,10 @@ func (p *extensionInputPrompter) dependencyGates(
 	item.ExpectedDigest = cmp.Or(item.ExpectedDigest, dependency.DigestSHA256)
 	name := safeLoopPromptText(dependency.Name)
 	if dependency.ConsentRequired && !item.AllowUnverified {
-		if err := p.confirm(ctx, name+" is not registry-verified. Install it anyway"); err != nil {
+		if err := p.confirm(
+			ctx,
+			fmt.Sprintf(humanLabel("%s is not registry-verified. Install it anyway"), name),
+		); err != nil {
 			return item, err
 		}
 		item.AllowUnverified = true
@@ -192,13 +195,27 @@ func (p *extensionInputPrompter) confirm(ctx context.Context, question string) e
 
 func writeExtensionDependencyPreview(cmd *cobra.Command, dependencies []contract.ExtensionDependencyPayload) error {
 	var output strings.Builder
-	output.WriteString("Dependencies (experimental):\n")
+	output.WriteString(humanLabel("Dependencies (experimental):\n"))
 	for _, dependency := range dependencies {
 		trust := extensionDependencyTrustWord(dependency)
 		version := cmp.Or(dependency.Version, dependency.InstalledVersion, "?")
-		fmt.Fprintf(&output, "  • %s %s from %s %s — %s, %s", safeLoopPromptText(dependency.Name),
-			safeLoopPromptText(version), dependency.Source, safeLoopPromptText(dependency.Ref), dependency.State, trust)
-		fmt.Fprintf(&output, ", required by %s\n", safeLoopPromptText(strings.Join(dependency.RequiredBy, ", ")))
+		fmt.Fprintf(
+			&output,
+			humanLabel("  • %s %s from %s %s — %s, %s"),
+			safeLoopPromptText(dependency.Name),
+			safeLoopPromptText(
+				version,
+			),
+			dependency.Source,
+			safeLoopPromptText(dependency.Ref),
+			humanLabel(dependency.State),
+			trust,
+		)
+		fmt.Fprintf(
+			&output,
+			humanLabel(", required by %s\n"),
+			safeLoopPromptText(strings.Join(dependency.RequiredBy, ", ")),
+		)
 	}
 	if _, err := fmt.Fprint(cmd.ErrOrStderr(), output.String()); err != nil {
 		return fmt.Errorf("cli: write extension dependency preview: %w", err)
@@ -329,7 +346,7 @@ func registerExtensionForceFlag(cmd *cobra.Command, force *bool) {
 func extensionDependencyTrustWord(dependency contract.ExtensionDependencyPayload) string {
 	tier := dependency.RegistryTier
 	if !dependency.ConsentRequired && (tier == "official" || tier == "community") {
-		return "registry-verified (" + tier + ")"
+		return fmt.Sprintf(humanLabel("registry-verified (%s)"), humanLabel(tier))
 	}
-	return "unverified"
+	return humanLabel("unverified")
 }

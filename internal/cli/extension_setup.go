@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/compozy/compozy/internal/api/contract"
@@ -88,7 +87,9 @@ func newExtensionSetupCommand(deps commandDeps) *cobra.Command {
 func runExtensionSetup(cmd *cobra.Command, deps commandDeps, name string, f *extensionSetupFlags) error {
 	explicit := len(f.inputs.values) > 0 || strings.TrimSpace(f.inputs.file) != ""
 	if explicit && f.all {
-		return errors.New("cli: --all prompts for inputs and cannot be combined with --input or --input-file")
+		return errors.New(
+			commandLabel(cmd, "cli: --all prompts for inputs and cannot be combined with --input or --input-file"),
+		)
 	}
 	selected, err := resolveExtensionCLIScope(cmd, deps, f.scope, f.workspaceRef)
 	if err != nil {
@@ -124,7 +125,7 @@ func runExtensionSetup(cmd *cobra.Command, deps commandDeps, name string, f *ext
 	}
 	if pending := extensionSetupPending(result); mode == OutputHuman && len(pending) > 0 {
 		return withCommandExitCode(2, fmt.Errorf(
-			"extension inputs required: %s. Pass --input id=value or --input-file inputs.json",
+			humanLabel("extension inputs required: %s. Pass --input id=value or --input-file inputs.json"),
 			strings.Join(pending, ", "),
 		))
 	}
@@ -142,8 +143,12 @@ func extensionSetupValues(
 	if (explicit || interactive) && state.WorkspaceID == "" && selected.workspaceID != "" {
 		// The daemon refuses a workspace write to a global installation; fail before collecting values.
 		return nil, fmt.Errorf(
-			"cli: %s is installed globally; set up its inputs with: compozy extension setup %s --scope global",
-			state.Extension, state.Extension,
+			commandLabel(
+				cmd,
+				"cli: %s is installed globally; set up its inputs with: compozy extension setup %s --scope global",
+			),
+			state.Extension,
+			state.Extension,
 		)
 	}
 	if explicit {
@@ -238,25 +243,29 @@ func renderExtensionSetupHuman(result ExtensionInputsRecord, wrote bool, profile
 	pending := extensionSetupPending(result)
 	switch {
 	case wrote && len(result.Changed) == 0:
-		lines = append(lines, "No inputs of "+name+" changed.")
+		lines = append(lines, fmt.Sprintf(humanLabel("No inputs of %s changed."), name))
 	case wrote:
-		line := "Updated " + strconv.Itoa(len(result.Changed)) + " input"
-		if len(result.Changed) != 1 {
-			line += "s"
+		label := "Updated %s inputs of %s."
+		if len(result.Changed) == 1 {
+			label = "Updated %s input of %s."
 		}
-		line += " of " + name + "."
+		line := fmt.Sprintf(humanLabel(label), humanNumber(int64(len(result.Changed))), name)
 		if result.Reloaded {
-			line += " Restarted " + name + "."
+			line += fmt.Sprintf(humanLabel(" Restarted %s."), name)
 		}
 		lines = append(lines, line)
 	}
 	if len(pending) == 0 {
-		lines = append(lines, "All required inputs of "+name+" are set.")
+		lines = append(lines, fmt.Sprintf(humanLabel("All required inputs of %s are set."), name))
 	} else {
 		rows := make([][]string, 0, len(result.Inputs))
 		for _, input := range result.Inputs {
 			rows = append(rows, []string{
-				input.ID, input.Type, formatBool(input.Required), input.State, strings.Join(input.Targets, " "),
+				input.ID,
+				humanLabel(input.Type),
+				humanBool(input.Required),
+				humanLabel(input.State),
+				strings.Join(input.Targets, " "),
 			})
 		}
 		lines = append(lines, strings.TrimRight(renderHumanTable(
@@ -272,12 +281,16 @@ func renderExtensionSetupHuman(result ExtensionInputsRecord, wrote bool, profile
 			selectors += " --" + profileFlagName + " " + profile
 		}
 		lines = append(lines, fmt.Sprintf(
-			"Environment keys without an input: %s. Set them with: compozy extension secrets set %s%s --env <KEY>",
-			strings.Join(result.MissingEnv, ", "), name, selectors,
+			humanLabel(
+				"Environment keys without an input: %s. Set them with: compozy extension secrets set %s%s --env <KEY>",
+			),
+			strings.Join(result.MissingEnv, ", "),
+			name,
+			selectors,
 		))
 	}
 	for _, server := range extensionSetupAuthServers(result) {
-		lines = append(lines, "Sign in: compozy mcp auth login "+server)
+		lines = append(lines, humanLabel("Sign in: compozy mcp auth login ")+server)
 	}
 	return strings.Join(lines, "\n") + "\n"
 }

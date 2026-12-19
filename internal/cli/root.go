@@ -265,6 +265,13 @@ func renderHumanExecutionError(err error) (string, bool) {
 			return humanLabel(humanErrorPrefix) + message, true
 		}
 	}
+	if usePortuguese() {
+		for _, promptErr := range []error{errExtensionInputPromptAborted, errExtensionDependenciesDeclined} {
+			if errors.Is(err, promptErr) && err.Error() == promptErr.Error() {
+				return humanLabel(humanErrorPrefix) + humanLabel(promptErr.Error()), true
+			}
+		}
+	}
 	if rendered, ok := renderAccountExecutionError(err); ok {
 		return rendered, true
 	}

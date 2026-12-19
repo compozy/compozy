@@ -53,14 +53,14 @@ func writeExtensionInstallPreview(cmd *cobra.Command, preview *ExtensionInstallP
 		return nil
 	}
 	var output strings.Builder
-	name := cmp.Or(strings.TrimSpace(preview.Name), "Extension")
-	if _, err := fmt.Fprintf(&output, "%s will:\n", name); err != nil {
+	name := cmp.Or(strings.TrimSpace(preview.Name), humanLabel("Extension"))
+	if _, err := fmt.Fprintf(&output, humanLabel("%s will:\n"), name); err != nil {
 		return fmt.Errorf("cli: format extension install preview: %w", err)
 	}
 	for _, profile := range preview.DeclaredProfiles {
-		action := "bind profile "
+		action := humanLabel("bind profile ")
 		if profile.Create {
-			action = "create profile "
+			action = humanLabel("create profile ")
 		}
 		if _, err := fmt.Fprintf(&output, "  • %s%s", action, profile.Name); err != nil {
 			return fmt.Errorf("cli: format extension install preview profile: %w", err)
@@ -70,7 +70,7 @@ func writeExtensionInstallPreview(cmd *cobra.Command, preview *ExtensionInstallP
 			for _, requirement := range profile.Credentials {
 				credentials = append(credentials, requirement.Provider+" "+requirement.Slot)
 			}
-			if _, err := fmt.Fprintf(&output, " (needs %s)", strings.Join(credentials, ", ")); err != nil {
+			if _, err := fmt.Fprintf(&output, humanLabel(" (needs %s)"), strings.Join(credentials, ", ")); err != nil {
 				return fmt.Errorf("cli: format extension install preview credentials: %w", err)
 			}
 		}
@@ -79,13 +79,13 @@ func writeExtensionInstallPreview(cmd *cobra.Command, preview *ExtensionInstallP
 		}
 	}
 	for _, placement := range preview.Placements {
-		target := "every profile"
+		target := humanLabel("every profile")
 		if strings.TrimSpace(placement.Profile) != "" {
-			target = "profile " + placement.Profile
+			target = humanLabel("profile ") + placement.Profile
 		}
 		if _, err := fmt.Fprintf(
 			&output,
-			"  • add %s %s to %s\n",
+			humanLabel("  • add %s %s to %s\n"),
 			placement.Kind,
 			placement.Resource,
 			target,

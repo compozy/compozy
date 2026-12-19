@@ -126,7 +126,7 @@ func confirmExtensionUnverifiedInstall(cmd *cobra.Command, allowUnverified bool,
 		return nil
 	}
 	return promptExtensionUnverifiedConsent(cmd, "--allow-unverified",
-		"This extension checksum is unverified. Continue with allow_unverified? [y/N] ")
+		humanLabel("This extension checksum is unverified. Continue with allow_unverified? [y/N] "))
 }
 
 // promptExtensionUnverifiedConsent asks before an unverified install in human output; structured output needs --yes.
@@ -146,8 +146,8 @@ func promptExtensionUnverifiedConsent(cmd *cobra.Command, flag, message string) 
 		return fmt.Errorf("cli: read extension trust prompt: %w", err)
 	}
 	answer := strings.ToLower(strings.TrimSpace(line))
-	if answer != "y" && answer != yesFlagName {
-		return errors.New("cli: extension install declined")
+	if !extensionPromptYes(answer) {
+		return errors.New(humanLabel("cli: extension install declined"))
 	}
 	return nil
 }

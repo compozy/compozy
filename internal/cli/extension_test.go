@@ -533,6 +533,32 @@ func TestExtensionSecretReaderReadsHiddenInput(t *testing.T) {
 	})
 }
 
+func TestExtensionInputLanguage(t *testing.T) {
+	t.Run("Should accept localized answers only in boolean prompts and keep extension text intact", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		var output bytes.Buffer
+		prompter := extensionInputPrompter{
+			output: &output, reader: bufio.NewReader(strings.NewReader("maybe\nsim\nnão\nsim\n")),
+		}
+		values, err := prompter.promptAll(t.Context(), []extensionPromptInput{
+			{ID: "first", Prompt: "Extension", Type: extensionInputTypeBoolean, Required: true},
+			{ID: "second", Prompt: "Use cache", Type: extensionInputTypeBoolean, Required: true},
+			{ID: "text", Type: "string", Required: true},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(output.String(), "Extension [s/N]") ||
+			!strings.Contains(output.String(), "Responda s ou n.") {
+			t.Fatalf("localized prompt = %q", output.String())
+		}
+		if string(values["first"].Value) != toolBoolTrue || string(values["second"].Value) != toolBoolFalse ||
+			string(values["text"].Value) != "\"sim\"" {
+			t.Fatal("localized prompts changed a typed value")
+		}
+	})
+}
+
 func TestExtensionInputPrompterReadReportsOutputFailures(t *testing.T) {
 	t.Parallel()
 
