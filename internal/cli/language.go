@@ -102,18 +102,18 @@ func cliErrorf(label string, values ...any) error {
 	return &cliContextError{label: label, values: values}
 }
 
-func wrapCLIError(label string, cause error) error {
-	return &cliContextError{label: label, cause: cause}
+func wrapCLIError(label string, cause error, values ...any) error {
+	return &cliContextError{label: label, cause: cause, values: values}
 }
 
 func (e *cliContextError) Error() string { return e.text(e.label) }
 
 func (e *cliContextError) text(label string) string {
+	if len(e.values) > 0 {
+		label = fmt.Sprintf(label, e.values...)
+	}
 	if e.cause != nil {
 		return label + ": " + e.cause.Error()
-	}
-	if len(e.values) > 0 {
-		return fmt.Sprintf(label, e.values...)
 	}
 	return label
 }

@@ -2330,6 +2330,35 @@ func TestSessionRepairPassesFlagsAndRendersJSON(t *testing.T) {
 	})
 }
 
+func TestSessionQuestionLanguage(t *testing.T) {
+	t.Run("Should keep original questions, choices and identifiers in localized output", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		bundle := sessionClarificationsBundle(ClarificationsRecord{Clarifications: []ClarificationPendingRecord{{
+			RequestID: "ask-1", Mode: toolspkg.ClarifyModeNonblocking, Question: "running",
+			Choices: []string{"yes", "no"}, Deadline: new(fixedTestNow),
+		}}})
+		text, err := bundle.human()
+		if err != nil || !strings.Contains(text, "[Opcional] running") || !strings.Contains(text, "yes | no") ||
+			!strings.Contains(text, fixedTestNow.UTC().Format("02/01/2006")) {
+			t.Fatalf("pending questions = %q, %v", text, err)
+		}
+		toon, err := bundle.toon()
+		if err != nil || !strings.Contains(toon, "[Optional] running") ||
+			!strings.Contains(toon, formatTime(fixedTestNow)) {
+			t.Fatalf("TOON pending questions = %q, %v", toon, err)
+		}
+	})
+	t.Run("Should keep the invalid choice and its parsing error", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		_, err := parseClarifyChoiceSet("1,active")
+		text, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(text, "use números em --choices") || !strings.Contains(text, "active") ||
+			errors.Unwrap(err) == nil {
+			t.Fatalf("invalid choice diagnostic = %q, %v", text, err)
+		}
+	})
+}
+
 func TestSessionClarifyPendingUsesLiveDaemonProjection(t *testing.T) {
 	t.Parallel()
 
