@@ -59,7 +59,7 @@ function closeFailure(error: unknown) {
 }
 
 function offerViewClose(context: CloseContext, page: Page, current: () => boolean) {
-  toast.error("The browser did not respond", {
+  toast.error("Could not close the browser tab", {
     description: "The page may still be open. Retry or close only this window.",
     action: {
       label: "Close window only",
@@ -90,7 +90,6 @@ async function closePage(
     void context.client.invalidateQueries({ queryKey: browserKeys.tab(scope, id) });
   };
   if (!current()) return false;
-  let reading = true;
   try {
     // A GET would reopen a dormant page just to close its window.
     const cached = context.client.getQueryState(browserQueries.tab(scope, id).queryKey);
@@ -103,11 +102,13 @@ async function closePage(
       saved?.state === "dormant"
         ? saved
         : await browserApi.get(scope, id, AbortSignal.timeout(15000));
-    reading = false;
     if (!current()) return false;
     if (!tab.viewer?.can_close || tab.state === "closing") return true;
-    if (tab.state === "switching" || tab.state === "attaching")
-      throw new Error("The tab is not ready. Try again when it finishes moving.");
+    if (tab.state === "switching" || tab.state === "attaching") {
+      refresh();
+      closeFailure(new Error("The tab is not ready. Try again when it finishes moving."));
+      return false;
+    }
     const reason = keepOpenReason(tab);
     if (reason && !override) {
       const stillHidden = () =>
@@ -132,22 +133,17 @@ async function closePage(
     return true;
   } catch (error) {
     if (!current()) return false;
-    if (error instanceof BrowserApiError && (error.status === 403 || error.status === 404)) {
+    const status = error instanceof BrowserApiError ? error.status : undefined;
+    if (status === 403 || status === 404) {
       void context.client.invalidateQueries({ queryKey: browserKeys.tabs(scope) });
       return true;
     }
-    const offline =
-      error instanceof BrowserApiError
-        ? [502, 503, 504].includes(error.status)
-        : reading ||
-          error instanceof TypeError ||
-          (error instanceof Error && error.name === "TimeoutError");
-    if (offline && !override) {
-      offerViewClose(context, page, current);
-      return false;
+    if (status === 409 || override) {
+      refresh();
+      throw error;
     }
-    refresh();
-    throw error;
+    offerViewClose(context, page, current);
+    return false;
   }
 }
 
