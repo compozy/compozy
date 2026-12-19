@@ -223,7 +223,7 @@ func providerNativeCLIMessage(provider, message string) string {
 	if provider == "agy" {
 		const override = "The standalone server in providers.agy.%s is missing. Remove that override to use agy acp. " +
 			"Then run compozy provider auth login agy."
-		for _, field := range []string{"command", "auth_login_command", "auth_status_command"} {
+		for _, field := range []string{configCommandKey, "auth_login_command", "auth_status_command"} {
 			if message == fmt.Sprintf(override, field) {
 				return fmt.Sprintf(humanLabel(override), field)
 			}

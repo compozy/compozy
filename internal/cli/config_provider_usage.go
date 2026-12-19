@@ -71,7 +71,8 @@ func applyProviderUsageConfigValue(cfg *compozyconfig.ProviderUsageConfig, path 
 		if cfg.Providers == nil {
 			cfg.Providers = map[string]compozyconfig.ProviderUsageProviderConfig{}
 		}
-		provider, known := cfg.Providers[path[2]]
+		providerName := path[2]
+		provider, known := cfg.Providers[providerName]
 		if !known {
 			provider.Enabled = true
 		}
@@ -87,7 +88,7 @@ func applyProviderUsageConfigValue(cfg *compozyconfig.ProviderUsageConfig, path 
 		if err != nil {
 			return err
 		}
-		cfg.Providers[path[2]] = provider
+		cfg.Providers[providerName] = provider
 		return nil
 	default:
 		return cliErrorf(configUsagePathUnsupported, key)

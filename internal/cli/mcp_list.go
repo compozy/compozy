@@ -199,13 +199,13 @@ func mcpInventoryReadError(message string) string {
 		return message
 	}
 	tail, ok := strings.CutPrefix(message, "Couldn't read ")
-	end := strings.LastIndex(tail, ": ")
-	if !ok || end < 0 {
+	location, reason, found := strings.CutLast(tail, ": ")
+	if !ok || !found {
 		return message
 	}
-	detail, known := portugueseOutput()["mcp_read."+tail[end+2:]]
+	detail, known := portugueseOutput()["mcp_read."+reason]
 	if !known {
 		return message
 	}
-	return fmt.Sprintf(humanLabel("Couldn't read %s: %s"), tail[:end], detail)
+	return fmt.Sprintf(humanLabel("Couldn't read %s: %s"), location, detail)
 }
