@@ -149,7 +149,17 @@ export class BrowserSession {
       const id = details.webContentsId;
       if (id === undefined) return reply({ cancel: true });
       const guest = this.#guests.get(id);
-      if (!guest || this.#purging) return reply({ cancel: true });
+      if (this.#purging) return reply({ cancel: true });
+      if (!guest) {
+        // Electron loads the inspector in a separate WebContents before devtools-opened.
+        const inspector =
+          this.#guests.size > 0 &&
+          (details.url.startsWith("devtools://devtools/bundled/") ||
+            details.url.split("?", 1)[0] === "devtools://theme/colors.css") &&
+          details.webContents?.getType() === "remote" &&
+          details.webContents.session === this.#session;
+        return reply({ cancel: !inspector });
+      }
       const top = details.resourceType === "mainFrame";
       void guest.guard
         .allows(details.url, top, policy =>

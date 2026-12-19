@@ -19,7 +19,12 @@ export const policy = {
   has_required_pre_navigate_hook: true,
 };
 
-type Request = { webContentsId?: number; url: string; resourceType: string };
+type Request = {
+  webContentsId?: number;
+  webContents?: Pick<WebContents, "session" | "getType">;
+  url: string;
+  resourceType: string;
+};
 type PermissionDetails = {
   isMainFrame: boolean;
   requestingUrl: string;

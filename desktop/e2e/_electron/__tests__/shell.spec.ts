@@ -1963,6 +1963,15 @@ test("a Browser page mounts its desktop guest and keeps the full title in the ta
         el => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight
       )
     ).toBe(true);
+    await more.click();
+    await product.getByText("Open DevTools", { exact: true }).click();
+    const paused = browser.getByText("DevTools open · Automation paused", { exact: true });
+    await expect(paused).toBeVisible();
+    await product.bringToFront();
+    await more.click();
+    await product.getByText("Close DevTools", { exact: true }).click();
+    await expect(paused).toHaveCount(0);
+    await expect(browser.locator("webview")).toBeVisible();
     await close.click();
     await expect(tab).toHaveCount(0);
   } finally {
