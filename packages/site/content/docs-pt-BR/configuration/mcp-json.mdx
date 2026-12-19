@@ -1,0 +1,467 @@
+---
+title: "mcp.json"
+description: "Configure, autorize, inspecione, edite e corrija servidores MCP locais e remotos nos diferentes escopos do CompozyOS."
+---
+
+`mcp.json` é um arquivo auxiliar JSON opcional para declarar servidores MCP. O CompozyOS aceita esse arquivo nos escopos de usuário, perfil pessoal, workspace, perfil do workspace, agente e skill. Os escopos de perfil seguem o [perfil](/docs/profiles) ativo. O sistema combina cada arquivo na etapa da camada de configuração correspondente.
+
+As sessões abertas recebem as alterações na próxima mensagem, sem reiniciar o daemon. Adicionar ou ativar um servidor ou entrar na conta disponibiliza as ferramentas dele. Remover ou desativar o servidor ou sair da conta retira o acesso às ferramentas. Runtimes que não conseguem atualizar a lista de ferramentas recarregam a sessão nativa antes da mensagem e preservam a conversa. Se o carregamento falhar, a reprodução da transcrição permite continuar a conversa. O CompozyOS detecta automaticamente edições diretas nos arquivos do usuário, do perfil pessoal, do workspace e do perfil do workspace. Consulte [Servidores MCP](/docs/mcp).
+
+O CompozyOS aceita servidores declarados nos seus arquivos em `$COMPOZY_HOME` assim que você os adiciona. Servidores declarados nos arquivos de um projeto (`<workspace>/.compozy/mcp.json`, `<workspace>/.compozy/profiles/<name>/mcp.json` e arquivos auxiliares de agentes ou skills no workspace) **aguardam aprovação**. Eles só iniciam quando você os autoriza com **Permitir** ou `compozy mcp allow`. Consulte [Os servidores do projeto exigem aprovação](/docs/mcp/project-servers).
+
+Com o MCP hospedado desativado, servidores stdio diretos definidos em arquivos auxiliares também recarregam no turno seguinte a uma alteração da configuração de inicialização. O ACP direto aceita apenas stdio nesses arquivos. HTTP remoto e OAuth exigem o MCP hospedado. Provedores com o MCP de sessão desativado não recebem ferramentas MCP. O isolamento entre workspaces e perfis e as permissões de origem e de sessão continuam em vigor. Os runtimes delegados diretos recebem apenas os servidores auxiliares listados no limite `mcp_servers`, como no MCP hospedado. Isso também exclui servidores auxiliares da skill ou do coordenador sem permissão explícita. Um limite vazio impede o acesso a todos os servidores.
+
+## Referência rápida
+
+| Campo                | Tipo             | Padrão                              | Valores válidos                                                         | Descrição                                                    |
+| -------------------- | ---------------- | ----------------------------------- | ----------------------------------------------------------------------- | ------------------------------------------------------------ |
+| `mcpServers`         | mapa de objetos  | vazio                               | As chaves são nomes de servidores e os valores são objetos de servidor. | Mapa de servidores MCP no nível superior em camelCase.       |
+| `mcp_servers`        | mapa de objetos  | vazio                               | As chaves são nomes de servidores e os valores são objetos de servidor. | Mapa de servidores MCP no nível superior em snake_case.      |
+| `<server>.transport` | string           | inferido                            | `stdio` ou `http`.                                                      | Transporte MCP. `url` sem transporte explícito usa HTTP.     |
+| `<server>.command`   | string           | obrigatório para stdio              | Deve conter texto após a remoção dos espaços nas extremidades.          | Comando do servidor MCP local.                               |
+| `<server>.url`       | URL em string    | obrigatório para servidores remotos | URL absoluta.                                                           | Endpoint MCP remoto para `http`.                             |
+| `<server>.auth`      | objeto           | vazio                               | Configuração do OAuth 2.1 com PKCE.                                     | Metadados de autenticação remota e configurações do cliente. |
+| `<server>.args`      | array de strings | vazio                               | Strings apenas em `stdio`.                                              | Argumentos do comando para servidores stdio.                 |
+| `<server>.env`       | mapa de strings  | vazio                               | Chaves e valores do tipo string em `stdio`.                             | Valores literais de ambiente para servidores stdio.          |
+
+Campos JSON desconhecidos impedem a leitura. O leitor também rejeita valores JSON adicionais após o primeiro documento. O CompozyOS ignora arquivos `mcp.json` ausentes.
+
+O leitor atual aceita apenas definições de servidores MCP. O esquema de mapeamento de ferramentas `mcp.json` ainda não está disponível.
+
+## Locais compatíveis
+
+| Local                                           | Escopo                             | Quando se aplica                                                               |
+| ----------------------------------------------- | ---------------------------------- | ------------------------------------------------------------------------------ |
+| `$COMPOZY_HOME/mcp.json`                        | MCP de nível superior do usuário   | Na leitura geral da configuração do runtime. O padrão é `~/.compozy/mcp.json`. |
+| `$COMPOZY_HOME/profiles/<name>/mcp.json`        | MCP do perfil pessoal              | `<name>` é o perfil ativo, inclusive `default`.                                |
+| `<workspace>/.compozy/mcp.json`                 | MCP de nível superior do workspace | O comando ou a sessão identifica a raiz de um workspace.                       |
+| `<workspace>/.compozy/profiles/<name>/mcp.json` | MCP do perfil nomeado do workspace | O perfil ativo tem o mesmo nome. A CLI só pode ler essa camada.                |
+| `<agent-dir>/mcp.json`                          | MCP local do agente                | Ao lado de `AGENT.md`.                                                         |
+| `<skill-dir>/mcp.json`                          | MCP local da skill                 | Ao lado de `SKILL.md`.                                                         |
+
+## Exemplo completo
+
+```json
+{
+  "mcpServers": {
+    "filesystem": {
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-filesystem", "/Users/you/work"],
+      "env": {
+        "LOG_LEVEL": "info"
+      }
+    },
+    "github": {
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-github"],
+      "secret_env": {
+        "GITHUB_TOKEN": "vault:mcp/user/github/env/GITHUB_TOKEN"
+      }
+    },
+    "remote-docs": {
+      "transport": "http",
+      "url": "https://mcp.example.com/mcp",
+      "auth": {
+        "registration": "auto",
+        "scopes": ["mcp.read", "mcp.write"]
+      }
+    }
+  }
+}
+```
+
+O sistema também aceita a forma em snake_case.
+
+```json
+{
+  "mcp_servers": {
+    "filesystem": {
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-filesystem", "."]
+    }
+  }
+}
+```
+
+## Chaves de nível superior
+
+| Chave         | Tipo            | Padrão | Valores válidos                                                            | Descrição                                                                         |
+| ------------- | --------------- | ------ | -------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| `mcpServers`  | mapa de objetos | vazio  | As chaves são os nomes dos servidores. Os valores são objetos de servidor. | Formato JSON principal.                                                           |
+| `mcp_servers` | mapa de objetos | vazio  | As chaves são os nomes dos servidores. Os valores são objetos de servidor. | Formato JSON alternativo. O sistema o carrega após `mcpServers` no mesmo arquivo. |
+
+Se as duas chaves de nível superior definirem o mesmo servidor no mesmo arquivo, `mcp_servers` substituirá todo o objeto de servidor de `mcpServers`.
+
+## Objeto de servidor
+
+| Campo             | Tipo             | Padrão                              | Valores válidos                                                                                         | Descrição                                                                                                                                         |
+| ----------------- | ---------------- | ----------------------------------- | ------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Chave do mapa     | string           | obrigatório                         | Deve conter texto após remover espaços nas extremidades. Nomes duplicados após essa remoção geram erro. | `name` do servidor.                                                                                                                               |
+| `disabled`        | booleano         | `false`                             | `true` ou `false`.                                                                                      | Desativa o servidor e preserva a definição e as credenciais.                                                                                      |
+| `transport`       | string           | inferido                            | `stdio` ou `http`.                                                                                      | Servidores com comandos locais usam `stdio` por padrão. Servidores com URL usam `http` por padrão.                                                |
+| `command`         | string           | obrigatório para stdio              | Deve conter texto após a remoção dos espaços nas extremidades.                                          | Comando executável. Válido apenas com o transporte `stdio`.                                                                                       |
+| `url`             | URL em string    | obrigatório para servidores remotos | URL absoluta.                                                                                           | Endpoint MCP remoto. Obrigatório para `http` e inválido para `stdio`.                                                                             |
+| `auth`            | objeto           | vazio                               | Configuração do OAuth descrita abaixo.                                                                  | Configuração de autenticação do MCP remoto. Válida apenas para transportes remotos.                                                               |
+| `args`            | array de strings | vazio                               | Strings apenas em `stdio`.                                                                              | Argumentos do processo para servidores stdio.                                                                                                     |
+| `env`             | mapa de strings  | vazio                               | Chaves e valores do tipo string apenas em `stdio`.                                                      | Valores literais de ambiente. O CompozyOS não expande `$VAR`, `~` nem a sintaxe do shell. As consultas de gerenciamento mostram apenas as chaves. |
+| `secret_env`      | mapa de strings  | vazio                               | Referências `env:NAME` ou `vault:mcp/**` apenas em `stdio`.                                             | Vínculos de segredos resolvidos na inicialização. As consultas de gerenciamento mostram apenas as chaves configuradas.                            |
+| `catalog_entry`   | string           | vazio                               | ID da entrada do catálogo gerenciado pelo CompozyOS.                                                    | Registro de procedência criado durante a instalação pelo catálogo. A substituição genérica das configurações remove esse registro.                |
+| `catalog_version` | string           | vazio                               | Versão do catálogo gerenciado pelo CompozyOS.                                                           | Registro de procedência gravado junto com `catalog_entry`. Não preencha esses campos manualmente.                                                 |
+
+`env` e `secret_env` rejeitam chaves que interferem na execução do processo, como `NODE_OPTIONS`, `PYTHONPATH`, `PYTHONHOME`, `LD_PRELOAD` e `DYLD_*`. O campo literal `env` também rejeita nomes que parecem identificar segredos. Declare esses vínculos em `secret_env` com uma referência `env:NAME` ou `vault:mcp/**`.
+
+### Reutilização de processos stdio
+
+O daemon inicia um servidor stdio por destino MCP e o mantém disponível para descoberta, consultas de status e chamadas de ferramentas. O processo termina após `mcp.stdio.idle_timeout` de inatividade, uma alteração na definição ou o encerramento do daemon. Se o processo cair ou a inicialização falhar, o daemon aumenta exponencialmente o intervalo entre tentativas. Cada processo recebe um `HOME` isolado. `npx` e `uvx` reutilizam caches persistentes de pacotes em `$COMPOZY_HOME/cache/mcp/`. Consulte os limites em [`[mcp.stdio]`](/docs/configuration/config-toml#mcpstdio).
+
+### Como conectar um servidor stdio a um socket local
+
+Um servidor stdio gerenciado pelo CompozyOS procura sockets em `HOME` dentro do próprio diretório isolado. Se o servidor aceitar um argumento com o caminho do socket, adicione o caminho absoluto a `args` do servidor ou a **Argumentos** em **Configurações → Servidores MCP**. O servidor mantém o diretório isolado e se conecta ao socket indicado. O CompozyOS passa os argumentos literalmente. Use o caminho completo no lugar de `~` ou `$HOME`.
+
+Por exemplo, com o CuaDriver.app em execução no macOS, adicione a entrada a seguir ao seu `mcp.json` pessoal. Substitua `/Users/you` pelo seu diretório pessoal.
+
+```json
+{
+  "mcpServers": {
+    "cua-driver": {
+      "command": "cua-driver",
+      "args": ["mcp", "--socket", "/Users/you/Library/Caches/cua-driver/cua-driver.sock"]
+    }
+  }
+}
+```
+
+Execute `compozy mcp check cua-driver --scope user` para confirmar que o servidor está pronto. Para os demais servidores, consulte na documentação do servidor o argumento ou a variável de ambiente que indica o caminho do socket.
+
+### Leitura e gravação pela interface de gerenciamento
+
+`GET /api/settings/mcp-servers` omite os valores literais de ambiente e as referências dos vínculos. Cada item stdio mostra `env_keys` e `secret_env_keys`. A configuração OAuth mostra `client_secret_configured`. Para preservar um valor ao executar `PUT` no mesmo destino, inclua o nome dele em `preserve_env`. Use `preserve_secrets.secret_env` e `preserve_secrets.oauth_client_secret` para preservar vínculos de segredos existentes. Ao mudar o nome ou o destino, informe um novo valor ou um vínculo explícito com o cofre. O sistema não transfere valores entre chaves, escopos ou arquivos de origem.
+
+As referências configuradas para o segredo do cliente OAuth devem pertencer ao destino MCP selecionado ou ao namespace compartilhado. As Configurações rejeitam referências de outros proprietários e referências a tokens gerenciados pelo daemon antes de substituir a definição ou remover a credencial existente.
+
+Servidores HTTP remotos sem configuração adicional podem descobrir a autenticação OAuth sem um bloco `auth` se não tiverem `headers` ou `secret_headers`. Em Configurações, escolha **Entrar** após o servidor solicitar autenticação ou execute `compozy mcp auth login <name>`. O daemon descobre os metadados do recurso protegido e usa o registro automático do cliente. Servidores que usam autenticação por cabeçalho não podem iniciar o OAuth implícito. Definições explícitas de OAuth podem manter cabeçalhos auxiliares, como o da versão da API.
+
+As consultas das Configurações retornam apenas `headers_configured` e nunca mostram os valores dos cabeçalhos. O editor usa `preserve_headers: true` para preservar os cabeçalhos ao salvar no mesmo endpoint e destino de gravação. Se mudar o endpoint, configure explicitamente os novos cabeçalhos. Declare-os em `config.toml` (`mcp_servers.headers` / `mcp_servers.secret_headers`) ou nas substituições da extensão. `mcp.json` não aceita campos de cabeçalho.
+
+## Objeto de autenticação OAuth remota
+
+Servidores MCP remotos podem usar o fluxo de código de autorização do OAuth 2.1 com PKCE. A configuração contém apenas metadados e opções do cliente. O subsistema de autenticação armazena ou processa os tokens de acesso e de renovação, os códigos de autorização, os verificadores PKCE e os valores dos segredos do cliente. Ele nunca grava esses dados em `mcp.json`.
+
+As referências a segredos MCP gerenciados pelo CompozyOS ficam no cofre, no namespace `mcp`. Gravações pelo catálogo ou pelas configurações criam referências conforme o escopo.
+
+- usuário — `vault:mcp/user/<server>/env/<KEY>` e `vault:mcp/user/<server>/oauth/client-secret`
+- perfil pessoal — `vault:mcp/profile/<profile-segment>/<server>/env/<KEY>` e `vault:mcp/profile/<profile-segment>/<server>/oauth/client-secret`
+- workspace — `vault:mcp/ws/<workspace-segment>/<server>/env/<KEY>` e `vault:mcp/ws/<workspace-segment>/<server>/oauth/client-secret`
+
+O segmento do workspace usa o ID do workspace se ele atender à sintaxe do cofre. Caso contrário, o CompozyOS codifica o ID de forma determinística. Uma instalação pelo catálogo também pode vincular uma referência `vault:mcp/**` existente com valor disponível, sem assumir a propriedade dela.
+
+Quando outra instalação substitui uma referência canônica própria, o CompozyOS só a exclui após salvar o novo vínculo e confirmar que a nova configuração não a utiliza. Referências compartilhadas e mantidas permanecem intactas. Se a limpeza falhar e for possível restaurar todos os segredos excluídos, o CompozyOS restaura a definição MCP anterior e retorna um erro. Se a restauração dos segredos for parcial ou não for possível restaurar a definição anterior, a substituição permanece em vigor. A operação retorna um aviso com as pendências de limpeza.
+
+| Campo               | Tipo             | Padrão      | Valores válidos                                  | Descrição                                                                                                         |
+| ------------------- | ---------------- | ----------- | ------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------- |
+| `registration`      | string           | `auto`      | `auto`, `pre_registered`.                        | `auto` consulta os metadados do recurso protegido, tenta o CIMD e, se necessário, faz uma única tentativa de DCR. |
+| `issuer_url`        | URL em string    | condicional | URL HTTPS. HTTP apenas na interface de loopback. | Obrigatório com `pre_registered`. Com `auto`, permite restringir o emissor.                                       |
+| `client_id`         | string           | condicional | Deve conter um valor.                            | Obrigatório com `pre_registered`.                                                                                 |
+| `client_secret_ref` | string           | vazio       | `vault:mcp/**`.                                  | Segredo do cliente opcional e exclusivo de `pre_registered`.                                                      |
+| `scopes`            | array de strings | vazio       | Strings distintas e não vazias.                  | Escopos OAuth solicitados.                                                                                        |
+
+Com `registration = "auto"`, o CompozyOS consulta os metadados do recurso protegido. Se o provedor aceitar um documento de metadados do cliente, o CompozyOS usa esse recurso. Caso contrário, faz uma única tentativa de registro dinâmico de cliente. O campo opcional `issuer_url` restringe a seleção ao emissor indicado entre as autoridades anunciadas pelo recurso protegido. Os metadados do servidor de autorização descoberto devem indicar o mesmo emissor. Uma divergência interrompe o processo antes do registro ou do uso do token. Uma entrada com registro prévio exige `issuer_url` e `client_id`. O registro automático não aceita ID ou segredo de cliente na configuração.
+
+O registro automático pode solicitar `offline_access` quando o emissor anuncia essa opção e o cliente a permite. O CompozyOS acrescenta esse escopo aos configurados ou aos anunciados pelo recurso. Se a requisição omitir os escopos, o emissor aplicará os padrões dele. O emissor controla o consentimento e decide se emite um token de renovação.
+
+## Identidade nos metadados do cliente
+
+Por padrão, o CompozyOS se identifica perante servidores de autorização compatíveis com o documento público de metadados do cliente em `https://compozy.com/.well-known/mcp-client.json`. O documento inclui o callback padrão de loopback `http://127.0.0.1:2123/api/mcp/oauth/callback`.
+
+Se você hospedar o daemon, usar uma porta diferente da padrão ou personalizar o callback, publique seu próprio documento de metadados com o URI exato do callback. Defina as duas opções de usuário em `config.toml` e reinicie o daemon.
+
+```toml
+[mcp.oauth]
+client_metadata_url = "https://compozy.example/.well-known/mcp-client.json"
+redirect_uri = "https://compozy.example/api/mcp/oauth/callback"
+```
+
+Quando o URI de redirecionamento ativo não consta no documento, o CompozyOS ignora o CIMD e pode tentar o registro dinâmico de cliente uma vez. Se o provedor não aceitar nenhuma das duas opções, a autorização falhará com um diagnóstico tipado. Não adicione um segredo ao catálogo para contornar a falha.
+
+## Como autorizar um servidor remoto
+
+O daemon mantém as sessões OAuth e os verificadores PKCE. Assim, os clientes da CLI, do HTTP e do UDS seguem o mesmo fluxo. Inicie a autorização com uma URL que você possa copiar.
+
+```bash
+compozy mcp auth login linear
+```
+
+Para acesso remoto ou para um daemon com endereço HTTP fora da interface de loopback, use a conclusão manual e cole a URL completa de redirecionamento.
+
+```bash
+compozy mcp auth login linear --manual
+```
+
+`--timeout` limita a duração total da tentativa de autorização, inclusive a entrada manual e a troca do código. A expiração da sessão PKCE ativa no daemon pode encurtar esse prazo, mas nunca o prolonga.
+
+Para selecionar explicitamente um arquivo auxiliar de workspace, use os dois seletores.
+
+```bash
+compozy mcp auth login linear --scope workspace --workspace <workspace-id>
+compozy mcp auth status linear --scope workspace --workspace <workspace-id> -o json
+```
+
+### Ordem de resolução das credenciais
+
+Uma credencial OAuth pertence ao escopo que declara a definição de servidor em vigor. O CompozyOS identifica esse escopo do mais específico ao mais amplo, na ordem perfil do workspace, workspace, perfil e usuário. O runtime, `compozy mcp auth status`, as rotas de autenticação das configurações, `compozy__mcp_status` e `compozy__mcp_auth_status` seguem essa ordem.
+
+Um workspace que apenas herda um servidor de `~/.compozy/config.toml` usa a credencial do usuário. Uma consulta no escopo mais específico retorna o registro do usuário em vigor com `inherited: true`. A saída da CLI para leitura humana mostra o escopo como `user (inherited)`. As opções nativas `repair_paths` apontam para o login do usuário. Em um escopo sem definição própria, entrar, trocar um código ou sair gera um erro de validação que indica o escopo da declaração. A operação preserva a credencial do outro escopo.
+
+```bash
+# newrelic is declared only in ~/.compozy/config.toml.
+compozy mcp auth status newrelic --scope workspace --workspace <workspace-id>  # user (inherited)
+compozy mcp auth login newrelic                                                # authorize at user scope
+```
+
+Para usar uma credencial exclusiva de um workspace, declare o servidor em `.compozy/config.toml` ou `.compozy/mcp.json` desse workspace. Em seguida, entre na conta com `--scope workspace`.
+
+O daemon oferece as rotas equivalentes a seguir.
+
+- `POST /api/settings/mcp-servers/{name}/auth/begin`
+- `POST /api/settings/mcp-servers/{name}/auth/exchange`
+- `POST /api/settings/mcp-servers/{name}/auth/logout`
+- `GET /api/settings/mcp-servers/{name}/auth/status`
+
+Cada rota exige `scope`. Destinos de workspace também exigem `workspace_id`. As rotas estão disponíveis por HTTP e UDS. A operação inicial exige um corpo JSON com `mode: "automatic"` ou `mode: "manual"`. O modo manual cria uma nova sessão PKCE para colar a URL, sem reutilizar a sessão de callback automático. A rota de status por nome lê apenas o estado de autenticação do destino com os dados sensíveis ocultos. Ela não consulta o runtime. `GET /api/mcp/oauth/callback` aceita apenas HTTP. O início automático usa exatamente `mcp.oauth.redirect_uri` e exige um endereço de loopback. O daemon não deduz o callback a partir do endereço de escuta. Defina `redirect_uri` explicitamente se o daemon usar uma porta de loopback diferente da padrão. Se o runtime de callback estiver indisponível, o servidor retornará a resposta HTML documentada `503`. A página de callback identifica o servidor e informa o resultado. Em caso de conexão, mostra onde o servidor se aplica, os escopos concedidos e como a autenticação se renova. Também indica recusas no provedor, links expirados ou já usados, alterações no servidor durante o login e indisponibilidade do runtime. Para falhas sem classificação, mostra um código de motivo e indica o log do daemon. Ela nunca reproduz o erro bruto. A troca aceita apenas o campo `redirect_url` completo em um corpo JSON. O sucesso exige um status com os dados sensíveis ocultos e os campos `authenticated` e `token_present`.
+
+Cada sessão pendente e cada token emitido ficam vinculados à definição exata do servidor no escopo selecionado. Editar ou excluir o servidor invalida a conclusão pendente. Se o transporte, a URL remota ou as opções de OAuth mudarem, o CompozyOS preservará o registro do token anterior. Ele não indicará autenticação ativa, não renovará o token nem tentará revogá-lo ou enviá-lo ao novo provedor. Autorize a nova definição. Tokens criados antes da introdução desse vínculo também exigem um novo login.
+
+## Pacotes do marketplace e servidores manuais
+
+O marketplace distribui pacotes de extensões que podem declarar servidores MCP. Consulte o catálogo, examine as entradas da extensão e use o [fluxo de instalação de extensões](/docs/marketplace) para instalá-la. O sistema atribui automaticamente os nomes das extensões no runtime. As entradas das extensões usam um namespace de segredos próprio.
+
+Definições manuais de MCP continuam a usar os locais e a API de gravação de configurações descritos acima. Arquivos auxiliares e credenciais existentes continuam válidos. Para gerenciar um servidor de uma extensão, use `owner=extension:<installed-name>`. Para um servidor manual, omita o proprietário. A remoção de pacotes usa a API de extensões. As alterações nas configurações MCP afetam o servidor selecionado.
+
+## Como consultar o status do runtime
+
+Configurações > Servidores MCP e `GET /api/settings/mcp-servers` separam os estados da configuração, da autorização, do runtime e das verificações. Um servidor configurado pode ainda não estar pronto.
+
+| Sinal        | Campos da resposta                                  | Interpretação                                                                                                                     |
+| ------------ | --------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| Configuração | Uma entrada de configuração em um escopo            | A definição existe no escopo selecionado.                                                                                         |
+| Autenticação | `auth_status.status`, `token_present`, `diagnostic` | O OAuth está sem configuração, exige login, está autenticado, expirou ou é inválido.                                              |
+| Runtime      | `runtime_status.state`, `reason`, `diagnostic`      | O daemon informa `ready` ou um estado específico de configuração, autenticação, permissão ou disponibilidade.                     |
+| Verificação  | `runtime_status.probe`, `tool_count`                | O sistema indica se ignorou a verificação, se ela falhou ou se teve êxito. Em caso de êxito, informa a quantidade de ferramentas. |
+
+As consultas periódicas de `GET /api/status` não iniciam servidores MCP nem listam as ferramentas. Elas reutilizam resultados de diagnósticos explícitos por até 30 segundos para a mesma definição, credencial, abrangência do consentimento e ciclo de vida da extensão. Sem uma observação válida ou após a expiração, a consulta informa `state: unknown`, `probe: skipped` e `reason: not_observed` ou `stale`. Esse resultado não confirma disponibilidade nem falha. Os estados atuais de aprovação, autenticação e indisponibilidade do servidor continuam válidos. Os diagnósticos do runtime nas Configurações, `compozy doctor` e `compozy__mcp_status` mantêm verificações ativas com tempo limitado.
+
+Use `GET /api/status/identity` para verificar a conectividade e a prontidão do daemon. A opção `daemon.readiness` usa as mesmas fases do ciclo de vida do status completo, sem coletar diagnósticos de sessões ou do MCP.
+
+Para diagnosticar agentes, use as interfaces da CLI e das ferramentas nativas que ocultam dados sensíveis.
+
+```bash
+compozy mcp auth status -o json
+compozy mcp auth status linear --scope workspace --workspace <workspace-id> -o json
+```
+
+Em uma sessão do CompozyOS, `compozy__mcp_status` e `compozy__mcp_auth_status` mostram os respectivos estados com os dados sensíveis ocultos. Ambas aceitam `server_name` e, opcionalmente, `owner`, como `{"server_name":"github","owner":"extension:github"}`. Sem um proprietário, o diagnóstico seleciona servidores manuais. Para consultar um servidor de extensão, inclua a extensão proprietária. O perfil e o workspace do solicitante determinam o registro em vigor. Os diagnósticos de autenticação indicam o escopo responsável e o proprietário. Os comandos de reparo da CLI preservam esses seletores. As respostas excluem códigos OAuth, tokens, verificadores PKCE e valores de segredos.
+
+A interface web oferece a ação de reparo para servidores HTTP compatíveis com OAuth que exigem login ou informam token inválido ou falha de renovação. Um token expirado com `refreshable=true` pode ser renovado durante a descoberta ou uma chamada de ferramenta. A autorização exige `authenticated` e `token_present=true` para confirmar o sucesso. O status do runtime e das verificações também indica se o CompozyOS consegue acessar o servidor e descobrir suas ferramentas.
+
+## Como editar um servidor configurado
+
+Abra Configurações > Servidores MCP para consultar as definições em vigor do usuário, do perfil ativo e do workspace. Selecione o servidor que deseja editar. A configuração do MCP aceita as opções a seguir.
+
+- Para stdio, `command`, `args`, `env` literal e referências vinculadas em `secret_env`.
+- Para servidores remotos, transporte `http` e `url` absoluta.
+- Registro OAuth automático ou emissor pré-registrado, ID do cliente, referência opcional ao segredo do cliente e escopos.
+
+Para alterar os dados por HTTP ou UDS, use `PUT /api/settings/mcp-servers/{name}`. Informe `scope` com `scope=user|profile|workspace`, `profile` para definições de perfil e `workspace_id` para definições de workspace. Siga a documentação gerada em [Referência da API de configurações](/docs/api/settings). Uma edição genérica das configurações remove `catalog_entry` e `catalog_version` porque o operador passa a gerenciar a definição.
+
+Excluir ou substituir uma definição em um escopo preserva as definições de mesmo nome em outros workspaces, perfis ou no escopo do usuário. Pelo mesmo motivo, os tokens OAuth e as referências do cofre gerenciadas pelo CompozyOS incluem o escopo na identidade.
+
+## Como corrigir a autorização
+
+Use **Autorizar** para `needs_login`. Use **Autorizar novamente** se as credenciais locais impedirem a renovação, se o token for inválido ou se o runtime informar `auth_refresh_failed`. A descoberta e as chamadas de ferramentas podem renovar um token nos últimos 10% do prazo de validade, no máximo 30 segundos antes de expirar. Se a renovação falhar temporariamente, o token válido continua disponível até expirar. Uma recusa definitiva do emissor remove o token e exige um novo login.
+
+Após erros de servidor (5xx), `408`, `429`, `temporarily_unavailable`, `server_error`, erros de rede ou tempo esgotado, o sistema repete a tentativa com intervalos crescentes. Em respostas HTTP 4xx, `invalid_grant`, `revoked`, `invalid_client` e `unauthorized_client` encerram a autenticação imediatamente. Para outras respostas 4xx com código de erro OAuth, inclusive códigos específicos do provedor, a autenticação termina após 8 recusas consecutivas. Respostas 4xx sem código OAuth, como uma página HTML de proxy corporativo ou portal de acesso, permitem novas tentativas. Alguns provedores impõem uma duração máxima ao login, por exemplo, cerca de 24 horas, independentemente das renovações. Ao fim desse prazo, é preciso entrar novamente.
+
+Quando o provedor encerra a autenticação, Configurações > Servidores MCP mostra **Login encerrado**, o status HTTP e o código OAuth. A tela oferece a opção **Autorizar novamente**. `compozy mcp auth status` e `compozy__mcp_auth_status` informam `needs_login` com um registro `last_refresh_failure`.
+
+```json
+{
+  "status": "needs_login",
+  "diagnostic": "the provider ended this sign-in (HTTP 400 token_inactive); sign in again",
+  "last_refresh_failure": {
+    "class": "token_endpoint",
+    "http_status": 400,
+    "oauth_error": "token_inactive",
+    "grant_rejected": true,
+    "attempts": 8,
+    "occurred_at": "2026-12-02T19:24:10Z"
+  }
+}
+```
+
+Enquanto o sistema ainda tenta renovar a autenticação, o status `expired` contém o mesmo registro com `grant_rejected=false`. O registro nunca inclui tokens nem `error_description` do provedor. Entrar ou sair da conta remove o registro. Uma recusa definitiva persiste após reiniciar o daemon. Falhas temporárias permanecem apenas enquanto o daemon está ativo.
+
+Uma recusa definitiva adiciona um item ao sino de notificações, exceto quando o workspace responsável está silenciado. O aplicativo para desktop conectado pode mostrar uma notificação sobre a mesma ocorrência, mesmo sem sessões abertas. Selecione o aviso para abrir o servidor em **Configurações → Servidores MCP** e acessar **Autorizar novamente**. Reconectar ou reiniciar o daemon não repete a notificação no desktop. Entrar ou sair da conta remove o item do sino.
+
+```bash
+# Automatic loopback completion.
+compozy mcp auth login linear --scope user
+
+# Paste the full redirect URL when operating away from the daemon host.
+compozy --profile marketing mcp auth login linear --scope profile --manual
+
+# Remove the scoped credential when that is the intended repair.
+compozy --profile marketing mcp auth logout linear --scope profile -o json
+```
+
+Gravar a configuração, abrir o navegador ou concluir o redirecionamento não confirma a credencial. Consulte o status novamente e confirme `authenticated` e `token_present=true`.
+
+## Regras de combinação e substituição
+
+`mcp.json` substitui objetos inteiros. O TOML combina campos individuais.
+
+No TOML, o sistema só combina `headers` e `secret_headers` enquanto a URL remota permanece igual. Uma camada que muda a URL descarta os cabeçalhos herdados antes de aplicar os próprios. Para usar credenciais em outro endpoint, declare-as explicitamente nessa camada.
+
+| Situação                                                                             | Comportamento                                                                                                                                                                 |
+| ------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Camada TOML `[[mcp_servers]]` com o mesmo nome                                       | Os campos são combinados por nome. Transporte, comando, URL, campos de autenticação, argumentos e chaves de ambiente com valores não vazios substituem os valores existentes. |
+| Arquivo auxiliar `mcp.json` com o mesmo nome                                         | O arquivo auxiliar substitui todo o objeto de servidor existente.                                                                                                             |
+| `AGENT.md` no cabeçalho e `mcp.json` local do agente com o mesmo nome                | O arquivo auxiliar do agente substitui todo o objeto de servidor do cabeçalho.                                                                                                |
+| Metadados de `SKILL.md` e `mcp.json` local da skill com o mesmo nome                 | O arquivo auxiliar da skill substitui todo o objeto de servidor do cabeçalho.                                                                                                 |
+| Nomes duplicados no mesmo documento JSON após a remoção dos espaços nas extremidades | O carregamento falha.                                                                                                                                                         |
+
+## Ordem de prioridade no runtime
+
+O sistema carrega a configuração de nível superior na ordem a seguir.
+
+1. Padrões integrados.
+2. `$COMPOZY_HOME/config.toml`.
+3. `$COMPOZY_HOME/mcp.json`.
+4. `$COMPOZY_HOME/profiles/<name>/config.toml`.
+5. `$COMPOZY_HOME/profiles/<name>/mcp.json`.
+6. `<workspace>/.compozy/config.toml`.
+7. `<workspace>/.compozy/mcp.json`.
+8. `<workspace>/.compozy/profiles/<name>/config.toml`.
+9. `<workspace>/.compozy/profiles/<name>/mcp.json`.
+
+As etapas 4 e 5 só se aplicam quando o perfil ativo difere do padrão. As etapas 8 e 9 só se aplicam quando o nome do diretório do repositório corresponde ao perfil ativo. Se o diretório indicar um perfil desconhecido, a camada permanece inativa e o sistema informa que ela está órfã.
+
+Ao iniciar, o daemon lê as opções de inicialização na configuração do diretório de dados. O carregador geral de configuração aplica os arquivos auxiliares do MCP ao resolver sessões e o runtime.
+
+Depois, a inicialização da sessão resolve os servidores MCP na ordem a seguir.
+
+1. Servidores MCP da configuração de nível superior.
+2. Servidores MCP do provedor.
+3. Servidores MCP do agente.
+4. Servidores MCP das skills ativas.
+
+Quando vêm de arquivos TOML ou YAML, os servidores MCP do provedor e do agente são combinados por campo. Arquivos auxiliares de agentes e skills substituem por inteiro os servidores de mesmo nome declarados no cabeçalho.
+
+## Erros de validação
+
+| Condição de erro                                                       | Resultado                      |
+| ---------------------------------------------------------------------- | ------------------------------ |
+| Chave de nível superior desconhecida                                   | Erro de leitura.               |
+| Campo desconhecido no servidor                                         | Erro de leitura.               |
+| Valor JSON adicional no final                                          | Erro de leitura.               |
+| Nome do servidor vazio após a remoção dos espaços nas extremidades     | Erro de validação.             |
+| Nome de servidor duplicado após a remoção dos espaços nas extremidades | Erro de validação.             |
+| `command` ausente em stdio                                             | Erro de validação.             |
+| `command` em transporte remoto                                         | Erro de validação.             |
+| `args` em transporte remoto                                            | Erro de validação.             |
+| `env` em transporte remoto                                             | Erro de validação.             |
+| Chave proibida em `env` ou `secret_env`                                | Erro de validação.             |
+| `url` ausente em servidor remoto                                       | Erro de validação.             |
+| `url` em transporte stdio                                              | Erro de validação.             |
+| `auth` em transporte stdio                                             | Erro de validação.             |
+| Metadados OAuth incompletos                                            | Erro de validação.             |
+| Valores que não são strings em `args` ou `env`                         | Erro de decodificação de JSON. |
+| Arquivo inexistente                                                    | O daemon ignora a variável.    |
+
+## Exemplos por escopo
+
+### Servidor MCP do usuário
+
+```text
+~/.compozy/
+  config.toml
+  mcp.json
+```
+
+Use este escopo para ferramentas disponíveis em todos os workspaces.
+
+### Servidor MCP do perfil pessoal
+
+```text
+~/.compozy/profiles/marketing/
+  config.toml
+  mcp.json
+```
+
+Use este escopo para ferramentas que acompanham um perfil em diferentes workspaces.
+
+### Servidor MCP do perfil nomeado do workspace
+
+```text
+my-project/
+  .compozy/
+    profiles/
+      marketing/
+        config.toml
+        mcp.json
+```
+
+Use essa camada definida no repositório quando um projeto precisar adaptar um perfil existente. A CLI só pode ler essa camada. Ela fica ativa apenas para o perfil de mesmo nome. Como em todos os arquivos de projeto, os servidores aguardam [aprovação](/docs/mcp/project-servers).
+
+### Servidor MCP do workspace
+
+```text
+my-project/
+  .compozy/
+    config.toml
+    mcp.json
+```
+
+Use esse escopo para ferramentas específicas de um projeto. Os servidores declarados aqui aguardam [aprovação](/docs/mcp/project-servers), exceto quando adicionados pelo CompozyOS.
+
+### Servidor MCP do agente
+
+```text
+~/.compozy/agents/reviewer/
+  AGENT.md
+  mcp.json
+```
+
+Use esse escopo quando a ferramenta pertencer a um único agente.
+
+### Servidor MCP da skill
+
+```text
+~/.compozy/skills/docs-search/
+  SKILL.md
+  mcp.json
+```
+
+Use esse escopo quando a ferramenta pertencer a uma única skill. O sistema bloqueia servidores MCP incluídos em skills instaladas pelo marketplace. A antiga lista de permissões do MCP não pode ativá-los. O conteúdo e a procedência da skill continuam disponíveis. Links simbólicos `mcp.json` locais da skill devem apontar para dentro do diretório dela. O CompozyOS rejeita arquivos auxiliares que saiam da raiz aprovada da skill.
+
+## Páginas relacionadas
+
+- [config.toml](/docs/configuration/config-toml) documenta os campos MCP de nível superior e dos provedores.
+- [Vault](/docs/configuration/vault) explica a diferença entre referências `env:` e `vault:` e como gerenciar metadados com dados sensíveis ocultos.
+- [AGENT.md](/docs/configuration/agent-md) documenta as declarações MCP locais de agentes.
+- [SKILL.md](/docs/configuration/skill-md) documenta as declarações MCP locais de skills.
+- [Marketplace](/docs/marketplace) explica a descoberta, a instalação guiada, as atualizações e as regras de confiança.
+- [Servidores MCP](/docs/mcp) explica a ativação na próxima mensagem, as aprovações, o status da sessão e os servidores em execução.
+
+## Servidores fornecidos por extensões
+
+A lista de servidores MCP nas Configurações inclui as declarações das extensões instaladas e os servidores manuais. Cada item contém `owner` (`manual` ou `extension:<name>`) e `runtime_name`. O campo lógico `name` mantém o nome declarado pelo pacote. Esse nome e o proprietário identificam as credenciais OAuth. Em caso de coincidência de nomes, o nome no runtime identifica o servidor.
+
+O nome atribuído à extensão no runtime permanece reservado mesmo quando ela está desativada. A remoção global concluída libera os nomes dessa instalação. Se a remoção falhar, os nomes e as substituições permanecem. Uma tentativa de usar um nome reservado em uma configuração manual falha com HTTP 422 e `code: "mcp_server_name_taken"`. Escolha outro nome para o servidor manual. As entradas de extensão usam o tipo de origem `extension` e não têm destino de gravação em arquivo de configuração. O campo `override` contém apenas substituições de ambiente, cabeçalhos e URL sem segredos.
+
+Consulte uma entrada com `GET /api/settings/mcp-servers/{name}` por HTTP ou UDS. Passe `owner=extension:<name>` com o nome lógico do servidor e os seletores de escopo, workspace e perfil da entrada. Sem proprietário, a consulta procura primeiro um servidor manual e depois o nome atribuído no runtime. Quando você indica a extensão proprietária, a consulta nunca seleciona um servidor manual. A consulta usa o registro em vigor. Um workspace pode herdar definições dos escopos superiores, mas uma definição local tem prioridade. O sistema exclui definições de outros workspaces ou perfis. A origem retornada identifica o escopo que detém a definição e as credenciais.
+
+Use `PUT /api/settings/mcp-servers/{name}` com os mesmos seletores de proprietário para substituir os ajustes de um servidor de extensão. O corpo aceita apenas `env`, `headers` e `url`. O comando, os argumentos, o transporte, a autenticação e os vínculos de segredos do pacote continuam na declaração da extensão. Os ajustes precisam ser compatíveis com o transporte declarado. Campos omitidos voltam aos valores do pacote. `DELETE` em uma entrada de extensão remove os ajustes sem remover o servidor nem alterar seu nome no runtime. As duas operações entram em vigor imediatamente e apagam apenas o estado OAuth dessa definição para que o servidor atualizado possa receber nova autorização.
+
+O sistema salva os ajustes da extensão com a instância proprietária, sem `target` de arquivo de configuração. Ao criar ou editar um servidor manual cujo nome também identifica uma extensão no runtime, passe `owner=manual`. Nomes reservados pelo runtime ainda geram `mcp_server_name_taken`.
+
+Se uma fonte MCP falhar, a descoberta mantém as fontes disponíveis em funcionamento. Sessões equivalentes não recebem o resultado de uma tentativa malsucedida como se fosse uma lista completa. Elas tentam novamente conforme a política de confiabilidade da fonte e aplicam as próprias autorizações. Quando o mecanismo de proteção já determinou o intervalo entre tentativas, é possível compartilhar os descritores em cache e as fontes disponíveis durante a janela de atualização.

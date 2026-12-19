@@ -1,0 +1,165 @@
+---
+title: "Atalhos de teclado"
+description: "Configure o mapa de atalhos do CompozyOS em tempo de execução e consulte as combinações em vigor."
+---
+
+O daemon mantém os atalhos padrão do CompozyOS. O aplicativo web, as Configurações e a referência de teclado leem o mesmo mapa em vigor, que combina os padrões do daemon com suas alterações validadas.
+
+## Como consultar o mapa de atalhos
+
+Use a API de configurações quando precisar do contrato tipado.
+
+```bash
+curl http://localhost:2123/api/settings/window-manager
+```
+
+A resposta separa o estado salvo do estado em vigor.
+
+- `config.shortcuts` contém apenas as substituições salvas.
+- `effective_shortcuts` contém o mapa completo em uso na interface.
+- `aliases` contém os aliases do workspace indexados pelo ID do comando.
+- `commands` contém os metadados do registro que agrupam por origem todos os comandos que aceitam atalhos.
+- `extension_defaults` contém os padrões fornecidos pelas extensões, inclusive conflitos inativos.
+
+A CLI oferece os mesmos dados de descoberta em `value`.
+
+```bash
+compozy config get window_manager -o json
+```
+
+## Como configurar uma combinação
+
+Cada ação aceita uma string com uma combinação de teclas ou um array dessas strings. Uma string ou um array vazio desativa a ação. Uma combinação contém nomes de teclas modificadoras seguidos por um valor `KeyboardEvent.code` do navegador.
+
+```toml
+[window_manager.shortcuts]
+"window.focus.left" = ["control+ArrowLeft", "alt+KeyH"]
+"window.split.right" = ""
+```
+
+Famílias de ações indexadas aceitam intervalos de combinações. Os elementos de um array também podem ser intervalos.
+
+```toml
+[window_manager.shortcuts]
+"desktop.switch" = ["control+Digit1..9", "meta+Digit1..9"]
+"window.tab.jump" = "control+alt+Digit1..8"
+```
+
+O daemon expande os intervalos antes da validação. Qualquer duplicata no mapa completo em vigor impede toda a atualização. O daemon não salva alterações parciais.
+
+Uma combinação que você salvou continua funcionando mesmo quando uma versão posterior adota o mesmo atalho como padrão. Sua configuração tem prioridade e o comando padrão perde a combinação. Se você gravar uma nova combinação que outro comando já usa, o conflito permanece até que você a substitua.
+
+Para definir alternativas, use `config set` com um array JSON.
+
+```bash
+compozy config set 'window_manager.shortcuts.window.focus.left' \
+  '["control+ArrowLeft","alt+KeyH"]'
+```
+
+Para alterações no escopo do workspace, use os comandos da paleta. Eles atualizam todo o mapa de atalhos em uma única operação pelo daemon. O mapa do projeto é uma cópia completa e substitui o mapa do usuário nesse projeto. As demais configurações de janela são herdadas por chave. Assim, editar um atalho do projeto salva apenas o mapa. Se o usuário alterar depois uma opção como `focus_policy`, a alteração também chegará ao projeto.
+
+```bash
+compozy cmd-palette bind window.focus.left control+ArrowLeft --workspace acme
+compozy cmd-palette unbind window.focus.left --workspace acme
+compozy cmd-palette bindings --workspace acme -o json
+```
+
+Quando a combinação já pertence a outro comando, o daemon informa qual é o comando e não grava nada. Adicione `--overwrite` para transferir a combinação desse comando.
+
+## Como configurar um atalho global
+
+O aplicativo para desktop pode registrar uma combinação global para acionar cada comando mesmo fora do CompozyOS. O daemon mantém o mapa desejado em `[window_manager.global_shortcuts]`. Cada aplicativo para desktop informa se a combinação está ativa, em uso por outro aplicativo, bloqueada por falta de permissão ou indisponível na plataforma.
+
+```bash
+compozy cmd-palette bind palette.summon.global meta+shift+Space --global
+compozy cmd-palette unbind palette.summon.global --global
+```
+
+Um navegador comum não consegue registrar essas combinações. Ele exibe **exige o aplicativo para desktop** e preserva o mapa interno. Consulte [Atalhos globais](/docs/desktop/global-hotkeys/) para conhecer os estados de registro, a recuperação da permissão de Acessibilidade e o comportamento em cada plataforma.
+
+## Como configurar um alias
+
+Aliases são termos do workspace usados para buscar comandos. Cada alias deve ter de 1 a 32 caracteres, sem espaços em branco, e ser único no workspace.
+
+```bash
+compozy cmd-palette alias set session.new new --workspace acme
+compozy cmd-palette alias clear session.new --workspace acme
+```
+
+Use `--overwrite` para transferir um alias que já pertence a outro comando. Você também pode declarar aliases na camada de configuração do workspace.
+
+```toml
+[cmd_palette.aliases]
+"session.new" = "new"
+```
+
+## Mapa de atalhos padrão
+
+Nas plataformas da Apple, `meta` aparece como Command. Nas demais, uma combinação com `meta` como única tecla modificadora principal usa Control. Um `control` explícito continua sendo Control em todas as plataformas.
+
+| Ação                                                | Padrão                                  |
+| --------------------------------------------------- | --------------------------------------- |
+| `palette.open`                                      | ⌘K, ⌘⇧P                                 |
+| `palette.view.sessions`                             | ⌘E                                      |
+| `session.new`                                       | ⌘N                                      |
+| `scope.global.toggle`                               | ⌘⇧G                                     |
+| `window.nav.back`                                   | ⌘[                                      |
+| `session.cycle.previous` / `session.cycle.next`     | ⌃⌥↑ / ⌃⌥↓, ⌃⌥K / ⌃⌥J, ⌃⇧↑ / ⌃⇧↓         |
+| `session.side.toggle`                               | ⌘⌥S (macOS), Ctrl+Alt+S (Windows/Linux) |
+| `session.panel.toggle`                              | ⌘⌥P (macOS), Ctrl+Alt+P (Windows/Linux) |
+| `session.focus.attention`                           | ⌃⌥A                                     |
+| `workspace.picker`                                  | ⌘⇧O                                     |
+| `workspace.cycle.previous` / `workspace.cycle.next` | ⌘⇧[ / ⌘⇧]                               |
+| `desktop.switch.1` … `.9`                           | ⌃1 … ⌃9                                 |
+| `desktop.create`                                    | ⌘⇧N                                     |
+| `desktop.overview`                                  | ⌘⇧D                                     |
+| `desktop.switch.previous` / `.next`                 | ⌃⇧← / ⌃⇧→                               |
+| `window.move_to_desktop.1` … `.9`                   | Sem atalho                              |
+| `sidebar.toggle`                                    | ⌘B                                      |
+| `window.focus.last`                                 | ⌥O, ⌃⌥O                                 |
+| `window.close`                                      | ⌘W, ⌥W                                  |
+| `window.split.right` / `.down`                      | ⌥; / ⌥⇧;                                |
+| `window.tile.left` / `.right`                       | ⌃⌥← / ⌃⌥→                               |
+| `window.tile.top` / `.bottom`                       | Sem atalho                              |
+| `window.unsplit`                                    | Sem atalho                              |
+| `window.swap.left` / `.right` / `.up` / `.down`     | Sem atalho                              |
+| `window.tab.move_left` / `.move_right`              | Sem atalho                              |
+| `window.tab.new`                                    | ⌘T, ⌥T                                  |
+| `window.tab.next` / `.previous`                     | ⌃Tab / ⌃⇧Tab, ⌃⌥L / ⌃⌥H                 |
+| `window.tab.last`                                   | ⌘9                                      |
+| `window.tab.reopen`                                 | ⌘⇧T                                     |
+| `window.tab.jump.1` … `.8`                          | ⌘1 … ⌘8                                 |
+| `window.focus.left` / `.right`                      | ⌥H / ⌥L, ⌃← / ⌃→                        |
+| `window.focus.up` / `.down`                         | ⌥K / ⌥J, ⌃↑ / ⌃↓                        |
+| `layout.arrange.two-up` / `.grid` / `.main-stack`   | Sem atalho                              |
+| `layout.arrange.columns`                            | Sem atalho                              |
+| `layout.balance`                                    | ⌃⌥B                                     |
+| `layout.undo` / `.redo`                             | ⌘Z / ⌘⇧Z                                |
+| `shortcuts.cheatsheet`                              | ?, ⌘/                                   |
+
+`window.split.right` e `.down` dividem a janela em foco e abrem um painel de nova aba ao lado ou abaixo dela. Você escolhe o conteúdo do painel. `session.cycle.previous` e `.next` percorrem a lista de sessões abertas na ordem exibida, inclusive os cabeçalhos de projetos e pastas e as linhas das sessões. Quando um cabeçalho recebe o foco, use → para expandi-lo e ← para recolhê-lo. Selecionar uma linha abre a sessão. `window.tile.left`, `.right`, `.top` e `.bottom` movem a janela em foco para a respectiva borda da aba. `window.unsplit` corresponde a **Mover para nova aba** e retira a janela em foco da divisão para abri-la em uma aba própria. `window.swap.left`, `.right`, `.up` e `.down` trocam a janela em foco pela janela mais próxima visível naquele lado da aba. Se não houver outra janela naquela direção, nada muda.
+
+A versão v0.7.0 descontinuou `window.minimize`, `window.zoom`, `window.toggle_floating`, `window.tile.top-left`, `.top-right`, `.bottom-left`, `.bottom-right`, `window.merge_all` e `window.tab.detach`. Até a v0.8.0, o sistema ainda carrega os atalhos desses comandos, mas eles não executam ações. Configurações → Atalhos marca a linha como **descontinuado**. Restaurar o padrão da linha remove a combinação.
+
+Pressione `?` fora de um campo editável ou ⌘/ em qualquer lugar para abrir a referência atual de teclado. Escape permanece fixo para fechar e devolver o foco. Essa tecla fica fora do mapa configurável.
+
+## Atalhos durante a digitação
+
+Os atalhos continuam ativos quando o foco está em um campo de texto, no editor de mensagens ou em um terminal.
+
+- Dentro de um campo de texto, uma combinação com Command, Control ou Option executa seu comando. Teclas simples e combinações que usam apenas Shift, como `?`, continuam disponíveis para digitação.
+- Os campos de texto preservam os próprios atalhos de edição. Eles incluem desfazer e refazer (⌘Z, ⌘⇧Z), selecionar tudo, copiar, recortar, colar, aplicar negrito, itálico e sublinhado e mover o cursor por palavra ou linha (⌥← e ⌘← no macOS, Control com seta nas demais plataformas).
+- Em um terminal no macOS, cada combinação configurada executa o comando correspondente. As demais chegam ao shell, inclusive ⌃K, ⌃V e ⌃0. No Linux e no Windows, combinações com Control como único modificador ficam com o shell (⌃W, ⌃E, ⌃1…). As exceções são a paleta (⌃K), colar, copiar com uma seleção e o zoom.
+- No macOS, se o layout do teclado converter uma combinação com Option em um caractere, como ⌥L para `@` no layout alemão, o campo de texto ou terminal recebe esse caractere. Para executar o comando nesse contexto, atribua outra combinação a ele. Letras fora do conjunto ASCII, como ⌥L para `ł` no layout polonês, ainda acionam a combinação configurada. Para digitá-las, altere o atalho em Configurações › Atalhos.
+- No Linux e no Windows, o aplicativo intercepta as combinações configuradas com Alt no terminal. Por isso, atalhos do readline ou tmux com Alt+H/J/K/L, Alt+O, Alt+T ou Alt+W deixam de chegar ao shell. Altere ou remova essas combinações para devolvê-las ao shell.
+- Manter uma combinação pressionada executa o comando uma vez. O aplicativo descarta os eventos de repetição e não os insere como texto.
+- Enquanto a paleta ou o seletor “Abrir nesta aba…” estiver aberto, apenas o atalho da paleta funciona. Assim, um atalho de janela não muda o layout por trás do seletor.
+
+Edite qualquer combinação em Configurações → Atalhos. A antiga predefinição Terminal foi removida. Seus atalhos de janelas, abas e sessões agora são padrão. Os atalhos de atenção (⌥I), acesso direto às abas (⌃⌥1–9), workspace e desktop continuam opcionais. Configure-os se quiser usá-los.
+
+## Observações por plataforma
+
+- Fora do aplicativo para desktop, Control com um número pode mudar a aba do navegador em plataformas que não são da Apple.
+- Em alguns layouts, Control+Option equivale a AltGr. No Linux e no Windows, as combinações com AltGr continuam disponíveis para digitação.
+- `?` depende do mapeamento de Shift+Barra no layout atual. Em layouts diferentes do americano, use ⌘/ para obter um resultado consistente.
+- Um controle em foco preserva os próprios atalhos locais. A referência de teclado marca essas linhas como somente leitura.

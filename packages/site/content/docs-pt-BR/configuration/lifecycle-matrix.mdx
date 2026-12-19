@@ -1,0 +1,92 @@
+---
+title: "Matriz do ciclo de vida da configuração"
+description: "Matriz gerada do ciclo de vida da configuração do CompozyOS para alterações imediatas, aplicáveis a novas sessões ou que exigem reinicialização."
+---
+
+{/* Portuguese translation of the generated lifecycle matrix. */}
+
+`config.toml` representa o estado desejado. A geração ativa do daemon só avança quando `ConfigApplyService` consegue aplicar a alteração ao runtime.
+
+## Valores do ciclo de vida
+
+| Ciclo de vida           | Efeito no runtime                                                                         |
+| ----------------------- | ----------------------------------------------------------------------------------------- |
+| `live`                  | Aplica a alteração imediatamente e avança a geração ativa da configuração.                |
+| `live-add`              | Adiciona uma entrada ao runtime em execução e avança a geração ativa.                     |
+| `live-remove-if-unused` | Remove uma entrada do runtime apenas quando ninguém a utiliza.                            |
+| `session-rebind`        | Aplica a alteração a novas sessões. As sessões existentes mantêm os valores vinculados.   |
+| `restart-required`      | Grava o estado desejado e registra que a aplicação está bloqueada até o daemon reiniciar. |
+
+## Matriz
+
+| Padrão do caminho da chave                         | Ciclo de vida      | Classe da alteração | Próxima ação se a alteração não entrar em vigor imediatamente |
+| -------------------------------------------------- | ------------------ | ------------------- | ------------------------------------------------------------- |
+| `attention.*`                                      | `live`             | `live`              | `none`                                                        |
+| `automation.*`                                     | `restart-required` | `restart-required`  | `restart-daemon`                                              |
+| `browser.*`                                        | `live`             | `live`              | `none`                                                        |
+| `client.*`                                         | `live`             | `live`              | `none`                                                        |
+| `cmd_palette.*`                                    | `live`             | `live`              | `none`                                                        |
+| `computers.*`                                      | `live`             | `live`              | `none`                                                        |
+| `daemon.load.*`                                    | `restart-required` | `restart-required`  | `restart-daemon`                                              |
+| `daemon.memory_report_interval`                    | `restart-required` | `restart-required`  | `restart-daemon`                                              |
+| `daemon.reload_timeouts.mcp`                       | `live`             | `live`              | `none`                                                        |
+| `daemon.reload_timeouts.providers`                 | `live`             | `live`              | `none`                                                        |
+| `daemon.shutdown_grace`                            | `restart-required` | `restart-required`  | `restart-daemon`                                              |
+| `daemon.socket`                                    | `restart-required` | `restart-required`  | `restart-daemon`                                              |
+| `daemon.subprocess_health_escalation_threshold`    | `restart-required` | `restart-required`  | `restart-daemon`                                              |
+| `defaults.*`                                       | `restart-required` | `restart-required`  | `restart-daemon`                                              |
+| `desktop.*`                                        | `live`             | `live`              | `none`                                                        |
+| `extensions.*`                                     | `restart-required` | `restart-required`  | `restart-daemon`                                              |
+| `extensions.trust.allow_unverified`                | `live`             | `live`              | `none`                                                        |
+| `goals.*`                                          | `restart-required` | `restart-required`  | `restart-daemon`                                              |
+| `hooks.*`                                          | `restart-required` | `restart-required`  | `restart-daemon`                                              |
+| `http.*`                                           | `restart-required` | `restart-required`  | `restart-daemon`                                              |
+| `limits.*`                                         | `restart-required` | `restart-required`  | `restart-daemon`                                              |
+| `log.*`                                            | `restart-required` | `restart-required`  | `restart-daemon`                                              |
+| `loops.*`                                          | `restart-required` | `restart-required`  | `restart-daemon`                                              |
+| `marketplace.catalog.*`                            | `live`             | `live`              | `none`                                                        |
+| `marketplace.plugin_sources`                       | `live`             | `live`              | `none`                                                        |
+| `marketplace.plugin_sources.*`                     | `live`             | `live`              | `none`                                                        |
+| `mcp-servers.*`                                    | `live`             | `live`              | `none`                                                        |
+| `mcp.oauth.*`                                      | `restart-required` | `restart-required`  | `restart-daemon`                                              |
+| `mcp.status_probe_timeout`                         | `restart-required` | `restart-required`  | `restart-daemon`                                              |
+| `mcp.stdio.*`                                      | `restart-required` | `restart-required`  | `restart-daemon`                                              |
+| `observability.*`                                  | `restart-required` | `restart-required`  | `restart-daemon`                                              |
+| `permissions.*`                                    | `restart-required` | `restart-required`  | `restart-daemon`                                              |
+| `provider_usage.*`                                 | `live`             | `live`              | `none`                                                        |
+| `provider_usage.providers.*.*`                     | `live`             | `live`              | `none`                                                        |
+| `providers.*`                                      | `restart-required` | `restart-required`  | `restart-daemon`                                              |
+| `providers.*.enabled`                              | `live`             | `live`              | `none`                                                        |
+| `providers.*.models`                               | `live`             | `live`              | `none`                                                        |
+| `providers.*.models.*`                             | `live`             | `live`              | `none`                                                        |
+| `providers.*.runtime_mcp`                          | `live`             | `live`              | `none`                                                        |
+| `redact.*`                                         | `restart-required` | `restart-required`  | `restart-daemon`                                              |
+| `roles`                                            | `live`             | `live`              | `none`                                                        |
+| `roles.*`                                          | `live`             | `live`              | `none`                                                        |
+| `session.*`                                        | `restart-required` | `restart-required`  | `restart-daemon`                                              |
+| `session.busy_input.default_mode`                  | `live`             | `live`              | `none`                                                        |
+| `session.checkpoints.*`                            | `live`             | `live`              | `none`                                                        |
+| `shell.*.*`                                        | `live`             | `live`              | `none`                                                        |
+| `skills.*`                                         | `restart-required` | `restart-required`  | `restart-daemon`                                              |
+| `skills.custom_sources`                            | `live`             | `live`              | `none`                                                        |
+| `skills.disabled_skills`                           | `live`             | `live`              | `none`                                                        |
+| `skills.sources`                                   | `live`             | `live`              | `none`                                                        |
+| `subagents.result_max_chars`                       | `live`             | `live`              | `none`                                                        |
+| `task.*`                                           | `restart-required` | `restart-required`  | `restart-daemon`                                              |
+| `task.orchestration.profile.default_worktree_mode` | `live`             | `live`              | `none`                                                        |
+| `terminal.*`                                       | `live`             | `live`              | `none`                                                        |
+| `tools.artifacts.*`                                | `restart-required` | `restart-required`  | `restart-daemon`                                              |
+| `tools.clarify.*`                                  | `restart-required` | `restart-required`  | `restart-daemon`                                              |
+| `user_scope.work_dir`                              | `live`             | `live`              | `none`                                                        |
+| `vault.*`                                          | `restart-required` | `restart-required`  | `restart-daemon`                                              |
+| `window_manager.*`                                 | `live`             | `live`              | `none`                                                        |
+| `window_manager.closed_entry_limit`                | `live`             | `live`              | `none`                                                        |
+| `window_manager.nav_stack_limit`                   | `live`             | `live`              | `none`                                                        |
+| `worktrees.*`                                      | `live`             | `live`              | `none`                                                        |
+
+## Novos limites para recarga em tempo de execução
+
+| Chave                              | Padrão | Validação                         |
+| ---------------------------------- | ------ | --------------------------------- |
+| `daemon.reload_timeouts.providers` | `5s`   | No mínimo `1s` e no máximo `60s`. |
+| `daemon.reload_timeouts.mcp`       | `10s`  | No mínimo `1s` e no máximo `60s`. |

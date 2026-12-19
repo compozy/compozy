@@ -1,0 +1,151 @@
+---
+title: "Variáveis de ambiente"
+description: "Conheça as variáveis de ambiente que o CompozyOS lê, define, propaga ou não aceita."
+---
+
+O CompozyOS lê um conjunto pequeno de variáveis de ambiente essenciais, fornece a identidade da sessão aos subprocessos dos agentes gerenciados e permite que alguns provedores de extensões substituam valores no escopo do processo.
+
+## Precedência
+
+| Origem                                   | Aplicação                                                         | Precedência                                                                                                                                              |
+| ---------------------------------------- | ----------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Ambiente do processo                     | Todos os comandos do CompozyOS e a inicialização do daemon.       | Ambiente de base.                                                                                                                                        |
+| `<workspace>/.env`                       | Carregamentos de configuração que incluem a raiz de um workspace. | Carregado antes de resolver `$COMPOZY_HOME`. Preserva as variáveis já definidas pelo carregador do processo.                                             |
+| `config.toml`                            | Valores de configuração do runtime.                               | Usado na configuração do CompozyOS. Atualmente, `COMPOZY_CONFIG` e `COMPOZY_LOG_LEVEL` não permitem substituir esses valores.                            |
+| Variáveis fornecidas à sessão gerenciada | Subprocessos dos agentes.                                         | Parte do ambiente do daemon, define as variáveis de sessão do CompozyOS e `COMPOZY_BIN` e adiciona o diretório do binário do daemon ao início de `PATH`. |
+| Ambiente dos subprocessos de hooks       | Subprocessos de hooks.                                            | Parte de uma lista de variáveis permitidas do processo pai e aplica as substituições de `env` do hook.                                                   |
+
+## PATH do daemon gerenciado pelo aplicativo para desktop
+
+No macOS e no Linux, o daemon iniciado pelo aplicativo para desktop obtém `PATH` do shell de login do operador antes de iniciar os serviços do runtime. O daemon importa apenas `PATH`. As outras variáveis do shell não substituem o ambiente do processo do aplicativo. Se o shell falhar ou exceder o tempo limite, a inicialização continua com `PATH` herdado e registra um aviso.
+
+Esse comportamento só se aplica enquanto o registro persistente da instalação identificar o aplicativo para desktop como responsável pelo runtime. Um daemon iniciado ou instalado pelo operador mantém o ambiente do processo que o iniciou. No Windows, o daemon mantém o ambiente herdado do aplicativo.
+
+## Variáveis essenciais que o CompozyOS lê
+
+| Variável                               | Tipo            | Padrão        | Valores válidos                                                      | Descrição                                                                                                                                                                                                                      |
+| -------------------------------------- | --------------- | ------------- | -------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `COMPOZY_HOME`                         | caminho         | `~/.compozy`  | Caminho não vazio.                                                   | Substitui o diretório global de dados do CompozyOS. Se o arquivo `.env` do workspace definir essa variável, o valor poderá afetar a leitura da configuração desse workspace antes da resolução dos caminhos.                   |
+| `COMPOZY_DEV_VERIFY_BOUNDARIES`        | string booleana | sem definição | `1`, `true` ou `yes` ativam a verificação dos limites entre pacotes. | Ativa a verificação dos limites de importação do daemon apenas durante o desenvolvimento.                                                                                                                                      |
+| `COMPOZY_MARKETPLACE_CATALOG_BASE_URL` | URL             | sem definição | URL absoluta `http`, `https` ou `file` local.                        | Substitui a fonte do catálogo apenas em tempo de execução. Os comandos de desenvolvimento apontam a variável para o catálogo da cópia de trabalho. O valor tem prioridade sobre `config.toml` e nunca é gravado nesse arquivo. |
+| `GITHUB_TOKEN`                         | string de token | sem definição | Token não vazio.                                                     | O cliente do registro do GitHub usa o token para acessar repositórios privados e obter limites de requisições mais altos.                                                                                                      |
+
+## Variáveis de credenciais dos provedores
+
+A configuração só vincula credenciais na inicialização de provedores que usam `auth_mode = "bound_secret"`. Cada entrada de `credential_slots` indica a variável de ambiente de destino. O valor vem de `env:NAME` ou de uma referência a um segredo criptografado do CompozyOS, como `vault:providers/openrouter/api-key`. O CompozyOS fornece apenas o valor vinculado ao subprocesso do provedor.
+
+Provedores ACP diretos, como Claude Code, Codex, Gemini CLI, OpenCode e Kimi CLI, usam `auth_mode = "native_cli"` por padrão. O provedor direto `pi` também usa `/login` e o arquivo de autenticação do Pi por padrão. Provedores com chave de API integrados por meio de um adaptador, como OpenRouter, z.ai, Moonshot/Kimi, Vercel AI Gateway e xAI, usam `auth_mode = "bound_secret"` por padrão. O CompozyOS os oferece diretamente, inicia o Pi em segundo plano e fornece a chave configurada para o provedor.
+
+| Variável             | Provedor padrão     | Padrão        | Valores válidos               | Descrição                                                                                                         |
+| -------------------- | ------------------- | ------------- | ----------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `ANTHROPIC_API_KEY`  | `pi`                | sem definição | Token específico do provedor. | Credencial de ambiente opcional gerenciada pelo Pi para `pi` direto ou destino explícito de um segredo vinculado. |
+| `OPENROUTER_API_KEY` | `openrouter`        | sem definição | Token específico do provedor. | Destino padrão da credencial gerenciada pelo CompozyOS para o adaptador do OpenRouter.                            |
+| `ZAI_API_KEY`        | `zai`               | sem definição | Token específico do provedor. | Destino padrão da credencial gerenciada pelo CompozyOS para o adaptador do z.ai.                                  |
+| `KIMI_API_KEY`       | `moonshot`          | sem definição | Token específico do provedor. | Destino padrão da credencial gerenciada pelo CompozyOS para o adaptador do Moonshot/Kimi.                         |
+| `AI_GATEWAY_API_KEY` | `vercel-ai-gateway` | sem definição | Token específico do provedor. | Destino padrão da credencial gerenciada pelo CompozyOS para o adaptador do Vercel AI Gateway.                     |
+| `XAI_API_KEY`        | `xai`               | sem definição | Token específico do provedor. | Destino padrão da credencial gerenciada pelo CompozyOS para o adaptador do xAI.                                   |
+
+`COMPOZY_VAULT_KEY` pode substituir a chave de criptografia do cofre local do daemon. Se a variável não estiver definida, o CompozyOS criará `$COMPOZY_HOME/vault.key` na primeira vez que precisar criptografar ou descriptografar um segredo do cofre. No Unix, o CompozyOS cria o arquivo com permissões `0600`. No Windows, os controles de acesso do sistema de arquivos determinam quem pode acessá-lo.
+
+Use [Vault](/docs/configuration/vault) para valores criptografados gerenciados pelo CompozyOS que você queira gravar pela CLI, pelo HTTP, pelo UDS ou pela interface web. Use `env:NAME` quando o gerenciador de serviços ou o shell que inicia o daemon precisar manter o valor de referência do segredo.
+
+## Segredos de webhooks de automação
+
+Gatilhos de webhook definidos na configuração exigem `[[automation.triggers]].webhook_secret_ref`. Use `env:NAME` para variáveis de ambiente gerenciadas pelo operador ou `vault:automation/...` para segredos criptografados gerenciados pelo CompozyOS.
+
+| Variável indicada pela referência `env:`   | Tipo   | Padrão | Valores válidos                                                        | Descrição                                                                   |
+| ------------------------------------------ | ------ | ------ | ---------------------------------------------------------------------- | --------------------------------------------------------------------------- |
+| Exemplo de `COMPOZY_DEPLOY_WEBHOOK_SECRET` | string | nenhum | Deve existir e conter um valor quando o sistema resolver a referência. | Segredo usado para validar webhooks de automação definidos na configuração. |
+
+Exemplo
+
+```toml
+[[automation.triggers]]
+scope = "global"
+name = "deploy-webhook"
+agent = "release"
+prompt = "Handle deploy webhook {{ .Kind }}."
+event = "webhook"
+endpoint_slug = "deploy"
+webhook_secret_ref = "env:COMPOZY_DEPLOY_WEBHOOK_SECRET"
+```
+
+```bash
+export COMPOZY_DEPLOY_WEBHOOK_SECRET="replace-with-secret"
+```
+
+## Variáveis que o CompozyOS fornece às sessões de agentes
+
+O ambiente inicial dos subprocessos dos agentes ACP gerenciados segue a opção `env_policy` do provedor. `filtered` herda o ambiente do daemon após remover variáveis que aparentam conter segredos. `isolated` mantém apenas uma lista fixa de variáveis operacionais permitidas. Depois, o CompozyOS aplica as alterações a seguir.
+
+| Variável                       | Tipo              | Padrão                                                                                      | Valores válidos                                           | Descrição                                                                                                                   |
+| ------------------------------ | ----------------- | ------------------------------------------------------------------------------------------- | --------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `COMPOZY_SESSION_ID`           | string            | definida para cada sessão gerenciada                                                        | ID da sessão.                                             | O CompozyOS fornece a variável ao processo do agente e `compozy whoami` lê o valor.                                         |
+| `COMPOZY_AGENT`                | string            | nome resolvido do agente                                                                    | Nome do agente.                                           | Fornecida como metadado de identidade do agente.                                                                            |
+| `COMPOZY_AGENT_NAME`           | string            | nome resolvido do agente                                                                    | Nome do agente.                                           | Fornecida como metadado de identidade do agente.                                                                            |
+| `COMPOZY_PROVIDER`             | string            | ID resolvido do provedor                                                                    | ID do provedor.                                           | Fornecida para ferramentas e diagnósticos que dependem do provedor.                                                         |
+| `COMPOZY_PROVIDER_HARNESS`     | string            | ambiente de execução identificado para o provedor                                           | `acp`, `pi_acp`.                                          | Fornecida para ferramentas e diagnósticos que dependem do provedor.                                                         |
+| `COMPOZY_PROVIDER_AUTH_MODE`   | string            | modo de autenticação resolvido do provedor                                                  | `native_cli`, `bound_secret`, `none`.                     | Indica se a autenticação usa a CLI nativa, um segredo vinculado pelo CompozyOS ou nenhuma credencial.                       |
+| `COMPOZY_PROVIDER_ENV_POLICY`  | string            | política de ambiente resolvida do provedor                                                  | `filtered`, `isolated`.                                   | Identifica a política usada para o ambiente do daemon.                                                                      |
+| `COMPOZY_PROVIDER_HOME_POLICY` | string            | política resolvida do diretório de dados do provedor                                        | `operator`, `isolated`.                                   | Indica se o provedor usa os dados do operador ou um diretório isolado.                                                      |
+| `COMPOZY_MODEL`                | string            | modelo selecionado                                                                          | String do modelo do provedor.                             | Fornecida para ferramentas e diagnósticos que dependem do provedor.                                                         |
+| `PROVIDER_HOME`                | caminho           | definida somente quando `home_policy = "isolated"`                                          | Diretório de dados do provedor gerenciado pelo CompozyOS. | Direciona CLIs genéricas de provedores para `$COMPOZY_HOME/providers/<provider>`.                                           |
+| `HOME`                         | caminho           | diretório do provedor em modo isolado. Nos demais casos, valor do processo pai.             | Caminho existente.                                        | Redireciona para o diretório do provedor apenas nas execuções com diretório isolado.                                        |
+| `XDG_CONFIG_HOME`              | caminho           | definida apenas quando o diretório de dados do provedor está isolado                        | Diretório de configuração do provedor.                    | Local padrão de configuração dentro do diretório isolado do provedor.                                                       |
+| `XDG_DATA_HOME`                | caminho           | definida apenas quando o diretório de dados do provedor está isolado                        | Diretório de dados do provedor.                           | Local padrão de dados dentro do diretório isolado do provedor.                                                              |
+| `XDG_CACHE_HOME`               | caminho           | definida apenas quando o diretório de dados do provedor está isolado                        | Diretório de cache do provedor.                           | Local padrão de cache dentro do diretório isolado do provedor.                                                              |
+| `CLAUDE_CONFIG_DIR`            | caminho           | definida apenas para provedores `claude` com diretório isolado                              | Diretório de configuração do provedor Claude.             | Direciona o Claude Code para a configuração e a autenticação isoladas gerenciadas pelo CompozyOS.                           |
+| `CODEX_HOME`                   | caminho           | definida apenas para provedores `codex` com diretório isolado                               | Diretório de dados do provedor Codex.                     | Direciona o Codex para a configuração e a autenticação isoladas gerenciadas pelo CompozyOS.                                 |
+| `PROVIDER_CODEX_HOME`          | caminho           | definida apenas para provedores `codex` com diretório isolado                               | Diretório de dados do provedor Codex.                     | Replica `CODEX_HOME` para controle de qualidade e diagnóstico de inicialização do provedor.                                 |
+| `OPENCODE_CONFIG_DIR`          | caminho           | definida apenas para provedores `opencode` com diretório isolado                            | Diretório de configuração do provedor OpenCode.           | Direciona o OpenCode para a configuração e a autenticação isoladas gerenciadas pelo CompozyOS.                              |
+| `PI_CODING_AGENT_DIR`          | caminho           | definida para o diretório isolado do Pi nativo ou para sessões `bound_secret` que usam o Pi | Diretório de configuração e autenticação do Pi.           | Direciona o Pi para o armazenamento isolado de autenticação nativa ou para a configuração do runtime com segredo vinculado. |
+| `COMPOZY_BIN`                  | caminho absoluto  | executável atual do CompozyOS                                                               | Caminho de um executável existente.                       | Fornecida aos subprocessos de provedores ACP para que os agentes possam chamar o mesmo binário do CompozyOS.                |
+| `PATH`                         | lista de caminhos | herdada ou permitida explicitamente                                                         | Lista de caminhos do sistema operacional.                 | O CompozyOS insere o diretório que contém `COMPOZY_BIN` no início da lista e remove as duplicatas.                          |
+
+## Ambiente dos subprocessos de hooks
+
+Os subprocessos de hooks herdam apenas as variáveis permitidas do ambiente do daemon. Depois, aplicam os valores explícitos de `env` do hook definidos na configuração, em `AGENT.md` ou em `SKILL.md`.
+
+| Variável              | Tipo              | Padrão                  | Valores válidos                                          | Descrição                                                                                              |
+| --------------------- | ----------------- | ----------------------- | -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `COMSPEC`             | string            | herdada quando definida | Qualquer string.                                         | Ambiente do interpretador de comandos do Windows.                                                      |
+| `HOME`                | caminho           | herdada quando definida | Caminho.                                                 | Diretório pessoal do usuário.                                                                          |
+| `LANG`                | string            | herdada quando definida | String de localidade.                                    | Localidade.                                                                                            |
+| `LC_ALL`              | string            | herdada quando definida | String de localidade.                                    | Substituição da localidade.                                                                            |
+| `LC_CTYPE`            | string            | herdada quando definida | String de localidade.                                    | Localidade usada na classificação de caracteres.                                                       |
+| `LOGNAME`             | string            | herdada quando definida | Nome do usuário.                                         | Nome de login.                                                                                         |
+| `NODE_EXTRA_CA_CERTS` | caminho           | herdada quando definida | Caminho de um pacote PEM.                                | Certificados adicionais de autoridades certificadoras para processos filhos do Node.js.                |
+| `PATH`                | lista de caminhos | herdada quando definida | Lista de caminhos.                                       | Caminho de busca de executáveis para comandos de hooks.                                                |
+| `PATHEXT`             | string            | herdada quando definida | Lista de extensões do Windows.                           | Busca de extensões de executáveis no Windows.                                                          |
+| `REQUESTS_CA_BUNDLE`  | caminho           | herdada quando definida | Caminho de um pacote PEM.                                | Pacote de certificados de autoridades certificadoras para processos filhos Python que usam `requests`. |
+| `SHELL`               | caminho           | herdada quando definida | Caminho do shell.                                        | Shell do usuário.                                                                                      |
+| `SSL_CERT_DIR`        | caminho           | herdada quando definida | Diretório de certificados de autoridades certificadoras. | Diretório de autoridades certificadoras do OpenSSL.                                                    |
+| `SSL_CERT_FILE`       | caminho           | herdada quando definida | Caminho de um pacote PEM.                                | Pacote de certificados de autoridades certificadoras do OpenSSL.                                       |
+| `SYSTEMROOT`          | caminho           | herdada quando definida | Raiz do sistema Windows.                                 | Raiz do sistema Windows.                                                                               |
+| `TEMP`                | caminho           | herdada quando definida | Caminho.                                                 | Diretório temporário.                                                                                  |
+| `TERM`                | string            | herdada quando definida | Tipo de terminal.                                        | Metadados do terminal.                                                                                 |
+| `TMP`                 | caminho           | herdada quando definida | Caminho.                                                 | Diretório temporário.                                                                                  |
+| `TMPDIR`              | caminho           | herdada quando definida | Caminho.                                                 | Diretório temporário.                                                                                  |
+| `USER`                | string            | herdada quando definida | Nome do usuário.                                         | Conta do usuário.                                                                                      |
+| `USERPROFILE`         | caminho           | herdada quando definida | Caminho do perfil do Windows.                            | Perfil do usuário no Windows.                                                                          |
+
+Valores explícitos de `env` do hook substituem valores herdados com a mesma chave.
+
+### Confiança em autoridades certificadoras nas redes com inspeção TLS
+
+Em redes que assinam novamente o tráfego TLS, como Netskope, Zscaler e proxies corporativos, os processos filhos precisam confiar na autoridade certificadora da organização. Hooks, subprocessos de extensões, servidores MCP via stdio e execuções de provedores isolados herdam `NODE_EXTRA_CA_CERTS`, `REQUESTS_CA_BUNDLE`, `SSL_CERT_DIR` e `SSL_CERT_FILE` quando essas variáveis estão definidas no ambiente do daemon. Os valores são caminhos de pacotes de certificados e não contêm segredos. As extensões só recebem valores não vazios. Se a definição de uma extensão, servidor MCP ou hook definir a mesma chave, esse valor substitui o herdado.
+
+## Variáveis que não substituem configurações
+
+Os nomes a seguir são suposições comuns ou aparecem em notas de tarefas antigas. A versão atual do CompozyOS não os lê como variáveis de configuração do runtime.
+
+| Variável               | Status                                       | Alternativa                                                                                                          |
+| ---------------------- | -------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `COMPOZY_CONFIG`       | O sistema não lê essa variável.              | Coloque a configuração global em `$COMPOZY_HOME/config.toml` e a do workspace em `<workspace>/.compozy/config.toml`. |
+| `COMPOZY_LOG_LEVEL`    | O sistema não lê essa variável.              | Defina `[log].level` em `config.toml`.                                                                               |
+| `VITE_COMPOZY_API_URL` | O runtime do CompozyOS não lê essa variável. | O Turbo usa a variável como entrada do cache de build. Ela não configura o daemon.                                   |
+
+## Páginas relacionadas
+
+- [config.toml](/docs/configuration/config-toml) documenta os campos de configuração que substituem as variáveis de ambiente.
+- [Locais dos arquivos](/docs/configuration/file-locations) documenta `$COMPOZY_HOME` e os caminhos do workspace.
