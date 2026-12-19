@@ -226,7 +226,7 @@ func (s *Stream) handleDisplay(ctx context.Context, raw []byte) error {
 	defer s.resetCapture()
 	var next displayRequest
 	if err := json.Unmarshal(raw, &next); err != nil || !next.valid() {
-		return s.displayError(ErrorCodeInvalidRequest, "The browser display settings are invalid.")
+		return s.sendViewerError(ErrorCodeInvalidRequest, "The browser display settings are invalid.")
 	}
 	if s.remote {
 		next.DPR = min(next.DPR, 2)
@@ -237,12 +237,12 @@ func (s *Stream) handleDisplay(ctx context.Context, raw []byte) error {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		return s.displayError("browser_display_failed", "The browser could not apply the display settings.")
+		return s.sendViewerError("browser_display_failed", "The browser could not apply the display settings.")
 	}
 	return nil
 }
 
-func (s *Stream) displayError(code ErrorCode, message string) error {
+func (s *Stream) sendViewerError(code ErrorCode, message string) error {
 	data, err := json.Marshal(struct {
 		Type    string    `json:"type"`
 		Code    ErrorCode `json:"code"`

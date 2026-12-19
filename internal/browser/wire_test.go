@@ -201,6 +201,25 @@ func TestStreamInput(t *testing.T) {
 		current := &Dialog{Type: "http_auth", DialogID: "current", DocumentGen: 2}
 		s.tab.info.PendingDialog = current
 		s.tab.media.authRequest = "challenge"
+		observer := wire.NewFrameWindow(nil)
+		s.tab.hub.viewers[&Viewer{mode: AttachRead, window: observer}] = struct{}{}
+		reject := func(input []byte) {
+			t.Helper()
+			requireOK(t, s.Handle(ctx, input))
+			messages, err := s.window.Flush(time.Time{})
+			requireOK(t, err)
+			if len(messages) != 1 || messages[0].Binary {
+				t.Fatalf("Expected one error control message, got %d messages.", len(messages))
+			}
+			var notice struct {
+				Type, Message string
+				Code          ErrorCode
+			}
+			requireOK(t, json.Unmarshal(messages[0].Data, &notice))
+			if notice.Type != eventError || notice.Code != ErrorCodeStaleRef || notice.Message == "" {
+				t.Fatal("Expected a stale dialog error for the sender.")
+			}
+		}
 		const credentials = `"accept":true,"username":"user","password":"pass"}`
 		for _, identity := range []string{
 			``,
@@ -209,10 +228,14 @@ func TestStreamInput(t *testing.T) {
 			`"dialog_id":"previous","document_gen":2,`,
 			`"dialog_id":"current","document_gen":1,`,
 		} {
-			input := []byte(`{"type":"dialog",` + identity + credentials)
-			requireCode(t, s.Handle(ctx, input), ErrorCodeStaleRef)
+			reject([]byte(`{"type":"dialog",` + identity + credentials))
 		}
-		requireCode(t, s.Handle(ctx, []byte(`{"type":"dialog","accept":false}`)), ErrorCodeStaleRef)
+		reject([]byte(`{"type":"dialog","accept":false}`))
+		messages, err := observer.Flush(time.Time{})
+		requireOK(t, err)
+		if len(messages) != 0 {
+			t.Fatal("Another viewer received a dialog error.")
+		}
 		if calls != 0 || s.tab.info.PendingDialog != current {
 			t.Fatal("A stale answer reached the current challenge.")
 		}

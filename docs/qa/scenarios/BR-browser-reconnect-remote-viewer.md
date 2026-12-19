@@ -42,6 +42,9 @@ Integrated Browser · S11 · US-020 · E2E-011 · IT-021
 22. Disconnect the operator. Let an agent take control and focus a text field. Reconnect the operator.
 23. Move the pointer, scroll, click and type. Confirm the page receives no operator input and the agent retains control.
 24. Select **Take control**. Type into the field. Check that only the new text appears.
-25. Close the tab on the linked computer. Confirm the viewer shows the close reason and stops requesting tickets.
+25. Open an HTTP authentication prompt. Delay the operator's answer until the fixture replaces the prompt.
+26. Release the delayed answer. Check that only the operator receives one error. The replacement prompt must remain open.
+27. Cancel the new prompt. Confirm the socket stays open and the viewer requests no new ticket.
+28. Close the tab on the linked computer. Confirm the viewer shows the close reason and stops requesting tickets.
 
 2026-12-19 · Local scope. Local stream and reconnect tests ran. No paired Remote Computer was available for device revocation or bandwidth comparison.
