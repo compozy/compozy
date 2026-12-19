@@ -485,6 +485,47 @@ func TestSessionRuntimeCommandsPersistSelection(t *testing.T) {
 	})
 }
 
+func TestSessionPromptOriginLanguage(t *testing.T) {
+	t.Run("Should preserve the sender ID and the original machine hint for a rejected reply", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		deps := newWorkspaceTestDeps(t, &stubClient{})
+		deps.getenv = func(key string) string {
+			if key == agentidentity.EnvSessionID {
+				return "active"
+			}
+			return ""
+		}
+		args := []string{"session", "prompt", "target", "message", "--in-reply-to", "msg-1"}
+		_, hint, err := executeRootCommand(t, deps, args...)
+		if !errors.Is(err, errPromptReplyRequiresSession) || !strings.Contains(hint, "desta sessão (active)") {
+			t.Fatalf("reply hint = %q, %v", hint, err)
+		}
+		if text, ok := renderHumanExecutionError(err); !ok || !strings.Contains(text, "--in-reply-to exige") {
+			t.Fatalf("localized reply error = %q", text)
+		}
+		_, hint, err = executeRootCommand(t, deps, append(args, "-o", "json")...)
+		if !errors.Is(err, errPromptReplyRequiresSession) || !strings.Contains(hint, "this session (active)") {
+			t.Fatalf("JSON reply hint = %q, %v", hint, err)
+		}
+	})
+
+	t.Run("Should localize stream failures without translating the provider response", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		var state sessionPromptStreamState
+		event := SSEEvent{
+			Event: "error",
+			Data:  []byte("{\"errorText\":\"session prompt response exceeds size limit\"}"),
+		}
+		if err := state.observe(event); err != nil {
+			t.Fatal(err)
+		}
+		if text, ok := renderHumanExecutionError(state.failure); !ok ||
+			!strings.Contains(text, "falha no fluxo do prompt da sessão: session prompt response exceeds size limit") {
+			t.Fatalf("stream error = %q", text)
+		}
+	})
+}
+
 func TestSessionPromptIdentity(t *testing.T) {
 	t.Parallel()
 
