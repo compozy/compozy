@@ -3510,13 +3510,15 @@ describe("SessionChatRuntimeProvider", () => {
     await waitFor(() => expect(composerText()).toBe(original));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(screen.getByTestId("composer-input")).not.toHaveAttribute("inert");
+    expect(screen.getByRole("textbox", { name: "Session prompt" })).toHaveFocus();
     expect(transcriptEpoch).toBe(1);
     await user.click(screen.getByRole("button", { name: "Cancel edit" }));
     expect(composerText()).toBe("");
     expect(transcriptEpoch).toBe(1);
     await user.click(screen.getByTestId("user-message-rewind"));
     await waitFor(() => expect(composerText()).toBe(original));
-    fireEvent.keyDown(screen.getByTestId("composer-input"), { key: "Escape" });
+    expect(screen.getByRole("textbox", { name: "Session prompt" })).toHaveFocus();
+    await user.keyboard("{Escape}");
     expect(screen.queryByRole("button", { name: "Cancel edit" })).not.toBeInTheDocument();
     expect(transcriptEpoch).toBe(1);
     await user.click(screen.getByTestId("user-message-rewind"));
