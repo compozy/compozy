@@ -1043,12 +1043,14 @@ it("keeps a replayed download when the daemon does not implement the list", asyn
   expect(dismiss).not.toHaveBeenCalled();
 });
 
-const clearPreview = {
+const clearPreview: Awaited<ReturnType<typeof browserApi.previewProfileClear>> = {
   id: "default",
   affected_tabs: 4,
+  closed_tabs: 0,
   blockers: [],
   cleared: false,
   deleted: false,
+  partial: false,
 };
 
 it("counts dormant tabs from the profile preview before clearing data", async () => {
