@@ -121,6 +121,9 @@ export function useSessionBusyInputControls({
             // The idle prompt carries no verb: the daemon resolves it (or replays it) as sent.
             ...(envelope.action === "prompt" ? {} : { mode: envelope.action }),
             ...(envelope.expectedTurnId ? { expectedTurnId: envelope.expectedTurnId } : {}),
+            ...(envelope.browserAnnotations
+              ? { browserAnnotations: envelope.browserAnnotations }
+              : {}),
             ...(envelope.attachments.length > 0 ? { attachments: envelope.attachments } : {}),
             ...(envelope.runtime ? { runtime: envelope.runtime } : {}),
           }),
@@ -160,6 +163,7 @@ export function useSessionBusyInputControls({
     return dispatchEnvelope({
       action,
       attachments: draft.attachments,
+      ...(draft.browserAnnotations ? { browserAnnotations: draft.browserAnnotations } : {}),
       expectedTurnId: activeTurnId.length > 0 ? activeTurnId : null,
       identity: { idempotencyKey: createClientId(), messageId: createClientId() },
       runtime: getRuntimeSnapshot?.() ?? null,

@@ -1,3 +1,4 @@
+import { useSessionRuntimeRenderContext } from "./use-session-runtime-render-context";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
@@ -10,6 +11,7 @@ import {
   sendSessionPrompt,
 } from "../adapters/session-api";
 import type { SessionPromptRuntimeSnapshot } from "../contexts/session-prompt-runtime-context-value";
+import { acceptSessionBrowserAnnotations } from "../lib/session-browser-annotations";
 import { sessionKeys } from "../lib/query-keys";
 import { invalidateSessionMutationQueries } from "../lib/session-query-invalidation";
 import { sessionRowKeyFor } from "../lib/session-row-ref";
@@ -27,6 +29,7 @@ import {
 } from "./session-action-workspace";
 
 export interface SessionPromptActionParams {
+  browserAnnotations?: SessionPromptRequest["browser_annotations"];
   attachments?: SessionPromptAttachment[];
   expectedTurnId?: string;
   idempotencyKey?: string;
@@ -90,6 +93,9 @@ function promptRequestFromAction(
 ): SessionPromptRequest {
   const identity = promptIdentityForAction(params);
   return {
+    ...(params.browserAnnotations?.length
+      ? { browser_annotations: params.browserAnnotations }
+      : {}),
     ...(params.attachments?.length ? { attachments: params.attachments } : {}),
     idempotency_key: identity.idempotencyKey,
     message_id: identity.messageId,
@@ -115,6 +121,7 @@ function promptRequestFromAction(
 export function useSendSessionPrompt(options: UseSessionWorkspaceOptions = {}) {
   const queryClient = useQueryClient();
   const computerId = useCurrentComputerId();
+  const profile = useSessionRuntimeRenderContext()?.sessionProfileName;
   const keys = sessionKeys.forComputer(computerId);
   const { runtimeWorkspaceId } = useActiveWorkspace();
   const workspaceId = resolveWorkspaceId(options.workspaceId, runtimeWorkspaceId);
@@ -126,6 +133,15 @@ export function useSendSessionPrompt(options: UseSessionWorkspaceOptions = {}) {
       return isRemoteComputerId(computerId)
         ? sendSessionPrompt(workspace, params.id, request, undefined, computerId)
         : sendSessionPrompt(workspace, params.id, request);
+    },
+    onSuccess: (result, params) => {
+      if (workspaceId && params.browserAnnotations && !("outcome" in result)) {
+        acceptSessionBrowserAnnotations(
+          params.id,
+          { workspaceId, computerId, profile },
+          params.browserAnnotations
+        );
+      }
     },
     /** Projects typed Goal outcomes before refreshing authoritative session reads. */
     onSettled: (data, error, params) => {

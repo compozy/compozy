@@ -59,7 +59,11 @@ function useRemoteSessionGuard() {
   const isRemote = isRemoteComputerId(computerId);
   const computers = useComputers({ enabled: isRemote });
   const remoteComputer = isRemote ? findComputerById(computers.computers, computerId) : undefined;
+  const scopes: readonly string[] = remoteComputer?.scopes ?? [];
   return {
+    browserRead:
+      !isRemote || scopes.includes("browsers:read") || scopes.includes("browsers:operate"),
+    browserOperate: !isRemote || scopes.includes("browsers:operate"),
     remoteOfflineComputerName:
       isRemote && remoteComputer?.status === "offline" ? remoteComputer.name : null,
     remoteEntitlementPausedComputerName:
@@ -245,7 +249,21 @@ export function useSessionWindowController(input: {
       (summary.unread_failures_count ?? 0)
     : undefined;
 
+  const browser =
+    liveDataEnabled &&
+    remoteGuard.browserRead &&
+    !remoteGuard.remoteOfflineComputerName &&
+    !remoteGuard.remoteEntitlementPausedComputerName
+      ? {
+          windowId,
+          scope: { workspaceId, computerId, profile: session.profile_name },
+          sessionId,
+          readOnly: !remoteGuard.browserOperate || Boolean(successorId || session.archived_at),
+        }
+      : undefined;
+
   useSessionTopbarSlot({
+    browser,
     session,
     pullRequestExit: pullRequest.pullRequestExit,
     pullRequestRefresh: pullRequest.pullRequestRefresh,
@@ -289,6 +307,7 @@ export function useSessionWindowController(input: {
   });
 
   return {
+    browser,
     controls,
     inspector,
     review,

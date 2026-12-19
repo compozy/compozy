@@ -1,7 +1,11 @@
+import { useSessionRuntimeRenderContext } from "@/systems/session/hooks/use-session-runtime-render-context";
 import { ThreadPrimitive, useAuiState } from "@assistant-ui/react";
 import { useStore } from "@xstate/store-react";
 import type { ReactNode } from "react";
 
+import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
+import { SessionBrowserAnnotationRail } from "@/systems/session/components/session-browser-annotation-chip";
+import { sessionBrowserAnnotations } from "@/systems/session/lib/session-browser-annotations";
 import { SessionGoalHeaderContainer } from "@/systems/session/components/goal/session-goal-header-container";
 import { SessionGoalCommandErrorNotice } from "@/systems/session/components/goal/session-goal-command-error-notice";
 
@@ -205,6 +209,18 @@ export function SessionThread({
     sessionState,
   });
   const messageEdit = useSessionMessageEdit(thread.composer);
+  const browserScope = {
+    profile: useSessionRuntimeRenderContext()?.sessionProfileName,
+    workspaceId: workspaceId ?? "",
+    computerId: useCurrentComputerId(),
+  };
+  function withAnnotations(send?: SessionBusyInputHandler): SessionBusyInputHandler | undefined {
+    if (!send || !workspaceId) return send;
+    return draft => {
+      const browserAnnotations = sessionBrowserAnnotations(sessionId, browserScope);
+      return send(browserAnnotations.length ? { ...draft, browserAnnotations } : draft);
+    };
+  }
   // One scroll owner for the viewport and the rows that change height (ADR-007).
   const scrollStore = useStore(threadScrollLogic);
   // Steering an already-streaming turn snaps the viewport to the end instead
@@ -283,7 +299,17 @@ export function SessionThread({
                   {readOnly ? null : (
                     <SessionComposer
                       sessionId={sessionId}
-                      quoteSlot={<SessionTerminalQuoteSlot sessionId={sessionId} />}
+                      quoteSlot={
+                        <>
+                          <SessionTerminalQuoteSlot sessionId={sessionId} />
+                          {workspaceId && (
+                            <SessionBrowserAnnotationRail
+                              sessionId={sessionId}
+                              scope={browserScope}
+                            />
+                          )}
+                        </>
+                      }
                       composerState={thread.renderedComposer}
                       contentInset={contentInset}
                       decisionDock={
@@ -299,8 +325,10 @@ export function SessionThread({
                       }
                       canPrompt={thread.lifecycleCanPrompt}
                       onCancelPrompt={thread.handleCancelPrompt}
-                      onQueuePrompt={clarificationAnswer.answering(onQueuePrompt)}
-                      onSteerPrompt={clarificationAnswer.answering(handleSteerPrompt)}
+                      onQueuePrompt={clarificationAnswer.answering(withAnnotations(onQueuePrompt))}
+                      onSteerPrompt={clarificationAnswer.answering(
+                        withAnnotations(handleSteerPrompt)
+                      )}
                       placeholder={clarificationAnswer.placeholder}
                       isBusyInputPending={isBusyInputPending}
                       isSessionRunning={thread.runtimeRunning}

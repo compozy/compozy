@@ -1,3 +1,4 @@
+import type { SessionBrowserProps } from "../components/session-browser-actions";
 import type { WorktreePayload } from "@/systems/workspace";
 import type { SessionProcessPolicy } from "../adapters/session-processes-api";
 import type { PullRequestExitPlanView } from "../lib/pull-request-actions";
@@ -28,6 +29,7 @@ interface SessionTopbarPullRequestRefresh {
 }
 
 export interface UseSessionTopbarSlotInput {
+  browser?: SessionBrowserProps & { windowId: string };
   /** Absent for an unbound session — absence is the signal, not a placeholder. */
   worktreeBinding?: SessionTopbarWorktreeBinding;
   session: SessionPayload;

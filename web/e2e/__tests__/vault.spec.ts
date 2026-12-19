@@ -151,6 +151,38 @@ test("operator deletes a session-scoped secret then stores and deletes a vault s
   });
 });
 
+test("the browser namespace isolates Browser secrets in Vault", async ({ appPage, runtime }) => {
+  const suffix = Date.now();
+  const browserRef = `vault:browser/preview-${suffix}`;
+  const otherRef = `vault:providers/other-${suffix}`;
+  const refs = [browserRef, otherRef];
+  try {
+    for (const ref of refs) {
+      await runtime.requestJSON("/api/vault/secrets", {
+        method: "PUT",
+        body: JSON.stringify({ ref, kind: "api_key", secret_value: "namespace-fixture-value" }),
+      });
+    }
+    await ensureProjectWorkspace(appPage, runtime);
+    await appPage.goto(runtime.url("/vault"), { waitUntil: "domcontentloaded" });
+    await completeOnboardingIfPrompted(appPage);
+    const browser = appPage.getByTestId(`vault-secrets-delete-${browserRef}`);
+    const other = appPage.getByTestId(`vault-secrets-delete-${otherRef}`);
+    await expect(browser).toBeVisible({ timeout: 20_000 });
+    await expect(other).toBeVisible();
+    await selectVaultNamespace(appPage, "browser");
+    await expect.poll(() => new URL(appPage.url()).searchParams.get("namespace")).toBe("browser");
+    await expect(other).toHaveCount(0);
+    await expect(browser).toBeVisible();
+  } finally {
+    await Promise.all(
+      refs.map(ref =>
+        deleteVaultSecretIfPresent(runtime.url(`/api/vault/secrets?ref=${encodeURIComponent(ref)}`))
+      )
+    );
+  }
+});
+
 async function deleteVaultSecretIfPresent(url: string) {
   const response = await fetch(url, { method: "DELETE" });
   if (response.ok || response.status === 404) return;
