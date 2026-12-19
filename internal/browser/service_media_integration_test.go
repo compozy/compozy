@@ -72,6 +72,68 @@ func TestBrowserMediaChromium(t *testing.T) {
 		}
 	})
 
+	t.Run("Should serve a second resource while a download waits for more bytes", func(t *testing.T) {
+		t.Parallel()
+		m, a, db := chromiumService(t)
+		ctx, cancel := context.WithTimeout(t.Context(), 12*time.Second)
+		defer cancel()
+		started := make(chan struct{}, 1)
+		release := make(chan struct{})
+		site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch r.URL.Path {
+			case "/slow":
+				w.Header().Set("Content-Disposition", "attachment; filename=slow.txt")
+				if _, err := io.WriteString(w, "partial"); err != nil {
+					t.Errorf("write download: %v", err)
+					return
+				}
+				if err := http.NewResponseController(w).Flush(); err != nil {
+					t.Errorf("flush download: %v", err)
+					return
+				}
+				select {
+				case started <- struct{}{}:
+				case <-r.Context().Done():
+					return
+				}
+				select {
+				case <-release:
+				case <-r.Context().Done():
+				}
+			default:
+				if _, err := io.WriteString(w, "<!doctype html><title>Ready</title>"); err != nil {
+					t.Errorf("write page: %v", err)
+				}
+			}
+		}))
+		defer site.Close()
+		defer close(release)
+		tab, err := m.Open(ctx, a, OpenRequest{URL: site.URL})
+		requireOK(t, err)
+		_, err = m.Evaluate(ctx, a, tab.TabID, EvaluateRequest{
+			Expression: `document.body.appendChild(document.createElement("iframe")).src = "/slow"`,
+		})
+		requireOK(t, err)
+		select {
+		case <-started:
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		}
+		got, err := m.Evaluate(ctx, a, tab.TabID, EvaluateRequest{
+			AwaitPromise: true, Expression: `fetch("/second").then(r => r.ok)`,
+		})
+		requireOK(t, err)
+		if string(got.Value) != "true" {
+			t.Fatalf("second response = %s", got.Value)
+		}
+		requireOK(t, m.Close(ctx, a, tab.TabID))
+		rows, err := db.ListBrowserArtifacts(ctx, a.ProfileID, 1)
+		requireOK(t, err)
+		if len(rows) != 0 {
+			t.Fatal("The tab retained an incomplete download.")
+		}
+	})
+
 	t.Run("Should expose a PDF response and keep the tab ready for the next navigation", func(t *testing.T) {
 		t.Parallel()
 		m, a, _ := chromiumService(t)

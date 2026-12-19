@@ -67,7 +67,8 @@ func TestBrowserService(t *testing.T) {
 			Warning JournalWarning `json:"journal_warning"`
 		}
 		requireOK(t, json.Unmarshal(data, &reply))
-		if !reply.OK || reply.TabID != tab.TabID || reply.Warning.Code != "applied_unrecorded" || reply.Warning.Retryable {
+		if !reply.OK || reply.TabID != tab.TabID || reply.Warning.Code != "applied_unrecorded" ||
+			reply.Warning.Retryable {
 			t.Fatalf("action result = %s", data)
 		}
 		if len(j.operations) != 1 || len(page.methods) != 2 || page.methods[0] != cdpDispatchKeyEvent ||
