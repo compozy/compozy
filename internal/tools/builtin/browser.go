@@ -100,8 +100,11 @@ var browserSpecs = []struct {
 		toolspkg.ToolIDBrowserAct,
 		toolspkg.RiskOpenWorld,
 		"Browser Act",
-		"Act on a tab. For a stale reference, get a new snapshot. For a popup, ask the operator for help. " +
-			"If effect_may_have_committed is true or the outcome is applied_unrecorded, do not repeat the action.",
+		"Act on a tab. For a stale reference, get a new snapshot. " +
+			"If human_action_required is true, ask the operator to resolve the popup or dialog. " +
+			"On error, read phase and retryable in error.details. " +
+			"If retryable is false or effect_may_have_committed is true, do not repeat the action. " +
+			"If the outcome is applied_unrecorded, the action succeeded. Do not repeat it.",
 		`{"type":"object","properties":{"tab_id":{"type":"string"},"action":{"type":"string","enum":["click",` +
 			`"double_click","type","fill","hover","select","drag","press","scroll","resize","set_appearance","dialog",` +
 			`"upload"]},"paths":{"type":"array","items":{"type":"string"}},"chooser_id":{"type":"string"},` +
@@ -110,11 +113,14 @@ var browserSpecs = []struct {
 			`"items":{"type":"string"}},"source_ref":{"type":"string"},"target_ref":{"type":"string"},` +
 			`"key":{"type":"string"},"modifiers":{"type":"array","items":{"type":"string"}},` +
 			`"delta_x":{"type":"number"},"delta_y":{"type":"number"},"viewport":{"type":"object"},` +
-			`"zoom":{"type":"number","minimum":0.25,"maximum":5},"color_scheme":{"type":"string"},"dialog":{"type":"object"},"timeout_ms":{"type":"integer"}},` +
+			`"zoom":{"type":"number","minimum":0.25,"maximum":5},"color_scheme":{"type":"string"},` +
+			`"dialog":{"type":"object","properties":{"dialog_id":{"type":"string"},"document_gen":{"type":"integer"},` +
+			`"accept":{"type":"boolean"},"prompt_text":{"type":"string"}}},"timeout_ms":{"type":"integer"}},` +
 			`"additionalProperties":false,"required":["tab_id","action"]}`,
 		`{"type":"object","properties":{"tab_id":{},"action":{},"ok":{},"dialog_pending":{},` +
 			`"outcome":{"type":"string"},"error_code":{"type":"string"},"human_action_required":{"type":"boolean"},` +
-			`"journal_warning":{"type":"object","properties":{"code":{},"message":{},"retryable":{"type":"boolean"}}},"url":{},"title":{},"epoch":{}}}`,
+			`"journal_warning":{"type":"object","properties":{"code":{},"message":{},"retryable":{"type":"boolean"}}},` +
+			`"url":{},"title":{},"epoch":{}}}`,
 	},
 	{
 		toolspkg.ToolIDBrowserWait,
@@ -169,10 +175,12 @@ var browserSpecs = []struct {
 		toolspkg.ToolIDBrowserJournal,
 		toolspkg.RiskRead,
 		"Browser Journal",
-		"List or export browser journal entries. Use the same filters for each page.",
+		"List or export browser journal entries. Use outcome=failed for current and older errors. " +
+			"Keep the same filters for each page.",
 		`{"type":"object","properties":{"tab_id":{"type":"string"},"session_id":{"type":"string"},` +
 			`"q":{"type":"string"},"actor_kind":{"type":"string","enum":["human","agent","extension","app","system"]},` +
-			`"outcome":{"type":"string","enum":["ok","failed","interrupted","applied_unrecorded"]},"kind":{"type":"string"},"since":{"type":"string"},"until":{"type":"string"},"cursor":{"type":"string"},` +
+			`"outcome":{"type":"string","enum":["ok","failed","interrupted","applied_unrecorded"]},` +
+			`"kind":{"type":"string"},"since":{"type":"string"},"until":{"type":"string"},"cursor":{"type":"string"},` +
 			`"limit":{"type":"integer"},"action":{"type":"string","enum":["list","export"]},"format":{"type":"string",` +
 			`"enum":["markdown-zip","json-zip"]}},"required":["action"],"additionalProperties":false}`,
 		`{"type":"object","properties":{"entries":{},"next_cursor":{},"format":{},"bundle_base64":{},"artifacts":{}}}`,

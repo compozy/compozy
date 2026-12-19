@@ -3,7 +3,6 @@ import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "@compozy/ui";
 import { useBrowserPageEvents } from "./use-browser-page-events";
 import { useBrowserTabStream } from "./use-browser-tab-stream";
-import { useThemePreference } from "@/systems/theme";
 import { useDisplayScale, type BrowserDisplay } from "./use-display-scale";
 import { browserCanvasSize, browserCursor, installBrowserInput } from "../lib/browser-input";
 import { browserKeys } from "../lib/query-keys";
@@ -15,6 +14,7 @@ export interface BrowserSurfaceProps {
   readOnly: boolean;
   interactive: boolean;
   visible?: boolean;
+  resolvedTheme?: "light" | "dark";
   agentName: string;
   onPopup: (url: string) => void;
   onReveal?: () => Promise<void>;
@@ -52,6 +52,7 @@ export function useHeadlessBrowserSurface({
   readOnly,
   interactive,
   visible = true,
+  resolvedTheme,
   onPopup,
   onReveal,
 }: BrowserSurfaceProps) {
@@ -62,7 +63,6 @@ export function useHeadlessBrowserSurface({
   const [painted, setPainted] = useState<{ viewport: BrowserViewport; signal: AbortSignal }>();
   const [pageCursor, setPageCursor] = useState("default");
   const display = useDisplayScale(surface);
-  const { resolvedTheme } = useThemePreference();
   useEffect(() => {
     if (!surface || typeof IntersectionObserver === "undefined") return;
     const observer = new IntersectionObserver(([entry]) =>

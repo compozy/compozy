@@ -143,7 +143,7 @@ func (t *liveTab) navigate(
 				t.mu.Unlock()
 			}
 		} else {
-			err = t.driver.Call(ctx, "", epoch, "Page.navigate", map[string]string{"url": r.URL}, nil)
+			err = t.driver.Call(ctx, "", epoch, "Page.navigate", map[string]string{fieldURL: r.URL}, nil)
 		}
 	default:
 		return result, invalidAction()

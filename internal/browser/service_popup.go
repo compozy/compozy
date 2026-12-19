@@ -261,7 +261,7 @@ func (p *popupPage) resume(ctx context.Context) error {
 		return err
 	}
 	p.opener.broadcastMedia(map[string]string{
-		fieldType: "popup", fieldTabID: t.id, "opener_tab_id": p.opener.id, "url": view.URL,
+		fieldType: "popup", fieldTabID: t.id, "opener_tab_id": p.opener.id, fieldURL: view.URL,
 	})
 	t.queueMetadata()
 	return nil

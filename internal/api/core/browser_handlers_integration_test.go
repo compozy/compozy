@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"image"
 	"image/jpeg"
+	"image/png"
 	"io"
 	"net"
 	"net/http"
@@ -146,8 +147,53 @@ func (p *delayedBrowserPage) FenceTakeover(ctx context.Context, _ uint64) error 
 
 type journalTransport struct{ core.BrowserService }
 
+func (journalTransport) GetArtifact(_ context.Context, a browser.Actor, id string) (browser.ArtifactHandle, error) {
+	if a.WorkspaceID != "ws" || id != "capture" {
+		return browser.ArtifactHandle{}, &browser.Error{Code: browser.ErrorCodePermissionDenied}
+	}
+	var data bytes.Buffer
+	if err := png.Encode(&data, image.NewRGBA(image.Rect(0, 0, 640, 32))); err != nil {
+		return browser.ArtifactHandle{}, err
+	}
+	return browser.ArtifactHandle{MIMEType: "image/png", Bytes: int64(data.Len()), Body: io.NopCloser(&data)}, nil
+}
+
 func (journalTransport) Execute(_ context.Context, _ browser.Actor, op, id string, raw []byte) (any, error) {
-	if op == "journal-export" {
+	switch op {
+	case "journal-facets":
+		var req browser.JournalListRequest
+		if err := json.Unmarshal(raw, &req); err != nil {
+			return nil, err
+		}
+		if req.Outcome != "failed" || req.Q != "checkout" || req.ActorKind != browser.ActorAgent {
+			return nil, errors.New("missing journal filters")
+		}
+		return browser.JournalFacets{
+			Outcomes: []browser.JournalFacet{{Value: "failed", Label: "Failed", Count: 2}},
+		}, nil
+	case "recent-visits":
+		return browser.RecentVisits{Visits: []browser.RecentVisit{{
+			URL: "https://shop.test/checkout", Title: "Checkout", VisitedAt: time.Unix(100, 0).UTC(),
+		}}}, nil
+	case "downloads", "download-dismiss":
+		if id != "tab" {
+			return nil, errors.New("missing tab ID")
+		}
+		item := browser.DownloadInfo{DownloadID: "dl_1", Filename: "receipt.pdf", State: "ready", Size: 42}
+		if op == "downloads" {
+			return browser.DownloadList{Downloads: []browser.DownloadInfo{item}}, nil
+		}
+		var req struct {
+			DownloadID string `json:"download_id"`
+		}
+		if err := json.Unmarshal(raw, &req); err != nil {
+			return nil, err
+		}
+		if req.DownloadID != item.DownloadID {
+			return nil, errors.New("incorrect download ID")
+		}
+		return map[string]bool{"ok": true}, nil
+	case "journal-export":
 		var req browser.JournalExportRequest
 		if err := json.Unmarshal(raw, &req); err != nil {
 			return nil, err
@@ -174,6 +220,104 @@ func (journalTransport) Execute(_ context.Context, _ browser.Actor, op, id strin
 }
 
 func TestBrowserLocalTransports(t *testing.T) {
+	t.Run("Should serve only the requested thumbnail size over the local socket", func(t *testing.T) {
+		t.Parallel()
+		client := browserSocket(t, journalTransport{})
+		const path = "http://localhost/api/workspaces/ws/browser-artifacts/capture"
+		for _, tc := range []struct {
+			query string
+			width int
+		}{{"", 640}, {"?w=320", 320}, {"?w=480", 480}, {"?w=999", 0}} {
+			req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, path+tc.query, nil)
+			browserCheck(t, err)
+			resp, err := client.Do(req)
+			browserCheck(t, err)
+			if tc.width == 0 {
+				browserCheck(t, resp.Body.Close())
+				if resp.StatusCode != http.StatusBadRequest {
+					t.Fatalf("Invalid width returned %s", resp.Status)
+				}
+				continue
+			}
+			cfg, err := png.DecodeConfig(resp.Body)
+			browserCheck(t, errors.Join(err, resp.Body.Close()))
+			if resp.StatusCode != http.StatusOK || cfg.Width != tc.width ||
+				resp.Header.Get("Cache-Control") != "no-store" {
+				t.Fatalf(
+					"Thumbnail %s returned %s, width %d, headers %v",
+					tc.query,
+					resp.Status,
+					cfg.Width,
+					resp.Header,
+				)
+			}
+		}
+	})
+	t.Run("Should distinguish stale prompt answers from stale element references", func(t *testing.T) {
+		t.Parallel()
+		base := browserHTTP(t, journalTransport{}) + "/api/workspaces/ws/browsers/stale/act"
+		client := http.Client{Timeout: 5 * time.Second}
+		for _, tc := range []struct {
+			body string
+			code browser.ErrorCode
+		}{
+			{`{"action":"dialog","dialog":{"dialog_id":"old","document_gen":7,"accept":true}}`, browser.ErrorCodeStalePrompt},
+			{`{"action":"dialog","dialog":{"accept":false}}`, browser.ErrorCodeStaleRef},
+			{`{"action":"click","ref":"old"}`, browser.ErrorCodeStaleRef},
+		} {
+			req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, base, strings.NewReader(tc.body))
+			browserCheck(t, err)
+			req.Header.Set("Content-Type", "application/json")
+			resp, err := client.Do(req)
+			browserCheck(t, err)
+			var got browser.Error
+			browserCheck(t, errors.Join(json.NewDecoder(resp.Body).Decode(&got), resp.Body.Close()))
+			if resp.StatusCode != http.StatusConflict || got.Code != tc.code {
+				t.Fatalf("Action %s returned %s and %s", tc.body, resp.Status, got.Code)
+			}
+		}
+	})
+	t.Run("Should reject a file chooser answer for a document the upload service cannot verify", func(t *testing.T) {
+		t.Parallel()
+		client := browserSocket(t, browserMediaFixture{})
+		const path = "http://localhost/api/workspaces/ws/browsers/tab/uploads?chooser_id=old&document_gen=7"
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, path, strings.NewReader("--end--\r\n"))
+		browserCheck(t, err)
+		req.Header.Set("Content-Type", "multipart/form-data; boundary=end")
+		resp, err := client.Do(req)
+		browserCheck(t, err)
+		var got browser.Error
+		browserCheck(t, errors.Join(json.NewDecoder(resp.Body).Decode(&got), resp.Body.Close()))
+		if resp.StatusCode != http.StatusConflict || got.Code != browser.ErrorCodeStalePrompt {
+			t.Fatalf("File chooser returned %s and %s", resp.Status, got.Code)
+		}
+	})
+	t.Run("Should serve journal facets, recent visits and download operations over HTTP", func(t *testing.T) {
+		t.Parallel()
+		base := browserHTTP(t, journalTransport{}) + "/api/workspaces/ws"
+		client := http.Client{Timeout: 5 * time.Second}
+		for _, tc := range []struct {
+			method, path, want string
+		}{
+			{
+				http.MethodGet, "/browser-journal/facets?actor_kind=agent&q=checkout&outcome=failed",
+				`"outcomes":[{"value":"failed","label":"Failed","count":2}]`,
+			},
+			{http.MethodGet, "/browser-journal/recent-visits", `"url":"https://shop.test/checkout"`},
+			{http.MethodGet, "/browsers/tab/downloads", `"download_id":"dl_1"`},
+			{http.MethodPost, "/browsers/tab/downloads/dl_1/dismiss", `"ok":true`},
+		} {
+			req, err := http.NewRequestWithContext(t.Context(), tc.method, base+tc.path, nil)
+			browserCheck(t, err)
+			resp, err := client.Do(req)
+			browserCheck(t, err)
+			body, err := io.ReadAll(resp.Body)
+			browserCheck(t, errors.Join(err, resp.Body.Close()))
+			if resp.StatusCode != http.StatusOK || !bytes.Contains(body, []byte(tc.want)) {
+				t.Fatalf("%s returned %d, body %s", tc.path, resp.StatusCode, body)
+			}
+		}
+	})
 	t.Run("Should preserve applied actions, conflicts and journal archives over HTTP", func(t *testing.T) {
 		t.Parallel()
 		base := browserHTTP(t, journalTransport{}) + "/api/workspaces/ws"

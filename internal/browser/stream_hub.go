@@ -144,7 +144,7 @@ func (v *Viewer) Handle(
 	case inputReleaseControl:
 		defer v.mu.Unlock()
 		return c.Release(ctx, v.actor)
-	case "mouse", inputWheel, "key", "text":
+	case inputMouse, inputWheel, fieldKey, "text":
 		if err := c.takeInput(ctx, v.actor); err != nil {
 			v.mu.Unlock()
 			return err

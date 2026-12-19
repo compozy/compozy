@@ -84,6 +84,36 @@ func scriptedPage(t *testing.T, steps []step) (*Driver, <-chan []command) {
 }
 
 func TestNavigate(t *testing.T) {
+	for _, tc := range []struct{ name, code string }{
+		{"Should preserve a DNS failure", "net::ERR_NAME_NOT_RESOLVED"},
+		{"Should preserve a refused connection", "net::ERR_CONNECTION_REFUSED"},
+		{"Should preserve a TLS failure", "net::ERR_CERT_AUTHORITY_INVALID"},
+		{"Should preserve an offline failure", "net::ERR_INTERNET_DISCONNECTED"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			reply := fmt.Sprintf(`{"loaderId":"main","errorText":%q}`, tc.code)
+			d, _ := scriptedPage(t, []step{{"Page.navigate", reply}})
+			ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+			defer cancel()
+			err := d.Navigate(ctx, "", 1, "https://example.test")
+			nav, ok := errors.AsType[*NavigationError](err)
+			if !ok || nav.Code != tc.code || nav.LoaderID != "main" {
+				t.Fatalf("got %#v, want navigation code %q for the main loader", err, tc.code)
+			}
+		})
+	}
+	t.Run("Should keep the loader of an aborted navigation for document capture", func(t *testing.T) {
+		t.Parallel()
+		d, _ := scriptedPage(t, []step{{"Page.navigate", `{"loaderId":"capture","errorText":"net::ERR_ABORTED"}`}})
+		ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+		defer cancel()
+		err := d.Navigate(ctx, "", 1, "https://example.test")
+		abort, ok := errors.AsType[*NavigationAborted](err)
+		if !ok || abort.LoaderID != "capture" {
+			t.Fatalf("got %#v, want an abort for the capture loader", err)
+		}
+	})
 	t.Run("Should terminate synchronous JavaScript after a one second probe", func(t *testing.T) {
 		t.Parallel()
 		d, calls := scriptedPage(

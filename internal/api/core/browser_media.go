@@ -202,7 +202,8 @@ func handleMediaUpload(c *gin.Context, svc browserMediaService, a browser.Actor,
 
 // BrowserThumbnail reads an authorized PNG. The artifact handler owns the source body.
 func BrowserThumbnail(src browser.ArtifactHandle, width string) (browser.ArtifactHandle, error) {
-	if (width != "320" && width != "480") || src.MIMEType != "image/png" {
+	w, err := strconv.Atoi(width)
+	if err != nil || (width != "320" && width != "480") || src.MIMEType != "image/png" {
 		return browser.ArtifactHandle{}, browserDenied(browser.ErrorCodeInvalidRequest)
 	}
 	const maxPNG = 32 << 20
@@ -223,7 +224,6 @@ func BrowserThumbnail(src browser.ArtifactHandle, width string) (browser.Artifac
 	if cfg.Width > maxPNG/cfg.Height {
 		return browser.ArtifactHandle{}, browserDenied(browser.ErrorCodeResultTooLarge)
 	}
-	w, _ := strconv.Atoi(width)
 	if cfg.Width > w {
 		img, err := png.Decode(bytes.NewReader(data))
 		if err != nil {
@@ -232,7 +232,7 @@ func BrowserThumbnail(src browser.ArtifactHandle, width string) (browser.Artifac
 		dst := image.NewRGBA(image.Rect(0, 0, w, max(1, (cfg.Height*w+cfg.Width/2)/cfg.Width)))
 		draw.CatmullRom.Scale(dst, dst.Bounds(), img, img.Bounds(), draw.Src, nil)
 		var buf bytes.Buffer
-		if err = png.Encode(&buf, dst); err != nil {
+		if err := png.Encode(&buf, dst); err != nil {
 			return browser.ArtifactHandle{}, err
 		}
 		data = buf.Bytes()

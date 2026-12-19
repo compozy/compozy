@@ -3,6 +3,7 @@ package browser
 import (
 	"context"
 	"errors"
+	"slices"
 	"time"
 )
 
@@ -28,8 +29,7 @@ func (m *Manager) rememberCloseLocked(a Actor, id string, reason CloseReason) {
 }
 
 func (m *Manager) missingLocked(a Actor, id string) error {
-	for i := len(m.recentlyClosed) - 1; i >= 0; i-- {
-		entry := m.recentlyClosed[i]
+	for _, entry := range slices.Backward(m.recentlyClosed) {
 		if entry.id == id && entry.workspace == a.WorkspaceID && entry.profile == a.ProfileID &&
 			time.Now().Before(entry.expires) {
 			return &Error{Code: ErrorCodeTabNotFound, Message: "The browser tab is closed.", Reason: entry.reason}

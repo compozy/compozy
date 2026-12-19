@@ -106,7 +106,7 @@ func (t *liveTab) documentMessage(raw string) {
 		t.mu.Unlock()
 		return
 	case "clipboard":
-		if len(msg.Text) == 0 || len(msg.Text) > 8192 {
+		if msg.Text == "" || len(msg.Text) > 8192 {
 			return
 		}
 	case inputSelectMenu:

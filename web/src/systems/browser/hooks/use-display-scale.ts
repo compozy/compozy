@@ -35,41 +35,45 @@ function sameDisplay(a: BrowserDisplay | undefined, b: BrowserDisplay) {
   );
 }
 
+function subscribeToDisplay(element: HTMLElement, onDisplay: (display: BrowserDisplay) => void) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let media: MediaQueryList | undefined;
+  let current: BrowserDisplay | undefined;
+  const update = (entry?: ResizeObserverEntry) => {
+    const next = measure(element, entry);
+    clearTimeout(timer);
+    if (!next.deviceWidth || !next.deviceHeight || sameDisplay(current, next)) return;
+    const publish = () => {
+      current = next;
+      onDisplay(next);
+    };
+    if (current) timer = setTimeout(publish, 150);
+    else publish();
+  };
+  const resolutionChanged = () => {
+    media?.removeEventListener("change", resolutionChanged);
+    media = window.matchMedia?.(`(resolution: ${window.devicePixelRatio || 1}dppx)`);
+    media?.addEventListener("change", resolutionChanged);
+    update();
+  };
+  const resized = () => update();
+  const observer = new ResizeObserver(entries => update(entries[0]));
+  observer.observe(element);
+  window.addEventListener("resize", resized);
+  resolutionChanged();
+  return () => {
+    clearTimeout(timer);
+    observer.disconnect();
+    media?.removeEventListener("change", resolutionChanged);
+    window.removeEventListener("resize", resized);
+  };
+}
+
 export function useDisplayScale(element: HTMLElement | null) {
   const [display, setDisplay] = useState<BrowserDisplay>();
   useEffect(() => {
     if (!element) return;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    let media: MediaQueryList | undefined;
-    let current: BrowserDisplay | undefined;
-    const update = (entry?: ResizeObserverEntry) => {
-      const next = measure(element, entry);
-      clearTimeout(timer);
-      if (!next.deviceWidth || !next.deviceHeight || sameDisplay(current, next)) return;
-      const publish = () => {
-        current = next;
-        setDisplay(next);
-      };
-      if (current) timer = setTimeout(publish, 150);
-      else publish();
-    };
-    const resolutionChanged = () => {
-      media?.removeEventListener("change", resolutionChanged);
-      media = window.matchMedia?.(`(resolution: ${window.devicePixelRatio || 1}dppx)`);
-      media?.addEventListener("change", resolutionChanged);
-      update();
-    };
-    const resized = () => update();
-    const observer = new ResizeObserver(entries => update(entries[0]));
-    observer.observe(element);
-    window.addEventListener("resize", resized);
-    resolutionChanged();
-    return () => {
-      clearTimeout(timer);
-      observer.disconnect();
-      media?.removeEventListener("change", resolutionChanged);
-      window.removeEventListener("resize", resized);
-    };
+    return subscribeToDisplay(element, setDisplay);
   }, [element]);
   return display;
 }

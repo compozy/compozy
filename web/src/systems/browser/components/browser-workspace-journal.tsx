@@ -1,17 +1,11 @@
 import { useTopbarSlot } from "@compozy/ui";
 import { History } from "@compozy/ui/icons";
-import type {
-  BrowserScope,
-  BrowserSessionTarget,
-  BrowserJournalFacets,
-  BrowserJournalEntry,
-} from "../types";
+import type { BrowserScope, BrowserSessionTarget, BrowserJournalEntry } from "../types";
 import { useJournalFilters } from "../hooks/use-journal-filters";
 import { useBrowserTabs } from "../hooks/use-browser-tabs";
 import { BrowserJournalArtifact, BrowserJournalThumbnail } from "./browser-journal-artifact";
 import { BrowserJournalPage } from "./browser-journal-page";
 import { journalDay, journalTitle, tabLabel, type JournalItem } from "./browser-journal-rows";
-import type { Choice } from "./browser-journal-toolbar";
 
 export interface BrowserWorkspaceJournalProps extends BrowserScope {
   readOnly?: boolean;
@@ -52,15 +46,10 @@ function actorName(entry: BrowserJournalEntry) {
 }
 
 function JournalController(props: BrowserWorkspaceJournalProps) {
-  const {
-    journal,
-    catalog: facets,
-    controls,
-  } = useJournalFilters(props, {
+  const { journal, catalog, controls } = useJournalFilters(props, {
     tab_id: props.tabId,
     kind: props.journalKind,
   });
-  const catalog: (BrowserJournalFacets & { outcomes?: Choice[] }) | undefined = facets;
   const tabs = useBrowserTabs(props);
   const live = new Map(tabs.tabs.map(t => [t.tab_id, t]));
   const tabsKnown = tabs.isSuccess && !tabs.hasNextPage;

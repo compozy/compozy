@@ -7,6 +7,7 @@ import { browserKeys } from "../../lib/query-keys";
 import { browserApi } from "../../adapters/browser-api";
 import { BrowserApiError } from "../../adapters/browser-http";
 import { saveBrowserFile } from "../../lib/browser-download";
+import type { BrowserJournalEntry } from "../../types";
 import { journalTitle } from "../browser-journal-rows";
 import { journalFixture } from "../../mocks/browser-journal";
 import { BrowserJournalPage } from "../browser-journal-page";
@@ -17,7 +18,7 @@ vi.mock("../../lib/browser-download", () => ({ saveBrowserFile: vi.fn() }));
 function Toolbar() {
   return <>{useTopbarSlotValue()?.toolbar}</>;
 }
-const row = {
+const row: BrowserJournalEntry = {
   id: "event",
   tab_id: "closed",
   kind: "navigate",
@@ -29,7 +30,7 @@ const row = {
   session_id: "session",
   tab_title: "Checkout",
   duration_ms: 1350,
-  outcome: "ok" as const,
+  outcome: "ok",
   artifact_id: "",
 };
 function journal(readOnly = false, artifactId = "", facetError?: Error) {
@@ -182,20 +183,39 @@ describe("BrowserWorkspaceJournal", () => {
     expect(await screen.findByText("Checkout opened")).toBeVisible();
   });
   it("exports the selected closed tab and session with the selected format", async () => {
-    const { download, archive } = journal();
+    const { list, facets, download, archive } = journal();
     await screen.findByText("Checkout opened");
     await userEvent.click(screen.getByLabelText("Tab"));
     expect(await screen.findByRole("option", { name: /Archive.*Closed.*6/ })).toBeVisible();
     await userEvent.click(await screen.findByRole("option", { name: /shop.example.*Closed.*47/ }));
     await userEvent.click(screen.getByLabelText("Session"));
     await userEvent.click(await screen.findByRole("option", { name: /Review checkout/ }));
-    await userEvent.click(screen.getByRole("button", { name: /^Errors/ }));
+    await userEvent.click(screen.getByRole("button", { name: "You" }));
+    await waitFor(() =>
+      expect(list).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ actor_kind: "human" }),
+        expect.any(AbortSignal)
+      )
+    );
+    const errors = await screen.findByRole("button", { name: /^Errors\s*2$/ });
+    await userEvent.click(errors);
+    const selected = expect.objectContaining({
+      tab_id: "closed",
+      actor_kind: undefined,
+      outcome: "failed",
+      session_id: "session",
+    });
+    await waitFor(() =>
+      expect(facets).toHaveBeenCalledWith(expect.anything(), selected, expect.any(AbortSignal))
+    );
+    expect(list).toHaveBeenCalledWith(expect.anything(), selected, expect.any(AbortSignal));
     await userEvent.click(screen.getByRole("button", { name: "Export" }));
     await userEvent.click(await screen.findByRole("menuitem", { name: "JSON (.zip)" }));
     await waitFor(() =>
       expect(download).toHaveBeenCalledWith(
         expect.objectContaining({ workspaceId: "one" }),
-        expect.objectContaining({ tab_id: "closed", outcome: "failed", session_id: "session" }),
+        selected,
         "json-zip"
       )
     );
@@ -281,8 +301,18 @@ function journalLayout() {
 }
 
 describe("Journal timeline", () => {
-  it("labels old events and moves between details with arrow keys", async () => {
-    expect(journalTitle({ ...row, kind: "act", summary: "act" })).toBe("Used the page");
+  it.each([
+    ["act", "Used the page"],
+    ["get", "Read the tab state"],
+    ["snapshot", "Read the page"],
+    ["logs", "Read the page logs"],
+    ["wait", "Waited for the page"],
+    ["unrecognized", "Other activity"],
+  ])("gives legacy %s events a readable label", (kind, label) => {
+    expect(journalTitle({ ...row, kind, summary: kind })).toBe(label);
+  });
+
+  it("moves between details with arrow keys", async () => {
     journalLayout();
     const props = journalFixture("idle");
     render(<BrowserJournalPage {...props} />);

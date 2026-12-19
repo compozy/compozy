@@ -29,10 +29,12 @@ Integrated Browser · S4 · US-002 · US-021 · E2E-002
 9. On a desktop tab, open DevTools, navigate, then close DevTools. Trigger a console message and a file chooser.
 10. Confirm that automation receives both events. Verify that a reference from the previous document fails.
 11. End one guest process. Confirm that only that page reconnects. Check both tab IDs and the desktop runtime.
-12. Disconnect the desktop relay. Restore connectivity. Confirm that both pages recover without an explicit runtime switch.
-13. Close one tab. Confirm that it does not reopen after the next relay reconnect.
-14. Open the download fixture. Confirm that the focused page asks for a destination and a hidden page cannot save.
-15. Open the sign-in popup. Confirm that it can send its result to the opener and cannot access protected origins.
-16. Request full screen. Confirm that the app window retains its bounds.
+12. Ask an agent to open a visible desktop tab. Take control of that tab as the operator.
+13. Disconnect the desktop relay. Restore connectivity. Confirm that all pages recover without an explicit runtime switch.
+14. Run `compozy browser get "$TAB_ID" -o json` for the agent tab. Confirm `origin.creator_kind=agent` and `origin.background=true`.
+15. Close one tab. Confirm that it does not reopen after the next relay reconnect.
+16. Open the download fixture. Confirm that the focused page asks for a destination and a hidden page cannot save.
+17. Open the sign-in popup. Confirm that it can send its result to the opener and cannot access protected origins.
+18. Request full screen. Confirm that the app window retains its bounds.
 
 2026-12-19 · Local scope. DevTools paused automation. A new snapshot succeeded after the inspector closed. Two desktop guests kept their IDs and login after an explicit profile switch. The response warned about localStorage and IndexedDB.
