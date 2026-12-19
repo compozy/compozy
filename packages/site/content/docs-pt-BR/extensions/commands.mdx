@@ -1,0 +1,250 @@
+---
+title: Comandos de extensões
+description: Apresente uma ferramenta da extensão como comando para o operador. Veja como declarar caminhos aninhados e flags e quando usar exec ou tool invoke.
+---
+
+Uma extensão pode apresentar qualquer uma de suas ferramentas como comando para o operador.
+
+```bash
+compozy extension exec notes --cmd add --text "ship the beta" --tag release
+```
+
+Um comando é um **conjunto de metadados de apresentação da ferramenta**. Ele usa o mesmo runtime. `exec` resolve o descritor do comando e faz exatamente uma chamada `POST /api/tools/ext__notes__add/invoke`. A política da ferramenta, as aprovações, as restrições de risco, a disponibilidade e `trusted_workspace` continuam em vigor. O comando respeita todas as restrições da chamada `tool invoke` equivalente.
+
+<OperatorNote>
+  O CompozyOS não inclui comandos próprios nessa interface. O comando `archive` do spec-cycle que
+  motivou a interface pertence ao programa independente `cmd-archive`. Esta distribuição inclui os
+  mecanismos de declaração, descoberta e execução. As extensões de teste do repositório e o exemplo
+  `notes-commands` abaixo demonstram como usá-los.
+</OperatorNote>
+
+## Declare um comando
+
+Adicione um bloco `command` ao registro da ferramenta. Mantenha a declaração existente, inclusive o schema de entrada, o handler e a classe de risco.
+
+```go
+compozysdk.Tool[addInput](
+	extension,
+	"add",
+	compozysdk.ToolOptions{
+		Description: "Store one note",
+		InputSchema: addInputSchema,
+		Command: &compozysdk.ExtensionCommandSpec{
+			Verb:    "add",
+			Summary: "Store one note",
+			Example: `--text "ship the beta" --tag release --tag beta`,
+			Flags:   map[string]string{"text": "text", "tag": "tags"},
+		},
+	},
+	handleAdd,
+)
+```
+
+Em TypeScript, a estrutura é a mesma.
+
+```ts
+extension.tool<AddInput>(
+  "add",
+  {
+    description: "Store one note",
+    inputSchema: addInputSchema,
+    command: {
+      verb: "add",
+      summary: "Store one note",
+      example: '--text "ship the beta" --tag release --tag beta',
+      flags: { text: "text", tag: "tags" },
+    },
+  },
+  handleAdd
+);
+```
+
+`flags` associa o nome de uma flag da CLI a um campo de **primeiro nível** do schema de entrada da ferramenta. Os nomes da flag e do campo podem ser diferentes.
+
+## Grupos e caminhos aninhados
+
+Um verbo é um caminho com segmentos separados por `/`. A Host API usa a mesma hierarquia nos caminhos dos métodos.
+
+```go
+Command: &compozysdk.ExtensionCommandSpec{
+	Verb:    "list/recent",
+	Summary: "List the most recent notes",
+	Example: "--limit 3 --format markdown",
+	Flags:   map[string]string{"limit": "limit", "format": "format"},
+},
+```
+
+Declare o grupo pai para incluir o texto de ajuda.
+
+```go
+extension.CommandGroup("list", "Read stored notes")
+```
+
+```ts
+extension.commandGroup("list", "Read stored notes");
+```
+
+O CompozyOS aplica as regras a seguir durante o build **e** o carregamento do manifesto.
+
+| Regra                                                | Detalhes                                                                                                                     |
+| ---------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| No máximo dois níveis                                | `group/leaf`. O CompozyOS rejeita um terceiro segmento.                                                                      |
+| Grupos não são executáveis                           | `--cmd list` retorna um erro e lista as folhas do grupo. Nenhuma chamada chega ao runtime da ferramenta.                     |
+| Cada folha representa uma única ferramenta           | Um handler, um schema de entrada, um conjunto de flags e uma classe de risco.                                                |
+| Grupos não têm flags                                 | Cada folha declara todas as suas flags. Assim, as chamadas não herdam estado.                                                |
+| Cada caminho é único na extensão                     | Um caminho duplicado causa uma falha no build. A mensagem identifica as duas ferramentas.                                    |
+| Uma folha não pode ser prefixo de grupo              | `list` e `list/recent` não podem ser folhas ao mesmo tempo.                                                                  |
+| Cada grupo declarado precisa de pelo menos uma folha | O CompozyOS rejeita grupos sem folhas, caminhos de grupo com vários segmentos, segmentos vazios e barras iniciais ou finais. |
+
+Você também pode deixar os grupos implícitos. A árvore de ajuda ainda agrupa os comandos por prefixo, sem descrição.
+
+Os caminhos dos comandos são independentes dos IDs das ferramentas. O caminho `list/recent` corresponde a `ext__notes__list_recent`. Assim, você pode reorganizar a árvore sem alterar os IDs usados pelos agentes.
+
+## Flags geradas a partir do schema
+
+O daemon transforma cada campo mapeado em uma flag tipada. Depois de resolver as referências `$ref` canônicas, aceita os tipos a seguir.
+
+| Schema                                                   | Flag gerada                                                                                          |
+| -------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `string`, `boolean`, `integer`, `number`                 | Uma flag escalar.                                                                                    |
+| `["string", "null"]` e outros escalares que aceitam nulo | Uma flag escalar opcional. Para enviar `null` explicitamente, use `--input`.                         |
+| `array` com um único tipo escalar compatível em `items`  | Uma flag repetível. Cada ocorrência acrescenta um valor.                                             |
+| `enum` do tipo escalar da flag                           | A ajuda mostra as opções. O daemon valida os valores na chamada.                                     |
+| `default`, `minimum`, `maximum`                          | A ajuda mostra esses valores. A validação da ferramenta aplica o valor padrão. A CLI nunca o insere. |
+
+O CompozyOS rejeita os demais tipos com um erro que identifica o campo e indica `--input`. Isso inclui `object`, arrays aninhados, tuplas, `prefixItems`, `oneOf`, `anyOf`, `allOf`, `not`, schemas condicionais, uniões de vários tipos além do caso anulável e `$ref` cíclico ou sem resolução.
+
+A conversão segue regras fixas.
+
+- A presença de uma flag booleana indica verdadeiro. Escreva `--flag=false` para enviar `false` explicitamente.
+- Se você omitir uma flag opcional, a CLI omite o campo. Ela nunca envia `null` nesse caso.
+- Um campo obrigatório no schema gera uma flag obrigatória. A CLI verifica a flag antes de enviar a chamada.
+- Se a conversão falhar, o erro identifica a flag e o campo de destino.
+
+O host reserva os nomes a seguir e os rejeita no mapa `flags`. São eles `agent`, `approval-token`, `cmd`, `help`, `input`, `json`, `o`, `output`, `session` e `workspace`.
+
+## Use a extensão de exemplo
+
+`sdk/examples/notes-commands` é uma extensão completa que usa o SDK público. Inclui uma folha de primeiro nível, um grupo declarado e uma folha aninhada. Faça o build e vincule a extensão.
+
+```bash
+compozy extension dev ./sdk/examples/notes-commands
+```
+
+O comando `build` gera o bloco de comandos no manifesto. O exemplo mostra a saída real.
+
+```toml
+[[resources.command_groups]]
+  path = "list"
+  summary = "Read stored notes"
+
+[resources.tools.add.command]
+  example = "--text \"ship the beta\" --tag release --tag beta"
+  summary = "Store one note"
+  verb = "add"
+  [resources.tools.add.command.flags]
+    tag = "tags"
+    text = "text"
+
+[resources.tools.list_recent.command]
+  example = "--limit 3 --format markdown"
+  summary = "List the most recent notes"
+  verb = "list/recent"
+  [resources.tools.list_recent.command.flags]
+    format = "format"
+    limit = "limit"
+```
+
+### Descubra os comandos
+
+```bash
+compozy extension commands notes
+```
+
+A árvore para leitura humana exibe os grupos acima das folhas. `-o json` e `-o jsonl` retornam um array plano organizado por caminho. Cada folha inclui as flags geradas, a classe de risco e `approval_required`.
+
+```bash
+compozy extension commands notes -o json
+```
+
+### Execute uma folha de primeiro nível
+
+```bash
+compozy extension exec notes --cmd add --text "ship the beta" --tag release --tag beta
+```
+
+Você pode repetir `--tag` porque `tags` é um array de strings. As duas ocorrências geram `{"tags":["release","beta"],"text":"ship the beta"}`.
+
+### Execute uma folha aninhada
+
+```bash
+compozy extension exec notes --cmd list/recent --limit 3 --format markdown
+```
+
+### Consulte a ajuda
+
+```bash
+compozy extension exec notes --cmd list/recent --help
+```
+
+O CompozyOS gera a ajuda a partir do descritor. Assim, o conteúdo sempre corresponde à extensão instalada.
+
+```text
+Usage: compozy extension exec notes --cmd list/recent [flags]
+
+List the most recent notes
+
+Projected flags:
+  --format  string, field=format, choices=text|markdown
+  --limit  integer, field=limit, default=5, minimum=1, maximum=50
+```
+
+### Veja o que acontece ao chamar um grupo
+
+```bash
+compozy extension exec notes --cmd list
+```
+
+```text
+error: cli: command path "list" is a group and is not executable; available leaves: list/recent
+```
+
+Nenhuma chamada chega ao runtime. Se você digitar um caminho incorreto, a CLI lista os comandos instalados e sugere um deles com base nessa lista.
+
+## Entrada direta com `--input`
+
+Se a ferramenta receber um objeto aninhado, envie a entrada diretamente.
+
+```bash
+compozy extension exec notes --cmd add --input '{"text":"ship the beta","tags":["release"]}'
+```
+
+Use `--input` ou as flags geradas. Usar ambos causa um erro. A CLI mantém as entradas separadas.
+
+## Comparação entre `extension exec` e `tool invoke`
+
+Os dois comandos executam a mesma ferramenta pela mesma rota do daemon.
+
+|               | `compozy extension exec`                       | `compozy tool invoke`                        |
+| ------------- | ---------------------------------------------- | -------------------------------------------- |
+| Identificação | Caminho do comando (`--cmd list/recent`)       | ID da ferramenta (`ext__notes__list_recent`) |
+| Entrada       | Flags geradas ou `--input`                     | `--input`, `--input-file` ou stdin           |
+| Ajuda         | Gerada para cada comando a partir do descritor | Ajuda genérica da ferramenta                 |
+| Requisições   | Consulta do descritor seguida da chamada       | Chamada                                      |
+| Público       | Operadores que digitam um verbo                | Agentes e scripts com um ID de ferramenta    |
+
+A política é idêntica. Se o comando exigir aprovação, `exec` e `tool invoke` recusam a execução com o mesmo erro determinístico. Após `compozy tool approve`, ambos funcionam com o mesmo `--approval-token`. Se a ferramenta estiver indisponível, o comando informa o código do motivo indicado pela ferramenta.
+
+Agentes dispensam `exec`. Eles já chamam ferramentas `ext__*` de forma nativa. O comando `exec` oferece aos operadores uma interface para o mesmo runtime.
+
+## Flags do host
+
+O próprio `exec` consome as flags a seguir e as exclui da conversão. São elas `--cmd`, `--input`, `-o`/`--output`, `--json`, `--workspace`, `--session`, `--agent`, `--approval-token` e `--help`.
+
+## Consulte também
+
+- [Desenvolvimento de extensões](/docs/extensions/develop)
+- [Manifesto da extensão](/docs/extensions/manifest)
+- [`compozy extension commands`](/docs/cli/extension/commands)
+- [`compozy extension exec`](/docs/cli/extension/exec)
+- [`compozy tool invoke`](/docs/cli/tool/invoke)

@@ -1,0 +1,193 @@
+---
+title: Contribuições para a paleta de comandos
+description: Adicione comandos, visualizações e atalhos padrão validados à paleta de comandos do CompozyOS.
+---
+
+As extensões podem adicionar comandos e visualizações à paleta que o daemon gerencia. A declaração fica em `resources.cmd_palette`, junto às ferramentas da extensão. O CompozyOS valida a declaração durante `extension build`, `extension validate`, a instalação e o recarregamento em desenvolvimento.
+
+O runtime adiciona o nome da extensão como prefixo a cada ID local. O comando `capture` da extensão `notes` passa a ser `ext.notes.capture`. A visualização `recent` passa a ser `ext.notes.recent`.
+
+## Declare a contribuição
+
+Os dois SDKs de extensões expõem `CmdPaletteConfig` nos contratos gerados. Em extensões implementadas com código, inclua esse objeto no campo `resources` da definição. O manifesto gerado mantém a mesma estrutura.
+
+```go
+Resources: compozysdk.DescribeResources{
+  CmdPalette: contracts.CmdPaletteConfig{
+    Commands: []contracts.CmdPaletteCommand{
+      {
+        ID: "capture", Title: "Capture note", Section: "Notes", Icon: "pencil",
+        Arguments: []contracts.CmdPaletteArgument{
+          {Name: "title", Type: "text", Placeholder: "Note title", Required: true},
+        },
+        Action: contracts.CmdPaletteAction{Kind: "tool", Tool: "capture_note"},
+        DefaultShortcut: "alt+shift+KeyN",
+      },
+      {
+        ID: "recent", Title: "Recent notes", Section: "Notes", Icon: "clock",
+        Action: contracts.CmdPaletteAction{Kind: "view", View: "recent"},
+      },
+    },
+    Views: []contracts.CmdPaletteView{
+      {
+        ID: "recent", Title: "Recent notes", Kind: "list",
+        Source: &contracts.CmdPaletteViewSource{Tool: "list_recent"},
+      },
+    },
+  },
+},
+```
+
+O TypeScript usa os mesmos nomes no protocolo.
+
+```ts
+resources: {
+  cmd_palette: {
+    commands: [{
+      id: "capture",
+      title: "Capture note",
+      section: "Notes",
+      icon: "pencil",
+      action: { kind: "tool", tool: "capture_note" },
+      default_shortcut: "alt+shift+KeyN",
+    }],
+    views: [{
+      id: "recent",
+      title: "Recent notes",
+      kind: "list",
+      source: { tool: "list_recent" },
+    }],
+  },
+},
+```
+
+## Comandos
+
+Cada comando exige um `id` local, um `title`, um token de ícone e uma ação. Só são aceitas as ações da tabela.
+
+| Ação       | Campo obrigatório | Resultado                                  |
+| ---------- | ----------------- | ------------------------------------------ |
+| `tool`     | `tool`            | Chama uma ferramenta da própria extensão.  |
+| `view`     | `view`            | Abre uma visualização da própria extensão. |
+| `navigate` | `app`             | Abre um app do CompozyOS.                  |
+| `url`      | `url`             | Abre uma URL externa.                      |
+
+Comandos de extensões não podem declarar `client_op`. As referências a ferramentas e visualizações devem indicar entradas do mesmo manifesto. Comandos destrutivos exigem `destructive: true` e uma confirmação com título e verbo de confirmação.
+
+Os argumentos são opcionais. Os tipos aceitos são `text`, `password`, `dropdown` e `checkbox`. Argumentos de lista suspensa exigem uma lista `options` com pelo menos um item.
+
+`execution.single_flight` e `execution.retry_safe` podem substituir os padrões da ação. Por padrão, ações de ferramentas e ações destrutivas admitem uma execução por vez e não permitem novas tentativas automáticas seguras.
+
+## Visualizações declarativas
+
+Uma visualização declarativa usa como fonte uma ferramenta somente leitura da extensão. A ferramenta retorna os dados da visualização no formato compartilhado `v1`. O CompozyOS valida os dados antes de exibi-los.
+
+```json
+{
+  "view": "v1",
+  "sections": [
+    {
+      "title": "Recent",
+      "rows": [{ "id": "note-1", "title": "Standup follow-ups", "icon": "file-text" }]
+    }
+  ]
+}
+```
+
+A ferramenta de origem deve ser somente leitura. A validação rejeita ferramentas de escrita, destrutivas, interativas ou que atuam em ambientes externos sem restrições. Assim, abrir uma visualização declarativa nunca inicia um fluxo de aprovação.
+
+## Visualizações programáveis
+
+Uma visualização programável usa `program: true` em vez de `source`. A interface pública `view.provider` fornece a visualização. Para criar um programa em TypeScript, comece pelo modelo completo.
+
+```bash
+compozy extension init notes --template view-provider-ts
+```
+
+Declare `view.provider`. Solicite `view/patch` somente se o provider enviar frames entre eventos do usuário. Em seguida, associe cada ID de visualização declarado a um componente React.
+
+```tsx
+import { Extension } from "@compozy/extension-sdk";
+import { Action, ActionPanel, List, registerReactViews } from "@compozy/extension-react";
+
+function NotesView() {
+  return (
+    <List searchBarPlaceholder="Search notes…" complete>
+      <List.Section title="Notes">
+        <List.Item
+          id="welcome"
+          title="Welcome"
+          actions={
+            <ActionPanel>
+              <Action title="Open" onAction={() => undefined} />
+            </ActionPanel>
+          }
+        />
+      </List.Section>
+    </List>
+  );
+}
+
+const extension = new Extension({
+  name: "notes",
+  version: "0.1.0",
+  description: "Browse notes",
+  subprocess: { command: "node", args: ["index.js"] },
+  capabilities: { provides: ["view.provider"] },
+  resources: {
+    cmd_palette: {
+      commands: [
+        {
+          id: "browse",
+          title: "Browse notes",
+          icon: "search",
+          action: { kind: "view", view: "browser" },
+        },
+      ],
+      views: [{ id: "browser", title: "Notes", kind: "list", program: true }],
+    },
+  },
+});
+
+registerReactViews(extension, { browser: NotesView });
+```
+
+O pacote `@compozy/extension-react` oferece `List`, `Grid`, `Detail`, `Form`, `ActionPanel`, navegação, hooks de estado em cache e de promises, além de efeitos de notificação. Os componentes geram um frame serializável. Nenhum código da extensão é executado no navegador.
+
+O CompozyOS abre uma sessão isolada do provider para cada cliente conectado. As interações do usuário chamam `view/event`. Sair da visualização chama `view/close`. O SDK passa um `AbortSignal` aos handlers para interromper rapidamente operações substituídas ou encerradas. Durante a navegação, os frames pais permanecem montados. Isso preserva o estado dos seus componentes enquanto um frame filho está aberto.
+
+Os frames incluem revisão, geração, tabela de handlers e o conteúdo completo ou um patch RFC 6902. O runtime rejeita gerações obsoletas, efeitos duplicados, frames grandes demais e handlers com falhas recorrentes. Após uma falha breve, o último frame seguro continua visível com a opção de tentar novamente. Falhas repetidas interrompem as chamadas para evitar a repetição de operações inseguras.
+
+A solicitação de abertura da sessão de visualização aceita o campo opcional `capabilities` do cliente. O daemon encaminha esse campo para `view/open`. Clientes e providers personalizados podem usar os recursos de transporte a seguir.
+
+- Com `resync`, quando a fila excede o limite, um assinante atrasado recebe o frame mais recente com `resync: true`. A reconexão também recebe esse marcador se a reprodução começar por um frame incremental. Mantenha o último conteúdo utilizável. Envie um evento `resync` com a revisão desse conteúdo e o próximo número de sequência de evento. O provider fornece o conteúdo completo. Para clientes que omitem esse recurso, o excesso de itens na fila continua a encerrar a conexão.
+- Com `collection`, um frame incremental pode usar `collection` no lugar de um patch. Defina `block` como o bloco de destino, `from` como a revisão de base e `op` como `append`, `prepend`, `replace_range` ou `reset`. Forneça um array `items` com até 200 itens. Para substituir um intervalo, inclua os limites `first_seq` e `last_seq`. Ambos entram no intervalo. O frame deve ter no máximo 256 KiB.
+- Um cliente com `resync` pode enviar `visibility` com um argumento booleano. Assim, o provider pode pausar as atualizações enquanto a visualização estiver oculta. Os dois eventos de controle usam o token de conexão da sessão de visualização.
+
+Extensões em Go podem implementar os mesmos métodos de serviço `view/open`, `view/event` e `view/close`. Para conhecer a API específica de painéis, consulte [Painéis de sessão](/docs/extensions/session-panels).
+
+## Atalhos padrão
+
+O campo `default_shortcut` sugere um atalho. O CompozyOS só o atribui se a combinação estiver livre após aplicar os padrões do sistema, as preferências do operador e os atalhos de extensões ativadas antes. Em caso de conflito, o atalho fica inativo. A tela Configurações identifica quem usa a combinação. Desativar a extensão remove o atalho padrão ativo e preserva as preferências do operador.
+
+Use a sintaxe canônica de combinações de teclas, como `alt+shift+KeyN` ou `meta+KeyK`. A validação rejeita nomes de teclas inválidos e teclas de digitação sem modificadores. O erro indica o caminho do campo do comando.
+
+## Comportamento durante a execução
+
+Apenas as instâncias ativadas fazem parte do catálogo ativo. No workspace, o vínculo de desenvolvimento tem precedência sobre a instância publicada. Se uma instância ativada apresentar falhas, os comandos e as visualizações continuam visíveis, mas ficam indisponíveis. O catálogo mostra o motivo e mantém as mesmas entradas mesmo em caso de falhas sucessivas.
+
+Consulte o resultado pelas interfaces públicas.
+
+```bash
+compozy extension validate ./dist/gen-<hash> -o json
+compozy cmd-palette list --source ext.notes --workspace <workspace> -o json
+compozy cmd-palette inspect ext.notes.capture --workspace <workspace> -o json
+```
+
+`extension dev --watch` refaz o build e recarrega as contribuições válidas. Se uma alteração for inválida, a última geração válida continua ativa. O erro de validação aparece nos diagnósticos de desenvolvimento. Em Configurações → Extensões, consulte os comandos, os atalhos efetivos, os padrões inativos, as visualizações e o motivo de falhas de cada extensão.
+
+## Consulte também
+
+- [Manifesto da extensão](/docs/extensions/manifest)
+- [Comandos de extensões](/docs/extensions/commands)
+- [Atalhos de teclado](/docs/configuration/shortcuts)
