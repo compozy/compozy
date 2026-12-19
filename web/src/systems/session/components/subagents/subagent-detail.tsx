@@ -7,12 +7,7 @@ import { Button, PopoverTitle, StateGlyph } from "@compozy/ui";
 
 import { SubagentElapsed } from "./subagent-elapsed";
 import { SubagentWorktreeFactRows } from "./subagent-hover-content";
-import {
-  SUBAGENT_ROW_STOP_FAILED,
-  isSubagentStoppable,
-  subagentDisplay,
-  subagentElapsedClock,
-} from "./subagent-format";
+import { isSubagentStoppable, subagentDisplay, subagentElapsedClock } from "./subagent-format";
 import { SubagentRuntimeMeta } from "./subagent-runtime-meta";
 import { subagentTokenLabel } from "./subagent-row-format";
 import { SubagentTile } from "./subagent-tile";
@@ -106,7 +101,7 @@ export function SubagentDetail({
   const stoppable = isSubagentStoppable(subagent) && onStop !== undefined;
   const { pending, stop } = useSubagentStop(
     stoppable ? () => onStop(subagent) : undefined,
-    SUBAGENT_ROW_STOP_FAILED,
+    m.session_subagents_could_not_stop_subagent({}, { locale }),
     [subagent]
   );
   return (

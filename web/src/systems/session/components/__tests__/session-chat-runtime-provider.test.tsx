@@ -1,3 +1,4 @@
+import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
 import { createEventRecorder } from "@/test/event-recorder";
 import { QueryClient, QueryClientProvider, QueryObserver } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
@@ -1567,6 +1568,92 @@ describe("SessionChatRuntimeProvider", () => {
   // Invariant: the prompt response replaces the transcript live tail while it
   // is active, leaving one browser connection available for control requests.
   // Owning layer: chat-runtime provider integration. Canonical suite: this file.
+  it("Should keep a draft, file, focus and live transcript when the language changes", async () => {
+    const previous = getLocalePreference();
+    const onRuntimeMount = vi.fn();
+    const sources: FakeSessionEventSource[] = [];
+    try {
+      act(() => {
+        setLocalePreference("en");
+      });
+      renderSessionThread({
+        onRuntimeMount,
+        eventSourceFactory: url => {
+          const source = new FakeSessionEventSource(url);
+          sources.push(source);
+          return source;
+        },
+      });
+      const input = await screen.findByTestId("composer-input");
+      await waitFor(() => expect(sources).toHaveLength(1));
+      const runtime = requireComposerAui();
+      const text = "Keep this: revisão de PR #17";
+      await setComposerText(text);
+      await act(async () => {
+        await runtime.composer.addAttachment(
+          new File(["Keep these notes"], "notes.txt", { type: "text/plain" })
+        );
+      });
+      const tile = await screen.findByTestId("composer-attachment-tile");
+      act(() => {
+        input.focus();
+      });
+      expect(input).toHaveFocus();
+      act(() => {
+        setLocalePreference("pt-BR");
+      });
+      expect(screen.getByTestId("composer-input")).toBe(input);
+      expect(input).toHaveAccessibleName("Prompt da sessão");
+      expect(input).toHaveFocus();
+      expect(screen.getByTestId("composer-attachment-tile")).toBe(tile);
+      expect(requireComposerAui()).toBe(runtime);
+      expect(composerText()).toBe(text);
+      expect(onRuntimeMount).toHaveBeenCalledOnce();
+      expect(sources).toHaveLength(1);
+      expect(sources[0]?.closed).toBe(false);
+      expect(countPromptFetches(fetchMock)).toBe(0);
+    } finally {
+      act(() => {
+        setLocalePreference(previous);
+      });
+    }
+  });
+
+  it("Should keep the same prompt stream and next draft across a language change", async () => {
+    const previous = getLocalePreference();
+    const prompt = openSseResponse(['data: {"type":"start","messageId":"locale-turn"}\n\n']);
+    promptResponsePromise = Promise.resolve(prompt.response);
+    const user = userEvent.setup();
+    const onRuntimeMount = vi.fn();
+    try {
+      act(() => {
+        setLocalePreference("en");
+      });
+      renderSessionThread({ onRuntimeMount });
+      await screen.findByTestId("composer-input");
+      await setComposerText("Translate only the controls");
+      await user.click(screen.getByTestId("composer-send-button"));
+      await waitFor(() => expect(countPromptFetches(fetchMock)).toBe(1));
+      const request = fetchMock.mock.calls.find(([input]) =>
+        getPathname(input as RequestInfo | URL).endsWith("/prompt")
+      );
+      await setComposerText("Continue sessão – literal");
+      act(() => {
+        setLocalePreference("pt-BR");
+      });
+      expect((request?.[1] as RequestInit | undefined)?.signal?.aborted).toBe(false);
+      expect(screen.getByTestId("composer-stop-button")).toBeInTheDocument();
+      expect(composerText()).toBe("Continue sessão – literal");
+      expect(onRuntimeMount).toHaveBeenCalledOnce();
+      expect(countPromptFetches(fetchMock)).toBe(1);
+    } finally {
+      await act(async () => {
+        prompt.close(['data: {"type":"finish","finishReason":"stop"}\n\n', "data: [DONE]\n\n"]);
+        setLocalePreference(previous);
+      });
+    }
+  });
+
   it("Should suspend the transcript live tail while a prompt stream is active", async () => {
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
     const promptResponse = openSseResponse([

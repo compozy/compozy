@@ -5,7 +5,6 @@ import type { SubagentStatus, SubagentView } from "./types";
 export { type SubagentLocationRow, subagentLocationRows } from "./subagent-location";
 
 export const getSubagentBannerStopFailed = m.session_subagents_could_not_stop_subagents;
-export const SUBAGENT_ROW_STOP_FAILED = m.session_subagents_could_not_stop_subagent();
 
 /** Avatar dot per state. Queued draws a hollow indicator ring (`ring` = null tone). */
 export interface SubagentDotSignal {

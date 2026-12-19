@@ -1,4 +1,5 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -196,6 +197,36 @@ describe("Session SessionToolCallRow — wraps <SessionToolCallRow> from @compoz
         route: { pathname: "/browser/brw_image", search: { workspace: "ws-atlas" } },
       })
     );
+  });
+
+  it("Should translate a live tool verb and preserve the command in the same row", () => {
+    const previous = getLocalePreference();
+    try {
+      act(() => {
+        setLocalePreference("en");
+      });
+      const command = "bun run build --filter=web";
+      render(
+        <SessionToolCallRow
+          message={makeToolMessage({
+            toolName: "Bash",
+            toolInput: { command },
+          })}
+        />
+      );
+      const row = queryRoot();
+      expect(queryToolName()).toHaveTextContent(/^Running$/);
+      act(() => {
+        setLocalePreference("pt-BR");
+      });
+      expect(queryRoot()).toBe(row);
+      expect(queryToolName()).toHaveTextContent(/^Em execução$/);
+      expect(queryPreview()?.textContent).toBe(command);
+    } finally {
+      act(() => {
+        setLocalePreference(previous);
+      });
+    }
   });
 
   it("Should map Bash command summaries to the row preview slot", () => {

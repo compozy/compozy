@@ -1,3 +1,4 @@
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/transcript_cards";
 import { useLocale } from "@compozy/i18n/react";
 import { browserToolTab } from "../lib/browser-tool-tab";
@@ -144,6 +145,7 @@ function diffStatLabel(additions: number, deletions: number): string {
 
 /** Derives compact row presentation while retaining the complete inspection payload. */
 function toolCallPresentation({
+  locale,
   message,
   turnSettled,
   interrupted,
@@ -156,7 +158,7 @@ function toolCallPresentation({
     "message" | "turnSettled" | "interrupted" | "turnFailed" | "revealOpen"
   >
 > &
-  Pick<SessionToolCallRowProps, "revealField">) {
+  Pick<SessionToolCallRowProps, "revealField"> & { locale: Locale }) {
   const messaging = messagingToolSummary(message);
   const derived = deriveToolRowStatus({
     toolError: message.toolError || Boolean(messaging?.failure),
@@ -202,7 +204,12 @@ function toolCallPresentation({
   const errorMessage = failed ? (messaging?.failure ?? failureText(message)) : undefined;
   // The word that carries a state the glyph does not: "failed" beside the
   // subtle × of an absorbed failure, "stopped" on the call the operator cut.
-  const stateWord = status === "absorbed" ? "failed" : status === "stopped" ? "stopped" : null;
+  const stateWord =
+    status === "absorbed"
+      ? m.transcript_cards_failed_state({}, { locale })
+      : status === "stopped"
+        ? m.transcript_cards_stopped_state({}, { locale })
+        : null;
   const diffStat =
     status === "success" && message.toolInput
       ? fileDiffStatForTool(registryTool, message.toolInput)
@@ -386,6 +393,7 @@ export function SessionToolCallRow({
     showTitleDetail,
     titleDetail,
   } = toolCallPresentation({
+    locale,
     message,
     turnSettled,
     interrupted,
