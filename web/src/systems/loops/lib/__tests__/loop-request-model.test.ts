@@ -57,11 +57,11 @@ describe("projectLoopRequest", () => {
 
   it("Should swap the signal near expiry while keeping the pending tone", () => {
     const calm = projectLoopRequest(pendingAskRequest, { nowMs: NOW, runStatus: "running" });
-    expect(calm.signal).toBe(LOOP_REQUEST_STATE_SIGNAL.pending);
+    expect(calm.signal).toBe(LOOP_REQUEST_STATE_SIGNAL().pending);
 
     const soon = projectLoopRequest(nearExpiryAskRequest, { nowMs: NOW, runStatus: "running" });
-    expect(soon.signal).toBe(LOOP_REQUEST_NEAR_EXPIRY_SIGNAL);
-    expect(soon.signal.tone).toBe(LOOP_REQUEST_STATE_SIGNAL.pending.tone);
+    expect(soon.signal).toBe(LOOP_REQUEST_NEAR_EXPIRY_SIGNAL());
+    expect(soon.signal.tone).toBe(LOOP_REQUEST_STATE_SIGNAL().pending.tone);
     expect(soon.signal.word).toBe("expires soon");
     expect(soon.expiry).toMatchObject({ isNearExpiry: true, isPast: false, label: "expires 4m" });
   });
@@ -72,13 +72,13 @@ describe("projectLoopRequest", () => {
       runStatus: "canceled",
     });
     expect(terminated.isAnswerable).toBe(false);
-    expect(terminated.signal).toBe(LOOP_REQUEST_STATE_SIGNAL.pending);
+    expect(terminated.signal).toBe(LOOP_REQUEST_STATE_SIGNAL().pending);
   });
 
   it("Should carry resolution provenance and no form on an answered, expired, or canceled request", () => {
     const answered = projectLoopRequest(answeredAskRequest, { nowMs: NOW, runStatus: "running" });
     expect(answered.isAnswerable).toBe(false);
-    expect(answered.signal).toBe(LOOP_REQUEST_STATE_SIGNAL.answered);
+    expect(answered.signal).toBe(LOOP_REQUEST_STATE_SIGNAL().answered);
     expect(answered.resolution).toEqual({
       decision: "respond",
       actorKind: "operator",
@@ -88,7 +88,7 @@ describe("projectLoopRequest", () => {
 
     const expired = projectLoopRequest(expiredAskRequest, { nowMs: NOW, runStatus: "running" });
     expect(expired.isAnswerable).toBe(false);
-    expect(expired.signal).toBe(LOOP_REQUEST_STATE_SIGNAL.expired);
+    expect(expired.signal).toBe(LOOP_REQUEST_STATE_SIGNAL().expired);
 
     expect(expired.resolution).toEqual({
       decision: "",
@@ -99,7 +99,7 @@ describe("projectLoopRequest", () => {
 
     const canceled = projectLoopRequest(canceledReviewRequest, { nowMs: NOW, runStatus: "done" });
     expect(canceled.isAnswerable).toBe(false);
-    expect(canceled.signal).toBe(LOOP_REQUEST_STATE_SIGNAL.canceled);
+    expect(canceled.signal).toBe(LOOP_REQUEST_STATE_SIGNAL().canceled);
     expect(canceled.resolution).toMatchObject({ actorId: "pedro", at: "2026-08-17T09:30:00Z" });
 
     expect(

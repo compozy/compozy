@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/loops";
+import { useLocale } from "@compozy/i18n/react";
 import { Plus, X } from "@compozy/ui/icons";
 
 import { Button, NativeSelect, NativeSelectOption } from "@compozy/ui";
@@ -59,6 +61,8 @@ export function LoopEditorEffects({
   testId,
   label,
 }: LoopEditorEffectsProps) {
+  const locale = useLocale();
+
   const rows = asRows(value);
   // Row ids are component-local: they stabilize editor instances without entering the loop DSL.
   const rowKeys = useLocalRowKeys(rows, "effect");
@@ -80,7 +84,7 @@ export function LoopEditorEffects({
     <div className="flex flex-col gap-2" data-testid={testId}>
       {rows.map((row, index) => {
         const shape = shapeOf(row);
-        const rowName = `${label} effect ${index + 1}`;
+        const rowName = m.loops_label_effect_value({ label, value: index + 1 }, { locale });
         return (
           <div
             key={rowKeys.keys[index]}
@@ -89,7 +93,7 @@ export function LoopEditorEffects({
             data-shape={shape}
           >
             <div className="flex items-center gap-2">
-              <span className="text-badge text-faint">shape</span>
+              <span className="text-badge text-faint">{m.loops_shape({}, { locale })}</span>
               <div className="w-18 shrink-0">
                 <NativeSelect
                   value={shape}
@@ -97,14 +101,20 @@ export function LoopEditorEffects({
                   onChange={event =>
                     replace(index, withShape(row, event.target.value as EffectShape))
                   }
-                  aria-label={`${rowName} shape`}
+                  aria-label={m.loops_rowname_shape({ rowName }, { locale })}
                   data-testid={`${testId}-shape-${index}`}
                 >
-                  <NativeSelectOption value="emit">emit</NativeSelectOption>
-                  <NativeSelectOption value="tool">tool</NativeSelectOption>
+                  <NativeSelectOption value="emit">
+                    {m.loops_emit({}, { locale })}
+                  </NativeSelectOption>
+                  <NativeSelectOption value="tool">
+                    {m.loops_tool_2({}, { locale })}
+                  </NativeSelectOption>
                 </NativeSelect>
               </div>
-              <span className="text-badge text-faint">{shape === "emit" ? "kind" : "tool"}</span>
+              <span className="text-badge text-faint">
+                {shape === "emit" ? m.loops_kind_2({}, { locale }) : m.loops_tool_2({}, { locale })}
+              </span>
               <div className="min-w-0 flex-1">
                 <div>
                   <LoopReferenceInput
@@ -121,7 +131,7 @@ export function LoopEditorEffects({
                     disabled={disabled}
                     mono
                     placeholder={shape === "emit" ? "task_retrying" : "compozy__task_list"}
-                    ariaLabel={`${rowName} ${shape === "emit" ? "event kind" : "tool id"}`}
+                    ariaLabel={`${rowName} ${shape === "emit" ? m.loops_event_kind({}, { locale }) : m.loops_tool_id({}, { locale })}`}
                     testId={`${testId}-${shape === "emit" ? "kind" : "tool"}-${index}`}
                   />
                 </div>
@@ -132,7 +142,7 @@ export function LoopEditorEffects({
                 size="icon-sm"
                 disabled={disabled}
                 onClick={() => remove(index)}
-                aria-label={`Remove ${rowName}`}
+                aria-label={m.loops_remove_rowname({ rowName }, { locale })}
               >
                 <X aria-hidden="true" />
               </Button>
@@ -142,15 +152,22 @@ export function LoopEditorEffects({
               open={(shape === "emit" ? row.emit?.payload : row.with) !== undefined || undefined}
             >
               <summary className="cursor-pointer text-form-hint text-subtle">
-                {shape === "emit" ? "Event data" : "Tool arguments"} · optional
+                {shape === "emit"
+                  ? m.loops_event_data({}, { locale })
+                  : m.loops_tool_arguments_2({}, { locale })}{" "}
+                {m.loops_optional_2({}, { locale })}
               </summary>
               <div className="mt-1">
                 <LoopEditorJsonField
                   key={shape}
                   value={shape === "emit" ? row.emit?.payload : row.with}
                   disabled={disabled}
-                  placeholder={shape === "emit" ? "event details" : "tool arguments"}
-                  ariaLabel={`${rowName} ${shape === "emit" ? "data" : "arguments"}`}
+                  placeholder={
+                    shape === "emit"
+                      ? m.loops_event_details({}, { locale })
+                      : m.loops_tool_arguments({}, { locale })
+                  }
+                  ariaLabel={`${rowName} ${shape === "emit" ? m.loops_data_2({}, { locale }) : m.loops_arguments({}, { locale })}`}
                   testId={`${testId}-${shape === "emit" ? "payload" : "with"}-${index}`}
                   className="min-h-14 resize-y text-form-input leading-relaxed"
                   onCommit={parsed =>
@@ -184,7 +201,7 @@ export function LoopEditorEffects({
         data-testid={`${testId}-add`}
       >
         <Plus aria-hidden="true" />
-        Add effect
+        {m.loops_add_effect({}, { locale })}
       </Button>
     </div>
   );

@@ -1,3 +1,6 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/loops";
+import { useLocale } from "@compozy/i18n/react";
 import { Link } from "@tanstack/react-router";
 import { Activity, ArrowRight } from "@compozy/ui/icons";
 
@@ -19,12 +22,14 @@ interface LoopRunActiveNoticeProps {
  * What the declared `concurrency` policy means for starting a second run, in the
  * operator's terms. An unrecognized policy says nothing rather than guessing.
  */
-function concurrencyNote(concurrency: string | undefined): string | null {
+function concurrencyNote(concurrency: string | undefined, locale = getLocale()): string | null {
   if (concurrency === "forbid") {
-    return "This Loop runs one at a time. Cancel the current run from its page, or let it finish, before starting another.";
+    return m.loops_this_loop_runs_one_at_a_time_cancel({}, { locale });
   }
-  if (concurrency === "queue") return "Starting another run makes it wait for the current one.";
-  if (concurrency === "allow") return "Starting another run leaves this one running.";
+  if (concurrency === "queue")
+    return m.loops_starting_another_run_makes_it_wait_for_the({}, { locale });
+  if (concurrency === "allow")
+    return m.loops_starting_another_run_leaves_this_one_running({}, { locale });
   return null;
 }
 
@@ -36,15 +41,17 @@ function concurrencyNote(concurrency: string | undefined): string | null {
  * and lifecycle truth.
  */
 export function LoopRunActiveNotice({ run, concurrency }: LoopRunActiveNoticeProps) {
+  const locale = useLocale();
+
   const bindingSearch = useWindowBindingSearch();
-  const note = concurrencyNote(concurrency);
+  const note = concurrencyNote(concurrency, locale);
   return (
     <LoopRailSection
       data-testid="loop-run-active-notice"
       defaultOpen
-      gist={`Started ${formatRelativeTime(run.created_at)}`}
+      gist={m.loops_started_value({ value: formatRelativeTime(run.created_at) }, { locale })}
       icon={<Activity aria-hidden="true" className="size-3.5" />}
-      title="Already running"
+      title={m.loops_already_running({}, { locale })}
     >
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3">
         <LoopStatusMark status={run.status} />
@@ -53,7 +60,7 @@ export function LoopRunActiveNotice({ run, concurrency }: LoopRunActiveNoticePro
           data-testid="loop-run-active-id"
           title={run.id}
         >
-          {loopRunOriginLine(run)}
+          {loopRunOriginLine(run, locale)}
         </span>
         <Link
           className={cn(buttonVariants({ size: "sm", variant: "ghost" }), "ms-auto")}
@@ -62,7 +69,7 @@ export function LoopRunActiveNotice({ run, concurrency }: LoopRunActiveNoticePro
           search={bindingSearch}
           to="/loop-runs/$runId"
         >
-          View run
+          {m.loops_view_run({}, { locale })}
           <ArrowRight aria-hidden="true" className="size-3" />
         </Link>
       </div>

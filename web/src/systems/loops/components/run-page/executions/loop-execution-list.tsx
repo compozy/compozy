@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/loops";
+import { useLocale } from "@compozy/i18n/react";
 import { Button, ScrollArea, Time, cn } from "@compozy/ui";
 
 import {
@@ -30,6 +32,8 @@ export function LoopExecutionList({
   onSelect,
   onLoadMore,
 }: LoopExecutionListProps) {
+  const locale = useLocale();
+
   const remaining = Math.max(0, total - executions.length);
   return (
     <ScrollArea className="min-h-0 w-72 shrink-0 border-r border-line-soft">
@@ -39,7 +43,7 @@ export function LoopExecutionList({
             execution.status,
             supersededBy.has(execution.id)
           );
-          const failureWords = executionFailureWords(execution.failure_kind);
+          const failureWords = executionFailureWords(execution.failure_kind, locale);
           const when = execution.ended_at ?? execution.started_at ?? execution.queued_at;
           const isSelected = execution.id === selectedId;
           return (
@@ -56,9 +60,9 @@ export function LoopExecutionList({
               >
                 <span className="flex items-center justify-between gap-2">
                   <span className="font-mono text-mono-id text-fg-2">
-                    Attempt {execution.attempt}
+                    {m.loops_attempt_2({}, { locale })} {execution.attempt}
                   </span>
-                  <LoopNodeStateChip chip={executionStatusChip(displayStatus)} />
+                  <LoopNodeStateChip chip={executionStatusChip(displayStatus, locale)} />
                 </span>
                 <span className="flex items-center justify-between gap-2 text-form-hint text-faint">
                   <span className="min-w-0 truncate">
@@ -83,10 +87,19 @@ export function LoopExecutionList({
             variant="ghost"
           >
             {isLoadingMore
-              ? "Loading older attempts…"
+              ? m.loops_loading_older_attempts({}, { locale })
               : remaining > 0
-                ? `Show ${remaining} older ${remaining === 1 ? "attempt" : "attempts"}`
-                : "Show older attempts"}
+                ? m.loops_show_remaining_older_value(
+                    {
+                      remaining,
+                      value:
+                        remaining === 1
+                          ? m.loops_attempt({}, { locale })
+                          : m.loops_attempts({}, { locale }),
+                    },
+                    { locale }
+                  )
+                : m.loops_show_older_attempts({}, { locale })}
           </Button>
         </div>
       ) : null}

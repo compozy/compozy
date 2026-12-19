@@ -1,3 +1,6 @@
+import { loopEditorChoiceLabel } from "../../lib/loop-node-schema-types";
+import * as m from "@compozy/i18n/messages/loops";
+import { useLocale } from "@compozy/i18n/react";
 import { AlertTriangle } from "@compozy/ui/icons";
 import type { ChangeEvent } from "react";
 
@@ -215,6 +218,7 @@ export function LoopEditorSelectField({
   disabled,
   onChange,
 }: LoopEditorFieldControlProps<SelectFieldSpec>) {
+  const locale = useLocale();
   const clear = field.clearOption;
   return (
     <Field>
@@ -234,7 +238,7 @@ export function LoopEditorSelectField({
         {clear ? <NativeSelectOption value={clear.value}>{clear.label}</NativeSelectOption> : null}
         {field.options.map(option => (
           <NativeSelectOption key={option} value={option}>
-            {option}
+            {field.key === "input_ref" ? option : loopEditorChoiceLabel(option, locale)}
           </NativeSelectOption>
         ))}
       </NativeSelect>
@@ -255,6 +259,8 @@ export function LoopEditorNumberField({
   disabled,
   onChange,
 }: LoopEditorFieldControlProps<NumberFieldSpec>) {
+  const locale = useLocale();
+
   const raw0 = getAtPath(raw, field.path);
   const over = isOverCeiling(raw0, field.ceiling);
   const handleChange = (event: ChangeEvent<HTMLInputElement>) => {
@@ -282,7 +288,9 @@ export function LoopEditorNumberField({
           onChange={handleChange}
         />
         {field.ceiling !== undefined ? (
-          <span className="font-mono text-mono-id text-faint">ceiling {field.ceiling}</span>
+          <span className="font-mono text-mono-id text-faint">
+            {m.loops_ceiling({}, { locale })} {field.ceiling}
+          </span>
         ) : null}
       </div>
       {over ? (
@@ -291,7 +299,8 @@ export function LoopEditorNumberField({
           data-testid={`loop-field-${field.key}-ceiling`}
         >
           <AlertTriangle aria-hidden="true" className="size-3" />
-          Above the ceiling of {field.ceiling} — the linter rejects a higher value on publish.
+          {m.loops_above_the_ceiling_of({}, { locale })} {field.ceiling}{" "}
+          {m.loops_the_linter_rejects_a_higher_value_on_publish({}, { locale })}
         </p>
       ) : null}
       <FieldHint hint={field.hint} />

@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/loops";
+import { useLocale } from "@compozy/i18n/react";
 import type { LoopInputSchemaField } from "../../types";
 import { useId } from "react";
 import { Pill } from "@compozy/ui";
@@ -18,6 +20,8 @@ export function LoopInputControl({
   disabled,
   onChange,
 }: LoopInputControlProps) {
+  const locale = useLocale();
+
   const controlId = `loop-input-${name}`;
   const labelId = useId();
   return (
@@ -27,7 +31,10 @@ export function LoopInputControl({
           {name}
         </span>
         {field.required ? (
-          <span className="font-semibold text-muted-foreground" aria-label="required">
+          <span
+            className="font-semibold text-muted-foreground"
+            aria-label={m.loops_required({}, { locale })}
+          >
             *
           </span>
         ) : null}

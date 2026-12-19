@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/loops";
+import { useLocale } from "@compozy/i18n/react";
 import type { ComponentProps, ReactNode } from "react";
 import { ArrowUpRight, CornerDownRight } from "@compozy/ui/icons";
 import { Link } from "@tanstack/react-router";
@@ -48,15 +50,23 @@ interface LoopNodeRosterProps extends Omit<ComponentProps<"div">, "children" | "
  * than an empty one, which would read as zero rather than as not-applicable.
  */
 function LoopRosterDurationCell({ row }: { row: LoopRosterRow }) {
+  const locale = useLocale();
+
   if (row.progressState === "unknown") {
     // The step plainly ran; nothing about when survived. Saying "not started"
     // here would be a back-filled guess about a step that did start.
-    return <span className="font-mono text-mono-id text-faint">unknown</span>;
+    return (
+      <span className="font-mono text-mono-id text-faint">{m.loops_unknown({}, { locale })}</span>
+    );
   }
   if (row.progressState === "not-started" || row.durationMs === null) {
-    return <span className="font-mono text-mono-id text-faint">not started</span>;
+    return (
+      <span className="font-mono text-mono-id text-faint">
+        {m.loops_not_started({}, { locale })}
+      </span>
+    );
   }
-  const clock = formatClockDuration(row.durationMs / 1000);
+  const clock = formatClockDuration(row.durationMs / 1000, locale);
   return (
     <span className="flex flex-col gap-1">
       <span
@@ -74,37 +84,43 @@ function LoopRosterDurationCell({ row }: { row: LoopRosterRow }) {
       <span className="font-mono text-mono-id text-subtle">
         {/* A step that started and has not ended is running, and the clock is
             how long it has been running — never "not started". */}
-        {row.progressState === "in-progress" ? `${clock} · in progress` : clock}
+        {row.progressState === "in-progress"
+          ? m.loops_clock_in_progress({ clock }, { locale })
+          : clock}
       </span>
     </span>
   );
 }
 
 function LoopRosterUsageCell({ row }: { row: LoopRosterRow }) {
+  const locale = useLocale();
+
   if (row.usageTokens === null || row.usageTokens === 0) {
     return <span className="font-mono text-mono-id text-faint">—</span>;
   }
   return (
     <span className="font-mono text-mono-id text-subtle">
-      {formatTokenCount(row.usageTokens)}
+      {formatTokenCount(row.usageTokens, locale)}
       {row.usageCostLabel ? <span className="text-faint"> · {row.usageCostLabel}</span> : null}
     </span>
   );
 }
 
 function RosterHead({ showsRound, withActions }: { showsRound: boolean; withActions: boolean }) {
+  const locale = useLocale();
+
   return (
     <TableHeader>
       <TableRow>
-        <TableHead>Step</TableHead>
-        {showsRound ? <TableHead>Round</TableHead> : null}
-        <TableHead>State</TableHead>
-        <TableHead>Attempt</TableHead>
-        <TableHead>Duration</TableHead>
+        <TableHead>{m.loops_step_2({}, { locale })}</TableHead>
+        {showsRound ? <TableHead>{m.loops_round({}, { locale })}</TableHead> : null}
+        <TableHead>{m.loops_state({}, { locale })}</TableHead>
+        <TableHead>{m.loops_attempt_2({}, { locale })}</TableHead>
+        <TableHead>{m.loops_duration({}, { locale })}</TableHead>
         {/* Labelled once, in the header, so no row has to carry "est." */}
-        <TableHead>Tokens · est. cost</TableHead>
-        <TableHead>Session</TableHead>
-        {withActions ? <TableHead>Actions</TableHead> : null}
+        <TableHead>{m.loops_tokens_est_cost({}, { locale })}</TableHead>
+        <TableHead>{m.loops_session({}, { locale })}</TableHead>
+        {withActions ? <TableHead>{m.loops_actions({}, { locale })}</TableHead> : null}
       </TableRow>
     </TableHeader>
   );
@@ -147,6 +163,8 @@ export function LoopNodeRoster({
   className,
   ...props
 }: LoopNodeRosterProps) {
+  const locale = useLocale();
+
   if (roster.reachedNothing) {
     // "No steps ran" is a statement about the run. Making it while the read is
     // still in flight — or after it failed — says something about the daemon we
@@ -155,14 +173,17 @@ export function LoopNodeRoster({
       return (
         <Empty
           data-testid="loop-node-roster-error"
-          description="This run's steps could not be read. The run itself is unaffected."
-          title="Steps unavailable"
+          description={m.loops_this_runs_steps_could_not_be_read_the({}, { locale })}
+          title={m.loops_steps_unavailable({}, { locale })}
         />
       );
     }
     if (read?.isLoading) {
       return (
-        <SkeletonRegion data-testid="loop-node-roster-loading" label="Loading steps">
+        <SkeletonRegion
+          data-testid="loop-node-roster-loading"
+          label={m.loops_loading_steps({}, { locale })}
+        >
           <LoopNodeRosterSkeleton withActions={renderActions !== undefined} />
         </SkeletonRegion>
       );
@@ -170,8 +191,8 @@ export function LoopNodeRoster({
     return (
       <Empty
         data-testid="loop-node-roster-empty"
-        description="This run ended before it reached a single step, so there is nothing to list."
-        title="No steps ran"
+        description={m.loops_this_run_ended_before_it_reached_a_single({}, { locale })}
+        title={m.loops_no_steps_ran({}, { locale })}
       />
     );
   }
@@ -183,11 +204,14 @@ export function LoopNodeRoster({
       {roster.rounds.length > 1 ? (
         <div className="flex items-center gap-2 border-b border-line-soft px-4 py-2.5">
           <PillGroup
-            aria-label="Round"
+            aria-label={m.loops_round({}, { locale })}
             data-testid="loop-node-roster-round-filter"
             items={[
-              ...roster.rounds.map(entry => ({ value: String(entry), label: `Round ${entry}` })),
-              { value: ALL_ROUNDS, label: "All rounds" },
+              ...roster.rounds.map(entry => ({
+                value: String(entry),
+                label: m.loops_round_entry({ entry }, { locale }),
+              })),
+              { value: ALL_ROUNDS, label: m.loops_all_rounds({}, { locale }) },
             ]}
             onChange={next => onRoundChange(next === ALL_ROUNDS ? null : Number(next))}
             size="sm"
@@ -258,7 +282,7 @@ export function LoopNodeRoster({
               </TableCell>
               {showsRound ? (
                 <TableCell className="font-mono text-mono-id text-subtle">
-                  Round {row.generation}
+                  {m.loops_round({}, { locale })} {row.generation}
                 </TableCell>
               ) : null}
               <TableCell>
@@ -268,7 +292,7 @@ export function LoopNodeRoster({
                 {row.attemptLabel}
                 {row.nextRetryAt ? (
                   <span className="text-faint">
-                    {" · next "}
+                    {m.loops_next({}, { locale })}
                     <Time iso={row.nextRetryAt} />
                   </span>
                 ) : null}
@@ -291,7 +315,7 @@ export function LoopNodeRoster({
                     params={{ id: row.sessionId }}
                     to="/session/$id"
                   >
-                    Open
+                    {m.loops_open({}, { locale })}
                     <ArrowUpRight aria-hidden="true" className="size-3" />
                   </Link>
                 ) : (

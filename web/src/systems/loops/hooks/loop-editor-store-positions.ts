@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/loops";
 import { notifyUser } from "@/lib/user-feedback";
 
 import type {
@@ -19,7 +20,7 @@ export const loopEditorPositionTransitions = {
       return;
     }
     enqueue.effect(() =>
-      notifyUser({ message: "Could not save node positions. Try again.", tone: "error" })
+      notifyUser({ message: m.loops_could_not_save_node_positions_try_again(), tone: "error" })
     );
     return { ...current, pendingPositionsGeneration: null };
   },

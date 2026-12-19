@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/loops";
+import { useLocale } from "@compozy/i18n/react";
 import { useId, useState } from "react";
 import { ChevronDown, Gauge } from "@compozy/ui/icons";
 
@@ -44,10 +46,12 @@ export function LoopRunStepsProgress({
   reach,
   stepsPending = false,
 }: LoopRunStepsProgressProps) {
+  const locale = useLocale();
+
   // The served counts above stay exact whatever the roster read (SI-12). The step
   // list below is built from the roster itself, so a partial read makes it short —
   // and it has to say so rather than read as the whole round.
-  const reachNote = reach ? loopRosterReachNote(reach) : null;
+  const reachNote = reach ? loopRosterReachNote(reach, locale) : null;
   // In-page state like the register's lane; opens in place so hidden rows
   // return in graph order.
   const [showAll, setShowAll] = useState(false);
@@ -59,7 +63,7 @@ export function LoopRunStepsProgress({
       data-testid="loop-run-progress"
       gist={progress.label}
       icon={<Gauge aria-hidden="true" />}
-      title="Progress"
+      title={m.loops_progress({}, { locale })}
     >
       <div className={PROGRESS_CARD_CLASS}>
         <div className="p-4">
@@ -69,7 +73,11 @@ export function LoopRunStepsProgress({
             </h2>
             {/* The finish line is reference, not headline: one tap away. */}
             {doneWhen ? (
-              <HelpTip className="mt-1" data-testid="loop-run-done-when" label="When is it done?">
+              <HelpTip
+                className="mt-1"
+                data-testid="loop-run-done-when"
+                label={m.loops_when_is_it_done({}, { locale })}
+              >
                 {doneWhen}
               </HelpTip>
             ) : null}
@@ -107,7 +115,7 @@ export function LoopRunStepsProgress({
               ))}
             </ul>
           ) : stepsPending ? (
-            <SkeletonRegion label="Loading steps">
+            <SkeletonRegion label={m.loops_loading_steps({}, { locale })}>
               <LoopRunStepRowsSkeleton />
             </SkeletonRegion>
           ) : null}
@@ -126,7 +134,11 @@ export function LoopRunStepsProgress({
                 type="button"
                 variant="ghost"
               >
-                {showAll ? "Show fewer steps" : `${fold.hiddenCount} more steps`}
+                {showAll
+                  ? m.loops_show_fewer_steps({}, { locale })
+                  : fold.hiddenCount === 1
+                    ? m.loops_one_extra_step({}, { locale })
+                    : m.loops_hiddencount_more_steps({ hiddenCount: fold.hiddenCount }, { locale })}
                 <ChevronDown
                   aria-hidden="true"
                   className={cn("app-motion-safe:transition-transform", showAll && "rotate-180")}

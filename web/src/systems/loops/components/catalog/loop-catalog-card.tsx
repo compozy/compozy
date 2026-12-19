@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/loops";
+import { useLocale } from "@compozy/i18n/react";
 import { Link } from "@tanstack/react-router";
 import { Repeat2 } from "@compozy/ui/icons";
 
@@ -27,10 +29,12 @@ export function LoopCatalogCard({
   linkSearch = UNBOUND_SEARCH,
   project,
 }: LoopCatalogCardProps) {
+  const locale = useLocale();
+
   return (
     <CatalogCard actionable data-loop={entry.name} data-testid={`loop-catalog-card-${entry.name}`}>
       <Link
-        aria-label={`Open ${entry.name}`}
+        aria-label={m.loops_open_name({ name: entry.name }, { locale })}
         className="flex min-w-0 flex-1 flex-col gap-2 rounded-sm outline-none focus-visible:shadow-focus-inset"
         params={{ name: entry.name }}
         search={linkSearch}

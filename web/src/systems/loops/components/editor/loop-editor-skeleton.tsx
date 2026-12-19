@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/loops";
+import { useLocale } from "@compozy/i18n/react";
 import { ReactFlowProvider } from "@xyflow/react";
 
 import { cn, LaneTabs, Skeleton, SkeletonRegion, SkeletonText } from "@compozy/ui";
@@ -18,12 +20,14 @@ import { LoopEditorToolbar } from "./loop-editor-toolbar";
 const noop = () => undefined;
 
 function SidebarSkeleton() {
+  const locale = useLocale();
+
   return (
     <aside className={SIDEBAR_CLASS}>
       <LaneTabs
-        ariaLabel="Loop editor inspector"
+        ariaLabel={m.loops_loop_editor_inspector({}, { locale })}
         className={SIDEBAR_TABS_CLASS}
-        items={SIDEBAR_TABS}
+        items={SIDEBAR_TABS(locale)}
         listClassName={SIDEBAR_TABS_LIST_CLASS}
         onChange={noop}
         value="contract"
@@ -31,7 +35,7 @@ function SidebarSkeleton() {
         <div className="min-h-0 flex-1 overflow-y-auto">
           <section className="bg-canvas px-4 py-3.5">
             <p className="mb-3 text-form-hint leading-relaxed text-subtle">
-              Define the outcome this Loop should reach.
+              {m.loops_define_the_outcome_this_loop_should_reach({}, { locale })}
             </p>
             <div className="flex flex-col gap-3.5">
               {placeholderSlots("field", 2).map(slot => (
@@ -55,12 +59,14 @@ function SidebarSkeleton() {
  * drift from the ready editor and nothing in it can be used while the Loop is unread.
  */
 export function LoopEditorSkeleton() {
+  const locale = useLocale();
+
   const { paletteMode, inspectorOpen } = useLoopEditorChrome();
   return (
     <SkeletonRegion
       className="flex min-h-0 flex-1 flex-col"
       data-testid="loop-editor-loading"
-      label="Loading Loop editor"
+      label={m.loops_loading_loop_editor({}, { locale })}
     >
       <div className="@container/editor flex min-h-0 flex-1 flex-col gap-0" inert>
         <ReactFlowProvider>

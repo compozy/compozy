@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/loops";
 import type {
   LoopDefinition,
   LoopNodeControl,
@@ -65,7 +67,10 @@ export interface LoopRunPageView {
   requests: LoopRequestView[];
 }
 
-export function projectLoopRunPageView(input: LoopRunPageViewInput): LoopRunPageView {
+export function projectLoopRunPageView(
+  input: LoopRunPageViewInput,
+  locale = getLocale()
+): LoopRunPageView {
   const { run, generations, live, definition, nowMs } = input;
   // Node lifecycle truth joins the three durable sources the run detail returns.
   // It gates the parked accounting in Progress, the Waiting/Needs-attention
@@ -91,18 +96,18 @@ export function projectLoopRunPageView(input: LoopRunPageViewInput): LoopRunPage
     effectiveRun,
     graph,
     isLive: isLiveLoopRun(run),
-    elapsedLabel: formatClockDuration(elapsedSeconds),
-    usageRows: buildRunUsage(effectiveRun, budgetElapsedSeconds),
-    usageNote: usageNote(run),
-    approvalRequest: projectApprovalRequest(run, generations, live.needsApproval),
-    approvalFallbackFacts: usageSnapshotFacts(effectiveRun, budgetElapsedSeconds),
+    elapsedLabel: formatClockDuration(elapsedSeconds, locale),
+    usageRows: buildRunUsage(effectiveRun, budgetElapsedSeconds, locale),
+    usageNote: usageNote(run, locale),
+    approvalRequest: projectApprovalRequest(run, generations, live.needsApproval, locale),
+    approvalFallbackFacts: usageSnapshotFacts(effectiveRun, budgetElapsedSeconds, locale),
     inputRows: buildInputRows(run, definition),
-    startedBy: humanizeStartOrigin(run),
+    startedBy: humanizeStartOrigin(run, locale),
     nodeLifecycles,
     waitingNodes: waitingNodes(nodeLifecycles),
 
     requests: (input.requests ?? []).map(request =>
-      projectLoopRequest(request, { nowMs, runStatus: run.status })
+      projectLoopRequest(request, { nowMs, runStatus: run.status }, locale)
     ),
   };
 }
@@ -110,7 +115,8 @@ export function projectLoopRunPageView(input: LoopRunPageViewInput): LoopRunPage
 function projectApprovalRequest(
   run: LoopRunRecord,
   generations: readonly LoopRunGeneration[] | undefined,
-  streamed: LoopApprovalRequest | null
+  streamed: LoopApprovalRequest | null,
+  locale = getLocale()
 ): LoopApprovalRequest | null {
   if (run.status !== "needs-approval" || !run.active_gate_id) return null;
 
@@ -130,16 +136,18 @@ function projectApprovalRequest(
     return {
       gateId: run.active_gate_id,
       generation: run.generation,
-      title: "Human approval requested",
+      title: m.loops_human_approval_requested({}, { locale }),
       prompt: prompts.join("\n\n") || undefined,
       facts: [
-        { label: "Gate", value: run.active_gate_id },
-        { label: "Criteria", value: String(criterionCount) },
+        { label: m.loops_gate({}, { locale }), value: run.active_gate_id },
+        { label: m.loops_criteria({}, { locale }), value: String(criterionCount) },
       ],
     };
   }
 
   return streamed?.gateId === run.active_gate_id && streamed.generation === run.generation
-    ? streamed
+    ? streamed.title
+      ? streamed
+      : { ...streamed, title: m.loops_approval_resume({}, { locale }) }
     : null;
 }

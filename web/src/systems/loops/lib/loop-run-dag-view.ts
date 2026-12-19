@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/loops";
 import type { LucideIcon } from "@compozy/ui/icons";
 
 import type { LoopFanoutRollup, LoopRosterNode } from "../types";
@@ -94,15 +96,15 @@ const DAG_NAMED_BRANCH_LIMIT = 4;
  * `not_taken` is durable evidence that it did not. Conflating them tells an
  * operator that a decided branch is still owed work (Safety Invariant 14).
  */
-const STATE_NOTES: Record<string, string> = {
-  pending: "Reachable. Nothing has reached it yet.",
-  not_taken: "The run took another route.",
-  quarantined: "Held back after repeated failures.",
-  control_pending: "Waiting for your decision.",
-};
+const stateNotesForLocale = (locale = getLocale()): Record<string, string> => ({
+  pending: m.loops_reachable_nothing_has_reached_it_yet({}, { locale }),
+  not_taken: m.loops_the_run_took_another_route({}, { locale }),
+  quarantined: m.loops_held_back_after_repeated_failures({}, { locale }),
+  control_pending: m.loops_waiting_for_your_decision_2({}, { locale }),
+});
 
-function stateNote(state: string): string | null {
-  return STATE_NOTES[state] ?? null;
+function stateNote(state: string, locale = getLocale()): string | null {
+  return stateNotesForLocale(locale)[state] ?? null;
 }
 
 /**
@@ -115,11 +117,17 @@ function stateNote(state: string): string | null {
 const FOCUS_RULES: { states: string[]; reason: (nodeId: string) => string }[] = [
   {
     states: ["control_pending", "quarantined"],
-    reason: nodeId => `Centred on ${nodeId} — the step waiting on you.`,
+    reason: nodeId => m.loops_centred_on_nodeid_the_step_waiting_on_you({ nodeId }),
   },
-  { states: ["failed"], reason: nodeId => `Centred on ${nodeId} — the step that failed.` },
-  { states: ["running"], reason: nodeId => `Centred on ${nodeId} — running now.` },
-  { states: ["retrying", "waiting"], reason: nodeId => `Centred on ${nodeId} — waiting.` },
+  {
+    states: ["failed"],
+    reason: nodeId => m.loops_centred_on_nodeid_the_step_that_failed({ nodeId }),
+  },
+  { states: ["running"], reason: nodeId => m.loops_centred_on_nodeid_running_now({ nodeId }) },
+  {
+    states: ["retrying", "waiting"],
+    reason: nodeId => m.loops_centred_on_nodeid_waiting({ nodeId }),
+  },
 ];
 
 function resolveFocus(nodes: readonly LoopDagNode[]): {
@@ -168,7 +176,10 @@ export interface BuildRunDagInput {
   round: number;
 }
 
-export function buildRunDag({ graph, nodes, rollups, round }: BuildRunDagInput): LoopRunDagModel {
+export function buildRunDag(
+  { graph, nodes, rollups, round }: BuildRunDagInput,
+  locale = getLocale()
+): LoopRunDagModel {
   if (!graph || graph.nodes.length === 0) {
     return {
       nodes: [],
@@ -202,7 +213,7 @@ export function buildRunDag({ graph, nodes, rollups, round }: BuildRunDagInput):
   const representativeItem = (rows: readonly LoopRosterNode[]): number | null => {
     if (rows.length === 0) return null;
     const rank = (state: string): number => {
-      const tone = loopRosterStateChip(state).tone;
+      const tone = loopRosterStateChip(state, locale).tone;
       return tone === "destructive" ? 0 : tone === "warning" ? 1 : 2;
     };
     return [...rows].sort(
@@ -226,12 +237,15 @@ export function buildRunDag({ graph, nodes, rollups, round }: BuildRunDagInput):
       : null;
 
     if (rollup) {
-      const band = buildFanOutBand({
-        rollup,
-        nodes: inRound,
-        graph,
-        namedLimit: DAG_NAMED_BRANCH_LIMIT,
-      });
+      const band = buildFanOutBand(
+        {
+          rollup,
+          nodes: inRound,
+          graph,
+          namedLimit: DAG_NAMED_BRANCH_LIMIT,
+        },
+        locale
+      );
       dagNodes.push({
         key: nodeId,
         nodeId,
@@ -240,7 +254,8 @@ export function buildRunDag({ graph, nodes, rollups, round }: BuildRunDagInput):
           loopFanOutContainerState(
             band.branches.map(branch => branch.chip.state),
             rollup
-          )
+          ),
+          locale
         ),
         note: band.wide ? band.summary : null,
         attemptLabel: null,
@@ -259,9 +274,9 @@ export function buildRunDag({ graph, nodes, rollups, round }: BuildRunDagInput):
       key: nodeId,
       nodeId,
       kindIcon,
-      chip: loopRosterStateChip(state),
-      note: stateNote(state),
-      attemptLabel: row ? loopAttemptLabel(row.attempt) : null,
+      chip: loopRosterStateChip(state, locale),
+      note: stateNote(state, locale),
+      attemptLabel: row ? loopAttemptLabel(row.attempt, locale) : null,
       fanOut: null,
       itemIndex: row?.item_index ?? null,
       childRunId: row?.child_loop_run_id?.trim() || null,
@@ -318,7 +333,8 @@ export function buildRunDag({ graph, nodes, rollups, round }: BuildRunDagInput):
     columns,
     edges,
     focusNodeId,
-    focusReason: focusReason ?? (laneNodes.length > 0 ? "Nothing needs you now." : null),
+    focusReason:
+      focusReason ?? (laneNodes.length > 0 ? m.loops_nothing_needs_you_now({}, { locale }) : null),
     round,
     empty: false,
   };

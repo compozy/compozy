@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/loops";
 import type { LoopExecutionResultPage } from "../types";
 
 export const RESULT_PAGE_BYTES = 64 * 1024;
@@ -132,8 +134,10 @@ function isAbortError(error: unknown): boolean {
   );
 }
 
-function errorMessage(error: unknown): string {
-  return error instanceof Error && error.message ? error.message : "Could not read the next page.";
+function errorMessage(error: unknown, locale = getLocale()): string {
+  return error instanceof Error && error.message
+    ? error.message
+    : m.loops_could_not_read_the_next_page({}, { locale });
 }
 
 async function abortWritable(writable: SaveFilePickerWritable | null): Promise<void> {
@@ -146,10 +150,11 @@ function validateResultPage(
   offset: number,
   limit: number,
   decodedLength: number,
-  expectedTotalBytes: number | null
+  expectedTotalBytes: number | null,
+  locale = getLocale()
 ): void {
   if (expectedTotalBytes !== null && page.total_bytes !== expectedTotalBytes) {
-    throw new Error("Execution result size changed during download.");
+    throw new Error(m.loops_execution_result_size_changed_during_download({}, { locale }));
   }
   if (
     page.offset !== offset ||
@@ -161,7 +166,7 @@ function validateResultPage(
     page.eof !== (page.next_offset === page.total_bytes) ||
     (!page.eof && decodedLength === 0)
   ) {
-    throw new Error("Invalid execution result page offsets or EOF.");
+    throw new Error(m.loops_invalid_execution_result_page_offsets_or_eof({}, { locale }));
   }
 }
 
@@ -189,7 +194,9 @@ export async function saveExecutionResultToFile({
     try {
       const handle = await picker({
         suggestedName: fileName,
-        types: [{ description: "Execution result", accept: { "text/plain": [".txt", ".json"] } }],
+        types: [
+          { description: m.loops_execution_result(), accept: { "text/plain": [".txt", ".json"] } },
+        ],
       });
       if (handle.name) chosenName = handle.name;
       writable = await handle.createWritable();
@@ -255,7 +262,7 @@ export async function saveExecutionResultToFile({
     }
 
     if (!reachedEof || (totalBytes !== null && bytesWritten !== totalBytes)) {
-      throw new Error("Execution result stream ended before EOF.");
+      throw new Error(m.loops_execution_result_stream_ended_before_eof());
     }
 
     if (signal?.aborted) {

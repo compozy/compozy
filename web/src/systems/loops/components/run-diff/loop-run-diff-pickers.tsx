@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/loops";
+import { useLocale } from "@compozy/i18n/react";
 import { useId } from "react";
 
 import {
@@ -54,6 +56,8 @@ function GenerationSelect({
   testId,
   value,
 }: GenerationSelectProps) {
+  const locale = useLocale();
+
   return (
     <div className="flex min-w-0 flex-col gap-1.5 @max-xl/comparison:w-full">
       <Label className="eyebrow text-subtle" htmlFor={id}>
@@ -68,12 +72,14 @@ function GenerationSelect({
           value={value === null ? "" : String(value)}
         >
           <SelectTrigger className={PICKER_CLASS} data-testid={testId} id={id} size="sm">
-            <SelectValue>{value === null ? "—" : `Round ${value}`}</SelectValue>
+            <SelectValue>
+              {value === null ? "—" : m.loops_round_value({ value }, { locale })}
+            </SelectValue>
           </SelectTrigger>
           <SelectContent>
             {generations.map(generation => (
               <SelectItem key={generation} value={String(generation)}>
-                {`Round ${generation}`}
+                {m.loops_round_generation_2({ generation }, { locale })}
               </SelectItem>
             ))}
           </SelectContent>
@@ -98,12 +104,18 @@ export function LoopRunDiffPickers({
   onAgainstGenerationChange,
   onAgainstRunChange,
 }: LoopRunDiffPickersProps) {
+  const locale = useLocale();
+
   const fieldId = useId();
   const modeItems: PillGroupItem<LoopDiffMode>[] = [
-    { value: "generation", label: "Round", testId: "loop-diff-mode-generation" },
+    {
+      value: "generation",
+      label: m.loops_round({}, { locale }),
+      testId: "loop-diff-mode-generation",
+    },
     {
       value: "run",
-      label: "Run",
+      label: m.loops_run_2({}, { locale }),
       disabled: runs.length === 0,
       testId: "loop-diff-mode-run",
     },
@@ -113,9 +125,9 @@ export function LoopRunDiffPickers({
   return (
     <div className="flex flex-wrap items-end gap-x-4 gap-y-3" data-testid="loop-diff-pickers">
       <div className="flex flex-col gap-1.5">
-        <span className="eyebrow text-subtle">Compare</span>
+        <span className="eyebrow text-subtle">{m.loops_compare({}, { locale })}</span>
         <PillGroup
-          aria-label="What to compare against"
+          aria-label={m.loops_what_to_compare_against({}, { locale })}
           items={modeItems}
           onChange={onModeChange}
           value={mode}
@@ -124,7 +136,7 @@ export function LoopRunDiffPickers({
       <GenerationSelect
         generations={generations}
         id={`${fieldId}-base`}
-        label="Base"
+        label={m.loops_base({}, { locale })}
         onChange={onBaseGenerationChange}
         status={baseStatus}
         testId="loop-diff-base-generation"
@@ -134,7 +146,7 @@ export function LoopRunDiffPickers({
         <GenerationSelect
           generations={generations}
           id={`${fieldId}-against`}
-          label="Against"
+          label={m.loops_against({}, { locale })}
           onChange={onAgainstGenerationChange}
           status={againstStatus}
           testId="loop-diff-against-generation"
@@ -143,7 +155,7 @@ export function LoopRunDiffPickers({
       ) : (
         <div className="flex min-w-0 flex-col gap-1.5 @max-xl/comparison:w-full">
           <Label className="eyebrow text-subtle" htmlFor={`${fieldId}-run`}>
-            Against
+            {m.loops_against({}, { locale })}
           </Label>
           <div className="flex min-w-0 flex-wrap items-center gap-2">
             <Select

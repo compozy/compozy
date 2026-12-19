@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/loops";
 import type { LoopEnvironmentMode, LoopEnvironmentSpec } from "../types";
 import type { RawLoopNode } from "./codec";
 import { getAtPath, type NodeFieldEdit } from "./loop-editor-draft";
@@ -19,8 +21,8 @@ const ENVIRONMENT_BASE_PATH = ["params", "environment"] as const;
 
 /** Daemon `environment_cwd_removed` payload. Web authors nothing here. */
 export const ENVIRONMENT_CWD_REMOVED_CODE = "environment_cwd_removed";
-export const ENVIRONMENT_CWD_REMOVED_MESSAGE =
-  "params.cwd is retired; use params.environment.directory";
+export const ENVIRONMENT_CWD_REMOVED_MESSAGE = (locale = getLocale()) =>
+  m.loops_params_cwd_is_retired_use_params_environment_directory({}, { locale });
 
 function environmentPath(key: string): (string | number)[] {
   return [...ENVIRONMENT_BASE_PATH, key];
@@ -74,34 +76,44 @@ export function environmentModeEdits(
 /** Mode-specific inspector hint. Inherit has none. */
 export function environmentHint(
   mode: LoopEnvironmentMode | null,
-  loopDefault?: LoopEnvironmentSpec
+  loopDefault?: LoopEnvironmentSpec,
+  locale = getLocale()
 ): string | undefined {
   if (mode === "root") {
-    return "Runs at the workspace root. Part of the session binding key.";
+    return m.loops_runs_at_the_workspace_root_part_of_the({}, { locale });
   }
   if (mode === "worktree") {
     if (!loopDefault) return undefined;
-    return `Overrides the loop default (${LOOP_ENVIRONMENT_MODE_LABELS[loopDefault.mode]}) for this node.`;
+    return m.loops_overrides_the_loop_default_value_for_this_node(
+      { value: LOOP_ENVIRONMENT_MODE_LABELS(locale)[loopDefault.mode] },
+      { locale }
+    );
   }
   if (mode === "per_run") {
-    return "Name and branch are generated at run start — run/<task-slug>.";
+    return m.loops_name_and_branch_are_generated_at_run_start({}, { locale });
   }
   if (mode === "directory") {
-    return "Resolved when the run starts. Type {{ to autocomplete references.";
+    return m.loops_resolved_when_the_run_starts_type_opening_to({ opening }, { locale });
   }
   return undefined;
 }
 
 /** The Environment descriptor. Companion inputs belong to the environment renderer. */
-export function environmentFields(raw: RawLoopNode, inheritLabel: string): FieldSpec[] {
+export function environmentFields(
+  raw: RawLoopNode,
+  inheritLabel: string,
+  locale = getLocale()
+): FieldSpec[] {
   const mode = environmentMode(raw);
   const descriptor: EnvironmentFieldSpec = {
     type: "environment",
     key: "environment",
-    label: "Environment",
+    label: m.loops_environment({}, { locale }),
     basePath: [...ENVIRONMENT_BASE_PATH],
     mode,
     inheritLabel,
   };
   return [descriptor];
 }
+
+const opening = "{{";

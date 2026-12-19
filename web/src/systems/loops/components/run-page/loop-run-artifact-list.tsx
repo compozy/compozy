@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/loops";
+import { useLocale } from "@compozy/i18n/react";
 import { ChevronDown, FileText } from "@compozy/ui/icons";
 
 import { Button, Collapsible, CollapsibleContent, CollapsibleTrigger, Pill } from "@compozy/ui";
@@ -11,13 +13,15 @@ interface LoopRunArtifactListProps {
 const PREVIEW_COUNT = 3;
 
 export function LoopRunArtifactList({ outcome }: LoopRunArtifactListProps) {
+  const locale = useLocale();
+
   if (outcome.producedNothing) {
     return (
       <p
         className="mt-2 text-small-body text-muted-foreground"
         data-testid="loop-run-artifacts-none"
       >
-        This run produced no outputs.
+        {m.loops_this_run_produced_no_outputs({}, { locale })}
       </p>
     );
   }
@@ -34,10 +38,21 @@ export function LoopRunArtifactList({ outcome }: LoopRunArtifactListProps) {
     <div className="mt-3 space-y-2" data-testid="loop-run-artifacts">
       <div className="flex flex-wrap items-center gap-2 text-small-body text-muted-foreground">
         <span>
-          {outcome.artifacts.length} {outcome.artifacts.length === 1 ? "output" : "outputs"}
+          {outcome.artifacts.length}{" "}
+          {outcome.artifacts.length === 1
+            ? m.loops_output_2({}, { locale })
+            : m.loops_outputs({}, { locale })}
         </span>
-        {partialCount > 0 ? <Pill tone="warning">{partialCount} partial</Pill> : null}
-        {prunedCount > 0 ? <span>{prunedCount} no longer stored</span> : null}
+        {partialCount > 0 ? (
+          <Pill tone="warning">
+            {partialCount} {m.loops_partial({}, { locale })}
+          </Pill>
+        ) : null}
+        {prunedCount > 0 ? (
+          <span>
+            {prunedCount} {m.loops_no_longer_stored({}, { locale })}
+          </span>
+        ) : null}
       </div>
       <ArtifactRows artifacts={preview} />
       {remaining.length > 0 ? (
@@ -46,7 +61,7 @@ export function LoopRunArtifactList({ outcome }: LoopRunArtifactListProps) {
             className="group/artifacts"
             render={
               <Button size="sm" type="button" variant="ghost">
-                {remaining.length} more outputs
+                {remaining.length} {m.loops_more_outputs({}, { locale })}
                 <ChevronDown
                   aria-hidden="true"
                   className="group-data-panel-open/artifacts:rotate-180"
@@ -64,6 +79,8 @@ export function LoopRunArtifactList({ outcome }: LoopRunArtifactListProps) {
 }
 
 function ArtifactRows({ artifacts }: { artifacts: LoopArtifactRow[] }) {
+  const locale = useLocale();
+
   return (
     <ul className="flex flex-col gap-1.5">
       {artifacts.map(artifact => (
@@ -92,12 +109,12 @@ function ArtifactRows({ artifacts }: { artifacts: LoopArtifactRow[] }) {
                   className="group/artifact ml-auto"
                   render={
                     <Button
-                      aria-label={`Details for ${artifact.name}`}
+                      aria-label={m.loops_details_for_name({ name: artifact.name }, { locale })}
                       size="sm"
                       type="button"
                       variant="ghost"
                     >
-                      Details
+                      {m.loops_details({}, { locale })}
                       <ChevronDown
                         aria-hidden="true"
                         className="group-data-panel-open/artifact:rotate-180"
@@ -110,7 +127,7 @@ function ArtifactRows({ artifacts }: { artifacts: LoopArtifactRow[] }) {
             <CollapsibleContent>
               {artifact.output ? (
                 <p className="mt-2 text-small-body text-muted-foreground">
-                  Output: {artifact.output}
+                  {m.loops_output({}, { locale })} {artifact.output}
                 </p>
               ) : null}
               {artifact.ref ? (

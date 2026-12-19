@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/loops";
+import { useLocale } from "@compozy/i18n/react";
 import type { ReactNode } from "react";
 import { ClipboardPaste, Copy, CopyPlus, Pencil, Trash2 } from "@compozy/ui/icons";
 
@@ -38,6 +40,8 @@ export function LoopEditorNodeMenu({
   onRename,
   onDelete,
 }: LoopEditorNodeMenuProps) {
+  const locale = useLocale();
+
   return (
     <ContextMenu>
       <ContextMenuTrigger
@@ -51,7 +55,7 @@ export function LoopEditorNodeMenu({
       <ContextMenuContent className="min-w-44">
         {readOnly ? (
           <ContextMenuGroup>
-            <ContextMenuLabel>Read-only definition</ContextMenuLabel>
+            <ContextMenuLabel>{m.loops_read_only_definition({}, { locale })}</ContextMenuLabel>
           </ContextMenuGroup>
         ) : (
           <>
@@ -60,11 +64,11 @@ export function LoopEditorNodeMenu({
               onClick={() => onDuplicate(nodeId)}
             >
               <CopyPlus aria-hidden="true" />
-              Duplicate
+              {m.loops_duplicate({}, { locale })}
             </ContextMenuItem>
             <ContextMenuItem data-testid="loop-node-menu-copy" onClick={() => onCopy(nodeId)}>
               <Copy aria-hidden="true" />
-              Copy
+              {m.loops_copy({}, { locale })}
             </ContextMenuItem>
             <ContextMenuItem
               data-testid="loop-node-menu-paste"
@@ -72,11 +76,13 @@ export function LoopEditorNodeMenu({
               onClick={onPaste}
             >
               <ClipboardPaste aria-hidden="true" />
-              {canPaste ? "Paste" : "Paste (nothing copied)"}
+              {canPaste
+                ? m.loops_paste({}, { locale })
+                : m.loops_paste_nothing_copied({}, { locale })}
             </ContextMenuItem>
             <ContextMenuItem data-testid="loop-node-menu-rename" onClick={() => onRename(nodeId)}>
               <Pencil aria-hidden="true" />
-              Rename
+              {m.loops_rename({}, { locale })}
             </ContextMenuItem>
             <ContextMenuSeparator />
             <ContextMenuItem
@@ -85,7 +91,7 @@ export function LoopEditorNodeMenu({
               variant="destructive"
             >
               <Trash2 aria-hidden="true" />
-              Delete
+              {m.loops_delete({}, { locale })}
               <ContextMenuShortcut>
                 <Kbd>⌫</Kbd>
               </ContextMenuShortcut>

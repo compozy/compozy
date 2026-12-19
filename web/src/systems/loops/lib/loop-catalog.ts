@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/loops";
 import type { LoopCatalogEntry } from "../types";
 
 /** Catalog kind grouping — read-only packaged/user sources vs workspace-authored copies. */
@@ -19,8 +21,11 @@ export function loopKind(entry: Pick<LoopCatalogEntry, "source">): LoopKind {
  * operator authored here (Custom); every other source ships with the runtime or the
  * operator's home and stays read-only until forked (Built-in).
  */
-export function loopSourceLabel(entry: Pick<LoopCatalogEntry, "source">): string {
-  return GROUP_LABEL[loopKind(entry)];
+export function loopSourceLabel(
+  entry: Pick<LoopCatalogEntry, "source">,
+  locale = getLocale()
+): string {
+  return groupLabelForLocale(locale)[loopKind(entry)];
 }
 
 /**
@@ -61,12 +66,17 @@ export function successRateLabel(rate: number): string {
  */
 export function loopMonthActivity(
   runs: number,
-  successRate: number
+  successRate: number,
+  locale = getLocale()
 ): { rate: string; runs: string; hasRuns: boolean } {
-  if (runs <= 0) return { rate: "—", runs: "No runs this month", hasRuns: false };
+  if (runs <= 0)
+    return { rate: "—", runs: m.loops_no_runs_this_month({}, { locale }), hasRuns: false };
   return {
     rate: successRateLabel(successRate),
-    runs: `${runs} ${runs === 1 ? "run" : "runs"} this month`,
+    runs: m.loops_runs_value_this_month(
+      { runs, value: runs === 1 ? m.loops_run({}, { locale }) : m.loops_runs({}, { locale }) },
+      { locale }
+    ),
     hasRuns: true,
   };
 }
@@ -103,10 +113,10 @@ export interface LoopCatalogGroup {
 }
 
 const GROUP_ORDER: readonly LoopKind[] = ["read-only", "workspace"];
-const GROUP_LABEL: Record<LoopKind, string> = {
-  "read-only": "Built-in",
-  workspace: "Custom",
-};
+const groupLabelForLocale = (locale = getLocale()): Record<LoopKind, string> => ({
+  "read-only": m.loops_built_in({}, { locale }),
+  workspace: m.loops_custom({}, { locale }),
+});
 
 /** Server facet keys use underscore (`read_only`); UI groups use hyphen (`read-only`). */
 export function loopKindFacetKey(kind: LoopKind): string {
@@ -134,11 +144,12 @@ export function loopKindFacetCount(
  */
 export function groupLoopCatalog(
   entries: readonly LoopCatalogEntry[],
-  filter: LoopCatalogFilter
+  filter: LoopCatalogFilter,
+  locale = getLocale()
 ): LoopCatalogGroup[] {
   const groups: LoopCatalogGroup[] = GROUP_ORDER.map(kind => ({
     kind,
-    label: GROUP_LABEL[kind],
+    label: groupLabelForLocale(locale)[kind],
     entries: [],
   }));
   const byKind = new Map(groups.map(group => [group.kind, group]));

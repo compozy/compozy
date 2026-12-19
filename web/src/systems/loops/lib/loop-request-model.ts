@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/loops";
 import {
   isLoopRequestDecision,
   isLoopRequestKind,
@@ -69,16 +71,20 @@ function narrowState(value: string): LoopRequestState {
   return isLoopRequestState(value) ? value : "pending";
 }
 
-function remainingLabel(remainingMs: number): string {
-  if (remainingMs <= 0) return "expired";
+function remainingLabel(remainingMs: number, locale = getLocale()): string {
+  if (remainingMs <= 0) return m.loops_expired({}, { locale });
   const minutes = Math.floor(remainingMs / 60_000);
-  if (minutes < 60) return `expires ${Math.max(1, minutes)}m`;
+  if (minutes < 60) return m.loops_expires_value_m({ value: Math.max(1, minutes) }, { locale });
   const hours = Math.floor(minutes / 60);
-  if (hours < 48) return `expires ${hours}h`;
-  return `expires ${Math.floor(hours / 24)}d`;
+  if (hours < 48) return m.loops_expires_hours_h({ hours }, { locale });
+  return m.loops_expires_value_d({ value: Math.floor(hours / 24) }, { locale });
 }
 
-export function loopRequestExpiry(expiresAt: string | null | undefined, nowMs: number) {
+export function loopRequestExpiry(
+  expiresAt: string | null | undefined,
+  nowMs: number,
+  locale = getLocale()
+) {
   if (!expiresAt) return null;
   const at = Date.parse(expiresAt);
   if (Number.isNaN(at)) return null;
@@ -86,7 +92,7 @@ export function loopRequestExpiry(expiresAt: string | null | undefined, nowMs: n
   return {
     at: expiresAt,
     remainingMs,
-    label: remainingLabel(remainingMs),
+    label: remainingLabel(remainingMs, locale),
     isNearExpiry: remainingMs > 0 && remainingMs <= NEAR_EXPIRY_WINDOW_MS,
     isPast: remainingMs <= 0,
   } satisfies LoopRequestExpiry;
@@ -114,37 +120,42 @@ function resolutionOf(request: LoopRequest): LoopRequestResolution | null {
  * already says it in words above, and the raw enum is exactly what the copy
  * rule bans.
  */
-function originLabelOf(request: LoopRequest): string {
+function originLabelOf(request: LoopRequest, locale = getLocale()): string {
   const parts: string[] = [];
   if (request.node_id) parts.push(humanizeLoopNodeId(request.node_id));
-  if (request.generation > 0) parts.push(`round ${request.generation}`);
+  if (request.generation > 0)
+    parts.push(m.loops_round_generation({ generation: request.generation }, { locale }));
   return parts.join(" · ");
 }
 
 export function projectLoopRequest(
   request: LoopRequest,
-  { nowMs, runStatus }: { nowMs: number; runStatus?: LoopRunStatus }
+  { nowMs, runStatus }: { nowMs: number; runStatus?: LoopRunStatus },
+  locale = getLocale()
 ): LoopRequestView {
   const kind = narrowKind(request.kind);
   const state = narrowState(request.state);
-  const expiry = loopRequestExpiry(request.expires_at, nowMs);
+  const expiry = loopRequestExpiry(request.expires_at, nowMs, locale);
   const runTerminated = runStatus !== undefined && isTerminalLoopStatus(runStatus);
   const isAnswerable = state === "pending" && !runTerminated;
   const signal =
     isAnswerable && expiry?.isNearExpiry
-      ? LOOP_REQUEST_NEAR_EXPIRY_SIGNAL
-      : LOOP_REQUEST_STATE_SIGNAL[state];
+      ? LOOP_REQUEST_NEAR_EXPIRY_SIGNAL(locale)
+      : LOOP_REQUEST_STATE_SIGNAL(locale)[state];
   return {
     request,
     kind,
     state,
-    title: LOOP_REQUEST_KIND_TITLE[kind],
-    waitSentence: LOOP_REQUEST_WAIT_SENTENCE[kind],
+    title: LOOP_REQUEST_KIND_TITLE(locale)[kind],
+    waitSentence: LOOP_REQUEST_WAIT_SENTENCE(locale)[kind],
     signal,
     isAnswerable,
     decisions: request.decisions.filter(isLoopRequestDecision),
-    laneLabel: request.item_index > 0 ? `lane ${request.item_index}` : "",
-    originLabel: originLabelOf(request),
+    laneLabel:
+      request.item_index > 0
+        ? m.loops_lane_item_index({ item_index: request.item_index }, { locale })
+        : "",
+    originLabel: originLabelOf(request, locale),
     expiry,
     resolution: state === "pending" ? null : resolutionOf(request),
   };

@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/loops";
+import { useLocale } from "@compozy/i18n/react";
 import { Repeat2 } from "@compozy/ui/icons";
 
 import { Button, Empty, ListGroup, ListGroupHeader, type ListingViewMode } from "@compozy/ui";
@@ -60,10 +62,12 @@ export function LoopCatalog({
   onLoadMore,
   onRun,
   aggregate,
-  emptyDescription = "This project has no Loops yet.",
+  emptyDescription,
 }: LoopCatalogProps) {
+  const locale = useLocale();
+
   const windowSearch = useWindowBindingSearch();
-  const groups = groupLoopCatalog(entries, GROUP_PASS_THROUGH);
+  const groups = groupLoopCatalog(entries, GROUP_PASS_THROUGH, locale);
   const isEmpty = entries.length === 0;
   // Aggregate rows open bound to their own project; elsewhere links keep the window's binding.
   const linkSearch = (entry: LoopCatalogEntry) =>
@@ -97,14 +101,22 @@ export function LoopCatalog({
                   type="button"
                   variant="ghost"
                 >
-                  Clear filters
+                  {m.loops_clear_filters({}, { locale })}
                 </Button>
               ) : undefined
             }
             className="max-w-sm"
-            description={hasActiveFilters ? "Try clearing search or filters." : emptyDescription}
+            description={
+              hasActiveFilters
+                ? m.loops_try_clearing_search_or_filters({}, { locale })
+                : (emptyDescription ?? m.loops_this_project_has_no_loops_yet({}, { locale }))
+            }
             icon={Repeat2}
-            title={hasActiveFilters ? "No matching loops" : "No loops yet"}
+            title={
+              hasActiveFilters
+                ? m.loops_no_matching_loops({}, { locale })
+                : m.loops_no_loops_yet({}, { locale })
+            }
           />
         </div>
       </div>
@@ -186,7 +198,9 @@ export function LoopCatalog({
             type="button"
             variant="ghost"
           >
-            {isFetchingNextPage ? "Loading more loops…" : "Load more loops"}
+            {isFetchingNextPage
+              ? m.loops_loading_more_loops_2({}, { locale })
+              : m.loops_load_more_loops_2({}, { locale })}
           </Button>
         </div>
       ) : null}

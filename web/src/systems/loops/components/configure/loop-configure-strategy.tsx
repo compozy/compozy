@@ -1,3 +1,6 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/loops";
+import { useLocale } from "@compozy/i18n/react";
 import { Pill, RadioCard } from "@compozy/ui";
 
 import type { LoopReattemptStrategy } from "../../lib/loop-config-draft";
@@ -17,39 +20,41 @@ interface StrategyCard {
   description: string;
 }
 
-const STRATEGY_CARDS: StrategyCard[] = [
+const strategyCardsForLocale = (locale = getLocale()): StrategyCard[] => [
   {
     value: "failed_only",
-    label: "Retry what failed",
+    label: m.loops_retry_what_failed({}, { locale }),
     testIdSuffix: "failed-only",
     isDefault: true,
-    description: "Re-runs only the steps that failed review, and anything after them.",
+    description: m.loops_re_runs_only_the_steps_that_failed_review({}, { locale }),
   },
   {
     value: "full_body",
-    label: "Start over each round",
+    label: m.loops_start_over_each_round({}, { locale }),
     testIdSuffix: "full-body",
     isDefault: false,
-    description: "Re-runs every step each round. Safer, but uses more tokens.",
+    description: m.loops_re_runs_every_step_each_round_safer_but({}, { locale }),
   },
   {
     value: "halt",
-    label: "Stop and wait for me",
+    label: m.loops_stop_and_wait_for_me({}, { locale }),
     testIdSuffix: "halt",
     isDefault: false,
-    description: "Stops after a failed round until you start it again.",
+    description: m.loops_stops_after_a_failed_round_until_you_start({}, { locale }),
   },
 ];
 
 export function LoopConfigureStrategy({ value, disabled, onChange }: LoopConfigureStrategyProps) {
+  const locale = useLocale();
+
   return (
     <div
       className="grid grid-cols-1 gap-2.5 @lg/configure:grid-cols-3"
       data-testid="loop-configure-strategy"
       role="radiogroup"
-      aria-label="If a round fails"
+      aria-label={m.loops_if_a_round_fails({}, { locale })}
     >
-      {STRATEGY_CARDS.map(card => (
+      {strategyCardsForLocale(locale).map(card => (
         <RadioCard
           key={card.value}
           data-testid={`loop-configure-strategy-${card.testIdSuffix}`}
@@ -62,7 +67,7 @@ export function LoopConfigureStrategy({ value, disabled, onChange }: LoopConfigu
               <span>{card.label}</span>
               {card.isDefault ? (
                 <Pill size="xs" tone="neutral">
-                  Default
+                  {m.loops_default_3({}, { locale })}
                 </Pill>
               ) : null}
             </span>

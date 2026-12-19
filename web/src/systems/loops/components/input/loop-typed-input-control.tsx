@@ -1,3 +1,6 @@
+import type { Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/loops";
+import { useLocale } from "@compozy/i18n/react";
 import { Plus, X } from "@compozy/ui/icons";
 
 import { Button, Input, Switch, cn } from "@compozy/ui";
@@ -35,6 +38,8 @@ export function LoopEntityValueControl({
   describedBy,
   onChange,
 }: EntityValueControlProps) {
+  const locale = useLocale();
+
   const catalogs = useLoopInputCatalogs();
   if (kind === "session") {
     return (
@@ -59,7 +64,7 @@ export function LoopEntityValueControl({
           describedBy={describedBy}
           disabled={disabled}
           invalid={invalid}
-          label="agent"
+          label={m.loops_agent({}, { locale })}
           onChange={onChange}
           testId={testId}
           value={value}
@@ -83,7 +88,7 @@ export function LoopEntityValueControl({
   if (kind === "worktree" && !catalogs.entities.worktree.error) {
     return (
       <WorktreeRefSelect
-        ariaLabel="Select a worktree"
+        ariaLabel={m.loops_select_a_worktree({}, { locale })}
         className="w-full"
         describedBy={describedBy}
         disabled={disabled}
@@ -103,7 +108,9 @@ export function LoopEntityValueControl({
       describedBy={describedBy}
       disabled={disabled}
       invalid={invalid}
-      label={kind === "secret" ? "secret reference" : kind}
+      label={
+        kind === "secret" ? m.loops_secret_reference({}, { locale }) : entityLabel(kind, locale)
+      }
       onChange={onChange}
       testId={testId}
       value={value}
@@ -130,6 +137,8 @@ export function LoopEntityListValueControl({
   describedBy,
   onChange,
 }: EntityValueControlProps) {
+  const locale = useLocale();
+
   const entries = entityListValues(value);
   const shownEntries = entries.length > 0 ? entries : [""];
   const rowKeys = useLocalRowKeys(shownEntries, kind);
@@ -159,7 +168,10 @@ export function LoopEntityListValueControl({
               />
             </div>
             <Button
-              aria-label={`Remove ${kind} ${index + 1}`}
+              aria-label={m.loops_remove_kind_value(
+                { kind: entityLabel(kind, locale), value: index + 1 },
+                { locale }
+              )}
               disabled={disabled || shownEntries.length === 1}
               onClick={() => {
                 rowKeys.remove(index);
@@ -186,7 +198,7 @@ export function LoopEntityListValueControl({
         variant="secondary"
       >
         <Plus aria-hidden="true" />
-        Add {kind}
+        {m.loops_add({}, { locale })} {entityLabel(kind, locale)}
       </Button>
     </div>
   );
@@ -289,6 +301,8 @@ export function LoopTypedInputControl({
   labelledBy,
   onChange,
 }: LoopTypedInputControlProps) {
+  const locale = useLocale();
+
   const shared = { controlId, testId, disabled, invalid, describedBy };
   if (field.type === "string" && field.enum && field.enum.length > 0) {
     return (
@@ -296,7 +310,7 @@ export function LoopTypedInputControl({
         {...shared}
         allowManual={false}
         catalog={enumCatalog(field.enum)}
-        label="value"
+        label={m.loops_value_3({}, { locale })}
         onChange={next => onChange(next)}
         value={stringValue(value)}
       />
@@ -343,4 +357,19 @@ export function LoopTypedInputControl({
       value={value}
     />
   );
+}
+
+function entityLabel(kind: LoopEntityKind, locale: Locale) {
+  switch (kind) {
+    case "agent":
+      return m.loops_entity_agent({}, { locale });
+    case "session":
+      return m.loops_entity_session({}, { locale });
+    case "secret":
+      return m.loops_entity_secret({}, { locale });
+    case "loop":
+      return m.loops_entity_loop({}, { locale });
+    default:
+      return kind;
+  }
 }

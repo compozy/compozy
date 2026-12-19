@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/loops";
 import { Check, RotateCcw, ShieldCheck, type LucideIcon } from "@compozy/ui/icons";
 
 import { formatRelativeTime, type PillTone, type StateGlyphState } from "@compozy/ui";
@@ -13,12 +15,13 @@ import { humanizeLoopNodeId } from "./loop-node-labels";
  * there, both taken from the row's own fields.
  */
 
-export const LOOP_NODE_INVENTORY_LABELS = {
-  waiting: "Waiting",
-  quarantined: "Needs a decision",
-  attention: "Needs attention",
-  retrying: "Retrying",
-} as const satisfies Record<LoopNodeInventoryState, string>;
+export const LOOP_NODE_INVENTORY_LABELS = (locale = getLocale()) =>
+  ({
+    waiting: m.loops_waiting_2({}, { locale }),
+    quarantined: m.loops_needs_a_decision_2({}, { locale }),
+    attention: m.loops_needs_attention({}, { locale }),
+    retrying: m.loops_retrying_2({}, { locale }),
+  }) as const satisfies Record<LoopNodeInventoryState, string>;
 
 export const LOOP_NODE_INVENTORY_TONES = {
   waiting: "info",
@@ -64,92 +67,104 @@ export interface LoopNodeInventoryRowView {
 export { isLoopNodeInventoryState, LOOP_NODE_INVENTORY_STATES } from "./loop-node-inventory-state";
 
 /** `1080` → `18m`; the inventory's age column form. */
-export function inventoryAgeLabel(seconds: number): string {
+export function inventoryAgeLabel(seconds: number, locale = getLocale()): string {
   if (!Number.isFinite(seconds) || seconds < 0) return "—";
-  if (seconds < 60) return `${Math.floor(seconds)}s`;
+  if (seconds < 60) return m.loops_value_s({ value: Math.floor(seconds) }, { locale });
   const minutes = Math.floor(seconds / 60);
-  if (minutes < 60) return `${minutes}m`;
+  if (minutes < 60) return m.loops_minutes_m({ minutes }, { locale });
   const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours}h`;
-  return `${Math.floor(hours / 24)}d`;
+  if (hours < 24) return m.loops_hours_h({ hours }, { locale });
+  return m.loops_value_d({ value: Math.floor(hours / 24) }, { locale });
 }
 
-const WAIT_REASON: Record<string, string> = {
-  timer: "timer",
-  event: "event",
-  approval_escalation: "approval",
-};
+const waitReasonForLocale = (locale = getLocale()): Record<string, string> => ({
+  timer: m.loops_timer({}, { locale }),
+  event: m.loops_event({}, { locale }),
+  approval_escalation: m.loops_approval({}, { locale }),
+});
 
-const ATTENTION_REASON: Record<string, string> = {
-  silence: "No activity for a while",
-  dependency_quarantined: "Waiting on a step that needs a decision",
-  expired_wait: "Waited too long with no fallback",
-};
+const attentionReasonForLocale = (locale = getLocale()): Record<string, string> => ({
+  silence: m.loops_no_activity_for_a_while({}, { locale }),
+  dependency_quarantined: m.loops_waiting_on_a_step_that_needs_a_decision({}, { locale }),
+  expired_wait: m.loops_waited_too_long_with_no_fallback({}, { locale }),
+});
 
-const UPGRADE_QUARANTINE_SUMMARY: Record<string, string> = {
-  upgrade_unclassified: "Stopped during upgrade",
-  retired_task_gate: "Blocked on a retired task check",
-  retired_watch_event: "Waiting on a retired event",
-  retired_watch_field: "Uses a retired filter field",
-};
+const upgradeQuarantineSummaryForLocale = (locale = getLocale()): Record<string, string> => ({
+  upgrade_unclassified: m.loops_stopped_during_upgrade({}, { locale }),
+  retired_task_gate: m.loops_blocked_on_a_retired_task_check({}, { locale }),
+  retired_watch_event: m.loops_waiting_on_a_retired_event({}, { locale }),
+  retired_watch_field: m.loops_uses_a_retired_filter_field({}, { locale }),
+});
 
-function waitReason(item: LoopNodeInventoryItem, nowMs: number): string {
+function waitReason(item: LoopNodeInventoryItem, nowMs: number, locale = getLocale()): string {
   const wait = item.wait;
-  if (!wait) return "waiting";
-  const kind = WAIT_REASON[wait.kind] ?? wait.kind;
+  if (!wait) return m.loops_waiting({}, { locale });
+  const kind = waitReasonForLocale(locale)[wait.kind] ?? wait.kind;
   if (wait.kind === "timer" && wait.resume_at) {
-    return `${kind} — resumes ${formatRelativeTime(wait.resume_at, nowMs)}`;
+    return m.loops_kind_resumes_value(
+      { kind, value: formatRelativeTime(wait.resume_at, nowMs) },
+      { locale }
+    );
   }
   if (wait.kind === "approval_escalation") {
     return wait.escalation_cursor > 0
-      ? `${kind} — escalated ${wait.escalation_cursor}×`
-      : `${kind} — awaiting a decision`;
+      ? m.loops_kind_escalated_escalation_cursor(
+          { kind, escalation_cursor: wait.escalation_cursor },
+          { locale }
+        )
+      : m.loops_kind_awaiting_a_decision({ kind }, { locale });
   }
   return kind;
 }
 
-function quarantineReason(item: LoopNodeInventoryItem): string {
+function quarantineReason(item: LoopNodeInventoryItem, locale = getLocale()): string {
   const entry = readQuarantineEntry(item.control?.quarantine_entry);
-  if (!entry) return "needs a decision";
-  const upgradeSummary = entry.reason ? UPGRADE_QUARANTINE_SUMMARY[entry.reason] : undefined;
+  if (!entry) return m.loops_needs_a_decision({}, { locale });
+  const upgradeSummary = entry.reason
+    ? upgradeQuarantineSummaryForLocale(locale)[entry.reason]
+    : undefined;
   if (upgradeSummary) {
     return entry.target ? `${upgradeSummary} · ${entry.target}` : upgradeSummary;
   }
   const episodes = entry.episodes.length;
   const attempts = entry.attemptCount;
   const parts = [
-    attempts > 0 ? `${attempts} tries` : null,
-    episodes > 1 ? `${episodes} times` : null,
+    attempts > 0 ? m.loops_attempts_tries({ attempts }, { locale }) : null,
+    episodes > 1 ? m.loops_episodes_times({ episodes }, { locale }) : null,
     entry.target === "" ? null : entry.target,
   ].filter(Boolean);
-  return parts.length === 0 ? "needs a decision" : parts.join(" · ");
+  return parts.length === 0 ? m.loops_needs_a_decision({}, { locale }) : parts.join(" · ");
 }
 
-function retryReason(item: LoopNodeInventoryItem, nowMs: number): string {
+function retryReason(item: LoopNodeInventoryItem, nowMs: number, locale = getLocale()): string {
   const output = item.output;
-  if (!output) return "retrying";
+  if (!output) return m.loops_retrying({}, { locale });
   const parts = [
-    output.attempt ? `attempt ${output.attempt}` : null,
-    output.failure_class ? `${output.failure_class} failure` : null,
-    output.next_attempt_at ? `next ${formatRelativeTime(output.next_attempt_at, nowMs)}` : null,
+    output.attempt ? m.loops_attempt_attempt({ attempt: output.attempt }, { locale }) : null,
+    output.failure_class
+      ? m.loops_failure_class_failure({ failure_class: output.failure_class }, { locale })
+      : null,
+    output.next_attempt_at
+      ? m.loops_next_value({ value: formatRelativeTime(output.next_attempt_at, nowMs) }, { locale })
+      : null,
   ].filter(Boolean);
-  return parts.length === 0 ? "retrying" : parts.join(" · ");
+  return parts.length === 0 ? m.loops_retrying({}, { locale }) : parts.join(" · ");
 }
 
-function rowReason(item: LoopNodeInventoryItem, nowMs: number): string {
+function rowReason(item: LoopNodeInventoryItem, nowMs: number, locale = getLocale()): string {
   switch (item.state) {
     case "waiting":
-      return waitReason(item, nowMs);
+      return waitReason(item, nowMs, locale);
     case "quarantined":
-      return quarantineReason(item);
+      return quarantineReason(item, locale);
     case "attention":
       return (
-        ATTENTION_REASON[item.control?.attention_flag ?? ""] ??
+        attentionReasonForLocale(locale)[item.control?.attention_flag ?? ""] ??
         item.control?.attention_reason ??
-        "flagged for attention"
+        m.loops_flagged_for_attention({}, { locale })
       );
     case "retrying":
-      return retryReason(item, nowMs);
+      return retryReason(item, nowMs, locale);
     default:
       return item.state;
   }
@@ -169,7 +184,8 @@ export function inventoryAgeSeconds(item: LoopNodeInventoryItem, nowMs: number):
 
 export function buildInventoryRow(
   item: LoopNodeInventoryItem,
-  nowMs: number
+  nowMs: number,
+  locale = getLocale()
 ): LoopNodeInventoryRowView {
   const ageSeconds = inventoryAgeSeconds(item, nowMs);
   return {
@@ -181,55 +197,56 @@ export function buildInventoryRow(
     itemIndex: item.item_index,
     generation: item.generation,
     state: item.state,
-    reason: rowReason(item, nowMs),
-    age: inventoryAgeLabel(ageSeconds),
+    reason: rowReason(item, nowMs, locale),
+    age: inventoryAgeLabel(ageSeconds, locale),
     ageSeconds,
-    micro: `Round ${item.generation}`,
+    micro: m.loops_round_generation_2({ generation: item.generation }, { locale }),
   };
 }
 
 /** Truthful, filter-aware empty copy — never "nothing is waiting" under a filter. */
 export function inventoryEmptyCopy(
   state: LoopNodeInventoryState,
-  filtered: boolean
+  filtered: boolean,
+  locale = getLocale()
 ): { title: string; description: string; icon: LucideIcon } {
   const icon = INVENTORY_EMPTY_ICONS[state];
   if (filtered) {
     return {
-      title: "Nothing matches these filters",
-      description: `No ${LOOP_NODE_INVENTORY_LABELS[state].toLowerCase()} steps match the Loop and run you picked. Clear the filters to see the whole project.`,
+      title: m.loops_nothing_matches_these_filters({}, { locale }),
+      description: m.loops_no_value_steps_match_the_loop_and_run(
+        { value: LOOP_NODE_INVENTORY_LABELS(locale)[state].toLowerCase() },
+        { locale }
+      ),
       icon,
     };
   }
   switch (state) {
     case "waiting":
       return {
-        title: "Nothing is waiting",
-        description:
-          "No step in this project is waiting on a timer, an event, or a decision right now.",
+        title: m.loops_nothing_is_waiting({}, { locale }),
+        description: m.loops_no_step_in_this_project_is_waiting_on({}, { locale }),
         icon,
       };
     case "quarantined":
       return {
-        title: "Nothing needs a decision",
-        description: "No step is waiting for a decision right now.",
+        title: m.loops_nothing_needs_a_decision({}, { locale }),
+        description: m.loops_no_step_is_waiting_for_a_decision_right({}, { locale }),
         icon,
       };
     case "attention":
       return {
-        title: "Nothing needs attention",
-        description:
-          "No step is flagged. Steps show up here when they go quiet or wait on a step that needs a decision.",
+        title: m.loops_nothing_needs_attention({}, { locale }),
+        description: m.loops_no_step_is_flagged_steps_show_up_here({}, { locale }),
         icon,
       };
     case "retrying":
       return {
-        title: "Nothing is retrying",
-        description:
-          "No step is retrying. Retrying steps show their attempt and next try time here.",
+        title: m.loops_nothing_is_retrying({}, { locale }),
+        description: m.loops_no_step_is_retrying_retrying_steps_show_their({}, { locale }),
         icon,
       };
     default:
-      return { title: "Nothing here", description: "", icon: Check };
+      return { title: m.loops_nothing_here({}, { locale }), description: "", icon: Check };
   }
 }

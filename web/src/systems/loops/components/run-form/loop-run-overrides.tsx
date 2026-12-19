@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/loops";
+import { useLocale } from "@compozy/i18n/react";
 import { Gauge } from "@compozy/ui/icons";
 
 import { Input, NativeSelect, NativeSelectOption } from "@compozy/ui";
@@ -43,17 +45,19 @@ export function LoopRunOverrides({
   disabled,
   onChange,
 }: LoopRunOverridesProps) {
-  const fields = buildOverrideFields(effectiveConfig);
+  const locale = useLocale();
+
+  const fields = buildOverrideFields(effectiveConfig, locale);
   return (
     <LoopRailSection
       data-testid="loop-run-overrides"
       gist={
         <span data-testid="loop-run-overrides-badge">
-          {summarizeRunLimits(draft, effectiveConfig)}
+          {summarizeRunLimits(draft, effectiveConfig, locale)}
         </span>
       }
       icon={<Gauge aria-hidden="true" className="size-3.5" />}
-      title="Limits"
+      title={m.loops_limits({}, { locale })}
     >
       <div className="flex flex-col px-4 py-1">
         {fields.map(field => (
@@ -94,7 +98,7 @@ export function LoopRunOverrides({
           data-testid="loop-run-override-budget_on_exceeded"
         >
           <label className="text-form-label text-subtle" htmlFor="loop-run-override-policy">
-            {LOOP_LIMIT_LABELS.budget_on_exceeded}
+            {LOOP_LIMIT_LABELS(locale).budget_on_exceeded}
           </label>
           <NativeSelect
             id="loop-run-override-policy"
@@ -106,15 +110,17 @@ export function LoopRunOverrides({
               onChange({ ...draft, budgetOnExceeded: event.target.value as LoopBudgetPolicy })
             }
           >
-            <NativeSelectOption value="halt">{LOOP_BUDGET_POLICY_LABELS.halt}</NativeSelectOption>
+            <NativeSelectOption value="halt">
+              {LOOP_BUDGET_POLICY_LABELS(locale).halt}
+            </NativeSelectOption>
             <NativeSelectOption value="escalate">
-              {LOOP_BUDGET_POLICY_LABELS.escalate}
+              {LOOP_BUDGET_POLICY_LABELS(locale).escalate}
             </NativeSelectOption>
           </NativeSelect>
         </div>
       </div>
       <p className="border-t border-line-soft px-4 py-3 text-form-hint text-subtle">
-        These limits apply to this run only.
+        {m.loops_these_limits_apply_to_this_run_only({}, { locale })}
       </p>
     </LoopRailSection>
   );

@@ -1,3 +1,6 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/loops";
+import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
 
 import {
@@ -31,15 +34,20 @@ function catalogTriggerText(
   catalog: LoopEntityCatalog,
   label: string,
   value: string,
-  selected: LoopEntityOption | undefined
+  selected: LoopEntityOption | undefined,
+  locale = getLocale()
 ): string {
   const current = selected?.label ?? value;
   if (current) return current;
-  return catalog.loading ? `Loading ${label}s…` : `Select ${label}`;
+  return catalog.loading
+    ? m.loops_loading_label_s({ label }, { locale })
+    : m.loops_select_label({ label }, { locale });
 }
 
-function catalogEmptyText(catalog: LoopEntityCatalog, label: string): string {
-  return catalog.loading ? `Loading ${label}s…` : `No ${label}s match your search.`;
+function catalogEmptyText(catalog: LoopEntityCatalog, label: string, locale = getLocale()): string {
+  return catalog.loading
+    ? m.loops_loading_label_s({ label }, { locale })
+    : m.loops_no_label_s_match_your_search({ label }, { locale });
 }
 
 type LoopCatalogManualInputProps = Omit<LoopCatalogValueSelectProps, "catalog" | "allowManual"> & {
@@ -60,6 +68,8 @@ function LoopCatalogManualInput({
   describedBy,
   onChange,
 }: LoopCatalogManualInputProps) {
+  const locale = useLocale();
+
   return (
     <div className="flex flex-col gap-1.5">
       <Input
@@ -70,12 +80,12 @@ function LoopCatalogManualInput({
         disabled={disabled}
         id={controlId}
         onChange={event => onChange(event.target.value)}
-        placeholder={`Enter exact ${label}`}
+        placeholder={m.loops_enter_exact_label({ label }, { locale })}
         type="text"
         value={value}
       />
       <p className="text-form-hint text-warning" role="status">
-        {error} Enter the exact value.
+        {error} {m.loops_enter_the_exact_value({}, { locale })}
       </p>
     </div>
   );
@@ -93,6 +103,8 @@ export function LoopCatalogValueSelect({
   allowManual = true,
   onChange,
 }: LoopCatalogValueSelectProps) {
+  const locale = useLocale();
+
   const [open, setOpen] = useState(false);
   const selected = catalog.options.find(option => option.value === value);
   const missing = value !== "" && selected === undefined;
@@ -131,14 +143,21 @@ export function LoopCatalogValueSelect({
       >
         <span className="flex min-w-0 flex-1 items-center gap-2 text-left">
           <span className="min-w-0 flex-1 truncate font-mono text-small-body text-fg">
-            {catalogTriggerText(catalog, label, value, selected)}
+            {catalogTriggerText(catalog, label, value, selected, locale)}
           </span>
-          {missing ? <Eyebrow className="shrink-0 text-warning">Not available</Eyebrow> : null}
+          {missing ? (
+            <Eyebrow className="shrink-0 text-warning">
+              {m.loops_not_available({}, { locale })}
+            </Eyebrow>
+          ) : null}
         </span>
       </CommandSelectTrigger>
-      <CommandSelectShell className="min-w-64" inputPlaceholder={`Search ${label}s...`}>
+      <CommandSelectShell
+        className="min-w-64"
+        inputPlaceholder={m.loops_search_label_s({ label }, { locale })}
+      >
         <CommandList>
-          <CommandEmpty>{catalogEmptyText(catalog, label)}</CommandEmpty>
+          <CommandEmpty>{catalogEmptyText(catalog, label, locale)}</CommandEmpty>
           <CommandSelectGroup>
             {catalog.options.map(option => (
               <CommandItem

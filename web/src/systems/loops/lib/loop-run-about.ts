@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/loops";
 import type { LoopDefinition, LoopRunRecord } from "../types";
 
 export interface LoopRunInputRow {
@@ -38,21 +40,22 @@ export function buildInputRows(
   }));
 }
 
-const START_ORIGIN_LABELS: Record<string, string> = {
-  manual: "hand",
-  cli: "The CLI",
-  http: "An API call",
-  uds: "A local socket call",
-  native_tool: "An agent tool call",
-  schedule: "A schedule",
-  webhook: "A webhook",
-  event: "An event",
-};
+const startOriginLabelsForLocale = (locale = getLocale()): Record<string, string> => ({
+  manual: m.loops_start_hand({}, { locale }),
+  cli: m.loops_the_cli({}, { locale }),
+  http: m.loops_an_api_call({}, { locale }),
+  uds: m.loops_a_local_socket_call({}, { locale }),
+  native_tool: m.loops_an_agent_tool_call({}, { locale }),
+  schedule: m.loops_a_schedule({}, { locale }),
+  webhook: m.loops_a_webhook({}, { locale }),
+  event: m.loops_an_event({}, { locale }),
+});
 
 /** Unprefixed origin/actor (`hand`, `A schedule · nightly`) for the About rail. */
-export function humanizeStartOrigin(run: LoopRunRecord): string {
+export function humanizeStartOrigin(run: LoopRunRecord, locale = getLocale()): string {
   const kind = run.started_origin_kind?.trim() ?? "";
   const ref = run.started_origin_ref?.trim() ?? "";
-  const label = START_ORIGIN_LABELS[kind] ?? (kind || "hand");
+  const label =
+    startOriginLabelsForLocale(locale)[kind] ?? (kind || m.loops_start_hand({}, { locale }));
   return ref ? `${label} · ${ref}` : label;
 }

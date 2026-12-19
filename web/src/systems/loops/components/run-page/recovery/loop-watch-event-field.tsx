@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/loops";
+import { useLocale } from "@compozy/i18n/react";
 import { Pencil } from "@compozy/ui/icons";
 
 import {
@@ -37,18 +39,20 @@ export function LoopWatchEventField({
   onChange,
   disabled = false,
 }: LoopWatchEventFieldProps) {
+  const locale = useLocale();
+
   const isKnownOption = WAIT_EVENT_OPTIONS.some(option => option.value === value);
   const selectValue = isKnownOption ? value : CUSTOM_SENTINEL;
   const selectLabel = isKnownOption
     ? plainWaitEventLabel(value)
     : value.trim() !== ""
       ? value
-      : "Choose an event";
+      : m.loops_choose_an_event({}, { locale });
 
   return (
     <div className="flex flex-col gap-1.5">
       <div className="flex items-center justify-between gap-2">
-        <Label htmlFor={id}>Wait for</Label>
+        <Label htmlFor={id}>{m.loops_wait_for_2({}, { locale })}</Label>
         <Button
           data-testid="loop-quarantine-wait-edit-toggle"
           disabled={disabled}
@@ -58,7 +62,7 @@ export function LoopWatchEventField({
           variant="ghost"
         >
           <Pencil aria-hidden="true" className="size-3" />
-          {isTechnical ? "Choose from list" : "Edit"}
+          {isTechnical ? m.loops_choose_from_list({}, { locale }) : m.loops_edit({}, { locale })}
         </Button>
       </div>
       {isTechnical ? (
@@ -94,13 +98,13 @@ export function LoopWatchEventField({
                 {option.label}
               </SelectItem>
             ))}
-            <SelectItem value={CUSTOM_SENTINEL}>Another event…</SelectItem>
+            <SelectItem value={CUSTOM_SENTINEL}>{m.loops_another_event({}, { locale })}</SelectItem>
           </SelectContent>
         </Select>
       )}
       {savedKind ? (
         <p className="text-form-hint text-subtle" data-testid="loop-quarantine-wait-saved">
-          Now <span className="font-mono text-mono-id">{savedKind}</span>
+          {m.loops_now({}, { locale })} <span className="font-mono text-mono-id">{savedKind}</span>
         </p>
       ) : null}
     </div>
@@ -141,12 +145,16 @@ export function LoopWatchFilterField({
   onToggleCustom,
   disabled = false,
 }: LoopWatchFilterFieldProps) {
+  const locale = useLocale();
+
   return (
     <div className="flex flex-col gap-1.5">
       <div className="flex items-center justify-between gap-2">
         <Label htmlFor={id}>
-          {required ? "Match filter" : "Filter"}{" "}
-          {!required ? <span className="text-muted-foreground">optional</span> : null}
+          {required ? m.loops_match_filter({}, { locale }) : m.loops_filter({}, { locale })}{" "}
+          {!required ? (
+            <span className="text-muted-foreground">{m.loops_optional({}, { locale })}</span>
+          ) : null}
         </Label>
         {required ? (
           <Button
@@ -157,7 +165,9 @@ export function LoopWatchFilterField({
             type="button"
             variant="ghost"
           >
-            {useCustom ? "Use simple match" : "Edit expression"}
+            {useCustom
+              ? m.loops_use_simple_match({}, { locale })
+              : m.loops_edit_expression({}, { locale })}
           </Button>
         ) : null}
       </div>
@@ -176,7 +186,7 @@ export function LoopWatchFilterField({
             disabled={disabled}
             id={id}
             onChange={event => onLiteralChange(event.target.value)}
-            placeholder="Execution ID to match"
+            placeholder={m.loops_execution_id_to_match({}, { locale })}
             required
             value={literal}
           />
@@ -196,12 +206,13 @@ export function LoopWatchFilterField({
       )}
       {required ? (
         <p className="text-form-hint text-muted-foreground">
-          Enter the new value to match — old task IDs never match execution IDs.
+          {m.loops_enter_the_new_value_to_match_old_task({}, { locale })}
         </p>
       ) : null}
       {savedFilter ? (
         <p className="text-form-hint text-subtle" data-testid="loop-quarantine-filter-saved">
-          Now <span className="font-mono text-mono-id">{savedFilter}</span>
+          {m.loops_now({}, { locale })}{" "}
+          <span className="font-mono text-mono-id">{savedFilter}</span>
         </p>
       ) : null}
     </div>

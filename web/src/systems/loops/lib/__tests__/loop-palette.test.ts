@@ -10,9 +10,9 @@ import {
 
 describe("loop palette", () => {
   it("Should group Action / Control / Source with the reserved action kinds + tool entries", () => {
-    const groups = LOOP_PALETTE.map(group => group.label);
+    const groups = LOOP_PALETTE().map(group => group.label);
     expect(groups).toEqual(["Action", "Control", "Source"]);
-    const actionKinds = LOOP_PALETTE[0].items.map(item => item.kindLabel);
+    const actionKinds = LOOP_PALETTE()[0].items.map(item => item.kindLabel);
     expect(actionKinds).toContain("run-agent");
     expect(actionKinds).toContain("run-loop");
     expect(actionKinds).toContain("transform");
@@ -20,7 +20,7 @@ describe("loop palette", () => {
   });
 
   it("Should offer both source watch kinds with valid-shaped seeds", () => {
-    const source = LOOP_PALETTE.find(group => group.label === "Source")!;
+    const source = LOOP_PALETTE().find(group => group.label === "Source")!;
     const sourceKinds = source.items.map(item => item.kindLabel);
     expect(sourceKinds).toContain("watch-source");
     expect(sourceKinds).toContain("watch-events");
@@ -29,16 +29,20 @@ describe("loop palette", () => {
   });
 
   it("Should seed a valid-shaped raw node for each palette item", () => {
-    for (const group of LOOP_PALETTE) {
+    for (const group of LOOP_PALETTE()) {
       for (const item of group.items) {
         const raw = item.buildRaw("n1");
         expect(raw.id).toBe("n1");
         expect(raw.class).toBe(item.nodeClass);
       }
     }
-    const fanOut = LOOP_PALETTE[1].items.find(item => item.kindLabel === "fan-out")!.buildRaw("f");
+    const fanOut = LOOP_PALETTE()[1]
+      .items.find(item => item.kindLabel === "fan-out")!
+      .buildRaw("f");
     expect(fanOut).toMatchObject({ kind: "fan-out", batch_size: 1, max_parallel: 1 });
-    const goal = LOOP_PALETTE[0].items.find(item => item.kindLabel === "goal")!.buildRaw("goal");
+    const goal = LOOP_PALETTE()[0]
+      .items.find(item => item.kindLabel === "goal")!
+      .buildRaw("goal");
     expect(goal).toEqual({
       id: "goal",
       class: "action",
@@ -63,7 +67,7 @@ describe("loop palette", () => {
   });
 
   it("Should add ask and route to Control without dropping a kind that was already there", () => {
-    const control = LOOP_PALETTE.find(group => group.label === "Control")!;
+    const control = LOOP_PALETTE().find(group => group.label === "Control")!;
     const kinds = control.items.map(item => item.kindLabel);
     expect(kinds).toContain("ask");
     expect(kinds).toContain("route");
@@ -73,12 +77,14 @@ describe("loop palette", () => {
     );
 
     expect(
-      LOOP_PALETTE.find(group => group.label === "Action")!.items.map(i => i.kindLabel)
+      LOOP_PALETTE()
+        .find(group => group.label === "Action")!
+        .items.map(i => i.kindLabel)
     ).toEqual(expect.arrayContaining(["run-agent", "goal", "run-loop", "transform"]));
   });
 
   it("Should seed ask and route so a dropped node is valid-shaped from the first render", () => {
-    const control = LOOP_PALETTE.find(group => group.label === "Control")!;
+    const control = LOOP_PALETTE().find(group => group.label === "Control")!;
 
     expect(control.items.find(item => item.kindLabel === "route")!.buildRaw("triage")).toEqual({
       id: "triage",

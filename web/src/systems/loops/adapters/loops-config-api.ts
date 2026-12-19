@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/loops";
 import {
   apiClient,
   apiRequestFailed,
@@ -30,15 +31,23 @@ export async function getLoopConfig(
 
   if (apiRequestFailed(response, error)) {
     if (response.status === 404) {
-      throw new LoopsApiError(`Loop not found: ${name}`, 404);
+      throw new LoopsApiError(m.loops_loop_not_found_name({ name }), 404);
     }
     throw new LoopsApiError(
-      defaultApiErrorMessage(`Failed to fetch config for loop "${name}"`, response, error),
+      defaultApiErrorMessage(
+        m.loops_failed_to_fetch_config_for_loop_name({ name }),
+        response,
+        error
+      ),
       response.status
     );
   }
 
-  const payload = requireResponseData(data, response, `Failed to fetch config for loop "${name}"`);
+  const payload = requireResponseData(
+    data,
+    response,
+    m.loops_failed_to_fetch_config_for_loop_name({ name })
+  );
   return { config: payload.config ?? null, effectiveConfig: payload.effective_config };
 }
 
@@ -59,14 +68,23 @@ export async function putLoopConfig(
   );
 
   if (apiRequestFailed(response, error)) {
-    if (response.status === 404) throw new LoopsApiError(`Loop not found: ${name}`, 404);
+    if (response.status === 404)
+      throw new LoopsApiError(m.loops_loop_not_found_name({ name }), 404);
     throw new LoopsApiError(
-      defaultApiErrorMessage(`Failed to update config for loop "${name}"`, response, error),
+      defaultApiErrorMessage(
+        m.loops_failed_to_update_config_for_loop_name({ name }),
+        response,
+        error
+      ),
       response.status
     );
   }
 
-  const payload = requireResponseData(data, response, `Failed to update config for loop "${name}"`);
+  const payload = requireResponseData(
+    data,
+    response,
+    m.loops_failed_to_update_config_for_loop_name({ name })
+  );
   return { config: payload.config ?? null, effectiveConfig: payload.effective_config };
 }
 
@@ -85,15 +103,23 @@ export async function getLoopAnnotations(
   );
 
   if (apiRequestFailed(response, error)) {
-    if (response.status === 404) throw new LoopsApiError(`Loop not found: ${name}`, 404);
+    if (response.status === 404)
+      throw new LoopsApiError(m.loops_loop_not_found_name({ name }), 404);
     throw new LoopsApiError(
-      defaultApiErrorMessage(`Failed to fetch annotations for loop "${name}"`, response, error),
+      defaultApiErrorMessage(
+        m.loops_failed_to_fetch_annotations_for_loop_name({ name }),
+        response,
+        error
+      ),
       response.status
     );
   }
 
-  return requireResponseData(data, response, `Failed to fetch annotations for loop "${name}"`)
-    .annotations;
+  return requireResponseData(
+    data,
+    response,
+    m.loops_failed_to_fetch_annotations_for_loop_name({ name })
+  ).annotations;
 }
 
 export async function putLoopAnnotations(
@@ -113,13 +139,21 @@ export async function putLoopAnnotations(
   );
 
   if (apiRequestFailed(response, error)) {
-    if (response.status === 404) throw new LoopsApiError(`Loop not found: ${name}`, 404);
+    if (response.status === 404)
+      throw new LoopsApiError(m.loops_loop_not_found_name({ name }), 404);
     throw new LoopsApiError(
-      defaultApiErrorMessage(`Failed to save annotations for loop "${name}"`, response, error),
+      defaultApiErrorMessage(
+        m.loops_failed_to_save_annotations_for_loop_name({ name }),
+        response,
+        error
+      ),
       response.status
     );
   }
 
-  return requireResponseData(data, response, `Failed to save annotations for loop "${name}"`)
-    .annotations;
+  return requireResponseData(
+    data,
+    response,
+    m.loops_failed_to_save_annotations_for_loop_name({ name })
+  ).annotations;
 }

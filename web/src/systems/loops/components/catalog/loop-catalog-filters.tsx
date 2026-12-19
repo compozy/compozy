@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/loops";
+import { useLocale } from "@compozy/i18n/react";
 import { ListFilter } from "@compozy/ui/icons";
 
 import { Button, FiltersWithSearch, type Filter } from "@compozy/ui";
@@ -37,10 +39,12 @@ function LoopCatalogFilters({
   onFiltersChange,
   projectFilter,
 }: LoopCatalogFiltersProps) {
+  const locale = useLocale();
+
   const projectField = projectFilter?.field ?? null;
   const projectChip = projectField ? projectFilterChip(projectFilter?.values ?? []) : null;
   const fields = [
-    ...buildLoopFilterFields(categoryOptions, filter.category),
+    ...buildLoopFilterFields(categoryOptions, filter.category, locale),
     ...(projectField ? [projectField] : []),
   ];
   const chips = [...loopFiltersToChips(filter), ...(projectChip ? [projectChip] : [])];
@@ -59,14 +63,14 @@ function LoopCatalogFilters({
       size="sm"
       trigger={
         <Button
-          aria-label="Add filter"
+          aria-label={m.loops_add_filter({}, { locale })}
           data-testid="loop-catalog-filters-add"
           size="sm"
           type="button"
           variant="ghost"
         >
           <ListFilter aria-hidden="true" />
-          Filter
+          {m.loops_filter({}, { locale })}
         </Button>
       }
     />

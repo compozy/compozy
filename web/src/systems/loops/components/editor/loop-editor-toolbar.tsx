@@ -1,3 +1,6 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/loops";
+import { useLocale } from "@compozy/i18n/react";
 import {
   Code2,
   LayoutGrid,
@@ -40,13 +43,13 @@ interface LoopEditorToolbarProps {
   onToggleInspector: () => void;
 }
 
-const VIEW_ITEMS: PillGroupItem<LoopEditorView>[] = [
+const viewItemsForLocale = (locale = getLocale()): PillGroupItem<LoopEditorView>[] => [
   {
     value: "graph",
     label: (
       <span className="flex items-center gap-1.5">
         <Share2 aria-hidden="true" className="size-3.5" />
-        Graph
+        {m.loops_graph({}, { locale })}
       </span>
     ),
     testId: "loop-editor-view-graph",
@@ -56,7 +59,7 @@ const VIEW_ITEMS: PillGroupItem<LoopEditorView>[] = [
     label: (
       <span className="flex items-center gap-1.5">
         <Code2 aria-hidden="true" className="size-3.5" />
-        Code
+        {m.loops_code({}, { locale })}
       </span>
     ),
     testId: "loop-editor-view-dsl",
@@ -77,6 +80,8 @@ export function LoopEditorToolbar({
   inspectorOpen,
   onToggleInspector,
 }: LoopEditorToolbarProps) {
+  const locale = useLocale();
+
   const flow = useReactFlow();
   const setMinZoom = useOptionsStore(state => state.setMinZoom);
   const zoom = useViewportStore(state => state.transform[2]);
@@ -94,7 +99,11 @@ export function LoopEditorToolbar({
     <div className={EDITOR_TOOLBAR_CLASS}>
       {paletteMode === "menu" ? null : (
         <Button
-          aria-label={paletteExpanded ? "Close step list" : "Open step list"}
+          aria-label={
+            paletteExpanded
+              ? m.loops_close_step_list({}, { locale })
+              : m.loops_open_step_list({}, { locale })
+          }
           aria-pressed={paletteExpanded}
           className={cn(paletteExpanded ? "bg-surface-2 text-fg" : null)}
           data-state={paletteExpanded ? "open" : "closed"}
@@ -109,8 +118,8 @@ export function LoopEditorToolbar({
       )}
 
       <PillGroup
-        aria-label="Editor view"
-        items={VIEW_ITEMS}
+        aria-label={m.loops_editor_view({}, { locale })}
+        items={viewItemsForLocale(locale)}
         onChange={onViewChange}
         size="sm"
         value={view}
@@ -122,19 +131,19 @@ export function LoopEditorToolbar({
 
       <div className="ms-auto flex flex-wrap items-center justify-end gap-x-2.5 gap-y-1.5">
         <div className="flex items-center gap-0.5 rounded-md bg-sunken p-0.5">
-          <ToolIcon label="Auto layout" onClick={onAutoLayout}>
+          <ToolIcon label={m.loops_auto_layout({}, { locale })} onClick={onAutoLayout}>
             <LayoutGrid aria-hidden="true" className="size-3.5" />
           </ToolIcon>
-          <ToolIcon label="Zoom out" onClick={() => void flow.zoomOut()}>
+          <ToolIcon label={m.loops_zoom_out({}, { locale })} onClick={() => void flow.zoomOut()}>
             <ZoomOut aria-hidden="true" className="size-3.5" />
           </ToolIcon>
           <span className="min-w-10 px-1 text-center font-mono text-mono-id text-subtle" dir="ltr">
             {zoom < 0.01 ? "<1" : Math.round(zoom * 100)}%
           </span>
-          <ToolIcon label="Zoom in" onClick={() => void flow.zoomIn()}>
+          <ToolIcon label={m.loops_zoom_in({}, { locale })} onClick={() => void flow.zoomIn()}>
             <ZoomIn aria-hidden="true" className="size-3.5" />
           </ToolIcon>
-          <ToolIcon label="Fit view" onClick={() => void fitGraph()}>
+          <ToolIcon label={m.loops_fit_view({}, { locale })} onClick={() => void fitGraph()}>
             <Maximize aria-hidden="true" className="size-3.5" />
           </ToolIcon>
         </div>
@@ -144,16 +153,20 @@ export function LoopEditorToolbar({
           disabled={busy || !positionsDirty}
           onClick={onSaveLayout}
           size="sm"
-          title="Saves where the steps sit on the canvas."
+          title={m.loops_saves_where_the_steps_sit_on_the_canvas({}, { locale })}
           type="button"
           variant="ghost"
         >
           <Save aria-hidden="true" className="size-3.5" />
-          Save layout
+          {m.loops_save_layout({}, { locale })}
         </Button>
 
         <Button
-          aria-label={inspectorOpen ? "Close inspector" : "Open inspector"}
+          aria-label={
+            inspectorOpen
+              ? m.loops_close_inspector({}, { locale })
+              : m.loops_open_inspector({}, { locale })
+          }
           aria-pressed={inspectorOpen}
           className={cn(inspectorOpen ? "bg-surface-2 text-fg" : null)}
           data-state={inspectorOpen ? "open" : "closed"}

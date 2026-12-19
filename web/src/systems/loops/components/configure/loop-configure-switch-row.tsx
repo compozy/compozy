@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/loops";
+import { useLocale } from "@compozy/i18n/react";
 import type { ReactNode } from "react";
 
 import { HelpTip, Skeleton, SkeletonText, Switch } from "@compozy/ui";
@@ -35,6 +37,8 @@ export function LoopConfigureSwitchRow({
   testId,
   children,
 }: LoopConfigureSwitchRowProps) {
+  const locale = useLocale();
+
   return (
     <div
       className={SWITCH_ROW_CLASS}
@@ -45,7 +49,11 @@ export function LoopConfigureSwitchRow({
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1.5">
             <p className="text-small-body font-medium text-fg-strong">{title}</p>
-            {help ? <HelpTip label={`About ${title.toLowerCase()}`}>{help}</HelpTip> : null}
+            {help ? (
+              <HelpTip label={m.loops_about_value({ value: title.toLowerCase() }, { locale })}>
+                {help}
+              </HelpTip>
+            ) : null}
           </div>
           {description ? (
             <p className="mt-0.5 text-form-hint leading-snug text-subtle">{description}</p>

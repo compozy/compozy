@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/loops";
 import type { LoopFanoutRollup, LoopRosterNode, LoopStepProgress } from "../types";
 import { type LoopGraph, type LoopNodeClass, topoOrder } from "./loop-graph";
 import {
@@ -162,18 +164,22 @@ function orderedNodeIds(graph: LoopGraph | null, index: RosterIndex): string[] {
 function buildSteps(
   index: RosterIndex,
   graph: LoopGraph | null,
-  nodesInRound: readonly LoopRosterNode[]
+  nodesInRound: readonly LoopRosterNode[],
+  locale = getLocale()
 ): LoopStepRow[] {
   const steps: LoopStepRow[] = [];
   for (const nodeId of orderedNodeIds(graph, index)) {
     const rollup = index.rollupByNode.get(nodeId);
     if (rollup) {
-      const band = buildFanOutBand({
-        rollup,
-        nodes: nodesInRound,
-        graph,
-        namedLimit: STEP_ROW_NAMED_BRANCH_LIMIT,
-      });
+      const band = buildFanOutBand(
+        {
+          rollup,
+          nodes: nodesInRound,
+          graph,
+          namedLimit: STEP_ROW_NAMED_BRANCH_LIMIT,
+        },
+        locale
+      );
       steps.push({
         key: nodeId,
         nodeId,
@@ -181,7 +187,8 @@ function buildSteps(
           loopFanOutContainerState(
             band.branches.map(branch => branch.chip.state),
             rollup
-          )
+          ),
+          locale
         ),
         attemptLabel: null,
         fanOut: band,
@@ -206,8 +213,8 @@ function buildSteps(
       steps.push({
         key: rowKey(node),
         nodeId,
-        chip: loopRosterStateChip(node.state),
-        attemptLabel: loopAttemptLabel(node.attempt),
+        chip: loopRosterStateChip(node.state, locale),
+        attemptLabel: loopAttemptLabel(node.attempt, locale),
         fanOut: null,
         childRuns: stepChildRuns([
           {
@@ -229,14 +236,14 @@ function buildSteps(
 const STEP_FOLD_MIN = 2;
 
 /** Nothing folds when nothing would remain: an all-quiet round reads whole. */
-function buildFold(steps: readonly LoopStepRow[]): LoopStepsFold | null {
+function buildFold(steps: readonly LoopStepRow[], locale = getLocale()): LoopStepsFold | null {
   const quiet = steps.filter(step => step.quiet);
   if (quiet.length < STEP_FOLD_MIN || quiet.length === steps.length) return null;
   const notTaken = quiet.filter(step => step.chip.state === "not_taken").length;
   const succeeded = quiet.length - notTaken;
   const parts: string[] = [];
-  if (succeeded > 0) parts.push(`${succeeded} succeeded`);
-  if (notTaken > 0) parts.push(`${notTaken} not taken`);
+  if (succeeded > 0) parts.push(m.loops_succeeded_succeeded({ succeeded }, { locale }));
+  if (notTaken > 0) parts.push(m.loops_nottaken_not_taken({ notTaken }, { locale }));
   return { hiddenCount: quiet.length, summary: parts.join(" · ") };
 }
 
@@ -266,7 +273,8 @@ function buildSegments(steps: readonly LoopStepRow[]): LoopProgressSegment[] {
 /** The park reason shared by every action step, when there is exactly one. */
 function dominantParkReason(
   nodesInRound: readonly LoopRosterNode[],
-  graph: LoopGraph | null
+  graph: LoopGraph | null,
+  locale = getLocale()
 ): string | null {
   const actionable = nodesInRound.filter(
     node => contributesStep(authoredClass(graph, node.node_id)) && node.state !== "not_taken"
@@ -285,7 +293,7 @@ function dominantParkReason(
       dominant = state;
     }
   }
-  return loopParkReason(dominant);
+  return loopParkReason(dominant, locale);
 }
 
 /**
@@ -297,12 +305,15 @@ function dominantParkReason(
 function leftMeta(
   segments: readonly LoopProgressSegment[],
   settled: number,
-  parkedReason: string | null
+  parkedReason: string | null,
+  locale = getLocale()
 ): string {
-  if (parkedReason) return `Nothing is moving — ${parkedReason}`;
+  if (parkedReason) return m.loops_nothing_is_moving_parkedreason({ parkedReason }, { locale });
   const parked = segments.filter(segment => segment === "parked").length;
-  const settledClause = `${settled} settled`;
-  return parked > 0 ? `${settledClause} · ${parked} waiting` : settledClause;
+  const settledClause = m.loops_settled_settled({ settled }, { locale });
+  return parked > 0
+    ? m.loops_settledclause_parked_waiting({ settledClause, parked }, { locale })
+    : settledClause;
 }
 
 export interface BuildStepsProgressInput {
@@ -315,44 +326,44 @@ export interface BuildStepsProgressInput {
   rosterIsComplete: boolean;
 }
 
-export function buildStepsProgress({
-  progress,
-  nodes,
-  rollups,
-  graph,
-  rosterIsComplete,
-}: BuildStepsProgressInput): LoopStepsProgressModel {
+export function buildStepsProgress(
+  { progress, nodes, rollups, graph, rosterIsComplete }: BuildStepsProgressInput,
+  locale = getLocale()
+): LoopStepsProgressModel {
   const round = progress.round;
   const index = indexRoster(nodes, rollups, graph, round);
   const nodesInRound = nodes.filter(node => node.generation === round);
-  const steps = buildSteps(index, graph, nodesInRound);
+  const steps = buildSteps(index, graph, nodesInRound, locale);
   const segments = buildSegments(steps);
-  const parkedReason = dominantParkReason(nodesInRound, graph);
+  const parkedReason = dominantParkReason(nodesInRound, graph, locale);
   // Past round 1 the counter earns its place; on a single-pass run it is noise.
   const showRound = round > 1;
   const remaining = Math.max(progress.steps_total - progress.steps_done, 0);
   return {
-    label: stepsLabel(progress, showRound),
+    label: stepsLabel(progress, showRound, locale),
     round,
     showRound,
     stepsDone: progress.steps_done,
     stepsTotal: progress.steps_total,
     segments,
-    leftMeta: leftMeta(segments, progress.steps_done, parkedReason),
-    rightMeta: remaining > 0 ? `${remaining} to go` : "",
+    leftMeta: leftMeta(segments, progress.steps_done, parkedReason, locale),
+    rightMeta: remaining > 0 ? m.loops_remaining_to_go({ remaining }, { locale }) : "",
     parkedReason,
     steps,
-    fold: buildFold(steps),
-    ariaLabel: ariaLabel(progress, segments, rosterIsComplete),
+    fold: buildFold(steps, locale),
+    ariaLabel: ariaLabel(progress, segments, rosterIsComplete, locale),
   };
 }
 
-function stepsLabel(progress: LoopStepProgress, showRound: boolean): string {
+function stepsLabel(progress: LoopStepProgress, showRound: boolean, locale = getLocale()): string {
   const base =
     progress.steps_total > 0
-      ? `Step ${progress.steps_done} of ${progress.steps_total}`
-      : "No steps in this round yet";
-  return showRound ? `${base} · round ${progress.round}` : base;
+      ? m.loops_step_steps_done_of_steps_total_2(
+          { steps_done: progress.steps_done, steps_total: progress.steps_total },
+          { locale }
+        )
+      : m.loops_no_steps_in_this_round_yet({}, { locale });
+  return showRound ? m.loops_base_round_round({ base, round: progress.round }, { locale }) : base;
 }
 
 /**
@@ -367,22 +378,25 @@ function stepsLabel(progress: LoopStepProgress, showRound: boolean): string {
 function ariaLabel(
   progress: LoopStepProgress,
   segments: readonly LoopProgressSegment[],
-  rosterIsComplete: boolean
+  rosterIsComplete: boolean,
+  locale = getLocale()
 ): string {
-  const heading = stepsLabel(progress, progress.round > 1);
+  const heading = stepsLabel(progress, progress.round > 1, locale);
   if (segments.length === 0) return heading;
   const counts = new Map<LoopProgressSegment, number>();
   for (const segment of segments) counts.set(segment, (counts.get(segment) ?? 0) + 1);
   const spoken: Record<LoopProgressSegment, string> = {
-    clean: "settled",
-    active: "running",
-    parked: "waiting",
-    failed: "failed",
-    canceled: "canceled",
-    never: "skipped",
-    pending: "not started",
+    clean: m.loops_settled({}, { locale }),
+    active: m.loops_running({}, { locale }),
+    parked: m.loops_waiting({}, { locale }),
+    failed: m.loops_failed({}, { locale }),
+    canceled: m.loops_canceled({}, { locale }),
+    never: m.loops_skipped({}, { locale }),
+    pending: m.loops_not_started({}, { locale }),
   };
   const parts = [...counts.entries()].map(([segment, count]) => `${count} ${spoken[segment]}`);
-  const breakdown = rosterIsComplete ? parts.join(", ") : `${parts.join(", ")}, still reading`;
+  const breakdown = rosterIsComplete
+    ? parts.join(", ")
+    : m.loops_value_still_reading({ value: parts.join(", ") }, { locale });
   return `${heading}: ${breakdown}`;
 }

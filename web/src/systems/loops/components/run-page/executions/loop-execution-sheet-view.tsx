@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/loops";
+import { useLocale } from "@compozy/i18n/react";
 import {
   Alert,
   AlertDescription,
@@ -149,9 +151,14 @@ function ExecutionSheetBody({
   isLoadingMore: boolean;
   sessionGone: boolean;
 }) {
+  const locale = useLocale();
+
   if (listPending) {
     return (
-      <SkeletonRegion className="flex min-h-0 flex-1 flex-col p-4" label="Loading attempts">
+      <SkeletonRegion
+        className="flex min-h-0 flex-1 flex-col p-4"
+        label={m.loops_loading_attempts({}, { locale })}
+      >
         <SkeletonRows count={6} />
       </SkeletonRegion>
     );
@@ -162,11 +169,11 @@ function ExecutionSheetBody({
     return (
       <div className="p-5">
         <Alert data-testid="loop-execution-list-error" variant="neutral">
-          <AlertTitle>Couldn&apos;t load attempts</AlertTitle>
+          <AlertTitle>{m.loops_couldnt_load_attempts({}, { locale })}</AlertTitle>
           {onRetryList ? (
             <AlertDescription>
               <Button onClick={onRetryList} size="sm" type="button" variant="outline">
-                Try again
+                {m.loops_try_again({}, { locale })}
               </Button>
             </AlertDescription>
           ) : null}
@@ -228,9 +235,9 @@ function ExecutionSheetBody({
               className="text-item-title font-medium text-fg-strong"
               data-testid="loop-execution-heading"
             >
-              Attempt {selected.attempt}
+              {m.loops_attempt_2({}, { locale })} {selected.attempt}
             </span>
-            <LoopNodeStateChip chip={executionStatusChip(displayStatus)} />
+            <LoopNodeStateChip chip={executionStatusChip(displayStatus, locale)} />
           </div>
           <AttemptOutcome
             displayStatus={displayStatus}
@@ -286,13 +293,16 @@ export function LoopExecutionSheetView({
   nowMs,
   result,
 }: LoopExecutionSheetViewProps) {
+  const locale = useLocale();
+
   const { supersededBy, selected, effectiveTotal, several, displayStatus } = selectSheetExecution(
     executions,
     selectedId,
     total,
     detailUnconfirmed
   );
-  const count = !listPending && several ? ` · ${effectiveTotal} attempts` : "";
+  const count =
+    !listPending && several ? m.loops_effectivetotal_attempts({ effectiveTotal }, { locale }) : "";
 
   return (
     <Sheet onOpenChange={onOpenChange} open={open}>
@@ -306,7 +316,7 @@ export function LoopExecutionSheetView({
         <SheetHeader className="border-b border-line-soft px-5 py-4">
           <SheetTitle>{stepName}</SheetTitle>
           <SheetDescription>
-            Round {round}
+            {m.loops_round({}, { locale })} {round}
             {count}
           </SheetDescription>
         </SheetHeader>

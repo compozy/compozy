@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/loops";
 import type { LoopExecution } from "../types";
 import { type LoopStateChip, loopRosterStateChip } from "./loop-run-state-copy";
 
@@ -59,46 +61,60 @@ export function executionDisplayStatus(
  * - `completed` -> `"finished"` (distinct from node verdict `"succeeded"`)
  * - `superseded` -> `"replaced"`
  */
-export function executionStatusChip(status: LoopExecutionDisplayStatus): LoopStateChip {
+export function executionStatusChip(
+  status: LoopExecutionDisplayStatus,
+  locale = getLocale()
+): LoopStateChip {
   if (status === "completed") {
-    return { ...loopRosterStateChip("succeeded"), state: "succeeded", label: "finished" };
+    return {
+      ...loopRosterStateChip("succeeded", locale),
+      state: "succeeded",
+      label: m.loops_finished_2({}, { locale }),
+    };
   }
   if (status === "superseded") {
-    return { ...loopRosterStateChip("canceled"), state: "canceled", label: "replaced" };
+    return {
+      ...loopRosterStateChip("canceled", locale),
+      state: "canceled",
+      label: m.loops_replaced({}, { locale }),
+    };
   }
   if (status === "needs_attention") {
     return {
-      ...loopRosterStateChip("quarantined"),
+      ...loopRosterStateChip("quarantined", locale),
       state: "quarantined",
-      label: "needs a decision",
+      label: m.loops_needs_a_decision({}, { locale }),
     };
   }
-  return loopRosterStateChip(status);
+  return loopRosterStateChip(status, locale);
 }
 
-const FAILURE_WORDS: Record<string, string> = {
-  agent_error: "the agent hit an error",
-  tool_error: "tool error",
-  timeout: "timed out",
-  attempt_timeout: "timed out",
+const failureWordsForLocale = (locale = getLocale()): Record<string, string> => ({
+  agent_error: m.loops_the_agent_hit_an_error({}, { locale }),
+  tool_error: m.loops_tool_error({}, { locale }),
+  timeout: m.loops_timed_out({}, { locale }),
+  attempt_timeout: m.loops_timed_out({}, { locale }),
   canceled: "canceled",
-  model_refusal: "the model refused",
-  invalid_output: "invalid output",
-  budget_exceeded: "budget exceeded",
-  transport: "connection failed",
-};
+  model_refusal: m.loops_the_model_refused({}, { locale }),
+  invalid_output: m.loops_invalid_output({}, { locale }),
+  budget_exceeded: m.loops_budget_exceeded({}, { locale }),
+  transport: m.loops_connection_failed({}, { locale }),
+});
 
-export function executionFailureWords(failureKind: string | null | undefined): string | null {
+export function executionFailureWords(
+  failureKind: string | null | undefined,
+  locale = getLocale()
+): string | null {
   const trimmed = failureKind?.trim();
   if (!trimmed) return null;
-  return FAILURE_WORDS[trimmed] ?? trimmed.replaceAll("_", " ");
+  return failureWordsForLocale(locale)[trimmed] ?? trimmed.replaceAll("_", " ");
 }
 
-export function formatExecutionBytes(bytes: number): string {
+export function formatExecutionBytes(bytes: number, locale = getLocale()): string {
   if (!Number.isFinite(bytes) || bytes < 0) return "0 bytes";
   if (bytes < 1024) return `${bytes} ${bytes === 1 ? "byte" : "bytes"}`;
   if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  return `${(bytes / (1024 * 1024)).toLocaleString(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1, useGrouping: false })} MB`;
 }
 
 export function executionResultFileName(stepName: string, attempt: number, isJson = false): string {
@@ -123,9 +139,13 @@ export function executionResultLanguage(text: string, complete: boolean): "json"
   }
 }
 
-export function executionResultAbsentNote(status: LoopExecutionDisplayStatus): string {
-  if (status === "running") return "The result appears here when this attempt finishes.";
-  if (status === "queued") return "This attempt hasn't started yet.";
-  if (status === "completed") return "This attempt finished without a result.";
-  return "This attempt left no result.";
+export function executionResultAbsentNote(
+  status: LoopExecutionDisplayStatus,
+  locale = getLocale()
+): string {
+  if (status === "running")
+    return m.loops_the_result_appears_here_when_this_attempt_finishes({}, { locale });
+  if (status === "queued") return m.loops_this_attempt_hasnt_started_yet({}, { locale });
+  if (status === "completed") return m.loops_this_attempt_finished_without_a_result({}, { locale });
+  return m.loops_this_attempt_left_no_result({}, { locale });
 }

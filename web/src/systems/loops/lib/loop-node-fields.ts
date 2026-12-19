@@ -1,5 +1,6 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/loops";
 import type { RawLoopNode } from "./codec";
-import { LOOP_CEILINGS } from "./loop-limits";
 import { environmentFields } from "./loop-node-environment-fields";
 import type { FieldSpec, TextFieldSpec } from "./loop-node-schema-types";
 
@@ -9,11 +10,21 @@ export function str(value: unknown): string {
   return "";
 }
 
-export function idField(): TextFieldSpec {
-  return { type: "text", key: "id", label: "Node id", path: ["id"], mono: true };
+export function idField(locale = getLocale()): TextFieldSpec {
+  return {
+    type: "text",
+    key: "id",
+    label: m.loops_node_id_2({}, { locale }),
+    path: ["id"],
+    mono: true,
+  };
 }
 
-export function inputFields(raw: RawLoopNode, inputNames: string[]): FieldSpec[] {
+export function inputFields(
+  raw: RawLoopNode,
+  inputNames: string[],
+  locale = getLocale()
+): FieldSpec[] {
   const current = str(raw.input_ref);
   const options = current && !inputNames.includes(current) ? [current, ...inputNames] : inputNames;
   const refField: FieldSpec =
@@ -21,279 +32,253 @@ export function inputFields(raw: RawLoopNode, inputNames: string[]): FieldSpec[]
       ? {
           type: "select",
           key: "input_ref",
-          label: "Input ref",
+          label: m.loops_input_ref({}, { locale }),
           path: ["input_ref"],
           options,
-          hint: "The declared loop input this node exposes into the graph.",
+          hint: m.loops_the_declared_loop_input_this_node_exposes_into({}, { locale }),
         }
       : {
           type: "text",
           key: "input_ref",
-          label: "Input ref",
+          label: m.loops_input_ref({}, { locale }),
           path: ["input_ref"],
           mono: true,
-          hint: "Must name a declared input — add inputs in the Loop's inputs block first.",
+          hint: m.loops_must_name_a_declared_input_add_inputs_in({}, { locale }),
         };
   return [
-    idField(),
+    idField(locale),
     refField,
     {
       type: "static",
       key: "produces",
-      label: "Produces",
+      label: m.loops_produces({}, { locale }),
       value: `nodes.${str(raw.id)}.output`,
-      badge: "derived",
+      badge: m.loops_badge_derived({}, { locale }),
     },
     {
       type: "hint",
       key: "hint",
-      hint: "Exposes a declared typed input into the graph; produces derives from the input's declared type.",
+      hint: m.loops_exposes_a_declared_typed_input_into_the_graph({}, { locale }),
     },
   ];
 }
 
-export function fileImportFields(raw: RawLoopNode): FieldSpec[] {
+export function fileImportFields(raw: RawLoopNode, locale = getLocale()): FieldSpec[] {
   return [
-    idField(),
+    idField(locale),
     {
       type: "text",
       key: "pattern",
-      label: "Pattern",
+      label: m.loops_pattern({}, { locale }),
       path: ["pattern"],
       mono: true,
       reference: true,
-      hint: "Template over the loop namespace. Globs workspace files at generation start.",
+      hint: m.loops_template_over_the_loop_namespace_globs_workspace_files({}, { locale }),
     },
     {
       type: "select",
       key: "parse",
-      label: "Parse",
+      label: m.loops_parse({}, { locale }),
       path: ["parse"],
       options: ["json", "text"],
     },
     {
       type: "static",
       key: "produces",
-      label: "Produces",
+      label: m.loops_produces({}, { locale }),
       value: `nodes.${str(raw.id)}.output`,
-      badge: "derived",
+      badge: m.loops_badge_derived({}, { locale }),
     },
     {
       type: "hint",
       key: "hint",
-      hint: "Large payloads are never inlined: files land in the content-addressed store and the output carries artifact refs.",
+      hint: m.loops_large_payloads_are_never_inlined_files_land_in({}, { locale }),
     },
   ];
 }
 
-export function watchSourceFields(raw: RawLoopNode): FieldSpec[] {
+export function watchSourceFields(raw: RawLoopNode, locale = getLocale()): FieldSpec[] {
   return [
-    idField(),
+    idField(locale),
     {
       type: "textarea",
       key: "watch",
-      label: "Watch spec",
+      label: m.loops_watch_spec({}, { locale }),
       path: ["watch"],
       mono: true,
       json: true,
-      hint: "The poll → ready → settle → confirm watch specification.",
+      hint: m.loops_the_poll_ready_settle_confirm_watch_specification({}, { locale }),
     },
     {
       type: "static",
       key: "produces",
-      label: "Produces",
+      label: m.loops_produces({}, { locale }),
       value: `nodes.${str(raw.id)}.output`,
-      badge: "derived",
+      badge: m.loops_badge_derived({}, { locale }),
     },
   ];
 }
 
-export function watchEventsFields(raw: RawLoopNode): FieldSpec[] {
+export function watchEventsFields(raw: RawLoopNode, locale = getLocale()): FieldSpec[] {
   return [
-    idField(),
+    idField(locale),
     {
       type: "events",
       key: "events",
-      label: "Subscriptions",
+      label: m.loops_subscriptions({}, { locale }),
       path: ["events"],
-      hint: "One or more internal-event subscriptions. Each names a supported hook kind and an optional CEL filter over `event`, `inputs`, and `nodes`.",
+      hint: m.loops_one_or_more_internal_event_subscriptions_each_names({}, { locale }),
     },
     {
       type: "static",
       key: "produces",
-      label: "Produces",
+      label: m.loops_produces({}, { locale }),
       value: `nodes.${str(raw.id)}.output`,
-      badge: "derived",
+      badge: m.loops_badge_derived({}, { locale }),
     },
     {
       type: "hint",
       key: "hint",
-      hint: "Parks the loop at zero cost until a subscribed internal event commits, then wakes and re-derives the matched batch from the durable ledger. A silent subscription is healthy dormancy — a watch-events loop never stalls on silence.",
+      hint: m.loops_parks_the_loop_at_zero_cost_until_a({}, { locale }),
     },
   ];
 }
 
-export function fanOutFields(_raw: RawLoopNode): FieldSpec[] {
+export function fanOutFields(_raw: RawLoopNode, locale = getLocale()): FieldSpec[] {
   return [
-    idField(),
+    idField(locale),
     {
       type: "text",
       key: "collection",
-      label: "Collection",
+      label: m.loops_collection({}, { locale }),
       path: ["collection"],
       mono: true,
       reference: true,
-      hint: "Template resolving to a finite collection. Validated against the source's declared output schema at publish.",
+      hint: m.loops_template_resolving_to_a_finite_collection_validated_against({}, { locale }),
     },
-    { type: "number", key: "batch_size", label: "Batch size", path: ["batch_size"] },
-    { type: "number", key: "max_parallel", label: "Max parallel", path: ["max_parallel"] },
-    { type: "text", key: "bind_as", label: "Item name", path: ["bind_as"] },
-    { type: "text", key: "index_as", label: "Index name", path: ["index_as"] },
+    {
+      type: "number",
+      key: "batch_size",
+      label: m.loops_batch_size({}, { locale }),
+      path: ["batch_size"],
+    },
+    {
+      type: "number",
+      key: "max_parallel",
+      label: m.loops_max_parallel({}, { locale }),
+      path: ["max_parallel"],
+    },
+    { type: "text", key: "bind_as", label: m.loops_item_name({}, { locale }), path: ["bind_as"] },
+    {
+      type: "text",
+      key: "index_as",
+      label: m.loops_index_name({}, { locale }),
+      path: ["index_as"],
+    },
     {
       type: "number",
       key: "max_fan_out",
-      label: "Max fan-out",
+      label: m.loops_max_fan_out({}, { locale }),
       path: ["max_fan_out"],
-      hint: "Required positive author bound on the total logical branches.",
+      hint: m.loops_required_positive_author_bound_on_the_total_logical({}, { locale }),
     },
     {
       type: "hint",
       key: "hint",
-      hint: "Fans the collection into batch branches; item and index enter scope inside the branch body. Pair with a collect barrier.",
+      hint: m.loops_fans_the_collection_into_batch_branches_item_and({}, { locale }),
     },
   ];
 }
 
-export function collectFields(_raw: RawLoopNode): FieldSpec[] {
+export function collectFields(_raw: RawLoopNode, locale = getLocale()): FieldSpec[] {
   return [
-    idField(),
-    { type: "static", key: "joins", label: "Joins", value: "paired fan-out", badge: "barrier" },
+    idField(locale),
     {
-      type: "hint",
-      key: "hint",
-      hint: "Barrier that waits for every fanned branch before the run continues.",
-    },
-  ];
-}
-
-export function gateFields(_raw: RawLoopNode): FieldSpec[] {
-  return [
-    idField(),
-    { type: "criteria", key: "criteria", label: "Criteria", path: ["criteria"] },
-    {
-      type: "select",
-      key: "verdict_policy",
-      label: "Verdict policy",
-      path: ["verdict_policy"],
-      options: ["revise_until_clean", "fixed_passes"],
-      hint: "revise_until_clean requires an agent-judge or human criterion as the verdict source.",
-    },
-    {
-      type: "text",
-      key: "on_pass",
-      label: "On pass → target",
-      path: ["on_result", "pass"],
-      mono: true,
-      json: true,
-      placeholder: '"continue" or {"route":"node_id"}',
-      hint: 'A string action advances the run; {"route":"node_id"} must be a declared forward edge; {"action":"halt","terminal_status":"blocked"} chooses the settled status. terminal_status requires a closed state and, when contract.terminal_states is set, a member of that set.',
-    },
-    {
-      type: "text",
-      key: "on_fail",
-      label: "On fail → target",
-      path: ["on_result", "fail"],
-      mono: true,
-      json: true,
-      placeholder: '"revise" or {"route":"node_id"}',
-      hint: 'A string action revises or advances the run; {"route":"node_id"} must be a declared forward edge; {"action":"halt","terminal_status":"blocked"} chooses the settled status. terminal_status requires a closed state and, when contract.terminal_states is set, a member of that set. The removed branch action is rejected.',
-    },
-    {
-      type: "number",
-      key: "max_revisions",
-      label: "Max revisions",
-      path: ["max_revisions"],
-      ceiling: LOOP_CEILINGS.gateMaxRevisions,
+      type: "static",
+      key: "joins",
+      label: m.loops_joins({}, { locale }),
+      value: m.loops_paired_fan_out({}, { locale }),
+      badge: m.loops_badge_barrier({}, { locale }),
     },
     {
       type: "hint",
       key: "hint",
-      hint: "The judge emits a structured verdict; malformed output degrades to revise, never to pass.",
+      hint: m.loops_barrier_that_waits_for_every_fanned_branch_before({}, { locale }),
     },
   ];
 }
 
-export function branchFields(_raw: RawLoopNode): FieldSpec[] {
+export function branchFields(_raw: RawLoopNode, locale = getLocale()): FieldSpec[] {
   return [
-    idField(),
+    idField(locale),
     {
       type: "text",
       key: "condition",
-      label: "Condition",
+      label: m.loops_condition({}, { locale }),
       path: ["condition"],
       mono: true,
       reference: true,
       cel: true,
-      hint: "A CEL boolean over the loop namespace, autocompleted from the compiled reference schema. The visual builder is deferred.",
+      hint: m.loops_a_cel_boolean_over_the_loop_namespace_autocompleted({}, { locale }),
     },
   ];
 }
 
-export function subLoopFields(_raw: RawLoopNode): FieldSpec[] {
+export function subLoopFields(_raw: RawLoopNode, locale = getLocale()): FieldSpec[] {
   return [
-    idField(),
+    idField(locale),
     {
       type: "static",
       key: "body",
-      label: "Nested body",
-      value: "inline sub-loop",
-      badge: "nested",
+      label: m.loops_nested_body({}, { locale }),
+      value: m.loops_inline_sub_loop({}, { locale }),
+      badge: m.loops_badge_nested({}, { locale }),
     },
     {
       type: "hint",
       key: "hint",
-      hint: "An in-graph nested body. Cross-definition composition uses the run-loop action instead.",
+      hint: m.loops_an_in_graph_nested_body_cross_definition_composition({}, { locale }),
     },
   ];
 }
 
-export function runAgentFields(raw: RawLoopNode): FieldSpec[] {
+export function runAgentFields(raw: RawLoopNode, locale = getLocale()): FieldSpec[] {
   return [
-    idField(),
+    idField(locale),
     {
       type: "text",
       key: "agent",
-      label: "Agent",
+      label: m.loops_agent_2({}, { locale }),
       path: ["params", "agent"],
       mono: true,
       required: true,
       reference: true,
-      hint: "Interpolable agent profile ref; the profile stays the identity and config authority.",
+      hint: m.loops_interpolable_agent_profile_ref_the_profile_stays_the({}, { locale }),
     },
     {
       type: "textarea",
       key: "prompt",
-      label: "Prompt",
+      label: m.loops_prompt({}, { locale }),
       path: ["params", "prompt"],
       mono: true,
       required: true,
       reference: true,
-      hint: "The node's work order, a template over the loop namespace. Type {{ to autocomplete references.",
+      hint: m.loops_the_nodes_work_order_a_template_over_the({ opening }, { locale }),
     },
     {
       type: "textarea",
       key: "output_schema",
-      label: "Output schema",
+      label: m.loops_output_schema({}, { locale }),
       path: ["params", "output_schema"],
       mono: true,
       json: true,
-      optionalLabel: "optional · JSON Schema",
-      hint: "Structured harvest. A validation failure feeds one FREE retry before the retry budget is touched.",
+      optionalLabel: m.loops_optional_json_schema({}, { locale }),
+      hint: m.loops_structured_harvest_a_validation_failure_feeds_one_free({}, { locale }),
     },
     {
       type: "fold",
       key: "overrides",
-      label: "Overrides",
+      label: m.loops_overrides({}, { locale }),
       subLabel: "model · allowed_tools · max_turns",
       fields: [
         {
@@ -302,7 +287,7 @@ export function runAgentFields(raw: RawLoopNode): FieldSpec[] {
           label: "model",
           path: ["params", "model"],
           mono: true,
-          placeholder: "profile default",
+          placeholder: m.loops_profile_default({}, { locale }),
         },
         {
           type: "text",
@@ -311,77 +296,77 @@ export function runAgentFields(raw: RawLoopNode): FieldSpec[] {
           path: ["params", "allowed_tools"],
           mono: true,
           json: true,
-          placeholder: "profile default",
+          placeholder: m.loops_profile_default({}, { locale }),
         },
         { type: "number", key: "max_turns", label: "max_turns", path: ["params", "max_turns"] },
       ],
     },
-    ...environmentFields(raw, "Inherit"),
+    ...environmentFields(raw, m.loops_inherit({}, { locale }), locale),
     {
       type: "switch",
       key: "isolated",
-      label: "Isolated session",
+      label: m.loops_isolated_session({}, { locale }),
       path: ["session", "isolated"],
-      subLabel: "Each task runs in its own one-shot session.",
+      subLabel: m.loops_each_task_runs_in_its_own_one_shot({}, { locale }),
     },
     {
       type: "text",
       key: "timeout",
-      label: "Timeout",
+      label: m.loops_timeout({}, { locale }),
       path: ["timeout"],
       mono: true,
-      hint: "Per attempt. Must not exceed the deadline in Reliability (timeout_exceeds_deadline). The retry budget lives there too, plus one free schema-validation retry outside it.",
+      hint: m.loops_per_attempt_must_not_exceed_the_deadline_in({}, { locale }),
     },
     {
       type: "static",
       key: "produces",
-      label: "Produces",
+      label: m.loops_produces({}, { locale }),
       value: `nodes.${str(raw.id)}.output`,
-      badge: "from schema",
+      badge: m.loops_from_schema({}, { locale }),
     },
   ];
 }
 
-export function runLoopFields(_raw: RawLoopNode): FieldSpec[] {
+export function runLoopFields(_raw: RawLoopNode, locale = getLocale()): FieldSpec[] {
   return [
-    idField(),
+    idField(locale),
     {
       type: "text",
       key: "loop",
-      label: "Loop",
+      label: m.loops_loop({}, { locale }),
       path: ["params", "loop"],
       mono: true,
       required: true,
       reference: true,
-      hint: "The child loop name, interpolable so the executor swaps per run. Ancestry is cycle-guarded (depth ≤ 8).",
+      hint: m.loops_the_child_loop_name_interpolable_so_the_executor({}, { locale }),
     },
     {
       type: "select",
       key: "mode",
-      label: "Mode",
+      label: m.loops_mode({}, { locale }),
       path: ["params", "mode"],
       options: ["await", "detach"],
     },
     {
       type: "textarea",
       key: "inputs",
-      label: "Inputs",
+      label: m.loops_inputs({}, { locale }),
       path: ["params", "inputs"],
       mono: true,
       json: true,
-      optionalLabel: "optional · template-interpolated map",
-      hint: "The child loop's declared inputs, each value template-interpolated over this loop's namespace.",
+      optionalLabel: m.loops_optional_template_interpolated_map({}, { locale }),
+      hint: m.loops_the_child_loops_declared_inputs_each_value_template({}, { locale }),
     },
     {
       type: "textarea",
       key: "config_overrides",
-      label: "Child config overrides",
+      label: m.loops_child_config_overrides({}, { locale }),
       path: ["params", "config_overrides"],
       mono: true,
       json: true,
-      optionalLabel: "optional · child-only JSON",
+      optionalLabel: m.loops_optional_child_only_json({}, { locale }),
       placeholder: '{"iteration_cap": 4, "budget_tokens": 250000}',
-      hint: "These settings apply only to this child run. The service accepts the same settings as a direct Loop run. It does not save them to the child definition.",
+      hint: m.loops_these_settings_apply_only_to_this_child_run({}, { locale }),
     },
     {
       type: "select",
@@ -389,67 +374,79 @@ export function runLoopFields(_raw: RawLoopNode): FieldSpec[] {
       label: "on_parent_close",
       path: ["on_parent_close"],
       options: ["terminate", "cancel", "abandon"],
-      clearOption: { value: "", label: "engine default (terminate)" },
-      hint: "What happens to the child when this run closes. Propagation is strictly parent → child; the key is legal only on run-loop nodes (parent_close_invalid).",
+      clearOption: { value: "", label: m.loops_engine_default_terminate({}, { locale }) },
+      hint: m.loops_what_happens_to_the_child_when_this_run({}, { locale }),
     },
     {
       type: "hint",
       key: "hint",
-      hint: "await yields-and-rewakes (never a held lease) until the child terminates; detach returns the child run id immediately.",
+      hint: m.loops_await_yields_and_rewakes_never_a_held_lease({}, { locale }),
     },
   ];
 }
 
-export function transformFields(_raw: RawLoopNode): FieldSpec[] {
+export function transformFields(_raw: RawLoopNode, locale = getLocale()): FieldSpec[] {
   return [
-    idField(),
+    idField(locale),
     {
       type: "textarea",
       key: "map",
-      label: "Map",
+      label: m.loops_map({}, { locale }),
       path: ["params", "map"],
       mono: true,
       json: true,
-      hint: "Pure declarative reshaping: each output key is { from } | { value } | { template }. No side effects.",
+      hint: m.loops_pure_declarative_reshaping_each_output_key_is_variants(
+        { variants },
+        { locale }
+      ),
     },
   ];
 }
 
-export function toolActionFields(_raw: RawLoopNode): FieldSpec[] {
+export function toolActionFields(_raw: RawLoopNode, locale = getLocale()): FieldSpec[] {
   return [
-    idField(),
+    idField(locale),
     {
       type: "text",
       key: "kind",
-      label: "Tool",
+      label: m.loops_tool({}, { locale }),
       path: ["kind"],
       mono: true,
       required: true,
-      hint: "The literal ToolID this action calls (e.g. compozy__task_list). Reserved names are run-agent / run-loop / transform.",
+      hint: m.loops_the_literal_toolid_this_action_calls_e_g({}, { locale }),
     },
     {
       type: "textarea",
       key: "params",
-      label: "Params",
+      label: m.loops_params({}, { locale }),
       path: ["params"],
       mono: true,
       json: true,
-      hint: "The tool's input arguments, template-interpolated. A schema-generated form renders here once the registry input-schema read is wired.",
+      hint: m.loops_the_tools_input_arguments_template_interpolated_a_schema({}, { locale }),
     },
     {
       type: "hint",
       key: "hint",
-      hint: "An action's kind IS the tool it calls. Optional harvest is declared in the DSL view.",
+      hint: m.loops_an_actions_kind_is_the_tool_it_calls({}, { locale }),
     },
   ];
 }
 
 /** The id + kind static fallback for an unrecognized class/kind. */
-export function fallbackFields(raw: RawLoopNode): FieldSpec[] {
+export function fallbackFields(raw: RawLoopNode, locale = getLocale()): FieldSpec[] {
   const nodeClass = str(raw.class);
   const kind = str(raw.kind);
   return [
-    idField(),
-    { type: "static", key: "kind", label: "Kind", value: kind || "—", badge: nodeClass || "node" },
+    idField(locale),
+    {
+      type: "static",
+      key: "kind",
+      label: m.loops_kind({}, { locale }),
+      value: kind || "—",
+      badge: nodeClass || m.loops_node({}, { locale }),
+    },
   ];
 }
+
+const opening = "{{";
+const variants = "{ from } | { value } | { template }";

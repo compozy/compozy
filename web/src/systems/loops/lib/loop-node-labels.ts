@@ -1,3 +1,5 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/loops";
 import { type LoopGraphNode, nodeClassLabel } from "./loop-graph";
 
 /**
@@ -15,25 +17,35 @@ export function humanizeLoopNodeId(nodeId: string): string {
 }
 
 /** Plain words for the authored kind. The DSL spelling stays in the definition. */
-const KIND_LABELS: Record<string, string> = {
-  "run-agent": "agent",
-  "fan-out": "fan-out",
-  gate: "gate",
-  collect: "collect",
-  route: "route",
-  ask: "ask",
-  wait: "wait",
-  goal: "goal",
-  transform: "transform",
-  "run-loop": "child run",
-  "sub-loop": "sub-loop",
-  "watch-source": "watch",
-  "watch-events": "watch",
-  "file-import": "file import",
-  input: "input",
-};
+const createKindLabels = (locale = getLocale()): Record<string, string> => ({
+  "run-agent": m.loops_agent({}, { locale }),
+  "fan-out": m.loops_fan_out_2({}, { locale }),
+  gate: m.loops_gate_2({}, { locale }),
+  collect: m.loops_collect_2({}, { locale }),
+  route: m.loops_route_2({}, { locale }),
+  ask: m.loops_ask_2({}, { locale }),
+  wait: m.loops_wait_2({}, { locale }),
+  goal: m.loops_goal_2({}, { locale }),
+  transform: m.loops_transform_2({}, { locale }),
+  "run-loop": m.loops_child_run({}, { locale }),
+  "sub-loop": m.loops_sub_loop_2({}, { locale }),
+  "watch-source": m.loops_watch({}, { locale }),
+  "watch-events": m.loops_watch({}, { locale }),
+  "file-import": m.loops_file_import_2({}, { locale }),
+  input: m.loops_input_2({}, { locale }),
+});
 
-export function loopDagKindLabel(node: LoopGraphNode | undefined): string {
-  if (!node) return "step";
-  return KIND_LABELS[node.kind] ?? nodeClassLabel(node);
+export function loopDagKindLabel(node: LoopGraphNode | undefined, locale = getLocale()): string {
+  if (!node) return m.loops_step({}, { locale });
+  return kindLabelsForLocale(locale)[node.kind] ?? nodeClassLabel(node, locale);
+}
+
+const kindLabelsByLocale = new Map<string, ReturnType<typeof createKindLabels>>();
+function kindLabelsForLocale(locale = getLocale()) {
+  let value = kindLabelsByLocale.get(locale);
+  if (!value) {
+    value = createKindLabels(locale);
+    kindLabelsByLocale.set(locale, value);
+  }
+  return value;
 }

@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import { useProfileReadScope } from "@/systems/profiles";
 import { useEffect } from "react";
 import { useInfiniteQuery, useQueries, useQuery } from "@tanstack/react-query";
@@ -37,6 +38,8 @@ export interface LoopChildRunRead {
  * own query options, so they stop polling the moment the child settles.
  */
 export function useLoopChildRun(runId: string): LoopChildRunRead {
+  const locale = useLocale();
+
   const { workspaceId, nowMs: pageNowMs, clockLive } = useLoopRunChildRead();
   const { params } = useProfileReadScope();
   const detail = useQuery(loopRunDetailOptions(workspaceId, runId, true, params));
@@ -74,7 +77,8 @@ export function useLoopChildRun(runId: string): LoopChildRunRead {
           pages.flatMap(page => page.nodes),
           nowMs,
           // A step parked in a durable wait is timed by its wait cell.
-          detail.data?.waits ?? []
+          detail.data?.waits ?? [],
+          locale
         )
       : null,
     isLoading: detail.isPending || briefing.isPending || (round > 0 && roster.isPending),

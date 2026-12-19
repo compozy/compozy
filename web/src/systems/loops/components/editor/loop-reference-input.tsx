@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/loops";
+import { useLocale } from "@compozy/i18n/react";
 import { useId, useRef } from "react";
 
 import { cn, Input, Textarea } from "@compozy/ui";
@@ -35,6 +37,8 @@ export function LoopReferenceInput({
   ariaLabel,
   testId,
 }: LoopReferenceInputProps) {
+  const locale = useLocale();
+
   const fieldRef = useRef<ReferenceFieldElement>(null);
   const listboxId = useId();
   const auto = useReferenceAutocomplete(fieldRef, onChange, suggestions, cel);
@@ -82,7 +86,7 @@ export function LoopReferenceInput({
       )}
       {auto.matches.length > 0 ? (
         <ul
-          aria-label="Reference suggestions"
+          aria-label={m.loops_reference_suggestions({}, { locale })}
           className="absolute z-20 mt-1 max-h-52 w-full overflow-y-auto rounded-lg bg-popover p-1 shadow-pop"
           data-testid="loop-reference-suggestions"
           id={listboxId}
