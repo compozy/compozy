@@ -8,7 +8,6 @@ import (
 	"io"
 	"log/slog"
 	"net/url"
-	"strconv"
 	"strings"
 	"time"
 )
@@ -247,6 +246,28 @@ func (m *Manager) restoreDesktop(ctx context.Context, operator Actor) {
 	}
 }
 
+// Electron reports numbers from Chromium's net/base/net_error_list.h.
+// Page.navigate reports the corresponding names.
+var desktopNetworkErrors = map[int]string{
+	-3:   "net::ERR_ABORTED",
+	-7:   "net::ERR_TIMED_OUT",
+	-101: "net::ERR_CONNECTION_RESET",
+	-102: "net::ERR_CONNECTION_REFUSED",
+	-105: "net::ERR_NAME_NOT_RESOLVED",
+	-106: "net::ERR_INTERNET_DISCONNECTED",
+	-107: "net::ERR_SSL_PROTOCOL_ERROR",
+	-118: "net::ERR_CONNECTION_TIMED_OUT",
+	-200: "net::ERR_CERT_COMMON_NAME_INVALID",
+	-201: "net::ERR_CERT_DATE_INVALID",
+	-202: "net::ERR_CERT_AUTHORITY_INVALID",
+	-310: "net::ERR_TOO_MANY_REDIRECTS",
+}
+
+// NewDesktopNavigationError leaves unknown codes empty for navigationErrorCode to classify.
+func NewDesktopNavigationError(code int) *DesktopNavigationError {
+	return &DesktopNavigationError{Code: desktopNetworkErrors[code]}
+}
+
 // Ignore a replaced main document. The error snapshot never contains credentials,
 // query parameters or a fragment, even for URLs outside the vault.
 func (t *liveTab) desktopLoadFailed(raw string, code int) {
@@ -259,7 +280,10 @@ func (t *liveTab) desktopLoadFailed(raw string, code int) {
 	}
 	safe := t.values.Scrub(raw)
 	u.User, u.RawQuery, u.Fragment, u.ForceQuery = nil, "", "", false
-	failure := &TabLoadError{Code: "net_" + strconv.Itoa(-code), URL: t.values.Scrub(u.String())}
+	failure := &TabLoadError{
+		Code: navigationErrorCode(NewDesktopNavigationError(code)),
+		URL:  t.values.Scrub(u.String()),
+	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.info.URL != safe || t.info.VaultTainted {

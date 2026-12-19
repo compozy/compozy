@@ -202,10 +202,30 @@ func TestServiceRuntime(t *testing.T) {
 		if page.info.LoadError != nil || !page.info.Loading {
 			t.Fatal("A canceled or replaced load changed the current page.")
 		}
-		binding.LoadFailed(destination, -102)
-		if page.info.Loading || page.info.LoadError == nil || page.info.LoadError.Code != "net_102" ||
-			page.info.LoadError.URL != "https://example.test/private" {
-			t.Fatalf("Unexpected navigation error = %+v", page.info.LoadError)
+		for _, tc := range []struct {
+			code int
+			want string
+		}{
+			{-7, "net::ERR_TIMED_OUT"},
+			{-101, "net::ERR_CONNECTION_RESET"},
+			{-102, "net::ERR_CONNECTION_REFUSED"},
+			{-105, "net::ERR_NAME_NOT_RESOLVED"},
+			{-106, "net::ERR_INTERNET_DISCONNECTED"},
+			{-107, "net::ERR_SSL_PROTOCOL_ERROR"},
+			{-118, "net::ERR_CONNECTION_TIMED_OUT"},
+			{-200, "net::ERR_CERT_COMMON_NAME_INVALID"},
+			{-201, "net::ERR_CERT_DATE_INVALID"},
+			{-202, "net::ERR_CERT_AUTHORITY_INVALID"},
+			{-310, "net::ERR_TOO_MANY_REDIRECTS"},
+			{-9999, "load_failed"},
+		} {
+			page.info.Loading = true
+			page.info.LoadError = nil
+			binding.LoadFailed(destination, tc.code)
+			if page.info.Loading || page.info.LoadError == nil || page.info.LoadError.Code != tc.want ||
+				page.info.LoadError.URL != "https://example.test/private" {
+				t.Fatalf("Navigation error for %d = %+v, want %q", tc.code, page.info.LoadError, tc.want)
+			}
 		}
 	})
 	t.Run("Should let the local renderer mount a desktop guest before the driver accepts commands", func(t *testing.T) {

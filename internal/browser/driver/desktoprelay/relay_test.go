@@ -141,7 +141,7 @@ func TestRelay(t *testing.T) {
 		failed.Code = -102
 		must(t, send(t, r, failed))
 		nav, ok := errors.AsType[*browser.DesktopNavigationError](<-done)
-		if !ok || nav.Code != "net_102" {
+		if !ok || nav.Code != "net::ERR_CONNECTION_REFUSED" {
 			t.Fatalf("wrong navigation failure: %v", nav)
 		}
 	})
