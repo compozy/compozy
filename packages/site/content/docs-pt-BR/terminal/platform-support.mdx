@@ -1,0 +1,20 @@
+---
+title: "Suporte por plataforma"
+description: "Recursos do terminal no modo interativo e no modo de execução de comandos em sistemas operacionais locais."
+---
+
+Os registros do terminal informam `capabilities.interactive`. Os clientes devem usar esse valor. A rota, o nome do sistema operacional ou a presença de um iniciador do Terminal não garantem suporte.
+
+| Ambiente | Execução de comandos | Terminal interativo, conexão, redimensionamento e controle compartilhado | Gravação |
+| ------------- | ---------------- | ---------------------------------------------------- | ---------------------------------------- |
+| macOS local | Sim | Sim | Sim, quando ativada e iniciada explicitamente |
+| Linux local | Sim | Sim | Sim, quando ativada e iniciada explicitamente |
+| Windows local | Sim | Sim | Sim, quando ativada e iniciada explicitamente |
+
+O macOS, o Linux e o Windows oferecem todos os recursos do terminal local. O Windows usa ConPTY. Um Job Object controla a árvore de processos para que o fechamento do terminal encerre também os descendentes.
+
+## Shell padrão
+
+Quando você abre um terminal sem especificar um shell, ele executa `[terminal].default_shell`, se configurado. Caso contrário, o macOS e o Linux usam o shell de login registrado para a conta, escolhido com `chsh`. O macOS consulta os serviços de diretório e o Linux consulta a base passwd. Isso vale mesmo quando o app desktop ou um gerenciador de serviços inicia o daemon com outro valor de `SHELL`. Se o shell estiver ausente ou não for executável, o CompozyOS tenta `$SHELL` e depois `zsh`, `bash` e `sh`. O Windows usa `COMSPEC`, seguido por PowerShell 7, Windows PowerShell e `cmd.exe`.
+
+Os limites também são explícitos. A configuração do daemon define o número de terminais e visualizadores, as dimensões, o tamanho dos quadros, o histórico de rolagem e a retenção de gravações. Ao atingir um limite, o CompozyOS retorna um erro tipado como `terminal_limit_reached` ou `subscriber_limit_reached`. Ele não coloca terminais interativos em fila sem aviso.
