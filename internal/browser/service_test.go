@@ -425,6 +425,31 @@ func TestBrowserService(t *testing.T) {
 			t.Fatal("The restored page lost the query or fragment of its initial address.")
 		}
 	})
+	t.Run("Should reuse a failed tab only for the same full address", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, _, operator, _ := loginService(t)
+		m.cfg.OpenPage = func(context.Context, headless.Profile) (PageDriver, error) {
+			return &servicePage{fail: "Page.navigate"}, nil
+		}
+		const report = "http://127.0.0.1:8080/report"
+		const destination = report + "?id=42"
+		first, err := m.Open(ctx, operator, OpenRequest{URL: destination})
+		requireOK(t, err)
+		if first.LoadError == nil || first.LoadError.URL != report {
+			t.Fatalf("Expected a failed report with a sanitized address, got %+v", first.LoadError)
+		}
+		same, err := m.Open(ctx, operator, OpenRequest{URL: destination, ReuseExisting: true})
+		requireOK(t, err)
+		if same.TabID != first.TabID {
+			t.Fatal("The same address opened a second tab.")
+		}
+		other, err := m.Open(ctx, operator, OpenRequest{URL: report, ReuseExisting: true})
+		requireOK(t, err)
+		if other.TabID == first.TabID || other.URL != report {
+			t.Fatal("The address without the query reused the failed report.")
+		}
+	})
 	t.Run("Should preserve the failed desktop address when switching runtimes", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()

@@ -56,15 +56,15 @@ func (t *liveTab) canReuse(candidate *liveTab) bool {
 	if !t.ready || t.profile != candidate.profile {
 		return false
 	}
+	current := t.snapshotForRestore()
 	requested := candidate.info.Runtime
-	if requested != "" && requested != RuntimeAuto && requested != t.snapshot().Runtime {
+	if requested != "" && requested != RuntimeAuto && requested != current.Runtime {
 		return false
 	}
-	if t.snapshot().URL != candidate.info.URL {
+	if current.URL != candidate.info.URL {
 		return false
 	}
-	state := t.control.Observe()
-	return state.Owner == Unclaimed || state.Owner == candidate.owner.OwnerKey()
+	return current.Control.Owner == Unclaimed || current.Control.Owner == candidate.owner.OwnerKey()
 }
 
 func (m *Manager) Open(ctx context.Context, a Actor, r OpenRequest) (TabSnapshot, error) {
