@@ -19,6 +19,7 @@ import (
 	"github.com/compozy/compozy/internal/cloud/billing"
 	"github.com/compozy/compozy/internal/cloud/plan"
 	"github.com/compozy/compozy/internal/cloud/store"
+	"github.com/compozy/compozy/internal/uilocale"
 )
 
 const purchaseTimeout = 25 * time.Second
@@ -49,6 +50,7 @@ func registerBilling(
 }
 
 type billingPage struct {
+	Locale                                                        uilocale.Locale
 	Target                                                        billing.Target
 	Overview                                                      billing.Overview
 	Providers                                                     []providerButton
@@ -67,18 +69,28 @@ func (p *billingPage) PlanLabel() string {
 	if p.AlreadyPro || p.Success {
 		sub := p.Overview.Billing.Subscription
 		if sub.Source == "complimentary" {
-			return "Pro · complimentary"
+			return p.Locale.Text("native_cloud_complimentary")
 		}
 		interval = sub.Interval
 	}
 	switch interval {
 	case billingIntervalYear:
-		return "Pro annual"
+		return p.Locale.Text("native_cloud_annual")
 	case "month":
-		return "Pro monthly"
+		return p.Locale.Text("native_cloud_monthly")
 	default:
 		return "Pro"
 	}
+}
+
+func (p *billingPage) HostedCount() string {
+	return p.Locale.Format(
+		"native_cloud_hosted_count",
+		map[string]string{
+			"used":  p.Locale.Number(p.Overview.HostedUsed),
+			"limit": p.Locale.Number(int64(p.Overview.HostedLimit)),
+		},
+	)
 }
 
 func (p *billingPage) PeriodEnd() string {
@@ -86,21 +98,25 @@ func (p *billingPage) PeriodEnd() string {
 	if subscription == nil || subscription.CurrentPeriodEnd == nil {
 		return ""
 	}
-	return subscription.CurrentPeriodEnd.UTC().Format("Jan 2, 2006")
+	layout := "Jan 2, 2006"
+	if p.Locale == uilocale.Portuguese {
+		layout = "02/01/2006"
+	}
+	return subscription.CurrentPeriodEnd.UTC().Format(layout)
 }
 
 func (p *billingPage) PeriodEndLabel() string {
 	subscription := p.Overview.Billing.Subscription
 	if subscription.Source == "complimentary" || subscription.CancelAtPeriodEnd {
-		return "Ends"
+		return p.Locale.Text("native_cloud_ends")
 	}
-	return "Renews"
+	return p.Locale.Text("native_cloud_renews")
 }
 
 func purchasePage(target billing.Target) *billingPage {
-	title := "Get Compozy Pro"
+	title := "native_cloud_get_pro"
 	if target.Hostname != "" {
-		title = "Upgrade to Compozy Pro"
+		title = "native_cloud_upgrade_pro"
 	}
 	return &billingPage{Target: target, Title: title, ShowPlans: true}
 }
@@ -109,7 +125,7 @@ func (p billingPages) upgrade(w http.ResponseWriter, r *http.Request) {
 	target, err := p.billing.Target(r.URL.Query())
 	page := purchasePage(target)
 	if err != nil {
-		p.render(w, page, err)
+		p.render(w, r, page, err)
 		return
 	}
 	if r.Method == http.MethodHead {
@@ -123,9 +139,9 @@ func (p billingPages) upgrade(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case errors.Is(err, auth.ErrWebSession):
 		page.Providers, page.SiteKey = providerButtons(""), p.auth.TurnstileSiteKey()
-		p.render(w, page, nil)
+		p.render(w, r, page, nil)
 	case err != nil:
-		p.render(w, page, err)
+		p.render(w, r, page, err)
 	default:
 		p.renderOverview(w, r, page, session.AccountID)
 	}
@@ -136,12 +152,12 @@ func (p billingPages) renderOverview(w http.ResponseWriter, r *http.Request, pag
 	if err == nil {
 		page.Overview = overview
 		if overview.Billing.Plan == plan.Pro {
-			page.Title, page.ShowPlans = "You're already on Pro.", false
+			page.Title, page.ShowPlans = "native_cloud_already_pro", false
 			page.AlreadyPro = true
 			page.CanManage = overview.Billing.Subscription.CustomerID != ""
 		}
 	}
-	p.render(w, page, err)
+	p.render(w, r, page, err)
 }
 
 func (p billingPages) signIn(w http.ResponseWriter, r *http.Request) {
@@ -152,12 +168,12 @@ func (p billingPages) signIn(w http.ResponseWriter, r *http.Request) {
 	page := purchasePage(target)
 	page.CSRF, page.Providers, page.SiteKey = cookie, providerButtons(""), p.auth.TurnstileSiteKey()
 	if err := p.auth.VerifyBrowser(r, r.PostForm.Get("cf-turnstile-response"), auth.BrowserAction); err != nil {
-		p.render(w, page, err)
+		p.render(w, r, page, err)
 		return
 	}
 	next, err := p.auth.BeginPurchaseOAuth(r.Context(), r.PostForm.Get("provider"), cookie, target.URL())
 	if err != nil {
-		p.render(w, page, err)
+		p.render(w, r, page, err)
 		return
 	}
 	setPageHeaders(w)
@@ -172,14 +188,14 @@ func (p billingPages) rejectSignIn(w http.ResponseWriter, r *http.Request, err e
 			target = requested
 		}
 	}
-	p.render(w, purchasePage(target), err)
+	p.render(w, r, purchasePage(target), err)
 }
 
 func (p billingPages) afterOAuth(w http.ResponseWriter, r *http.Request, next string, err error) {
 	if err != nil {
 		page := purchasePage(billing.Target{Interval: billingIntervalYear})
 		page.RetryURL = next
-		p.render(w, page, err)
+		p.render(w, r, page, err)
 		return
 	}
 	setPageHeaders(w)
@@ -193,7 +209,7 @@ func (p billingPages) signOut(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := p.auth.EndWebSession(r.Context(), readCookie(r, webSessionCookie)); err != nil {
-		p.render(w, purchasePage(target), err)
+		p.render(w, r, purchasePage(target), err)
 		return
 	}
 	http.SetCookie(w, &http.Cookie{
@@ -223,13 +239,13 @@ func (p billingPages) mutate(w http.ResponseWriter, r *http.Request, portal bool
 		return
 	}
 	if err != nil {
-		p.render(w, page, err)
+		p.render(w, r, page, err)
 		return
 	}
 	page.Email = session.Email
 	if retry := p.limiter.RetryAfter(session.AccountID); retry > 0 {
 		page.RetryAfter = retry
-		p.render(w, page, &auth.Failure{Status: http.StatusTooManyRequests, Code: api.CodeRateLimited})
+		p.render(w, r, page, &auth.Failure{Status: http.StatusTooManyRequests, Code: api.CodeRateLimited})
 		return
 	}
 	p.openStripe(w, r, page, session.AccountID, portal)
@@ -258,12 +274,12 @@ func (p billingPages) openStripe(
 	if err == nil {
 		page.Redirecting, page.ShowPlans, page.NextURL = true, false, next
 		page.OpeningCheckout = !portal
-		page.Title = "Opening Stripe Checkout…"
+		page.Title = "native_cloud_opening_checkout"
 		if portal {
-			page.Title = "Opening the Stripe Customer Portal…"
+			page.Title = "native_cloud_opening_portal"
 		}
 	}
-	p.render(w, page, err)
+	p.render(w, r, page, err)
 }
 
 func (p billingPages) success(w http.ResponseWriter, r *http.Request) {
@@ -279,7 +295,7 @@ func (p billingPages) success(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		p.render(w, page, err)
+		p.render(w, r, page, err)
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), purchaseTimeout)
@@ -292,7 +308,7 @@ func (p billingPages) success(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, overview.HostedURL, http.StatusSeeOther)
 		return
 	}
-	page.Title = "You're on Pro. Open CompozyOS to use your computers."
+	page.Title = "native_cloud_pro_active"
 	page.Success, page.Email = err == nil, session.Email
 	if err == nil {
 		page.Overview = overview
@@ -300,19 +316,19 @@ func (p billingPages) success(w http.ResponseWriter, r *http.Request) {
 	if errors.Is(err, billing.ErrPaymentPending) {
 		page.RetryURL = billing.SuccessPath + "?" + url.Values{"session_id": {id}}.Encode()
 	}
-	p.render(w, page, err)
+	p.render(w, r, page, err)
 }
 
 func (p billingPages) purchaseForm(w http.ResponseWriter, r *http.Request) (billing.Target, string, bool) {
 	cookie := readCookie(r, activationCookie)
 	if !parseForm(w, r) || cookie == "" ||
 		subtle.ConstantTimeCompare([]byte(cookie), []byte(r.PostForm.Get("csrf"))) != 1 {
-		p.render(w, purchasePage(billing.Target{}), auth.ErrInvalidRequest)
+		p.render(w, r, purchasePage(billing.Target{}), auth.ErrInvalidRequest)
 		return billing.Target{}, "", false
 	}
 	target, err := p.billing.Target(r.PostForm)
 	if err != nil {
-		p.render(w, purchasePage(target), err)
+		p.render(w, r, purchasePage(target), err)
 	}
 	return target, cookie, err == nil
 }
@@ -330,13 +346,18 @@ func redirectPurchase(w http.ResponseWriter, r *http.Request, target billing.Tar
 	http.Redirect(w, r, target.URL(), http.StatusSeeOther)
 }
 
-func (p billingPages) render(w http.ResponseWriter, page *billingPage, err error) {
+func (p billingPages) render(w http.ResponseWriter, r *http.Request, page *billingPage, err error) {
+	page.Locale = pageLocale(w, r)
+	page.Title = page.Locale.Text(page.Title)
 	setPageHeaders(w, p.auth.OAuthFormOrigins()...)
 	status := http.StatusOK
 	switch {
 	case err == nil:
 	case errors.Is(err, auth.ErrTurnstile):
-		status, page.Code, page.Message = auth.ErrTurnstile.Status, auth.ErrTurnstile.Code, auth.ErrTurnstile.Message
+		status, page.Code, page.Message = auth.ErrTurnstile.Status, auth.ErrTurnstile.Code, signInFailure(
+			page.Locale,
+			auth.ErrTurnstile,
+		)
 	default:
 		status = purchaseError(page, err)
 	}
@@ -345,7 +366,7 @@ func (p billingPages) render(w http.ResponseWriter, page *billingPage, err error
 	}
 	var body bytes.Buffer
 	if err := p.template.Execute(&body, page); err != nil {
-		http.Error(w, billing.ErrUnavailable.Message, http.StatusServiceUnavailable)
+		http.Error(w, page.Locale.Text("native_cloud_unavailable"), http.StatusServiceUnavailable)
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -357,19 +378,24 @@ func (p billingPages) render(w http.ResponseWriter, page *billingPage, err error
 
 func purchaseError(page *billingPage, err error) int {
 	status := http.StatusServiceUnavailable
-	page.Code, page.Title = billing.ErrUnavailable.Code, billing.ErrUnavailable.Message
+	page.Code, page.Title = billing.ErrUnavailable.Code, page.Locale.Text("native_cloud_unavailable")
 	page.ShowPlans = false
 	if failure, ok := errors.AsType[*billing.Failure](err); ok {
-		status, page.Code, page.Title = failure.Status, failure.Code, failure.Message
+		status, page.Code, page.Title = failure.Status, failure.Code, cloudFailure(
+			page.Locale,
+			"billing",
+			failure.Code,
+			failure.Message,
+		)
 	}
 	if failure, ok := errors.AsType[*auth.Failure](err); ok {
-		status, page.Code, page.Title = failure.Status, failure.Code, failure.Message
+		status, page.Code, page.Title = failure.Status, failure.Code, signInFailure(page.Locale, failure)
 		if status == http.StatusTooManyRequests {
 			if failure.RetryAfter > 0 {
 				page.RetryAfter = failure.RetryAfter
 			}
-			page.Title, page.ShowPlans = purchasePage(page.Target).Title, true
-			page.Message = "Too many requests. Try again in " + strconv.Itoa(page.RetryAfter) + " seconds."
+			page.Title, page.ShowPlans = page.Locale.Text(purchasePage(page.Target).Title), true
+			page.Message = retryMessage(page.Locale, "native_cloud_retry_second", page.RetryAfter)
 			page.RetryURL = page.Target.URL()
 		}
 	}

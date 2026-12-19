@@ -9,10 +9,12 @@ import (
 	"net/http"
 	"path"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 
 	"golang.org/x/text/language"
+	"golang.org/x/text/message"
 
 	"github.com/compozy/compozy/packages/i18n"
 )
@@ -106,6 +108,11 @@ func (l Locale) Tag() string {
 
 // Text selects a label by semantic key. Unknown locales use the base language.
 func (l Locale) Text(key string) string {
+	return l.TextOr(key, key)
+}
+
+// TextOr preserves an unrecognized message from a versioned service.
+func (l Locale) TextOr(key, fallback string) string {
 	c := messages()
 	if value, ok := c.messages[l][key]; ok {
 		return value
@@ -113,7 +120,7 @@ func (l Locale) Text(key string) string {
 	if value, ok := c.messages[c.locales[0]][key]; ok {
 		return value
 	}
-	return key
+	return fallback
 }
 
 // Format inserts named values in a single pass. Values can contain braces.
@@ -123,4 +130,12 @@ func (l Locale) Format(key string, values map[string]string) string {
 		pairs = append(pairs, "{"+name+"}", value)
 	}
 	return strings.NewReplacer(pairs...).Replace(l.Text(key))
+}
+
+// Number formats a display count. Identifiers and form values keep their original spelling.
+func (l Locale) Number(value int64) string {
+	if l == Portuguese {
+		return message.NewPrinter(language.BrazilianPortuguese).Sprintf("%d", value)
+	}
+	return strconv.FormatInt(value, 10)
 }
