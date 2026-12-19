@@ -8,6 +8,7 @@ export const meta = definePrototype({
   route: "/browser/brw_checkout",
   states: [
     { id: "idle", label: "Idle" },
+    { id: "dormant", label: "Dormant" },
     { id: "agent", label: "Agent" },
     { id: "paused", label: "Paused" },
     { id: "login", label: "Login" },

@@ -31,3 +31,6 @@ overlaps: BR-browser-restore-window
 13. Repeat on a Remote Computer and with a local native tab.
 14. Open a popup that closes itself. Verify that only the popup disappears, without a closure notice.
 15. Block a popup navigation with a guard. Verify that Browser explains why the popup closed.
+16. Restart the daemon with a saved background tab. Check the **Dormant** label on the tab and in its window.
+17. Close the window. Verify that the page stays dormant. Select **Close anyway** and verify deletion without a page load.
+18. Repeat with another dormant tab. Select **Reopen** and verify that the page retains its original tab ID.

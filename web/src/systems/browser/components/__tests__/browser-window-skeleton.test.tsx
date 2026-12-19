@@ -13,11 +13,14 @@ import userEvent from "@testing-library/user-event";
 import type { BrowserWindowAppProps, BrowserTab } from "../../types";
 import { act, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
 import { useBrowserPageInbox } from "../../hooks/use-browser-page-events";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { browserDesktopBridge } from "../../lib/browser-desktop";
 import { BrowserWindowSkeleton } from "../browser-window-skeleton";
 import { BrowserViewportState } from "../browser-viewport-state";
 
+beforeEach(() => {
+  vi.spyOn(browserApi, "list").mockResolvedValue({ tabs: [], next_cursor: "" });
+});
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
@@ -171,6 +174,76 @@ it.each(["closed_by_page", "navigation_blocked"])(
 function WindowToolbar() {
   return useTopbarSlotValue()?.toolbar ?? null;
 }
+
+function WindowTabLabel() {
+  return <span>{useTopbarSlotValue()?.tabLabel}</span>;
+}
+
+it("keeps a protected dormant tab private and inactive in a read-only window", async () => {
+  const client = new QueryClient();
+  const saved: BrowserTab = { ...tab, state: "dormant", runtime: "auto", vault_tainted: true };
+  vi.mocked(browserApi.list).mockResolvedValue({ tabs: [saved], next_cursor: "" });
+  const get = vi.spyOn(browserApi, "get");
+  const view = (focused: boolean) => (
+    <QueryClientProvider client={client}>
+      <TopbarSlotProvider>
+        <WindowTabLabel />
+        <BrowserWindowApp {...app} readOnly focused={focused} visible />
+      </TopbarSlotProvider>
+    </QueryClientProvider>
+  );
+  const { rerender } = render(view(false));
+  await screen.findByText("Dormant · Browser");
+  rerender(view(true));
+  expect(screen.queryByText(/Shop/)).toBeNull();
+  expect(screen.queryByRole("button", { name: "Reopen" })).toBeNull();
+  expect(get).not.toHaveBeenCalled();
+});
+
+it.each(["Reopen", "tab selection"])(
+  "restores a dormant background page with the same ID only after %s",
+  async action => {
+    const client = new QueryClient();
+    const saved: BrowserTab = {
+      ...tab,
+      state: "dormant",
+      runtime: "auto",
+      origin: { creator_kind: "agent", background: true },
+      viewer: { can_close: true, can_drive: false, driving: false },
+    };
+    vi.mocked(browserApi.list).mockImplementation(async (_scope, filters) =>
+      filters?.cursor
+        ? { tabs: [saved], next_cursor: "" }
+        : { tabs: [{ ...tab, tab_id: "brw_0" }], next_cursor: "brw_0" }
+    );
+    const get = vi.spyOn(browserApi, "get").mockResolvedValue({ ...tab, state: "ready" });
+    const open = vi.spyOn(browserApi, "open");
+    const view = (focused: boolean) => (
+      <QueryClientProvider client={client}>
+        <TopbarSlotProvider>
+          <WindowTabLabel />
+          <BrowserWindowApp {...app} focused={focused} visible={focused} />
+        </TopbarSlotProvider>
+      </QueryClientProvider>
+    );
+    const { rerender } = render(view(action === "Reopen"));
+    const reopen = await screen.findByRole("button", { name: "Reopen" });
+    expect(screen.getByRole("status")).toHaveTextContent("Dormant");
+    expect(screen.getByText("Dormant · Shop")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Page")).toBeNull();
+    expect(get).not.toHaveBeenCalled();
+    if (action === "Reopen") await userEvent.click(reopen);
+    else rerender(view(true));
+    await screen.findByLabelText("Page");
+    expect(screen.queryByText("Dormant · Shop")).toBeNull();
+    expect(get).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ workspaceId: app.workspaceId }),
+      tab.tab_id,
+      expect.any(AbortSignal)
+    );
+    expect(open).not.toHaveBeenCalled();
+  }
+);
 
 it("routes address, find and close shortcuts only to the focused visible window", async () => {
   const client = new QueryClient();
@@ -417,7 +490,7 @@ it("keeps a native tab quiet when it shares a profile with other native tabs", a
 it("explains a streamed profile and confirms the switch before moving any tabs", async () => {
   vi.stubGlobal("compozyShell", { browser: { on: () => () => {} } });
   const change = vi.spyOn(browserApi, "runtime");
-  vi.spyOn(browserApi, "list").mockResolvedValue({
+  vi.mocked(browserApi.list).mockResolvedValue({
     next_cursor: "",
     tabs: [tab, { ...tab, tab_id: "brw_2" }],
   });
@@ -617,7 +690,7 @@ it("keeps a replayed download when the daemon does not implement the list", asyn
 });
 
 it("names the profile and counts only its affected tabs before clearing data", async () => {
-  vi.spyOn(browserApi, "list").mockResolvedValue({
+  vi.mocked(browserApi.list).mockResolvedValue({
     next_cursor: "",
     tabs: [tab, { ...tab, tab_id: "brw_2" }, { ...tab, tab_id: "brw_3", browser_profile: "other" }],
   });
