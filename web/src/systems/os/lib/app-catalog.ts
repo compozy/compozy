@@ -2,6 +2,7 @@ import {
   Bot,
   FolderTree,
   Gauge,
+  Globe,
   KeyRound,
   LayoutDashboard,
   MessagesSquare,
@@ -29,7 +30,7 @@ export interface OsAppDescriptor {
   minimumSize?: PixelSize;
   /** Dock strip group, sessions launcher, or null for menubar-only settings. */
   dock: { group: 1 | 2 | 3 | 4 } | "sessions-launcher" | null;
-  badge?: "sessions" | "loops" | "terminal";
+  badge?: "sessions" | "loops" | "terminal" | "browser";
   /**
    * The window names its project in its own head (Files' project picker), so the chrome's
    * All projects badge would repeat it ahead of the app identity.
@@ -52,6 +53,10 @@ export const SESSION_EMPTY_PATH = "/sessions";
 export function matchSessionInstance(pathname: string): string | null {
   const match = SESSION_PATH_PATTERN.exec(pathname);
   return match ? decodeURIComponent(match[1]) : null;
+}
+
+export function matchBrowserInstance(pathname: string): string | null {
+  return /^\/browser\/(brw_[0-9a-z]+)$/.exec(pathname)?.[1] ?? null;
 }
 
 export function matchTerminalInstance(pathname: string): string | null {
@@ -104,6 +109,15 @@ export const OS_APP_DESCRIPTORS: Record<OsAppId, OsAppDescriptor> = {
     dock: { group: 1 },
     badge: "terminal",
     matchInstance: matchTerminalInstance,
+  },
+  browser: {
+    id: "browser",
+    title: "Browser",
+    icon: Globe,
+    paths: ["/browser"],
+    dock: { group: 1 },
+    badge: "browser",
+    matchInstance: matchBrowserInstance,
   },
   "new-tab": {
     id: "new-tab",

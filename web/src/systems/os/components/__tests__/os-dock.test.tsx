@@ -650,6 +650,7 @@ describe("OsDock", () => {
       "dashboard",
       "session",
       "terminal",
+      "browser",
       "agents",
       "files",
       "loops",

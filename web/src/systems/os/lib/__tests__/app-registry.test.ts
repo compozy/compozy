@@ -59,6 +59,25 @@ describe("app registry", () => {
     expect(pickLastCreatedSession([archivedNewer])).toBeNull();
   });
 
+  it("Should register Browser with separate tab instances and static routes", () => {
+    expect(defaultOsWindowRoute("browser")).toEqual({ pathname: "/browser", search: {} });
+    expect(OS_APPS.browser).toMatchObject({
+      title: "Browser",
+      dock: { group: 1 },
+      badge: "browser",
+    });
+    for (const pathname of ["/browser", "/browser/journal"]) {
+      expect(resolveAppForPath(pathname)).toMatchObject({
+        app: { id: "browser" },
+        instanceKey: null,
+      });
+    }
+    expect(resolveAppForPath("/browser/brw_4a")).toMatchObject({
+      app: { id: "browser" },
+      instanceKey: "brw_4a",
+    });
+  });
+
   it("Should resolve each terminal path as its own lazy app instance", () => {
     const resolved = resolveAppForPath("/terminal/term-4aa01f22e6c3");
     expect(resolved?.app.id).toBe("terminal");

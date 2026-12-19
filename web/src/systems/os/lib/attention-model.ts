@@ -36,6 +36,8 @@ export interface OsAttentionBadges {
   sessions?: number;
   loops?: number;
   terminal?: number;
+  browser?: number;
+  browserLogins?: number;
 }
 
 export interface OsSessionAttentionRow {

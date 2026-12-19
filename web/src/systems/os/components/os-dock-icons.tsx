@@ -7,6 +7,7 @@
  */
 import type { SVGProps } from "react";
 
+import { Globe } from "@compozy/ui/icons";
 import { ICON_STROKE_WIDTH } from "@compozy/ui/lib/icon-stroke";
 
 import type { DockIconId } from "../lib/os-dock-model";
@@ -52,6 +53,7 @@ const DOCK_ICON_GLYPHS = {
       <path d="M10.8 14.4h4.2" strokeLinecap="round" />
     </DockGlyph>
   ),
+  browser: (props: GlyphProps) => <Globe aria-hidden="true" {...props} />,
   agents: (props: GlyphProps) => (
     <DockGlyph {...props}>
       <rect x="4" y="6" width="12" height="9" rx="2.4" />
