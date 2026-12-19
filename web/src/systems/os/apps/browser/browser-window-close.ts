@@ -41,6 +41,7 @@ function browserPage(window: OsWindow, context: CloseContext): Page | undefined 
 }
 
 function keepOpenReason(tab: BrowserTab) {
+  if (tab.state === "dormant") return "This background tab is dormant.";
   if (tab.control.login_req_id) return "A sign-in is pending.";
   if (tab.control.owner.startsWith("agent:")) return "An agent is driving this tab.";
   if (tab.origin?.background) return "This tab is running in the background.";
@@ -60,7 +61,8 @@ async function closePage(
   current: () => boolean,
   override = false
 ): Promise<boolean> {
-  const { browserApi, browserKeys, BrowserApiError } = await import("@/systems/browser");
+  const { browserApi, browserKeys, browserQueries, BrowserApiError } =
+    await import("@/systems/browser");
   const { scope, id } = page;
   const refresh = () => {
     void context.client.invalidateQueries({ queryKey: browserKeys.tabs(scope) });
@@ -68,7 +70,17 @@ async function closePage(
   };
   if (!current()) return false;
   try {
-    const tab = await browserApi.get(scope, id, AbortSignal.timeout(15000));
+    // A GET would reopen a dormant page just to close its window.
+    const cached = context.client.getQueryState(browserQueries.tab(scope, id).queryKey);
+    const list = context.client.getQueryState(browserQueries.tabs(scope).queryKey);
+    const saved =
+      list && list.dataUpdatedAt > (cached?.dataUpdatedAt ?? 0)
+        ? list.data?.pages.flatMap(page => page.tabs ?? []).find(tab => tab.tab_id === id)
+        : cached?.data;
+    const tab =
+      saved?.state === "dormant"
+        ? saved
+        : await browserApi.get(scope, id, AbortSignal.timeout(15000));
     if (!current()) return false;
     if (!tab.viewer?.can_close || tab.state === "closing") return true;
     if (tab.state === "switching" || tab.state === "attaching")

@@ -16,6 +16,7 @@ import {
   InputGroupInput,
   Kbd,
   Spinner,
+  cn,
 } from "@compozy/ui";
 import { Check, ChevronDown, Globe } from "@compozy/ui/icons";
 import { useAddressFocus } from "../hooks/use-address-focus";
@@ -192,7 +193,12 @@ function AddressSuggestions({
               onSelect={() => onOpenTab(tab.id)}
             >
               <BrowserSiteIcon src={tab.icon} />
-              <span className="truncate">{tab.title}</span>
+              <span className={cn("truncate", tab.group === "Dormant" && "text-muted-foreground")}>
+                {tab.title}
+              </span>
+              {tab.group === "Dormant" && (
+                <span className="shrink-0 text-meta text-muted-foreground">{tab.status}</span>
+              )}
               <span className="ms-auto truncate text-meta text-subtle">
                 {browserLocation(tab.url).host}
               </span>

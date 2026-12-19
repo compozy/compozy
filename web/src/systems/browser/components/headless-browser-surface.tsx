@@ -99,7 +99,7 @@ function StreamStatus({ stream, redacted }: { stream: BrowserStream; redacted: b
         Reconnecting…
       </Pill>
     );
-  const stopped = stream.state === "gone" || stream.state === "error";
+  const stopped = stream.state === "error";
   const connecting = stream.state === "connecting" || stream.state === "reconnecting";
   return (
     <>

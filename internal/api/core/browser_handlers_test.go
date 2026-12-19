@@ -236,6 +236,16 @@ func TestBrowserStream(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
+		invalid := []byte(`{"type":"display","css_width":640,"css_height":480,"dpr":0}`)
+		if err := conn.WriteMessage(websocket.TextMessage, invalid); err != nil {
+			t.Fatal(err)
+		}
+		kind, data, err := conn.ReadMessage()
+		var reply struct{ Type, Code string }
+		if err != nil || kind != websocket.TextMessage || json.Unmarshal(data, &reply) != nil ||
+			reply.Type != "error" || reply.Code != "invalid_request" {
+			t.Fatalf("display reply = %s, error = %v", data, err)
+		}
 		for range 2 {
 			if err := conn.WriteMessage(websocket.TextMessage, []byte(`{"type":"probe"}`)); err != nil {
 				t.Fatal(err)

@@ -63,15 +63,9 @@ export type BrowserWireEvent =
   | { type: "download"; filename: string; download_id?: string; doc_id?: string }
   | { type: "popup"; url: string }
   | { type: "clipboard"; text: string }
-  | { type: "login_request" | "host_setup" | "gone" | "error"; message?: string; code?: string };
+  | { type: "login_request" | "host_setup" | "error"; message?: string; code?: string };
 
-export type BrowserStreamState =
-  | "connecting"
-  | "live"
-  | "degraded"
-  | "reconnecting"
-  | "gone"
-  | "error";
+export type BrowserStreamState = "connecting" | "live" | "degraded" | "reconnecting" | "error";
 export interface BrowserWireOptions {
   scope: BrowserScope;
   tabId: string;
@@ -86,6 +80,7 @@ export interface BrowserWireOptions {
     viewport?: BrowserViewport
   ) => Promise<void> | void;
   onEvent: (event: BrowserWireEvent) => void;
+  onTabMissing?: () => void;
   onStatus: (state: BrowserStreamState, reason?: string) => void;
 }
 
@@ -274,7 +269,8 @@ export class BrowserWireClient {
     } catch (error) {
       if (signal.aborted) return;
       if (error instanceof BrowserApiError && [400, 401, 403, 404, 410].includes(error.status)) {
-        onStatus([404, 410].includes(error.status) ? "gone" : "error", error.message);
+        onStatus("error", error.message);
+        if (error.status === 404 || error.status === 410) this.options.onTabMissing?.();
       } else this.reconnect(signal);
     }
   }
@@ -374,10 +370,8 @@ export class BrowserWireClient {
           this.meta = event;
           return;
         }
-        if (event.type === "gone") {
-          this.close();
-          onStatus("gone", event.message);
-        } else if (event.type === "error") {
+        // A failed display update leaves the painted viewport available for input.
+        if (event.type === "error" && (event.code !== "browser_display_failed" || !this.painted)) {
           onStatus("degraded", event.message ?? event.code);
         }
         onEvent(event);

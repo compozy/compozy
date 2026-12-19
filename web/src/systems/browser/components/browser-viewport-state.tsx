@@ -27,6 +27,7 @@ function isKnownLoadCode(code: string): code is keyof typeof loadFailureMessages
 }
 
 export type BrowserViewportStateName =
+  | "dormant"
   | "closed"
   | "failed"
   | "unavailable"
@@ -51,6 +52,7 @@ export function BrowserViewportState({
     return <Skeleton className="size-full" role="status" aria-label="Connecting" />;
   const code = loadCode === undefined || isKnownLoadCode(loadCode) ? loadCode : "load_failed";
   const title = {
+    dormant: "This tab is dormant",
     closed: "This tab closed",
     failed: "This page could not load",
     unavailable: "Tab unavailable",
@@ -68,7 +70,7 @@ export function BrowserViewportState({
           <div className="flex items-center gap-2">
             {onRetry && (
               <Button disabled={pending} onClick={onRetry}>
-                {state === "closed" ? "Reopen" : "Retry"}
+                {state === "closed" || state === "dormant" ? "Reopen" : "Retry"}
               </Button>
             )}
             {onBrowser && (
