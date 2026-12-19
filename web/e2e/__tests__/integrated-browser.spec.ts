@@ -2,6 +2,7 @@ import { appWindow } from "../fixtures/os-navigation";
 import { settingsOperatorSelectors } from "../fixtures/selectors";
 import { expect, test } from "../fixtures/test";
 import { completeOnboardingIfPrompted, ensureProjectWorkspace } from "../fixtures/workspace";
+import { createDeferred } from "@/test/event-recorder";
 
 test("the Browser window opens its start screen and links to Browser settings", async ({
   appPage,
@@ -125,6 +126,7 @@ test.describe("Streamed browser scale", () => {
     );
     const jpeg = Buffer.from(data, "base64");
     const clicks: { x: number; y: number }[] = [];
+    const fourthClick = createDeferred<void>();
     const densities: number[] = [];
     await appPage.route(/\/browsers\/brw_stream(?:\?.*)?$/, route =>
       route.fulfill({
@@ -170,8 +172,10 @@ test.describe("Streamed browser scale", () => {
           frame();
         }
         if (message.type === "resume") frame();
-        if (message.type === "mouse" && message.action === "mousePressed")
+        if (message.type === "mouse" && message.action === "mousePressed") {
           clicks.push({ x: message.x, y: message.y });
+          if (clicks.length === 4) fourthClick.resolve();
+        }
       });
       socket.send(
         JSON.stringify({ type: "control", ...control, features: ["display", "frame_meta"] })
@@ -205,7 +209,7 @@ test.describe("Streamed browser scale", () => {
     ] as const) {
       await canvas.click({ position: { x: x ? box.width - 2 : 2, y: y ? box.height - 2 : 2 } });
     }
-    await expect.poll(() => clicks.length).toBe(4);
+    await fourthClick.promise;
     expect(
       clicks.map(({ x, y }) => [Math.round(x / viewport.width), Math.round(y / viewport.height)])
     ).toEqual([
