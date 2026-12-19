@@ -1192,3 +1192,53 @@ func TestMCPAuthStatusLanguage(t *testing.T) {
 		}
 	})
 }
+
+func TestMCPAuthLoginLanguage(t *testing.T) {
+	t.Run("Should translate only human prompts and keep the redirect private", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		const url = "https://auth.example/authorize?state=active"
+		client := &stubClient{
+			getSettingsMCPAuthStatusFn: func(
+				context.Context, SettingsMCPAuthTarget,
+			) (SettingsMCPAuthStatusRecord, error) {
+				return mcpAuthStatus("active", "user", "", false, nil), nil
+			},
+			beginSettingsMCPAuthFn: func(
+				context.Context, SettingsMCPAuthTarget, SettingsMCPAuthBeginRequest,
+			) (SettingsMCPAuthBeginRecord, error) {
+				return SettingsMCPAuthBeginRecord{AuthorizationURL: url, ManualSupported: true}, nil
+			},
+		}
+		for _, tc := range []struct{ format, open, paste string }{
+			{"human", "Abra esta URL para autorizar active:", "Cole a URL completa"},
+			{"json", "Open this URL to authorize active:", "Paste the full"},
+		} {
+			stdout, stderr, err := executeMCPAuthCommandWithInput(
+				t, newWorkspaceTestDeps(t, client), "private-code\n",
+				"mcp", "auth", "login", "active", "--manual", "-o", tc.format,
+			)
+			if err == nil || err.Error() != "cli: authorization redirect URL must be absolute" ||
+				!strings.Contains(stderr, tc.open+"\n"+url) || !strings.Contains(stderr, tc.paste) ||
+				strings.Contains(stdout+stderr, "private-code") {
+				t.Fatalf("%s login = %q, %q, %v", tc.format, stdout, stderr, err)
+			}
+			if got := humanCLIErrorText(err); got != "cli: a URL de redirecionamento da autorização deve ser absoluta" {
+				t.Fatalf("redirect error = %q", got)
+			}
+		}
+	})
+	t.Run("Should preserve timeout causes and localize joined input failures", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		cause := errors.New("running")
+		err := errors.Join(
+			mcpAuthorizationTimeoutError(context.DeadlineExceeded),
+			wrapMCPAuthInputDeadlineError("reset", cause),
+		)
+		got := humanCLIErrorText(err)
+		if !errors.Is(err, cause) || !errors.Is(err, context.DeadlineExceeded) ||
+			!strings.Contains(got, "o tempo limite da autorização MCP expirou") ||
+			!strings.Contains(got, "redefinir o prazo da entrada de autorização MCP: running") {
+			t.Fatalf("timeout = %q, %v", got, err)
+		}
+	})
+}
