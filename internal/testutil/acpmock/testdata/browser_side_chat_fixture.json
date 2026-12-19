@@ -102,6 +102,27 @@
             "name": "side-native-agent",
             "provider": "claude",
             "permissions": "approve-all",
+            "config_options": [
+                {
+                    "id": "mode",
+                    "name": "Mode",
+                    "current": "bypassPermissions",
+                    "values": [{ "value": "bypassPermissions", "label": "Full access" }]
+                },
+                {
+                    "id": "model",
+                    "name": "Model",
+                    "category": "model",
+                    "current": "claude-sonnet-5",
+                    "values": [{ "value": "claude-sonnet-5", "label": "Claude Sonnet 5" }]
+                },
+                {
+                    "id": "effort",
+                    "name": "Effort",
+                    "current": "high",
+                    "values": [{ "value": "high", "label": "High" }]
+                }
+            ],
             "prompt": "Answer main and side questions for side chat browser journeys.",
             "turns": [
                 {
