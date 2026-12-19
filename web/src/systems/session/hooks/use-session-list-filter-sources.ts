@@ -3,8 +3,8 @@ import { createContext, use } from "react";
 import {
   AgentIdentityCatalogContext,
   AgentIdentityScopeContext,
-} from "@/systems/agent/lib/agent-identity-context";
-import { humanizeAgentSlug } from "@/systems/agent/lib/agent-identity";
+  humanizeAgentSlug,
+} from "@/systems/agent";
 import type { RuntimeModelOption, RuntimeProviderOption } from "@/systems/runtime";
 
 /** What the Model filter lists: the providers and models the runtime selector lists. */

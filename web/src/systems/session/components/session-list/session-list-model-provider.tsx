@@ -1,6 +1,6 @@
 import { use, type ReactNode } from "react";
 
-import { useSettingsRuntimeCatalog } from "@/systems/settings/hooks/use-settings-runtime-catalog";
+import { useSettingsRuntimeCatalog } from "@/systems/settings";
 
 import { SessionListModelCatalogContext } from "../../hooks/use-session-list-filter-sources";
 
