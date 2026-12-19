@@ -76,7 +76,7 @@ func decodeICO(data []byte) image.Image {
 	}
 	var best image.Image
 	var bestPNG bool
-	var bestArea int
+	var bestArea uint32
 	// Overlapping entries must not multiply the decode budget.
 	remaining := len(data) - end
 	for entry := range slices.Chunk(data[header:end], entrySize) {
@@ -95,7 +95,7 @@ func decodeICO(data []byte) image.Image {
 		var img image.Image
 		if isPNG {
 			cfg, err := png.DecodeConfig(bytes.NewReader(body))
-			if err != nil || cfg.Width != w || cfg.Height != h {
+			if err != nil || cfg.Width != int(w) || cfg.Height != int(h) {
 				continue
 			}
 			img, err = png.Decode(bytes.NewReader(body))
@@ -112,24 +112,24 @@ func decodeICO(data []byte) image.Image {
 	return best
 }
 
-func iconDimension(n byte) int {
+func iconDimension(n byte) uint32 {
 	if n == 0 {
 		return 256
 	}
-	return int(n)
+	return uint32(n)
 }
 
 // An ICO stores a DIB without a BMP file header. Its height includes the AND mask.
-func decodeIconBitmap(dib []byte, w, h int) image.Image {
+func decodeIconBitmap(dib []byte, w, h uint32) image.Image {
 	le := binary.LittleEndian
-	if len(dib) < 40 || le.Uint32(dib[4:]) != uint32(w) || le.Uint32(dib[8:]) != uint32(2*h) {
+	if len(dib) < 40 || le.Uint32(dib[4:]) != w || le.Uint32(dib[8:]) != 2*h {
 		return nil
 	}
-	header := int(le.Uint32(dib))
+	header := le.Uint32(dib)
 	if header != 40 && header != 108 && header != 124 {
 		return nil
 	}
-	depth := int(le.Uint16(dib[14:]))
+	depth := le.Uint16(dib[14:])
 	if depth <= 8 {
 		colors := le.Uint32(dib[32:])
 		if colors == 0 {
@@ -138,20 +138,21 @@ func decodeIconBitmap(dib []byte, w, h int) image.Image {
 		if colors > 1<<depth {
 			return nil
 		}
-		header += 4 * int(colors)
+		header += 4 * colors
 	}
-	stride := (w*depth + 31) / 32 * 4
+	// Each directory dimension is at most 256 pixels. Even a 16-bit depth field fits this calculation.
+	stride := (w*uint32(depth) + 31) / 32 * 4
 	end := header + h*stride
-	if end > len(dib) {
+	if int(end) > len(dib) {
 		return nil
 	}
 	const fileHeader = 14
 	buf := make([]byte, fileHeader+end)
 	copy(buf, "BM")
-	le.PutUint32(buf[2:], uint32(len(buf)))
-	le.PutUint32(buf[10:], uint32(fileHeader+header))
+	le.PutUint32(buf[2:], fileHeader+end)
+	le.PutUint32(buf[10:], fileHeader+header)
 	copy(buf[fileHeader:], dib[:end])
-	le.PutUint32(buf[fileHeader+8:], uint32(h))
+	le.PutUint32(buf[fileHeader+8:], h)
 	img, err := bmp.Decode(bytes.NewReader(buf))
 	if err != nil {
 		return nil
@@ -164,7 +165,7 @@ func decodeIconBitmap(dib []byte, w, h int) image.Image {
 	}
 	mask := dib[end:]
 	maskStride := (w + 31) / 32 * 4
-	if len(mask) < h*maskStride {
+	if len(mask) < int(h*maskStride) {
 		return nil
 	}
 	for y := range h {
@@ -174,7 +175,7 @@ func decodeIconBitmap(dib []byte, w, h int) image.Image {
 			if row[x/8]&(0x80>>(x%8)) != 0 {
 				alpha = 0
 			}
-			dst.Pix[dst.PixOffset(x, y)+3] = alpha
+			dst.Pix[dst.PixOffset(int(x), int(y))+3] = alpha
 		}
 	}
 	return dst

@@ -43089,11 +43089,11 @@ export type BrowserSnapshotResponse = BrowserSnapshotResponses[keyof BrowserSnap
 
 export type BrowserUploadsData = {
   /**
-   * Upload up to 20 files for the active file chooser
+   * Send chooser_id first. Upload up to 20 files or omit files to cancel and keep the current selection.
    */
   body: {
     chooser_id: string;
-    files: Array<Blob | File>;
+    files?: Array<Blob | File>;
   };
   path: {
     /**
