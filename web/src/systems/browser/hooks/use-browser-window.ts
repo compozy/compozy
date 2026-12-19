@@ -71,7 +71,7 @@ export function useBrowserWindow(props: BrowserWindowOptions, tab: BrowserTab) {
     refresh
   );
   const { nav, navigate, reload, stop, back, forward, navigationError, retryNavigation } =
-    useBrowserNavigation(scope, tab, props.searchUrl, refresh);
+    useBrowserNavigation(scope, tab, props.searchUrl);
   const resize = useMutation({
     scope: viewportScope,
     mutationFn: (viewport: BrowserViewport) => browserApi.resize(scope, id, viewport),
@@ -256,13 +256,10 @@ function useBrowserControl(
   };
 }
 
-function useBrowserNavigation(
-  scope: BrowserScope,
-  tab: BrowserTab,
-  searchUrl: string | undefined,
-  refresh: () => void
-) {
+function useBrowserNavigation(scope: BrowserScope, tab: BrowserTab, searchUrl: string | undefined) {
+  const client = useQueryClient();
   const id = tab.tab_id;
+  const queryKey = browserKeys.tab(scope, id);
   const abort = useRef<AbortController | null>(null);
   useEffect(() => () => abort.current?.abort(), []);
   const nav = useMutation({
@@ -276,7 +273,7 @@ function useBrowserNavigation(
         abort.current.signal
       );
     },
-    onSettled: refresh,
+    onSettled: () => void client.invalidateQueries({ queryKey }),
   });
   const stop = useMutation({
     mutationFn: async (request: AbortController | null) => {
@@ -302,7 +299,7 @@ function useBrowserNavigation(
         nav.reset();
       }
     },
-    onSettled: refresh,
+    onSettled: () => void client.invalidateQueries({ queryKey }),
     onError: showError,
   });
   const navigate = (input: string) => {

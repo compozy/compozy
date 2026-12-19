@@ -59,6 +59,15 @@ function closeWarning(tab: StartTab) {
     return "This can interrupt an agent or a pending sign-in.";
 }
 
+function closeDescription(tabs: StartTab[]) {
+  const warnings = new Set<string>();
+  for (const tab of tabs) {
+    const warning = closeWarning(tab);
+    if (warning) warnings.add(warning);
+  }
+  return [...warnings].join(" ") || "You will lose unsaved changes in these tabs.";
+}
+
 export function BrowserStartTabs({
   tabs,
   limit,
@@ -119,10 +128,7 @@ export function BrowserStartTabs({
           if (!open) setSelection([]);
         }}
         title={picked.length === 1 ? "Close this tab?" : "Close " + picked.length + " tabs?"}
-        description={
-          [...new Set(picked.map(closeWarning).filter(Boolean))].join(" ") ||
-          "You will lose unsaved changes in these tabs."
-        }
+        description={closeDescription(picked)}
         confirmLabel={picked.length === 1 ? "Close tab" : "Close tabs"}
         cancelLabel="Cancel"
         isPending={actions.closing}

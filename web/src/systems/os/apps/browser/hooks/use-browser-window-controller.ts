@@ -159,12 +159,14 @@ function useServerSessions(scope: BrowserScope, enabled: boolean) {
     subscribed: enabled,
   });
   const { workspaceId, profile, computerId } = scope;
-  const ids =
-    enabled && workspaceId && profile
-      ? [...new Set(servers.data?.servers.map(server => server.session_id).filter(Boolean))]
-      : [];
+  const ids = new Set<string>();
+  if (enabled && workspaceId && profile) {
+    for (const server of servers.data?.servers ?? []) {
+      if (server.session_id) ids.add(server.session_id);
+    }
+  }
   const details = useQueries({
-    queries: ids.map(id =>
+    queries: [...ids].map(id =>
       sessionScopedDetailOptions(id, { profile: profile ?? "" }, { computerId, liveTail: false })
     ),
   });

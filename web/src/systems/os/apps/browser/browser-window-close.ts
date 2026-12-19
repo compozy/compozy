@@ -127,9 +127,21 @@ async function closePage(
       });
       return true;
     }
-    const result = await browserApi.close(scope, id, AbortSignal.timeout(15000));
-    if (!result.closed || result.tab_id !== id)
-      throw new Error("The browser did not confirm closure. Try again.");
+    try {
+      const result = await browserApi.close(scope, id, AbortSignal.timeout(15000));
+      if (!result.closed || result.tab_id !== id)
+        throw new Error("The browser did not confirm closure. Try again.");
+    } catch (error) {
+      if (!(error instanceof BrowserApiError) || error.status !== 404 || tab.state === "dormant")
+        throw error;
+      // A runtime switch can make DELETE miss a live tab after the preflight.
+      if (!current()) return false;
+      await browserApi.get(scope, id, AbortSignal.timeout(15000));
+      if (!current()) return false;
+      refresh();
+      closeFailure(new Error("The tab is still open. Try again."));
+      return false;
+    }
     refresh();
     return true;
   } catch (error) {

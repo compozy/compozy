@@ -284,7 +284,7 @@ func (op *runtimeSwitch) Finish(ctx context.Context, commit bool) error {
 	var err error
 	for i, t := range op.target {
 		old := op.source[i]
-		m.tickets.InvalidateTab(old.owner.ProfileID, old.owner.WorkspaceID, old.id)
+		old.hub.retire()
 		t.lease = old.lease
 		m.tabs[t.id] = t
 		m.replaceLogin(t)

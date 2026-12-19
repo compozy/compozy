@@ -474,6 +474,39 @@ describe("Browser window close guard", () => {
     expect(close).not.toHaveBeenCalled();
   });
 
+  it.each(["switching", "ready"] as const)(
+    "retains the last window when DELETE returns 404 and the migrated tab is %s",
+    async state => {
+      const windows = [browserView("first")];
+      const { get, close, guard, closeViewOnly } = closeSetup(windows);
+      get
+        .mockResolvedValueOnce({ ...page, state: "ready" })
+        .mockResolvedValueOnce({ ...page, state, runtime: "desktop" })
+        .mockResolvedValue({ ...page, state: "ready", runtime: "desktop" });
+      close.mockRejectedValueOnce(new BrowserApiError("Unavailable", 404, "browser_tab_not_found"));
+      const notice = vi.spyOn(toast, "error");
+      await expect(guard(windows, () => true)).resolves.toBe(false);
+      expect(get).toHaveBeenNthCalledWith(2, scope, page.tab_id, expect.any(AbortSignal));
+      expect(close).toHaveBeenCalledOnce();
+      expect(notice).toHaveBeenCalledOnce();
+      expect(notice.mock.calls[0]?.[1]?.action).toBeUndefined();
+      expect(closeViewOnly).not.toHaveBeenCalled();
+      await expect(guard(windows, () => true)).resolves.toBe(true);
+      expect(close).toHaveBeenCalledTimes(2);
+    }
+  );
+
+  it("closes the window when a second read confirms the tab disappeared before DELETE", async () => {
+    const windows = [browserView("first")];
+    const { get, close, guard } = closeSetup(windows);
+    const missing = new BrowserApiError("Unavailable", 404, "browser_tab_not_found");
+    get.mockResolvedValueOnce(page).mockRejectedValueOnce(missing);
+    close.mockRejectedValueOnce(missing);
+    await expect(guard(windows, () => true)).resolves.toBe(true);
+    expect(get).toHaveBeenCalledTimes(2);
+    expect(close).toHaveBeenCalledOnce();
+  });
+
   it.each([
     { method: "GET", status: 401 },
     { method: "GET", status: 500 },

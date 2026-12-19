@@ -60,6 +60,30 @@ func TestStreamHub(t *testing.T) {
 		_, err = r.Mint(app, b)
 		requireCode(t, err, ErrorCodePermissionDenied)
 	})
+	t.Run("Should revoke only the retired hub's tickets when the new hub reuses the tab ID", func(t *testing.T) {
+		t.Parallel()
+		tickets := NewAttachTickets()
+		old := NewStreamHub("p", "ws", "tab", tickets, NewSessionControl(fenceDriver{}))
+		next := NewStreamHub("p", "ws", "tab", tickets, NewSessionControl(fenceDriver{}))
+		before, err := old.mintTicket(actor, b)
+		requireOK(t, err)
+		old.retire()
+		_, err = next.Attach(before.Token, b.Mode, &viewerBuffer{})
+		requireCode(t, err, ErrorCodePermissionDenied)
+		stale, err := old.mintTicket(actor, b)
+		requireCode(t, err, ErrorCodeTabNotFound)
+		if stale.Token != "" {
+			t.Fatal("The retired hub issued a ticket.")
+		}
+		fresh, err := next.mintTicket(actor, b)
+		requireOK(t, err)
+		_, err = old.Attach(fresh.Token, b.Mode, &viewerBuffer{})
+		requireCode(t, err, ErrorCodeTabNotFound)
+		requireOK(t, old.Close(t.Context()))
+		_, err = next.Attach(fresh.Token, b.Mode, &viewerBuffer{})
+		requireOK(t, err)
+		requireOK(t, next.Close(t.Context()))
+	})
 	t.Run("Should gate every mutation and release held keys on owner disconnect", func(t *testing.T) {
 		t.Parallel()
 		held := false
