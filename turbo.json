@@ -134,6 +134,7 @@
         },
         "@compozy/site#generate:sdk": {
             "cache": false,
+            "dependsOn": ["@compozy/i18n#build"],
             "inputs": [
                 "scripts/generate-sdk-reference.ts",
                 "lib/reference-locales.ts",
