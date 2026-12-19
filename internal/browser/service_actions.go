@@ -225,10 +225,13 @@ func (m *Manager) Act(ctx context.Context, a Actor, id string, r ActRequest) (ou
 		info := t.snapshot()
 		out = ActResult{
 			TabID: id, Action: r.Action, URL: info.URL, Title: info.Title, Epoch: epoch,
-			OK: !paused, DialogPending: paused, HumanActionRequired: paused,
+			OK: !paused, DialogPending: paused,
 		}
-		if !paused {
-			out.PopupTabID = t.actionPopup(ctx, before)
+		if popup := t.pendingPopup(); popup != before {
+			out.HumanActionRequired = true
+			if !paused && info.Runtime == RuntimeHeadless {
+				out.PopupTabID = actionPopupID(ctx, popup)
+			}
 		}
 		if r.Action == actionResize || r.Action == actionSetAppearance {
 			return m.persist(ctx, t, false)

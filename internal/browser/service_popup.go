@@ -218,11 +218,7 @@ func (t *liveTab) pendingPopup() chan string {
 	return t.popupResult
 }
 
-func (t *liveTab) actionPopup(ctx context.Context, previous chan string) string {
-	result := t.pendingPopup()
-	if result == nil || result == previous {
-		return ""
-	}
+func actionPopupID(ctx context.Context, result <-chan string) string {
 	wait, cancel := context.WithTimeout(ctx, popupTimeout)
 	defer cancel()
 	select {
