@@ -62,7 +62,7 @@ describe("SiteHeader", () => {
     const link = within(nav).getByRole("link", { name: "Preços" });
     expect(link.getAttribute("href")).toBe("/pt-BR/pricing");
     expect(link.getAttribute("aria-current")).toBe("page");
-    expect(screen.getByRole("button", { name: "Mudar para inglês" })).toBeDefined();
+    expect(screen.getByRole("button", { name: "Mudar idioma" })).toBeDefined();
   });
 
   afterEach(() => {
