@@ -210,9 +210,33 @@ func TestStreamInput(t *testing.T) {
 		ctx := t.Context()
 		first := []byte(`{"type":"display","css_width":1280,"css_height":800,"dpr":1,"theme":"dark"}`)
 		next := []byte(`{"type":"display","css_width":640,"css_height":480,"dpr":2,"theme":"light"}`)
+		// Both displays request the same raster width. The cap stays unchanged.
+		capMessage := []byte(`{"type":"frame_cap","max_width":1280}`)
+		frame := testStreamJPEG(t)
+		sendStaticFrame := func() {
+			t.Helper()
+			now := time.Unix(1, 0)
+			if !s.window.NeedsFrame() {
+				t.Fatal("The display request did not schedule a fresh frame.")
+			}
+			requireOK(t, s.window.Offer(frame, false, now))
+			messages, err := s.window.Next(now)
+			requireOK(t, err)
+			if len(messages) == 0 || !bytes.Equal(messages[len(messages)-1].Data, frame) {
+				t.Fatal("The viewer did not receive the static frame.")
+			}
+			for _, message := range messages {
+				if message.Binary {
+					s.window.Ack(now)
+				}
+			}
+		}
 		requireOK(t, s.Handle(ctx, first))
+		requireOK(t, s.Handle(ctx, capMessage))
+		sendStaticFrame()
 		previous := s.viewer.display
 		requireOK(t, s.Handle(ctx, next))
+		requireOK(t, s.Handle(ctx, capMessage))
 		if s.viewer.display != previous || s.tab.info.Scale != 1 || s.tab.info.Viewport.Width != 1280 ||
 			theme != "dark" {
 			t.Fatalf("display = %+v, viewport = %+v, theme = %s", s.viewer.display, s.tab.info.Viewport, theme)
@@ -227,6 +251,12 @@ func TestStreamInput(t *testing.T) {
 		if failure.Type != eventError || failure.Code != "browser_display_failed" || failure.Message == "" {
 			t.Fatalf("display error = %+v", failure)
 		}
+		sendStaticFrame()
+		requireOK(t, s.Handle(ctx, []byte(`{"type":"display","css_width":1280,"css_height":0,"dpr":1}`)))
+		if s.viewer.display != previous {
+			t.Fatalf("invalid height changed the display to %+v", s.viewer.display)
+		}
+		sendStaticFrame()
 		reject = false
 		requireOK(t, s.Handle(ctx, next))
 		if s.tab.info.Scale != 2 || s.tab.info.Viewport.Width != 640 || theme != "light" {
@@ -407,12 +437,17 @@ func TestStreamInput(t *testing.T) {
 	t.Run("Should cap each viewer at the negotiated capture limits", testStreamFrameCap)
 }
 
+func testStreamJPEG(t *testing.T) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	requireOK(t, jpeg.Encode(&buf, image.NewRGBA(image.Rect(0, 0, 8, 8)), nil))
+	return buf.Bytes()
+}
+
 func testStreamFrameCap(t *testing.T) {
 	t.Helper()
 	t.Parallel()
-	var buf bytes.Buffer
-	requireOK(t, jpeg.Encode(&buf, image.NewRGBA(image.Rect(0, 0, 8, 8)), nil))
-	frame := []byte(`{"data":"` + base64.StdEncoding.EncodeToString(buf.Bytes()) + `"}`)
+	frame := []byte(`{"data":"` + base64.StdEncoding.EncodeToString(testStreamJPEG(t)) + `"}`)
 	var shots int
 	page := mockPage{call: func(_ context.Context, _ string, _ uint64, method string, params, result any) error {
 		shots++

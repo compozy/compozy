@@ -96,6 +96,12 @@ type streamInput struct {
 	PromptText                                                      string `json:"prompt_text"`
 }
 
+func (s *Stream) resetCapture() {
+	s.viewer.mu.Lock()
+	defer s.viewer.mu.Unlock()
+	s.window.ResetCapture(s.limits.quality)
+}
+
 func (s *Stream) Handle(ctx context.Context, raw []byte) error {
 	kind, _, err := wire.DecodeClient(raw)
 	if err != nil {
@@ -111,9 +117,7 @@ func (s *Stream) Handle(ctx context.Context, raw []byte) error {
 	if msg.Revision != 0 {
 		_, revision := s.tab.media.viewport.Current()
 		if revision != msg.Revision || msg.Generation != s.tab.control.Refs().annotationSequence() {
-			s.viewer.mu.Lock()
-			s.window.ResetCapture(s.limits.quality)
-			s.viewer.mu.Unlock()
+			s.resetCapture()
 			return denied()
 		}
 	}

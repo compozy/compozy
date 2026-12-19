@@ -221,6 +221,9 @@ func (s *Stream) sendViewport() error {
 
 // A reconnect would submit the same display again. Report failures to this viewer only.
 func (s *Stream) handleDisplay(ctx context.Context, raw []byte) error {
+	// The client invalidates its painted frame before each display request.
+	// Even a rejected request needs a fresh frame at the last accepted settings.
+	defer s.resetCapture()
 	var next displayRequest
 	if err := json.Unmarshal(raw, &next); err != nil || !next.valid() {
 		return s.displayError(ErrorCodeInvalidRequest, "The browser display settings are invalid.")
@@ -285,9 +288,6 @@ func (s *Stream) setDisplay(ctx context.Context, next displayRequest) error {
 			}
 		}
 	}
-	s.viewer.mu.Lock()
-	s.window.ResetCapture(s.limits.quality)
-	s.viewer.mu.Unlock()
 	return nil
 }
 
