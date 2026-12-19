@@ -9,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	mcpauth "github.com/compozy/compozy/internal/mcp/auth"
+	"github.com/compozy/compozy/internal/uilocale"
 )
 
 // Outcome is what the callback did, as the person in the browser needs to know it.
@@ -44,6 +45,7 @@ type Server struct {
 
 // Page is one rendered outcome. Server is nil when the callback no longer resolves to a sign-in.
 type Page struct {
+	Locale      uilocale.Locale
 	Outcome     Outcome
 	Server      *Server
 	Scope       mcpauth.Scope
@@ -59,6 +61,7 @@ type Page struct {
 }
 
 type view struct {
+	Locale       uilocale.Locale
 	Outcome      Outcome
 	Tone         string
 	Connected    bool
@@ -95,6 +98,7 @@ func newView(page Page) view {
 	}
 	title, detail := copyFor(outcome, server)
 	result := view{
+		Locale:       page.Locale,
 		Outcome:      outcome,
 		Tone:         toneFor(outcome),
 		Connected:    connected,
@@ -126,6 +130,9 @@ func newView(page Page) view {
 		result.Availability = availability(page.Scope, page.ProjectName)
 		result.Scopes = page.Scopes
 		result.Renewal = renewal(page.Refreshable, page.ExpiresAt, page.Now)
+	}
+	if page.Locale == uilocale.Portuguese {
+		result.localizePortuguese(page)
 	}
 	return result
 }
