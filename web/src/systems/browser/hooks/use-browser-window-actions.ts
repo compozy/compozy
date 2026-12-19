@@ -2,8 +2,9 @@ import { useEffect, useEffectEvent, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { toast } from "@compozy/ui";
 import { browserApi } from "../adapters/browser-api";
+import { BrowserApiError } from "../adapters/browser-http";
 import type { BrowserDesktopBridge } from "../lib/browser-desktop";
-import type { BrowserTab } from "../types";
+import type { BrowserScope, BrowserTab } from "../types";
 import type { BrowserAnnotationEditor } from "./use-browser-annotations";
 import type { BrowserWindowOptions } from "./use-browser-window";
 
@@ -19,6 +20,54 @@ interface WindowActions {
 
 function showError(error: Error) {
   if (error.name !== "AbortError") toast.error(error.message);
+}
+
+type ClearResult = Awaited<ReturnType<typeof browserApi.clearProfile>>;
+
+function blockerMessage(blocker: string) {
+  switch (blocker) {
+    case "transition":
+      return "Wait for the tab to finish moving.";
+    case "login":
+      return "Finish or cancel the pending sign-in.";
+    case "monitor":
+      return "Stop the active browser monitor.";
+    case "purge_unavailable":
+      return "Browser data removal is unavailable.";
+    default:
+      return "Blocker code " + blocker + ".";
+  }
+}
+
+function clearSummary(result: ClearResult) {
+  const tabs = (count: number) => count + (count === 1 ? " tab" : " tabs");
+  return [
+    result.affected_tabs != null && tabs(result.affected_tabs) + " affected.",
+    result.closed_tabs != null && tabs(result.closed_tabs) + " closed.",
+    ...(result.blockers ?? []).map(blockerMessage),
+  ]
+    .filter(Boolean)
+    .join(" ");
+}
+
+async function clearBrowserData(scope: BrowserScope, profile: string) {
+  let result: ClearResult;
+  try {
+    result = await browserApi.clearProfile(scope, profile);
+  } catch (error) {
+    if (!(error instanceof BrowserApiError) || !error.clearResult) throw error;
+    result = error.clearResult;
+  }
+  const description = clearSummary(result);
+  if (result.partial || !result.cleared) {
+    const title = result.partial
+      ? "Browser data was only partially cleared."
+      : "Browser data was not cleared.";
+    // A partial clear can close the tab that owns the confirmation dialog.
+    if (result.partial) toast.error(title, { description, duration: Infinity });
+    throw new Error([title, description].filter(Boolean).join(" "));
+  }
+  toast.success("Browser data cleared", { description });
 }
 
 export function useWindowActions({
@@ -42,8 +91,7 @@ export function useWindowActions({
   const profileAction = useMutation({
     mutationFn: async (action: "switch" | "clear") => {
       if (action === "clear") {
-        const result = await browserApi.clearProfile(scope, tab.browser_profile);
-        if (!result.cleared) throw new Error("The browser did not clear all profile data.");
+        await clearBrowserData(scope, tab.browser_profile);
       } else {
         const result = await browserApi.runtime(scope, id, {
           scope: "profile",

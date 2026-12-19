@@ -2,12 +2,15 @@ import { useEffect, useState } from "react";
 import { Button, Pill, Spinner, Textarea } from "@compozy/ui";
 import {
   useHeadlessBrowserSurface,
-  type BrowserSurfaceProps,
+  type BrowserSurfaceProps as StreamSurfaceProps,
 } from "../hooks/use-headless-browser-surface";
-export type { BrowserSurfaceProps } from "../hooks/use-headless-browser-surface";
 import { AgentBrowserCursor } from "./agent-browser-cursor";
 import { BrowserPdfDialog } from "./browser-pdf-dialog";
 import { BrowserPagePrompts } from "./browser-page-prompts";
+
+export interface BrowserSurfaceProps extends StreamSurfaceProps {
+  onFirstPress?: () => Promise<boolean>;
+}
 
 export function HeadlessBrowserSurface(props: BrowserSurfaceProps) {
   const { scope, tab, agentName } = props;
@@ -69,10 +72,11 @@ export function HeadlessBrowserSurface(props: BrowserSurfaceProps) {
       {canInput && (
         <BrowserPagePrompts
           scope={scope}
-          tab={tab}
+          tab={{ ...tab, viewport }}
           menu={menu}
           send={send}
           onRefresh={refresh}
+          onFirstPress={props.onFirstPress}
           onDismissMenu={() => setMenu(undefined)}
         />
       )}

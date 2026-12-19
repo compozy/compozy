@@ -207,21 +207,7 @@ function BrowserLogs({
           Follow
         </label>
       </div>
-      {Boolean(logs.data?.dropped_before_seq) && (
-        <p className="text-meta text-muted-foreground">Earlier entries have expired.</p>
-      )}
-      {logs.error ? (
-        <p role="alert">{logs.error.message}</p>
-      ) : logs.isPending ? (
-        <Spinner />
-      ) : (
-        !entries.length && <Empty icon={SearchX} title="No matching logs" />
-      )}
-      <Timeline>
-        {entries.map(item => (
-          <BrowserLogEvent key={item.seq} item={item} />
-        ))}
-      </Timeline>
+      <BrowserLogEntries logs={logs} />
       <div ref={tail} />
       {!follow && filters.after_seq && (
         <Button size="sm" variant="ghost" onClick={() => setFilters({ ...filters, after_seq: "" })}>
@@ -238,6 +224,29 @@ function BrowserLogs({
         </Button>
       )}
     </div>
+  );
+}
+
+function BrowserLogEntries({ logs }: { logs: ReturnType<typeof useBrowserLogs> }) {
+  const entries = logs.data?.entries ?? [];
+  return (
+    <>
+      {Boolean(logs.data?.dropped_before_seq) && (
+        <p className="text-meta text-muted-foreground">Earlier entries have expired.</p>
+      )}
+      {logs.error ? (
+        <p role="alert">{logs.error.message}</p>
+      ) : logs.isPending ? (
+        <Spinner />
+      ) : (
+        !entries.length && <Empty icon={SearchX} title="No matching logs" />
+      )}
+      <Timeline>
+        {entries.map(item => (
+          <BrowserLogEvent key={item.seq} item={item} />
+        ))}
+      </Timeline>
+    </>
   );
 }
 

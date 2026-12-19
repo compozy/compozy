@@ -8,6 +8,7 @@ import { browserCloseGuard } from "../browser-window-close";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { createDeferred } from "@/test/event-recorder";
 
 import {
   BrowserApiError,
@@ -380,6 +381,7 @@ function closeSetup(windows: OsWindow[]) {
     .spyOn(browserApi, "close")
     .mockImplementation(async (_scope, id) => ({ closed: true, tab_id: id }));
   const client = new QueryClient();
+  const closeViewOnly = vi.fn<(windowId: string) => Promise<boolean>>().mockResolvedValue(true);
   const guard = browserCloseGuard({
     workspaceId: "global",
     profile: scope.profile,
@@ -387,11 +389,57 @@ function closeSetup(windows: OsWindow[]) {
     client,
     windows: () => windows,
     active: () => true,
+    closeViewOnly,
   });
-  return { get, close, guard, client };
+  return { get, close, guard, client, closeViewOnly };
 }
 
 describe("Browser window close guard", () => {
+  it.each([403, 404])("removes only the window after a %i preflight", async status => {
+    const windows = [browserView("first")];
+    const { get, close, guard } = closeSetup(windows);
+    get.mockRejectedValueOnce(new BrowserApiError("Unavailable", status, "browser_failed"));
+    await expect(guard(windows, () => true)).resolves.toBe(true);
+    expect(close).not.toHaveBeenCalled();
+  });
+
+  it("offers a view-only close when offline and rejects a stale action", async () => {
+    const windows = [browserView("first")];
+    const { get, close, guard, closeViewOnly } = closeSetup(windows);
+    get.mockRejectedValue(new TypeError("Failed to fetch"));
+    const notice = vi.spyOn(toast, "error");
+    let current = true;
+    await expect(guard(windows, () => current)).resolves.toBe(false);
+    const action = notice.mock.calls[0]?.[1]?.action;
+    expect(action?.label).toBe("Close window only");
+    expect(closeViewOnly).not.toHaveBeenCalled();
+    action?.onClick();
+    expect(closeViewOnly).toHaveBeenCalledExactlyOnceWith("first");
+    current = false;
+    action?.onClick();
+    expect(closeViewOnly).toHaveBeenCalledOnce();
+    expect(close).not.toHaveBeenCalled();
+  });
+
+  it("closes a split concurrently and dismisses progress only after all pages settle", async () => {
+    const windows = [browserView("first"), browserView("second", "brw_2")];
+    const { get, close, guard } = closeSetup(windows);
+    const slow = createDeferred<BrowserTab>();
+    get.mockReturnValueOnce(slow.promise);
+    const progress = vi.spyOn(toast, "message").mockReturnValue("progress");
+    const dismiss = vi.spyOn(toast, "dismiss");
+    const result = guard(windows, () => true);
+    await waitFor(() =>
+      expect(close).toHaveBeenCalledWith(scope, "brw_2", expect.any(AbortSignal))
+    );
+    await waitFor(() => expect(progress).toHaveBeenCalledOnce());
+    expect(dismiss).not.toHaveBeenCalled();
+    slow.resolve(page);
+    await expect(result).resolves.toBe(true);
+    expect(close).toHaveBeenCalledTimes(2);
+    expect(dismiss).toHaveBeenCalledWith("progress");
+  });
+
   it("keeps a dormant tab asleep when its window closes, even on explicit deletion", async () => {
     const windows = [browserView("first")];
     const { get, close, guard, client } = closeSetup(windows);

@@ -1,4 +1,4 @@
-import { toast } from "@compozy/ui";
+import { toast, type ToastId } from "@compozy/ui";
 import type { QueryClient } from "@tanstack/react-query";
 import type { BrowserScope, BrowserTab } from "@/systems/browser";
 import {
@@ -18,11 +18,13 @@ interface CloseContext {
   client: QueryClient;
   windows: () => readonly OsWindow[];
   active: () => boolean;
+  closeViewOnly: (windowId: string) => Promise<boolean>;
 }
 interface Page {
   scope: BrowserScope;
   id: string;
   key: string;
+  windowId: string;
 }
 function browserPage(window: OsWindow, context: CloseContext): Page | undefined {
   if (window.app !== "browser") return;
@@ -36,6 +38,7 @@ function browserPage(window: OsWindow, context: CloseContext): Page | undefined 
   return {
     scope: { workspaceId, computerId, profile: context.profile },
     id,
+    windowId: window.id,
     key: JSON.stringify([workspaceId, computerId, id]),
   };
 }
@@ -55,6 +58,24 @@ function closeFailure(error: unknown) {
   });
 }
 
+function offerViewClose(context: CloseContext, page: Page, current: () => boolean) {
+  toast.error("The browser did not respond", {
+    description: "The page may still be open. Retry or close only this window.",
+    action: {
+      label: "Close window only",
+      onClick: () => {
+        if (!context.active() || !current()) return;
+        void context
+          .closeViewOnly(page.windowId)
+          .then(closed => {
+            if (!closed) toast.error("Could not close the window. Try again.");
+          })
+          .catch(closeFailure);
+      },
+    },
+  });
+}
+
 async function closePage(
   context: CloseContext,
   page: Page,
@@ -69,6 +90,7 @@ async function closePage(
     void context.client.invalidateQueries({ queryKey: browserKeys.tab(scope, id) });
   };
   if (!current()) return false;
+  let reading = true;
   try {
     // A GET would reopen a dormant page just to close its window.
     const cached = context.client.getQueryState(browserQueries.tab(scope, id).queryKey);
@@ -81,6 +103,7 @@ async function closePage(
       saved?.state === "dormant"
         ? saved
         : await browserApi.get(scope, id, AbortSignal.timeout(15000));
+    reading = false;
     if (!current()) return false;
     if (!tab.viewer?.can_close || tab.state === "closing") return true;
     if (tab.state === "switching" || tab.state === "attaching")
@@ -108,8 +131,22 @@ async function closePage(
     refresh();
     return true;
   } catch (error) {
+    if (!current()) return false;
+    if (error instanceof BrowserApiError && (error.status === 403 || error.status === 404)) {
+      void context.client.invalidateQueries({ queryKey: browserKeys.tabs(scope) });
+      return true;
+    }
+    const offline =
+      error instanceof BrowserApiError
+        ? [502, 503, 504].includes(error.status)
+        : reading ||
+          error instanceof TypeError ||
+          (error instanceof Error && error.name === "TimeoutError");
+    if (offline && !override) {
+      offerViewClose(context, page, current);
+      return false;
+    }
     refresh();
-    if (error instanceof BrowserApiError && error.code === "browser_tab_not_found") return true;
     throw error;
   }
 }
@@ -124,20 +161,43 @@ export function browserCloseGuard(context: CloseContext): WindowCloseGuard {
       const page = browserPage(target, context);
       if (page) pages.set(page.key, page);
     }
-    try {
-      for (const page of pages.values()) {
-        if (!isCurrent()) return false;
-        const lastView = () =>
-          !context
-            .windows()
-            .some(win => !removing.has(win.id) && browserPage(win, context)?.key === page.key);
-        if (!lastView()) continue;
-        if (!(await closePage(context, page, () => isCurrent() && lastView()))) return false;
+    if (!pages.size) return true;
+    const pending = pages.values();
+    async function next(): Promise<boolean> {
+      if (!isCurrent()) return false;
+      const { done, value: page } = pending.next();
+      if (done) return true;
+      const lastView = () =>
+        !context
+          .windows()
+          .some(win => !removing.has(win.id) && browserPage(win, context)?.key === page.key);
+      if (lastView()) {
+        try {
+          if (!(await closePage(context, page, () => isCurrent() && lastView()))) return false;
+        } catch (error) {
+          closeFailure(error);
+          return false;
+        }
       }
-      return true;
-    } catch (error) {
-      closeFailure(error);
-      return false;
+      return next();
+    }
+
+    let progress: ToastId | undefined;
+    const delay = setTimeout(() => {
+      progress = toast.message(
+        pages.size === 1 ? "Closing browser tab…" : "Closing browser tabs…",
+        {
+          duration: Infinity,
+          dismissible: false,
+        }
+      );
+    }, 250);
+    try {
+      const results = await Promise.all(Array.from({ length: Math.min(pages.size, 4) }, next));
+      return results.every(Boolean);
+    } finally {
+      clearTimeout(delay);
+      if (progress !== undefined) toast.dismiss(progress);
     }
   };
 }
